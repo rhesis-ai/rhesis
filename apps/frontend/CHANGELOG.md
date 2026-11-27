@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Spans a Metric Judges**: A metric card says what the metric judges under its name, such as "on each tool call named `issue_refund`", with the target's icon. The target links to the Traces page filtered to those spans, where a chip names the target and its metric and removing it clears those filters. Each target judged span by span has the icon the trace view gives that kind of span, so each tool call shows a wrench and each retrieval a magnifier. The spans list's filters include models and tools, kept in the URL.
 - **Target Parts the Traces List Skips**: When a target is narrowed to an agent (`within`) or to attributes (`where`), the Traces chip opened from it says which of those the list doesn't apply, such as "Not applied here: inside billing_agent".
+- **Rules**: The metrics page creates a field rule or a response rule with a target. A rule's page states what it checks in plain words and edits its settings, cards and filters label it Rule, and a result whose data is missing shows as Not applicable with its reason.
 - **Endpoint Call Spans**: The trace view labels REST and WebSocket invocation spans (`endpoint.invoke`) as Endpoint call.
 
 ### Changed
