@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **Spans a Metric Judges**: A metric card says what the metric judges under its name, such as "on each tool call named `issue_refund`", with the target's icon. The target links to the Traces page filtered to those spans, where a chip names the target and its metric and removing it clears those filters. Each target judged span by span has the icon the trace view gives that kind of span, so each tool call shows a wrench and each retrieval a magnifier. The spans list's filters include models and tools, kept in the URL.
+- **Endpoint Call Spans**: The trace view labels REST and WebSocket invocation spans (`endpoint.invoke`) as Endpoint call.
 
 ### Changed
 
