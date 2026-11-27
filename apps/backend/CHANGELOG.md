@@ -32,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Users without `is_active`**: a user created through `POST /users` without `is_active`, or inserted with SQL, was stored with `NULL`, which some checks read as inactive: its WebSocket and SDK connector connections were closed within 30 seconds. The column now defaults to `true` in the database and is `NOT NULL`, and existing `NULL` rows are set to `true`.
 - **Job errors keep their type**: a quota, job-limit, model-setup, hosted-model or missing-item error raised inside a background job used to reach the job result as `UnpickleableExceptionWrapper`, without its message or type. It now arrives as itself.
 - **Evaluations read the whole trace**: an evaluation that reads a trace waits, up to 15 seconds, for that trace's spans still queued for storage. A test run scored an SDK endpoint's trace before its spans were stored, and judged part of it, or a bare response.
+- **Not applicable in the results grid**: a metric result that is not applicable, such as a rule whose field wasn't recorded, shows as not applicable in a run's grid, where it showed as a score without a verdict.
 - **Production traces without turn text are judged**: a turn whose root span has no `rhesis.conversation.input` or `rhesis.conversation.output` is judged on what its trace recorded, instead of being skipped. When the trace recorded no input or output at all, metrics that judge the turn's text are not applicable, and rules and per-span metrics still run.
 
 ## [0.23.1] - 2026-11-28
