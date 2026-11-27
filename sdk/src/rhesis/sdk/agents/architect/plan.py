@@ -12,6 +12,21 @@ RuleClass = Literal["FieldRule", "ResponseRule", "ToolCallTrajectory"]
 
 ReuseStatus = Literal["reuse", "improve", "new"]
 
+
+def class_default_target(class_name: Any) -> Optional[TargetKind]:
+    """The target the server stores for a built-in class created without one, or None for a
+    name that isn't a built-in class (a custom judge, which judges each turn)."""
+    if not isinstance(class_name, str):
+        return None
+    from rhesis.sdk.metrics.providers.native.factory import RhesisMetricFactory
+    from rhesis.sdk.metrics.targets import default_target
+
+    factory = RhesisMetricFactory()
+    if class_name not in factory.list_supported_metrics():
+        return None
+    return default_target(factory.metric_class(class_name))
+
+
 _TARGET_CHOICES = "; ".join(
     f'"{kind.value}" ({preset.label}): {preset.description}' for kind, preset in TARGETS.items()
 )
@@ -170,7 +185,8 @@ class MetricSpec(BaseModel):
         default=TargetKind.TURN,
         description=(
             "What the metric judges, sent to create_metric as config.target.on. "
-            '"turn" is the default and judges every turn of a conversation too; '
+            '"turn" is the default (a ToolCallTrajectory rule defaults to "run") and judges '
+            "every turn of a conversation too; "
             '"conversation" judges a whole conversation and never runs on '
             f"Single-Turn tests. Choices: {_TARGET_CHOICES}."
         ),
@@ -198,6 +214,15 @@ class MetricSpec(BaseModel):
     completed: bool = Field(
         default=False, description="Whether this metric has been created/resolved"
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _default_target(cls, data: Any) -> Any:
+        if not isinstance(data, dict) or data.get("target") is not None:
+            return data
+        # A rule left without a target gets its class's default, as the server stores it.
+        default = class_default_target(data.get("rule"))
+        return {**data, "target": default} if default is not None else data
 
 
 class MappingSpec(BaseModel):
