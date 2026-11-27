@@ -34,6 +34,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - `PlatformRefusedCall`, `PlatformThrottledCall` and the MCP errors now survive pickling, so they reach a Celery job result as themselves. Other exceptions that take more than a message can use `rhesis.errors.RebuiltFromInitArgs` for the same.
+- An `@endpoint` function called directly by the application, not through Rhesis, records the turn's input and output (`rhesis.conversation.input` and `rhesis.conversation.output`) on its root span, read through its `request_mapping` and `response_mapping`. Production traces from such calls had neither, so trace metrics never judged them.
+- Each direct call of a traced function starts a trace of its own. The tracer kept the first call's trace id, so later calls in the same thread were treated as nested: they got no conversation id and kept a reference to every result.
+- `@observe.retrieval` records the query (an `ai.retrieval.query` event), so a retrieval span has an input and metrics on each retrieval can judge it.
 
 ## [0.23.1] - 2026-11-28
 
