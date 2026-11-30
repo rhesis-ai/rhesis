@@ -962,6 +962,49 @@ class TestMetricConfig(MetricTestMixin):
         assert response.json()["config"] == config
 
 
+@pytest.mark.integration
+class TestJudgeSettings(MetricTestMixin):
+    """A judge's reading and target, as an SDK push and the metric page send them."""
+
+    def _judge(self, metric_factory, config):
+        data = {**self.get_minimal_data(), "class_name": "NumericJudge", "config": config}
+        return metric_factory.create(data)
+
+    def _put(self, metric_factory, metric, config):
+        return metric_factory.client.put(self.endpoints.put(metric["id"]), json={"config": config})
+
+    def test_an_update_without_a_target_keeps_the_stored_one(self, metric_factory):
+        metric = self._judge(metric_factory, {"target": {"on": "conversation"}})
+
+        response = self._put(metric_factory, metric, {"judge_input": "trace"})
+
+        assert response.status_code == status.HTTP_200_OK, response.text
+        assert response.json()["config"] == {
+            "target": {"on": "conversation"},
+            "judge_input": "trace",
+        }
+
+    def test_switching_back_to_the_input_and_output_sticks(self, metric_factory):
+        metric = self._judge(metric_factory, {"target": {"on": "run"}, "judge_input": "trace"})
+
+        response = self._put(metric_factory, metric, {"judge_input": "input_output"})
+
+        assert response.json()["config"] == {
+            "target": {"on": "run"},
+            "judge_input": "input_output",
+        }
+
+    def test_a_create_without_a_class_checks_the_setting(self, metric_factory):
+        data = {**self.get_minimal_data(), "config": {"judge_input": "everything"}}
+        data.pop("class_name", None)
+
+        response = metric_factory.client.post(self.endpoints.create, json=data)
+
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+        assert "judge_input" in response.text
+
+
+@pytest.mark.integration
 class TestRuleMetrics(MetricTestMixin):
     """Rules are metrics with no model: their settings and target are checked on write."""
 

@@ -14,6 +14,7 @@ from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models, schemas
+from rhesis.backend.app.schemas.metric import default_judge_class
 from rhesis.backend.app.utils.crud_utils import (
     create_item,
     delete_item,
@@ -196,11 +197,9 @@ def _preprocess_metric_data(
         if not is_update:
             # Set class_name based on score_type if not provided
             if not metric_dict.get("class_name"):
-                score_type = metric_dict.get("score_type")
-                if score_type == "numeric":
-                    metric_dict["class_name"] = "NumericJudge"
-                elif score_type == "categorical":
-                    metric_dict["class_name"] = "CategoricalJudge"
+                class_name = default_judge_class(metric_dict.get("score_type"))
+                if class_name:
+                    metric_dict["class_name"] = class_name
 
             # Ensure we have a status_id if not provided
             if not metric_dict.get("status_id"):
