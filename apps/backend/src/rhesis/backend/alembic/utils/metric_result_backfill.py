@@ -190,7 +190,7 @@ _UNIT_SPAN = "CASE WHEN length(u.value ->> 'span_id') <= 16 THEN u.value ->> 'sp
 
 def _rows_sql(kind: _Kind, agent_path: bool) -> str:
     path_agent = "sp.agent_path[array_upper(sp.agent_path, 1)]" if agent_path else "NULL"
-    path_column = ", sp.agent_path" if agent_path else ""
+    path_column = ", t.agent_path" if agent_path else ""
     target = f"COALESCE(m.entry ->> 'target', '{kind.target}')"
     return f"""
 WITH subjects AS ({kind.subjects}),
