@@ -268,6 +268,37 @@ class TestPostedResults:
         assert [row["metric_name"] for row in grid.json()["rows"]] == ["Posted"]
         assert len(_stored(test_db, result_id)) == 1
 
+    def test_bad_citations_are_dropped_and_reads_still_work(
+        self, authenticated_client, test_db, run_parts
+    ):
+        good = {"index": 2, "span_id": "a" * 16, "kind": "tool.invoke", "name": "lookup"}
+        bad = [3, "[4]", {"index": "5"}, {"index": True}, {"index": 6, "name": {"x": 1}}, None]
+        metrics = {"metrics": {"Judge": {"is_successful": True, "relevant_spans": [*bad, good]}}}
+        result_id = _post(authenticated_client, run_parts, metrics)
+
+        [row] = _stored(test_db, result_id)
+        response = authenticated_client.get(
+            f"/test_results/{result_id}", params={"include_metric_results": True}
+        )
+
+        assert row.relevant_spans == [good]
+        assert response.status_code == status.HTTP_200_OK, response.text
+
+    def test_reads_tolerate_bad_citations_already_stored(
+        self, authenticated_client, test_db, run_parts
+    ):
+        from rhesis.backend.app.schemas.metric_result import MetricResultRead
+
+        result_id = _post(
+            authenticated_client, run_parts, {"metrics": {"J": {"is_successful": True}}}
+        )
+        [row] = _stored(test_db, result_id)
+        row.relevant_spans = [{"index": "x"}, {"index": 1, "kind": "tool.invoke"}, 7]
+
+        read = MetricResultRead.model_validate(row)
+
+        assert [span.index for span in read.relevant_spans] == [1]
+
     def test_an_update_replaces_its_rows(self, authenticated_client, test_db, run_parts):
         result_id = _post(
             authenticated_client,

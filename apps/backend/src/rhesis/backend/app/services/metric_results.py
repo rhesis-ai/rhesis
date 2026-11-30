@@ -47,7 +47,11 @@ from rhesis.backend.app.crud.telemetry import (
     trace_ids_of_test_results,
 )
 from rhesis.backend.app.crud.test_result import scope_of_test_result
-from rhesis.backend.app.schemas.metric_result import MetricResultRead, SpanCitation
+from rhesis.backend.app.schemas.metric_result import (
+    MetricResultRead,
+    SpanCitation,
+    valid_relevant_spans,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -147,17 +151,9 @@ def override_state(entry: Mapping[str, Any]) -> Tuple[Optional[bool], bool]:
 
 
 def _relevant_spans(value: Any) -> Optional[List[Dict[str, Any]]]:
-    """Citations a row can hold: objects with a whole-number index, else None."""
-    if not isinstance(value, list):
-        return None
-    kept = [
-        item
-        for item in value
-        if isinstance(item, dict)
-        and isinstance(item.get("index"), int)
-        and not isinstance(item.get("index"), bool)
-    ]
-    return _json(kept) if kept else None
+    """Citations a row can hold: the items that read as spans, else None."""
+    kept = valid_relevant_spans(value)
+    return _json([span.model_dump() for span in kept]) if kept else None
 
 
 def _verdict_values(entry: Mapping[str, Any]) -> Dict[str, Any]:

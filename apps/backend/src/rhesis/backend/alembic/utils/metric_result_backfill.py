@@ -189,8 +189,19 @@ _UNIT_SPAN = "CASE WHEN length(u.value ->> 'span_id') <= 16 THEN u.value ->> 'sp
 
 
 def _citations(entry: str) -> str:
+    """The entry's citations that read as spans: objects with a numeric index and text or
+    null for the rest. NULL when none is left."""
     citations = f"{entry} -> 'relevant_spans'"
-    return f"CASE WHEN jsonb_typeof({citations}) = 'array' THEN {citations} END"
+    text_or_null = " AND ".join(
+        f"coalesce(jsonb_typeof(c -> '{key}'), 'null') IN ('string', 'null')"
+        for key in ("span_id", "kind", "name")
+    )
+    return f"""CASE WHEN jsonb_typeof({citations}) = 'array' THEN (
+        SELECT jsonb_agg(c ORDER BY n) FROM jsonb_array_elements({citations})
+            WITH ORDINALITY AS cited(c, n)
+        WHERE jsonb_typeof(c) = 'object' AND jsonb_typeof(c -> 'index') = 'number'
+          AND {text_or_null}
+    ) END"""
 
 
 def _rows_sql(kind: _Kind, agent_path: bool, citations: bool = False) -> str:

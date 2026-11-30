@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Any, List, Optional
 
-from pydantic import UUID4, BaseModel, ConfigDict, computed_field
+from pydantic import UUID4, BaseModel, ConfigDict, ValidationError, computed_field, field_validator
 
 from rhesis.backend.app.constants import ResultVerdict
 
@@ -23,6 +23,22 @@ class RelevantSpanRead(BaseModel):
     span_id: Optional[str] = None
     kind: Optional[str] = None
     name: Optional[str] = None
+
+
+def valid_relevant_spans(value: Any) -> Optional[List[RelevantSpanRead]]:
+    """The citations in ``value`` that read as spans; the rest are dropped, so one bad item
+    stored by a client can't fail a read. None when none is left."""
+    if not isinstance(value, list):
+        return None
+    kept = []
+    for item in value:
+        if isinstance(item, dict) and isinstance(item.get("index"), bool):
+            continue
+        try:
+            kept.append(RelevantSpanRead.model_validate(item, strict=True))
+        except ValidationError:
+            continue
+    return kept or None
 
 
 class SpanCitation(BaseModel):
@@ -66,6 +82,11 @@ class MetricResultRead(BaseModel):
     test_run_id: Optional[UUID4] = None
     environment: Optional[str] = None
     occurred_at: datetime
+
+    @field_validator("relevant_spans", mode="before")
+    @classmethod
+    def _tolerate_bad_citations(cls, value: Any) -> Optional[List[RelevantSpanRead]]:
+        return valid_relevant_spans(value)
 
     @computed_field
     @property

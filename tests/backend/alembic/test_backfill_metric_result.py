@@ -382,7 +382,10 @@ class TestBackfillCitations:
         scope_to_project(test_db, project_id)
         metrics = {
             "metrics": {
-                "Trajectory": {"is_successful": False, "relevant_spans": CITED},
+                "Trajectory": {
+                    "is_successful": False,
+                    "relevant_spans": [3, {"index": "x"}, {"index": 1, "name": 5}, *CITED],
+                },
                 "Refunds": {
                     "is_successful": True,
                     "spans": [{**UNIT, "relevant_spans": CITED}, {**UNIT, "relevant_spans": 3}],
