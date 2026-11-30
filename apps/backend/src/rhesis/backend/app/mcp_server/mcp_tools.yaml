@@ -1839,15 +1839,28 @@ tools:
     method: GET
     path: /insights/
     description: >
-      Aggregation query over test results, metrics, test runs, or tests.
-      Always pass entity and measures; group_by is optional (omit for one
+      Aggregation query over test results, metric results, judged spans,
+      test runs, tests, or traces. Always pass entity and measures; group_by is optional (omit for one
       overall total). Call describe_insights for the full list of each
       entity's dimensions, measures and filters.
 
       entity="test_result" -- one row per test execution. Pass rates and
       breakdowns of what was run.
-      entity="metric" -- one row per (test result, metric). Per-metric pass
-      rates and numeric scores (avg_score, min_score, max_score).
+      entity="metric" -- one row per metric result, from a test result
+      (source=test) or a production turn or conversation (source=trace).
+      Per-metric pass rates and numeric scores (avg_score, min_score,
+      max_score). Group by source for production versus tests, and by target
+      for what the metric judged. count leaves out not applicable results
+      (nothing to judge); the not_applicable measure counts them. Report them
+      apart from failures, never as failures. Production rows have no
+      requirement, topic, test_run or endpoint.
+      entity="metric_unit" -- one row per span or turn a per-span or per-turn
+      metric judged: each tool call, retrieval, model call, agent run,
+      guardrail check or turn, from tests and production. This is where "which
+      spans fail" is answered: group by span_name (the tool, agent or model
+      name), agent (the agent the span ran inside), span_kind or target. A
+      metric judged once (conversation, run) has no units. Filter with
+      metric_names to one metric, and sources=[trace] for production only.
       entity="test_run" -- one row per run. Run volume, completion and
       duration (completed, failed, completion_rate come from the run's status,
       not its tests' verdicts; avg/p50/p95/max_duration_ms are start to
@@ -1894,6 +1907,14 @@ tools:
         group_by=[metric,topic], measures=[count,pass_rate]
       - Average metric score per run: entity=metric,
         group_by=[metric,test_run], measures=[avg_score]
+      - Production versus tests per metric: entity=metric,
+        group_by=[metric,source], measures=[count,not_applicable,pass_rate]
+      - Tool-call metrics by tool name: entity=metric_unit,
+        group_by=[metric,span_name], measures=[count,failed,pass_rate],
+        targets=[tool_call]
+      - A retrieval metric by agent, production only: entity=metric_unit,
+        group_by=[agent], measures=[count,failed,not_applicable,pass_rate],
+        metric_names=[<metric>], sources=[trace]
       - Runs per week by status: entity=test_run, group_by=[period,status],
         time_grain=week, measures=[count]
       - Tests that never ran: entity=test, measures=[count,unrun_count]
@@ -1902,7 +1923,8 @@ tools:
     parameters:
       entity:
         description: >
-          "test_result", "metric", "test_run", or "test".
+          "test_result", "metric", "metric_unit", "test_run", "test", or
+          "trace".
       group_by:
         description: >
           Dimensions to group by (array), including period. Omit for a
@@ -1944,9 +1966,19 @@ tools:
       endpoint_ids:
         description: "Filter by endpoint UUIDs (array)."
       metric_names:
-        description: "Filter by metric names (array). entity=metric only."
+        description: "Filter by metric names (array). entity=metric or metric_unit."
       environments:
-        description: "Filter by environment names (array), such as [\"production\"]. entity=trace only. Pass it whenever the user names an environment: without it the rows cover every environment."
+        description: "Filter by environment names (array), such as [\"production\"]. entity=trace, metric or metric_unit. Pass it whenever the user names an environment: without it the rows cover every environment."
+      sources:
+        description: "Filter metric results by where they came from (array): test (test runs) or trace (production). entity=metric or metric_unit."
+      targets:
+        description: "Filter by what the metric judged (array): turn, conversation, run, tool_call, retrieval, model_call, agent, guardrail. entity=metric or metric_unit."
+      span_kinds:
+        description: "Filter judged units by span kind (array), such as [\"tool.invoke\"]. entity=metric_unit only."
+      span_names:
+        description: "Filter judged units by span name (array): the tool, agent or model name. entity=metric_unit only."
+      agents:
+        description: "Filter judged units by the agent they ran inside (array). entity=metric_unit only."
       months:
         description: "Months of history to include (default: 6)."
       start_date:
@@ -2508,6 +2540,15 @@ tools:
       you need to see where. The span whose status_code is "ERROR", or whose
       duration_ms dominates the total, is the answer to "why".
 
+      Metric verdicts per span: each span carries metric_results, the stored
+      results about it (on a tool call, retrieval or other judged span, the
+      unit verdict of a per-span metric; on a root span, its turn's and the
+      conversation's metric results), each with a verdict of pass, fail,
+      not_applicable or inconclusive, the score, the reason, and a rule's
+      measured value. span_verdicts maps each judged span_id to its worst
+      verdict. A failing span here is the concrete example of a failure that
+      get_insights with entity=metric_unit counts.
+
       THIS RESPONSE CAN BE VERY LARGE, and nothing truncates it. Every span
       carries its full attributes, events and trace_metrics: an LLM span holds
       up to 8000 characters of prompt and 8000 of completion, and the root
@@ -2564,7 +2605,9 @@ tools:
       calls", "how slow is this in production", "what is our error rate".
       Its latency percentiles are per span. To break cost, tokens, errors or
       per-trace latency down by environment, test run, endpoint, operation or
-      time, use get_insights with entity=trace.
+      time, use get_insights with entity=trace. For metric verdicts on
+      production traces, use get_insights with entity=metric (by turn or
+      conversation) or entity=metric_unit (by span).
 
       Scope it with a time window, or with test_run_id to ask the same
       questions about one run rather than the whole project.
