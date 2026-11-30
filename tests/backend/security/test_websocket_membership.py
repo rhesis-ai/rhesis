@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 from starlette.websockets import WebSocketDisconnect
 
@@ -61,6 +62,29 @@ class TestMembershipCheck:
         user.is_active = False
         test_db.flush()
         assert not membership._is_member(str(user.id), test_org_id)
+
+    def test_user_inserted_without_is_active_is_current(self, test_db: Session, test_org_id: str):
+        """A user inserted with SQL used to get NULL, which closed every socket it opened."""
+        user_id = test_db.execute(
+            text(
+                'INSERT INTO "user" (email, organization_id) '
+                "VALUES (:email, CAST(:org AS uuid)) RETURNING id"
+            ),
+            {"email": f"ws-sql-{uuid.uuid4().hex[:10]}@example.com", "org": test_org_id},
+        ).scalar_one()
+        assert membership._is_member(str(user_id), test_org_id)
+
+    def test_user_created_without_is_active_is_active(self, test_db: Session, test_org_id: str):
+        user = user_crud.create_user(
+            test_db,
+            UserCreate(
+                email=f"ws-api-{uuid.uuid4().hex[:10]}@example.com",
+                organization_id=uuid.UUID(test_org_id),
+            ),
+        )
+        test_db.flush()
+        assert user.is_active is True
+        assert membership._is_member(str(user.id), test_org_id)
 
     @pytest.mark.asyncio
     async def test_lookup_failure_keeps_the_socket(self):
