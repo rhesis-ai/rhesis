@@ -5,6 +5,7 @@ from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, Field, field_serializer, field_validator, model_validator
 
 from rhesis.sdk.agents.constants import InternalTool, ToolMeta
+from rhesis.sdk.metrics.providers.native.configs import JudgeInput
 from rhesis.sdk.metrics.targets import TARGETS, Target, TargetKind, preset_of
 
 #: The classes of the metrics that check with no model, sent to create_metric as class_name.
@@ -223,6 +224,15 @@ class MetricSpec(BaseModel):
             "A rule's settings, sent to create_metric in config next to the target, such as "
             '{"field": "duration_ms", "op": "<=", "value": 5000} for a FieldRule. See '
             "create_metric's description for every field and operator. Empty for a judge."
+        ),
+    )
+    judge_input: JudgeInput = Field(
+        default=JudgeInput.INPUT_OUTPUT,
+        description=(
+            "What a judge reads, sent to create_metric in config next to the target: "
+            '"input_output", or "trace" when the criterion is about the steps the endpoint '
+            "took. A judge reading the trace cites the spans its score rests on. Unused by "
+            "a rule."
         ),
     )
     completed: bool = Field(
