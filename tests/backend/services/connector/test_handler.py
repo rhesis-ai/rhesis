@@ -157,7 +157,7 @@ class TestSDKMessageHandler:
         "lookup, expected",
         [
             ({"return_value": {"chat": "endpoint-1"}}, {"chat": "endpoint-1"}),
-            ({"side_effect": RuntimeError("db gone")}, {}),
+            ({"side_effect": RuntimeError("db gone")}, None),
         ],
     )
     @pytest.mark.asyncio
@@ -194,7 +194,9 @@ class TestSDKMessageHandler:
             )
 
         assert response["status"] == "success"
-        assert response[REGISTERED_ENDPOINT_IDS] == expected
+        # A failed lookup leaves the ids out, so the SDK keeps the ones it has.
+        assert response.get(REGISTERED_ENDPOINT_IDS) == expected
+        assert (REGISTERED_ENDPOINT_IDS in response) == (expected is not None)
 
     @pytest.mark.asyncio
     async def test_register_with_only_metrics_syncs_endpoints_too(
