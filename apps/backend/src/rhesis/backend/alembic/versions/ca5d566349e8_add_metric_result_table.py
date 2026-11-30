@@ -10,7 +10,7 @@ their place in the judged order, not their span id: a tool call reported in a re
 needs Postgres 15; every deployment runs 16.
 
 Revision ID: ca5d566349e8
-Revises: b6f1d3a8c9e2
+Revises: 1924e6ab1c6f
 Create Date: 2026-11-30
 """
 
@@ -21,7 +21,7 @@ from alembic import op
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 
 revision: str = "ca5d566349e8"
-down_revision: Union[str, None] = "b6f1d3a8c9e2"
+down_revision: Union[str, None] = "1924e6ab1c6f"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
