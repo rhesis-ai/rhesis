@@ -16,6 +16,7 @@ This is the main changelog for the entire Rhesis repository. For detailed compon
 ### Upgrading a self-hosted deployment
 
 1. The upgrade needs PostgreSQL 15 or later. The bundled database runs 16. If you run your own database on 14 or earlier, upgrade it first, or the migration that adds the `metric_result` table fails. The migration also copies every stored metric result into that table, so it takes longer on a large database. It copies in batches and doesn't block writes, so no manual step is needed.
+2. Upgrade the Rhesis SDK in apps connected through its connector, so their multi-turn conversations link to the right endpoint.
 
 ### Added
 
@@ -45,10 +46,8 @@ This is the main changelog for the entire Rhesis repository. For detailed compon
 - Starting runs from the run drawer, and creating or editing a schedule, with custom metrics no longer fails with a server error. The server still read the metric scope that targets replaced.
 - SDK connectors in different projects no longer mark each other's `@metric` metrics inactive. SDK metrics stored without a project move into their project where it can be told.
 - Reviewers' verdicts on production traces now survive re-evaluation. A metric a reviewer overrode, or a verdict set on the whole trace, stays on top when the trace is judged again, and annotating one metric or turn no longer replaces a verdict on the whole trace. The trace's verdict also counts both the turn and the conversation results when they finish at the same time.
-
-### Summary of Changes
-
 - Two endpoints in one project that return the same conversation id no longer share one trace. When Rhesis calls an endpoint, it continues a conversation's trace only if the trace's root span names that endpoint.
+
 
 ## [0.23.1] - 2026-11-28
 
@@ -126,7 +125,6 @@ This release includes the following component versions:
 - Scheduled test runs. Run a test set against an endpoint once at a set time or on a repeating schedule, from the run drawer or the new Schedules tab on Test Runs. Schedules have a week calendar, a page of their own, notifications, and MCP tools. Self-hosted deployments need no change: the existing `beat` service starts the runs. `SCHEDULE_MIN_INTERVAL_MINUTES` and `SCHEDULE_DISPATCH_ENABLED` are optional.
 - OTLP/HTTP trace ingest (Enterprise): `POST /telemetry/v1/traces` accepts traces from any OpenTelemetry exporter (Collector, Grafana Alloy, an SDK's `OTLPSpanExporter`) in protobuf or JSON, gzip or not, and translates the OpenTelemetry GenAI semantic conventions (v0.1.0) into the Rhesis trace model. Turns sharing `gen_ai.conversation.id` become one conversation. See Tracing → OTLP (GenAI Conventions).
 - The trace list shows each trace's agent and filters by agent name; `GET /telemetry/agents` lists the agents in a project, and the spans list and its facets filter by agent too.
-
 
 ### Changed
 
