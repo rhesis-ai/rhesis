@@ -67,9 +67,9 @@ export default function TraceAnnotationsTab({
     [selectedSpan, trace.root_spans]
   );
 
-  // Traces snapshot original_status_id from the first annotation onward, so
-  // matches_annotation is authoritative; before that there is nothing to
-  // conflict with.
+  // Traces snapshot original_status_id from the first annotation onward and
+  // keep it on the judges' own verdict, so matches_annotation is
+  // authoritative; before that there is nothing to conflict with.
   const last = selectedSpan.last_annotation;
   const hasConflict =
     !!automatedStatus &&

@@ -13,7 +13,12 @@ from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 
 from rhesis.backend.app import models
-from rhesis.backend.app.constants import AnnotationTarget, EntityType, TraceMetricsSection
+from rhesis.backend.app.constants import (
+    AnnotationTarget,
+    EntityType,
+    MetricEntryKey,
+    TraceMetricsSection,
+)
 from rhesis.backend.app.crud.metric_result import SubjectKey
 from rhesis.backend.app.outcomes import (
     Execution,
@@ -27,10 +32,19 @@ from rhesis.backend.app.services.annotation_override.common import (
     is_passed_status,
     parse_turn_number,
 )
-from rhesis.backend.app.services.metric_results import mirror_override, owning_session
+from rhesis.backend.app.services.metric_results import (
+    ORIGINAL_VALUE_KEY,
+    OVERRIDE_KEY,
+    mirror_override,
+    owning_session,
+)
 from rhesis.backend.app.services.test_result_status import test_result_status_id
 
 logger = logging.getLogger(__name__)
+
+#: Keys of a metric entry's error, and of the error an override set aside.
+ERROR_KEY = "error"
+ORIGINAL_ERROR_KEY = "original_error"
 
 
 def _status_id(db: Session, organization_id: Any, name: str) -> Optional[str]:
@@ -459,12 +473,43 @@ def settle_after_evaluation(
 
 
 def _keep_trace_verdict(db: Session, db_trace: models.Trace, annotations: Dict[Tuple, Any]) -> None:
-    """Put a live whole-trace verdict back over the automated one just set, which becomes
-    what the reviewer overrode."""
+    """Put a live whole-trace verdict back over the one just set, and keep
+    ``original_status_id`` on the automated verdict reviewers are compared with."""
     trace_verdict = next(
         (a for (target, _), a in annotations.items() if target == AnnotationTarget.TRACE), None
     )
-    if trace_verdict is None:
-        return
-    db_trace.original_status_id = db_trace.trace_metrics_status_id
-    _set_pass_fail_status(db_trace, annotation_passed(db, trace_verdict))
+    # Once snapshotted, it follows every recalculation, so it never goes stale.
+    if trace_verdict is not None or db_trace.original_status_id is not None:
+        db_trace.original_status_id = _automated_status_id(db, db_trace)
+    if trace_verdict is not None:
+        _set_pass_fail_status(db_trace, annotation_passed(db, trace_verdict))
+
+
+def _automated_entry(entry: Dict[str, Any]) -> Dict[str, Any]:
+    """A stored metric entry as the judge left it, before any reviewer's override."""
+    override = entry.get(OVERRIDE_KEY)
+    if not isinstance(override, dict) or ORIGINAL_VALUE_KEY not in override:
+        return entry
+    automated = {**entry, MetricEntryKey.IS_SUCCESSFUL.value: override[ORIGINAL_VALUE_KEY]}
+    if override.get(ORIGINAL_ERROR_KEY) is not None:
+        automated[ERROR_KEY] = override[ORIGINAL_ERROR_KEY]
+    return automated
+
+
+def automated_outcome(trace_metrics: Any) -> Optional[Tuple[Execution, Optional[Verdict]]]:
+    """The outcome of a span's results as judged, without reviewers' metric or turn
+    verdicts; None when the span holds no metric."""
+    if not isinstance(trace_metrics, dict):
+        return None
+    metrics = _get_all_trace_metric_values(trace_metrics)
+    if not metrics:
+        return None
+    return classify_metrics({name: _automated_entry(entry) for name, entry in metrics.items()})
+
+
+def _automated_status_id(db: Session, db_trace: models.Trace) -> Optional[str]:
+    outcome = automated_outcome(db_trace.trace_metrics)
+    if outcome is None:
+        return None
+    name = outcome_to_test_result_status_name(outcome_of(*outcome))
+    return _status_id(db, db_trace.organization_id, name)

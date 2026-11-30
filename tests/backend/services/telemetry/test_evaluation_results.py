@@ -14,6 +14,7 @@ from rhesis.backend.app.services.telemetry.evaluation_results import (
     record_conversation_results,
     record_turn_results,
 )
+from rhesis.backend.app.utils.crud_utils import get_or_create_status
 from tests.backend.fixtures.rls import scope_to_project
 from tests.backend.routes.test_annotations import _create_annotation
 
@@ -280,3 +281,98 @@ class TestPartAnnotationsKeepTheTraceVerdict:
         assert authenticated_client.delete(f"/annotations/{trace['id']}").status_code == 200
 
         assert _stored(test_db, first_root).verdict == Verdict.FAIL.value
+
+
+@pytest.fixture
+def verdict_statuses(test_db, test_organization, first_root):
+    """The org's TestResult Pass and Fail, the statuses a trace's verdict uses, so an
+    annotation that agrees with the automated verdict names the same status row."""
+    return tuple(
+        get_or_create_status(test_db, name, "TestResult", organization_id=str(test_organization.id))
+        for name in ("Pass", "Fail")
+    )
+
+
+@pytest.mark.integration
+class TestTheAutomatedVerdictReviewersAreComparedWith:
+    """``original_status_id`` holds the verdict from the judges' values alone, so
+    ``matches_annotation`` keeps showing a reviewer's disagreement."""
+
+    def _overridden_and_disputed(self, client, test_db, first_root, statuses):
+        _, fail_status = statuses
+        _judge_conversation(test_db, first_root, _results(True))
+        _create_annotation(
+            client,
+            "Trace",
+            first_root.id,
+            fail_status.id,
+            target={"type": "metric", "reference": GOAL},
+        )
+        _create_annotation(client, "Trace", first_root.id, fail_status.id, target={"type": "trace"})
+        stored = _stored(test_db, first_root)
+        assert stored.original_status.name == "Pass"
+        assert stored.matches_annotation is False
+
+    def test_re_evaluation_keeps_the_disagreement(
+        self, authenticated_client: TestClient, test_db, first_root, verdict_statuses
+    ):
+        self._overridden_and_disputed(authenticated_client, test_db, first_root, verdict_statuses)
+
+        _judge_conversation(test_db, first_root, _results(True, score=0.8))
+
+        stored = _stored(test_db, first_root)
+        assert stored.verdict == Verdict.FAIL.value
+        assert stored.original_status.name == "Pass"
+        assert stored.matches_annotation is False
+
+    def test_a_turn_annotation_keeps_the_disagreement(
+        self, authenticated_client: TestClient, test_db, first_root, verdict_statuses
+    ):
+        _, fail_status = verdict_statuses
+        self._overridden_and_disputed(authenticated_client, test_db, first_root, verdict_statuses)
+
+        _create_annotation(
+            authenticated_client,
+            "Trace",
+            first_root.id,
+            fail_status.id,
+            target={"type": "turn", "reference": "Turn 1"},
+        )
+
+        stored = _stored(test_db, first_root)
+        assert stored.original_status.name == "Pass"
+        assert stored.matches_annotation is False
+
+    def test_it_follows_the_judges_without_a_trace_verdict(
+        self, authenticated_client: TestClient, test_db, first_root, verdict_statuses
+    ):
+        pass_status, _ = verdict_statuses
+        _judge_conversation(test_db, first_root, _results(True))
+        _create_annotation(
+            authenticated_client,
+            "Trace",
+            first_root.id,
+            pass_status.id,
+            target={"type": "metric", "reference": GOAL},
+        )
+        assert _stored(test_db, first_root).original_status.name == "Pass"
+
+        _judge_conversation(test_db, first_root, _results(False))
+
+        stored = _stored(test_db, first_root)
+        # The reviewer's Pass still decides; the judge now says Fail.
+        assert stored.verdict == Verdict.PASS.value
+        assert stored.original_status.name == "Fail"
+
+    def test_an_agreeing_trace_verdict_matches(
+        self, authenticated_client: TestClient, test_db, first_root, verdict_statuses
+    ):
+        pass_status, _ = verdict_statuses
+        _judge_conversation(test_db, first_root, _results(True))
+        _create_annotation(
+            authenticated_client, "Trace", first_root.id, pass_status.id, target={"type": "trace"}
+        )
+
+        _judge_conversation(test_db, first_root, _results(True, score=0.5))
+
+        assert _stored(test_db, first_root).matches_annotation is True
