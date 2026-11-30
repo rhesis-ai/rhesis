@@ -1699,8 +1699,9 @@ tools:
       instead of planning the metric. Before planning a judge that reads
       the trace, check report.tier: on "invocation" the trace holds only
       the call, so the judge sees no more than the input and output.
-      Traces an application sends without going through Rhesis aren't
-      counted.
+      The report counts the calls Rhesis makes, test results run against
+      the endpoint, and traces from the SDK's @endpoint functions while the
+      connector runs. Other traces an application sends aren't counted.
     parameters:
       endpoint_id:
         description: "REQUIRED. UUID of the endpoint."

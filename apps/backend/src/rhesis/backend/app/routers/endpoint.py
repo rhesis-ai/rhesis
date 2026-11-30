@@ -402,8 +402,8 @@ def read_endpoint_report(
     tenant_context=Depends(get_tenant_context),
 ):
     """What the endpoint's newest traces hold: span kinds and names, fields, reported keys,
-    and which metric targets it can give. Traces an application sends without going
-    through Rhesis carry no endpoint and aren't counted."""
+    and which metric targets it can give. Counts the calls Rhesis makes, test results run
+    against it, and traces from the SDK's @endpoint functions while the connector runs."""
     db_endpoint = _get_endpoint_or_404(db, endpoint_id, tenant_context)
     return endpoint_report_service.full_endpoint_report(db, db_endpoint, days)
 
