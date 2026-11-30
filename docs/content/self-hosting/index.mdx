@@ -61,7 +61,7 @@ The Rhesis platform consists of several interconnected services:
 <Table
   headers={["Service", "Port", "Description", "Health Check"]}
   rows={[
-    ["PostgreSQL", "5432", "Primary database", "`pg_isready`"],
+    ["PostgreSQL", "5432", "Primary database, version 15 or later", "`pg_isready`"],
     ["Redis", "6379", "Cache & message broker", "`redis-cli ping`"],
     ["Backend", "8080", "FastAPI application", "`curl /health`"],
     ["Worker", "8080 (health server)", "Celery background tasks", "`curl /health/basic`"],

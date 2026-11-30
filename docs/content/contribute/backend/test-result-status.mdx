@@ -65,7 +65,9 @@ else:
 Status is set in three places:
 
 - **Automated execution** by the worker (`executors/results.py`).
-- **`POST /test_results`** and **`PUT /test_results/\{id\}`** (`app/routers/test_result.py`) — auto-set from `test_metrics` when `status_id` is not provided. Pass an explicit `status_id` to override.
+- **`POST /test_results`** and **`PUT /test_results/\{id\}`** (`app/routers/test_result.py`), auto-set from `test_metrics` when `status_id` is not provided. Pass an explicit `status_id` to override.
+
+Both routes also rewrite the result's rows in the `metric_result` table from `test_metrics`, as the worker does, so insights and the run's grid count a posted result. `PUT` does so only when the request sends `test_metrics`.
 
 ## Source of truth
 

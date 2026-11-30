@@ -67,7 +67,7 @@ failed_ids = Insights(entity="test_result", filters={"test_run_ids": ["your-run-
 
 **Measures.** `pass_rate` is `passed / (passed + failed) × 100`: errored and pending results are left out. On `metric` and `metric_unit`, `count` leaves out results that were not applicable (nothing to judge, such as a tool-call metric on a response with no tool calls); `not_applicable` counts those. The score measures on `metric` and `metric_unit` average only numeric scores, so a metric with text scores returns `null`. On `test_run`, `completed`, `failed` and `completion_rate` come from the run's own status, and durations are in milliseconds from the run's start to its finish; runs that never started or are still running have no duration and are left out. On `trace`, durations are the root span's in milliseconds, `tokens` counts LLM calls only, and cost is in USD, matching the traces list; `operation` is the root span's name, and only traces from test runs have a `test_run` and `endpoint`. For the pass rate of what a run tested, use `test_result` grouped by `test_run`.
 
-**Sources and spans.** `metric` and `metric_unit` hold results from test runs (`source` `test`) and from production traces (`source` `trace`); production rows have no requirement, topic, test run or endpoint. `metric_unit` has one row per unit a per-span or per-turn metric judged, at most 25 per metric per result: `span_name` is the tool, agent or model name, and `agent` the innermost agent the span ran inside. A metric judged once, on the conversation or the whole run, has no units.
+**Sources and spans.** `metric` and `metric_unit` hold results from test runs (`source` `test`) and from production traces (`source` `trace`); production rows have no requirement, topic, test run or endpoint. `metric_unit` has one row per unit a per-span or per-turn metric judged, at most 25 per metric per result. `span_name` is the tool, agent or model name, and `agent` the innermost agent the span ran inside. A metric judged once, on the conversation or the whole run, has no units.
 
 **Sorting and limits.** `order_by` takes dimensions or measures from the same query, with a `-` prefix for descending (`["-pass_rate"]`). `limit` caps the rows at 1–1000. `min_count` drops groups with fewer rows than the given number, which keeps a topic with one passing test from topping a ranking.
 
@@ -88,7 +88,7 @@ Filters narrow which rows are aggregated, and which keys are valid depends on th
 
 ## Results of one trace or test result
 
-`Insights` counts results across many runs. For the results of one trace or one test result, read `metric_results`: one row per metric, and one per span or turn a per-span or per-turn metric judged. `failing()` keeps the failures, leaving out not applicable and inconclusive rows, and `by_span()` groups the per-span rows by the span they judged.
+`Insights` counts results across many runs. For the results of one trace or one test result, read `metric_results`, a `StoredMetricResults` list of `StoredMetricResult` rows with the API's field names. It holds one row per metric, and one per span or turn a per-span or per-turn metric judged. `failing()` keeps the failures, leaving out not applicable and inconclusive rows, and `by_span()` groups the per-span rows by the span they judged.
 
 <CodeBlock filename="span_results.py" language="python">
 {`from rhesis.sdk.entities import Traces
@@ -97,7 +97,7 @@ trace = Traces.pull(trace_id="your-trace-id", project_id="your-project-id")
 
 for span_id, rows in trace.metric_results.failing().by_span().items():
     for row in rows:
-        print(f"{row.span_name} ({row.agent}): {row.metric} failed, {row.reason}")`}
+        print(f"{row.span_name} ({row.agent_name}): {row.metric_name} failed, {row.reason}")`}
 </CodeBlock>
 
-`TestResult.metric_results` reads the same rows for a test result, and `TestResult.trace_id` names its trace.
+`TestResult.metric_results` reads the same rows for a test result, and `TestResult.trace_id` names its trace. See [Metric results](/sdk/entities/traces#metric-results) for what a trace returns.

@@ -126,7 +126,7 @@ By default the stack runs a built-in `postgres` container and uses two database 
 
 The backend refuses to start when its runtime role is a superuser or has `BYPASSRLS`. If your `.env.docker` sets `APP_DB_USER=rhesis-user`, remove that line.
 
-To use your own PostgreSQL instead, set the variables below. The database name is **fixed** because some scripts reference it by name.
+To use your own PostgreSQL instead, set the variables below. It must be PostgreSQL 15 or later; the built-in container runs 16, and the migrations fail on 14 or earlier. The database name is **fixed** because some scripts reference it by name.
 
 | Variable | Value | Notes |
 | --- | --- | --- |

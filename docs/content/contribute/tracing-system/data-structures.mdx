@@ -143,6 +143,24 @@ Context attributes added to spans during test execution:
 | `trace_metrics` / `trace_metrics_status_id` / `trace_metrics_processed_at` | JSONB / UUID / TIMESTAMP | LLM-based metric evaluation results and status |
 | `original_status_id` | UUID | The automated verdict, snapshotted when an [annotation](/contribute/backend/annotations) first overrides it |
 
+### metric_result Table
+
+`trace_metrics` and `test_result.test_metrics` keep each evaluation's results as JSON. The `metric_result` table holds the same results as rows, which insights and the trace view read. It has one `metric` row per metric run on a test result, a production turn or a conversation, and one `unit` row per span or turn a per-span or per-turn metric judged (`level`). `source` is `test` or `trace` (production).
+
+| Column | Notes |
+|--------|-------|
+| `metric_id`, `metric_name`, `target` | The metric that ran and its target's `on`. `metric_id` is null for a metric with no row |
+| `test_result_id`, `test_run_id` | Set on test rows |
+| `trace_id`, `subject_span_id` | The evaluated trace, and for a production turn its root span |
+| `span_row_id` | The span row a row hangs off; deleting the span deletes the row |
+| `unit_span_id`, `unit_index`, `span_kind`, `span_name`, `agent_name` | Unit rows: the judged span, its place in the judged order (the turn index for turns), its kind, its name and the innermost agent above it |
+| `is_successful`, `not_applicable` | Null `is_successful` with `not_applicable` false is inconclusive |
+| `score`, `score_label`, `reason`, `measured`, `expected` | A numeric or categorical score, the reason, and a rule's measured and expected values |
+| `automated_success`, `has_override` | Metric rows: the verdict before a human override |
+| `environment`, `occurred_at` | The production environment, and when the evaluated test or turn happened |
+
+Each write replaces the rows of one test result, or of one production turn or conversation, next to its JSON. A row write that fails in a job is logged as `metric_result.write_failed` and the result itself is kept; the API path raises instead. Beat runs `reconcile_metric_results` every hour, which writes rows for the subjects of the last 6 hours that have none. That covers failed writes, and results stored by a pod still on the previous release while an upgrade rolls out. Deleting a test result, a test run, a span or a project removes its rows. The table has row-level security like other project tables, and only btree indexes. Its unique indexes use `NULLS NOT DISTINCT`, which needs PostgreSQL 15 or later.
+
 ## Indexes
 
 <CodeBlock filename="Critical Indexes" language="sql">

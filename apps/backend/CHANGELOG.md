@@ -17,6 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Spans By Target**: `GET /telemetry/spans` and its facets take `target`, a metric target as JSON, and keep exactly the spans it picks. It is matched in SQL, so paging, sorting, counts and facets work as with any other filter, and it applies together with the other filters.
 - **Target Key Warnings**: metric create and update return `warnings`, naming each `where` attribute key no span of the last 7 days carries and the nearest key that is carried. The metric is still saved.
 - **Span Target MCP Tools**: `list_trace_attributes`, `preview_target` and `list_spans` (which takes `target`). `create_metric` and `update_metric` describe span targets and return `target_summary` and `warnings`. A tool that sends a POST but only reads, such as `preview_target`, carries `read_only` in the tool YAML, so clients don't ask to approve it as a write.
+- **Metric Results Table**: a `metric_result` table holds every stored metric result as rows: one per metric run on a test result, a production turn or a conversation, and one per span or turn a per-span or per-turn metric judged. Unit rows carry the span's kind, name and innermost agent. Test runs, production evaluation and annotation overrides write it next to the JSON results, which stay as they are. It has row-level security and is removed with its test result, test run, span or project. A migration backfills it from every stored `test_metrics` and `trace_metrics`, project by project and in batches, without blocking writes, and needs PostgreSQL 15 or later. An hourly `reconcile_metric_results` job writes rows for the results of the last 6 hours that have none, which covers results stored by the previous release during a rolling upgrade and row writes that failed (logged as `metric_result.write_failed`).
+- **Insights By Span**: a `metric_unit` insights entity, one row per judged span or turn, with the dimensions `metric`, `target`, `span_kind`, `span_name`, `agent`, `source`, `test_run`, `test_set`, `endpoint` and `environment`, and the filters to match. The `metric` entity gains the `source` and `target` dimensions, the `sources`, `targets` and `environments` filters, and a `not_applicable` measure.
+- **Results On Traces**: in `GET /telemetry/traces/{trace_id}`, each span carries `metric_results`, the stored results that judged it: a per-span metric's unit on it, and on a turn's root the metrics that judged the turn. `span_verdicts` gives the worst of those per span, for the span badges. `trace_results` holds the results about the whole trace: a conversation's, a test result's own and per-span metrics' combined verdicts. Of test rows, the trace shows only the newest live test result per metric, so a re-score replaces the run it re-scored; production rows are all shown, up to 2,000 rows in all. `trace_metrics` on a span has a schema instead of a free dict, with the same data.
+- **Results On Test Results**: test result responses carry `trace_id`, the trace of the result's first root span, and `project_id`. `GET /test_results/{id}` also carries `metric_results`, the result's stored rows; `GET /test_results` adds them only with `include_metric_results=true`, to keep pages small.
+- **Unit Labels**: each choice from `GET /metrics/targets` carries `unit_label`, the plural noun of its units ("tool calls"), for results stored before they carried their own label.
+- **MCP Results By Span**: `get_insights` and `describe_insights` describe `metric_unit` and the `source` dimension with examples, `get_trace` names its per-span results and `trace_results`, `get_test_result` names `trace_id`, `project_id` and `metric_results`, and `get_trace_metrics` points to insights for metric verdicts across traces.
 
 ### Changed
 
@@ -94,6 +100,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Categorized worker queues**: background tasks are now routed to kind-specific Celery queues (`test-runs`, `long-jobs`, `architect`, `trace-ingest`, `trace-eval`, `quick-tasks`, `cpu-bound`, `maintenance`) supporting multi-process split worker layouts.
 - **Unified call timeouts**: standardized invoker call timeouts across REST and WebSocket execution paths, enforcing deadlines capped by `MAX_ENDPOINT_TIMEOUT`.
 - **Slim response payloads**: excluded unnecessary metadata (such as full `metric_plan` objects from test run lists and prompt/step text from requirements list views) to improve network and serialization efficiency.
+- **Metric Insights Read The Table**: `v_metric_stats` reads `metric_result` instead of unpacking `test_metrics`, so the `metric` entity covers production results too. Its `count` leaves out not applicable results, which it used to count, and `not_applicable` counts them. Pass rate leaves them out, as before.
+- **Posted Results Write Rows**: `POST /test_results` writes the result's `metric_result` rows from `test_metrics`, and `PUT /test_results/{id}` rewrites them when it sends `test_metrics`, so a result posted through the API counts in insights and the run's grid.
 
 ### Fixed
 
@@ -121,6 +129,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Coalesced model token accruals into organization-level periodic batch flushes.
   - Restored missing `created_at` and `updated_at` timestamps on `TestRun` response schemas.
   - Cached tenant GUC parameters and API token validations to minimize database round trips per request.
+- **Inconclusive and label are kept**: a metric result's `inconclusive` flag and its units' `label` are stored with the result. Both were dropped before.
 
 ## [0.22.0] - 2026-11-19
 

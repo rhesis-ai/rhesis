@@ -248,6 +248,10 @@ A per-span target runs the metric once per matching span, then combines the verd
 
 The result reads "2 of 3 tool calls passed" and, when the metric fails, names the first span that failed, with its reason. Each span's score and verdict are listed under `spans`. A span the metric gave no verdict is left out of the count; when no span has one, the result is inconclusive. At most 25 spans are judged per metric; the result says when there were more. Turns on a conversation combine the same way.
 
+Each row under `spans` also says where the unit is: its `trace_id`, its span `kind`, the innermost `agent` it ran inside, and for a turn its `turn` (0 for the first). A rule's row carries what it `measured` and the `expected` value. The result's `label` names the units in the plural, such as "tool calls named `issue_refund`".
+
+In a test result's Evaluation tab, a per-span metric's row reads "3 of 4 tool calls passed" and opens to each judged span, which links to the span in its trace (see [Test Runs](/docs/test-runs)). In the trace view, each judged span has a verdict badge (see [Trace Metrics](/docs/metrics/trace-metrics#trace-drawer)). To count results by span across many runs, such as a tool-call metric by tool name, use the `metric_unit` entity of [Insights](/sdk/insights).
+
 ## When nothing matches
 
 When the trace has no span the target names, the metric is **not applicable** to that test. The result says why ("No tool calls named `issue_refund` were recorded.") and what would report them. It doesn't count towards the test's verdict. A test whose metrics are all not applicable is Inconclusive.

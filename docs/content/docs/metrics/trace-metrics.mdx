@@ -103,10 +103,13 @@ The Traces dashboard includes an **Evaluation** column showing the overall statu
 
 ### Trace Drawer
 
-When you click on a trace that has evaluation results, a **Trace Metrics** tab appears in the detail drawer with two sections:
+In the trace drawer, each span that a metric judged has a verdict badge in the span tree and the sequence view. A badge counts only the results that judged that span: a per-span metric's verdict on it, and on a turn's root span the metrics run on that turn. A conversation's results, a test result's own results and a per-span metric's combined verdict are about the whole trace, so they don't badge a span. The badge shows the worst of the span's verdicts, in the order fail, inconclusive, pass, not applicable. Pass is green and fail is red. Inconclusive and not applicable are grey, with their own icons, since neither is a pass or a fail. A span shows not applicable only when no metric found anything to judge on it. On a trace from a test run, each metric's badges come from the newest test result that judged the trace, so a re-scored run replaces the run it re-scored.
 
-- **Turn Metrics** — per-turn results for the selected span, showing each metric's score, pass/fail status, and the evaluator's reasoning
-- **Conversation Metrics** — full-conversation results shared across all spans, shown only for multi-turn traces
+Select a span and open its **Evaluation** tab to see the results.
+
+- **Turn N metrics** (**Span metrics** on a single-turn trace) lists the metrics run on the selected turn, each with its score, verdict and reason.
+- **Conversation metrics** lists the results for the whole conversation, on multi-turn traces only.
+- **Judged on this span** lists the per-span metrics that judged this span, such as a tool-call metric on one tool call, with "2 of 3 passed" when there are several. Each row shows the score, the reason and, for a rule, the measured value. Not applicable results are listed apart, since they are not failures.
 
 ### Trace Annotations tab
 

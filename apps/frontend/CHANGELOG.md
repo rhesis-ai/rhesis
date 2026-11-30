@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Target Builder**: The Target card on a metric's page and the new metric form build any target. Start from a preset, or from Custom spans when the metric can take a span target. Under "Judge each span where", each condition row picks a Field from the project's attribute keys, grouped by span kind, an Operator, and a Value with suggestions from the most common values. The builder also sets Inside agent, what the metric reads as input and output, and when the metric passes. A summary box shows the target in words, and "Matches in recent traces" previews it on the last 50 traces, with counts, samples and a note when nothing matches. Warnings a save returns show in a notification, and on the Target card also as an alert. Metric cards show the full summary in their tooltip when the short one counts conditions.
 - **Rules**: The metrics page creates a field rule or a response rule with a target. A rule's page states what it checks in plain words and edits its settings, cards and filters label it Rule, and a result whose data is missing shows as Not applicable with its reason. Duplicating a rule keeps it a rule. A response rule is hidden from multi-turn sets, like Exact Match, and an attribute rule using `contains` or `matches` keeps its value as text. Run comparison and test history leave not-applicable metrics out of their counts and show them as Not applicable.
 - **Endpoint Call Spans**: The trace view labels REST and WebSocket invocation spans (`endpoint.invoke`) as Endpoint call.
+- **Results by Span**: In the trace view, each span a metric judged shows a verdict badge in the tree and sequence views: pass, fail, inconclusive or not applicable, each with its own icon. A span's Evaluation tab lists the metrics that judged it under Judged on this span, with verdict, score, reason and a rule's measured value, and not applicable results listed apart.
+- **Insights by Span**: The insights page has a By span section, read from the `metric_unit` entity. Pick a per-span or per-turn metric to see its units by span name, agent or span kind, worst pass rate first, with not applicable counted apart. A switch shows results from test runs, production or both. Test results follow the page's endpoint, runs and time range, and production results its time range.
+- **Judged Spans in the Result Drawer**: A per-span or per-turn metric's row on a test result's Evaluation tab reads "3 of 4 tool calls passed" and opens to one row per judged span or turn, with its verdict, score or measured value, and reason. A failed metric opens on its own. Each span's name opens the trace on that span, and a note says when only the first 25 units were judged.
 
 ### Changed
 
@@ -73,12 +76,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Responsive High-Zoom Reflow**: Improved high-zoom scaling and narrow-viewport layouts using a collapsible overlay navigation drawer and auto-wrapping action headers.
 - **Accessible Charts & Verdict Strips**: Provided tabular data alternatives for rendered charts and distinct bar heights for verdict status indicators in accessible color mode.
 
+- **Turn Colours From Per-Turn Checks**: A conversation's turns are coloured only by the metrics run on that turn, and a reviewer's turn verdict still wins (#3022). Conversation metrics and goal criteria no longer colour the turns they cite. In the summary at the end of the conversation, each links to its turns with "See turn N" instead.
+
 ### Fixed
 
 - **API Tokens for Members**: Members can open the API page to manage their own tokens; it no longer requires an admin role.
 - **Production Detail Error Views**: Rendered proper error pages for production server errors and access-denied conditions on detail pages.
 - **CSV Export Safety**: Neutralized spreadsheet formula injection characters across exported CSV files.
 - **Form Error Linking**: Connected form validation errors directly to input fields using `aria-invalid` and `aria-describedby` attributes, focusing the first invalid field on submission.
+- **Every Turn's Trace Metrics**: A production conversation's results read every turn, not only the first turn with results, so a metric that passed on turn 1 and failed on turn 3 now shows as failed.
+- **Inconclusive Is Not a Fail**: A span whose metrics include an inconclusive result shows Inconclusive instead of Failed, and the pass count covers only the metrics that reached a verdict.
 
 ## [0.22.0] - 2026-11-19
 
