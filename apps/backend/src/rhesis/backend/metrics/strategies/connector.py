@@ -209,6 +209,7 @@ _TARGET_DETAIL_KEYS = (
     ResultKey.SPANS,
     ResultKey.NOT_APPLICABLE,
     ResultKey.INCONCLUSIVE,
+    ResultKey.RELEVANT_SPANS,
 )
 
 

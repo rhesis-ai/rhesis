@@ -146,6 +146,20 @@ def override_state(entry: Mapping[str, Any]) -> Tuple[Optional[bool], bool]:
     return automated, has_override
 
 
+def _relevant_spans(value: Any) -> Optional[List[Dict[str, Any]]]:
+    """Citations a row can hold: objects with a whole-number index, else None."""
+    if not isinstance(value, list):
+        return None
+    kept = [
+        item
+        for item in value
+        if isinstance(item, dict)
+        and isinstance(item.get("index"), int)
+        and not isinstance(item.get("index"), bool)
+    ]
+    return _json(kept) if kept else None
+
+
 def _verdict_values(entry: Mapping[str, Any]) -> Dict[str, Any]:
     score, label = _score(entry.get(MetricEntryKey.SCORE))
     return {
@@ -156,6 +170,7 @@ def _verdict_values(entry: Mapping[str, Any]) -> Dict[str, Any]:
         "reason": _reason(entry.get(MetricEntryKey.REASON)),
         "measured": _json(entry.get(MetricEntryKey.MEASURED)),
         "expected": _json(entry.get(MetricEntryKey.EXPECTED)),
+        "relevant_spans": _relevant_spans(entry.get(MetricEntryKey.RELEVANT_SPANS)),
     }
 
 

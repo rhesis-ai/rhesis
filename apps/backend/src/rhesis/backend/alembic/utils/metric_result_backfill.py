@@ -188,10 +188,19 @@ _UNIT_TRACE = """CASE WHEN m.trace_id IS NOT NULL OR m.source = 'trace' THEN m.t
 _UNIT_SPAN = "CASE WHEN length(u.value ->> 'span_id') <= 16 THEN u.value ->> 'span_id' END"
 
 
-def _rows_sql(kind: _Kind, agent_path: bool) -> str:
+def _citations(entry: str) -> str:
+    citations = f"{entry} -> 'relevant_spans'"
+    return f"CASE WHEN jsonb_typeof({citations}) = 'array' THEN {citations} END"
+
+
+def _rows_sql(kind: _Kind, agent_path: bool, citations: bool = False) -> str:
     path_agent = "sp.agent_path[array_upper(sp.agent_path, 1)]" if agent_path else "NULL"
     path_column = ", t.agent_path" if agent_path else ""
     target = f"COALESCE(m.entry ->> 'target', '{kind.target}')"
+    # relevant_spans arrived after migration 8cce560cced1, which runs this too.
+    columns = f"{_COLUMNS}, relevant_spans" if citations else _COLUMNS
+    metric_citations = f", {_citations('m.entry')}" if citations else ""
+    unit_citations = f", {_citations('u.value')}" if citations else ""
     return f"""
 WITH subjects AS ({kind.subjects}),
 entries AS (
@@ -204,7 +213,7 @@ entries AS (
     CROSS JOIN LATERAL jsonb_each(s.metrics) AS e(key, value)
     WHERE jsonb_typeof(e.value) = 'object' AND e.value ? 'is_successful'
 )
-INSERT INTO metric_result ({_COLUMNS})
+INSERT INTO metric_result ({columns})
 SELECT m.organization_id, m.project_id, m.source, 'metric', m.metric_id, m.metric_name,
     {target}, m.test_result_id, m.test_run_id, m.trace_id, m.subject_span_id,
     m.span_row_id, NULL, NULL, NULL, NULL, NULL,
@@ -213,7 +222,7 @@ SELECT m.organization_id, m.project_id, m.source, 'metric', m.metric_id, m.metri
              {_bool("m.entry -> 'is_successful'")}),
     COALESCE(jsonb_typeof(m.entry -> 'override') = 'object'
              AND m.entry -> 'override' <> '{{}}'::jsonb, false),
-    m.environment, m.occurred_at, m.deleted_at
+    m.environment, m.occurred_at, m.deleted_at{metric_citations}
 FROM entries m
 UNION ALL
 SELECT m.organization_id, m.project_id, m.source, 'unit', m.metric_id, m.metric_name,
@@ -222,7 +231,7 @@ SELECT m.organization_id, m.project_id, m.source, 'unit', m.metric_id, m.metric_
     COALESCE(u.value ->> 'kind', sp.span_type), u.value ->> 'name',
     COALESCE(NULLIF(u.value ->> 'agent', ''), {path_agent}),
     {_verdict("u.value")},
-    NULL, false, m.environment, m.occurred_at, m.deleted_at
+    NULL, false, m.environment, m.occurred_at, m.deleted_at{unit_citations}
 FROM entries m
 CROSS JOIN LATERAL jsonb_array_elements(
     CASE WHEN jsonb_typeof(m.entry -> 'spans') = 'array' THEN m.entry -> 'spans'
@@ -296,6 +305,11 @@ def _with_since(sql: str, since: Optional[datetime]) -> str:
     return sql.replace("{since:r.occurred_at}", condition)
 
 
+def _has_citations(conn) -> bool:
+    columns = sa.inspect(conn).get_columns("metric_result")
+    return "relevant_spans" in {c["name"] for c in columns}
+
+
 #: Sorts before every uuid, to start paging pending ids from.
 _FIRST_ID = "00000000-0000-0000-0000-000000000000"
 
@@ -307,6 +321,7 @@ def backfill_scope(
     since: Optional[datetime] = None,
     batch_size: int = BATCH_SIZE,
     agent_path: Optional[bool] = None,
+    citations: Optional[bool] = None,
 ) -> int:
     """Write rows for one tenant scope's subjects that have none, ``since`` a time if given,
     a batch of subjects at a time. Then give test rows written before their spans were linked
@@ -317,13 +332,15 @@ def backfill_scope(
     ``iter_tenant_scopes`` before each scope, for the migration and the reconcile job alike."""
     if agent_path is None:
         agent_path = _has_agent_path(conn)
+    if citations is None:
+        citations = _has_citations(conn)
     scope = {"org_id": org_id, "project_id": project_id}
     if since is not None:
         scope["since"] = since
     written = 0
     for kind in KINDS:
         pending = sa.text(_pending_sql(kind, since))
-        rows = sa.text(_rows_sql(kind, agent_path))
+        rows = sa.text(_rows_sql(kind, agent_path, citations))
         after = _FIRST_ID
         while True:
             page = {**scope, "after": after, "limit": batch_size}
@@ -348,10 +365,12 @@ def backfill(
     """``backfill_scope`` over every organization and project. ``iter_tenant_scopes`` binds
     each scope's GUCs (transaction-local) before yielding it, so a caller that commits in
     ``after_scope`` gets them bound again for the next scope. Returns the rows written."""
-    agent_path = _has_agent_path(conn)
+    agent_path, citations = _has_agent_path(conn), _has_citations(conn)
     written = 0
     for org_id, project_id in iter_tenant_scopes(conn):
-        written += backfill_scope(conn, org_id, project_id, since, batch_size, agent_path)
+        written += backfill_scope(
+            conn, org_id, project_id, since, batch_size, agent_path, citations
+        )
         if after_scope is not None:
             after_scope()
     return written

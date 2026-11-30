@@ -1,7 +1,7 @@
 """Stored metric results as the API returns them: on a trace's spans and on test results."""
 
 from datetime import datetime
-from typing import Any, Optional
+from typing import Any, List, Optional
 
 from pydantic import UUID4, BaseModel, ConfigDict, computed_field
 
@@ -14,6 +14,15 @@ def verdict_of(is_successful: Optional[bool], not_applicable: bool) -> ResultVer
     if is_successful is None:
         return ResultVerdict.INCONCLUSIVE
     return ResultVerdict.PASS if is_successful else ResultVerdict.FAIL
+
+
+class RelevantSpanRead(BaseModel):
+    """A span a judge reading the trace cited. A reported tool call has no span id."""
+
+    index: int
+    span_id: Optional[str] = None
+    kind: Optional[str] = None
+    name: Optional[str] = None
 
 
 class MetricResultRead(BaseModel):
@@ -42,6 +51,7 @@ class MetricResultRead(BaseModel):
     reason: Optional[str] = None
     measured: Optional[Any] = None
     expected: Optional[Any] = None
+    relevant_spans: Optional[List[RelevantSpanRead]] = None
     has_override: bool = False
     test_result_id: Optional[UUID4] = None
     test_run_id: Optional[UUID4] = None

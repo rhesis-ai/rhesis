@@ -364,6 +364,8 @@ class MetricEntryKey(str, Enum):
     EXPECTED = "expected"
     METRIC_ID = "metric_id"
     """The id of the metric that produced the entry, stamped by the evaluator."""
+    RELEVANT_SPANS = "relevant_spans"
+    """The spans a judge reading the trace cited, each ``{index, span_id, kind, name}``."""
 
 
 class TraceMetricsSection(str, Enum):

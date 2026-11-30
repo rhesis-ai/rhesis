@@ -44,6 +44,7 @@ from rhesis.backend.metrics.applicability import without_text
 from rhesis.backend.metrics.inputs import ResponseTrace, TraceLoader
 from rhesis.sdk.entities.trace import Trace
 from rhesis.sdk.metrics.arguments import judged_input_output
+from rhesis.sdk.metrics.trace_text import keep_root
 
 logger = logging.getLogger(__name__)
 
@@ -195,14 +196,14 @@ def _turn_trace_loader(
     trace_id: str, span_id: str, organization_id: str, project_id: str
 ) -> TraceLoader:
     """Reads one turn's trace. The turns of a conversation share a trace id, so the stored
-    trace holds every turn; only this turn's root is kept."""
+    trace holds every turn; only this turn's root is kept, numbered for a judge reading the
+    trace as it is in the whole trace."""
 
     def load() -> Optional[Trace]:
         trace = load_evaluation_trace(trace_id, organization_id, project_id)
         if trace is None:
             return None
-        trace.root_spans = [root for root in trace.root_spans if root.span_id == span_id]
-        return trace
+        return keep_root(trace, span_id)
 
     return load
 

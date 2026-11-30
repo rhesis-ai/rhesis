@@ -368,3 +368,36 @@ class TestBatches:
         assert written == 12
         for result_id in results:
             assert len(_rows(test_db, project_id, test_result_id=result_id)) == 4
+
+
+CITED = [{"index": 2, "span_id": "c" * 16, "kind": "tool.invoke", "name": "issue_refund"}]
+
+
+@pytest.mark.integration
+class TestBackfillCitations:
+    def test_citations_are_copied_once_the_column_exists(
+        self, test_db, migration_ops, test_org_id, authenticated_user_id, project_id
+    ):
+        conn = test_db.connection()
+        scope_to_project(test_db, project_id)
+        metrics = {
+            "metrics": {
+                "Trajectory": {"is_successful": False, "relevant_spans": CITED},
+                "Refunds": {
+                    "is_successful": True,
+                    "spans": [{**UNIT, "relevant_spans": CITED}, {**UNIT, "relevant_spans": 3}],
+                },
+            }
+        }
+        result_id = _insert_result(conn, test_org_id, authenticated_user_id, project_id, metrics)
+
+        backfill.upgrade()
+
+        rows = _rows(test_db, project_id, test_result_id=result_id)
+        cited = {(r["metric_name"], r["unit_index"]): r["relevant_spans"] for r in rows}
+        assert cited == {
+            ("Trajectory", None): CITED,
+            ("Refunds", None): None,
+            ("Refunds", 0): CITED,
+            ("Refunds", 1): None,
+        }
