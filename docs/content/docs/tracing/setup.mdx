@@ -21,7 +21,6 @@ Initialize the `RhesisClient` to set up the tracing infrastructure:
 
 client = RhesisClient(
     api_key="your-api-key",
-    project_id="your-project-id",
     environment="development",  # development, staging, production
 )`}
 </CodeBlock>
@@ -34,7 +33,6 @@ Configure via environment variables:
 
 <CodeBlock filename="terminal" language="bash">
 {`export RHESIS_API_KEY="your-api-key"
-export RHESIS_PROJECT_ID="your-project-id"
 export RHESIS_ENVIRONMENT="development"`}
 </CodeBlock>
 
@@ -81,7 +79,6 @@ Test that tracing is working:
 
 client = RhesisClient(
     api_key="your-api-key",
-    project_id="your-project-id",
     environment="development",
 )
 

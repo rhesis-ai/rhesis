@@ -10,6 +10,10 @@ API tokens authenticate programmatic access to Rhesis via the REST API or Python
   alt="API Tokens page — each token's name, obfuscated value, last use and expiry"
 />
 
+## Token project
+
+A token belongs to the project that is active when you create it; the creation drawer shows which. Requests made with it work in that project, and the SDK connector (`@endpoint`, `@metric`) registers there. A token created with no project active is organization-level: it sees only organization-level data and can't run the SDK connector.
+
 ## Using API Tokens
 
 ### With REST API

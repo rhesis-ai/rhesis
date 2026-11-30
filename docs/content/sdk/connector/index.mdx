@@ -17,9 +17,8 @@ The SDK connects over a WebSocket and keeps registered endpoints in sync with yo
 {`from rhesis.sdk import RhesisClient
 
 client = RhesisClient(
-    api_key="your-api-key",
-    project_id="your-project-id",
-    environment="development"  # Required: "development", "staging", or "production"
+    api_key="your-api-key",  # project-scoped: endpoints register in its project
+    environment="development",  # "development", "staging", "production" or "local"
 )`}
 
 </CodeBlock>
@@ -180,10 +179,9 @@ if __name__ == "__main__":
   Any other parameter name causes a registration-time error that names its replacement, for example `context` is `trace.context`.
 </Callout>
 
-### Metrics-only connector mode (optional `project_id`)
+### A script with only metrics
 
-If your script only registers SDK metrics with `@metric`, `project_id` is optional.
-In this mode, the connector still establishes a WebSocket session and registers metrics for backend-side evaluation.
+A script can register `@metric` functions without any `@endpoint`. The metrics register in the API key's project.
 
 <CodeBlock filename="metrics_only.py" language="python">
 {`from rhesis.sdk import RhesisClient, metric
@@ -202,11 +200,6 @@ if __name__ == "__main__":
     client.connect()`}
 </CodeBlock>
 
-<Callout type="info">
-  `@endpoint` registrations still require a `project_id`. It can come from the constructor, `RHESIS_PROJECT_ID`
-  env var, or a project-scoped API token. The optional `project_id` behavior applies to metrics-only connector usage.
-</Callout>
-
 ### See it in action
 
 This video connects an LLM application with a single `@endpoint` decorator and runs single- and multi-turn tests against it:
@@ -215,11 +208,12 @@ This video connects an LLM application with a single `@endpoint` decorator and r
 
 ## Environment
 
-The `environment` parameter is **required** and must be one of:
+The `environment` parameter defaults to `development` and must be one of:
 
 - **`development`**: Local iteration and testing
 - **`staging`**: Pre-production validation
 - **`production`**: Live systems
+- **`local`**: A developer machine
 
 <Callout type="warning">
   **Production**: Changes take effect immediately. Test in development/staging first.
@@ -230,7 +224,6 @@ The `environment` parameter is **required** and must be one of:
 
 client = RhesisClient(
     api_key=os.getenv("RHESIS_API_KEY"),
-    project_id=os.getenv("RHESIS_PROJECT_ID"),
     environment=os.getenv("RHESIS_ENVIRONMENT", "development"),
 )`}
 
@@ -260,7 +253,8 @@ Use the connector when the functions under test live in your codebase and you wa
 
 Functions not appearing as `Active`:
 
-- Confirm `RhesisClient` is initialized with `api_key` and `environment`, and that a `project_id` is available (constructor, `RHESIS_PROJECT_ID` env var, or a project-scoped token). Metrics-only scripts do not need `project_id`.
+- `"Connection rejected by server: This API key has no project"` means the key is organization-level. Create an API key with a project selected; the connector registers in that project.
+- `"project_id does not match the API key's project"` means `project_id` or `RHESIS_PROJECT_ID` names another project than the key. Remove it, or use a key from that project.
 - Confirm functions use the `@endpoint()` decorator, then restart the app to re-register.
 - `"RhesisClient not initialized"` means the `RhesisClient` instance must be created before the decorator runs.
 - `"Connector registered with no running event loop, so it is not connected"` means a web app never started the connector. Call `client.start_connector()` from a startup hook; see [Running the connector](#running-the-connector).

@@ -17,7 +17,7 @@ For supported frameworks, [`auto_instrument()`](/docs/tracing/auto-instrumentati
 {`from rhesis.sdk import RhesisClient
 from rhesis.sdk.telemetry import auto_instrument
 
-client = RhesisClient(api_key="your-api-key", project_id="your-project-id")
+client = RhesisClient(api_key="your-api-key")
 auto_instrument("langgraph")`}
 </CodeBlock>
 
@@ -69,7 +69,7 @@ Use `@observe` with the `ai.agent.invoke` span name to instrument any agent func
 from rhesis.telemetry.schemas import AIOperationType
 from rhesis.telemetry.attributes import AIAttributes
 
-client = RhesisClient(api_key="your-api-key", project_id="your-project-id")
+client = RhesisClient(api_key="your-api-key")
 
 @observe(
     span_name=AIOperationType.AGENT_INVOKE,
@@ -113,7 +113,7 @@ def handoff_to_analyst(findings: str) -> str:
 from rhesis.telemetry.schemas import AIOperationType
 from rhesis.telemetry.attributes import AIAttributes
 
-client = RhesisClient(api_key="your-api-key", project_id="your-project-id")
+client = RhesisClient(api_key="your-api-key")
 
 @observe(span_name=AIOperationType.AGENT_INVOKE,
          **{AIAttributes.AGENT_NAME: "research_agent"})
