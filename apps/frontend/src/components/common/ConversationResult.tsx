@@ -271,7 +271,7 @@ export default function ConversationResult({
                     See full evaluation
                   </Link>
                 )
-              : (checks.length > 0 || onUndo) && (
+              : (checks.length > 0 || (reviewed && onUndo)) && (
                   // Collapsed after a confirmed pass: Undo stays reachable here,
                   // not only behind "Show checks".
                   <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
