@@ -13,6 +13,8 @@ interface EntityTagsCardProps {
   entity: TaggableEntity;
   /** For people who may view but not change the entity. */
   disabled?: boolean;
+  /** Called with the new names once a tag is added or removed. */
+  onChange?: (tagNames: string[]) => void;
 }
 
 /**
@@ -23,6 +25,7 @@ export default function EntityTagsCard({
   entityType,
   entity,
   disabled = false,
+  onChange,
 }: EntityTagsCardProps) {
   const [tagNames, setTagNames] = useState<string[]>([]);
 
@@ -49,7 +52,10 @@ export default function EntityTagsCard({
           what gives the input its accessible name. */}
       <BaseTag
         value={tagNames}
-        onChange={setTagNames}
+        onChange={names => {
+          setTagNames(names);
+          onChange?.(names);
+        }}
         label="Tags"
         placeholder="Add tags (press Enter or comma to add)"
         chipColor="default"

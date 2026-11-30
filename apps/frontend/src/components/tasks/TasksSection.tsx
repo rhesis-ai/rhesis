@@ -9,7 +9,10 @@ import { getEntityDisplayName } from '@/utils/entity-helpers';
 import { Can } from '@/components/common/Can';
 import { Capability } from '@/constants/capabilities';
 import BaseDataGrid from '@/components/common/BaseDataGrid';
-import { SectionCard } from '@/components/common/SectionCard';
+import {
+  SectionCard,
+  useCompactSections,
+} from '@/components/common/SectionCard';
 import { GridColDef, GridRowParams } from '@mui/x-data-grid';
 import { useRouter } from 'next/navigation';
 import { TaskErrorBoundary } from './TaskErrorBoundary';
@@ -46,6 +49,7 @@ export function TasksSection({
   initialTotalCount,
   refreshToken = 0,
 }: TasksSectionProps) {
+  const compact = useCompactSections();
   const router = useRouter();
 
   const descriptor = useMemo(
@@ -236,7 +240,7 @@ export function TasksSection({
           >
             <TasksIcon color="primary" sx={{ fontSize: rem(32) }} />
             <Typography
-              variant="h6"
+              variant={compact ? 'subtitle1' : 'h6'}
               sx={{ fontWeight: 600, color: 'primary.main' }}
             >
               No task created yet
