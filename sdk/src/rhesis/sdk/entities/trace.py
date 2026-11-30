@@ -271,7 +271,7 @@ class Span(BaseModel):
     execution: Optional[str] = None
     verdict: Optional[str] = None
     # The stored results about this span: per-span metrics' verdicts on it, and on a root
-    # span its turn's and the conversation's results. Empty from older platforms.
+    # span its turn's and the conversation's results.
     metric_results: StoredMetricResultsField = Field(default_factory=StoredMetricResults)
     # Read-only projections of the annotations on this span, embedded by the
     # backend so a caller can see the verdict without a second request.

@@ -137,30 +137,10 @@ class TestReading:
             LOOKUP: ResultVerdict.PASS,
         }
 
-    def test_values_from_a_newer_platform_keep_their_text(self):
-        newer = {
-            **DETAIL,
-            "root_spans": [
-                {
-                    "span_id": ROOT,
-                    "metric_results": [{**_row("cluster", "m"), "source": "simulation"}],
-                    "children": [],
-                }
-            ],
-            "span_verdicts": {ROOT: "flaky"},
-        }
+    def test_a_response_without_them_reads_as_no_results(self):
+        bare = {"trace_id": "t" * 32, "root_spans": [{"span_id": ROOT, "children": []}]}
 
-        trace = _trace(newer)
-
-        [row] = trace.root_spans[0].metric_results
-        assert (row.level, row.source) == ("cluster", "simulation")
-        assert trace.span_verdicts == {ROOT: "flaky"}
-        assert trace.metric_results.units() == []
-
-    def test_an_older_response_reads_as_no_results(self):
-        old = {"trace_id": "t" * 32, "root_spans": [{"span_id": ROOT, "children": []}]}
-
-        trace = _trace(old)
+        trace = _trace(bare)
 
         assert trace.metric_results == [] and isinstance(trace.metric_results, StoredMetricResults)
         assert trace.span_verdicts == {} and trace.trace_results == []

@@ -41,7 +41,7 @@ class TestResult(BaseEntity):
     annotation_summary: Optional[Dict[str, Any]] = None
     # The trace of the result's first root span, and its stored results: one row per
     # metric, and one per span or turn a per-span or per-turn metric judged. Read routes
-    # only; empty from older platforms.
+    # only.
     trace_id: Optional[str] = None
     # The project the result's trace is stored in, which reading that trace needs.
     project_id: Optional[str] = None

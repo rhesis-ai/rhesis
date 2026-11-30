@@ -15,9 +15,9 @@ what a metric returns when it runs.
 
 from datetime import datetime
 from enum import StrEnum
-from typing import Annotated, Any, Dict, Iterable, List, Optional, Type, TypeVar, Union
+from typing import Annotated, Any, Dict, Iterable, List, Optional
 
-from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, model_validator
+from pydantic import AfterValidator, BaseModel, model_validator
 
 
 class ResultLevel(StrEnum):
@@ -43,27 +43,6 @@ class ResultVerdict(StrEnum):
     """Judged, but without a verdict."""
 
 
-E = TypeVar("E", bound=StrEnum)
-
-
-def _known(enum: Type[E]):
-    """A value of ``enum`` when it is one; a value a newer platform added stays its string,
-    so one new value never fails reading the whole trace or result."""
-
-    def read(value: Any) -> Any:
-        try:
-            return enum(value)
-        except ValueError:
-            return value
-
-    return BeforeValidator(read)
-
-
-Level = Annotated[Union[ResultLevel, str], _known(ResultLevel)]
-Source = Annotated[Union[ResultSource, str], _known(ResultSource)]
-Verdict = Annotated[Union[ResultVerdict, str], _known(ResultVerdict)]
-
-
 def _verdict(is_successful: Optional[bool], not_applicable: bool) -> ResultVerdict:
     if not_applicable:
         return ResultVerdict.NOT_APPLICABLE
@@ -76,11 +55,9 @@ class StoredMetricResult(BaseModel):
     """One stored result. ``unit_span_id`` is the judged span on a unit row;
     ``subject_span_id`` the turn's root span on a production turn's rows."""
 
-    model_config = ConfigDict(extra="ignore")
-
     id: Optional[str] = None
-    level: Level
-    source: Optional[Source] = None
+    level: ResultLevel
+    source: Optional[ResultSource] = None
     metric_id: Optional[str] = None
     metric_name: str
     target: Optional[str] = None
@@ -94,7 +71,7 @@ class StoredMetricResult(BaseModel):
     agent_name: Optional[str] = None
     is_successful: Optional[bool] = None
     not_applicable: bool = False
-    verdict: Optional[Verdict] = None
+    verdict: Optional[ResultVerdict] = None
     """Computed from ``is_successful`` and ``not_applicable``, which win if the two disagree."""
     score: Optional[float] = None
     score_label: Optional[str] = None
@@ -162,5 +139,5 @@ def _as_results(rows: Iterable[StoredMetricResult]) -> StoredMetricResults:
 #: A field holding stored results: a plain list in the API, ``StoredMetricResults`` once read.
 StoredMetricResultsField = Annotated[List[StoredMetricResult], AfterValidator(_as_results)]
 
-#: A trace's worst verdict per judged span id; a verdict a newer platform added stays text.
-SpanVerdicts = Dict[str, Verdict]
+#: A trace's worst verdict per judged span id.
+SpanVerdicts = Dict[str, ResultVerdict]
