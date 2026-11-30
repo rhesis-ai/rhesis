@@ -53,14 +53,14 @@ function withDescendants(span: SpanNode): SpanNode[] {
   return [span, ...(span.children ?? []).flatMap(withDescendants)];
 }
 
-/** Idle time between the end of one turn and the start of the next. */
-function gapBefore(spans: SpanNode[], index: number): number | null {
+/** Idle time between the end of one turn and the start of the next, children included. */
+function gapBefore(timelines: Timeline[], index: number): number | null {
   if (index === 0) return null;
-  const previousEnd = new Date(spans[index - 1].end_time).getTime();
-  const start = new Date(spans[index].start_time).getTime();
-  return Number.isFinite(previousEnd) && Number.isFinite(start)
-    ? Math.max(start - previousEnd, 0)
-    : null;
+  const previous = timelines[index - 1];
+  return Math.max(
+    timelines[index].start - (previous.start + previous.duration),
+    0
+  );
 }
 
 /**
@@ -120,13 +120,11 @@ export default function SpanTreeView({
   // Each turn gets its own scale; one shared axis would squeeze every turn
   // into a sliver, since most of a conversation is time between turns.
   const perTurn = Boolean(isConversationTrace) && spans.length > 1;
-  const timelines = useMemo(
-    () =>
-      perTurn
-        ? spans.map(span => timelineOf(withDescendants(span)))
-        : spans.map(() => timelineOf(spans)),
-    [spans, perTurn]
-  );
+  const timelines = useMemo(() => {
+    if (perTurn) return spans.map(span => timelineOf(withDescendants(span)));
+    const whole = timelineOf(spans);
+    return spans.map(() => whole);
+  }, [spans, perTurn]);
   const visible = useMemo(
     () => (query.trim() ? matchingSpanIds(spans, query.trim()) : null),
     [spans, query]
@@ -216,7 +214,7 @@ export default function SpanTreeView({
           .map((span, index) => ({ span, index }))
           .filter(({ span }) => !visible || visible.has(span.span_id))
           .map(({ span, index }) => {
-            const gap = perTurn ? gapBefore(spans, index) : null;
+            const gap = perTurn ? gapBefore(timelines, index) : null;
             return (
               <SpanTreeNode
                 key={span.span_id}
