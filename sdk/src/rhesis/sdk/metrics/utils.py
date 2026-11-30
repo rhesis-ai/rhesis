@@ -34,18 +34,13 @@ def sdk_config_to_backend_config(config: Dict[str, Any]) -> Dict[str, Any]:
     else:
         config["reference_score"] = None
 
-    from rhesis.sdk.metrics.providers.native.configs import JudgeInput
-
     # The backend keeps the target, and a judge's reading, in the metric's config. Without a
-    # target it stores the metric's default on create and keeps the stored one on update.
+    # target it stores the metric's default on create and keeps the stored one on update. A
+    # judge always sends its reading, so switching back to the input and output sticks.
     target = config.pop("target", None)
     settings = {key: config.pop(key) for key in _judge_settings() if key in config}
-    # The default reading (input and output) is left out, so a judge that never set one
-    # sends no config.
     settings = {
-        key: getattr(value, "value", value)
-        for key, value in settings.items()
-        if value is not None and value != JudgeInput.INPUT_OUTPUT
+        key: getattr(value, "value", value) for key, value in settings.items() if value is not None
     }
     if target is not None:
         settings["target"] = target

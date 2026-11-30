@@ -270,3 +270,12 @@ class TestTheSetting:
         pulled = NumericJudge.pull(name="m")
         assert pulled.judge_input is JudgeInput.TRACE
         assert pulled.trace_text_max_chars == 5000
+
+    @patch("rhesis.sdk.metrics.providers.native.serialization.APIClient")
+    def test_switching_back_sends_the_reading(self, mock_client_class):
+        client = Mock()
+        mock_client_class.return_value = client
+        _numeric(name="m", id="metric-1").push()
+
+        sent = client.send_request.call_args[0][2]
+        assert sent["config"] == {"judge_input": "input_output"}
