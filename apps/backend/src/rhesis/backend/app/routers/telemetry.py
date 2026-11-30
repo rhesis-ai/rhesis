@@ -4,7 +4,7 @@ import json
 import logging
 from contextlib import contextmanager
 from datetime import datetime
-from typing import Any, Callable, Iterator, List, Optional, TypeVar
+from typing import Any, Callable, Dict, Iterator, List, Optional, TypeVar
 from uuid import UUID
 
 from fastapi import Depends, HTTPException, Query, Request, status
@@ -12,7 +12,7 @@ from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
-from rhesis.backend.app import schemas
+from rhesis.backend.app import models, schemas
 from rhesis.backend.app.auth.quota_gates import require_backstop
 from rhesis.backend.app.auth.user_utils import require_current_user_or_token
 from rhesis.backend.app.constants import (
@@ -95,6 +95,21 @@ def _parse_sdk_batch(body: bytes) -> OTELTraceBatch:
         return OTELTraceBatch.model_validate_json(body)
     except ValidationError as exc:
         raise RequestValidationError(exc.errors(include_url=False, include_context=False))
+
+
+def _first_root_outcome(first_root: Optional[models.Trace]) -> Dict[str, Any]:
+    """A trace's verdict and annotation fields, read from its first root. A trace with no
+    root span has none, so the response defaults stand."""
+    if first_root is None:
+        return {}
+    status_row = first_root.trace_metrics_status
+    return {
+        "trace_metrics_status": status_row.name if status_row else None,
+        "execution": first_root.execution,
+        "verdict": first_root.verdict,
+        "last_annotation": first_root.last_annotation,
+        "matches_annotation": first_root.matches_annotation,
+    }
 
 
 # SDK span export; metered by the tracing quota instead of the default limit.
@@ -366,11 +381,7 @@ def list_traces(
             # latest turn (and every span when root_spans_only is off), but its verdict
             # and human annotations live on the first root.
             first_root = row.first_root
-            trace_metrics_status_name = None
-            if first_root.trace_metrics_status:
-                trace_metrics_status_name = first_root.trace_metrics_status.name
-
-            has_annotations = bool(first_root.annotations)
+            has_annotations = bool(first_root and first_root.annotations)
 
             conversation_input = None
             if isinstance(trace.attributes, dict):
@@ -399,12 +410,8 @@ def list_traces(
                 endpoint_name=trace_endpoint_name,
                 **usage,
                 has_errors=has_errors,
-                trace_metrics_status=trace_metrics_status_name,
-                execution=first_root.execution,
-                verdict=first_root.verdict,
+                **_first_root_outcome(first_root),
                 has_annotations=has_annotations,
-                last_annotation=first_root.last_annotation,
-                matches_annotation=first_root.matches_annotation,
                 tags_count=row.tags_count,
                 comments_count=row.comments_count,
             )
@@ -878,8 +885,9 @@ def _trace_detail(
         from rhesis.backend.app.schemas.test_run import TestRun
 
         # The trace's verdict and annotations sit on its first root. spans[0] can be a child
-        # that started in the same instant.
-        first_span = first_root_of(spans)
+        # that started in the same instant; any span gives the trace's project and test.
+        first_root = first_root_of(spans)
+        first_span = first_root or spans[0]
 
         # Project (always present)
         project_obj = None
@@ -925,11 +933,6 @@ def _trace_detail(
 
         logger.info(f"Retrieved trace {trace_id} with {len(spans)} span(s)")
 
-        # Get trace metrics status if available
-        trace_metrics_status_name = None
-        if hasattr(first_span, "trace_metrics_status") and first_span.trace_metrics_status:
-            trace_metrics_status_name = first_span.trace_metrics_status.name
-
         return TraceDetailResponse(
             trace_id=first_span.trace_id,
             project_id=str(first_span.project_id),
@@ -947,12 +950,8 @@ def _trace_detail(
             root_spans=root_spans,
             span_verdicts=stored.span_verdicts,
             trace_results=stored.trace_results,
-            trace_metrics_status=trace_metrics_status_name,
-            execution=first_span.execution,
-            verdict=first_span.verdict,
-            last_annotation=first_span.last_annotation,
-            matches_annotation=first_span.matches_annotation,
-            annotation_summary=first_span.annotation_summary,
+            **_first_root_outcome(first_root),
+            annotation_summary=first_root.annotation_summary if first_root else None,
             project=project_obj,
             endpoint=endpoint_obj,
             test_run=test_run_obj,

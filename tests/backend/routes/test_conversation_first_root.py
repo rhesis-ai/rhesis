@@ -1,4 +1,4 @@
-"""A conversation's results live on its first root span only (TBE 6b).
+"""A conversation's results live on its first root span only.
 
 The conversation evaluation used to copy its results and verdict onto every span of the
 trace, because the traces list filtered on each span's own status. Now they are written to
@@ -171,3 +171,53 @@ class TestConversationVerdictOnTheFirstRoot:
         assert not any(node["metric_results"] for node in _nodes(body["root_spans"]))
         # The verdict comes from the first root, not whichever span sorts first.
         assert (body["trace_metrics_status"], body["verdict"]) == ("Fail", "fail")
+
+
+class TestARootlessTrace:
+    def test_the_list_and_the_trace_view_agree_it_has_no_verdict(
+        self,
+        authenticated_client: TestClient,
+        test_db,
+        test_organization,
+        test_type_lookup,
+        db_user,
+        authenticated_user,
+        db_project,
+    ):
+        """A trace whose root never arrived has no first root, so neither view takes a
+        verdict from one of its spans."""
+        _, fail_status = _ensure_pass_fail_statuses(
+            test_db, test_organization, test_type_lookup, db_user
+        )
+        project_id = str(db_project.id)
+        with _project_scope(test_db, test_organization.id, authenticated_user.id, db_project.id):
+            hex_id = uuid.uuid4().hex
+            orphan = _span(
+                db_project.id, test_organization.id, trace_id=hex_id, parent_span_id="a" * 16
+            )
+            orphan.trace_metrics_status_id = fail_status.id
+            orphan.execution = "ok"
+            orphan.verdict = "fail"
+            test_db.add(orphan)
+            test_db.commit()
+
+            listed = [
+                r
+                for r in _list(authenticated_client, project_id, root_spans_only="false")
+                if r["trace_id"] == hex_id
+            ]
+            failed = _list(
+                authenticated_client,
+                project_id,
+                trace_metrics_status="Fail",
+                root_spans_only="false",
+            )
+            response = authenticated_client.get(
+                f"/telemetry/traces/{hex_id}", params={"project_id": project_id}
+            )
+            assert response.status_code == status.HTTP_200_OK, response.text
+            body = response.json()
+
+        assert [(r["trace_metrics_status"], r["verdict"]) for r in listed] == [(None, None)]
+        assert hex_id not in {r["trace_id"] for r in failed}
+        assert (body["trace_metrics_status"], body["verdict"]) == (None, None)

@@ -263,8 +263,8 @@ class TraceRow(NamedTuple):
     llm_tokens: int
     # The trace's first root span, which carries its verdict and annotations. The
     # listed row is the latest turn's root (or, listing every span, any span), so the
-    # two can differ.
-    first_root: models.Trace
+    # two can differ. None for a trace with no root span, which has no verdict.
+    first_root: Optional[models.Trace]
 
 
 def _first_root_per_trace(db: Session, root_filters: list):
@@ -284,11 +284,10 @@ def _first_root_per_trace(db: Session, root_filters: list):
 
 def first_root_of(spans: List[models.Trace]) -> Optional[models.Trace]:
     """The first root among a trace's loaded *spans*, picked as the queries here pick it
-    (start_time, then id); the earliest span when none is a root."""
+    (start_time, then id). None when none is a root: like the list, a trace with no root
+    span has no verdict or annotations."""
     roots = [span for span in spans if span.parent_span_id is None]
-    if not roots:
-        return min(spans, key=lambda span: (span.start_time, span.id), default=None)
-    return min(roots, key=lambda span: (span.start_time, span.id))
+    return min(roots, key=lambda span: (span.start_time, span.id), default=None)
 
 
 def get_first_root_id(db: Session, trace_id: str) -> Optional[UUID]:
@@ -760,7 +759,7 @@ def get_trace_by_id(
         ]
         builder = builder.with_related(*options)
 
-    return builder.with_sorting(sort_by="start_time").all()
+    return builder.with_sorting(sort_by="start_time", secondary_sort_by="id").all()
 
 
 def get_trace_id_for_conversation(
@@ -1235,7 +1234,7 @@ def query_traces(
             tags_count=r[3],
             comments_count=r[4],
             llm_tokens=int(r[5] or 0),
-            first_root=first_root_by_trace.get(r[0].trace_id, r[0]),
+            first_root=first_root_by_trace.get(r[0].trace_id),
         )
         for r in results
     ]

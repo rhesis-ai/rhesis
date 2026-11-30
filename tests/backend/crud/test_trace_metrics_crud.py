@@ -1,22 +1,23 @@
 """Writing turn and conversation metrics onto stored spans."""
 
+import json
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 import pytest
 from rhesis.telemetry.schemas import SpanKind, StatusCode
-from sqlalchemy import event
+from sqlalchemy import event, text
 
 from rhesis.backend.app import models
 from rhesis.backend.app.constants import EntityType
 from rhesis.backend.app.crud.telemetry import (
+    get_trace_by_id,
     update_trace_conversation_metrics,
     update_trace_turn_metrics,
 )
 from rhesis.backend.app.schemas.telemetry import OTELSpanCreate
 from rhesis.backend.app.services.telemetry.span_storage import store_spans
 from rhesis.backend.app.utils.crud_utils import get_or_create_status
-from tests.backend.fixtures.rls import scope_to_project
 
 
 def _store_trace(db, organization_id, project_id, span_count=1):
@@ -200,26 +201,88 @@ class TestUpdateTraceConversationMetrics:
         assert by_id[rows[0].id].trace_metrics_processed_at == processed_at
         assert by_id[rows[1].id].trace_metrics is None
 
-    def test_leaves_the_same_trace_id_in_another_project_alone(
-        self, test_db, test_organization, db_project, authenticated_user_id
-    ):
-        org = str(test_organization.id)
-        trace_id, rows = _store_trace(test_db, org, str(db_project.id))
-        other_project = models.Project(
-            name=f"Other {uuid4().hex[:8]}", organization_id=org, user_id=authenticated_user_id
-        )
-        test_db.add(other_project)
-        test_db.flush()
-        scope_to_project(test_db, other_project.id)
-        other = _second_root(test_db, org, str(other_project.id), trace_id, -1000)
-        test_db.query(models.Trace).filter(models.Trace.id == other.id).update(
-            {models.Trace.trace_metrics: {"conversation_metrics": {"theirs": 1}}}
-        )
-        scope_to_project(test_db, db_project.id)
 
-        update_trace_conversation_metrics(test_db, rows[0], {"c": 2})
+def _insert_org(db):
+    org = uuid4()
+    db.execute(
+        text("INSERT INTO organization (id, name) VALUES (:o, :n)"), {"o": org, "n": f"o-{org}"}
+    )
+    return org
 
-        scope_to_project(test_db, other_project.id)
-        test_db.expire_all()
-        kept = test_db.query(models.Trace).filter(models.Trace.id == other.id).one()
-        assert kept.trace_metrics == {"conversation_metrics": {"theirs": 1}}
+
+def _insert_project(db, org):
+    project = uuid4()
+    db.execute(
+        text("INSERT INTO project (id, name, organization_id) VALUES (:p, :n, :o)"),
+        {"p": project, "n": f"p-{project}", "o": org},
+    )
+    return project
+
+
+def _insert_span(db, org, project, trace_id, parent=None, trace_metrics=None):
+    span = uuid4()
+    db.execute(
+        text(
+            """
+            INSERT INTO trace (id, trace_id, span_id, parent_span_id, project_id,
+                organization_id, environment, span_name, span_kind, start_time, end_time,
+                duration_ms, status_code, attributes, events, links, resource, trace_metrics)
+            VALUES (:id, :t, :s, :parent, :p, :o, 'production', 'function.x', 'INTERNAL',
+                now(), now(), 1.0, 'OK', '{}', '[]', '[]', '{}', CAST(:m AS jsonb))
+            """
+        ),
+        {
+            "id": span,
+            "t": trace_id,
+            "s": uuid4().hex[:16],
+            "parent": parent,
+            "p": project,
+            "o": org,
+            "m": json.dumps(trace_metrics) if trace_metrics is not None else None,
+        },
+    )
+    return span
+
+
+@pytest.mark.integration
+def test_dropping_copies_stays_in_the_first_roots_project_and_org(admin_test_db):
+    """The same trace id in another project and another org, each with a copy. As a role
+    that bypasses RLS, only the code's own filters keep their copies."""
+    db = admin_test_db
+    org, other_org = _insert_org(db), _insert_org(db)
+    project, other_project = _insert_project(db, org), _insert_project(db, org)
+    trace_id = uuid4().hex
+    copy = {"conversation_metrics": {"theirs": 1}}
+    first_root = _insert_span(db, org, project, trace_id)
+    mine = _insert_span(db, org, project, trace_id, parent="a" * 16, trace_metrics=copy)
+    other_project_span = _insert_span(db, org, other_project, trace_id, trace_metrics=copy)
+    other_org_span = _insert_span(db, other_org, project, trace_id, trace_metrics=copy)
+
+    update_trace_conversation_metrics(db, db.get(models.Trace, first_root), {"c": 2})
+
+    db.expire_all()
+    metrics = {
+        row.id: row.trace_metrics
+        for row in db.query(models.Trace).filter(models.Trace.trace_id == trace_id)
+    }
+    assert metrics == {
+        first_root: {"conversation_metrics": {"c": 2}},
+        mine: None,
+        other_project_span: copy,
+        other_org_span: copy,
+    }
+
+
+@pytest.mark.integration
+def test_a_trace_sorts_spans_that_start_together_by_id(admin_test_db):
+    """now() is fixed for the transaction, so every span starts in the same instant and only
+    the id orders them, as the first root is picked."""
+    db = admin_test_db
+    org = _insert_org(db)
+    project = _insert_project(db, org)
+    trace_id = uuid4().hex
+    ids = [_insert_span(db, org, project, trace_id) for _ in range(4)]
+
+    spans = get_trace_by_id(db, trace_id, str(project), str(org))
+
+    assert [span.id for span in spans] == sorted(ids)
