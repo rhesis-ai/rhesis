@@ -190,6 +190,8 @@ export const SECTION_SPACING = {
   betweenFields: '50px',
   inSequence: '40px',
   afterSubheadline: '30px',
+  /** Between side-by-side fields; the same in view and edit mode, so nothing jumps. */
+  betweenColumns: '30px',
 } as const;
 
 /** MUI spacing units for page-level section stacking. */

@@ -19,7 +19,7 @@ import { asVersionInfo, versionInfoSourceLabel } from '@/utils/version-info';
 import { runTestsTagged } from '@/utils/test-run-utils';
 import { useMetricTargets } from '@/hooks/useLookups';
 import { formatMetricTarget } from '@/utils/metric-targets';
-import { rem } from '@/styles/theme-constants';
+import { rem, SECTION_SPACING } from '@/styles/theme-constants';
 
 interface TestRunConfigurationTabProps {
   testRun: TestRunDetail;
@@ -37,7 +37,7 @@ const combinedCardSx = {
   border: (theme: Theme) => `1px solid ${theme.palette.greyscale.border}`,
   display: 'flex',
   flexDirection: 'column',
-  gap: '50px',
+  gap: SECTION_SPACING.betweenFields,
 } as const;
 
 const sectionSx = {
@@ -57,7 +57,7 @@ const captionSx = {
 const fieldsSx = {
   display: 'flex',
   flexDirection: 'column',
-  gap: '30px',
+  gap: SECTION_SPACING.betweenFields,
   width: '100%',
 } as const;
 
@@ -109,7 +109,11 @@ export default function TestRunConfigurationTab({
       <Box sx={sectionSx}>
         <FormSectionDivider headline="Execution Target" />
         <Box sx={fieldsSx}>
-          <Grid container spacing="30px">
+          <Grid
+            container
+            rowSpacing={SECTION_SPACING.betweenFields}
+            columnSpacing={SECTION_SPACING.betweenColumns}
+          >
             <Grid size={{ xs: 12, sm: 6 }}>
               {config?.test_set?.id ? (
                 <ViewField label="Test Set">
@@ -215,7 +219,11 @@ export default function TestRunConfigurationTab({
       <Box sx={sectionSx}>
         <FormSectionDivider headline="Configuration Options" />
         <Box sx={fieldsSx}>
-          <Grid container spacing="30px">
+          <Grid
+            container
+            rowSpacing={SECTION_SPACING.betweenFields}
+            columnSpacing={SECTION_SPACING.betweenColumns}
+          >
             <Grid size={{ xs: 12, sm: 6 }}>
               <ViewField label="Execution Mode" value={executionMode} />
             </Grid>
