@@ -5,6 +5,7 @@ The trace equivalent of the test_result writer: its verdict lives in
 ``conversation_metrics``, with turn verdicts kept in a ``turn_overrides`` map.
 """
 
+import logging
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional, Tuple
 
@@ -27,24 +28,29 @@ from rhesis.backend.app.services.annotation_override.common import (
     parse_turn_number,
 )
 from rhesis.backend.app.services.metric_results import mirror_override, owning_session
+from rhesis.backend.app.services.test_result_status import test_result_status_id
+
+logger = logging.getLogger(__name__)
+
+
+def _status_id(db: Session, organization_id: Any, name: str) -> Optional[str]:
+    """The org's TestResult status *name*, created if missing, without committing: callers
+    hold the span's row lock. Cached, so a settled verdict costs no query here."""
+    try:
+        return test_result_status_id(db, str(organization_id), name)
+    except ValueError:
+        logger.warning(f"No status {name!r} for organization {organization_id}; left unset")
+        return None
 
 
 def _apply_outcome(
     db_trace: models.Trace, execution: Execution, verdict: Optional[Verdict]
 ) -> None:
-    from rhesis.backend.app.utils.crud_utils import get_or_create_status
-
     db = Session.object_session(db_trace)
     if db is None:
         return
     status_name = outcome_to_test_result_status_name(outcome_of(execution, verdict))
-    status = get_or_create_status(
-        db,
-        status_name,
-        "TestResult",
-        organization_id=str(db_trace.organization_id),
-    )
-    db_trace.trace_metrics_status_id = status.id
+    db_trace.trace_metrics_status_id = _status_id(db, db_trace.organization_id, status_name)
     db_trace.execution = execution.value
     db_trace.verdict = verdict.value if verdict else None
 

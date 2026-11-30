@@ -4,9 +4,6 @@ The verdict comes from what the span stores, whichever evaluation wrote last, an
 reviewer's metric overrides and whole-trace verdict stay through a re-evaluation.
 """
 
-import uuid
-from datetime import datetime, timedelta, timezone
-
 import pytest
 from fastapi.testclient import TestClient
 
@@ -18,12 +15,7 @@ from rhesis.backend.app.services.telemetry.evaluation_results import (
     record_turn_results,
 )
 from tests.backend.fixtures.rls import scope_to_project
-from tests.backend.routes.test_annotations import (
-    _create_annotation,
-    _ensure_pass_fail_statuses,
-    _project_scope,
-)
-from tests.backend.routes.test_annotations_by_trace_id import _span
+from tests.backend.routes.test_annotations import _create_annotation
 
 GOAL = "Goal"
 
@@ -45,27 +37,6 @@ def _judge_turn(db, span, results):
 def _judge_conversation(db, span, results):
     scope_to_project(db, span.project_id)
     record_conversation_results(db, span, results, [])
-
-
-@pytest.fixture
-def first_root(test_db, test_organization, authenticated_user, db_project):
-    """A two-turn conversation's first root, with the session scoped to its project."""
-    with _project_scope(test_db, test_organization.id, authenticated_user.id, db_project.id):
-        scope_to_project(test_db, db_project.id)
-        trace_id = uuid.uuid4().hex
-        start = datetime.now(timezone.utc)
-        first = _span(db_project.id, test_organization.id, trace_id=trace_id, start=start)
-        later = _span(
-            db_project.id, test_organization.id, trace_id=trace_id, start=start + timedelta(1)
-        )
-        test_db.add_all([first, later])
-        test_db.commit()
-        yield first
-
-
-@pytest.fixture
-def statuses(test_db, test_organization, test_type_lookup, db_user):
-    return _ensure_pass_fail_statuses(test_db, test_organization, test_type_lookup, db_user)
 
 
 def _stored(test_db, span):
