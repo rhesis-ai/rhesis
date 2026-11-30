@@ -11,7 +11,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from rhesis.sdk.errors import RebuiltFromInitArgs
+from rhesis.errors import RebuiltFromInitArgs
 from rhesis.sdk.models.base import ModelCallRefused, ModelCallThrottled
 
 logger = logging.getLogger(__name__)

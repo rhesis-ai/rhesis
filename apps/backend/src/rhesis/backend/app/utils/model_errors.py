@@ -5,8 +5,7 @@ import ssl
 from typing import Optional
 
 from pydantic import ValidationError
-
-from rhesis.sdk.errors import RebuiltFromInitArgs
+from rhesis.errors import RebuiltFromInitArgs
 
 #: The one error code every model check returns when a model cannot be built.
 #: Lowercase like the other codes on the wire (``quota_exceeded``, ``password_not_set``).

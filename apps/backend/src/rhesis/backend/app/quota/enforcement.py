@@ -40,7 +40,7 @@ from rhesis.backend.app.services.usage import (
     release_usage,
     reserve_usage,
 )
-from rhesis.sdk.errors import RebuiltFromInitArgs
+from rhesis.errors import RebuiltFromInitArgs
 
 logger = logging.getLogger(__name__)
 

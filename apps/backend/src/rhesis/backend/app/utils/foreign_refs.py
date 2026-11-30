@@ -10,11 +10,11 @@ import uuid
 from functools import lru_cache
 from typing import Any, Mapping, Optional
 
+from rhesis.errors import RebuiltFromInitArgs
 from sqlalchemy import inspect, select
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.utils.uuid_utils import safe_uuid_convert
-from rhesis.sdk.errors import RebuiltFromInitArgs
 
 logger = logging.getLogger(__name__)
 

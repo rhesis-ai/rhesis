@@ -3,13 +3,13 @@
 import pickle
 
 import pytest
+from rhesis.errors import RebuiltFromInitArgs
 
 from rhesis.sdk.agents.mcp.exceptions import (
     MCPApplicationError,
     MCPConfigurationError,
     MCPError,
 )
-from rhesis.sdk.errors import RebuiltFromInitArgs
 from rhesis.sdk.models.providers.native import PlatformRefusedCall, PlatformThrottledCall
 
 

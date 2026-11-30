@@ -11,9 +11,9 @@ import logging
 from typing import Callable, ClassVar, Dict, Optional
 
 from fastapi import HTTPException
+from rhesis.errors import RebuiltFromInitArgs
 
 from rhesis.backend.app.error_handlers import reraise_model_refusal
-from rhesis.sdk.errors import RebuiltFromInitArgs
 
 logger = logging.getLogger(__name__)
 

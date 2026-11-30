@@ -15,7 +15,7 @@ from rhesis.backend.app.config.settings import get_job_limit_settings
 from rhesis.backend.app.crud.job import count_active_jobs
 from rhesis.backend.app.database import advisory_xact_lock, sum_over_org_projects
 from rhesis.backend.app.services.job_deadlines import QUEUED_JOB_WINDOW, running_job_window
-from rhesis.sdk.errors import RebuiltFromInitArgs
+from rhesis.errors import RebuiltFromInitArgs
 
 logger = logging.getLogger(__name__)
 

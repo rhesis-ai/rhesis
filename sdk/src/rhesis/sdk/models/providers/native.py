@@ -8,10 +8,10 @@ from typing import Any, Dict, List, Optional, Type, Union
 import aiohttp
 from pydantic import BaseModel
 
+from rhesis.errors import RebuiltFromInitArgs
 from rhesis.sdk.async_utils import run_sync
 from rhesis.sdk.clients import APIClient
 from rhesis.sdk.config import DEFAULT_LLM_TIMEOUT
-from rhesis.sdk.errors import RebuiltFromInitArgs
 from rhesis.sdk.models.base import BaseEmbedder, BaseLLM, ModelCallRefused, ModelCallThrottled
 from rhesis.sdk.models.defaults import (
     DEFAULT_EMBEDDING_MODELS,

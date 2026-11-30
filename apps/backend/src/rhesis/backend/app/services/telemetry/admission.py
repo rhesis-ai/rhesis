@@ -21,9 +21,10 @@ from dataclasses import dataclass
 from typing import AsyncIterator, Optional
 from urllib.parse import urlparse, urlunparse
 
+from rhesis.errors import RebuiltFromInitArgs
+
 from rhesis.backend.app.config.settings import TraceIngestSettings, get_redis_settings
 from rhesis.backend.app.services.redis_constants import RedisDatabase
-from rhesis.sdk.errors import RebuiltFromInitArgs
 
 logger = logging.getLogger(__name__)
 

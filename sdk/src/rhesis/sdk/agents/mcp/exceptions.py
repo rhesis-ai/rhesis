@@ -2,7 +2,7 @@
 
 from typing import Literal, Optional
 
-from rhesis.sdk.errors import RebuiltFromInitArgs
+from rhesis.errors import RebuiltFromInitArgs
 
 
 class MCPError(RebuiltFromInitArgs, Exception):
