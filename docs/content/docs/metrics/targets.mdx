@@ -31,13 +31,13 @@ Otherwise a metric can take the targets that fit what it reads. A judge reads in
 
 The per-span presets take two refinements. `name` keeps only spans with this tool, agent or model name, such as `"issue_refund"`. `within` keeps only spans inside the agent with this name, at any depth.
 
-The per-span presets and `turn` also take `where`, the [conditions](#conditions) the span must meet. A short form maps attribute keys to values, and a list of values means any of them. For example, only the turns of email conversations, from a REST endpoint whose response mapping maps `metadata.channel`:
+The per-span presets and `turn` also take `where`, a list of the [conditions](#conditions) the span must meet. For example, only the turns of email conversations, from a REST endpoint whose response mapping maps `metadata.channel`:
 
 <CodeBlock filename="where.json" language="json">
-{`{"target": {"on": "turn", "where": {"rhesis.reported.metadata.channel": "email"}}}`}
+{`{"target": {"on": "turn", "where": [{"field": "rhesis.reported.metadata.channel", "op": "==", "value": "email"}]}}`}
 </CodeBlock>
 
-The short form is stored as conditions with `==` (or `in` for a list), so the API always returns the list form. When `where` leaves nothing to judge, the metric is not applicable, and the reason names the conditions.
+When `where` leaves nothing to judge, the metric is not applicable, and the reason names the conditions.
 
 ## Span targets
 
@@ -284,7 +284,7 @@ Under the builder, a summary box shows the target in the API's words. Beside it,
 
 When a save returns `warnings`, such as a key no recent span carries, a notification shows them, and the Target card keeps them in an alert until you close it. The new metric form shows them in the notification after the metric is created.
 
-On the metrics page, each card says what its metric judges under its name, such as "on each tool call named `issue_refund`", from `target_summary_short`. When the short form counts conditions instead of listing them, the tooltip holds the full summary. The target is a link to the Traces page's spans view, with the target itself as the filter, so the list shows exactly the spans the metric judges: each matching span, each turn's root span, or each trace's first root span for the run and the conversation. The link is `/traces?view=spans&target=…&from_metric=…`, and links saved before span targets still open. A chip above the list reads "Target:" with the target's summary and "from" the metric's name. Removing it clears the target filter and keeps the filters you added.
+On the metrics page, each card says what its metric judges under its name, such as "on each tool call named `issue_refund`", from `target_summary_short`. When the short form counts conditions instead of listing them, the tooltip holds the full summary. The target is a link to the Traces page's spans view, with the target itself as the filter, so the list shows exactly the spans the metric judges: each matching span, each turn's root span, or each trace's first root span for the run and the conversation. The link is `/traces?view=spans&target=…&from_metric=…`. A chip above the list reads "Target:" with the target's summary and "from" the metric's name. Removing it clears the target filter and keeps the filters you added.
 
 In the SDK, a judge takes `target` in its constructor, and `push()` and `pull()` carry it in the metric's `config`:
 

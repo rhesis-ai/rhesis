@@ -13,8 +13,16 @@ This is the main changelog for the entire Rhesis repository. For detailed compon
 
 ## [Unreleased]
 
+### Added
+
+- Span targets. A metric can judge each span that meets conditions on its kind, name, duration, status or any attribute (`{"on": "span", "where": [...]}`), and say what it reads as input and output. The metric form builds them with suggestions from the project's attribute keys and a preview on recent traces. The API adds `GET /telemetry/attributes`, `POST /metrics/targets/preview` and a `target` filter on `GET /telemetry/spans`, the MCP server adds `list_trace_attributes`, `preview_target` and `list_spans`, and the SDK adds `Target.spans`, `Condition`, `expand`, `describe`, `select`, `target.preview()` and `Project.trace_attributes()`. A metric card's Traces link now filters by the target itself. A database migration fills two new span columns for existing traces on its own. See Metrics → Metric Targets → Span targets.
+
 ### Changed
 
+- **Breaking:** a `matches` pattern, in a rule or a target condition, must mean the same in Python and Postgres and can't take exponential time. A pattern using `\d`, `\w`, `\s`, `\b`, `\A`, `\Z`, named groups, lookbehind, inline flags such as `(?i)`, possessive quantifiers or a nested repeat such as `(a+)+` is refused, with the portable form where there is one. An existing rule with such a pattern still runs, and is refused on its next save until the pattern is rewritten.
+- **Breaking:** `GET /metrics/targets` returns `{"targets": [...], "operators": [...], "special_fields": [...], "readers": [...], "event_prefix": ...}` instead of a list of targets.
+- Upgrade rhesis-sdk together with the platform: older SDKs can't read targets that use `where`, `read` or `on: span`.
+- Spans stored by a pod still on the previous release during the upgrade may miss `within` and root filters until they are ingested again.
 - The SDK connector (`@endpoint`, `@metric`) registers in the project of its API key, and you no longer set a project id for it. An organization-level API key can't run a connector any more; create a key with a project selected.
 - Architect sessions saved before metric targets are updated by a migration. Each planned metric scoped to Multi-Turn alone now judges the conversation, every other one judges each turn, and the old scope is removed from the saved plan.
 
@@ -98,7 +106,6 @@ This release includes the following component versions:
 - A failed SSO sign-in now shows a page that explains what went wrong, with a reference the administrator can find in the backend log.
 - Scheduled test runs. Run a test set against an endpoint once at a set time or on a repeating schedule, from the run drawer or the new Schedules tab on Test Runs. Schedules have a week calendar, a page of their own, notifications, and MCP tools. Self-hosted deployments need no change: the existing `beat` service starts the runs. `SCHEDULE_MIN_INTERVAL_MINUTES` and `SCHEDULE_DISPATCH_ENABLED` are optional.
 - OTLP/HTTP trace ingest (Enterprise): `POST /telemetry/v1/traces` accepts traces from any OpenTelemetry exporter (Collector, Grafana Alloy, an SDK's `OTLPSpanExporter`) in protobuf or JSON, gzip or not, and translates the OpenTelemetry GenAI semantic conventions (v0.1.0) into the Rhesis trace model. Turns sharing `gen_ai.conversation.id` become one conversation. See Tracing → OTLP (GenAI Conventions).
-- Span targets. A metric can judge each span that meets conditions on its kind, name, duration, status or any attribute (`{"on": "span", "where": [...]}`), and say what it reads as input and output. The metric form builds them with suggestions from the project's attribute keys and a preview on recent traces. The API adds `GET /telemetry/attributes`, `POST /metrics/targets/preview` and a `target` filter on `GET /telemetry/spans`, the MCP server adds `list_trace_attributes`, `preview_target` and `list_spans`, and the SDK adds `Target.spans`, `Condition`, `expand`, `describe`, `select`, `target.preview()` and `Project.trace_attributes()`. A metric card's Traces link now filters by the target itself. A database migration fills two new span columns for existing traces on its own. See Metrics → Metric Targets → Span targets.
 - The trace list shows each trace's agent and filters by agent name; `GET /telemetry/agents` lists the agents in a project, and the spans list and its facets filter by agent too.
 
 ### Changed
@@ -127,8 +134,6 @@ This release includes the following component versions:
 - Test set generation (OWASP included), metric tuning runs and Garak syncs now stop themselves at a time limit, as test runs and explorations already did: 2 hours for generation (`GENERATION_TIME_LIMIT`), 1 hour for tuning (`METRIC_TUNING_TIME_LIMIT`) and 30 minutes for a Garak sync (`GARAK_SYNC_TIME_LIMIT`). Embedding graphs, file text extraction and Garak imports get Celery time limits, which a worker on the prefork pool enforces. A job stopped at its limit is not retried.
 - A job that never reports an end, because its worker stopped or was killed, is now marked failed 30 minutes after its time limit, and a job still queued after 24 hours is marked failed. Marking it failed gives back the quota it reserved and fails its test run if the run was still queued or in progress. The `beat` service runs the check every 15 minutes.
 - SDK integrations for Microsoft Agent Framework and Pydantic AI: `create_agent` spans are now `ai.agent.create` with `ai.operation.type` `agent.create` (were `ai.agent.invoke`), and `ai.llm.tokens.input` from GenAI-convention spans no longer includes cache reads and writes, which are reported in `ai.llm.tokens.cache_read` and `ai.llm.tokens.cache_write`.
-- **Breaking:** a `matches` pattern, in a rule or a target condition, must mean the same in Python and Postgres and can't take exponential time. A pattern using `\d`, `\w`, `\s`, `\b`, `\A`, `\Z`, named groups, lookbehind, inline flags such as `(?i)`, possessive quantifiers or a nested repeat such as `(a+)+` is refused, with the portable form where there is one. An existing rule with such a pattern still runs, and is refused on its next save until the pattern is rewritten.
-- **Breaking:** `GET /metrics/targets` returns `{"targets": [...], "operators": [...], "special_fields": [...], "readers": [...], "event_prefix": ...}` instead of a list of targets.
 
 ### Fixed
 

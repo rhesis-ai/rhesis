@@ -23,7 +23,7 @@ See [Glossary](https://docs.rhesis.ai/glossary.md) (`glossary/metric-target.md`)
 
 The per-span targets (`tool_call`, `retrieval`, `model_call`, `agent`, `guardrail`) also take `name` (only spans with that tool, agent or model name), `within` (only spans inside that agent), and `aggregate`: `"all"` (default, every span passes), `"any"`, or `"share"` with `min_share` (0 to 1).
 
-The per-span targets and `turn` also take `where`, the conditions the span must meet. The short form maps attribute keys to values, such as `{"rhesis.reported.metadata.channel": "email"}`, and a list of values means any of them. It is stored as a list of conditions (see [Span targets](#span-targets)). Use it to judge only a slice, for example only email conversations.
+The per-span targets and `turn` also take `where`, a list of the conditions the span must meet, such as `[{"field": "rhesis.reported.metadata.channel", "op": "==", "value": "email"}]` (see [Span targets](#span-targets)). Use it to judge only a slice, for example only email conversations.
 
 Each thing a target picks is judged as its own trace: the span and everything under it. A code metric that reads `trace` can take every target, and on `agent` it sees only that agent's calls.
 
