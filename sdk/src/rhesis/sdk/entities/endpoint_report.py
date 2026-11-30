@@ -1,14 +1,13 @@
 """What an endpoint can report, from its settings, and what its recent traces hold.
 
 Mirrors the backend's ``app/constants.py`` enums and ``app/schemas/endpoint_report.py``.
-The models ignore fields they don't know, so a newer backend doesn't break them.
 """
 
 from datetime import datetime
 from enum import StrEnum
 from typing import List, Optional
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel
 
 
 class EndpointTraceTier(StrEnum):
@@ -47,27 +46,22 @@ class MappedField(StrEnum):
     CONVERSATION_ID = "conversation_id"
 
 
-class _Read(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-
-
-class EndpointCapabilities(_Read):
+class EndpointCapabilities(BaseModel):
     """Worked out from the endpoint's settings alone."""
 
     tracing: bool = True
     trace_context: bool = True
     connection_type: Optional[str] = None
-    mapped: List[str] = []
-    """``MappedField`` values; kept as text so a field a newer backend adds still reads."""
+    mapped: List[MappedField] = []
     multi_turn: bool = False
 
 
-class NameCount(_Read):
+class NameCount(BaseModel):
     name: str
     count: int
 
 
-class KindReport(_Read):
+class KindReport(BaseModel):
     """The spans of one kind in the endpoint's recent traces."""
 
     kind: str
@@ -81,32 +75,31 @@ class KindReport(_Read):
     names: List[NameCount] = []
 
 
-class ReportFields(_Read):
+class ReportFields(BaseModel):
     duration: bool = False
     status: bool = False
     tokens: bool = False
     cost: bool = False
 
 
-class TargetReport(_Read):
+class TargetReport(BaseModel):
     """Whether the endpoint can give one preset target something to judge."""
 
     on: str
-    availability: str
-    """A ``TargetAvailability`` value."""
+    availability: TargetAvailability
     traces: int = 0
     hint: Optional[str] = None
     """How to get spans of this kind, when they aren't seen."""
 
 
-class EndpointReport(_Read):
+class EndpointReport(BaseModel):
     """What an endpoint's newest traces hold."""
 
     endpoint_id: str
     since: datetime
     traces: int = 0
     partial: bool = False
-    tier: str = EndpointTraceTier.NONE.value
+    tier: EndpointTraceTier = EndpointTraceTier.NONE
     kinds: List[KindReport] = []
     fields: ReportFields = ReportFields()
     reported_keys: List[str] = []

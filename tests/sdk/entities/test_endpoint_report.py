@@ -30,7 +30,6 @@ REPORT = {
             "reported_share": 0.0,
             "timed_share": 1.0,
             "names": [{"name": "lookup_order", "count": 30}],
-            "added_later": True,
         }
     ],
     "fields": {"duration": True, "status": True, "tokens": True, "cost": True},
@@ -44,7 +43,6 @@ REPORT = {
             "hint": "Map context in the response mapping, or turn on trace context.",
         },
     ],
-    "summary": "a field a newer backend sends",
 }
 
 
@@ -55,7 +53,7 @@ def _response(payload):
 
 
 class TestReport:
-    def test_parses_and_ignores_unknown_fields(self):
+    def test_parses(self):
         report = EndpointReport.model_validate(REPORT)
 
         assert report.tier == EndpointTraceTier.TRACED
