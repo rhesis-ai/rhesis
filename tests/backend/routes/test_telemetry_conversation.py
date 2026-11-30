@@ -269,6 +269,16 @@ class TestConversationTraceOfEndpoint:
 
         return find
 
+    def test_any_form_of_the_endpoint_id_finds_the_trace(self, turn, lookup):
+        # Writers store str(UUID): lowercase and hyphenated.
+        endpoint_a = uuid.uuid4()
+        conversation_id = f"form-{uuid.uuid4().hex[:8]}"
+        trace = turn(conversation_id, endpoint_a)["trace_id"]
+
+        assert lookup(conversation_id, endpoint_a) == trace
+        assert lookup(conversation_id, str(endpoint_a).upper()) == trace
+        assert lookup(conversation_id, endpoint_a.hex) == trace
+
     def test_two_endpoints_same_conversation_id_two_traces(self, turn, lookup):
         endpoint_a, endpoint_b = uuid.uuid4(), uuid.uuid4()
         conversation_id = f"shared-{uuid.uuid4().hex[:8]}"

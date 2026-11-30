@@ -784,7 +784,8 @@ def _trace_of_endpoint(conversation_spans: Any, project_id: str, endpoint_id: An
                 root.trace_id == candidates.c.trace_id,
                 root.project_id == project_id,
                 root.parent_span_id.is_(None),
-                root.attributes.contains({ENDPOINT_ID_SPAN_ATTRIBUTE: str(endpoint_id)}),
+                # Writers store str(UUID); a caller's str id may be written another way.
+                root.attributes.contains({ENDPOINT_ID_SPAN_ATTRIBUTE: str(UUID(str(endpoint_id)))}),
             ),
         )
         .order_by(candidates.c.first_at)
