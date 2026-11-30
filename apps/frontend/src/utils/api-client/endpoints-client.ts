@@ -20,7 +20,7 @@ const DEFAULT_PAGINATION: PaginationParams = {
   sort_order: 'desc',
 };
 
-export type EndpointCreate = Omit<Endpoint, 'id'> & {
+export type EndpointCreate = Omit<Endpoint, 'id' | 'capabilities'> & {
   auth_token?: string;
   client_secret?: string;
 };

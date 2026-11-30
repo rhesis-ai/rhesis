@@ -46,6 +46,13 @@ const initialEndpoint: Endpoint = {
   id: 'b6e8f1a2-3c4d-4e5f-8a9b-0c1d2e3f4a5b',
   name: 'Test Endpoint',
   connection_type: 'REST',
+  capabilities: {
+    tracing: true,
+    trace_context: true,
+    connection_type: 'REST',
+    mapped: [],
+    multi_turn: false,
+  },
   environment: 'development',
   config_source: 'manual',
   response_format: 'json',

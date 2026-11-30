@@ -72,6 +72,13 @@ const oauthEndpoint: Endpoint = {
   id: 'ep-1',
   name: 'OAuth endpoint',
   connection_type: 'REST',
+  capabilities: {
+    tracing: true,
+    trace_context: true,
+    connection_type: 'REST',
+    mapped: [],
+    multi_turn: false,
+  },
   environment: 'development',
   config_source: 'manual',
   response_format: 'json',

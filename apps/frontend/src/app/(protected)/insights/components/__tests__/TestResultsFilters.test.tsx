@@ -56,6 +56,13 @@ function makeEndpoint(id: string, name: string) {
     name,
     project_id: 'project-1',
     connection_type: 'REST' as const,
+    capabilities: {
+      tracing: true,
+      trace_context: true,
+      connection_type: 'REST',
+      mapped: [],
+      multi_turn: false,
+    },
     environment: 'development' as const,
     config_source: 'manual' as const,
     response_format: 'json' as const,

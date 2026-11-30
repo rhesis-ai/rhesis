@@ -115,8 +115,8 @@ export interface Endpoint {
   // Tracing control
   disable_tracing?: boolean;
 
-  // What the endpoint can report, from its settings; absent from older backends.
-  capabilities?: EndpointCapabilities;
+  // What the endpoint can report, from its settings.
+  capabilities: EndpointCapabilities;
 
   // Invocation timeout in seconds (null/undefined = system default per connection type)
   timeout_seconds?: number | null;
