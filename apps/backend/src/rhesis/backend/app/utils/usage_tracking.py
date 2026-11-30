@@ -69,6 +69,23 @@ UNSTAMPED_MARKER = "usage.unstamped_model"
 #: would cost more than the occasional repeated warning.
 _warned_unstamped: Set[Tuple[str, str]] = set()
 
+#: A token read from a prompt cache counts as this fraction of a token toward
+#: MODEL_TOKENS. Gemini and Anthropic bill cache reads at about a tenth of the input
+#: price, so the saving reaches the org. The usage page states it
+#: (``QUOTA_RESOURCE_NOTES`` in apps/frontend/src/constants/quota.ts).
+CACHE_READ_WEIGHT = 0.1
+
+
+def quota_tokens(usage: TokenUsage) -> int:
+    """The tokens one call counts toward MODEL_TOKENS: cache reads count at a discount.
+
+    ``total_tokens`` includes cache reads for every provider, so only that share is
+    taken off; everything else, reasoning tokens included, counts as before.
+    """
+    cache_read = usage.get("cache_read_tokens", 0)
+    discount = int(cache_read * (1 - CACHE_READ_WEIGHT))
+    return max(0, usage["total_tokens"] - discount)
+
 
 def _model_identity(model: UsageReporting) -> Tuple[str, str]:
     return (
@@ -146,7 +163,7 @@ def accrue_model_tokens(usage: TokenUsage, model: UsageReporting) -> None:
         _record_unattributed(usage, model)
         return
 
-    usage_coalescer.add(organization_id, QuotaResource.MODEL_TOKENS, usage["total_tokens"])
+    usage_coalescer.add(organization_id, QuotaResource.MODEL_TOKENS, quota_tokens(usage))
 
 
 def _counts_toward_hosted_cap(model: UsageReporting) -> bool:
