@@ -43,6 +43,8 @@ class TestResult(BaseEntity):
     # metric, and one per span or turn a per-span or per-turn metric judged. Read routes
     # only; empty from older platforms.
     trace_id: Optional[str] = None
+    # The project the result's trace is stored in, which reading that trace needs.
+    project_id: Optional[str] = None
     metric_results: StoredMetricResultsField = Field(default_factory=StoredMetricResults)
     id: Optional[str] = None
 

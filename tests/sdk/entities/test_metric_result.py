@@ -177,10 +177,17 @@ class TestReading:
 
     def test_a_test_result_reads_its_rows_and_trace(self):
         result = TestResult.model_validate(
-            {"id": "r", "trace_id": "t" * 32, "metric_results": [_unit(REFUND, False)]}
+            {
+                "id": "r",
+                "trace_id": "t" * 32,
+                "project_id": "p",
+                "metric_results": [_unit(REFUND, False)],
+            }
         )
 
         assert result.trace_id == "t" * 32
+        # Reading the trace needs its project.
+        assert result.project_id == "p"
         assert isinstance(result.metric_results, StoredMetricResults)
         assert result.metric_results.failing().by_span() == {REFUND: result.metric_results}
 
