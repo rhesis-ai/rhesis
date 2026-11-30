@@ -867,19 +867,30 @@ def get_trace_tool_calls(
     return found
 
 
-def _require_update_in(request: Request, current_user: User, db: Session, project_id) -> None:
-    """The route's capability is checked against the header's project; the re-score
-    writes to the body's, so the permission must hold there too."""
-    principal = resolve_principal_from_request(current_user, request)
-    permission = Permission.Telemetry.UPDATE
-    if not authorize(principal, permission, project_id=project_id, db=db):
-        raise denial(
-            permission,
-            request,
-            current_user,
-            f"Missing permission {permission} in project {project_id}",
-            project_id=project_id,
-        )
+@contextmanager
+def _updatable_project(
+    request: Request, current_user: User, db: Session, tenant_context, project_id
+) -> Iterator[None]:
+    """Scope *db* to *project_id* and require telemetry:update there.
+
+    The re-score writes to the body's project, which can differ from the header's, so the
+    route is exempt from the header-scoped backstop and checks here instead. Membership and
+    role are read under the body project's scope, so its rows are visible."""
+    organization_id, user_id = tenant_context
+    with temporary_project_scope(db, organization_id, user_id, str(project_id)):
+        assert_project_access(request, current_user, str(project_id), db=db)
+        principal = resolve_principal_from_request(current_user, request)
+        permission = Permission.Telemetry.UPDATE
+        if not authorize(principal, permission, project_id=project_id, db=db):
+            raise denial(
+                permission,
+                request,
+                current_user,
+                f"Missing permission {permission} in project {project_id}",
+                project_id=project_id,
+                headers={"X-Accepted-Permissions": str(permission)},
+            )
+        yield
 
 
 @router.post(
@@ -893,7 +904,6 @@ def rescore_traces(
     current_user: User = Depends(require_current_user_or_token),
     db: Session = Depends(get_tenant_db_session),
     tenant_context=Depends(get_tenant_context),
-    scope_project_id: Optional[str] = Depends(get_project_context),
 ) -> TraceRescoreResponse:
     """Judge stored production traces again with the project's trace metrics, each on its
     saved target, and overwrite their stored results. Reviewers' verdicts stay.
@@ -908,10 +918,7 @@ def rescore_traces(
         422: A metric isn't one of the project's trace metrics, or no trace matches
         429: Too many re-scores, or the organization's job cap is reached
     """
-    _require_update_in(request, current_user, db, body.project_id)
-    with _requested_project(
-        request, current_user, db, tenant_context, str(body.project_id), scope_project_id
-    ):
+    with _updatable_project(request, current_user, db, tenant_context, body.project_id):
         try:
             plan = plan_rescore(db, tenant_context[0], body)
             if body.dry_run:
