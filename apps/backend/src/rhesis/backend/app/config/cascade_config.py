@@ -64,7 +64,13 @@ CASCADE_RELATIONSHIPS: Dict[Type, List[CascadeRelationship]] = {
             cascade_delete=True,
             cascade_restore=True,
             description="Test results belong to a test run and should cascade with it",
-        )
+        ),
+        # Cascades run one level deep, so the run's stored results are named here too.
+        CascadeRelationship(
+            child_model=models.MetricResult,
+            foreign_key="test_run_id",
+            description="Metric result rows of a run's test results go with the run",
+        ),
     ],
     # Test cascades to File (input files)
     models.Test: [

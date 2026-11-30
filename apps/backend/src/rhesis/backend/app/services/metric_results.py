@@ -177,7 +177,10 @@ def _unit_rows(
                 "level": MetricResultLevel.UNIT.value,
                 "target": entry.get(MetricEntryKey.TARGET),
                 "trace_id": trace_id,
-                "span_row_id": span_rows.get((trace_id, span_id)) if span_id else None,
+                # An unresolved span hangs off the subject's root, so its trace's
+                # deletion takes it too.
+                "span_row_id": (span_rows.get((trace_id, span_id)) if span_id else None)
+                or subject.span_row_id,
                 "unit_span_id": span_id,
                 "unit_index": index,
                 "span_kind": unit.get(MetricEntryKey.KIND),

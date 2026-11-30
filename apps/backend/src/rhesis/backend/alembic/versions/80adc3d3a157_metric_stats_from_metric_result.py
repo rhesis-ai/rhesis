@@ -9,7 +9,8 @@ the organization match of c47fd570587b, and a test row whose test is gone is lef
 before. Production rows have none of those.
 
 v_metric_unit_stats is new: the ``unit`` rows, one per judged span or turn, with the run, test
-set and endpoint of test rows.
+set and endpoint of test rows. Like v_metric_stats, a test row counts only while its test
+result and its test are live.
 
 Both run as the caller (security_invoker), so metric_result's RLS applies.
 
@@ -120,9 +121,11 @@ SELECT mr.id AS metric_result_id,
     mr.occurred_at
 FROM metric_result mr
 LEFT JOIN test_result trs
-    ON mr.test_result_id = trs.id{_org("trs")} AND trs.deleted_at IS NULL{_RUN_JOINS}
+    ON mr.test_result_id = trs.id{_org("trs")} AND trs.deleted_at IS NULL
+LEFT JOIN test t ON trs.test_id = t.id{_org("t")} AND t.deleted_at IS NULL{_RUN_JOINS}
 WHERE mr.deleted_at IS NULL
   AND mr.level = 'unit'
+  AND (mr.source = 'trace' OR t.id IS NOT NULL)
 """
 
 

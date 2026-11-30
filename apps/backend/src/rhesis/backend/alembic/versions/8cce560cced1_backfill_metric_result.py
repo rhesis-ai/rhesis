@@ -143,7 +143,7 @@ FROM entries m
 UNION ALL
 SELECT m.organization_id, m.project_id, m.source, 'unit', m.metric_id, m.metric_name,
     m.entry ->> 'target', m.test_result_id, m.test_run_id, {unit_trace},
-    m.subject_span_id, sp.id, {unit_span},
+    m.subject_span_id, COALESCE(sp.id, m.span_row_id), {unit_span},
     CASE WHEN jsonb_typeof(u.value -> 'turn') = 'number'
         THEN CAST(u.value ->> 'turn' AS smallint) ELSE CAST(u.ord - 1 AS smallint) END,
     COALESCE(u.value ->> 'kind', sp.span_type), u.value ->> 'name',

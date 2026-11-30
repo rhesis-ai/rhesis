@@ -9,7 +9,7 @@ import uuid
 from dataclasses import dataclass
 from typing import Any, Dict, Iterable, List, Optional, Sequence
 
-from sqlalchemy import insert, select
+from sqlalchemy import and_, insert, or_, select
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
@@ -85,18 +85,30 @@ def replace_results(
     return len(rows)
 
 
+def _live_rows(statement, table=None):
+    """``statement`` narrowed to live rows: a test row counts only while its test result and
+    its test are live, as in ``v_metric_stats``."""
+    table = table or models.MetricResult
+    result, test = models.TestResult, models.Test
+    return (
+        statement.outerjoin(
+            result, and_(result.id == table.test_result_id, result.deleted_at.is_(None))
+        )
+        .outerjoin(test, and_(test.id == result.test_id, test.deleted_at.is_(None)))
+        .where(
+            table.deleted_at.is_(None),
+            or_(table.source == MetricResultSource.TRACE.value, test.id.isnot(None)),
+        )
+    )
+
+
 def results_for_trace(db: Session, project_id: uuid.UUID, trace_id: str) -> List[Any]:
     """Every live row about one trace, production and test alike, for the trace view."""
     table = models.MetricResult
+    statement = select(table).where(table.project_id == project_id, table.trace_id == trace_id)
     return list(
         db.execute(
-            select(table)
-            .where(
-                table.project_id == project_id,
-                table.trace_id == trace_id,
-                table.deleted_at.is_(None),
-            )
-            .order_by(table.metric_name, table.level, table.unit_index)
+            _live_rows(statement).order_by(table.metric_name, table.level, table.unit_index)
         ).scalars()
     )
 

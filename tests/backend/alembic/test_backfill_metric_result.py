@@ -205,9 +205,9 @@ class TestBackfill:
             [
                 ("Goal", "metric", "", str(first)),
                 ("Fast", "metric", "1" * 16, str(first)),
-                ("Fast", "unit", "1" * 16, "None"),
+                ("Fast", "unit", "1" * 16, str(first)),
                 ("Fast", "metric", "2" * 16, str(second)),
-                ("Fast", "unit", "2" * 16, "None"),
+                ("Fast", "unit", "2" * 16, str(second)),
             ]
         )
         assert {r["source"] for r in rows} == {"trace"}
