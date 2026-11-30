@@ -376,3 +376,18 @@ def recalculate_overall_status(db_trace: models.Trace) -> None:
         _clear_outcome(db_trace)
         return
     _apply_outcome(db_trace, *outcome)
+
+
+def settle_after_evaluation(
+    db: Session, db_trace: models.Trace, section: TraceMetricsSection
+) -> None:
+    """Set a span's verdict from the results it stores, after an evaluation wrote *section*.
+
+    The caller holds the span's row lock, so a turn and a conversation evaluation finishing
+    together each see what the other committed.
+    """
+    db.refresh(db_trace)
+    # An evaluation that stored no metric is an error, as classify_metrics({}) says.
+    outcome = combined_outcome(db_trace.trace_metrics) or classify_metrics({})
+    _apply_outcome(db_trace, *outcome)
+    db.flush()

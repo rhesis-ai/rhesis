@@ -1945,16 +1945,13 @@ def update_trace_turn_metrics(
 ) -> int:
     """Set trace_metrics.turn_metrics on one span row, keeping conversation_metrics.
 
-    ``execution``/``verdict`` are the source of truth (app/outcomes.py) and
-    are written together with the legacy ``status_id``; see
-    jobs/telemetry/evaluate.py's _derive_outcome, which produces all three
-    from one classification.
+    ``execution``/``verdict`` are the source of truth (app/outcomes.py) and are written
+    together with the legacy ``status_id`` when given. Does not commit.
     """
     values = _metrics_update_values(
         TraceMetricsSection.TURN, turn_metrics, status_id, execution, verdict, processed_at
     )
     ids = bulk_update(db, models.Trace, [models.Trace.id == span_id], values)
-    db.commit()
     return len(ids)
 
 
@@ -1969,9 +1966,10 @@ def update_trace_conversation_metrics(
 ) -> int:
     """Set trace_metrics.conversation_metrics on the trace's first root span, its one home.
 
-    Keeps the span's turn_metrics; status is re-derived by the caller from both. Any copy
-    on the trace's other spans (such as a root that stopped being first when an earlier
-    turn arrived late) is dropped in the same transaction, so the result shows once.
+    Keeps the span's turn_metrics; status is re-derived by the caller from both, and the
+    caller commits. Any copy on the trace's other spans (such as a root that stopped being
+    first when an earlier turn arrived late) is dropped in the same transaction, so the
+    result shows once.
 
     Raises ValueError, writing nothing, when *first_root* is not the trace's first root:
     otherwise the results would land on the wrong span and the real ones be dropped.
@@ -2007,8 +2005,21 @@ def update_trace_conversation_metrics(
         other_copies,
         {"trace_metrics": without_metrics_key(models.Trace.trace_metrics, section)},
     )
-    db.commit()
     return len(ids)
+
+
+def lock_span(db: Session, span_row_id: Any) -> Optional[models.Trace]:
+    """The span row, reloaded and locked (``FOR UPDATE``) until the transaction ends.
+
+    Evaluations that write the same span's results and verdict take this first, so each
+    derives the verdict from what the other committed rather than from what it read."""
+    return (
+        db.query(models.Trace)
+        .filter(models.Trace.id == span_row_id)
+        .with_for_update(of=models.Trace)
+        .populate_existing()
+        .one_or_none()
+    )
 
 
 def span_row_ids(

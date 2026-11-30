@@ -31,7 +31,6 @@ TRACE_ID = "trace-uuid-1"
 PROJECT_ID = "project-uuid-1"
 ORG_ID = "org-uuid-1"
 SPAN_DB_ID = "span-db-id-1"
-STORE_ROWS = "rhesis.backend.jobs.telemetry.evaluate.store_trace_rows"
 
 
 def _mock_project(trace_metrics_config: dict | None = None) -> MagicMock:
@@ -200,9 +199,8 @@ class TestEvaluateTurnTraceMetrics:
                 LOAD_METRICS,
                 return_value=[mock_metric],
             ) as mock_load,
-            patch("rhesis.backend.jobs.telemetry.evaluate.update_trace_turn_metrics") as mock_turn,
-            patch("rhesis.backend.jobs.telemetry.evaluate.update_trace_conversation_metrics"),
-            patch(STORE_ROWS) as mock_rows,
+            patch("rhesis.backend.jobs.telemetry.evaluate.record_turn_results") as mock_turn,
+            patch("rhesis.backend.jobs.telemetry.evaluate.record_conversation_results"),
             patch(
                 "rhesis.backend.metrics.evaluator.MetricEvaluator",
             ) as mock_eval_cls,
@@ -218,14 +216,11 @@ class TestEvaluateTurnTraceMetrics:
         assert mock_load.call_args.args[0] is db
         assert mock_load.call_args.args[1] == ORG_ID
         mock_turn.assert_called_once()
-        utm = mock_turn.call_args.kwargs
-        assert utm["span_id"] == str(root.id)
-        assert "metrics" in utm["turn_metrics"]
-        assert utm["turn_metrics"]["metrics"] == eval_results
-        # The rows are keyed by the turn's root span and written before the commit.
-        rows_db, anchor, subject_span_id, metrics, configs = mock_rows.call_args.args
-        assert (rows_db, anchor, subject_span_id) == (db, root, root.span_id)
-        assert metrics == eval_results and [c.id for c in configs] == [mock_metric.id]
+        # The results and the verdict go on the turn's root span.
+        rows_db, anchor, turn_metrics, configs = mock_turn.call_args.args
+        assert (rows_db, anchor) == (db, root)
+        assert turn_metrics["metrics"] == eval_results
+        assert [c.id for c in configs] == [mock_metric.id]
         db.close.assert_called_once()
 
     def _run_turn(self):
@@ -247,8 +242,8 @@ class TestEvaluateTurnTraceMetrics:
                 LOAD_METRICS,
                 return_value=[_mock_metric_model()],
             ) as load,
-            patch("rhesis.backend.jobs.telemetry.evaluate.update_trace_turn_metrics"),
-            patch("rhesis.backend.jobs.telemetry.evaluate.update_trace_conversation_metrics"),
+            patch("rhesis.backend.jobs.telemetry.evaluate.record_turn_results"),
+            patch("rhesis.backend.jobs.telemetry.evaluate.record_conversation_results"),
             patch("rhesis.backend.metrics.evaluator.MetricEvaluator") as mock_eval_cls,
         ):
             mock_eval_cls.return_value.evaluate.side_effect = evaluate
@@ -294,8 +289,8 @@ class TestEvaluateTurnTraceMetrics:
                 LOAD_METRICS,
                 return_value=[mock_metric],
             ) as mock_load,
-            patch("rhesis.backend.jobs.telemetry.evaluate.update_trace_turn_metrics"),
-            patch("rhesis.backend.jobs.telemetry.evaluate.update_trace_conversation_metrics"),
+            patch("rhesis.backend.jobs.telemetry.evaluate.record_turn_results"),
+            patch("rhesis.backend.jobs.telemetry.evaluate.record_conversation_results"),
             patch(
                 "rhesis.backend.metrics.evaluator.MetricEvaluator",
             ) as mock_eval_cls,
@@ -327,8 +322,8 @@ class TestEvaluateTurnTraceMetrics:
                 LOAD_METRICS,
                 return_value=[mock_metric],
             ) as mock_load,
-            patch("rhesis.backend.jobs.telemetry.evaluate.update_trace_turn_metrics"),
-            patch("rhesis.backend.jobs.telemetry.evaluate.update_trace_conversation_metrics"),
+            patch("rhesis.backend.jobs.telemetry.evaluate.record_turn_results"),
+            patch("rhesis.backend.jobs.telemetry.evaluate.record_conversation_results"),
             patch(
                 "rhesis.backend.metrics.evaluator.MetricEvaluator",
             ) as mock_eval_cls,
@@ -453,7 +448,7 @@ class TestEvaluateTurnTraceMetrics:
                 "rhesis.backend.jobs.telemetry.evaluate.load_evaluation_trace",
                 return_value=stored,
             ),
-            patch("rhesis.backend.jobs.telemetry.evaluate.update_trace_turn_metrics") as turn,
+            patch("rhesis.backend.jobs.telemetry.evaluate.record_turn_results") as turn,
             patch("rhesis.backend.metrics.evaluator.MetricEvaluator") as mock_eval_cls,
         ):
             mock_eval_cls.return_value.evaluate.return_value = {"m1": {"is_successful": True}}
@@ -476,7 +471,7 @@ class TestEvaluateTurnTraceMetrics:
 
         assert out["status"] == "success"
         assert evaluate.call_args.args[0] == []
-        result = turn.call_args.kwargs["turn_metrics"]["metrics"]["m1"]
+        result = turn.call_args.args[2]["metrics"]["m1"]
         assert result["not_applicable"] is True
         assert "no input or output" in result["reason"]
 
@@ -540,78 +535,6 @@ class TestEvaluateTurnTraceMetrics:
         mock_retry.assert_called_once()
         db.close.assert_called_once()
 
-    def test_status_derivation_pass(self):
-        project = _mock_project()
-        root = _mock_root_span()
-        status = _mock_status_row("derived-pass-id")
-        db = _db_mock_turn(project, root, status)
-        mock_metric = _mock_metric_model()
-
-        with (
-            patch(
-                "rhesis.backend.jobs.telemetry.evaluate.SessionLocal",
-                return_value=db,
-            ),
-            patch(
-                "rhesis.backend.jobs.telemetry.evaluate.test_result_status_id",
-                side_effect=lambda db, org, status_name: f"derived-{status_name.lower()}-id",
-            ),
-            patch("rhesis.backend.jobs.telemetry.evaluate.bind_scope_to_session"),
-            patch(
-                LOAD_METRICS,
-                return_value=[mock_metric],
-            ),
-            patch("rhesis.backend.jobs.telemetry.evaluate.update_trace_turn_metrics") as mock_turn,
-            patch("rhesis.backend.jobs.telemetry.evaluate.update_trace_conversation_metrics"),
-            patch(
-                "rhesis.backend.metrics.evaluator.MetricEvaluator",
-            ) as mock_eval_cls,
-        ):
-            mock_eval_cls.return_value.evaluate.return_value = {
-                "a": {"is_successful": True},
-                "b": {"is_successful": True},
-            }
-            evaluate_turn_trace_metrics.run(TRACE_ID, PROJECT_ID, ORG_ID)
-
-        passed_status_id = mock_turn.call_args.kwargs["status_id"]
-        assert passed_status_id == "derived-pass-id"
-
-    def test_status_derivation_fail(self):
-        project = _mock_project()
-        root = _mock_root_span()
-        status = _mock_status_row("derived-fail-id")
-        db = _db_mock_turn(project, root, status)
-        mock_metric = _mock_metric_model()
-
-        with (
-            patch(
-                "rhesis.backend.jobs.telemetry.evaluate.SessionLocal",
-                return_value=db,
-            ),
-            patch(
-                "rhesis.backend.jobs.telemetry.evaluate.test_result_status_id",
-                side_effect=lambda db, org, status_name: f"derived-{status_name.lower()}-id",
-            ),
-            patch("rhesis.backend.jobs.telemetry.evaluate.bind_scope_to_session"),
-            patch(
-                LOAD_METRICS,
-                return_value=[mock_metric],
-            ),
-            patch("rhesis.backend.jobs.telemetry.evaluate.update_trace_turn_metrics") as mock_turn,
-            patch("rhesis.backend.jobs.telemetry.evaluate.update_trace_conversation_metrics"),
-            patch(
-                "rhesis.backend.metrics.evaluator.MetricEvaluator",
-            ) as mock_eval_cls,
-        ):
-            mock_eval_cls.return_value.evaluate.return_value = {
-                "a": {"is_successful": True},
-                "b": {"is_successful": False},
-            }
-            evaluate_turn_trace_metrics.run(TRACE_ID, PROJECT_ID, ORG_ID)
-
-        passed_status_id = mock_turn.call_args.kwargs["status_id"]
-        assert passed_status_id == "derived-fail-id"
-
 
 @pytest.mark.unit
 class TestEvaluateTurnWithRootSpanId:
@@ -636,8 +559,8 @@ class TestEvaluateTurnWithRootSpanId:
                 LOAD_METRICS,
                 return_value=[mock_metric],
             ),
-            patch("rhesis.backend.jobs.telemetry.evaluate.update_trace_turn_metrics") as mock_turn,
-            patch("rhesis.backend.jobs.telemetry.evaluate.update_trace_conversation_metrics"),
+            patch("rhesis.backend.jobs.telemetry.evaluate.record_turn_results") as mock_turn,
+            patch("rhesis.backend.jobs.telemetry.evaluate.record_conversation_results"),
             patch(
                 "rhesis.backend.metrics.evaluator.MetricEvaluator",
             ) as mock_eval_cls,
@@ -656,8 +579,7 @@ class TestEvaluateTurnWithRootSpanId:
 
         assert out["status"] == "success"
         mock_turn.assert_called_once()
-        utm = mock_turn.call_args.kwargs
-        assert utm["span_id"] == str(root.id)
+        assert mock_turn.call_args.args[1] is root
 
     def test_root_span_id_none_falls_back(self):
         """When root_span_id is None, the legacy latest-root-span query is used."""
@@ -678,8 +600,8 @@ class TestEvaluateTurnWithRootSpanId:
                 LOAD_METRICS,
                 return_value=[mock_metric],
             ),
-            patch("rhesis.backend.jobs.telemetry.evaluate.update_trace_turn_metrics") as mock_turn,
-            patch("rhesis.backend.jobs.telemetry.evaluate.update_trace_conversation_metrics"),
+            patch("rhesis.backend.jobs.telemetry.evaluate.record_turn_results") as mock_turn,
+            patch("rhesis.backend.jobs.telemetry.evaluate.record_conversation_results"),
             patch(
                 "rhesis.backend.metrics.evaluator.MetricEvaluator",
             ) as mock_eval_cls,
@@ -753,11 +675,10 @@ class TestEvaluateConversationTraceMetrics:
                 LOAD_METRICS,
                 return_value=[mock_metric],
             ),
-            patch("rhesis.backend.jobs.telemetry.evaluate.update_trace_turn_metrics"),
+            patch("rhesis.backend.jobs.telemetry.evaluate.record_turn_results"),
             patch(
-                "rhesis.backend.jobs.telemetry.evaluate.update_trace_conversation_metrics"
+                "rhesis.backend.jobs.telemetry.evaluate.record_conversation_results"
             ) as mock_conv,
-            patch(STORE_ROWS) as mock_rows,
             patch(
                 "rhesis.backend.metrics.evaluator.MetricEvaluator",
             ) as mock_eval_cls,
@@ -776,13 +697,10 @@ class TestEvaluateConversationTraceMetrics:
         assert out["status"] == "success"
         assert out["trace_id"] == TRACE_ID
         mock_conv.assert_called_once()
-        ucm = mock_conv.call_args.kwargs
+        _, anchor, conversation_metrics, _ = mock_conv.call_args.args
         # Written to the first root only, not copied onto every span.
-        assert ucm["first_root"] is span1
-        assert ucm["conversation_metrics"]["metrics"] == eval_results
-        # Conversation rows hang off the first root and have no subject span.
-        _, anchor, subject_span_id, metrics, _ = mock_rows.call_args.args
-        assert (anchor, subject_span_id, metrics) == (span1, None, eval_results)
+        assert anchor is span1
+        assert conversation_metrics["metrics"] == eval_results
         metrics, trace = mock_eval_cls.return_value.evaluate.call_args.args
         # Plain configs, built before the commit so no lazy load reopens a transaction.
         assert [m.id for m in metrics] == [mock_metric.id]
@@ -1012,7 +930,7 @@ class TestTurnTraceLoader:
                 LOAD_METRICS,
                 return_value=[_mock_metric_model()],
             ),
-            patch("rhesis.backend.jobs.telemetry.evaluate.update_trace_turn_metrics"),
+            patch("rhesis.backend.jobs.telemetry.evaluate.record_turn_results"),
             patch("rhesis.backend.jobs.telemetry.evaluate.load_evaluation_trace") as load,
             patch("rhesis.backend.metrics.evaluator.MetricEvaluator") as mock_eval_cls,
         ):

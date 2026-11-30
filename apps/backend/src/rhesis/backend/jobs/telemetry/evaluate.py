@@ -10,20 +10,15 @@ whole as its turn arrives. ``judged_in_phase`` holds the rule.
 import logging
 import random
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 
 from celery.exceptions import SoftTimeLimitExceeded
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
 from rhesis.backend.app.constants import TRACE_SKIPPED_STATUS, EntityType, TraceMetricsSection
-from rhesis.backend.app.crud.telemetry import (
-    update_trace_conversation_metrics,
-    update_trace_turn_metrics,
-)
 from rhesis.backend.app.database import SessionLocal, bind_scope_to_session
 from rhesis.backend.app.quota.enforcement import QuotaExceededError
-from rhesis.backend.app.services.metric_results import store_trace_rows
 from rhesis.backend.app.services.telemetry.evaluation_context import (
     CONVERSATION_PHASE,
     TRACE_PHASE,
@@ -32,12 +27,15 @@ from rhesis.backend.app.services.telemetry.evaluation_context import (
     merge_metric_results,
     project_metric_configs,
 )
+from rhesis.backend.app.services.telemetry.evaluation_results import (
+    record_conversation_results,
+    record_turn_results,
+)
 from rhesis.backend.app.services.telemetry.evaluation_trace import load_evaluation_trace
 from rhesis.backend.app.services.telemetry.trace_metrics_config import (
     evaluation_enabled,
     project_trace_metrics_config,
 )
-from rhesis.backend.app.services.test_result_status import test_result_status_id
 from rhesis.backend.app.utils.crud_utils import get_or_create_status
 from rhesis.backend.celery.core import app
 from rhesis.backend.metrics.applicability import without_text
@@ -62,82 +60,6 @@ def _should_evaluate(config: Optional[Dict[str, Any]]) -> bool:
         return False
 
     return True
-
-
-def _outcome_from_metrics(
-    db: Session,
-    organization_id: str,
-    metrics: Dict[str, Any],
-) -> Tuple[Optional[str], str, Optional[str]]:
-    """Classify metrics into (status_id, execution, verdict) for a trace.
-
-    Thin wrapper over the single classifier in app/outcomes.py -- see
-    playground/outcome-model/inventory.md section 4.1 for the duplicated
-    copies of this rule this one replaces. All three are returned together
-    so a writer cannot persist the legacy status name without the
-    execution/verdict pair that is now the source of truth.
-    """
-    from rhesis.backend.app.outcomes import (
-        classify_metrics,
-        outcome_of,
-        outcome_to_test_result_status_name,
-    )
-
-    execution, verdict = classify_metrics(metrics)
-    status_name = outcome_to_test_result_status_name(outcome_of(execution, verdict))
-    status_id = _resolve_status_id(db, organization_id, status_name)
-    return status_id, execution.value, verdict.value if verdict else None
-
-
-def _derive_outcome(
-    db: Session,
-    organization_id: str,
-    metrics_results: Dict[str, Any],
-) -> Tuple[Optional[str], str, Optional[str]]:
-    """Outcome for a single metrics section (turn metrics on their own)."""
-    return _outcome_from_metrics(db, organization_id, metrics_results.get("metrics", {}))
-
-
-def _derive_combined_outcome(
-    db: Session,
-    organization_id: str,
-    span: models.Trace,
-    new_section: TraceMetricsSection,
-    new_results: Dict[str, Any],
-) -> Tuple[Optional[str], str, Optional[str]]:
-    """Re-derive the outcome from combined turn + conversation metrics."""
-    existing = span.trace_metrics or {}
-    all_metrics = {}
-
-    for section in TraceMetricsSection:
-        data = new_results if section == new_section else existing.get(section.value, {})
-        section_metrics = data.get("metrics", {})
-        all_metrics.update(section_metrics)
-
-    return _outcome_from_metrics(db, organization_id, all_metrics)
-
-
-def _resolve_status_id(
-    db: Session,
-    organization_id: str,
-    status_name: str,
-) -> Optional[str]:
-    """Get or create the Status row for this org/name, scoped to TestResult
-    -- the same vocabulary trace_metrics_status borrows from test results.
-    get_or_create_status rather than a bare lookup: a status like
-    "Inconclusive" may not have been created for this org yet if no
-    TestResult has produced one, and this must not silently drop the
-    trace's status in that case.
-    """
-
-    try:
-        return test_result_status_id(db, organization_id, status_name)
-    except ValueError:
-        logger.warning(
-            f"Status '{status_name}' not found for org {organization_id}; "
-            f"trace_metrics_status will not be set"
-        )
-        return None
 
 
 def _turn_root_span(db: Session, trace_id: str, root_span_id: Optional[str]):
@@ -317,18 +239,7 @@ def evaluate_turn_trace_metrics(
                 invalid_metrics = {**invalid_metrics, **untextual}
         turn_metrics = _judge(evaluator, metric_configs, invalid_metrics, trace)
 
-        status_id, execution, verdict = _derive_outcome(db, organization_id, turn_metrics)
-
-        # Committed together with the span's turn_metrics below.
-        store_trace_rows(db, root_span, root_span.span_id, turn_metrics["metrics"], metric_configs)
-        update_trace_turn_metrics(
-            db=db,
-            span_id=str(root_span.id),
-            turn_metrics=turn_metrics,
-            status_id=status_id,
-            execution=execution,
-            verdict=verdict,
-        )
+        record_turn_results(db, root_span, turn_metrics, metric_configs)
 
         logger.info(
             f"Completed turn metrics evaluation for trace {trace_id}: "
@@ -410,26 +321,7 @@ def evaluate_conversation_trace_metrics(
         conversation_metrics = _judge(evaluator, metric_configs, invalid_metrics, trace)
 
         # The first root is the conversation's one home for its results and verdict.
-        first_span = root_spans[0]
-        # A turn evaluation may have written its metrics during the judge calls.
-        db.refresh(first_span, ["trace_metrics"])
-        status_id, execution, verdict = _derive_combined_outcome(
-            db,
-            organization_id,
-            first_span,
-            TraceMetricsSection.CONVERSATION,
-            conversation_metrics,
-        )
-
-        store_trace_rows(db, first_span, None, conversation_metrics["metrics"], metric_configs)
-        update_trace_conversation_metrics(
-            db=db,
-            first_root=first_span,
-            conversation_metrics=conversation_metrics,
-            status_id=status_id,
-            execution=execution,
-            verdict=verdict,
-        )
+        record_conversation_results(db, root_spans[0], conversation_metrics, metric_configs)
 
         logger.info(
             f"Completed conversation metrics evaluation for trace {trace_id}: "
