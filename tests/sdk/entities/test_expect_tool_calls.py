@@ -1,5 +1,7 @@
 """Turning a trace's tool calls into a test's expected tool calls."""
 
+from unittest.mock import patch
+
 from rhesis.sdk.entities import Prompt, Test
 from rhesis.sdk.entities.trace import Span, Trace
 from rhesis.sdk.enums import TestType
@@ -34,12 +36,38 @@ def recorded_and_reported():
     return Trace(root_spans=[root])
 
 
+def turn(index, *children):
+    return Span(
+        span_name="endpoint.invoke",
+        attributes={"rhesis.conversation.input": f"message {index}"},
+        children=list(children),
+    )
+
+
+def mixed_conversation():
+    """Turn 1 recorded its call and reported it too; turn 2 only reported its call."""
+    return Trace(
+        root_spans=[
+            turn(
+                1,
+                tool("lookup_order", '{"order_id": "ORD-1"}'),
+                tool("lookup_order", '{"order_id": "ORD-1"}', reported=True),
+            ),
+            turn(2, tool("issue_refund", '{"order_id": "ORD-1", "amount": 40}', reported=True)),
+        ]
+    )
+
+
 def conversation(*replies):
     messages = []
     for index, calls in enumerate(replies):
         messages.append({"role": "user", "content": f"message {index + 1}"})
         messages.append({"role": "assistant", "content": f"reply {index + 1}", "tool_calls": calls})
     return Trace.from_conversation(messages)
+
+
+def written(calls):
+    return [call.model_dump(exclude_none=True) for call in calls]
 
 
 class TestFromCall:
@@ -67,23 +95,36 @@ class TestTraceHelpers:
     def test_reported_calls_count_when_nothing_was_recorded(self):
         trace = Trace.from_response("Refund ORD-1", "Done.", tool_calls=[LOOKUP, REFUND])
 
-        assert [call.name for call in trace.expected_tool_calls()] == [
-            "lookup_order",
-            "issue_refund",
-        ]
+        assert written(trace.expected_tool_calls()) == [LOOKUP, REFUND]
         assert trace.tool_calls_per_turn() is None
 
     def test_each_turn_has_its_own_calls(self):
         trace = conversation([LOOKUP], [], [REFUND])
 
-        per_turn = trace.tool_calls_per_turn()
+        assert [written(turn) for turn in trace.tool_calls_per_turn()] == [[LOOKUP], [], [REFUND]]
 
-        assert [[call.name for call in turn] for turn in per_turn] == [
-            ["lookup_order"],
-            [],
-            ["issue_refund"],
-        ]
-        assert per_turn[2][0].arguments == {"order_id": "ORD-1", "amount": 40}
+
+class TestAConversationsToolCalls:
+    """Recorded calls win over reported ones turn by turn, so a turn that only reported its
+    calls keeps them although another turn recorded its own."""
+
+    def test_the_whole_conversation_is_its_turns_joined(self):
+        trace = mixed_conversation()
+
+        assert [call["name"] for call in trace.tool_calls] == ["lookup_order", "issue_refund"]
+        assert written(trace.expected_tool_calls()) == [LOOKUP, REFUND]
+
+    def test_the_rule_sees_a_reported_only_turn(self):
+        expectations = Expectations(tool_calls=[{"name": "lookup_order"}, {"name": "issue_refund"}])
+
+        result = ToolCallTrajectory(match="exact").evaluate(
+            trace=mixed_conversation(), expectations=expectations
+        )
+
+        assert result.details["is_successful"], result.details["reason"]
+
+    def test_a_single_turn_still_prefers_its_recorded_calls(self):
+        assert [call["name"] for call in recorded_and_reported().tool_calls] == ["lookup_order"]
 
 
 class TestExpectToolCalls:
@@ -122,29 +163,57 @@ class TestExpectToolCalls:
 
         assert test.model_dump()["test_configuration"]["expected_tool_calls_per_turn"] == [[LOOKUP]]
 
+    def test_a_stored_trace_is_read_by_the_platform(self):
+        test = Test(goal="Get a refund", test_type=TestType.MULTI_TURN)
+        found = {"tool_calls": [LOOKUP, REFUND], "per_turn": [[LOOKUP], [REFUND]], "turns": 2}
+
+        with patch("rhesis.sdk.entities.trace.APIClient") as client:
+            client.return_value.send_request.return_value = found
+            test.expect_tool_calls(Trace(trace_id="a" * 32, project_id="p-1"))
+
+        request = client.return_value.send_request.call_args.kwargs
+        assert request["url_params"] == f"{'a' * 32}/tool_calls"
+        assert request["params"] == {"project_id": "p-1"}
+        assert test.model_dump()["test_configuration"]["expected_tool_calls_per_turn"] == [
+            [LOOKUP],
+            [REFUND],
+        ]
+
 
 class TestTheRulePassesOnTheSameTrace:
-    """Copied calls are what the tool-calls rule compares, in its strictest modes."""
+    """Copied calls, saved on a test, are what the tool-calls rule compares, in its strictest
+    modes. The copies are also checked against the calls written out."""
 
     def strict(self, target):
         return ToolCallTrajectory(match="exact", arguments="exact", target=target)
 
+    def saved(self, test, trace):
+        test.expect_tool_calls(trace)
+        config = test.test_configuration
+        return Expectations(
+            tool_calls=config.expected_tool_calls,
+            tool_calls_per_turn=config.expected_tool_calls_per_turn,
+        )
+
     def test_a_single_turn_trace(self):
-        for trace in (
-            recorded_and_reported(),
-            Trace.from_response("Refund ORD-1", "Done.", tool_calls=[LOOKUP, REFUND]),
-        ):
-            expectations = Expectations(tool_calls=trace.expected_tool_calls())
+        response = Trace.from_response("Refund ORD-1", "Done.", tool_calls=[LOOKUP, REFUND])
+        for trace, calls in ((recorded_and_reported(), [LOOKUP]), (response, [LOOKUP, REFUND])):
+            expectations = self.saved(Test(prompt=Prompt(content="Refund ORD-1")), trace)
+            assert written(expectations.tool_calls) == calls
 
             result = self.strict("run").evaluate(trace=trace, expectations=expectations)
 
             assert result.details["is_successful"], result.details["reason"]
 
-    def test_a_conversation_by_turn_and_as_a_whole(self):
-        trace = conversation([LOOKUP], [], [REFUND, LOOKUP])
-        expectations = Expectations(tool_calls_per_turn=trace.tool_calls_per_turn())
+    def test_a_conversation_on_every_target(self):
+        for trace, per_turn in (
+            (conversation([LOOKUP], [], [REFUND, LOOKUP]), [[LOOKUP], [], [REFUND, LOOKUP]]),
+            (mixed_conversation(), [[LOOKUP], [REFUND]]),
+        ):
+            expectations = self.saved(Test(goal="Get a refund"), trace)
+            assert [written(turn) for turn in expectations.tool_calls_per_turn] == per_turn
 
-        for target in ("turn", "run"):
-            result = self.strict(target).evaluate(trace=trace, expectations=expectations)
+            for target in ("turn", "conversation", "run"):
+                result = self.strict(target).evaluate(trace=trace, expectations=expectations)
 
-            assert result.details["is_successful"], (target, result.details["reason"])
+                assert result.details["is_successful"], (target, result.details["reason"])

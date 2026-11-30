@@ -217,17 +217,21 @@ class Test(BaseEntity):
         cleared, so the conversation expects its turns' calls joined. With
         ``arguments=False`` any arguments are accepted. Call ``push()`` to save.
 
+        A stored trace is read by the platform (``Trace.copied_tool_calls()``), the way its
+        evaluation reads it.
+
             test.expect_tool_calls(Trace(trace_id="...", project_id="...")).push()
         """
         config = self.test_configuration or TestConfiguration()
+        whole, per_turn = trace.copied_tool_calls()
         if self.is_multi_turn:
-            turns = trace.tool_calls_per_turn() or [trace.expected_tool_calls()]
+            turns = per_turn or [whole]
             update = {
                 "expected_tool_calls": None,
                 "expected_tool_calls_per_turn": [_kept(calls, arguments) for calls in turns],
             }
         else:
-            update = {"expected_tool_calls": _kept(trace.expected_tool_calls(), arguments)}
+            update = {"expected_tool_calls": _kept(whole, arguments)}
         self.test_configuration = config.model_copy(update=update)
         return self
 

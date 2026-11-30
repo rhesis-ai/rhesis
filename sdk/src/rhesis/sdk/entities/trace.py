@@ -13,6 +13,7 @@ from typing import (
     NoReturn,
     Optional,
     Sequence,
+    Tuple,
     Union,
 )
 
@@ -542,6 +543,32 @@ class Trace(BaseEntity):
             params={"project_id": self._resolve_project_id()},
         )
 
+    def copied_tool_calls(
+        self,
+    ) -> Tuple[List[ExpectedToolCall], Optional[List[List[ExpectedToolCall]]]]:
+        """The whole run's calls and each turn's (None when not a conversation), to copy
+        into a test.
+
+        A stored trace (one with a trace and project id) is read by the platform, which also
+        leaves out a failed turn its multi-turn test retried, as evaluation does. A trace
+        built in memory is read here.
+        """
+        if not (self.trace_id and self.project_id):
+            return self.expected_tool_calls(), self.tool_calls_per_turn()
+        found = APIClient().send_request(
+            endpoint=self.endpoint,
+            method=Methods.GET,
+            url_params=f"{self.trace_id}/tool_calls",
+            params={"project_id": self.project_id},
+        )
+        per_turn = found.get("per_turn")
+        return (
+            [ExpectedToolCall.model_validate(call) for call in found.get("tool_calls") or []],
+            None
+            if per_turn is None
+            else [[ExpectedToolCall.model_validate(c) for c in turn] for turn in per_turn],
+        )
+
     def _ensure_detail(self) -> None:
         """Fill in the span tree, which a listing does not carry."""
         if self.root_spans or self._detail_loaded:
@@ -670,8 +697,16 @@ class Trace(BaseEntity):
 
     @property
     def tool_calls(self) -> List[Dict[str, Any]]:
-        """Every tool call in the trace, in order, as ``{"name", "arguments", "output"}``."""
-        return _tool_calls(self.spans() if self._root() else [])
+        """Every tool call in the trace, in order, as ``{"name", "arguments", "output"}``.
+
+        A call the endpoint both recorded and reported counts once. On a conversation that is
+        decided turn by turn, so the whole conversation's calls are its turns' calls joined."""
+        if not self._root():
+            return []
+        turns = self._turn_roots()
+        if len(turns) > 1:
+            return [call for root in turns for call in _tool_calls(_subtree(root))]
+        return _tool_calls(self.spans())
 
     def expected_tool_calls(self) -> List[ExpectedToolCall]:
         """``tool_calls`` as expectations, for a test that should make these calls again.
