@@ -5,6 +5,7 @@ import {
   AutoConfigureResult,
   Endpoint,
   EndpointBulkDeleteResponse,
+  EndpointReport,
   EndpointSetupStatus,
   EndpointTestRequest,
 } from './interfaces/endpoint';
@@ -46,6 +47,14 @@ export class EndpointsClient extends BaseApiClient {
 
   async getEndpoint(identifier: string): Promise<Endpoint> {
     return this.fetch<Endpoint>(`${API_ENDPOINTS.endpoints}/${identifier}`);
+  }
+
+  /** What the endpoint's newest traces of the last `days` days hold. */
+  async getEndpointReport(id: string, days = 7): Promise<EndpointReport> {
+    return this.fetch<EndpointReport>(
+      `${API_ENDPOINTS.endpoints}/${id}/report?days=${days}`,
+      { cache: 'no-store' }
+    );
   }
 
   async createEndpoint(endpoint: EndpointCreate): Promise<Endpoint> {

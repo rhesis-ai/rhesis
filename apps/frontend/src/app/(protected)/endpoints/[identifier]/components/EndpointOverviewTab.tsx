@@ -28,6 +28,7 @@ import {
   timeoutSecondsError,
 } from '../../components/timeoutSeconds';
 import { ENVIRONMENTS } from './endpoint-detail-shared';
+import EndpointReportPanel from './EndpointReportPanel';
 import {
   formatConfigSource,
   formatEnvironment,
@@ -278,6 +279,7 @@ export default function EndpointOverviewTab() {
           </Grid>
         )}
       </EditableSection>
+      <EndpointReportPanel />
     </Box>
   );
 }

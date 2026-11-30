@@ -45,6 +45,29 @@ describe('EndpointCaptures', () => {
     expect(screen.getByLabelText('Context: no')).toBeInTheDocument();
   });
 
+  it('reads the capabilities the backend worked out', () => {
+    render(
+      <EndpointCaptures
+        endpoint={endpoint({
+          // The mappings say otherwise; capabilities win.
+          disable_tracing: false,
+          response_mapping: { output: '$.text' },
+          capabilities: {
+            tracing: false,
+            trace_context: true,
+            connection_type: 'REST',
+            mapped: ['output', 'tool_calls', 'context'],
+            multi_turn: true,
+          },
+        })}
+      />
+    );
+    expect(screen.getByLabelText('Tracing: no')).toBeInTheDocument();
+    expect(screen.getByLabelText('Tool calls: yes')).toBeInTheDocument();
+    expect(screen.getByLabelText('Multi-turn: yes')).toBeInTheDocument();
+    expect(screen.getByLabelText('Context: yes')).toBeInTheDocument();
+  });
+
   it('ignores an empty tool_calls path', () => {
     expect(
       hasToolCallMapping(endpoint({ response_mapping: { tool_calls: ' ' } }))

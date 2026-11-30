@@ -33,6 +33,67 @@ export interface EndpointMetadata {
   [key: string]: unknown;
 }
 
+/** Response mapping fields that put something in the trace (backend `MappedField`). */
+export type MappedField =
+  | 'output'
+  | 'tool_calls'
+  | 'context'
+  | 'metadata'
+  | 'usage'
+  | 'conversation_id';
+
+/** What an endpoint can report, worked out by the backend from its settings. */
+export interface EndpointCapabilities {
+  tracing: boolean;
+  trace_context: boolean;
+  connection_type: string;
+  mapped: MappedField[];
+  multi_turn: boolean;
+}
+
+/** How much an endpoint's recent traces hold (backend `EndpointTraceTier`). */
+export type EndpointTraceTier = 'none' | 'invocation' | 'reported' | 'traced';
+
+/** Whether an endpoint can give a metric target something to judge. */
+export type TargetAvailability = 'seen' | 'not_seen' | 'not_possible';
+
+export interface EndpointReportKind {
+  kind: string;
+  target?: string | null;
+  spans: number;
+  traces: number;
+  reported_share: number;
+  timed_share: number;
+  token_share?: number | null;
+  cost_share?: number | null;
+  names: { name: string; count: number }[];
+}
+
+export interface EndpointReportTarget {
+  on: string;
+  availability: TargetAvailability;
+  traces: number;
+  hint?: string | null;
+}
+
+/** `GET /endpoints/{id}/report`: what the endpoint's newest traces hold. */
+export interface EndpointReport {
+  endpoint_id: string;
+  since: string;
+  traces: number;
+  partial: boolean;
+  tier: EndpointTraceTier;
+  kinds: EndpointReportKind[];
+  fields: {
+    duration: boolean;
+    status: boolean;
+    tokens: boolean;
+    cost: boolean;
+  };
+  reported_keys: string[];
+  targets: EndpointReportTarget[];
+}
+
 export interface Endpoint {
   id: string;
   name: string;
@@ -61,6 +122,9 @@ export interface Endpoint {
 
   // Tracing control
   disable_tracing?: boolean;
+
+  // What the endpoint can report, from its settings; absent from older backends.
+  capabilities?: EndpointCapabilities;
 
   // Invocation timeout in seconds (null/undefined = system default per connection type)
   timeout_seconds?: number | null;

@@ -77,12 +77,31 @@ function CaptureIcon({
   );
 }
 
+/**
+ * What the endpoint can report. The backend works it out (`capabilities`); the local
+ * reading of the mappings is kept only for responses without the field.
+ */
+export function endpointCaptures(endpoint: Endpoint) {
+  const capabilities = endpoint.capabilities;
+  if (capabilities) {
+    return {
+      tracing: capabilities.tracing,
+      toolCalls: capabilities.mapped.includes('tool_calls'),
+      multiTurn: capabilities.multi_turn,
+      context: capabilities.mapped.includes('context'),
+    };
+  }
+  return {
+    tracing: !endpoint.disable_tracing,
+    toolCalls: hasToolCallMapping(endpoint),
+    multiTurn: supportsMultiTurn(endpoint),
+    context: hasContextMapping(endpoint),
+  };
+}
+
 /** What an endpoint gives Rhesis beyond its output; grey means not set up. */
 export default function EndpointCaptures({ endpoint }: { endpoint: Endpoint }) {
-  const tracing = !endpoint.disable_tracing;
-  const toolCalls = hasToolCallMapping(endpoint);
-  const multiTurn = supportsMultiTurn(endpoint);
-  const context = hasContextMapping(endpoint);
+  const { tracing, toolCalls, multiTurn, context } = endpointCaptures(endpoint);
   return (
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
       <CaptureIcon
