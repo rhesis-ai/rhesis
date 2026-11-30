@@ -264,7 +264,7 @@ def evaluate_turn_trace_metrics(
         # trace_metrics_processed_at is only set after a real evaluation, not after a
         # skipped one, so a skipped span still gets a second chance.
         if root_span.trace_metrics_processed_at and (root_span.trace_metrics or {}).get(
-            "turn_metrics"
+            TraceMetricsSection.TURN.value
         ):
             logger.debug(
                 f"Turn metrics already evaluated for span {root_span.id} "
