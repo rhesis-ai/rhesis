@@ -19,9 +19,13 @@ export interface DraftList {
   calls: DraftCall[];
 }
 
-/** A single-turn test has one list; a multi-turn test one per turn. */
+/**
+ * A single-turn test has one list; a multi-turn test one per turn, and may also carry a
+ * list for the whole conversation, which the card can only keep or remove.
+ */
 export interface ExpectedCallsDraft {
   lists: DraftList[];
+  wholeConversation: ExpectedToolCall[] | null;
 }
 
 export interface CallErrors {
@@ -62,13 +66,14 @@ export function draftList(calls: ExpectedToolCall[] | null): DraftList {
 export function singleTurnDraft(
   calls: ExpectedToolCall[] | null
 ): ExpectedCallsDraft {
-  return { lists: [draftList(calls)] };
+  return { lists: [draftList(calls)], wholeConversation: null };
 }
 
 export function multiTurnDraft(
-  perTurn: ExpectedToolCallsPerTurn | null
+  perTurn: ExpectedToolCallsPerTurn | null,
+  wholeConversation: ExpectedToolCall[] | null = null
 ): ExpectedCallsDraft {
-  return { lists: (perTurn ?? []).map(draftList) };
+  return { lists: (perTurn ?? []).map(draftList), wholeConversation };
 }
 
 function parsedArguments(text: string): Record<string, unknown> | undefined {
@@ -91,9 +96,12 @@ export function callErrors(call: DraftCall): CallErrors {
   return errors;
 }
 
+/** Only lists with an expectation are saved, so only those are checked. */
 export function draftIsValid(draft: ExpectedCallsDraft): boolean {
-  return draft.lists.every(list =>
-    list.calls.every(call => Object.keys(callErrors(call)).length === 0)
+  return draft.lists.every(
+    list =>
+      !list.expected ||
+      list.calls.every(call => Object.keys(callErrors(call)).length === 0)
   );
 }
 
@@ -112,15 +120,17 @@ export function listCalls(list: DraftList): ExpectedToolCall[] | null {
 
 /** What the draft saves, compared to tell whether it changed. Unparsed text counts as is. */
 export function draftSignature(draft: ExpectedCallsDraft): string {
-  return JSON.stringify(
-    draft.lists.map(list => ({
-      expected: list.expected,
-      calls: list.calls.map(call => ({
-        name: call.name,
-        arguments: call.anyArguments ? null : call.argumentsText,
-      })),
-    }))
-  );
+  return JSON.stringify({
+    lists: draft.lists.map(list =>
+      list.expected
+        ? list.calls.map(call => ({
+            name: call.name,
+            arguments: call.anyArguments ? null : call.argumentsText,
+          }))
+        : null
+    ),
+    whole: draft.wholeConversation !== null,
+  });
 }
 
 /** `items` with the item at `from` moved to `to`. */

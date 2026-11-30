@@ -28,6 +28,8 @@ import {
 
 const ARGUMENTS_HEIGHT = '120px';
 
+type Direction = 'up' | 'down';
+
 interface ToolCallListEditorProps {
   list: DraftList;
   onChange: (list: DraftList) => void;
@@ -38,6 +40,8 @@ interface ToolCallListEditorProps {
   expectLabel: string;
   /** Shown under the switch when it is on and the list has no calls. */
   emptyHint: string;
+  /** Show every error, as after a save was refused, not only those of fields left. */
+  showErrors?: boolean;
 }
 
 interface CallRowProps {
@@ -46,9 +50,11 @@ interface CallRowProps {
   count: number;
   label: string;
   idPrefix: string;
+  showErrors: boolean;
   onChange: (call: DraftCall) => void;
-  onMove: (to: number) => void;
+  onMove: (to: number, direction: Direction) => void;
   onRemove: () => void;
+  buttonRef: (direction: Direction, node: HTMLButtonElement | null) => void;
 }
 
 function CallRow({
@@ -57,12 +63,19 @@ function CallRow({
   count,
   label,
   idPrefix,
+  showErrors,
   onChange,
   onMove,
   onRemove,
+  buttonRef,
 }: CallRowProps) {
   const theme = useTheme();
+  // Errors show once a field is left, so a new call isn't marked before anything is typed.
+  const [left, setLeft] = React.useState({ name: false, arguments: false });
   const errors = callErrors(call);
+  const nameError = showErrors || left.name ? errors.name : undefined;
+  const argumentsError =
+    showErrors || left.arguments ? errors.arguments : undefined;
   const number = index + 1;
   const name = `${label}, call ${number}`;
   const argumentsErrorId = `${idPrefix}-call-${call.key}-arguments-error`;
@@ -90,15 +103,17 @@ function CallRow({
           label={`Tool name (call ${number})`}
           value={call.name}
           onChange={e => onChange({ ...call, name: e.target.value })}
-          error={Boolean(errors.name)}
-          helperText={errors.name}
+          onBlur={() => setLeft(prev => ({ ...prev, name: true }))}
+          error={Boolean(nameError)}
+          helperText={nameError}
           inputProps={{ spellCheck: false }}
         />
         <Tooltip title="Move up">
           <span>
             <IconButton
+              ref={node => buttonRef('up', node)}
               aria-label={`Move ${name} up`}
-              onClick={() => onMove(index - 1)}
+              onClick={() => onMove(index - 1, 'up')}
               disabled={index === 0}
             >
               <ArrowUpwardIcon fontSize="small" />
@@ -108,8 +123,9 @@ function CallRow({
         <Tooltip title="Move down">
           <span>
             <IconButton
+              ref={node => buttonRef('down', node)}
               aria-label={`Move ${name} down`}
-              onClick={() => onMove(index + 1)}
+              onClick={() => onMove(index + 1, 'down')}
               disabled={index === count - 1}
             >
               <ArrowDownwardIcon fontSize="small" />
@@ -134,31 +150,26 @@ function CallRow({
         label="Any arguments"
       />
       {!call.anyArguments && (
-        <Box>
+        <Box onBlur={() => setLeft(prev => ({ ...prev, arguments: true }))}>
           <JsonMonacoField
             editorKey={`${idPrefix}-${call.key}`}
             ariaLabel={`Arguments for ${name} (JSON)`}
             height={ARGUMENTS_HEIGHT}
             theme={monacoTheme}
             value={call.argumentsText}
-            error={Boolean(errors.arguments)}
-            describedBy={errors.arguments ? argumentsErrorId : undefined}
+            error={Boolean(argumentsError)}
+            describedBy={argumentsError ? argumentsErrorId : undefined}
             onChange={argumentsText => onChange({ ...call, argumentsText })}
             wrapperSx={{
               border: 1,
-              borderColor: errors.arguments ? 'error.main' : 'divider',
+              borderColor: argumentsError ? 'error.main' : 'divider',
               borderRadius: BORDER_RADIUS.sm,
               overflow: 'hidden',
             }}
           />
-          {errors.arguments && (
-            <Typography
-              id={argumentsErrorId}
-              variant="caption"
-              color="error"
-              role="alert"
-            >
-              {errors.arguments}
+          {argumentsError && (
+            <Typography id={argumentsErrorId} variant="caption" color="error">
+              {argumentsError}
             </Typography>
           )}
         </Box>
@@ -175,8 +186,32 @@ export default function ToolCallListEditor({
   idPrefix,
   expectLabel,
   emptyHint,
+  showErrors = false,
 }: ToolCallListEditorProps) {
   const setCalls = (calls: DraftCall[]) => onChange({ ...list, calls });
+  const buttons = React.useRef(new Map<string, HTMLButtonElement>());
+  // After a move, keep focus on the moved call's arrow, or on its other arrow when the
+  // one pressed is now disabled at the end of the list.
+  const pendingFocus = React.useRef<{
+    key: string;
+    direction: Direction;
+  } | null>(null);
+
+  React.useEffect(() => {
+    const focus = pendingFocus.current;
+    if (!focus) return;
+    pendingFocus.current = null;
+    const index = list.calls.findIndex(call => call.key === focus.key);
+    const atEnd =
+      (focus.direction === 'up' && index === 0) ||
+      (focus.direction === 'down' && index === list.calls.length - 1);
+    const direction = atEnd
+      ? focus.direction === 'up'
+        ? 'down'
+        : 'up'
+      : focus.direction;
+    buttons.current.get(`${focus.key}-${direction}`)?.focus();
+  }, [list.calls]);
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
@@ -215,15 +250,24 @@ export default function ToolCallListEditor({
                   count={list.calls.length}
                   label={label}
                   idPrefix={idPrefix}
+                  showErrors={showErrors}
                   onChange={next =>
                     setCalls(
                       list.calls.map(c => (c.key === call.key ? next : c))
                     )
                   }
-                  onMove={to => setCalls(moved(list.calls, index, to))}
+                  onMove={(to, direction) => {
+                    pendingFocus.current = { key: call.key, direction };
+                    setCalls(moved(list.calls, index, to));
+                  }}
                   onRemove={() =>
                     setCalls(list.calls.filter(c => c.key !== call.key))
                   }
+                  buttonRef={(direction, node) => {
+                    const id = `${call.key}-${direction}`;
+                    if (node) buttons.current.set(id, node);
+                    else buttons.current.delete(id);
+                  }}
                 />
               ))}
             </Box>

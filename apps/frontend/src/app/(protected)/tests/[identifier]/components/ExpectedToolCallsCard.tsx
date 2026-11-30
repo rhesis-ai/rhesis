@@ -1,7 +1,8 @@
 'use client';
 
 import * as React from 'react';
-import { Alert, Box, Button, Typography } from '@mui/material';
+import { useQueryClient } from '@tanstack/react-query';
+import { Box, Button, Typography } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import RemoveIcon from '@mui/icons-material/Remove';
 import EditableSection from '@/components/common/EditableSection';
@@ -9,6 +10,7 @@ import { useCan } from '@/components/common/Can';
 import { useNotifications } from '@/components/common/NotificationContext';
 import ExpectedToolCallsList from '@/components/tests/ExpectedToolCallsList';
 import { Capability } from '@/constants/capabilities';
+import { testKeys } from '@/constants/query-keys';
 import { isMultiTurnTest } from '@/constants/test-types';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import {
@@ -32,11 +34,15 @@ import {
 
 const TITLE = 'Expected tool calls';
 const SUBTITLE =
-  'The tools this test expects the endpoint to call, in order. The Tool Call Trajectory metric compares each run with them.';
+  'The tools this test expects the endpoint to call, in order. The Tool Call Trajectory rule and the Trajectory Judge compare each run with them.';
 const NO_EXPECTATION =
-  'No expected tool calls. The Tool Call Trajectory metric skips this test until it has some.';
+  'No expected tool calls. The Tool Call Trajectory rule skips this test until it has some.';
+const NO_TURN_CALLS = 'No calls are set turn by turn.';
 const NO_CALLS_HINT =
-  'No calls in the list: the endpoint is expected to call no tools.';
+  'With no calls in the list, the endpoint is expected to call no tools.';
+const WHOLE_CONVERSATION = 'The whole conversation';
+const WHOLE_CONVERSATION_HINT =
+  'Set through the API or SDK. "The conversation" and "The whole run" compare with this list instead of the turns joined.';
 const FIX_ERRORS = 'Fix the marked calls before saving.';
 
 interface ExpectedToolCallsCardProps {
@@ -46,6 +52,17 @@ interface ExpectedToolCallsCardProps {
 
 function turnLabel(index: number): string {
   return `Turn ${index + 1}`;
+}
+
+/** The turns a multi-turn test may list: its `max_turns` when set, at most the backend's cap. */
+function turnLimit(config: unknown): number {
+  const maxTurns =
+    config && typeof config === 'object'
+      ? (config as Record<string, unknown>).max_turns
+      : undefined;
+  return typeof maxTurns === 'number' && maxTurns > 0
+    ? Math.min(maxTurns, MAX_EXPECTED_TURNS)
+    : MAX_EXPECTED_TURNS;
 }
 
 function SingleTurnView({ draft }: { draft: ExpectedCallsDraft }) {
@@ -58,11 +75,60 @@ function SingleTurnView({ draft }: { draft: ExpectedCallsDraft }) {
   );
 }
 
+interface WholeConversationProps {
+  draft: ExpectedCallsDraft;
+  isEditing: boolean;
+  onRemove: () => void;
+}
+
+/** A multi-turn test's list for the whole conversation, which the card can only remove. */
+function WholeConversation({
+  draft,
+  isEditing,
+  onRemove,
+}: WholeConversationProps) {
+  if (draft.wholeConversation === null) return null;
+  return (
+    <Box role="group" aria-labelledby="expected-whole-conversation">
+      <Typography
+        id="expected-whole-conversation"
+        variant="subtitle2"
+        component="p"
+      >
+        {WHOLE_CONVERSATION}
+      </Typography>
+      <Typography
+        variant="caption"
+        color="text.secondary"
+        component="p"
+        sx={{ mb: 0.5 }}
+      >
+        {WHOLE_CONVERSATION_HINT}
+      </Typography>
+      <ExpectedToolCallsList
+        calls={draft.wholeConversation}
+        label={`${TITLE}, the whole conversation`}
+      />
+      {isEditing && (
+        <Button
+          size="small"
+          variant="outlined"
+          startIcon={<RemoveIcon />}
+          sx={{ mt: 1 }}
+          onClick={onRemove}
+        >
+          Remove the whole-conversation list
+        </Button>
+      )}
+    </Box>
+  );
+}
+
 function MultiTurnView({ draft }: { draft: ExpectedCallsDraft }) {
   if (draft.lists.length === 0) {
     return (
       <Typography variant="body2" color="text.secondary">
-        {NO_EXPECTATION}
+        {draft.wholeConversation === null ? NO_EXPECTATION : NO_TURN_CALLS}
       </Typography>
     );
   }
@@ -95,17 +161,23 @@ function MultiTurnView({ draft }: { draft: ExpectedCallsDraft }) {
 interface MultiTurnEditorProps {
   draft: ExpectedCallsDraft;
   setDraft: (next: ExpectedCallsDraft) => void;
+  maxTurns: number;
+  showErrors: boolean;
 }
 
-function MultiTurnEditor({ draft, setDraft }: MultiTurnEditorProps) {
-  const setList = (key: string, next: DraftList) =>
-    setDraft({ lists: draft.lists.map(l => (l.key === key ? next : l)) });
+function MultiTurnEditor({
+  draft,
+  setDraft,
+  maxTurns,
+  showErrors,
+}: MultiTurnEditorProps) {
+  const setLists = (lists: DraftList[]) => setDraft({ ...draft, lists });
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
       {draft.lists.length === 0 && (
         <Typography variant="body2" color="text.secondary">
-          {NO_EXPECTATION}
+          {draft.wholeConversation === null ? NO_EXPECTATION : NO_TURN_CALLS}
         </Typography>
       )}
       {draft.lists.map((list, index) => (
@@ -124,11 +196,14 @@ function MultiTurnEditor({ draft, setDraft }: MultiTurnEditorProps) {
           </Typography>
           <ToolCallListEditor
             list={list}
-            onChange={next => setList(list.key, next)}
+            onChange={next =>
+              setLists(draft.lists.map(l => (l.key === list.key ? next : l)))
+            }
             label={turnLabel(index)}
             idPrefix={`expected-turn-${list.key}`}
             expectLabel={`Expect calls in turn ${index + 1}`}
             emptyHint={NO_CALLS_HINT}
+            showErrors={showErrors}
           />
         </Box>
       ))}
@@ -137,8 +212,8 @@ function MultiTurnEditor({ draft, setDraft }: MultiTurnEditorProps) {
           size="small"
           variant="outlined"
           startIcon={<AddIcon />}
-          disabled={draft.lists.length >= MAX_EXPECTED_TURNS}
-          onClick={() => setDraft({ lists: [...draft.lists, draftList([])] })}
+          disabled={draft.lists.length >= maxTurns}
+          onClick={() => setLists([...draft.lists, draftList([])])}
         >
           Add a turn
         </Button>
@@ -147,7 +222,7 @@ function MultiTurnEditor({ draft, setDraft }: MultiTurnEditorProps) {
             size="small"
             variant="outlined"
             startIcon={<RemoveIcon />}
-            onClick={() => setDraft({ lists: draft.lists.slice(0, -1) })}
+            onClick={() => setLists(draft.lists.slice(0, -1))}
           >
             Remove the last turn
           </Button>
@@ -166,7 +241,9 @@ export default function ExpectedToolCallsCard({
   onUpdate,
 }: ExpectedToolCallsCardProps) {
   const notifications = useNotifications();
+  const queryClient = useQueryClient();
   const canEdit = useCan(Capability.Test.UPDATE);
+  const [showErrors, setShowErrors] = React.useState(false);
   const isMultiTurn = isMultiTurnTest(test.test_type?.type_value);
   const config = test.test_configuration;
 
@@ -174,14 +251,21 @@ export default function ExpectedToolCallsCard({
   const initialDraft = React.useMemo(
     () =>
       isMultiTurn
-        ? multiTurnDraft(readExpectedToolCallsPerTurn(config))
+        ? multiTurnDraft(
+            readExpectedToolCallsPerTurn(config),
+            readExpectedToolCalls(config)
+          )
         : singleTurnDraft(readExpectedToolCalls(config)),
     [isMultiTurn, config]
   );
-  const wholeConversation = isMultiTurn ? readExpectedToolCalls(config) : null;
+
+  const handleEditingChange = React.useCallback((editing: boolean) => {
+    if (!editing) setShowErrors(false);
+  }, []);
 
   const handleSave = async (draft: ExpectedCallsDraft) => {
     if (!draftIsValid(draft)) {
+      setShowErrors(true);
       notifications.show(FIX_ERRORS, {
         severity: 'error',
         autoHideDuration: 4000,
@@ -189,11 +273,18 @@ export default function ExpectedToolCallsCard({
       return false;
     }
     const next = isMultiTurn
-      ? withExpectedToolCalls(config, { perTurn: draft.lists.map(listCalls) })
+      ? withExpectedToolCalls(
+          draft.wholeConversation === null
+            ? withExpectedToolCalls(config, { calls: null })
+            : config,
+          { perTurn: draft.lists.map(listCalls) }
+        )
       : withExpectedToolCalls(config, { calls: listCalls(draft.lists[0]) });
     await new ApiClientFactory()
       .getTestsClient()
       .updateTest(test.id, { test_configuration: next });
+    // The copy dialog reads the test through this key; it must not see the old calls.
+    await queryClient.invalidateQueries({ queryKey: testKeys.detail(test.id) });
     notifications.show('Expected tool calls updated', {
       severity: 'success',
       autoHideDuration: 4000,
@@ -208,32 +299,31 @@ export default function ExpectedToolCallsCard({
       subtitle={SUBTITLE}
       initialValue={initialDraft}
       onSave={handleSave}
+      onEditingChange={handleEditingChange}
       isDirty={(draft, initial) =>
         draftSignature(draft) !== draftSignature(initial)
       }
     >
       {({ draft, setDraft, isEditing }) => (
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-          {wholeConversation && (
-            <Alert severity="info">
-              This test also lists {wholeConversation.length} calls for the
-              whole conversation, set through the API or SDK. Those are what
-              &quot;The conversation&quot; and &quot;The whole run&quot; compare
-              with; the turns below are compared on &quot;Each turn&quot;.
-            </Alert>
-          )}
           {isEditing && !isMultiTurn && (
             <ToolCallListEditor
               list={draft.lists[0]}
-              onChange={list => setDraft({ lists: [list] })}
+              onChange={list => setDraft({ ...draft, lists: [list] })}
               label={TITLE}
               idPrefix="expected-calls"
               expectLabel="Expect tool calls"
               emptyHint={NO_CALLS_HINT}
+              showErrors={showErrors}
             />
           )}
           {isEditing && isMultiTurn && (
-            <MultiTurnEditor draft={draft} setDraft={next => setDraft(next)} />
+            <MultiTurnEditor
+              draft={draft}
+              setDraft={next => setDraft(next)}
+              maxTurns={turnLimit(config)}
+              showErrors={showErrors}
+            />
           )}
           {!isEditing &&
             (isMultiTurn ? (
@@ -241,6 +331,13 @@ export default function ExpectedToolCallsCard({
             ) : (
               <SingleTurnView draft={draft} />
             ))}
+          {isMultiTurn && (
+            <WholeConversation
+              draft={draft}
+              isEditing={isEditing}
+              onRemove={() => setDraft({ ...draft, wholeConversation: null })}
+            />
+          )}
         </Box>
       )}
     </EditableSection>

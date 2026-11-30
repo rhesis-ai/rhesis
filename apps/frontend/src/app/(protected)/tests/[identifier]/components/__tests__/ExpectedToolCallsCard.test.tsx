@@ -1,12 +1,13 @@
 import React from 'react';
 import {
   fireEvent,
-  render,
+  render as baseRender,
   screen,
   waitFor,
   within,
 } from '@testing-library/react';
 import '@testing-library/jest-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { axe } from 'jest-axe';
 import type { TestDetail } from '@/utils/api-client/interfaces/tests';
 import ExpectedToolCallsCard from '../ExpectedToolCallsCard';
@@ -57,6 +58,14 @@ jest.mock('@/utils/api-client/client-factory', () => ({
   })),
 }));
 
+let queryClient: QueryClient;
+
+function render(ui: React.ReactElement) {
+  return baseRender(
+    <QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>
+  );
+}
+
 const LOOKUP = { name: 'lookup_order', arguments: { order_id: 'ORD-1' } };
 const REFUND = { name: 'issue_refund' };
 
@@ -88,6 +97,9 @@ describe('ExpectedToolCallsCard', () => {
   beforeEach(() => {
     mockUpdateTest.mockReset().mockResolvedValue({});
     mockShow.mockReset();
+    queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
   });
 
   describe('a single-turn test', () => {
@@ -144,6 +156,59 @@ describe('ExpectedToolCallsCard', () => {
       expect(onUpdate).toHaveBeenCalled();
     });
 
+    it('refreshes the cached test after saving', async () => {
+      const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
+      render(
+        <ExpectedToolCallsCard
+          test={singleTurn({ expected_tool_calls: [LOOKUP, REFUND] })}
+        />
+      );
+      edit();
+      fireEvent.click(
+        screen.getByRole('button', {
+          name: 'Remove Expected tool calls, call 2',
+        })
+      );
+      save();
+
+      await waitFor(() =>
+        expect(invalidate).toHaveBeenCalledWith({
+          queryKey: ['tests', 'detail', 'test-1'],
+        })
+      );
+    });
+
+    it('keeps focus on an arrow after moving a call to either end', () => {
+      render(
+        <ExpectedToolCallsCard
+          test={singleTurn({ expected_tool_calls: [LOOKUP, REFUND] })}
+        />
+      );
+      edit();
+
+      fireEvent.click(
+        screen.getByRole('button', {
+          name: 'Move Expected tool calls, call 2 up',
+        })
+      );
+      expect(
+        screen.getByRole('button', {
+          name: 'Move Expected tool calls, call 1 down',
+        })
+      ).toHaveFocus();
+
+      fireEvent.click(
+        screen.getByRole('button', {
+          name: 'Move Expected tool calls, call 1 down',
+        })
+      );
+      expect(
+        screen.getByRole('button', {
+          name: 'Move Expected tool calls, call 2 up',
+        })
+      ).toHaveFocus();
+    });
+
     it('stores any arguments as no arguments', async () => {
       render(
         <ExpectedToolCallsCard
@@ -196,10 +261,14 @@ describe('ExpectedToolCallsCard', () => {
         name: 'Arguments for Expected tool calls, call 1 (JSON)',
       });
       fireEvent.change(editor, { target: { value: '{"order_id": ' } });
+      // Not while typing; once the field is left.
+      expect(screen.queryByText(/Arguments must be a JSON object/)).toBeNull();
+      fireEvent.blur(editor);
 
-      expect(screen.getByRole('alert')).toHaveTextContent(
-        'Arguments must be a JSON object'
-      );
+      expect(
+        screen.getByText(/Arguments must be a JSON object/)
+      ).toBeInTheDocument();
+      expect(screen.queryByRole('alert')).toBeNull();
       expect(await axe(container)).toHaveNoViolations();
 
       save();
@@ -225,7 +294,12 @@ describe('ExpectedToolCallsCard', () => {
         })
       );
 
-      expect(screen.getByText("Enter the tool's name.")).toBeInTheDocument();
+      expect(screen.queryByText("Enter the tool's name.")).toBeNull();
+      save();
+      expect(
+        await screen.findByText("Enter the tool's name.")
+      ).toBeInTheDocument();
+      expect(mockUpdateTest).not.toHaveBeenCalled();
       fireEvent.change(screen.getByLabelText('Tool name (call 1)'), {
         target: { value: 'lookup_order' },
       });
@@ -303,19 +377,79 @@ describe('ExpectedToolCallsCard', () => {
       );
     });
 
-    it('says when the test also lists calls for the whole conversation', () => {
+    it('ignores calls in a turn switched to no expectation', async () => {
       render(
         <ExpectedToolCallsCard
           test={multiTurn({
-            expected_tool_calls: [LOOKUP],
-            expected_tool_calls_per_turn: [[LOOKUP]],
+            expected_tool_calls_per_turn: [[LOOKUP], [REFUND]],
           })}
         />
       );
+      edit();
 
+      fireEvent.change(
+        within(screen.getByRole('group', { name: 'Turn 2' })).getByLabelText(
+          'Tool name (call 1)'
+        ),
+        { target: { value: '' } }
+      );
+      fireEvent.click(
+        screen.getByRole('switch', { name: 'Expect calls in turn 2' })
+      );
+      save();
+
+      await waitFor(() =>
+        expect(mockUpdateTest).toHaveBeenCalledWith('test-2', {
+          test_configuration: {
+            goal: 'Get a refund',
+            expected_tool_calls_per_turn: [[LOOKUP], null],
+          },
+        })
+      );
+    });
+
+    it('limits turns to the test turn budget', () => {
+      render(
+        <ExpectedToolCallsCard
+          test={multiTurn({ max_turns: 1, expected_tool_calls_per_turn: [[]] })}
+        />
+      );
+      edit();
+
+      expect(screen.getByRole('button', { name: 'Add a turn' })).toBeDisabled();
+    });
+
+    it('shows a whole-conversation list and can remove it', async () => {
+      const { container } = render(
+        <ExpectedToolCallsCard
+          test={multiTurn({ expected_tool_calls: [LOOKUP] })}
+        />
+      );
+
+      expect(screen.queryByText(/No expected tool calls/)).toBeNull();
       expect(
-        screen.getByText(/also lists 1 calls for the whole conversation/)
+        screen.getByText('No calls are set turn by turn.')
       ).toBeInTheDocument();
+      expect(
+        within(
+          screen.getByRole('group', { name: 'The whole conversation' })
+        ).getByText('lookup_order')
+      ).toBeInTheDocument();
+      expect(await axe(container)).toHaveNoViolations();
+
+      edit();
+      fireEvent.click(
+        screen.getByRole('button', {
+          name: 'Remove the whole-conversation list',
+        })
+      );
+      save();
+
+      await waitFor(() =>
+        expect(mockUpdateTest).toHaveBeenCalledWith('test-2', {
+          test_configuration: { goal: 'Get a refund' },
+        })
+      );
     });
   });
 });
