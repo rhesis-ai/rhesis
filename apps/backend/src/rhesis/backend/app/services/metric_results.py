@@ -174,13 +174,18 @@ def _base(subject: Subject, name: str, metric_id: Optional[UUID]) -> Dict[str, A
     }
 
 
+def _target(entry: Mapping[str, Any]) -> str:
+    # A result posted or stored without a target judged the turn.
+    return _text(entry.get(MetricEntryKey.TARGET)) or TURN_TARGET
+
+
 def _metric_row(subject: Subject, name: str, entry: Mapping[str, Any], metric_id) -> Dict:
     automated, has_override = override_state(entry)
     return {
         **_base(subject, name, metric_id),
         **_verdict_values(entry),
         "level": MetricResultLevel.METRIC.value,
-        "target": _text(entry.get(MetricEntryKey.TARGET)),
+        "target": _target(entry),
         "trace_id": subject.trace_id,
         "span_row_id": subject.span_row_id,
         "unit_span_id": None,
@@ -224,7 +229,7 @@ def _unit_rows(
                 **_base(subject, name, metric_id),
                 **_verdict_values(unit),
                 "level": MetricResultLevel.UNIT.value,
-                "target": _text(entry.get(MetricEntryKey.TARGET)),
+                "target": _target(entry),
                 "trace_id": trace_id,
                 # An unresolved span hangs off the subject's root, so its trace's
                 # deletion takes it too.
@@ -506,11 +511,6 @@ def _nodes(roots: Iterable[Any]) -> Iterator[Any]:
         yield from _nodes(node.children)
 
 
-#: Targets whose combined row judged the turn itself, so it belongs on the turn's root.
-#: None is a result stored before targets, which judged the turn.
-_TURN_TARGETS = (None, TURN_TARGET)
-
-
 def _judged_span(row: Any) -> Optional[str]:
     """The span a stored row judged, or None for a row about the whole trace.
 
@@ -519,7 +519,7 @@ def _judged_span(row: Any) -> Optional[str]:
     test result's own judged no single span, so they don't colour one (#3022)."""
     if row.level == MetricResultLevel.UNIT.value:
         return row.unit_span_id
-    if row.subject_span_id and row.target in _TURN_TARGETS:
+    if row.subject_span_id and row.target == TURN_TARGET:
         return row.subject_span_id
     return None
 
@@ -571,8 +571,7 @@ RECONCILE_WINDOW = timedelta(hours=6)
 
 
 def reconcile_metric_results(connection: Any, window: timedelta = RECONCILE_WINDOW) -> int:
-    """Write rows for recent results that have none: written by a pod still on the previous
-    release while the migration ran, or whose job-path row write failed. Commits after each
+    """Write rows for recent results whose job-path row write failed. Commits after each
     tenant scope. Returns the rows written."""
     from rhesis.backend.alembic.utils.metric_result_backfill import backfill
 

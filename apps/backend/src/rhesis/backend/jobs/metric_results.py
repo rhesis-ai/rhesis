@@ -1,8 +1,7 @@
 """Write metric_result rows for recent results that have none.
 
 Beat queues ``reconcile_metric_results`` hourly (``beat_schedule`` in ``celery/config.py``).
-It covers results stored while the migration ran by a pod still on the previous release, and
-any job-path row write that failed (``metric_result.write_failed`` in the logs); see
+It covers any job-path row write that failed (``metric_result.write_failed`` in the logs); see
 ``services.metric_results.reconcile_metric_results``.
 """
 

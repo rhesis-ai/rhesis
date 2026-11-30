@@ -1,10 +1,10 @@
 """Write ``metric_result`` rows for stored results that have none.
 
 Used by migration 8cce560cced1 for everything stored before the table existed, and by the
-``reconcile_metric_results`` job for what came after: results written by a pod still running
-the previous release while the migration ran, and any job-path row write that failed. Both
-cases leave a subject's JSONB without rows; this finds those subjects and writes them, so it
-is idempotent and safe to run any number of times.
+``reconcile_metric_results`` job for any job-path row write that failed, which leaves a
+subject's JSONB without rows. It finds those subjects and writes them, so it is idempotent and
+safe to run any number of times. A result stored without a target judged the turn, or the
+conversation for a conversation's results.
 
 Rows are what the write paths write: one ``metric`` row per entry carrying ``is_successful``
 (the rule ``v_metric_stats`` used) and one ``unit`` row per entry of its ``spans`` array.
@@ -35,8 +35,12 @@ _IN_SCOPE = """{alias}.organization_id = CAST(:org_id AS uuid)
 class _Kind:
     """One kind of subject: how to find the pending ones, and how to read them as rows."""
 
-    def __init__(self, source: str, pending: str, subjects: str, conflict: str, key: str):
+    def __init__(
+        self, source: str, pending: str, subjects: str, conflict: str, key: str, target: str
+    ):
         self.source = source
+        self.target = target
+        """The target of a stored result that names none."""
         self.pending = pending
         self.subjects = subjects
         self.conflict = conflict
@@ -54,6 +58,7 @@ _TRACE_CONFLICT = (
 
 _TEST = _Kind(
     "test",
+    target="turn",
     pending=f"""
     SELECT trs.id FROM test_result trs
     WHERE {_IN_SCOPE.format(alias="trs")}
@@ -82,6 +87,7 @@ _TEST = _Kind(
 
 _TURN = _Kind(
     "trace",
+    target="turn",
     pending=f"""
     SELECT s.id FROM trace s
     WHERE {_IN_SCOPE.format(alias="s")}
@@ -108,6 +114,7 @@ _TURN = _Kind(
 
 _CONVERSATION = _Kind(
     "trace",
+    target="conversation",
     pending=f"""
     SELECT first.id FROM (
         SELECT DISTINCT ON (s.trace_id) s.id, s.project_id, s.trace_id
@@ -184,6 +191,7 @@ _UNIT_SPAN = "CASE WHEN length(u.value ->> 'span_id') <= 16 THEN u.value ->> 'sp
 def _rows_sql(kind: _Kind, agent_path: bool) -> str:
     path_agent = "sp.agent_path[array_upper(sp.agent_path, 1)]" if agent_path else "NULL"
     path_column = ", sp.agent_path" if agent_path else ""
+    target = f"COALESCE(m.entry ->> 'target', '{kind.target}')"
     return f"""
 WITH subjects AS ({kind.subjects}),
 entries AS (
@@ -198,7 +206,7 @@ entries AS (
 )
 INSERT INTO metric_result ({_COLUMNS})
 SELECT m.organization_id, m.project_id, m.source, 'metric', m.metric_id, m.metric_name,
-    m.entry ->> 'target', m.test_result_id, m.test_run_id, m.trace_id, m.subject_span_id,
+    {target}, m.test_result_id, m.test_run_id, m.trace_id, m.subject_span_id,
     m.span_row_id, NULL, NULL, NULL, NULL, NULL,
     {_verdict("m.entry")},
     COALESCE({_bool("m.entry #> '{override,original_value}'")},
@@ -209,7 +217,7 @@ SELECT m.organization_id, m.project_id, m.source, 'metric', m.metric_id, m.metri
 FROM entries m
 UNION ALL
 SELECT m.organization_id, m.project_id, m.source, 'unit', m.metric_id, m.metric_name,
-    m.entry ->> 'target', m.test_result_id, m.test_run_id, {_UNIT_TRACE},
+    {target}, m.test_result_id, m.test_run_id, {_UNIT_TRACE},
     m.subject_span_id, COALESCE(sp.id, m.span_row_id), {_UNIT_SPAN}, {_UNIT_INDEX},
     COALESCE(u.value ->> 'kind', sp.span_type), u.value ->> 'name',
     COALESCE(NULLIF(u.value ->> 'agent', ''), {path_agent}),

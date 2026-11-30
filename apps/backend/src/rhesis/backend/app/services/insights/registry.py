@@ -154,7 +154,7 @@ _SOURCE_DESCRIPTION = (
 )
 _TARGET_DESCRIPTION = (
     "What the metric judged (turn, conversation, run, tool_call, retrieval, model_call, agent "
-    "or guardrail), or null for results stored before targets"
+    "or guardrail)"
 )
 _NOT_APPLICABLE_DESCRIPTION = (
     "Results with nothing to judge (no matching span, or a rule's data not recorded); "

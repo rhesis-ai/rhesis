@@ -16,8 +16,7 @@ writes nothing twice. Soft-deleted results and spans give soft-deleted rows.
 
 Walks every project of every organization (``iter_tenant_scopes``) and writes a batch of
 subjects per statement. The work lives in ``alembic/utils/metric_result_backfill.py``, which
-the ``reconcile_metric_results`` job reuses for results written after this ran (by a pod still
-on the previous release, or a row write that failed). It only reads the source tables and
+the ``reconcile_metric_results`` job reuses for a row write that failed. It only reads the source tables and
 inserts into the new one, so it takes no lock that blocks writes.
 
 Revision ID: 8cce560cced1

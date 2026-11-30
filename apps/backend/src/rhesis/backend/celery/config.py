@@ -166,8 +166,8 @@ CELERY_CONFIG = {
             "task": "rhesis.backend.jobs.model_prices.refresh_model_prices",
             "schedule": crontab(hour=2, minute=0),
         },
-        # Writes metric_result rows for recent results that have none (an old pod during a
-        # rollout, or a failed row write). Idempotent; expires so a backlog runs once.
+        # Writes metric_result rows for recent results whose row write failed. Idempotent;
+        # expires so a backlog runs once.
         "metric-result-reconcile": {
             "task": "rhesis.backend.jobs.metric_results.reconcile_metric_results",
             "schedule": 3600.0,
