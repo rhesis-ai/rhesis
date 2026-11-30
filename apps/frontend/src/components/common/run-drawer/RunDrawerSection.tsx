@@ -31,8 +31,17 @@ export default function RunDrawerSection({
   const [expanded, setExpanded] = useState(defaultExpanded);
   const contentId = React.useId();
 
+  // Fold when `collapse` turns true; unfold again only if that fold was ours
+  // (the user may have closed the section themselves).
+  const autoCollapsed = React.useRef(false);
   useEffect(() => {
-    if (collapse) setExpanded(false);
+    if (collapse) {
+      autoCollapsed.current = true;
+      setExpanded(false);
+    } else if (autoCollapsed.current) {
+      autoCollapsed.current = false;
+      setExpanded(true);
+    }
   }, [collapse]);
 
   return (
