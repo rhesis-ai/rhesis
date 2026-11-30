@@ -83,12 +83,6 @@ ALLOWED_SITES: frozenset[tuple[str, str]] = frozenset(
             "apps/backend/src/rhesis/backend/app/services/experiment.py",
             "versions[-1].content_hash == new_content_hash",
         ),
-        # auth_token_project_id is a UUID project reference, not a secret token;
-        # comparing it to another project UUID is safe (no timing oracle risk)
-        (
-            "apps/backend/src/rhesis/backend/app/services/connector/manager.py",
-            "auth_token_project_id == project_id",
-        ),
     }
 )
 
