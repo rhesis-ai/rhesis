@@ -51,7 +51,7 @@ class RegisterMessage(BaseModel):
 
 
 # Field of the "registered" reply: each registered function's endpoint id, by function name.
-# Older backends leave it out.
+# Left out when the backend couldn't read them; the SDK then keeps the ids it has.
 REGISTERED_ENDPOINT_IDS = "endpoint_ids"
 
 

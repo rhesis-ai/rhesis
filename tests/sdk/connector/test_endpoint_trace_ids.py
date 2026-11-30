@@ -42,10 +42,12 @@ async def test_registered_reply_sets_endpoint_ids(manager):
 
 
 @pytest.mark.asyncio
-async def test_an_older_backend_leaves_the_ids_unknown(manager):
+async def test_a_reply_without_ids_keeps_the_last_ones(manager):
+    # The backend couldn't read them this time.
+    await manager._handle_message(_registered(**{REGISTERED_ENDPOINT_IDS: {"chat": ENDPOINT_ID}}))
     await manager._handle_message(_registered())
 
-    assert manager.endpoint_id("chat") is None
+    assert manager.endpoint_id("chat") == ENDPOINT_ID
 
 
 @pytest.mark.asyncio
