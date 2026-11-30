@@ -2558,7 +2558,9 @@ tools:
       values. span_verdicts maps each judged span_id to the worst verdict of
       the results that judged it. Results about the whole trace (a
       conversation's, a test result's own, a per-span metric's combined
-      verdict) are in trace_results and colour no span. A failing span here is
+      verdict) are in trace_results and colour no span. span_citations maps a
+      span_id to the results whose judge cited that span: a judge reading the
+      trace names the spans its score rests on. A failing span here is
       the concrete example of a failure that get_insights with
       entity=metric_unit counts.
 

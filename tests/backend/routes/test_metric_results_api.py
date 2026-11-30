@@ -115,7 +115,48 @@ class TestTraceDetail:
         ).json()
 
         assert body["span_verdicts"] == {}
+        assert body["span_citations"] == {}
         assert all(node["metric_results"] == [] for node in _walk(body["root_spans"]))
+
+    def test_cited_spans_list_the_metrics_citing_them(
+        self, authenticated_client, test_db, test_organization, db_project
+    ):
+        trace_id, (root, _, _) = _store_trace(
+            test_db, str(test_organization.id), str(db_project.id)
+        )
+        cited = [
+            {"index": 2, "span_id": TOOL, "kind": "tool.invoke", "name": "issue_refund"},
+            {"index": 4, "span_id": None, "kind": "tool.invoke", "name": "reported"},
+        ]
+        per_unit = {
+            "is_successful": False,
+            "target": "tool_call",
+            "spans": [
+                _unit(TOOL, False, relevant_spans=cited[:1]),
+                _unit(OTHER, True, relevant_spans=cited[:1]),
+            ],
+        }
+        store_trace_rows(test_db, root, ROOT, {"Refund policy": per_unit}, [])
+        store_trace_rows(
+            test_db,
+            root,
+            None,
+            {"Trajectory Judge": {"is_successful": True, "relevant_spans": cited}},
+            [],
+        )
+
+        body = authenticated_client.get(
+            f"/telemetry/traces/{trace_id}", params={"project_id": str(db_project.id)}
+        ).json()
+
+        citations = body["span_citations"]
+        assert set(citations) == {TOOL}
+        assert sorted((c["metric_name"], c["source"], c["verdict"]) for c in citations[TOOL]) == [
+            ("Refund policy", "trace", "fail"),
+            ("Trajectory Judge", "trace", "pass"),
+        ]
+        [judge] = [r for r in body["trace_results"] if r["metric_name"] == "Trajectory Judge"]
+        assert [s["index"] for s in judge["relevant_spans"]] == [2, 4]
 
 
 @pytest.mark.integration

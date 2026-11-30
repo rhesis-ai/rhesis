@@ -949,6 +949,7 @@ def _trace_detail(
             total_cost_usd=total_cost,
             root_spans=root_spans,
             span_verdicts=stored.span_verdicts,
+            span_citations=stored.span_citations,
             trace_results=stored.trace_results,
             **_first_root_outcome(first_root),
             annotation_summary=first_root.annotation_summary if first_root else None,

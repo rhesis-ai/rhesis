@@ -25,6 +25,15 @@ class RelevantSpanRead(BaseModel):
     name: Optional[str] = None
 
 
+class SpanCitation(BaseModel):
+    """A stored result whose judge cited a span, for the trace view's marker."""
+
+    metric_name: str
+    metric_id: Optional[UUID4] = None
+    source: str
+    verdict: ResultVerdict
+
+
 class MetricResultRead(BaseModel):
     """One stored result: a metric's combined verdict (``level`` metric) or one span or turn
     it judged (``level`` unit)."""
