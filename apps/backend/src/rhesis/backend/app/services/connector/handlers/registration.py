@@ -5,9 +5,26 @@ from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
-from rhesis.backend.app.services.connector.schemas import RegisterMessage
+from rhesis.backend.app.crud.endpoint import sdk_endpoint_ids
+from rhesis.backend.app.services.connector.schemas import (
+    REGISTERED_ENDPOINT_IDS,
+    RegisterMessage,
+)
 
 logger = logging.getLogger(__name__)
+
+
+def _endpoint_ids(
+    db: Session, project_id: str, environment: str, functions_data: List[Dict[str, Any]]
+) -> Dict[str, str]:
+    """Each registered function's endpoint id, which the SDK stamps on its traces."""
+    names = [f.get("name") for f in functions_data if f.get("name")]
+    try:
+        return sdk_endpoint_ids(db, project_id, environment, names)
+    except Exception as e:
+        # Traces then carry no endpoint id; registration itself still succeeds.
+        logger.warning(f"Could not read SDK endpoint ids: {e}")
+        return {}
 
 
 class RegistrationHandler:
@@ -68,6 +85,9 @@ class RegistrationHandler:
                     user_id=user_id,
                 )
                 logger.info(f"sync_function_endpoints returned: {stats}")
+                endpoint_ids: Dict[str, str] = _endpoint_ids(
+                    db, project_id, environment, functions_data
+                )
 
                 # Sync SDK metrics
                 if metrics_data:
@@ -97,10 +117,16 @@ class RegistrationHandler:
                         "sync_stats": stats,
                         "errors": errors,
                         "message": f"Endpoint sync failed for {len(errors)} function(s)",
+                        REGISTERED_ENDPOINT_IDS: endpoint_ids,
                     }
 
                 logger.info("=== END HANDLE REGISTER MESSAGE ===")
-                return {"type": "registered", "status": "success", "sync_stats": stats}
+                return {
+                    "type": "registered",
+                    "status": "success",
+                    "sync_stats": stats,
+                    REGISTERED_ENDPOINT_IDS: endpoint_ids,
+                }
             else:
                 logger.warning(
                     f"Skipping endpoint sync - db: {db is not None}, "

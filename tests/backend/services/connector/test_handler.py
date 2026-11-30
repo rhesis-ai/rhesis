@@ -14,7 +14,10 @@ import pytest
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.services.connector.handler import SDKMessageHandler
-from rhesis.backend.app.services.connector.schemas import TestResultMessage
+from rhesis.backend.app.services.connector.schemas import (
+    REGISTERED_ENDPOINT_IDS,
+    TestResultMessage,
+)
 
 TEST_RESULT_LOGGER = "rhesis.backend.app.services.connector.handlers.test_result"
 
@@ -149,6 +152,49 @@ class TestSDKMessageHandler:
             assert response["type"] == "registered"
             assert response["status"] == "success"
             assert response["sync_stats"] == expected_stats
+
+    @pytest.mark.parametrize(
+        "lookup, expected",
+        [
+            ({"return_value": {"chat": "endpoint-1"}}, {"chat": "endpoint-1"}),
+            ({"side_effect": RuntimeError("db gone")}, {}),
+        ],
+    )
+    @pytest.mark.asyncio
+    async def test_registered_reply_names_each_functions_endpoint(
+        self,
+        handler: SDKMessageHandler,
+        test_db: Session,
+        sample_register_message,
+        project_context,
+        lookup,
+        expected,
+    ):
+        """The SDK stamps these ids on its traces; a failed lookup still registers."""
+        stats = {"created": 0, "updated": 1, "marked_inactive": 0, "errors": []}
+
+        async def sync_endpoints(*args, **kwargs):
+            return stats
+
+        with (
+            patch("rhesis.backend.app.services.endpoint.EndpointService") as service,
+            patch(
+                "rhesis.backend.app.services.connector.handlers.registration.sdk_endpoint_ids",
+                **lookup,
+            ),
+        ):
+            service.return_value.sync_sdk_endpoints = sync_endpoints
+            response = await handler.handle_register_message(
+                project_id=project_context["project_id"],
+                environment=project_context["environment"],
+                message=sample_register_message,
+                db=test_db,
+                organization_id=project_context["organization_id"],
+                user_id=project_context["user_id"],
+            )
+
+        assert response["status"] == "success"
+        assert response[REGISTERED_ENDPOINT_IDS] == expected
 
     @pytest.mark.asyncio
     async def test_register_with_only_metrics_syncs_endpoints_too(

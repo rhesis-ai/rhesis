@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models, schemas
+from rhesis.backend.app.models.enums import EndpointConnectionType
 from rhesis.backend.app.utils.crud_utils import (
     bulk_delete_by_ids,
     create_item,
@@ -217,3 +218,27 @@ def user_endpoint_exists(db: Session, organization_id: str) -> bool:
         models.Endpoint.deleted_at.is_(None),
     )
     return bool(db.query(query.exists()).scalar())
+
+
+def sdk_endpoint_ids(
+    db: Session, project_id: str, environment: str, function_names: List[str]
+) -> Dict[str, str]:
+    """The id of each named function's SDK endpoint in a project and environment."""
+    rows = (
+        db.query(models.Endpoint.id, models.Endpoint.endpoint_metadata)
+        .filter(
+            models.Endpoint.project_id == project_id,
+            models.Endpoint.environment == environment,
+            models.Endpoint.connection_type == EndpointConnectionType.SDK.value,
+            models.Endpoint.deleted_at.is_(None),
+        )
+        .order_by(models.Endpoint.created_at)
+        .all()
+    )
+    wanted = set(function_names)
+    ids = {}
+    for endpoint_id, metadata in rows:
+        name = ((metadata or {}).get("sdk_connection") or {}).get("function_name")
+        if name in wanted:
+            ids[name] = str(endpoint_id)
+    return ids

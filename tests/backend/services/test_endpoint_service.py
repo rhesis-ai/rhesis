@@ -915,6 +915,38 @@ class TestSDKEndpointSync:
         assert len(prod_endpoints) == 1
 
     @pytest.mark.asyncio
+    async def test_sdk_endpoint_ids_name_each_registered_function(
+        self, test_db: Session, sdk_project_context, sample_functions_data
+    ):
+        """The registered reply's ids: one per named function, in its own environment."""
+        from rhesis.backend.app.crud.endpoint import sdk_endpoint_ids
+        from rhesis.backend.app.models.endpoint import Endpoint
+
+        service = EndpointService()
+        for environment in ("development", "production"):
+            await service.sync_sdk_endpoints(
+                db=test_db,
+                project_id=sdk_project_context["project_id"],
+                environment=environment,
+                functions_data=sample_functions_data,
+                organization_id=sdk_project_context["organization_id"],
+                user_id=sdk_project_context["user_id"],
+            )
+
+        ids = sdk_endpoint_ids(
+            test_db,
+            sdk_project_context["project_id"],
+            "development",
+            ["calculate_sum", "not_registered"],
+        )
+
+        [calculate_sum] = ids.values()
+        endpoint = test_db.get(Endpoint, uuid.UUID(calculate_sum))
+        assert list(ids) == ["calculate_sum"]
+        assert endpoint.name == "calculate_sum"
+        assert endpoint.environment == "development"
+
+    @pytest.mark.asyncio
     async def test_sync_sdk_endpoints_metadata_persistence(
         self, test_db: Session, sdk_project_context, sample_functions_data
     ):
