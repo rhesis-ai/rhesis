@@ -1,0 +1,326 @@
+"""Turn a stored ``metrics`` dict into ``metric_result`` rows, and keep them in step.
+
+One ``metric`` row per entry (its combined verdict) and one ``unit`` row per entry in its
+``spans``. The JSONB stays the record the drawer and API read; these rows are what insights
+and the trace view query. A failure here never loses the result itself: rows are written in a
+savepoint and a failed write is logged.
+"""
+
+import logging
+from dataclasses import dataclass, replace
+from datetime import datetime, timezone
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
+from uuid import UUID
+
+from sqlalchemy import inspect as sa_inspect
+from sqlalchemy.orm import Session
+
+from rhesis.backend.app.constants import (
+    METRIC_RESULT_REASON_LIMIT,
+    MetricEntryKey,
+    MetricResultLevel,
+    MetricResultSource,
+)
+from rhesis.backend.app.crud.metric_result import (
+    SubjectKey,
+    metric_ids_by_name,
+    replace_results,
+    set_metric_override,
+)
+from rhesis.backend.app.crud.telemetry import first_trace_id_of_test_result, span_row_ids
+
+logger = logging.getLogger(__name__)
+
+#: Key of a reviewer's override inside a stored metric entry, and what it kept.
+OVERRIDE_KEY = "override"
+ORIGINAL_VALUE_KEY = "original_value"
+#: Longest span id a row stores (OpenTelemetry span ids are 16 hex characters).
+_SPAN_ID_LENGTH = 16
+
+
+@dataclass(frozen=True)
+class Subject:
+    """What one evaluation judged, and the facts every row about it shares."""
+
+    key: SubjectKey
+    organization_id: UUID
+    project_id: Optional[UUID]
+    occurred_at: datetime
+    test_run_id: Optional[UUID] = None
+    trace_id: Optional[str] = None
+    span_row_id: Optional[UUID] = None
+    """The span row the combined rows hang off; production only."""
+    environment: Optional[str] = None
+
+
+def _score(value: Any) -> Tuple[Optional[float], Optional[str]]:
+    """A numeric score, or a categorical one as its label. A bool is neither."""
+    if isinstance(value, bool) or value is None:
+        return None, None
+    if isinstance(value, (int, float)):
+        return float(value), None
+    return None, str(value)
+
+
+def _reason(value: Any) -> Optional[str]:
+    return str(value)[:METRIC_RESULT_REASON_LIMIT] if value else None
+
+
+def _as_bool(value: Any) -> Optional[bool]:
+    if isinstance(value, bool) or value is None:
+        return value
+    if isinstance(value, str) and value.lower() in ("true", "false"):
+        return value.lower() == "true"
+    return None
+
+
+def override_state(entry: Mapping[str, Any]) -> Tuple[Optional[bool], bool]:
+    """``(automated_success, has_override)`` of a stored entry, as ``v_metric_stats`` read it."""
+    override = entry.get(OVERRIDE_KEY)
+    has_override = isinstance(override, dict) and bool(override)
+    automated = entry.get(MetricEntryKey.IS_SUCCESSFUL)
+    if has_override and ORIGINAL_VALUE_KEY in override:
+        original = _as_bool(override[ORIGINAL_VALUE_KEY])
+        automated = automated if original is None else original
+    return automated, has_override
+
+
+def _verdict_values(entry: Mapping[str, Any]) -> Dict[str, Any]:
+    score, label = _score(entry.get(MetricEntryKey.SCORE))
+    return {
+        "is_successful": entry.get(MetricEntryKey.IS_SUCCESSFUL),
+        "not_applicable": bool(entry.get(MetricEntryKey.NOT_APPLICABLE)),
+        "score": score,
+        "score_label": label,
+        "reason": _reason(entry.get(MetricEntryKey.REASON)),
+        "measured": entry.get(MetricEntryKey.MEASURED),
+        "expected": entry.get(MetricEntryKey.EXPECTED),
+    }
+
+
+def _base(subject: Subject, name: str, metric_id: Optional[UUID]) -> Dict[str, Any]:
+    return {
+        "organization_id": subject.organization_id,
+        "project_id": subject.project_id,
+        "source": subject.key.source.value,
+        "metric_id": metric_id,
+        "metric_name": name,
+        "test_result_id": subject.key.test_result_id,
+        "test_run_id": subject.test_run_id,
+        "subject_span_id": subject.key.subject_span_id,
+        "environment": subject.environment,
+        "occurred_at": subject.occurred_at,
+    }
+
+
+def _metric_row(subject: Subject, name: str, entry: Mapping[str, Any], metric_id) -> Dict:
+    automated, has_override = override_state(entry)
+    return {
+        **_base(subject, name, metric_id),
+        **_verdict_values(entry),
+        "level": MetricResultLevel.METRIC.value,
+        "target": entry.get(MetricEntryKey.TARGET),
+        "trace_id": subject.trace_id,
+        "span_row_id": subject.span_row_id,
+        "unit_span_id": None,
+        "unit_index": None,
+        "span_kind": None,
+        "span_name": None,
+        "agent_name": None,
+        "automated_success": automated,
+        "has_override": has_override,
+    }
+
+
+def _unit_trace_id(subject: Subject, unit: Mapping[str, Any]) -> Optional[str]:
+    # Production units are keyed by the evaluated trace; a test's units say where they are.
+    if subject.key.source is MetricResultSource.TRACE:
+        return subject.trace_id
+    return unit.get(MetricEntryKey.TRACE_ID) or subject.trace_id
+
+
+def _span_id(unit: Mapping[str, Any]) -> Optional[str]:
+    span_id = unit.get(MetricEntryKey.SPAN_ID)
+    return span_id if isinstance(span_id, str) and len(span_id) <= _SPAN_ID_LENGTH else None
+
+
+def _unit_rows(
+    subject: Subject,
+    name: str,
+    entry: Mapping[str, Any],
+    metric_id: Optional[UUID],
+    span_rows: Mapping[Tuple[Optional[str], str], UUID],
+) -> List[Dict[str, Any]]:
+    rows, seen = [], set()
+    for position, unit in enumerate(_units(entry)):
+        turn = unit.get(MetricEntryKey.TURN)
+        index = turn if isinstance(turn, int) and not isinstance(turn, bool) else position
+        if index in seen:
+            continue
+        seen.add(index)
+        trace_id, span_id = _unit_trace_id(subject, unit), _span_id(unit)
+        rows.append(
+            {
+                **_base(subject, name, metric_id),
+                **_verdict_values(unit),
+                "level": MetricResultLevel.UNIT.value,
+                "target": entry.get(MetricEntryKey.TARGET),
+                "trace_id": trace_id,
+                "span_row_id": span_rows.get((trace_id, span_id)) if span_id else None,
+                "unit_span_id": span_id,
+                "unit_index": index,
+                "span_kind": unit.get(MetricEntryKey.KIND),
+                "span_name": unit.get(MetricEntryKey.NAME),
+                "agent_name": unit.get(MetricEntryKey.AGENT),
+                "automated_success": None,
+                "has_override": False,
+            }
+        )
+    return rows
+
+
+def _units(entry: Mapping[str, Any]) -> List[Mapping[str, Any]]:
+    units = entry.get(MetricEntryKey.SPANS)
+    return [unit for unit in units if isinstance(unit, dict)] if isinstance(units, list) else []
+
+
+def stored_entries(metrics: Optional[Mapping[str, Any]]) -> Dict[str, Mapping[str, Any]]:
+    """The entries that become rows: those carrying a verdict key, as ``v_metric_stats`` read
+    them. An entry without one (a malformed or legacy value) has nothing to count."""
+    return {
+        name: entry
+        for name, entry in (metrics or {}).items()
+        if isinstance(entry, dict) and MetricEntryKey.IS_SUCCESSFUL in entry
+    }
+
+
+def build_rows(
+    subject: Subject,
+    metrics: Optional[Mapping[str, Any]],
+    metric_ids: Mapping[str, UUID],
+    span_rows: Mapping[Tuple[Optional[str], str], UUID],
+) -> List[Dict[str, Any]]:
+    """The rows for one subject's ``metrics`` dict."""
+    rows: List[Dict[str, Any]] = []
+    for name, entry in stored_entries(metrics).items():
+        metric_id = metric_ids.get(name)
+        rows.append(_metric_row(subject, name, entry, metric_id))
+        rows.extend(_unit_rows(subject, name, entry, metric_id, span_rows))
+    return rows
+
+
+def _resolve_span_rows(
+    db: Session, subject: Subject, metrics: Mapping[str, Any]
+) -> Dict[Tuple[Optional[str], str], UUID]:
+    """One lookup per trace the units sit in: usually one."""
+    wanted: Dict[Optional[str], set] = {}
+    for entry in stored_entries(metrics).values():
+        for unit in _units(entry):
+            span_id = _span_id(unit)
+            if span_id:
+                wanted.setdefault(_unit_trace_id(subject, unit), set()).add(span_id)
+    found: Dict[Tuple[Optional[str], str], UUID] = {}
+    for trace_id, span_ids in wanted.items():
+        if trace_id:
+            for span_id, row_id in span_row_ids(db, trace_id, span_ids).items():
+                found[(trace_id, span_id)] = row_id
+    return found
+
+
+def store_metric_results(
+    db: Session,
+    subject: Subject,
+    metrics: Optional[Mapping[str, Any]],
+    metric_ids: Optional[Mapping[str, UUID]] = None,
+) -> int:
+    """Replace the rows of every metric in ``metrics`` on ``subject``, in the caller's
+    transaction. ``metric_ids`` maps names to the metrics that ran; when not given, names
+    naming exactly one metric in scope are resolved. Returns the rows written, or 0 when the
+    write failed (logged; the caller's own writes stand)."""
+    metrics = metrics or {}
+    if not metrics:
+        return 0
+    try:
+        with db.begin_nested():
+            if metric_ids is None:
+                metric_ids = metric_ids_by_name(db, metrics)
+            span_rows = _resolve_span_rows(db, subject, metrics)
+            rows = build_rows(subject, metrics, metric_ids, span_rows)
+            return replace_results(db, subject.key, metrics.keys(), rows)
+    except Exception:
+        logger.exception(f"Storing metric result rows failed for {subject.key}")
+        return 0
+
+
+def owning_session(obj: Any) -> Optional[Session]:
+    """The session ``obj`` is loaded in, or None for a detached or unmapped object."""
+    state = sa_inspect(obj, raiseerr=False)
+    return state.session if state is not None else None
+
+
+def mirror_override(
+    db: Session, key: SubjectKey, metric_name: str, entry: Mapping[str, Any]
+) -> None:
+    """Copy a reviewer's override of one stored entry onto its combined row."""
+    automated, has_override = override_state(entry)
+    set_metric_override(
+        db, key, metric_name, entry.get(MetricEntryKey.IS_SUCCESSFUL), automated, has_override
+    )
+
+
+def metric_ids_of(configs: Iterable[Any]) -> Dict[str, Any]:
+    """Names to ids of the metric configs that ran, for those that carry an id."""
+    return {config.name: config.id for config in configs if getattr(config, "id", None)}
+
+
+def test_result_subject(
+    db: Session, test_result_id: UUID, organization_id: Any, test_run_id: Any
+) -> Optional[Subject]:
+    """The subject of a test result a run just inserted. Its project is the one the session
+    stamped on the row (none outside a project), so nothing reads the row back."""
+    from rhesis.backend.app.database import _SCOPE_KEY
+    from rhesis.backend.app.scope import current_scope
+
+    if not organization_id:
+        return None
+    scope = db.info.get(_SCOPE_KEY) or current_scope()
+    return Subject(
+        key=SubjectKey.for_test_result(test_result_id),
+        organization_id=organization_id,
+        project_id=getattr(scope, "project_id", None) or None,
+        # Just written: now, without reading its server-set created_at back.
+        occurred_at=datetime.now(timezone.utc),
+        test_run_id=test_run_id,
+    )
+
+
+def store_test_result_rows(
+    db: Session, subject: Optional[Subject], metrics: Mapping[str, Any]
+) -> int:
+    """Rows for a test result, once its traces are linked so the rows can name its trace."""
+    if subject is None or not metrics:
+        return 0
+    trace_id = first_trace_id_of_test_result(db, subject.key.test_result_id)
+    return store_metric_results(db, replace(subject, trace_id=trace_id), metrics)
+
+
+def store_trace_rows(
+    db: Session,
+    anchor: Any,
+    subject_span_id: Optional[str],
+    metrics: Mapping[str, Any],
+    configs: Iterable[Any],
+) -> int:
+    """Rows for one production evaluation. ``anchor`` is the root span row the results hang
+    off: the turn's root, or for conversation-phase results (``subject_span_id`` None) the
+    first root of the trace."""
+    subject = Subject(
+        key=SubjectKey.for_trace(anchor.trace_id, subject_span_id),
+        organization_id=anchor.organization_id,
+        project_id=anchor.project_id,
+        occurred_at=anchor.start_time,
+        trace_id=anchor.trace_id,
+        span_row_id=anchor.id,
+        environment=anchor.environment,
+    )
+    return store_metric_results(db, subject, metrics, metric_ids_of(configs))

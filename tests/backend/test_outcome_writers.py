@@ -96,7 +96,8 @@ class TestCreateTestResultRecordOutcome:
         return row
 
     def test_saving_reads_nothing_back(self, outcome_writer_setup):
-        """Once the status is cached, a result costs its INSERT and the span link UPDATE."""
+        """Once the status is cached, a result costs its INSERT, the span link UPDATE, and
+        writing its metric_result rows: its trace, the metric ids, and the replace."""
         from sqlalchemy import event
 
         from rhesis.backend.jobs.execution.executors.results import create_test_result_record
@@ -127,7 +128,14 @@ class TestCreateTestResultRecordOutcome:
         finally:
             event.remove(engine, "before_cursor_execute", record)
 
-        assert statements == ["INSERT INTO test_result", "UPDATE trace SET"], statements
+        assert statements == [
+            "INSERT INTO test_result",
+            "UPDATE trace SET",
+            "SELECT trace.trace_id FROM",
+            "SELECT metric.id, metric.name",
+            "DELETE FROM metric_result",
+            "INSERT INTO metric_result",
+        ], statements
 
     def test_all_metrics_passed(self, outcome_writer_setup):
         row = self._create(outcome_writer_setup, {"Accuracy": {"is_successful": True}})

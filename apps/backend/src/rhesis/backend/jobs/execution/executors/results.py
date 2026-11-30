@@ -21,6 +21,10 @@ from rhesis.backend.app.outcomes import (
     outcome_of,
     outcome_to_test_result_status_name,
 )
+from rhesis.backend.app.services.metric_results import (
+    store_test_result_rows,
+    test_result_subject,
+)
 from rhesis.backend.app.services.test_result_status import test_result_status_id
 from rhesis.backend.app.utils.response_extractor import (
     has_endpoint_failure_in_result,
@@ -345,6 +349,9 @@ def create_test_result_record(
             organization_id=organization_id,
             user_id=user_id,
         )
+        rows_subject = (
+            test_result_subject(db, result_id, organization_id, test_run_id) if result_id else None
+        )
         logger.debug(
             f"[TEST_RESULT] Successfully created test result with ID: {result_id} "
             f"for test_id={test_id}, test_run_id={test_run_id}, "
@@ -387,6 +394,8 @@ def create_test_result_record(
                 f"[TEST_RESULT] Failed to link traces to test result {result_id}: {trace_error}",
                 exc_info=True,
             )
+
+        store_test_result_rows(db, rows_subject, metrics_results)
 
         return result_id
 

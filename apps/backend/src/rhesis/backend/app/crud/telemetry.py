@@ -1956,6 +1956,32 @@ def update_trace_conversation_metrics(
     return len(ids)
 
 
+def span_row_ids(db: Session, trace_id: str, span_ids: Iterable[str]) -> Dict[str, UUID]:
+    """The row id of each of ``span_ids`` stored in ``trace_id``; missing spans are left out."""
+    wanted = sorted({span_id for span_id in span_ids if span_id})
+    if not trace_id or not wanted:
+        return {}
+    rows = db.execute(
+        select(models.Trace.id, models.Trace.span_id).where(
+            models.Trace.trace_id == trace_id, models.Trace.span_id.in_(wanted)
+        )
+    ).all()
+    return {span_id: row_id for row_id, span_id in rows}
+
+
+def first_trace_id_of_test_result(db: Session, test_result_id: UUID) -> Optional[str]:
+    """The trace a test result's first root span belongs to, if its spans are stored."""
+    return db.execute(
+        select(models.Trace.trace_id)
+        .where(
+            models.Trace.test_result_id == test_result_id,
+            models.Trace.parent_span_id.is_(None),
+        )
+        .order_by(models.Trace.start_time)
+        .limit(1)
+    ).scalar_one_or_none()
+
+
 def get_trace_metrics_aggregated(
     db: Session,
     organization_id: str,

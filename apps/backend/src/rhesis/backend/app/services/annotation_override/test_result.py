@@ -13,6 +13,7 @@ from sqlalchemy.orm.attributes import flag_modified
 
 from rhesis.backend.app import models
 from rhesis.backend.app.constants import AnnotationTarget
+from rhesis.backend.app.crud.metric_result import SubjectKey
 from rhesis.backend.app.outcomes import (
     Execution,
     Verdict,
@@ -27,6 +28,7 @@ from rhesis.backend.app.services.annotation_override.common import (
     normalize_metric_name,
     parse_turn_number,
 )
+from rhesis.backend.app.services.metric_results import mirror_override, owning_session
 from rhesis.backend.app.utils.response_extractor import is_unfinished_conversation
 
 # Kept as module-level names because the override writers and their tests read
@@ -139,6 +141,13 @@ def _apply_metric_override(
         metric["override"] = override_data
 
     flag_modified(db_test_result, "test_metrics")
+    _mirror(db_test_result, metric_key, metric)
+
+
+def _mirror(db_test_result: models.TestResult, metric_key: str, metric: Dict[str, Any]) -> None:
+    db = owning_session(db_test_result)
+    if db is not None:
+        mirror_override(db, SubjectKey.for_test_result(db_test_result.id), metric_key, metric)
 
 
 def _apply_turn_override(
@@ -259,6 +268,7 @@ def _revert_metric_override(
             metric["error"] = original_error
 
     flag_modified(db_test_result, "test_metrics")
+    _mirror(db_test_result, metric_key, metric)
 
 
 def _revert_turn_override(

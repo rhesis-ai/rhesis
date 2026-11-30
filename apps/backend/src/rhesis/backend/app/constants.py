@@ -325,6 +325,27 @@ class MetricResultLevel(str, Enum):
     UNIT = "unit"
 
 
+class MetricEntryKey(str, Enum):
+    """Keys of one stored metric entry (in ``test_metrics`` or ``trace_metrics``) and of each
+    judged unit's row in its ``spans``. The SDK writes them as ``ResultKey``; stored JSON from
+    any SDK version is read by these names, so the backend keeps its own list."""
+
+    IS_SUCCESSFUL = "is_successful"
+    NOT_APPLICABLE = "not_applicable"
+    REASON = "reason"
+    TARGET = "target"
+    SPANS = "spans"
+    SPAN_ID = "span_id"
+    TRACE_ID = "trace_id"
+    NAME = "name"
+    KIND = "kind"
+    AGENT = "agent"
+    TURN = "turn"
+    SCORE = "score"
+    MEASURED = "measured"
+    EXPECTED = "expected"
+
+
 #: Stored metric reasons are cut to this many characters.
 METRIC_RESULT_REASON_LIMIT = 4000
 
