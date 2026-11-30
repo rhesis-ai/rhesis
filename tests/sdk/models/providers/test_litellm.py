@@ -806,3 +806,20 @@ class TestLiteLLMUsageEmission:
         assert results == ["a", "b"]
         assert len(emitted) == 1
         assert emitted[0]["total_tokens"] == 100
+
+
+class TestLiteLLMPromptCacheMarks:
+    @pytest.mark.parametrize(
+        "model_name, expected",
+        [
+            ("anthropic/claude-sonnet-4-5", True),
+            ("gemini/gemini-2.5-flash", True),
+            ("vertex_ai/gemini-3.1-flash-lite", True),
+            ("vertex_ai/claude-sonnet-4-5", True),
+            ("openai/gpt-4o", False),
+            ("vertex_ai/meta/llama-3", False),
+            ("litellm_proxy/gemini-2.5-flash", False),
+        ],
+    )
+    def test_routes_that_honour_cache_marks(self, model_name, expected):
+        assert LiteLLM(model_name=model_name).caches_marked_prompts is expected
