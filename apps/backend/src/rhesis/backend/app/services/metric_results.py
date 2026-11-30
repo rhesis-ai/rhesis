@@ -14,7 +14,7 @@ import json
 import logging
 import math
 from dataclasses import dataclass, replace
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Iterable, Iterator, List, Mapping, Optional, Tuple
 from uuid import UUID
 
@@ -540,3 +540,17 @@ def attach_test_result_rows(db: Session, results: List[Any]) -> List[Any]:
         ]
         result.trace_id = trace_ids.get(result.id)
     return results
+
+
+#: How far back the periodic reconcile looks; it runs hourly, so this covers missed runs.
+RECONCILE_WINDOW = timedelta(hours=6)
+
+
+def reconcile_metric_results(connection: Any, window: timedelta = RECONCILE_WINDOW) -> int:
+    """Write rows for recent results that have none: written by a pod still on the previous
+    release while the migration ran, or whose job-path row write failed. Commits after each
+    tenant scope. Returns the rows written."""
+    from rhesis.backend.alembic.utils.metric_result_backfill import backfill
+
+    since = datetime.now(timezone.utc) - window
+    return backfill(connection, since=since, after_scope=connection.commit)

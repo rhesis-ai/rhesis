@@ -1,0 +1,288 @@
+"""Write ``metric_result`` rows for stored results that have none.
+
+Used by migration 8cce560cced1 for everything stored before the table existed, and by the
+``reconcile_metric_results`` job for what came after: results written by a pod still running
+the previous release while the migration ran, and any job-path row write that failed. Both
+cases leave a subject's JSONB without rows; this finds those subjects and writes them, so it
+is idempotent and safe to run any number of times.
+
+Rows are what the write paths write: one ``metric`` row per entry carrying ``is_successful``
+(the rule ``v_metric_stats`` used) and one ``unit`` row per entry of its ``spans`` array.
+
+- Test results: from ``test_result.test_metrics``. The trace is the result's first root span.
+- Production turns: from ``turn_metrics`` on the root spans that carry it.
+- Production conversations: from ``conversation_metrics`` on the first root span of each trace
+  only. Every span holds a copy, and only one is counted.
+
+Tenant JSON is not trusted: every cast is guarded, so a malformed entry gives NULLs (or no
+unit row) rather than an error that aborts the run. Subjects are found per project and
+written a batch at a time, each batch one statement.
+"""
+
+from datetime import datetime
+from typing import Callable, Iterator, List, Optional
+
+import sqlalchemy as sa
+
+from rhesis.backend.alembic.utils.tenant_scope import iter_tenant_scopes
+
+BATCH_SIZE = 500
+
+_IN_SCOPE = """{alias}.organization_id = CAST(:org_id AS uuid)
+      AND {alias}.project_id IS NOT DISTINCT FROM CAST(:project_id AS uuid)"""
+
+
+class _Kind:
+    """One kind of subject: how to find the pending ones, and how to read them as rows."""
+
+    def __init__(self, source: str, pending: str, subjects: str, conflict: str):
+        self.source = source
+        self.pending = pending
+        self.subjects = subjects
+        self.conflict = conflict
+
+
+_TEST_CONFLICT = (
+    "(organization_id, project_id, metric_name, test_result_id, unit_index) WHERE source = 'test'"
+)
+_TRACE_CONFLICT = (
+    "(organization_id, project_id, metric_name, trace_id, subject_span_id, unit_index) "
+    "WHERE source = 'trace'"
+)
+
+_TEST = _Kind(
+    "test",
+    pending=f"""
+    SELECT trs.id FROM test_result trs
+    WHERE {_IN_SCOPE.format(alias="trs")}
+      AND jsonb_typeof(trs.test_metrics -> 'metrics') = 'object'
+      {{since:trs.created_at}}
+      AND NOT EXISTS (
+          SELECT 1 FROM metric_result r
+          WHERE r.test_result_id = trs.id AND r.source = 'test')
+""",
+    subjects="""
+    SELECT 'test' AS source, trs.organization_id, trs.project_id,
+        trs.id AS test_result_id, trs.test_run_id,
+        (SELECT t.trace_id FROM trace t
+         WHERE t.test_result_id = trs.id AND t.organization_id = trs.organization_id
+           AND t.parent_span_id IS NULL
+         ORDER BY t.start_time, t.id LIMIT 1) AS trace_id,
+        CAST(NULL AS varchar) AS subject_span_id, CAST(NULL AS uuid) AS span_row_id,
+        CAST(NULL AS varchar) AS environment, trs.created_at AS occurred_at,
+        trs.deleted_at, trs.test_metrics -> 'metrics' AS metrics
+    FROM test_result trs
+    WHERE trs.id = ANY(CAST(:ids AS uuid[]))
+""",
+    conflict=_TEST_CONFLICT,
+)
+
+_TURN = _Kind(
+    "trace",
+    pending=f"""
+    SELECT s.id FROM trace s
+    WHERE {_IN_SCOPE.format(alias="s")}
+      AND s.parent_span_id IS NULL
+      AND jsonb_typeof(s.trace_metrics #> '{{{{turn_metrics,metrics}}}}') = 'object'
+      {{since:s.start_time}}
+      AND NOT EXISTS (
+          SELECT 1 FROM metric_result r
+          WHERE r.project_id = s.project_id AND r.trace_id = s.trace_id
+            AND r.source = 'trace' AND r.subject_span_id = s.span_id)
+""",
+    subjects="""
+    SELECT 'trace' AS source, s.organization_id, s.project_id,
+        CAST(NULL AS uuid) AS test_result_id, CAST(NULL AS uuid) AS test_run_id,
+        s.trace_id, s.span_id AS subject_span_id, s.id AS span_row_id,
+        s.environment, s.start_time AS occurred_at, s.deleted_at,
+        s.trace_metrics #> '{turn_metrics,metrics}' AS metrics
+    FROM trace s
+    WHERE s.id = ANY(CAST(:ids AS uuid[]))
+""",
+    conflict=_TRACE_CONFLICT,
+)
+
+_CONVERSATION = _Kind(
+    "trace",
+    pending=f"""
+    SELECT first.id FROM (
+        SELECT DISTINCT ON (s.trace_id) s.id, s.project_id, s.trace_id
+        FROM trace s
+        WHERE {_IN_SCOPE.format(alias="s")}
+          AND s.parent_span_id IS NULL
+          AND jsonb_typeof(s.trace_metrics #> '{{{{conversation_metrics,metrics}}}}') = 'object'
+          {{since:s.start_time}}
+        ORDER BY s.trace_id, s.start_time, s.id
+    ) first
+    WHERE NOT EXISTS (
+        SELECT 1 FROM metric_result r
+        WHERE r.project_id = first.project_id AND r.trace_id = first.trace_id
+          AND r.source = 'trace' AND r.subject_span_id IS NULL)
+""",
+    subjects="""
+    SELECT 'trace' AS source, s.organization_id, s.project_id,
+        CAST(NULL AS uuid) AS test_result_id, CAST(NULL AS uuid) AS test_run_id,
+        s.trace_id, CAST(NULL AS varchar) AS subject_span_id, s.id AS span_row_id,
+        s.environment, s.start_time AS occurred_at, s.deleted_at,
+        s.trace_metrics #> '{conversation_metrics,metrics}' AS metrics
+    FROM trace s
+    WHERE s.id = ANY(CAST(:ids AS uuid[]))
+""",
+    conflict=_TRACE_CONFLICT,
+)
+
+KINDS = (_TEST, _TURN, _CONVERSATION)
+
+_COLUMNS = """organization_id, project_id, source, level, metric_id, metric_name, target,
+    test_result_id, test_run_id, trace_id, subject_span_id, span_row_id, unit_span_id,
+    unit_index, span_kind, span_name, agent_name, is_successful, not_applicable, score,
+    score_label, reason, measured, expected, automated_success, has_override, environment,
+    occurred_at, deleted_at"""
+
+
+def _bool(json_value: str) -> str:
+    """A JSON value as a boolean when it is one (or the text "true"/"false"), else NULL."""
+    return f"""CASE jsonb_typeof({json_value})
+        WHEN 'boolean' THEN CAST({json_value} #>> '{{}}' AS boolean)
+        WHEN 'string' THEN CASE lower({json_value} #>> '{{}}')
+            WHEN 'true' THEN true WHEN 'false' THEN false END
+        END"""
+
+
+def _verdict(entry: str) -> str:
+    """is_successful .. expected, read from one stored entry (a metric or a unit)."""
+    return f"""CASE WHEN jsonb_typeof({entry} -> 'is_successful') = 'boolean'
+            THEN CAST({entry} ->> 'is_successful' AS boolean) END,
+        COALESCE({entry} -> 'not_applicable' = 'true'::jsonb, false),
+        CASE WHEN jsonb_typeof({entry} -> 'score') = 'number'
+            THEN CAST({entry} ->> 'score' AS double precision) END,
+        CASE WHEN jsonb_typeof({entry} -> 'score') = 'string' THEN {entry} ->> 'score' END,
+        left({entry} ->> 'reason', 4000),
+        NULLIF({entry} -> 'measured', 'null'::jsonb),
+        NULLIF({entry} -> 'expected', 'null'::jsonb)"""
+
+
+# A turn is a unit's index when it is a whole number the column holds; otherwise its place.
+_UNIT_INDEX = """CASE WHEN jsonb_typeof(u.value -> 'turn') = 'number'
+            AND (u.value ->> 'turn') ~ '^[0-9]{1,5}$'
+        THEN CASE WHEN CAST(u.value ->> 'turn' AS integer) <= 32767
+            THEN CAST(u.value ->> 'turn' AS smallint) ELSE CAST(u.ord - 1 AS smallint) END
+        ELSE CAST(u.ord - 1 AS smallint) END"""
+
+# The subject's own trace wins; a unit's id only for a result whose trace isn't linked.
+_UNIT_TRACE = """CASE WHEN m.trace_id IS NOT NULL OR m.source = 'trace' THEN m.trace_id
+        WHEN length(u.value ->> 'trace_id') <= 32 THEN u.value ->> 'trace_id' END"""
+
+_UNIT_SPAN = "CASE WHEN length(u.value ->> 'span_id') <= 16 THEN u.value ->> 'span_id' END"
+
+
+def _rows_sql(kind: _Kind, agent_path: bool) -> str:
+    path_agent = "sp.agent_path[array_upper(sp.agent_path, 1)]" if agent_path else "NULL"
+    path_column = ", sp.agent_path" if agent_path else ""
+    return f"""
+WITH subjects AS ({kind.subjects}),
+entries AS (
+    SELECT s.*, e.key AS metric_name, e.value AS entry,
+        (SELECT CASE WHEN count(*) = 1 THEN (array_agg(mt.id))[1] END
+         FROM metric mt
+         WHERE mt.name = e.key AND mt.organization_id = s.organization_id
+           AND mt.deleted_at IS NULL) AS metric_id
+    FROM subjects s
+    CROSS JOIN LATERAL jsonb_each(s.metrics) AS e(key, value)
+    WHERE jsonb_typeof(e.value) = 'object' AND e.value ? 'is_successful'
+)
+INSERT INTO metric_result ({_COLUMNS})
+SELECT m.organization_id, m.project_id, m.source, 'metric', m.metric_id, m.metric_name,
+    m.entry ->> 'target', m.test_result_id, m.test_run_id, m.trace_id, m.subject_span_id,
+    m.span_row_id, NULL, NULL, NULL, NULL, NULL,
+    {_verdict("m.entry")},
+    COALESCE({_bool("m.entry #> '{override,original_value}'")},
+             {_bool("m.entry -> 'is_successful'")}),
+    COALESCE(jsonb_typeof(m.entry -> 'override') = 'object'
+             AND m.entry -> 'override' <> '{{}}'::jsonb, false),
+    m.environment, m.occurred_at, m.deleted_at
+FROM entries m
+UNION ALL
+SELECT m.organization_id, m.project_id, m.source, 'unit', m.metric_id, m.metric_name,
+    m.entry ->> 'target', m.test_result_id, m.test_run_id, {_UNIT_TRACE},
+    m.subject_span_id, COALESCE(sp.id, m.span_row_id), {_UNIT_SPAN}, {_UNIT_INDEX},
+    COALESCE(u.value ->> 'kind', sp.span_type), u.value ->> 'name',
+    COALESCE(NULLIF(u.value ->> 'agent', ''), {path_agent}),
+    {_verdict("u.value")},
+    NULL, false, m.environment, m.occurred_at, m.deleted_at
+FROM entries m
+CROSS JOIN LATERAL jsonb_array_elements(
+    CASE WHEN jsonb_typeof(m.entry -> 'spans') = 'array' THEN m.entry -> 'spans'
+         ELSE '[]'::jsonb END
+) WITH ORDINALITY AS u(value, ord)
+LEFT JOIN LATERAL (
+    SELECT t.id, t.span_type{path_column} FROM trace t
+    WHERE t.organization_id = m.organization_id
+      AND t.project_id IS NOT DISTINCT FROM m.project_id
+      AND t.trace_id = {_UNIT_TRACE} AND t.span_id = {_UNIT_SPAN}
+    ORDER BY t.start_time, t.id
+    LIMIT 1
+) sp ON true
+WHERE jsonb_typeof(u.value) = 'object' AND u.ord <= 32767
+ON CONFLICT {kind.conflict} DO NOTHING
+"""
+
+
+def _pending_sql(kind: _Kind, since: Optional[datetime]) -> str:
+    def condition(column: str) -> str:
+        return f"AND {column} >= CAST(:since AS timestamptz)" if since else ""
+
+    sql = kind.pending
+    for column in ("trs.created_at", "s.start_time"):
+        sql = sql.replace(f"{{since:{column}}}", condition(column))
+    return sql.replace("{{", "{").replace("}}", "}")
+
+
+def _has_agent_path(conn) -> bool:
+    return "agent_path" in {c["name"] for c in sa.inspect(conn).get_columns("trace")}
+
+
+def _batches(ids: List, size: int) -> Iterator[List]:
+    for start in range(0, len(ids), size):
+        yield ids[start : start + size]
+
+
+def backfill_scope(
+    conn,
+    org_id: str,
+    project_id: Optional[str],
+    since: Optional[datetime] = None,
+    batch_size: int = BATCH_SIZE,
+    agent_path: Optional[bool] = None,
+) -> int:
+    """Write rows for one tenant scope's subjects that have none, ``since`` a time if given.
+    The scope's GUCs must be bound. Returns the rows written."""
+    if agent_path is None:
+        agent_path = _has_agent_path(conn)
+    scope = {"org_id": org_id, "project_id": project_id}
+    if since is not None:
+        scope["since"] = since
+    written = 0
+    for kind in KINDS:
+        pending = [str(row[0]) for row in conn.execute(sa.text(_pending_sql(kind, since)), scope)]
+        rows = sa.text(_rows_sql(kind, agent_path))
+        for batch in _batches(pending, batch_size):
+            written += conn.execute(rows, {"ids": batch}).rowcount
+    return written
+
+
+def backfill(
+    conn,
+    since: Optional[datetime] = None,
+    batch_size: int = BATCH_SIZE,
+    after_scope: Optional[Callable[[], None]] = None,
+) -> int:
+    """``backfill_scope`` over every organization and project. ``after_scope`` runs after
+    each scope, for a caller that commits as it goes. Returns the rows written."""
+    agent_path = _has_agent_path(conn)
+    written = 0
+    for org_id, project_id in iter_tenant_scopes(conn):
+        written += backfill_scope(conn, org_id, project_id, since, batch_size, agent_path)
+        if after_scope is not None:
+            after_scope()
+    return written

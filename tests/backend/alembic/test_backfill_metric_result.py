@@ -230,3 +230,115 @@ class TestBackfill:
         assert len(_rows(test_db, project_id, test_result_id=result_id)) == 4
         outside = _rows(test_db, None, test_result_id=orphan)
         assert len(outside) == 4 and {r["project_id"] for r in outside} == {None}
+
+
+BAD_METRICS = {
+    "metrics": {
+        "Odd": {
+            "is_successful": "maybe",
+            "score": {"not": "a number"},
+            "override": {"original_value": "sometimes"},
+            "spans": [
+                {"span_id": "s" * 40, "trace_id": "t" * 50, "turn": "abc", "is_successful": 1},
+                {"span_id": "d" * 16, "turn": 99999999, "is_successful": True},
+                {"span_id": "e" * 16, "turn": -3, "is_successful": False},
+                "not a unit",
+            ],
+        }
+    }
+}
+
+
+@pytest.mark.integration
+class TestBackfillWithBadJson:
+    def test_malformed_entries_give_nulls_not_an_error(
+        self, test_db, migration_ops, test_org_id, authenticated_user_id, project_id
+    ):
+        conn = test_db.connection()
+        scope_to_project(test_db, project_id)
+        result_id = _insert_result(
+            conn, test_org_id, authenticated_user_id, project_id, BAD_METRICS
+        )
+
+        backfill.upgrade()
+
+        rows = _rows(test_db, project_id, test_result_id=result_id)
+        metric = next(r for r in rows if r["level"] == "metric")
+        assert (metric["is_successful"], metric["score"], metric["automated_success"]) == (
+            None,
+            None,
+            None,
+        )
+        units = sorted(
+            (r["unit_index"], r["unit_span_id"], r["is_successful"])
+            for r in rows
+            if r["level"] == "unit"
+        )
+        assert units == [(0, None, None), (1, "d" * 16, True), (2, "e" * 16, False)]
+
+
+@pytest.mark.integration
+class TestBackfillScope:
+    def test_a_span_of_another_project_is_not_matched(
+        self, test_db, migration_ops, test_org_id, authenticated_user_id, project_id
+    ):
+        conn = test_db.connection()
+        other = models.Project(
+            name=f"Other {uuid.uuid4().hex[:8]}",
+            organization_id=test_org_id,
+            user_id=authenticated_user_id,
+        )
+        test_db.add(other)
+        test_db.flush()
+        trace_id = uuid.uuid4().hex
+        scope_to_project(test_db, str(other.id))
+        _insert_span(conn, test_org_id, str(other.id), trace_id, "c" * 16, "e" * 16, 0)
+        scope_to_project(test_db, project_id)
+        metrics = {
+            "metrics": {"M": {"is_successful": True, "spans": [{**UNIT, "trace_id": trace_id}]}}
+        }
+        result_id = _insert_result(conn, test_org_id, authenticated_user_id, project_id, metrics)
+
+        backfill.upgrade()
+
+        [unit] = [
+            r for r in _rows(test_db, project_id, test_result_id=result_id) if r["level"] == "unit"
+        ]
+        assert unit["span_row_id"] is None
+
+
+@pytest.mark.integration
+class TestReconcile:
+    def test_only_recent_subjects_without_rows_are_written(
+        self, test_db, migration_ops, test_org_id, authenticated_user_id, project_id
+    ):
+        from rhesis.backend.alembic.utils.metric_result_backfill import backfill as run
+
+        conn = test_db.connection()
+        scope_to_project(test_db, project_id)
+        recent = _insert_result(conn, test_org_id, authenticated_user_id, project_id, TEST_METRICS)
+        old = _insert_result(conn, test_org_id, authenticated_user_id, project_id, TEST_METRICS)
+        conn.execute(
+            sa.text("UPDATE test_result SET created_at = now() - interval '2 days' WHERE id = :r"),
+            {"r": old},
+        )
+
+        first = run(conn, since=datetime.now(timezone.utc) - timedelta(hours=6))
+        again = run(conn, since=datetime.now(timezone.utc) - timedelta(hours=6))
+
+        assert len(_rows(test_db, project_id, test_result_id=recent)) == 4
+        assert _rows(test_db, project_id, test_result_id=old) == []
+        assert first >= 4 and again == 0
+
+    def test_the_job_runs_it_on_its_own_connection(self, monkeypatch):
+        from unittest.mock import MagicMock
+
+        from rhesis.backend.jobs import metric_results as job
+
+        connection = MagicMock()
+        monkeypatch.setattr(job.engine, "connect", lambda: connection)
+        seen = {}
+        monkeypatch.setattr(job, "reconcile", lambda conn: seen.setdefault("conn", conn) and 3)
+
+        assert job.reconcile_metric_results.run() == 3
+        assert seen["conn"] is connection.__enter__.return_value
