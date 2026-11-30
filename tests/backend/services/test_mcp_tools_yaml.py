@@ -1569,3 +1569,30 @@ class TestEndpointReportTools:
         tools, _ = self._built()
         assert "endpoint_id" in tools[name].inputSchema["properties"]
         assert "endpoint_id" in self._cfg(name)["parameters"]
+
+
+@pytest.mark.unit
+class TestRescoreTracesTool:
+    """Re-scoring overwrites stored results, so it is confirmed and dry-run first."""
+
+    def _cfg(self):
+        return {tc["name"]: tc for tc in load_tool_configs()}["rescore_traces"]
+
+    def test_it_resolves_and_needs_confirmation(self):
+        from rhesis.backend.app.main import app
+        from rhesis.backend.app.mcp_server.tools import build_tools_and_operations
+
+        tools, operations = build_tools_and_operations(app)
+        tool = {t.name: t for t in tools}["rescore_traces"]
+        assert operations["rescore_traces"]["method"] == "POST"
+        assert self._cfg()["requires_confirmation"] is True
+        assert {"project_id", "trace_ids", "metric_ids", "dry_run"} <= set(
+            tool.inputSchema["properties"]
+        )
+
+    def test_it_says_targets_change_first_and_reviews_stay(self):
+        description = " ".join(self._cfg()["description"].split())
+        assert "update_metric first" in description
+        assert "reviewer's verdict" in description
+        assert "dry_run true first" in description
+        assert "get_job_status" in description

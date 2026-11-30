@@ -2019,6 +2019,57 @@ def update_trace_conversation_metrics(
     return len(ids)
 
 
+def newest_trace_ids(
+    db: Session,
+    project_id: Any,
+    limit: int,
+    *,
+    trace_ids: Optional[List[str]] = None,
+    since: Optional[datetime] = None,
+    until: Optional[datetime] = None,
+    environment: Optional[str] = None,
+) -> List[str]:
+    """Ids of the project's traces with a root span, newest first by their latest root:
+    among ``trace_ids`` when given, else those whose roots match the filters."""
+    trace = models.Trace
+    criteria = [trace.project_id == project_id, trace.parent_span_id.is_(None)]
+    if trace_ids is not None:
+        criteria.append(trace.trace_id.in_(trace_ids))
+    if since is not None:
+        criteria.append(trace.start_time >= since)
+    if until is not None:
+        criteria.append(trace.start_time < until)
+    if environment is not None:
+        criteria.append(trace.environment == environment)
+    latest = func.max(trace.start_time)
+    rows = db.execute(
+        select(trace.trace_id)
+        .where(*criteria)
+        .group_by(trace.trace_id)
+        .order_by(latest.desc(), trace.trace_id)
+        .limit(limit)
+    )
+    return [trace_id for (trace_id,) in rows]
+
+
+def root_span_counts(db: Session, project_id: Any, trace_ids: List[str]) -> Tuple[int, int]:
+    """``(root spans, traces that are conversations)`` among ``trace_ids`` in one project."""
+    if not trace_ids:
+        return 0, 0
+    trace = models.Trace
+    conversations = func.count(func.distinct(trace.trace_id)).filter(
+        trace.conversation_id.isnot(None)
+    )
+    roots, conversational = db.execute(
+        select(func.count(trace.id), conversations).where(
+            trace.project_id == project_id,
+            trace.parent_span_id.is_(None),
+            trace.trace_id.in_(trace_ids),
+        )
+    ).one()
+    return roots, conversational
+
+
 def root_span_rows(db: Session, project_id: Any, trace_id: str) -> List[models.Trace]:
     """The trace's root spans in one project, first root first (``start_time``, then id)."""
     return (

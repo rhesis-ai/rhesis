@@ -67,7 +67,8 @@ class TestReScoringSomeMetrics:
     def test_the_other_metrics_stay(self, test_db, first_root):
         _turn(test_db, first_root, Fast=True, Tone=True)
 
-        assert _clear(test_db, first_root, "Fast") == 2
+        roots = _clear(test_db, first_root, "Fast")
+        assert [root.id for root in roots] == [root.id for root in _roots(test_db, first_root)]
         _turn(test_db, first_root, merge=True, Fast=False)
 
         stored = _stored(test_db, first_root)

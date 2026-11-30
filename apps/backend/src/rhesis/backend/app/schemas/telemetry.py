@@ -5,7 +5,7 @@ from datetime import datetime
 from enum import Enum
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, model_serializer
+from pydantic import UUID4, BaseModel, ConfigDict, Field, model_serializer, model_validator
 
 from rhesis.backend.app.constants import ResultVerdict, SpanType
 from rhesis.backend.app.schemas.metric_result import MetricResultRead, SpanCitation
@@ -567,3 +567,53 @@ class TraceToolCalls(BaseModel):
         "Null on a trace that isn't a conversation",
     )
     turns: int = Field(description="How many turns the trace has")
+
+
+#: The most traces one production re-score covers.
+MAX_RESCORE_TRACES = 500
+
+
+class TraceRescoreRequest(BaseModel):
+    """Re-score stored production traces with their metrics' saved targets.
+
+    Names the traces with ``trace_ids``, or picks the newest ones matching the filters."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    project_id: UUID4
+    trace_ids: Optional[List[str]] = Field(
+        default=None, min_length=1, max_length=MAX_RESCORE_TRACES
+    )
+    since: Optional[datetime] = Field(default=None, description="Traces started at or after this")
+    until: Optional[datetime] = Field(default=None, description="Traces started before this")
+    environment: Optional[str] = None
+    metric_ids: Optional[List[UUID4]] = Field(
+        default=None,
+        min_length=1,
+        description="The project trace metrics to re-score; every one when left out",
+    )
+    limit: int = Field(default=MAX_RESCORE_TRACES, ge=1, le=MAX_RESCORE_TRACES)
+    dry_run: bool = False
+
+    @model_validator(mode="after")
+    def _one_way_to_pick(self) -> "TraceRescoreRequest":
+        filtered = any(v is not None for v in (self.since, self.until, self.environment))
+        if self.trace_ids is not None and filtered:
+            raise ValueError("Pass trace_ids or the filters (since, until, environment), not both")
+        return self
+
+
+class RescoredMetric(BaseModel):
+    id: UUID4
+    name: str
+
+
+class TraceRescoreResponse(BaseModel):
+    """What a re-score covers; with ``job_id`` once it is queued."""
+
+    traces: int
+    turns: int = Field(description="Root spans of those traces, one per turn")
+    conversations: int = Field(description="Traces that are conversations")
+    metrics: List[RescoredMetric]
+    job_id: Optional[UUID4] = Field(default=None, description="The job row, for its progress")
+    task_id: Optional[str] = Field(default=None, description="For get_job_status")

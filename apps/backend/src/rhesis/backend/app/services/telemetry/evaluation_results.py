@@ -10,7 +10,7 @@ already holds (``merge=True``) instead of replacing the phase whole.
 """
 
 import logging
-from typing import Any, Collection, Dict, Iterable, Optional
+from typing import Any, Collection, Dict, Iterable, List, Optional
 
 from sqlalchemy.orm import Session
 
@@ -129,11 +129,11 @@ def _without(trace_metrics: Any, names: Collection[str]) -> Optional[Dict[str, A
 
 def clear_metric_results(
     db: Session, project_id: Any, trace_id: str, metric_names: Collection[str]
-) -> int:
+) -> List[models.Trace]:
     """Remove the results of ``metric_names`` from every phase of the trace, rows and span
     entries, and settle each changed span's verdict, before a re-score writes them again.
     A metric moved from "Each turn" to "The conversation" leaves no turn result behind.
-    Returns the root spans of the trace; commits."""
+    Returns the trace's root spans, first root first; commits."""
     names = set(metric_names)
     roots = root_span_rows(db, project_id, trace_id)
     # One fixed order, so concurrent writers lock the same spans in the same order.
@@ -148,7 +148,7 @@ def clear_metric_results(
         replace_results(db, SubjectKey.for_trace(project_id, trace_id, span.span_id), names, [])
     replace_results(db, SubjectKey.for_trace(project_id, trace_id, None), names, [])
     db.commit()
-    return len(roots)
+    return roots
 
 
 def mark_skipped_at_token_limit(
