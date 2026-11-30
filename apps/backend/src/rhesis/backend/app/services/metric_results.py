@@ -544,15 +544,23 @@ class TraceResults:
     span_citations: Dict[str, List[SpanCitation]] = field(default_factory=dict)
 
 
+def _citing_metric(metric_id: Any, metric_name: str) -> Tuple[str, str]:
+    """Which metric a citation is from: its id, else its name for a row without one."""
+    return (str(metric_id), "") if metric_id else ("", metric_name)
+
+
 def _cite(citations: Dict[str, List[SpanCitation]], result: MetricResultRead) -> None:
-    """Add ``result`` under each span its judge cited, once per metric and source. A cited
-    span without an id (a reported tool call) can't be marked in the tree."""
+    """Add ``result`` under each span its judge cited, once per metric and source. Two
+    metrics sharing a name stay apart by id. A cited span without an id (a reported tool
+    call) can't be marked in the tree."""
+    metric = _citing_metric(result.metric_id, result.metric_name)
     for span in result.relevant_spans or []:
         if not span.span_id:
             continue
         cited = citations.setdefault(span.span_id, [])
         if not any(
-            c.metric_name == result.metric_name and c.source == result.source for c in cited
+            _citing_metric(c.metric_id, c.metric_name) == metric and c.source == result.source
+            for c in cited
         ):
             cited.append(
                 SpanCitation(

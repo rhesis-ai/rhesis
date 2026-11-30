@@ -8,7 +8,12 @@ import pytest
 from rhesis.backend.app import models
 from rhesis.backend.app.crud.metric_result import SubjectKey
 from rhesis.backend.app.schemas.metric_result import MetricResultRead
-from rhesis.backend.app.services.metric_results import Subject, build_rows, store_trace_rows
+from rhesis.backend.app.services.metric_results import (
+    Subject,
+    _cite,
+    build_rows,
+    store_trace_rows,
+)
 from rhesis.backend.metrics.strategies.connector import _TARGET_DETAIL_KEYS
 from rhesis.backend.metrics.strategies.local import _extract_extra_details
 from rhesis.sdk.metrics.targets import ResultKey
@@ -90,3 +95,30 @@ def test_production_rows_store_and_read_back_the_citations(test_db, test_organiz
     read = MetricResultRead.model_validate(row)
     assert [span.index for span in read.relevant_spans] == [3, 5]
     assert read.relevant_spans[1].span_id is None
+
+
+def _read(metric_id, verdict_passed):
+    return MetricResultRead(
+        id=uuid4(),
+        source="trace",
+        level="metric",
+        metric_id=metric_id,
+        metric_name="Policy",
+        is_successful=verdict_passed,
+        occurred_at=datetime.now(timezone.utc),
+        relevant_spans=CITED,
+    )
+
+
+@pytest.mark.unit
+def test_metrics_sharing_a_name_are_cited_apart():
+    first, second = uuid4(), uuid4()
+    citations = {}
+
+    for result in (_read(first, True), _read(second, False), _read(first, True)):
+        _cite(citations, result)
+
+    assert [(c.metric_id, c.verdict) for c in citations["a" * 16]] == [
+        (first, "pass"),
+        (second, "fail"),
+    ]
