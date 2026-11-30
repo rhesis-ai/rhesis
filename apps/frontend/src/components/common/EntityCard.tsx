@@ -95,15 +95,6 @@ const CONTEXT_LINE_HEIGHT = 20;
 const FACTS_LINE_HEIGHT = 24;
 const RELATIONS_LINE_HEIGHT = 22;
 
-/** Cards a loading view draws: two rows at the directories' three columns. */
-const SKELETON_CARD_COUNT = 6;
-
-/** Keys for a loading view's placeholder cards. */
-export const skeletonCardKeys = Array.from(
-  { length: SKELETON_CARD_COUNT },
-  (_, i) => `skeleton-card-${i}`
-);
-
 /** Last description line's length in skeleton mode, so it reads as a paragraph. */
 const SKELETON_LAST_LINE_WIDTH = '60%';
 

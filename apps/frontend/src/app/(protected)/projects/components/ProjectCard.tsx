@@ -5,9 +5,9 @@ import { useTheme } from '@mui/material';
 import GridBadge from '@/components/common/GridBadge';
 import { useRouter } from 'next/navigation';
 import EntityCard, {
-  skeletonCardKeys,
   type EntityCardFact,
 } from '@/components/common/EntityCard';
+import { skeletonCardKeys } from '@/components/common/skeletonCardKeys';
 import { Project } from '@/utils/api-client/interfaces/project';
 import { alpha } from '@mui/material/styles';
 
