@@ -6,7 +6,7 @@ No Failed Tool Calls, Token Budget, Exact Match), and its Tool Call Trajectory m
 from ``custom-code`` to ``rule``.
 
 Revision ID: b6f1d3a8c9e2
-Revises: a7c4e2f9b318
+Revises: 67a5b243551e
 Create Date: 2026-11-27
 """
 
@@ -23,7 +23,7 @@ from rhesis.backend.alembic.utils.metric_sync import (
 from rhesis.backend.alembic.utils.tenant_scope import iter_tenant_scopes
 
 revision: str = "b6f1d3a8c9e2"
-down_revision: Union[str, None] = "a7c4e2f9b318"
+down_revision: Union[str, None] = "67a5b243551e"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
