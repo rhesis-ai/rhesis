@@ -223,15 +223,16 @@ A trace that recorded no conversation has no turns, and `to_test` raises rather 
 
 `Traces.rescore()` judges stored traces again with the project's trace metrics and overwrites
 their stored results. Each metric is judged on its saved target, so change a metric's target
-before re-scoring to use a new one. Pick traces by id, or by `since`, `until` and `environment`
-(newest first, at most 500). `metrics` takes names or ids of the project's trace metrics; leave it
-out to re-score every one. A reviewer's verdict stays on top of the new results.
+before re-scoring to use a new one. Pick traces by id, or by `since`, `until`, `environment` and
+`test_run_id`, which take the newest 500 at most; `matched` says how many matched before that.
+`metrics` takes a list of names or ids of the project's trace metrics; leave it out to re-score
+every one. A reviewer's verdict stays on top of the new results.
 
 <CodeBlock filename="rescore_traces.py" language="python">
 {`from rhesis.sdk.entities import Traces
 
 plan = Traces.rescore(project_id=project_id, since="2026-11-01", dry_run=True)
-print(plan.traces, plan.turns, plan.conversations, [m.name for m in plan.metrics])
+print(plan.traces, plan.matched, plan.turns, [m.name for m in plan.metrics])
 
 queued = Traces.rescore(project_id=project_id, since="2026-11-01", metrics=["Answer Relevancy"])
 print(queued.job_id)   # GET /jobs/detail/{job_id} shows progress_current of progress_total`}

@@ -243,7 +243,7 @@ When `SUCCESS`, the `result` field contains job-specific data:
 - `explore_endpoint` — full exploration findings (domain, capabilities, conversation, `strategy_findings`)
 - `generate_test_set` — `test_set_id` (UUID of the created test set)
 - `execute_test_set` — use the `test_run_id` returned in the original response
-- `rescore_traces` — `traces`, `rescored` and `failed` counts
+- `rescore_traces` returns the `traces`, `rescored` and `failed` counts, and `dropped_metrics` for chosen metrics no longer on the project
 
 When `FAILURE`: the `error` field describes what went wrong. A re-score stopped at the token limit says how many traces it finished.
 
