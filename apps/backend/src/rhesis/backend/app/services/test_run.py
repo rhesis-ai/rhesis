@@ -497,6 +497,35 @@ def _encode_test_status(
     )
 
 
+def _verdict_index(
+    db: Session, test_run_id: Any, org_id: Optional[str]
+) -> Dict[Tuple[str, str], Tuple[Optional[bool], bool, bool]]:
+    """``(effective_success, has_override, not_applicable)`` per (test id, metric name).
+
+    Keeps the newest row per (test, metric). A test can hold more than one
+    test_result in a run (a rescore, or a duplicate persist), and
+    get_test_outcomes_for_run already resolves to the latest -- letting an
+    arbitrary row win here would show a stale verdict beside a current
+    status for the same test.
+    """
+    verdict_rows = test_run_crud.get_metric_verdicts_for_run(
+        db, test_run_id, organization_id=org_id
+    )
+    not_applicable = test_run_crud.get_not_applicable_metrics_for_run(
+        db, test_run_id, organization_id=org_id
+    )
+    verdict_index: Dict[Tuple[str, str], Tuple[Optional[bool], bool, bool]] = {}
+    verdict_seen_at: Dict[Tuple[str, str], Any] = {}
+    for row in verdict_rows:
+        cell = (str(row.test_id), row.metric_name)
+        if cell in verdict_seen_at and not _is_newer(row.created_at, verdict_seen_at[cell]):
+            continue
+        verdict_seen_at[cell] = row.created_at
+        skipped = (str(row.test_result_id), row.metric_name) in not_applicable
+        verdict_index[cell] = (row.effective_success, bool(row.has_override), skipped)
+    return verdict_index
+
+
 def get_verdict_matrix(
     db: Session,
     test_run: models.TestRun,
@@ -531,27 +560,7 @@ def get_verdict_matrix(
     test_order: List[str] = plan.get("test_order", [])
     cell_keys: Dict[str, Dict[str, str]] = plan.get("cell_keys", {})
 
-    verdict_rows = test_run_crud.get_metric_verdicts_for_run(
-        db, test_run.id, organization_id=org_id
-    )
-    # Keep the newest row per (test, metric). A test can hold more than one
-    # test_result in a run (a rescore, or a duplicate persist), and
-    # get_test_outcomes_for_run already resolves to the latest -- letting an
-    # arbitrary row win here would show a stale verdict beside a current
-    # status for the same test.
-    not_applicable = test_run_crud.get_not_applicable_metrics_for_run(
-        db, test_run.id, organization_id=org_id
-    )
-    verdict_index: Dict[Tuple[str, str], Tuple[Optional[bool], bool, bool]] = {}
-    verdict_seen_at: Dict[Tuple[str, str], Any] = {}
-    for row in verdict_rows:
-        cell = (str(row.test_id), row.metric_name)
-        if cell in verdict_seen_at and not _is_newer(row.created_at, verdict_seen_at[cell]):
-            continue
-        verdict_seen_at[cell] = row.created_at
-        skipped = (str(row.test_result_id), row.metric_name) in not_applicable
-        verdict_index[cell] = (row.effective_success, bool(row.has_override), skipped)
-
+    verdict_index = _verdict_index(db, test_run.id, org_id)
     outcomes = test_run_crud.get_test_outcomes_for_run(db, test_run.id, organization_id=org_id)
     annotations_count = test_run_crud.get_annotation_count_for_run(
         db, test_run.id, organization_id=org_id

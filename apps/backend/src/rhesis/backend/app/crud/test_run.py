@@ -20,8 +20,7 @@ import uuid
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from sqlalchemy import Integer, cast, func, or_
-from sqlalchemy import String, column
+from sqlalchemy import Integer, String, cast, column, func, or_
 from sqlalchemy import true as sa_true
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.engine import Row
