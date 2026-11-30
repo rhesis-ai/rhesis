@@ -646,8 +646,8 @@ Grouping by an entity-backed dimension (`requirement`, `topic`, `test_run`, `end
 - Tests that never ran → `test` with `measures=[count,unrun_count]`
 - Latency, tokens and cost broken down → `trace`. Durations are the root span's, in milliseconds; tokens count LLM calls only; cost is in USD. Only test-run traces have a `test_run` and `endpoint`
 - Where people overrode the automation → `metric`, whose measures include `human_annotation_count`
-- Production versus tests → `metric` grouped by `source` (`test` or `trace`); production rows have no requirement, topic, run or endpoint
-- Which spans fail → `metric_unit` grouped by `span_name` (the tool, agent or model name) or `agent`, with `metric_names` for one metric and `sources=[trace]` for production only. Then `get_trace` on one failing trace for a concrete example
+- Production versus tests → `metric` grouped by `source` (`test` or `trace`); production rows have no requirement, topic, run, test set or endpoint
+- Which spans fail → `metric_unit` grouped by `span_name` (the tool, agent or model name) and `agent`, with `metric_names` for one metric, `test_run_ids` (or a date window) for the run or period, and `sources=[trace]` for production only. Open one failing trace with `get_trace` only when the user asked why or the breakdown leaves the step unclear
 - Not applicable (nothing to judge, such as a tool-call metric on a response with no tool calls) is left out of `count`; the `not_applicable` measure counts it. Report it apart from failures, never as one
 
 **Filters:** `test_run_ids`, `test_set_ids`, `requirement_ids`, `impact_ids`, `requirement_parent_ids`, `category_ids`, `topic_ids`, `endpoint_ids`, `executor_ids`, `status_ids`, `metric_names` (metric and metric_unit), `environments` (trace, metric, metric_unit), `sources` and `targets` (metric, metric_unit), `span_kinds`, `span_names` and `agents` (metric_unit only), `tags`, `months` (default 6), `start_date`, `end_date`. Which ones apply depends on the entity; `describe_insights` lists them.
@@ -836,7 +836,7 @@ The span whose `status_code` is `"ERROR"`, or whose `duration_ms` dominates the 
 - `trace_id` (required) — the 32-char hex, from a `list_traces` row or `context.trace_id`
 - `project_id` (**required**) — unusual for this API, where scope is normally implicit. Take it from the `list_traces` row or `context.project_id`; never ask the user for it.
 
-**Metric verdicts per span.** Each span carries `metric_results`: on a judged tool call, retrieval or other span, a per-span metric's verdict on it; on a root span, its turn's and the conversation's results. Each has a `verdict` (`pass`, `fail`, `not_applicable`, `inconclusive`), score, reason and a rule's `measured` value. `span_verdicts` maps each judged `span_id` to its worst verdict.
+**Metric verdicts per span.** Each span carries `metric_results`, the stored results that judged it. On a judged tool call, retrieval or other span that is a per-span metric's verdict on it, and on a turn's root span the results of metrics that judged the turn. Each has a `verdict` (`pass`, `fail`, `not_applicable`, `inconclusive`), score, reason and a rule's `measured` and `expected` values. `span_verdicts` maps each judged `span_id` to the worst verdict of the results that judged it. Results about the whole trace (a conversation's, a test result's own, a per-span metric's combined verdict) are in `trace_results` and colour no span.
 
 **The row id lives here.** `root_spans[0].id` is what annotates the trace as a whole, and each span carries its own `id` so you can judge one operation instead.
 
