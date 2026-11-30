@@ -39,6 +39,14 @@ with its own duration and status, so the failing or slow step names itself. Put
 what you find in the failure's second line in place of the evaluator's `reason`,
 not as an extra section.
 
+**Which spans fail.** When a failing metric judges each tool call, retrieval or
+other span, name the step that failed rather than stopping at the metric:
+`get_insights` with `entity=metric_unit`, `group_by=[span_name]` (or `[agent]`),
+`measures=[count,failed,not_applicable]` and `metric_names=[<metric>]`. Say it with
+the count: "`issue_refund` failed the refund policy in 7 of 9 calls inside
+`billing_agent`". Units that were not applicable had nothing to judge; report
+them apart, never as failures.
+
 Do not open traces to produce the summary above. Every number in it comes from
 `get_insights` and `get_test_run`, a trace answers none of them, and a run of ten
 results is ten traces nobody asked for.
