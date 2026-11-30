@@ -32,6 +32,8 @@ silently discarded (:func:`_record_unattributed`).
 from __future__ import annotations
 
 import logging
+import math
+from fractions import Fraction
 from typing import Optional, Set, Tuple
 
 from rhesis.backend.app.config.settings import get_application_settings
@@ -73,7 +75,7 @@ _warned_unstamped: Set[Tuple[str, str]] = set()
 #: of a token toward MODEL_TOKENS. Gemini and Anthropic bill cache reads at about a
 #: tenth of the input price, so the saving reaches the org. The usage page states it
 #: (``QUOTA_RESOURCE_NOTES`` in apps/frontend/src/constants/quota.ts).
-CACHE_READ_WEIGHT = 0.1
+CACHE_READ_WEIGHT = Fraction(1, 10)
 
 
 def quota_tokens(usage: TokenUsage) -> int:
@@ -83,8 +85,9 @@ def quota_tokens(usage: TokenUsage) -> int:
     taken off; everything else, reasoning tokens included, counts as before.
     """
     cache_read = usage.get("cache_read_tokens", 0)
-    discount = int(cache_read * (1 - CACHE_READ_WEIGHT))
-    return max(0, usage["total_tokens"] - discount)
+    # Exact, and rounded up: a call never counts for less than its weighted reads.
+    weighted_reads = math.ceil(cache_read * CACHE_READ_WEIGHT)
+    return max(0, usage["total_tokens"] - cache_read + weighted_reads)
 
 
 def _model_identity(model: UsageReporting) -> Tuple[str, str]:

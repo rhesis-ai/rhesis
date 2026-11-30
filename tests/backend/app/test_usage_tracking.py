@@ -641,6 +641,11 @@ class TestCacheReadDiscount:
 
         assert fake_delay == [("org-1", QuotaResource.MODEL_TOKENS.value, 10_600)]
 
+    @pytest.mark.parametrize("reads, counted", [(1, 1), (9, 1), (10, 1), (11, 2), (9_069, 907)])
+    def test_weighted_reads_round_up(self, reads, counted):
+        usage = {"input_tokens": 0, "output_tokens": 0, "total_tokens": reads}
+        assert quota_tokens({**usage, "cache_read_tokens": reads}) == counted
+
     def test_calls_without_cache_reads_count_as_before(self):
         assert quota_tokens(_usage(123)) == 123
         assert quota_tokens({**_usage(123), "cache_write_tokens": 100}) == 123
@@ -656,7 +661,7 @@ class TestCacheReadDiscount:
                     "total_tokens": 9_641,
                     "prompt_tokens_details": {"cached_tokens": 9_069},
                 },
-                9_641 - 8_162,
+                9_641 - 9_069 + 907,
             ),
             # Anthropic's own shape: no total, input excludes cache reads and writes.
             (
