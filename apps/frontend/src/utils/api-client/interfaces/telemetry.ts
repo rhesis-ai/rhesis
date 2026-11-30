@@ -4,7 +4,28 @@
  */
 
 import type { Execution, Verdict } from '@/constants/outcomes';
+import type { ResultVerdict } from '@/constants/metric-results';
 import type { AnnotationSummaryEntry } from './annotation';
+import type { StoredMetricResult } from './metric-results';
+import type { MetricResult } from './test-results';
+
+/** One evaluation phase's results on a span. */
+export interface TraceMetricsPhase {
+  execution_time?: number;
+  metrics?: Record<string, MetricResult>;
+  [key: string]: unknown;
+}
+
+/**
+ * `trace.trace_metrics`: turn results on the turn's root span, conversation results on
+ * every span of the trace, and reviewers' turn verdicts. Absent keys stay absent.
+ */
+export interface TraceMetrics {
+  turn_metrics?: TraceMetricsPhase;
+  conversation_metrics?: TraceMetricsPhase;
+  turn_overrides?: Record<string, unknown>;
+  [key: string]: unknown;
+}
 
 /** Span event with known structure from OpenTelemetry */
 export interface SpanEvent {
@@ -35,7 +56,12 @@ export interface SpanNode {
   model_name?: string | null;
   events: SpanEvent[];
   children: SpanNode[];
-  trace_metrics?: Record<string, unknown>;
+  trace_metrics?: TraceMetrics | null;
+  /**
+   * Stored results about this span: units judged on it, and on a root its turn's or the
+   * conversation's results. Filled by the trace detail only.
+   */
+  metric_results?: StoredMetricResult[];
   execution: Execution;
   verdict: Verdict | null;
   last_annotation?: AnnotationSummaryEntry;
@@ -111,6 +137,8 @@ export interface TraceDetailResponse {
   total_cost_usd: number | null;
 
   root_spans: SpanNode[];
+  /** The worst stored verdict per span id that has results, for the span badges. */
+  span_verdicts?: Record<string, ResultVerdict>;
 
   // Trace metrics evaluation. execution/verdict are the source of truth
   // (see constants/outcomes.ts); trace_metrics_status is the legacy display

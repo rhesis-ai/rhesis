@@ -25,11 +25,11 @@ describe('conversation from spans', () => {
     conversation_metrics: {
       metrics: { 'Red Flag Escalation': { is_successful: false } },
     },
-  };
+  } as unknown as SpanNode['trace_metrics'];
 
   it('marks a turn unsuccessful only when its own call failed', () => {
     const turns = reconstructConversationFromSpans([
-      span({ trace_metrics: failedMetric } as Partial<SpanNode>),
+      span({ trace_metrics: failedMetric }),
       span({ status_code: 'ERROR' }),
     ]);
     expect(turns.map(t => t.success)).toEqual([true, false]);
@@ -37,7 +37,7 @@ describe('conversation from spans', () => {
 
   it('returns turn and conversation metrics together', () => {
     const metrics = traceMetricsFromSpans([
-      span({ trace_metrics: failedMetric } as Partial<SpanNode>),
+      span({ trace_metrics: failedMetric }),
     ]);
     expect(Object.keys(metrics)).toEqual(['Tone', 'Red Flag Escalation']);
   });
