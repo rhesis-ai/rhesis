@@ -6,6 +6,7 @@ organization's runs rather than the page it was handed -- a "most expensive firs
 that only reshuffles the newest page is worse than no sort at all, because it looks right.
 """
 
+import re
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -611,7 +612,23 @@ def test_the_per_trace_rollup_scans_the_runs_spans_once(test_db, test_org_id):
     """
     base = run_spans_subquery(test_db, test_org_id, run_ids=[str(uuid.uuid4())])
     per_trace = per_trace_usage_subquery(test_db, base, extra_group_by=(base.c.test_run_id,))
-    sql = str(test_db.query(per_trace).statement.compile(dialect=postgresql.dialect()))
+    sql = _compiled(test_db, per_trace)
     # run_spans_subquery reads trace twice (roots, then their spans); a second scan
-    # of that scope would make it four.
-    assert sql.count("FROM trace") == 2
+    # of that scope would make it four. The blob is read by primary key, not scanned.
+    assert sql.count("FROM trace") - sql.count("FROM trace AS blob_span") == 2
+
+
+def test_the_per_trace_rollup_reads_one_blob_per_trace(test_db, test_org_id):
+    """Aggregating the blob decompresses every span's copy of it to keep one.
+
+    One test runs page held 10,095 copies for 921 traces; that was most of its load time.
+    """
+    base = run_spans_subquery(test_db, test_org_id, run_ids=[str(uuid.uuid4())])
+    per_trace = per_trace_usage_subquery(test_db, base, extra_group_by=(base.c.test_run_id,))
+    sql = _compiled(test_db, per_trace)
+    assert re.search(r"array_agg\([^)]*enriched_data", sql) is None
+    assert "blob_span.id = (array_agg(" in sql
+
+
+def _compiled(db, subquery) -> str:
+    return str(db.query(subquery).statement.compile(dialect=postgresql.dialect()))
