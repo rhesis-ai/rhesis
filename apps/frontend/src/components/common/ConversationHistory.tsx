@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useId, useState } from 'react';
+import React, { useCallback, useId, useMemo, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import type { AnnotationSummaryEntry } from '@/utils/api-client/interfaces/annotation';
 import {
@@ -268,13 +268,20 @@ export default function ConversationHistory({
   const shownResultStatus: TestResultStatus | undefined =
     resultStatus ?? checksStatus(checkGroups);
   // Only checks about a turn colour it; conversation checks link to the turns they cite.
-  const checksByTurn =
-    turnChecks ??
-    buildTurnChecks({
-      metrics,
-      metricResults,
-      turnCount: actualConversationTurns.length,
-    });
+  const shownTurnCount = actualConversationTurns.length;
+  const builtTurnChecks = useMemo(
+    () =>
+      turnChecks
+        ? undefined
+        : buildTurnChecks({
+            metrics,
+            metricResults,
+            turnCount: shownTurnCount,
+          }),
+    [turnChecks, metrics, metricResults, shownTurnCount]
+  );
+  const checksByTurn = turnChecks ?? builtTurnChecks ?? new Map();
+  const renderedTurns = actualConversationTurns.map(turn => turn.turn);
   const turnIdPrefix = useId();
   const turnHeadingId = (turn: number) => `${turnIdPrefix}-turn-${turn}`;
   const goToTurn = (turn: number) => {
@@ -1023,6 +1030,7 @@ export default function ConversationHistory({
         status={shownResultStatus}
         turnCount={actualConversationTurns.length}
         onTurnLink={goToTurn}
+        renderedTurns={renderedTurns}
         onShowEvaluation={onShowEvaluation}
         reviewed={hasExistingAnnotation}
         reviewMatches={annotationMatchesAutomated}

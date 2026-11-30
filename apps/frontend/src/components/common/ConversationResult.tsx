@@ -24,6 +24,8 @@ interface ConversationResultProps {
   turnCount: number;
   /** Takes the reader to a turn a check cites; with it, cited turns become links. */
   onTurnLink?: (turn: number) => void;
+  /** The turns shown above; only these get links. */
+  renderedTurns?: number[];
   onShowEvaluation?: () => void;
   /** Whether a person has already annotated the result. */
   reviewed: boolean;
@@ -41,15 +43,28 @@ function CheckLine({
   check,
   turnCount,
   onTurnLink,
+  renderedTurns,
 }: {
   check: ResultCheck;
   turnCount: number;
   onTurnLink?: (turn: number) => void;
+  renderedTurns?: number[];
 }) {
   const theme = useTheme();
   const failed = check.passed === false;
   const iconSx = { fontSize: theme.spacing(2.25), flexShrink: 0 };
-  const links = onTurnLink ? citedTurns(check, turnCount) : [];
+  // A cited turn that isn't shown (e.g. an analysis-only turn) has nothing to go to.
+  const links = onTurnLink
+    ? citedTurns(
+        {
+          ...check,
+          relevantTurns: check.relevantTurns.filter(
+            turn => !renderedTurns || renderedTurns.includes(turn)
+          ),
+        },
+        renderedTurns?.length ?? turnCount
+      )
+    : [];
   const turns =
     turnScopeLabel(check.relevantTurns, turnCount) ??
     (check.relevantTurns.length > 0 ? 'All turns' : undefined);
@@ -201,6 +216,7 @@ export default function ConversationResult({
   status,
   turnCount,
   onTurnLink,
+  renderedTurns,
   onShowEvaluation,
   reviewed,
   reviewMatches,
@@ -334,6 +350,7 @@ export default function ConversationResult({
                   check={check}
                   turnCount={turnCount}
                   onTurnLink={onTurnLink}
+                  renderedTurns={renderedTurns}
                 />
               ))}
             </Box>

@@ -393,9 +393,11 @@ function unitTurnCheck(
   };
 }
 
-/** Per-turn checks from stored rows: unit rows of `turn` metrics, by their unit_index. */
-export function turnChecksFromRows(rows: StoredMetricResult[]): TurnChecks {
-  const byTurn: TurnChecks = new Map();
+/** Turn unit rows of `turn` metrics, by metric name. */
+function turnRowsByMetric(
+  rows: StoredMetricResult[]
+): Map<string, StoredMetricResult[]> {
+  const byMetric = new Map<string, StoredMetricResult[]>();
   for (const row of rows) {
     if (
       row.level !== RESULT_LEVEL.UNIT ||
@@ -404,51 +406,101 @@ export function turnChecksFromRows(rows: StoredMetricResult[]): TurnChecks {
     ) {
       continue;
     }
-    const turn = row.unit_index + 1;
-    addTurnCheck(
-      byTurn,
-      turn,
-      unitTurnCheck(row.metric_name, turn, row.verdict, row.reason)
-    );
+    byMetric.set(row.metric_name, [
+      ...(byMetric.get(row.metric_name) ?? []),
+      row,
+    ]);
   }
-  return byTurn;
+  return byMetric;
 }
 
 /**
- * Per-turn checks from a results map: each judged turn of a `turn` metric. A one-turn
- * conversation stores a turn metric's own result with no units, so that result is turn 1.
+ * Metrics a reviewer overrode as a whole, with the verdict they set: from the results map's
+ * override markers, else from the stored metric rows.
  */
-export function turnChecksFromMetrics(
+function overriddenMetrics(
   metrics: Record<string, MetricResult> | undefined,
-  turnCount?: number
-): TurnChecks {
-  const byTurn: TurnChecks = new Map();
-  for (const [name, result] of Object.entries(metrics ?? {})) {
-    if (result?.target !== METRIC_TARGET.TURN) continue;
-    if (!result.spans?.length) {
-      if (turnCount === 1) addTurnCheck(byTurn, 1, metricCheck(name, result));
-      continue;
+  rows: StoredMetricResult[]
+): Map<string, boolean> {
+  const overridden = new Map<string, boolean>();
+  for (const row of rows) {
+    if (
+      row.level === RESULT_LEVEL.METRIC &&
+      row.has_override &&
+      typeof row.is_successful === 'boolean'
+    ) {
+      overridden.set(row.metric_name, row.is_successful);
     }
-    result.spans.forEach((unit, index) => {
-      const turn = (typeof unit.turn === 'number' ? unit.turn : index) + 1;
-      addTurnCheck(
-        byTurn,
-        turn,
-        unitTurnCheck(
-          name,
-          turn,
-          resultVerdictOf(unit.is_successful, unit.not_applicable),
-          unit.reason
-        )
-      );
+  }
+  for (const [name, result] of Object.entries(metrics ?? {})) {
+    if (result?.override && typeof result.is_successful === 'boolean') {
+      overridden.set(name, result.is_successful);
+    }
+  }
+  return overridden;
+}
+
+/** Whether a turn metric's stored units say which turn each judged. */
+function unitsKnowTheirTurn(result: MetricResult): boolean {
+  return (result.spans ?? []).every(unit => typeof unit.turn === 'number');
+}
+
+/**
+ * One turn metric's checks, by turn. Units that don't say which turn they judged (stored
+ * before units carried it) aren't numbered by position, since a `where` filter can skip
+ * turns: the metric then counts on the turns it cites, as results did before.
+ */
+function metricTurnChecks(
+  name: string,
+  result: MetricResult | undefined,
+  rows: StoredMetricResult[],
+  turnCount?: number
+): [number, ResultCheck][] {
+  if (result && !unitsKnowTheirTurn(result)) {
+    const check = metricCheck(name, result);
+    return (result.relevant_turns ?? []).map(turn => [turn, check]);
+  }
+  if (rows.length > 0) {
+    return rows.map(row => {
+      const turn = (row.unit_index as number) + 1;
+      return [turn, unitTurnCheck(name, turn, row.verdict, row.reason)];
     });
   }
-  return byTurn;
+  if (!result) return [];
+  if (!result.spans?.length) {
+    // A one-turn conversation stores a turn metric's own result, with no units.
+    return turnCount === 1 ? [[1, metricCheck(name, result)]] : [];
+  }
+  return result.spans.map(unit => {
+    const turn = (unit.turn as number) + 1;
+    return [
+      turn,
+      unitTurnCheck(
+        name,
+        turn,
+        resultVerdictOf(unit.is_successful, unit.not_applicable),
+        unit.reason
+      ),
+    ];
+  });
+}
+
+/** A turn check with the verdict a reviewer set on its whole metric. */
+function withOverride(check: ResultCheck, passed: boolean): ResultCheck {
+  return {
+    ...check,
+    passed,
+    result: {
+      ...check.result,
+      override: { original_value: !passed },
+    } as MetricResult,
+  };
 }
 
 /**
- * A conversation's per-turn checks: the stored rows when the result has any for turns,
- * else the results map, so results read before the rows existed colour the same way.
+ * A conversation's per-turn checks, by turn: each judged turn of a `turn` metric, from the
+ * stored rows when there are any, else from the results map. A metric a reviewer overrode
+ * as a whole gives every turn it judged the verdict they set.
  */
 export function buildTurnChecks({
   metrics,
@@ -459,10 +511,32 @@ export function buildTurnChecks({
   metricResults?: StoredMetricResult[];
   turnCount?: number;
 }): TurnChecks {
-  const fromRows = turnChecksFromRows(metricResults ?? []);
-  return fromRows.size > 0
-    ? fromRows
-    : turnChecksFromMetrics(metrics, turnCount);
+  const rows = metricResults ?? [];
+  const rowsByMetric = turnRowsByMetric(rows);
+  const names = new Set([
+    ...rowsByMetric.keys(),
+    ...Object.entries(metrics ?? {})
+      .filter(([, result]) => result?.target === METRIC_TARGET.TURN)
+      .map(([name]) => name),
+  ]);
+  const overridden = overriddenMetrics(metrics, rows);
+  const byTurn: TurnChecks = new Map();
+  for (const name of names) {
+    const override = overridden.get(name);
+    for (const [turn, check] of metricTurnChecks(
+      name,
+      metrics?.[name],
+      rowsByMetric.get(name) ?? [],
+      turnCount
+    )) {
+      addTurnCheck(
+        byTurn,
+        turn,
+        override === undefined ? check : withOverride(check, override)
+      );
+    }
+  }
+  return byTurn;
 }
 
 /** A turn's checks as one group, for the turn's findings; empty when nothing judged it. */

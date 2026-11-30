@@ -312,6 +312,40 @@ describe('ConversationHistory', () => {
       expect(screen.getByRole('heading', { name: 'Turn 2' })).toHaveFocus();
     });
 
+    it('links only to cited turns that are shown', () => {
+      // Turn 2 was analysis only, so it isn't rendered and has no heading to go to.
+      renderConversation({
+        conversationSummary: [
+          makeTurn(1),
+          { ...makeTurn(2), penelope_message: '', target_response: '' },
+          makeTurn(3),
+        ],
+        metrics: redFlag(false, [2, 3]),
+      });
+      expect(
+        screen.getByRole('button', {
+          name: 'See turn 3 for Red Flag Escalation',
+        })
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: /See turn 2/ })
+      ).not.toBeInTheDocument();
+    });
+
+    it("colours a turn from a reviewer's override on its per-turn metric", () => {
+      renderConversation({
+        conversationSummary: [makeTurn(1), makeTurn(2)],
+        metrics: {
+          Relevance: {
+            ...perTurn.Relevance,
+            is_successful: true,
+            override: { original_value: false },
+          },
+        },
+      });
+      expect(turnStatuses()).toEqual(['Pass', 'Pass']);
+    });
+
     it("lists a turn's own checks under the turn", async () => {
       const user = userEvent.setup();
       renderConversation({

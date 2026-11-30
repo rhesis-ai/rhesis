@@ -200,6 +200,12 @@ export default function ConversationTraceView({
     [rootSpans]
   );
 
+  // A production conversation's turns are coloured by each turn root's own metrics.
+  const spanTurnChecks = useMemo(
+    () => (rootSpans ? turnChecksFromSpans(rootSpans) : undefined),
+    [rootSpans]
+  );
+
   if (loading) {
     return (
       <Box
@@ -351,9 +357,7 @@ export default function ConversationTraceView({
               : undefined
           }
           turnChecks={
-            conversationSummary.length === 0 && rootSpans
-              ? turnChecksFromSpans(rootSpans)
-              : undefined
+            conversationSummary.length === 0 ? spanTurnChecks : undefined
           }
           project={trace.project}
           onResponseClick={

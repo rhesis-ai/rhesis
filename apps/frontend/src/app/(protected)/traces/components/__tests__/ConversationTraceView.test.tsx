@@ -3,6 +3,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom';
 import ConversationTraceView from '../ConversationTraceView';
+import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import type {
   SpanNode,
   TraceDetailResponse,
@@ -31,11 +32,28 @@ jest.mock('@/components/common/ConversationHistory', () => ({
   default: ({
     onCreateTestFromTurn,
     onResponseClick,
+    turnChecks,
+    metricResults,
   }: {
     onCreateTestFromTurn?: (turnNumber: number) => void;
     onResponseClick?: (turnNumber: number) => void;
+    turnChecks?: Map<number, { label: string; passed: boolean | null }[]>;
+    metricResults?: { id: string }[];
   }) => (
     <>
+      <span data-testid="turn-checks">
+        {turnChecks
+          ? [...turnChecks.entries()]
+              .map(
+                ([turn, checks]) =>
+                  `${turn}:${checks.map(c => `${c.label}=${c.passed}`).join(',')}`
+              )
+              .join(' ')
+          : 'from result'}
+      </span>
+      <span data-testid="metric-results">
+        {(metricResults ?? []).map(r => r.id).join(',')}
+      </span>
       {onCreateTestFromTurn && (
         <button onClick={() => onCreateTestFromTurn(2)}>turn-2-test</button>
       )}
@@ -184,5 +202,74 @@ describe('ConversationTraceView turn click', () => {
     );
 
     expect(onSpanSelect).toHaveBeenCalledWith(rootSpans[1]);
+  });
+});
+
+describe('ConversationTraceView turn colours', () => {
+  const judged = (input: string, tone: boolean): SpanNode =>
+    ({
+      ...span(input, 'ok'),
+      trace_metrics: {
+        turn_metrics: { metrics: { Tone: { is_successful: tone } } },
+        conversation_metrics: {
+          metrics: { 'Red Flag': { is_successful: false } },
+        },
+      },
+    }) as unknown as SpanNode;
+
+  afterEach(() =>
+    (ApiClientFactory as unknown as jest.Mock).mockImplementation(() => ({}))
+  );
+
+  it("colours a production turn from its own root span's metrics", async () => {
+    const spans = [judged('one', true), judged('two', false)];
+    render(
+      <ConversationTraceView
+        trace={{ ...trace, root_spans: spans } as TraceDetailResponse}
+        rootSpans={spans}
+      />
+    );
+    // The failed conversation metric colours no turn.
+    expect(await screen.findByTestId('turn-checks')).toHaveTextContent(
+      '1:Tone=true 2:Tone=false'
+    );
+  });
+
+  it("colours a test's turns from the test result, not the spans", async () => {
+    (ApiClientFactory as unknown as jest.Mock).mockImplementation(() => ({
+      getTestResultsClient: () => ({
+        getTestResult: async () => ({
+          id: 'r-1',
+          test_output: {
+            conversation_summary: [
+              {
+                turn: 1,
+                penelope_message: 'one',
+                target_response: 'ok',
+                success: true,
+              },
+            ],
+          },
+          metric_results: [{ id: 'row-1' }],
+        }),
+      }),
+    }));
+    const spans = [judged('one', false)];
+    render(
+      <ConversationTraceView
+        trace={
+          {
+            ...trace,
+            root_spans: spans,
+            test_result: { id: 'r-1' },
+          } as TraceDetailResponse
+        }
+        rootSpans={spans}
+      />
+    );
+    expect(await screen.findByTestId('turn-checks')).toHaveTextContent(
+      'from result'
+    );
+    expect(screen.getByTestId('metric-results')).toHaveTextContent('row-1');
   });
 });
