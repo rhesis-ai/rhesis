@@ -213,6 +213,27 @@ class TestBackfill:
         assert {r["source"] for r in rows} == {"trace"}
         assert {r["environment"] for r in rows} == {"production"}
 
+    def test_a_conversation_held_only_by_a_later_root_hangs_off_the_first_root(
+        self, test_db, migration_ops, test_org_id, project_id
+    ):
+        conn = test_db.connection()
+        scope_to_project(test_db, project_id)
+        trace_id = uuid.uuid4().hex
+        conversation = {
+            "conversation_metrics": {"metrics": {"Goal": {"is_successful": True, "spans": [UNIT]}}}
+        }
+        first = _insert_span(conn, test_org_id, project_id, trace_id, "1" * 16, None, 0)
+        _insert_span(conn, test_org_id, project_id, trace_id, "2" * 16, None, 1, conversation)
+
+        backfill.upgrade()
+
+        rows = _rows(test_db, project_id, trace_id=trace_id)
+        assert sorted((r["metric_name"], r["level"]) for r in rows) == [
+            ("Goal", "metric"),
+            ("Goal", "unit"),
+        ]
+        assert {str(r["span_row_id"]) for r in rows} == {str(first)}
+
     def test_a_rerun_writes_nothing_twice_and_keeps_results_outside_a_project(
         self, test_db, migration_ops, test_org_id, authenticated_user_id, project_id
     ):

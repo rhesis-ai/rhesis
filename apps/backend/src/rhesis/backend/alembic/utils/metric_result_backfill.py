@@ -11,8 +11,9 @@ Rows are what the write paths write: one ``metric`` row per entry carrying ``is_
 
 - Test results: from ``test_result.test_metrics``. The trace is the result's first root span.
 - Production turns: from ``turn_metrics`` on the root spans that carry it.
-- Production conversations: from ``conversation_metrics`` on the first root span of each trace
-  only. Every span holds a copy, and only one is counted.
+- Production conversations: from ``conversation_metrics`` on the earliest root span holding
+  them, anchored on the trace's first root. Every span may hold a copy, and only one is
+  counted.
 
 Tenant JSON is not trusted: every cast is guarded, so a malformed entry gives NULLs (or no
 unit row) rather than an error that aborts the run. Subjects are found per project and
@@ -130,10 +131,20 @@ _CONVERSATION = _Kind(
         WHERE r.project_id = first.project_id AND r.trace_id = first.trace_id
           AND r.source = 'trace' AND r.subject_span_id IS NULL)
 """,
+    # Read from the earliest root holding the results, anchored on the trace's first root,
+    # the conversation's one home, so the rows go with that span.
     subjects="""
     SELECT 'trace' AS source, s.organization_id, s.project_id,
         CAST(NULL AS uuid) AS test_result_id, CAST(NULL AS uuid) AS test_run_id,
-        s.trace_id, CAST(NULL AS varchar) AS subject_span_id, s.id AS span_row_id,
+        s.trace_id, CAST(NULL AS varchar) AS subject_span_id,
+        COALESCE((
+            SELECT f.id FROM trace f
+            WHERE f.organization_id = s.organization_id
+              AND f.project_id IS NOT DISTINCT FROM s.project_id
+              AND f.trace_id = s.trace_id AND f.parent_span_id IS NULL
+            ORDER BY f.start_time, f.id
+            LIMIT 1
+        ), s.id) AS span_row_id,
         s.environment, s.start_time AS occurred_at, s.deleted_at,
         s.trace_metrics #> '{conversation_metrics,metrics}' AS metrics
     FROM trace s
