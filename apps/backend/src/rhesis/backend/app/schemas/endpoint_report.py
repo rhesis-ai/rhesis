@@ -87,3 +87,31 @@ class EndpointReport(BaseModel):
     """``rhesis.reported.*`` attribute keys on invocation spans, at most 50."""
     targets: List[TargetReport] = []
     """Every preset target's availability; empty on a core install, which runs no metric."""
+
+
+class EndpointTargetAvailability(BaseModel):
+    """Whether one of a project's endpoints gives a target something to judge."""
+
+    endpoint_id: UUID
+    name: str
+    availability: TargetAvailability
+    traces: int = 0
+    """Its recent traces holding spans the target picks; every trace for a whole-trace
+    target."""
+    recent_traces: int = 0
+    """Its recent traces read."""
+    hint: Optional[str] = None
+    """How to get what the target picks, when it isn't seen or can't be."""
+
+
+class TargetAvailabilityReport(BaseModel):
+    """Which of a project's endpoints give a target something to judge."""
+
+    since: datetime
+    endpoints: List[EndpointTargetAvailability] = []
+    """At most ``MAX_AVAILABILITY_ENDPOINTS``, by name."""
+    more_endpoints: bool = False
+    """The project has more endpoints than ``endpoints`` lists."""
+    partial: bool = False
+    """Reading the traces ran out of time: availability comes from settings alone, and an
+    endpoint whose settings allow the target reads ``not_seen``."""

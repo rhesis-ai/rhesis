@@ -8,10 +8,10 @@ endpoints whose own spans don't carry the attribute.
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Iterator, List
+from typing import Any, Iterator, List, Optional
 from uuid import UUID
 
-from sqlalchemy import Text, func, literal, select, text, union_all
+from sqlalchemy import Text, and_, cast, func, literal, select, text, union_all
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
@@ -59,6 +59,11 @@ def set_statement_time_limit(db: Session, milliseconds: int) -> None:
         text("SELECT set_config('statement_timeout', :limit, true)"),
         {"limit": f"{max(milliseconds, 1)}ms"},
     )
+
+
+def _span_source(trace) -> Any:
+    """Where the span came from: ``reported`` for one the response mapping reported."""
+    return trace.attributes.op("->>", return_type=Text)(literal(AISpanAttributes.SPAN_SOURCE, Text))
 
 
 def _scope(organization_id: UUID, project_id: UUID) -> list:
@@ -115,6 +120,137 @@ def newest_endpoint_trace_ids(
     return list(db.execute(statement).scalars())
 
 
+def project_endpoints(
+    db: Session, organization_id: UUID, project_id: UUID, limit: int
+) -> List[models.Endpoint]:
+    """The project's live endpoints by name, at most ``limit``."""
+    endpoint = models.Endpoint
+    statement = (
+        select(endpoint)
+        .where(
+            endpoint.organization_id == organization_id,
+            endpoint.project_id == project_id,
+            endpoint.deleted_at.is_(None),
+        )
+        .order_by(endpoint.name, endpoint.id)
+        .limit(limit)
+    )
+    return list(db.execute(statement).scalars())
+
+
+@dataclass(frozen=True)
+class EndpointTargetCount:
+    """What one endpoint's newest traces hold of a target."""
+
+    endpoint_id: str
+    traces: int
+    """The endpoint's traces read."""
+    matched: int
+    """Traces holding a span the target picks."""
+    recorded: int
+    """Traces holding such a span that the endpoint recorded, not one it reported."""
+
+
+def _newest_traces_by_endpoint(
+    organization_id: UUID,
+    project_id: UUID,
+    endpoint_ids: List[UUID],
+    since: datetime,
+    limit: int,
+) -> Any:
+    """Each endpoint's newest ``limit`` traces since ``since``, as ``newest_endpoint_trace_ids``
+    finds one endpoint's: root spans naming the endpoint, and root spans of test runs against
+    it."""
+    trace = models.Trace
+    roots = [
+        *_scope(organization_id, project_id),
+        trace.parent_span_id.is_(None),
+        trace.start_time >= since,
+    ]
+    named = trace.attributes.op("->>", return_type=Text)(literal(ENDPOINT_ID_SPAN_ATTRIBUTE, Text))
+    invoked = select(trace.trace_id, named.label("endpoint_id"), trace.start_time).where(
+        *roots, named.in_([str(endpoint_id) for endpoint_id in endpoint_ids])
+    )
+    tested = (
+        select(
+            trace.trace_id,
+            cast(models.TestConfiguration.endpoint_id, Text).label("endpoint_id"),
+            trace.start_time,
+        )
+        .join(models.TestRun, trace.test_run_id == models.TestRun.id)
+        .join(
+            models.TestConfiguration,
+            models.TestRun.test_configuration_id == models.TestConfiguration.id,
+        )
+        .where(
+            *roots,
+            trace.test_result_id.isnot(None),
+            models.TestConfiguration.endpoint_id.in_(endpoint_ids),
+        )
+    )
+    both = union_all(invoked, tested).subquery("endpoint_roots")
+    ranked = (
+        select(
+            both.c.endpoint_id,
+            both.c.trace_id,
+            func.row_number()
+            .over(
+                partition_by=both.c.endpoint_id,
+                order_by=func.max(both.c.start_time).desc(),
+            )
+            .label("rank"),
+        )
+        .group_by(both.c.endpoint_id, both.c.trace_id)
+        .subquery("ranked")
+    )
+    return (
+        select(ranked.c.endpoint_id, ranked.c.trace_id)
+        .where(ranked.c.rank <= limit)
+        .subquery("recent")
+    )
+
+
+def endpoint_target_counts(
+    db: Session,
+    organization_id: UUID,
+    project_id: UUID,
+    endpoint_ids: List[UUID],
+    since: datetime,
+    limit: int,
+    picked: Optional[Any] = None,
+) -> List[EndpointTargetCount]:
+    """For each endpoint, its newest ``limit`` traces since ``since``, and how many hold a
+    span ``picked`` keeps (a target's clause over ``trace``), in one grouped query. Without
+    ``picked`` only the traces are counted."""
+    if not endpoint_ids:
+        return []
+    recent = _newest_traces_by_endpoint(organization_id, project_id, endpoint_ids, since, limit)
+    traces = func.count(func.distinct(recent.c.trace_id))
+    if picked is None:
+        statement = select(recent.c.endpoint_id, traces, literal(0), literal(0)).group_by(
+            recent.c.endpoint_id
+        )
+    else:
+        trace = models.Trace
+        reported = func.coalesce(_span_source(trace) == REPORTED_SPAN_SOURCE, False)
+        matched = func.count(func.distinct(trace.trace_id))
+        statement = (
+            select(
+                recent.c.endpoint_id,
+                traces,
+                matched.filter(picked),
+                matched.filter(and_(picked, ~reported)),
+            )
+            .select_from(recent)
+            .outerjoin(
+                trace,
+                and_(trace.trace_id == recent.c.trace_id, *_scope(organization_id, project_id)),
+            )
+            .group_by(recent.c.endpoint_id)
+        )
+    return [EndpointTargetCount(*row) for row in db.execute(statement).all()]
+
+
 @dataclass(frozen=True)
 class SpanGroup:
     """The spans of one kind and name in a set of traces."""
@@ -139,10 +275,7 @@ def span_groups(
     if not trace_ids:
         return []
     trace = models.Trace
-    source = trace.attributes.op("->>", return_type=Text)(
-        literal(AISpanAttributes.SPAN_SOURCE, Text)
-    )
-    reported = func.coalesce(source == REPORTED_SPAN_SOURCE, False)
+    reported = func.coalesce(_span_source(trace) == REPORTED_SPAN_SOURCE, False)
     _, _, total_tokens = span_token_columns()
     cost = span_cost_expr(span_breakdown_entry())
     name = span_name_field_expr()

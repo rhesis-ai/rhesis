@@ -1,3 +1,4 @@
+import json
 import logging
 from typing import Any, List, Optional
 from uuid import UUID
@@ -24,6 +25,7 @@ from rhesis.backend.app.dependencies import (
 from rhesis.backend.app.error_handlers import internal_error
 from rhesis.backend.app.models.user import User
 from rhesis.backend.app.routers.base import RhesisRouter
+from rhesis.backend.app.schemas.endpoint_report import TargetAvailabilityReport
 from rhesis.backend.app.schemas.metric import (
     check_updated_config,
     check_updated_score_fields,
@@ -31,6 +33,8 @@ from rhesis.backend.app.schemas.metric import (
     supported_target_values,
 )
 from rhesis.backend.app.services.endpoint_report import (
+    DEFAULT_REPORT_DAYS,
+    MAX_REPORT_DAYS,
     TargetNotPossible,
     find_endpoint,
     full_endpoint_report,
@@ -483,6 +487,51 @@ def _preview_target(value: Any) -> Any:
         raise HTTPException(status_code=422, detail=str(e)) from e
     except (TypeError, OverflowError, RecursionError) as e:  # read_target turns these too
         raise HTTPException(status_code=422, detail=f"Invalid target: {e}") from e
+
+
+@router.get(
+    "/targets/availability",
+    response_model=TargetAvailabilityReport,
+    **capability(Permission.Telemetry.READ),
+)
+def read_target_availability(
+    request: Request,
+    project_id: UUID = Query(..., description="The project whose endpoints are listed"),
+    target: str = Query(
+        ...,
+        description=(
+            "A metric target as JSON, as stored in a metric's config.target, or a preset's name"
+        ),
+    ),
+    days: int = Query(DEFAULT_REPORT_DAYS, ge=1, le=MAX_REPORT_DAYS),
+    db: Session = Depends(get_tenant_db_session),
+    tenant_context=Depends(get_tenant_context),
+    current_user: User = Depends(require_current_user_or_token),
+):
+    """Which of the project's endpoints (at most 20, by name) give ``target`` something to
+    judge: ``not_possible`` when its settings rule the target out, else ``seen`` or
+    ``not_seen`` in its newest traces of the last ``days`` days, with how to get it. A
+    target is matched as evaluation matches it, conditions included. It reads traces and
+    changes nothing."""
+    try:
+        from rhesis.backend.app.services.target_availability import project_target_availability
+    except ImportError as e:  # a core install, which runs no metric
+        raise HTTPException(status_code=501, detail="Targets need the metrics SDK") from e
+    parsed = _preview_target(_target_json(target))
+    organization_id, user_id = tenant_context
+    project = assert_project_access(request, current_user, str(project_id), db=db)
+    with temporary_project_scope(db, organization_id, user_id, project):
+        return project_target_availability(
+            db, UUID(str(organization_id)), UUID(project), parsed, days
+        )
+
+
+def _target_json(raw: str) -> Any:
+    """The ``target`` query parameter: JSON, or a preset's name as it is."""
+    try:
+        return json.loads(raw)
+    except json.JSONDecodeError:
+        return raw
 
 
 @router.get("/", response_model=list[schemas.MetricDetail])

@@ -118,7 +118,7 @@ MAX_REPORT_DAYS = 30
 _QUERY_CANCELED = "57014"
 
 
-def _cancelled(error: OperationalError) -> bool:
+def query_cancelled(error: OperationalError) -> bool:
     return getattr(error.orig, "sqlstate", None) == _QUERY_CANCELED
 
 
@@ -233,7 +233,7 @@ def endpoint_report(db: Session, endpoint: Any, days: int = DEFAULT_REPORT_DAYS)
             set_statement_time_limit(db, deadline.left_ms())
             keys = reported_keys(db, *scope, trace_ids, MAX_REPORTED_KEYS)
     except (OperationalError, _OutOfTime) as error:
-        if isinstance(error, OperationalError) and not _cancelled(error):
+        if isinstance(error, OperationalError) and not query_cancelled(error):
             raise
         logger.warning("endpoint_report.partial", extra={"endpoint_id": str(endpoint.id)})
         report.partial = True
@@ -291,7 +291,7 @@ def required_span_names(target: Any) -> Optional[frozenset[str]]:
     return _choice_values(target, SpecialField.NAME)
 
 
-def _mapping_fields(target: Any) -> frozenset[str]:
+def mapping_fields(target: Any) -> frozenset[str]:
     """The response mapping fields that report spans the target judges: those of the presets
     for its kinds, or of every preset when any kind will do."""
     from rhesis.sdk.metrics.targets import TARGETS
@@ -318,7 +318,7 @@ def _not_possible_hint(capabilities: EndpointCapabilities, target: Any) -> Optio
         return None if capabilities.multi_turn else _CONVERSATION_HINT
     if required_span_kinds(target) is None or gets_traced_spans(capabilities):
         return None
-    fields = sorted(_mapping_fields(target))
+    fields = sorted(mapping_fields(target))
     if not fields:
         fix = _traced_fix(capabilities)
         return f"{fix[0].upper()}{fix[1:]}."
@@ -350,7 +350,7 @@ def _seen_traces(report: Optional[EndpointReport], target: Any) -> int:
     report holds no attribute values."""
     kinds = required_span_kinds(target) or frozenset()
     wanted = required_span_names(target)
-    recorded_only = not _mapping_fields(target)
+    recorded_only = not mapping_fields(target)
     traces = 0
     for kind in report.kinds if report else []:
         if kinds and kind.kind not in kinds:
@@ -426,7 +426,7 @@ def _not_possible_reason(capabilities: EndpointCapabilities, target: Any) -> str
 
     if target.on is TargetKind.CONVERSATION:
         return "it can't hold a conversation"
-    fields = sorted(_mapping_fields(target))
+    fields = sorted(mapping_fields(target))
     if not fields:
         return _no_spans_reason(capabilities)
     return f"it maps no {' or '.join(fields)} and {_no_spans_reason(capabilities)}"
