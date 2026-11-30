@@ -115,8 +115,9 @@ class TestPendingLinkIsolation:
 
     def test_off_loop_lookup_ignores_other_org_link(self, redis_cache, orgs):
         trace_a = uuid.uuid4().hex
+        endpoint_a = _endpoint(orgs.a)
         cl.register_pending_conversation_link(
-            trace_a, orgs.conversation_id, orgs.a.org, orgs.a.project
+            trace_a, orgs.conversation_id, orgs.a.org, orgs.a.project, endpoint_a.id
         )
         input_data = {"conversation_id": orgs.conversation_id}
 
@@ -125,10 +126,38 @@ class TestPendingLinkIsolation:
             return_value=None,
         ):
             found_b = off_loop._existing_trace_id(None, _endpoint(orgs.b), input_data, orgs.b.org)
-            found_a = off_loop._existing_trace_id(None, _endpoint(orgs.a), input_data, orgs.a.org)
+            found_a = off_loop._existing_trace_id(None, endpoint_a, input_data, orgs.a.org)
 
         assert found_b is None
         assert found_a == trace_a
+
+    def test_another_endpoint_does_not_reuse_parked_trace_id(self, redis_cache, orgs):
+        # Two endpoints in one project whose responses carry the same conversation id.
+        trace_a = uuid.uuid4().hex
+        endpoint_a, endpoint_b = _endpoint(orgs.a), _endpoint(orgs.a)
+        cl.register_pending_conversation_link(
+            trace_a, orgs.conversation_id, orgs.a.org, orgs.a.project, endpoint_a.id
+        )
+        input_data = {"conversation_id": orgs.conversation_id}
+
+        with patch(
+            "rhesis.backend.app.crud.telemetry.get_trace_id_for_conversation",
+            return_value=None,
+        ):
+            found_b = off_loop._existing_trace_id(None, endpoint_b, input_data, orgs.a.org)
+            found_a = off_loop._existing_trace_id(None, endpoint_a, input_data, orgs.a.org)
+
+        assert found_b is None
+        assert found_a == trace_a
+        # Applying the link clears the endpoint's reverse key too.
+        with patch.object(cl, "update_conversation_id_for_trace", return_value=1):
+            cl.apply_pending_conversation_links(MagicMock(), [_stored_row(trace_a, orgs.a)])
+        assert (
+            cl.get_trace_id_from_pending_links(
+                orgs.conversation_id, orgs.a.org, orgs.a.project, endpoint_a.id
+            )
+            is None
+        )
 
     def test_post_ingest_never_consumes_or_binds_to_other_org_link(self, redis_cache, orgs):
         cl.register_pending_conversation_link(

@@ -342,6 +342,7 @@ class EndpointService:
                             deferred_data.first_turn_link = {
                                 "trace_id": result["trace_id"],
                                 "conversation_id": response_conversation_id,
+                                "endpoint_id": str(endpoint.id),
                             }
                         elif invoker.automatic_tracing:
                             from rhesis.backend.app.services.invokers.tracing import (
@@ -353,6 +354,7 @@ class EndpointService:
                                 conversation_id=response_conversation_id,
                                 organization_id=organization_id,
                                 project_id=endpoint_project_id,
+                                endpoint_id=str(endpoint.id),
                             )
                     elif db:
                         self._link_first_turn_trace(
@@ -361,6 +363,7 @@ class EndpointService:
                             conversation_id=response_conversation_id,
                             organization_id=organization_id,
                             project_id=endpoint_project_id,
+                            endpoint_id=str(endpoint.id),
                         )
 
             logger.debug(f"Endpoint invocation completed: {endpoint.name}")
@@ -408,6 +411,7 @@ class EndpointService:
         conversation_id: str,
         organization_id: str,
         project_id: str | None,
+        endpoint_id: str | None = None,
     ) -> None:
         """Retroactively set conversation_id on a first-turn trace.
 
@@ -435,6 +439,7 @@ class EndpointService:
                 conversation_id=conversation_id,
                 organization_id=organization_id,
                 project_id=project_id,
+                endpoint_id=endpoint_id,
             )
 
     def _get_endpoint(

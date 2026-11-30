@@ -461,6 +461,7 @@ class SdkEndpointInvoker(BaseEndpointInvoker):
                     conversation_id=conversation_id,
                     project_id=str(endpoint.project_id),
                     organization_id=str(endpoint.organization_id),
+                    endpoint_id=endpoint.id,
                 )
 
                 # Fallback: if Turn 1's spans haven't been ingested yet,
@@ -475,6 +476,7 @@ class SdkEndpointInvoker(BaseEndpointInvoker):
                         conversation_id,
                         endpoint.organization_id,
                         endpoint.project_id,
+                        endpoint.id,
                     )
                     if existing_trace_id:
                         logger.debug(

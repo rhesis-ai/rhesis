@@ -559,7 +559,7 @@ class TestConversationLinkingCacheRedis:
         pending_call = pipe.set.call_args_list[0]
         assert pending_call[0][0] == "convlink:v2:pending:org-1:proj-1:trace-1"
         payload = json.loads(pending_call[0][1])
-        assert payload == {"conversation_id": "conv-1"}
+        assert payload == {"conversation_id": "conv-1", "endpoint_id": None}
 
         # Verify the reverse key
         reverse_call = pipe.set.call_args_list[1]
