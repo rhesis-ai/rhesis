@@ -30,7 +30,6 @@ from rhesis.sdk.metrics.base import MetricResult, ThresholdOperator
 from rhesis.sdk.metrics.conditions import (
     ATTRIBUTE_PREFIX,
     CHOICE_OPS,
-    SPECIAL_FIELDS,
     Condition,
     ConditionOp,
     SpecialField,
@@ -316,25 +315,11 @@ _KIND_VALUE_OPS = (ConditionOp.EQ, ConditionOp.NE, ConditionOp.IN, ConditionOp.N
 
 
 def _normalised_where(where: Any) -> Any:
-    """``where`` as a list of conditions. The older form, attribute values by key (a list
-    means any of its values), is read as ``==`` and ``in``."""
-    if where is None or where == {}:
-        # The older form allowed an empty dict: it narrowed nothing.
+    """``where`` as a list of conditions, with a kind written as a target name made a span kind."""
+    if where is None:
         return None
-    if not isinstance(where, (dict, list, tuple)):
-        raise ValueError(
-            f"where is a list of conditions, or attribute values by key; got {type(where).__name__}"
-        )
-    if isinstance(where, dict):
-        # The keys are attribute keys; one named like a special field reads the attribute.
-        where = [
-            Condition(
-                field=f"{ATTRIBUTE_PREFIX}{key}" if key in SPECIAL_FIELDS else key,
-                op=ConditionOp.IN if isinstance(value, list) else ConditionOp.EQ,
-                value=value,
-            )
-            for key, value in where.items()
-        ]
+    if not isinstance(where, (list, tuple)):
+        raise ValueError(f"where is a list of conditions; got {type(where).__name__}")
     conditions = []
     for item in where:
         condition = Condition.coerce(item)

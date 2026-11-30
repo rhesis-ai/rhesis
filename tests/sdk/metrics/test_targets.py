@@ -130,10 +130,10 @@ def test_every_target_has_a_label_and_a_description():
         {"on": "tool_call", "tool": "x"},
         {"on": "run", "aggregate": "any"},
         {"on": "conversation", "aggregate": "share", "min_share": 0.5},
-        {"on": "run", "where": {"channel": "email"}},
+        {"on": "run", "where": [{"field": "channel", "op": "==", "value": "email"}]},
         {"on": "span", "where": []},
-        {"on": "turn", "where": {"channel": []}},
-        {"on": "turn", "where": {"channel": {"nested": "x"}}},
+        {"on": "turn", "where": {"channel": "email"}},
+        {"on": "turn", "where": [{"field": "channel", "op": "in", "value": []}]},
     ],
 )
 def test_malformed_targets_are_refused(config):
@@ -263,7 +263,11 @@ def test_where_keeps_the_spans_with_those_attributes():
     metric = Longer(threshold=0)
 
     result = metric.evaluate(
-        trace=trace, target={"on": "tool_call", "where": {"region": ["eu", "apac"]}}
+        trace=trace,
+        target={
+            "on": "tool_call",
+            "where": [{"field": "region", "op": "in", "value": ["eu", "apac"]}],
+        },
     )
 
     assert [call[1] for call in metric.calls] == ["a", "ccc"]
@@ -293,7 +297,11 @@ def test_where_keeps_the_turns_with_those_attributes():
     metric = Longer(threshold=10)
 
     result = metric.evaluate(
-        trace=trace, target={"on": "turn", "where": {"rhesis.reported.metadata.channel": "email"}}
+        trace=trace,
+        target={
+            "on": "turn",
+            "where": [{"field": "rhesis.reported.metadata.channel", "op": "==", "value": "email"}],
+        },
     )
 
     assert metric.calls == [("Hi", "Hello")]
@@ -310,14 +318,21 @@ def test_where_matches_values_however_they_were_recorded(stored, wanted):
     trace._detail_loaded = True
     metric = Longer(threshold=0)
 
-    metric.evaluate(trace=trace, target={"on": "turn", "where": {"status": wanted}})
+    metric.evaluate(
+        trace=trace,
+        target={
+            "on": "turn",
+            "where": [{"field": "attributes.status", "op": "==", "value": wanted}],
+        },
+    )
 
     assert metric.calls == [("Hi", "Hello")]
 
 
 def test_where_matching_nothing_is_not_applicable_and_says_why():
     result = Longer().evaluate(
-        trace=agent_trace(), target={"on": "tool_call", "where": {"region": "eu"}}
+        trace=agent_trace(),
+        target={"on": "tool_call", "where": [{"field": "region", "op": "==", "value": "eu"}]},
     )
 
     assert result.details["not_applicable"] is True

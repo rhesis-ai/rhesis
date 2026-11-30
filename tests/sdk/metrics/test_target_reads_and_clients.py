@@ -110,7 +110,9 @@ def test_trace_attributes_without_a_kind_asks_for_every_kind(mock_client):
 def test_preview_sends_the_stored_form_of_the_target(mock_client):
     answer = {"traces": 20, "matching_traces": 2, "units": 3, "samples": []}
     mock_client.return_value.send_request.return_value = answer
-    target = Target.coerce({"on": "tool_call", "where": {"app.tier": "gold"}})
+    target = Target.coerce(
+        {"on": "tool_call", "where": [{"field": "app.tier", "op": "==", "value": "gold"}]}
+    )
 
     assert target.preview(Project(id="p1"), traces=20) == answer
     mock_client.return_value.send_request.assert_called_once_with(

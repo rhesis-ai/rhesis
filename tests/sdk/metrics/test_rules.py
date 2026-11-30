@@ -236,7 +236,7 @@ def test_output_operators():
     assert check("!=", "something else")
     assert check("in", ["a", "Order ORD-123456 is on its way."])
     assert check("not_in", ["a", "b"])
-    assert check("matches", r"[\w.]+@[\w.]+", negate=True)
+    assert check("matches", r"[A-Za-z0-9_.]+@[A-Za-z0-9_.]+", negate=True)
     assert not check("contains", "ORD-", negate=True)
 
 

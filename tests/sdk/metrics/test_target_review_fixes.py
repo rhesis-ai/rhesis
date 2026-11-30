@@ -34,43 +34,35 @@ def test_a_plan_with_a_span_target_renders():
     assert "judges: each tool call where `app.tier` is `gold`" in plan.to_markdown()
 
 
-def test_a_bare_preset_shows_its_label_and_is_stored_as_its_kind():
+def test_a_bare_preset_shows_its_label_and_is_stored_as_the_metric_stores_it():
     plan = ArchitectPlan(
         metrics=[MetricSpec(name="Calls", description="d", target=TargetKind.TOOL_CALL)]
     )
 
     assert "judges: Each tool call" in plan.to_markdown()
-    assert plan.model_dump(mode="json")["metrics"][0]["target"] == "tool_call"
+    assert plan.model_dump(mode="json")["metrics"][0]["target"] == {"on": "tool_call"}
     assert Target(on=TargetKind.TOOL_CALL).is_bare
     assert not Target.spans(kind="tool_call").is_bare
 
 
 # ---------------------------------------------------------------------------
-# Stored rules keep loading
+# Rules are checked the same way when built and when saved
 # ---------------------------------------------------------------------------
 
 
-def test_a_stored_rule_with_an_empty_list_still_builds():
-    rule = FieldRule(field="output", op="in", value=[])
-
-    assert rule.evaluate(output="anything").details["is_successful"] is False
-    with pytest.raises(ValueError, match="at least one value"):
-        FieldRule.validate_config({"field": "output", "op": "in", "value": []})
-
-
-def test_a_stored_rule_with_a_list_for_one_value_still_builds():
-    FieldRule(field="output", op="==", value=["a"])
-
-    with pytest.raises(ValueError, match="compares with one value"):
-        FieldRule.validate_config({"field": "output", "op": "==", "value": ["a"]})
-
-
-def test_a_stored_rule_with_a_nested_repeat_still_builds():
-    rule = FieldRule(field="output", op="matches", value=r"(a+)+b")
-
-    assert rule.evaluate(output="aab").details["is_successful"] is True
-    with pytest.raises(ValueError, match="exponential time"):
-        FieldRule.validate_config({"field": "output", "op": "matches", "value": r"(a+)+b"})
+@pytest.mark.parametrize(
+    ("op", "value", "message"),
+    [
+        ("in", [], "at least one value"),
+        ("==", ["a"], "compares with one value"),
+        ("matches", r"(a+)+b", "exponential time"),
+    ],
+)
+def test_a_rule_is_built_with_the_checks_it_is_saved_with(op, value, message):
+    with pytest.raises(ValueError, match=message):
+        FieldRule(field="output", op=op, value=value)
+    with pytest.raises(ValueError, match=message):
+        FieldRule.validate_config({"field": "output", "op": op, "value": value})
 
 
 # ---------------------------------------------------------------------------
@@ -220,11 +212,6 @@ def test_a_kind_written_as_a_preset_is_rewritten_only_where_compared_as_a_value(
         "tool_call",
         "^tool_call$",
     ]
-
-
-@pytest.mark.parametrize("on", ["turn", "tool_call"])
-def test_a_stored_empty_where_loads_as_none(on):
-    assert Target.coerce({"on": on, "where": {}}).where is None
 
 
 def test_a_span_target_with_an_empty_where_list_is_refused():

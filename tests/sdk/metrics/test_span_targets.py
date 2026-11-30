@@ -224,12 +224,9 @@ def test_a_field_rule_refuses_the_same_patterns_when_saved():
         FieldRule.validate_config({"field": "output", "op": "matches", "value": r"\brefund\b"})
 
 
-def test_a_stored_rule_with_a_non_portable_pattern_still_builds_and_runs():
-    # Saved before the check existed: it keeps Python's meaning of \b.
-    rule = FieldRule(field="output", op="matches", value=r"\brefund\b")
-
-    assert rule.evaluate(output="Your refund is on its way.").details["is_successful"] is True
-    assert rule.evaluate(output="Refunded.").details["is_successful"] is False
+def test_a_rule_with_a_non_portable_pattern_is_not_built():
+    with pytest.raises(ValueError, match="word boundary"):
+        FieldRule(field="output", op="matches", value=r"\brefund\b")
 
 
 def test_a_target_condition_with_a_non_portable_pattern_is_refused_at_once():
@@ -244,22 +241,9 @@ def test_a_target_condition_with_a_non_portable_pattern_is_refused_at_once():
 # ---------------------------------------------------------------------------
 
 
-def test_the_older_where_becomes_conditions():
-    target = Target.coerce({"on": "turn", "where": {"channel": ["web", "app"], "tier": "gold"}})
-
-    assert target.to_config() == {
-        "on": "turn",
-        "where": [
-            {"field": "channel", "op": "in", "value": ["web", "app"]},
-            {"field": "tier", "op": "==", "value": "gold"},
-        ],
-    }
-
-
-def test_an_older_where_key_named_like_a_special_field_reads_the_attribute():
-    target = Target.coerce({"on": "turn", "where": {"status": 200}})
-
-    assert target.where[0].field == "attributes.status"
+def test_where_is_a_list_of_conditions():
+    with pytest.raises(ValueError, match="where is a list of conditions"):
+        Target.coerce({"on": "turn", "where": {"channel": "web"}})
 
 
 def test_a_kind_written_as_a_preset_is_the_span_kind():
@@ -554,7 +538,12 @@ def _judge(**kwargs):
 
 
 def test_a_judge_keeps_a_span_target_in_its_normalised_form():
-    judge = _judge(target={"on": "tool_call", "where": {"app.customer_tier": "gold"}})
+    judge = _judge(
+        target={
+            "on": "tool_call",
+            "where": [{"field": "app.customer_tier", "op": "==", "value": "gold"}],
+        }
+    )
 
     assert judge.target == {
         "on": "tool_call",

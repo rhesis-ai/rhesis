@@ -57,7 +57,7 @@ _STORED_PLAN_DATA = {
             "explanation": "",
             "threshold": 1.0,
             "threshold_operator": ">=",
-            "target": "turn",
+            "target": {"on": "turn"},
             "rule": None,
             "rule_settings": {},
             "completed": False,

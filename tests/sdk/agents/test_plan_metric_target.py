@@ -63,17 +63,6 @@ class TestMetricTargetForms:
 
         assert metric.target == Target(on=TargetKind.TOOL_CALL)
 
-    def test_the_older_where_dict_loads_as_conditions(self):
-        metric = MetricSpec(
-            name="Refunds",
-            description="d",
-            target={"on": TargetKind.TOOL_CALL.value, "where": {"app.channel": ["email", "chat"]}},
-        )
-
-        (condition,) = metric.target.where
-        assert (condition.field, condition.op) == ("app.channel", ConditionOp.IN)
-        assert condition.value == ["email", "chat"]
-
     def test_a_full_span_target_loads(self):
         metric = MetricSpec(name="Refunds", description="d", target=_REFUND_AS_SPANS)
 
@@ -84,11 +73,10 @@ class TestMetricTargetForms:
         with pytest.raises(ValueError, match="not a target"):
             MetricSpec(name="Refunds", description="d", target={"on": "workflow"})
 
-    def test_a_bare_kind_stays_a_kind_when_saved(self):
-        # Plans saved before full targets hold the kind alone; they must save back unchanged.
+    def test_a_bare_kind_is_saved_as_the_stored_form(self):
         dumped = MetricSpec(name="Refunds", description="d", target="tool_call").model_dump()
 
-        assert dumped["target"] == TargetKind.TOOL_CALL.value
+        assert dumped["target"] == {"on": TargetKind.TOOL_CALL.value}
 
     def test_a_narrowed_preset_is_saved_as_the_stored_form(self):
         dumped = MetricSpec(
@@ -96,17 +84,6 @@ class TestMetricTargetForms:
         ).model_dump(mode="json")
 
         assert dumped["target"] == {"on": TargetKind.TOOL_CALL.value, "name": "issue_refund"}
-
-    def test_the_older_where_is_saved_as_a_list(self):
-        metric = MetricSpec(
-            name="Refunds",
-            description="d",
-            target={"on": TargetKind.TURN.value, "where": {"app.channel": "email"}},
-        )
-
-        assert metric.model_dump(mode="json")["target"]["where"] == [
-            {"field": "app.channel", "op": ConditionOp.EQ.value, "value": "email"}
-        ]
 
     @pytest.mark.parametrize(
         "target",

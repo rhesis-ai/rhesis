@@ -1,6 +1,6 @@
 """ArchitectPlan and spec models for test suite configuration."""
 
-from typing import Any, Dict, List, Literal, Optional, Union
+from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, Field, field_serializer, field_validator, model_validator
 
@@ -232,14 +232,13 @@ class MetricSpec(BaseModel):
     @field_validator("target", mode="before")
     @classmethod
     def _coerce_target(cls, value: Any) -> Target:
-        # A bare kind ("tool_call") and the older dict form of where both load.
+        # A bare kind ("tool_call") is the short form of {"on": "tool_call"}.
         return Target.coerce(value)
 
     @field_serializer("target")
-    def _stored_target(self, target: Target) -> Union[str, Dict[str, Any]]:
-        # A bare kind stays a string, so plans saved before full targets round-trip unchanged;
-        # anything more is the form the platform stores in config.target.
-        return target.on.value if target.is_bare else target.to_config()
+    def _stored_target(self, target: Target) -> Dict[str, Any]:
+        # The form the platform stores in config.target, so a saved plan reads like the metric.
+        return target.to_config()
 
     @model_validator(mode="before")
     @classmethod

@@ -225,13 +225,8 @@ def value_type(op: ConditionOp) -> ValueType:
 SINGLE_VALUE_OPS = (ConditionOp.EQ, ConditionOp.NE, ConditionOp.CONTAINS)
 
 
-def check_value(
-    op: Any, value: Any, ops: Tuple[ConditionOp, ...] = OPS, strict: bool = True
-) -> None:
-    """Raise ``ValueError`` when ``op`` is unknown or ``value`` doesn't fit it. ``strict``
-    adds the checks a rule saved before them may fail: a pattern Postgres reads differently,
-    an empty list, a list where one value is compared. A stored rule is built without them,
-    so it still runs."""
+def check_value(op: Any, value: Any, ops: Tuple[ConditionOp, ...] = OPS) -> None:
+    """Raise ``ValueError`` when ``op`` is unknown or ``value`` doesn't fit it."""
     op = known_op(op, ops)
     if op in VALUELESS_OPS:
         if value is not None:
@@ -244,9 +239,9 @@ def check_value(
     if op in (ConditionOp.IN, ConditionOp.NOT_IN):
         if not isinstance(value, list):
             raise ValueError(f"'{op}' takes a list of values")
-        if strict and not value:
+        if not value:
             raise ValueError(f"'{op}' takes a list of at least one value")
-    if strict and op in SINGLE_VALUE_OPS and isinstance(value, list):
+    if op in SINGLE_VALUE_OPS and isinstance(value, list):
         raise ValueError(f"'{op}' compares with one value; use 'in' for a list")
     if op is ConditionOp.MATCHES:
         if not isinstance(value, str):
@@ -257,9 +252,8 @@ def check_value(
             re.compile(value)
         except re.error as e:
             raise ValueError(f"Invalid regular expression: {e}") from e
-        if strict:
-            check_portable_pattern(value)
-            check_backtracking(value)
+        check_portable_pattern(value)
+        check_backtracking(value)
 
 
 # What each construct that Python and Postgres read differently is, and what to write instead.
