@@ -31,6 +31,7 @@ import TestDetailAnnotationsTab from './TestDetailAnnotationsTab';
 import TestDetailTracesTab from './TestDetailTracesTab';
 import { TasksAndCommentsWrapper } from '@/components/tasks/TasksAndCommentsWrapper';
 import CopyToolCallsButton from '@/components/tests/CopyToolCallsButton';
+import { traceOfResult } from './result-trace';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import {
   findStatusByCategory,
@@ -424,6 +425,8 @@ export default function TestResultDrawer({
     }
   }, [test, onTestResultUpdate]);
 
+  const resultTrace = test ? traceOfResult(test, projectId) : null;
+
   const drawerContent = () => {
     if (loading) {
       return <LoadingSkeleton />;
@@ -570,15 +573,13 @@ export default function TestResultDrawer({
           }}
         >
           <Stack direction="row" spacing={2} justifyContent="flex-end">
-            {test.trace_id &&
-              test.test_id &&
-              (test.project_id ?? projectId) && (
-                <CopyToolCallsButton
-                  traceId={test.trace_id}
-                  projectId={test.project_id ?? projectId ?? ''}
-                  testId={String(test.test_id)}
-                />
-              )}
+            {resultTrace && test.test_id && (
+              <CopyToolCallsButton
+                traceId={resultTrace.traceId}
+                projectId={resultTrace.projectId}
+                testId={String(test.test_id)}
+              />
+            )}
             <Button variant="contained" onClick={onClose}>
               Close
             </Button>

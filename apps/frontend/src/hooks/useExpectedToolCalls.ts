@@ -24,13 +24,18 @@ export function useTraceToolCalls(
   });
 }
 
-/** The test whose expectation is being replaced; fetched only while `enabled`. */
+/**
+ * The test whose expectation is being replaced; fetched only while `enabled`. Always read
+ * fresh: its whole configuration is saved back, so a cached copy would undo other edits.
+ */
 export function useTestDetail(testId: string, enabled: boolean) {
   const isAuthenticated = useIsAuthenticated();
   return useQuery<TestDetail>({
     queryKey: testKeys.detail(testId),
     queryFn: () => new ApiClientFactory().getTestsClient().getTest(testId),
     enabled: enabled && Boolean(testId) && isAuthenticated,
+    staleTime: 0,
+    refetchOnMount: 'always',
   });
 }
 

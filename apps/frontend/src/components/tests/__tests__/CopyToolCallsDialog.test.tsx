@@ -109,6 +109,47 @@ describe('CopyToolCallsDialog', () => {
     );
   });
 
+  it('reads the test again each time it opens, so a later edit is not undone', async () => {
+    mockGetTraceToolCalls.mockResolvedValue({
+      tool_calls: [LOOKUP],
+      per_turn: null,
+      turns: 1,
+    });
+    mockGetTest
+      .mockResolvedValueOnce({
+        id: 'test-1',
+        test_type: { type_value: 'Single-Turn' },
+        test_configuration: { first: 1 },
+      })
+      .mockResolvedValue({
+        id: 'test-1',
+        test_type: { type_value: 'Single-Turn' },
+        test_configuration: { edited: 2 },
+      });
+
+    const dialog = open();
+    await within(dialog).findByRole('group', { name: 'From this trace' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Use these as expected tool calls' })
+    );
+    const reopened = screen.getByRole('dialog');
+    await waitFor(() => expect(mockGetTest).toHaveBeenCalledTimes(2));
+    const confirm = within(reopened).getByRole('button', {
+      name: 'Save as expected calls',
+    });
+    await waitFor(() => expect(confirm).toBeEnabled());
+    fireEvent.click(confirm);
+
+    await waitFor(() =>
+      expect(mockUpdateTest).toHaveBeenCalledWith('test-1', {
+        test_configuration: { edited: 2, expected_tool_calls: [LOOKUP] },
+      })
+    );
+  });
+
   it('can drop the arguments', async () => {
     mockGetTraceToolCalls.mockResolvedValue({
       tool_calls: [LOOKUP],
@@ -158,6 +199,14 @@ describe('CopyToolCallsDialog', () => {
         name: 'From this trace, turn 3',
       })
     ).toHaveTextContent('issue_refund');
+    expect(
+      within(dialog).getByRole('list', {
+        name: "The test's current calls, the whole conversation",
+      })
+    ).toHaveTextContent('old');
+    expect(
+      within(dialog).getByText(/Saving also removes the test's list/)
+    ).toBeInTheDocument();
     expect(await axe(document.body)).toHaveNoViolations();
     fireEvent.click(
       within(dialog).getByRole('button', { name: 'Save as expected calls' })

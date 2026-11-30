@@ -61,9 +61,17 @@ interface SideProps {
   lists: Array<ExpectedToolCall[] | null>;
   multiTurn: boolean;
   noExpectation?: string;
+  /** A multi-turn test's own list for the whole conversation. */
+  wholeConversation?: ExpectedToolCall[] | null;
 }
 
-function Side({ heading, lists, multiTurn, noExpectation }: SideProps) {
+function Side({
+  heading,
+  lists,
+  multiTurn,
+  noExpectation,
+  wholeConversation = null,
+}: SideProps) {
   const headingId = React.useId();
   return (
     <Box role="group" aria-labelledby={headingId} sx={{ flex: 1, minWidth: 0 }}>
@@ -75,9 +83,22 @@ function Side({ heading, lists, multiTurn, noExpectation }: SideProps) {
       >
         {heading}
       </Typography>
+      {wholeConversation && (
+        <Box sx={{ mb: 1.5 }}>
+          <Typography variant="caption" color="text.secondary">
+            The whole conversation
+          </Typography>
+          <ExpectedToolCallsList
+            calls={wholeConversation}
+            label={`${heading}, the whole conversation`}
+          />
+        </Box>
+      )}
       {lists.length === 0 ? (
         <Typography variant="body2" color="text.secondary">
-          {noExpectation ?? NO_EXPECTATION}
+          {wholeConversation
+            ? 'No calls are set turn by turn.'
+            : (noExpectation ?? NO_EXPECTATION)}
         </Typography>
       ) : (
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
@@ -133,8 +154,11 @@ export default function CopyToolCallsDialog({
 
   const loading = toolCalls.isLoading || test.isLoading;
   const failed = toolCalls.isError || test.isError;
+  // The whole configuration is saved back, so wait for the fresh read of the test.
+  const refreshing = toolCalls.isFetching || test.isFetching;
   const multiTurn = isMultiTurnTest(test.data?.test_type?.type_value);
   const config = test.data?.test_configuration;
+  const wholeConversation = multiTurn ? readExpectedToolCalls(config) : null;
   const next =
     toolCalls.data && test.data
       ? proposed(toolCalls.data, multiTurn, keepArguments)
@@ -199,6 +223,13 @@ export default function CopyToolCallsDialog({
                 call no tools.
               </Alert>
             )}
+            {wholeConversation && (
+              <Alert severity="warning">
+                Saving also removes the test&apos;s list for the whole
+                conversation, so the conversation and the whole run expect the
+                turns&apos; calls in order.
+              </Alert>
+            )}
             <FormControlLabel
               control={
                 <Switch
@@ -229,6 +260,7 @@ export default function CopyToolCallsDialog({
                 heading="The test's current calls"
                 lists={currentLists(config, multiTurn)}
                 multiTurn={multiTurn}
+                wholeConversation={wholeConversation}
               />
             </Box>
           </>
@@ -239,7 +271,7 @@ export default function CopyToolCallsDialog({
         <Button
           variant="contained"
           onClick={handleConfirm}
-          disabled={!next || save.isPending}
+          disabled={!next || refreshing || save.isPending}
         >
           Save as expected calls
         </Button>
