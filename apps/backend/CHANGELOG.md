@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **Deactivated accounts can't authenticate**: a user whose `is_active` is false is refused on every request, whether it carries a session token, browser session, API token or WebSocket token, not only on token refresh.
+- **Cached tokens count at 10% toward model tokens**: where usage quotas are enforced (`USAGE_QUOTAS_ENABLED`), a token the model reads from a prompt cache now counts as a tenth of a token toward the `model_tokens` quota, so prompt caching lowers an organization's usage, not only the provider bill. Other tokens count as before. Without quotas, model tokens are recorded in full.
 
 ### Fixed
 

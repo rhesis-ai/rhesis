@@ -37,6 +37,15 @@ export const QUOTA_RESOURCE_LABELS: Record<QuotaResource, string> = {
 };
 
 /**
+ * How a resource counts toward its quota, where that is not obvious from its
+ * label. Shown under its meter on the usage page when the meter has a limit. The model-token rate is
+ * `CACHE_READ_WEIGHT` in apps/backend/src/rhesis/backend/app/utils/usage_tracking.py.
+ */
+export const QUOTA_RESOURCE_NOTES: Partial<Record<QuotaResource, string>> = {
+  [QuotaResource.MODEL_TOKENS]: 'Tokens read from a prompt cache count at 10%',
+};
+
+/**
  * Canonical display order for the usage dashboard. Which group (flow vs.
  * stock) each resource belongs to comes from `UsageResourceItem.kind` on
  * the API response, not a second hardcoded list here -- that list existed

@@ -103,6 +103,35 @@ describe('UsageOverviewTab', () => {
     expect(screen.queryByText('Resource Counts')).not.toBeInTheDocument();
   });
 
+  it('says how cached model tokens count when model tokens have a quota', () => {
+    mockUseUsage.mockReturnValue({
+      resources: {
+        ...USAGE_RESOURCES,
+        model_tokens: {
+          ...USAGE_RESOURCES.model_tokens,
+          limit: 1_000_000,
+          ceiling: 1_000_000,
+        },
+      },
+      edition: 'community',
+      loading: false,
+      error: null,
+    });
+    render(<UsageOverviewTab />);
+
+    expect(
+      screen.getByText('Tokens read from a prompt cache count at 10%')
+    ).toBeInTheDocument();
+  });
+
+  it('leaves out the cached-token note when model tokens have no quota', () => {
+    render(<UsageOverviewTab />);
+
+    expect(
+      screen.queryByText('Tokens read from a prompt cache count at 10%')
+    ).not.toBeInTheDocument();
+  });
+
   it('shows the usage period in the subtitle', () => {
     render(<UsageOverviewTab />);
 

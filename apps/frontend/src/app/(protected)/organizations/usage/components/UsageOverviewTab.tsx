@@ -19,6 +19,7 @@ import UsageOverviewFilterDrawer from './UsageOverviewFilterDrawer';
 import { BORDER_RADIUS } from '@/styles/theme';
 import {
   QUOTA_RESOURCE_LABELS,
+  QUOTA_RESOURCE_NOTES,
   QUOTA_RESOURCE_ORDER,
   type QuotaResource,
 } from '@/constants/quota';
@@ -159,10 +160,13 @@ function MeterBar({
 function ResourceMeter({
   label,
   item,
+  note,
   showLiveCountHint = false,
 }: {
   label: string;
   item: UsageResourceItem;
+  /** How the resource counts toward its quota; shown only when it has one. */
+  note?: string;
   /**
    * Marks this row as a live count that does *not* belong to the period in
    * the card's heading -- see `ResourceList`.
@@ -196,9 +200,14 @@ function ResourceMeter({
         </Typography>
       </Stack>
       <MeterBar item={item} zone={zone} />
-      <Box sx={{ mt: 0.5 }}>
+      <Stack sx={{ mt: 0.5 }}>
         <CeilingCaption limit={item.limit} ceiling={item.ceiling} />
-      </Box>
+        {note && limit !== null && (
+          <Typography variant="caption" color="text.secondary">
+            {note}
+          </Typography>
+        )}
+      </Stack>
     </Box>
   );
 }
@@ -219,6 +228,7 @@ function ResourceList({
           key={resource}
           label={QUOTA_RESOURCE_LABELS[resource as QuotaResource]}
           item={usage[resource]}
+          note={QUOTA_RESOURCE_NOTES[resource as QuotaResource]}
           // Stock resources have no historical row -- the backend always
           // answers with today's live count, whichever period was asked
           // for. Unlabelled under a past month's heading, "Seats 11 / 3"

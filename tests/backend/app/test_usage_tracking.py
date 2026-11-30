@@ -24,10 +24,11 @@ from rhesis.backend.app.utils.usage_tracking import (
     _warned_unstamped,
     accrue_model_tokens,
     install_usage_sink,
+    quota_tokens,
     stamp_usage_provenance,
     uninstall_usage_sink,
 )
-from rhesis.sdk.models.base import BaseLLM
+from rhesis.sdk.models.base import BaseLLM, _normalize_usage
 
 
 class _StubLLM(BaseLLM):
@@ -608,3 +609,72 @@ class TestAccrueModelTokensQuotasOff:
             accrue_model_tokens(_usage(100), _model(True))
 
         assert fake_delay == [("org-1", QuotaResource.MODEL_TOKENS.value, 100)]
+
+
+def _quotas(monkeypatch, enabled: bool) -> None:
+    monkeypatch.setattr(
+        "rhesis.backend.app.utils.usage_tracking.get_application_settings",
+        lambda: SimpleNamespace(usage_quotas_enabled=enabled),
+    )
+
+
+class TestCacheReadDiscount:
+    """Tokens read from a prompt cache count at CACHE_READ_WEIGHT toward MODEL_TOKENS."""
+
+    @staticmethod
+    def _cached_usage() -> dict:
+        usage = {"input_tokens": 500, "output_tokens": 100, "total_tokens": 10_600}
+        usage["cache_read_tokens"] = 10_000
+        return usage
+
+    def test_cache_reads_count_at_a_tenth_where_quotas_apply(self, fake_delay, monkeypatch):
+        _quotas(monkeypatch, True)
+        with usage_attribution("org-1"):
+            accrue_model_tokens(self._cached_usage(), _model(True))
+
+        assert fake_delay == [("org-1", QuotaResource.MODEL_TOKENS.value, 1_600)]
+
+    def test_without_quotas_every_token_is_recorded(self, fake_delay, monkeypatch):
+        _quotas(monkeypatch, False)
+        with usage_attribution("org-1"):
+            accrue_model_tokens(self._cached_usage(), _model(True))
+
+        assert fake_delay == [("org-1", QuotaResource.MODEL_TOKENS.value, 10_600)]
+
+    @pytest.mark.parametrize("reads, counted", [(1, 1), (9, 1), (10, 1), (11, 2), (9_069, 907)])
+    def test_weighted_reads_round_up(self, reads, counted):
+        usage = {"input_tokens": 0, "output_tokens": 0, "total_tokens": reads}
+        assert quota_tokens({**usage, "cache_read_tokens": reads}) == counted
+
+    def test_calls_without_cache_reads_count_as_before(self):
+        assert quota_tokens(_usage(123)) == 123
+        assert quota_tokens({**_usage(123), "cache_write_tokens": 100}) == 123
+
+    @pytest.mark.parametrize(
+        "raw, expected",
+        [
+            # LiteLLM/OpenAI shape (Gemini through LiteLLM): prompt_tokens includes reads.
+            (
+                {
+                    "prompt_tokens": 9_601,
+                    "completion_tokens": 40,
+                    "total_tokens": 9_641,
+                    "prompt_tokens_details": {"cached_tokens": 9_069},
+                },
+                9_641 - 9_069 + 907,
+            ),
+            # Anthropic's own shape: no total, input excludes cache reads and writes.
+            (
+                {
+                    "input_tokens": 532,
+                    "output_tokens": 40,
+                    "cache_creation_input_tokens": 1_000,
+                    "cache_read_input_tokens": 9_069,
+                },
+                532 + 40 + 1_000 + 907,
+            ),
+        ],
+        ids=["litellm", "anthropic"],
+    )
+    def test_provider_shapes(self, raw, expected):
+        assert quota_tokens(_normalize_usage(raw)) == expected

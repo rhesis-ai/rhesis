@@ -32,6 +32,8 @@ silently discarded (:func:`_record_unattributed`).
 from __future__ import annotations
 
 import logging
+import math
+from fractions import Fraction
 from typing import Optional, Set, Tuple
 
 from rhesis.backend.app.config.settings import get_application_settings
@@ -68,6 +70,24 @@ UNSTAMPED_MARKER = "usage.unstamped_model"
 #: best-effort noise control, not correctness, and a lock on the logging path
 #: would cost more than the occasional repeated warning.
 _warned_unstamped: Set[Tuple[str, str]] = set()
+
+#: Where quotas are enforced, a token read from a prompt cache counts as this fraction
+#: of a token toward MODEL_TOKENS. Gemini and Anthropic bill cache reads at about a
+#: tenth of the input price, so the saving reaches the org. The usage page states it
+#: (``QUOTA_RESOURCE_NOTES`` in apps/frontend/src/constants/quota.ts).
+CACHE_READ_WEIGHT = Fraction(1, 10)
+
+
+def quota_tokens(usage: TokenUsage) -> int:
+    """The tokens one call counts toward MODEL_TOKENS: cache reads count at a discount.
+
+    ``total_tokens`` includes cache reads for every provider, so only that share is
+    taken off; everything else, reasoning tokens included, counts as before.
+    """
+    cache_read = usage.get("cache_read_tokens", 0)
+    # Exact, and rounded up: a call never counts for less than its weighted reads.
+    weighted_reads = math.ceil(cache_read * CACHE_READ_WEIGHT)
+    return max(0, usage["total_tokens"] - cache_read + weighted_reads)
 
 
 def _model_identity(model: UsageReporting) -> Tuple[str, str]:
@@ -138,7 +158,8 @@ def accrue_model_tokens(usage: TokenUsage, model: UsageReporting) -> None:
     """
     if model.usage_metered is None:
         _warn_unstamped(model)
-    if get_application_settings().usage_quotas_enabled and model.usage_metered is False:
+    quotas_enabled = get_application_settings().usage_quotas_enabled
+    if quotas_enabled and model.usage_metered is False:
         return
 
     organization_id = current_usage_org()
@@ -146,7 +167,10 @@ def accrue_model_tokens(usage: TokenUsage, model: UsageReporting) -> None:
         _record_unattributed(usage, model)
         return
 
-    usage_coalescer.add(organization_id, QuotaResource.MODEL_TOKENS, usage["total_tokens"])
+    # Without quotas the count is only a record of what the instance used, so it stays
+    # comparable with the provider's bill.
+    tokens = quota_tokens(usage) if quotas_enabled else usage["total_tokens"]
+    usage_coalescer.add(organization_id, QuotaResource.MODEL_TOKENS, tokens)
 
 
 def _counts_toward_hosted_cap(model: UsageReporting) -> bool:
