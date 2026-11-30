@@ -876,6 +876,7 @@ class TestCheckMetricCompatibility:
         metric.class_name = "AccuracyMetric"
         metric.context_required = False
         metric.ground_truth_required = False
+        metric.target = None  # no run target, as a selected metric without one
 
         db = MagicMock()
         db.query.return_value.filter.return_value.all.return_value = [metric]
@@ -905,6 +906,7 @@ class TestCheckMetricCompatibility:
         metric.class_name = "FaithfulnessMetric"
         metric.context_required = True
         metric.ground_truth_required = False
+        metric.target = None  # no run target, as a selected metric without one
 
         db = MagicMock()
         db.query.return_value.filter.return_value.all.return_value = [metric]
@@ -935,6 +937,7 @@ class TestCheckMetricCompatibility:
         metric.class_name = "CorrectnessMetric"
         metric.context_required = False
         metric.ground_truth_required = True
+        metric.target = None  # no run target, as a selected metric without one
 
         db = MagicMock()
         db.query.return_value.filter.return_value.all.return_value = [metric]
@@ -971,6 +974,7 @@ class TestCheckMetricCompatibility:
         metric.class_name = "ConversationalJudge"
         metric.context_required = False
         metric.ground_truth_required = True  # even if set, should not trigger query
+        metric.target = None  # no run target, as a selected metric without one
 
         db = MagicMock()
         db.query.return_value.filter.return_value.all.return_value = [metric]
