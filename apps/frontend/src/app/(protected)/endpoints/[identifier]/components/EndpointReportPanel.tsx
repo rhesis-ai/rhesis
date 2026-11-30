@@ -63,7 +63,7 @@ const FIELD_LABELS: Record<keyof EndpointReport['fields'], string> = {
 };
 
 const COUNTED =
-  "Counts the calls Rhesis makes and the SDK's @endpoint functions while the connector runs. Other traces your app sends aren't counted.";
+  "Counts the calls Rhesis makes, traces linked to test results run against it, and traces of the SDK's @endpoint functions while the connector runs. Other traces your app sends aren't counted.";
 
 const percent = (share: number) => `${Math.round(share * 100)}%`;
 
