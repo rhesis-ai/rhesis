@@ -545,11 +545,11 @@ def attach_trace_results(
     return found
 
 
-def attach_test_result_rows(db: Session, results: List[Any]) -> List[Any]:
-    """Give each test result its stored rows and its trace id, for test result responses:
-    two queries for the whole page."""
+def attach_test_result_rows(db: Session, results: List[Any], with_rows: bool = True) -> List[Any]:
+    """Give each test result its trace id, and with ``with_rows`` its stored rows, for test
+    result responses: one query each for the whole page."""
     ids = [result.id for result in results if getattr(result, "id", None)]
-    rows = results_for_test_results(db, ids)
+    rows = results_for_test_results(db, ids) if with_rows else {}
     trace_ids = trace_ids_of_test_results(db, ids)
     for result in results:
         result.metric_results = [

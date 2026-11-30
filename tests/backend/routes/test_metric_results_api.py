@@ -146,6 +146,10 @@ class TestTestResultResponses:
         listed = authenticated_client.get(
             "/test_results/", params={"$filter": f"id eq {result.id}"}
         ).json()
+        with_rows = authenticated_client.get(
+            "/test_results/",
+            params={"$filter": f"id eq {result.id}", "include_metric_results": "true"},
+        ).json()
 
         assert body["trace_id"] == trace_id
         levels = sorted((r["metric_name"], r["level"]) for r in body["metric_results"])
@@ -158,8 +162,13 @@ class TestTestResultResponses:
         assert [r["verdict"] for r in body["metric_results"] if r["metric_name"] == "Fluency"] == [
             "not_applicable"
         ]
+        # The drawer and get_trace take the project from the result itself.
+        assert body["project_id"] == str(db_project.id)
+        assert listed[0]["project_id"] == str(db_project.id)
+        # A page leaves the rows out unless asked; the trace id comes either way.
         assert [item["trace_id"] for item in listed] == [trace_id]
-        assert len(listed[0]["metric_results"]) == 4
+        assert listed[0]["metric_results"] == []
+        assert len(with_rows[0]["metric_results"]) == 4
 
 
 def _stored(test_db, result_id):

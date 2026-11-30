@@ -121,6 +121,13 @@ def read_test_results(
             "results grid."
         ),
     ),
+    include_metric_results: bool = Query(
+        False,
+        description=(
+            "Add each result's stored metric rows (one per metric and per judged span or "
+            "turn). Off by default to keep pages small; a single result's read always has them."
+        ),
+    ),
     db: Session = Depends(get_tenant_db_session),
     tenant_context=Depends(get_tenant_context),
     current_user: User = Depends(require_current_user_or_token),
@@ -138,7 +145,7 @@ def read_test_results(
         user_id=user_id,
         strip_conversation=strip_conversation,
     )
-    return attach_test_result_rows(db, results)
+    return attach_test_result_rows(db, results, with_rows=include_metric_results)
 
 
 @router.get("/{test_result_id}", response_model=schemas.TestResultDetail)
