@@ -232,11 +232,7 @@ export default function EvaluationTab({
   const spanVerdict = automatedVerdictFor(span);
   const status: TestResultStatus | null = testResult
     ? getEffectiveTestResultStatus(testResult)
-    : spanVerdict
-      ? spanVerdict.passed
-        ? 'Pass'
-        : 'Fail'
-      : null;
+    : (spanVerdict?.status ?? null);
   const allChecks: ResultCheckGroup[] = [
     ...testGroups,
     {

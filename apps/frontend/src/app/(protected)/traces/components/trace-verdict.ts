@@ -1,4 +1,8 @@
-import { applicableMetrics } from '@/constants/outcomes';
+import {
+  applicableMetrics,
+  STATUS_LABEL,
+  type TestResultStatus,
+} from '@/constants/outcomes';
 import type { SpanNode } from '@/utils/api-client/interfaces/telemetry';
 
 type MetricEntry = {
@@ -6,6 +10,8 @@ type MetricEntry = {
   not_applicable?: boolean;
   override?: { original_value?: boolean };
 };
+
+const SECTIONS = ['turn_metrics', 'conversation_metrics'] as const;
 
 /**
  * The automated verdict for a span, counted across both metric sections.
@@ -15,36 +21,39 @@ type MetricEntry = {
  * `displayStatusOf` already folds the annotation in, which would make the two
  * sides always agree. Each metric is read at `override.original_value` when an
  * annotation has already flipped it.
+ *
+ * Like the backend's `classify_metrics`, a failure wins, then an inconclusive
+ * metric, then a pass. An inconclusive metric is neither passed nor failed, so
+ * `count` is passed out of the metrics that reached a verdict.
  */
 export function automatedVerdictFor(span: SpanNode) {
-  const traceMetrics = span.trace_metrics as Record<
-    string,
-    Record<string, unknown>
-  > | null;
+  const traceMetrics = span.trace_metrics;
   if (!traceMetrics) return null;
 
-  let total = 0;
   let passed = 0;
-  for (const section of ['turn_metrics', 'conversation_metrics']) {
-    const sectionData = traceMetrics[section] as
-      | Record<string, unknown>
-      | undefined;
+  let failed = 0;
+  let inconclusive = 0;
+  for (const section of SECTIONS) {
     const metrics = applicableMetrics(
-      sectionData?.metrics as Record<string, MetricEntry> | undefined
+      traceMetrics[section]?.metrics as Record<string, MetricEntry> | undefined
     );
     for (const metric of Object.values(metrics)) {
-      total++;
-      if (metric.override?.original_value ?? metric.is_successful) passed++;
+      const verdict = metric.override?.original_value ?? metric.is_successful;
+      if (verdict == null) inconclusive++;
+      else if (verdict) passed++;
+      else failed++;
     }
   }
 
   // No metric ran, so there is no automated verdict to show or to conflict with.
-  if (total === 0) return null;
-  const allPassed = passed === total;
+  if (passed + failed + inconclusive === 0) return null;
+  const status: TestResultStatus =
+    failed > 0 ? 'Fail' : inconclusive > 0 ? 'Inconclusive' : 'Pass';
   return {
-    passed: allPassed,
-    label: allPassed ? 'Passed' : 'Failed',
-    count: `${passed}/${total}`,
-    failed: total - passed,
+    status,
+    passed: status === 'Pass',
+    label: STATUS_LABEL[status],
+    count: `${passed}/${passed + failed}`,
+    failed,
   };
 }

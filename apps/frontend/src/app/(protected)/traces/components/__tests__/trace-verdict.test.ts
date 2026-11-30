@@ -17,11 +17,52 @@ describe('automatedVerdictFor', () => {
     );
 
     expect(verdict).toEqual({
+      status: 'Pass',
       passed: true,
       label: 'Passed',
       count: '1/1',
       failed: 0,
     });
+  });
+
+  it('counts an inconclusive metric as neither passed nor failed', () => {
+    const verdict = automatedVerdictFor(
+      spanWith({
+        relevance: { is_successful: true },
+        tone: { is_successful: null },
+      })
+    );
+
+    expect(verdict).toEqual({
+      status: 'Inconclusive',
+      passed: false,
+      label: 'Inconclusive',
+      count: '1/1',
+      failed: 0,
+    });
+  });
+
+  it('still fails when a metric failed beside an inconclusive one', () => {
+    const verdict = automatedVerdictFor(
+      spanWith({
+        relevance: { is_successful: false },
+        tone: { is_successful: null },
+      })
+    );
+
+    expect(verdict?.status).toBe('Fail');
+    expect(verdict?.failed).toBe(1);
+    expect(verdict?.count).toBe('0/1');
+  });
+
+  it('reads a metric a reviewer flipped at its automated value', () => {
+    const verdict = automatedVerdictFor(
+      spanWith({
+        relevance: { is_successful: true, override: { original_value: false } },
+      })
+    );
+
+    expect(verdict?.status).toBe('Fail');
   });
 
   it('has no verdict when no metric applied', () => {

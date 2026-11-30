@@ -20,6 +20,7 @@ import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import { formatDistanceToNow } from 'date-fns';
 import { BORDER_RADIUS, ELEVATION, GRID_CARD_INSET } from '@/styles/theme';
 import StatusChip from '@/components/common/StatusChip';
+import type { TestResultStatus } from '@/constants/outcomes';
 import { MentionText } from '@/components/common/MentionTextInput';
 import { DeleteModal } from '@/components/common/DeleteModal';
 import { can } from '@/components/common/Can';
@@ -42,6 +43,8 @@ import { rem } from '@/styles/theme-constants';
 /** The automated verdict, shown beside the human one so the difference is visible. */
 export interface AutomatedVerdict {
   passed: boolean;
+  /** Set when the verdict can be neither, e.g. Inconclusive; wins over `passed`. */
+  status?: TestResultStatus;
   label: string;
   /** e.g. "3/4" when the verdict comes from counting metrics. */
   count?: string;
@@ -202,6 +205,7 @@ export default function AnnotationsPanel({
           {automatedStatus ? (
             <StatusChip
               passed={automatedStatus.passed}
+              status={automatedStatus.status}
               label={
                 automatedStatus.count
                   ? `${automatedStatus.label} ${automatedStatus.count}`
