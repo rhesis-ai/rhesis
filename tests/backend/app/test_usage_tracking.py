@@ -611,16 +611,35 @@ class TestAccrueModelTokensQuotasOff:
         assert fake_delay == [("org-1", QuotaResource.MODEL_TOKENS.value, 100)]
 
 
+def _quotas(monkeypatch, enabled: bool) -> None:
+    monkeypatch.setattr(
+        "rhesis.backend.app.utils.usage_tracking.get_application_settings",
+        lambda: SimpleNamespace(usage_quotas_enabled=enabled),
+    )
+
+
 class TestCacheReadDiscount:
     """Tokens read from a prompt cache count at CACHE_READ_WEIGHT toward MODEL_TOKENS."""
 
-    def test_cache_reads_count_at_a_tenth(self, fake_delay):
+    @staticmethod
+    def _cached_usage() -> dict:
         usage = {"input_tokens": 500, "output_tokens": 100, "total_tokens": 10_600}
         usage["cache_read_tokens"] = 10_000
+        return usage
+
+    def test_cache_reads_count_at_a_tenth_where_quotas_apply(self, fake_delay, monkeypatch):
+        _quotas(monkeypatch, True)
         with usage_attribution("org-1"):
-            accrue_model_tokens(usage, _model(True))
+            accrue_model_tokens(self._cached_usage(), _model(True))
 
         assert fake_delay == [("org-1", QuotaResource.MODEL_TOKENS.value, 1_600)]
+
+    def test_without_quotas_every_token_is_recorded(self, fake_delay, monkeypatch):
+        _quotas(monkeypatch, False)
+        with usage_attribution("org-1"):
+            accrue_model_tokens(self._cached_usage(), _model(True))
+
+        assert fake_delay == [("org-1", QuotaResource.MODEL_TOKENS.value, 10_600)]
 
     def test_calls_without_cache_reads_count_as_before(self):
         assert quota_tokens(_usage(123)) == 123

@@ -69,9 +69,9 @@ UNSTAMPED_MARKER = "usage.unstamped_model"
 #: would cost more than the occasional repeated warning.
 _warned_unstamped: Set[Tuple[str, str]] = set()
 
-#: A token read from a prompt cache counts as this fraction of a token toward
-#: MODEL_TOKENS. Gemini and Anthropic bill cache reads at about a tenth of the input
-#: price, so the saving reaches the org. The usage page states it
+#: Where quotas are enforced, a token read from a prompt cache counts as this fraction
+#: of a token toward MODEL_TOKENS. Gemini and Anthropic bill cache reads at about a
+#: tenth of the input price, so the saving reaches the org. The usage page states it
 #: (``QUOTA_RESOURCE_NOTES`` in apps/frontend/src/constants/quota.ts).
 CACHE_READ_WEIGHT = 0.1
 
@@ -155,7 +155,8 @@ def accrue_model_tokens(usage: TokenUsage, model: UsageReporting) -> None:
     """
     if model.usage_metered is None:
         _warn_unstamped(model)
-    if get_application_settings().usage_quotas_enabled and model.usage_metered is False:
+    quotas_enabled = get_application_settings().usage_quotas_enabled
+    if quotas_enabled and model.usage_metered is False:
         return
 
     organization_id = current_usage_org()
@@ -163,7 +164,10 @@ def accrue_model_tokens(usage: TokenUsage, model: UsageReporting) -> None:
         _record_unattributed(usage, model)
         return
 
-    usage_coalescer.add(organization_id, QuotaResource.MODEL_TOKENS, quota_tokens(usage))
+    # Without quotas the count is only a record of what the instance used, so it stays
+    # comparable with the provider's bill.
+    tokens = quota_tokens(usage) if quotas_enabled else usage["total_tokens"]
+    usage_coalescer.add(organization_id, QuotaResource.MODEL_TOKENS, tokens)
 
 
 def _counts_toward_hosted_cap(model: UsageReporting) -> bool:
