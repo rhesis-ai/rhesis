@@ -51,7 +51,6 @@ from rhesis.backend.app.crud.span_sql import (
     span_is_root_expr,
     span_name_field_expr,
 )
-from rhesis.backend.app.crud.telemetry import AGENT_PATH_MAX_DEPTH
 from rhesis.sdk.entities.trace import FROM_CONVERSATION, TRACE_SOURCE_ATTRIBUTE
 from rhesis.sdk.metrics.conditions import (
     ATTRIBUTE_PREFIX,
@@ -68,7 +67,6 @@ from rhesis.sdk.metrics.conditions import (
     text,
 )
 from rhesis.sdk.metrics.targets import Target, TargetKind
-from rhesis.telemetry.attributes import AIAttributes
 from rhesis.telemetry.constants import ConversationContext
 
 _CONVERSATION_INPUT = ConversationContext.SpanAttributes.CONVERSATION_INPUT
@@ -297,50 +295,9 @@ def _conditions(trace, conditions: Optional[Sequence[Condition]]) -> list:
     return [condition_clause(trace, condition) for condition in conditions or ()]
 
 
-def _inside_by_walk(trace, agent: str) -> Any:
-    """Whether an agent span named ``agent`` is above *trace*, found by walking up its
-    parents: for a span whose ``agent_path`` isn't filled yet (``update_agent_paths``)."""
-    first = aliased(models.Trace)
-    anchor = (
-        select(
-            first.span_id,
-            first.parent_span_id,
-            first.span_type,
-            span_name_field_expr(first).label("name"),
-            literal(1).label("depth"),
-        )
-        .where(*same_trace(first, trace), first.span_id == trace.parent_span_id)
-        .correlate(trace)
-    )
-    above = anchor.cte("above", recursive=True, nesting=True)
-    parent = aliased(models.Trace)
-    above = above.union_all(
-        select(
-            parent.span_id,
-            parent.parent_span_id,
-            parent.span_type,
-            span_name_field_expr(parent),
-            above.c.depth + 1,
-        ).where(
-            *same_trace(parent, trace),
-            parent.span_id == above.c.parent_span_id,
-            above.c.depth < AGENT_PATH_MAX_DEPTH,
-        )
-    )
-    return exists(
-        select(literal(1))
-        .select_from(above)
-        .where(
-            above.c.span_type == AIAttributes.OPERATION_AGENT_INVOKE,
-            above.c.name == agent,
-        )
-    )
-
-
 def _inside(trace, agent: str) -> Any:
-    """``targets._walk``'s agents above the span, read from ``agent_path``; a span stored
-    before the column existed walks up instead (``COALESCE`` reads that only for those)."""
-    return func.coalesce(trace.agent_path.contains([agent]), _inside_by_walk(trace, agent))
+    """``targets._walk``'s agents above the span, read from ``agent_path``."""
+    return trace.agent_path.contains([agent])
 
 
 def _picked(trace, target: Target) -> list:

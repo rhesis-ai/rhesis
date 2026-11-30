@@ -264,10 +264,14 @@ TARGETS = [
     ("tool_call within billing", {"on": "tool_call", "within": "billing"}, False),
     ("tool_call within support", {"on": "tool_call", "within": "support"}, False),
     ("tool_call within nobody", {"on": "tool_call", "within": "nobody"}, True),
-    ("preset dict where number", {"on": "tool_call", "where": {"http.status_code": 200}}, False),
     (
-        "preset dict where list",
-        {"on": "tool_call", "where": {"customer.tier": ["gold", "silver"]}},
+        "preset where number",
+        {"on": "tool_call", "where": [c("http.status_code", "==", 200)]},
+        False,
+    ),
+    (
+        "preset where list",
+        {"on": "tool_call", "where": [c("customer.tier", "in", ["gold", "silver"])]},
         False,
     ),
     ("kind and amount >", span(c("kind", "==", TOOL), c("amount", ">", 100)), False),
@@ -413,44 +417,6 @@ def test_the_list_picks_what_the_sdk_picks(
     page, page_total = sql_picks(test_db, test_org_id, seeded, target, limit=2, offset=1)
     assert page == truth[1:3]
     assert page_total == len(truth) or not page
-
-
-@pytest.mark.integration
-@pytest.mark.parametrize("on", [TargetKind.TURN, TargetKind.RUN, TargetKind.CONVERSATION])
-def test_spans_not_backfilled_look_their_parent_up(test_db, test_org_id, seeded, on):
-    """Spans stored before ``is_root`` existed hold NULL until the backfill reaches them."""
-    target = Target.coerce({"on": on.value})
-    test_db.execute(
-        sa.update(models.Trace).where(models.Trace.project_id == seeded).values(is_root=None)
-    )
-
-    picked, _ = sql_picks(test_db, test_org_id, seeded, target)
-
-    assert picked == sdk_picks(test_db, seeded, target)
-
-
-@pytest.mark.integration
-@pytest.mark.parametrize(
-    "value",
-    [
-        {"on": "tool_call", "within": "billing"},
-        {"on": "tool_call", "within": "support"},
-        {"on": "tool_call", "within": "nobody"},
-        {"on": "agent", "within": "triage"},
-        span(c("kind", "==", LLM), within="billing"),
-    ],
-    ids=["billing", "support", "nobody", "agent in triage", "llm in billing"],
-)
-def test_spans_without_an_agent_path_walk_up(test_db, test_org_id, seeded, value):
-    """Spans stored before ``agent_path`` existed hold NULL until the backfill reaches them."""
-    target = Target.coerce(value)
-    test_db.execute(
-        sa.update(models.Trace).where(models.Trace.project_id == seeded).values(agent_path=None)
-    )
-
-    picked, _ = sql_picks(test_db, test_org_id, seeded, target)
-
-    assert picked == sdk_picks(test_db, seeded, target)
 
 
 # Text at the edges of what reads as a number: the SDK's number() and the SQL must agree.

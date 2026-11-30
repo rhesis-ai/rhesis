@@ -143,16 +143,9 @@ def same_trace(other, trace) -> list:
 
 
 def span_is_root_expr(trace=models.Trace) -> Any:
-    """Whether *trace* is a root of its span tree: its parent isn't stored in the trace.
-
-    Read from ``is_root``, which ingest keeps; a span stored before the column existed, and
-    not backfilled yet, looks its parent up (``COALESCE`` reads that only for those rows)."""
-    parent = aliased(models.Trace)
-    stored_parent = exists().where(
-        *same_trace(parent, trace), parent.span_id == trace.parent_span_id
-    )
-    looked_up = or_(trace.parent_span_id.is_(None), ~stored_parent)
-    return func.coalesce(trace.is_root, looked_up)
+    """Whether *trace* is a root of its span tree (its parent isn't stored in the trace), from
+    ``is_root``, which ingest keeps."""
+    return trace.is_root.is_(True)
 
 
 def span_scope(trace, org_uuid, project_id: Optional[str]) -> list:
