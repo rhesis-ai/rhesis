@@ -72,6 +72,8 @@ Each call to a REST or WebSocket endpoint leaves a trace: one `endpoint.invoke` 
 
 Child spans made from the response are marked as reported. They have no timing of their own: the endpoint said what happened, not how long it took. An endpoint that sends its own traces, through the Rhesis SDK or OpenTelemetry, adds its spans to the same trace.
 
+The endpoint's page shows what its recent traces hold and which metric targets it can take. See [What Endpoints Report](/docs/endpoints/what-endpoints-report).
+
 ## SDK endpoint return values
 
 For SDK connection-type endpoints, response mapping is applied only when the

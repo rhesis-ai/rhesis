@@ -6,6 +6,7 @@ const meta: MetaRecord = {
   "request-mapping": "Request Mapping",
   "response-mapping": "Response Mapping",
   "mapping-examples": "Examples",
+  "what-endpoints-report": "What Endpoints Report",
   management: "Management",
   "sdk-endpoints": "SDK Endpoints",
 };

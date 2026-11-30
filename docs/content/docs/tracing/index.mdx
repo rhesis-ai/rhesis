@@ -114,6 +114,8 @@ def chat(input: str, session_id: str = None) -> dict:
     return {"output": process_message(input), "session_id": session_id}`}
 </CodeBlock>
 
+An endpoint's page shows what its recent traces hold, span kind by kind. See [What Endpoints Report](/docs/endpoints/what-endpoints-report).
+
 ## How It Works
 
 Traces are sent via HTTP (not WebSocket), batched and exported every 5 seconds.
