@@ -18,7 +18,17 @@ async function selectDrawerCombo(page: Page, labelPattern: RegExp) {
   await page.getByRole('option').first().click();
 }
 
-/** Opens the Create Test Run drawer and picks the seeded test set and endpoint. */
+/**
+ * Quick Start seeds a single endpoint, so the drawer picks it and folds the
+ * "Run against" section; there is no endpoint to choose.
+ */
+async function expectEndpointPicked(page: Page) {
+  await expect(
+    openDrawer(page).getByRole('button', { name: /run against/i })
+  ).toHaveAttribute('aria-expanded', 'false', { timeout: 10_000 });
+}
+
+/** Opens the Create Test Run drawer, picks the seeded test set and checks the endpoint. */
 async function openAndFillCreateTestRunDrawer(page: Page) {
   const runsPage = new TestRunsPage(page);
   await runsPage.goto();
@@ -32,7 +42,7 @@ async function openAndFillCreateTestRunDrawer(page: Page) {
   await expect(drawer).toBeVisible({ timeout: 10_000 });
 
   await selectDrawerCombo(page, /test set/i);
-  await selectDrawerCombo(page, /endpoint/i);
+  await expectEndpointPicked(page);
 
   // Preflight pings the endpoint and model, which E2E can't reach, so it would
   // stop at "Retry". Skipping it is the drawer's own option for that case.
@@ -57,9 +67,7 @@ test.describe('Test Runs — creation @crud', () => {
     await expect(
       drawer.getByRole('combobox', { name: /test set/i })
     ).toBeVisible();
-    await expect(
-      drawer.getByRole('combobox', { name: /endpoint/i })
-    ).toBeVisible();
+    await expectEndpointPicked(page);
     await expect(page.locator('body')).not.toContainText(
       'Internal Server Error'
     );
