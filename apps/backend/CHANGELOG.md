@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Deactivated accounts can't authenticate**: a user whose `is_active` is false is refused on every request, whether it carries a session token, browser session, API token or WebSocket token, not only on token refresh.
+
 ### Fixed
 
 - **Users without `is_active`**: a user created through `POST /users` without `is_active`, or inserted with SQL, was stored with `NULL`, which some checks read as inactive: its WebSocket and SDK connector connections were closed within 30 seconds. The column now defaults to `true` in the database and is `NOT NULL`, and existing `NULL` rows are set to `true`.
