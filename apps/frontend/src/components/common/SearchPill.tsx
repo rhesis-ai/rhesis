@@ -2,7 +2,9 @@
 
 import React from 'react';
 import Box from '@mui/material/Box';
+import IconButton from '@mui/material/IconButton';
 import InputBase from '@mui/material/InputBase';
+import CloseIcon from '@mui/icons-material/Close';
 import SearchIcon from '@mui/icons-material/SearchOutlined';
 import { BORDER_RADIUS } from '@/styles/theme';
 import { rem } from '@/styles/theme-constants';
@@ -12,26 +14,31 @@ export interface SearchPillProps {
   onChange: (value: string) => void;
   placeholder?: string;
   width?: number | string;
-  /**
-   * `embedded` — toolbar inside a grid card (surface2 on paper bg).
-   * `standalone` — directory pages on the page background (needs raised surface).
-   */
-  variant?: 'embedded' | 'standalone';
+  disabled?: boolean;
 }
 
+const CLEAR_CLASS = 'search-pill-clear';
+
 /**
- * Figma-aligned pill-shaped search field.
- * Gray pill container + InputBase + teal circular search icon (decorative).
+ * Figma-aligned pill-shaped search field (Frontend, node 772:3436).
+ *
+ * At rest it is a grey pill. Hovered or focused it turns white with a primary
+ * border, and with text in it shows a clear button. Disabled, the search
+ * button greys out too. The search button itself is decorative: it focuses
+ * the input, since the grid searches as you type.
  */
 export function SearchPill({
   value,
   onChange,
   placeholder = 'Search…',
   width = 288,
-  variant = 'embedded',
+  disabled = false,
 }: SearchPillProps) {
   const inputRef = React.useRef<HTMLInputElement>(null);
-  const isStandalone = variant === 'standalone';
+  const active = {
+    bgcolor: 'background.paper',
+    borderColor: 'primary.main',
+  };
 
   return (
     <Box
@@ -39,13 +46,11 @@ export function SearchPill({
         display: 'flex',
         alignItems: 'center',
         gap: '10px',
-        bgcolor: theme =>
-          isStandalone
-            ? theme.palette.background.paper
-            : theme.palette.greyscale.surface2,
-        border: isStandalone ? '1px solid' : 'none',
-        borderColor: theme =>
-          isStandalone ? theme.palette.greyscale.border : 'transparent',
+        // The same grey pill in a grid card and on a directory page's background.
+        bgcolor: theme => theme.palette.greyscale.surface2,
+        // Always 1px, transparent at rest, so the hover border doesn't shift the layout.
+        border: '1px solid',
+        borderColor: 'transparent',
         borderRadius: '30px', // Intentional: elongated search pill shape
         height: 38,
         pl: '16px',
@@ -53,6 +58,14 @@ export function SearchPill({
         width,
         maxWidth: '100%',
         flexShrink: 0,
+        transition: theme =>
+          theme.transitions.create(['background-color', 'border-color']),
+        ...(!disabled && {
+          '&:hover, &:focus-within': active,
+          [`&:hover .${CLEAR_CLASS}, &:focus-within .${CLEAR_CLASS}`]: {
+            display: 'inline-flex',
+          },
+        }),
       }}
     >
       <InputBase
@@ -60,31 +73,52 @@ export function SearchPill({
         value={value}
         onChange={e => onChange(e.target.value)}
         placeholder={placeholder}
+        disabled={disabled}
+        inputProps={{ 'aria-label': placeholder }}
         sx={{
           flex: 1,
           fontSize: rem(14),
           color: theme => theme.palette.greyscale.body,
           '& input::placeholder': {
-            color: theme =>
-              isStandalone
-                ? theme.palette.greyscale.subtitle
-                : theme.palette.greyscale.border,
+            color: theme => theme.palette.greyscale.border,
             opacity: 1,
           },
         }}
       />
+      {value && !disabled && (
+        <IconButton
+          className={CLEAR_CLASS}
+          aria-label="Clear search"
+          size="small"
+          onClick={() => {
+            onChange('');
+            inputRef.current?.focus();
+          }}
+          // Shown only while the pill is hovered or focused (see the container).
+          sx={{
+            display: 'none',
+            p: 0.25,
+            color: theme => theme.palette.greyscale.subtitle,
+          }}
+        >
+          <CloseIcon sx={{ fontSize: rem(18) }} />
+        </IconButton>
+      )}
       {/* Decorative icon button — clicking focuses the input */}
       <Box
         component="button"
         type="button"
         aria-hidden
         tabIndex={-1}
+        disabled={disabled}
         onClick={() => inputRef.current?.focus()}
         sx={{
           display: 'inline-flex',
           alignItems: 'center',
           justifyContent: 'center',
-          bgcolor: 'primary.main',
+          bgcolor: disabled
+            ? theme => theme.palette.greyscale.border
+            : 'primary.main',
           color: 'primary.contrastText',
           borderRadius: BORDER_RADIUS.pill,
           border: 'none',
@@ -92,8 +126,8 @@ export function SearchPill({
           width: 30,
           height: 30,
           flexShrink: 0,
-          cursor: 'pointer',
-          '&:hover': { bgcolor: 'primary.dark' },
+          cursor: disabled ? 'default' : 'pointer',
+          ...(!disabled && { '&:hover': { bgcolor: 'primary.dark' } }),
         }}
       >
         <SearchIcon sx={{ fontSize: rem(18) }} />

@@ -46,6 +46,7 @@ import {
 import { PAGE_HEADERS } from '@/constants/page-headers';
 import { getMetricTarget } from '@/utils/metric-targets';
 import { METRIC_TYPES } from '@/constants/metric-types';
+import { showsPagination } from '@/constants/pagination';
 export interface FilterState {
   search: string;
   backend: string[];
@@ -557,7 +558,7 @@ export default function MetricsDirectoryTab({
                 })}
               </Box>
             )}
-            {totalCount > 0 && (
+            {showsPagination(totalCount, page) && (
               <TablePagination
                 component="div"
                 count={totalCount}

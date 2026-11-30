@@ -40,6 +40,7 @@ import type {
   TestRunScheduleDetail,
 } from '@/utils/api-client/interfaces/test-run-schedule';
 import { useScheduleActions } from '../../../components/schedules/useSchedules';
+import { showsPagination } from '@/constants/pagination';
 
 export const RUNS_PER_PAGE = 10;
 
@@ -186,14 +187,16 @@ function PreviousRuns({
               ))}
             </TableBody>
           </Table>
-          <TablePagination
-            component="div"
-            count={schedule.usage.run_count}
-            page={page}
-            rowsPerPage={RUNS_PER_PAGE}
-            rowsPerPageOptions={[RUNS_PER_PAGE]}
-            onPageChange={(_, next) => onPageChange(next)}
-          />
+          {showsPagination(schedule.usage.run_count, page) && (
+            <TablePagination
+              component="div"
+              count={schedule.usage.run_count}
+              page={page}
+              rowsPerPage={RUNS_PER_PAGE}
+              rowsPerPageOptions={[RUNS_PER_PAGE]}
+              onPageChange={(_, next) => onPageChange(next)}
+            />
+          )}
         </TableContainer>
       )}
     </SectionCard>

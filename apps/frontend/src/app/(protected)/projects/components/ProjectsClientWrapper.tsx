@@ -46,6 +46,7 @@ import {
   PROJECT_DELETE_WARNING,
 } from '../constants';
 import { PAGE_HEADERS } from '@/constants/page-headers';
+import { showsPagination } from '@/constants/pagination';
 
 type StatusFilter = 'all' | 'active' | 'inactive';
 
@@ -372,8 +373,7 @@ export default function ProjectsClientWrapper({
             </Box>
           )}
 
-          {/* Pagination — only shown when there are enough results */}
-          {filteredProjects.length > rowsPerPage && (
+          {showsPagination(filteredProjects.length, page) && (
             <TablePagination
               component="div"
               count={filteredProjects.length}

@@ -139,8 +139,8 @@ export interface RowExtraAction {
   onClick: (id: string, row: Record<string, unknown>) => void;
   /** Return false to hide the action for this row. Defaults to always visible. */
   can?: (row: Record<string, unknown>) => boolean;
-  /** Icon hover color. Defaults to `warning.main`. */
-  hoverColor?: 'primary.main' | 'warning.main' | 'error.main';
+  /** Icon hover color. Defaults to `primary.dark`, like edit. */
+  hoverColor?: 'primary.main' | 'primary.dark' | 'warning.main' | 'error.main';
 }
 
 interface RowActionsColumnOptions {
@@ -157,9 +157,11 @@ interface RowActionsColumnOptions {
   deleteIcon?: SvgIconComponent;
 }
 
+// Blue whenever the row shows them (they only appear on row hover), like the
+// grid's buttons; the hovered icon darkens, or turns red for a destructive one.
 const actionIconButtonSx = (hoverColor: string) => ({
   p: 0.5,
-  color: 'text.secondary',
+  color: 'primary.main',
   '&:hover': {
     color: hoverColor,
     bgcolor: 'action.hover',
@@ -207,7 +209,7 @@ export function createRowActionsColumn({
                   e.stopPropagation();
                   onEdit(id, row);
                 }}
-                sx={actionIconButtonSx('primary.main')}
+                sx={actionIconButtonSx('primary.dark')}
               >
                 <EditIcon sx={{ fontSize: rem(18) }} />
               </IconButton>
@@ -224,7 +226,7 @@ export function createRowActionsColumn({
                     e.stopPropagation();
                     action.onClick(id, row);
                   }}
-                  sx={actionIconButtonSx(action.hoverColor ?? 'warning.main')}
+                  sx={actionIconButtonSx(action.hoverColor ?? 'primary.dark')}
                 >
                   <ActionIcon sx={{ fontSize: rem(18) }} />
                 </IconButton>
