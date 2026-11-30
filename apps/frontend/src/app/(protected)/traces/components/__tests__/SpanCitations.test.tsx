@@ -41,6 +41,35 @@ describe('SpanCitations', () => {
     expect(screen.getByText('Test run')).toBeInTheDocument();
   });
 
+  it('lists two metrics sharing a name apart', () => {
+    const error = jest.spyOn(console, 'error').mockImplementation(() => {});
+    render(
+      <SpanCitations
+        citations={[
+          {
+            metric_name: 'Policy',
+            metric_id: 'm1',
+            source: 'trace',
+            verdict: 'pass',
+          },
+          {
+            metric_name: 'Policy',
+            metric_id: 'm2',
+            source: 'trace',
+            verdict: 'fail',
+          },
+        ]}
+      />
+    );
+
+    expect(screen.getAllByRole('listitem')).toHaveLength(2);
+    const keyWarnings = error.mock.calls.filter(args =>
+      args.join(' ').includes('same key')
+    );
+    error.mockRestore();
+    expect(keyWarnings).toEqual([]);
+  });
+
   it('renders nothing for a span no judge cited', () => {
     const { container } = render(<SpanCitations citations={undefined} />);
 

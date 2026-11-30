@@ -36,7 +36,7 @@ export default function SpanCitations({
         {citations.map(citation => (
           <Box
             component="li"
-            key={`${citation.metric_name}-${citation.source}`}
+            key={`${citation.metric_id ?? citation.metric_name}-${citation.source}`}
             sx={{ display: 'flex', alignItems: 'center', gap: 1, py: 0.25 }}
           >
             <ResultVerdictIcon verdict={citation.verdict} />
