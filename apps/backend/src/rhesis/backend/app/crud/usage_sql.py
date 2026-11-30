@@ -15,7 +15,7 @@ from uuid import UUID
 
 from sqlalchemy import and_, case, column, false, func, literal, or_, select, true, type_coerce
 from sqlalchemy.dialects.postgresql import JSONB, aggregate_order_by
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from rhesis.backend.app import models
 from rhesis.backend.app.constants import AISpanAttributes, EnrichedDataKeys
@@ -281,6 +281,7 @@ def run_spans_subquery(db: Session, organization_id=None, run_ids=None) -> Any:
     return (
         db.query(
             roots.c.test_run_id.label("test_run_id"),
+            trace.id,
             trace.trace_id,
             trace.attributes,
             trace.enriched_data,
@@ -313,12 +314,17 @@ def _one_blob_per_trace(base, *, extra_columns: Sequence = ()) -> Any:
 def _newest_blob(base) -> Any:
     """The trace's most recently enriched blob, picked inside an aggregate.
 
-    Same choice as ``_one_blob_per_trace``, for use in a GROUP BY over the trace.
+    Same choice as ``_one_blob_per_trace``, for use in a GROUP BY over the trace. Picks
+    the newest span's id, then reads the blob off that one row. Aggregating the blob
+    itself decompressed every span's copy to keep one: 10,095 copies for 921 traces on
+    one page of the test runs list. Needs ``id`` and ``processed_at`` on *base*.
     """
+    newest_span_id = func.array_agg(
+        aggregate_order_by(base.c.id, base.c.processed_at.desc().nullslast())
+    )[1]
+    blob_span = aliased(models.Trace, name="blob_span")
     return type_coerce(
-        func.array_agg(
-            aggregate_order_by(base.c.enriched_data, base.c.processed_at.desc().nullslast())
-        )[1],
+        select(blob_span.enriched_data).where(blob_span.id == newest_span_id).scalar_subquery(),
         JSONB,
     )
 
@@ -332,7 +338,8 @@ def per_trace_usage_subquery(db: Session, base, *, extra_group_by: Sequence = ()
     enrichment lands. Cost has no such fallback: it cannot be derived from span attributes.
 
     Args:
-        base: a subquery over ``trace`` already narrowed to the caller's scope.
+        base: a subquery over ``trace`` already narrowed to the caller's scope. Must carry
+            ``id``, ``trace_id``, ``attributes`` and ``processed_at``.
         extra_group_by: further columns to carry through and group by alongside
             ``trace_id``, so a caller can roll the collapsed traces up again -- per test
             run, say. Must be functionally dependent on the trace, which ``test_run_id``
