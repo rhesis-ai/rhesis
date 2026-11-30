@@ -8,6 +8,7 @@ export interface TraceRescoreRequest {
   since?: string;
   until?: string;
   environment?: string;
+  test_run_id?: string;
   metric_ids?: string[];
   limit?: number;
   dry_run?: boolean;
@@ -20,7 +21,10 @@ export interface RescoredMetric {
 
 /** What a re-score covers; `job_id` is set once it is queued. */
 export interface TraceRescoreResponse {
+  /** The newest matching traces, up to the limit. */
   traces: number;
+  /** How many traces matched before the limit. */
+  matched: number;
   turns: number;
   conversations: number;
   metrics: RescoredMetric[];

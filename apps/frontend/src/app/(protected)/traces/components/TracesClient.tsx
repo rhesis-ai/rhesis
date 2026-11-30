@@ -11,6 +11,7 @@ import TraceDrawer from './TraceDrawer';
 import TraceFilterDrawer from './TraceFilterDrawer';
 import TraceMetricsSummary from './TraceMetricsSummary';
 import RescoreTracesDialog from './RescoreTracesDialog';
+import { rescoreScope } from './rescore-scope';
 import { useCan } from '@/components/common/Can';
 import { Capability } from '@/constants/capabilities';
 import { useList } from '@/hooks/useList';
@@ -323,7 +324,12 @@ export default function TracesClient({
   const [rescoreOpen, setRescoreOpen] = useState(false);
   const openRescore = useCallback(() => setRescoreOpen(true), []);
   const offersRescore =
-    canRescore && !fixedTestRunId && !skeleton && view === 'traces';
+    canRescore &&
+    !fixedTestRunId &&
+    !skeleton &&
+    view === 'traces' &&
+    !!scopedProjectId &&
+    (!drawerFilters.projectId || drawerFilters.projectId === scopedProjectId);
 
   const toolbarState = useMemo(
     () => ({
@@ -386,26 +392,17 @@ export default function TracesClient({
     () => buildTraceQueryParams(drawerFilters, ''),
     [drawerFilters]
   );
-  // A re-score takes the project, environment and time range, the filters its route has.
-  const rescoreRequest = useMemo(
-    () => ({
-      project_id: rollupProjectId ?? '',
-      ...(drawerFilters.environment
-        ? { environment: drawerFilters.environment }
-        : {}),
-      ...(rollupTimeParams.start_time_after
-        ? { since: rollupTimeParams.start_time_after }
-        : {}),
-      ...(rollupTimeParams.start_time_before
-        ? { until: rollupTimeParams.start_time_before }
-        : {}),
-    }),
-    [rollupProjectId, drawerFilters.environment, rollupTimeParams]
+  // The project the permission was checked in is the one the re-score writes to.
+  const rescore = useMemo(
+    () =>
+      rescoreScope(
+        scopedProjectId ?? '',
+        drawerFilters,
+        rollupTimeParams,
+        searchQuery
+      ),
+    [scopedProjectId, drawerFilters, rollupTimeParams, searchQuery]
   );
-  const rescoreNote =
-    hasUnsupportedRollupFilters || drawerFilters.endpointId
-      ? 'Uses the project, environment and time range filters. Search and the other filters are not applied.'
-      : undefined;
 
   return (
     <>
@@ -511,8 +508,8 @@ export default function TracesClient({
             <RescoreTracesDialog
               open
               onClose={() => setRescoreOpen(false)}
-              request={rescoreRequest}
-              scopeNote={rescoreNote}
+              request={rescore.request}
+              scopeNote={rescore.note}
               onFinished={refresh}
             />
           )}

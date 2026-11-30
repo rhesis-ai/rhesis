@@ -27,6 +27,7 @@ jest.mock('@/utils/api-client/client-factory', () => ({
 const REQUEST = { project_id: 'p-1', environment: 'production' };
 const COUNTS = {
   traces: 40,
+  matched: 40,
   turns: 52,
   conversations: 6,
   metrics: [
@@ -112,7 +113,7 @@ describe('RescoreTracesDialog', () => {
 
     expect(
       await screen.findByRole('progressbar', {
-        name: 'Re-scored 12 of 40 traces',
+        name: 'Judged 12 of 40 traces',
       })
     ).toBeInTheDocument();
     expect(mockRescore).toHaveBeenLastCalledWith({
@@ -127,7 +128,12 @@ describe('RescoreTracesDialog', () => {
   it('says when the job finished and reads the results again', async () => {
     queuesJob();
     mockGetJob.mockResolvedValue(
-      job({ status: 'completed', is_terminal: true, progress_current: 40 })
+      job({
+        status: 'completed',
+        is_terminal: true,
+        progress_current: 40,
+        job_metadata: { rescored: 40, failed: 0 },
+      })
     );
     const { onFinished } = render();
 
@@ -159,5 +165,107 @@ describe('RescoreTracesDialog', () => {
       await screen.findByText('No stored traces match.')
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Re-score' })).toBeDisabled();
+  });
+  it('says the newest of how many matching traces it covers', async () => {
+    mockRescore.mockResolvedValue({ ...COUNTS, traces: 500, matched: 812 });
+    render();
+
+    expect(
+      await screen.findByText(/The newest 500 of 812 matching traces/)
+    ).toBeInTheDocument();
+  });
+
+  it('shows failed traces apart, never as a plain success', async () => {
+    queuesJob();
+    mockGetJob.mockResolvedValue(
+      job({
+        status: 'completed',
+        is_terminal: true,
+        progress_current: 40,
+        job_metadata: { rescored: 37, failed: 3 },
+      })
+    );
+    render();
+
+    await confirm();
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(
+      'Re-scored 37 traces. 3 traces could not be re-scored.'
+    );
+    expect(alert).toHaveClass('MuiAlert-standardWarning');
+  });
+
+  it('counts down from the request before the job starts', async () => {
+    queuesJob();
+    mockGetJob.mockResolvedValue(
+      job({ status: 'queued', progress_current: null, progress_total: null })
+    );
+    render();
+
+    await confirm();
+
+    expect(
+      await screen.findByRole('progressbar', { name: 'Judged 0 of 40 traces' })
+    ).toBeInTheDocument();
+  });
+
+  it('shows an error reading the job', async () => {
+    queuesJob();
+    mockGetJob.mockRejectedValue(
+      new Error('API error: 500 - Job lookup failed')
+    );
+    render();
+
+    await confirm();
+
+    expect(await screen.findByText('Job lookup failed')).toBeInTheDocument();
+    expect(screen.queryByRole('progressbar')).toBeNull();
+  });
+
+  it('says where to follow a job it has no id for', async () => {
+    mockRescore.mockImplementation(async (request: { dry_run: boolean }) =>
+      request.dry_run ? COUNTS : { ...COUNTS, task_id: 't-1' }
+    );
+    render();
+
+    await confirm();
+
+    expect(
+      await screen.findByText(
+        'The re-score started. Its progress shows on the Jobs page.'
+      )
+    ).toBeInTheDocument();
+    expect(mockGetJob).not.toHaveBeenCalled();
+  });
+
+  it('shows why the counts could not be read', async () => {
+    mockRescore.mockRejectedValue(
+      new Error(
+        'API error: 422 - This project has no trace metrics to re-score.'
+      )
+    );
+    render();
+
+    expect(
+      await screen.findByText('This project has no trace metrics to re-score.')
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Re-score' })).toBeDisabled();
+  });
+
+  it('shows a re-score already running (409) and stays on the counts', async () => {
+    const running =
+      'This project is already re-scoring traces. Wait for that job to finish.';
+    mockRescore.mockImplementation(async (request: { dry_run: boolean }) => {
+      if (request.dry_run) return COUNTS;
+      throw new Error(`API error: 409 - ${running}`);
+    });
+    const { container } = render();
+
+    await confirm();
+
+    expect(await screen.findByText(running)).toBeInTheDocument();
+    expect(screen.getByText(/will be judged again/)).toBeInTheDocument();
+    expect(await axe(container.ownerDocument.body)).toHaveNoViolations();
   });
 });

@@ -25,10 +25,12 @@ import {
   type TraceRescoreResponse,
 } from '@/utils/api-client/interfaces/trace-rescore';
 import type { Job, JobStatus } from '@/utils/api-client/interfaces/job';
+import { RESCORE_TRACES_LABEL } from './rescore-scope';
 
-export const RESCORE_TRACES_LABEL = 'Re-score traces';
 const TITLE_ID = 'rescore-traces-title';
 const COMPLETED: JobStatus = 'completed';
+/** Keys of the job's `job_metadata` counting traces so far. */
+const COUNT = { RESCORED: 'rescored', FAILED: 'failed' } as const;
 
 interface RescoreTracesDialogProps {
   open: boolean;
@@ -46,36 +48,61 @@ const plural = (count: number, word: string) =>
 
 function Counts({ preview }: { preview: TraceRescoreResponse }) {
   const names = preview.metrics.map(m => m.name).join(', ');
+  const traces =
+    preview.matched > preview.traces
+      ? `The newest ${preview.traces} of ${plural(preview.matched, 'matching trace')}`
+      : plural(preview.traces, 'trace');
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
       <Typography variant="body1">
-        {plural(preview.traces, 'trace')} ({plural(preview.turns, 'turn')},{' '}
+        {traces} ({plural(preview.turns, 'turn')},{' '}
         {plural(preview.conversations, 'conversation')}) will be judged again
         with {names}.
       </Typography>
       <Typography variant="body2" color="text.secondary">
         Their stored results for these metrics are replaced. Each metric is
         judged on its saved target, so change a target on the metric first.
-        Reviewers&apos; verdicts stay. At most {MAX_RESCORE_TRACES} traces,
-        newest first.
+        Reviewers&apos; verdicts stay. One re-score covers at most{' '}
+        {MAX_RESCORE_TRACES} traces.
       </Typography>
     </Box>
   );
 }
 
-function Progress({ job }: { job: Job | undefined }) {
-  const total = job?.progress_total ?? 0;
-  const done = job?.progress_current ?? 0;
-  const label = `Re-scored ${done} of ${plural(total, 'trace')}`;
-  if (job?.is_terminal) {
-    return job.status === COMPLETED ? (
-      <Alert severity="success">Re-scored {plural(done, 'trace')}.</Alert>
-    ) : (
+function counted(job: Job, key: string): number {
+  const value = job.job_metadata?.[key];
+  return typeof value === 'number' ? value : 0;
+}
+
+function Finished({ job }: { job: Job }) {
+  if (job.status !== COMPLETED) {
+    return (
       <Alert severity="error">
         {job.error_message || 'The re-score stopped.'}
       </Alert>
     );
   }
+  const rescored = counted(job, COUNT.RESCORED);
+  const failed = counted(job, COUNT.FAILED);
+  if (failed) {
+    return (
+      <Alert severity="warning">
+        Re-scored {plural(rescored, 'trace')}. {plural(failed, 'trace')} could
+        not be re-scored.
+      </Alert>
+    );
+  }
+  return (
+    <Alert severity="success">Re-scored {plural(rescored, 'trace')}.</Alert>
+  );
+}
+
+function Progress({ job, queued }: { job: Job | undefined; queued: number }) {
+  if (job?.is_terminal) return <Finished job={job} />;
+  const done = job?.progress_current ?? 0;
+  // Until the job starts it has no total; the request's count stands in.
+  const total = job?.progress_total || queued;
+  const label = `Judged ${done} of ${plural(total, 'trace')}`;
   return (
     <Box
       role="status"
@@ -83,8 +110,8 @@ function Progress({ job }: { job: Job | undefined }) {
     >
       <Typography variant="body2">{label}</Typography>
       <LinearProgress
-        variant={total ? 'determinate' : 'indeterminate'}
-        value={total ? (done / total) * 100 : undefined}
+        variant="determinate"
+        value={total ? (done / total) * 100 : 0}
         aria-label={label}
       />
     </Box>
@@ -99,10 +126,10 @@ export default function RescoreTracesDialog({
   scopeNote,
   onFinished,
 }: RescoreTracesDialogProps) {
-  const [jobId, setJobId] = React.useState<string | null>(null);
-  const preview = useRescorePreview(request, open && !jobId);
+  const [queued, setQueued] = React.useState<TraceRescoreResponse | null>(null);
+  const preview = useRescorePreview(request, open && !queued);
   const start = useStartRescore();
-  const job = useRescoreJob(jobId);
+  const job = useRescoreJob(queued?.job_id ?? null);
   const finished = job.data?.is_terminal ?? false;
 
   React.useEffect(() => {
@@ -112,15 +139,14 @@ export default function RescoreTracesDialog({
   }, [finished]);
 
   const close = () => {
-    setJobId(null);
+    setQueued(null);
     start.reset();
     onClose();
   };
 
   const confirm = async () => {
     try {
-      const queued = await start.mutateAsync(request);
-      setJobId(queued.job_id);
+      setQueued(await start.mutateAsync(request));
     } catch {
       // Shown from start.error.
     }
@@ -138,12 +164,12 @@ export default function RescoreTracesDialog({
     >
       <DialogTitle id={TITLE_ID}>{RESCORE_TRACES_LABEL}</DialogTitle>
       <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-        {scopeNote && !jobId && (
+        {scopeNote && !queued && (
           <Typography variant="body2" color="text.secondary">
             {scopeNote}
           </Typography>
         )}
-        {!jobId && preview.isLoading && (
+        {!queued && preview.isLoading && (
           <Box
             role="status"
             sx={{ display: 'flex', alignItems: 'center', gap: 1 }}
@@ -152,15 +178,15 @@ export default function RescoreTracesDialog({
             <Typography variant="body2">Counting the traces…</Typography>
           </Box>
         )}
-        {!jobId && preview.error && (
+        {!queued && preview.error && (
           <Alert severity="error">
             {getApiErrorMessage(preview.error, 'Could not count the traces')}
           </Alert>
         )}
-        {!jobId && nothing && (
+        {!queued && nothing && (
           <Alert severity="info">No stored traces match.</Alert>
         )}
-        {!jobId && preview.data && !nothing && (
+        {!queued && preview.data && !nothing && (
           <Counts preview={preview.data} />
         )}
         {start.error && (
@@ -168,11 +194,23 @@ export default function RescoreTracesDialog({
             {getApiErrorMessage(start.error, 'Could not start the re-score')}
           </Alert>
         )}
-        {jobId && <Progress job={job.data} />}
+        {queued && !queued.job_id && (
+          <Alert severity="info">
+            The re-score started. Its progress shows on the Jobs page.
+          </Alert>
+        )}
+        {queued?.job_id && job.error && (
+          <Alert severity="error">
+            {getApiErrorMessage(job.error, 'Could not read the re-score job')}
+          </Alert>
+        )}
+        {queued?.job_id && !job.error && (
+          <Progress job={job.data} queued={queued.traces} />
+        )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={close}>{jobId ? 'Close' : 'Cancel'}</Button>
-        {!jobId && (
+        <Button onClick={close}>{queued ? 'Close' : 'Cancel'}</Button>
+        {!queued && (
           <Button
             variant="contained"
             onClick={confirm}
