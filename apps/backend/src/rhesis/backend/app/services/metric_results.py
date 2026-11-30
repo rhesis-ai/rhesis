@@ -47,6 +47,9 @@ from rhesis.backend.app.schemas.metric_result import MetricResultRead
 
 logger = logging.getLogger(__name__)
 
+#: The ``turn`` target's value in stored results.
+TURN_TARGET = "turn"
+
 #: Key of a reviewer's override inside a stored metric entry, and what it kept.
 OVERRIDE_KEY = "override"
 ORIGINAL_VALUE_KEY = "original_value"
@@ -496,36 +499,50 @@ def _nodes(roots: Iterable[Any]) -> Iterator[Any]:
         yield from _nodes(node.children)
 
 
-def _node_for(row: Any, by_span_id: Mapping[str, Any], by_row_id: Mapping[str, Any], first):
-    """The span a stored row belongs on: a unit on its span; a turn's results on the turn's
-    root; a conversation's, and a test result's own, on the span they hang off or the first
-    root."""
+#: Targets whose combined row judged the turn itself, so it belongs on the turn's root.
+#: None is a result stored before targets, which judged the turn.
+_TURN_TARGETS = (None, TURN_TARGET)
+
+
+def _judged_span(row: Any) -> Optional[str]:
+    """The span a stored row judged, or None for a row about the whole trace.
+
+    A unit row judged its span. A production turn's row judged the turn's root when its
+    metric judged the turn; one combining a per-span metric's units, a conversation's, and a
+    test result's own judged no single span, so they don't colour one (#3022)."""
     if row.level == MetricResultLevel.UNIT.value:
-        return by_span_id.get(row.unit_span_id)
-    if row.subject_span_id:
-        return by_span_id.get(row.subject_span_id)
-    return by_row_id.get(str(row.span_row_id)) or first
+        return row.unit_span_id
+    if row.subject_span_id and row.target in _TURN_TARGETS:
+        return row.subject_span_id
+    return None
+
+
+@dataclass
+class TraceResults:
+    """A trace's stored rows for the trace view: by span, and those about the whole trace."""
+
+    span_verdicts: Dict[str, ResultVerdict]
+    trace_results: List[MetricResultRead]
 
 
 def attach_trace_results(
     db: Session, project_id: Any, trace_id: str, roots: List[Any]
-) -> Dict[str, ResultVerdict]:
-    """Put each stored row about ``trace_id`` on its span node's ``metric_results``, and
-    return the worst verdict per span id that has any."""
-    nodes = list(_nodes(roots))
-    by_span_id = {node.span_id: node for node in nodes}
-    by_row_id = {node.id: node for node in nodes}
-    verdicts: Dict[str, ResultVerdict] = {}
+) -> TraceResults:
+    """Put each stored row that judged a span on that span node's ``metric_results``, with
+    the worst verdict per such span; rows about the whole trace go to ``trace_results``."""
+    by_span_id = {node.span_id: node for node in _nodes(roots)}
+    found = TraceResults(span_verdicts={}, trace_results=[])
     for row in results_for_trace(db, project_id, trace_id):
-        node = _node_for(row, by_span_id, by_row_id, roots[0] if roots else None)
-        if node is None:
-            continue
         result = MetricResultRead.model_validate(row)
+        node = by_span_id.get(_judged_span(row))
+        if node is None:
+            found.trace_results.append(result)
+            continue
         node.metric_results.append(result)
-        worst = verdicts.get(node.span_id)
+        worst = found.span_verdicts.get(node.span_id)
         if worst is None or RESULT_VERDICT_RANK[result.verdict] > RESULT_VERDICT_RANK[worst]:
-            verdicts[node.span_id] = result.verdict
-    return verdicts
+            found.span_verdicts[node.span_id] = result.verdict
+    return found
 
 
 def attach_test_result_rows(db: Session, results: List[Any]) -> List[Any]:

@@ -404,8 +404,8 @@ class SpanNode(BaseModel):
     trace_metrics: Optional[TraceMetrics] = None
     execution: str = "not_run"
     verdict: Optional[str] = None
-    # Stored results about this span: the units judged on it, and on a root the results of
-    # its turn or of the conversation. Filled by the trace detail only.
+    # Stored results that judged this span: per-span metrics' units, and on a turn's root
+    # the results of metrics that judged the turn. Filled by the trace detail only.
     metric_results: List[MetricResultRead] = Field(default_factory=list)
 
     # Human annotations
@@ -446,8 +446,16 @@ class TraceDetailResponse(BaseModel):
     root_spans: List[SpanNode]
     span_verdicts: Dict[str, ResultVerdict] = Field(
         default_factory=dict,
-        description="The worst stored verdict per span id that has results, for the "
-        "span badges: fail, then inconclusive, then pass, then not_applicable",
+        description="The worst verdict of the stored results that judged each span, by span "
+        "id, for the span badges. Worst first: fail, inconclusive, pass, not_applicable. A "
+        "conversation's results, a test result's own and per-span metrics' combined results "
+        "judged no single span and are not counted here",
+    )
+    trace_results: List[MetricResultRead] = Field(
+        default_factory=list,
+        description="Stored results about the whole trace rather than one span: a "
+        "conversation's, a test result's own (newest result per metric), and per-span "
+        "metrics' combined verdicts",
     )
 
     # Trace metrics evaluation outcome. execution/verdict are the source of

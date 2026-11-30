@@ -857,7 +857,7 @@ def _trace_detail(
         }
 
         root_spans = build_span_tree(spans, cost_by_span_id)
-        span_verdicts = attach_trace_results(db, project_id, trace_id, root_spans)
+        stored = attach_trace_results(db, project_id, trace_id, root_spans)
 
         # Calculate trace-level metrics
         total_duration = max(span.end_time for span in spans) - min(
@@ -941,7 +941,8 @@ def _trace_detail(
             total_output_tokens=total_output_tokens,
             total_cost_usd=total_cost,
             root_spans=root_spans,
-            span_verdicts=span_verdicts,
+            span_verdicts=stored.span_verdicts,
+            trace_results=stored.trace_results,
             trace_metrics_status=trace_metrics_status_name,
             execution=first_span.execution,
             verdict=first_span.verdict,

@@ -92,11 +92,15 @@ class TestTraceDetail:
         assert response.status_code == status.HTTP_200_OK, response.text
         body = response.json()
         nodes = {node["span_id"]: node for node in _walk(body["root_spans"])}
+        # Only what judged the turn sits on its root: the per-span metric's combined row and
+        # the conversation's are about the whole trace, and don't colour turn 1 (#3022).
         on_root = {(r["metric_name"], r["level"]) for r in nodes[ROOT]["metric_results"]}
-        assert on_root == {("Refunds", "metric"), ("Fluency", "metric"), ("Goal", "metric")}
+        assert on_root == {("Fluency", "metric")}
+        whole = {(r["metric_name"], r["level"]) for r in body["trace_results"]}
+        assert whole == {("Refunds", "metric"), ("Goal", "metric")}
         [tool] = nodes[TOOL]["metric_results"]
         assert (tool["level"], tool["verdict"], tool["measured"]) == ("unit", "fail", 4200)
-        assert body["span_verdicts"] == {ROOT: "fail", TOOL: "fail", OTHER: "pass"}
+        assert body["span_verdicts"] == {ROOT: "not_applicable", TOOL: "fail", OTHER: "pass"}
         # The typed trace_metrics gives back what was stored, without added keys.
         assert nodes[ROOT]["trace_metrics"] == {"turn_metrics": TURN_METRICS}
         assert nodes[TOOL]["trace_metrics"] is None
@@ -248,3 +252,43 @@ class TestPostedResults:
         result_id = _post(authenticated_client, run_parts)
 
         assert _stored(test_db, result_id) == []
+
+
+@pytest.mark.integration
+def test_a_rescore_supersedes_the_run_it_rescored_on_the_trace(
+    authenticated_client, test_db, test_organization, db_project, db_user, db_status, db_endpoint
+):
+    from datetime import timedelta as _delta
+
+    from rhesis.backend.app.crud.metric_result import SubjectKey
+    from rhesis.backend.app.services.metric_results import Subject, store_metric_results
+    from tests.backend.crud.test_metric_result_crud import make_test_result
+
+    trace_id, _ = _store_trace(test_db, str(test_organization.id), str(db_project.id))
+    first, rescore = (
+        make_test_result(
+            test_db, test_organization.id, db_project.id, db_user.id, db_status.id, db_endpoint.id
+        )
+        for _ in range(2)
+    )
+    for result, passed, at in ((first, False, 0), (rescore, True, 1)):
+        subject = Subject(
+            key=SubjectKey.for_test_result(result.id),
+            organization_id=result.organization_id,
+            project_id=result.project_id,
+            occurred_at=datetime.now(timezone.utc) + _delta(minutes=at),
+            test_run_id=result.test_run_id,
+            trace_id=trace_id,
+        )
+        units = {"Refunds": {"is_successful": passed, "spans": [_unit(TOOL, passed)]}}
+        store_metric_results(test_db, subject, units, {})
+    test_db.commit()
+
+    body = authenticated_client.get(
+        f"/telemetry/traces/{trace_id}", params={"project_id": str(db_project.id)}
+    ).json()
+
+    nodes = {node["span_id"]: node for node in _walk(body["root_spans"])}
+    assert [r["test_result_id"] for r in nodes[TOOL]["metric_results"]] == [str(rescore.id)]
+    assert body["span_verdicts"] == {TOOL: "pass"}
+    assert [r["test_result_id"] for r in body["trace_results"]] == [str(rescore.id)]

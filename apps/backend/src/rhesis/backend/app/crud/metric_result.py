@@ -102,13 +102,47 @@ def _live_rows(statement, table=None):
     )
 
 
-def results_for_trace(db: Session, project_id: uuid.UUID, trace_id: str) -> List[Any]:
-    """Every live row about one trace, production and test alike, for the trace view."""
+#: The most rows the trace view reads for one trace.
+MAX_TRACE_RESULTS = 2000
+
+
+def _latest_test_results(project_id: uuid.UUID, trace_id: str):
+    """``(metric_name, test_result_id)`` of the newest live test result that judged
+    ``trace_id`` with each metric: a re-scored run supersedes the run it re-scored."""
     table = models.MetricResult
-    statement = select(table).where(table.project_id == project_id, table.trace_id == trace_id)
+    statement = (
+        select(table.metric_name, table.test_result_id)
+        .where(
+            table.project_id == project_id,
+            table.trace_id == trace_id,
+            table.source == MetricResultSource.TEST.value,
+            table.level == MetricResultLevel.METRIC.value,
+        )
+        .distinct(table.metric_name)
+        .order_by(table.metric_name, table.occurred_at.desc(), table.test_result_id.desc())
+    )
+    return _live_rows(statement).subquery()
+
+
+def results_for_trace(db: Session, project_id: uuid.UUID, trace_id: str) -> List[Any]:
+    """The live rows about one trace for the trace view: production rows, and of test rows
+    only the newest test result's per metric. At most ``MAX_TRACE_RESULTS``."""
+    table = models.MetricResult
+    latest = _latest_test_results(project_id, trace_id)
+    newest = select(latest.c.test_result_id).where(
+        latest.c.metric_name == table.metric_name,
+        latest.c.test_result_id == table.test_result_id,
+    )
+    statement = select(table).where(
+        table.project_id == project_id,
+        table.trace_id == trace_id,
+        or_(table.source == MetricResultSource.TRACE.value, newest.exists()),
+    )
     return list(
         db.execute(
-            _live_rows(statement).order_by(table.metric_name, table.level, table.unit_index)
+            _live_rows(statement)
+            .order_by(table.metric_name, table.level, table.unit_index)
+            .limit(MAX_TRACE_RESULTS)
         ).scalars()
     )
 
