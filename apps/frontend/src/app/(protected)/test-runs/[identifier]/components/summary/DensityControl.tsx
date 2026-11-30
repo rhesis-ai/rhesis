@@ -3,6 +3,7 @@
 import React, { useRef } from 'react';
 import { Box, ButtonBase } from '@mui/material';
 import type { DensityMode } from './summary-tokens';
+import { BORDER_RADIUS, rem } from '@/styles/theme-constants';
 
 interface DensityControlProps {
   density: DensityMode;
@@ -47,11 +48,13 @@ export default function DensityControl({
     <Box
       role="radiogroup"
       aria-label="Verdict grid density"
+      // Looks like PrimarySegmentedPills, but stays a radio group: arrow keys
+      // move the selection and Tab treats the group as one stop.
       sx={{
         display: 'inline-flex',
         border: 1,
-        borderColor: 'divider',
-        borderRadius: 1,
+        borderColor: 'primary.main',
+        borderRadius: BORDER_RADIUS.pill,
         overflow: 'hidden',
       }}
     >
@@ -72,16 +75,29 @@ export default function DensityControl({
             onClick={() => onChange(option.value)}
             onKeyDown={e => handleKeyDown(e, index)}
             sx={{
-              px: 1.5,
-              py: 0.5,
-              fontSize: theme => theme.typography.button.fontSize,
-              fontWeight: 500,
-              color: checked ? 'primary.contrastText' : 'text.secondary',
+              px: '16px',
+              py: '8px',
+              fontSize: rem(14),
+              fontWeight: 700,
+              lineHeight: rem(22),
+              whiteSpace: 'nowrap',
+              color: checked ? 'primary.contrastText' : 'primary.main',
               bgcolor: checked ? 'primary.main' : 'transparent',
-              borderLeft: index > 0 ? 1 : 0,
-              borderColor: 'divider',
+              ...(index > 0 && {
+                borderLeft: '1px solid',
+                borderColor: 'primary.main',
+              }),
+              transition: 'background-color 0.15s, color 0.15s',
+              '&:focus-visible': {
+                outline: '2px solid',
+                outlineColor: 'primary.main',
+                outlineOffset: -2,
+                zIndex: 1,
+              },
               '&:hover': {
-                bgcolor: checked ? 'primary.dark' : 'action.hover',
+                bgcolor: checked
+                  ? 'primary.dark'
+                  : theme => `${theme.palette.primary.main}0f`,
               },
             }}
           >

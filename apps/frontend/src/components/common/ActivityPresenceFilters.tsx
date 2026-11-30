@@ -3,6 +3,7 @@
 import * as React from 'react';
 import { Box, Typography } from '@mui/material';
 import { FilterSection } from '@/components/common/FilterDrawer';
+import { PrimarySegmentedPills } from '@/components/common/GridToolbar';
 import type {
   ActivityPresenceFilters,
   PresenceFilterValue,
@@ -46,51 +47,16 @@ function PresenceFilterRow({
       >
         {label}
       </Typography>
-      <Box sx={{ display: 'flex', alignItems: 'center', flexShrink: 0 }}>
-        {tabs.map(({ value, label: tabLabel }, idx, arr) => {
-          const isSelected = activeValue === value;
-          const isFirst = idx === 0;
-          const isLast = idx === arr.length - 1;
-
-          return (
-            <Box
-              key={value}
-              component="button"
-              type="button"
-              onClick={() => onChange(value as PresenceFilterValue)}
-              sx={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                px: '12px',
-                py: '6px',
-                fontSize: rem(13),
-                fontWeight: 700,
-                lineHeight: rem(20),
-                cursor: 'pointer',
-                border: '1px solid',
-                borderColor: 'primary.main',
-                borderLeft: isFirst ? '1px solid' : 'none',
-                borderRight: isLast ? '1px solid' : 'none',
-                borderRadius: isFirst
-                  ? '999px 0 0 999px'
-                  : isLast
-                    ? '0 999px 999px 0'
-                    : 0,
-                bgcolor: isSelected ? 'primary.main' : 'transparent',
-                color: isSelected ? 'primary.contrastText' : 'primary.main',
-                whiteSpace: 'nowrap',
-                '&:hover': {
-                  bgcolor: isSelected
-                    ? 'primary.dark'
-                    : theme => `${theme.palette.primary.main}0f`,
-                },
-              }}
-            >
-              {tabLabel}
-            </Box>
-          );
-        })}
+      {/* The shared segmented control: dividers, a cleanly clipped pill outline
+          and keyboard focus, like the status pills elsewhere. Wrapped so it keeps
+          its own width at the row's right edge instead of centering in the gap. */}
+      <Box sx={{ flexShrink: 0 }}>
+        <PrimarySegmentedPills
+          mode="single"
+          tabs={tabs}
+          activeValue={activeValue}
+          onSingleChange={value => onChange(value as PresenceFilterValue)}
+        />
       </Box>
     </Box>
   );

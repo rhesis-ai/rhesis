@@ -15,7 +15,6 @@ import {
 } from '@mui/material';
 import { alpha } from '@mui/material/styles';
 import AddIcon from '@mui/icons-material/Add';
-import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import { formatDistanceToNow } from 'date-fns';
@@ -37,6 +36,8 @@ import {
   type AnnotationEntityType,
 } from '@/utils/api-client/interfaces/annotation';
 import { ANNOTATION_COPY } from './annotation-copy';
+import { DeleteIcon } from '@/components/icons';
+import { rem } from '@/styles/theme-constants';
 
 /** The automated verdict, shown beside the human one so the difference is visible. */
 export interface AutomatedVerdict {
@@ -372,7 +373,6 @@ export default function AnnotationsPanel({
                 size="small"
                 startIcon={<AddIcon />}
                 onClick={onCreate}
-                sx={{ '& .MuiSvgIcon-root': { color: 'primary.main' } }}
               >
                 Create
               </Button>
@@ -465,9 +465,9 @@ export default function AnnotationsPanel({
                           sx={{
                             minWidth: 0,
                             px: 1,
-                            color: 'text.secondary',
+                            color: 'primary.main',
                             '&:hover': {
-                              color: 'text.primary',
+                              color: 'primary.dark',
                               bgcolor: 'action.hover',
                             },
                           }}
@@ -484,7 +484,7 @@ export default function AnnotationsPanel({
                               setToDelete(annotation);
                             }}
                             sx={{
-                              color: 'text.secondary',
+                              color: 'primary.main',
                               '& .MuiSvgIcon-root': { color: 'inherit' },
                               '&:hover': {
                                 bgcolor: alpha(
@@ -495,7 +495,7 @@ export default function AnnotationsPanel({
                               },
                             }}
                           >
-                            <DeleteOutlineIcon fontSize="small" />
+                            <DeleteIcon sx={{ fontSize: rem(18) }} />
                           </IconButton>
                         </Tooltip>
                       )}

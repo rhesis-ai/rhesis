@@ -101,10 +101,12 @@ export function NavItem({ item, collapsed, parentPath = '' }: NavItemProps) {
             outlineOffset: -4,
           },
         }),
+        // surface2, like the sidebar's other controls: the sidebar itself is
+        // surface1, so hovering to it showed nothing.
         '&:hover': {
           bgcolor: active
             ? 'primary.dark'
-            : theme => theme.palette.greyscale.surface1,
+            : theme => theme.palette.greyscale.surface2,
         },
         transition: 'background-color 0.15s ease',
       }}
