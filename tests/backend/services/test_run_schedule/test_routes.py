@@ -172,6 +172,26 @@ class TestPreviewAndWindow:
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
 
 
+class TestCustomMetrics:
+    METRIC = {"id": "8f4b2c1e-0d3a-4b5c-9e6f-7a8b9c0d1e2f", "name": "Answer relevance"}
+
+    def test_create_with_custom_metrics(self, authenticated_client, body):
+        body["run_settings"] = {"metrics": [self.METRIC]}
+        response = authenticated_client.post(f"{BASE}/", json=body)
+        assert response.status_code == status.HTTP_200_OK, response.text
+
+        detail = authenticated_client.get(f"{BASE}/{response.json()[0]['id']}").json()
+        assert detail["run_settings"]["metrics"] == [self.METRIC]
+
+    def test_update_to_custom_metrics(self, authenticated_client, created):
+        url = f"{BASE}/{created['id']}"
+        response = authenticated_client.patch(
+            url, json={"run_settings": {"metrics": [self.METRIC]}}
+        )
+        assert response.status_code == status.HTTP_200_OK, response.text
+        assert authenticated_client.get(url).json()["run_settings"]["metrics"] == [self.METRIC]
+
+
 class TestChanges:
     def test_patch_pause_resume_skip_delete(self, authenticated_client, created):
         url = f"{BASE}/{created['id']}"
