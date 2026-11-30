@@ -1,21 +1,28 @@
 """Storing a production evaluation's results and settling the span's verdict.
 
-The verdict comes from what the span stores, whichever evaluation wrote last.
+The verdict comes from what the span stores, whichever evaluation wrote last, and a
+reviewer's metric overrides and whole-trace verdict stay through a re-evaluation.
 """
 
 import uuid
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from fastapi.testclient import TestClient
 
 from rhesis.backend.app import models
+from rhesis.backend.app.constants import MetricResultLevel
 from rhesis.backend.app.outcomes import Execution, Verdict
 from rhesis.backend.app.services.telemetry.evaluation_results import (
     record_conversation_results,
     record_turn_results,
 )
 from tests.backend.fixtures.rls import scope_to_project
-from tests.backend.routes.test_annotations import _project_scope
+from tests.backend.routes.test_annotations import (
+    _create_annotation,
+    _ensure_pass_fail_statuses,
+    _project_scope,
+)
 from tests.backend.routes.test_annotations_by_trace_id import _span
 
 GOAL = "Goal"
@@ -56,9 +63,30 @@ def first_root(test_db, test_organization, authenticated_user, db_project):
         yield first
 
 
+@pytest.fixture
+def statuses(test_db, test_organization, test_type_lookup, db_user):
+    return _ensure_pass_fail_statuses(test_db, test_organization, test_type_lookup, db_user)
+
+
 def _stored(test_db, span):
     test_db.expire_all()
     return test_db.get(models.Trace, span.id)
+
+
+def _goal_row(test_db, span):
+    return (
+        test_db.query(models.MetricResult)
+        .filter(
+            models.MetricResult.trace_id == span.trace_id,
+            models.MetricResult.metric_name == GOAL,
+            models.MetricResult.level == MetricResultLevel.METRIC.value,
+        )
+        .one()
+    )
+
+
+def _goal(test_db, span):
+    return _stored(test_db, span).trace_metrics["conversation_metrics"]["metrics"][GOAL]
 
 
 @pytest.mark.integration
@@ -86,3 +114,118 @@ class TestTheVerdictComesFromBothSections:
         stored = _stored(test_db, first_root)
         assert (stored.execution, stored.verdict) == (Execution.ERROR.value, None)
         assert stored.trace_metrics_status.name == "Error"
+
+
+@pytest.mark.integration
+class TestReviewerInputSurvivesReEvaluation:
+    def test_a_metric_override_stays_over_the_new_automated_value(
+        self, authenticated_client: TestClient, test_db, first_root, statuses
+    ):
+        pass_status, fail_status = statuses
+        _judge_conversation(test_db, first_root, _results(True))
+        annotation = _create_annotation(
+            authenticated_client,
+            "Trace",
+            first_root.id,
+            fail_status.id,
+            target={"type": "metric", "reference": GOAL},
+        )
+
+        _judge_conversation(test_db, first_root, _results(True, score=0.7))
+
+        goal = _goal(test_db, first_root)
+        assert goal["is_successful"] is False
+        assert goal["score"] == 0.7
+        assert goal["override"]["original_value"] is True
+        assert goal["override"]["annotation_id"] == annotation["id"]
+        assert _stored(test_db, first_root).verdict == Verdict.FAIL.value
+        row = _goal_row(test_db, first_root)
+        assert (row.is_successful, row.automated_success, row.has_override) == (
+            False,
+            True,
+            True,
+        )
+
+    def test_the_automated_value_updates_under_the_override(
+        self, authenticated_client: TestClient, test_db, first_root, statuses
+    ):
+        _, fail_status = statuses
+        _judge_conversation(test_db, first_root, _results(True))
+        _create_annotation(
+            authenticated_client,
+            "Trace",
+            first_root.id,
+            fail_status.id,
+            target={"type": "metric", "reference": GOAL},
+        )
+
+        # The judge now agrees with the reviewer: nothing to override.
+        _judge_conversation(test_db, first_root, _results(False))
+        goal = _goal(test_db, first_root)
+        assert (goal["is_successful"], "override" in goal) == (False, False)
+        row = _goal_row(test_db, first_root)
+        assert (row.automated_success, row.has_override) == (False, False)
+
+        # It disagrees again, and the reviewer's verdict is still there.
+        _judge_conversation(test_db, first_root, _results(True))
+        goal = _goal(test_db, first_root)
+        assert goal["is_successful"] is False
+        assert goal["override"]["original_value"] is True
+
+    def test_a_whole_trace_verdict_stays(
+        self, authenticated_client: TestClient, test_db, first_root, statuses
+    ):
+        pass_status, fail_status = statuses
+        _judge_conversation(test_db, first_root, _results(True))
+        _create_annotation(
+            authenticated_client, "Trace", first_root.id, fail_status.id, target={"type": "trace"}
+        )
+
+        _judge_conversation(test_db, first_root, _results(True, score=0.9))
+
+        stored = _stored(test_db, first_root)
+        assert stored.verdict == Verdict.FAIL.value
+        assert stored.trace_metrics_status_id == fail_status.id
+        # What the reviewer overrode is the new automated verdict.
+        assert stored.original_status.name == pass_status.name
+        assert _goal(test_db, first_root)["score"] == 0.9
+
+    def test_a_turn_verdict_stays(
+        self, authenticated_client: TestClient, test_db, first_root, statuses
+    ):
+        _, fail_status = statuses
+        _judge_turn(test_db, first_root, _turn(True))
+        _judge_conversation(test_db, first_root, _results(True))
+        _create_annotation(
+            authenticated_client,
+            "Trace",
+            first_root.id,
+            fail_status.id,
+            target={"type": "turn", "reference": "Turn 1"},
+        )
+
+        _judge_conversation(test_db, first_root, _results(True))
+
+        stored = _stored(test_db, first_root)
+        assert stored.trace_metrics["turn_overrides"]["1"]["success"] is False
+        assert stored.verdict == Verdict.FAIL.value
+
+    def test_a_deleted_annotation_no_longer_applies(
+        self, authenticated_client: TestClient, test_db, first_root, statuses
+    ):
+        _, fail_status = statuses
+        _judge_conversation(test_db, first_root, _results(True))
+        annotation = _create_annotation(
+            authenticated_client,
+            "Trace",
+            first_root.id,
+            fail_status.id,
+            target={"type": "metric", "reference": GOAL},
+        )
+        assert authenticated_client.delete(f"/annotations/{annotation['id']}").status_code == 200
+
+        _judge_conversation(test_db, first_root, _results(True))
+
+        goal = _goal(test_db, first_root)
+        assert (goal["is_successful"], "override" in goal) == (True, False)
+        assert _stored(test_db, first_root).verdict == Verdict.PASS.value

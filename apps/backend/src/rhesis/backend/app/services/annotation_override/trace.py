@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 
 from rhesis.backend.app import models
-from rhesis.backend.app.constants import AnnotationTarget, TraceMetricsSection
+from rhesis.backend.app.constants import AnnotationTarget, EntityType, TraceMetricsSection
 from rhesis.backend.app.crud.metric_result import SubjectKey
 from rhesis.backend.app.outcomes import (
     Execution,
@@ -117,34 +117,41 @@ def _apply_metric_override(
         metric = metrics.get(metric_name)
         if metric is None:
             continue
-
-        current_val = metric.get("is_successful", False)
-        existing_override = metric.get("override")
-        original_val = existing_override["original_value"] if existing_override else current_val
-
-        if passed == original_val:
-            metric["is_successful"] = original_val
-            metric.pop("override", None)
-            original_error = (existing_override or {}).get("original_error")
-            if original_error is not None:
-                metric["error"] = original_error
-        else:
-            metric["is_successful"] = passed
-            override_data = {
-                "original_value": original_val,
-                "annotation_id": annotation_id,
-                "overridden_by": user_id,
-                "overridden_at": now,
-            }
-            stashed_error = metric.pop("error", None)
-            if stashed_error is None and existing_override:
-                stashed_error = existing_override.get("original_error")
-            if stashed_error is not None:
-                override_data["original_error"] = stashed_error
-            metric["override"] = override_data
+        _override_entry(metric, passed, annotation_id, user_id, now)
         _mirror(db_trace, section, metric_name, metric)
 
     flag_modified(db_trace, "trace_metrics")
+
+
+def _override_entry(
+    metric: Dict[str, Any], passed: bool, annotation_id: str, user_id: str, now: str
+) -> None:
+    """Put a reviewer's verdict on one stored metric entry, over its automated one."""
+    current_val = metric.get("is_successful", False)
+    existing_override = metric.get("override")
+    original_val = existing_override["original_value"] if existing_override else current_val
+
+    if passed == original_val:
+        metric["is_successful"] = original_val
+        metric.pop("override", None)
+        original_error = (existing_override or {}).get("original_error")
+        if original_error is not None:
+            metric["error"] = original_error
+        return
+
+    metric["is_successful"] = passed
+    override_data = {
+        "original_value": original_val,
+        "annotation_id": annotation_id,
+        "overridden_by": user_id,
+        "overridden_at": now,
+    }
+    stashed_error = metric.pop("error", None)
+    if stashed_error is None and existing_override:
+        stashed_error = existing_override.get("original_error")
+    if stashed_error is not None:
+        override_data["original_error"] = stashed_error
+    metric["override"] = override_data
 
 
 def _mirror(db_trace: models.Trace, section: str, metric_name: str, metric: Dict) -> None:
@@ -378,16 +385,69 @@ def recalculate_overall_status(db_trace: models.Trace) -> None:
     _apply_outcome(db_trace, *outcome)
 
 
+def _latest_verdict_annotations(db: Session, db_trace: models.Trace) -> Dict[Tuple, Any]:
+    """The newest live annotation with a verdict per target on this span, as
+    ``(target_type, target_reference)``."""
+    from rhesis.backend.app.crud.annotation import get_annotations_for_entities
+
+    latest: Dict[Tuple, Any] = {}
+    rows = get_annotations_for_entities(db, EntityType.TRACE.value, [db_trace.id])
+    for annotation in rows.get(db_trace.id, []):
+        if annotation.status_id is None:
+            continue
+        latest.setdefault((annotation.target_type, annotation.target_reference), annotation)
+    return latest
+
+
+def _reapply_metric_overrides(
+    db: Session,
+    db_trace: models.Trace,
+    section: TraceMetricsSection,
+    annotations: Dict[Tuple, Any],
+) -> None:
+    """Put reviewers' metric verdicts back on the entries an evaluation just replaced, over
+    the new automated values."""
+    section_data = (db_trace.trace_metrics or {}).get(section.value)
+    metrics = section_data.get("metrics") if isinstance(section_data, dict) else None
+    if not isinstance(metrics, dict):
+        return
+    changed = False
+    for (target_type, reference), annotation in annotations.items():
+        metric = metrics.get(reference) if target_type == AnnotationTarget.METRIC else None
+        if not isinstance(metric, dict):
+            continue
+        overridden_at = (annotation.updated_at or datetime.now(timezone.utc)).isoformat()
+        passed = annotation_passed(db, annotation)
+        _override_entry(metric, passed, str(annotation.id), str(annotation.user_id), overridden_at)
+        _mirror(db_trace, section.value, reference, metric)
+        changed = True
+    if changed:
+        flag_modified(db_trace, "trace_metrics")
+
+
 def settle_after_evaluation(
     db: Session, db_trace: models.Trace, section: TraceMetricsSection
 ) -> None:
     """Set a span's verdict from the results it stores, after an evaluation wrote *section*.
 
     The caller holds the span's row lock, so a turn and a conversation evaluation finishing
-    together each see what the other committed.
+    together each see what the other committed. The evaluation replaced *section*, which
+    dropped reviewers' metric overrides: they go back on top of the new automated values. A
+    reviewer's verdict on the whole trace stays, over the new automated verdict.
     """
     db.refresh(db_trace)
+    annotations = _latest_verdict_annotations(db, db_trace)
+    _reapply_metric_overrides(db, db_trace, section, annotations)
+
     # An evaluation that stored no metric is an error, as classify_metrics({}) says.
     outcome = combined_outcome(db_trace.trace_metrics) or classify_metrics({})
     _apply_outcome(db_trace, *outcome)
+
+    trace_verdict = next(
+        (a for (target, _), a in annotations.items() if target == AnnotationTarget.TRACE), None
+    )
+    if trace_verdict is not None:
+        # What the reviewer overrode is now the new automated verdict.
+        db_trace.original_status_id = db_trace.trace_metrics_status_id
+        _set_pass_fail_status(db_trace, annotation_passed(db, trace_verdict))
     db.flush()
