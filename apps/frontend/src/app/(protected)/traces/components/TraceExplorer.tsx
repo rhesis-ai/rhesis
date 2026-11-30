@@ -287,6 +287,14 @@ export default function TraceExplorer({
     return index >= 0 ? index : null;
   }, [turns, trace, selectedSpan]);
 
+  // The loaded trace's root holding the selected span; Sequence and Graph show only that turn.
+  const selectedRootIndex = useMemo(() => {
+    if (!trace || !selectedSpan) return null;
+    const root = findSpanPath(trace.root_spans, selectedSpan.span_id)?.[0];
+    const index = root ? trace.root_spans.indexOf(root) : -1;
+    return index >= 0 ? index : null;
+  }, [trace, selectedSpan]);
+
   // The loaded trace's roots are taken from it, not the conversation's copy, so a refresh after
   // an annotation shows.
   const conversationSpans = useMemo(
@@ -683,6 +691,7 @@ export default function TraceExplorer({
                     onSpanSelect={handleSpanSelect}
                     isConversationTrace={isConversationTrace}
                     rootSpans={trace.root_spans}
+                    activeTurn={selectedRootIndex}
                   />
                 )}
                 {activeViewKey === 'graph' && (
@@ -692,6 +701,7 @@ export default function TraceExplorer({
                     onSpanSelect={handleSpanSelect}
                     isConversationTrace={isConversationTrace}
                     rootSpans={trace.root_spans}
+                    activeTurn={selectedRootIndex}
                   />
                 )}
               </Box>

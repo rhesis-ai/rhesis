@@ -1,14 +1,7 @@
 'use client';
 
 import { useMemo, useCallback, useRef, useEffect, useState } from 'react';
-import {
-  Box,
-  Typography,
-  Tooltip,
-  Button,
-  ButtonGroup,
-  useTheme,
-} from '@mui/material';
+import { Box, Typography, Tooltip, useTheme } from '@mui/material';
 import { SpanNode } from '@/utils/api-client/interfaces/telemetry';
 import { getSpanIcon, getSpanColor } from '@/utils/span-icon-mapper';
 import { formatSpanDuration } from '@/utils/format-duration';
@@ -19,6 +12,8 @@ interface SpanSequenceViewProps {
   onSpanSelect: (span: SpanNode) => void;
   isConversationTrace?: boolean;
   rootSpans?: SpanNode[];
+  /** The turn (index into rootSpans) to show, set by the explorer's turn switcher; null shows all. */
+  activeTurn?: number | null;
 }
 
 interface FlattenedSpan {
@@ -188,9 +183,9 @@ export default function SpanSequenceView({
   onSpanSelect,
   isConversationTrace,
   rootSpans,
+  activeTurn = null,
 }: SpanSequenceViewProps) {
   const theme = useTheme();
-  const [activeTurn, setActiveTurn] = useState<number | null>(null);
 
   const effectiveSpans = useMemo(() => {
     if (
@@ -206,9 +201,6 @@ export default function SpanSequenceView({
     }
     return spans;
   }, [spans, activeTurn, isConversationTrace, rootSpans]);
-
-  const showTurnNavigation =
-    isConversationTrace && rootSpans && rootSpans.length > 1;
 
   // Layout constants derived from theme spacing
   const PARTICIPANT_WIDTH = Number(theme.spacing(14).replace('px', '')); // ~112px
@@ -316,38 +308,6 @@ export default function SpanSequenceView({
         backgroundColor: theme.palette.background.default,
       }}
     >
-      {showTurnNavigation && (
-        <Box
-          sx={{
-            position: 'sticky',
-            top: 0,
-            zIndex: theme.zIndex.appBar + 1,
-            display: 'flex',
-            justifyContent: 'center',
-            py: 0.5,
-            backgroundColor: theme.palette.background.default,
-            borderBottom: `1px solid ${theme.palette.divider}`,
-          }}
-        >
-          <ButtonGroup size="small" variant="outlined">
-            <Button
-              onClick={() => setActiveTurn(null)}
-              variant={activeTurn === null ? 'contained' : 'outlined'}
-            >
-              All
-            </Button>
-            {(rootSpans ?? []).map((span, i) => (
-              <Button
-                key={span.span_id}
-                onClick={() => setActiveTurn(i)}
-                variant={activeTurn === i ? 'contained' : 'outlined'}
-              >
-                Turn {i + 1}
-              </Button>
-            ))}
-          </ButtonGroup>
-        </Box>
-      )}
       <Box
         sx={{
           minWidth: totalWidth,

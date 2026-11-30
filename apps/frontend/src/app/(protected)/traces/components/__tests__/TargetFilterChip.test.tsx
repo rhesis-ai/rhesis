@@ -47,7 +47,7 @@ describe('TargetFilterChip', () => {
         'Target: each tool call named issue_refund · from Correct refund arguments'
       )
     ).toBeInTheDocument();
-    expect(screen.getByTestId('BuildIcon')).toBeInTheDocument();
+    expect(screen.getByTestId('BuildOutlinedIcon')).toBeInTheDocument();
   });
 
   it('hands back the filters the target set when removed', async () => {

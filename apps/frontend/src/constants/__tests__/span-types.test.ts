@@ -1,4 +1,4 @@
-import CodeIcon from '@mui/icons-material/Code';
+import CircleIcon from '@mui/icons-material/CircleOutlined';
 import {
   getSpanTypeInfo,
   SPAN_TYPES,
@@ -35,7 +35,7 @@ describe('span types', () => {
     const info = getSpanTypeInfo('chain');
 
     expect(info.label).toBe('chain');
-    expect(info.icon).toBe(CodeIcon);
+    expect(info.icon).toBe(CircleIcon);
     expect(info.color).toBe('text.secondary');
   });
 

@@ -130,8 +130,8 @@ describe('getMetricTargetIcon', () => {
       ?.dataset.testid;
 
   it('gives a per-span target the icon of its span kind', () => {
-    expect(iconId('tool_call', kinds)).toBe('BuildIcon');
-    expect(iconId('retrieval', kinds)).toBe('SearchIcon');
+    expect(iconId('tool_call', kinds)).toBe('BuildOutlinedIcon');
+    expect(iconId('retrieval', kinds)).toBe('SearchOutlinedIcon');
   });
 
   it('keeps the turn and conversation icons', () => {

@@ -1,5 +1,5 @@
-import FunctionsIcon from '@mui/icons-material/Functions';
-import ShieldIcon from '@mui/icons-material/Shield';
+import CodeIcon from '@mui/icons-material/CodeOutlined';
+import ShieldIcon from '@mui/icons-material/ShieldOutlined';
 import { getSpanColor, getSpanIcon } from '../span-icon-mapper';
 import { SEMANTIC_LAYER_COLORS } from '@/constants/semantic-layer-icons';
 import { SPAN_TYPES } from '@/constants/span-types';
@@ -99,6 +99,6 @@ describe('getSpanIcon', () => {
   it('falls back to the span name for generic spans', () => {
     expect(
       getSpanIcon({ span_name: 'function.visit_prep_chat', span_type: 'span' })
-    ).toBe(FunctionsIcon);
+    ).toBe(CodeIcon);
   });
 });

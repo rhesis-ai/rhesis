@@ -1,8 +1,8 @@
 import type { SvgIconComponent } from '@mui/icons-material';
-import SortIcon from '@mui/icons-material/Sort';
-import FactCheckIcon from '@mui/icons-material/FactCheck';
-import ShieldIcon from '@mui/icons-material/Shield';
-import TransformIcon from '@mui/icons-material/Transform';
+import SortIcon from '@mui/icons-material/SortOutlined';
+import FactCheckIcon from '@mui/icons-material/FactCheckOutlined';
+import ShieldIcon from '@mui/icons-material/ShieldOutlined';
+import TransformIcon from '@mui/icons-material/TransformOutlined';
 import {
   SEMANTIC_LAYER_COLORS,
   SEMANTIC_LAYER_ICONS,

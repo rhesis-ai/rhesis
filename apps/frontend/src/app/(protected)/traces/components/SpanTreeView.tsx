@@ -26,7 +26,7 @@ interface SpanTreeViewProps {
   isConversationTrace?: boolean;
 }
 
-/** The trace's time window, which every row's bar is drawn against. */
+/** The time window a row's bar is drawn against: the whole trace, or one turn. */
 interface Timeline {
   start: number;
   duration: number;
@@ -47,6 +47,20 @@ function timelineOf(spans: SpanNode[]): Timeline {
     return { start: 0, duration: 1 };
   }
   return { start, duration: Math.max(end - start, 1) };
+}
+
+function withDescendants(span: SpanNode): SpanNode[] {
+  return [span, ...(span.children ?? []).flatMap(withDescendants)];
+}
+
+/** Idle time between the end of one turn and the start of the next, children included. */
+function gapBefore(timelines: Timeline[], index: number): number | null {
+  if (index === 0) return null;
+  const previous = timelines[index - 1];
+  return Math.max(
+    timelines[index].start - (previous.start + previous.duration),
+    0
+  );
 }
 
 /**
@@ -103,7 +117,14 @@ export default function SpanTreeView({
   isConversationTrace,
 }: SpanTreeViewProps) {
   const [query, setQuery] = useState('');
-  const timeline = useMemo(() => timelineOf(spans), [spans]);
+  // Each turn gets its own scale; one shared axis would squeeze every turn
+  // into a sliver, since most of a conversation is time between turns.
+  const perTurn = Boolean(isConversationTrace) && spans.length > 1;
+  const timelines = useMemo(() => {
+    if (perTurn) return spans.map(span => timelineOf(withDescendants(span)));
+    const whole = timelineOf(spans);
+    return spans.map(() => whole);
+  }, [spans, perTurn]);
   const visible = useMemo(
     () => (query.trim() ? matchingSpanIds(spans, query.trim()) : null),
     [spans, query]
@@ -162,11 +183,17 @@ export default function SpanTreeView({
               fontFamily: theme.typography.fontFamilyCode,
             })}
           >
-            {[0, 0.5, 1].map(f => (
-              <Typography key={f} variant="caption" color="text.secondary">
-                {formatTick(f * timeline.duration)}
+            {perTurn ? (
+              <Typography variant="caption" color="text.secondary">
+                Timeline per turn
               </Typography>
-            ))}
+            ) : (
+              [0, 0.5, 1].map(f => (
+                <Typography key={f} variant="caption" color="text.secondary">
+                  {formatTick(f * (timelines[0]?.duration ?? 0))}
+                </Typography>
+              ))
+            )}
           </Box>
           <Typography
             variant="caption"
@@ -184,23 +211,26 @@ export default function SpanTreeView({
 
       <Box sx={{ py: 0.5 }}>
         {spans
-          .filter(span => !visible || visible.has(span.span_id))
-          .map((span, index) => (
-            <SpanTreeNode
-              key={span.span_id}
-              span={span}
-              selectedSpan={selectedSpan}
-              onSpanSelect={onSpanSelect}
-              level={0}
-              timeline={timeline}
-              visible={visible}
-              turnLabel={
-                isConversationTrace && spans.length > 1
-                  ? `Turn ${index + 1}`
-                  : undefined
-              }
-            />
-          ))}
+          .map((span, index) => ({ span, index }))
+          .filter(({ span }) => !visible || visible.has(span.span_id))
+          .map(({ span, index }) => {
+            const gap = perTurn ? gapBefore(timelines, index) : null;
+            return (
+              <SpanTreeNode
+                key={span.span_id}
+                span={span}
+                selectedSpan={selectedSpan}
+                onSpanSelect={onSpanSelect}
+                level={0}
+                timeline={timelines[index]}
+                visible={visible}
+                turnLabel={perTurn ? `Turn ${index + 1}` : undefined}
+                turnGap={
+                  gap !== null ? formatDuration(Math.round(gap)) : undefined
+                }
+              />
+            );
+          })}
         {visible && visible.size === 0 && (
           <Typography
             variant="caption"
@@ -224,6 +254,8 @@ interface SpanTreeNodeProps {
   /** Ids left by the filter, or null when nothing is filtered. */
   visible: Set<string> | null;
   turnLabel?: string;
+  /** Time since the previous turn ended, already formatted. */
+  turnGap?: string;
 }
 
 function SpanTreeNode({
@@ -234,6 +266,7 @@ function SpanTreeNode({
   timeline,
   visible,
   turnLabel,
+  turnGap,
 }: SpanTreeNodeProps) {
   const [expanded, setExpanded] = useState(true);
   const children = (span.children ?? []).filter(
@@ -257,6 +290,10 @@ function SpanTreeNode({
   const colorPath = getSpanColor(span, span.status_code);
   const SpanIcon = getSpanIcon(span);
   const usage = spanUsage(span);
+  const meta = [
+    usage && `${formatTokenCount(usage.total)} tok`,
+    turnGap && `${turnGap} after previous turn`,
+  ].filter((part): part is string => Boolean(part));
 
   const offset =
     (new Date(span.start_time).getTime() - timeline.start) / timeline.duration;
@@ -275,6 +312,7 @@ function SpanTreeNode({
           gap: 1.5,
           minHeight: theme => theme.spacing(3.75),
           px: 2,
+          py: 0.5,
           cursor: 'pointer',
           backgroundColor: isSelected ? 'action.selected' : 'transparent',
           '&:hover': {
@@ -287,12 +325,20 @@ function SpanTreeNode({
             flex: 1,
             minWidth: 0,
             display: 'flex',
-            alignItems: 'center',
+            alignItems: 'flex-start',
             gap: 0.75,
             pl: level * 2,
           }}
         >
-          <Box sx={{ width: theme => theme.spacing(2.5), flexShrink: 0 }}>
+          <Box
+            sx={{
+              width: theme => theme.spacing(2.5),
+              height: theme => theme.spacing(2.5),
+              flexShrink: 0,
+              display: 'flex',
+              alignItems: 'center',
+            }}
+          >
             {hasChildren && (
               <IconButton
                 size="small"
@@ -321,9 +367,8 @@ function SpanTreeNode({
               flex: 1,
               minWidth: 0,
               display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'flex-start',
-              gap: 0.75,
+              flexDirection: 'column',
+              alignItems: 'stretch',
               textAlign: 'left',
               font: 'inherit',
               borderRadius: theme => theme.spacing(0.5),
@@ -331,63 +376,77 @@ function SpanTreeNode({
             }}
           >
             <Box
-              component={SpanIcon}
               sx={{
-                fontSize: theme => theme.spacing(2),
-                color: colorPath,
-                flexShrink: 0,
+                display: 'flex',
+                alignItems: 'center',
+                gap: 0.75,
+                minWidth: 0,
+                minHeight: theme => theme.spacing(2.5),
               }}
-            />
-
-            {turnLabel && (
-              <Chip
-                label={turnLabel}
-                size="small"
-                color="primary"
-                variant="outlined"
+            >
+              <Box
+                component={SpanIcon}
                 sx={{
-                  height: theme => theme.spacing(2.5),
-                  fontSize: theme => theme.typography.caption.fontSize,
+                  fontSize: theme => theme.spacing(2),
+                  color: colorPath,
                   flexShrink: 0,
                 }}
               />
-            )}
 
-            <Typography
-              variant="caption"
-              noWrap
-              title={getSpanDisplayName(span)}
-              sx={theme => ({
-                fontFamily: theme.typography.fontFamilyCode,
-                color: 'text.primary',
-                minWidth: 0,
-              })}
-            >
-              {getSpanDisplayName(span)}
-            </Typography>
+              {turnLabel && (
+                <Chip
+                  label={turnLabel}
+                  size="small"
+                  color="primary"
+                  variant="outlined"
+                  sx={{
+                    height: theme => theme.spacing(2.5),
+                    fontSize: theme => theme.typography.caption.fontSize,
+                    flexShrink: 0,
+                  }}
+                />
+              )}
 
-            {usage && (
+              <Typography
+                variant="caption"
+                noWrap
+                title={getSpanDisplayName(span)}
+                sx={theme => ({
+                  fontFamily: theme.typography.fontFamilyCode,
+                  color: 'text.primary',
+                  minWidth: 0,
+                })}
+              >
+                {getSpanDisplayName(span)}
+              </Typography>
+
+              {span.status_code === 'ERROR' && (
+                <Chip
+                  label="ERROR"
+                  size="small"
+                  color="error"
+                  sx={{
+                    height: theme => theme.spacing(2.25),
+                    fontSize: theme => theme.typography.caption.fontSize,
+                    flexShrink: 0,
+                  }}
+                />
+              )}
+            </Box>
+
+            {meta.length > 0 && (
               <Typography
                 variant="caption"
                 color="text.secondary"
                 noWrap
-                sx={{ flexShrink: 0 }}
+                sx={theme => ({
+                  // Lines up with the name, past the icon.
+                  pl: `calc(${theme.spacing(2)} + ${theme.spacing(0.75)})`,
+                  fontFamily: theme.typography.fontFamilyCode,
+                })}
               >
-                {formatTokenCount(usage.total)} tok
+                {meta.join(' · ')}
               </Typography>
-            )}
-
-            {span.status_code === 'ERROR' && (
-              <Chip
-                label="ERROR"
-                size="small"
-                color="error"
-                sx={{
-                  height: theme => theme.spacing(2.25),
-                  fontSize: theme => theme.typography.caption.fontSize,
-                  flexShrink: 0,
-                }}
-              />
             )}
           </ButtonBase>
         </Box>
