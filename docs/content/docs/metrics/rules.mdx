@@ -24,8 +24,8 @@ A field rule is a field, an operator and a value. On a target with several units
 | `field` | Reads | Not applicable when |
 | --- | --- | --- |
 | `duration_ms` | the unit's time; for several turns, from the first turn's start to the last turn's end | the span has no timing: reported spans, a trace built from a bare response |
-| `status` | `ok`, or `error` when the unit's root span failed | never |
-| `error_count` | spans with an error status in the unit | never |
+| `status` | `ok`, or `error` when the unit's root span failed | the unit's root spans are all reported, since a reported span carries no status |
+| `error_count` | spans with an error status in the unit | the unit's spans are all reported |
 | `span_count` | spans in the unit, narrowed with `span_kind` (`tool_call`, `retrieval`, `model_call`, `agent`, `guardrail`, or a span kind such as `tool.invoke`) and `span_name` | never |
 | `tokens.input`, `tokens.output`, `tokens.total` | summed over the unit's model calls | no model call in the unit reports tokens |
 | `cost_usd` | summed over the unit's spans | no span in the unit has a cost: the model calls carry no model name or token counts, or their model has no published price |
