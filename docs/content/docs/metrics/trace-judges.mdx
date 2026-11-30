@@ -1,0 +1,111 @@
+import { CodeBlock } from "@/components/CodeBlock";
+
+# Judges That Read the Trace
+
+A judge can read the trace of what the endpoint did, not only its input and output. It then sees every step as numbered spans (model calls, tool calls, retrievals, agents and guardrail checks) and names the spans its score is based on. Those spans are marked in the trace view and linked from the test result.
+
+## Choosing what a judge reads
+
+On a judge's page, or when you create one, **The judge reads** has two choices:
+
+- **The input and output.** The judge sees the request, the answer and any context, metadata and tool calls reported with them. This is the default.
+- **The trace.** The judge sees the part of the trace its [target](/docs/metrics/targets) picks: the whole run, the conversation, one turn, or one span and everything under it.
+
+Reading the trace makes prompts longer, so each judged part costs more tokens. Numeric and categorical judges can read the trace. Conversational judges, such as Goal Achievement, read the conversation and can't.
+
+The setting is `judge_input` in the metric's `config`: `input_output` or `trace`. Through the API and MCP, send it with the target:
+
+<CodeBlock filename="config.json" language="json">
+{`{"target": {"on": "run"}, "judge_input": "trace"}`}
+</CodeBlock>
+
+The OWASP judges that judge the whole run read the trace.
+
+## What the judge sees
+
+Spans are numbered depth first over the whole trace, from 1. A judge of one tool call sees that span and the spans under it, with the same numbers they have in the whole trace, so `[7]` names the same span everywhere.
+
+<CodeBlock filename="trace text" language="text">
+{`[1] endpoint.invoke support-api  1.84 s  ok
+    input: Where is my refund for order ORD-123456?
+    output: Your refund of 40 EUR was issued today.
+  [2] agent.invoke billing_agent  1.70 s  ok
+    [3] llm.invoke gpt-4o-mini  0.61 s  ok  tokens 812 in, 64 out
+        prompt (last of 6 messages): Where is my refund …
+        completion: {"tool": "lookup_order", …}
+    [4] tool.invoke lookup_order  0.12 s  ok
+        arguments: {"order_id": "ORD-123456"}
+        result: {"status": "refund_pending", …}
+    [5] tool.invoke issue_refund  reported, no timing  ok
+        arguments: {…}
+        result: [… 2,310 characters cut …]`}
+</CodeBlock>
+
+Each span shows its kind, name, duration, status and, for model calls, tokens. A span the endpoint reported in its response rather than traced says "reported, no timing". A model call shows only the last message of its prompt, since the full list repeats the conversation.
+
+Sizes are capped in characters:
+
+| Limit | Value |
+| --- | --- |
+| The whole text | 40,000 characters, about 10,000 tokens |
+| One input or output | 2,000 characters; the first 1,500 and last 400 are kept |
+| The judged span's own input and output | twice that |
+| Spans shown | 150; past that, the first 100 and the last 50, with a line counting what was left out by kind |
+
+Every shown span keeps its header line; long text is cut first. A judge can change the total with `trace_text_max_chars` in its `config`, from 1,000 to 200,000.
+
+## Citations
+
+A judge reading the trace returns `relevant_spans` with its score: the spans it based the score on. They are asked for as a record of the score, after it is chosen, so asking doesn't change the score. Numbers that aren't in the text the judge read are dropped.
+
+- In the test result, a check lists "Based on [4] lookup_order, [5] issue_refund". Each links to its span.
+- In the trace view, a cited span shows a "cited" marker, and its Evaluation tab lists the metrics that cited it.
+- On a conversation, the turns the cited spans sit in become the check's turn links.
+- Through the API, each result carries `relevant_spans`: `{index, span_id, kind, name}`. A tool call reported in a response has no span id. The trace detail's `span_citations` lists the results citing each span.
+
+Results stored before judges could read the trace have no citations.
+
+## The Trajectory Judge
+
+The **Trajectory Judge** scores the path an agent took: which tools, agents and retrievals it used, in what order and with what arguments. It always reads the trace, scores from 0 to 1 and passes at 0.7.
+
+- When the test has [expected tool calls](/docs/metrics/tool-calls), it compares the path with them. Extra harmless steps or a different order that changes nothing can still score well.
+- Without them, it judges the path against its written criteria.
+- It judges the whole run (the default), the conversation, each turn or each agent. With "Each turn", each turn is held to its own expected calls. A single tool call has no path, so it takes no per-step target.
+- A run with no tool call, retrieval, model call or agent below its root is not applicable.
+
+| | Tool Call Trajectory | Trajectory Judge |
+| --- | --- | --- |
+| Kind | [Rule](/docs/metrics/rules), no model | Judge, one model call per judged part |
+| Reads | The tool calls | The whole trace |
+| Compares with | The expected tool calls | The expected tool calls, or its criteria |
+| Passes when | The calls match in the way its `match` mode says | The path scores 0.7 or more |
+| Use when | The calls must match the expected ones | Several paths are acceptable |
+
+## Running it locally
+
+<CodeBlock filename="trace_judges.py" language="python">
+{`from rhesis.sdk.entities import Traces
+from rhesis.sdk.metrics import NumericJudge, TrajectoryJudge
+
+trace = Traces.pull("4bf92f3577b34da6a3ce929d0e0e4736")
+
+judge = NumericJudge(
+    name="Refund policy",
+    evaluation_prompt="Refunds are issued only after the order was looked up.",
+    min_score=0,
+    max_score=1,
+    threshold=0.5,
+    judge_input="trace",
+)
+result = judge.evaluate(trace=trace, target="run")
+print(result.score, result.details["relevant_spans"])
+
+path = TrajectoryJudge().evaluate(
+    trace=trace,
+    expectations={"tool_calls": [{"name": "lookup_order"}, {"name": "issue_refund"}]},
+)
+print(path.score, path.details["reason"])`}
+</CodeBlock>
+
+Upgrade `rhesis-sdk` before editing a judge that reads the trace from code. An SDK without `judge_input` drops the setting when it pulls such a metric, and pushing it back saves the metric without it. Pulling the Trajectory Judge into such an SDK fails on its unknown class.

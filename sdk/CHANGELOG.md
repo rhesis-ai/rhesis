@@ -25,6 +25,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Each judged unit's row in a per-unit result carries where the unit is: the span `kind`, the innermost named `agent` it ran inside, `turn` for a turn, and `trace_id` when the trace is a stored one rather than built in memory. A rule's row carries what it `measured` and the `expected` value. The combined result carries `label`, the units' plural noun ("tool calls named `issue_refund`").
 - When the Architect explains a failure, it counts the failing metric's units by span name and agent with the `metric_unit` insights entity, within the run or period it is analysing, and names the step and the count. It opens a failing trace only when the user asked why or the breakdown leaves the step unclear. Not applicable units are reported apart. Its chart guidance covers results by span and production versus tests.
 
+- `NumericJudge` and `CategoricalJudge` take `judge_input` (`JudgeInput.INPUT_OUTPUT`, the default, or `JudgeInput.TRACE`). Reading the trace, the judge gets the unit's spans as numbered text (`rhesis.sdk.metrics.trace_text.render_trace`, capped at 40,000 characters, set with `trace_text_max_chars`), with `trace_text`, `span` and `span_index` in its template, and returns `relevant_spans` in its details: `{index, span_id, kind, name}` for each span it cites. On a conversation, `relevant_turns` comes from the cited spans. `push()` and `pull()` carry both settings in the metric's `config`. Conversational judges refuse `JudgeInput.TRACE`. With the default, prompts are unchanged.
+- `TrajectoryJudge`: a numeric judge of the path an agent took, reading the trace, scored 0 to 1 and passing at 0.7. It compares with `expectations.tool_calls` when given and with its criteria otherwise, and takes the `run`, `conversation`, `turn` and `agent` targets. A class can limit its targets with `SUPPORTED_TARGETS`.
+- `BaseMetric.MODEL_CALLS_PER_UNIT`: the model calls one judged unit costs. Native judges declare 1, rules 0; other metrics leave it `None`.
+- `ResultKey.RELEVANT_SPANS`, and per-unit rows carry each unit's `relevant_spans`.
+
 ### Changed
 
 - **BREAKING:** The connector behind `@endpoint` and `@metric` runs in the project of its API

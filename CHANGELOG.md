@@ -115,8 +115,12 @@ This release includes the following component versions:
 - OTLP/HTTP trace ingest (Enterprise): `POST /telemetry/v1/traces` accepts traces from any OpenTelemetry exporter (Collector, Grafana Alloy, an SDK's `OTLPSpanExporter`) in protobuf or JSON, gzip or not, and translates the OpenTelemetry GenAI semantic conventions (v0.1.0) into the Rhesis trace model. Turns sharing `gen_ai.conversation.id` become one conversation. See Tracing → OTLP (GenAI Conventions).
 - The trace list shows each trace's agent and filters by agent name; `GET /telemetry/agents` lists the agents in a project, and the spans list and its facets filter by agent too.
 
+- Judges that read the trace. A numeric or categorical judge can read the trace of what the endpoint did instead of only its input and output ("The judge reads" on the metric page and in the editor). It sees each step as numbered spans and names the spans its score rests on. The test result lists them as links ("Based on [4] lookup_order"), the trace view marks cited spans, and a span's Evaluation tab lists the metrics citing it. See Metrics → Judges That Read the Trace.
+- The Trajectory Judge, a built-in judge of the path an agent took. It reads the trace, scores from 0 to 1 against the test's expected tool calls or its criteria, and passes at 0.7. Use it when several paths are acceptable, and the Tool Call Trajectory rule when the calls must match.
+
 ### Changed
 
+- The 17 built-in OWASP judges that judge the whole run now read the trace, so they also see tool calls and retrievals. Their scores can move. A copy you edited is left as it was. Edit judges that read the trace from code with an up-to-date rhesis-sdk. An older one drops the setting when it pulls them.
 - A test run loads its tests in one query instead of one per test, and looks up input files only for tests that have some. A run of 200 tests sends about 2,000 fewer queries before its first test starts.
 - Saving a test result sends 2 statements instead of 7: the result status is cached per organization, the new row is not read back, and linking its traces no longer reads them first.
 - Extracting text from an uploaded file no longer keeps a database transaction open while the extractor runs. It reads the file's status, closes the session, extracts, then saves the text in a new short session.

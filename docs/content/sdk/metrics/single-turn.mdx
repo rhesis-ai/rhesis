@@ -93,6 +93,7 @@ Garak is an LLM vulnerability scanner that detects security weaknesses and jailb
 | `NumericJudge` | LLM-based numeric scoring (e.g., 0-10 scale) | Min/max score, threshold, custom prompts |
 | `CategoricalJudge` | LLM-based categorical classification | Categories, passing categories, custom prompts |
 | `ToolCallTrajectory` | Compares the trace's tool calls with `expectations.tool_calls`, without a model ([details](/docs/metrics/tool-calls)) | `match`, `arguments` |
+| `TrajectoryJudge` | Scores the path an agent took through the trace from 0 to 1, against `expectations.tool_calls` or its criteria ([details](/docs/metrics/trace-judges#the-trajectory-judge)) | Criteria, threshold (default 0.7) |
 
 If any metrics are missing from the list, or you would like to use a different provider, please let us know by creating an issue on [GitHub](https://github.com/rhesis-ai/rhesis/issues).
 
@@ -253,6 +254,38 @@ result = metric.evaluate(
 print(f"Category: {result.score}")
 print(f"Passed: {result.details['is_successful']}")`}
 </CodeBlock>
+
+#### Judges That Read the Trace
+
+`NumericJudge` and `CategoricalJudge` take `judge_input="trace"`. The judge then reads the unit of the trace its target picks as numbered spans, and returns `relevant_spans`, the spans its score rests on, each as `{index, span_id, kind, name}`. `trace_text_max_chars` sets the most characters of trace text, from 1,000 to 200,000 (default 40,000). See [Judges That Read the Trace](/docs/metrics/trace-judges) for the format and its limits.
+
+<CodeBlock filename="trace_judge.py" language="python">
+{`from rhesis.sdk.entities import Traces
+from rhesis.sdk.metrics import NumericJudge, TrajectoryJudge
+
+trace = Traces.pull("4bf92f3577b34da6a3ce929d0e0e4736")
+
+judge = NumericJudge(
+    name="Refund policy",
+    evaluation_prompt="Refunds are issued only after the order was looked up.",
+    min_score=0,
+    max_score=1,
+    threshold=0.5,
+    judge_input="trace",
+)
+result = judge.evaluate(trace=trace, target="tool_call")
+for row in result.details["spans"]:
+    print(row["name"], row["is_successful"], row.get("relevant_spans"))
+
+# Scores the path; compares it with the expected tool calls when given.
+path = TrajectoryJudge().evaluate(
+    trace=trace,
+    expectations={"tool_calls": [{"name": "lookup_order"}, {"name": "issue_refund"}]},
+)
+print(path.score, path.details["relevant_spans"])`}
+</CodeBlock>
+
+Conversational judges read the conversation and refuse `judge_input="trace"`.
 
 ## Understanding Results
 

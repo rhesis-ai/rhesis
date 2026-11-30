@@ -8,6 +8,7 @@ const meta: MetaRecord = {
   "trace-metrics": "Trace Metrics",
   "code-metrics": "Code Metrics",
   "tool-calls": "Checking Tool Calls",
+  "trace-judges": "Judges That Read the Trace",
 };
 
 export default meta;
