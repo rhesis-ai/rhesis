@@ -7,11 +7,11 @@ from unittest.mock import MagicMock, patch
 from rhesis.sdk.config import DEFAULT_API_TIMEOUT, backend_headers
 from rhesis.sdk.entities import (
     Insights,
-    MetricResult,
-    MetricResults,
     ResultLevel,
     ResultSource,
     ResultVerdict,
+    StoredMetricResult,
+    StoredMetricResults,
     TestResult,
     Trace,
 )
@@ -53,7 +53,7 @@ DETAIL = {
     "root_spans": [
         {
             "span_id": ROOT,
-            "metric_results": [_row("metric", "Refunds", is_successful=False)],
+            "metric_results": [_row("metric", "Fluency", is_successful=False, target="turn")],
             "children": [
                 {
                     "span_id": REFUND,
@@ -71,6 +71,7 @@ DETAIL = {
             ],
         }
     ],
+    "trace_results": [_row("metric", "Refunds", is_successful=False, target="tool_call")],
     "span_verdicts": {ROOT: "fail", REFUND: "fail", LOOKUP: "pass"},
 }
 
@@ -82,34 +83,50 @@ def _trace(payload=DETAIL):
 
 
 class TestReading:
-    def test_a_row_reads_the_api_names(self):
-        [_, refund, *_] = _trace().metric_results
+    def test_a_row_keeps_the_api_names(self):
+        [_, _, refund, *_] = _trace().metric_results
 
-        assert isinstance(refund, MetricResult)
-        assert (refund.metric, refund.level, refund.source) == (
+        assert isinstance(refund, StoredMetricResult)
+        assert (refund.metric_name, refund.level, refund.source) == (
             "Refunds",
             ResultLevel.UNIT,
             ResultSource.TRACE,
         )
-        assert (refund.span_id, refund.kind, refund.agent) == (REFUND, "tool.invoke", "billing")
-        assert (refund.measured, refund.expected, refund.verdict) == (4200, 3000, "fail")
+        assert (refund.unit_span_id, refund.span_kind, refund.agent_name) == (
+            REFUND,
+            "tool.invoke",
+            "billing",
+        )
+        assert (refund.measured, refund.expected, refund.is_successful) == (4200, 3000, False)
 
-    def test_the_verdict_is_derived_when_the_response_has_none(self):
+    def test_the_whole_traces_rows_come_first(self):
+        trace = _trace()
+
+        assert [row.metric_name for row in trace.trace_results] == ["Refunds"]
+        assert trace.metric_results[0].level == ResultLevel.METRIC
+
+    def test_the_verdict_comes_from_the_fields(self):
         rows = _trace().metric_results
+        disagreeing = StoredMetricResult.model_validate(
+            _row("metric", "m", is_successful=True, verdict="fail")
+        )
 
         assert [row.verdict for row in rows] == [
+            ResultVerdict.FAIL,
             ResultVerdict.FAIL,
             ResultVerdict.FAIL,
             ResultVerdict.NOT_APPLICABLE,
             ResultVerdict.PASS,
         ]
-        assert MetricResult(level="metric", metric="m").verdict is ResultVerdict.INCONCLUSIVE
+        assert disagreeing.verdict == ResultVerdict.PASS
+        inconclusive = StoredMetricResult(level="metric", metric_name="m")
+        assert inconclusive.verdict == ResultVerdict.INCONCLUSIVE
 
     def test_a_turn_unit_knows_its_turn(self):
-        turn = MetricResult.model_validate(
+        turn = StoredMetricResult.model_validate(
             _row("unit", "Fluency", target="turn", unit_index=2, is_successful=True)
         )
-        span = MetricResult.model_validate(_unit(REFUND, True, unit_index=2))
+        span = StoredMetricResult.model_validate(_unit(REFUND, True, unit_index=2))
 
         assert (turn.turn, span.turn) == (2, None)
 
@@ -120,13 +137,33 @@ class TestReading:
             LOOKUP: ResultVerdict.PASS,
         }
 
+    def test_values_from_a_newer_platform_keep_their_text(self):
+        newer = {
+            **DETAIL,
+            "root_spans": [
+                {
+                    "span_id": ROOT,
+                    "metric_results": [{**_row("cluster", "m"), "source": "simulation"}],
+                    "children": [],
+                }
+            ],
+            "span_verdicts": {ROOT: "flaky"},
+        }
+
+        trace = _trace(newer)
+
+        [row] = trace.root_spans[0].metric_results
+        assert (row.level, row.source) == ("cluster", "simulation")
+        assert trace.span_verdicts == {ROOT: "flaky"}
+        assert trace.metric_results.units() == []
+
     def test_an_older_response_reads_as_no_results(self):
         old = {"trace_id": "t" * 32, "root_spans": [{"span_id": ROOT, "children": []}]}
 
         trace = _trace(old)
 
-        assert trace.metric_results == [] and isinstance(trace.metric_results, MetricResults)
-        assert trace.span_verdicts == {}
+        assert trace.metric_results == [] and isinstance(trace.metric_results, StoredMetricResults)
+        assert trace.span_verdicts == {} and trace.trace_results == []
         assert TestResult.model_validate({"id": "r"}).metric_results == []
 
     @patch("rhesis.sdk.entities.trace.APIClient")
@@ -134,7 +171,8 @@ class TestReading:
         client.return_value.send_request.return_value = DETAIL
         trace = Trace.model_validate({"trace_id": "t" * 32, "project_id": "p"})
 
-        assert len(trace.metric_results) == 4
+        assert trace.span_verdicts[REFUND] == ResultVerdict.FAIL
+        assert len(trace.metric_results) == 5
         client.return_value.send_request.assert_called_once()
 
     def test_a_test_result_reads_its_rows_and_trace(self):
@@ -143,7 +181,7 @@ class TestReading:
         )
 
         assert result.trace_id == "t" * 32
-        assert isinstance(result.metric_results, MetricResults)
+        assert isinstance(result.metric_results, StoredMetricResults)
         assert result.metric_results.failing().by_span() == {REFUND: result.metric_results}
 
 
@@ -151,8 +189,9 @@ class TestHelpers:
     def test_failing_leaves_out_not_applicable_and_inconclusive(self):
         rows = _trace().metric_results.failing()
 
-        assert [(row.metric, row.level) for row in rows] == [
+        assert [(row.metric_name, row.level) for row in rows] == [
             ("Refunds", ResultLevel.METRIC),
+            ("Fluency", ResultLevel.METRIC),
             ("Refunds", ResultLevel.UNIT),
         ]
 
@@ -160,11 +199,24 @@ class TestHelpers:
         spans = _trace().metric_results.by_span()
 
         assert list(spans) == [REFUND, LOOKUP]
-        assert [row.metric for row in spans[LOOKUP]] == ["Refunds", "Other"]
-        assert all(isinstance(rows, MetricResults) for rows in spans.values())
+        assert [row.metric_name for row in spans[LOOKUP]] == ["Refunds", "Other"]
+        assert all(isinstance(rows, StoredMetricResults) for rows in spans.values())
+
+    def test_by_span_drops_units_without_a_span(self):
+        rows = StoredMetricResults([StoredMetricResult(level="unit", metric_name="m")])
+
+        assert rows.by_span() == {}
 
     def test_the_failing_spans_in_one_line(self):
         assert list(_trace().metric_results.failing().by_span()) == [REFUND]
+
+    def test_slices_and_sums_keep_the_helpers(self):
+        rows = _trace().metric_results
+
+        assert isinstance(rows[1:], StoredMetricResults)
+        assert isinstance(rows[:1] + rows[1:], StoredMetricResults)
+        assert (rows[:2] + rows[2:]).failing() == rows.failing()
+        assert isinstance(rows[0], StoredMetricResult)
 
 
 @patch("requests.request")

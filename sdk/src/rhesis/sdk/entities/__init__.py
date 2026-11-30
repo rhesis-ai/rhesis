@@ -16,11 +16,11 @@ from .experiment import Experiment, Experiments
 from .file import File
 from .insights import Insights
 from .metric_result import (
-    MetricResult,
-    MetricResults,
     ResultLevel,
     ResultSource,
     ResultVerdict,
+    StoredMetricResult,
+    StoredMetricResults,
 )
 from .model import Model, Models
 from .project import Project, Projects
@@ -47,8 +47,8 @@ __all__ = [
     "Experiments",
     "File",
     "Insights",
-    "MetricResult",
-    "MetricResults",
+    "StoredMetricResult",
+    "StoredMetricResults",
     "ResultLevel",
     "ResultSource",
     "ResultVerdict",

@@ -12,7 +12,7 @@ if TYPE_CHECKING:
     from rhesis.sdk.entities.trace import Trace
 from rhesis.sdk.entities.base_collection import BaseCollection
 from rhesis.sdk.entities.base_entity import BaseEntity
-from rhesis.sdk.entities.metric_result import MetricResults, MetricResultsField
+from rhesis.sdk.entities.metric_result import StoredMetricResults, StoredMetricResultsField
 from rhesis.sdk.entities.status import Status
 
 ENDPOINT = Endpoints.TEST_RESULTS
@@ -43,7 +43,7 @@ class TestResult(BaseEntity):
     # metric, and one per span or turn a per-span or per-turn metric judged. Read routes
     # only; empty from older platforms.
     trace_id: Optional[str] = None
-    metric_results: MetricResultsField = Field(default_factory=MetricResults)
+    metric_results: StoredMetricResultsField = Field(default_factory=StoredMetricResults)
     id: Optional[str] = None
 
     def get_files(self) -> List["File"]:

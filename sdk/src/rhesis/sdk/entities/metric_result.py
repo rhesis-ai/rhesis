@@ -6,16 +6,18 @@ per-span or per-turn metric judged (``ResultLevel.UNIT``). ``Trace.metric_result
 ``TestResult.metric_results`` read them::
 
     for span_id, rows in trace.metric_results.failing().by_span().items():
-        print(span_id, [row.metric for row in rows])
+        print(span_id, [row.metric_name for row in rows])
 
-To count them across many traces or runs, use ``Insights(entity="metric_unit")``.
+Fields carry the API's names. To count results across many traces or runs, use
+``Insights(entity="metric_unit")``. Not to be confused with ``rhesis.sdk.metrics.MetricResult``,
+what a metric returns when it runs.
 """
 
 from datetime import datetime
 from enum import StrEnum
-from typing import Annotated, Any, Dict, Iterable, List, Optional
+from typing import Annotated, Any, Dict, Iterable, List, Optional, Type, TypeVar, Union
 
-from pydantic import AfterValidator, AliasChoices, BaseModel, ConfigDict, Field, model_validator
+from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, model_validator
 
 
 class ResultLevel(StrEnum):
@@ -41,41 +43,59 @@ class ResultVerdict(StrEnum):
     """Judged, but without a verdict."""
 
 
-def _verdict(passed: Optional[bool], not_applicable: bool) -> ResultVerdict:
+E = TypeVar("E", bound=StrEnum)
+
+
+def _known(enum: Type[E]):
+    """A value of ``enum`` when it is one; a value a newer platform added stays its string,
+    so one new value never fails reading the whole trace or result."""
+
+    def read(value: Any) -> Any:
+        try:
+            return enum(value)
+        except ValueError:
+            return value
+
+    return BeforeValidator(read)
+
+
+Level = Annotated[Union[ResultLevel, str], _known(ResultLevel)]
+Source = Annotated[Union[ResultSource, str], _known(ResultSource)]
+Verdict = Annotated[Union[ResultVerdict, str], _known(ResultVerdict)]
+
+
+def _verdict(is_successful: Optional[bool], not_applicable: bool) -> ResultVerdict:
     if not_applicable:
         return ResultVerdict.NOT_APPLICABLE
-    if passed is None:
+    if is_successful is None:
         return ResultVerdict.INCONCLUSIVE
-    return ResultVerdict.PASS if passed else ResultVerdict.FAIL
+    return ResultVerdict.PASS if is_successful else ResultVerdict.FAIL
 
 
-class MetricResult(BaseModel):
-    """One stored result. ``span_id`` is the judged span on a unit row; ``subject_span_id``
-    the turn's root span on a production turn's rows."""
+class StoredMetricResult(BaseModel):
+    """One stored result. ``unit_span_id`` is the judged span on a unit row;
+    ``subject_span_id`` the turn's root span on a production turn's rows."""
 
-    model_config = ConfigDict(populate_by_name=True, extra="ignore")
+    model_config = ConfigDict(extra="ignore")
 
     id: Optional[str] = None
-    level: ResultLevel
-    source: Optional[ResultSource] = None
-    metric: str = Field(validation_alias=AliasChoices("metric", "metric_name"))
+    level: Level
+    source: Optional[Source] = None
     metric_id: Optional[str] = None
+    metric_name: str
     target: Optional[str] = None
     trace_id: Optional[str] = None
-    span_id: Optional[str] = Field(
-        default=None, validation_alias=AliasChoices("span_id", "unit_span_id")
-    )
     subject_span_id: Optional[str] = None
+    unit_span_id: Optional[str] = None
+    unit_index: Optional[int] = None
+    """A unit's place in the order its metric judged them; a turn unit's is its turn."""
+    span_kind: Optional[str] = None
     span_name: Optional[str] = None
-    kind: Optional[str] = Field(default=None, validation_alias=AliasChoices("kind", "span_kind"))
-    agent: Optional[str] = Field(default=None, validation_alias=AliasChoices("agent", "agent_name"))
-    index: Optional[int] = Field(default=None, validation_alias=AliasChoices("index", "unit_index"))
-    """A unit's place in the order its metric judged them."""
-    passed: Optional[bool] = Field(
-        default=None, validation_alias=AliasChoices("passed", "is_successful")
-    )
+    agent_name: Optional[str] = None
+    is_successful: Optional[bool] = None
     not_applicable: bool = False
-    verdict: Optional[ResultVerdict] = None
+    verdict: Optional[Verdict] = None
+    """Computed from ``is_successful`` and ``not_applicable``, which win if the two disagree."""
     score: Optional[float] = None
     score_label: Optional[str] = None
     """A categorical score ("polite"), where ``score`` holds numbers only."""
@@ -91,9 +111,8 @@ class MetricResult(BaseModel):
     occurred_at: Optional[datetime] = None
 
     @model_validator(mode="after")
-    def _fill_verdict(self) -> "MetricResult":
-        if self.verdict is None:
-            self.verdict = _verdict(self.passed, self.not_applicable)
+    def _computed_verdict(self) -> "StoredMetricResult":
+        self.verdict = _verdict(self.is_successful, self.not_applicable)
         return self
 
     @property
@@ -101,38 +120,47 @@ class MetricResult(BaseModel):
         """The turn a turn unit judged, 0 for the first; None for any other row."""
         from rhesis.sdk.metrics.targets import TargetKind
 
-        if self.level is ResultLevel.UNIT and self.target == TargetKind.TURN.value:
-            return self.index
+        if self.level == ResultLevel.UNIT and self.target == TargetKind.TURN.value:
+            return self.unit_index
         return None
 
-    @property
-    def failed(self) -> bool:
-        return self.verdict is ResultVerdict.FAIL
 
+class StoredMetricResults(List[StoredMetricResult]):
+    """A list of stored results, with the cuts a script needs most. Slices and sums are
+    ``StoredMetricResults`` too."""
 
-class MetricResults(List[MetricResult]):
-    """A list of stored results, with the cuts a script needs most."""
+    def __getitem__(self, index):
+        found = super().__getitem__(index)
+        return StoredMetricResults(found) if isinstance(index, slice) else found
 
-    def failing(self) -> "MetricResults":
+    def __add__(self, other: Iterable[StoredMetricResult]) -> "StoredMetricResults":
+        return StoredMetricResults([*self, *other])
+
+    def failing(self) -> "StoredMetricResults":
         """The results that failed; not applicable and inconclusive ones are not failures."""
-        return MetricResults(row for row in self if row.failed)
+        return StoredMetricResults(row for row in self if row.verdict == ResultVerdict.FAIL)
 
-    def units(self) -> "MetricResults":
+    def units(self) -> "StoredMetricResults":
         """The rows of single spans and turns, without the metrics' combined verdicts."""
-        return MetricResults(row for row in self if row.level is ResultLevel.UNIT)
+        return StoredMetricResults(row for row in self if row.level == ResultLevel.UNIT)
 
-    def by_span(self) -> Dict[str, "MetricResults"]:
-        """Unit rows by the span they judged, in the order they come."""
-        spans: Dict[str, MetricResults] = {}
+    def by_span(self) -> Dict[str, "StoredMetricResults"]:
+        """Unit rows by the span they judged, in the order they come. Leaves out the
+        metrics' combined rows, and units whose span has no id (a tool call reported in a
+        response rather than traced)."""
+        spans: Dict[str, StoredMetricResults] = {}
         for row in self.units():
-            if row.span_id:
-                spans.setdefault(row.span_id, MetricResults()).append(row)
+            if row.unit_span_id:
+                spans.setdefault(row.unit_span_id, StoredMetricResults()).append(row)
         return spans
 
 
-def _as_results(rows: Iterable[MetricResult]) -> MetricResults:
-    return rows if isinstance(rows, MetricResults) else MetricResults(rows)
+def _as_results(rows: Iterable[StoredMetricResult]) -> StoredMetricResults:
+    return rows if isinstance(rows, StoredMetricResults) else StoredMetricResults(rows)
 
 
-#: A field holding stored results: a plain list in the API, ``MetricResults`` once read.
-MetricResultsField = Annotated[List[MetricResult], AfterValidator(_as_results)]
+#: A field holding stored results: a plain list in the API, ``StoredMetricResults`` once read.
+StoredMetricResultsField = Annotated[List[StoredMetricResult], AfterValidator(_as_results)]
+
+#: A trace's worst verdict per judged span id; a verdict a newer platform added stays text.
+SpanVerdicts = Dict[str, Verdict]
