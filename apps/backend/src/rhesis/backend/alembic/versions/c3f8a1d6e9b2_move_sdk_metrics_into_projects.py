@@ -5,8 +5,8 @@ every project's connector then updated them and marked them inactive. A connecto
 always runs in its API key's project and syncs only that project's metrics, so nothing
 maintains a project-less SDK metric any more.
 
-Each one moves to a project when one can be told: the only project its test sets and
-requirements sit in, or else the organization's only project. A metric whose project
+Each one moves to a project when one can be told: the only live project its test sets and
+requirements sit in, or else the organization's only live project. A metric whose project
 can't be told, or whose project already has an SDK metric of that name, is left alone.
 The downgrade changes nothing.
 
@@ -96,7 +96,8 @@ def _plan(conn) -> Dict[str, Dict[str, str]]:
     for org_id, metric_ids in orphans.items():
         only_project: Optional[str] = live[org_id][0] if len(live[org_id]) == 1 else None
         for metric_id in metric_ids:
-            projects = linked[org_id].get(metric_id, set())
+            # Links into a deleted project say nothing about where the metric lives now.
+            projects = linked[org_id].get(metric_id, set()) & set(live[org_id])
             target = next(iter(projects)) if len(projects) == 1 else None
             if not projects:
                 target = only_project

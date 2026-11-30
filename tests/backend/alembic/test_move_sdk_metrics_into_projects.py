@@ -71,6 +71,13 @@ class _Org:
     def project(self):
         return str(_create_project(self.db, self.id))
 
+    def delete_project(self, project):
+        scope_to_org(self.db, self.id)
+        self.db.connection().execute(
+            sa.text("UPDATE project SET deleted_at = now() WHERE id = CAST(:id AS uuid)"),
+            {"id": project},
+        )
+
     def metric(self, name, project=None, sdk=True):
         examples = json.dumps({"sdk_connection": {"metric_name": name}}) if sdk else None
         return self._insert(
@@ -176,6 +183,18 @@ class TestMoveSdkMetricsIntoProjects:
         _upgrade(test_db)
 
         assert org.project_of(legacy) is None
+
+    def test_ignores_links_into_a_deleted_project(self, test_db, migration_ops):
+        org = _Org(test_db)
+        live, gone, _ = org.project(), org.project(), org.project()
+        metric = org.metric("linked")
+        org.link(metric, live)
+        org.link(metric, gone)
+        org.delete_project(gone)
+
+        _upgrade(test_db)
+
+        assert org.project_of(metric) == live
 
     def test_leaves_other_metrics_alone(self, test_db, migration_ops):
         org = _Org(test_db)
