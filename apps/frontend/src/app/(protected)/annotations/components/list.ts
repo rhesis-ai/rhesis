@@ -29,6 +29,12 @@ const ANNOTATIONS_FILTERS = {
   dateTo: { kind: 'raw' },
 } as const;
 
+/**
+ * The Annotations hub opens on open work. Confirmations of an automated verdict
+ * are created resolved, so they stay out of this view.
+ */
+export const ANNOTATIONS_INITIAL_STATUS = 'open';
+
 export const annotationsList = defineList<
   Annotation,
   typeof ANNOTATIONS_FILTERS

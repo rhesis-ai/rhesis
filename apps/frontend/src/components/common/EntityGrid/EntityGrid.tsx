@@ -106,7 +106,9 @@ export default function EntityGrid<
   // ── Toolbar-owned state ────────────────────────────────────────────────────
   const allPillValue = pills?.allValue ?? 'all';
   const [searchQuery, setSearchQuery] = useState('');
-  const [pillValue, setPillValue] = useState(allPillValue);
+  const [pillValue, setPillValue] = useState(
+    pills?.initialValue ?? allPillValue
+  );
   const emptyDrawer = drawer?.empty ?? ({} as TDrawer);
   const [drawerFilters, setDrawerFilters] = useState<TDrawer>(emptyDrawer);
   const [filterDrawerOpen, setFilterDrawerOpen] = useState(false);

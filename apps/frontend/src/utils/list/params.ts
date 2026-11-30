@@ -68,12 +68,14 @@ export function listParams<T, S extends FilterSpecMap>(
  * server prefetch fetches, and what the client grid asks for on mount.
  */
 export function firstPageParams<T, S extends FilterSpecMap>(
-  descriptor: ListDescriptor<T, S>
+  descriptor: ListDescriptor<T, S>,
+  /** Filters the page opens with, e.g. a pill that starts on something other than "All". */
+  initialFilters?: Partial<FiltersOf<S>>
 ): ListParams {
   return listParams(descriptor, {
     page: 1,
     pageSize: descriptor.defaultPageSize,
     sort: descriptor.defaultSort,
-    filters: emptyFilters(descriptor),
+    filters: { ...emptyFilters(descriptor), ...initialFilters },
   });
 }
