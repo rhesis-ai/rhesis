@@ -14,7 +14,9 @@ from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models, schemas
 from rhesis.backend.app.auth.capabilities import Permission, capability
-from rhesis.backend.app.auth.quota_gates import require_backstop, require_job_capacity
+from rhesis.backend.app.auth.principal import resolve_principal_from_request
+from rhesis.backend.app.auth.quota_gates import require_backstop
+from rhesis.backend.app.auth.rbac import authorize, denial
 from rhesis.backend.app.auth.user_utils import require_current_user_or_token
 from rhesis.backend.app.constants import (
     AISpanAttributes,
@@ -40,7 +42,6 @@ from rhesis.backend.app.dependencies import (
     get_project_context,
     get_tenant_context,
     get_tenant_db_session,
-    per_user_rate_limit,
 )
 from rhesis.backend.app.models.user import User
 from rhesis.backend.app.quota import QuotaResource
@@ -86,7 +87,7 @@ from rhesis.backend.app.services.telemetry.token_totals import (
     trace_token_totals,
 )
 from rhesis.backend.app.services.telemetry.trace_tool_calls import trace_tool_calls
-from rhesis.backend.app.utils.rate_limit import EXECUTION_RATE_LIMIT, limiter
+from rhesis.backend.app.utils.rate_limit import EXECUTION_RATE_LIMIT, hit_post_parse_limit, limiter
 
 # Legacy alias for backward compatibility
 TraceResponse = TraceIngestResponse
@@ -866,11 +867,25 @@ def get_trace_tool_calls(
     return found
 
 
+def _require_update_in(request: Request, current_user: User, db: Session, project_id) -> None:
+    """The route's capability is checked against the header's project; the re-score
+    writes to the body's, so the permission must hold there too."""
+    principal = resolve_principal_from_request(current_user, request)
+    permission = Permission.Telemetry.UPDATE
+    if not authorize(principal, permission, project_id=project_id, db=db):
+        raise denial(
+            permission,
+            request,
+            current_user,
+            f"Missing permission {permission} in project {project_id}",
+            project_id=project_id,
+        )
+
+
 @router.post(
     "/rescore",
     response_model=TraceRescoreResponse,
     **capability(Permission.Telemetry.UPDATE),
-    dependencies=[per_user_rate_limit(EXECUTION_RATE_LIMIT)],
 )
 def rescore_traces(
     request: Request,
@@ -879,19 +894,21 @@ def rescore_traces(
     db: Session = Depends(get_tenant_db_session),
     tenant_context=Depends(get_tenant_context),
     scope_project_id: Optional[str] = Depends(get_project_context),
-    _job_capacity: None = Depends(require_job_capacity),
 ) -> TraceRescoreResponse:
     """Judge stored production traces again with the project's trace metrics, each on its
     saved target, and overwrite their stored results. Reviewers' verdicts stay.
 
     Pick traces with ``trace_ids`` or the filters (newest first), at most 500. ``dry_run``
-    only counts what would be re-scored.
+    only counts what would be re-scored, and doesn't count against the job cap or the
+    rate limit.
 
     Raises:
-        403: No access to the project
+        403: No access to the project, or no permission to update its traces
         409: The project is already re-scoring traces
         422: A metric isn't one of the project's trace metrics, or no trace matches
+        429: Too many re-scores, or the organization's job cap is reached
     """
+    _require_update_in(request, current_user, db, body.project_id)
     with _requested_project(
         request, current_user, db, tenant_context, str(body.project_id), scope_project_id
     ):
@@ -899,6 +916,11 @@ def rescore_traces(
             plan = plan_rescore(db, tenant_context[0], body)
             if body.dry_run:
                 return plan.response()
+            hit_post_parse_limit(
+                EXECUTION_RATE_LIMIT,
+                namespace=f"user:{request.url.path}",
+                key=str(current_user.id),
+            )
             job_id, task_id = start_rescore(db, current_user, plan)
         except InvalidRescore as e:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e)) from e

@@ -167,6 +167,48 @@ class TestStart:
         assert trace_ids == [trace_id]
         assert metric_ids == [str(m.id) for m in project_metrics]
 
+    def test_a_dry_run_counts_against_neither_cap_nor_limit(
+        self, authenticated_client, db_project, project_metrics
+    ):
+        with (
+            patch("rhesis.backend.app.services.telemetry.rescore.enforce_job_capacity") as cap,
+            patch("rhesis.backend.app.routers.telemetry.hit_post_parse_limit") as limit,
+        ):
+            response = _post(authenticated_client, db_project, dry_run=True)
+
+        assert response.status_code == status.HTTP_200_OK, response.text
+        cap.assert_not_called()
+        limit.assert_not_called()
+
+    def test_a_real_run_counts_against_both(
+        self, authenticated_client, test_db, test_org_id, db_project, project_metrics
+    ):
+        trace_id = _trace(test_db, test_org_id, db_project.id)
+        with (
+            patch(LAUNCH),
+            patch("rhesis.backend.app.services.telemetry.rescore.enforce_job_capacity") as cap,
+            patch("rhesis.backend.app.routers.telemetry.hit_post_parse_limit") as limit,
+        ):
+            _post(authenticated_client, db_project, trace_ids=[trace_id])
+
+        cap.assert_called_once()
+        limit.assert_called_once()
+
+    def test_the_permission_is_checked_in_the_body_project(
+        self, authenticated_client, db_project, project_metrics
+    ):
+        with (
+            patch(LAUNCH) as launch,
+            patch(
+                "rhesis.backend.app.routers.telemetry.authorize", return_value=False
+            ) as authorize,
+        ):
+            response = _post(authenticated_client, db_project, dry_run=True)
+
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+        assert authorize.call_args.kwargs["project_id"] == db_project.id
+        launch.assert_not_called()
+
     def test_a_running_rescore_gives_409(
         self,
         authenticated_client,
