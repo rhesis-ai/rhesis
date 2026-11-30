@@ -42,6 +42,8 @@ export const LAST_COLUMN_LABEL: Record<DensityMode, string> = {
 // geometry values, same precedent as GEOMETRY below.
 export const GRID_GAP = 14;
 export const GRID_PADDING_X = 18;
+/** The requirement header's expand chevron, which metric names line up past. */
+export const REQUIREMENT_CHEVRON_SIZE = rem(18);
 
 export const GEOMETRY = { rowHeight: 28, stripHeight: 20, gap: 1 } as const;
 export const DURATIONS = { morph: 420, fade: 400, ring: 1400 } as const;
