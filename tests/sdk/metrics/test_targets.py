@@ -265,12 +265,41 @@ def test_a_unit_row_keeps_what_a_rule_measured():
         @evaluation_arguments
         def evaluate(self, input=None, output=None, expectations=None):
             passed = len(output) <= 3
-            details = {"is_successful": passed, "reason": "r", "measured": len(output)}
-            return MetricResult(score=float(passed), details={**details, "expected": 3})
+            details = {
+                ResultKey.IS_SUCCESSFUL: passed,
+                ResultKey.REASON: "r",
+                ResultKey.MEASURED: len(output),
+                ResultKey.EXPECTED: 3,
+            }
+            return MetricResult(score=float(passed), details=details)
 
-    rows = Measures().evaluate(trace=agent_trace(), target="tool_call").details["spans"]
+    rows = Measures().evaluate(trace=agent_trace(), target="tool_call").details[ResultKey.SPANS]
 
-    assert [(row["measured"], row["expected"]) for row in rows] == [(5, 3), (2, 3), (2, 3)]
+    assert [(row[ResultKey.MEASURED], row[ResultKey.EXPECTED]) for row in rows] == [
+        (5, 3),
+        (2, 3),
+        (2, 3),
+    ]
+
+
+def test_a_trace_built_in_memory_names_no_trace():
+    trace = Trace.from_response("Refund 42", "Done.", tool_calls=[{"name": "issue_refund"}])
+
+    [row] = Longer(threshold=0).evaluate(trace=trace, target="tool_call").details[ResultKey.SPANS]
+
+    # Its id is made up, so the platform takes the trace from the stored result instead.
+    assert ResultKey.TRACE_ID not in row
+
+
+def test_an_agent_without_a_name_is_no_agent():
+    unnamed = span("agent.invoke", None, children=[span("tool.invoke", "search", "q", "a")])
+    unnamed.span_name = None
+    trace = Trace(root_spans=[unnamed])
+    trace._detail_loaded = True
+
+    [row] = Longer(threshold=0).evaluate(trace=trace, target="tool_call").details[ResultKey.SPANS]
+
+    assert ResultKey.AGENT not in row
 
 
 def test_each_span_is_judged_as_its_own_trace():
@@ -533,7 +562,8 @@ def test_a_turn_reads_as_a_turn_and_not_a_conversation():
 def test_a_single_turn_gives_the_metrics_own_result():
     result = Longer().evaluate(input="Hi", output="Hello", target="turn")
 
-    assert result.details == {"reason": "5 chars"}
+    # Its own result, named like a combined one so "1 of 1 turns" can be said of it.
+    assert result.details == {ResultKey.REASON: "5 chars", ResultKey.LABEL: "turns"}
 
 
 def test_the_whole_run_is_judged_once():

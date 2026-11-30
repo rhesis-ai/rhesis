@@ -36,6 +36,7 @@ from rhesis.sdk.metrics.conditions import (
 from rhesis.sdk.metrics.conditions import number as _number
 from rhesis.sdk.metrics.conditions import text as _text
 from rhesis.sdk.metrics.expectations import ExpectationsLike
+from rhesis.sdk.metrics.targets import ResultKey
 from rhesis.telemetry.attributes import AIAttributes
 from rhesis.telemetry.constants import ConversationContext
 
@@ -80,7 +81,11 @@ def rule_not_applicable(reason: str) -> MetricResult:
     """The result of a rule whose data wasn't recorded: neither a pass nor a fail."""
     return MetricResult(
         score=None,
-        details={"is_successful": None, "not_applicable": True, "reason": reason},
+        details={
+            ResultKey.IS_SUCCESSFUL: None,
+            ResultKey.NOT_APPLICABLE: True,
+            ResultKey.REASON: reason,
+        },
     )
 
 
@@ -88,10 +93,10 @@ def rule_result(passed: bool, reason: str, measured: Any, expected: Any) -> Metr
     return MetricResult(
         score=1.0 if passed else 0.0,
         details={
-            "is_successful": passed,
-            "reason": reason,
-            "measured": _for_details(measured),
-            "expected": _for_details(expected),
+            ResultKey.IS_SUCCESSFUL: passed,
+            ResultKey.REASON: reason,
+            ResultKey.MEASURED: _for_details(measured),
+            ResultKey.EXPECTED: _for_details(expected),
         },
     )
 

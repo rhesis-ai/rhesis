@@ -89,6 +89,7 @@ def _turn(
 def _in_memory(trace: Trace) -> Trace:
     # Its spans are all there is: reading it must never fetch it from the API by its trace_id.
     trace._detail_loaded = True
+    trace._built_in_memory = True
     return trace
 
 
