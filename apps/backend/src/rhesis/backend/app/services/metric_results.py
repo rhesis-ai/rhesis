@@ -30,10 +30,12 @@ from rhesis.backend.app.constants import (
     ResultVerdict,
 )
 from rhesis.backend.app.crud.metric_result import (
+    MetricMatch,
     SubjectKey,
     fill_test_result_trace,
     metric_ids_by_name,
     metric_names_by_id,
+    replace_metric_rows,
     replace_results,
     results_for_test_results,
     results_for_trace,
@@ -499,12 +501,12 @@ def store_trace_rows(
     subject_span_id: Optional[str],
     metrics: Mapping[str, Any],
     configs: Iterable[Any],
-    replace_all: bool = True,
+    replaced: Optional[MetricMatch] = None,
 ) -> int:
     """Rows for one production evaluation. ``anchor`` is the root span row the results hang
     off: the turn's root, or for conversation-phase results (``subject_span_id`` None) the
-    first root of the trace. Without ``replace_all`` (a re-score of some metrics) only the
-    rows of ``metrics`` are replaced."""
+    first root of the trace. ``replaced`` (a re-score of some metrics) replaces only those
+    metrics' rows; otherwise every row of the subject is replaced."""
     subject = Subject(
         key=SubjectKey.for_trace(anchor.project_id, anchor.trace_id, subject_span_id),
         organization_id=anchor.organization_id,
@@ -514,10 +516,29 @@ def store_trace_rows(
         span_row_id=anchor.id,
         environment=anchor.environment,
     )
+    if replaced is not None:
+        return _store_rows_of(db, subject, metrics, metric_ids_of(configs), replaced)
     # A phase's evaluation overwrites the span's JSONB for it, so it replaces all its rows.
-    return store_metric_results(
-        db, subject, metrics, metric_ids_of(configs), replace_all=replace_all
-    )
+    return store_metric_results(db, subject, metrics, metric_ids_of(configs), replace_all=True)
+
+
+def _store_rows_of(
+    db: Session,
+    subject: Subject,
+    metrics: Mapping[str, Any],
+    metric_ids: Mapping[str, Any],
+    replaced: MetricMatch,
+) -> int:
+    """Replace only the ``replaced`` metrics' rows of ``subject``; a failed write is logged
+    and counted, as for ``store_metric_results``."""
+    try:
+        with db.begin_nested():
+            span_rows = _resolve_span_rows(db, subject, metrics)
+            rows = build_rows(subject, metrics, dict(metric_ids), span_rows, trust_stamped=True)
+            return replace_metric_rows(db, subject.key, replaced, rows)
+    except Exception:
+        _record_failure(subject, metrics)
+        return 0
 
 
 def _nodes(roots: Iterable[Any]) -> Iterator[Any]:

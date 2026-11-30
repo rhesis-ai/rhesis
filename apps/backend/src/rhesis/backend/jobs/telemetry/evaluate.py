@@ -34,6 +34,7 @@ from rhesis.backend.app.services.telemetry.evaluation_results import (
     mark_skipped_at_token_limit,
     record_conversation_results,
     record_turn_results,
+    rescore_match,
 )
 from rhesis.backend.app.services.telemetry.evaluation_trace import load_evaluation_trace
 from rhesis.backend.app.services.telemetry.trace_metrics_config import (
@@ -237,8 +238,8 @@ def evaluate_turn_trace_metrics(
                 invalid_metrics = {**invalid_metrics, **untextual}
         turn_metrics = _judge(evaluator, metric_configs, invalid_metrics, trace)
 
-        merge = metric_ids is not None
-        if not record_turn_results(db, root_span, turn_metrics, metric_configs, merge=merge):
+        rescored = None if metric_ids is None else rescore_match(db, metric_ids)
+        if not record_turn_results(db, root_span, turn_metrics, metric_configs, rescored=rescored):
             return {"status": "no_root_span", "trace_id": trace_id}
 
         logger.info(
@@ -252,6 +253,7 @@ def evaluate_turn_trace_metrics(
         return {
             "status": "success",
             "trace_id": trace_id,
+            "span_id": root_span.span_id,
             "metrics_count": len(turn_metrics.get("metrics", {})),
         }
 
@@ -334,9 +336,9 @@ def evaluate_conversation_trace_metrics(
         conversation_metrics = _judge(evaluator, metric_configs, invalid_metrics, trace)
 
         # The first root is the conversation's one home for its results and verdict.
-        merge = metric_ids is not None
+        rescored = None if metric_ids is None else rescore_match(db, metric_ids)
         if not record_conversation_results(
-            db, root_spans[0], conversation_metrics, metric_configs, merge=merge
+            db, root_spans[0], conversation_metrics, metric_configs, rescored=rescored
         ):
             return {"status": "no_spans", "trace_id": trace_id}
 
@@ -349,6 +351,7 @@ def evaluate_conversation_trace_metrics(
         return {
             "status": "success",
             "trace_id": trace_id,
+            "span_id": root_spans[0].span_id,
             "metrics_count": len(conversation_metrics.get("metrics", {})),
         }
 

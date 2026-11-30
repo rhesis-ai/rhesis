@@ -740,7 +740,7 @@ class TestForcedEvaluation:
         # Fresh, not from the project's cache, so a target changed a moment ago counts.
         cached.assert_not_called()
         assert fetched.call_args.args[2] == ["m1-id"]
-        assert record.call_args.kwargs["merge"] is True
+        assert record.call_args.kwargs["rescored"].ids == frozenset({"m1-id"})
         # The re-score judges the conversation itself.
         schedule.assert_not_called()
 

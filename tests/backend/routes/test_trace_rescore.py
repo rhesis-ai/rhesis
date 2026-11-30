@@ -162,11 +162,10 @@ class TestStart:
 
         assert response.status_code == status.HTTP_200_OK, response.text
         assert response.json()["task_id"] == launch.call_args.kwargs["celery_task_id"]
-        task, trace_ids, metric_ids, names = launch.call_args.args
+        task, trace_ids, metric_ids = launch.call_args.args
         assert task.name.endswith(JobType.TRACE_RESCORE.value)
         assert trace_ids == [trace_id]
         assert metric_ids == [str(m.id) for m in project_metrics]
-        assert names == ["Relevance", "Tone"]
 
     def test_a_running_rescore_gives_409(
         self,

@@ -25,6 +25,7 @@ from rhesis.backend.app.schemas.telemetry import (
     TraceRescoreRequest,
     TraceRescoreResponse,
 )
+from rhesis.backend.app.services.job_capacity import enforce_job_capacity
 from rhesis.backend.app.services.job_deadlines import QUEUED_JOB_WINDOW, running_job_window
 from rhesis.backend.app.services.telemetry.trace_metrics_config import trace_metrics_config
 
@@ -138,6 +139,8 @@ def start_rescore(db: Session, user: Any, plan: RescorePlan) -> Tuple[Any, str]:
     if not plan.trace_ids:
         raise InvalidRescore("No stored traces match.")
     organization_id = str(user.organization_id)
+    # Here rather than on the route, so a dry run doesn't count against the cap.
+    enforce_job_capacity(db, organization_id, str(user.id))
     # Held until launch_job commits the job row, so a second request sees it.
     advisory_xact_lock(db, f"{JobType.TRACE_RESCORE.value}:{plan.project_id}")
     if _running(db, organization_id, plan.project_id):
@@ -149,7 +152,6 @@ def start_rescore(db: Session, user: Any, plan: RescorePlan) -> Tuple[Any, str]:
         rescore_traces,
         plan.trace_ids,
         [str(m.id) for m in plan.metrics],
-        [m.name for m in plan.metrics],
         current_user=user,
         db=db,
         celery_task_id=task_id,
