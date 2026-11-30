@@ -132,6 +132,8 @@ def _create_annotation(client, entity_type, entity_id, status_id, **kwargs):
     target = kwargs.get("target")
     if target:
         body["target"] = target
+    if "resolved" in kwargs:
+        body["resolved"] = kwargs["resolved"]
     resp = client.post("/annotations/", json=body)
     assert resp.status_code == status.HTTP_200_OK, resp.text
     return resp.json()
@@ -178,6 +180,48 @@ class TestAnnotationCRUD:
             detail = authenticated_client.get(f"/annotations/{created['id']}")
             assert detail.status_code == status.HTTP_200_OK
             assert detail.json()["id"] == created["id"]
+
+    def test_create_already_resolved(
+        self,
+        authenticated_client: TestClient,
+        test_db,
+        test_organization,
+        test_type_lookup,
+        db_user,
+        authenticated_user,
+        db_project,
+    ):
+        """A confirmation of the automated verdict leaves nothing open to act on."""
+        pass_status, _ = _ensure_pass_fail_statuses(
+            test_db, test_organization, test_type_lookup, db_user
+        )
+        with _project_scope(test_db, test_organization.id, authenticated_user.id, db_project.id):
+            result = TestResult(
+                organization_id=test_organization.id,
+                user_id=authenticated_user.id,
+                project_id=db_project.id,
+            )
+            test_db.add(result)
+            test_db.commit()
+            test_db.refresh(result)
+
+            confirmed = _create_annotation(
+                authenticated_client,
+                "TestResult",
+                result.id,
+                pass_status.id,
+                comments="Confirmed automated pass result.",
+                resolved=True,
+            )
+            assert confirmed["resolved"] is True
+            assert confirmed["resolved_at"] is not None
+            assert confirmed["resolved_by_id"] == str(authenticated_user.id)
+
+            plain = _create_annotation(
+                authenticated_client, "TestResult", result.id, pass_status.id
+            )
+            assert plain["resolved"] is False
+            assert plain["resolved_at"] is None
 
     def test_update_annotation(
         self,

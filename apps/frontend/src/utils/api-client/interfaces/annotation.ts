@@ -156,6 +156,8 @@ export interface AnnotationCreate {
   target?: AnnotationTargetInput;
   attributes?: Record<string, unknown> | null;
   requirement_id?: string | null;
+  /** Create it already resolved, e.g. a confirmation of the automated verdict. */
+  resolved?: boolean;
 }
 
 export interface AnnotationUpdate {

@@ -90,6 +90,8 @@ export interface EntityGridProps<
   pills?: {
     tabs: ToolbarPillTab[];
     allValue?: string;
+    /** The pill selected on load; defaults to `allValue`. The page's server prefetch must use the same filter. */
+    initialValue?: string;
     /** The filter drawer offers the same filter, so the pills hide on narrow screens. */
     inDrawer?: boolean;
   };

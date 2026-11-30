@@ -271,17 +271,34 @@ export default function ConversationResult({
                     See full evaluation
                   </Link>
                 )
-              : checks.length > 0 && (
-                  <Link
-                    component="button"
-                    type="button"
-                    variant="body2"
-                    underline="hover"
-                    onClick={() => setExpanded(true)}
-                    sx={{ fontWeight: 500 }}
-                  >
-                    Show checks
-                  </Link>
+              : (checks.length > 0 || onUndo) && (
+                  // Collapsed after a confirmed pass: Undo stays reachable here,
+                  // not only behind "Show checks".
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+                    {checks.length > 0 && (
+                      <Link
+                        component="button"
+                        type="button"
+                        variant="body2"
+                        underline="hover"
+                        onClick={() => setExpanded(true)}
+                        sx={{ fontWeight: 500 }}
+                      >
+                        Show checks
+                      </Link>
+                    )}
+                    {reviewed && onUndo && (
+                      <Button
+                        variant="text"
+                        color="inherit"
+                        size="small"
+                        onClick={onUndo}
+                        disabled={isUndoing}
+                      >
+                        Undo
+                      </Button>
+                    )}
+                  </Box>
                 )}
           </Box>
 
