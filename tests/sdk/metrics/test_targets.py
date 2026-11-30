@@ -14,6 +14,7 @@ from rhesis.sdk.metrics.conversational.base import ConversationalMetricBase
 from rhesis.sdk.metrics.targets import (
     MAX_JUDGED_SPANS,
     TARGETS,
+    ResultKey,
     Target,
     TargetKind,
     check_target,
@@ -227,6 +228,51 @@ def test_a_name_and_an_agent_narrow_the_spans():
     assert result.details["spans"][0]["name"] == "issue_refund"
 
 
+def test_each_unit_row_says_where_the_span_is():
+    trace = agent_trace()
+    trace.trace_id = "a" * 32
+
+    result = Longer(threshold=1).evaluate(trace=trace, target="tool_call")
+
+    rows = result.details[ResultKey.SPANS]
+    assert [row[ResultKey.AGENT] for row in rows] == ["support", "support", "billing"]
+    assert {row[ResultKey.KIND] for row in rows} == {"tool.invoke"}
+    assert {row[ResultKey.TRACE_ID] for row in rows} == {"a" * 32}
+    assert all(ResultKey.TURN not in row for row in rows)
+    assert result.details[ResultKey.LABEL] == "tool calls"
+
+
+def test_a_span_outside_any_agent_has_no_agent():
+    root = span("function", "root", children=[span("tool.invoke", "search", "q", "a")])
+    trace = Trace(root_spans=[root])
+    trace._detail_loaded = True
+
+    [row] = Longer(threshold=0).evaluate(trace=trace, target="tool_call").details["spans"]
+
+    assert ResultKey.AGENT not in row
+
+
+def test_the_label_names_the_narrowed_units():
+    result = Longer(threshold=1).evaluate(
+        trace=agent_trace(), target={"on": "tool_call", "name": "issue_refund"}
+    )
+
+    assert result.details[ResultKey.LABEL] == "tool calls named `issue_refund`"
+
+
+def test_a_unit_row_keeps_what_a_rule_measured():
+    class Measures(Longer):
+        @evaluation_arguments
+        def evaluate(self, input=None, output=None, expectations=None):
+            passed = len(output) <= 3
+            details = {"is_successful": passed, "reason": "r", "measured": len(output)}
+            return MetricResult(score=float(passed), details={**details, "expected": 3})
+
+    rows = Measures().evaluate(trace=agent_trace(), target="tool_call").details["spans"]
+
+    assert [(row["measured"], row["expected"]) for row in rows] == [(5, 3), (2, 3), (2, 3)]
+
+
 def test_each_span_is_judged_as_its_own_trace():
     metric = ReadsTrace()
 
@@ -352,6 +398,12 @@ def test_other_aggregations(aggregate, extra, passed, score):
     assert result.score == pytest.approx(score)
 
 
+def test_a_target_matching_nothing_still_names_its_units():
+    result = Longer().evaluate(trace=agent_trace(), target="retrieval")
+
+    assert result.details[ResultKey.LABEL] == "retrievals"
+
+
 def test_a_target_matching_nothing_is_not_applicable():
     result = Longer().evaluate(input="Hi", output="Hello", target="retrieval")
 
@@ -463,6 +515,8 @@ def test_each_turn_of_a_conversation_is_judged():
         ("And order 43?", "Also refunded."),
     ]
     assert result.details["passed"] == 1
+    assert [row[ResultKey.TURN] for row in result.details[ResultKey.SPANS]] == [0, 1]
+    assert result.details[ResultKey.LABEL] == "turns"
 
 
 def test_a_turn_reads_as_a_turn_and_not_a_conversation():

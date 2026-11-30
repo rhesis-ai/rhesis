@@ -70,7 +70,7 @@ class ExpectationName(StrEnum):
 
 
 class ResultKey(StrEnum):
-    """Keys of a target result's details, and of each judged span's row in them."""
+    """Keys of a target result's details, and of each judged unit's row in them."""
 
     IS_SUCCESSFUL = "is_successful"
     NOT_APPLICABLE = "not_applicable"
@@ -83,6 +83,15 @@ class ResultKey(StrEnum):
     SPAN_ID = "span_id"
     NAME = "name"
     SCORE = "score"
+    LABEL = "label"
+    """The plural noun of the units ("retrievals"), for "3 of 4 retrievals passed"."""
+    TRACE_ID = "trace_id"
+    KIND = "kind"
+    AGENT = "agent"
+    """The innermost agent the unit runs inside."""
+    TURN = "turn"
+    MEASURED = "measured"
+    EXPECTED = "expected"
 
 
 #: Keys of a span event as stored on a span.
@@ -740,6 +749,8 @@ class Unit:
     """For a turn: its place in the conversation, 0 for the first."""
     turns: Optional[int] = None
     """For a turn: how many turns the conversation has."""
+    agent: Optional[str] = None
+    """The innermost agent the unit's span runs inside, if any."""
 
 
 def _text(value: Any) -> str:
@@ -892,16 +903,16 @@ def _spans(trace: Trace, target: Target) -> List[Unit]:
     # Presets match as the span targets they stand for, so the two can't drift apart.
     target = target.expand()
     found = [
-        (span, root)
+        (span, root, agents)
         for root in trace.root_spans
         for span, agents in _walk([root])
         if (target.within is None or target.within in agents) and _meets(span, target.where)
     ]
     # A call the endpoint both recorded and reported counts once: where a kind was recorded,
     # its reported spans are left out.
-    recorded = {span.kind for span, _ in found if not _reported(span)}
+    recorded = {span.kind for span, _, _ in found if not _reported(span)}
     units = []
-    for span, root in found:
+    for span, root, agents in found:
         if _reported(span) and span.kind in recorded:
             continue
         input, output = span.input, span.output
@@ -910,7 +921,8 @@ def _spans(trace: Trace, target: Target) -> List[Unit]:
             if input in (None, "") and _reported(span):
                 # A response reports the documents, not the query: it is the turn's input.
                 input = _turn_input(root)
-        units.append(_unit(span, root, input, output, target, trace, name=_name(span)))
+        agent = agents[-1] if agents else None
+        units.append(_unit(span, root, input, output, target, trace, name=_name(span), agent=agent))
     return units
 
 
@@ -944,6 +956,11 @@ def _hint(target: Target) -> str:
     return presets[0].hint if len(presets) == 1 else SPAN_TARGET.hint
 
 
+def _label(target: Target) -> str:
+    """The plural noun of the units a target judges: "retrievals", "tool calls named `x`"."""
+    return _described(target, 2)
+
+
 def not_applicable(target: Target) -> MetricResult:
     """The result for a target that matched nothing in the trace."""
     reason = f"No {_described(target, 2)} were recorded. {_hint(target)}"
@@ -955,6 +972,7 @@ def not_applicable(target: Target) -> MetricResult:
             ResultKey.REASON: reason,
             ResultKey.TARGET: target.on.value,
             ResultKey.MATCHED: 0,
+            ResultKey.LABEL: _label(target),
         },
     )
 
@@ -980,6 +998,32 @@ def _is_not_applicable(result: MetricResult) -> bool:
     return bool(result.details.get(ResultKey.NOT_APPLICABLE))
 
 
+#: Facts about a unit written on its row when known, so storage never looks the span up.
+_UNIT_FACTS = (ResultKey.AGENT, ResultKey.TURN)
+#: What a rule read and compared it with, copied from the unit's result when present.
+_RULE_FACTS = (ResultKey.MEASURED, ResultKey.EXPECTED)
+
+
+def _unit_row(unit: Unit, result: MetricResult, verdict: Optional[bool]) -> Dict[str, Any]:
+    """One judged unit's row in the combined result."""
+    skipped = _is_not_applicable(result)
+    row: Dict[str, Any] = {
+        ResultKey.SPAN_ID: unit.span.span_id,
+        ResultKey.TRACE_ID: unit.trace.trace_id,
+        ResultKey.NAME: unit.name,
+        ResultKey.KIND: unit.span.kind,
+        ResultKey.SCORE: result.score,
+        ResultKey.IS_SUCCESSFUL: None if skipped else verdict,
+        ResultKey.REASON: result.details.get(ResultKey.REASON),
+    }
+    facts = {ResultKey.AGENT: unit.agent, ResultKey.TURN: unit.turn}
+    row.update({key: facts[key] for key in _UNIT_FACTS if facts[key] is not None})
+    row.update({key: result.details[key] for key in _RULE_FACTS if key in result.details})
+    if skipped:
+        row[ResultKey.NOT_APPLICABLE] = True
+    return row
+
+
 def combine(
     target: Target,
     units: Sequence[Unit],
@@ -989,14 +1033,7 @@ def combine(
 ) -> MetricResult:
     """One result from the results of each judged unit."""
     rows = [
-        {
-            ResultKey.SPAN_ID: unit.span.span_id,
-            ResultKey.NAME: unit.name,
-            ResultKey.SCORE: result.score,
-            ResultKey.IS_SUCCESSFUL: None if _is_not_applicable(result) else verdict,
-            ResultKey.REASON: result.details.get(ResultKey.REASON),
-            **({ResultKey.NOT_APPLICABLE: True} if _is_not_applicable(result) else {}),
-        }
+        _unit_row(unit, result, verdict)
         for unit, result, verdict in zip(units, results, verdicts, strict=True)
     ]
     if rows and all(row.get(ResultKey.NOT_APPLICABLE) for row in rows):
@@ -1009,6 +1046,7 @@ def combine(
                 ResultKey.REASON: rows[0][ResultKey.REASON],
                 ResultKey.TARGET: target.on.value,
                 ResultKey.MATCHED: matched,
+                ResultKey.LABEL: _label(target),
                 ResultKey.SPANS: rows,
             },
         )
@@ -1032,6 +1070,7 @@ def combine(
         ResultKey.TARGET: target.on.value,
         ResultKey.MATCHED: matched,
         ResultKey.PASSED: passed,
+        ResultKey.LABEL: _label(target),
         ResultKey.SPANS: rows,
     }
     if is_successful is None:
