@@ -25,11 +25,13 @@ jest.mock('@/utils/api-client/client-factory', () => ({
   ApiClientFactory: jest.fn().mockImplementation(() => ({
     getEndpointsClient: () => ({ getEndpointReport: mockGetReport }),
     getMetricsClient: () => ({
-      getMetricTargets: () =>
-        Promise.resolve([
-          { on: 'tool_call', label: 'Each tool call' },
-          { on: 'retrieval', label: 'Each retrieval' },
-        ]),
+      getMetricTargetOptions: () =>
+        Promise.resolve({
+          targets: [
+            { on: 'tool_call', label: 'Each tool call' },
+            { on: 'retrieval', label: 'Each retrieval' },
+          ],
+        }),
     }),
   })),
 }));
