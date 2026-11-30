@@ -582,6 +582,29 @@ def test_generate_with_a_report_lists_availability_and_names():
     assert result["target"] == {"on": "tool_call", "name": "issue_refund"}
 
 
+def test_a_report_without_targets_adds_no_section():
+    """A core install's report lists no targets, so there is nothing to choose from."""
+    mock_model = Mock(spec=BaseLLM)
+    mock_model.generate.return_value = dict(_NUMERIC_RESPONSE)
+
+    MetricSynthesizer(model=mock_model).generate("anything", report=_report())
+
+    assert "What the endpoint reports" not in mock_model.generate.call_args.args[0]
+
+
+def test_a_whole_trace_target_in_no_trace_gives_no_count():
+    mock_model = Mock(spec=BaseLLM)
+    mock_model.generate.return_value = dict(_NUMERIC_RESPONSE)
+    report = _report(turn="seen")
+    report["targets"][0]["traces"] = 0
+
+    MetricSynthesizer(model=mock_model).generate("anything", report=report)
+
+    prompt = mock_model.generate.call_args.args[0]
+    assert "**turn**: seen\n" in prompt
+    assert "in 0 trace(s)" not in prompt
+
+
 def test_generated_target_takes_a_preset_and_a_name():
     target = GeneratedMetric.model_fields["target"].annotation
     assert "GeneratedTarget" in str(target)

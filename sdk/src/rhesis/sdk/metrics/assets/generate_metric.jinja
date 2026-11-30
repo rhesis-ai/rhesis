@@ -143,21 +143,21 @@ targets:
   Never add a name to turn, conversation or run.
 - **run**: Use only when the metric judges everything the endpoint did at
   once.
-{% if report %}
+{% if report and report.targets %}
 
 ### What the endpoint reports
 
 The metric is for one endpoint. In its newest {{ report.traces }} trace(s):
 {% for entry in report.targets %}
 - **{{ entry.on }}**: {{ entry.availability }}
-{%- if entry.availability == "seen" %}, in {{ entry.traces }} trace(s){% endif %}
+{%- if entry.availability == "seen" and entry.traces %}, in {{ entry.traces }} trace(s){% endif %}
 {%- for kind in report.kinds if kind.target == entry.on and kind.names %}; names seen: {% for item in kind.names %}{{ item.name }} ({{ item.count }}){% if not loop.last %}, {% endif %}{% endfor %}{% endfor %}
 {%- endfor %}
 
 Choose a target the endpoint reports ("seen"). Never choose one marked
 "not_possible": the endpoint's settings rule it out. Choose a "not_seen" one
-only when the description can't be judged any other way. A name must be one
-of the names seen.
+only when the description can't be judged any other way. Prefer a name from
+those seen; the list shows only the most frequent ones.
 {% endif %}
 
 ### Turn Evaluation Criteria

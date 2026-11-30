@@ -178,8 +178,11 @@ TARGETS: Dict[TargetKind, TargetPreset] = {
         "Every call to a model: its prompt as input, its completion as output.",
         span_kind=AIAttributes.OPERATION_LLM_INVOKE,
         noun=("model call", "model calls"),
-        hint="If the endpoint calls a model, map usage in its response or send traces.",
-        mapping_field=MappedField.USAGE,
+        # A mapped usage span holds token counts only: enough for token rules, nothing to judge.
+        hint=(
+            "Send traces from the endpoint. Mapping usage in its response adds token counts "
+            "for rules, but no model call to judge."
+        ),
     ),
     TargetKind.AGENT: TargetPreset(
         "Each agent",

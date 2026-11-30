@@ -109,5 +109,6 @@ def test_presets_name_the_field_that_reports_them():
     fields = {kind: preset.mapping_field for kind, preset in TARGETS.items()}
     assert fields[TargetKind.TOOL_CALL] == "tool_calls"
     assert fields[TargetKind.RETRIEVAL] == "context"
-    assert fields[TargetKind.MODEL_CALL] == "usage"
+    # A mapped usage span holds token counts, not a model call to judge.
+    assert fields[TargetKind.MODEL_CALL] is None
     assert fields[TargetKind.AGENT] is None

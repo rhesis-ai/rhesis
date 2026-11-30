@@ -168,7 +168,7 @@ class TestTargetAvailability:
 
     @pytest.mark.parametrize(
         ("on", "field"),
-        [("tool_call", "tool_calls"), ("retrieval", "context"), ("model_call", "usage")],
+        [("tool_call", "tool_calls"), ("retrieval", "context")],
     )
     def test_mapped_kinds_need_their_field_or_traced_spans(self, on, field):
         ruled_out = _availability(_caps(**_BARE), on)
@@ -183,7 +183,7 @@ class TestTargetAvailability:
         tracing_off = _availability(_caps(tracing=False), on)
         assert tracing_off.hint == f"Map {field} in the response mapping, or turn on tracing."
 
-    @pytest.mark.parametrize("on", ["agent", "guardrail"])
+    @pytest.mark.parametrize("on", ["model_call", "agent", "guardrail"])
     def test_traced_only_kinds_need_traced_spans(self, on):
         mapped = ("tool_calls", "context", "usage")
         ruled_out = _availability(_caps(*mapped, **_BARE), on)
