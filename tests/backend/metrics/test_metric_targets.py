@@ -18,7 +18,7 @@ from rhesis.backend.app.services.test_run import _export_status
 from rhesis.backend.metrics.evaluator import MetricEvaluator
 from rhesis.backend.metrics.inputs import EvaluationInputs, ResponseTrace
 from rhesis.backend.metrics.metric_config import evaluate_metric, metric_model_to_config
-from rhesis.backend.metrics.strategies.connector import ConnectorStrategy
+from rhesis.backend.metrics.strategies.connector import ConnectorStrategy, _targeted_result
 from rhesis.sdk.entities.trace import Trace
 from rhesis.sdk.metrics import Expectations, MetricConfig
 from rhesis.sdk.metrics.arguments import evaluation_arguments
@@ -267,6 +267,16 @@ class TestConnectorTargets:
         result = results["short_output"]
         assert result["is_successful"] is False
         assert result["spans"][1]["name"] == "issue_refund"
+        assert result["label"] == "tool calls"
+
+    def test_an_inconclusive_result_says_so_when_stored(self):
+        result = MetricResult(
+            score=None, details={"is_successful": None, "inconclusive": True, "label": "turns"}
+        )
+
+        stored = _targeted_result(result, "short_output", "short_output", "", 3)
+
+        assert stored["inconclusive"] is True and stored["label"] == "turns"
 
     def test_the_sync_path_does_the_same(self):
         sender = _Sender()

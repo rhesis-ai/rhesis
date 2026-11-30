@@ -21,6 +21,7 @@ from rhesis.backend.metrics.strategies.base import OnMetricComplete
 from rhesis.sdk.metrics import MetricConfig, MetricResult
 from rhesis.sdk.metrics.targets import (
     PER_UNIT,
+    ResultKey,
     Target,
     Unit,
     a_judge_units,
@@ -200,7 +201,15 @@ def _connector_inputs(config: MetricConfig, inputs: EvaluationInputs) -> Dict[st
 
 
 #: What a result judged per span carries beside its score, verdict and reason.
-_TARGET_DETAIL_KEYS = ("target", "matched", "passed", "spans", "not_applicable")
+_TARGET_DETAIL_KEYS = (
+    ResultKey.TARGET,
+    ResultKey.MATCHED,
+    ResultKey.PASSED,
+    ResultKey.LABEL,
+    ResultKey.SPANS,
+    ResultKey.NOT_APPLICABLE,
+    ResultKey.INCONCLUSIVE,
+)
 
 
 def _per_unit_target(config: MetricConfig) -> Optional[Target]:

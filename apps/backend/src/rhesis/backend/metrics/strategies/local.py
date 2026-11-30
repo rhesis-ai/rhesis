@@ -33,6 +33,7 @@ from rhesis.backend.metrics.score_evaluator import ScoreEvaluator
 from rhesis.backend.metrics.strategies.base import OnMetricComplete
 from rhesis.sdk.metrics import BaseMetric, MetricConfig, MetricResult
 from rhesis.sdk.metrics.base import UnsupportedModelType
+from rhesis.sdk.metrics.targets import ResultKey
 
 logger = logging.getLogger(__name__)
 
@@ -75,14 +76,17 @@ _EXTRA_DETAIL_KEYS = (
     "recall",
     "expected_tool_calls",
     "actual_tool_calls",
-    "target",
-    "matched",
-    "passed",
-    "spans",
-    "not_applicable",
+    ResultKey.TARGET,
+    ResultKey.MATCHED,
+    ResultKey.PASSED,
+    ResultKey.SPANS,
+    ResultKey.NOT_APPLICABLE,
+    ResultKey.INCONCLUSIVE,
+    # The plural noun of the units judged, for "3 of 4 retrievals passed".
+    ResultKey.LABEL,
     # What a rule read and what it compared it with.
-    "measured",
-    "expected",
+    ResultKey.MEASURED,
+    ResultKey.EXPECTED,
 )
 
 
