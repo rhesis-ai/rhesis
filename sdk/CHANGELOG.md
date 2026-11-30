@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `metric_scope`. `save_plan` refuses a Single-Turn test set whose requirement is linked only to
   metrics judging the conversation, and a `create_metric` call whose target differs from the
   planned one.
+- **BREAKING:** The Architect no longer reads `metric_scope` from a saved plan. Plans stored on the platform are moved to `target` by a migration; a plan kept elsewhere needs a `target` on each metric, or its metrics judge each turn.
 - `MetricSynthesizer` proposes a `target` (`"turn"` or `"conversation"`) instead of a scope.
 - Agents mark their system prompt for the provider's prompt cache when the model supports it (Anthropic, and Gemini on AI Studio or Vertex AI), so its tokens are read from the cache on every step after the first. Models report support through the new `BaseLLM.caches_marked_prompts`. For the Architect on `gemini-3.1-flash-lite` this cut uncached input tokens per call by about a third.
 
