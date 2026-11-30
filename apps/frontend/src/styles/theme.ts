@@ -547,6 +547,9 @@ const getDesignTokens = (mode: PaletteMode, brand: BrandColors = {}) => {
         styleOverrides: {
           root: {
             backgroundColor: mode === 'light' ? '#FFFFFF' : '#161B22',
+            // MUI lightens raised paper in dark mode with a white gradient, which
+            // turned drawers grey against our own dark surfaces.
+            backgroundImage: 'none',
           },
           elevation1: {
             boxShadow: ELEVATION.xs,
