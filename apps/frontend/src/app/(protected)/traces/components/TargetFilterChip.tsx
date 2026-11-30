@@ -27,16 +27,10 @@ import TargetSummaryText from '@/app/(protected)/metrics/components/TargetSummar
 interface TargetFilterChipProps {
   /** The metric whose target link opened the page, if any. */
   metricId?: string | null;
-  /** The target the list is filtered to, as JSON; unset for old links. */
+  /** The target the list is filtered to, as JSON. */
   target?: string;
   /** Called when the chip is removed; the page drops the target filter. */
   onRemove: () => void;
-  /**
-   * An old link names the metric but not its target (it filtered by tool and
-   * span type instead): called with the metric's target, so the list filters
-   * exactly what the chip names.
-   */
-  onTargetLoaded?: (target: string) => void;
   /**
    * Set in the traces view, where the target doesn't filter (the traces list
    * takes no target): the chip says so and offers the spans view.
@@ -65,7 +59,6 @@ export default function TargetFilterChip({
   metricId,
   target: targetJson,
   onRemove,
-  onTargetLoaded,
   onShowSpans,
 }: TargetFilterChipProps) {
   const noteId = React.useId();
@@ -79,22 +72,14 @@ export default function TargetFilterChip({
     retry: false,
   });
 
-  const urlTarget = parsedTarget(targetJson);
+  const target = parsedTarget(targetJson);
   const metricTarget = metric ? getMetricTarget(metric) : null;
-  const target = urlTarget ?? metricTarget;
-
-  React.useEffect(() => {
-    if (!targetJson && metricTarget) {
-      onTargetLoaded?.(JSON.stringify(metricTarget));
-    }
-  }, [targetJson, metricTarget, onTargetLoaded]);
 
   if (!target) return null;
 
   // The metric's words only describe the filter while its target is the one applied.
   const sameTarget =
-    !urlTarget ||
-    (!!metricTarget && targetKey(metricTarget) === targetKey(urlTarget));
+    !!metricTarget && targetKey(metricTarget) === targetKey(target);
   const summary = sameTarget ? metric?.target_summary_short : null;
   if (!summary && !choices) return null;
 

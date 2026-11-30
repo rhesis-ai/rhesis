@@ -67,7 +67,6 @@ export default function MetricTargetSection({
   const notifications = useNotifications();
   const { data: options, isPending } = useMetricTargetOptions();
   const allTargets = options?.targets ?? NO_TARGETS;
-  const specialFields = options?.special_fields;
   const operators = options?.operators;
   const choices = React.useMemo(
     () =>
@@ -80,14 +79,9 @@ export default function MetricTargetSection({
   const storedKey = targetKey(stored);
   // Keyed on what the target means, so the draft's row ids stay put between renders.
   const initialDraft = React.useMemo(
-    () =>
-      draftFromTarget(
-        stored,
-        choices[0]?.on ?? METRIC_TARGET.TURN,
-        specialFields
-      ),
+    () => draftFromTarget(stored, choices[0]?.on ?? METRIC_TARGET.TURN),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- storedKey stands for stored
-    [storedKey, choices, specialFields]
+    [storedKey, choices]
   );
   const [warnings, setWarnings] = React.useState<string[]>([]);
   const [showErrors, setShowErrors] = React.useState(false);

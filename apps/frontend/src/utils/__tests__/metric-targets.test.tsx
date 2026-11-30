@@ -136,19 +136,12 @@ describe('targetConditions', () => {
     ).toEqual([]);
   });
 
-  it('reads the old dict form as == and in', () => {
+  it('reads no conditions from attribute values by key', () => {
     expect(
-      targetConditions({ where: { channel: 'web', tier: ['gold', 'silver'] } })
-    ).toEqual([
-      { field: 'channel', op: '==', value: 'web' },
-      { field: 'tier', op: 'in', value: ['gold', 'silver'] },
-    ]);
-  });
-
-  it('reads an old key named like a special field as the attribute', () => {
-    expect(
-      targetConditions({ where: { status: 'ok' } }, [{ field: 'status' }])
-    ).toEqual([{ field: 'attributes.status', op: '==', value: 'ok' }]);
+      targetConditions({
+        where: { channel: 'web' } as unknown as MetricTarget['where'],
+      })
+    ).toEqual([]);
   });
 
   it('is empty without conditions', () => {
@@ -212,7 +205,7 @@ describe('isTargetShape', () => {
   it.each([
     [{ on: 'turn' }, true],
     [{ on: 'span', where: [{ field: 'kind', op: '==', value: 'x' }] }, true],
-    [{ on: 'turn', where: { channel: 'web', tier: ['a', 'b'] } }, true],
+    [{ on: 'turn', where: { channel: 'web', tier: ['a', 'b'] } }, false],
     [{ on: 'span', where: [null] }, false],
     [{ on: 'span', where: [{ op: '==', value: 'x' }] }, false],
     [{ on: 'span', where: 'kind' }, false],

@@ -209,27 +209,6 @@ describe('TracesClient opened from a metric target', () => {
     );
   });
 
-  it('keeps an old link’s tool and span type filters when its chip is removed', () => {
-    render(
-      <TracesClient
-        initialView="spans"
-        initialFromMetric="metric-1"
-        initialFilters={{
-          timeRange: 'all',
-          spanTypes: ['tool.invoke'],
-          tools: ['issue_refund'],
-        }}
-      />
-    );
-
-    fireEvent.click(screen.getByRole('button', { name: 'remove target' }));
-
-    expect(mockReplace).toHaveBeenLastCalledWith(
-      '/traces?view=spans&span_type=tool.invoke&tool=issue_refund',
-      { scroll: false }
-    );
-  });
-
   it('shows the chip for a target without a metric', () => {
     render(
       <TracesClient

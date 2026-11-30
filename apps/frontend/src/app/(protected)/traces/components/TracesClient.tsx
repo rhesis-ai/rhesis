@@ -155,10 +155,6 @@ export default function TracesClient({
     setFromMetricId(null);
   }, []);
   const showSpans = useCallback(() => setView('spans'), []);
-  // An old link (tool and span type filters, no target) gets the metric's target.
-  const applyLoadedTarget = useCallback((target: string) => {
-    setDrawerFilters(prev => (prev.target ? prev : { ...prev, target }));
-  }, []);
 
   const tracesDescriptor = useMemo(
     () => tracesList(scopedProjectId),
@@ -393,12 +389,11 @@ export default function TracesClient({
         costScope={costScope}
       />
 
-      {(fromMetricId || drawerFilters.target) && !skeleton && (
+      {drawerFilters.target && !skeleton && (
         <TargetFilterChip
           metricId={fromMetricId}
           target={drawerFilters.target}
           onRemove={removeTargetFilter}
-          onTargetLoaded={view === 'spans' ? applyLoadedTarget : undefined}
           // The traces list takes no target: say so there, rather than filter silently.
           onShowSpans={view === 'traces' ? showSpans : undefined}
         />

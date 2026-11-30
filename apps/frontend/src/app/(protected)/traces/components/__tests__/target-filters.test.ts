@@ -69,8 +69,8 @@ describe('tracesHrefForTarget', () => {
   });
 });
 
-describe('old links', () => {
-  it('still read the TBE 4 tool and span type filters', () => {
+describe('tool and span type links', () => {
+  it('read the tool and span type filters', () => {
     const { view, filters, fromMetric } = opened(
       '/traces?view=spans&span_type=tool.invoke&tool=issue_refund&from_metric=metric-1'
     );
@@ -87,7 +87,7 @@ describe('old links', () => {
     '{"on":"span","where":[null]}',
     '{"on":"span","where":"kind"}',
     '{"on":"span","where":[{"op":"==","value":"x"}]}',
-    '{"on":"span","where":{"channel":{"a":1}}}',
+    '{"on":"span","where":{"channel":"web"}}',
     '{"on":"tool_call","name":["x"]}',
   ])('drop a malformed target (%s) instead of drawing or sending it', raw => {
     const params = new URLSearchParams();

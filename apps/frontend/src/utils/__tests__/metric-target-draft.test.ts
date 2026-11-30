@@ -125,7 +125,7 @@ const STORED: MetricTarget = {
 
 describe('draftFromTarget and targetFromDraft', () => {
   it('round-trip a stored target', () => {
-    const draft = draftFromTarget(STORED, 'turn', SPECIAL_FIELDS);
+    const draft = draftFromTarget(STORED, 'turn');
     expect(draft.minSharePercent).toBe('90');
     expect(draft.conditions.map(c => c.value)).toEqual([
       'internal',
@@ -138,17 +138,6 @@ describe('draftFromTarget and targetFromDraft', () => {
   it('starts a new target on the default with nothing else', () => {
     const draft = draftFromTarget(null, 'turn');
     expect(targetFromDraft(draft, CHOICES, OPERATORS)).toEqual({ on: 'turn' });
-  });
-
-  it('reads an old dict where as conditions', () => {
-    const draft = draftFromTarget(
-      { on: 'turn', where: { channel: 'web' } },
-      'turn'
-    );
-    expect(targetFromDraft(draft, CHOICES, OPERATORS)).toEqual({
-      on: 'turn',
-      where: [{ field: 'channel', op: '==', value: 'web' }],
-    });
   });
 
   it('drops what a target with one unit cannot take', () => {
@@ -251,9 +240,13 @@ describe('draftProblem', () => {
 });
 
 describe('targetKey', () => {
-  it('is the same for the dict and list forms of one target', () => {
-    expect(targetKey({ on: 'turn', where: { a: 'b' } })).toBe(
-      targetKey({ on: 'turn', where: [{ field: 'a', op: '==', value: 'b' }] })
+  it('tells targets apart by what they mean', () => {
+    const where = [{ field: 'a', op: '==', value: 'b' }];
+    expect(targetKey({ on: 'turn', where })).toBe(
+      targetKey({ where, on: 'turn' })
+    );
+    expect(targetKey({ on: 'turn', where })).not.toBe(
+      targetKey({ on: 'turn' })
     );
     expect(targetKey({ on: 'turn' })).not.toBe(targetKey({ on: 'run' }));
   });

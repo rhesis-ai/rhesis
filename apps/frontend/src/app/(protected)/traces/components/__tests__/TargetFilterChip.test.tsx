@@ -126,47 +126,12 @@ describe('TargetFilterChip', () => {
     );
   });
 
-  it('still names an old link’s metric, which carries no target', async () => {
+  it('draws nothing for a link without a target', () => {
     mockGetMetric.mockResolvedValue(REFUND_METRIC);
 
     render(<TargetFilterChip metricId="metric-1" onRemove={jest.fn()} />);
 
-    expect(
-      await screen.findByText(/· from Correct refund arguments/)
-    ).toBeInTheDocument();
-  });
-
-  it("hands an old link the metric's target, so the list filters what the chip names", async () => {
-    mockGetMetric.mockResolvedValue(REFUND_METRIC);
-    const onTargetLoaded = jest.fn();
-
-    render(
-      <TargetFilterChip
-        metricId="metric-1"
-        onRemove={jest.fn()}
-        onTargetLoaded={onTargetLoaded}
-      />
-    );
-
-    await screen.findByText(/· from Correct refund arguments/);
-    expect(onTargetLoaded).toHaveBeenCalledWith(JSON.stringify(REFUND_TARGET));
-  });
-
-  it('leaves a link that carries its target alone', async () => {
-    mockGetMetric.mockResolvedValue(REFUND_METRIC);
-    const onTargetLoaded = jest.fn();
-
-    render(
-      <TargetFilterChip
-        metricId="metric-1"
-        target={JSON.stringify(REFUND_TARGET)}
-        onRemove={jest.fn()}
-        onTargetLoaded={onTargetLoaded}
-      />
-    );
-
-    await screen.findByText(/· from Correct refund arguments/);
-    expect(onTargetLoaded).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('target-filter-chip')).not.toBeInTheDocument();
   });
 
   it('says in the traces view that the target applies to spans, and offers them', () => {

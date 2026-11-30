@@ -11,7 +11,6 @@ import type {
   MetricTargetChoice,
   MetricTargetCondition,
   MetricTargetOn,
-  SpecialFieldChoice,
 } from '@/utils/api-client/interfaces/metric';
 
 /**
@@ -53,9 +52,6 @@ export const CONDITION_OP = {
   IN: 'in',
 } as const;
 
-/** Reads an attribute whose key is also a special field's name: `attributes.status`. */
-const ATTRIBUTE_PREFIX = 'attributes.';
-
 /** Shape of a target `on` value, used to drop junk from hand-edited URLs. */
 const TARGET_ON_PATTERN = /^[a-z_]+$/;
 
@@ -69,27 +65,13 @@ export function getMetricTarget(metric: {
   return metric.config?.target ?? null;
 }
 
-/**
- * A target's conditions as a list. Rows stored before conditions existed hold
- * attribute values by key (a list meaning any of them): read as `==` and `in`,
- * as the API reads them.
- */
+/** A target's conditions as a list. */
 export function targetConditions(
-  target: Pick<MetricTarget, 'where'> | null | undefined,
-  specialFields: Pick<SpecialFieldChoice, 'field'>[] = []
+  target: Pick<MetricTarget, 'where'> | null | undefined
 ): MetricTargetCondition[] {
   const where: unknown = target?.where;
-  if (!where || typeof where !== 'object') return [];
   // A hand-edited URL can hold anything: keep only rows shaped like conditions.
-  if (Array.isArray(where)) return where.filter(isCondition);
-  const special = new Set(specialFields.map(f => f.field));
-  return Object.entries(where as Record<string, unknown>)
-    .filter(([, value]) => isConditionValue(value))
-    .map(([key, value]) => ({
-      field: special.has(key) ? `${ATTRIBUTE_PREFIX}${key}` : key,
-      op: Array.isArray(value) ? CONDITION_OP.IN : CONDITION_OP.EQ,
-      value: value as MetricTargetCondition['value'],
-    }));
+  return Array.isArray(where) ? where.filter(isCondition) : [];
 }
 
 function isScalar(value: unknown): boolean {
@@ -125,9 +107,7 @@ export function isTargetShape(value: unknown): value is MetricTarget {
   if (!optionalText(target.name) || !optionalText(target.within)) return false;
   const where = target.where;
   if (where === undefined || where === null) return true;
-  if (Array.isArray(where)) return where.every(isCondition);
-  if (typeof where !== 'object') return false;
-  return Object.values(where).every(isConditionValue);
+  return Array.isArray(where) && where.every(isCondition);
 }
 
 /** The registry label for a target, with its name when it has one. */

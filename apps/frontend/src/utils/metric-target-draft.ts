@@ -130,15 +130,14 @@ function sharePercentText(share: number): string {
 /** The draft for a stored target, or for a new one judging `defaultOn`. */
 export function draftFromTarget(
   target: MetricTarget | null | undefined,
-  defaultOn: string,
-  specialFields: SpecialFieldChoice[] = []
+  defaultOn: string
 ): TargetDraft {
   const share = target?.min_share;
   return {
     on: target?.on ?? defaultOn,
     name: target?.name ?? '',
     within: target?.within ?? '',
-    conditions: targetConditions(target, specialFields).map(conditionDraft),
+    conditions: targetConditions(target).map(conditionDraft),
     readInput: target?.read?.input ?? '',
     readOutput: target?.read?.output ?? '',
     aggregate: target?.aggregate ?? TARGET_AGGREGATE.ALL,

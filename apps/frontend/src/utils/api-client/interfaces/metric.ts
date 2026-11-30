@@ -38,15 +38,6 @@ export interface MetricTargetCondition {
   value?: MetricTargetAttributeValue | MetricTargetAttributeValue[] | null;
 }
 
-/**
- * The older `where` form: attribute values by key, a list meaning any of them.
- * The API stores conditions now, so only rows written before that carry it.
- */
-export type MetricTargetLegacyWhere = Record<
-  string,
-  MetricTargetAttributeValue | MetricTargetAttributeValue[]
->;
-
 /** What a per-unit target hands the metric as input and output. */
 export interface MetricTargetRead {
   input?: string;
@@ -60,7 +51,7 @@ export interface MetricTarget {
   /** Per-span targets only: only spans inside the agent with this name. */
   within?: string;
   /** Conditions every unit's root span must meet, all of them. */
-  where?: MetricTargetCondition[] | MetricTargetLegacyWhere;
+  where?: MetricTargetCondition[];
   read?: MetricTargetRead;
   aggregate?: MetricTargetAggregate;
   min_share?: number;
