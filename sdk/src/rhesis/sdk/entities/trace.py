@@ -481,6 +481,11 @@ class Trace(BaseEntity):
     # Built in memory from a response or a conversation: its ids are made up, and name
     # nothing stored.
     _built_in_memory: bool = PrivateAttr(default=False)
+    # The number of the first span in a judge's trace text. A unit's trace is a subtree of the
+    # whole trace, numbered as it is there, so a span has one number in every unit.
+    _span_index_base: int = PrivateAttr(default=1)
+    # A unit of a target that judges one span or turn: its first root is the span judged.
+    _is_unit: bool = PrivateAttr(default=False)
 
     @model_validator(mode="before")
     @classmethod
