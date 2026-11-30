@@ -7,13 +7,40 @@ from typing import Any, Dict, List, Literal, Optional, Union
 from jinja2 import Environment, FileSystemLoader
 from pydantic import BaseModel, Field, ValidationError, model_validator
 
+from rhesis.sdk.entities.endpoint_report import EndpointReport
 from rhesis.sdk.metrics.base import ScoreType, ThresholdOperator
+from rhesis.sdk.metrics.targets import TARGETS, TargetKind
 from rhesis.sdk.models.base import BaseLLM
 from rhesis.sdk.models.factory import get_model
 
 logger = logging.getLogger(__name__)
 
 _ASSETS_DIR = Path(__file__).parent / "assets"
+
+
+class GeneratedTarget(BaseModel):
+    """The target a generated metric proposes: a preset, narrowed by name for a per-span one."""
+
+    on: TargetKind = Field(description="One of the targets the prompt lists.")
+    name: Optional[str] = Field(
+        default=None,
+        description=(
+            "Per-span targets only: judge only spans with this tool, agent or model name, "
+            'such as "issue_refund". Leave it out to judge every span of the kind.'
+        ),
+    )
+
+
+def _target_choices() -> List[Dict[str, Any]]:
+    return [
+        {
+            "on": kind.value,
+            "label": preset.label,
+            "description": preset.description,
+            "per_span": preset.span_kind is not None,
+        }
+        for kind, preset in TARGETS.items()
+    ]
 
 
 class GeneratedMetric(BaseModel):
@@ -100,12 +127,11 @@ class GeneratedMetric(BaseModel):
         default=None,
         description=("Subset of categories that indicate a pass (categorical metrics only)"),
     )
-    target: Optional[Literal["turn", "conversation"]] = Field(
+    target: Optional[GeneratedTarget] = Field(
         default=None,
         description=(
-            'What the metric judges. "turn" judges one request and its response, and '
-            'every turn of a conversation. "conversation" judges a whole conversation '
-            "at once and does not run on single-turn tests."
+            "What the metric judges: a target from the prompt's list, with an optional "
+            "name for a per-span target."
         ),
     )
 
@@ -133,6 +159,19 @@ class GeneratedMetric(BaseModel):
             if unknown:
                 raise ValueError(f"passing_categories must be among categories, not {unknown}")
         return self
+
+
+class ImprovedMetric(GeneratedMetric):
+    """What an edit returns. An edit chooses only between a turn and the conversation."""
+
+    target: Optional[Literal["turn", "conversation"]] = Field(
+        default=None,
+        description=(
+            'What the metric judges. "turn" judges one request and its response, and '
+            'every turn of a conversation. "conversation" judges a whole conversation '
+            "at once and does not run on single-turn tests."
+        ),
+    )
 
 
 class GeneratedMetricRejected(Exception):
@@ -177,11 +216,18 @@ class MetricSynthesizer:
         else:
             self.model = model
 
-    def generate(self, prompt: str) -> Dict[str, Any]:
+    def generate(
+        self,
+        prompt: str,
+        report: Optional[Union[EndpointReport, Dict[str, Any]]] = None,
+    ) -> Dict[str, Any]:
         """Generate a metric definition from a natural-language prompt.
 
         Args:
             prompt: Natural-language description of the desired metric.
+            report: What the endpoint the metric is for reports (``Endpoint.report()``).
+                The prompt then lists which targets it can give and the names it has
+                seen, so the proposed target is one the endpoint reports.
 
         Returns:
             Dictionary of metric fields suitable for ``MetricCreate``
@@ -190,7 +236,11 @@ class MetricSynthesizer:
         Raises:
             RuntimeError: If the LLM returns an error response.
         """
-        rendered = self.prompt_template.render(prompt=prompt)
+        if isinstance(report, dict):
+            report = EndpointReport.model_validate(report)
+        rendered = self.prompt_template.render(
+            prompt=prompt, targets=_target_choices(), report=report
+        )
 
         logger.info(
             "[MetricSynthesizer] Generating metric from prompt (prompt_length=%d, model=%s)",
@@ -204,7 +254,9 @@ class MetricSynthesizer:
             metric["threshold_operator"] = ThresholdOperator.GREATER_THAN_OR_EQUAL.value
         return metric
 
-    def _generate_metric(self, rendered: str) -> Dict[str, Any]:
+    def _generate_metric(
+        self, rendered: str, schema: type[GeneratedMetric] = GeneratedMetric
+    ) -> Dict[str, Any]:
         """Ask for a metric; if it breaks a rule, send it back once with the reason.
 
         Raises:
@@ -212,7 +264,7 @@ class MetricSynthesizer:
             GeneratedMetricRejected: If the second answer still breaks a rule.
         """
         try:
-            return self._ask(rendered)
+            return self._ask(rendered, schema)
         except ValidationError as e:
             logger.warning(
                 "[MetricSynthesizer] Generated metric rejected, retrying:\n%s", _rejection(e)
@@ -222,17 +274,17 @@ class MetricSynthesizer:
                 "Return the whole metric again with these fixed."
             )
         try:
-            return self._ask(retry)
+            return self._ask(retry, schema)
         except ValidationError as e:
             raise GeneratedMetricRejected(_rejection(e)) from e
 
-    def _ask(self, prompt: str) -> Dict[str, Any]:
-        response = self.model.generate(prompt, schema=GeneratedMetric)
+    def _ask(self, prompt: str, schema: type[GeneratedMetric]) -> Dict[str, Any]:
+        response = self.model.generate(prompt, schema=schema)
         if isinstance(response, dict) and "error" in response:
             raise RuntimeError(str(response["error"]))
         data = response if isinstance(response, dict) else response.model_dump()
         # Providers differ in whether they validate against the schema; this always does.
-        return GeneratedMetric.model_validate(data).model_dump(mode="json")
+        return schema.model_validate(data).model_dump(mode="json")
 
     def improve(self, existing_metric: Dict[str, Any], prompt: str) -> Dict[str, Any]:
         """Improve an existing metric based on natural-language instructions.
@@ -260,7 +312,7 @@ class MetricSynthesizer:
             getattr(self.model, "model_name", type(self.model).__name__),
         )
 
-        metric = self._generate_metric(rendered)
+        metric = self._generate_metric(rendered, ImprovedMetric)
         if metric["threshold_operator"] is None:
             # Left out is not a change: a "<" metric must not turn into ">=" and invert.
             metric["threshold_operator"] = existing_metric.get("threshold_operator")

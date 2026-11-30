@@ -31,8 +31,11 @@ from rhesis.backend.app.schemas.metric import (
 )
 from rhesis.backend.app.services.endpoint_report import (
     TargetNotPossible,
+    find_endpoint,
+    full_endpoint_report,
     metric_target_warnings,
 )
+from rhesis.backend.app.services.metric_generation import build_generated_metric
 from rhesis.backend.app.services.metric_tuning import attach_tuning_case_counts
 from rhesis.backend.app.services.telemetry.span_attributes import target_key_warnings
 from rhesis.backend.app.utils.database_exceptions import handle_database_exceptions
@@ -160,7 +163,7 @@ def _generation_model(
 
 @router.post(
     "/generate",
-    response_model=schemas.Metric,
+    response_model=schemas.MetricSaved,
     dependencies=[per_user_rate_limit(GENERATION_RATE_LIMIT)],
 )
 @handle_database_exceptions(
@@ -178,21 +181,28 @@ def generate_metric(
 
     An LLM produces all required metric fields (name, evaluation_prompt,
     score_type, thresholds, etc.) from the description. The resulting
-    metric is persisted and returned.
+    metric is persisted and returned. With ``endpoint_id``, the proposed target is one the
+    endpoint reports; one its settings rule out falls back to the default, with a warning.
     """
     from rhesis.backend.app.constants import MetricType
     from rhesis.sdk.metrics.synthesizer import GeneratedMetricRejected, MetricSynthesizer
 
     organization_id, user_id = tenant_context
+    endpoint, report = None, None
+    if request.endpoint_id is not None:
+        try:
+            endpoint = find_endpoint(db, request.endpoint_id, organization_id, user_id)
+        except LookupError as e:
+            raise HTTPException(status_code=404, detail=str(e)) from e
+        report = full_endpoint_report(db, endpoint)
 
     try:
         synthesizer = MetricSynthesizer(model=generation_model)
-        generated = synthesizer.generate(request.prompt)
+        generated = synthesizer.generate(
+            request.prompt, report=report.model_dump(mode="json") if report else None
+        )
         # Without a proposed target, the metric gets its default one.
-        if target := generated.pop("target", None):
-            generated["config"] = {"target": {"on": target}}
-
-        metric_data = schemas.MetricCreate(**generated)
+        metric_data, warnings = build_generated_metric(generated, endpoint, report)
         metric_data.metric_type = MetricType.CUSTOM_PROMPT
         metric_data.backend_type = MetricBackendType.CUSTOM
         if not metric_data.owner_id:
@@ -204,7 +214,7 @@ def generate_metric(
             organization_id=organization_id,
             user_id=user_id,
         )
-        return result
+        return _saved(result, warnings)
     except HTTPException:
         raise
     except SQLAlchemyError:

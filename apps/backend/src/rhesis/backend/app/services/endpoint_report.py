@@ -417,7 +417,13 @@ def metric_target_warnings(
     one. Raises ``LookupError`` for an endpoint the caller can't see."""
     if endpoint_id is None:
         return []
+    endpoint = find_endpoint(db, endpoint_id, organization_id, user_id)
+    return check_target_on_endpoint(db, endpoint, target_config)
+
+
+def find_endpoint(db: Session, endpoint_id: UUID, organization_id: str, user_id: str) -> Any:
+    """The endpoint, or ``LookupError`` when the caller can't see it."""
     endpoint = get_endpoint(db, endpoint_id, organization_id, user_id)
     if endpoint is None:
         raise LookupError("Endpoint not found")
-    return check_target_on_endpoint(db, endpoint, target_config)
+    return endpoint

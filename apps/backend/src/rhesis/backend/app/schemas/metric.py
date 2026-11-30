@@ -496,6 +496,8 @@ class GenerateMetricRequest(Base):
     """
 
     prompt: str
+    # The endpoint the metric is for: the proposed target is then one it reports.
+    endpoint_id: Optional[UUID4] = None
 
 
 class ImproveMetricRequest(Base):
