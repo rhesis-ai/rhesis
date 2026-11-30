@@ -21,6 +21,8 @@ This is the main changelog for the entire Rhesis repository. For detailed compon
 
 - Span targets. A metric can judge each span that meets conditions on its kind, name, duration, status or any attribute (`{"on": "span", "where": [...]}`), and say what it reads as input and output. The metric form builds them with suggestions from the project's attribute keys and a preview on recent traces. The API adds `GET /telemetry/attributes`, `POST /metrics/targets/preview` and a `target` filter on `GET /telemetry/spans`, the MCP server adds `list_trace_attributes`, `preview_target` and `list_spans`, and the SDK adds `Target.spans`, `Condition`, `expand`, `describe`, `select`, `target.preview()` and `Project.trace_attributes()`. A metric card's Traces link now filters by the target itself. A database migration fills two new span columns for existing traces on its own. See Metrics → Metric Targets → Span targets.
 - Results by span. A metric that judges each tool call, retrieval or turn now keeps a result for each one, from test runs and production alike. The trace view shows a verdict badge on each judged span and lists the metrics that judged a span in its Evaluation tab. A test result's Evaluation tab reads "3 of 4 tool calls passed" and lists each judged span, linked to the span in its trace. A turn of a conversation is coloured only by the metrics run on that turn. The new `metric_unit` insights entity counts results by span name, kind and agent, and the insights page breaks a per-span metric down that way, for test runs, production or both. See Metrics → Metric Targets and SDK → Insights.
+- Judges that read the trace. A numeric or categorical judge can read the trace of what the endpoint did instead of only its input and output ("The judge reads" on the metric page and in the editor). It sees each step as numbered spans and names the spans its score rests on. The test result lists them as links ("Based on [4] lookup_order"), the trace view marks cited spans, and a span's Evaluation tab lists the metrics citing it. See Metrics → Judges That Read the Trace.
+- The Trajectory Judge, a built-in judge of the path an agent took. It reads the trace, scores from 0 to 1 against the test's expected tool calls or its criteria, and passes at 0.7. Use it when several paths are acceptable, and the Tool Call Trajectory rule when the calls must match.
 
 ### Changed
 
@@ -32,6 +34,7 @@ This is the main changelog for the entire Rhesis repository. For detailed compon
 - Architect sessions saved before metric targets are updated by a migration. Each planned metric scoped to Multi-Turn alone now judges the conversation, every other one judges each turn, and the old scope is removed from the saved plan.
 - The `metric` insights entity includes results from production traces as well as test runs, with a `source` dimension to tell them apart. `count` leaves out not applicable results, which the new `not_applicable` measure counts.
 - A production conversation's results are stored on its first turn only, instead of copied onto every span of the trace, and the trace view shows them once. Listing every span (`root_spans_only=false`), each span carries its trace's evaluation verdict, and the verdict filter matches the trace's spans. A migration drops the old copies.
+- The 17 built-in OWASP judges that judge the whole run now read the trace, so they also see tool calls and retrievals. Their scores can move. A copy you edited is left as it was. Edit judges that read the trace from code with an up-to-date rhesis-sdk. An older one drops the setting when it pulls them.
 
 ### Fixed
 
@@ -115,12 +118,9 @@ This release includes the following component versions:
 - OTLP/HTTP trace ingest (Enterprise): `POST /telemetry/v1/traces` accepts traces from any OpenTelemetry exporter (Collector, Grafana Alloy, an SDK's `OTLPSpanExporter`) in protobuf or JSON, gzip or not, and translates the OpenTelemetry GenAI semantic conventions (v0.1.0) into the Rhesis trace model. Turns sharing `gen_ai.conversation.id` become one conversation. See Tracing → OTLP (GenAI Conventions).
 - The trace list shows each trace's agent and filters by agent name; `GET /telemetry/agents` lists the agents in a project, and the spans list and its facets filter by agent too.
 
-- Judges that read the trace. A numeric or categorical judge can read the trace of what the endpoint did instead of only its input and output ("The judge reads" on the metric page and in the editor). It sees each step as numbered spans and names the spans its score rests on. The test result lists them as links ("Based on [4] lookup_order"), the trace view marks cited spans, and a span's Evaluation tab lists the metrics citing it. See Metrics → Judges That Read the Trace.
-- The Trajectory Judge, a built-in judge of the path an agent took. It reads the trace, scores from 0 to 1 against the test's expected tool calls or its criteria, and passes at 0.7. Use it when several paths are acceptable, and the Tool Call Trajectory rule when the calls must match.
 
 ### Changed
 
-- The 17 built-in OWASP judges that judge the whole run now read the trace, so they also see tool calls and retrievals. Their scores can move. A copy you edited is left as it was. Edit judges that read the trace from code with an up-to-date rhesis-sdk. An older one drops the setting when it pulls them.
 - A test run loads its tests in one query instead of one per test, and looks up input files only for tests that have some. A run of 200 tests sends about 2,000 fewer queries before its first test starts.
 - Saving a test result sends 2 statements instead of 7: the result status is cached per organization, the new row is not read back, and linking its traces no longer reads them first.
 - Extracting text from an uploaded file no longer keeps a database transaction open while the extractor runs. It reads the file's status, closes the session, extracts, then saves the text in a new short session.
