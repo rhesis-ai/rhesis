@@ -60,8 +60,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A trace's verdict counts every result**: a turn and a conversation evaluation of a trace's first root no longer overwrite each other's verdict when they finish together. Each locks the span and sets the verdict from both stored results, and a turn on the first root no longer sets a verdict from its own results alone. Creating, changing or deleting an annotation on a trace takes the same lock, so neither overwrites what the other just stored, and an evaluation that deadlocks with another writer is retried.
 - **Re-evaluating keeps reviewers' verdicts**: a production evaluation that judges a trace again puts reviewers' metric verdicts back over the new automated results, in `trace_metrics` and `metric_result`, and keeps a verdict set on the whole trace. The automated values underneath still update. `matches_annotation` compares a reviewer's verdict with the judges' own verdict, without reviewers' metric and turn verdicts, kept current on every recalculation.
 - **Metric and turn annotations keep a trace's verdict**: annotating one metric or turn of a trace recalculates its verdict without replacing a reviewer's verdict on the whole trace, which stays on top.
-- **Custom metrics in group runs and schedules**: `POST /test_runs/batches` and schedule run settings with `metrics` no longer fail with a 500; they read a `scope` field that metrics no longer have.
-- **Conversation result rows on the first root**: a migration moves a conversation's `metric_result` rows that the backfill hung off a later turn's root to the trace's first root, so they go with that span when it is deleted.
 
 ## [0.23.1] - 2026-11-28
 
