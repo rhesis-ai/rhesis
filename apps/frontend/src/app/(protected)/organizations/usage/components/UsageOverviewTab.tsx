@@ -165,7 +165,7 @@ function ResourceMeter({
 }: {
   label: string;
   item: UsageResourceItem;
-  /** How the resource is counted, shown under the meter. */
+  /** How the resource counts toward its quota; shown only when it has one. */
   note?: string;
   /**
    * Marks this row as a live count that does *not* belong to the period in
@@ -202,7 +202,7 @@ function ResourceMeter({
       <MeterBar item={item} zone={zone} />
       <Stack sx={{ mt: 0.5 }}>
         <CeilingCaption limit={item.limit} ceiling={item.ceiling} />
-        {note && (
+        {note && limit !== null && (
           <Typography variant="caption" color="text.secondary">
             {note}
           </Typography>
