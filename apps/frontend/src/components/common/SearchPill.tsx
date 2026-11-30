@@ -48,9 +48,14 @@ export function SearchPill({
         gap: '10px',
         // The same grey pill in a grid card and on a directory page's background.
         bgcolor: theme => theme.palette.greyscale.surface2,
-        // Always 1px, transparent at rest, so the hover border doesn't shift the layout.
+        // Always 1px so the hover border doesn't shift the layout. Transparent at
+        // rest in light mode; in dark mode the grey matches the page, so the
+        // pill needs its edge to show.
         border: '1px solid',
-        borderColor: 'transparent',
+        borderColor: theme =>
+          theme.palette.mode === 'dark'
+            ? theme.palette.greyscale.border
+            : 'transparent',
         borderRadius: '30px', // Intentional: elongated search pill shape
         height: 38,
         pl: '16px',
@@ -80,7 +85,11 @@ export function SearchPill({
           fontSize: rem(14),
           color: theme => theme.palette.greyscale.body,
           '& input::placeholder': {
-            color: theme => theme.palette.greyscale.border,
+            // Dark mode's border grey is nearly invisible as text.
+            color: theme =>
+              theme.palette.mode === 'dark'
+                ? theme.palette.greyscale.subtitle
+                : theme.palette.greyscale.border,
             opacity: 1,
           },
         }}
