@@ -39,6 +39,7 @@ class TestGeneratorDependencyCleanup:
 
     def test_generator_dependency_yields_value(self):
         """Test that generator-based dependency provides the yielded value."""
+
         def db_dependency():
             db_session = Mock(name="db_session")
             yield db_session

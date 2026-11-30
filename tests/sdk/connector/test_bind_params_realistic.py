@@ -178,7 +178,9 @@ def mock_client(monkeypatch):
     client._connector_manager = None
     client.is_disabled = False  # Ensure client is not disabled
     client._tracer = MagicMock()
-    client._tracer.trace_execution = lambda name, func, args, kwargs, span, **_: func(*args, **kwargs)
+    client._tracer.trace_execution = lambda name, func, args, kwargs, span, **_: func(
+        *args, **kwargs
+    )
     client._tracer.trace_execution_async = lambda name, func, args, kwargs, span, **_: func(
         *args, **kwargs
     )
