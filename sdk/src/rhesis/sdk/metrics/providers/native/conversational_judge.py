@@ -2,7 +2,7 @@
 
 from dataclasses import fields
 from pathlib import Path
-from typing import Any, Dict, Optional, TypeVar, Union
+from typing import Any, ClassVar, Dict, Optional, TypeVar, Union
 
 from pydantic import Field
 
@@ -117,6 +117,8 @@ class ConversationalJudge(
     coherence, fluency, turn quality). Categorical scoring should only be used
     when truly necessary.
     """
+
+    MODEL_CALLS_PER_UNIT: ClassVar[Optional[int]] = 1
 
     @classmethod
     def validate_config(cls, config: Dict[str, Any]) -> Dict[str, Any]:

@@ -16,6 +16,7 @@ from .numeric_judge import (
     NumericJudge,
     NumericScoreResponse,
 )
+from .trajectory_judge import TrajectoryJudge
 
 __all__ = [
     "RhesisMetricFactory",
@@ -26,4 +27,5 @@ __all__ = [
     "GoalAchievementJudge",
     "CriterionEvaluation",
     "GoalAchievementScoreResponse",
+    "TrajectoryJudge",
 ]

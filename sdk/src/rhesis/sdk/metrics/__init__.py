@@ -50,6 +50,7 @@ if TYPE_CHECKING:
         ToolCallTrajectory,
         TrajectoryMatch,
     )
+    from rhesis.sdk.metrics.providers.native.trajectory_judge import TrajectoryJudge
     from rhesis.sdk.metrics.synthesizer import MetricSynthesizer
     from rhesis.sdk.metrics.targets import (
         TARGETS,
@@ -96,6 +97,10 @@ _LAZY_EXPORTS: dict[str, tuple[str, str]] = {
     "ArgumentMatch": (
         "rhesis.sdk.metrics.providers.native.tool_call_trajectory",
         "ArgumentMatch",
+    ),
+    "TrajectoryJudge": (
+        "rhesis.sdk.metrics.providers.native.trajectory_judge",
+        "TrajectoryJudge",
     ),
     "JudgeInput": ("rhesis.sdk.metrics.providers.native.configs", "JudgeInput"),
     "Target": ("rhesis.sdk.metrics.targets", "Target"),
@@ -220,5 +225,6 @@ __all__ = [
     "ToolCallTrajectory",
     "TrajectoryMatch",
     "ArgumentMatch",
+    "TrajectoryJudge",
     "JudgeInput",
 ]

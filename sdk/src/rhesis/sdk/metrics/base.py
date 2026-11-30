@@ -21,7 +21,7 @@ import asyncio
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any, Callable, Dict, List, Optional, TypeVar, Union
+from typing import Any, Callable, ClassVar, Dict, List, Optional, TypeVar, Union
 
 from pydantic import BaseModel, Field
 
@@ -184,6 +184,9 @@ class BaseMetric(ABC):
     REQUIRES_MODEL: bool = True
     # Expectations fields a test must have for this metric to apply to it.
     REQUIRED_EXPECTATIONS: tuple = ()
+    # Model calls one judged unit costs, for a cost estimate; None when it can't be known
+    # (framework and code metrics).
+    MODEL_CALLS_PER_UNIT: ClassVar[Optional[int]] = None
 
     def __init__(self, config: MetricConfig, model: Optional[Union[JudgeModel, str]] = None):
         self.name = config.name

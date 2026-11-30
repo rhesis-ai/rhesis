@@ -1,6 +1,6 @@
 import json
 from pathlib import Path
-from typing import Any, Dict, List, Optional, TypeVar, Union
+from typing import Any, ClassVar, Dict, List, Optional, TypeVar, Union
 
 from rhesis.sdk.entities.trace import Trace
 from rhesis.sdk.metrics.base import BaseMetric, MetricResult
@@ -32,6 +32,8 @@ class JudgeBase(BaseMetric, SerializationMixin, BackendSyncMixin):
     A generic metric that evaluates outputs based on a custom prompt template.
     Uses LLM to perform evaluation based on provided evaluation criteria.
     """
+
+    MODEL_CALLS_PER_UNIT: ClassVar[Optional[int]] = 1
 
     def __init__(self, config: BaseJudgeConfig, model: Optional[Union[BaseLLM, str]] = None):
         self.config = config

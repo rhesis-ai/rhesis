@@ -7,6 +7,7 @@ from rhesis.sdk.metrics.providers.native.goal_achievement_judge import GoalAchie
 from rhesis.sdk.metrics.providers.native.numeric_judge import NumericJudge
 from rhesis.sdk.metrics.providers.native.rules import FieldRule, ResponseRule
 from rhesis.sdk.metrics.providers.native.tool_call_trajectory import ToolCallTrajectory
+from rhesis.sdk.metrics.providers.native.trajectory_judge import TrajectoryJudge
 
 
 class RhesisMetricFactory(BaseMetricFactory):
@@ -20,6 +21,7 @@ class RhesisMetricFactory(BaseMetricFactory):
         "ToolCallTrajectory": ToolCallTrajectory,
         "FieldRule": FieldRule,
         "ResponseRule": ResponseRule,
+        "TrajectoryJudge": TrajectoryJudge,
     }
 
     # Common parameters supported by all metrics
@@ -90,6 +92,8 @@ class RhesisMetricFactory(BaseMetricFactory):
             "span_name",
         },
         "ResponseRule": {"name", "description", "target", "match", "similarity", "min_similarity"},
+        # Its scores run from 0 to 1, and it always reads the trace.
+        "TrajectoryJudge": {"name", "description", "target", "threshold"} | _base_judge_params,
     }
 
     # Define required parameters for each metric class
@@ -101,6 +105,7 @@ class RhesisMetricFactory(BaseMetricFactory):
         "ToolCallTrajectory": set(),
         "FieldRule": {"field", "op"},
         "ResponseRule": set(),
+        "TrajectoryJudge": set(),
     }
 
     def metric_class(self, class_name: str) -> type[BaseMetric]:
