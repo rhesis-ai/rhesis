@@ -385,9 +385,7 @@ class TestRescore:
         assert body["reference_test_run_id"] == "run-latest"
 
     @patch("requests.request")
-    def test_rescore_without_evaluation_model_id_omits_it(
-        self, mock_request, test_set, endpoint
-    ):
+    def test_rescore_without_evaluation_model_id_omits_it(self, mock_request, test_set, endpoint):
         """evaluation_model_id is absent when not provided."""
         last_run_response = MagicMock()
         last_run_response.json.return_value = {"id": "run-latest"}
