@@ -77,7 +77,9 @@ interface TestResultDrawerProps {
   currentUserPicture?: string;
   initialTab?: number;
   testSetType?: string; // e.g., "Multi-turn" or "Single-turn"
-  project?: { id?: string; icon?: string; useCase?: string; name?: string };
+  project?: { icon?: string; useCase?: string; name?: string };
+  /** The run's project; with it, a judged unit opens on its span in the trace drawer. */
+  projectId?: string;
   projectName?: string;
   /** Source of metrics used in this test run */
   metricsSource?: string;
@@ -164,6 +166,7 @@ export default function TestResultDrawer({
   initialTab = 0,
   testSetType,
   project,
+  projectId,
   projectName,
   metricsSource,
 }: TestResultDrawerProps) {
@@ -502,7 +505,7 @@ export default function TestResultDrawer({
                 test.test?.prompt?.expected_response
               }
               onAnnotateMetric={handleAnnotateMetric}
-              projectId={project?.id}
+              projectId={test.project_id ?? projectId}
             />
           </TabPanel>
 

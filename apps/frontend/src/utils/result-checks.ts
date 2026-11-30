@@ -186,32 +186,16 @@ export function unitTally(
     check.result?.passed ??
     units.filter(u => u.verdict === RESULT_VERDICT.PASS).length;
   const label = check.result?.label || fallbackLabel || 'units';
+  if (decided === 0) return `None of ${units.length} ${label} judged`;
   return `${passed} of ${decided} ${label} passed`;
 }
 
-/**
- * The groups with every unit's trace filled in, from the result's own trace for units
- * stored before they carried one.
- */
-export function withUnitTrace(
-  groups: ResultCheckGroup[],
-  traceId: string | null | undefined
-): ResultCheckGroup[] {
-  if (!traceId) return groups;
-  return groups.map(group => ({
-    ...group,
-    checks: group.checks.map(check =>
-      check.units
-        ? {
-            ...check,
-            units: check.units.map(u => ({
-              ...u,
-              traceId: u.traceId ?? traceId,
-            })),
-          }
-        : check
-    ),
-  }));
+/** "3 of 4 passed" over stored rows, or "None judged" when none reached a verdict. */
+export function passedOfDecided(rows: { verdict: string }[]): string {
+  const passed = rows.filter(r => r.verdict === RESULT_VERDICT.PASS).length;
+  const decided =
+    passed + rows.filter(r => r.verdict === RESULT_VERDICT.FAIL).length;
+  return decided === 0 ? 'None judged' : `${passed} of ${decided} passed`;
 }
 
 function formatValue(value: unknown): string {
@@ -332,6 +316,7 @@ export function checksStatus(
 
 export function checksSummary(groups: ResultCheckGroup[]): string {
   const { passed, total } = countChecks(groups.flatMap(g => g.checks));
+  if (total === 0) return 'None judged';
   return `${passed} of ${total} ${total === 1 ? 'check' : 'checks'} passed`;
 }
 

@@ -9,10 +9,9 @@ import type { TestResultDetail } from '@/utils/api-client/interfaces/test-result
 import type { UUID } from 'crypto';
 
 jest.mock('@/hooks/useLookups', () => ({
-  useMetricTargets: () => ({
-    data: [
-      { on: 'tool_call', label: 'Each tool call', unit_label: 'tool calls' },
-    ],
+  useMetricTargetText: () => ({
+    unitLabels: { tool_call: 'tool calls' },
+    targetHints: {},
   }),
 }));
 
@@ -289,15 +288,13 @@ describe('TestDetailEvaluationTab', () => {
       );
     });
 
-    it("falls back to the result's trace for a unit stored without one", async () => {
-      const user = userEvent.setup();
+    it('gives a unit stored without its trace no link', () => {
+      // The result's own trace may be another turn's, so it isn't guessed.
       renderTab({ test: toolCallResult, projectId: 'project-1' });
-      await user.click(
-        screen.getByRole('button', { name: 'Open span lookup_order' })
-      );
-      expect(screen.getByTestId('trace-drawer')).toHaveTextContent(
-        'trace-1/span-a'
-      );
+      expect(
+        screen.queryByRole('button', { name: 'Open span lookup_order' })
+      ).not.toBeInTheDocument();
+      expect(screen.getByText('lookup_order')).toBeInTheDocument();
     });
 
     it('shows unit names as text when the project is unknown', () => {

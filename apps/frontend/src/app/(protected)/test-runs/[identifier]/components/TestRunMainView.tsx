@@ -645,6 +645,7 @@ export default function TestRunMainView({
             testRun.test_configuration?.test_set?.test_set_type?.type_value
           }
           project={testRun.test_configuration?.endpoint?.project}
+          projectId={testRun.project_id ?? undefined}
           projectName={testRun.test_configuration?.endpoint?.project?.name}
           metricsSource={testRun.test_configuration?.attributes?.metrics_source}
         />
@@ -685,6 +686,7 @@ export default function TestRunMainView({
             testRun.test_configuration?.test_set?.test_set_type?.type_value
           }
           project={testRun.test_configuration?.endpoint?.project}
+          projectId={testRun.project_id ?? undefined}
           projectName={testRun.test_configuration?.endpoint?.project?.name}
           metricsSource={testRun.test_configuration?.attributes?.metrics_source}
         />

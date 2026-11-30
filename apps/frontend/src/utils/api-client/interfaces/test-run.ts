@@ -36,6 +36,8 @@ export interface TestRun extends TestRunBase, WithPermittedActions {
 
 export interface TestRunDetail extends TestRun {
   name?: string;
+  /** The run's project, which its traces belong to. */
+  project_id?: string | null;
   user?: UserReference;
   status?: Status;
   test_configuration?: TestConfigurationDetail;

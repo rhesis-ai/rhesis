@@ -205,7 +205,7 @@ export default function ResultCheckCard({
           {group.title}
         </Typography>
         <Typography variant="body2" color="text.secondary">
-          {`${passed} of ${total} passed`}
+          {total > 0 ? `${passed} of ${total} passed` : 'None judged'}
         </Typography>
         <Box sx={{ flexGrow: 1 }} />
         {headerActions}

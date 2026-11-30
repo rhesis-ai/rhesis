@@ -3,7 +3,9 @@
 import React, { useId, useState } from 'react';
 import { Box, Collapse, Link, Typography } from '@mui/material';
 import { ChevronRightIcon } from '@/components/icons';
-import ResultVerdictIcon from '@/components/common/ResultVerdictIcon';
+import ResultVerdictIcon, {
+  NeutralVerdictText,
+} from '@/components/common/ResultVerdictIcon';
 import { RESULT_VERDICT } from '@/constants/metric-results';
 import {
   measuredText,
@@ -20,13 +22,18 @@ interface CheckUnitsProps {
   unitLabel?: string | null;
   /** Opens the trace on a unit's span; without it, or a unit's trace, names are plain text. */
   onOpenUnit?: (unit: UnitCheck) => void;
+  /** Which units can be opened; by default those that carry their span and trace. */
+  canOpenUnit?: (unit: UnitCheck) => boolean;
 }
+
+const hasSpanAndTrace = (unit: UnitCheck) => !!(unit.spanId && unit.traceId);
 
 function UnitRow({
   unit,
   onOpenUnit,
 }: {
   unit: UnitCheck;
+  /** Set only when this unit can be opened. */
   onOpenUnit?: (unit: UnitCheck) => void;
 }) {
   const score = scoreValueText(unit.score);
@@ -50,7 +57,7 @@ function UnitRow({
             gap: 1,
           }}
         >
-          {onOpenUnit && unit.spanId && unit.traceId ? (
+          {onOpenUnit ? (
             <Link
               component="button"
               type="button"
@@ -67,6 +74,7 @@ function UnitRow({
               {unit.name}
             </Typography>
           )}
+          <NeutralVerdictText verdict={unit.verdict} />
           {details.length > 0 && (
             <Typography
               variant="caption"
@@ -100,6 +108,7 @@ export default function CheckUnits({
   check,
   unitLabel,
   onOpenUnit,
+  canOpenUnit = hasSpanAndTrace,
 }: CheckUnitsProps) {
   const listId = useId();
   // A failed check opens on its units, since that is where the failure is.
@@ -110,50 +119,59 @@ export default function CheckUnits({
   return (
     <Box sx={{ mt: 0.5 }}>
       <Box
-        component="button"
-        type="button"
-        aria-expanded={open}
-        aria-controls={listId}
-        onClick={() => setOpen(o => !o)}
         sx={{
-          display: 'inline-flex',
+          display: 'flex',
           alignItems: 'center',
-          gap: 0.25,
-          p: 0,
-          border: 0,
-          bgcolor: 'transparent',
-          font: 'inherit',
-          cursor: 'pointer',
-          color: 'text.secondary',
-          typography: 'caption',
+          flexWrap: 'wrap',
+          columnGap: 1,
         }}
       >
-        <ChevronRightIcon
+        <Box
+          component="button"
+          type="button"
+          aria-expanded={open}
+          aria-controls={listId}
+          onClick={() => setOpen(o => !o)}
           sx={{
-            fontSize: theme => theme.spacing(2),
-            transform: open ? 'rotate(90deg)' : 'none',
-            transition: 'transform 0.15s',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 0.25,
+            p: 0,
+            border: 0,
+            bgcolor: 'transparent',
+            font: 'inherit',
+            cursor: 'pointer',
+            color: 'text.secondary',
+            typography: 'caption',
           }}
-        />
-        {tally}
+        >
+          <ChevronRightIcon
+            sx={{
+              fontSize: theme => theme.spacing(2),
+              transform: open ? 'rotate(90deg)' : 'none',
+              transition: 'transform 0.15s',
+            }}
+          />
+          {tally}
+        </Box>
+        {/* Beside the tally, so a folded check still says it was cut short. */}
+        {capNote && (
+          <Typography variant="caption" color="text.secondary">
+            {capNote}
+          </Typography>
+        )}
       </Box>
       <Collapse in={open} timeout="auto">
         <Box id={listId}>
           <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, pl: 2 }}>
             {check.units.map(unit => (
-              <UnitRow key={unit.key} unit={unit} onOpenUnit={onOpenUnit} />
+              <UnitRow
+                key={unit.key}
+                unit={unit}
+                onOpenUnit={canOpenUnit(unit) ? onOpenUnit : undefined}
+              />
             ))}
           </Box>
-          {capNote && (
-            <Typography
-              variant="caption"
-              component="p"
-              color="text.secondary"
-              sx={{ pl: 2, mt: 0.25 }}
-            >
-              {capNote}
-            </Typography>
-          )}
         </Box>
       </Collapse>
     </Box>

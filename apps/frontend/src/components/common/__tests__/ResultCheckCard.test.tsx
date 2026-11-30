@@ -1,6 +1,7 @@
 import React from 'react';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { axe } from 'jest-axe';
 import ResultCheckCard from '../ResultCheckCard';
 import type { ResultCheckGroup } from '@/utils/result-checks';
 
@@ -91,6 +92,10 @@ describe('ResultCheckCard per-unit rows', () => {
       name: '1 of 1 retrievals passed',
     });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    // A folded passing check still says it was cut short.
+    expect(
+      screen.getByText('Only the first 2 of 30 were judged')
+    ).toBeVisible();
     await user.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
 
@@ -104,7 +109,7 @@ describe('ResultCheckCard per-unit rows', () => {
     ).toBeInTheDocument();
     expect(within(list).getByText('No documents returned.')).toBeVisible();
     expect(
-      within(list).getByText('Only the first 2 of 30 were judged')
+      within(list).getByText('Not applicable: nothing to judge')
     ).toBeVisible();
   });
 
@@ -127,3 +132,42 @@ describe('ResultCheckCard per-unit rows', () => {
     ).not.toBeInTheDocument();
   });
 });
+
+describe('CheckUnits accessibility', () => {
+  it('has no axe violations, folded or open', async () => {
+    const user = userEvent.setup();
+    const { container } = render(
+      <ResultCheckCard group={unitGroupForAxe()} onOpenUnit={jest.fn()} />
+    );
+    expect(await axe(container)).toHaveNoViolations();
+    await user.click(screen.getByRole('button', { name: /retrievals passed/ }));
+    expect(await axe(container)).toHaveNoViolations();
+  });
+});
+
+function unitGroupForAxe(): ResultCheckGroup {
+  return {
+    key: 'metrics',
+    title: 'Metrics',
+    checks: [
+      {
+        key: 'Grounded',
+        label: 'Grounded',
+        passed: false,
+        reason: '',
+        relevantTurns: [],
+        metric: 'Grounded',
+        result: {
+          is_successful: false,
+          label: 'retrievals',
+          matched: 30,
+        } as never,
+        units: [
+          { key: 'a', name: 'kb', verdict: 'fail', spanId: 'a', traceId: 't' },
+          { key: 'b', name: 'kb2', verdict: 'inconclusive' },
+          { key: 'c', name: 'kb3', verdict: 'not_applicable' },
+        ],
+      },
+    ],
+  };
+}

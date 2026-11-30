@@ -8,11 +8,11 @@ import {
   countChecks,
   measuredText,
   noVerdictLabel,
+  passedOfDecided,
   turnScopeLabel,
   turnVerdict,
   unitCapNote,
   unitTally,
-  withUnitTrace,
   type ResultCheck,
 } from '@/utils/result-checks';
 import type { MetricResult } from '@/utils/api-client/interfaces/test-results';
@@ -488,14 +488,32 @@ describe('per-unit checks', () => {
     ).toBeUndefined();
   });
 
-  it("fills a unit's trace from the result's when it was stored without one", () => {
-    const [group] = withUnitTrace(
-      buildResultChecks({ metrics: { Grounded: retrievals } }),
-      'result-trace'
-    );
-    const traces = group.checks[0].units?.map(u => u.traceId);
+  it('keeps no trace for a unit stored without one', () => {
+    const traces = check.units?.map(u => u.traceId);
     expect(traces?.[0]).toBe('t1');
-    expect(traces?.[1]).toBe('result-trace');
+    expect(traces?.[1]).toBeUndefined();
+  });
+
+  it('says none were judged rather than 0 of 0', () => {
+    const skipped = {
+      ...check,
+      result: { ...retrievals, passed: 0 },
+      units: check.units?.filter(u => u.verdict === 'not_applicable'),
+    };
+    expect(unitTally(skipped)).toBe('None of 1 retrievals judged');
+    expect(passedOfDecided([{ verdict: 'not_applicable' }])).toBe(
+      'None judged'
+    );
+    expect(passedOfDecided([{ verdict: 'pass' }, { verdict: 'fail' }])).toBe(
+      '1 of 2 passed'
+    );
+    expect(
+      checksSummary(
+        buildResultChecks({
+          metrics: { A: metric({ is_successful: null, not_applicable: true }) },
+        })
+      )
+    ).toBe('None judged');
   });
 
   it("shows a rule's measured value against what it expected", () => {

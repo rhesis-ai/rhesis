@@ -260,6 +260,8 @@ export type TestResultUpdate = Partial<TestResultBase>;
 
 export interface TestResult extends TestResultBase, WithPermittedActions {
   id: UUID;
+  /** The result's project, which its traces belong to. */
+  project_id?: string | null;
   created_at: string;
   updated_at: string;
   /** Newest entity-level annotation, embedded so grids stay synchronous. */

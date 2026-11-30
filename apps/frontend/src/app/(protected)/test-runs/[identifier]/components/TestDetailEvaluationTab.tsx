@@ -44,11 +44,10 @@ import { BORDER_RADIUS, ELEVATION } from '@/styles/theme-constants';
 import {
   buildResultChecks,
   checksSummary,
-  withUnitTrace,
   type ResultCheckGroup,
   type UnitCheck,
 } from '@/utils/result-checks';
-import { useMetricTargets } from '@/hooks/useLookups';
+import { useMetricTargetText } from '@/hooks/useLookups';
 import TraceDrawer from '@/app/(protected)/traces/components/TraceDrawer';
 
 interface TestDetailEvaluationTabProps {
@@ -345,16 +344,7 @@ export default function TestDetailEvaluationTab({
   projectId,
 }: TestDetailEvaluationTabProps) {
   const [openSpan, setOpenSpan] = useState<OpenSpan | null>(null);
-  const { data: targets } = useMetricTargets();
-  const unitLabels = useMemo(
-    () =>
-      Object.fromEntries(
-        (targets ?? []).flatMap(t =>
-          t.unit_label ? [[t.on, t.unit_label]] : []
-        )
-      ),
-    [targets]
-  );
+  const { unitLabels } = useMetricTargetText();
   const handleOpenUnit = projectId
     ? (unit: UnitCheck) => {
         if (unit.traceId && unit.spanId) {
@@ -365,15 +355,12 @@ export default function TestDetailEvaluationTab({
 
   const groups = useMemo(
     () =>
-      withUnitTrace(
-        buildResultChecks({
-          metrics: test.test_metrics?.metrics,
-          goalEvaluation: test.test_output?.goal_evaluation,
-          requirementName: test.test?.requirement?.name,
-          metricsSource,
-        }),
-        test.trace_id
-      ),
+      buildResultChecks({
+        metrics: test.test_metrics?.metrics,
+        goalEvaluation: test.test_output?.goal_evaluation,
+        requirementName: test.test?.requirement?.name,
+        metricsSource,
+      }),
     [test, metricsSource]
   );
 
