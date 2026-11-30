@@ -99,12 +99,8 @@ class RhesisClient:
         # Recommended: environment-based initialization
         client = RhesisClient.from_environment()
 
-        # Or explicit configuration
-        client = RhesisClient(
-            api_key="your-key",
-            project_id="your-project",
-            environment="production"
-        )
+        # Or explicit configuration; the project comes from the API key
+        client = RhesisClient(api_key="your-key", environment="production")
         ```
     """
 
@@ -124,8 +120,9 @@ class RhesisClient:
                     module level variable or environment variable.
             base_url: Optional base URL. If not provided, will try to get it from
                      module level variable or environment variable.
-            project_id: Optional project ID for remote endpoint testing. If not provided,
-                       will try to get from RHESIS_PROJECT_ID environment variable.
+            project_id: Optional project ID. The project is the API key's, so this
+                       only confirms it: the connector is refused if it differs. If not
+                       provided, read from RHESIS_PROJECT_ID, else looked up from the key.
             environment: Optional environment name. If not provided, will try to get
                         from RHESIS_ENVIRONMENT environment variable (default: "development").
             identity_override: Optional ``EndpointContext`` to use for
@@ -144,7 +141,6 @@ class RhesisClient:
         self.environment = environment or os.getenv("RHESIS_ENVIRONMENT", "development")
         self._identity_override = identity_override
 
-        # Resolve project_id from token when not explicitly provided
         if not self.project_id and self.api_key:
             self._resolve_project_from_token()
 
@@ -161,7 +157,11 @@ class RhesisClient:
         self._register_as_default()
 
     def _resolve_project_from_token(self) -> None:
-        """Resolve project_id by introspecting the API token."""
+        """Set project_id to the API key's project.
+
+        The connector learns it on connect anyway, so a failed lookup only leaves
+        ``project_id`` unset until then.
+        """
         import logging
 
         logger = logging.getLogger(__name__)
@@ -175,18 +175,16 @@ class RhesisClient:
                 headers=backend_headers(self.api_key),
                 timeout=2,
             )
-            if resp.status_code == 200:
-                data = resp.json()
-                token_project_id = data.get("project_id")
-                if token_project_id:
-                    self.project_id = token_project_id
-                    logger.debug(f"Resolved project_id from token: {token_project_id}")
-            else:
-                logger.debug(
-                    f"Token introspection returned {resp.status_code}, project_id not resolved"
-                )
+            resp.raise_for_status()
+            self.project_id = resp.json().get("project_id")
         except Exception as e:
-            logger.debug(f"Token introspection failed: {e}")
+            logger.warning(f"Could not look up the API key's project: {e}")
+            return
+        if not self.project_id:
+            logger.warning(
+                "This API key has no project, so @endpoint and @metric can't connect. "
+                "Use a project-scoped API key."
+            )
 
     @classmethod
     def from_environment(
@@ -196,13 +194,13 @@ class RhesisClient:
         Create a RhesisClient from environment variables.
 
         This is the recommended way to initialize the client in applications.
-        Returns a DisabledClient if RHESIS_CONNECTOR_DISABLED is set or if
-        required credentials (RHESIS_PROJECT_ID, RHESIS_API_KEY) are missing.
+        Returns a DisabledClient if RHESIS_CONNECTOR_DISABLED is set or
+        RHESIS_API_KEY is missing.
 
         Environment Variables:
             RHESIS_CONNECTOR_DISABLED: Set to 'true' to disable the connector
-            RHESIS_PROJECT_ID: Required project ID
-            RHESIS_API_KEY: Required API key
+            RHESIS_API_KEY: Required API key; its project is the client's project
+            RHESIS_PROJECT_ID: Optional; must match the API key's project
             RHESIS_ENVIRONMENT: Optional, defaults to 'development'
             RHESIS_BASE_URL: Optional, defaults to 'http://localhost:8080'
 
@@ -226,9 +224,9 @@ class RhesisClient:
 
         # Gate before construction: __init__ eagerly installs the OTEL provider and
         # starts exporting, so a missing key would ship spans with "Bearer None".
-        if not api_key or not project_id:
+        if not api_key:
             logger.info(
-                "RHESIS_API_KEY/RHESIS_PROJECT_ID not set; using DisabledClient. "
+                "RHESIS_API_KEY not set; using DisabledClient. "
                 "Traces will NOT be shipped to the backend."
             )
             return DisabledClient()
@@ -326,9 +324,8 @@ class RhesisClient:
     def _ensure_connector(self):
         """Lazy-initialize connector when first needed.
 
-        ``project_id`` is optional — a connector without it can still
-        handle metrics-only evaluation.  The ``@endpoint`` decorator
-        validates separately that a project is configured.
+        The backend binds the connector to the API key's project, so
+        ``project_id`` may still be unset here.
         """
         if self._connector_manager is None:
             from rhesis.sdk.connector.manager import ConnectorManager
@@ -363,14 +360,7 @@ class RhesisClient:
             name: Endpoint function name
             func: Function callable
             metadata: Additional metadata
-
-        Raises:
-            RuntimeError: If project_id is not configured
         """
-        if not self.project_id:
-            raise RuntimeError(
-                "@endpoint requires project_id parameter or RHESIS_PROJECT_ID environment variable"
-            )
         connector = self._ensure_connector()
         connector.register_function(name, func, metadata)
 

@@ -82,7 +82,7 @@ class ObserveDecorator:
                             "before using @observe decorator.\n\n"
                             "Example:\n"
                             "    from rhesis.sdk import RhesisClient\n"
-                            "    client = RhesisClient(api_key='...', project_id='...')\n"
+                            "    client = RhesisClient(api_key='...')\n"
                         )
 
                     # Use tracer.trace_execution_async() for consistent I/O capture
@@ -104,7 +104,7 @@ class ObserveDecorator:
                             "before using @observe decorator.\n\n"
                             "Example:\n"
                             "    from rhesis.sdk import RhesisClient\n"
-                            "    client = RhesisClient(api_key='...', project_id='...')\n"
+                            "    client = RhesisClient(api_key='...')\n"
                         )
 
                     # Use tracer.trace_execution() which handles generators via _wrap_generator()
@@ -127,7 +127,7 @@ class ObserveDecorator:
                             "before using @observe decorator.\n\n"
                             "Example:\n"
                             "    from rhesis.sdk import RhesisClient\n"
-                            "    client = RhesisClient(api_key='...', project_id='...')\n"
+                            "    client = RhesisClient(api_key='...')\n"
                         )
 
                     # Use tracer.trace_execution() for consistent I/O capture

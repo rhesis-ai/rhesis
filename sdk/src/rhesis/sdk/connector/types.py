@@ -174,10 +174,10 @@ class ErrorClassification:
         403: (
             False,
             (
-                "Authorization failed: Invalid API key or project ID.\n"
+                "Authorization failed: The API key was refused.\n"
                 "Please check:\n"
                 "  - RHESIS_API_KEY is correct\n"
-                "  - RHESIS_PROJECT_ID is valid and belongs to your organization"
+                "  - your account is still a member of the organization"
             ),
         ),
         429: (True, "Rate limit exceeded. Retrying with backoff..."),
@@ -187,7 +187,7 @@ class ErrorClassification:
     WS_CLOSE_CODE_RULES: ClassVar[dict[int, tuple[bool, str]]] = {
         1002: (False, "Protocol error"),
         1003: (False, "Unsupported data format"),
-        1008: (False, "Connection rejected by server due to policy violation"),
+        1008: (False, "Connection rejected by server"),
     }
 
     # Keywords in error messages that indicate transient failures

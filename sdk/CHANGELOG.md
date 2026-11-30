@@ -15,6 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **BREAKING:** The connector behind `@endpoint` and `@metric` runs in the project of its API
+  key, so `RhesisClient` needs only an API key. An organization-level key (one without a project)
+  can no longer register a connector: the backend closes the socket and the SDK logs why. Create
+  an API key with a project selected. A `project_id` passed to `RhesisClient` or set in
+  `RHESIS_PROJECT_ID` is still sent and must match the key's project. `from_environment()` no
+  longer needs `RHESIS_PROJECT_ID`, `@endpoint` no longer raises without a project, and a failed
+  lookup of the key's project is logged as a warning.
 - **BREAKING:** `MetricScope` and `MetricConfig.metric_scope` are removed. A metric's
   `target` says what it judges and so which tests it runs on: judges take `target=` (such as
   `"conversation"` or `{"on": "tool_call", "name": "issue_refund"}`), `MetricConfig.target`

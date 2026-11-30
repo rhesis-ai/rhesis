@@ -340,20 +340,12 @@ def test_normal_client_when_connector_enabled(monkeypatch):
     "env",
     [
         pytest.param({}, id="both-missing"),
-        pytest.param({"RHESIS_API_KEY": "test_key"}, id="project-id-missing"),
         pytest.param({"RHESIS_PROJECT_ID": "test_project"}, id="api-key-missing"),
-        pytest.param(
-            {"RHESIS_API_KEY": "", "RHESIS_PROJECT_ID": ""},
-            id="both-empty",
-        ),
-        pytest.param(
-            {"RHESIS_API_KEY": "test_key", "RHESIS_PROJECT_ID": ""},
-            id="project-id-empty",
-        ),
+        pytest.param({"RHESIS_API_KEY": "", "RHESIS_PROJECT_ID": ""}, id="both-empty"),
     ],
 )
 def test_disabled_client_when_credentials_missing(monkeypatch, env):
-    """from_environment() returns a DisabledClient when either credential is unset or empty.
+    """from_environment() returns a DisabledClient when the API key is unset or empty.
 
     Gating happens before construction: RhesisClient.__init__ installs the OTEL
     provider and starts exporting, so a missing key would ship "Bearer None".
@@ -468,3 +460,87 @@ def test_telemetry_setup_error_does_not_blame_connectivity():
     assert "network" not in message
     assert "opentelemetry" in message
     assert exc_info.value.__cause__ is cause
+
+
+def _token_lookup(project_id=None, error=None):
+    """Patch the client's ``GET /tokens/current`` lookup."""
+    response = Mock()
+    response.json.return_value = {"project_id": project_id, "organization_id": "org"}
+    response.raise_for_status.side_effect = error
+    return patch("requests.get", return_value=response)
+
+
+def _reload_client_module():
+    import importlib
+
+    import rhesis.sdk.clients.rhesis
+
+    importlib.reload(rhesis.sdk.clients.rhesis)
+    return rhesis.sdk.clients.rhesis
+
+
+def test_from_environment_needs_only_the_api_key(monkeypatch):
+    """The project comes from the key, so RHESIS_PROJECT_ID is not required."""
+    monkeypatch.delenv("RHESIS_CONNECTOR_DISABLED", raising=False)
+    monkeypatch.setenv("RHESIS_API_KEY", "test_key")
+    module = _reload_client_module()
+
+    with _token_lookup(project_id="key-project") as lookup:
+        client = module.RhesisClient.from_environment()
+
+    assert isinstance(client, module.RhesisClient)
+    assert client.project_id == "key-project"
+    assert lookup.call_args.args[0].endswith("/tokens/current")
+    _reload_client_module()
+
+
+def test_failed_token_lookup_is_logged(monkeypatch, caplog):
+    monkeypatch.setenv("RHESIS_API_KEY", "test_key")
+    module = _reload_client_module()
+
+    with _token_lookup(error=requests.HTTPError("503")), caplog.at_level("WARNING"):
+        client = module.RhesisClient(api_key="test_key", base_url="https://test.example.com")
+
+    assert client.project_id is None
+    assert "Could not look up the API key's project" in caplog.text
+    _reload_client_module()
+
+
+def test_key_without_a_project_is_logged(monkeypatch, caplog):
+    module = _reload_client_module()
+
+    with _token_lookup(project_id=None), caplog.at_level("WARNING"):
+        module.RhesisClient(api_key="test_key", base_url="https://test.example.com")
+
+    assert "This API key has no project" in caplog.text
+    _reload_client_module()
+
+
+def test_explicit_project_skips_the_lookup():
+    module = _reload_client_module()
+
+    with _token_lookup(project_id="key-project") as lookup:
+        client = module.RhesisClient(
+            api_key="test_key", base_url="https://test.example.com", project_id="mine"
+        )
+
+    lookup.assert_not_called()
+    assert client.project_id == "mine"
+    _reload_client_module()
+
+
+def test_endpoint_and_metric_register_with_only_an_api_key():
+    """Neither @endpoint nor @metric needs a project on the client."""
+    module = _reload_client_module()
+
+    with _token_lookup(error=requests.ConnectionError("down")):
+        client = module.RhesisClient(api_key="test_key", base_url="https://test.example.com")
+
+    with patch("rhesis.sdk.connector.manager.ConnectorManager") as manager_cls:
+        client.register_endpoint("chat", lambda input: input, {})
+        client.register_metric("score", lambda output: 1.0, {})
+
+    assert manager_cls.call_args.kwargs["project_id"] is None
+    manager_cls.return_value.register_function.assert_called_once()
+    manager_cls.return_value.register_metric.assert_called_once()
+    _reload_client_module()
