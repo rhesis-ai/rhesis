@@ -11,7 +11,8 @@ This moves them to the first root:
 - every ``unit`` row that hung off the anchor rather than its own span (no ``span_row_id``,
   or one that isn't the unit's span). A unit row on the span it judged stays there.
 
-A trace with no root span is left as it is. Rerunning finds nothing to move.
+A trace with no root span, or rows with an empty trace id, are left as they are. Rerunning
+finds nothing to move.
 
 Walks every project of every organization (``iter_tenant_scopes``), a page of traces per
 statement.
@@ -39,9 +40,12 @@ BATCH_SIZE = 500
 _IN_SCOPE = """{alias}.organization_id = CAST(:org_id AS uuid)
       AND {alias}.project_id IS NOT DISTINCT FROM CAST(:project_id AS uuid)"""
 
+# OTel trace ids are hex, so the first page's cursor "" sorts before every real id; an
+# empty id would sort with it and be skipped, so it is left out.
 _CONVERSATION_ROW = """{alias}.source = :trace_source
       AND {alias}.subject_span_id IS NULL
-      AND {alias}.trace_id IS NOT NULL"""
+      AND {alias}.trace_id IS NOT NULL
+      AND {alias}.trace_id <> ''"""
 
 # Traces with conversation rows in scope, a page after :after.
 _PENDING = sa.text(f"""

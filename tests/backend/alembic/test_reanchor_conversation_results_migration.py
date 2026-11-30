@@ -185,6 +185,19 @@ class TestReanchor:
 
         assert _scoped_anchors(test_db, project_id, row) == [orphan]
 
+    def test_an_empty_trace_id_is_left_alone(self, test_db, migration_ops, test_org_id, project_id):
+        """The first page's cursor is "", so an empty id would sort with it: it is left out
+        rather than skipped or read again."""
+        conn = test_db.connection()
+        scope_to_project(test_db, project_id)
+        first, later, _, rows = _conversation(conn, test_org_id, project_id)
+        empty = _result(conn, test_org_id, project_id, "", later)
+
+        moved = migration.reanchor_scope(conn, test_org_id, project_id, batch_size=1)
+
+        assert moved == 3
+        assert _scoped_anchors(test_db, project_id, empty, rows["metric"]) == [later, first]
+
     def test_every_project_is_reached_under_rls(
         self, test_db, migration_ops, test_org_id, authenticated_user_id, project_id
     ):
