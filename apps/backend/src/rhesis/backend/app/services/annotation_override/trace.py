@@ -6,13 +6,13 @@ The trace equivalent of the test_result writer: its verdict lives in
 """
 
 from datetime import datetime, timezone
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Tuple
 
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 
 from rhesis.backend.app import models
-from rhesis.backend.app.constants import AnnotationTarget
+from rhesis.backend.app.constants import AnnotationTarget, TraceMetricsSection
 from rhesis.backend.app.crud.metric_result import SubjectKey
 from rhesis.backend.app.outcomes import (
     Execution,
@@ -67,12 +67,12 @@ def has_metrics(db_trace: models.Trace) -> bool:
 
 def _get_all_trace_metric_values(trace_metrics: Dict[str, Any]) -> Dict[str, Any]:
     merged: Dict[str, Any] = {}
-    for section in ("turn_metrics", "conversation_metrics"):
-        section_data = trace_metrics.get(section, {})
-        metrics = section_data.get("metrics", {})
-        for name, m in metrics.items():
+    for section in TraceMetricsSection:
+        section_data = trace_metrics.get(section.value)
+        metrics = section_data.get("metrics") if isinstance(section_data, dict) else None
+        for name, m in (metrics if isinstance(metrics, dict) else {}).items():
             if isinstance(m, dict):
-                merged[f"{section}.{name}"] = m
+                merged[f"{section.value}.{name}"] = m
     return merged
 
 
@@ -350,14 +350,14 @@ def _recalculate_if_evaluated(db_trace: models.Trace) -> None:
         recalculate_overall_status(db_trace)
 
 
-def recalculate_overall_status(db_trace: models.Trace) -> None:
-    if not has_metrics(db_trace):
-        # No metric and no remaining human verdict: neither passed nor failed.
-        _clear_outcome(db_trace)
-        return
-
-    trace_metrics = db_trace.trace_metrics
+def combined_outcome(trace_metrics: Any) -> Optional[Tuple[Execution, Optional[Verdict]]]:
+    """The outcome of a span's turn and conversation results together, with the turn
+    verdicts a reviewer set; None when the span holds no metric."""
+    if not isinstance(trace_metrics, dict):
+        return None
     all_metrics = _get_all_trace_metric_values(trace_metrics)
+    if not all_metrics:
+        return None
 
     execution, verdict = classify_metrics(all_metrics)
 
@@ -366,5 +366,13 @@ def recalculate_overall_status(db_trace: models.Trace) -> None:
         turns_passed = all(entry.get("success", True) for entry in turn_overrides.values())
         if execution == Execution.OK and turns_passed is False:
             verdict = Verdict.FAIL
+    return execution, verdict
 
-    _apply_outcome(db_trace, execution, verdict)
+
+def recalculate_overall_status(db_trace: models.Trace) -> None:
+    outcome = combined_outcome(db_trace.trace_metrics)
+    if outcome is None:
+        # No metric and no remaining human verdict: neither passed nor failed.
+        _clear_outcome(db_trace)
+        return
+    _apply_outcome(db_trace, *outcome)

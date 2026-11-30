@@ -13,6 +13,9 @@ from alembic.operations import Operations
 from alembic.runtime.migration import MigrationContext
 
 from rhesis.backend.app import models
+from rhesis.backend.app.constants import AnnotationTarget, EntityType
+from rhesis.backend.app.outcomes import Execution, Verdict
+from rhesis.backend.app.utils.crud_utils import get_or_create_status
 from tests.backend.fixtures.rls import TEST_GUC_KEY, scope_to_org, scope_to_project
 
 pytestmark = pytest.mark.skipif(
@@ -28,7 +31,10 @@ migration = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(migration)
 
 CONVERSATION = {"conversation_metrics": {"metrics": {"Goal": {"is_successful": False}}}}
+PASSED_CONVERSATION = {"conversation_metrics": {"metrics": {"Goal": {"is_successful": True}}}}
 TURN = {"turn_metrics": {"metrics": {"Fast": {"is_successful": True}}}}
+
+NOT_EVALUATED = (None, Execution.NOT_RUN.value, None)
 
 
 @pytest.fixture
@@ -94,6 +100,78 @@ def _metrics(test_db, project_id, *span_rows):
     return [by_id[row] for row in span_rows]
 
 
+def _insert_org(conn):
+    org = str(uuid.uuid4())
+    conn.execute(
+        sa.text("INSERT INTO organization (id, name) VALUES (CAST(:o AS uuid), :n)"),
+        {"o": org, "n": f"o-{org}"},
+    )
+    return org
+
+
+def _insert_project(conn, org):
+    project = str(uuid.uuid4())
+    conn.execute(
+        sa.text(
+            "INSERT INTO project (id, name, organization_id) "
+            "VALUES (CAST(:p AS uuid), :n, CAST(:o AS uuid))"
+        ),
+        {"p": project, "n": f"p-{project}", "o": org},
+    )
+    return project
+
+
+def _raw_metrics(conn, *span_rows):
+    """Each span's ``trace_metrics``, read on a connection that bypasses RLS."""
+    rows = conn.execute(
+        sa.text("SELECT id, trace_metrics FROM trace WHERE id = ANY(:ids)"),
+        {"ids": list(span_rows)},
+    )
+    by_id = dict(rows.all())
+    return [by_id[row] for row in span_rows]
+
+
+def _status_id(test_db, org_id, name):
+    return str(
+        get_or_create_status(test_db, name, EntityType.TEST_RESULT, organization_id=org_id).id
+    )
+
+
+def _set_outcome(conn, span_row, status_id, verdict):
+    conn.execute(
+        sa.text(
+            """
+            UPDATE trace SET trace_metrics_status_id = CAST(:status_id AS uuid),
+                execution = :execution, verdict = :verdict
+            WHERE id = :id
+            """
+        ),
+        {
+            "id": span_row,
+            "status_id": status_id,
+            "execution": Execution.OK.value,
+            "verdict": verdict.value,
+        },
+    )
+
+
+def _outcomes(test_db, project_id, *span_rows):
+    """Each span's (status id, execution, verdict)."""
+    scope_to_org(test_db, test_db.info[TEST_GUC_KEY]["org_id"])
+    scope_to_project(test_db, project_id)
+    rows = test_db.connection().execute(
+        sa.text(
+            """
+            SELECT id, CAST(trace_metrics_status_id AS text), execution, verdict
+            FROM trace WHERE id = ANY(:ids)
+            """
+        ),
+        {"ids": list(span_rows)},
+    )
+    by_id = {row[0]: tuple(row[1:]) for row in rows}
+    return [by_id[row] for row in span_rows]
+
+
 def _conversation(conn, org_id, project_id):
     """A first root, its child, and a later turn's root and child, all holding the copy."""
     trace_id = uuid.uuid4().hex
@@ -130,15 +208,16 @@ class TestConversationResultsOnFirstRoot:
         trace_id = uuid.uuid4().hex
         # Stored after the last conversation evaluation, though it started first.
         first = _span(conn, test_org_id, project_id, trace_id, None, 0, TURN)
+        # The child started before the later root, but a root is the donor.
         child = _span(
             conn, test_org_id, project_id, trace_id, "a" * 16, 1, {"x": 1, **CONVERSATION}
         )
-        later = _span(conn, test_org_id, project_id, trace_id, None, 10, CONVERSATION)
+        later = _span(conn, test_org_id, project_id, trace_id, None, 10, PASSED_CONVERSATION)
 
         migration.upgrade()
 
         assert _metrics(test_db, project_id, first, child, later) == [
-            {**TURN, **CONVERSATION},
+            {**TURN, **PASSED_CONVERSATION},
             {"x": 1},
             None,
         ]
@@ -206,6 +285,76 @@ class TestConversationResultsOnFirstRoot:
 
 
 @pytest.mark.integration
+class TestVerdicts:
+    def test_a_first_root_that_takes_the_result_takes_its_verdict(
+        self, test_db, migration_ops, test_org_id, project_id
+    ):
+        passed = _status_id(test_db, test_org_id, "Pass")
+        failed = _status_id(test_db, test_org_id, "Fail")
+        conn = test_db.connection()
+        scope_to_project(test_db, project_id)
+        trace_id = uuid.uuid4().hex
+        # Its own turn passed; the failed conversation landed only on the later root.
+        first = _span(conn, test_org_id, project_id, trace_id, None, 0, TURN)
+        _set_outcome(conn, first, passed, Verdict.PASS)
+        later = _span(conn, test_org_id, project_id, trace_id, None, 10, CONVERSATION)
+        _set_outcome(conn, later, failed, Verdict.FAIL)
+
+        migration.upgrade()
+
+        assert _outcomes(test_db, project_id, first, later) == [
+            (failed, Execution.OK.value, Verdict.FAIL.value),
+            NOT_EVALUATED,
+        ]
+
+    def test_later_spans_lose_the_verdict_their_copy_gave_them(
+        self, test_db, migration_ops, test_org_id, project_id
+    ):
+        passed = _status_id(test_db, test_org_id, "Pass")
+        failed = _status_id(test_db, test_org_id, "Fail")
+        conn = test_db.connection()
+        scope_to_project(test_db, project_id)
+        spans = _conversation(conn, test_org_id, project_id)
+        for span_row in spans:
+            _set_outcome(conn, span_row, failed, Verdict.FAIL)
+
+        migration.upgrade()
+
+        first, child, later, later_child = _outcomes(test_db, project_id, *spans)
+        assert first == (failed, Execution.OK.value, Verdict.FAIL.value)
+        # The later turn passed on its own.
+        assert later == (passed, Execution.OK.value, Verdict.PASS.value)
+        assert child == later_child == NOT_EVALUATED
+
+    def test_a_reviewers_verdict_on_the_trace_stays(
+        self, test_db, migration_ops, test_org_id, project_id, authenticated_user_id
+    ):
+        failed = _status_id(test_db, test_org_id, "Fail")
+        conn = test_db.connection()
+        scope_to_project(test_db, project_id)
+        first, _, later, _ = _conversation(conn, test_org_id, project_id)
+        _set_outcome(conn, later, failed, Verdict.FAIL)
+        test_db.add(
+            models.Annotation(
+                entity_type=EntityType.TRACE.value,
+                entity_id=later,
+                target_type=AnnotationTarget.TRACE.value,
+                status_id=failed,
+                organization_id=test_org_id,
+                user_id=authenticated_user_id,
+                project_id=project_id,
+            )
+        )
+        test_db.flush()
+
+        migration.upgrade()
+
+        assert _outcomes(test_db, project_id, later) == [
+            (failed, Execution.OK.value, Verdict.FAIL.value)
+        ]
+
+
+@pytest.mark.integration
 class TestTenantScopes:
     def test_every_project_is_reached_under_rls(
         self, test_db, migration_ops, test_org_id, authenticated_user_id, project_id
@@ -225,26 +374,29 @@ class TestTenantScopes:
         assert _metrics(test_db, project_id, *mine) == expected
         assert _metrics(test_db, other, *theirs) == expected
 
-    def test_a_scope_changes_only_its_own_rows(
-        self, test_db, migration_ops, test_org_id, authenticated_user_id, project_id
-    ):
-        other = _project(test_db, test_org_id, authenticated_user_id)
-        conn = test_db.connection()
-        scope_to_project(test_db, other)
-        theirs = _conversation(conn, test_org_id, other)
+    def test_a_scope_changes_only_its_own_rows(self, admin_test_db):
+        """As a role that bypasses RLS, as a deploy's migration role may, only the
+        statements' own org and project filters keep other scopes' rows out."""
+        conn = admin_test_db.connection()
+        org, other_org = _insert_org(conn), _insert_org(conn)
+        project, other_project = _insert_project(conn, org), _insert_project(conn, org)
+        theirs = _conversation(conn, org, other_project)
         trace_id = conn.execute(
             sa.text("SELECT trace_id FROM trace WHERE id = :id"), {"id": theirs[0]}
         ).scalar()
-        scope_to_project(test_db, project_id)
+        # The same trace id in another org, filed under this project's id.
+        other_org_copy = _span(conn, other_org, project, trace_id, "c" * 16, -200, CONVERSATION)
         # The same trace id in this project, with its own first root and a copy.
-        first = _span(conn, test_org_id, project_id, trace_id, None, -100, CONVERSATION)
-        copy = _span(conn, test_org_id, project_id, trace_id, "a" * 16, -99, CONVERSATION)
+        first = _span(conn, org, project, trace_id, None, -100, CONVERSATION)
+        copy = _span(conn, org, project, trace_id, "a" * 16, -99, CONVERSATION)
 
-        dropped = migration.clear_scope(conn, test_org_id, project_id)
+        dropped = migration.clear_scope(conn, org, project)
 
         assert dropped == 1
-        assert _metrics(test_db, project_id, first, copy) == [CONVERSATION, None]
-        assert _metrics(test_db, other, *theirs) == [
+        assert _raw_metrics(conn, first, copy, other_org_copy, *theirs) == [
+            CONVERSATION,
+            None,
+            CONVERSATION,
             {**TURN, **CONVERSATION},
             CONVERSATION,
             {**TURN, **CONVERSATION},
