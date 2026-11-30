@@ -70,9 +70,7 @@ def shared_tenant_session(test_db):
     outer transaction, which still rolls back at teardown. Same seam as
     ``mock_db_context`` below.
     """
-    with patch(
-        "rhesis.backend.app.routers.connector.get_db_with_tenant_variables"
-    ) as mock_db:
+    with patch("rhesis.backend.app.routers.connector.get_db_with_tenant_variables") as mock_db:
         mock_db.return_value.__enter__ = Mock(return_value=test_db)
         mock_db.return_value.__exit__ = Mock(return_value=None)
         yield test_db
@@ -129,6 +127,44 @@ class TestConnectorWebSocket:
                     },
                 ):
                     pass
+
+    def test_key_without_a_project_is_closed(
+        self, authenticated_client: TestClient, mock_connection_manager, mock_authenticate_websocket
+    ):
+        """An org-wide API key can't run a connector: closed with 1008 before anything else."""
+        from rhesis.backend.app.services.connector.manager import NO_PROJECT_REASON
+
+        with authenticated_client.websocket_connect("/connector/ws") as ws:
+            with pytest.raises(WebSocketDisconnect) as closed:
+                ws.receive_json()
+
+        assert closed.value.code == 1008
+        assert closed.value.reason == NO_PROJECT_REASON
+        mock_connection_manager.connect.assert_not_awaited()
+
+    def test_connected_names_the_keys_project_and_rejection_closes(
+        self, authenticated_client: TestClient, mock_connection_manager, mock_authenticate_websocket
+    ):
+        from rhesis.backend.app.services.connector.manager import (
+            PROJECT_MISMATCH_REASON,
+            RegistrationRejected,
+        )
+
+        project_id = uuid.uuid4()
+        user, _ = mock_authenticate_websocket.return_value
+        mock_authenticate_websocket.return_value = (user, Mock(token_project_id=project_id))
+        mock_connection_manager.handle_message = AsyncMock(
+            side_effect=RegistrationRejected(PROJECT_MISMATCH_REASON)
+        )
+
+        with authenticated_client.websocket_connect("/connector/ws") as ws:
+            assert ws.receive_json()["project_id"] == str(project_id)
+            ws.send_text(json.dumps({"type": "register", "project_id": str(uuid.uuid4())}))
+            with pytest.raises(WebSocketDisconnect) as closed:
+                ws.receive_json()
+
+        assert closed.value.code == 1008
+        assert closed.value.reason == PROJECT_MISMATCH_REASON
 
 
 @pytest.mark.integration
@@ -372,8 +408,12 @@ class TestConnectorHTTPEndpoints:
         assert data["status"] == "received"
 
     def test_receive_trace_persists_record(
-        self, authenticated_client: TestClient, test_db, seeded_project, test_org_id,
-        shared_tenant_session
+        self,
+        authenticated_client: TestClient,
+        test_db,
+        seeded_project,
+        test_org_id,
+        shared_tenant_session,
     ):
         """Trace is persisted and its id returned, not just logged."""
         trace_data = {
@@ -410,8 +450,7 @@ class TestConnectorHTTPEndpoints:
         assert record.executed_at == datetime(2024, 1, 1, tzinfo=timezone.utc)
 
     def test_receive_trace_persists_error(
-        self, authenticated_client: TestClient, test_db, seeded_project,
-        shared_tenant_session
+        self, authenticated_client: TestClient, test_db, seeded_project, shared_tenant_session
     ):
         """Error traces persist the error payload too."""
         trace_data = {
@@ -436,7 +475,11 @@ class TestConnectorHTTPEndpoints:
         assert record.environment == "staging"
 
     def test_receive_trace_persists_through_real_tenant_session(
-        self, real_commit_client, real_commit_test_db, test_org_id, authenticated_user_id,
+        self,
+        real_commit_client,
+        real_commit_test_db,
+        test_org_id,
+        authenticated_user_id,
         rhesis_api_key,
     ):
         """RLS fail-closed path: the endpoint's own session persists the trace.

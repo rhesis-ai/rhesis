@@ -47,8 +47,8 @@ async def sdk_metric_route_status(
 ) -> str:
     """Whether a call to an SDK metric would reach a connector that has it.
 
-    Every metric registration, with or without a project, writes the metric route key,
-    so that key is what says the metric is registered. The project route only tells
+    Every metric registration writes the metric route key, so that key is what says
+    the metric is registered. The project route only tells
     "a connector is up, but without this metric" apart from "no connector at all".
     Redis errors propagate so the caller can tell "unreachable" from "not registered".
     """
@@ -326,10 +326,10 @@ class SDKRpcClient:
         in Redis, then forwards through :meth:`send_and_await_metric_by_connection`
         which handles the worker lookup and direct dispatch.
 
-        Used when the SDK is connected without a ``project_id``
-        (metrics-only registration). The Redis key is written by the
-        backend at registration time and refreshed by the connection's
-        heartbeat loop.
+        Used when the evaluation has no project and environment to route
+        by, or no connector is registered for them. The Redis key is
+        written by the backend at registration time and refreshed by the
+        connection's heartbeat loop.
 
         Returns:
             Result dictionary or error dict.

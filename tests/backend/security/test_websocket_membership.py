@@ -214,7 +214,7 @@ class TestConnectorSocketMembership:
         with (
             patch(
                 "rhesis.backend.app.routers.connector.authenticate_websocket",
-                AsyncMock(return_value=(user, Mock(token_project_id=None))),
+                AsyncMock(return_value=(user, Mock(token_project_id=uuid.uuid4()))),
             ),
             patch("rhesis.backend.app.routers.connector.connection_manager") as mgr,
             patch(f"{MEMBERSHIP}.MEMBERSHIP_CHECK_INTERVAL_SECONDS", 0.01),

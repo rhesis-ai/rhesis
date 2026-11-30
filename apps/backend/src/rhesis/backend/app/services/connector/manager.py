@@ -17,6 +17,7 @@ from tenacity import (
     wait_exponential,
 )
 
+from rhesis.backend.app.models.enums import EndpointEnvironment
 from rhesis.backend.app.services.connector.calls import CallTrackingMixin
 from rhesis.backend.app.services.connector.handler import message_handler
 from rhesis.backend.app.services.connector.pending import (
@@ -71,13 +72,21 @@ def _extract_execute_test_message_extras(request: Dict[str, Any]) -> Dict[str, A
     return {k: request[k] for k in _EXECUTE_TEST_EXTRA_KEYS if k in request}
 
 
-def _may_register(
-    context: WebSocketConnectionContext, project_id, db: Session, *, token_scoped: bool
-) -> bool:
+NO_PROJECT_REASON = "This API key has no project. Use a project-scoped API key."
+PROJECT_MISMATCH_REASON = "project_id does not match the API key's project."
+PROJECT_DENIED_REASON = "The API key's project is not accessible."
+
+
+class RegistrationRejected(Exception):
+    """A connection that may not register; the router closes its socket with 1008.
+
+    The message is the close reason, so it stays under the 123-byte limit.
+    """
+
+
+def _may_register(context: WebSocketConnectionContext, project_id, db: Session) -> bool:
     """Whether the connection's principal holds :data:`REGISTER_PERMISSION` in the project.
 
-    A token scoped to this project may belong to someone never enrolled in it (the
-    legacy path in ``_authorize_and_register``), so its owner's org role decides.
     Fails closed when the connection carries no principal.
     """
     from rhesis.backend.app.auth.rbac import authorize
@@ -85,9 +94,25 @@ def _may_register(
     principal = context.principal
     if principal is None:
         return False
-    if authorize(principal, REGISTER_PERMISSION, project_id=project_id, db=db):
-        return True
-    return token_scoped and authorize(principal, REGISTER_PERMISSION, project_id=None, db=db)
+    return authorize(principal, REGISTER_PERMISSION, project_id=project_id, db=db)
+
+
+def _register_scope(context: WebSocketConnectionContext, message: Dict[str, Any]) -> tuple:
+    """The (project_id, environment) a register frame binds to.
+
+    The project is the API key's. A frame may name it, but only to confirm it.
+    """
+    project_id = context.token_project_id
+    if not project_id:
+        raise RegistrationRejected(NO_PROJECT_REASON)
+    requested = message.get("project_id")
+    if requested and str(requested) != project_id:
+        raise RegistrationRejected(PROJECT_MISMATCH_REASON)
+
+    environment = str(message.get("environment") or EndpointEnvironment.DEVELOPMENT.value).lower()
+    if environment not in {e.value for e in EndpointEnvironment}:
+        raise RegistrationRejected(f"Unknown environment '{environment[:40]}'.")
+    return project_id, environment
 
 
 class ConnectionManager(CallTrackingMixin):
@@ -223,9 +248,9 @@ class ConnectionManager(CallTrackingMixin):
 
         Stores the websocket and its immutable context.  A connection-level
         Redis key (``ws:conn:{connection_id}``) is created immediately so
-        that other instances can discover this connection for non-project
-        scoped operations (e.g. metrics).  Project routing is set up later
-        when a ``register`` message arrives.
+        that other instances can route connection-scoped calls (e.g.
+        metrics) here.  Project routing is set up later when a ``register``
+        message arrives.
 
         Args:
             connection_id: Unique identifier for this connection.
@@ -413,8 +438,8 @@ class ConnectionManager(CallTrackingMixin):
 
         Each key maps a (organization, metric_name) pair to the
         ``connection_id`` that currently hosts the metric. The Celery
-        worker uses this lookup for org-scoped metric dispatch when no
-        ``project_id`` is configured on the SDK side.
+        worker uses this lookup for metric dispatch when the evaluation
+        has no project and environment to route by.
 
         The key value is ``connection_id`` (not ``worker_id``) so the
         existing connection-scoped RPC path (``ws:conn:{connection_id}``)
@@ -937,72 +962,45 @@ class ConnectionManager(CallTrackingMixin):
     ) -> Dict[str, Any]:
         """Authorize a register frame, add routing, and sync endpoints/metrics.
 
+        The connection binds to its API key's project. Raises
+        :class:`RegistrationRejected` when the key has no project, the frame names
+        another one, or the project is not accessible.
+
         Authorization and the sync share one session so they stay in a single
         transaction, as they did when the router opened the session per message.
         """
-        reg_project_id = message.get("project_id") or ""
-        reg_environment = message.get("environment") or ""
+        context = self._contexts.get(connection_id)
+        if context is None:
+            raise RegistrationRejected("Connection is not authenticated.")
+        project_id, environment = _register_scope(context, message)
+        message = {**message, "project_id": project_id, "environment": environment}
 
         with resolve_session(db, db_factory) as session:
-            # Project-scoped registration (endpoints + metrics)
-            if connection_id and reg_project_id and reg_environment:
-                authorized = await self._authorize_and_register(
-                    connection_id=connection_id,
-                    project_id=reg_project_id,
-                    environment=reg_environment,
-                    db=session,
-                    organization_id=organization_id,
-                    user_id=user_id,
-                )
-                if not authorized:
-                    return {
-                        "type": "registered",
-                        "status": "error",
-                        "error": (f"Project {reg_project_id} not found or not accessible"),
-                    }
-
-            # Register functions/metrics regardless of project binding.
-            # Metrics-only connections (no project_id) still register
-            # their metric handlers on this connection.
-            if reg_project_id and reg_environment:
-                await self.handle_registration(reg_project_id, reg_environment, message)
-                await self._register_metric_routing(
-                    connection_id=connection_id,
-                    organization_id=organization_id,
-                    metrics=self._metric_registries.get(
-                        self.get_connection_key(reg_project_id, reg_environment), []
-                    ),
-                )
-                return await message_handler.handle_register_message(
-                    project_id=reg_project_id,
-                    environment=reg_environment,
-                    message=message,
-                    db=session,
-                    organization_id=organization_id,
-                    user_id=user_id,
-                )
-
-            # Metrics-only registration (no project binding)
-            logger.info(f"Metrics-only registration for connection {connection_id}")
-            try:
-                reg_msg = RegisterMessage(**message)
-                await self._register_metric_routing(
-                    connection_id=connection_id,
-                    organization_id=organization_id,
-                    metrics=reg_msg.metrics,
-                )
-            except Exception as e:
-                logger.error(f"Failed to register org-scoped metric routing: {e}")
+            await self._authorize_and_register(
+                connection_id=connection_id,
+                project_id=project_id,
+                environment=environment,
+                db=session,
+            )
+            await self.handle_registration(project_id, environment, message)
+            await self._register_metric_routing(
+                connection_id=connection_id,
+                organization_id=organization_id,
+                metrics=self._metric_registries.get(
+                    self.get_connection_key(project_id, environment), []
+                ),
+            )
             response = await message_handler.handle_register_message(
-                project_id="",
-                environment="",
+                project_id=project_id,
+                environment=environment,
                 message=message,
                 db=session,
                 organization_id=organization_id,
                 user_id=user_id,
             )
-            response["connection_id"] = connection_id
-            return response
+        response["project_id"] = project_id
+        response["environment"] = environment
+        return response
 
     async def handle_message(
         self,
@@ -1015,10 +1013,9 @@ class ConnectionManager(CallTrackingMixin):
     ) -> Optional[Dict[str, Any]]:
         """Handle incoming WebSocket message from SDK.
 
-        For ``register`` messages the project_id/environment are taken
-        from the message payload and authorized against the connection's
-        immutable context. For other messages they are resolved from
-        the routing table.
+        A ``register`` message binds the connection to its API key's project
+        (see ``_handle_register_message``). For other messages the project and
+        environment are resolved from the routing table.
 
         Callers pass ``db_factory`` rather than an open ``db`` so that the
         message types that need no database never pay for a session. Only
@@ -1103,40 +1100,37 @@ class ConnectionManager(CallTrackingMixin):
         project_id: str,
         environment: str,
         db: Optional[Session] = None,
-        organization_id: Optional[str] = None,
-        user_id: Optional[str] = None,
-    ) -> bool:
+    ) -> None:
         """Authorize the project and add routing for this connection.
 
-        Validates that the project exists and belongs to the connection's
-        organization (derived from the immutable authentication context,
-        not from the message). On success, populates the routing table
-        and sets up Redis keys.
+        The key's owner needs the same project access the REST API asks of a
+        project-scoped key (membership, or org-wide access), plus
+        :data:`REGISTER_PERMISSION`. On success, populates the routing table and
+        sets up Redis keys.
 
-        Returns:
-            True if authorized and registered, False otherwise.
+        Raises:
+            RegistrationRejected: The project is missing or not accessible.
         """
         context = self._contexts.get(connection_id)
         if not context:
             logger.error(f"No context for connection {connection_id}")
-            return False
+            raise RegistrationRejected("Connection is not authenticated.")
 
-        # Authorization: use org/user from immutable connection context
         auth_org_id = context.organization_id
         auth_user_id = context.user_id
 
         # Fail closed. Without a session, or without an authenticated org and user,
-        # the membership check below cannot run, and skipping it would populate the
-        # routing table for a project this connection was never authorized for.
+        # the checks below cannot run.
         if db is None or not auth_org_id or not auth_user_id:
             logger.error(
                 f"Refusing to register project {project_id}: cannot authorize "
                 f"(db={db is not None}, org={bool(auth_org_id)}, user={bool(auth_user_id)})"
             )
-            return False
+            raise RegistrationRejected(PROJECT_DENIED_REASON)
 
         from uuid import UUID
 
+        from rhesis.backend.app.auth.org_project_access import has_org_wide_project_access
         from rhesis.backend.app.models.project import Project
         from rhesis.backend.app.models.project_membership import ProjectMembership
 
@@ -1146,49 +1140,39 @@ class ConnectionManager(CallTrackingMixin):
             auth_org_uuid = UUID(auth_org_id)
         except ValueError as exc:
             logger.error(f"Invalid UUID format in register: {exc}")
-            return False
+            raise RegistrationRejected(PROJECT_DENIED_REASON)
 
         project = db.query(Project).filter_by(id=project_uuid).first()
         if project is None:
             logger.error(f"Project {project_id} not found (org {auth_org_id})")
-            return False
+            raise RegistrationRejected(PROJECT_DENIED_REASON)
 
-        # Authorization: org owner, membership, or token-scoped access.
-        auth_token_project_id = context.token_project_id
-        token_scoped = auth_token_project_id is not None and auth_token_project_id == project_id
-
-        if not token_scoped:
-            from rhesis.backend.app.auth.org_project_access import has_org_wide_project_access
-
-            if not has_org_wide_project_access(db, auth_user_uuid, auth_org_uuid, acting=True):
-                membership = (
-                    db.query(ProjectMembership)
-                    .filter_by(
-                        project_id=project_uuid,
-                        user_id=auth_user_uuid,
-                        organization_id=auth_org_uuid,
-                    )
-                    .first()
+        if not has_org_wide_project_access(db, auth_user_uuid, auth_org_uuid, acting=True):
+            membership = (
+                db.query(ProjectMembership)
+                .filter_by(
+                    project_id=project_uuid,
+                    user_id=auth_user_uuid,
+                    organization_id=auth_org_uuid,
                 )
-                if not membership:
-                    logger.error(
-                        f"Project {project_id} access denied: user {auth_user_id} "
-                        f"is not a member and token is not scoped to this project "
-                        f"(org {auth_org_id})"
-                    )
-                    return False
+                .first()
+            )
+            if not membership:
+                logger.error(
+                    f"Project {project_id} access denied: user {auth_user_id} "
+                    f"is not a member (org {auth_org_id})"
+                )
+                raise RegistrationRejected(PROJECT_DENIED_REASON)
 
-        if not _may_register(context, project_uuid, db, token_scoped=token_scoped):
+        if not _may_register(context, project_uuid, db):
             logger.error(
                 f"Project {project_id} access denied: user {auth_user_id} lacks "
                 f"{REGISTER_PERMISSION} (org {auth_org_id})"
             )
-            return False
+            raise RegistrationRejected(PROJECT_DENIED_REASON)
 
         logger.info(
-            f"Project authorized: {project.name} ({project_id}) for connection "
-            f"{connection_id} "
-            f"(via {'token scope' if token_scoped else 'membership'})"
+            f"Project authorized: {project.name} ({project_id}) for connection {connection_id}"
         )
 
         # Populate routing table

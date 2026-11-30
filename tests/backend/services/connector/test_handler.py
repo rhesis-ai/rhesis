@@ -8,7 +8,7 @@ This module tests the SDKMessageHandler class including:
 """
 
 import logging
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 from sqlalchemy.orm import Session
@@ -149,6 +149,44 @@ class TestSDKMessageHandler:
             assert response["type"] == "registered"
             assert response["status"] == "success"
             assert response["sync_stats"] == expected_stats
+
+    @pytest.mark.asyncio
+    async def test_register_with_only_metrics_syncs_endpoints_too(
+        self, handler: SDKMessageHandler, project_context
+    ):
+        """A connector with only @metric functions still syncs its (empty) endpoints."""
+        message = {
+            "type": "register",
+            "sdk_version": "1.0.0",
+            "functions": [],
+            "metrics": [{"name": "my_metric", "parameters": ["input", "output"]}],
+        }
+        empty = {"created": 0, "updated": 0, "marked_inactive": 0, "errors": []}
+        registration = "rhesis.backend.app.services.connector.handlers.registration"
+
+        with (
+            patch(
+                f"{registration}.RegistrationHandler._sync_function_endpoints",
+                AsyncMock(return_value=dict(empty)),
+            ) as endpoints,
+            patch(
+                f"{registration}.RegistrationHandler._sync_sdk_metrics",
+                AsyncMock(return_value={**empty, "created": 1}),
+            ) as metrics,
+        ):
+            response = await handler.handle_register_message(
+                project_id=project_context["project_id"],
+                environment=project_context["environment"],
+                message=message,
+                db=Mock(),
+                organization_id=project_context["organization_id"],
+                user_id=project_context["user_id"],
+            )
+
+        assert response["status"] == "success"
+        assert endpoints.await_args.kwargs["project_id"] == project_context["project_id"]
+        assert response["sync_stats"]["metric_sync"]["created"] == 1
+        metrics.assert_awaited_once()
 
     @pytest.mark.asyncio
     async def test_handle_register_message_without_db(
