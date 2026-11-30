@@ -1,5 +1,5 @@
 import React from 'react';
-import { render } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { ThemeProvider } from '@mui/material/styles';
 import lightTheme from '@/styles/theme';
@@ -46,5 +46,25 @@ describe('TestResultHeader', () => {
   it('shows nothing for a scored result: no verdict bar, no tags, no link', () => {
     const { container } = renderHeader(scored);
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it('explains an Error the endpoint caused', () => {
+    const failed = {
+      ...scored,
+      execution: 'error',
+      verdict: null,
+      test_output: {
+        output: 'HTTP 400 error from endpoint: Bad Request',
+        error: 'HTTP 400 error from endpoint',
+        error_type: 'http_error',
+        status_code: 400,
+        reason: 'Bad Request',
+      },
+    } as unknown as TestResultDetail;
+
+    renderHeader(failed);
+    expect(
+      screen.getByText('Target endpoint returned HTTP 400 (Bad Request)')
+    ).toBeInTheDocument();
   });
 });
