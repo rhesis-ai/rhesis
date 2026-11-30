@@ -527,6 +527,13 @@ def test_a_target_matching_nothing_says_so_in_the_same_words():
     assert "map tool_calls" in result.details["reason"]
 
 
+def test_hint_says_how_to_report_what_the_target_picks():
+    tool_calls = TARGETS[TargetKind.TOOL_CALL].hint
+    assert Target(on="tool_call", name="x").hint == tool_calls
+    assert Target.spans(kind="tool_call", where=[("status", "==", "ok")]).hint == tool_calls
+    assert Target.spans(kind=["tool_call", "retrieval"]).hint == "Send traces from the endpoint."
+
+
 # ---------------------------------------------------------------------------
 # Metrics, push and pull
 # ---------------------------------------------------------------------------

@@ -504,6 +504,11 @@ class Target(BaseModel):
         agent, and counts the rest."""
         return _phrase(self, plural=False, short=short)
 
+    @property
+    def hint(self) -> str:
+        """How an endpoint that reports none of the spans this target picks can report them."""
+        return _hint(self)
+
     def select(self, trace: Trace) -> List["Unit"]:
         """The units this target picks from ``trace``, as the platform judges them."""
         return matching_units(trace, self)
