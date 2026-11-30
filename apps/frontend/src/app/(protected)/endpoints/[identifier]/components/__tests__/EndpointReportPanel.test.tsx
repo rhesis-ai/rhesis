@@ -1,11 +1,25 @@
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { render as baseRender, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { axe } from 'jest-axe';
 import type { EndpointReport } from '@/utils/api-client/interfaces/endpoint';
 import EndpointReportPanel from '../EndpointReportPanel';
 
 const mockGetReport = jest.fn();
+
+jest.mock('@/hooks/useIsAuthenticated', () => ({
+  useIsAuthenticated: () => true,
+}));
+
+function render(ui: React.ReactElement) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return baseRender(
+    <QueryClientProvider client={client}>{ui}</QueryClientProvider>
+  );
+}
 
 jest.mock('@/utils/api-client/client-factory', () => ({
   ApiClientFactory: jest.fn().mockImplementation(() => ({
@@ -84,7 +98,7 @@ describe('EndpointReportPanel', () => {
       await screen.findByText(/No call to this endpoint left a trace/)
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/traces your app sends without going through Rhesis/)
+      screen.getByText(/Traces your app sends without going through Rhesis/)
     ).toBeInTheDocument();
     expect(await screen.findByText('Each retrieval')).toBeInTheDocument();
     expect(
@@ -103,6 +117,7 @@ describe('EndpointReportPanel', () => {
     });
     expect(table).toHaveTextContent('tool.invoke');
     expect(table).toHaveTextContent('issue_refund (12)');
+    expect(table).toHaveTextContent('Each tool call');
     expect(screen.getByText('Timing, Status, Tokens')).toBeInTheDocument();
     expect(
       screen.getByText('rhesis.reported.metadata.channel')
@@ -113,7 +128,37 @@ describe('EndpointReportPanel', () => {
   it('says when the report is partial', async () => {
     mockGetReport.mockResolvedValue({ ...traced, partial: true });
     render(<EndpointReportPanel />);
-    expect(await screen.findByText(/shows part of them/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/shows only part of them/)
+    ).toBeInTheDocument();
+  });
+
+  it('does not call a report cut short before any trace "no traces"', async () => {
+    mockGetReport.mockResolvedValue({
+      ...base,
+      partial: true,
+      tier: 'unknown',
+    });
+    const { container } = render(<EndpointReportPanel />);
+
+    expect(
+      await screen.findByText(/shows only part of them/)
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/No call to this endpoint left a trace/)
+    ).not.toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('shows an unknown tier when the kinds were not read', async () => {
+    mockGetReport.mockResolvedValue({
+      ...base,
+      traces: 3,
+      partial: true,
+      tier: 'unknown',
+    });
+    render(<EndpointReportPanel />);
+    expect(await screen.findByText('Unknown')).toBeInTheDocument();
   });
 
   it('says when the report could not be read', async () => {

@@ -5,6 +5,7 @@ import { Box, Tooltip } from '@mui/material';
 import type { SvgIconProps } from '@mui/material/SvgIcon';
 import { BuildIcon, ForumIcon, MenuBookIcon } from '@/components/icons';
 import TracesIcon from '@/components/TracesIcon';
+import { MAPPED_FIELDS } from '@/constants/endpoint-report';
 import type { Endpoint } from '@/utils/api-client/interfaces/endpoint';
 
 // Response keys the backend accepts as a conversation id (see the docs' response variables).
@@ -86,9 +87,9 @@ export function endpointCaptures(endpoint: Endpoint) {
   if (capabilities) {
     return {
       tracing: capabilities.tracing,
-      toolCalls: capabilities.mapped.includes('tool_calls'),
+      toolCalls: capabilities.mapped.includes(MAPPED_FIELDS.TOOL_CALLS),
       multiTurn: capabilities.multi_turn,
-      context: capabilities.mapped.includes('context'),
+      context: capabilities.mapped.includes(MAPPED_FIELDS.CONTEXT),
     };
   }
   return {

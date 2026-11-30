@@ -1,3 +1,4 @@
+import { REPORT_DAYS } from '@/constants/endpoint-report';
 import { BaseApiClient } from './base-client';
 import { API_ENDPOINTS } from './config';
 import {
@@ -50,7 +51,10 @@ export class EndpointsClient extends BaseApiClient {
   }
 
   /** What the endpoint's newest traces of the last `days` days hold. */
-  async getEndpointReport(id: string, days = 7): Promise<EndpointReport> {
+  async getEndpointReport(
+    id: string,
+    days = REPORT_DAYS
+  ): Promise<EndpointReport> {
     return this.fetch<EndpointReport>(
       `${API_ENDPOINTS.endpoints}/${id}/report?days=${days}`,
       { cache: 'no-store' }

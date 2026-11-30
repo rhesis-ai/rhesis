@@ -2,6 +2,11 @@ import type {
   EndpointAuthType,
   TokenEndpointAuthMethod,
 } from '@/constants/endpoint-auth';
+import type {
+  EndpointTraceTier,
+  MappedField,
+  TargetAvailability,
+} from '@/constants/endpoint-report';
 import { Status } from './status';
 
 /** Known fields in endpoint_metadata - extensible via index signature */
@@ -33,14 +38,7 @@ export interface EndpointMetadata {
   [key: string]: unknown;
 }
 
-/** Response mapping fields that put something in the trace (backend `MappedField`). */
-export type MappedField =
-  | 'output'
-  | 'tool_calls'
-  | 'context'
-  | 'metadata'
-  | 'usage'
-  | 'conversation_id';
+export type { EndpointTraceTier, MappedField, TargetAvailability };
 
 /** What an endpoint can report, worked out by the backend from its settings. */
 export interface EndpointCapabilities {
@@ -50,12 +48,6 @@ export interface EndpointCapabilities {
   mapped: MappedField[];
   multi_turn: boolean;
 }
-
-/** How much an endpoint's recent traces hold (backend `EndpointTraceTier`). */
-export type EndpointTraceTier = 'none' | 'invocation' | 'reported' | 'traced';
-
-/** Whether an endpoint can give a metric target something to judge. */
-export type TargetAvailability = 'seen' | 'not_seen' | 'not_possible';
 
 export interface EndpointReportKind {
   kind: string;
