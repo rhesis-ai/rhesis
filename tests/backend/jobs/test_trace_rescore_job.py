@@ -31,6 +31,7 @@ def _run_job(trace_ids, outcomes, assigned=("m1",), expired=False):
     with (
         patch.object(rescore_traces, "get_tenant_context", return_value=("org-1", "u", "p")),
         patch.object(rescore_traces, "set_progress", progress),
+        patch.object(rescore_traces, "merge_job_metadata", progress.metadata),
         patch(
             f"{MODULE}._still_assigned",
             side_effect=lambda p, o, ids: [i for i in ids if i in assigned],
@@ -61,6 +62,8 @@ class TestTheJob:
             "dropped_metrics": ["m2"],
         }
         assert progress.call_args_list == [call(0, 3), call(1, 3), call(2, 3), call(3, 3)]
+        # Re-scored and failed traces are counted apart for the dialog.
+        progress.metadata.assert_called_with({"rescored": 2, "failed": 1})
         # Only the metrics still assigned to the project are judged.
         assert judged.call_args.args[-1] == ["m1"]
 
@@ -86,6 +89,7 @@ class TestTheJob:
         with (
             patch.object(rescore_traces, "get_tenant_context", return_value=("o", "u", "p")),
             patch.object(rescore_traces, "set_progress"),
+            patch.object(rescore_traces, "merge_job_metadata"),
             patch(f"{MODULE}._still_assigned", return_value=["m1"]),
             patch(f"{MODULE}.rescore_trace", judged),
             pytest.raises(RescoreStopped),

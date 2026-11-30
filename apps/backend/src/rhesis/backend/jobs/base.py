@@ -2,7 +2,7 @@ import logging
 import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Dict, Optional, Tuple
 from uuid import UUID
 
 from celery import Task
@@ -724,6 +724,21 @@ class BaseJob(Task):
             return False
         self.request.progress_written_at = now
         return True
+
+    def merge_job_metadata(self, values: Dict[str, Any]) -> None:
+        """Add ``values`` to this job's ``job_metadata``, such as counts the UI shows."""
+        try:
+            from rhesis.backend.jobs import tracking
+
+            celery_task_id = getattr(self.request, "id", None)
+            if not celery_task_id:
+                return
+            org_id, user_id, project_id = self.get_tenant_context()
+            tracking.merge_job_metadata(
+                celery_task_id, org_id or "", user_id or "", project_id or "", values=values
+            )
+        except Exception as exc:
+            logger.warning(f"merge_job_metadata failed: {exc}")
 
     def set_entity(self, entity_type: str, entity_id: str) -> None:
         """Link this job to the entity it produced (e.g. a TestSet created mid-task).

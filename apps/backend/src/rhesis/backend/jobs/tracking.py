@@ -13,7 +13,7 @@ visibility gap and not a data-integrity one.
 
 import logging
 from datetime import datetime, timezone
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, Optional
 from uuid import UUID
 
 from sqlalchemy import func
@@ -163,9 +163,10 @@ def _update_by_celery_id(
     organization_id: str,
     user_id: str,
     project_id: str,
-    changes: Dict[str, Any],
+    changes: Dict[str, Any] | Callable[[Any], Dict[str, Any]],
 ) -> None:
-    """Apply changes to the job with this Celery id, on its own session.
+    """Apply changes to the job with this Celery id, on its own session. ``changes`` may
+    be a function of the job row, for a change that builds on what it holds.
 
     Its own session because the caller is a Celery lifecycle hook: there is no
     ambient request transaction to join, and a status update must land even if
@@ -184,7 +185,8 @@ def _update_by_celery_id(
                 # Normal for untracked job types and for anything dispatched
                 # before this feature shipped.
                 return
-            for field, value in changes.items():
+            values = changes(job) if callable(changes) else changes
+            for field, value in values.items():
                 setattr(job, field, value)
             db.commit()
     except Exception as exc:
@@ -281,6 +283,24 @@ def set_progress(
     if total is not None:
         changes["progress_total"] = total
     _update_by_celery_id(celery_task_id, organization_id, user_id, project_id, changes)
+
+
+def merge_job_metadata(
+    celery_task_id: str,
+    organization_id: str,
+    user_id: str,
+    project_id: str,
+    *,
+    values: Dict[str, Any],
+) -> None:
+    """Add ``values`` to the job's ``job_metadata``, keeping the keys it already has."""
+    _update_by_celery_id(
+        celery_task_id,
+        organization_id,
+        user_id,
+        project_id,
+        lambda job: {"job_metadata": {**(job.job_metadata or {}), **values}},
+    )
 
 
 def set_entity(

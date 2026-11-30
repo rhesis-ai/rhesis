@@ -212,3 +212,27 @@ def test_set_progress_records_both_bounds(real_commit_test_db: Session):
     real_commit_test_db.expire_all()
     job = real_commit_test_db.query(Job).filter(Job.celery_task_id == celery_task_id).first()
     assert (job.progress_current, job.progress_total) == (40, 120)
+
+
+def test_merge_job_metadata_keeps_the_keys_it_had(real_commit_test_db: Session):
+    org, user, _ = create_test_organization_and_user(
+        real_commit_test_db, "Metadata Org", "metadata@tracking-test.com", "Metadata User"
+    )
+    celery_task_id = str(uuid.uuid4())
+    tracking.create_job(
+        real_commit_test_db,
+        celery_task_id=celery_task_id,
+        task_name="rhesis.backend.jobs.generate_and_save_test_set",
+        organization_id=str(org.id),
+        user_id=str(user.id),
+        job_metadata={"traces": 3},
+    )
+    real_commit_test_db.commit()
+
+    tracking.merge_job_metadata(
+        celery_task_id, str(org.id), str(user.id), "", values={"rescored": 2, "failed": 1}
+    )
+
+    real_commit_test_db.expire_all()
+    job = real_commit_test_db.query(Job).filter(Job.celery_task_id == celery_task_id).first()
+    assert job.job_metadata == {"traces": 3, "rescored": 2, "failed": 1}

@@ -55,6 +55,13 @@ class TraceOutcome(StrEnum):
     NOT_STARTED = "not_started"
 
 
+class RescoreCount(StrEnum):
+    """Keys of the job's ``job_metadata`` counting traces so far."""
+
+    RESCORED = "rescored"
+    FAILED = "failed"
+
+
 class RescoreStopped(Exception):
     """The re-score stopped before every trace was judged; the message says why."""
 
@@ -212,6 +219,13 @@ def rescore_traces(self, trace_ids: List[str], metric_ids: List[str]) -> Dict[st
                 counts[future.result()] += 1
                 done = counts[TraceOutcome.RESCORED] + counts[TraceOutcome.FAILED]
                 self.set_progress(done, total)
+            # Progress counts both; the dialog shows them apart.
+            self.merge_job_metadata(
+                {
+                    RescoreCount.RESCORED.value: counts[TraceOutcome.RESCORED],
+                    RescoreCount.FAILED.value: counts[TraceOutcome.FAILED],
+                }
+            )
             reason = _stop_reason(counts, total)
             if reason and counts[TraceOutcome.NOT_STARTED]:
                 raise JobTimeLimitExceeded(reason)
