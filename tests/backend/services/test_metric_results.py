@@ -316,3 +316,107 @@ class TestOverrides:
             False,
             True,
         )
+
+
+@pytest.mark.unit
+class TestMetricIdsFromTheEvaluator:
+    def test_each_result_carries_the_id_of_the_metric_that_ran(self):
+        from rhesis.backend.metrics.evaluator import _with_metric_ids
+        from rhesis.sdk.metrics import MetricConfig
+
+        first = str(uuid4())
+        configs = [
+            MetricConfig(name="Tone", id=first),
+            MetricConfig(name="Twin", id=str(uuid4())),
+            MetricConfig(name="Twin", id=str(uuid4())),
+        ]
+        results = {"Tone": {"is_successful": True}, "Twin": {"is_successful": True}}
+
+        stamped = _with_metric_ids(results, configs)
+
+        assert stamped["Tone"]["metric_id"] == first
+        # Two metrics of one name in a single evaluation: which one produced it is unknown.
+        assert "metric_id" not in stamped["Twin"]
+
+    def test_the_stamped_id_wins_over_the_name(self):
+        stamped, named = uuid4(), uuid4()
+        metrics = {"Tone": {"is_successful": True, "metric_id": str(stamped)}}
+
+        [row] = build_rows(_subject(), metrics, {"Tone": named}, {})
+
+        assert row["metric_id"] == str(stamped)
+
+
+def _metric(db, organization_id, user_id, name):
+    metric = models.Metric(
+        name=name,
+        evaluation_prompt="p",
+        score_type="numeric",
+        organization_id=organization_id,
+        user_id=user_id,
+    )
+    db.add(metric)
+    db.flush()
+    return metric
+
+
+@pytest.mark.integration
+class TestMetricsSharingAName:
+    def test_a_run_stores_the_metric_that_ran_not_a_namesake(
+        self, test_db, test_organization, db_project, db_user, db_status, db_endpoint
+    ):
+        from rhesis.backend.jobs.execution.executors.results import create_test_result_record
+
+        name = f"Accuracy {uuid4().hex[:6]}"
+        ran = _metric(test_db, test_organization.id, db_user.id, name)
+        _metric(test_db, test_organization.id, db_user.id, name)
+        template = make_test_result(
+            test_db, test_organization.id, db_project.id, db_user.id, db_status.id, db_endpoint.id
+        )
+        bind_scope_to_session(
+            test_db, str(test_organization.id), str(db_user.id), str(db_project.id)
+        )
+
+        result_id = create_test_result_record(
+            db=test_db,
+            test=test_db.get(models.Test, template.test_id),
+            test_config_id=str(template.test_configuration_id),
+            test_run_id=str(template.test_run_id),
+            test_id=str(template.test_id),
+            organization_id=str(test_organization.id),
+            user_id=str(db_user.id),
+            execution_time=10.0,
+            metrics_results={name: {"is_successful": True, "metric_id": str(ran.id)}},
+            processed_result={"output": "hi", "status_code": 200},
+        )
+
+        [row] = _stored_rows(test_db, test_result_id=result_id)
+        assert row.metric_id == ran.id
+
+    def test_a_name_lookup_leaves_an_ambiguous_name_without_an_id(
+        self, test_db, test_organization, db_project, db_user
+    ):
+        from rhesis.backend.app.services.metric_results import store_metric_results
+
+        name = f"Accuracy {uuid4().hex[:6]}"
+        _metric(test_db, test_organization.id, db_user.id, name)
+        _metric(test_db, test_organization.id, db_user.id, name)
+        alone = _metric(test_db, test_organization.id, db_user.id, f"Alone {uuid4().hex[:6]}")
+        trace_id = uuid4().hex
+        subject = Subject(
+            key=SubjectKey.for_trace(trace_id, None),
+            organization_id=test_organization.id,
+            project_id=db_project.id,
+            occurred_at=NOW,
+            trace_id=trace_id,
+        )
+
+        store_metric_results(
+            test_db,
+            subject,
+            {name: {"is_successful": True}, alone.name: {"is_successful": False}},
+            by_name=True,
+        )
+
+        ids = {row.metric_name: row.metric_id for row in _stored_rows(test_db, trace_id=trace_id)}
+        assert ids == {name: None, alone.name: alone.id}

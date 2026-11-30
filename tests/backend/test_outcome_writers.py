@@ -97,7 +97,8 @@ class TestCreateTestResultRecordOutcome:
 
     def test_saving_reads_nothing_back(self, outcome_writer_setup):
         """Once the status is cached, a result costs its INSERT, the span link UPDATE, and
-        writing its metric_result rows: its trace, the metric ids, and the replace."""
+        writing its metric_result rows: its trace and the replace. The metric ids come
+        stamped on the results, so none is looked up by name."""
         from sqlalchemy import event
 
         from rhesis.backend.jobs.execution.executors.results import create_test_result_record
@@ -132,7 +133,6 @@ class TestCreateTestResultRecordOutcome:
             "INSERT INTO test_result",
             "UPDATE trace SET",
             "SELECT trace.trace_id FROM",
-            "SELECT metric.id, metric.name",
             "DELETE FROM metric_result",
             "INSERT INTO metric_result",
         ], statements

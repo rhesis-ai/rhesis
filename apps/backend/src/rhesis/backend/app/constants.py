@@ -362,6 +362,8 @@ class MetricEntryKey(str, Enum):
     SCORE = "score"
     MEASURED = "measured"
     EXPECTED = "expected"
+    METRIC_ID = "metric_id"
+    """The id of the metric that produced the entry, stamped by the evaluator."""
 
 
 #: Stored metric reasons are cut to this many characters.

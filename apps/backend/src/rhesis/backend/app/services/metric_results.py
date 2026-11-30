@@ -212,7 +212,7 @@ def build_rows(
     """The rows for one subject's ``metrics`` dict."""
     rows: List[Dict[str, Any]] = []
     for name, entry in stored_entries(metrics).items():
-        metric_id = metric_ids.get(name)
+        metric_id = entry.get(MetricEntryKey.METRIC_ID) or metric_ids.get(name)
         rows.append(_metric_row(subject, name, entry, metric_id))
         rows.extend(_unit_rows(subject, name, entry, metric_id, span_rows))
     return rows
@@ -236,26 +236,44 @@ def _resolve_span_rows(
     return found
 
 
+def _ids_by_name(db: Session, metrics: Mapping[str, Any]) -> Dict[str, Any]:
+    """Ids for entries that carry none, from a metric of the same name; only for results
+    that never passed through the evaluator (posted ones, and the backfill's)."""
+    unnamed = [
+        name
+        for name, entry in stored_entries(metrics).items()
+        if not entry.get(MetricEntryKey.METRIC_ID)
+    ]
+    return metric_ids_by_name(db, unnamed) if unnamed else {}
+
+
 def store_metric_results(
     db: Session,
     subject: Subject,
     metrics: Optional[Mapping[str, Any]],
     metric_ids: Optional[Mapping[str, UUID]] = None,
+    *,
+    by_name: bool = False,
+    replace_all: bool = False,
 ) -> int:
     """Replace the rows of every metric in ``metrics`` on ``subject``, in the caller's
-    transaction. ``metric_ids`` maps names to the metrics that ran; when not given, names
-    naming exactly one metric in scope are resolved. Returns the rows written, or 0 when the
-    write failed (logged; the caller's own writes stand)."""
+    transaction. A row's metric id is the one the evaluator stamped on its entry, else the
+    one ``metric_ids`` gives for its name; ``by_name`` looks up the rest by name, for results
+    that never passed through the evaluator. ``replace_all`` drops the subject's rows of
+    metrics no longer in ``metrics`` too. Returns the rows written, or 0 when the write
+    failed (logged; the caller's own writes stand)."""
     metrics = metrics or {}
-    if not metrics:
+    if not metrics and not replace_all:
         return 0
     try:
         with db.begin_nested():
-            if metric_ids is None:
-                metric_ids = metric_ids_by_name(db, metrics)
+            metric_ids = dict(metric_ids or {})
+            if by_name:
+                metric_ids = {**_ids_by_name(db, metrics), **metric_ids}
             span_rows = _resolve_span_rows(db, subject, metrics)
             rows = build_rows(subject, metrics, metric_ids, span_rows)
-            return replace_results(db, subject.key, metrics.keys(), rows)
+            names = None if replace_all else metrics.keys()
+            return replace_results(db, subject.key, names, rows)
     except Exception:
         logger.exception(f"Storing metric result rows failed for {subject.key}")
         return 0

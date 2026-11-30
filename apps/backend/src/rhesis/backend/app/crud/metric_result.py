@@ -62,20 +62,19 @@ class SubjectKey:
 def replace_results(
     db: Session,
     key: SubjectKey,
-    metric_names: Iterable[str],
+    metric_names: Optional[Iterable[str]],
     rows: Sequence[Dict[str, Any]],
 ) -> int:
     """Replace the stored rows of ``metric_names`` on ``key`` with ``rows``, in the caller's
-    transaction. Every row carries its own ``organization_id`` and ``project_id``: a Core
-    insert skips the stamping listener. Returns the number of rows written."""
-    names = sorted(set(metric_names))
-    if names:
-        bulk_delete(
-            db,
-            models.MetricResult,
-            [*key.criteria(), models.MetricResult.metric_name.in_(names)],
-            synchronize_session=False,
-        )
+    transaction; ``None`` replaces every row on ``key``. Every row carries its own
+    ``organization_id`` and ``project_id``: a Core insert skips the stamping listener.
+    Returns the number of rows written."""
+    names = None if metric_names is None else sorted(set(metric_names))
+    if names != []:
+        criteria = key.criteria()
+        if names is not None:
+            criteria.append(models.MetricResult.metric_name.in_(names))
+        bulk_delete(db, models.MetricResult, criteria, synchronize_session=False)
     if rows:
         db.execute(insert(models.MetricResult), list(rows))
     return len(rows)
