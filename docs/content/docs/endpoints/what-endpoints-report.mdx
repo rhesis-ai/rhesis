@@ -23,9 +23,9 @@ An endpoint's traces are the ones whose root span names the endpoint in its `end
 
 These traces aren't counted:
 
-- Traces that start in a function traced with `@observe` or OpenTelemetry alone. They name no endpoint.
+- Traces that start in a function traced with `@observe` or OpenTelemetry alone, unless the root span sets `endpoint.id`.
 - Traces where the `@endpoint` function's span isn't the root, such as a call made inside another traced request.
-- Calls made before the connector registered, and traces from SDK versions that don't write the endpoint id.
+- Calls made before the connector registered.
 
 The report is read each time you open the page. When reading the traces takes longer than 2 seconds, the panel shows the part it read and says so, and the tier reads Unknown unless the part read already holds the endpoint's own spans.
 
