@@ -50,11 +50,3 @@ export function resultVerdictOf(
   if (isSuccessful == null) return RESULT_VERDICT.INCONCLUSIVE;
   return isSuccessful ? RESULT_VERDICT.PASS : RESULT_VERDICT.FAIL;
 }
-
-/** The worse of two verdicts. */
-export function worseVerdict(
-  a: ResultVerdict | undefined,
-  b: ResultVerdict
-): ResultVerdict {
-  return a && RESULT_VERDICT_RANK[a] >= RESULT_VERDICT_RANK[b] ? a : b;
-}

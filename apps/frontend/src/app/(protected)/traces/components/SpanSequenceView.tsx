@@ -668,16 +668,14 @@ export default function SpanSequenceView({
                 </Tooltip>
               )}
 
-              {/* Verdict badge, left of the activation box */}
+              {/* Verdict badge, right of the activation box: the call arrow ends on
+                  its left. An error marker, when there is one, sits after it. */}
               {isCall && spanVerdicts?.[span.span_id] && (
                 <Box
+                  data-testid="sequence-verdict"
                   sx={{
                     position: 'absolute',
-                    left:
-                      spanX -
-                      BOX_WIDTH / 2 -
-                      BOX_VERTICAL_PADDING -
-                      Number(theme.spacing(2).replace('px', '')),
+                    left: spanX + BOX_WIDTH / 2 + BOX_VERTICAL_PADDING,
                     top:
                       ROW_HEIGHT / 2 -
                       Number(theme.spacing(1).replace('px', '')),
@@ -734,7 +732,13 @@ export default function SpanSequenceView({
                 <Box
                   sx={{
                     position: 'absolute',
-                    left: spanX + BOX_WIDTH / 2 + BOX_VERTICAL_PADDING,
+                    left:
+                      spanX +
+                      BOX_WIDTH / 2 +
+                      BOX_VERTICAL_PADDING +
+                      (spanVerdicts?.[span.span_id]
+                        ? Number(theme.spacing(2.5).replace('px', ''))
+                        : 0),
                     top:
                       ROW_HEIGHT / 2 -
                       Number(theme.spacing(1).replace('px', '')),
