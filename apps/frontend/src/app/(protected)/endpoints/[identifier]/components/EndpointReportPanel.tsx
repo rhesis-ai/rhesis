@@ -62,8 +62,8 @@ const FIELD_LABELS: Record<keyof EndpointReport['fields'], string> = {
   cost: 'Cost',
 };
 
-const NOT_COUNTED =
-  "Traces your app sends without going through Rhesis aren't counted.";
+const COUNTED =
+  "Counts the calls Rhesis makes and the SDK's @endpoint functions while the connector runs. Other traces your app sends aren't counted.";
 
 const percent = (share: number) => `${Math.round(share * 100)}%`;
 
@@ -243,7 +243,7 @@ export default function EndpointReportPanel() {
   return (
     <SectionCard
       title="What this endpoint reports"
-      subtitle={`From its newest traces of the last ${REPORT_DAYS} days. ${NOT_COUNTED}`}
+      subtitle={`From its newest traces of the last ${REPORT_DAYS} days. ${COUNTED}`}
     >
       {isError ? (
         <Alert severity="warning">
