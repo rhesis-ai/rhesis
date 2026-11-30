@@ -1,0 +1,207 @@
+import React from 'react';
+import {
+  fireEvent,
+  render as baseRender,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
+import '@testing-library/jest-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { axe } from 'jest-axe';
+import CopyToolCallsButton from '../CopyToolCallsButton';
+
+const mockGetTraceToolCalls = jest.fn();
+const mockGetTest = jest.fn();
+const mockUpdateTest = jest.fn();
+const mockShow = jest.fn();
+
+jest.mock('@/hooks/useIsAuthenticated', () => ({
+  useIsAuthenticated: () => true,
+}));
+
+jest.mock('@/components/common/Can', () => ({
+  useCan: () => true,
+  useCanWithStatus: () => ({ allowed: true, loading: false }),
+  Can: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  can: () => true,
+}));
+
+jest.mock('@/components/common/NotificationContext', () => ({
+  useNotifications: () => ({ show: mockShow }),
+}));
+
+jest.mock('@/utils/api-client/client-factory', () => ({
+  ApiClientFactory: jest.fn().mockImplementation(() => ({
+    getTelemetryClient: () => ({ getTraceToolCalls: mockGetTraceToolCalls }),
+    getTestsClient: () => ({
+      getTest: mockGetTest,
+      updateTest: mockUpdateTest,
+    }),
+  })),
+}));
+
+const LOOKUP = { name: 'lookup_order', arguments: { order_id: 'ORD-1' } };
+const REFUND = { name: 'issue_refund', arguments: { amount: 40 } };
+
+function render(ui: React.ReactElement) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return baseRender(
+    <QueryClientProvider client={client}>{ui}</QueryClientProvider>
+  );
+}
+
+function open() {
+  render(<CopyToolCallsButton traceId="t-1" projectId="p-1" testId="test-1" />);
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Use these as expected tool calls' })
+  );
+  return screen.getByRole('dialog');
+}
+
+describe('CopyToolCallsDialog', () => {
+  beforeEach(() => {
+    mockGetTraceToolCalls.mockReset();
+    mockGetTest.mockReset();
+    mockUpdateTest.mockReset().mockResolvedValue({});
+    mockShow.mockReset();
+  });
+
+  it('shows the trace calls next to the test calls and saves them', async () => {
+    mockGetTraceToolCalls.mockResolvedValue({
+      tool_calls: [LOOKUP, REFUND],
+      per_turn: null,
+      turns: 1,
+    });
+    mockGetTest.mockResolvedValue({
+      id: 'test-1',
+      test_type: { type_value: 'Single-Turn' },
+      test_configuration: { expected_tool_calls: [{ name: 'old' }], other: 1 },
+    });
+
+    const dialog = open();
+    const fromTrace = await within(dialog).findByRole('group', {
+      name: 'From this trace',
+    });
+    expect(within(fromTrace).getByText('lookup_order')).toBeInTheDocument();
+    expect(
+      within(
+        within(dialog).getByRole('group', { name: "The test's current calls" })
+      ).getByText('old')
+    ).toBeInTheDocument();
+    expect(mockGetTraceToolCalls).toHaveBeenCalledWith('t-1', 'p-1');
+    expect(await axe(document.body)).toHaveNoViolations();
+
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: 'Save as expected calls' })
+    );
+
+    await waitFor(() =>
+      expect(mockUpdateTest).toHaveBeenCalledWith('test-1', {
+        test_configuration: { other: 1, expected_tool_calls: [LOOKUP, REFUND] },
+      })
+    );
+    expect(mockShow).toHaveBeenCalledWith(
+      'Expected tool calls saved on the test',
+      expect.objectContaining({ severity: 'success' })
+    );
+  });
+
+  it('can drop the arguments', async () => {
+    mockGetTraceToolCalls.mockResolvedValue({
+      tool_calls: [LOOKUP],
+      per_turn: null,
+      turns: 1,
+    });
+    mockGetTest.mockResolvedValue({
+      id: 'test-1',
+      test_type: { type_value: 'Single-Turn' },
+      test_configuration: null,
+    });
+
+    const dialog = open();
+    fireEvent.click(
+      await within(dialog).findByRole('switch', { name: 'Keep the arguments' })
+    );
+    expect(within(dialog).getByText('any arguments')).toBeInTheDocument();
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: 'Save as expected calls' })
+    );
+
+    await waitFor(() =>
+      expect(mockUpdateTest).toHaveBeenCalledWith('test-1', {
+        test_configuration: { expected_tool_calls: [{ name: 'lookup_order' }] },
+      })
+    );
+  });
+
+  it('replaces the calls per turn on a multi-turn test', async () => {
+    mockGetTraceToolCalls.mockResolvedValue({
+      tool_calls: [LOOKUP, REFUND],
+      per_turn: [[LOOKUP], [], [REFUND]],
+      turns: 3,
+    });
+    mockGetTest.mockResolvedValue({
+      id: 'test-1',
+      test_type: { type_value: 'Multi-Turn' },
+      test_configuration: {
+        goal: 'Get a refund',
+        expected_tool_calls: [{ name: 'old' }],
+      },
+    });
+
+    const dialog = open();
+    expect(
+      await within(dialog).findByRole('list', {
+        name: 'From this trace, turn 3',
+      })
+    ).toHaveTextContent('issue_refund');
+    expect(await axe(document.body)).toHaveNoViolations();
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: 'Save as expected calls' })
+    );
+
+    await waitFor(() =>
+      expect(mockUpdateTest).toHaveBeenCalledWith('test-1', {
+        test_configuration: {
+          goal: 'Get a refund',
+          expected_tool_calls_per_turn: [[LOOKUP], [], [REFUND]],
+        },
+      })
+    );
+  });
+
+  it('says when the trace made no calls', async () => {
+    mockGetTraceToolCalls.mockResolvedValue({
+      tool_calls: [],
+      per_turn: null,
+      turns: 1,
+    });
+    mockGetTest.mockResolvedValue({
+      id: 'test-1',
+      test_type: { type_value: 'Single-Turn' },
+    });
+
+    const dialog = open();
+
+    expect(
+      await within(dialog).findByText(/This trace made no tool calls/)
+    ).toBeInTheDocument();
+  });
+
+  it('says when the trace cannot be read', async () => {
+    mockGetTraceToolCalls.mockRejectedValue(new Error('404'));
+    mockGetTest.mockResolvedValue({ id: 'test-1' });
+
+    const dialog = open();
+
+    expect(
+      await within(dialog).findByText(/Could not read the trace/)
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole('button', { name: 'Save as expected calls' })
+    ).toBeDisabled();
+  });
+});

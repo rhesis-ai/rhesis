@@ -93,3 +93,10 @@ export function withExpectedToolCalls(
   }
   return next;
 }
+
+/** The same calls, expecting any arguments. */
+export function withoutArguments(
+  calls: ExpectedToolCall[]
+): ExpectedToolCall[] {
+  return calls.map(call => ({ name: call.name }));
+}

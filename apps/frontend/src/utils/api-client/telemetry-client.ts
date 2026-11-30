@@ -11,6 +11,7 @@ import {
   TraceQueryParams,
   TraceMetricsResponse,
 } from './interfaces/telemetry';
+import type { TraceToolCalls } from './interfaces/expected-tool-calls';
 
 /**
  * `path?query` with empty values left out. Arrays are appended one entry at a time:
@@ -129,6 +130,17 @@ export class TelemetryClient extends BaseApiClient {
   ): Promise<TraceDetailResponse> {
     return this.fetch<TraceDetailResponse>(
       `/telemetry/traces/${traceId}?project_id=${projectId}`,
+      { cache: 'no-store' }
+    );
+  }
+
+  /** The trace's tool calls as a test's expected tool calls, whole and per turn. */
+  async getTraceToolCalls(
+    traceId: string,
+    projectId: string
+  ): Promise<TraceToolCalls> {
+    return this.fetch<TraceToolCalls>(
+      `/telemetry/traces/${encodeURIComponent(traceId)}/tool_calls?project_id=${encodeURIComponent(projectId)}`,
       { cache: 'no-store' }
     );
   }
