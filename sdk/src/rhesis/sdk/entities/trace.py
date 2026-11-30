@@ -17,7 +17,7 @@ from typing import (
     Union,
 )
 
-from pydantic import AliasChoices, BaseModel, Field, PrivateAttr, model_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 
 from rhesis.sdk.clients import APIClient, Endpoints, Methods
 from rhesis.sdk.entities.base_collection import BaseCollection
@@ -963,6 +963,31 @@ class Trace(BaseEntity):
         raise NotImplementedError(_NOT_WRITABLE)
 
 
+#: The most traces one re-score covers.
+MAX_RESCORE_TRACES = 500
+
+
+class RescoredMetric(BaseModel):
+    id: str
+    name: str
+
+
+class TraceRescore(BaseModel):
+    """What a re-score covers, and its job once queued (``None`` on a dry run).
+
+    Follow the job with ``task_id`` (``GET /jobs/by-celery-id/{task_id}``) or ``job_id``
+    (``GET /jobs/detail/{job_id}``, with ``progress_current`` of ``progress_total``)."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    traces: int
+    turns: int
+    conversations: int
+    metrics: List[RescoredMetric] = Field(default_factory=list)
+    job_id: Optional[str] = None
+    task_id: Optional[str] = None
+
+
 class Traces(BaseCollection):
     endpoint = ENDPOINT
     entity_class = Trace
@@ -1116,6 +1141,50 @@ class Traces(BaseCollection):
         """The most recent trace in scope, or None if there are none."""
         found = cls.query(limit=1)
         return found[0] if found else None
+
+    @classmethod
+    @handle_http_errors
+    def rescore(
+        cls,
+        *,
+        project_id: str,
+        trace_ids: Optional[Sequence[str]] = None,
+        since: Optional[Union[str, datetime]] = None,
+        until: Optional[Union[str, datetime]] = None,
+        environment: Optional[str] = None,
+        metrics: Optional[Sequence[str]] = None,
+        limit: int = MAX_RESCORE_TRACES,
+        dry_run: bool = False,
+    ) -> TraceRescore:
+        """Judge stored traces again with the project's trace metrics, overwriting their
+        stored results.
+
+        Each metric is judged on its saved target: to re-score with a new target, change
+        the metric's target first. A re-scored metric's old results are removed from every
+        turn and the conversation, and a reviewer's verdict stays. Pick traces with
+        ``trace_ids`` or the filters (newest first); at most 500. ``metrics`` takes names
+        or ids of the project's trace metrics, every one when left out. ``dry_run`` only
+        counts. A project runs one re-score at a time.
+
+            Traces.rescore(project_id=p, since="2026-11-01", dry_run=True)
+            Traces.rescore(project_id=p, trace_ids=[t.trace_id], metrics=["Answer Relevancy"])
+        """
+        from rhesis.sdk.entities.run_metrics import resolve_metric_id
+
+        client = APIClient()
+        body: Dict[str, Any] = {"project_id": project_id, "limit": limit, "dry_run": dry_run}
+        filters = {
+            "trace_ids": list(trace_ids) if trace_ids is not None else None,
+            "since": _as_timestamp(since),
+            "until": _as_timestamp(until),
+            "environment": environment,
+            "metric_ids": [resolve_metric_id(m, client) for m in metrics] if metrics else None,
+        }
+        body.update({k: v for k, v in filters.items() if v is not None})
+        response = client.send_request(
+            endpoint=Endpoints.TELEMETRY_RESCORE, method=Methods.POST, data=body
+        )
+        return TraceRescore.model_validate(response)
 
     @classmethod
     def pull(cls, trace_id: str, project_id: Optional[str] = None) -> Trace:

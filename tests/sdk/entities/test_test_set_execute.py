@@ -3,10 +3,9 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from rhesis.sdk.enums import ExecutionMode
 from rhesis.sdk.entities.endpoint import Endpoint
 from rhesis.sdk.entities.test_set import TestSet
-from rhesis.sdk.errors import RhesisAPIError
+from rhesis.sdk.enums import ExecutionMode
 
 os.environ["RHESIS_BASE_URL"] = "http://test:8000"
 
@@ -121,14 +120,14 @@ class TestExecute:
 
     @patch("requests.request")
     def test_execute_with_metric_dicts(self, mock_request, test_set, endpoint):
-        """Metric dicts are passed through as-is."""
+        """Metric dicts are sent with their id, name and run target."""
         mock_response = MagicMock()
         mock_response.json.return_value = {"status": "submitted"}
         mock_request.return_value = mock_response
 
         metrics = [
             {"id": "m-1", "name": "Accuracy"},
-            {"id": "m-2", "name": "Toxicity", "scope": "global"},
+            {"id": "m-2", "name": "Toxicity", "target": "conversation"},
         ]
         test_set.execute(endpoint, metrics=metrics)
 
