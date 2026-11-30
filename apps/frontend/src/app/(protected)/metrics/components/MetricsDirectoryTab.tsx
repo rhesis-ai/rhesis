@@ -164,6 +164,14 @@ export default function MetricsDirectoryTab({
     }));
   };
 
+  // The backend pills are single-select; an old link may carry several, so
+  // keep the first, the one the pills show as selected.
+  React.useEffect(() => {
+    if (filters.backend.length > 1) {
+      setFilters(prev => ({ ...prev, backend: prev.backend.slice(0, 1) }));
+    }
+  }, [filters.backend, setFilters]);
+
   // Count active advanced filters
   const requirementStr =
     typeof filters.requirement === 'string' ? filters.requirement : '';
