@@ -106,7 +106,13 @@ class TestSyncPerProject:
     ):
         """An org-wide row from the old metrics-only path is not a project's to sync."""
         a = _project(test_db, test_org_id, authenticated_user_id)
-        _sync(test_db, test_org_id, authenticated_user_id, None, "legacy", "other")
+        old = _project(test_db, test_org_id, authenticated_user_id)
+        _sync(test_db, test_org_id, authenticated_user_id, old, "legacy", "other")
+        with as_project(test_db, old):
+            # Leave the rows project-less, as the old metrics-only path wrote them.
+            for metric in test_db.query(models.Metric).filter(models.Metric.project_id == old):
+                metric.project_id = None
+            test_db.flush()
 
         stats = _sync(test_db, test_org_id, authenticated_user_id, a, "legacy")
 
