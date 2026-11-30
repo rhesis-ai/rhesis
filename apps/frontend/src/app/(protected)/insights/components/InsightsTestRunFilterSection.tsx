@@ -97,16 +97,6 @@ export default function InsightsTestRunFilterSection({
   const content = (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-        <Typography
-          sx={{
-            fontSize: rem(14),
-            lineHeight: rem(22),
-            color: theme => theme.palette.greyscale.body,
-          }}
-        >
-          Test run
-        </Typography>
-
         {loading ? (
           <Box sx={{ display: 'flex', justifyContent: 'center', py: 2 }}>
             <CircularProgress size={24} />

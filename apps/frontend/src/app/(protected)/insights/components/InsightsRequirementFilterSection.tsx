@@ -111,16 +111,6 @@ export default function InsightsRequirementFilterSection({
     <FilterSection title="Requirements">
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-          <Typography
-            sx={{
-              fontSize: rem(14),
-              lineHeight: rem(22),
-              color: theme => theme.palette.greyscale.body,
-            }}
-          >
-            Requirement
-          </Typography>
-
           <Box sx={{ display: 'flex', flexDirection: 'column' }}>
             {visibleOptions.map(option => (
               <RequirementCheckboxRow
