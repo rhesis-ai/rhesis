@@ -26,6 +26,7 @@ This is the main changelog for the entire Rhesis repository. For detailed compon
 - The Trajectory Judge, a built-in judge of the path an agent took. It reads the trace, scores from 0 to 1 against the test's expected tool calls or its criteria, and passes at 0.7. Use it when several paths are acceptable, and the Tool Call Trajectory rule when the calls must match.
 - What each endpoint reports. An endpoint's Basics tab shows what its recent traces hold: how much they hold (calls only, reported by the response mapping, or traced), each kind of span with its names, the fields present and the reported metadata keys, and how to get each kind it doesn't send. A metric created or updated for an endpoint is refused a target the endpoint's settings rule out, and warned about one it hasn't sent recently. Generating a metric for an endpoint proposes a target it reports, such as each `issue_refund` tool call. The Architect reads the report before planning such a target. See Endpoints → What Endpoints Report.
 - The endpoint report counts traces from the SDK's `@endpoint` functions. When the connector registers, the backend replies with each function's endpoint id, and the SDK writes it on the function's span as `endpoint.id`. A trace counts when that span is its root. Traces that start in `@observe` or plain OpenTelemetry code aren't counted unless their root span sets `endpoint.id`.
+- Re-scoring with new targets. A re-score of a test run can judge each chosen metric on another target for that run only, picked in the run drawer or sent through the API, MCP or SDK; the run's Configuration tab names it. Production traces can be re-scored too: **Re-score** on the Traces page, `POST /telemetry/rescore`, `Traces.rescore()` in the SDK and `rescore_traces` in MCP judge up to 500 stored traces again with each metric's saved target. A re-scored metric's old results are removed from every turn and the conversation first, the other metrics' results stay, and reviewers' verdicts stay on top. A project runs one re-score at a time. See Metrics → Trace Metrics.
 - Expected tool calls in the app. A test's page has an Expected tool calls card that edits the calls a test expects: one list on a single-turn test, one per turn on a multi-turn test. "Use these as expected tool calls" in the test result drawer and the trace drawer copies a run's calls into its test, with or without their arguments, read the way the Tool Call Trajectory metric reads them. The SDK's `Test.expect_tool_calls(trace)` and the MCP tool `get_trace_tool_calls` do the same. See Metrics → Checking Tool Calls.
 
 ### Changed
@@ -48,6 +49,9 @@ This is the main changelog for the entire Rhesis repository. For detailed compon
 - Reviewers' verdicts on production traces now survive re-evaluation. A metric a reviewer overrode, or a verdict set on the whole trace, stays on top when the trace is judged again, and annotating one metric or turn no longer replaces a verdict on the whole trace. The trace's verdict also counts both the turn and the conversation results when they finish at the same time.
 - Two endpoints in one project that return the same conversation id no longer share one trace. When Rhesis calls an endpoint, it continues a conversation's trace only if the trace's root span names that endpoint.
 
+### Summary of Changes
+
+- Running a test set, a group of test sets or a schedule with custom metrics no longer fails with a server error.
 
 ## [0.23.1] - 2026-11-28
 

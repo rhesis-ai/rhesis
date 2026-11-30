@@ -170,6 +170,17 @@ This is particularly useful when you want to:
 - **Compare evaluation criteria** by re-scoring the same outputs with different metric configurations
 - **Validate metric changes** by checking how updated metrics affect existing results
 
+#### A different target per metric
+
+With **Reuse Outputs** and **Custom Metrics**, each metric you add gets a target select. Pick a
+target to judge that metric on it in this re-score only, for example **Each retrieval** for a
+metric saved to judge **Each turn**. The select lists only the targets the metric can take. The
+metric itself keeps its saved target.
+
+The new run's **Configuration** tab names each metric judged on another target. A target narrowed
+to a tool or agent name, or by span attributes, can be set through the API, MCP or the
+[SDK](/sdk/execution#re-scoring-existing-outputs).
+
 ## When
 
 **Now** starts the run when you click the button. **Once, later** and **Repeat** turn the drawer

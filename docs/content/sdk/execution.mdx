@@ -124,6 +124,22 @@ result = test_set.rescore(endpoint)
 result = test_set.rescore(endpoint, metrics=["Accuracy", "Toxicity"])`}
 </CodeBlock>
 
+A metric given as a dict can take a `target` that applies to this re-score only. It takes a
+preset name, a target dict or a `Target`, and must be one the metric can take. The metric keeps its
+saved target.
+
+<CodeBlock filename="rescore_targets.py" language="python">
+{`from rhesis.sdk.metrics.targets import Target
+
+result = test_set.rescore(
+    endpoint,
+    metrics=[
+        {"name": "Answer Relevancy", "target": "retrieval"},
+        {"name": "Refund Policy", "target": Target(on="tool_call", name="issue_refund")},
+    ],
+)`}
+</CodeBlock>
+
 ### Specifying Which Run to Re-score
 
 By default, `rescore()` uses the latest completed run for the test set / endpoint combination.

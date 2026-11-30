@@ -163,7 +163,30 @@ If the evaluation task itself fails (for example, the evaluation model is unavai
 
 If your organization has reached its model token limit for the current period, trace evaluation does not run. The trace shows **Skipped** in the Evaluation column, and its evaluation tab says why. A trace that already had a status, from metric results or a review, keeps it.
 
-Skipped traces are not re-run when the limit resets. A conversation is evaluated again only when a new turn arrives, and its result then replaces **Skipped**.
+Skipped traces are not re-run when the limit resets. A conversation is evaluated again only when a new turn arrives, and its result then replaces **Skipped**. To judge them later, re-score them.
+
+## Re-scoring Production Traces
+
+Traces are judged once, when they arrive. To judge stored traces again, for example after
+changing a metric's target, click **Re-score** above the traces table. It uses the table's
+project, environment and time range filters. The dialog first shows what the re-score covers:
+how many traces, turns and conversations, and which metrics. Confirm to start it, and the dialog
+shows its progress.
+
+- Each metric is judged on its saved target. To re-score with a new target, change the target on
+  the metric first, then re-score.
+- A re-scored metric's old results are removed from every turn and the conversation before the new
+  ones are written. A metric moved from **Each turn** to **The conversation** leaves no turn
+  results behind.
+- The results of metrics you don't re-score stay as they are.
+- A reviewer's verdict on a metric or on the whole trace stays on top of the new results.
+- One re-score covers at most 500 traces, newest first. A project runs one re-score at a time.
+- If the organization reaches its model token limit, the re-score stops and says how many traces
+  it finished.
+
+The API takes `POST /telemetry/rescore` with `trace_ids` or the filters, and `dry_run` to count
+without changing anything. The SDK has `Traces.rescore()` and MCP has `rescore_traces`. Re-scoring
+needs permission to update telemetry.
 
 ## Using Trace Metrics with Test Metrics
 
