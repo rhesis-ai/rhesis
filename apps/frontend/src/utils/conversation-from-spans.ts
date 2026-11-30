@@ -6,21 +6,63 @@ import type {
   MetricResult,
   TestResultDetail,
 } from '@/utils/api-client/interfaces/test-results';
+import {
+  RESULT_VERDICT_RANK,
+  resultVerdictOf,
+} from '@/constants/metric-results';
+
+/** Root spans that carry conversation text: the conversation's turns, in order. */
+function isTurnRoot(span: SpanNode): boolean {
+  return !!(
+    span.attributes?.['rhesis.conversation.input'] ||
+    span.attributes?.['rhesis.conversation.output']
+  );
+}
+
+function verdictRank(result: MetricResult): number {
+  return RESULT_VERDICT_RANK[
+    resultVerdictOf(result.is_successful, result.not_applicable)
+  ];
+}
 
 /**
- * A trace's turn and conversation metrics in one map, as ConversationHistory takes them. The
- * conversation ones win on a name clash, as in the trace metrics tab.
+ * A trace's turn and conversation metrics in one map, as ConversationHistory takes them.
+ * Every turn's metrics count: a metric run on each turn keeps its worst turn's result and
+ * cites the turns it failed on. The conversation ones win on a name clash, as in the trace
+ * metrics tab.
  */
 export function traceMetricsFromSpans(
   rootSpans: SpanNode[]
 ): Record<string, MetricResult> {
-  const traceMetrics = rootSpans.find(s => s.trace_metrics)?.trace_metrics as
-    | Record<string, { metrics?: Record<string, MetricResult> } | undefined>
-    | undefined;
-  return {
-    ...(traceMetrics?.turn_metrics?.metrics ?? {}),
-    ...(traceMetrics?.conversation_metrics?.metrics ?? {}),
-  };
+  const turns: Record<string, MetricResult> = {};
+  const failedOn: Record<string, number[]> = {};
+  const roots = rootSpans.filter(isTurnRoot);
+  // Without conversation text the roots aren't turns, but their results still count.
+  const numbered: [number | undefined, SpanNode][] =
+    roots.length > 0
+      ? roots.map((span, i) => [i + 1, span])
+      : rootSpans.map(span => [undefined, span]);
+  for (const [turn, span] of numbered) {
+    const metrics = span.trace_metrics?.turn_metrics?.metrics ?? {};
+    for (const [name, result] of Object.entries(metrics)) {
+      if (turn !== undefined && result.is_successful === false) {
+        failedOn[name] = [...(failedOn[name] ?? []), turn];
+      }
+      if (!turns[name] || verdictRank(result) > verdictRank(turns[name])) {
+        turns[name] = result;
+      }
+    }
+  }
+  for (const [name, failed] of Object.entries(failedOn)) {
+    turns[name] = {
+      ...turns[name],
+      relevant_turns: turns[name].relevant_turns ?? failed,
+    };
+  }
+  const conversation = rootSpans.find(
+    s => s.trace_metrics?.conversation_metrics?.metrics
+  )?.trace_metrics?.conversation_metrics?.metrics;
+  return { ...turns, ...(conversation ?? {}) };
 }
 
 export interface TurnTraceTarget {
@@ -71,26 +113,20 @@ export function isMultiTurnTestResult(
 export function reconstructConversationFromSpans(
   rootSpans: SpanNode[]
 ): ConversationTurn[] {
-  return rootSpans
-    .filter(
-      span =>
-        span.attributes['rhesis.conversation.input'] ||
-        span.attributes['rhesis.conversation.output']
-    )
-    .map((span, i) => ({
-      turn: i + 1,
-      timestamp: span.start_time,
-      penelope_message: String(
-        span.attributes['rhesis.conversation.input'] || ''
-      ),
-      target_response: String(
-        span.attributes['rhesis.conversation.output'] || ''
-      ),
-      penelope_reasoning: '',
-      session_id: span.span_id,
-      // Whether the call itself went through; metric verdicts reach the turns as findings.
-      success: span.status_code !== 'ERROR',
-    }));
+  return rootSpans.filter(isTurnRoot).map((span, i) => ({
+    turn: i + 1,
+    timestamp: span.start_time,
+    penelope_message: String(
+      span.attributes['rhesis.conversation.input'] || ''
+    ),
+    target_response: String(
+      span.attributes['rhesis.conversation.output'] || ''
+    ),
+    penelope_reasoning: '',
+    session_id: span.span_id,
+    // Whether the call itself went through; metric verdicts reach the turns as findings.
+    success: span.status_code !== 'ERROR',
+  }));
 }
 
 export function mergeSpanFilesIntoConversation(
