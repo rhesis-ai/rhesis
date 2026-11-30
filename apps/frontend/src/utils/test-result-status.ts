@@ -141,14 +141,19 @@ export function getEffectiveTestResultStatus(
 
 /**
  * Whether every metric passed as scored automatically, before any human
- * override. Undefined when the result has no metrics, so callers don't guess.
+ * override. Undefined when there are no metrics or any metric has no verdict,
+ * so an unscored metric never reads as a failure.
  */
 export function automatedMetricsPassed(
   test: TestResultDetail
 ): boolean | undefined {
   const metrics = Object.values(test.test_metrics?.metrics ?? {});
   if (metrics.length === 0) return undefined;
-  return metrics.every(m => m.override?.original_value ?? m.is_successful);
+  const verdicts = metrics.map(
+    m => m.override?.original_value ?? m.is_successful
+  );
+  if (verdicts.some(v => typeof v !== 'boolean')) return undefined;
+  return verdicts.every(Boolean);
 }
 
 /**

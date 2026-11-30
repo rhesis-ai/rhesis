@@ -44,6 +44,7 @@ export const ANNOTATION_COPY = {
   },
   improveChange: 'Change',
   requirementLabel: 'Requirement',
+  requirementRequired: 'Pick a requirement, or untick the box above.',
   requirementPlaceholder: 'Search requirements…',
   tuningCaseFailed:
     'Annotation saved, but some tuning cases could not be added.',

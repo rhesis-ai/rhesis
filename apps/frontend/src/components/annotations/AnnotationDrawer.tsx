@@ -388,7 +388,12 @@ export default function AnnotationDrawer({
       anchor="right"
       saveButtonText="Save"
       saveDisabled={
-        !selectedStatusId || !commentOk || submitting || loadingStatuses
+        !selectedStatusId ||
+        !commentOk ||
+        // Ticked "improve" needs a requirement, or it would save a plain annotation.
+        (improve && !requirementId) ||
+        submitting ||
+        loadingStatuses
       }
       error={error}
       loading={submitting || loadingStatuses}
@@ -540,6 +545,9 @@ export default function AnnotationDrawer({
               if (value) setChangingRequirement(false);
             }}
             disabled={submitting}
+            helperText={
+              requirement ? undefined : ANNOTATION_COPY.requirementRequired
+            }
             sx={drawerOutlinedFieldSx}
           />
         )}

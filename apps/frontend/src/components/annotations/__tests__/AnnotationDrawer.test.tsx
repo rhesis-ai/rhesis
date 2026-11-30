@@ -178,6 +178,21 @@ describe('AnnotationDrawer "improve the evaluation"', () => {
     expect(mockAddAsTuningCase).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps Save off while "improve" is ticked without a requirement', async () => {
+    renderDrawer();
+    const user = await fillVerdictAndComment();
+    if (!(improveBox() as HTMLInputElement).checked)
+      await user.click(improveBox());
+
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(
+      screen.getByText(ANNOTATION_COPY.requirementRequired)
+    ).toBeInTheDocument();
+
+    await user.click(improveBox());
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+  });
+
   it('saves a plain annotation when unchecked', async () => {
     renderDrawer({ initialRequirement: REQUIREMENT });
     const user = await fillVerdictAndComment();
