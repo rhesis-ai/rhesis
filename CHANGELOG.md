@@ -36,6 +36,7 @@ This is the main changelog for the entire Rhesis repository. For detailed compon
 - Architect sessions saved before metric targets are updated by a migration. Each planned metric scoped to Multi-Turn alone now judges the conversation, every other one judges each turn, and the old scope is removed from the saved plan.
 - The `metric` insights entity includes results from production traces as well as test runs, with a `source` dimension to tell them apart. `count` leaves out not applicable results, which the new `not_applicable` measure counts.
 - A production conversation's results are stored on its first turn only, instead of copied onto every span of the trace, and the trace view shows them once. Listing every span (`root_spans_only=false`), each span carries its trace's evaluation verdict, and the verdict filter matches the trace's spans. A migration drops the old copies.
+- The Tool Call Trajectory rule reads a conversation's tool calls turn by turn. When one turn's endpoint recorded its calls and another turn only reported them in its response, the reported calls now count for the whole conversation instead of being dropped, so results on such conversations can change.
 - The 17 built-in OWASP judges that judge the whole run now read the trace, so they also see tool calls and retrievals. Their scores can move. A copy you edited is left as it was. Edit judges that read the trace from code with an up-to-date rhesis-sdk. An older one drops the setting when it pulls them.
 
 ### Fixed
