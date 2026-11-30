@@ -15,7 +15,17 @@ On an endpoint's **Basics** tab, **What this endpoint reports** reads the endpoi
 - the reported keys, such as `rhesis.reported.metadata.channel`;
 - for each [target](/docs/metrics/targets) not seen, how to get it.
 
-An endpoint's traces are the ones Rhesis made by calling it (test runs, explorations, the endpoint's Test tab) and the ones linked to a test result run against it. Traces your application sends without going through Rhesis carry no endpoint, so they aren't counted.
+An endpoint's traces are the ones whose root span names the endpoint in its `endpoint.id` attribute, plus the ones linked to a test result run against it. The root span names the endpoint when:
+
+- Rhesis made the trace by calling the endpoint: test runs, explorations, the endpoint's Test tab.
+- Your application called a function decorated with `@endpoint` while the [SDK connector](/docs/endpoints/sdk-endpoints) was running. The connector learns each function's endpoint id when it registers, and the SDK writes it on the function's span from then on.
+- Your application set `endpoint.id` on the root span itself, for example through OpenTelemetry.
+
+These traces aren't counted:
+
+- Traces that start in a function traced with `@observe` or OpenTelemetry alone. They name no endpoint.
+- Traces where the `@endpoint` function's span isn't the root, such as a call made inside another traced request.
+- Calls made before the connector registered, and traces from SDK versions that don't write the endpoint id.
 
 The report is read each time you open the page. When reading the traces takes longer than 2 seconds, the panel shows the part it read and says so, and the tier reads Unknown unless the part read already holds the endpoint's own spans.
 
