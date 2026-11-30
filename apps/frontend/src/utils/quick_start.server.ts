@@ -1,4 +1,5 @@
 import { serverFetch } from './server-fetch';
+import { cachedAcrossRequests } from './server-request-cache';
 
 interface AuthConfigResponse {
   quick_start?: boolean;
@@ -14,10 +15,17 @@ interface AuthConfigResponse {
  */
 export async function fetchQuickStartEnabledServer(): Promise<boolean> {
   try {
-    const response = await serverFetch('/auth/providers');
-    if (!response.ok) return false;
-    const data = (await response.json()) as AuthConfigResponse;
-    return data.quick_start === true;
+    // Deployment config, the same for every caller.
+    return await cachedAcrossRequests(
+      'auth-providers',
+      5 * 60_000,
+      async () => {
+        const response = await serverFetch('/auth/providers');
+        if (!response.ok) throw new Error(`auth/providers ${response.status}`);
+        const data = (await response.json()) as AuthConfigResponse;
+        return data.quick_start === true;
+      }
+    );
   } catch {
     return false;
   }

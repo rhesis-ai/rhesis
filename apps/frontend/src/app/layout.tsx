@@ -42,8 +42,12 @@ import {
 import { auth } from '../auth';
 import { handleSignIn, handleSignOut } from '../actions/auth';
 import { LayoutContent } from '../components/layout/LayoutContent';
-import { createServerApiFactory } from '../utils/api-client/server-factory';
+import {
+  createServerApiFactory,
+  getServerIdentity,
+} from '../utils/api-client/server-factory';
 import { cachedOrganization } from '../utils/organization-cache';
+import { cachedAcrossRequests, userKey } from '../utils/server-request-cache';
 import { getServerActiveProjectId } from '../utils/server-active-project';
 import { fetchQuickStartEnabledServer } from '../utils/quick_start.server';
 import {
@@ -381,6 +385,8 @@ async function getNavigationItems(
   };
 }
 
+const USER_DATA_TTL_MS = 30_000;
+
 /**
  * The active project, and the full member-project list for the switcher,
  * fetched server-side so the sidebar/switcher render on first paint without a
@@ -392,6 +398,8 @@ async function getNavigationItems(
  * so the `default_project` fallback lookup it otherwise does with a client
  * `GET /users/settings` (needed whenever there's no active-project cookie yet,
  * e.g. a brand-new session) is already answered.
+ *
+ * Both are kept across requests per user (see `server-request-cache.ts`).
  */
 async function loadUserData(session: Session | null): Promise<{
   projects: Project[] | null;
@@ -400,10 +408,21 @@ async function loadUserData(session: Session | null): Promise<{
   if (!session || session.error || !session.user?.organization_id) {
     return { projects: null, settings: null };
   }
-  const factory = await createServerApiFactory();
+  const [factory, identity] = await Promise.all([
+    createServerApiFactory(),
+    getServerIdentity(),
+  ]);
+  const cached = <T,>(name: string, load: () => Promise<T>) =>
+    identity
+      ? cachedAcrossRequests(
+          `${name}:${userKey(identity)}`,
+          USER_DATA_TTL_MS,
+          load
+        )
+      : load();
   const [projectsResult, settingsResult] = await Promise.allSettled([
-    factory.getProjectsClient().getMyProjects(),
-    factory.getUsersClient().getUserSettings(),
+    cached('projects-mine', () => factory.getProjectsClient().getMyProjects()),
+    cached('user-settings', () => factory.getUsersClient().getUserSettings()),
   ]);
   return {
     projects:

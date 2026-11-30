@@ -1,5 +1,13 @@
 import { cache } from 'react';
-import { createServerApiFactory } from '@/utils/api-client/server-factory';
+import {
+  createServerApiFactory,
+  getServerIdentity,
+} from '@/utils/api-client/server-factory';
+import {
+  cachedAcrossRequests,
+  isCacheableProjectId,
+  userKey,
+} from '@/utils/server-request-cache';
 import { getServerActiveProjectId } from '@/utils/server-active-project';
 import { FeatureName } from '@/constants/features';
 import type { FeaturesResponse } from '@/utils/api-client/features-client';
@@ -10,17 +18,43 @@ import { can } from '@/utils/affordances';
  * `React.cache()` deduplicates within a single RSC render pass, so
  * `layout.tsx` and `page.tsx` (via `prefetchList` / `hasServerCapability`)
  * share one `GET /features` and one `GET /me/permissions` call instead of
- * two each.
+ * two each, and `cachedAcrossRequests` keeps them across renders.
+ *
+ * Both are per user: `/features` carries the user's model readiness. The
+ * caller's own writes move them to fresh keys (see `server-request-cache.ts`);
+ * changes someone else makes show within the TTL, which stays under the
+ * backend's own 45 s permission cache. The backend still enforces every call,
+ * so a stale "yes" only lets a fetch through that then answers 403.
  */
+const LOOKUP_TTL_MS = 30_000;
+
 export const getServerFeatures = cache(async (): Promise<FeaturesResponse> => {
-  const factory = await createServerApiFactory();
-  return factory.getFeaturesClient().getFeatures();
+  const [factory, identity] = await Promise.all([
+    createServerApiFactory(),
+    getServerIdentity(),
+  ]);
+  const load = () => factory.getFeaturesClient().getFeatures();
+  if (!identity) return load();
+  return cachedAcrossRequests(
+    `features:${userKey(identity)}`,
+    LOOKUP_TTL_MS,
+    load
+  );
 });
 
 export const getServerPermissions = cache(async (): Promise<string[]> => {
-  const factory = await createServerApiFactory();
-  const projectId = await getServerActiveProjectId();
-  return factory.getPermissionsClient().getMyPermissions(projectId);
+  const [factory, identity, projectId] = await Promise.all([
+    createServerApiFactory(),
+    getServerIdentity(),
+    getServerActiveProjectId(),
+  ]);
+  const load = () => factory.getPermissionsClient().getMyPermissions(projectId);
+  if (!identity || !isCacheableProjectId(projectId)) return load();
+  return cachedAcrossRequests(
+    `permissions:${userKey(identity)}:${projectId ?? ''}`,
+    LOOKUP_TTL_MS,
+    load
+  );
 });
 
 /**

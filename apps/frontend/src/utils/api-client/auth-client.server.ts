@@ -1,5 +1,9 @@
+import { decodeJwtUser } from '@/auth';
 import { serverFetch } from '../server-fetch';
+import { cachedAcrossRequests } from '../server-request-cache';
 import type { TermsStatus } from './auth-client';
+
+const TERMS_TTL_MS = 5 * 60_000;
 
 /**
  * Server-side fetch of `GET /auth/terms-status`. Called once from the
@@ -11,7 +15,7 @@ import type { TermsStatus } from './auth-client';
 export async function fetchTermsStatusServer(
   accessToken: string
 ): Promise<TermsStatus | null> {
-  try {
+  const load = async (): Promise<TermsStatus | null> => {
     const response = await serverFetch('/auth/terms-status', { accessToken });
     if (!response.ok) return null;
     const data = await response.json();
@@ -19,6 +23,18 @@ export async function fetchTermsStatusServer(
       terms_accepted: Boolean(data.terms_accepted),
       has_prior_acceptance: Boolean(data.has_prior_acceptance),
     };
+  };
+  try {
+    const userId = decodeJwtUser(accessToken)?.id;
+    if (!userId) return await load();
+    // Only an accepted answer is kept: a pending one must be re-asked so the
+    // gate closes as soon as the user accepts.
+    return await cachedAcrossRequests(
+      `terms-status:${userId}`,
+      TERMS_TTL_MS,
+      load,
+      status => status?.terms_accepted === true
+    );
   } catch {
     return null;
   }

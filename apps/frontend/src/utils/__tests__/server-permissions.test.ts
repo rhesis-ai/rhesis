@@ -15,6 +15,8 @@ jest.mock('@/utils/api-client/server-factory', () => ({
     getFeaturesClient: () => ({ getFeatures: mockGetFeatures }),
     getPermissionsClient: () => ({ getMyPermissions: mockGetMyPermissions }),
   }),
+  // No identity: skips the cross-request cache, so each test sees its own mocks.
+  getServerIdentity: async () => null,
 }));
 
 jest.mock('@/utils/server-active-project', () => ({

@@ -3,6 +3,10 @@ import {
   forgetOrganization,
   organizationWrittenBy,
 } from '@/utils/organization-cache';
+import {
+  stampLookupVersion,
+  writeChangesLookups,
+} from '@/utils/server-request-cache';
 import { LONG_REQUEST_LIMIT_SECONDS } from '@/constants/endpoint-timeout';
 import { webClientHeaders } from '@/utils/provenance';
 import { getServerBackendUrl } from '@/utils/url-resolver';
@@ -289,7 +293,6 @@ export async function proxyToBackend(
       // The root layout caches the organisation across requests; see the module.
       forgetOrganization(writtenOrganization);
     }
-
     const responseHeaders: Record<string, string> = {
       'cache-control': cacheControlFor(
         request.method,
@@ -315,6 +318,10 @@ export async function proxyToBackend(
       status: upstream.status,
       headers: responseHeaders,
     });
+    if (upstream.ok && writeChangesLookups(request.method, pathname)) {
+      // The layouts cache these lookups across requests; see the module.
+      stampLookupVersion(response);
+    }
     if (withOAuthCookie) {
       // One header per cookie: a combined `get('set-cookie')` breaks on `Expires=` commas.
       for (const cookie of upstream.headers.getSetCookie()) {
