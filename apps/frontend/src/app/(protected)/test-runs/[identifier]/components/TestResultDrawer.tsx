@@ -579,6 +579,7 @@ export default function TestResultDrawer({
       open={open}
       onClose={onClose}
       width="75%"
+      resizable
       showHeader={false}
       closeButtonText=""
     >

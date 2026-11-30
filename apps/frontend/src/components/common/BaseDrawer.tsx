@@ -17,6 +17,9 @@ import {
   DRAWER_WIDTH,
 } from '@/components/common/drawerFormFieldSx';
 import { rem } from '@/styles/theme-constants';
+import DrawerResizeHandle, {
+  useDrawerResize,
+} from '@/components/common/DrawerResizeHandle';
 
 export interface BaseDrawerProps {
   open: boolean;
@@ -54,6 +57,11 @@ export interface BaseDrawerProps {
   contentLayout?: 'form' | 'fill';
   /** Drops the paper's padding and gap, for a fill workspace that draws its own chrome. */
   disablePadding?: boolean;
+  /**
+   * Lets the left edge be dragged (or moved with the arrow keys) to change the
+   * width. Starts at `width` when that is a percentage, else at 75%.
+   */
+  resizable?: boolean;
 }
 
 // Utility function to filter out duplicates and invalid entries
@@ -106,7 +114,12 @@ export default function BaseDrawer({
   anchor = 'right',
   contentLayout = 'form',
   disablePadding = false,
+  resizable = false,
 }: BaseDrawerProps) {
+  const initialPercent =
+    typeof width === 'string' && width.endsWith('%') ? parseFloat(width) : 75;
+  const resize = useDrawerResize(initialPercent);
+  const paperWidth = resizable ? `${resize.widthPercent}%` : width;
   const hasFooter = !!(closeButtonText || onSave || onDelete || error);
   const isFillLayout = contentLayout === 'fill';
   const paperRef = React.useRef<HTMLDivElement>(null);
@@ -151,7 +164,7 @@ export default function BaseDrawer({
         ref: paperRef,
         sx: {
           // Full width on narrow viewports so the form reflows (WCAG 1.4.10).
-          width: { xs: '100%', sm: width },
+          width: { xs: '100%', sm: paperWidth },
           maxWidth: '100%',
           display: 'flex',
           flexDirection: 'column',
@@ -166,6 +179,9 @@ export default function BaseDrawer({
         },
       }}
     >
+      {/* Absolutely placed, so it sits on the paper's edge outside its padding and gap. */}
+      {resizable && <DrawerResizeHandle {...resize} />}
+
       {/* Title row — no border, no close button */}
       {showHeader && (
         <Box sx={{ flexShrink: 0 }}>
