@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The usage page says under the Model Tokens meter that tokens read from a prompt cache count at 10%.
+
+
 ## [0.23.1] - 2026-11-28
 
 ### Fixed
