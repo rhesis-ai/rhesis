@@ -22,7 +22,7 @@ import type {
 import ExplorerGrid, {
   type ExplorerBulkActionsState,
 } from './components/ExplorerGrid';
-import ExplorerCreateDialog from './components/ExplorerCreateDialog';
+import ExplorerCreateDrawer from './components/ExplorerCreateDrawer';
 import ImportExplorerTestSetDialog from './components/ImportExplorerTestSetDialog';
 import { isAuthenticated, isSessionLoading } from '@/hooks/useIsAuthenticated';
 import { rem } from '@/styles/theme-constants';
@@ -163,7 +163,7 @@ export default function ExplorerClient({
         </Box>
       </PageLayout>
 
-      <ExplorerCreateDialog
+      <ExplorerCreateDrawer
         open={createDialogOpen}
         onClose={() => setCreateDialogOpen(false)}
         onCreated={bumpRefresh}
