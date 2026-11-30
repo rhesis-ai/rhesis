@@ -293,12 +293,24 @@ class TestConversationTraceOfEndpoint:
 
         assert lookup(conversation_id, endpoint_a) == first["trace_id"]
 
-    def test_a_trace_naming_no_endpoint_is_found_by_any(self, turn, lookup):
-        # An older SDK's trace carries no endpoint id; which endpoint it was is unknown.
-        conversation_id = f"legacy-{uuid.uuid4().hex[:8]}"
-        legacy = turn(conversation_id)["trace_id"]
+    def test_a_trace_naming_no_endpoint_is_not_found_with_one(self, turn, lookup):
+        conversation_id = f"unnamed-{uuid.uuid4().hex[:8]}"
+        unnamed = turn(conversation_id)["trace_id"]
 
-        assert lookup(conversation_id, uuid.uuid4()) == legacy
+        assert lookup(conversation_id, uuid.uuid4()) is None
+        assert lookup(conversation_id) == unnamed
+
+    def test_a_stamped_trace_is_skipped_however_many_turns_it_has(self, turn, lookup):
+        # Every turn root names endpoint A, so B starts its own trace.
+        conversation_id = f"long-{uuid.uuid4().hex[:8]}"
+        endpoint_a = uuid.uuid4()
+        first = turn(conversation_id, endpoint_a)
+        for _ in range(3):
+            turn(conversation_id, endpoint_a, trace_id=first["trace_id"])
+            turn(conversation_id, parent_span_id=first["span_id"], trace_id=first["trace_id"])
+
+        assert lookup(conversation_id, uuid.uuid4()) is None
+        assert lookup(conversation_id, endpoint_a) == first["trace_id"]
 
     def test_without_an_endpoint_any_trace_of_the_conversation_counts(self, turn, lookup):
         conversation_id = f"any-{uuid.uuid4().hex[:8]}"

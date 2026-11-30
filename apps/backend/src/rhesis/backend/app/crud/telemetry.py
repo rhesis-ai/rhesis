@@ -763,19 +763,32 @@ def get_trace_by_id(
     return builder.with_sorting(sort_by="start_time", secondary_sort_by="id").all()
 
 
-def _of_endpoint(endpoint_id: Any) -> Any:
-    """The trace's root spans name this endpoint, or name none (an older SDK's trace)."""
-    root = aliased(models.Trace)
-    roots = (
-        root.trace_id == models.Trace.trace_id,
-        root.project_id == models.Trace.project_id,
-        root.parent_span_id.is_(None),
+def _trace_of_endpoint(conversation_spans: Any, project_id: str, endpoint_id: Any) -> Any:
+    """The conversation's earliest trace with a root span naming this endpoint.
+
+    The conversation's traces are found first, so each one's roots are read once.
+    """
+    candidates = (
+        conversation_spans.with_entities(
+            models.Trace.trace_id, func.min(models.Trace.created_at).label("first_at")
+        )
+        .group_by(models.Trace.trace_id)
+        .subquery()
     )
-    named = root.attributes.contains({ENDPOINT_ID_SPAN_ATTRIBUTE: str(endpoint_id)})
-    any_named = root.attributes.has_key(ENDPOINT_ID_SPAN_ATTRIBUTE)
-    return or_(
-        select(root.id).where(*roots, named).exists(),
-        ~select(root.id).where(*roots, any_named).exists(),
+    root = aliased(models.Trace)
+    return (
+        select(candidates.c.trace_id)
+        .join(
+            root,
+            and_(
+                root.trace_id == candidates.c.trace_id,
+                root.project_id == project_id,
+                root.parent_span_id.is_(None),
+                root.attributes.contains({ENDPOINT_ID_SPAN_ATTRIBUTE: str(endpoint_id)}),
+            ),
+        )
+        .order_by(candidates.c.first_at)
+        .limit(1)
     )
 
 
@@ -797,22 +810,22 @@ def get_trace_id_for_conversation(
         conversation_id: The conversation identifier
         project_id: Project ID for access control
         organization_id: Organization ID for multi-tenant security
-        endpoint_id: When given, only a trace of this endpoint counts, so two endpoints
-            that return the same conversation id keep their own traces
+        endpoint_id: When given, only a trace whose root span names this endpoint counts,
+            so two endpoints that return the same conversation id keep their own traces
 
     Returns:
         The trace_id string, or None if no trace exists for this conversation
     """
     org_uuid = UUID(organization_id)
 
-    query = db.query(models.Trace.trace_id).filter(
+    spans = db.query(models.Trace.trace_id).filter(
         models.Trace.conversation_id == conversation_id,
         models.Trace.project_id == project_id,
         models.Trace.organization_id == org_uuid,
     )
     if endpoint_id is not None:
-        query = query.filter(_of_endpoint(endpoint_id))
-    result = query.order_by(models.Trace.created_at).limit(1).first()
+        return db.execute(_trace_of_endpoint(spans, project_id, endpoint_id)).scalar()
+    result = spans.order_by(models.Trace.created_at).limit(1).first()
 
     return result[0] if result else None
 
