@@ -1973,12 +1973,28 @@ def update_trace_conversation_metrics(
     on the trace's other spans (written before conversation results moved to the first
     root, or onto an earlier first root) is dropped in the same transaction, so the result
     shows once.
+
+    Raises ValueError, writing nothing, when *first_root* is not the trace's first root:
+    otherwise the results would land on the wrong span and the real ones be dropped.
     """
     section = TraceMetricsSection.CONVERSATION
-    other_copies = [
+    scope = [
         models.Trace.organization_id == first_root.organization_id,
         models.Trace.project_id == first_root.project_id,
         models.Trace.trace_id == first_root.trace_id,
+    ]
+    actual = (
+        db.query(models.Trace.id)
+        .filter(*scope, models.Trace.parent_span_id.is_(None))
+        .order_by(asc(models.Trace.start_time), asc(models.Trace.id))
+        .first()
+    )
+    if actual is None or actual[0] != first_root.id:
+        raise ValueError(
+            f"Span {first_root.id} is not the first root of trace {first_root.trace_id}"
+        )
+    other_copies = [
+        *scope,
         models.Trace.id != first_root.id,
         models.Trace.trace_metrics.has_key(section.value),
     ]

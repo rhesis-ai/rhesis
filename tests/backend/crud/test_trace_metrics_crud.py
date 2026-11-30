@@ -186,6 +186,27 @@ class TestUpdateTraceConversationMetrics:
         assert by_id[rows[1].id].trace_metrics is None
         assert by_id[later_turn.id].trace_metrics == {"turn_metrics": {"t": 2}}
 
+    def test_refuses_a_later_root(self, test_db, test_organization, db_project):
+        org, project = str(test_organization.id), str(db_project.id)
+        trace_id, rows = _store_trace(test_db, org, project, 1)
+        later_turn = _second_root(test_db, org, project, trace_id, 1000)
+        update_trace_conversation_metrics(test_db, rows[0], {"c": 1})
+
+        with pytest.raises(ValueError, match="not the first root"):
+            update_trace_conversation_metrics(test_db, later_turn, {"c": 2})
+
+        by_id = {row.id: row for row in _rows(test_db, trace_id)}
+        assert by_id[rows[0].id].trace_metrics == {"conversation_metrics": {"c": 1}}
+        assert by_id[later_turn.id].trace_metrics is None
+
+    def test_refuses_a_child_span(self, test_db, test_organization, db_project):
+        trace_id, rows = _store_trace(test_db, str(test_organization.id), str(db_project.id), 2)
+
+        with pytest.raises(ValueError, match="not the first root"):
+            update_trace_conversation_metrics(test_db, rows[1], {"c": 2})
+
+        assert all(row.trace_metrics is None for row in _rows(test_db, trace_id))
+
     def test_keeps_the_first_roots_turn_metrics(self, test_db, test_organization, db_project):
         trace_id, rows = _store_trace(test_db, str(test_organization.id), str(db_project.id), 2)
         update_trace_turn_metrics(test_db, str(rows[0].id), {"t": 1})
