@@ -95,8 +95,9 @@ def get_organization_users(db: Session, organization_id: str) -> List[models.Use
 def create_user(db: Session, user: schemas.UserCreate) -> models.User:
     """Create a new user without RLS checks, because we're creating a new user that has no
     organization_id"""
-    # Exclude fields not present on the User model
-    user_data = user.model_dump(exclude={"send_invite", "project_id"})
+    # Exclude fields not present on the User model. Unset fields are left out too, so the
+    # column defaults apply: an explicit None would store NULL in is_active.
+    user_data = user.model_dump(exclude={"send_invite", "project_id"}, exclude_none=True)
     db_user = models.User(**user_data)
     db.add(db_user)
     # Flush to get ID and other generated values before refresh

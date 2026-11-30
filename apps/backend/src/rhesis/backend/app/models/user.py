@@ -1,6 +1,6 @@
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Boolean, Column, DateTime, ForeignKey, String
+from sqlalchemy import Boolean, Column, DateTime, ForeignKey, String, true
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import relationship
 
@@ -30,7 +30,8 @@ class User(Base):
     given_name = Column(String, nullable=True)
     family_name = Column(String, nullable=True)
     picture = Column(String, nullable=True)
-    is_active = Column(Boolean, default=True)  # To track if the user is active or not
+    # server_default too, so a user inserted with SQL starts active rather than NULL.
+    is_active = Column(Boolean, default=True, server_default=true(), nullable=False)
     is_verified = Column(Boolean, default=False)  # Admin/Polyphemus access gate
     is_email_verified = Column(Boolean, default=False)  # Email verification for sign-up
     email_verification_due_at = Column(
