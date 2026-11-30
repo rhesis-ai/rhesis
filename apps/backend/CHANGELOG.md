@@ -40,6 +40,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Deactivated accounts can't authenticate**: a user whose `is_active` is false is refused on every request, whether it carries a session token, browser session, API token or WebSocket token, not only on token refresh.
 - **BREAKING: The SDK Connector Runs In Its API Key's Project**: a connector registers its endpoints and metrics in the project of the API key it connects with. A key without a project (an organization-level key) is closed with code 1008, as is a `register` message naming another project or a project the key's owner can't access. The metrics-only registration, which wrote SDK metrics with no project, is removed. The `connected` message carries the key's `project_id`, and `environment` defaults to `development`.
 - **Cached tokens count at 10% toward model tokens**: where usage quotas are enforced (`USAGE_QUOTAS_ENABLED`), a token the model reads from a prompt cache now counts as a tenth of a token toward the `model_tokens` quota, so prompt caching lowers an organization's usage, not only the provider bill. Other tokens count as before. Without quotas, model tokens are recorded in full.
+- **Metric Insights Read The Table**: `v_metric_stats` reads `metric_result` instead of unpacking `test_metrics`, so the `metric` entity covers production results too. Its `count` leaves out not applicable results, which it used to count, and `not_applicable` counts them. Pass rate leaves them out, as before.
+- **Posted Results Write Rows**: `POST /test_results` writes the result's `metric_result` rows from `test_metrics`, and `PUT /test_results/{id}` rewrites them when it sends `test_metrics`, so a result posted through the API counts in insights and the run's grid.
 
 ### Fixed
 
@@ -49,6 +51,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Evaluations read the whole trace**: an evaluation that reads a trace waits, up to 15 seconds, for that trace's spans still queued for storage. A test run scored an SDK endpoint's trace before its spans were stored, and judged part of it, or a bare response.
 - **Not applicable in the results grid**: a metric result that is not applicable, such as a rule whose field wasn't recorded, shows as not applicable in a run's grid, where it showed as a score without a verdict.
 - **Production traces without turn text are judged**: a turn whose root span has no `rhesis.conversation.input` or `rhesis.conversation.output` is judged on what its trace recorded, instead of being skipped. When the trace recorded no input or output at all, metrics that judge the turn's text are not applicable, and rules and per-span metrics still run.
+- **Inconclusive and label are kept**: a metric result's `inconclusive` flag and its units' `label` are stored with the result. Both were dropped before.
 
 ## [0.23.1] - 2026-11-28
 
@@ -99,8 +102,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Categorized worker queues**: background tasks are now routed to kind-specific Celery queues (`test-runs`, `long-jobs`, `architect`, `trace-ingest`, `trace-eval`, `quick-tasks`, `cpu-bound`, `maintenance`) supporting multi-process split worker layouts.
 - **Unified call timeouts**: standardized invoker call timeouts across REST and WebSocket execution paths, enforcing deadlines capped by `MAX_ENDPOINT_TIMEOUT`.
 - **Slim response payloads**: excluded unnecessary metadata (such as full `metric_plan` objects from test run lists and prompt/step text from requirements list views) to improve network and serialization efficiency.
-- **Metric Insights Read The Table**: `v_metric_stats` reads `metric_result` instead of unpacking `test_metrics`, so the `metric` entity covers production results too. Its `count` leaves out not applicable results, which it used to count, and `not_applicable` counts them. Pass rate leaves them out, as before.
-- **Posted Results Write Rows**: `POST /test_results` writes the result's `metric_result` rows from `test_metrics`, and `PUT /test_results/{id}` rewrites them when it sends `test_metrics`, so a result posted through the API counts in insights and the run's grid.
 
 ### Fixed
 
@@ -128,7 +129,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Coalesced model token accruals into organization-level periodic batch flushes.
   - Restored missing `created_at` and `updated_at` timestamps on `TestRun` response schemas.
   - Cached tenant GUC parameters and API token validations to minimize database round trips per request.
-- **Inconclusive and label are kept**: a metric result's `inconclusive` flag and its units' `label` are stored with the result. Both were dropped before.
 
 ## [0.22.0] - 2026-11-19
 

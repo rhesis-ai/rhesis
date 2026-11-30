@@ -21,11 +21,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Metric Targets Replace Metric Scope**: The metric form, detail view, cards and filters show and set a metric's target, the part of the trace it looks at ("Target: Each turn", "The conversation", "Each tool call" and the rest, fetched from `GET /metrics/targets`), instead of its Single-Turn or Multi-Turn scope. A per-span target can be narrowed by name. The detail page shows the target in its own card, which stays editable on framework metrics, since the target says where a metric is applied rather than what it is. Editing offers only the targets the metric supports and keeps its other settings. Picking metrics for a single-turn test set leaves out those judging the conversation. The metrics list filter and its URL parameter are now `target`.
 - When model tokens have a quota, the usage page says under their meter that tokens read from a prompt cache count at 10%.
+- **Turn Colours From Per-Turn Checks**: A conversation's turns are coloured only by the metrics run on that turn, and a reviewer's turn verdict still wins (#3022). Conversation metrics and goal criteria no longer colour the turns they cite. In the summary at the end of the conversation, each links to its turns with "See turn N" instead.
 
 ### Fixed
 
 - **Span Input and Timing**: A REST invocation span shows the turn's input and output, and a retrieval span its query and documents. A span the endpoint reported shows No timing instead of 0µs.
 - **Not Applicable Results**: A test's Evaluation tab says Not applicable for such a result, where it said Not scored. A single-turn test's turn no longer reads as an error when a metric fails or is not applicable; only a failed endpoint call does. A rule's page no longer shows the raw target value while the target labels load.
+- **Every Turn's Trace Metrics**: A production conversation's results read every turn, not only the first turn with results, so a metric that passed on turn 1 and failed on turn 3 now shows as failed.
+- **Inconclusive Is Not a Fail**: A span whose metrics include an inconclusive result shows Inconclusive instead of Failed, and the pass count covers only the metrics that reached a verdict.
 
 ## [0.23.1] - 2026-11-28
 
@@ -76,16 +79,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Responsive High-Zoom Reflow**: Improved high-zoom scaling and narrow-viewport layouts using a collapsible overlay navigation drawer and auto-wrapping action headers.
 - **Accessible Charts & Verdict Strips**: Provided tabular data alternatives for rendered charts and distinct bar heights for verdict status indicators in accessible color mode.
 
-- **Turn Colours From Per-Turn Checks**: A conversation's turns are coloured only by the metrics run on that turn, and a reviewer's turn verdict still wins (#3022). Conversation metrics and goal criteria no longer colour the turns they cite. In the summary at the end of the conversation, each links to its turns with "See turn N" instead.
-
 ### Fixed
 
 - **API Tokens for Members**: Members can open the API page to manage their own tokens; it no longer requires an admin role.
 - **Production Detail Error Views**: Rendered proper error pages for production server errors and access-denied conditions on detail pages.
 - **CSV Export Safety**: Neutralized spreadsheet formula injection characters across exported CSV files.
 - **Form Error Linking**: Connected form validation errors directly to input fields using `aria-invalid` and `aria-describedby` attributes, focusing the first invalid field on submission.
-- **Every Turn's Trace Metrics**: A production conversation's results read every turn, not only the first turn with results, so a metric that passed on turn 1 and failed on turn 3 now shows as failed.
-- **Inconclusive Is Not a Fail**: A span whose metrics include an inconclusive result shows Inconclusive instead of Failed, and the pass count covers only the metrics that reached a verdict.
 
 ## [0.22.0] - 2026-11-19
 
