@@ -1188,8 +1188,6 @@ class ConnectionManager(CallTrackingMixin):
             except Exception as e:
                 logger.error(f"Failed to set Redis routing for {key}: {e}")
 
-        return True
-
     async def _listen_for_rpc_requests(self) -> None:
         """
         Background task to handle RPC requests from workers.
