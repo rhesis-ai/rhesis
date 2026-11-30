@@ -947,6 +947,59 @@ class TestSDKEndpointSync:
         assert endpoint.environment == "development"
 
     @pytest.mark.asyncio
+    async def test_two_endpoints_for_one_function_both_pick_the_newest(
+        self, test_db: Session, sdk_project_context, sample_functions_data
+    ):
+        """Sync updates, and the registered reply names, the same endpoint."""
+        from datetime import datetime, timedelta, timezone
+
+        from rhesis.backend.app.crud.endpoint import create_endpoint, sdk_endpoint_ids
+        from rhesis.backend.app.services.endpoint.sdk_sync import _new_endpoint_data
+
+        context = sdk_project_context
+        service = EndpointService()
+
+        async def sync():
+            await service.sync_sdk_endpoints(
+                db=test_db,
+                project_id=context["project_id"],
+                environment=context["environment"],
+                functions_data=sample_functions_data[:1],
+                organization_id=context["organization_id"],
+                user_id=context["user_id"],
+            )
+
+        await sync()
+        [older] = sdk_endpoint_ids(
+            test_db, context["project_id"], context["environment"], ["calculate_sum"]
+        ).values()
+        newer = create_endpoint(
+            test_db,
+            _new_endpoint_data(
+                "calculate_sum",
+                sample_functions_data[0],
+                context["project_id"],
+                context["environment"],
+                None,
+            ),
+            context["organization_id"],
+            context["user_id"],
+        )
+        newer.created_at = datetime.now(timezone.utc) + timedelta(minutes=1)
+        newer.endpoint_metadata = {**newer.endpoint_metadata, "last_registered": "before"}
+        test_db.flush()
+
+        await sync()
+
+        ids = sdk_endpoint_ids(
+            test_db, context["project_id"], context["environment"], ["calculate_sum"]
+        )
+        test_db.refresh(newer)
+        assert ids == {"calculate_sum": str(newer.id)}
+        assert str(newer.id) != older
+        assert newer.endpoint_metadata["last_registered"] != "before"
+
+    @pytest.mark.asyncio
     async def test_sync_sdk_endpoints_metadata_persistence(
         self, test_db: Session, sdk_project_context, sample_functions_data
     ):

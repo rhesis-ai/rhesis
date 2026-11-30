@@ -220,25 +220,32 @@ def user_endpoint_exists(db: Session, organization_id: str) -> bool:
     return bool(db.query(query.exists()).scalar())
 
 
+def sdk_endpoints_by_function(
+    db: Session, project_id: str, environment: str, organization_id: Optional[str] = None
+) -> Dict[str, models.Endpoint]:
+    """Each function's live SDK endpoint in a project and environment, by function name.
+
+    When two share a function name, the newest (by created_at, then id) is the one.
+    """
+    query = db.query(models.Endpoint).filter(
+        models.Endpoint.project_id == project_id,
+        models.Endpoint.environment == environment,
+        models.Endpoint.connection_type == EndpointConnectionType.SDK.value,
+        models.Endpoint.deleted_at.is_(None),
+    )
+    if organization_id:
+        query = query.filter(models.Endpoint.organization_id == organization_id)
+    by_function = {}
+    for endpoint in query.order_by(models.Endpoint.created_at, models.Endpoint.id):
+        connection = (endpoint.endpoint_metadata or {}).get("sdk_connection") or {}
+        if connection.get("function_name"):
+            by_function[connection["function_name"]] = endpoint
+    return by_function
+
+
 def sdk_endpoint_ids(
     db: Session, project_id: str, environment: str, function_names: List[str]
 ) -> Dict[str, str]:
     """The id of each named function's SDK endpoint in a project and environment."""
-    rows = (
-        db.query(models.Endpoint.id, models.Endpoint.endpoint_metadata)
-        .filter(
-            models.Endpoint.project_id == project_id,
-            models.Endpoint.environment == environment,
-            models.Endpoint.connection_type == EndpointConnectionType.SDK.value,
-            models.Endpoint.deleted_at.is_(None),
-        )
-        .order_by(models.Endpoint.created_at)
-        .all()
-    )
-    wanted = set(function_names)
-    ids = {}
-    for endpoint_id, metadata in rows:
-        name = ((metadata or {}).get("sdk_connection") or {}).get("function_name")
-        if name in wanted:
-            ids[name] = str(endpoint_id)
-    return ids
+    by_function = sdk_endpoints_by_function(db, project_id, environment)
+    return {name: str(by_function[name].id) for name in function_names if name in by_function}
