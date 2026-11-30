@@ -21,9 +21,10 @@ from typing import Any, Callable, Dict, Optional
 
 from sqlalchemy import Float, Integer, Numeric, case, cast, func
 
-from rhesis.backend.app.constants import OverallTestResult
+from rhesis.backend.app.constants import MetricResultSource, OverallTestResult
 from rhesis.backend.app.models.stats_views import (
     MetricStatsView,
+    MetricUnitStatsView,
     TestResultStatsView,
     TestRunStatsView,
     TestStatsView,
@@ -35,6 +36,7 @@ from rhesis.backend.app.services.insights.trace_source import trace_stats
 TR = TestResultStatsView
 RN = TestRunStatsView
 ME = MetricStatsView
+MU = MetricUnitStatsView
 TS = TestStatsView
 
 PERIOD = "period"
@@ -114,8 +116,8 @@ def _rate(passed, failed):
     return _measure
 
 
-def _score(aggregate):
-    return lambda: cast(func.round(cast(aggregate(ME.score), Numeric), 4), Float)
+def _score(aggregate, view=ME):
+    return lambda: cast(func.round(cast(aggregate(view.score), Numeric), 4), Float)
 
 
 def _test_set_ids_subquery(db, test_set_ids):
@@ -139,6 +141,33 @@ def _overall_result_outcome(view, outcome: str):
 
 def _metric_success_outcome(view, outcome: str):
     return view.effective_success.is_(outcome == "pass")
+
+
+def _unit_success_outcome(view, outcome: str):
+    return view.is_successful.is_(outcome == "pass")
+
+
+_SOURCES = ", ".join(source.value for source in MetricResultSource)
+_SOURCE_DESCRIPTION = (
+    f"Where the result came from: {MetricResultSource.TEST.value} (a test run) or "
+    f"{MetricResultSource.TRACE.value} (production)"
+)
+_TARGET_DESCRIPTION = (
+    "What the metric judged: turn, conversation, run, tool_call, retrieval, model_call, agent "
+    "or guardrail; null for results stored before targets"
+)
+_NOT_APPLICABLE_DESCRIPTION = (
+    "Results with nothing to judge (no matching span, or a rule's data not recorded); "
+    "left out of count, passed and failed"
+)
+
+
+def _source_filters(view) -> Dict[str, Filter]:
+    return {
+        "sources": Filter(view.source, f"Result sources: {_SOURCES}"),
+        "targets": Filter(view.target, "Target kinds (turn, tool_call, retrieval...)"),
+        "environments": Filter(view.environment, "Environment names (production results)"),
+    }
 
 
 _PASSED = TR.result == OverallTestResult.PASSED
@@ -257,8 +286,10 @@ REGISTRY: Dict[str, Entity] = {
     "metric": Entity(
         view=ME,
         description=(
-            "One row per (test result, metric). Use for per-metric pass rates and scores, "
-            "and which metrics fail where."
+            "One row per metric result: per test result, and per production turn or "
+            "conversation (source). Use for per-metric pass rates and scores, which metrics "
+            "fail where, and production versus tests. For which spans a per-span metric "
+            "fails on, use metric_unit."
         ),
         date_column=ME.created_at,
         id_column=ME.test_id,
@@ -271,9 +302,18 @@ REGISTRY: Dict[str, Entity] = {
             "test_run": Dimension(ME.test_run_name, "Test run (by name)", ME.test_run_id),
             "test_set": Dimension(ME.test_set_name, "Test set the run executed", ME.test_set_id),
             "endpoint": Dimension(ME.endpoint_name, "Endpoint the run targeted", ME.endpoint_id),
+            "source": Dimension(ME.source, _SOURCE_DESCRIPTION),
+            "target": Dimension(ME.target, _TARGET_DESCRIPTION),
         },
         measures={
-            "count": Measure(_count, "count", "Number of metric evaluations"),
+            "count": Measure(
+                _count_where(ME.not_applicable.is_(False)),
+                "count",
+                "Metric evaluations that applied; not applicable ones are left out",
+            ),
+            "not_applicable": Measure(
+                _count_where(ME.not_applicable.is_(True)), "count", _NOT_APPLICABLE_DESCRIPTION
+            ),
             "passed": Measure(
                 _count_where(ME.effective_success.is_(True)), "count", "Evaluations that passed"
             ),
@@ -316,6 +356,74 @@ REGISTRY: Dict[str, Entity] = {
             "test_set_ids": Filter(ME.test_set_id, "Test set IDs (the set the run executed)"),
             "endpoint_ids": Filter(ME.endpoint_id, "Endpoint IDs"),
             "test_ids": Filter(ME.test_id, "Test IDs"),
+            **_source_filters(ME),
+        },
+    ),
+    "metric_unit": Entity(
+        view=MU,
+        description=(
+            "One row per unit a per-span or per-turn metric judged: each tool call, "
+            "retrieval, model call, agent run, guardrail check or turn, from test runs and "
+            "production. Use for which spans fail: a tool-call metric by tool name, a "
+            "retrieval metric by agent. A metric judged once (conversation, run) has no units."
+        ),
+        date_column=MU.occurred_at,
+        id_column=MU.test_id,
+        apply_outcome=_unit_success_outcome,
+        dimensions={
+            "metric": Dimension(MU.metric_name, "Metric name"),
+            "target": Dimension(MU.target, _TARGET_DESCRIPTION),
+            "span_kind": Dimension(
+                MU.span_kind, "Kind of the judged span (tool.invoke, retrieval...)"
+            ),
+            "span_name": Dimension(
+                MU.span_name, "Name of the judged span: the tool, agent or model, else its name"
+            ),
+            "agent": Dimension(MU.agent_name, "Innermost agent the span ran inside, if any"),
+            "source": Dimension(MU.source, _SOURCE_DESCRIPTION),
+            "test_run": Dimension(MU.test_run_name, "Test run (by name)", MU.test_run_id),
+            "test_set": Dimension(MU.test_set_name, "Test set the run executed", MU.test_set_id),
+            "endpoint": Dimension(MU.endpoint_name, "Endpoint the run targeted", MU.endpoint_id),
+            "environment": Dimension(MU.environment, "Environment of a production result"),
+        },
+        measures={
+            "count": Measure(
+                _count_where(MU.not_applicable.is_(False)),
+                "count",
+                "Units judged; not applicable ones are left out",
+            ),
+            "passed": Measure(
+                _count_where(MU.is_successful.is_(True)), "count", "Units that passed"
+            ),
+            "failed": Measure(
+                _count_where(MU.is_successful.is_(False)), "count", "Units that failed"
+            ),
+            "not_applicable": Measure(
+                _count_where(MU.not_applicable.is_(True)), "count", _NOT_APPLICABLE_DESCRIPTION
+            ),
+            "pass_rate": Measure(
+                _rate(
+                    _count_where(MU.is_successful.is_(True)),
+                    _count_where(MU.is_successful.is_(False)),
+                ),
+                "rate",
+                "passed / (passed + failed) x 100",
+            ),
+            "avg_score": Measure(_score(func.avg, MU), "score", "Mean numeric score"),
+            "min_score": Measure(_score(func.min, MU), "score", "Lowest numeric score"),
+            "max_score": Measure(_score(func.max, MU), "score", "Highest numeric score"),
+        },
+        filters={
+            "metric_names": Filter(MU.metric_name, "Metric names"),
+            "targets": Filter(MU.target, "Target kinds (tool_call, retrieval, turn...)"),
+            "span_kinds": Filter(MU.span_kind, "Span kinds (tool.invoke, retrieval...)"),
+            "span_names": Filter(MU.span_name, "Span names: tool, agent or model names"),
+            "agents": Filter(MU.agent_name, "Names of the agents the spans ran inside"),
+            "sources": Filter(MU.source, f"Result sources: {_SOURCES}"),
+            "test_run_ids": Filter(MU.test_run_id, "Test run IDs"),
+            "test_set_ids": Filter(MU.test_set_id, "Test set IDs (the set the run executed)"),
+            "endpoint_ids": Filter(MU.endpoint_id, "Endpoint IDs"),
+            "environments": Filter(MU.environment, "Environment names (production results)"),
         },
     ),
     "test_run": Entity(

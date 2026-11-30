@@ -48,7 +48,22 @@ def insights_filters(
         None, description="Filter by IDs of users who started the run"
     ),
     environments: Optional[List[str]] = Query(
-        None, description="Filter traces by environment name"
+        None, description="Filter traces and production results by environment name"
+    ),
+    sources: Optional[List[str]] = Query(
+        None, description="Filter metric results by source: test or trace (production)"
+    ),
+    targets: Optional[List[str]] = Query(
+        None, description="Filter metric results by target kind (turn, tool_call...)"
+    ),
+    span_kinds: Optional[List[str]] = Query(
+        None, description="Filter judged units by span kind (tool.invoke, retrieval...)"
+    ),
+    span_names: Optional[List[str]] = Query(
+        None, description="Filter judged units by span name (tool, agent or model name)"
+    ),
+    agents: Optional[List[str]] = Query(
+        None, description="Filter judged units by the agent they ran inside"
     ),
 ) -> dict:
     """Shared registry filter query params for GET /insights and GET /insights/ids."""
@@ -72,6 +87,11 @@ def insights_filters(
         "endpoint_ids": endpoint_ids,
         "executor_ids": executor_ids,
         "environments": environments,
+        "sources": sources,
+        "targets": targets,
+        "span_kinds": span_kinds,
+        "span_names": span_names,
+        "agents": agents,
     }
     return {key: value for key, value in filters.items() if value}
 
@@ -88,7 +108,8 @@ def insights_date_range(
 @router.get("/", response_model=schemas.InsightsResponse, **capability(Permission.Insights.READ))
 def get_insights(
     entity: str = Query(
-        ..., description="Registry entity: test_result, metric, test_run, test, or trace"
+        ...,
+        description="Registry entity: test_result, metric, metric_unit, test_run, test, or trace",
     ),
     group_by: List[str] = Query(default=[], description="Dimensions to group by"),
     measures: List[str] = Query(default=["count"], description="Measures to compute"),
@@ -148,7 +169,8 @@ def get_insights_schema(current_user: User = Depends(require_current_user_or_tok
 )
 def get_insights_ids(
     entity: str = Query(
-        ..., description="Registry entity: test_result, metric, test_run, test, or trace"
+        ...,
+        description="Registry entity: test_result, metric, metric_unit, test_run, test, or trace",
     ),
     outcome: str = Query(
         "all",

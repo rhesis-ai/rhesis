@@ -51,23 +51,32 @@ class TestRunStatsView(Base):
 
 
 class MetricStatsView(Base):
-    """Backs v_metric_stats -- one row per (test_result, metric_name), created by
-    alembic migration d3f8a91c5b02 (fixed by d52329dc7e4e). effective_success is
-    each metric's own recorded verdict (automated, or corrected by a review that
-    targeted that specific metric); automated_success is the pre-review value.
+    """Backs v_metric_stats -- one row per stored metric result (the ``metric`` rows of
+    metric_result), from test results and production traces alike; last redefined by
+    80adc3d3a157. effective_success is each metric's own recorded verdict (automated, or
+    corrected by a review that targeted that specific metric); automated_success is the
+    pre-review value. Production rows have no test, requirement or run columns.
     """
 
     __tablename__ = "v_metric_stats"
     __audit__ = NOT_AUDITED  # read-only view
     __table_args__: ClassVar[dict] = {"info": {"is_view": True}}
 
-    test_result_id = Column(GUID(), primary_key=True)
+    metric_result_id = Column(GUID(), primary_key=True)
+    test_result_id = Column(GUID())
     organization_id = Column(GUID())
+    project_id = Column(GUID())
     test_run_id = Column(GUID())
     test_id = Column(GUID())
     requirement_id = Column(GUID())
     created_at = Column(DateTime(timezone=True))
-    metric_name = Column(String, primary_key=True)
+    metric_name = Column(String)
+    metric_id = Column(GUID())
+    # "test" or "trace" (production), and the target's kind ("turn", "tool_call"...).
+    source = Column(String)
+    target = Column(String)
+    not_applicable = Column(Boolean)
+    environment = Column(String)
     has_override = Column(Boolean)
     automated_success = Column(Boolean)
     effective_success = Column(Boolean)
@@ -87,6 +96,47 @@ class MetricStatsView(Base):
     impact_name = Column(String)
     requirement_parent_id = Column(GUID())
     requirement_parent_name = Column(String)
+
+    # Suppress Base defaults that don't apply to views
+    id = None
+    nano_id = None
+    updated_at = None
+    deleted_at = None
+
+
+class MetricUnitStatsView(Base):
+    """Backs v_metric_unit_stats -- one row per unit a per-unit metric judged (a span or a
+    turn), from test results and production traces; created by 80adc3d3a157."""
+
+    __tablename__ = "v_metric_unit_stats"
+    __audit__ = NOT_AUDITED  # read-only view
+    __table_args__: ClassVar[dict] = {"info": {"is_view": True}}
+
+    metric_result_id = Column(GUID(), primary_key=True)
+    organization_id = Column(GUID())
+    project_id = Column(GUID())
+    source = Column(String)
+    metric_id = Column(GUID())
+    metric_name = Column(String)
+    target = Column(String)
+    span_kind = Column(String)
+    span_name = Column(String)
+    agent_name = Column(String)
+    is_successful = Column(Boolean)
+    not_applicable = Column(Boolean)
+    score = Column(Float)
+    test_result_id = Column(GUID())
+    test_id = Column(GUID())
+    test_run_id = Column(GUID())
+    test_run_name = Column(String)
+    test_set_id = Column(GUID())
+    test_set_name = Column(String)
+    endpoint_id = Column(GUID())
+    endpoint_name = Column(String)
+    environment = Column(String)
+    trace_id = Column(String)
+    unit_span_id = Column(String)
+    occurred_at = Column(DateTime(timezone=True))
 
     # Suppress Base defaults that don't apply to views
     id = None

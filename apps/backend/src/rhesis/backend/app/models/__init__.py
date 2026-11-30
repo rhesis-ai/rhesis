@@ -37,7 +37,12 @@ from .requirement import Requirement, requirement_source_association
 from .source import Source
 
 # Import stats view models
-from .stats_views import MetricStatsView, TestResultStatsView, TestRunStatsView
+from .stats_views import (
+    MetricStatsView,
+    MetricUnitStatsView,
+    TestResultStatsView,
+    TestRunStatsView,
+)
 
 # Import models without dependencies first
 from .status import Status
@@ -122,6 +127,7 @@ __all__ = [
     "TestRunStatsView",
     "TestResultStatsView",
     "MetricStatsView",
+    "MetricUnitStatsView",
     "Usage",
 ]
 

@@ -24,6 +24,7 @@ from rhesis.backend.app.services.verdict_matrix_cache import get_verdict_matrix_
 from rhesis.backend.app.utils.crud_utils import get_or_create_status, get_or_create_type_lookup
 from rhesis.backend.jobs.execution.constants import BUILTIN_GOAL_ROW_KEY
 from rhesis.backend.jobs.execution.metric_plan import build_metric_plan
+from tests.backend.fixtures.metric_results import write_pending_metric_rows
 
 
 def _metric(db, org_id, user_id, *, name, target="turn", class_name="AccuracyMetric"):
@@ -182,6 +183,7 @@ def verdict_matrix_setup(test_db: Session, test_organization, db_user, db_endpoi
         **_execution_verdict(passed_metrics),
     )
     test_db.add(passed_result)
+    write_pending_metric_rows(test_db)
     test_db.commit()
 
     return {
@@ -305,6 +307,7 @@ def two_requirement_setup(test_db: Session, test_organization, db_user, db_endpo
                 **_execution_verdict(metrics),
             )
         )
+    write_pending_metric_rows(test_db)
     test_db.commit()
 
     return {
@@ -384,6 +387,7 @@ class TestGetVerdictMatrix:
         )
         test_run = setup["test_run"]
         test_run.attributes = {"metric_plan": plan}
+        write_pending_metric_rows(test_db)
         test_db.commit()
         test_db.refresh(test_run)
 
@@ -439,6 +443,7 @@ class TestGetVerdictMatrix:
                 **_execution_verdict(metrics),
             )
         )
+        write_pending_metric_rows(test_db)
         test_db.commit()
         test_db.refresh(test_run)
 
@@ -457,6 +462,7 @@ class TestGetVerdictMatrix:
         )
         test_run = setup["test_run"]
         test_run.attributes = {"metric_plan": plan}
+        write_pending_metric_rows(test_db)
         test_db.commit()
         test_db.refresh(test_run)
 
@@ -504,6 +510,7 @@ class TestTwoRequirements:
         )
         test_run = setup["test_run"]
         test_run.attributes = {"metric_plan": plan}
+        write_pending_metric_rows(test_db)
         test_db.commit()
         test_db.refresh(test_run)
 
@@ -539,6 +546,7 @@ class TestTwoRequirements:
         )
         test_run = setup["test_run"]
         test_run.attributes = {"metric_plan": plan}
+        write_pending_metric_rows(test_db)
         test_db.commit()
         test_db.refresh(test_run)
 
@@ -569,6 +577,7 @@ class TestTwoRequirements:
         )
         test_run = setup["test_run"]
         test_run.attributes = {"metric_plan": plan}
+        write_pending_metric_rows(test_db)
         test_db.commit()
         test_db.refresh(test_run)
 
@@ -634,6 +643,7 @@ class TestSourceResolutionPerGroup:
         test_db.flush()
         for test in (unassigned, assigned):
             _add_to_set(test_db, test, test_set, org_id, user_id)
+        write_pending_metric_rows(test_db)
         test_db.commit()
 
         plan = build_metric_plan(test_db, test_config, test_set, organization_id=str(org_id))
@@ -742,6 +752,7 @@ class TestCustomMetricPoolsAcrossRequirements:
                     **_execution_verdict(metrics),
                 )
             )
+        write_pending_metric_rows(test_db)
         test_db.commit()
 
         plan = build_metric_plan(test_db, test_config, test_set, organization_id=str(org_id))
@@ -754,6 +765,7 @@ class TestCustomMetricPoolsAcrossRequirements:
         assert set(group["test_ids"]) == {str(test_a.id), str(test_b.id)}
 
         test_run.attributes = {"metric_plan": plan}
+        write_pending_metric_rows(test_db)
         test_db.commit()
         test_db.refresh(test_run)
 
@@ -828,6 +840,7 @@ class TestMetriclessRequirementKeepsItsOwnEntry:
         test_db.flush()
         for test in (test_with_metric, test_without_metric):
             _add_to_set(test_db, test, test_set, org_id, user_id)
+        write_pending_metric_rows(test_db)
         test_db.commit()
 
         plan = build_metric_plan(test_db, test_config, test_set, organization_id=str(org_id))
@@ -914,6 +927,7 @@ class TestApplicabilityFilteredKeys:
         test_db.add(single_turn_test)
         test_db.flush()
         _add_to_set(test_db, single_turn_test, test_set, org_id, user_id)
+        write_pending_metric_rows(test_db)
         test_db.commit()
 
         plan = build_metric_plan(test_db, test_config, test_set, organization_id=str(org_id))
@@ -937,6 +951,7 @@ class TestApplicabilityFilteredKeys:
             attributes={"metric_plan": plan},
         )
         test_db.add(test_run)
+        write_pending_metric_rows(test_db)
         test_db.commit()
 
         matrix = get_verdict_matrix(test_db, test_run)
@@ -983,6 +998,7 @@ class TestDuplicateResults:
             **_execution_verdict(newer_metrics),
         )
         test_db.add(newer)
+        write_pending_metric_rows(test_db)
         test_db.commit()
         test_db.refresh(test_run)
 
@@ -1032,6 +1048,7 @@ class TestPassRateIsOverTests:
         test_db.add(test)
         test_db.flush()
         _add_to_set(test_db, test, test_set, org_id, user_id)
+        write_pending_metric_rows(test_db)
         test_db.commit()
 
         plan = build_metric_plan(test_db, test_config, test_set, organization_id=str(org_id))
@@ -1065,6 +1082,7 @@ class TestPassRateIsOverTests:
                 **_execution_verdict(mixed_metrics),
             )
         )
+        write_pending_metric_rows(test_db)
         test_db.commit()
         test_db.refresh(test_run)
 
@@ -1092,6 +1110,7 @@ class TestAnnotationsCount:
         )
         test_run = setup["test_run"]
         test_run.attributes = {"metric_plan": plan}
+        write_pending_metric_rows(test_db)
         test_db.commit()
         test_db.refresh(test_run)
 
@@ -1120,6 +1139,7 @@ class TestAnnotationsCount:
             user_id=passed_result.user_id,
         )
         test_db.add(annotation)
+        write_pending_metric_rows(test_db)
         test_db.commit()
         test_db.refresh(test_run)
 
@@ -1133,6 +1153,7 @@ class TestAnnotationsCount:
         )
         test_run = setup["test_run"]
         test_run.attributes = {"metric_plan": plan}
+        write_pending_metric_rows(test_db)
         test_db.commit()
         test_db.refresh(test_run)
 
@@ -1224,6 +1245,7 @@ class TestGetTestOutcomesForRun:
                     verdict=verdict,
                 )
             )
+        write_pending_metric_rows(test_db)
         test_db.commit()
 
         outcomes = get_test_outcomes_for_run(test_db, db_test_run.id, organization_id=str(org_id))
@@ -1254,6 +1276,7 @@ class TestVerdictMatrixCaching:
             test_db, "Completed", "TestRun", organization_id=str(org_id), user_id=str(user_id)
         )
         test_run.status_id = terminal_status.id
+        write_pending_metric_rows(test_db)
         test_db.commit()
         test_db.refresh(test_run)
         return test_run
@@ -1308,6 +1331,7 @@ class TestVerdictMatrixCaching:
             user_id=passed_result.user_id,
         )
         test_db.add(annotation)
+        write_pending_metric_rows(test_db)
         test_db.commit()
 
         stale = get_verdict_matrix(test_db, test_run)
@@ -1327,6 +1351,7 @@ class TestVerdictMatrixCaching:
         )
         test_run = setup["test_run"]
         test_run.attributes = {"metric_plan": plan}
+        write_pending_metric_rows(test_db)
         test_db.commit()
         test_db.refresh(test_run)
 
@@ -1422,6 +1447,7 @@ class TestPenelopeGoalAchievement:
         test_db.flush()
         for test in (multi_turn_test, single_turn_test):
             _add_to_set(test_db, test, test_set, org_id, user_id)
+        write_pending_metric_rows(test_db)
         test_db.commit()
 
         return {
@@ -1467,6 +1493,7 @@ class TestPenelopeGoalAchievement:
                 **execution_verdict,
             )
         )
+        write_pending_metric_rows(test_db)
         test_db.commit()
         return get_verdict_matrix(test_db, test_run)
 
@@ -1530,6 +1557,7 @@ class TestPenelopeGoalAchievement:
                 models.test_test_set_association.c.test_id == goal_setup["multi_turn_test"].id
             )
         )
+        write_pending_metric_rows(test_db)
         test_db.commit()
 
         plan = self._plan(test_db, goal_setup)
@@ -1556,6 +1584,7 @@ class TestPenelopeGoalAchievement:
             goal_setup["org_id"],
             goal_setup["user_id"],
         )
+        write_pending_metric_rows(test_db)
         test_db.commit()
 
         plan = self._plan(test_db, goal_setup)
@@ -1584,6 +1613,7 @@ class TestPenelopeGoalAchievement:
             "reference_test_run_id": str(uuid.uuid4()),
             "is_rescore": True,
         }
+        write_pending_metric_rows(test_db)
         test_db.commit()
 
         plan = self._plan(test_db, goal_setup)

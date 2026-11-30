@@ -11,6 +11,7 @@ import pytest
 from fastapi import status
 
 from rhesis.backend.app import models
+from tests.backend.fixtures.metric_results import write_pending_metric_rows
 
 # (requirement, topic, category, verdict in run A, verdict in run B); None = errored
 TESTS = [
@@ -153,6 +154,7 @@ def dataset(
             )
         )
     )
+    write_pending_metric_rows(test_db)
     test_db.commit()
 
     names = {str(o.id): label for label, o in requirements.items()}
