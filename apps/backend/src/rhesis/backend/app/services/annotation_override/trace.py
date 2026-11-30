@@ -352,9 +352,14 @@ def _revert_turn_override(
 
 def _recalculate_if_evaluated(db_trace: models.Trace) -> None:
     """Recalculate after a turn or metric annotation, which on a trace without metrics
-    has nothing to change -- and recalculating would wipe a human verdict on the trace."""
-    if has_metrics(db_trace):
-        recalculate_overall_status(db_trace)
+    has nothing to change -- and recalculating would wipe a human verdict on the trace.
+    A live verdict on the whole trace stays on top of the recalculated one."""
+    if not has_metrics(db_trace):
+        return
+    recalculate_overall_status(db_trace)
+    db = owning_session(db_trace)
+    if db is not None:
+        _keep_trace_verdict(db, db_trace, _latest_verdict_annotations(db, db_trace))
 
 
 def combined_outcome(trace_metrics: Any) -> Optional[Tuple[Execution, Optional[Verdict]]]:
@@ -443,11 +448,17 @@ def settle_after_evaluation(
     outcome = combined_outcome(db_trace.trace_metrics) or classify_metrics({})
     _apply_outcome(db_trace, *outcome)
 
+    _keep_trace_verdict(db, db_trace, annotations)
+    db.flush()
+
+
+def _keep_trace_verdict(db: Session, db_trace: models.Trace, annotations: Dict[Tuple, Any]) -> None:
+    """Put a live whole-trace verdict back over the automated one just set, which becomes
+    what the reviewer overrode."""
     trace_verdict = next(
         (a for (target, _), a in annotations.items() if target == AnnotationTarget.TRACE), None
     )
-    if trace_verdict is not None:
-        # What the reviewer overrode is now the new automated verdict.
-        db_trace.original_status_id = db_trace.trace_metrics_status_id
-        _set_pass_fail_status(db_trace, annotation_passed(db, trace_verdict))
-    db.flush()
+    if trace_verdict is None:
+        return
+    db_trace.original_status_id = db_trace.trace_metrics_status_id
+    _set_pass_fail_status(db_trace, annotation_passed(db, trace_verdict))

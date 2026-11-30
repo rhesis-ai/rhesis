@@ -229,3 +229,83 @@ class TestReviewerInputSurvivesReEvaluation:
         goal = _goal(test_db, first_root)
         assert (goal["is_successful"], "override" in goal) == (True, False)
         assert _stored(test_db, first_root).verdict == Verdict.PASS.value
+
+
+@pytest.mark.integration
+class TestPartAnnotationsKeepTheTraceVerdict:
+    """A metric or turn annotation recalculates the verdict; a live verdict on the whole
+    trace stays on top, as it does through a re-evaluation."""
+
+    def _failed_but_passed_by_a_reviewer(self, client, test_db, first_root, statuses):
+        pass_status, _ = statuses
+        _judge_conversation(test_db, first_root, _results(False))
+        _create_annotation(client, "Trace", first_root.id, pass_status.id, target={"type": "trace"})
+        assert _stored(test_db, first_root).verdict == Verdict.PASS.value
+
+    def test_a_metric_annotation_keeps_it(
+        self, authenticated_client: TestClient, test_db, first_root, statuses
+    ):
+        _, fail_status = statuses
+        self._failed_but_passed_by_a_reviewer(authenticated_client, test_db, first_root, statuses)
+
+        metric = _create_annotation(
+            authenticated_client,
+            "Trace",
+            first_root.id,
+            fail_status.id,
+            target={"type": "metric", "reference": GOAL},
+        )
+
+        stored = _stored(test_db, first_root)
+        assert stored.verdict == Verdict.PASS.value
+        assert stored.original_status.name == fail_status.name
+
+        assert authenticated_client.delete(f"/annotations/{metric['id']}").status_code == 200
+        assert _stored(test_db, first_root).verdict == Verdict.PASS.value
+
+    def test_a_turn_annotation_keeps_it(
+        self, authenticated_client: TestClient, test_db, first_root, statuses
+    ):
+        _, fail_status = statuses
+        self._failed_but_passed_by_a_reviewer(authenticated_client, test_db, first_root, statuses)
+
+        _create_annotation(
+            authenticated_client,
+            "Trace",
+            first_root.id,
+            fail_status.id,
+            target={"type": "turn", "reference": "Turn 1"},
+        )
+
+        stored = _stored(test_db, first_root)
+        assert stored.verdict == Verdict.PASS.value
+        assert stored.original_status.name == fail_status.name
+
+    def test_without_it_the_part_annotation_decides(
+        self, authenticated_client: TestClient, test_db, first_root, statuses
+    ):
+        pass_status, _ = statuses
+        _judge_conversation(test_db, first_root, _results(False))
+
+        _create_annotation(
+            authenticated_client,
+            "Trace",
+            first_root.id,
+            pass_status.id,
+            target={"type": "metric", "reference": GOAL},
+        )
+
+        assert _stored(test_db, first_root).verdict == Verdict.PASS.value
+
+    def test_removing_it_brings_back_the_automated_verdict(
+        self, authenticated_client: TestClient, test_db, first_root, statuses
+    ):
+        pass_status, _ = statuses
+        _judge_conversation(test_db, first_root, _results(False))
+        trace = _create_annotation(
+            authenticated_client, "Trace", first_root.id, pass_status.id, target={"type": "trace"}
+        )
+
+        assert authenticated_client.delete(f"/annotations/{trace['id']}").status_code == 200
+
+        assert _stored(test_db, first_root).verdict == Verdict.FAIL.value
