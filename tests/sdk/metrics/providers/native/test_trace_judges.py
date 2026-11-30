@@ -155,6 +155,21 @@ class TestReadingTheTrace:
 
         assert [s["index"] for s in result.details[ResultKey.RELEVANT_SPANS]] == [2]
 
+    def test_loosely_written_numbers_are_read_and_the_score_kept(self):
+        result, _ = _calls(
+            _numeric(judge_input="trace"),
+            {
+                "score": 0.25,
+                "reason": "no",
+                "relevant_spans": ["[3]", "4", " [ 2 ] ", "span 1", None, {"n": 1}, True],
+            },
+            trace=refund_trace(),
+            target="run",
+        )
+
+        assert result.score == 0.25
+        assert [s["index"] for s in result.details[ResultKey.RELEVANT_SPANS]] == [3, 4, 2]
+
     def test_relevant_turns_come_from_the_cited_spans(self):
         result, calls = _calls(
             _numeric(judge_input="trace"),

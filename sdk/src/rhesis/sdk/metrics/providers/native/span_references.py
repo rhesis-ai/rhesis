@@ -5,6 +5,7 @@ name the spans it based its score on. They're stored with the result, and the tr
 marks them. Asked for whenever a judge reads the trace, in place of ``relevant_turns``.
 """
 
+import re
 from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, Field
@@ -26,8 +27,13 @@ SPAN_REFERENCE_INSTRUCTION = (
 )
 
 
+#: A span number as a judge may write it: 4, "4" or "[4]".
+_SPAN_NUMBER = re.compile(r"^\s*\[?\s*(\d+)\s*\]?\s*$")
+
+
 class SpanReferences(BaseModel):
-    relevant_spans: List[int] = Field(
+    # Any items, so one badly written number can't fail the response and lose the score.
+    relevant_spans: List[Any] = Field(
         default_factory=list,
         description="Numbers of the spans the score rests on",
     )
@@ -43,17 +49,26 @@ class RelevantSpan(BaseModel):
     name: Optional[str] = None
 
 
+def _span_number(value: Any) -> Optional[int]:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    match = _SPAN_NUMBER.match(value) if isinstance(value, str) else None
+    return int(match.group(1)) if match else None
+
+
 def cited_spans(numbers: Any, rendered: TraceText) -> List[RelevantSpan]:
-    """The spans ``numbers`` name, each once and in order. A number not in the text is
-    dropped: the judge made it up or misread it."""
+    """The spans ``numbers`` name, each once and in order. A number may be written 4, "4" or
+    "[4]"; anything else, and a number not in the text (made up or misread), is dropped."""
     if not isinstance(numbers, list):
         return []
     shown = rendered.by_index()
     seen: List[int] = []
-    for number in numbers:
-        if isinstance(number, int) and not isinstance(number, bool) and number in shown:
-            if number not in seen:
-                seen.append(number)
+    for value in numbers:
+        number = _span_number(value)
+        if number in shown and number not in seen:
+            seen.append(number)
     return [RelevantSpan(**shown[number].model_dump()) for number in seen]
 
 
