@@ -36,6 +36,34 @@ def test_enums_match_the_sdk(name):
     assert backend == sdk
 
 
+@pytest.mark.unit
+def test_one_recorded_span_among_thousands_is_traced():
+    """The shown share rounds to 0, but the tier counts the span."""
+    from rhesis.backend.app.constants import EndpointTraceTier
+    from rhesis.backend.app.crud.endpoint_report import SpanGroup
+    from rhesis.backend.app.services.endpoint_report import _fill
+
+    group = SpanGroup(
+        kind="tool.invoke",
+        name="lookup_order",
+        spans=5000,
+        reported=4999,
+        timed=1,
+        with_status=0,
+        with_tokens=0,
+        with_cost=0,
+        trace_ids=["t1"],
+        recorded_trace_ids=["t1"],
+    )
+    report = EndpointReport(endpoint_id=uuid.uuid4(), since=datetime.now(timezone.utc))
+    report.traces = 1
+
+    filled = _fill(report, [group], [])
+
+    assert filled.kinds[0].timed_share == 0.0
+    assert filled.tier == EndpointTraceTier.TRACED
+
+
 def _endpoint(**fields):
     defaults = {
         "connection_type": "REST",

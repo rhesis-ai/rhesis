@@ -174,8 +174,10 @@ def _kind_report(kind: str, groups: list[SpanGroup], target: Optional[str]) -> K
     return report
 
 
-def _tier(report: EndpointReport) -> EndpointTraceTier:
-    if any(kind.timed_share > 0 for kind in report.kinds):
+def _tier(report: EndpointReport, recorded: bool) -> EndpointTraceTier:
+    """``recorded``: a span beyond the call that the endpoint recorded itself. Counted, not
+    read from ``timed_share``, which is rounded and can show 0 for one span in thousands."""
+    if recorded:
         return EndpointTraceTier.TRACED
     # Cut short, what wasn't read could have held more.
     if report.partial:
@@ -205,7 +207,7 @@ def _fill(report: EndpointReport, groups: list[SpanGroup], keys: list[str]) -> E
         cost=any(group.with_cost for group in others),
     )
     report.reported_keys = keys
-    report.tier = _tier(report)
+    report.tier = _tier(report, any(group.timed for group in others))
     return report
 
 
