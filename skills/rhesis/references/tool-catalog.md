@@ -26,7 +26,7 @@ Each endpoint carries `capabilities`, worked out from its settings: `tracing`, `
 ---
 
 ### `get_endpoint_report`
-What an endpoint's newest traces hold: the tier (`none`, `invocation`, `reported`, `traced`), each span kind with its counts and the tool, agent and model names seen, and for every metric target whether it is `seen`, `not_seen` or `not_possible`, with a hint. `get_endpoint` already embeds the report for the last 7 days; use this tool for a longer window.
+What an endpoint's newest traces hold: the tier (`none`, `invocation`, `reported`, `traced`, or `unknown` when reading was cut short), each span kind with its counts and the tool, agent and model names seen, and for every metric target whether it is `seen`, `not_seen` or `not_possible`, with a hint. `get_endpoint` already embeds the report for the last 7 days; use this tool for a longer window.
 
 **Key parameters:**
 - `endpoint_id` (required)
