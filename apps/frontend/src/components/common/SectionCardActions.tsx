@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useSyncExternalStore } from 'react';
+import { useLayoutEffect, useSyncExternalStore } from 'react';
 import { Box, Button, CircularProgress, Tooltip } from '@mui/material';
 import type { Theme } from '@mui/material/styles';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
@@ -134,7 +134,8 @@ export function SectionSaveCancelActions({
   saveDisabled = false,
 }: SectionSaveCancelActionsProps) {
   // Present only while its section is in edit mode.
-  useEffect(() => {
+  // Layout effect: the other Edit buttons lock before the user can click again.
+  useLayoutEffect(() => {
     changeOpenEditors(1);
     return () => changeOpenEditors(-1);
   }, []);
