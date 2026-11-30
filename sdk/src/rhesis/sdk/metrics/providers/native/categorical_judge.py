@@ -208,7 +208,7 @@ class CategoricalJudge(JudgeBase):
             Only input validation errors are raised as exceptions.
         """
         expected = expectations.response if expectations else None
-        template_vars, rendered = self._judge_vars(trace)
+        input, output, template_vars, rendered = self._judge_vars(trace, input, output)
         context = template_vars["context"]
         self._validate_evaluate_inputs(input, output, expected, context)
 

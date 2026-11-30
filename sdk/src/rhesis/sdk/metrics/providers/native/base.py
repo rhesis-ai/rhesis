@@ -16,8 +16,10 @@ from rhesis.sdk.metrics.providers.native.shared_utils import (
     setup_jinja_environment,
 )
 from rhesis.sdk.metrics.trace_text import (
+    FIELD_MAX_CHARS,
     TRACE_TEXT_MAX_CHARS,
     TraceText,
+    cut_text,
     render_trace,
     unit_span,
 )
@@ -55,10 +57,24 @@ class JudgeBase(BaseMetric, SerializationMixin, BackendSyncMixin):
     @property
     def reads_trace(self) -> bool:
         """Whether the judge reads the unit's trace as numbered spans and cites them."""
-        return self.judge_input is JudgeInput.TRACE
+        return self.judge_input == JudgeInput.TRACE
 
-    def _render_trace(self, trace: Trace) -> TraceText:
-        return render_trace(trace, self.trace_text_max_chars or TRACE_TEXT_MAX_CHARS)
+    @property
+    def trace_text_limit(self) -> int:
+        """The most characters of trace text, with the request and answer beside it."""
+        return self.trace_text_max_chars or TRACE_TEXT_MAX_CHARS
+
+    def _focus(self, text: Any) -> Any:
+        """The request or answer of a judge reading the trace, cut so the two take at most
+        half the limit: the trace already holds them."""
+        if not isinstance(text, str):
+            return text
+        return cut_text(text, min(FIELD_MAX_CHARS, self.trace_text_limit // 4))[0]
+
+    def _render_trace(self, trace: Trace, used: int = 0) -> TraceText:
+        """The trace text within the limit, less the ``used`` characters of request and
+        answer, so the setting bounds the whole prompt."""
+        return render_trace(trace, self.trace_text_limit - used)
 
     @staticmethod
     def _trace_text_vars(trace: Trace, rendered: TraceText) -> Dict[str, Any]:
@@ -73,12 +89,17 @@ class JudgeBase(BaseMetric, SerializationMixin, BackendSyncMixin):
             "span_index": trace._span_index_base,
         }
 
-    def _judge_vars(self, trace: Trace) -> tuple[Dict[str, Any], Optional[TraceText]]:
-        """The template variables for ``trace``, and its text when the judge reads it."""
+    def _judge_vars(
+        self, trace: Trace, input: Any, output: Any
+    ) -> tuple[Any, Any, Dict[str, Any], Optional[TraceText]]:
+        """The input and output to show, the template variables for ``trace``, and its text
+        when the judge reads it."""
         if not self.reads_trace:
-            return self._trace_template_vars(trace), None
-        rendered = self._render_trace(trace)
-        return self._trace_text_vars(trace, rendered), rendered
+            return input, output, self._trace_template_vars(trace), None
+        input, output = self._focus(input), self._focus(output)
+        used = sum(len(text) for text in (input, output) if isinstance(text, str))
+        rendered = self._render_trace(trace, used)
+        return input, output, self._trace_text_vars(trace, rendered), rendered
 
     @staticmethod
     def _trace_template_vars(trace: Trace) -> Dict[str, Any]:

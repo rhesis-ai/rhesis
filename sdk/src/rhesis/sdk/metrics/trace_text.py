@@ -44,9 +44,12 @@ METADATA_MAX_CHARS = 1_000
 #: A cut field keeps its head and tail: 1,500 and 400 of 2,000 characters.
 _HEAD_SHARE = 0.75
 _TAIL_SHARE = 0.2
-#: The most characters of one attribute value shown beside a span.
+#: The most characters of one attribute value, name or status message shown in a header.
 _ATTRIBUTE_MAX_CHARS = 200
 _INDENT = "  "
+#: Spans deeper than this are indented no further, so indentation stays within the cap.
+MAX_INDENT_DEPTH = 10
+_ELLIPSIS = "…"
 
 #: How each kind's input and output are labelled.
 _FIELD_LABELS: Dict[str, Tuple[str, str]] = {
@@ -148,17 +151,29 @@ def _cut_marker(count: int) -> str:
 
 
 def cut_text(text: str, limit: int) -> Tuple[str, bool]:
-    """``text`` within ``limit`` characters: its head and tail around a note of what was cut."""
+    """``text`` within ``limit`` characters, never more: its head and tail around a note of
+    what was cut, or only its head when the note doesn't fit."""
+    limit = max(limit, 0)
     if len(text) <= limit:
         return text, False
-    tail = int(limit * _TAIL_SHARE)
     marker_room = len(_cut_marker(len(text))) + 2
-    head = max(0, min(int(limit * _HEAD_SHARE), limit - marker_room - tail))
-    if head == 0:
-        tail = max(0, min(tail, limit - marker_room))
-    kept_tail = text[len(text) - tail :] if tail else ""
-    marker = _cut_marker(len(text) - head - tail)
+    if limit < marker_room + len(_ELLIPSIS) * 2:
+        return (text[: limit - len(_ELLIPSIS)] + _ELLIPSIS) if limit else "", True
+    tail = int(limit * _TAIL_SHARE)
+    head = max(1, min(int(limit * _HEAD_SHARE), limit - marker_room - tail))
+    tail = min(tail, limit - marker_room - head)
+    kept_tail = text[len(text) - tail :] if tail > 0 else ""
+    marker = _cut_marker(len(text) - head - len(kept_tail))
     return " ".join(part for part in (text[:head], marker, kept_tail) if part), True
+
+
+def _one_line(text: str, limit: int = _ATTRIBUTE_MAX_CHARS) -> str:
+    """Header-level text on one line, so a name or message can't pass as a span of its own."""
+    return cut_text(" ".join(text.split()), limit)[0]
+
+
+def _indent(depth: int) -> str:
+    return _INDENT * min(depth, MAX_INDENT_DEPTH)
 
 
 def _message_text(message: Any) -> str:
@@ -221,7 +236,7 @@ def _status(span: Span) -> Optional[str]:
         return "ok"
     if status == _STATUS_ERROR:
         message = (span.status_message or "").strip()
-        return f"error: {cut_text(message, _ATTRIBUTE_MAX_CHARS)[0]}" if message else "error"
+        return f"error: {_one_line(message)}" if message else "error"
     return None
 
 
@@ -237,10 +252,10 @@ def _tokens(span: Span) -> Optional[str]:
 
 def _header(numbered: NumberedSpan) -> str:
     span = numbered.span
-    name = _name(span)
-    parts = [f"[{numbered.index}] {span.kind}" + (f" {name}" if name and name != span.kind else "")]
-    parts += [p for p in (_duration(span), _status(span), _tokens(span)) if p]
-    return _INDENT * numbered.depth + "  ".join(parts)
+    kind, name = _one_line(span.kind), _one_line(_name(span) or "")
+    parts = [f"[{numbered.index}] {kind}" + (f" {name}" if name and name != kind else "")]
+    parts += [p for p in (_duration(span), _status(span), _one_line(_tokens(span) or "")) if p]
+    return _indent(numbered.depth) + "  ".join(parts)
 
 
 def _metadata(span: Span) -> Optional[str]:
@@ -252,7 +267,7 @@ def _metadata(span: Span) -> Optional[str]:
     if not reported:
         return None
     text = ", ".join(f"{key}={_as_text(value)}" for key, value in sorted(reported.items()))
-    return cut_text(text, METADATA_MAX_CHARS)[0]
+    return _one_line(text, METADATA_MAX_CHARS)
 
 
 def _attribute_lines(span: Span) -> List[Tuple[str, str]]:
@@ -260,8 +275,7 @@ def _attribute_lines(span: Span) -> List[Tuple[str, str]]:
     for key in _SHOWN_ATTRIBUTES.get(span.kind, ()):
         value = span.attributes.get(key)
         if value not in (None, ""):
-            shown = cut_text(_as_text(value), _ATTRIBUTE_MAX_CHARS)[0]
-            lines.append((key.rsplit(".", 1)[-1], shown))
+            lines.append((key.rsplit(".", 1)[-1], _one_line(_as_text(value))))
     metadata = _metadata(span)
     if metadata:
         lines.append(("metadata", metadata))
@@ -281,7 +295,7 @@ class _Block:
 
     @property
     def prefix(self) -> str:
-        return _INDENT * self.numbered.depth + _INDENT * 2
+        return _indent(self.numbered.depth) + _INDENT * 2
 
 
 def _block(numbered: NumberedSpan) -> _Block:
@@ -344,9 +358,16 @@ def _choose_spans(
 
 def _shared_out(blocks: Sequence[_Block], budget: int) -> Dict[Tuple[int, int], Tuple[str, bool]]:
     """Each field's text within its share of ``budget``, in tree order: a field gets at most
-    ``FIELD_MAX_CHARS`` (twice that on a root), and no more than its share of what is left."""
+    ``FIELD_MAX_CHARS`` (twice that on the unit's first root), and no more than its share of
+    what is left. Text is indented before it is cut, so the indentation counts too."""
+    first = blocks[0].numbered if blocks else None
     weighted = [
-        (position, slot, text, ROOT_FIELD_SHARE if block.numbered.is_root else 1)
+        (
+            position,
+            slot,
+            _indented(text, block.prefix),
+            ROOT_FIELD_SHARE if block.numbered is first and first.is_root else 1,
+        )
         for position, block in enumerate(blocks)
         for slot, (_, text) in enumerate(block.fields)
     ]
@@ -367,7 +388,7 @@ def _indented(text: str, prefix: str) -> str:
 
 
 def render_trace(trace: Trace, max_chars: int = TRACE_TEXT_MAX_CHARS) -> TraceText:
-    """``trace`` as numbered text for a judge, within about ``max_chars`` characters."""
+    """``trace`` as numbered text for a judge, within ``max_chars`` characters."""
     numbered = numbered_spans(trace)
     before, after, gap = _choose_spans(numbered, max_chars)
     gap_line = _gap_line(gap)
@@ -380,23 +401,25 @@ def render_trace(trace: Trace, max_chars: int = TRACE_TEXT_MAX_CHARS) -> TraceTe
             lines.append(gap_line)
         lines.extend(block.header)
         for slot, (label, _) in enumerate(block.fields):
-            text = shared[(position, slot)][0]
-            lines.append(f"{block.prefix}{label}: {_indented(text, block.prefix)}")
+            lines.append(f"{block.prefix}{label}: {shared[(position, slot)][0]}")
     if gap_line and not after:
         lines.append(gap_line)
+    # Headers alone can pass a small cap; the cap holds whatever the trace holds.
+    text, overran = cut_text("\n".join(lines), max_chars)
     return TraceText(
-        text="\n".join(lines),
-        spans=[
-            RenderedSpan(
-                index=b.numbered.index,
-                span_id=b.numbered.span.span_id,
-                kind=b.numbered.span.kind,
-                name=_name(b.numbered.span),
-            )
-            for b in blocks
-        ],
+        text=text,
+        spans=[_rendered(trace, b.numbered.span, b.numbered.index) for b in blocks],
         left_out=len(gap),
-        cut=bool(gap) or any(cut for _, cut in shared.values()),
+        cut=bool(gap) or overran or any(cut for _, cut in shared.values()),
+    )
+
+
+def _rendered(trace: Trace, span: Span, index: int) -> RenderedSpan:
+    """A shown span. A span reported in a response, or one of a trace built in memory, has a
+    made-up id that names nothing stored, so it is left out."""
+    stored = not _reported(span) and not trace._built_in_memory
+    return RenderedSpan(
+        index=index, span_id=span.span_id if stored else None, kind=span.kind, name=_name(span)
     )
 
 

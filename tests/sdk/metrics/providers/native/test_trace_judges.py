@@ -185,15 +185,25 @@ class TestReadingTheTrace:
         assert result.details["is_successful"] is False
         assert result.details[ResultKey.RELEVANT_SPANS][0]["name"] == "lookup_order"
 
-    def test_the_cap_is_a_setting(self):
-        _, calls = _calls(
-            _numeric(judge_input="trace", trace_text_max_chars=1000),
-            {"score": 1.0, "reason": "ok"},
-            trace=refund_trace(),
-            target="run",
-        )
+    @pytest.mark.parametrize("target", ["run", "conversation"])
+    def test_the_cap_bounds_the_trace_input_and_output(self, target):
+        long = conversation_trace()
+        for root in long.root_spans:
+            root.attributes["rhesis.conversation.output"] = "x" * 20_000
+            root.children[0].attributes["function.result"] = "y" * 20_000
+        judge = _numeric(judge_input="trace", trace_text_max_chars=3000)
+        bare = judge.evaluation_prompt  # the template's own text is not counted
 
-        assert "Trace (spans are numbered [n]):" in calls[0].args[0]
+        _, calls = _calls(judge, {"score": 1.0, "reason": "ok"}, trace=long, target=target)
+        prompt = calls[0].args[0]
+        trace_text = prompt.split("Trace (spans are numbered [n]):\n")[1].split(
+            "\n\nExpected Response:"
+        )[0]
+        shown = prompt.split("Content to Evaluate:\n")[1].split("\n\n\nEvaluation Form")[0]
+
+        assert bare in prompt
+        assert len(trace_text) + len(shown) <= 3000
+        assert "x" * 20_000 not in prompt
 
 
 class TestTheSetting:

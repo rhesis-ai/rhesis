@@ -139,7 +139,8 @@ class TrajectoryJudge(NumericJudge):
                 "No tool calls, retrievals, model calls or agent runs were recorded, so there "
                 f"is no path to judge. {TARGETS[TargetKind.TOOL_CALL].hint}"
             )
-        rendered = self._render_trace(trace)
+        request = self._focus(_request(trace))
+        rendered = self._render_trace(trace, len(request or ""))
         expected = _expected_text(expectations)
         prompt = self.jinja_env.get_template(_TEMPLATE).render(
             evaluation_prompt=self.evaluation_prompt,
@@ -147,7 +148,7 @@ class TrajectoryJudge(NumericJudge):
             reasoning=self.reasoning,
             evaluation_examples=self.evaluation_examples,
             expected_tool_calls=expected,
-            input=_request(trace),
+            input=request,
             span=unit_span(trace),
             trace_text=rendered.text,
             min_score=self.min_score,
