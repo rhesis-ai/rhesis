@@ -185,11 +185,12 @@ It reads "each span where `app.customer_tier` is `gold`". To judge only one kind
 
 ### Finding keys and checking a target
 
-Three endpoints help you write a span target that matches what your endpoint sends.
+Four endpoints help you write a target that matches what your endpoints send.
 
 - `GET /telemetry/attributes` lists the attribute keys each span kind carries.
-- `POST /metrics/targets/preview` tries a target on the project's latest traces.
+- `POST /metrics/targets/preview` tries a target on the project's latest traces, and with a metric, [estimates the cost](#estimating-the-cost).
 - `GET /telemetry/spans` with `target` lists exactly the spans a target picks.
+- `GET /metrics/targets/availability` says which of the project's endpoints give the target something to judge.
 
 `GET /telemetry/attributes?project_id=…&kind=tool.invoke&days=7` reads the newest spans of each kind, at most 2000 per kind, from the last `days` (1 to 90, default 7). `kind` narrows it to one kind, and `limit` (default 100, at most 500) caps the keys per kind. For each key it returns the share of spans that carry it (`coverage`), its JSON `type`, its 10 most common values with their counts (`top_values`, long values cut) and its number of `distinct` values. A key where nearly every span has its own value, such as an id, is marked `unique: true`; it makes a poor condition.
 
@@ -213,6 +214,8 @@ Three endpoints help you write a span target that matches what your endpoint sen
 
 `GET /telemetry/spans` takes `target`, a target as URL-encoded JSON, and returns exactly the spans it picks, matched as evaluation matches them. For a span target or a preset, that is each matching span; for `turn`, each turn's root span; for `run`, each trace's first root span; for `conversation`, the first root span of each conversation. It applies together with every other filter. A target that isn't JSON or isn't valid gets a 422 naming the problem. The spans facets take `target` too.
 
+`GET /metrics/targets/availability?project_id=…&target=…&days=7` says, for each of the project's endpoints, whether it gives the target something to judge. `target` is a target as JSON, or a preset's name. It lists at most 20 endpoints, by name, and `more_endpoints` is true when the project has more. Each entry has the endpoint's `endpoint_id` and `name`, its `availability` (`seen`, `not_seen` or `not_possible`, as [What Endpoints Report](/docs/endpoints/what-endpoints-report#targets-an-endpoint-can-take) defines them), how many of its recent traces hold what the target picks (`traces`) out of the ones read (`recent_traces`, at most 100 per endpoint), and a `hint` on how to get it when it isn't seen or isn't possible. A per-span target is matched with all its conditions, as the spans list matches it. When reading the traces takes longer than 2 seconds, it returns `partial: true`: `not_possible` still comes from each endpoint's settings, and every other endpoint reads `not_seen` without a hint.
+
 Creating or updating a metric also checks the attribute keys in its `where` against the spans of the last 7 days. A key no recent span carries doesn't stop the save, since the endpoint may not have sent traces yet. The response's `warnings` names it and the nearest key that is carried, such as "No recent span carries app.tier; app.customer_tier is set on 92% of tool.invoke spans".
 
 ## Default target
@@ -224,6 +227,18 @@ The target is optional. A metric created without one gets its default, which is 
 | Judges, and other metrics that read input and output | `turn` |
 | Conversational Judge, Goal Achievement, and the DeepEval conversational metrics | `conversation` |
 | Tool Call Trajectory, and code metrics that read only `trace` | `run` |
+
+## What each kind of metric takes
+
+| | Judge | Conversational judge | Trajectory Judge | Code metric | Rule | Framework metric |
+| --- | --- | --- | --- | --- | --- | --- |
+| Examples | Numeric and categorical judges, the OWASP judges | Conversational Judge, Goal Achievement | Trajectory Judge | A function decorated with `@metric` | Field rules, `ResponseRule`, Tool Call Trajectory | DeepEval, Ragas, Garak |
+| Targets | Every target. One that needs a reference answer takes neither the per-span targets nor `conversation` | `conversation`, `run` | `run`, `conversation`, `turn`, `agent` | What its parameters allow: `input` or `output` give `turn` and every per-span target, `trace` gives every target | A field rule takes every target. `ResponseRule` takes `turn`, and Tool Call Trajectory `turn`, `conversation` and `run` | `turn` and every per-span target for one that reads input and output, `conversation` and `run` for a conversational one |
+| Reads | The unit's input and output, or with [`judge_input: trace`](/docs/metrics/trace-judges) the unit's trace as numbered spans | The conversation's turns | The unit's trace, always | The arguments its function declares | One field of the unit, such as its duration, status, tokens or an attribute, or its tool calls | The unit's input, output and context, or the conversation |
+| Expectations | The expected response, when it needs a reference answer | The test's goal, for Goal Achievement | The expected tool calls when the unit has them, else its criteria | What it reads from `expectations` | `ResponseRule` the expected response, Tool Call Trajectory the expected tool calls, a field rule none | The expected response, for one that compares with it |
+| Model calls per unit | 1 | 1 | 1 | Not known ahead | 0 | Not known ahead |
+
+Every family is held to the expectations a unit answers for, as described under [Choices](#choices). The model calls per unit are what the [cost estimate](#estimating-the-cost) multiplies by; a metric whose calls aren't known ahead gets no estimate.
 
 ## Which tests a metric runs on
 
@@ -252,6 +267,25 @@ Each row under `spans` also says where the unit is: its `trace_id`, its span `ki
 
 In a test result's Evaluation tab, a per-span metric's row reads "3 of 4 tool calls passed" and opens to each judged span, which links to the span in its trace (see [Test Runs](/docs/test-runs)). In the trace view, each judged span has a verdict badge (see [Trace Metrics](/docs/metrics/trace-metrics#trace-drawer)). To count results by span across many runs, such as a tool-call metric by tool name, use the `metric_unit` entity of [Insights](/sdk/insights).
 
+## Estimating the cost
+
+A target that picks many units multiplies a judge's model calls. `POST /metrics/targets/preview` estimates the cost when you send a metric with the target: `metric_id` for a saved metric, or `metric` for one not saved yet (its `class_name`, `backend_type`, `model_id`, score fields, criteria and `config`, as `POST /metrics/` takes them). With `metric_id` and no `target`, the metric's own target is previewed. The response then carries `estimate`:
+
+<CodeBlock filename="estimate.json" language="json">
+{`{"judged_units_per_trace": 2.6, "model_calls_per_unit": 1, "model_calls_per_trace": 2.6,
+ "input_tokens_per_call": 1830, "output_tokens_per_call": 300, "model": "openai/gpt-4o-mini",
+ "cost_usd_per_trace": 0.0021, "cost_usd_per_1000_traces": 2.1, "capped_traces": 3}`}
+</CodeBlock>
+
+It is worked out from the same traces the preview reads:
+
+- **Units per trace.** The units the target picks in each trace, at most 25 as evaluation judges them, averaged over every trace read. A trace where nothing matches counts 0. `capped_traces` counts the traces with more than 25.
+- **Model calls.** Units per trace times the metric's model calls per unit (see [What each kind of metric takes](#what-each-kind-of-metric-takes)). For a framework or code metric, whose calls aren't known ahead, the calls, tokens and cost are `null`. A rule makes no calls and costs 0.
+- **Tokens.** The metric's own prompt, rendered for up to 5 of the units with their full text and counted. Output is a fixed 300 tokens per call, or 400 when the judge also cites spans or turns.
+- **Model and price.** The metric's own model, else the organization's evaluation model. The price comes from the price list of LiteLLM, the library Rhesis calls models through. A model with no listed price gets `null` costs; its calls and tokens are still shown.
+
+Real prompts vary with each unit's text, so treat it as an estimate.
+
 ## When nothing matches
 
 When the trace has no span the target names, the metric is **not applicable** to that test. The result says why ("No tool calls named `issue_refund` were recorded.") and what would report them. It doesn't count towards the test's verdict. A test whose metrics are all not applicable is Inconclusive.
@@ -260,6 +294,8 @@ What an endpoint reports decides which targets can match:
 
 - **SDK endpoints** report every span they trace.
 - **REST and WebSocket endpoints** report tool calls and retrievals through the `tool_calls` and `context` fields of their [response mapping](/docs/endpoints/response-mapping), or every span when the service sends its own traces. Map each tool call's `output` too: a tool call reported without one is judged with an empty result. A reported retrieval has no query of its own, so the turn's input is used as its query.
+
+So an endpoint's traces hold calls only, reported spans or its own traced spans; these are the [tiers](/docs/endpoints/what-endpoints-report#tiers) its page shows. To see which of a project's endpoints give a target something to judge before you save it, use the builder's **Reported by** list or `GET /metrics/targets/availability` (see [Finding keys and checking a target](#finding-keys-and-checking-a-target)).
 
 ## Setting a target
 
@@ -285,6 +321,8 @@ The metric's page has a **Target** card, and the new metric form has the same ta
 In the builder, **Start from** offers the presets as chips, plus **Custom spans** when the metric can take a span target. A per-span choice has an **Inside agent** field for `within`, and a preset also has a **Name** field. Custom spans list their conditions under **Judge each span where**. On a preset or a turn, the same list is optional and headed **Only … where**. Each condition row has a **Field**, an **Operator** and a **Value**. The field list holds the special fields and the attribute keys from the [attribute catalogue](#finding-keys-and-checking-a-target), grouped by span kind, and leaves out keys marked `unique`. The operators come from `GET /metrics/targets` and read as words, such as "is", "is not" and "is any of". The value field suggests the key's most common values. **The metric reads as input** and **And as output** set `read`; left empty, the metric reads the unit's own input and output. **The metric passes when** sets `aggregate` and `min_share`.
 
 Under the builder, a summary box shows the target in the API's words. Beside it, **Matches in recent traces** previews the target on the last 50 traces of the project. It shows how many units match in how many traces, how many traces would be not applicable, and a few samples. When nothing matches, it says what the endpoint must report for the metric to run. The preview reruns shortly after you stop editing, once the target is complete, and the summary box follows it.
+
+Under the preview, **Estimated cost** shows the [cost estimate](#estimating-the-cost) for the metric you are editing, or the one the form is building: model calls per trace, the cost per 1,000 traces, and how they were worked out. **Reported by** lists the project's endpoints, each with whether its traces of the last 7 days hold what the target picks ("Seen in 30 of 42 recent traces"), whether its settings rule the target out, and what to map or turn on to get it. Each name links to the endpoint's page.
 
 When a save returns `warnings`, such as a key no recent span carries, a notification shows them, and the Target card keeps them in an alert until you close it. The new metric form shows them in the notification after the metric is created.
 

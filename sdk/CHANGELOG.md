@@ -33,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `TrajectoryJudge` is a numeric judge of the path an agent took. It reads the trace, scores from 0 to 1 and passes at 0.7. It compares with `expectations.tool_calls` when given and with its criteria otherwise, and takes the `run`, `conversation`, `turn` and `agent` targets. A class can limit its targets with `SUPPORTED_TARGETS`.
 - `BaseMetric.MODEL_CALLS_PER_UNIT` gives the model calls one judged unit costs. Native judges declare 1 and rules 0. Other metrics leave it `None`.
 - `ResultKey.RELEVANT_SPANS`, and per-unit rows carry each unit's `relevant_spans`.
+- `evaluate_unit(metric, target, unit)` in `rhesis.sdk.metrics.targets` evaluates a metric on one unit a target picked, with the arguments `evaluate_target` gives it. `Target.hint` says how an endpoint that reports none of a target's spans can report them, for presets and span targets alike.
 
 ### Changed
 
