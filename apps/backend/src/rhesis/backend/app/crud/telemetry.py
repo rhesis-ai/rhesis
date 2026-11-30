@@ -1956,14 +1956,25 @@ def update_trace_conversation_metrics(
     return len(ids)
 
 
-def span_row_ids(db: Session, trace_id: str, span_ids: Iterable[str]) -> Dict[str, UUID]:
-    """The row id of each of ``span_ids`` stored in ``trace_id``; missing spans are left out."""
+def span_row_ids(
+    db: Session,
+    organization_id: Any,
+    project_id: Any,
+    trace_id: str,
+    span_ids: Iterable[str],
+) -> Dict[str, UUID]:
+    """The row id of each of ``span_ids`` stored in ``trace_id`` in that org and project;
+    missing spans are left out. A trace id is unique only within a project, so the same
+    trace stored elsewhere never resolves."""
     wanted = sorted({span_id for span_id in span_ids if span_id})
-    if not trace_id or not wanted:
+    if not trace_id or not wanted or project_id is None:
         return {}
     rows = db.execute(
         select(models.Trace.id, models.Trace.span_id).where(
-            models.Trace.trace_id == trace_id, models.Trace.span_id.in_(wanted)
+            models.Trace.organization_id == organization_id,
+            models.Trace.project_id == project_id,
+            models.Trace.trace_id == trace_id,
+            models.Trace.span_id.in_(wanted),
         )
     ).all()
     return {span_id: row_id for row_id, span_id in rows}

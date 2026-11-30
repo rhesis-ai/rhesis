@@ -140,8 +140,8 @@ def _stored_rows(db, **criteria):
     return db.query(models.MetricResult).filter_by(**criteria).all()
 
 
-def _store_trace(db, organization_id, project_id):
-    trace_id = uuid4().hex
+def _store_trace(db, organization_id, project_id, trace_id=None):
+    trace_id = trace_id or uuid4().hex
     start = datetime.now(timezone.utc)
     spans = [
         OTELSpanCreate(
@@ -420,3 +420,45 @@ class TestMetricsSharingAName:
 
         ids = {row.metric_name: row.metric_id for row in _stored_rows(test_db, trace_id=trace_id)}
         assert ids == {name: None, alone.name: alone.id}
+
+
+@pytest.mark.integration
+def test_a_span_resolves_only_in_its_own_project(admin_test_db):
+    """The same trace and span ids stored in two projects. As a role that bypasses RLS (the
+    migration's), only the subject's project's row may come back."""
+    from sqlalchemy import text
+
+    from rhesis.backend.app.crud.telemetry import span_row_ids
+
+    db = admin_test_db
+    org = uuid4()
+    db.execute(
+        text("INSERT INTO organization (id, name) VALUES (:o, :n)"), {"o": org, "n": f"o-{org}"}
+    )
+    trace_id, span_id = uuid4().hex, "a" * 16
+    rows = {}
+    for label in ("mine", "theirs"):
+        project = uuid4()
+        db.execute(
+            text("INSERT INTO project (id, name, organization_id) VALUES (:p, :n, :o)"),
+            {"p": project, "n": label, "o": org},
+        )
+        rows[label] = (project, uuid4())
+        db.execute(
+            text(
+                """
+                INSERT INTO trace (id, trace_id, span_id, project_id, organization_id,
+                    environment, span_name, span_kind, start_time, end_time, duration_ms,
+                    status_code, attributes, events, links, resource)
+                VALUES (:id, :t, :s, :p, :o, 'production', 'function.x', 'INTERNAL',
+                    now(), now(), 1.0, 'OK', '{}', '[]', '[]', '{}')
+                """
+            ),
+            {"id": rows[label][1], "t": trace_id, "s": span_id, "p": project, "o": org},
+        )
+
+    project, mine = rows["mine"]
+
+    assert span_row_ids(db, org, project, trace_id, [span_id]) == {span_id: mine}
+    assert span_row_ids(db, uuid4(), project, trace_id, [span_id]) == {}
+    assert span_row_ids(db, org, None, trace_id, [span_id]) == {}

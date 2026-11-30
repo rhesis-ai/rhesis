@@ -304,7 +304,10 @@ def _resolve_span_rows(
     found: Dict[Tuple[Optional[str], str], UUID] = {}
     for trace_id, span_ids in wanted.items():
         if trace_id:
-            for span_id, row_id in span_row_ids(db, trace_id, span_ids).items():
+            resolved = span_row_ids(
+                db, subject.organization_id, subject.project_id, trace_id, span_ids
+            )
+            for span_id, row_id in resolved.items():
                 found[(trace_id, span_id)] = row_id
     return found
 
