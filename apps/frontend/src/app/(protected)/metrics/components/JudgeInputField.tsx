@@ -26,7 +26,7 @@ const HINT: Record<JudgeInputValue, string> = {
   [JUDGE_INPUT.INPUT_OUTPUT]:
     'The judge reads the input and output, with any context, metadata and tool calls.',
   [JUDGE_INPUT.TRACE]:
-    'The judge reads every step as numbered spans and cites the ones its score rests on. Prompts are longer, up to about 10,000 tokens, and long text is cut.',
+    'The judge reads every step as numbered spans and cites the ones its score rests on. Prompts are longer, and long text is cut.',
 };
 
 interface JudgeInputFieldProps {

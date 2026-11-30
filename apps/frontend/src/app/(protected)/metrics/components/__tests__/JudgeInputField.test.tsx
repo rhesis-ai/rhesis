@@ -68,7 +68,7 @@ describe('JudgeInputSection', () => {
     });
   });
 
-  it('switching back drops the setting', async () => {
+  it('switching back sends the input and output', async () => {
     render(
       <JudgeInputSection
         metric={metric({
@@ -89,7 +89,7 @@ describe('JudgeInputSection', () => {
 
     await waitFor(() =>
       expect(mockUpdateMetric).toHaveBeenCalledWith('metric-1', {
-        config: { target: { on: 'run' } },
+        config: { target: { on: 'run' }, judge_input: 'input_output' },
       })
     );
   });

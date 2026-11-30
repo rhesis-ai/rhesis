@@ -9,7 +9,10 @@ import type {
   ResultVerdict,
 } from '@/constants/metric-results';
 
-/** A span a judge reading the trace cited. A reported tool call has no span id. */
+/**
+ * A span a judge reading the trace cited. A span reported in a response, or one of a trace
+ * built in memory, has no span id: nothing stored to open.
+ */
 export interface RelevantSpan {
   /** The span's number in the trace text the judge read: `[3]`. */
   index: number;

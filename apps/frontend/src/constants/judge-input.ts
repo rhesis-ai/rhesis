@@ -37,14 +37,13 @@ export function judgeInputOf(
     : JUDGE_INPUT.INPUT_OUTPUT;
 }
 
-/** `config` reading `value`. The default is left out, so a judge that never chose sends none. */
+/**
+ * `config` reading `value`. The value is always sent: an update keeps a stored setting it
+ * leaves out, so switching back to the input and output must say so.
+ */
 export function withJudgeInput<T extends Record<string, unknown>>(
   config: T,
   value: JudgeInputValue
 ): T {
-  const { [JUDGE_INPUT_KEY]: _dropped, ...rest } = config;
-  void _dropped;
-  return (
-    value === JUDGE_INPUT.TRACE ? { ...rest, [JUDGE_INPUT_KEY]: value } : rest
-  ) as T;
+  return { ...config, [JUDGE_INPUT_KEY]: value };
 }

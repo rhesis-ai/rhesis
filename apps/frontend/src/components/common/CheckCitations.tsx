@@ -8,20 +8,21 @@ interface CheckCitationsProps {
   check: ResultCheck;
   /** Opens the trace on a cited span; without it, the spans are plain text. */
   onOpenSpan?: (span: UnitCheck) => void;
-  /** Which cited spans can be opened; by default those with a span id. */
+  /** Which cited spans can be opened; by default those with a span and its trace. */
   canOpenSpan?: (span: UnitCheck) => boolean;
 }
 
-const hasSpanId = (span: UnitCheck) => !!span.spanId;
+const hasSpanAndTrace = (span: UnitCheck) => !!(span.spanId && span.traceId);
 
 /**
  * "Based on [4] lookup_order, [5] issue_refund": the spans a judge reading the trace cited,
- * each linking to the span. A reported tool call has no span to open and stays plain text.
+ * each linking to the span. A span that can't be opened (a reported tool call, a trace that
+ * isn't stored) stays plain text.
  */
 export default function CheckCitations({
   check,
   onOpenSpan,
-  canOpenSpan = hasSpanId,
+  canOpenSpan = hasSpanAndTrace,
 }: CheckCitationsProps) {
   if (!check.cited?.length) return null;
   return (

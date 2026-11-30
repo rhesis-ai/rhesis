@@ -43,6 +43,7 @@ import { testPreviewSx } from '@/app/(protected)/endpoints/components/endpoint-s
 import { BORDER_RADIUS, ELEVATION } from '@/styles/theme-constants';
 import {
   buildResultChecks,
+  withCitationTrace,
   checksSummary,
   type ResultCheckGroup,
   type UnitCheck,
@@ -342,21 +343,23 @@ export default function TestDetailEvaluationTab({
   const [openSpan, setOpenSpan] = useState<OpenSpan | null>(null);
   const handleOpenUnit = projectId
     ? (unit: UnitCheck) => {
-        const traceId = unit.traceId ?? (unit.cited ? test.trace_id : null);
-        if (traceId && unit.spanId) {
-          setOpenSpan({ traceId, spanId: unit.spanId });
+        if (unit.traceId && unit.spanId) {
+          setOpenSpan({ traceId: unit.traceId, spanId: unit.spanId });
         }
       }
     : undefined;
 
   const groups = useMemo(
     () =>
-      buildResultChecks({
-        metrics: test.test_metrics?.metrics,
-        goalEvaluation: test.test_output?.goal_evaluation,
-        requirementName: test.test?.requirement?.name,
-        metricsSource,
-      }),
+      withCitationTrace(
+        buildResultChecks({
+          metrics: test.test_metrics?.metrics,
+          goalEvaluation: test.test_output?.goal_evaluation,
+          requirementName: test.test?.requirement?.name,
+          metricsSource,
+        }),
+        test.trace_id
+      ),
     [test, metricsSource]
   );
 

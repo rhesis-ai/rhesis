@@ -5,7 +5,6 @@ import {
   Box,
   ButtonBase,
   Chip,
-  Tooltip,
   Collapse,
   IconButton,
   InputAdornment,
@@ -442,18 +441,15 @@ function SpanTreeNode({
                 <ResultVerdictIcon verdict={verdict} context="Evaluation" />
               )}
 
+              {/* Part of the row's name; the Evaluation tab lists who cited it. */}
               {citedBy.length > 0 && (
-                <Tooltip
-                  title={`Cited by ${citedBy.map(c => c.metric_name).join(', ')}`}
-                >
-                  <Chip
-                    label="cited"
-                    size="small"
-                    variant="outlined"
-                    data-testid="span-cited-marker"
-                    sx={{ flexShrink: 0 }}
-                  />
-                </Tooltip>
+                <Chip
+                  label="cited"
+                  size="small"
+                  variant="outlined"
+                  data-testid="span-cited-marker"
+                  sx={{ flexShrink: 0 }}
+                />
               )}
 
               {span.status_code === 'ERROR' && (

@@ -392,6 +392,8 @@ export default function EvaluationTab({
               : 'Span metrics'
           }
           checks={turnChecks}
+          onOpenUnit={openUnit}
+          canOpenUnit={unit => !!unitSpan(unit)}
           headerActions={
             isConversationTrace &&
             selectedTurnNumber != null &&
@@ -410,6 +412,8 @@ export default function EvaluationTab({
         <CheckSection
           title="Conversation metrics"
           checks={conversationChecks}
+          onOpenUnit={openUnit}
+          canOpenUnit={unit => !!unitSpan(unit)}
           rowActions={spanMetricActions}
         />
       )}

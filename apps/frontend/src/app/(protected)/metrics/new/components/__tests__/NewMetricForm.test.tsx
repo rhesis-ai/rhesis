@@ -139,7 +139,10 @@ describe('NewMetricForm target', () => {
     fillRequiredFields();
     const payload = await submit();
 
-    expect(payload.config).toEqual({ target: { on: 'turn' } });
+    expect(payload.config).toEqual({
+      target: { on: 'turn' },
+      judge_input: 'input_output',
+    });
     expect(payload).not.toHaveProperty('metric_scope');
   });
 
@@ -158,6 +161,7 @@ describe('NewMetricForm target', () => {
 
     expect(payload.config).toEqual({
       target: { on: 'tool_call', name: 'search' },
+      judge_input: 'input_output',
     });
   });
 
@@ -173,7 +177,10 @@ describe('NewMetricForm target', () => {
     fillRequiredFields();
     const payload = await submit();
 
-    expect(payload.config).toEqual({ target: { on: 'conversation' } });
+    expect(payload.config).toEqual({
+      target: { on: 'conversation' },
+      judge_input: 'input_output',
+    });
   });
 
   it('offers custom spans, starting from the preset kind it came from', async () => {

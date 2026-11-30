@@ -149,9 +149,12 @@ export function citedSpanLabel(span: RelevantSpan): string {
   return `[${span.index}] ${span.name || span.kind || 'span'}`;
 }
 
+const citedKey = (index: number, traceId?: string) =>
+  `cited-${traceId ?? ''}-${index}`;
+
 function citedCheck(span: RelevantSpan, traceId?: string): UnitCheck {
   return {
-    key: `cited-${span.index}`,
+    key: citedKey(span.index, traceId),
     name: citedSpanLabel(span),
     verdict: RESULT_VERDICT.INCONCLUSIVE,
     spanId: span.span_id ?? undefined,
@@ -163,18 +166,43 @@ function citedCheck(span: RelevantSpan, traceId?: string): UnitCheck {
 
 /**
  * The spans a judge reading the trace cited: the metric's own citations, then each
- * unit's, each span once in the order first cited. Undefined when nothing was cited.
+ * unit's, each span once in the order first cited. Numbers are per trace, so a span is
+ * keyed by its trace and number. Undefined when nothing was cited.
  */
 export function citedSpans(result: MetricResult): UnitCheck[] | undefined {
-  const cited = new Map<number, UnitCheck>();
+  const cited = new Map<string, UnitCheck>();
   const add = (spans: RelevantSpan[] | undefined, traceId?: string) =>
     (spans ?? []).forEach(span => {
-      if (!cited.has(span.index))
-        cited.set(span.index, citedCheck(span, traceId));
+      const key = citedKey(span.index, traceId);
+      if (!cited.has(key)) cited.set(key, citedCheck(span, traceId));
     });
   add(result.relevant_spans);
   (result.spans ?? []).forEach(unit => add(unit.relevant_spans, unit.trace_id));
   return cited.size > 0 ? [...cited.values()] : undefined;
+}
+
+/**
+ * The checks with their metric-level citations placed in ``traceId``, the result's own
+ * trace, so they can open there. Without one they stay plain text.
+ */
+export function withCitationTrace<T extends { checks: ResultCheck[] }>(
+  groups: T[],
+  traceId: string | null | undefined
+): T[] {
+  if (!traceId) return groups;
+  return groups.map(group => ({
+    ...group,
+    checks: group.checks.map(check =>
+      check.cited
+        ? {
+            ...check,
+            cited: check.cited.map(span =>
+              span.traceId ? span : { ...span, traceId }
+            ),
+          }
+        : check
+    ),
+  }));
 }
 
 function unitsOf(result: MetricResult): UnitCheck[] | undefined {
