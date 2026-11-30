@@ -84,11 +84,11 @@ RUN adduser --disabled-password --gecos '' appuser && \
 COPY --from=builder --chown=appuser:appuser /app/.venv /app/.venv
 
 # Copy source code with proper ownership.
-# Only rhesis-backend is editable (its src tree must be on disk at runtime);
-# `rhesis` (meta-package) is installed as a non-editable wheel, so its source
-# tree is not needed once the venv is built.
+# rhesis-backend and the `rhesis` package (rhesis.errors, rhesis.telemetry)
+# are both installed editable, so their source trees must be on disk at runtime.
 COPY --from=builder --chown=appuser:appuser /app/src /app/src
 COPY --from=builder --chown=appuser:appuser /app/apps/backend /app/apps/backend
+COPY --from=builder --chown=appuser:appuser /app/packages/rhesis /app/packages/rhesis
 
 # Clean up any .env files for security
 RUN find /app -name ".env" -type f -delete
