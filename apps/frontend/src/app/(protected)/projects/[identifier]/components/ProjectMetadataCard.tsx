@@ -85,7 +85,10 @@ export default function ProjectMetadataCard({
       description: project.description ?? '',
       is_active: project.is_active ?? true,
       owner_id: String(project.owner?.id ?? project.owner_id ?? ''),
-      icon: project.icon || 'SmartToy',
+      // An unknown or legacy icon shows (and saves) as the default.
+      icon: PROJECT_ICON_OPTIONS.some(o => o.name === project.icon)
+        ? (project.icon as string)
+        : 'SmartToy',
     }),
     [project]
   );
