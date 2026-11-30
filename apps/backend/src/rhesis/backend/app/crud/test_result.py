@@ -23,8 +23,9 @@ for nothing. Listing exactly what's used avoids both problems.
 """
 
 import uuid
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models, schemas
@@ -160,6 +161,16 @@ def insert_run_test_result(
     db.add(row)
     db.flush()
     return row.id
+
+
+def scope_of_test_result(db: Session, test_result_id: uuid.UUID) -> Optional[Tuple[Any, Any]]:
+    """``(organization_id, project_id)`` of a test result, or None when there is none."""
+    row = db.execute(
+        select(models.TestResult.organization_id, models.TestResult.project_id).where(
+            models.TestResult.id == test_result_id
+        )
+    ).first()
+    return (row[0], row[1]) if row else None
 
 
 def update_test_result(

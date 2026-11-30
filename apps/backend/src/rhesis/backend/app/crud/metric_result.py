@@ -7,7 +7,7 @@ is a human override of a metric's combined verdict.
 
 import uuid
 from dataclasses import dataclass
-from typing import Any, Dict, Iterable, List, Optional, Sequence
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from sqlalchemy import and_, insert, or_, select
 from sqlalchemy.orm import Session
@@ -224,3 +224,51 @@ def metric_ids_by_name(db: Session, names: Iterable[str]) -> Dict[str, uuid.UUID
     for metric_id, name in rows:
         ids.setdefault(name, []).append(metric_id)
     return {name: found[0] for name, found in ids.items() if len(found) == 1}
+
+
+def fill_test_result_trace(
+    db: Session, test_result_id: uuid.UUID, organization_id: Any, project_id: Any, trace_id: str
+) -> List[uuid.UUID]:
+    """Set ``trace_id`` on a test result's rows written before its trace was linked."""
+    table = models.MetricResult
+    return bulk_update(
+        db,
+        table,
+        [
+            table.source == MetricResultSource.TEST.value,
+            table.test_result_id == test_result_id,
+            table.organization_id == organization_id,
+            table.project_id == project_id,
+            table.trace_id.is_(None),
+        ],
+        {"trace_id": trace_id},
+        synchronize_session=False,
+    )
+
+
+def unresolved_units(
+    db: Session, test_result_id: uuid.UUID, trace_id: str
+) -> List[Tuple[uuid.UUID, str]]:
+    """``(row id, span id)`` of a test result's unit rows in ``trace_id`` whose span row
+    isn't known yet."""
+    table = models.MetricResult
+    rows = db.execute(
+        select(table.id, table.unit_span_id).where(
+            table.test_result_id == test_result_id,
+            table.level == MetricResultLevel.UNIT.value,
+            table.trace_id == trace_id,
+            table.span_row_id.is_(None),
+            table.unit_span_id.isnot(None),
+        )
+    ).all()
+    return [(row_id, span_id) for row_id, span_id in rows]
+
+
+def set_span_rows(db: Session, span_rows: Dict[uuid.UUID, uuid.UUID]) -> int:
+    """Hang each unit row (by id) off its span row; a handful per test result."""
+    table = models.MetricResult
+    for row_id, span_row_id in span_rows.items():
+        bulk_update(
+            db, table, [table.id == row_id], {"span_row_id": span_row_id}, synchronize_session=False
+        )
+    return len(span_rows)

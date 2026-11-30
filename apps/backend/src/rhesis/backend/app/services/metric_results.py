@@ -31,18 +31,22 @@ from rhesis.backend.app.constants import (
 )
 from rhesis.backend.app.crud.metric_result import (
     SubjectKey,
+    fill_test_result_trace,
     metric_ids_by_name,
     metric_names_by_id,
     replace_results,
     results_for_test_results,
     results_for_trace,
     set_metric_override,
+    set_span_rows,
+    unresolved_units,
 )
 from rhesis.backend.app.crud.telemetry import (
     first_trace_id_of_test_result,
     span_row_ids,
     trace_ids_of_test_results,
 )
+from rhesis.backend.app.crud.test_result import scope_of_test_result
 from rhesis.backend.app.schemas.metric_result import MetricResultRead
 
 logger = logging.getLogger(__name__)
@@ -574,3 +578,24 @@ def reconcile_metric_results(connection: Any, window: timedelta = RECONCILE_WIND
 
     since = datetime.now(timezone.utc) - window
     return backfill(connection, since=since, after_scope=connection.commit)
+
+
+def link_test_result_rows(db: Session, test_result_id: Any) -> int:
+    """Once a test result's spans are linked to it, give its rows the trace they lacked and
+    hang its units off their spans. Only rows still missing them change, within the result's
+    org and project. Returns the rows changed."""
+    test_result_id = UUID(str(test_result_id))
+    scope = scope_of_test_result(db, test_result_id)
+    trace_id = first_trace_id_of_test_result(db, test_result_id) if scope else None
+    if not trace_id:
+        return 0
+    organization_id, project_id = scope
+    filled = fill_test_result_trace(db, test_result_id, organization_id, project_id, trace_id)
+    units = unresolved_units(db, test_result_id, trace_id)
+    resolved = span_row_ids(
+        db, organization_id, project_id, trace_id, [span_id for _, span_id in units]
+    )
+    hung = set_span_rows(
+        db, {row_id: resolved[span_id] for row_id, span_id in units if span_id in resolved}
+    )
+    return len(filled) + hung

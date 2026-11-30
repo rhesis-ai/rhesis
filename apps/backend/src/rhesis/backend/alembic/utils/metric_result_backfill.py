@@ -249,6 +249,45 @@ def _has_agent_path(conn) -> bool:
     return "agent_path" in {c["name"] for c in sa.inspect(conn).get_columns("trace")}
 
 
+# Rows of a test result written before its spans were linked to it have no trace. Once a
+# root span names the result, its trace is theirs (the first root's, as at write time).
+_FILL_TRACES = f"""
+WITH waiting AS (
+    SELECT DISTINCT r.test_result_id FROM metric_result r
+    WHERE {_IN_SCOPE.format(alias="r")}
+      AND r.source = 'test' AND r.trace_id IS NULL AND r.test_result_id IS NOT NULL
+      {{since:r.occurred_at}}
+), linked AS (
+    SELECT DISTINCT ON (t.test_result_id) t.test_result_id, t.trace_id
+    FROM trace t JOIN waiting w ON w.test_result_id = t.test_result_id
+    WHERE {_IN_SCOPE.format(alias="t")} AND t.parent_span_id IS NULL
+    ORDER BY t.test_result_id, t.start_time, t.id
+)
+UPDATE metric_result r SET trace_id = linked.trace_id
+FROM linked
+WHERE r.test_result_id = linked.test_result_id
+  AND {_IN_SCOPE.format(alias="r")}
+  AND r.source = 'test' AND r.trace_id IS NULL
+"""
+
+# Units that know their trace and span id but not the span row, within the same project.
+_FILL_SPANS = f"""
+UPDATE metric_result r SET span_row_id = t.id
+FROM trace t
+WHERE {_IN_SCOPE.format(alias="r")}
+  AND r.source = 'test' AND r.level = 'unit'
+  AND r.span_row_id IS NULL AND r.trace_id IS NOT NULL AND r.unit_span_id IS NOT NULL
+  {{since:r.occurred_at}}
+  AND t.organization_id = r.organization_id AND t.project_id = r.project_id
+  AND t.trace_id = r.trace_id AND t.span_id = r.unit_span_id
+"""
+
+
+def _with_since(sql: str, since: Optional[datetime]) -> str:
+    condition = "AND r.occurred_at >= CAST(:since AS timestamptz)" if since else ""
+    return sql.replace("{since:r.occurred_at}", condition)
+
+
 #: Sorts before every uuid, to start paging pending ids from.
 _FIRST_ID = "00000000-0000-0000-0000-000000000000"
 
@@ -262,7 +301,8 @@ def backfill_scope(
     agent_path: Optional[bool] = None,
 ) -> int:
     """Write rows for one tenant scope's subjects that have none, ``since`` a time if given,
-    a batch of subjects at a time. Returns the rows written.
+    a batch of subjects at a time. Then give test rows written before their spans were linked
+    the trace and span rows those spans now provide. Returns the rows written or filled.
 
     ``metric_result`` forces RLS, so ``app.current_organization`` and ``app.current_project``
     must name this scope on ``conn``'s transaction. ``backfill`` binds them through
@@ -286,6 +326,8 @@ def backfill_scope(
             # Paging by id, not by "still pending": a subject whose entries give no rows
             # stays pending, and would otherwise be read again forever.
             after = batch[-1]
+    for fill in (_FILL_TRACES, _FILL_SPANS):
+        written += conn.execute(sa.text(_with_since(fill, since)), scope).rowcount
     return written
 
 
