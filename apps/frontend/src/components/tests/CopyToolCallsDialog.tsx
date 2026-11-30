@@ -28,6 +28,7 @@ import {
   type TraceToolCalls,
   readExpectedToolCalls,
   readExpectedToolCallsPerTurn,
+  withCallsPerTurnOnly,
   withExpectedToolCalls,
   withoutArguments,
 } from '@/utils/api-client/interfaces/expected-tool-calls';
@@ -167,9 +168,7 @@ export default function CopyToolCallsDialog({
   const handleConfirm = async () => {
     if (!next) return;
     const saved = multiTurn
-      ? withExpectedToolCalls(withExpectedToolCalls(config, { calls: null }), {
-          perTurn: next,
-        })
+      ? withCallsPerTurnOnly(config, next)
       : withExpectedToolCalls(config, { calls: next[0] });
     try {
       await save.mutateAsync(saved);

@@ -94,6 +94,19 @@ export function withExpectedToolCalls(
   return next;
 }
 
+/**
+ * A multi-turn test's `config` expecting `perTurn`, turn by turn, and nothing for the whole
+ * conversation: its own list is removed, so the conversation expects the turns joined.
+ */
+export function withCallsPerTurnOnly(
+  config: Record<string, unknown> | null | undefined,
+  perTurn: ExpectedToolCallsPerTurn
+): Record<string, unknown> {
+  const next = withExpectedToolCalls(config, { perTurn });
+  delete next[EXPECTED_TOOL_CALLS_KEY];
+  return next;
+}
+
 /** The same calls, expecting any arguments. */
 export function withoutArguments(
   calls: ExpectedToolCall[]
