@@ -1,10 +1,12 @@
-"""What an endpoint can report, from its settings."""
+"""What an endpoint can report, from its settings, and what its recent traces hold."""
 
-from typing import List
+from datetime import datetime
+from typing import List, Optional
+from uuid import UUID
 
 from pydantic import BaseModel
 
-from rhesis.backend.app.constants import MappedField
+from rhesis.backend.app.constants import EndpointTraceTier, MappedField
 
 
 class EndpointCapabilities(BaseModel):
@@ -19,3 +21,52 @@ class EndpointCapabilities(BaseModel):
     """Response mapping fields that put something in the trace."""
     multi_turn: bool
     """The endpoint can hold a conversation."""
+
+
+class NameCount(BaseModel):
+    name: str
+    count: int
+
+
+class KindReport(BaseModel):
+    """The spans of one kind in the endpoint's recent traces."""
+
+    kind: str
+    target: Optional[str] = None
+    """The preset target that judges spans of this kind one by one, if any."""
+    spans: int
+    traces: int
+    reported_share: float
+    """Share of the spans built from what a response reported, which have no timing."""
+    timed_share: float
+    """Share of the spans the endpoint recorded, with their own timing."""
+    token_share: Optional[float] = None
+    """Model calls only: share reporting token counts."""
+    cost_share: Optional[float] = None
+    """Model calls only: share with a price."""
+    names: List[NameCount] = []
+    """The most frequent tool, agent, model or span names, at most 20."""
+
+
+class ReportFields(BaseModel):
+    """Whether any span in the window has each field."""
+
+    duration: bool = False
+    status: bool = False
+    tokens: bool = False
+    cost: bool = False
+
+
+class EndpointReport(BaseModel):
+    """What an endpoint's newest traces hold, computed on each request."""
+
+    endpoint_id: UUID
+    since: datetime
+    traces: int = 0
+    partial: bool = False
+    """The time limit cut the report short; what it has is still right."""
+    tier: EndpointTraceTier = EndpointTraceTier.NONE
+    kinds: List[KindReport] = []
+    fields: ReportFields = ReportFields()
+    reported_keys: List[str] = []
+    """``rhesis.reported.*`` attribute keys on invocation spans, at most 50."""

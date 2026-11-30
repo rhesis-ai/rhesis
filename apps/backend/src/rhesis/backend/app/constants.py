@@ -266,6 +266,10 @@ def categorize_test_result_status(status_name: str) -> str:
 
 # AISpanAttributes.SPAN_SOURCE of a span built from what a response reported.
 REPORTED_SPAN_SOURCE = "reported"
+# Attributes the invoker writes on the invocation span: the endpoint's id, and each value
+# the response mapping reported (``rhesis.reported.<name>``).
+ENDPOINT_ID_SPAN_ATTRIBUTE = "endpoint.id"
+REPORTED_ATTRIBUTE_PREFIX = "rhesis.reported."
 
 
 class MappedField(StrEnum):
@@ -278,6 +282,19 @@ class MappedField(StrEnum):
     METADATA = "metadata"
     USAGE = "usage"
     CONVERSATION_ID = "conversation_id"
+
+
+class EndpointTraceTier(StrEnum):
+    """How much an endpoint's recent traces hold; the highest one present."""
+
+    NONE = "none"
+    """No trace in the window."""
+    INVOCATION = "invocation"
+    """Only the span the invoker writes."""
+    REPORTED = "reported"
+    """Plus spans or attributes from the response mapping."""
+    TRACED = "traced"
+    """Plus the endpoint's own spans."""
 
 
 # OpenTelemetry Semantic Convention attribute keys for AI/LLM spans.
