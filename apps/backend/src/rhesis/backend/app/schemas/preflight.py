@@ -1,7 +1,7 @@
 """Preflight check request and response schemas."""
 
 from enum import Enum
-from typing import List, Optional
+from typing import Any, Dict, List, Optional, Union
 from uuid import UUID
 
 from pydantic import BaseModel, Field, model_validator
@@ -25,6 +25,8 @@ class PreflightCheckStatus(str, Enum):
 class PreflightMetricRef(BaseModel):
     id: UUID
     name: str
+    target: Optional[Union[str, Dict[str, Any]]] = None
+    """The target the run will judge the metric on, in place of its saved one."""
 
 
 class PreflightCheckRequest(BaseModel):

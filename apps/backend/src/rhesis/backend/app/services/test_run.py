@@ -233,7 +233,8 @@ def rescore_test_run(
         reference_test_run_id: UUID string of the test run to re-score
         current_user: Current authenticated user
         metrics: Optional list of execution-time metrics to use.
-            Each dict should have: id, name, and optionally scope.
+            Each dict has id and name, and a target when the run judges the metric
+            on another target than its saved one (see services/run_metrics.py).
             If None, re-uses the original test run's metrics.
 
     Returns:

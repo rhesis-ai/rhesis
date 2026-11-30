@@ -20,6 +20,7 @@ from rhesis.backend.app.schemas.test_run_batch import (
     TestRunBatchCreate,
 )
 from rhesis.backend.app.services.job_capacity import enforce_job_capacity
+from rhesis.backend.app.services.run_metrics import run_metric_entries
 from rhesis.backend.app.services.test_configuration_execution import (
     SUBMIT_FAILED_MESSAGE,
     dispatch_run,
@@ -101,7 +102,7 @@ def start_batch(db: Session, user: models.User, request: TestRunBatchCreate) -> 
 
     is_group = size > 1 or request.test_set_tag is not None
     batch_id = str(uuid.uuid4()) if is_group else None
-    metrics = [{"id": str(m.id), "name": m.name} for m in settings.metrics or []] or None
+    metrics = run_metric_entries(db, organization_id, settings.metrics)
 
     prepared = []
     # One SAVEPOINT for the whole group: a member refused for its models or its experiment

@@ -8,6 +8,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from pydantic import ValidationError
 
+from rhesis.backend.app.models.metric import Metric
 from rhesis.backend.app.models.tag import Tag, TaggedItem
 from rhesis.backend.app.models.test import Test, test_test_set_association
 from rhesis.backend.app.models.test_configuration import TestConfiguration
@@ -271,6 +272,36 @@ def test_the_quota_is_checked_once_for_every_test(test_db, org_sets, user, submi
         )
     # (alpha 2 + beta 3) tests, twice.
     assert enforce.call_args.args[-1] == 10
+
+
+def test_chosen_metrics_keep_their_run_target(test_db, org_sets, user, submit, db_endpoint):
+    metric = Metric(
+        name="Relevance",
+        class_name="NumericJudge",
+        evaluation_prompt="p",
+        score_type="numeric",
+        organization_id=user.organization_id,
+        user_id=user.id,
+    )
+    test_db.add(metric)
+    test_db.commit()
+
+    result = start_batch(
+        test_db,
+        user,
+        TestRunBatchCreate(
+            test_set_ids=[org_sets["gamma"].id],
+            endpoint_id=db_endpoint.id,
+            run_settings={
+                "metrics": [{"id": str(metric.id), "name": "Relevance", "target": "retrieval"}]
+            },
+        ),
+    )
+
+    [config] = _configs(test_db, result)
+    assert config.attributes["metrics"] == [
+        {"id": str(metric.id), "name": "Relevance", "target": {"on": "retrieval"}}
+    ]
 
 
 @pytest.mark.parametrize(

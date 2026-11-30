@@ -30,6 +30,7 @@ from rhesis.backend.app.schemas.test_run_schedule import (
     ScheduleUpdate,
 )
 from rhesis.backend.app.schemas.test_set import TestSetExecutionRequest
+from rhesis.backend.app.services.run_metrics import run_metric_entries
 from rhesis.backend.app.services.test_configuration_execution import (
     build_parameters_ref,
     execute_configuration,
@@ -165,7 +166,7 @@ def _apply_spec(schedule: dict, spec: ScheduleSpecIn) -> None:
 
 
 def _settings_attributes(
-    db: Session, test_set_id: UUID, settings: TestSetExecutionRequest | None
+    db: Session, organization_id: Any, test_set_id: UUID, settings: TestSetExecutionRequest | None
 ) -> dict[str, Any]:
     from rhesis.backend.app.services.test_set import (
         TESTS_TAGGED_KEY,
@@ -175,7 +176,7 @@ def _settings_attributes(
     )
 
     settings = settings or TestSetExecutionRequest()
-    metrics = [{"id": str(m.id), "name": m.name} for m in settings.metrics or []] or None
+    metrics = run_metric_entries(db, organization_id, settings.metrics)
     attributes: dict[str, Any] = {
         k: v
         for k, v in (settings.execution_options or {"execution_mode": "Parallel"}).items()
@@ -232,7 +233,7 @@ def create_schedule(
 
     _refuse_reuse(run_settings)
     test_set, endpoint = resolve_execution_targets(db, str(test_set_id), endpoint_id, user)
-    attributes = _settings_attributes(db, test_set.id, run_settings)
+    attributes = _settings_attributes(db, user.organization_id, test_set.id, run_settings)
     config_id = _create_test_configuration(
         db,
         endpoint.id,
@@ -316,7 +317,9 @@ def _apply_run_settings(db: Session, config: TestConfiguration, update: Schedule
         attributes = {
             k: v for k, v in (config.attributes or {}).items() if k not in _RUN_SETTING_KEYS
         }
-        attributes |= _settings_attributes(db, config.test_set_id, update.run_settings)
+        attributes |= _settings_attributes(
+            db, config.organization_id, config.test_set_id, update.run_settings
+        )
     replace_run_settings(db, config, attributes=attributes, endpoint_id=update.endpoint_id)
 
 
