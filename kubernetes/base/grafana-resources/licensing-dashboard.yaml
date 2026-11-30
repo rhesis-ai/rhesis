@@ -62,7 +62,7 @@ spec:
           "id": 1,
           "type": "stat",
           "title": "Licensing totals",
-          "description": "Right now; ignores the time picker. A customer counts as active with at least one trial, active or past-due subscription.",
+          "description": "Right now; ignores the time picker. A customer counts as active with at least one trial, active, partner or past-due subscription. Paid = active or past-due; partners (complimentary) and trials are counted apart.",
           "gridPos": {
             "h": 4,
             "w": 24,
@@ -133,7 +133,7 @@ spec:
               "editorMode": "code",
               "rawQuery": true,
               "format": "table",
-              "rawSql": "SELECT\n  COUNT(DISTINCT customer_id) FILTER (WHERE status IN ('trial', 'active', 'past_due')) AS \"Active customers\",\n  COUNT(*) FILTER (WHERE status IN ('active', 'past_due')) AS \"Paid subscriptions\",\n  COUNT(*) FILTER (WHERE status = 'trial') AS \"Trials\",\n  COUNT(*) FILTER (WHERE status = 'past_due') AS \"Past due\",\n  COUNT(*) FILTER (WHERE status IN ('trial', 'active', 'past_due') AND days_to_renewal BETWEEN 0 AND 30) AS \"Renewals in 30 days\",\n  COUNT(*) FILTER (WHERE status IN ('trial', 'active', 'past_due') AND days_to_renewal BETWEEN 0 AND 90) AS \"Renewals in 90 days\",\n  COUNT(*) FILTER (WHERE needs_attention IS NOT NULL) AS \"Needs attention\"\nFROM v_subscriptions"
+              "rawSql": "SELECT\n  COUNT(DISTINCT customer_id) FILTER (WHERE status IN ('trial', 'active', 'partner', 'past_due')) AS \"Active customers\",\n  COUNT(*) FILTER (WHERE status IN ('active', 'past_due')) AS \"Paid subscriptions\",\n  COUNT(*) FILTER (WHERE status = 'trial') AS \"Trials\",\n  COUNT(*) FILTER (WHERE status = 'partner') AS \"Partners\",\n  COUNT(*) FILTER (WHERE status = 'past_due') AS \"Past due\",\n  COUNT(*) FILTER (WHERE status IN ('trial', 'active', 'partner', 'past_due') AND days_to_renewal BETWEEN 0 AND 30) AS \"Renewals in 30 days\",\n  COUNT(*) FILTER (WHERE status IN ('trial', 'active', 'partner', 'past_due') AND days_to_renewal BETWEEN 0 AND 90) AS \"Renewals in 90 days\",\n  COUNT(*) FILTER (WHERE needs_attention IS NOT NULL) AS \"Needs attention\"\nFROM v_subscriptions"
             }
           ]
         },
@@ -186,7 +186,7 @@ spec:
               "editorMode": "code",
               "rawQuery": true,
               "format": "table",
-              "rawSql": "SELECT edition || ' / ' || deployment AS \"Edition\", COUNT(*) AS \"Subscriptions\"\nFROM v_subscriptions WHERE status IN ('trial', 'active', 'past_due')\nGROUP BY 1 ORDER BY 2 DESC"
+              "rawSql": "SELECT edition || ' / ' || deployment AS \"Edition\", COUNT(*) AS \"Subscriptions\"\nFROM v_subscriptions WHERE status IN ('trial', 'active', 'partner', 'past_due')\nGROUP BY 1 ORDER BY 2 DESC"
             }
           ]
         },
@@ -194,7 +194,7 @@ spec:
           "id": 3,
           "type": "table",
           "title": "Contract value of live subscriptions",
-          "description": "Sum of the current term's contract value, per currency. Trials and subscriptions without an amount are left out.",
+          "description": "Sum of the current term's contract value, per currency. Trials, partners and subscriptions without an amount are left out.",
           "gridPos": {
             "h": 6,
             "w": 12,
@@ -428,7 +428,7 @@ spec:
               "editorMode": "code",
               "rawQuery": true,
               "format": "table",
-              "rawSql": "SELECT customer_name AS \"Customer\", deployment AS \"Deployment\", environment AS \"Env\", edition AS \"Edition\",\n  status AS \"Status\", term_start AS \"Term start\", term_end AS \"Term end\", days_to_renewal AS \"Days to renewal\",\n  auto_renew AS \"Auto-renew\", license_expires_at AS \"License expires\", current_jti AS \"Current jti\",\n  amount AS \"Amount\", currency AS \"Currency\", contract_ref AS \"Contract\", owner AS \"Owner\", id AS \"Subscription\"\nFROM v_subscriptions\nORDER BY (status IN ('trial', 'active', 'past_due')) DESC, term_end"
+              "rawSql": "SELECT customer_name AS \"Customer\", deployment AS \"Deployment\", environment AS \"Env\", edition AS \"Edition\",\n  status AS \"Status\", term_start AS \"Term start\", term_end AS \"Term end\", days_to_renewal AS \"Days to renewal\",\n  auto_renew AS \"Auto-renew\", license_expires_at AS \"License expires\", current_jti AS \"Current jti\",\n  amount AS \"Amount\", currency AS \"Currency\", contract_ref AS \"Contract\", owner AS \"Owner\", id AS \"Subscription\"\nFROM v_subscriptions\nORDER BY (status IN ('trial', 'active', 'partner', 'past_due')) DESC, term_end"
             }
           ]
         },

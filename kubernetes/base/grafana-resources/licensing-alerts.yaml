@@ -64,7 +64,7 @@ spec:
                 END AS stage,
                 days_to_renewal AS value
               FROM v_subscriptions
-              WHERE status IN ('trial', 'active', 'past_due') AND days_to_renewal BETWEEN 0 AND 90
+              WHERE status IN ('trial', 'active', 'partner', 'past_due') AND days_to_renewal BETWEEN 0 AND 90
         - refId: B
           datasourceUid: __expr__
           relativeTimeRange:
@@ -119,7 +119,7 @@ spec:
                 environment, term_end::text AS term_end, COALESCE(primary_contact_email, '') AS contact,
                 COALESCE(days_to_license_expiry, -1) AS value
               FROM v_subscriptions
-              WHERE status IN ('trial', 'active', 'past_due')
+              WHERE status IN ('trial', 'active', 'partner', 'past_due')
                 AND ((current_grant_id IS NULL AND term_start < (now() AT TIME ZONE 'UTC')::date)
                      OR days_to_license_expiry <= 30)
         - refId: B
@@ -174,7 +174,7 @@ spec:
                 environment, term_end::text AS term_end, COALESCE(primary_contact_email, '') AS contact,
                 -days_to_renewal AS value
               FROM v_subscriptions
-              WHERE status IN ('trial', 'active', 'past_due') AND term_end < (now() AT TIME ZONE 'UTC')::date
+              WHERE status IN ('trial', 'active', 'partner', 'past_due') AND term_end < (now() AT TIME ZONE 'UTC')::date
         - refId: B
           datasourceUid: __expr__
           relativeTimeRange:
