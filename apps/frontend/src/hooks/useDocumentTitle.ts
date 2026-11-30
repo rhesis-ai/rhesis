@@ -31,7 +31,10 @@ export function useDocumentTitle(title: string | null) {
     if (!title) return;
 
     // Mirrors the root layout's metadata template, '%s | <product name>'.
-    const fullTitle = `${title} | ${productName}`;
+    // Collapsed the way browsers store document.title: a title with line breaks
+    // (a test named after its prompt) otherwise never reads back as what was
+    // set, and the observer below rewrote it forever, freezing the tab.
+    const fullTitle = `${title} | ${productName}`.replace(/\s+/g, ' ').trim();
     const pathname = window.location.pathname;
     const previousTitle = document.title;
     const entry = { token: Symbol(title), title: fullTitle };
