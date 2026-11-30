@@ -74,6 +74,20 @@ def cost_usd(model_name: str, input_tokens: int, output_tokens: int) -> float:
         return (input_tokens + output_tokens) * rate
 
 
+def listed_cost_usd(model_name: str, input_tokens: int, output_tokens: int) -> Optional[float]:
+    """USD cost of the tokens on *model_name* from litellm's price list; None when the list
+    has no price for it. No fallback rate: that suits a cap, not an estimate."""
+    import litellm
+
+    try:
+        prompt_cost, completion_cost = litellm.cost_per_token(
+            model=model_name, prompt_tokens=input_tokens, completion_tokens=output_tokens
+        )
+    except Exception:
+        return None
+    return prompt_cost + completion_cost
+
+
 def _fallback_rate() -> float:
     import litellm
 

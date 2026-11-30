@@ -450,22 +450,39 @@ def preview_metric_target(
 ):
     """What a target picks in the project's latest traces, matched as evaluation matches it:
     how many traces it applies to, how many units a metric would run on, and a few of them.
-    It reads traces and changes nothing, so it needs only read access to them."""
+    With ``metric_id`` or a draft ``metric``, also an estimate of the model calls, tokens and
+    cost of judging those traces with it; without a ``target``, a saved metric's own target
+    is previewed. It reads traces and changes nothing, so it needs only read access to them."""
     try:
+        from rhesis.backend.app.services.telemetry.target_estimate import metric_to_estimate
         from rhesis.backend.app.services.telemetry.target_preview import preview_target
-
-        target = read_target(body.target)
     except ImportError as e:  # a core install, which runs no metric
         raise HTTPException(status_code=501, detail="Targets need the metrics SDK") from e
+
+    organization_id, user_id = tenant_context
+    try:
+        metric, stored_target = metric_to_estimate(
+            db, current_user, organization_id, body.metric_id, body.metric
+        )
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    target = _preview_target(body.target if body.target is not None else stored_target)
+
+    project_id = assert_project_access(request, current_user, str(body.project_id), db=db)
+    with temporary_project_scope(db, organization_id, user_id, project_id):
+        return preview_target(db, project_id, target, body.traces, metric)
+
+
+def _preview_target(value: Any) -> Any:
+    """The SDK ``Target`` to preview; 422 naming what is wrong with it."""
+    if value is None:
+        raise HTTPException(status_code=422, detail="The metric has no target; send one")
+    try:
+        return read_target(value)
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
     except (TypeError, OverflowError, RecursionError) as e:  # read_target turns these too
         raise HTTPException(status_code=422, detail=f"Invalid target: {e}") from e
-
-    organization_id, user_id = tenant_context
-    project_id = assert_project_access(request, current_user, str(body.project_id), db=db)
-    with temporary_project_scope(db, organization_id, user_id, project_id):
-        return preview_target(db, project_id, target, body.traces)
 
 
 @router.get("/", response_model=list[schemas.MetricDetail])
