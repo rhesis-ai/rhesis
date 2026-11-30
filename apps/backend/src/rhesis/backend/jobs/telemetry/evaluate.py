@@ -342,7 +342,7 @@ def evaluate_conversation_trace_metrics(
     """Phase 2: Debounced conversation-level trace metrics evaluation.
 
     Reconstructs the full conversation from all root spans sharing
-    the trace_id and evaluates Multi-Turn scoped metrics.
+    the trace_id and evaluates the metrics judging the conversation.
     """
     db: Session = SessionLocal()
 
