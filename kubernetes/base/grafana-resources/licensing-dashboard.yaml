@@ -120,8 +120,9 @@ spec:
             },
             "colorMode": "value",
             "graphMode": "none",
-            "textMode": "auto",
-            "justifyMode": "auto"
+            "textMode": "value_and_name",
+            "justifyMode": "center",
+            "wideLayout": false
           },
           "targets": [
             {
