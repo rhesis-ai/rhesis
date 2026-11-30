@@ -3,6 +3,7 @@ import {
   STATUS_LABEL,
   type TestResultStatus,
 } from '@/constants/outcomes';
+import { RESULT_LEVEL, RESULT_VERDICT } from '@/constants/metric-results';
 import type { SpanNode } from '@/utils/api-client/interfaces/telemetry';
 
 type MetricEntry = {
@@ -13,8 +14,39 @@ type MetricEntry = {
 
 const SECTIONS = ['turn_metrics', 'conversation_metrics'] as const;
 
+/** The verdicts of the metrics stored on the span and of the units judged on it. */
+function spanVerdicts(span: SpanNode): (boolean | null)[] {
+  const verdicts: (boolean | null)[] = [];
+  for (const section of SECTIONS) {
+    const metrics = applicableMetrics(
+      span.trace_metrics?.[section]?.metrics as
+        | Record<string, MetricEntry>
+        | undefined
+    );
+    for (const metric of Object.values(metrics)) {
+      verdicts.push(
+        metric.override?.original_value ?? metric.is_successful ?? null
+      );
+    }
+  }
+  // A child span carries no trace_metrics; what judged it are the units on it, the same
+  // rows its badge is drawn from.
+  for (const row of span.metric_results ?? []) {
+    if (
+      row.level !== RESULT_LEVEL.UNIT ||
+      row.unit_span_id !== span.span_id ||
+      row.verdict === RESULT_VERDICT.NOT_APPLICABLE
+    ) {
+      continue;
+    }
+    verdicts.push(row.is_successful ?? null);
+  }
+  return verdicts;
+}
+
 /**
- * The automated verdict for a span, counted across both metric sections.
+ * The automated verdict for a span: its turn and conversation metrics plus the units
+ * judged on it.
  *
  * Deliberately the automated result and not the span's current outcome: it
  * sits beside the human verdict so the difference is visible, and
@@ -24,36 +56,24 @@ const SECTIONS = ['turn_metrics', 'conversation_metrics'] as const;
  *
  * Like the backend's `classify_metrics`, a failure wins, then an inconclusive
  * metric, then a pass. An inconclusive metric is neither passed nor failed, so
- * `count` is passed out of the metrics that reached a verdict.
+ * `count` is passed out of the metrics that reached a verdict, and is left out
+ * when none did.
  */
 export function automatedVerdictFor(span: SpanNode) {
-  const traceMetrics = span.trace_metrics;
-  if (!traceMetrics) return null;
+  const verdicts = spanVerdicts(span);
+  // Nothing judged the span, so there is no automated verdict to show or to conflict with.
+  if (verdicts.length === 0) return null;
 
-  let passed = 0;
-  let failed = 0;
-  let inconclusive = 0;
-  for (const section of SECTIONS) {
-    const metrics = applicableMetrics(
-      traceMetrics[section]?.metrics as Record<string, MetricEntry> | undefined
-    );
-    for (const metric of Object.values(metrics)) {
-      const verdict = metric.override?.original_value ?? metric.is_successful;
-      if (verdict == null) inconclusive++;
-      else if (verdict) passed++;
-      else failed++;
-    }
-  }
-
-  // No metric ran, so there is no automated verdict to show or to conflict with.
-  if (passed + failed + inconclusive === 0) return null;
+  const passed = verdicts.filter(v => v === true).length;
+  const failed = verdicts.filter(v => v === false).length;
+  const decided = passed + failed;
   const status: TestResultStatus =
-    failed > 0 ? 'Fail' : inconclusive > 0 ? 'Inconclusive' : 'Pass';
+    failed > 0 ? 'Fail' : decided < verdicts.length ? 'Inconclusive' : 'Pass';
   return {
     status,
     passed: status === 'Pass',
     label: STATUS_LABEL[status],
-    count: `${passed}/${passed + failed}`,
+    count: decided > 0 ? `${passed}/${decided}` : undefined,
     failed,
   };
 }

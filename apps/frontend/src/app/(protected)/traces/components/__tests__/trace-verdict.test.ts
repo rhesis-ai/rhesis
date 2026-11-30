@@ -65,6 +65,46 @@ describe('automatedVerdictFor', () => {
     expect(verdict?.status).toBe('Fail');
   });
 
+  it('judges a child span by the units judged on it', () => {
+    const unit = (
+      unit_span_id: string,
+      verdict: string,
+      ok: boolean | null
+    ) => ({
+      level: 'unit',
+      unit_span_id,
+      verdict,
+      is_successful: ok,
+      not_applicable: verdict === 'not_applicable',
+    });
+    const child = {
+      span_id: 'tool',
+      metric_results: [
+        unit('tool', 'fail', false),
+        unit('tool', 'not_applicable', null),
+        // A row about another span, or a metric's own row, isn't this span's.
+        unit('other', 'pass', true),
+        { ...unit('tool', 'pass', true), level: 'metric' },
+      ],
+    } as unknown as SpanNode;
+
+    expect(automatedVerdictFor(child)).toEqual({
+      status: 'Fail',
+      passed: false,
+      label: 'Failed',
+      count: '0/1',
+      failed: 1,
+    });
+  });
+
+  it('has no count when nothing reached a verdict', () => {
+    const verdict = automatedVerdictFor(
+      spanWith({ tone: { is_successful: null } })
+    );
+    expect(verdict?.status).toBe('Inconclusive');
+    expect(verdict?.count).toBeUndefined();
+  });
+
   it('has no verdict when no metric applied', () => {
     const verdict = automatedVerdictFor(
       spanWith({ refunds: { is_successful: null, not_applicable: true } })

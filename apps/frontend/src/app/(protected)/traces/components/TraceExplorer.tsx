@@ -761,6 +761,7 @@ export default function TraceExplorer({
               mentionableTurns={mentionableTurns}
               traceMetricsStatus={traceMetricsStatus}
               selectedTurnNumber={selectedTurnNumber}
+              onSpanSelect={handleSpanSelect}
             />
           </Box>
         </Box>

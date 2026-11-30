@@ -57,12 +57,14 @@ function CheckRow({
   actions,
   unitLabels,
   onOpenUnit,
+  canOpenUnit,
 }: {
   check: ResultCheck;
   turnCount?: number;
   actions?: React.ReactNode;
   unitLabels?: Record<string, string>;
   onOpenUnit?: (unit: UnitCheck) => void;
+  canOpenUnit?: (unit: UnitCheck) => boolean;
 }) {
   const scope = turnCount
     ? turnScopeLabel(check.relevantTurns, turnCount)
@@ -147,6 +149,7 @@ function CheckRow({
             check.result?.target ? unitLabels?.[check.result.target] : undefined
           }
           onOpenUnit={onOpenUnit}
+          canOpenUnit={canOpenUnit}
         />
       </Box>
     </Box>
@@ -192,6 +195,8 @@ interface CheckSectionProps {
   unitLabels?: Record<string, string>;
   /** Opens the trace on a judged unit's span. */
   onOpenUnit?: (unit: UnitCheck) => void;
+  /** Which units can be opened; by default those that carry their span and trace. */
+  canOpenUnit?: (unit: UnitCheck) => boolean;
 }
 
 /**
@@ -209,6 +214,7 @@ export default function CheckSection({
   footer,
   unitLabels,
   onOpenUnit,
+  canOpenUnit,
 }: CheckSectionProps) {
   const { passed, total } = countChecks(checks);
   // A group that fully passed folds to its header line; one with a failure starts open.
@@ -228,6 +234,7 @@ export default function CheckSection({
         actions={rowActions?.(check)}
         unitLabels={unitLabels}
         onOpenUnit={onOpenUnit}
+        canOpenUnit={canOpenUnit}
       />
     ));
 

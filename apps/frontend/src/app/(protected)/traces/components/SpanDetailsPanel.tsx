@@ -38,6 +38,8 @@ interface SpanDetailsPanelProps {
   mentionableTurns?: MentionOption[];
   traceMetricsStatus?: TraceMetricsStatus | null;
   selectedTurnNumber?: number | null;
+  /** Selects another span of the trace, e.g. one the Evaluation tab lists. */
+  onSpanSelect?: (span: SpanNode) => void;
 }
 
 type TabKey = 'details' | 'evaluation' | 'tasks';
@@ -127,6 +129,7 @@ export default function SpanDetailsPanel({
   mentionableTurns = [],
   traceMetricsStatus = null,
   selectedTurnNumber = null,
+  onSpanSelect,
 }: SpanDetailsPanelProps) {
   const { status } = useSession();
   const [activeTab, setActiveTab] = useState<TabKey>('details');
@@ -291,6 +294,7 @@ export default function SpanDetailsPanel({
               onTraceUpdated={onTraceUpdated ?? (() => {})}
               mentionableMetrics={mentionableMetrics}
               mentionableTurns={mentionableTurns}
+              onSpanSelect={onSpanSelect}
             />
           </TabPanel>
         )}
