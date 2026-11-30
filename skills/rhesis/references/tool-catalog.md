@@ -21,6 +21,19 @@ List configured endpoints (the AI systems under test).
 
 **Typical call:** `$select=name,id,url,description`
 
+Each endpoint carries `capabilities`, worked out from its settings: `tracing`, `trace_context`, `connection_type`, `mapped` (the response mapping fields that put something in the trace) and `multi_turn`.
+
+---
+
+### `get_endpoint_report`
+What an endpoint's newest traces hold: the tier (`none`, `invocation`, `reported`, `traced`), each span kind with its counts and the tool, agent and model names seen, and for every metric target whether it is `seen`, `not_seen` or `not_possible`, with a hint. `get_endpoint` already embeds the report for the last 7 days; use this tool for a longer window.
+
+**Key parameters:**
+- `endpoint_id` (required)
+- `days` — 1 to 30, default 7
+
+Read `report.targets` before choosing a target other than `turn`, `conversation` or `run`. Traces an application sends without going through Rhesis carry no endpoint and aren't counted.
+
 ---
 
 ### `create_endpoint`
