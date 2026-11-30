@@ -342,3 +342,29 @@ class TestReconcile:
 
         assert job.reconcile_metric_results.run() == 3
         assert seen["conn"] is connection.__enter__.return_value
+
+
+@pytest.mark.integration
+class TestBatches:
+    def test_pages_through_every_subject_and_skips_those_with_nothing_to_write(
+        self, test_db, migration_ops, test_org_id, authenticated_user_id, project_id
+    ):
+        from rhesis.backend.alembic.utils.metric_result_backfill import backfill_scope
+
+        conn = test_db.connection()
+        scope_to_project(test_db, project_id)
+        results = [
+            _insert_result(conn, test_org_id, authenticated_user_id, project_id, TEST_METRICS)
+            for _ in range(3)
+        ]
+        # Its only entry has no verdict, so it gives no rows and stays pending: paging by id
+        # must still move past it.
+        _insert_result(
+            conn, test_org_id, authenticated_user_id, project_id, {"metrics": {"L": {"score": 1}}}
+        )
+
+        written = backfill_scope(conn, test_org_id, project_id, batch_size=1)
+
+        assert written == 12
+        for result_id in results:
+            assert len(_rows(test_db, project_id, test_result_id=result_id)) == 4

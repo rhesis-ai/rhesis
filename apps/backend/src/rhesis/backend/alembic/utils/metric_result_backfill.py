@@ -20,7 +20,7 @@ written a batch at a time, each batch one statement.
 """
 
 from datetime import datetime
-from typing import Callable, Iterator, List, Optional
+from typing import Callable, Optional
 
 import sqlalchemy as sa
 
@@ -35,11 +35,13 @@ _IN_SCOPE = """{alias}.organization_id = CAST(:org_id AS uuid)
 class _Kind:
     """One kind of subject: how to find the pending ones, and how to read them as rows."""
 
-    def __init__(self, source: str, pending: str, subjects: str, conflict: str):
+    def __init__(self, source: str, pending: str, subjects: str, conflict: str, key: str):
         self.source = source
         self.pending = pending
         self.subjects = subjects
         self.conflict = conflict
+        self.key = key
+        """The pending subjects' id column, which their batches are paged by."""
 
 
 _TEST_CONFLICT = (
@@ -75,6 +77,7 @@ _TEST = _Kind(
     WHERE trs.id = ANY(CAST(:ids AS uuid[]))
 """,
     conflict=_TEST_CONFLICT,
+    key="trs.id",
 )
 
 _TURN = _Kind(
@@ -100,6 +103,7 @@ _TURN = _Kind(
     WHERE s.id = ANY(CAST(:ids AS uuid[]))
 """,
     conflict=_TRACE_CONFLICT,
+    key="s.id",
 )
 
 _CONVERSATION = _Kind(
@@ -129,6 +133,7 @@ _CONVERSATION = _Kind(
     WHERE s.id = ANY(CAST(:ids AS uuid[]))
 """,
     conflict=_TRACE_CONFLICT,
+    key="first.id",
 )
 
 KINDS = (_TEST, _TURN, _CONVERSATION)
@@ -235,16 +240,17 @@ def _pending_sql(kind: _Kind, since: Optional[datetime]) -> str:
     sql = kind.pending
     for column in ("trs.created_at", "s.start_time"):
         sql = sql.replace(f"{{since:{column}}}", condition(column))
-    return sql.replace("{{", "{").replace("}}", "}")
+    sql = sql.replace("{{", "{").replace("}}", "}")
+    # One page of pending ids after the last one seen, so memory stays one batch per scope.
+    return f"{sql} AND {kind.key} > CAST(:after AS uuid) ORDER BY {kind.key} LIMIT :limit"
 
 
 def _has_agent_path(conn) -> bool:
     return "agent_path" in {c["name"] for c in sa.inspect(conn).get_columns("trace")}
 
 
-def _batches(ids: List, size: int) -> Iterator[List]:
-    for start in range(0, len(ids), size):
-        yield ids[start : start + size]
+#: Sorts before every uuid, to start paging pending ids from.
+_FIRST_ID = "00000000-0000-0000-0000-000000000000"
 
 
 def backfill_scope(
@@ -255,8 +261,12 @@ def backfill_scope(
     batch_size: int = BATCH_SIZE,
     agent_path: Optional[bool] = None,
 ) -> int:
-    """Write rows for one tenant scope's subjects that have none, ``since`` a time if given.
-    The scope's GUCs must be bound. Returns the rows written."""
+    """Write rows for one tenant scope's subjects that have none, ``since`` a time if given,
+    a batch of subjects at a time. Returns the rows written.
+
+    ``metric_result`` forces RLS, so ``app.current_organization`` and ``app.current_project``
+    must name this scope on ``conn``'s transaction. ``backfill`` binds them through
+    ``iter_tenant_scopes`` before each scope, for the migration and the reconcile job alike."""
     if agent_path is None:
         agent_path = _has_agent_path(conn)
     scope = {"org_id": org_id, "project_id": project_id}
@@ -264,10 +274,18 @@ def backfill_scope(
         scope["since"] = since
     written = 0
     for kind in KINDS:
-        pending = [str(row[0]) for row in conn.execute(sa.text(_pending_sql(kind, since)), scope)]
+        pending = sa.text(_pending_sql(kind, since))
         rows = sa.text(_rows_sql(kind, agent_path))
-        for batch in _batches(pending, batch_size):
+        after = _FIRST_ID
+        while True:
+            page = {**scope, "after": after, "limit": batch_size}
+            batch = [str(row[0]) for row in conn.execute(pending, page)]
+            if not batch:
+                break
             written += conn.execute(rows, {"ids": batch}).rowcount
+            # Paging by id, not by "still pending": a subject whose entries give no rows
+            # stays pending, and would otherwise be read again forever.
+            after = batch[-1]
     return written
 
 
@@ -277,8 +295,9 @@ def backfill(
     batch_size: int = BATCH_SIZE,
     after_scope: Optional[Callable[[], None]] = None,
 ) -> int:
-    """``backfill_scope`` over every organization and project. ``after_scope`` runs after
-    each scope, for a caller that commits as it goes. Returns the rows written."""
+    """``backfill_scope`` over every organization and project. ``iter_tenant_scopes`` binds
+    each scope's GUCs (transaction-local) before yielding it, so a caller that commits in
+    ``after_scope`` gets them bound again for the next scope. Returns the rows written."""
     agent_path = _has_agent_path(conn)
     written = 0
     for org_id, project_id in iter_tenant_scopes(conn):
