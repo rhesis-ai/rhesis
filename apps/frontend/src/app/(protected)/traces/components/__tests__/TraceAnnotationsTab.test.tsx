@@ -50,10 +50,12 @@ const passedAnnotation = {
 };
 
 function renderTab(span: Partial<SpanNode>) {
+  // The span is the trace's one root.
+  const selected = { id: 's-1', ...span } as unknown as SpanNode;
   return render(
     <TraceAnnotationsTab
-      selectedSpan={{ id: 's-1', ...span } as unknown as SpanNode}
-      trace={{} as TraceDetailResponse}
+      selectedSpan={selected}
+      trace={{ root_spans: [selected] } as unknown as TraceDetailResponse}
       onTraceUpdated={jest.fn()}
     />
   );

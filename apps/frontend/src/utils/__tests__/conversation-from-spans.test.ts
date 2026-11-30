@@ -1,4 +1,5 @@
 import {
+  conversationRootOf,
   conversationToMessages,
   reconstructConversationFromSpans,
   conversationRootSpans,
@@ -111,6 +112,55 @@ describe('conversation to extraction messages', () => {
       'Try Air France.',
       'And to New York?',
     ]);
+  });
+});
+
+describe('conversationRootOf', () => {
+  const holding = (overrides: Partial<SpanNode>) =>
+    span({
+      trace_metrics: {
+        conversation_metrics: { metrics: { Goal: { is_successful: true } } },
+      } as unknown as SpanNode['trace_metrics'],
+      ...overrides,
+    });
+
+  it('picks the earliest root, whatever order the roots come in', () => {
+    const later = holding({
+      span_id: 'later',
+      start_time: '2026-09-29T10:00:01Z',
+    });
+    const first = holding({
+      span_id: 'first',
+      start_time: '2026-09-29T10:00:00Z',
+    });
+    expect(conversationRootOf([later, first])?.span_id).toBe('first');
+  });
+
+  it('reads the microseconds below the millisecond', () => {
+    const later = holding({
+      span_id: 'later',
+      start_time: '2026-09-29T10:00:00.000200Z',
+    });
+    const first = holding({
+      span_id: 'first',
+      start_time: '2026-09-29T10:00:00.000100Z',
+    });
+    expect(conversationRootOf([later, first])?.span_id).toBe('first');
+  });
+
+  it('breaks a tie on start time by row id, as the backend does', () => {
+    const b = holding({ span_id: 'b', id: 'bbbb' });
+    const a = holding({ span_id: 'a', id: 'aaaa' });
+    expect(conversationRootOf([b, a])?.span_id).toBe('a');
+  });
+
+  it('skips an earlier root without the results', () => {
+    const first = span({
+      span_id: 'first',
+      start_time: '2026-09-29T09:00:00Z',
+    });
+    const later = holding({ span_id: 'later' });
+    expect(conversationRootOf([later, first])?.span_id).toBe('later');
   });
 });
 

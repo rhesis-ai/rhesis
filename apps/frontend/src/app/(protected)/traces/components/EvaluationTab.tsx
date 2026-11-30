@@ -251,7 +251,7 @@ export default function EvaluationTab({
     [span.annotation_summary]
   );
 
-  const spanVerdict = automatedVerdictFor(span);
+  const spanVerdict = automatedVerdictFor(span, trace.root_spans);
   const status: TestResultStatus | null = testResult
     ? getEffectiveTestResultStatus(testResult)
     : (spanVerdict?.status ?? null);

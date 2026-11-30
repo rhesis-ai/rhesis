@@ -36,14 +36,36 @@ function verdictRank(result: MetricResult): number {
   ];
 }
 
+/** A span's start as [milliseconds, the microseconds below them], so no precision is lost. */
+function startKey(span: SpanNode): [number, number] {
+  const fraction = /\.(\d+)/.exec(span.start_time)?.[1] ?? '';
+  return [
+    Date.parse(span.start_time),
+    Number(fraction.padEnd(6, '0').slice(3, 6)),
+  ];
+}
+
+/** Earliest first, then by row id, as the backend picks a trace's first root. */
+function byStartThenId(a: SpanNode, b: SpanNode): number {
+  const [aMs, aMicros] = startKey(a);
+  const [bMs, bMicros] = startKey(b);
+  if (aMs !== bMs) return aMs - bMs;
+  if (aMicros !== bMicros) return aMicros - bMicros;
+  const [aId, bId] = [a.id ?? '', b.id ?? ''];
+  return aId < bId ? -1 : aId > bId ? 1 : 0;
+}
+
 /**
- * The root span holding the trace's conversation results: the first root that has them.
- * Copies an older release wrote onto later spans are ignored, so they show once.
+ * The root span holding the trace's conversation results: the first root, by start time
+ * then id, that has them. Copies an older release wrote onto later spans are ignored, so
+ * they show once.
  */
 export function conversationRootOf(
   rootSpans: SpanNode[]
 ): SpanNode | undefined {
-  return rootSpans.find(s => s.trace_metrics?.conversation_metrics?.metrics);
+  return [...rootSpans]
+    .sort(byStartThenId)
+    .find(s => s.trace_metrics?.conversation_metrics?.metrics);
 }
 
 /**

@@ -13,7 +13,8 @@ describe('automatedVerdictFor', () => {
       spanWith({
         relevance: { is_successful: true },
         refunds: { is_successful: null, not_applicable: true },
-      })
+      }),
+      []
     );
 
     expect(verdict).toEqual({
@@ -30,7 +31,8 @@ describe('automatedVerdictFor', () => {
       spanWith({
         relevance: { is_successful: true },
         tone: { is_successful: null },
-      })
+      }),
+      []
     );
 
     expect(verdict).toEqual({
@@ -47,7 +49,8 @@ describe('automatedVerdictFor', () => {
       spanWith({
         relevance: { is_successful: false },
         tone: { is_successful: null },
-      })
+      }),
+      []
     );
 
     expect(verdict?.status).toBe('Fail');
@@ -59,7 +62,8 @@ describe('automatedVerdictFor', () => {
     const verdict = automatedVerdictFor(
       spanWith({
         relevance: { is_successful: true, override: { original_value: false } },
-      })
+      }),
+      []
     );
 
     expect(verdict?.status).toBe('Fail');
@@ -88,7 +92,7 @@ describe('automatedVerdictFor', () => {
       ],
     } as unknown as SpanNode;
 
-    expect(automatedVerdictFor(child)).toEqual({
+    expect(automatedVerdictFor(child, [])).toEqual({
       status: 'Fail',
       passed: false,
       label: 'Failed',
@@ -99,7 +103,8 @@ describe('automatedVerdictFor', () => {
 
   it('has no count when nothing reached a verdict', () => {
     const verdict = automatedVerdictFor(
-      spanWith({ tone: { is_successful: null } })
+      spanWith({ tone: { is_successful: null } }),
+      []
     );
     expect(verdict?.status).toBe('Inconclusive');
     expect(verdict?.count).toBeUndefined();
@@ -107,9 +112,34 @@ describe('automatedVerdictFor', () => {
 
   it('has no verdict when no metric applied', () => {
     const verdict = automatedVerdictFor(
-      spanWith({ refunds: { is_successful: null, not_applicable: true } })
+      spanWith({ refunds: { is_successful: null, not_applicable: true } }),
+      []
     );
 
     expect(verdict).toBeNull();
+  });
+
+  describe('conversation results', () => {
+    const holding = (span_id: string, start_time: string) =>
+      ({
+        span_id,
+        start_time,
+        trace_metrics: {
+          conversation_metrics: {
+            metrics: { goal: { is_successful: false } },
+          },
+        },
+      }) as unknown as SpanNode;
+    const first = holding('first', '2026-11-01T10:00:00Z');
+    // A copy an older release left on a later turn.
+    const later = holding('later', '2026-11-01T10:01:00Z');
+
+    it('count on the first root', () => {
+      expect(automatedVerdictFor(first, [later, first])?.failed).toBe(1);
+    });
+
+    it('leave a copy on a later root uncounted', () => {
+      expect(automatedVerdictFor(later, [later, first])).toBeNull();
+    });
   });
 });
