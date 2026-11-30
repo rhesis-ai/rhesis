@@ -34,6 +34,9 @@ import { testSetKeys } from '@/constants/query-keys';
 import { isAuthenticated } from '@/hooks/useIsAuthenticated';
 import { useAccessibilityMode } from '@/hooks/useAccessibilityMode';
 import { DeleteModal } from '@/components/common/DeleteModal';
+import { sectionEditButtonSx } from '@/components/common/SectionCardActions';
+import { rem } from '@/styles/theme-constants';
+import { SectionCard } from '@/components/common/SectionCard';
 
 interface TestSetMetricsProps {
   testSetId: string;
@@ -145,10 +148,13 @@ export default function TestSetMetrics({ testSetId }: TestSetMetricsProps) {
   const excludeMetricIds = metrics.map(m => m.id as UUID);
 
   const addMetricButton = canEditTestSet ? (
+    // The section-card outlined button, like "Add Metric" on a project's traces.
     <Button
       size="small"
-      startIcon={<AddIcon />}
+      variant="outlined"
+      startIcon={<AddIcon sx={{ fontSize: rem(20) }} />}
       onClick={() => setMetricsDialogOpen(true)}
+      sx={sectionEditButtonSx}
     >
       Add Metric
     </Button>
@@ -165,72 +171,45 @@ export default function TestSetMetrics({ testSetId }: TestSetMetricsProps) {
     />
   ) : null;
 
+  // The section card itself, so Add Metric sits in its header, top right.
+  const frame = (body: React.ReactNode) => (
+    <SectionCard
+      title="Metrics"
+      subtitle="Evaluation metrics linked to this test set"
+      actions={loading ? undefined : addMetricButton}
+    >
+      {body}
+    </SectionCard>
+  );
+
   if (loading) {
-    return (
-      <Box sx={{ mb: 3 }}>
-        <Box
-          sx={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            mb: 1,
-          }}
-        >
-          <Typography variant="subtitle1" sx={{ fontWeight: 'medium' }}>
-            Test Set Metrics
-          </Typography>
-        </Box>
+    return frame(
+      <>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, py: 2 }}>
           <CircularProgress size={20} />
           <Typography variant="body2" color="text.secondary">
             Loading metrics...
           </Typography>
         </Box>
-      </Box>
+      </>
     );
   }
 
   if (error) {
-    return (
-      <Box sx={{ mb: 3 }}>
-        <Box
-          sx={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            mb: 1,
-          }}
-        >
-          <Typography variant="subtitle1" sx={{ fontWeight: 'medium' }}>
-            Test Set Metrics
-          </Typography>
-          {addMetricButton}
-        </Box>
+    return frame(
+      <>
         <Alert severity="error" sx={{ mt: 1 }}>
           {error}
         </Alert>
         {metricsDialog}
-      </Box>
+      </>
     );
   }
 
   // No metrics associated - show default message with add button
   if (metrics.length === 0) {
-    return (
-      <Box sx={{ mb: 3 }}>
-        <Box
-          sx={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            mb: 1,
-          }}
-        >
-          <Typography variant="subtitle1" sx={{ fontWeight: 'medium' }}>
-            Test Set Metrics
-          </Typography>
-          {addMetricButton}
-        </Box>
+    return frame(
+      <>
         <Box
           sx={{
             display: 'flex',
@@ -253,26 +232,13 @@ export default function TestSetMetrics({ testSetId }: TestSetMetricsProps) {
           </Typography>
         </Box>
         {metricsDialog}
-      </Box>
+      </>
     );
   }
 
   // Display associated metrics
-  return (
-    <Box sx={{ mb: 3 }}>
-      <Box
-        sx={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          mb: 1,
-        }}
-      >
-        <Typography variant="subtitle1" sx={{ fontWeight: 'medium' }}>
-          Test Set Metrics
-        </Typography>
-        {addMetricButton}
-      </Box>
+  return frame(
+    <>
       <Box
         sx={{
           display: 'flex',
@@ -428,6 +394,6 @@ export default function TestSetMetrics({ testSetId }: TestSetMetricsProps) {
         message={`Remove "${pendingRemove?.name || 'this metric'}" from this test set? The metric itself is kept.`}
         confirmButtonText="Remove"
       />
-    </Box>
+    </>
   );
 }
