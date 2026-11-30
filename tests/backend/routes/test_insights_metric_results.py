@@ -85,7 +85,9 @@ def results(test_db, test_organization, db_user, db_project, db_status, db_endpo
     store_metric_results(
         test_db,
         subject(
-            SubjectKey.for_trace(trace_id, "1" * 16), trace_id=trace_id, environment="production"
+            SubjectKey.for_trace(db_project.id, trace_id, "1" * 16),
+            trace_id=trace_id,
+            environment="production",
         ),
         {
             "Refunds": {

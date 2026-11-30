@@ -404,7 +404,7 @@ class TestMetricsSharingAName:
         alone = _metric(test_db, test_organization.id, db_user.id, f"Alone {uuid4().hex[:6]}")
         trace_id = uuid4().hex
         subject = Subject(
-            key=SubjectKey.for_trace(trace_id, None),
+            key=SubjectKey.for_trace(db_project.id, trace_id, None),
             organization_id=test_organization.id,
             project_id=db_project.id,
             occurred_at=NOW,

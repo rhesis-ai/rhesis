@@ -67,8 +67,8 @@ _TURN_SUBJECTS = f"""
       AND jsonb_typeof(s.trace_metrics #> '{{turn_metrics,metrics}}') = 'object'
       AND NOT EXISTS (
           SELECT 1 FROM metric_result r
-          WHERE r.source = 'trace' AND r.trace_id = s.trace_id
-            AND r.subject_span_id = s.span_id)
+          WHERE r.source = 'trace' AND r.project_id = s.project_id
+            AND r.trace_id = s.trace_id AND r.subject_span_id = s.span_id)
 """
 
 _CONVERSATION_SUBJECTS = f"""
@@ -83,8 +83,8 @@ _CONVERSATION_SUBJECTS = f"""
       AND jsonb_typeof(s.trace_metrics #> '{{conversation_metrics,metrics}}') = 'object'
       AND NOT EXISTS (
           SELECT 1 FROM metric_result r
-          WHERE r.source = 'trace' AND r.trace_id = s.trace_id
-            AND r.subject_span_id IS NULL)
+          WHERE r.source = 'trace' AND r.project_id = s.project_id
+            AND r.trace_id = s.trace_id AND r.subject_span_id IS NULL)
     ORDER BY s.trace_id, s.start_time, s.id
 """
 

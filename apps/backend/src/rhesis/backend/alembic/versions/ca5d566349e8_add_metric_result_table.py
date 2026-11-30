@@ -57,9 +57,19 @@ _INDEXES = [
     ("ix_metric_result_span_row", ["span_row_id"]),
 ]
 
+# A trace id is unique only within a project: the same trace stored in two projects (or
+# orgs) keeps both sets of rows.
 _UNIQUE = [
-    ("uq_metric_result_test", "test", "metric_name, test_result_id, unit_index"),
-    ("uq_metric_result_trace", "trace", "metric_name, trace_id, subject_span_id, unit_index"),
+    (
+        "uq_metric_result_test",
+        "test",
+        "organization_id, project_id, metric_name, test_result_id, unit_index",
+    ),
+    (
+        "uq_metric_result_trace",
+        "trace",
+        "organization_id, project_id, metric_name, trace_id, subject_span_id, unit_index",
+    ),
 ]
 
 

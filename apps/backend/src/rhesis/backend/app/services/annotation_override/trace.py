@@ -153,7 +153,7 @@ def _mirror(db_trace: models.Trace, section: str, metric_name: str, metric: Dict
         return
     # Turn results are keyed by the turn's root span, conversation results by the trace.
     subject_span_id = db_trace.span_id if section == "turn_metrics" else None
-    key = SubjectKey.for_trace(db_trace.trace_id, subject_span_id)
+    key = SubjectKey.for_trace(db_trace.project_id, db_trace.trace_id, subject_span_id)
     mirror_override(db, key, metric_name, metric)
 
 

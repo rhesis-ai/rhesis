@@ -98,6 +98,8 @@ class MetricResult(Base):
         Index("ix_metric_result_span_row", "span_row_id"),
         Index(
             "uq_metric_result_test",
+            "organization_id",
+            "project_id",
             "metric_name",
             "test_result_id",
             "unit_index",
@@ -107,6 +109,8 @@ class MetricResult(Base):
         ),
         Index(
             "uq_metric_result_trace",
+            "organization_id",
+            "project_id",
             "metric_name",
             "trace_id",
             "subject_span_id",

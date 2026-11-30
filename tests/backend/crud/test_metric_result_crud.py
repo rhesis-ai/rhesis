@@ -131,19 +131,19 @@ class TestReplaceResults:
         trace = MetricResultSource.TRACE.value
         replace_results(
             test_db,
-            SubjectKey.for_trace(trace_id, "1" * 16),
+            SubjectKey.for_trace(project, trace_id, "1" * 16),
             ["m"],
             [row(org, project, "m", source=trace, trace_id=trace_id, subject_span_id="1" * 16)],
         )
         replace_results(
             test_db,
-            SubjectKey.for_trace(trace_id, None),
+            SubjectKey.for_trace(project, trace_id, None),
             ["m"],
             [row(org, project, "m", source=trace, trace_id=trace_id)],
         )
         replace_results(
             test_db,
-            SubjectKey.for_trace(trace_id, None),
+            SubjectKey.for_trace(project, trace_id, None),
             ["m"],
             [row(org, project, "m", source=trace, trace_id=trace_id, score=0.5)],
         )
@@ -247,3 +247,34 @@ class TestDeletion:
         test_db.flush()
 
         assert stored(test_db, test_result_id=result_id) == []
+
+
+@pytest.mark.integration
+class TestOneTraceInTwoProjects:
+    def test_each_project_keeps_its_own_rows(self, test_db, result, db_user):
+        from tests.backend.fixtures.rls import scope_to_project
+
+        org, first = result.organization_id, result.project_id
+        other = models.Project(name=f"Other {uuid4().hex[:6]}", organization_id=org)
+        test_db.add(other)
+        test_db.flush()
+        trace_id = uuid4().hex
+        trace = MetricResultSource.TRACE.value
+
+        def write(project, score):
+            scope_to_project(test_db, project)
+            replace_results(
+                test_db,
+                SubjectKey.for_trace(project, trace_id, None),
+                ["m"],
+                [row(org, project, "m", source=trace, trace_id=trace_id, score=score)],
+            )
+            test_db.flush()
+
+        write(first, 1.0)
+        write(other.id, 0.0)
+        write(other.id, 0.5)
+
+        assert [r.score for r in results_for_trace(test_db, other.id, trace_id)] == [0.5]
+        scope_to_project(test_db, first)
+        assert [r.score for r in results_for_trace(test_db, first, trace_id)] == [1.0]

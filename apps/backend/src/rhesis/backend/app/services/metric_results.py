@@ -362,7 +362,7 @@ def store_trace_rows(
     off: the turn's root, or for conversation-phase results (``subject_span_id`` None) the
     first root of the trace."""
     subject = Subject(
-        key=SubjectKey.for_trace(anchor.trace_id, subject_span_id),
+        key=SubjectKey.for_trace(anchor.project_id, anchor.trace_id, subject_span_id),
         organization_id=anchor.organization_id,
         project_id=anchor.project_id,
         occurred_at=anchor.start_time,

@@ -21,20 +21,24 @@ from rhesis.backend.app.utils.crud_utils import bulk_delete, bulk_update
 class SubjectKey:
     """What one evaluation judged: a test result, or a production turn or conversation.
 
-    A production key is ``(trace_id, subject_span_id)``, the turn's root span id, or None for
-    the conversation-phase results of the whole trace."""
+    A production key is ``(project_id, trace_id, subject_span_id)``: the turn's root span id,
+    or None for the conversation-phase results of the whole trace. The project is part of it
+    because a trace id is unique only within one."""
 
     test_result_id: Optional[uuid.UUID] = None
     trace_id: Optional[str] = None
     subject_span_id: Optional[str] = None
+    project_id: Optional[uuid.UUID] = None
 
     @classmethod
     def for_test_result(cls, test_result_id: uuid.UUID) -> "SubjectKey":
         return cls(test_result_id=test_result_id)
 
     @classmethod
-    def for_trace(cls, trace_id: str, subject_span_id: Optional[str]) -> "SubjectKey":
-        return cls(trace_id=trace_id, subject_span_id=subject_span_id)
+    def for_trace(
+        cls, project_id: Any, trace_id: str, subject_span_id: Optional[str]
+    ) -> "SubjectKey":
+        return cls(trace_id=trace_id, subject_span_id=subject_span_id, project_id=project_id)
 
     @property
     def source(self) -> MetricResultSource:
@@ -54,6 +58,7 @@ class SubjectKey:
         )
         return [
             table.source == MetricResultSource.TRACE.value,
+            table.project_id == self.project_id,
             table.trace_id == self.trace_id,
             subject,
         ]
