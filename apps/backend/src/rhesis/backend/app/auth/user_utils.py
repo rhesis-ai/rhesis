@@ -593,11 +593,8 @@ async def authenticate_websocket(websocket: WebSocket) -> tuple["User", Principa
 
     Returns:
         Tuple of (User, Principal). The principal carries the token's scopes
-        and project, so permission checks on the connection honour them.
-        ``principal.token_project_id`` is also an alternate authorization path:
-        a token scoped to a project can connect the connector even if its owner
-        lacks a ProjectMembership row (e.g. tokens created before the
-        membership migration ran).
+        and project, so permission checks on the connection honour them. The
+        SDK connector registers for ``principal.token_project_id``.
 
     Raises:
         HTTPException: If authentication fails or user lacks organization

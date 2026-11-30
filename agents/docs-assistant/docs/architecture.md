@@ -248,7 +248,7 @@ function.docs_assistant_turn            (conversation_turn root, rhesis.conversa
 
 `session.traced_turn` opens the root with `conversation_turn`, which stands down behind
 `@endpoint` (the endpoint owns the root there). The bridge is installed only when
-`RHESIS_API_KEY` and `RHESIS_PROJECT_ID` are set. `test_span_tree` checks this shape with an
+`RHESIS_API_KEY` is set. `test_span_tree` checks this shape with an
 in-memory exporter, and `test_tracing_isolation` keeps the Rhesis imports in `app.py`,
 `tracing.py` and (the light telemetry package only) `session.py`.
 

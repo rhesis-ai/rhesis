@@ -265,9 +265,8 @@ The backend receives traces on `POST /telemetry/traces`.
 Set your environment variables:
 
 ```bash
-# Required: Rhesis backend credentials
+# Required: Rhesis API key. Traces go to the project the key belongs to.
 export RHESIS_API_KEY="your-api-key"
-export RHESIS_PROJECT_ID="your-project-id"
 
 # LangChain / LlamaIndex (gemini): Google API key
 export GOOGLE_API_KEY="your-gemini-api-key"
@@ -277,7 +276,8 @@ export OPENAI_API_KEY="your-openai-api-key"
 ```
 
 **Important**:
-- All examples require `RHESIS_API_KEY` and `RHESIS_PROJECT_ID` to send traces
+- All examples require `RHESIS_API_KEY` to send traces. `RHESIS_PROJECT_ID` is optional. If set,
+  it must match the key's project
 - Make sure your **backend is running** (default: `http://localhost:8080`)
 - The LangChain example also requires `GOOGLE_API_KEY` for Gemini access
 - Without backend, traces are created locally but not sent anywhere
@@ -289,7 +289,6 @@ from rhesis.sdk import RhesisClient
 
 client = RhesisClient(
     api_key="your-api-key",
-    project_id="your-project-id",
     environment="development",
 )
 ```

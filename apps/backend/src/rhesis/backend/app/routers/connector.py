@@ -32,7 +32,11 @@ from rhesis.backend.app.schemas.connector import (
     TriggerTestRequest,
     TriggerTestResponse,
 )
-from rhesis.backend.app.services.connector.manager import connection_manager
+from rhesis.backend.app.services.connector.manager import (
+    NO_PROJECT_REASON,
+    RegistrationRejected,
+    connection_manager,
+)
 from rhesis.backend.app.services.connector.schemas import (
     WebSocketConnectionContext,
 )
@@ -122,11 +126,9 @@ async def websocket_endpoint(
 ):
     """WebSocket endpoint for SDK connections.
 
-    The connection is authenticated via Bearer token only. Project and
-    environment binding happens later when the SDK sends a ``register``
-    message. This allows the same connection to serve both project-scoped
-    operations (endpoint execution, traces) and project-less operations
-    (standalone metric evaluation).
+    The connection belongs to the project of the API key it authenticates
+    with. A key without a project is closed with 1008 right away; the
+    ``register`` message then binds that project and an environment.
     """
     user, principal = auth
     token_project_id = principal.token_project_id
@@ -141,6 +143,11 @@ async def websocket_endpoint(
     )
 
     await websocket.accept()
+
+    # Accept first: a close before accept reaches the SDK as a bare 403, without the reason.
+    if context.token_project_id is None:
+        await websocket.close(code=1008, reason=NO_PROJECT_REASON)
+        return
 
     def _drop_connection() -> None:
         connection_manager.disconnect_by_connection_id(context.connection_id)
@@ -171,6 +178,7 @@ async def websocket_endpoint(
                 "connection_id": context.connection_id,
                 "organization_id": context.organization_id,
                 "user_id": context.user_id,
+                "project_id": context.token_project_id,
             }
         )
 
@@ -269,30 +277,24 @@ async def _message_loop(
             )
             continue
 
-        # Resolve the project_id for this message so that a session opened
-        # downstream is scoped to the actual project.  Without this, auto_filter
-        # appends "WHERE project_id IS NULL" to every query on the session,
-        # which conflicts with the explicit "WHERE project_id = ?" filters in
-        # sync_sdk_endpoints/test_result handlers and returns zero rows.
-        #
-        # - register:    project_id is in the message payload itself.
-        # - all others:  the connection is already bound to a project after
-        #   the register handshake; resolve it from the routing table.
-        message_type = message.get("type")
-        if message_type == "register":
-            scope_project_id = message.get("project_id") or ""
-        else:
-            scope_project_id, _ = connection_manager._resolve_project_for_connection(
-                context.connection_id
-            )
+        # Scope the session opened downstream to the connection's project. Without
+        # it, auto_filter appends "WHERE project_id IS NULL" to every query, which
+        # conflicts with the explicit project filters in the sync and result
+        # handlers and returns zero rows.
+        scope_project_id = context.token_project_id or ""
 
-        response = await connection_manager.handle_message(
-            connection_id=context.connection_id,
-            message=message,
-            db_factory=partial(_open_db, scope_project_id),
-            organization_id=context.organization_id,
-            user_id=context.user_id,
-        )
+        try:
+            response = await connection_manager.handle_message(
+                connection_id=context.connection_id,
+                message=message,
+                db_factory=partial(_open_db, scope_project_id),
+                organization_id=context.organization_id,
+                user_id=context.user_id,
+            )
+        except RegistrationRejected as rejected:
+            logger.warning(f"Registration rejected for {context.connection_id}: {rejected}")
+            await websocket.close(code=1008, reason=str(rejected))
+            return
 
         if response:
             await websocket.send_json(response)

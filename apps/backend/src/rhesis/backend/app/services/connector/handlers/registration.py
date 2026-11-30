@@ -56,35 +56,18 @@ class RegistrationHandler:
             # Sync metadata if database session provided
             if db and organization_id and user_id:
                 functions_data = message.get("functions", [])
-                has_project_binding = bool(project_id and environment)
-                stats: Dict[str, Any] = {
-                    "created": 0,
-                    "updated": 0,
-                    "marked_inactive": 0,
-                    "errors": [],
-                }
+                logger.info(f"Calling sync_function_endpoints with {len(functions_data)} functions")
+                logger.info(f"Functions data: {functions_data}")
 
-                # Endpoint sync requires project/environment binding.
-                if has_project_binding:
-                    logger.info(
-                        f"Calling sync_function_endpoints with {len(functions_data)} functions"
-                    )
-                    logger.info(f"Functions data: {functions_data}")
-
-                    stats = await self._sync_function_endpoints(
-                        db=db,
-                        project_id=project_id,
-                        environment=environment,
-                        functions_data=functions_data,
-                        organization_id=organization_id,
-                        user_id=user_id,
-                    )
-                    logger.info(f"sync_function_endpoints returned: {stats}")
-                else:
-                    logger.info(
-                        "Skipping function endpoint sync for metrics-only registration "
-                        "(no project/environment)"
-                    )
+                stats: Dict[str, Any] = await self._sync_function_endpoints(
+                    db=db,
+                    project_id=project_id,
+                    environment=environment,
+                    functions_data=functions_data,
+                    organization_id=organization_id,
+                    user_id=user_id,
+                )
+                logger.info(f"sync_function_endpoints returned: {stats}")
 
                 # Sync SDK metrics
                 if metrics_data:

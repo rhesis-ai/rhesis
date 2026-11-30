@@ -61,7 +61,7 @@ GUARDRAIL_CUSTOM = {"grounding", "critic"}
 
 
 def rhesis_configured() -> bool:
-    return bool(os.getenv("RHESIS_API_KEY") and os.getenv("RHESIS_PROJECT_ID"))
+    return bool(os.getenv("RHESIS_API_KEY"))
 
 
 def install(processor: TracingProcessor | None = None) -> bool:

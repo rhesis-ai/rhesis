@@ -672,3 +672,64 @@ async def test_handle_test_request_no_params_no_warning(manager, sample_function
     call_args = manager._connection.send.call_args[0][0]
     assert call_args["status"] == "success"
     assert call_args["output"] == 15
+
+
+def _keyed_manager(project_id=None):
+    return ConnectorManager(
+        api_key="test-api-key",
+        project_id=project_id,
+        environment="staging",
+        base_url="http://localhost:8080",
+    )
+
+
+async def _registration(manager):
+    manager._connection = AsyncMock()
+    manager._metric_registry.register("score", lambda output: 1.0, {})
+    await manager._send_registration()
+    return manager._connection.send.call_args[0][0]
+
+
+@pytest.mark.asyncio
+async def test_metric_only_connector_takes_the_project_from_connected():
+    """With only an API key, the project named on connect is the one registered."""
+    manager = _keyed_manager()
+
+    await manager._handle_message(
+        {"type": "connected", "connection_id": "c", "project_id": "key-project"}
+    )
+    sent = await _registration(manager)
+
+    assert manager.project_id == "key-project"
+    assert sent["project_id"] == "key-project"
+    assert sent["environment"] == "staging"
+    assert [m["name"] for m in sent["metrics"]] == ["score"]
+
+
+@pytest.mark.asyncio
+async def test_registration_before_connected_still_names_the_environment():
+    sent = await _registration(_keyed_manager())
+
+    assert sent["project_id"] is None
+    assert sent["environment"] == "staging"
+
+
+@pytest.mark.asyncio
+async def test_given_project_is_sent_even_when_the_key_names_another():
+    """The backend refuses a mismatch, so the SDK must not paper over it."""
+    manager = _keyed_manager("configured-project")
+
+    await manager._handle_message({"type": "connected", "project_id": "key-project"})
+    sent = await _registration(manager)
+
+    assert sent["project_id"] == "configured-project"
+
+
+def test_no_project_headers_on_the_socket():
+    manager = _keyed_manager("configured-project")
+    with patch("rhesis.sdk.connector.manager.WebSocketConnection") as ws_cls:
+        manager.initialize()
+
+    headers = ws_cls.call_args.kwargs["headers"]
+    assert "X-Rhesis-Project" not in headers
+    assert "X-Rhesis-Environment" not in headers

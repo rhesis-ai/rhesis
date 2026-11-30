@@ -89,7 +89,6 @@ class TestErrorClassification:
         assert not is_retryable
         assert "Authorization failed" in message
         assert "RHESIS_API_KEY" in message
-        assert "RHESIS_PROJECT_ID" in message
         assert "organization" in message
 
     def test_classify_http_400_error(self):

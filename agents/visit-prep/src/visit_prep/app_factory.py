@@ -73,19 +73,18 @@ def create_app(tracing_cls: TracingFactory) -> FastAPI:
     # traces to — ``RhesisClient.__init__`` calls ``_register_default_client`` as a side effect,
     # so ``@endpoint`` finds it without being handed it. The lifespan needs the client itself to
     # start the connector, so keep the reference rather than reaching back for the decorator
-    # module's global. Gate on both credentials: ``RhesisClient`` eagerly installs OTEL providers
-    # and would export against an unknown project scope without ``RHESIS_PROJECT_ID``.
-    # ``DisabledClient`` keeps telemetry off when either is missing.
+    # module's global. Gate on the API key; the client's project comes from it.
+    # ``DisabledClient`` keeps telemetry off when it is missing.
     #
     # This must precede ``tracing_cls(...)``: the native integration reuses the provider the
     # client installs, which is what makes Haystack spans nest under the ``@endpoint`` span and
     # flush with it.
-    tracing_configured = bool(os.getenv("RHESIS_API_KEY") and os.getenv("RHESIS_PROJECT_ID"))
+    tracing_configured = bool(os.getenv("RHESIS_API_KEY"))
     if tracing_configured:
         client = RhesisClient.from_environment()
     else:
         logger.info(
-            "RHESIS_API_KEY/RHESIS_PROJECT_ID not set; using DisabledClient. "
+            "RHESIS_API_KEY not set; using DisabledClient. "
             "Traces will NOT be shipped to the backend."
         )
         client = DisabledClient()

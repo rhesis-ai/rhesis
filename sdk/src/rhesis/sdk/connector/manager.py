@@ -51,7 +51,9 @@ class ConnectorManager:
 
         Args:
             api_key: API key for authentication
-            project_id: Project identifier (optional for metrics-only)
+            project_id: Project identifier, if known. The backend binds the
+                connector to the API key's project and refuses a different one;
+                when unset, it is taken from the backend's ``connected`` message.
             environment: Environment name (default: "development")
             base_url: Base URL for WebSocket connection
             identity_override: Optional ``EndpointContext`` to use in place of
@@ -129,15 +131,9 @@ class ConnectorManager:
 
         ws_url = self._get_websocket_url()
 
-        headers = backend_headers(self.api_key)
-        # Send project/env headers for backward compat with old backends
-        if self.project_id:
-            headers["X-Rhesis-Project"] = self.project_id
-            headers["X-Rhesis-Environment"] = self.environment
-
         self._connection = WebSocketConnection(
             url=ws_url,
-            headers=headers,
+            headers=backend_headers(self.api_key),
             on_message=self._handle_message,
             on_connect=self._handle_connect,
         )
@@ -293,7 +289,7 @@ class ConnectorManager:
 
         message = RegisterMessage(
             project_id=self.project_id or None,
-            environment=self.environment if self.project_id else None,
+            environment=self.environment,
             functions=functions,
             metrics=metrics,
         )
@@ -327,6 +323,9 @@ class ConnectorManager:
                 self._connection_id = cid
             self._organization_id = message.get("organization_id")
             self._user_id = message.get("user_id")
+            # Registration then names this project, which the backend checks it against.
+            if not self.project_id and message.get("project_id"):
+                self.project_id = message["project_id"]
             logger.debug(
                 f"Connected (connection_id={self._connection_id}, "
                 f"org={self._organization_id}, user={self._user_id})"

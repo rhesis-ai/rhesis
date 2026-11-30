@@ -42,8 +42,7 @@ By decorating your Python functions with `@endpoint`, you create a secure, bi-di
 {`from rhesis.sdk import RhesisClient, endpoint
 
 client = RhesisClient(
-    api_key="rh-XXXXXXXXXXXXXXXXXXXX",
-    project_id="your-project-id",
+    api_key="rh-XXXXXXXXXXXXXXXXXXXX",  # the endpoint registers in this key's project
 )
 
 # This function is now exposed to Rhesis for testing

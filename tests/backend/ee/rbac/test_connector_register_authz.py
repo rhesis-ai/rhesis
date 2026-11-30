@@ -10,7 +10,10 @@ import pytest
 
 from rhesis.backend.app.auth.capabilities import get_all_capabilities
 from rhesis.backend.app.auth.principal import Principal
-from rhesis.backend.app.services.connector.manager import ConnectionManager
+from rhesis.backend.app.services.connector.manager import (
+    ConnectionManager,
+    RegistrationRejected,
+)
 from rhesis.backend.app.services.connector.schemas import WebSocketConnectionContext
 from rhesis.backend.ee.rbac.models import permissions_for_built_in_role
 from tests.backend.ee.rbac._rbac_helpers import (
@@ -43,20 +46,31 @@ def _register(db, org_id, project_id, user_id, principal) -> bool:
     context = WebSocketConnectionContext(
         user_id=str(user_id),
         organization_id=str(org_id),
+        token_project_id=str(project_id),
         principal=principal,
     )
     manager._contexts[context.connection_id] = context
     scope_to_org(db, org_id)
     with _ee_provider_active():
-        return asyncio.run(
-            manager._authorize_and_register(
-                context.connection_id, str(project_id), "development", db=db
+        try:
+            asyncio.run(
+                manager._authorize_and_register(
+                    context.connection_id, str(project_id), "development", db=db
+                )
             )
-        )
+        except RegistrationRejected:
+            return False
+    return True
 
 
-def _session(user_id, org_id) -> Principal:
-    return Principal(user_id=user_id, organization_id=org_id, kind="session")
+def _token(user_id, org_id, project_id, scopes=None) -> Principal:
+    return Principal(
+        user_id=user_id,
+        organization_id=org_id,
+        kind="token",
+        scopes=scopes,
+        token_project_id=project_id,
+    )
 
 
 @pytest.mark.parametrize(
@@ -76,7 +90,8 @@ def test_register_needs_connector_create(test_db, org, org_role, project_role, r
     else:
         _add_project_member(test_db, org_id, project_id, user_id)
 
-    assert _register(test_db, org_id, project_id, user_id, _session(user_id, org_id)) is registers
+    token = _token(user_id, org_id, project_id)
+    assert _register(test_db, org_id, project_id, user_id, token) is registers
 
 
 def test_viewer_scoped_token_cannot_register(test_db, org):
@@ -84,7 +99,7 @@ def test_viewer_scoped_token_cannot_register(test_db, org):
     _assign_org_role(test_db, org_id, user_id, "Member")
     _add_project_member(test_db, org_id, project_id, user_id)
     viewer_scopes = frozenset(permissions_for_built_in_role("Viewer", get_all_capabilities()))
-    token = Principal(user_id=user_id, organization_id=org_id, kind="token", scopes=viewer_scopes)
+    token = _token(user_id, org_id, project_id, viewer_scopes)
 
     assert _register(test_db, org_id, project_id, user_id, token) is False
 
@@ -99,8 +114,9 @@ def test_connection_without_principal_is_refused(test_db, org):
 def test_unknown_project_is_refused(test_db, org):
     org_id, _, user_id = org
     _assign_org_role(test_db, org_id, user_id, "Owner")
+    missing = uuid.uuid4()
 
-    assert _register(test_db, org_id, uuid.uuid4(), user_id, _session(user_id, org_id)) is False
+    assert _register(test_db, org_id, missing, user_id, _token(user_id, org_id, missing)) is False
 
 
 @pytest.mark.parametrize("path", ["/connector/trigger", "/connector/trace"])
@@ -112,28 +128,11 @@ def test_http_writes_need_connector_create(path):
     assert enforced_capability_for_route(route) == "connector:create"
 
 
-@pytest.mark.parametrize(("org_role", "registers"), [("Member", True), ("Viewer", False)])
+@pytest.mark.parametrize(("org_role", "registers"), [("Member", False), ("Admin", True)])
 def test_project_token_without_membership(test_db, org, org_role, registers):
-    """The legacy path: a token scoped to the project, its owner not enrolled."""
+    """A key for a project its owner is not in registers only with org-wide access."""
     org_id, project_id, user_id = org
     _assign_org_role(test_db, org_id, user_id, org_role)
-    token = Principal(
-        user_id=user_id, organization_id=org_id, kind="token", token_project_id=project_id
-    )
-    manager = ConnectionManager()
-    context = WebSocketConnectionContext(
-        user_id=str(user_id),
-        organization_id=str(org_id),
-        token_project_id=str(project_id),
-        principal=token,
-    )
-    manager._contexts[context.connection_id] = context
-    scope_to_org(test_db, org_id)
-    with _ee_provider_active():
-        registered = asyncio.run(
-            manager._authorize_and_register(
-                context.connection_id, str(project_id), "development", db=test_db
-            )
-        )
 
-    assert registered is registers
+    token = _token(user_id, org_id, project_id)
+    assert _register(test_db, org_id, project_id, user_id, token) is registers

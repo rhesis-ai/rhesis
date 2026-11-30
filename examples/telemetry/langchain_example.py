@@ -8,7 +8,6 @@ Prerequisites:
     1. Start the backend: docker compose up -d
     2. Set environment variables:
        export RHESIS_API_KEY=your-api-key
-       export RHESIS_PROJECT_ID=your-project-id
        export GOOGLE_API_KEY=your-gemini-api-key
 
 Run with:

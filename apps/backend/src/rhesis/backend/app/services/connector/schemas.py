@@ -21,12 +21,8 @@ class WebSocketConnectionContext:
     and user_id cannot be overridden by subsequent messages — they are derived
     solely from the authentication token.
 
-    token_project_id: optional project UUID stored on the API token itself.
-    When present it serves as an alternate authorization path in
-    _authorize_and_register: a token explicitly scoped to a project may connect
-    the connector for that project even if the token owner lacks a
-    ProjectMembership row (e.g. tokens created before the membership migration
-    ran the backfill).
+    token_project_id: the project stored on the API token. It is the project
+    the connector registers for; a token without one cannot register.
     """
 
     connection_id: str = field(default_factory=lambda: uuid.uuid4().hex)
@@ -56,7 +52,11 @@ class MetricMetadata(BaseModel):
 
 
 class RegisterMessage(BaseModel):
-    """Message received from SDK to register functions and metrics."""
+    """Message received from SDK to register functions and metrics.
+
+    ``project_id`` is optional: the connection binds to its API key's project,
+    and a value here must match it.
+    """
 
     type: str = "register"
     project_id: Optional[str] = None

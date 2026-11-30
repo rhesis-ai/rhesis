@@ -15,7 +15,6 @@ Prerequisites:
 
     3. Set environment variables:
        export RHESIS_API_KEY=your-api-key
-       export RHESIS_PROJECT_ID=your-project-id
        export GOOGLE_API_KEY=your-google-api-key
 
 Run with:

@@ -4,9 +4,8 @@ A thin wrapper over ``examples/run_scenarios.py``: same conversations, same
 post-conditions, but every agent activation, model call and tool call is shipped
 to the Rhesis backend as a trace.
 
-Needs a Gemini API key plus ``RHESIS_API_KEY`` and ``RHESIS_PROJECT_ID``. Without
-the Rhesis credentials the scenarios still run, untraced. Run from the project
-root:
+Needs a Gemini API key plus ``RHESIS_API_KEY``. Without the Rhesis key the
+scenarios still run, untraced. Run from the project root:
 
     uv run python examples/run_scenarios_traced.py
 """
@@ -34,20 +33,17 @@ logger = logging.getLogger("reg_advisor.examples.run_scenarios_traced")
 def _enable_tracing() -> bool:
     """Install the Rhesis client and turn on the Google ADK integration.
 
-    Gated on the credentials themselves: ``RhesisClient.__init__`` eagerly
-    installs OTEL providers and tries to ship spans, so constructing it without
-    an API key / project id would export against ``project_id="unknown"`` with
-    ``Authorization: Bearer None``.
+    Gated on ``RHESIS_API_KEY``. The project comes from the key.
     """
     from rhesis.sdk import RhesisClient
     from rhesis.sdk.clients import DisabledClient
     from rhesis.sdk.telemetry import auto_instrument
 
-    if os.getenv("RHESIS_API_KEY") and os.getenv("RHESIS_PROJECT_ID"):
+    if os.getenv("RHESIS_API_KEY"):
         RhesisClient.from_environment()
     else:
         logger.warning(
-            "RHESIS_API_KEY/RHESIS_PROJECT_ID not set; using DisabledClient. "
+            "RHESIS_API_KEY not set; using DisabledClient. "
             "Scenarios will run but traces will NOT be shipped."
         )
         DisabledClient()

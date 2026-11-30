@@ -36,10 +36,8 @@ class FunctionMetadata(BaseModel):
 class RegisterMessage(BaseModel):
     """Message sent from SDK to backend to register functions and metrics.
 
-    ``project_id`` and ``environment`` are optional so that an SDK can
-    connect for metrics-only evaluation without a project binding.
-    Old backends that require these fields will still receive them when
-    the SDK is configured with a project.
+    The backend binds the connection to the API key's project. ``project_id``
+    is optional and, when sent, must match it.
     """
 
     type: str = "register"

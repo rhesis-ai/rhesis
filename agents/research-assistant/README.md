@@ -164,8 +164,8 @@ curl http://localhost:8888/conversations/{conversation_id}
 | Variable | Description | Default |
 |----------|-------------|---------|
 | `GOOGLE_API_KEY` | Google API key for Gemini | Required |
-| `RHESIS_API_KEY` | Rhesis API key for tracing | Optional |
-| `RHESIS_PROJECT_ID` | Rhesis project ID | Optional |
+| `RHESIS_API_KEY` | Rhesis API key for tracing. Traces go to the key's project | Optional |
+| `RHESIS_PROJECT_ID` | Not needed. If set, it must match the key's project | Optional |
 
 ## Development
 

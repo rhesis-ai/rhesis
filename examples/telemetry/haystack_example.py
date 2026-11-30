@@ -17,7 +17,7 @@ prompts or completions. This file sets it at the top for that reason.
 
 Prerequisites:
     1. Start the backend: ./rh dev up   (run ./rh dev status for this checkout's ports)
-    2. Copy env.example to .env and set RHESIS_API_KEY, RHESIS_PROJECT_ID and OPENAI_API_KEY
+    2. Copy env.example to .env and set RHESIS_API_KEY and OPENAI_API_KEY
 
 Run with:
     cd examples/telemetry

@@ -10,7 +10,7 @@ No LLM SDK is needed; the answer is simulated.
 
 Prerequisites:
     1. Start the backend: docker compose up -d  (or ./rh dev up + ./rh dev backend)
-    2. Copy env.example to .env and set RHESIS_API_KEY and RHESIS_PROJECT_ID
+    2. Copy env.example to .env and set RHESIS_API_KEY
 
 Run with:
     cd examples/telemetry

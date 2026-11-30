@@ -16,7 +16,13 @@ from unittest.mock import AsyncMock, Mock, patch
 import pytest
 from sqlalchemy.orm import Session
 
-from rhesis.backend.app.services.connector.manager import ConnectionManager
+from rhesis.backend.app.services.connector.manager import (
+    NO_PROJECT_REASON,
+    PROJECT_DENIED_REASON,
+    PROJECT_MISMATCH_REASON,
+    ConnectionManager,
+    RegistrationRejected,
+)
 from rhesis.backend.app.services.connector.pending import PendingCall
 from rhesis.backend.app.services.connector.schemas import (
     ConnectionStatus,
@@ -258,6 +264,7 @@ class TestConnectionManager:
             connection_id=conn_id,
             user_id=project_context["user_id"],
             organization_id=project_context["organization_id"],
+            token_project_id=project_context["project_id"],
         )
         manager._contexts[conn_id] = context
         manager._connection_projects[conn_id] = set()
@@ -267,12 +274,7 @@ class TestConnectionManager:
 
         with (
             patch("rhesis.backend.app.services.connector.manager.message_handler") as mock_handler,
-            patch.object(
-                manager,
-                "_authorize_and_register",
-                new_callable=AsyncMock,
-                return_value=True,
-            ),
+            patch.object(manager, "_authorize_and_register", new_callable=AsyncMock),
         ):
             mock_handler.handle_register_message = AsyncMock(
                 return_value={"type": "registered", "status": "success"}
@@ -288,12 +290,90 @@ class TestConnectionManager:
 
             assert response["type"] == "registered"
             assert response["status"] == "success"
+            assert response["project_id"] == project_context["project_id"]
 
             key = manager.get_connection_key(
                 project_context["project_id"],
                 project_context["environment"],
             )
             assert key in manager._registries
+
+    def _register_context(self, manager, token_project_id):
+        context = WebSocketConnectionContext(
+            connection_id="conn-scope",
+            user_id=str(uuid.uuid4()),
+            organization_id=str(uuid.uuid4()),
+            token_project_id=token_project_id,
+        )
+        manager._contexts[context.connection_id] = context
+        manager._connection_projects[context.connection_id] = set()
+        return context
+
+    async def _register(self, manager, context, message):
+        with (
+            patch("rhesis.backend.app.services.connector.manager.message_handler") as handler,
+            patch.object(manager, "_authorize_and_register", new_callable=AsyncMock) as authz,
+        ):
+            handler.handle_register_message = AsyncMock(
+                return_value={"type": "registered", "status": "success"}
+            )
+            response = await manager.handle_message(
+                connection_id=context.connection_id,
+                message=message,
+                db=Mock(),
+                organization_id=context.organization_id,
+                user_id=context.user_id,
+            )
+        return response, authz, handler
+
+    @pytest.mark.asyncio
+    async def test_register_binds_the_tokens_project(
+        self, manager: ConnectionManager, sample_register_message
+    ):
+        """A frame without a project or environment binds the key's project in development."""
+        project_id = str(uuid.uuid4())
+        context = self._register_context(manager, project_id)
+        message = {k: v for k, v in sample_register_message.items() if k != "project_id"}
+        message.pop("environment")
+
+        response, authz, handler = await self._register(manager, context, message)
+
+        assert response["project_id"] == project_id
+        assert response["environment"] == "development"
+        assert authz.await_args.kwargs["project_id"] == project_id
+        assert handler.handle_register_message.await_args.kwargs["project_id"] == project_id
+        assert manager.get_connection_key(project_id, "development") in manager._registries
+
+    @pytest.mark.asyncio
+    async def test_register_without_a_token_project_is_rejected(
+        self, manager: ConnectionManager, sample_register_message
+    ):
+        context = self._register_context(manager, None)
+
+        with pytest.raises(RegistrationRejected, match=NO_PROJECT_REASON):
+            await self._register(manager, context, sample_register_message)
+        assert manager._project_routing == {}
+
+    @pytest.mark.asyncio
+    async def test_register_for_another_project_is_rejected(
+        self, manager: ConnectionManager, sample_register_message
+    ):
+        context = self._register_context(manager, str(uuid.uuid4()))
+        message = {**sample_register_message, "project_id": str(uuid.uuid4())}
+
+        with pytest.raises(RegistrationRejected, match=PROJECT_MISMATCH_REASON):
+            await self._register(manager, context, message)
+        assert manager._registries == {}
+
+    @pytest.mark.asyncio
+    async def test_register_with_an_unknown_environment_is_rejected(
+        self, manager: ConnectionManager, sample_register_message
+    ):
+        context = self._register_context(manager, str(uuid.uuid4()))
+        message = {**sample_register_message, "project_id": None, "environment": "moon"}
+
+        with pytest.raises(RegistrationRejected, match="Unknown environment"):
+            await self._register(manager, context, message)
 
     @pytest.mark.asyncio
     async def test_handle_message_test_result(
@@ -371,35 +451,36 @@ class TestConnectionManager:
     async def test_register_without_a_session_is_refused(
         self, manager: ConnectionManager, sample_register_message, project_context, mock_websocket
     ):
-        """Project-scoped register fails closed when no session can be opened.
+        """Register fails closed when no session can be opened.
 
         Without one the membership check cannot run, and skipping it would add
         routing for a project the connection was never authorized for.
         """
         conn_id = "conn-test-123"
+        project_id = str(uuid.uuid4())
         context = WebSocketConnectionContext(
             user_id=str(uuid.uuid4()),
             organization_id=str(uuid.uuid4()),
-            token_project_id=None,
+            token_project_id=project_id,
         )
         await manager.connect(conn_id, context, mock_websocket)
 
         message = {
             **sample_register_message,
-            "project_id": str(uuid.uuid4()),
+            "project_id": project_id,
             "environment": project_context["environment"],
         }
 
-        response = await manager.handle_message(
-            connection_id=conn_id,
-            message=message,
-            db=None,
-            db_factory=None,
-            organization_id=context.organization_id,
-            user_id=context.user_id,
-        )
+        with pytest.raises(RegistrationRejected, match=PROJECT_DENIED_REASON):
+            await manager.handle_message(
+                connection_id=conn_id,
+                message=message,
+                db=None,
+                db_factory=None,
+                organization_id=context.organization_id,
+                user_id=context.user_id,
+            )
 
-        assert response["status"] == "error"
         assert manager._connection_projects.get(conn_id, set()) == set()
         assert manager._project_routing == {}
 

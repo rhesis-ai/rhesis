@@ -7,10 +7,10 @@ remembers the trip brief per ``conversation_id``, and ships traces back to Rhesi
 
 The process blocks until you press Ctrl+C.
 
-Requires Rhesis credentials (the connector cannot register without them):
+Requires a Rhesis API key (the connector cannot register without it). The endpoint
+registers in the key's project:
 
     RHESIS_API_KEY=...
-    RHESIS_PROJECT_ID=...
 
 Run from ``agents/travel-agent/``:
 
@@ -88,10 +88,10 @@ def _build_chat_endpoint():
 def main() -> None:
     load_dotenv()
 
-    if not (os.getenv("RHESIS_API_KEY") and os.getenv("RHESIS_PROJECT_ID")):
+    if not os.getenv("RHESIS_API_KEY"):
         logger.error(
-            "RHESIS_API_KEY and RHESIS_PROJECT_ID are required to serve the playground "
-            "connector. Set them in your .env and try again. (For a run without the "
+            "RHESIS_API_KEY is required to serve the playground "
+            "connector. Set it in your .env and try again. (For a run without the "
             "playground, use run_scenarios.py.)"
         )
         sys.exit(1)

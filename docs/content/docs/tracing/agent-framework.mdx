@@ -37,7 +37,6 @@ from agent_framework.openai import OpenAIChatClient
 # 1. Initialize Rhesis (sets up tracing). Required before auto_instrument().
 client = RhesisClient(
     api_key="your-api-key",
-    project_id="your-project-id",
     environment="development",
 )
 
@@ -139,7 +138,7 @@ Auto-instrumentation composes with `@endpoint` and `@observe`. Wrap your entry p
 {`from rhesis.sdk import RhesisClient, endpoint
 from rhesis.sdk.telemetry import auto_instrument
 
-client = RhesisClient(api_key="your-api-key", project_id="your-project-id")
+client = RhesisClient(api_key="your-api-key")
 auto_instrument("agent_framework")
 
 @endpoint()

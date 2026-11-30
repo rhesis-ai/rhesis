@@ -66,10 +66,11 @@ def _build_connector_metric_sender(
 
     1. **Project-scoped** (``ws:routing:{project_id}:{environment}``) when both
        ``project_id`` and ``environment`` are available.  Falls back to (2) on
-       ``sdk_disconnected`` (e.g. SDK connected metrics-only without a project).
+       ``sdk_disconnected`` (e.g. the metric's connector runs in another
+       environment).
     2. **Org-scoped** (``ws:metric:{organization_id}:{metric_name}``) when an
-       ``organization_id`` is available.  Used by SDKs that register
-       ``@metric``-decorated functions without ``RHESIS_PROJECT_ID``.
+       ``organization_id`` is available.  Every connector that registers a
+       ``@metric`` writes this route.
 
     Returns ``None`` when neither routing path is available, telling the
     evaluator to skip connector metrics.

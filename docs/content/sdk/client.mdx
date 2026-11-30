@@ -17,7 +17,6 @@ The `RhesisClient` is the central entry point for the Rhesis SDK. It initializes
 
 client = RhesisClient(
     api_key="your-api-key",
-    project_id="your-project-id",
     environment="development",
 )`}
 </CodeBlock>
@@ -28,26 +27,18 @@ client = RhesisClient(
 |-----------|----------|-------------|
 | `api_key` | No | API key for authentication. Falls back to `RHESIS_API_KEY` env var. |
 | `base_url` | No | API base URL. Falls back to `RHESIS_BASE_URL` env var. Default: `https://api.rhesis.ai` |
-| `project_id` | No | Project ID for endpoint registration and tracing. Falls back to `RHESIS_PROJECT_ID` env var, then to the project bound to the API token. |
+| `project_id` | No | Leave unset: the project comes from the API key. If set (or `RHESIS_PROJECT_ID` is), it must match the key's project. |
 | `environment` | No | Environment name. Falls back to `RHESIS_ENVIRONMENT` env var. Default: `development` |
 
-## Project ID Resolution
+## Project
 
-The client resolves `project_id` in the following order:
-
-1. **Explicit parameter** passed to the constructor
-2. **`RHESIS_PROJECT_ID`** environment variable
-3. **Token introspection** - if the API token is scoped to a project, the client automatically resolves the project ID from the token
-
-If a project-scoped token is used and an explicit `project_id` is also provided, the values must match. A project-scoped token cannot be used to access a different project.
-
-Organization-scoped tokens (without a project boundary) require an explicit `project_id` via the constructor or environment variable.
+The client works in its API key's [project](/docs/api-tokens#token-project): endpoints, metrics and traces land there, and you don't set a project ID. With an organization-level key the connector behind `@endpoint` and `@metric` is refused, and the SDK logs the reason.
 
 <Callout type="warning">
   The `RhesisClient` must be initialized before using `@observe` or `@endpoint` decorators. Without it, a `RuntimeError` is raised.
 </Callout>
 
-The WebSocket connector is lazy: it is created only when `@endpoint` is used.
+The WebSocket connector is lazy: it is created only when `@endpoint` or `@metric` is used.
 
 ## Environment Variables
 
@@ -55,7 +46,6 @@ Configure the client entirely through environment variables:
 
 <CodeBlock filename="terminal" language="bash">
 {`export RHESIS_API_KEY="your-api-key"
-export RHESIS_PROJECT_ID="your-project-id"
 export RHESIS_ENVIRONMENT="development"
 export RHESIS_BASE_URL="https://api.rhesis.ai"  # optional`}
 </CodeBlock>
@@ -104,7 +94,6 @@ For observability without remote testing:
 
 client = RhesisClient(
     api_key="your-api-key",
-    project_id="your-project-id",
     environment="production",
 )
 
@@ -122,7 +111,6 @@ For registering functions as testable endpoints:
 
 client = RhesisClient(
     api_key="your-api-key",
-    project_id="your-project-id",
     environment="development",
 )
 

@@ -178,7 +178,7 @@ class TestConnectorSocketCredential:
         self, authenticated_client: TestClient, make_ws_user
     ):
         user = make_ws_user()
-        principal = Mock(token_project_id=None, kind=AuthKind.TOKEN)
+        principal = Mock(token_project_id=uuid.uuid4(), kind=AuthKind.TOKEN)
         with (
             patch(
                 "rhesis.backend.app.routers.connector.authenticate_websocket",
