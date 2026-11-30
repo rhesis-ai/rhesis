@@ -352,9 +352,6 @@ class TargetChoice(BaseModel):
     per_span: bool
     span_kind: Optional[str] = None
     """The span type a per-span target judges one by one (``tool.invoke``, ``retrieval``…)."""
-    unit_label: Optional[str] = None
-    """The plural noun of a per-unit target's units ("tool calls"), for "3 of 4 tool calls
-    passed" on results stored before they carried their own label. None for one unit."""
 
 
 class ConditionOperatorChoice(BaseModel):

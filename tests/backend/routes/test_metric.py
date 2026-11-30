@@ -566,14 +566,10 @@ class TestMetricPerformance(MetricTestMixin, BaseEntityTests):
             "description": TARGETS["turn"].description,
             "per_span": False,
             "span_kind": None,
-            "unit_label": "turns",
         }
         tool_call = next(c for c in choices if c["on"] == "tool_call")
         assert tool_call["per_span"] is True
         assert tool_call["span_kind"] == "tool.invoke"
-        assert tool_call["unit_label"] == "tool calls"
-        # Judged once, so no units to name.
-        assert next(c for c in choices if c["on"] == "conversation")["unit_label"] is None
 
     def test_metric_targets_lists_the_parts_of_a_condition(self, metric_factory):
         from rhesis.sdk.metrics.conditions import CONDITION_OPS, SPECIAL_FIELDS
