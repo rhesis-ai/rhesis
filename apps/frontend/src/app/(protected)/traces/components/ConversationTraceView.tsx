@@ -25,6 +25,7 @@ import {
   conversationToMessages,
   reconstructConversationFromSpans,
   traceMetricsFromSpans,
+  turnChecksFromSpans,
   turnToMessages,
 } from '@/utils/conversation-from-spans';
 import type { ConversationMessage } from '@/utils/api-client/interfaces/tests';
@@ -343,6 +344,16 @@ export default function ConversationTraceView({
             conversationSummary.length > 0
               ? testResult?.test_metrics?.metrics
               : rootSpans && traceMetricsFromSpans(rootSpans)
+          }
+          metricResults={
+            conversationSummary.length > 0
+              ? testResult?.metric_results
+              : undefined
+          }
+          turnChecks={
+            conversationSummary.length === 0 && rootSpans
+              ? turnChecksFromSpans(rootSpans)
+              : undefined
           }
           project={trace.project}
           onResponseClick={

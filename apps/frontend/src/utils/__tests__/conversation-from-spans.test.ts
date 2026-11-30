@@ -3,8 +3,10 @@ import {
   reconstructConversationFromSpans,
   conversationRootSpans,
   traceMetricsFromSpans,
+  turnChecksFromSpans,
   turnToMessages,
 } from '@/utils/conversation-from-spans';
+import { turnVerdict } from '@/utils/result-checks';
 import type { SpanNode } from '@/utils/api-client/interfaces/telemetry';
 
 const span = (overrides: Partial<SpanNode>): SpanNode =>
@@ -61,6 +63,19 @@ describe('conversation from spans', () => {
     ]);
     expect(metrics.Tone.is_successful).toBeNull();
     expect(metrics.Tone.relevant_turns).toBeUndefined();
+  });
+
+  it("colours each production turn from that turn's own metrics", () => {
+    const byTurn = turnChecksFromSpans([
+      span({ span_id: 't1', trace_metrics: traceMetrics(true, false) }),
+      span({ span_id: 't2', trace_metrics: traceMetrics(false, false) }),
+      span({ span_id: 't3' }),
+    ]);
+    expect(turnVerdict(byTurn, 1)).toBe('Pass');
+    expect(turnVerdict(byTurn, 2)).toBe('Fail');
+    // No metric ran on turn 3; the failed conversation metric doesn't colour it.
+    expect(turnVerdict(byTurn, 3)).toBeUndefined();
+    expect(byTurn.get(1)?.map(c => c.label)).toEqual(['Tone']);
   });
 });
 

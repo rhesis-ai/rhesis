@@ -4,11 +4,14 @@ import type {
   MetricResult,
   UnitResult,
 } from '@/utils/api-client/interfaces/test-results';
+import type { StoredMetricResult } from '@/utils/api-client/interfaces/metric-results';
 import {
+  RESULT_LEVEL,
   RESULT_VERDICT,
   resultVerdictOf,
   type ResultVerdict,
 } from '@/constants/metric-results';
+import { METRIC_TARGET } from '@/utils/metric-targets';
 import {
   MetricsSource,
   getMetricsSourceLabel,
@@ -135,6 +138,13 @@ function unitsOf(result: MetricResult): UnitCheck[] | undefined {
   return result.spans?.length ? result.spans.map(unitCheck) : undefined;
 }
 
+/** A per-turn metric's failed turns, so it points at them like a judge's relevant_turns. */
+function failedTurns(units: UnitCheck[] | undefined): number[] {
+  return (units ?? [])
+    .filter(u => u.verdict === RESULT_VERDICT.FAIL && u.turn !== undefined)
+    .map(u => u.turn as number);
+}
+
 function metricCheck(name: string, result: MetricResult): ResultCheck {
   const units = unitsOf(result);
   return {
@@ -142,7 +152,7 @@ function metricCheck(name: string, result: MetricResult): ResultCheck {
     label: name,
     passed: verdictOf(result),
     reason: result.error || result.reason,
-    relevantTurns: result.relevant_turns ?? [],
+    relevantTurns: result.relevant_turns ?? failedTurns(units),
     metric: name,
     result,
     units,
@@ -343,30 +353,138 @@ export function turnScopeLabel(
     : `Turns ${unique.join(', ')}`;
 }
 
-/** The groups narrowed to the checks that cite a turn; empty groups are dropped. */
-export function checksForTurn(
-  groups: ResultCheckGroup[],
-  turn: number
-): ResultCheckGroup[] {
-  return groups
-    .map(g => ({
-      ...g,
-      checks: g.checks.filter(c => c.relevantTurns.includes(turn)),
-    }))
-    .filter(g => g.checks.length > 0);
+/** The turns a check cites, in order, for its "See turn N" links. */
+export function citedTurns(check: ResultCheck, turnCount?: number): number[] {
+  const unique = [...new Set(check.relevantTurns)].sort((a, b) => a - b);
+  if (turnCount && turnCount > 1 && unique.length >= turnCount) return [];
+  return unique;
+}
+
+/** Per-turn checks by turn number (1 for the first), the only checks that colour a turn. */
+export type TurnChecks = Map<number, ResultCheck[]>;
+
+function addTurnCheck(byTurn: TurnChecks, turn: number, check: ResultCheck) {
+  byTurn.set(turn, [...(byTurn.get(turn) ?? []), check]);
+}
+
+function unitTurnCheck(
+  metric: string,
+  turn: number,
+  verdict: ResultVerdict,
+  reason: string | null | undefined
+): ResultCheck {
+  return {
+    key: `${metric}-turn-${turn}`,
+    label: metric,
+    passed:
+      verdict === RESULT_VERDICT.PASS
+        ? true
+        : verdict === RESULT_VERDICT.FAIL
+          ? false
+          : null,
+    reason: reason ?? '',
+    relevantTurns: [turn],
+    metric,
+    // Keeps "Not applicable" apart from "Not scored" on the turn's row.
+    result:
+      verdict === RESULT_VERDICT.NOT_APPLICABLE
+        ? ({ not_applicable: true } as MetricResult)
+        : undefined,
+  };
+}
+
+/** Per-turn checks from stored rows: unit rows of `turn` metrics, by their unit_index. */
+export function turnChecksFromRows(rows: StoredMetricResult[]): TurnChecks {
+  const byTurn: TurnChecks = new Map();
+  for (const row of rows) {
+    if (
+      row.level !== RESULT_LEVEL.UNIT ||
+      row.target !== METRIC_TARGET.TURN ||
+      typeof row.unit_index !== 'number'
+    ) {
+      continue;
+    }
+    const turn = row.unit_index + 1;
+    addTurnCheck(
+      byTurn,
+      turn,
+      unitTurnCheck(row.metric_name, turn, row.verdict, row.reason)
+    );
+  }
+  return byTurn;
 }
 
 /**
- * Failed if any check citing the turn failed, passed if only passing ones cite it. A check
- * that cites every turn counts on each of them, so a failure is never hidden from the turns.
+ * Per-turn checks from a results map: each judged turn of a `turn` metric. A one-turn
+ * conversation stores a turn metric's own result with no units, so that result is turn 1.
+ */
+export function turnChecksFromMetrics(
+  metrics: Record<string, MetricResult> | undefined,
+  turnCount?: number
+): TurnChecks {
+  const byTurn: TurnChecks = new Map();
+  for (const [name, result] of Object.entries(metrics ?? {})) {
+    if (result?.target !== METRIC_TARGET.TURN) continue;
+    if (!result.spans?.length) {
+      if (turnCount === 1) addTurnCheck(byTurn, 1, metricCheck(name, result));
+      continue;
+    }
+    result.spans.forEach((unit, index) => {
+      const turn = (typeof unit.turn === 'number' ? unit.turn : index) + 1;
+      addTurnCheck(
+        byTurn,
+        turn,
+        unitTurnCheck(
+          name,
+          turn,
+          resultVerdictOf(unit.is_successful, unit.not_applicable),
+          unit.reason
+        )
+      );
+    });
+  }
+  return byTurn;
+}
+
+/**
+ * A conversation's per-turn checks: the stored rows when the result has any for turns,
+ * else the results map, so results read before the rows existed colour the same way.
+ */
+export function buildTurnChecks({
+  metrics,
+  metricResults,
+  turnCount,
+}: {
+  metrics?: Record<string, MetricResult>;
+  metricResults?: StoredMetricResult[];
+  turnCount?: number;
+}): TurnChecks {
+  const fromRows = turnChecksFromRows(metricResults ?? []);
+  return fromRows.size > 0
+    ? fromRows
+    : turnChecksFromMetrics(metrics, turnCount);
+}
+
+/** A turn's checks as one group, for the turn's findings; empty when nothing judged it. */
+export function checksForTurn(
+  byTurn: TurnChecks,
+  turn: number
+): ResultCheckGroup[] {
+  const checks = byTurn.get(turn) ?? [];
+  return checks.length > 0
+    ? [{ key: 'metrics', title: `Turn ${turn}`, checks }]
+    : [];
+}
+
+/**
+ * A turn's colour, from the checks about that turn only. Conversation checks and goal
+ * criteria decide the conversation and never colour a turn (#3022).
  */
 export function turnVerdict(
-  groups: ResultCheckGroup[],
+  byTurn: TurnChecks,
   turn: number
 ): 'Pass' | 'Fail' | undefined {
-  const { passed, total } = countChecks(
-    checksForTurn(groups, turn).flatMap(g => g.checks)
-  );
+  const { passed, total } = countChecks(byTurn.get(turn) ?? []);
   if (total === 0) return undefined;
   return passed < total ? 'Fail' : 'Pass';
 }

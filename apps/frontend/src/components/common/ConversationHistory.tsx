@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useId, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import type { AnnotationSummaryEntry } from '@/utils/api-client/interfaces/annotation';
 import {
@@ -25,6 +25,7 @@ import {
   MetricResult,
 } from '@/utils/api-client/interfaces/test-results';
 import type { FileResponse } from '@/utils/api-client/interfaces/file';
+import type { StoredMetricResult } from '@/utils/api-client/interfaces/metric-results';
 import MarkdownContent from '@/components/common/MarkdownContent';
 import StatusChip from '@/components/common/StatusChip';
 import { BORDER_RADIUS } from '@/styles/theme-constants';
@@ -42,11 +43,13 @@ import ConversationResult from '@/components/common/ConversationResult';
 import type { MetricsSource } from '@/utils/api-client/interfaces/test-configuration';
 import {
   buildResultChecks,
+  buildTurnChecks,
   checksForTurn,
   checksStatus,
   countChecks,
   turnVerdict,
   type ResultCheckGroup,
+  type TurnChecks,
 } from '@/utils/result-checks';
 
 // Superhero (female) emoji built from code points to avoid linter emoji detection.
@@ -82,8 +85,12 @@ function renderMessageContent(content: string) {
 interface ConversationHistoryProps {
   conversationSummary: ConversationTurn[];
   goalEvaluation?: GoalEvaluation;
-  /** The test's metric results, so turns they cite show the metric's verdict. */
+  /** The test's metric results; per-turn ones colour their turns. */
   metrics?: Record<string, MetricResult>;
+  /** The result's stored rows; their per-turn units colour the turns when present. */
+  metricResults?: StoredMetricResult[];
+  /** Per-turn checks worked out by the caller, e.g. from a production trace's turn spans. */
+  turnChecks?: TurnChecks;
   project?: Project | { icon?: string; useCase?: string; name?: string };
   projectName?: string;
   onResponseClick?: (turnNumber: number) => void;
@@ -135,6 +142,8 @@ export default function ConversationHistory({
   conversationSummary,
   goalEvaluation,
   metrics,
+  metricResults,
+  turnChecks,
   project,
   projectName,
   onResponseClick,
@@ -258,6 +267,21 @@ export default function ConversationHistory({
   });
   const shownResultStatus: TestResultStatus | undefined =
     resultStatus ?? checksStatus(checkGroups);
+  // Only checks about a turn colour it; conversation checks link to the turns they cite.
+  const checksByTurn =
+    turnChecks ??
+    buildTurnChecks({
+      metrics,
+      metricResults,
+      turnCount: actualConversationTurns.length,
+    });
+  const turnIdPrefix = useId();
+  const turnHeadingId = (turn: number) => `${turnIdPrefix}-turn-${turn}`;
+  const goToTurn = (turn: number) => {
+    const heading = document.getElementById(turnHeadingId(turn));
+    heading?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+    heading?.focus({ preventScroll: true });
+  };
 
   if (actualConversationTurns.length === 0) {
     return (
@@ -302,15 +326,15 @@ export default function ConversationHistory({
       }}
     >
       {actualConversationTurns.map(turn => {
-        const turnGroups = checksForTurn(checkGroups, turn.turn);
+        const turnGroups = checksForTurn(checksByTurn, turn.turn);
 
-        // A human override wins. Otherwise a turn shows the verdict of the findings that cite
-        // it, and no verdict at all when none do, unless the call to the target itself failed.
+        // A human override wins. Otherwise a turn shows the verdict of the checks about it,
+        // and no verdict at all when none ran on it, unless the call to the target failed.
         const shownStatus = turn.override
           ? turn.success
             ? 'Pass'
             : 'Fail'
-          : (turnVerdict(checkGroups, turn.turn) ??
+          : (turnVerdict(checksByTurn, turn.turn) ??
             (turn.success ? undefined : 'Error'));
         const turnPassed =
           shownStatus === 'Pass'
@@ -369,7 +393,14 @@ export default function ConversationHistory({
                 <Typography
                   variant="caption"
                   component="h3"
+                  id={turnHeadingId(turn.turn)}
+                  tabIndex={-1}
                   sx={{
+                    scrollMarginTop: theme.spacing(2),
+                    '&:focus-visible': {
+                      outline: `${theme.spacing(0.25)} solid ${theme.palette.primary.main}`,
+                      outlineOffset: theme.spacing(0.25),
+                    },
                     fontWeight: 600,
                     textTransform: 'uppercase',
                     letterSpacing: theme.typography.overline.letterSpacing,
@@ -991,6 +1022,7 @@ export default function ConversationHistory({
         groups={checkGroups}
         status={shownResultStatus}
         turnCount={actualConversationTurns.length}
+        onTurnLink={goToTurn}
         onShowEvaluation={onShowEvaluation}
         reviewed={hasExistingAnnotation}
         reviewMatches={annotationMatchesAutomated}

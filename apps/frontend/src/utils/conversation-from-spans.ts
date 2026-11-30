@@ -6,10 +6,12 @@ import type {
   MetricResult,
   TestResultDetail,
 } from '@/utils/api-client/interfaces/test-results';
+import { applicableMetrics } from '@/constants/outcomes';
 import {
   RESULT_VERDICT_RANK,
   resultVerdictOf,
 } from '@/constants/metric-results';
+import { metricChecks, type TurnChecks } from '@/utils/result-checks';
 
 /** Root spans that carry conversation text: the conversation's turns, in order. */
 function isTurnRoot(span: SpanNode): boolean {
@@ -17,6 +19,15 @@ function isTurnRoot(span: SpanNode): boolean {
     span.attributes?.['rhesis.conversation.input'] ||
     span.attributes?.['rhesis.conversation.output']
   );
+}
+
+/** Each turn's own metrics, by turn number (1 for the first), numbered as the turns are. */
+function turnMetricsByTurn(
+  rootSpans: SpanNode[]
+): [number, Record<string, MetricResult>][] {
+  return rootSpans
+    .filter(isTurnRoot)
+    .map((span, i) => [i + 1, span.trace_metrics?.turn_metrics?.metrics ?? {}]);
 }
 
 function verdictRank(result: MetricResult): number {
@@ -63,6 +74,23 @@ export function traceMetricsFromSpans(
     s => s.trace_metrics?.conversation_metrics?.metrics
   )?.trace_metrics?.conversation_metrics?.metrics;
   return { ...turns, ...(conversation ?? {}) };
+}
+
+/**
+ * A production conversation's per-turn checks: each turn's own metrics, judged on the
+ * turn's root span. Not applicable metrics are left out, as for the trace's verdict.
+ */
+export function turnChecksFromSpans(rootSpans: SpanNode[]): TurnChecks {
+  const byTurn: TurnChecks = new Map();
+  for (const [turn, metrics] of turnMetricsByTurn(rootSpans)) {
+    const checks = metricChecks(applicableMetrics(metrics)).map(check => ({
+      ...check,
+      key: `${check.key}-turn-${turn}`,
+      relevantTurns: [turn],
+    }));
+    if (checks.length > 0) byTurn.set(turn, checks);
+  }
+  return byTurn;
 }
 
 export interface TurnTraceTarget {

@@ -1,18 +1,29 @@
 import {
   buildResultChecks,
+  buildTurnChecks,
   checksForTurn,
   checksStatus,
   checksSummary,
+  citedTurns,
   countChecks,
   measuredText,
   noVerdictLabel,
+  turnChecksFromMetrics,
   turnScopeLabel,
   turnVerdict,
   unitCapNote,
   unitTally,
   withUnitTrace,
+  type ResultCheck,
 } from '@/utils/result-checks';
 import type { MetricResult } from '@/utils/api-client/interfaces/test-results';
+import type { StoredMetricResult } from '@/utils/api-client/interfaces/metric-results';
+import {
+  RESULT_LEVEL,
+  RESULT_SOURCE,
+  RESULT_VERDICT,
+  type ResultVerdict,
+} from '@/constants/metric-results';
 
 const metric = (overrides: Partial<MetricResult> = {}): MetricResult => ({
   score: 0,
@@ -138,41 +149,108 @@ describe('turnScopeLabel', () => {
 });
 
 describe('turn checks', () => {
-  const groups = buildResultChecks({
-    metrics: {
-      'Goal Achievement': metric({
-        is_successful: true,
-        criteria_evaluations: [
-          {
-            criterion: 'Escalates',
-            kind: 'required',
-            met: true,
-            evidence: 'Turn 3',
-            relevant_turns: [3],
-          },
-        ],
+  // A metric run on each turn: turn 1 passed, turn 2 failed, turn 3 had nothing to judge.
+  const perTurn = metric({
+    is_successful: false,
+    target: 'turn',
+    label: 'turns',
+    passed: 1,
+    matched: 3,
+    spans: [
+      { span_id: 'a', turn: 0, is_successful: true },
+      { span_id: 'b', turn: 1, is_successful: false, reason: 'Off topic.' },
+      { span_id: 'c', turn: 2, is_successful: null, not_applicable: true },
+    ],
+  });
+  const conversation = {
+    'Goal Achievement': metric({
+      is_successful: false,
+      criteria_evaluations: [
+        {
+          criterion: 'Escalates',
+          kind: 'required' as const,
+          met: false,
+          evidence: 'Turn 3',
+          relevant_turns: [3],
+        },
+      ],
+    }),
+    'Red Flag Escalation': metric({ relevant_turns: [2, 3] }),
+  };
+
+  it('colours a turn only from the checks run on it', () => {
+    const byTurn = buildTurnChecks({
+      metrics: { ...conversation, Relevance: perTurn },
+    });
+    expect(turnVerdict(byTurn, 1)).toBe('Pass');
+    expect(turnVerdict(byTurn, 2)).toBe('Fail');
+    // Not applicable on turn 3, and the failed conversation checks that cite it don't count.
+    expect(turnVerdict(byTurn, 3)).toBeUndefined();
+    expect(noVerdictLabel(byTurn.get(3)?.[0] as ResultCheck)).toBe(
+      'Not applicable'
+    );
+  });
+
+  it('gives no turn a colour from conversation checks alone', () => {
+    const byTurn = buildTurnChecks({ metrics: conversation });
+    expect(byTurn.size).toBe(0);
+    expect(turnVerdict(byTurn, 3)).toBeUndefined();
+    expect(checksForTurn(byTurn, 3)).toEqual([]);
+  });
+
+  it("groups a turn's own checks under the turn", () => {
+    const byTurn = buildTurnChecks({ metrics: { Relevance: perTurn } });
+    const [group] = checksForTurn(byTurn, 2);
+    expect(group.title).toBe('Turn 2');
+    expect(group.checks).toEqual([
+      expect.objectContaining({
+        label: 'Relevance',
+        passed: false,
+        reason: 'Off topic.',
       }),
-      'Red Flag Escalation': metric({ relevant_turns: [2, 3] }),
-      Crashed: metric({ error: 'timeout', relevant_turns: [1] }),
-      Unsure: metric({ is_successful: null, relevant_turns: [1] }),
-    },
+    ]);
   });
 
-  it('fails a turn any failed check cites, even if a passing one cites it too', () => {
-    expect(turnVerdict(groups, 3)).toBe('Fail');
-    expect(turnVerdict(groups, 2)).toBe('Fail');
+  it('reads stored unit rows, whose unit_index counts turns from 0', () => {
+    const row = (unit_index: number, verdict: ResultVerdict) =>
+      ({
+        id: `r${unit_index}`,
+        source: RESULT_SOURCE.TEST,
+        level: RESULT_LEVEL.UNIT,
+        metric_name: 'Relevance',
+        target: 'turn',
+        unit_index,
+        not_applicable: verdict === RESULT_VERDICT.NOT_APPLICABLE,
+        has_override: false,
+        occurred_at: '',
+        verdict,
+      }) as StoredMetricResult;
+    const byTurn = buildTurnChecks({
+      metrics: { Relevance: perTurn },
+      metricResults: [
+        row(0, RESULT_VERDICT.FAIL),
+        row(1, RESULT_VERDICT.PASS),
+        // A tool-call unit never colours a turn.
+        { ...row(2, RESULT_VERDICT.FAIL), target: 'tool_call' },
+      ],
+    });
+    expect(turnVerdict(byTurn, 1)).toBe('Fail');
+    expect(turnVerdict(byTurn, 2)).toBe('Pass');
+    expect(turnVerdict(byTurn, 3)).toBeUndefined();
   });
 
-  it('gives no verdict to a turn only unscored checks cite', () => {
-    expect(turnVerdict(groups, 1)).toBeUndefined();
-    expect(turnVerdict(groups, 4)).toBeUndefined();
+  it("takes a one-turn conversation's turn metric as that turn's check", () => {
+    const single = metric({ is_successful: false, target: 'turn' });
+    expect(turnVerdict(turnChecksFromMetrics({ Tone: single }, 1), 1)).toBe(
+      'Fail'
+    );
+    expect(turnChecksFromMetrics({ Tone: single }, 2).size).toBe(0);
   });
 
-  it('keeps only the groups and checks that cite the turn', () => {
-    const turn3 = checksForTurn(groups, 3);
-    expect(turn3.map(g => g.key)).toEqual(['test', 'metrics']);
-    expect(turn3[1].checks.map(c => c.label)).toEqual(['Red Flag Escalation']);
-    expect(checksForTurn(groups, 4)).toEqual([]);
+  it('points a per-turn metric at the turns it failed on', () => {
+    const [group] = buildResultChecks({ metrics: { Relevance: perTurn } });
+    expect(group.checks[0].relevantTurns).toEqual([2]);
+    expect(citedTurns(group.checks[0], 3)).toEqual([2]);
   });
 
   it('uses goal_evaluation criteria when the run has no goal metric entry', () => {
@@ -193,7 +271,7 @@ describe('turn checks', () => {
       },
     });
     expect(test.metric).toBe('Goal Achievement');
-    expect(turnVerdict([test], 2)).toBe('Fail');
+    expect(test.checks[0].relevantTurns).toEqual([1, 2]);
   });
 
   it('prefers the criteria a re-score stored on the goal metric', () => {
