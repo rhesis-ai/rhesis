@@ -24,6 +24,18 @@ from rhesis.backend.app.services.endpoint_report import (
 from rhesis.sdk.metrics.targets import Target
 
 
+@pytest.mark.unit
+@pytest.mark.parametrize("name", ["MappedField", "TargetAvailability", "EndpointTraceTier"])
+def test_enums_match_the_sdk(name):
+    """The SDK's copies parse what the backend sends, so the two lists stay the same."""
+    from rhesis.backend.app import constants
+    from rhesis.sdk.entities import endpoint_report
+
+    backend = {member.name: member.value for member in getattr(constants, name)}
+    sdk = {member.name: member.value for member in getattr(endpoint_report, name)}
+    assert backend == sdk
+
+
 def _endpoint(**fields):
     defaults = {
         "connection_type": "REST",
