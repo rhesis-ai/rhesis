@@ -43,6 +43,7 @@ This is the main changelog for the entire Rhesis repository. For detailed compon
 
 - Starting runs from the run drawer, and creating or editing a schedule, with custom metrics no longer fails with a server error. The server still read the metric scope that targets replaced.
 - SDK connectors in different projects no longer mark each other's `@metric` metrics inactive. SDK metrics stored without a project move into their project where it can be told.
+- Reviewers' verdicts on production traces now survive re-evaluation. A metric a reviewer overrode, or a verdict set on the whole trace, stays on top when the trace is judged again, and annotating one metric or turn no longer replaces a verdict on the whole trace. The trace's verdict also counts both the turn and the conversation results when they finish at the same time.
 
 ## [0.23.1] - 2026-11-28
 
@@ -157,7 +158,6 @@ This release includes the following component versions:
 - SDK connectors are no longer disconnected every 5 minutes while idle or waiting on a long function call. The backend now sends an app-level `ping` that the SDK answers, so a call in flight no longer loses its result to an idle-timeout reconnect.
 - Requests from Python's built-in `urllib` with its default User-Agent are no longer rejected with a 403 (error 1010) by the hosted API, telemetry, Polyphemus and demo chatbot hosts.
 - SDK connector calls no longer end in `sdk_timeout` when the connector reconnects while a call is running. The backend accepts a result on the new connection once the old one is gone, on any backend replica, and fails a call with `sdk_connection_lost` 90 seconds after its connector drops without coming back, instead of waiting for the full endpoint timeout. The backend acknowledges each result, and the SDK keeps a result until it is acknowledged, resending it after reconnecting.
-- Reviewers' verdicts on production traces now survive re-evaluation. A metric a reviewer overrode, or a verdict set on the whole trace, stays on top when the trace is judged again, and annotating one metric or turn no longer replaces a verdict on the whole trace. The trace's verdict also counts both the turn and the conversation results when they finish at the same time.
 
 ### Summary of Changes
 
