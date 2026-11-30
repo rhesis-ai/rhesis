@@ -26,11 +26,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   metrics judging the conversation, and a `create_metric` call whose target differs from the
   planned one.
 - `MetricSynthesizer` proposes a `target` (`"turn"` or `"conversation"`) instead of a scope.
+- Each unit a target picks is judged as its own trace: the span and everything under it. Targets take `where`, attributes a unit's root span must have (a list means any of its values). A metric reading `trace` can take every target.
+- `Span.duration_ms` is `None` when timing is unknown, for reported spans and for traces built with `Trace.from_response` or `Trace.from_conversation`, instead of 0.
+- Built and reported invocation spans have the kind `endpoint.invoke`, and each `metadata` key is its own attribute (`rhesis.reported.metadata.<key>`). A reported `usage` becomes an `llm.invoke` span with the token counts.
 - Agents mark their system prompt for the provider's prompt cache when the model supports it (Anthropic, and Gemini on AI Studio or Vertex AI), so its tokens are read from the cache on every step after the first. Models report support through the new `BaseLLM.caches_marked_prompts`. For the Architect on `gemini-3.1-flash-lite` this cut uncached input tokens per call by about a third.
 
 ### Fixed
 
 - `PlatformRefusedCall`, `PlatformThrottledCall` and the MCP errors now survive pickling, so they reach a Celery job result as themselves. Other exceptions that take more than a message can use `rhesis.errors.RebuiltFromInitArgs` for the same.
+- An `@endpoint` function called directly by the application, not through Rhesis, records the turn's input and output (`rhesis.conversation.input` and `rhesis.conversation.output`) on its root span, read through its `request_mapping` and `response_mapping`. Production traces from such calls had neither, so trace metrics never judged them.
+- Each direct call of a traced function starts a trace of its own. The tracer kept the first call's trace id, so later calls in the same thread were treated as nested: they got no conversation id and kept a reference to every result.
+- `@observe.retrieval` records the query (an `ai.retrieval.query` event), so a retrieval span has an input and metrics on each retrieval can judge it.
 
 ## [0.23.1] - 2026-11-28
 
