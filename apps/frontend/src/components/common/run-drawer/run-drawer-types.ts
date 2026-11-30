@@ -35,4 +35,10 @@ export type RunTarget = (typeof RUN_TARGET)[keyof typeof RUN_TARGET];
 export interface SelectedMetric {
   id: UUID;
   name: string;
+  /** Targets the metric can take; null or missing when unknown. */
+  supportedTargets?: string[] | null;
+  /** The metric's saved target `on`, shown as the default. */
+  savedTarget?: string | null;
+  /** A re-score's own target `on` for this metric, in place of the saved one. */
+  target?: string;
 }

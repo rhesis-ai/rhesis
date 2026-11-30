@@ -1,6 +1,7 @@
 import { UUID } from 'crypto';
 import { TestSet } from './test-set';
 import { Endpoint } from './endpoint';
+import type { MetricTarget } from './metric';
 
 /**
  * Enum for tracking the source of metrics used in a test execution.
@@ -34,6 +35,8 @@ export function getMetricsSourceLabel(source: MetricsSource | string): string {
 export interface ExecutionMetric {
   id: string;
   name: string;
+  /** What the metric judges in this run only, in place of its saved target. */
+  target?: MetricTarget;
 }
 
 /**

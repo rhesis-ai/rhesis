@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useContext } from 'react';
+import { Button } from '@mui/material';
+import ReplayIcon from '@mui/icons-material/Replay';
 import {
   GridToolbarColumnsButton,
   GridToolbarDensitySelector,
@@ -33,6 +35,8 @@ export interface TracesToolbarState {
   openFilterDrawer: () => void;
   hasActiveDrawerFilters: boolean;
   activeFilterCount: number;
+  /** Unset hides the re-score button. */
+  onRescore?: () => void;
 }
 
 /**
@@ -57,6 +61,7 @@ export default function TracesToolbar() {
     openFilterDrawer,
     hasActiveDrawerFilters,
     activeFilterCount,
+    onRescore,
   } = useContext(TracesToolbarContext);
 
   return (
@@ -78,6 +83,17 @@ export default function TracesToolbar() {
       }
       rightContent={
         <>
+          {onRescore && (
+            <SkeletonSlot>
+              <Button
+                size="small"
+                startIcon={<ReplayIcon />}
+                onClick={onRescore}
+              >
+                Re-score
+              </Button>
+            </SkeletonSlot>
+          )}
           <SkeletonSlot>
             <GridToolbarColumnsButton />
           </SkeletonSlot>

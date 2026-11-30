@@ -17,6 +17,8 @@ import { JsonPreview } from '@/app/(protected)/endpoints/components/JsonPreview'
 import { testPreviewSx } from '@/app/(protected)/endpoints/components/endpoint-styles';
 import { asVersionInfo, versionInfoSourceLabel } from '@/utils/version-info';
 import { runTestsTagged } from '@/utils/test-run-utils';
+import { useMetricTargets } from '@/hooks/useLookups';
+import { formatMetricTarget } from '@/utils/metric-targets';
 import { rem } from '@/styles/theme-constants';
 
 interface TestRunConfigurationTabProps {
@@ -78,6 +80,9 @@ export default function TestRunConfigurationTab({
   const attrs =
     asRecord(testRun.attributes?.run_config) ?? asRecord(config?.attributes);
   const execMetrics = (attrs?.metrics as ExecutionMetric[] | undefined) ?? [];
+  const { data: targetChoices } = useMetricTargets(
+    execMetrics.some(m => m.target)
+  );
   const metricsSource = attrs?.metrics_source as string | undefined;
   const executionMode = attrs?.execution_mode as string | undefined;
   const scoringTarget =
@@ -254,7 +259,11 @@ export default function TestRunConfigurationTab({
                 {execMetrics.map(m => (
                   <Chip
                     key={m.id}
-                    label={m.name}
+                    label={
+                      m.target
+                        ? `${m.name}: judged on ${formatMetricTarget(m.target, targetChoices)} in this run`
+                        : m.name
+                    }
                     size="small"
                     variant="outlined"
                   />

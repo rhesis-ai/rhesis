@@ -10,6 +10,9 @@ import { TracesToolbarContext } from './TracesToolbar';
 import TraceDrawer from './TraceDrawer';
 import TraceFilterDrawer from './TraceFilterDrawer';
 import TraceMetricsSummary from './TraceMetricsSummary';
+import RescoreTracesDialog from './RescoreTracesDialog';
+import { useCan } from '@/components/common/Can';
+import { Capability } from '@/constants/capabilities';
 import { useList } from '@/hooks/useList';
 import { tracesList } from './list';
 import { spansList, spansListFilters } from './spans-list';
@@ -315,6 +318,13 @@ export default function TracesClient({
 
   const openFilterDrawer = useCallback(() => setFilterDrawerOpen(true), []);
 
+  // Production traces only: a run's results are re-scored from the run.
+  const canRescore = useCan(Capability.Telemetry.UPDATE);
+  const [rescoreOpen, setRescoreOpen] = useState(false);
+  const openRescore = useCallback(() => setRescoreOpen(true), []);
+  const offersRescore =
+    canRescore && !fixedTestRunId && !skeleton && view === 'traces';
+
   const toolbarState = useMemo(
     () => ({
       view,
@@ -324,6 +334,7 @@ export default function TracesClient({
       openFilterDrawer,
       hasActiveDrawerFilters,
       activeFilterCount,
+      onRescore: offersRescore ? openRescore : undefined,
     }),
     [
       view,
@@ -331,6 +342,8 @@ export default function TracesClient({
       openFilterDrawer,
       hasActiveDrawerFilters,
       activeFilterCount,
+      offersRescore,
+      openRescore,
     ]
   );
 
@@ -373,6 +386,26 @@ export default function TracesClient({
     () => buildTraceQueryParams(drawerFilters, ''),
     [drawerFilters]
   );
+  // A re-score takes the project, environment and time range, the filters its route has.
+  const rescoreRequest = useMemo(
+    () => ({
+      project_id: rollupProjectId ?? '',
+      ...(drawerFilters.environment
+        ? { environment: drawerFilters.environment }
+        : {}),
+      ...(rollupTimeParams.start_time_after
+        ? { since: rollupTimeParams.start_time_after }
+        : {}),
+      ...(rollupTimeParams.start_time_before
+        ? { until: rollupTimeParams.start_time_before }
+        : {}),
+    }),
+    [rollupProjectId, drawerFilters.environment, rollupTimeParams]
+  );
+  const rescoreNote =
+    hasUnsupportedRollupFilters || drawerFilters.endpointId
+      ? 'Uses the project, environment and time range filters. Search and the other filters are not applied.'
+      : undefined;
 
   return (
     <>
@@ -473,6 +506,16 @@ export default function TracesClient({
             currentUserPicture={currentUserPicture}
             onTraceUpdated={refresh}
           />
+
+          {offersRescore && rescoreOpen && (
+            <RescoreTracesDialog
+              open
+              onClose={() => setRescoreOpen(false)}
+              request={rescoreRequest}
+              scopeNote={rescoreNote}
+              onFinished={refresh}
+            />
+          )}
         </>
       )}
     </>

@@ -57,6 +57,7 @@ import { tagsOnEntityFilter } from '@/utils/api-client/tags-client';
 import { EntityType } from '@/utils/api-client/interfaces/tag';
 import {
   plural,
+  requestMetric,
   summaryOf,
 } from '@/components/common/run-drawer/run-drawer-format';
 import WhenField from '@/components/common/run-drawer/WhenField';
@@ -103,6 +104,8 @@ import type {
   TestRunScheduleDetail,
   TestRunScheduleUpdate,
 } from '@/utils/api-client/interfaces/test-run-schedule';
+import type { ExecutionMetric } from '@/utils/api-client/interfaces/test-configuration';
+import type { SelectedMetricChoice } from '@/components/common/SelectMetricsDialog';
 import { useQueryClient } from '@tanstack/react-query';
 import { scheduleKeys } from '@/constants/query-keys';
 
@@ -110,10 +113,7 @@ import { scheduleKeys } from '@/constants/query-keys';
 // Rerun config (mirrors the old RerunTestRunDrawer's props)
 // ---------------------------------------------------------------------------
 
-interface OriginalMetric {
-  id: string;
-  name: string;
-}
+type OriginalMetric = ExecutionMetric;
 
 export interface RerunConfig {
   testSetId: string;
@@ -633,6 +633,7 @@ export default function RunDrawer(props: RunDrawerProps) {
         origMetrics.map(m => ({
           id: m.id as UUID,
           name: m.name,
+          target: m.target?.on,
         }))
       );
     }
@@ -753,13 +754,22 @@ export default function RunDrawer(props: RunDrawerProps) {
     if (next !== METRIC_MODE.CUSTOM) setSelectedMetrics([]);
   };
 
-  const handleAddMetric = (metric: { id: UUID; name: string }) => {
+  const handleAddMetric = (metric: SelectedMetricChoice) => {
     setSelectedMetrics(prev =>
-      prev.some(m => m.id === metric.id)
-        ? prev
-        : [...prev, { id: metric.id, name: metric.name }]
+      prev.some(m => m.id === metric.id) ? prev : [...prev, { ...metric }]
     );
   };
+
+  const handleMetricTargetChange = (
+    metricId: UUID,
+    target: string | undefined
+  ) => {
+    setSelectedMetrics(prev =>
+      prev.map(m => (m.id === metricId ? { ...m, target } : m))
+    );
+  };
+
+  const runTargets = scoringTarget === SCORING_TARGET.REUSE;
 
   const handleRemoveMetric = (metricId: UUID) => {
     setSelectedMetrics(prev => prev.filter(m => m.id !== metricId));
@@ -966,10 +976,9 @@ export default function RunDrawer(props: RunDrawerProps) {
         metric_mode: metricMode,
         selected_metrics:
           metricMode === METRIC_MODE.CUSTOM
-            ? selectedMetrics.map(m => ({
-                id: m.id,
-                name: m.name,
-              }))
+            ? selectedMetrics.map(m =>
+                requestMetric(m, scoringTarget === SCORING_TARGET.REUSE)
+              )
             : undefined,
         execution_model_id: selectedExecutionModelId || undefined,
         evaluation_model_id: selectedEvaluationModelId || undefined,
@@ -1017,7 +1026,7 @@ export default function RunDrawer(props: RunDrawerProps) {
 
   const customMetricsPayload = () =>
     metricMode === METRIC_MODE.CUSTOM && selectedMetrics.length > 0
-      ? selectedMetrics.map(m => ({ id: m.id, name: m.name }))
+      ? selectedMetrics.map(m => requestMetric(m, runTargets))
       : null;
 
   const doExecute = async () => {
@@ -1551,6 +1560,7 @@ export default function RunDrawer(props: RunDrawerProps) {
               onAddMetric={handleAddMetric}
               onRemoveMetric={handleRemoveMetric}
               testType={metricTestType}
+              onTargetChange={runTargets ? handleMetricTargetChange : undefined}
             />
             <ModelSelector
               value={selectedEvaluationModelId}

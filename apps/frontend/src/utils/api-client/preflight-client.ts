@@ -1,8 +1,11 @@
 import { BaseApiClient } from './base-client';
+import type { MetricTarget } from './interfaces/metric';
 
 export interface PreflightMetricRef {
   id: string;
   name: string;
+  /** The target the run will judge the metric on, in place of its saved one. */
+  target?: MetricTarget;
 }
 
 export interface PreflightCheckRequest {
