@@ -808,6 +808,9 @@ class TestTraceTools:
         description = self._cfg("get_trace_tool_calls")["description"]
         assert "update_test" in description
         assert "expected_tool_calls_per_turn" in description
+        # As the app and SDK do: the conversation then expects its turns joined.
+        assert "remove expected_tool_calls" in description
+        assert "[tool_calls] when" in description
         by_name, _ = self._built()
         assert "project_id" in by_name["get_trace_tool_calls"].inputSchema["required"]
 

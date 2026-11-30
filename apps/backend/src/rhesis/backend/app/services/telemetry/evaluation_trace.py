@@ -17,7 +17,7 @@ from rhesis.telemetry.constants import ConversationContext
 from rhesis.telemetry.schemas import OTELSpan, StatusCode
 from sqlalchemy.orm import Session
 
-from rhesis.backend.app.constants import EnrichedDataKeys
+from rhesis.backend.app.constants import ConversationSummaryKey, EnrichedDataKeys
 from rhesis.backend.app.crud.telemetry import get_trace_by_id
 from rhesis.backend.app.database import get_db_with_tenant_variables
 from rhesis.backend.app.services.invokers.tracing import EndpointAttributes
@@ -301,6 +301,20 @@ def with_conversation_values(trace: Trace, turns: Sequence[Tuple[str, str]]) -> 
     for root in roots:
         root.attributes[TRACE_SOURCE_ATTRIBUTE] = FROM_CONVERSATION
     return trace
+
+
+def with_conversation_summary(trace: Trace, summary: Sequence[Any]) -> Trace:
+    """``with_conversation_values`` with the turns read from a multi-turn test result's
+    ``conversation_summary``: the stored trace the way its evaluation reads it."""
+    turns = [
+        (
+            turn.get(ConversationSummaryKey.MESSAGE) or "",
+            turn.get(ConversationSummaryKey.RESPONSE) or "",
+        )
+        for turn in summary
+        if isinstance(turn, dict)
+    ]
+    return with_conversation_values(trace, turns)
 
 
 def evaluation_trace_loader(

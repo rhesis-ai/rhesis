@@ -29,6 +29,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models, schemas
+from rhesis.backend.app.constants import ConversationSummaryKey
 from rhesis.backend.app.models.entity_counts import batch_counts
 from rhesis.backend.app.utils.crud_utils import (
     _prepare_item_data,
@@ -272,3 +273,18 @@ def get_test_results_with_prompts(
         .all()
     )
     return {row.id: row for row in rows}
+
+
+def get_trace_conversation_summary(db: Session, trace_id: str) -> Optional[List[Any]]:
+    """The ``conversation_summary`` of the test result a trace's first root span points at,
+    or None when the trace belongs to no multi-turn test result in the session's scope."""
+    output = (
+        db.query(models.TestResult.test_output)
+        .join(models.Trace, models.Trace.test_result_id == models.TestResult.id)
+        .filter(models.Trace.trace_id == trace_id, models.Trace.parent_span_id.is_(None))
+        .order_by(models.Trace.start_time, models.Trace.id)
+        .limit(1)
+        .scalar()
+    )
+    summary = output.get(ConversationSummaryKey.SUMMARY) if isinstance(output, dict) else None
+    return summary if isinstance(summary, list) and summary else None

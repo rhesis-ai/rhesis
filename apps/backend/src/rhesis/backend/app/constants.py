@@ -294,6 +294,15 @@ class TargetAvailability(StrEnum):
     """The endpoint's settings rule it out."""
 
 
+class ConversationSummaryKey(StrEnum):
+    """Keys of a multi-turn test result's ``test_output.conversation_summary``: the list, and
+    each turn's message and answer (Penelope's ``ConversationTurn``)."""
+
+    SUMMARY = "conversation_summary"
+    MESSAGE = "penelope_message"
+    RESPONSE = "target_response"
+
+
 class EndpointTraceTier(StrEnum):
     """How much an endpoint's recent traces hold; the highest one present."""
 
