@@ -11,7 +11,7 @@ from typing import Any, Dict, Iterable, Optional
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
-from rhesis.backend.app.constants import TraceMetricsSection
+from rhesis.backend.app.constants import TRACE_SKIPPED_STATUS, EntityType, TraceMetricsSection
 from rhesis.backend.app.crud.telemetry import (
     lock_span,
     require_first_root,
@@ -20,6 +20,7 @@ from rhesis.backend.app.crud.telemetry import (
 )
 from rhesis.backend.app.services.annotation_override.trace import settle_after_evaluation
 from rhesis.backend.app.services.metric_results import store_trace_rows
+from rhesis.backend.app.utils.crud_utils import get_or_create_status
 
 logger = logging.getLogger(__name__)
 
@@ -70,3 +71,22 @@ def record_conversation_results(
     settle_after_evaluation(db, span, TraceMetricsSection.CONVERSATION)
     db.commit()
     return True
+
+
+def mark_skipped_at_token_limit(
+    db: Session, organization_id: str, spans: Iterable[Optional[models.Trace]]
+) -> None:
+    """Show these spans as not evaluated because of the token limit.
+
+    A span that already has a status (an earlier result or a reviewer's verdict) keeps it.
+    Each is checked under its row lock, so a verdict committed meanwhile is seen."""
+    ids = sorted({span.id for span in spans if span is not None}, key=str)
+    locked = (lock_span(db, span_id) for span_id in ids)
+    pending = [span for span in locked if span is not None and span.trace_metrics_status_id is None]
+    if pending:
+        status = get_or_create_status(
+            db, TRACE_SKIPPED_STATUS, EntityType.TRACE, organization_id=organization_id
+        )
+        for span in pending:
+            span.trace_metrics_status_id = status.id
+    db.commit()

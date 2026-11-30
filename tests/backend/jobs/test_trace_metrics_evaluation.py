@@ -537,6 +537,22 @@ class TestEvaluateTurnTraceMetrics:
         mock_retry.assert_called_once()
         db.close.assert_called_once()
 
+    def test_a_span_gone_before_the_write_is_not_a_success(self):
+        project = _mock_project()
+        root = _mock_root_span()
+        db = _db_mock_turn(project, root, _mock_status_row())
+
+        with (
+            patch("rhesis.backend.jobs.telemetry.evaluate.SessionLocal", return_value=db),
+            patch("rhesis.backend.jobs.telemetry.evaluate.bind_scope_to_session"),
+            patch(LOAD_METRICS, return_value=[_mock_metric_model()]),
+            patch("rhesis.backend.metrics.evaluator.MetricEvaluator"),
+            patch("rhesis.backend.jobs.telemetry.evaluate.record_turn_results", return_value=False),
+        ):
+            out = evaluate_turn_trace_metrics.run(TRACE_ID, PROJECT_ID, ORG_ID)
+
+        assert out == {"status": "no_root_span", "trace_id": TRACE_ID}
+
     @pytest.mark.parametrize("deadlock,retried", [(True, True), (False, False)])
     def test_a_deadlock_retries(self, deadlock, retried):
         """Two writers taking the trace's spans in opposite orders: one is retried."""

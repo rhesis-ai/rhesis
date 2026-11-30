@@ -18,7 +18,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
-from rhesis.backend.app.constants import TRACE_SKIPPED_STATUS, EntityType, TraceMetricsSection
+from rhesis.backend.app.constants import TraceMetricsSection
 from rhesis.backend.app.database import SessionLocal, bind_scope_to_session
 from rhesis.backend.app.quota.enforcement import QuotaExceededError
 from rhesis.backend.app.services.telemetry.evaluation_context import (
@@ -30,6 +30,7 @@ from rhesis.backend.app.services.telemetry.evaluation_context import (
     project_metric_configs,
 )
 from rhesis.backend.app.services.telemetry.evaluation_results import (
+    mark_skipped_at_token_limit,
     record_conversation_results,
     record_turn_results,
 )
@@ -38,7 +39,6 @@ from rhesis.backend.app.services.telemetry.trace_metrics_config import (
     evaluation_enabled,
     project_trace_metrics_config,
 )
-from rhesis.backend.app.utils.crud_utils import get_or_create_status
 from rhesis.backend.celery.core import app
 from rhesis.backend.metrics.applicability import without_text
 from rhesis.backend.metrics.inputs import ResponseTrace, TraceLoader
@@ -84,23 +84,6 @@ def _conversation_root_spans(db: Session, trace_id: str) -> List[models.Trace]:
         .order_by(models.Trace.start_time.asc(), models.Trace.id.asc())
         .all()
     )
-
-
-def _mark_skipped_at_token_limit(db: Session, organization_id: str, spans) -> None:
-    """Show these spans as not evaluated because of the token limit.
-
-    A span that already has a status (an earlier result or a reviewer's verdict)
-    keeps it.
-    """
-    pending = [span for span in spans if span is not None and span.trace_metrics_status_id is None]
-    if not pending:
-        return
-    status = get_or_create_status(
-        db, TRACE_SKIPPED_STATUS, EntityType.TRACE, organization_id=organization_id
-    )
-    for span in pending:
-        span.trace_metrics_status_id = status.id
-    db.commit()
 
 
 def _load_evaluation_config(
@@ -219,7 +202,7 @@ def evaluate_turn_trace_metrics(
             evaluator = build_evaluator(db, project_id, trace_id, organization_id)
         except QuotaExceededError as e:
             logger.info(f"Skipping trace {trace_id} evaluation: {e}")
-            _mark_skipped_at_token_limit(db, organization_id, [root_span])
+            mark_skipped_at_token_limit(db, organization_id, [root_span])
             if has_conversation:
                 _schedule_debounced_conversation_eval(trace_id, project_id, organization_id)
             return {"status": "quota_exceeded", "trace_id": trace_id}
@@ -241,7 +224,8 @@ def evaluate_turn_trace_metrics(
                 invalid_metrics = {**invalid_metrics, **untextual}
         turn_metrics = _judge(evaluator, metric_configs, invalid_metrics, trace)
 
-        record_turn_results(db, root_span, turn_metrics, metric_configs)
+        if not record_turn_results(db, root_span, turn_metrics, metric_configs):
+            return {"status": "no_root_span", "trace_id": trace_id}
 
         logger.info(
             f"Completed turn metrics evaluation for trace {trace_id}: "
@@ -321,7 +305,7 @@ def evaluate_conversation_trace_metrics(
             evaluator = build_evaluator(db, project_id, trace_id, organization_id)
         except QuotaExceededError as e:
             logger.info(f"Skipping conversation {trace_id} evaluation: {e}")
-            _mark_skipped_at_token_limit(db, organization_id, root_spans)
+            mark_skipped_at_token_limit(db, organization_id, root_spans)
             return {"status": "quota_exceeded", "trace_id": trace_id}
 
         # End the read transaction so the connection goes back to the pool for the
@@ -330,7 +314,8 @@ def evaluate_conversation_trace_metrics(
         conversation_metrics = _judge(evaluator, metric_configs, invalid_metrics, trace)
 
         # The first root is the conversation's one home for its results and verdict.
-        record_conversation_results(db, root_spans[0], conversation_metrics, metric_configs)
+        if not record_conversation_results(db, root_spans[0], conversation_metrics, metric_configs):
+            return {"status": "no_spans", "trace_id": trace_id}
 
         logger.info(
             f"Completed conversation metrics evaluation for trace {trace_id}: "
