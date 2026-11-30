@@ -110,6 +110,27 @@ class TestDryRun:
         assert response.status_code == status.HTTP_200_OK, response.text
         assert launch.call_args.args[1] == [newest]
 
+    def test_it_says_how_many_matched_beyond_the_limit(
+        self, authenticated_client, test_db, test_org_id, db_project, project_metrics
+    ):
+        for hours_ago in (1, 2, 3):
+            _trace(test_db, test_org_id, db_project.id, hours_ago=hours_ago)
+
+        response = _post(authenticated_client, db_project, limit=2, dry_run=True)
+
+        assert (response.json()["traces"], response.json()["matched"]) == (2, 3)
+
+    def test_the_test_run_filter(
+        self, authenticated_client, test_db, test_org_id, db_project, project_metrics
+    ):
+        _trace(test_db, test_org_id, db_project.id)
+
+        response = _post(
+            authenticated_client, db_project, test_run_id=str(uuid.uuid4()), dry_run=True
+        )
+
+        assert response.json()["traces"] == 0
+
     def test_the_environment_filter(
         self, authenticated_client, test_db, test_org_id, db_project, project_metrics
     ):

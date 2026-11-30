@@ -876,7 +876,7 @@ Judge stored production traces again with the project's trace metrics, overwriti
 
 **Key parameters:**
 - `project_id` (required)
-- `trace_ids` (at most 500), or the filters `since`, `until`, `environment` (newest traces first, up to `limit`)
+- `trace_ids` (at most 500), or the filters `since`, `until`, `environment`, `test_run_id` (newest traces first, up to `limit`; `matched` says how many matched)
 - `metric_ids`, the trace metrics to re-score; every one when left out
 - `dry_run`, counts only
 

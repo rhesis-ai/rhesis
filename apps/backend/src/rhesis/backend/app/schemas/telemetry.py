@@ -587,6 +587,7 @@ class TraceRescoreRequest(BaseModel):
     since: Optional[datetime] = Field(default=None, description="Traces started at or after this")
     until: Optional[datetime] = Field(default=None, description="Traces started before this")
     environment: Optional[str] = None
+    test_run_id: Optional[UUID4] = Field(default=None, description="Only traces of this test run")
     metric_ids: Optional[List[UUID4]] = Field(
         default=None,
         min_length=1,
@@ -597,9 +598,11 @@ class TraceRescoreRequest(BaseModel):
 
     @model_validator(mode="after")
     def _one_way_to_pick(self) -> "TraceRescoreRequest":
-        filtered = any(v is not None for v in (self.since, self.until, self.environment))
-        if self.trace_ids is not None and filtered:
-            raise ValueError("Pass trace_ids or the filters (since, until, environment), not both")
+        filters = (self.since, self.until, self.environment, self.test_run_id)
+        if self.trace_ids is not None and any(v is not None for v in filters):
+            raise ValueError(
+                "Pass trace_ids or the filters (since, until, environment, test_run_id), not both"
+            )
         return self
 
 
@@ -611,7 +614,8 @@ class RescoredMetric(BaseModel):
 class TraceRescoreResponse(BaseModel):
     """What a re-score covers; with ``job_id`` once it is queued."""
 
-    traces: int
+    traces: int = Field(description="Traces the re-score covers, the newest up to the limit")
+    matched: int = Field(description="Traces matching the request, before the limit")
     turns: int = Field(description="Root spans of those traces, one per turn")
     conversations: int = Field(description="Traces that are conversations")
     metrics: List[RescoredMetric]

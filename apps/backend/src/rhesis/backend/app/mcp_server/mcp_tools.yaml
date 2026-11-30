@@ -2753,10 +2753,11 @@ tools:
       from every turn and the conversation before the new ones are written.
       A reviewer's verdict on a metric or the trace stays. ENTITY: Trace.
       PREREQUISITES: project_id; trace_ids from list_traces, or the filters
-      since, until and environment (newest traces first). At most 500 traces
-      per request, and one re-score per project at a time (409 while one
-      runs). CHAIN: call with dry_run true first and tell the user the counts
-      (traces, turns, conversations, metrics), then call again without it.
+      since, until, environment and test_run_id (newest traces first). At
+      most 500 traces per request, and one re-score per project at a time
+      (409 while one runs). CHAIN: call with dry_run true first and tell the
+      user the counts (traces, and matched when more traces match than are
+      re-scored; turns, conversations, metrics), then call again without it.
       The response has task_id: poll get_job_status with it. Report the
       re-scored results with list_traces or get_trace once it succeeds.
     parameters:
@@ -2772,6 +2773,8 @@ tools:
         description: "Optional. ISO timestamp; traces started before it."
       environment:
         description: "Optional. Only traces from this environment, e.g. production."
+      test_run_id:
+        description: "Optional. Only traces of this test run."
       metric_ids:
         description: >
           Optional. The project trace metrics to re-score. Leave out to

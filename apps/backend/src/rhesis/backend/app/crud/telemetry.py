@@ -2028,9 +2028,11 @@ def newest_trace_ids(
     since: Optional[datetime] = None,
     until: Optional[datetime] = None,
     environment: Optional[str] = None,
-) -> List[str]:
-    """Ids of the project's traces with a root span, newest first by their latest root:
-    among ``trace_ids`` when given, else those whose roots match the filters."""
+    test_run_id: Optional[Any] = None,
+) -> Tuple[List[str], int]:
+    """Ids of the project's traces with a root span, newest first by their latest root,
+    and how many matched before ``limit``: among ``trace_ids`` when given, else those whose
+    roots match the filters."""
     trace = models.Trace
     criteria = [trace.project_id == project_id, trace.parent_span_id.is_(None)]
     if trace_ids is not None:
@@ -2041,15 +2043,17 @@ def newest_trace_ids(
         criteria.append(trace.start_time < until)
     if environment is not None:
         criteria.append(trace.environment == environment)
+    if test_run_id is not None:
+        criteria.append(trace.test_run_id == test_run_id)
     latest = func.max(trace.start_time)
     rows = db.execute(
-        select(trace.trace_id)
+        select(trace.trace_id, func.count().over())
         .where(*criteria)
         .group_by(trace.trace_id)
         .order_by(latest.desc(), trace.trace_id)
         .limit(limit)
-    )
-    return [trace_id for (trace_id,) in rows]
+    ).all()
+    return [trace_id for trace_id, _ in rows], (rows[0][1] if rows else 0)
 
 
 def root_span_counts(db: Session, project_id: Any, trace_ids: List[str]) -> Tuple[int, int]:

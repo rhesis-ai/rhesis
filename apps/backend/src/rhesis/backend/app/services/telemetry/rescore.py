@@ -49,6 +49,7 @@ class RescorePlan:
 
     project_id: str
     trace_ids: List[str]
+    matched: int
     turns: int
     conversations: int
     metrics: List[RescoredMetric]
@@ -56,6 +57,7 @@ class RescorePlan:
     def response(self, job_id: Any = None, task_id: Optional[str] = None) -> TraceRescoreResponse:
         return TraceRescoreResponse(
             traces=len(self.trace_ids),
+            matched=self.matched,
             turns=self.turns,
             conversations=self.conversations,
             metrics=self.metrics,
@@ -98,7 +100,7 @@ def plan_rescore(db: Session, organization_id: str, request: TraceRescoreRequest
     if project is None:
         raise InvalidRescore(f"Project {project_id} not found")
     metrics = _rescored_metrics(db, organization_id, project, request)
-    trace_ids = newest_trace_ids(
+    trace_ids, matched = newest_trace_ids(
         db,
         project_id,
         request.limit,
@@ -106,9 +108,10 @@ def plan_rescore(db: Session, organization_id: str, request: TraceRescoreRequest
         since=request.since,
         until=request.until,
         environment=request.environment,
+        test_run_id=request.test_run_id,
     )
     turns, conversations = root_span_counts(db, project_id, trace_ids)
-    return RescorePlan(project_id, trace_ids, turns, conversations, metrics)
+    return RescorePlan(project_id, trace_ids, matched, turns, conversations, metrics)
 
 
 def _running(db: Session, organization_id: str, project_id: str) -> bool:
