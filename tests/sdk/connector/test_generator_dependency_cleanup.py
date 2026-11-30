@@ -21,10 +21,10 @@ def setup_mock_client():
         mock_client.is_disabled = False  # Ensure client is not disabled
 
         # Mock tracer methods to execute functions directly
-        def sync_execute(name, func, args, kwargs, span):
+        def sync_execute(name, func, args, kwargs, span, **_):
             return func(*args, **kwargs)
 
-        async def async_execute(name, func, args, kwargs, span):
+        async def async_execute(name, func, args, kwargs, span, **_):
             return await func(*args, **kwargs)
 
         mock_client._tracer.trace_execution = Mock(side_effect=sync_execute)

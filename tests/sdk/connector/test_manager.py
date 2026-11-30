@@ -466,7 +466,7 @@ def test_trace_execution_delegates_to_tracer(manager, sample_function):
         result = manager.trace_execution("func", sample_function, (1,), {"y": 2})
 
         assert result == 42
-        mock_trace.assert_called_once_with("func", sample_function, (1,), {"y": 2}, None)
+        mock_trace.assert_called_once_with("func", sample_function, (1,), {"y": 2}, None, None)
 
 
 def test_trace_execution_with_span_name(manager, sample_function):
@@ -479,7 +479,9 @@ def test_trace_execution_with_span_name(manager, sample_function):
         )
 
         assert result == 42
-        mock_trace.assert_called_once_with("func", sample_function, (1,), {"y": 2}, "ai.llm.invoke")
+        mock_trace.assert_called_once_with(
+            "func", sample_function, (1,), {"y": 2}, "ai.llm.invoke", None
+        )
 
 
 @pytest.mark.asyncio

@@ -17,14 +17,14 @@ def mock_client():
 
         # The wrapper already calls inject_bound_params and modifies kwargs
         # So we just need to call the function with the provided args and kwargs
-        def sync_side_effect(name, func, args, kwargs, span):
+        def sync_side_effect(name, func, args, kwargs, span, **_):
             # At this point, kwargs already has bound parameters injected
             return func(*args, **kwargs)
 
         mock._tracer.trace_execution = Mock(side_effect=sync_side_effect)
 
         # Async side effect needs to properly await the coroutine
-        async def async_side_effect(name, func, args, kwargs, span):
+        async def async_side_effect(name, func, args, kwargs, span, **_):
             # At this point, kwargs already has bound parameters injected
             return await func(*args, **kwargs)
 

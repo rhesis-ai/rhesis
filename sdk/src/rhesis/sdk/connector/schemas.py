@@ -50,6 +50,11 @@ class RegisterMessage(BaseModel):
     result_ack: bool = True
 
 
+# Field of the "registered" reply: each registered function's endpoint id, by function name.
+# Older backends leave it out.
+REGISTERED_ENDPOINT_IDS = "endpoint_ids"
+
+
 class ExecuteTestMessage(BaseModel):
     """Message sent from backend to SDK to execute a test."""
 
