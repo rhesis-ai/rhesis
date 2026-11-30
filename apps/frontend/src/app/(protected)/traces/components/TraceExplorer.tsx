@@ -683,6 +683,7 @@ export default function TraceExplorer({
                     onSpanSelect={handleSpanSelect}
                     isConversationTrace={isConversationTrace}
                     spanVerdicts={trace.span_verdicts}
+                    spanCitations={trace.span_citations}
                   />
                 )}
                 {activeViewKey === 'sequence' && (

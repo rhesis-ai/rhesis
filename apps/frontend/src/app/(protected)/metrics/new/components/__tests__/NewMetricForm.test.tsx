@@ -223,6 +223,38 @@ describe('NewMetricForm target', () => {
   });
 });
 
+describe('NewMetricForm judge input', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockCreateMetric.mockResolvedValue({ id: 'metric-1' });
+  });
+
+  it('reads the input and output unless the trace is chosen', async () => {
+    render(<NewMetricForm type="custom-prompt" initialModels={[]} />);
+
+    expect(
+      screen.getByRole('radio', { name: 'The input and output' })
+    ).toBeChecked();
+    fireEvent.click(screen.getByRole('radio', { name: 'The trace' }));
+    expect(screen.getByText(/cites the ones its score rests on/)).toBeVisible();
+    fillRequiredFields();
+    const payload = await submit();
+
+    expect(payload.config).toEqual({
+      target: { on: 'turn' },
+      judge_input: 'trace',
+    });
+  });
+
+  it('offers no choice for a rule', () => {
+    render(<NewMetricForm type="rule" initialModels={[]} />);
+
+    expect(
+      screen.queryByRole('radiogroup', { name: 'The judge reads' })
+    ).not.toBeInTheDocument();
+  });
+});
+
 describe('NewMetricForm rule', () => {
   beforeEach(() => {
     jest.clearAllMocks();

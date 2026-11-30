@@ -1,0 +1,126 @@
+import React from 'react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
+import '@testing-library/jest-dom';
+import { JudgeInputSection } from '../JudgeInputField';
+import type { MetricDetail } from '@/utils/api-client/interfaces/metric';
+
+const mockUpdateMetric = jest.fn();
+const mockGetMetric = jest.fn();
+
+jest.mock('@/utils/api-client/client-factory', () => ({
+  ApiClientFactory: jest.fn().mockImplementation(() => ({
+    getMetricsClient: () => ({
+      updateMetric: mockUpdateMetric,
+      getMetric: mockGetMetric,
+    }),
+  })),
+}));
+
+jest.mock('@/components/common/NotificationContext', () => ({
+  useNotifications: () => ({ show: jest.fn() }),
+}));
+
+function metric(overrides: Partial<MetricDetail>): MetricDetail {
+  return {
+    id: 'metric-1',
+    name: 'Refund policy',
+    class_name: 'NumericJudge',
+    config: { target: { on: 'run' } },
+    ...overrides,
+  } as MetricDetail;
+}
+
+describe('JudgeInputSection', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockGetMetric.mockResolvedValue(metric({}));
+  });
+
+  it('shows what the judge reads', () => {
+    render(
+      <JudgeInputSection metric={metric({})} editable onSaved={jest.fn()} />
+    );
+
+    expect(screen.getByText('The input and output')).toBeInTheDocument();
+  });
+
+  it('saves the trace, keeping the target', async () => {
+    const onSaved = jest.fn();
+    render(
+      <JudgeInputSection metric={metric({})} editable onSaved={onSaved} />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /edit/i }));
+    fireEvent.click(screen.getByRole('radio', { name: 'The trace' }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /save/i }));
+    });
+
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(mockUpdateMetric).toHaveBeenCalledWith('metric-1', {
+      config: { target: { on: 'run' }, judge_input: 'trace' },
+    });
+  });
+
+  it('switching back drops the setting', async () => {
+    render(
+      <JudgeInputSection
+        metric={metric({
+          config: { target: { on: 'run' }, judge_input: 'trace' },
+        })}
+        editable
+        onSaved={jest.fn()}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /edit/i }));
+    fireEvent.click(
+      screen.getByRole('radio', { name: 'The input and output' })
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /save/i }));
+    });
+
+    await waitFor(() =>
+      expect(mockUpdateMetric).toHaveBeenCalledWith('metric-1', {
+        config: { target: { on: 'run' } },
+      })
+    );
+  });
+
+  it('the Trajectory Judge always reads the trace', () => {
+    render(
+      <JudgeInputSection
+        metric={metric({ class_name: 'TrajectoryJudge' })}
+        editable
+        onSaved={jest.fn()}
+      />
+    );
+
+    expect(screen.getByText('The trace')).toBeInTheDocument();
+    expect(
+      screen.getByText('This judge always reads the trace.')
+    ).toBeVisible();
+    expect(
+      screen.queryByRole('button', { name: /edit/i })
+    ).not.toBeInTheDocument();
+  });
+
+  it('is left out for metrics that are not judges', () => {
+    const { container } = render(
+      <JudgeInputSection
+        metric={metric({ class_name: 'FieldRule' })}
+        editable
+        onSaved={jest.fn()}
+      />
+    );
+
+    expect(container).toBeEmptyDOMElement();
+  });
+});

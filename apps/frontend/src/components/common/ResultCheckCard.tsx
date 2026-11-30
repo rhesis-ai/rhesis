@@ -7,6 +7,7 @@ import CloseIcon from '@mui/icons-material/Close';
 import RemoveIcon from '@mui/icons-material/Remove';
 import { BORDER_RADIUS, ELEVATION } from '@/styles/theme-constants';
 import CheckUnits from '@/components/common/CheckUnits';
+import CheckCitations from '@/components/common/CheckCitations';
 import {
   countChecks,
   noVerdictLabel,
@@ -99,6 +100,7 @@ function CheckRow({
           </Typography>
         )}
         <CheckUnits check={check} onOpenUnit={onOpenUnit} />
+        <CheckCitations check={check} onOpenSpan={onOpenUnit} />
       </Box>
     </Box>
   );

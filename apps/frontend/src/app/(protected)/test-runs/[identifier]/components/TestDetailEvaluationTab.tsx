@@ -342,8 +342,9 @@ export default function TestDetailEvaluationTab({
   const [openSpan, setOpenSpan] = useState<OpenSpan | null>(null);
   const handleOpenUnit = projectId
     ? (unit: UnitCheck) => {
-        if (unit.traceId && unit.spanId) {
-          setOpenSpan({ traceId: unit.traceId, spanId: unit.spanId });
+        const traceId = unit.traceId ?? (unit.cited ? test.trace_id : null);
+        if (traceId && unit.spanId) {
+          setOpenSpan({ traceId, spanId: unit.spanId });
         }
       }
     : undefined;

@@ -49,6 +49,7 @@ import {
 import CheckSection, { SectionText } from '@/components/common/CheckSection';
 import EvaluationVerdict from './EvaluationVerdict';
 import SpanMetricResults, { spanResultGroups } from './SpanMetricResults';
+import SpanCitations from './SpanCitations';
 import TraceAnnotationsTab from './TraceAnnotationsTab';
 import { automatedVerdictFor } from './trace-verdict';
 import { useTraceTestResult } from './useTraceTestResult';
@@ -202,7 +203,8 @@ export default function EvaluationTab({
   // A unit opens in place when its span is in this trace; units of other traces (another
   // turn's) and units stored without a trace get no link.
   const unitSpan = (unit: UnitCheck) =>
-    unit.traceId === trace.trace_id && unit.spanId
+    (unit.traceId ?? (unit.cited ? trace.trace_id : undefined)) ===
+      trace.trace_id && unit.spanId
       ? findSpan(trace.root_spans, unit.spanId)
       : undefined;
   const openUnit = onSpanSelect
@@ -417,6 +419,7 @@ export default function EvaluationTab({
         targetHints={targetHints}
         onSelectSpan={onSpanSelect}
       />
+      <SpanCitations citations={trace.span_citations?.[span.span_id]} />
 
       {!loading && !hasChecks && !hasUnitResults && (
         <Typography variant="body2" color="text.secondary">

@@ -4,7 +4,10 @@ import type {
   MetricResult,
   UnitResult,
 } from '@/utils/api-client/interfaces/test-results';
-import type { StoredMetricResult } from '@/utils/api-client/interfaces/metric-results';
+import type {
+  RelevantSpan,
+  StoredMetricResult,
+} from '@/utils/api-client/interfaces/metric-results';
 import {
   RESULT_LEVEL,
   RESULT_VERDICT,
@@ -37,6 +40,8 @@ export interface ResultCheck {
   result?: MetricResult;
   /** Per-unit metrics: one row per span or turn the metric judged. */
   units?: UnitCheck[];
+  /** The spans a judge reading the trace cited, the metric's own and its units'. */
+  cited?: UnitCheck[];
 }
 
 /** One span or turn a per-unit metric judged. */
@@ -55,6 +60,11 @@ export interface UnitCheck {
   agent?: string;
   /** Turn units: the turn number, 1 for the first. */
   turn?: number;
+  /**
+   * A span a judge cited rather than judged. Without a trace id it sits in the result's own
+   * trace, which the caller knows.
+   */
+  cited?: boolean;
 }
 
 /** A check whose metric had nothing to judge, such as a rule reading a value the trace lacks. */
@@ -134,6 +144,39 @@ export function unitCheck(unit: UnitResult, index: number): UnitCheck {
   };
 }
 
+/** "[4] lookup_order": a cited span as the judge read it. */
+export function citedSpanLabel(span: RelevantSpan): string {
+  return `[${span.index}] ${span.name || span.kind || 'span'}`;
+}
+
+function citedCheck(span: RelevantSpan, traceId?: string): UnitCheck {
+  return {
+    key: `cited-${span.index}`,
+    name: citedSpanLabel(span),
+    verdict: RESULT_VERDICT.INCONCLUSIVE,
+    spanId: span.span_id ?? undefined,
+    traceId,
+    kind: span.kind ?? undefined,
+    cited: true,
+  };
+}
+
+/**
+ * The spans a judge reading the trace cited: the metric's own citations, then each
+ * unit's, each span once in the order first cited. Undefined when nothing was cited.
+ */
+export function citedSpans(result: MetricResult): UnitCheck[] | undefined {
+  const cited = new Map<number, UnitCheck>();
+  const add = (spans: RelevantSpan[] | undefined, traceId?: string) =>
+    (spans ?? []).forEach(span => {
+      if (!cited.has(span.index))
+        cited.set(span.index, citedCheck(span, traceId));
+    });
+  add(result.relevant_spans);
+  (result.spans ?? []).forEach(unit => add(unit.relevant_spans, unit.trace_id));
+  return cited.size > 0 ? [...cited.values()] : undefined;
+}
+
 function unitsOf(result: MetricResult): UnitCheck[] | undefined {
   return result.spans?.length ? result.spans.map(unitCheck) : undefined;
 }
@@ -156,6 +199,7 @@ function metricCheck(name: string, result: MetricResult): ResultCheck {
     metric: name,
     result,
     units,
+    cited: citedSpans(result),
   };
 }
 

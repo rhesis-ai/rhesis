@@ -57,6 +57,7 @@ import {
 } from '@/utils/evaluation-steps';
 import { useMetricTargets } from '@/hooks/useLookups';
 import MetricTargetSection from '../components/MetricTargetSection';
+import { JudgeInputSection } from '../components/JudgeInputField';
 import { Can, useCan } from '@/components/common/Can';
 import { Capability } from '@/constants/capabilities';
 import { isAuthenticated } from '@/hooks/useIsAuthenticated';
@@ -1576,6 +1577,12 @@ export function MetricDetailView({
             metric={metric}
             editable={canEditMetric}
             onSaved={handleTargetSaved}
+          />
+
+          <JudgeInputSection
+            metric={metric}
+            editable={canEditMetric}
+            onSaved={setMetric}
           />
 
           {/* Tags Section */}

@@ -6,7 +6,7 @@
 import type { Execution, Verdict } from '@/constants/outcomes';
 import type { ResultVerdict } from '@/constants/metric-results';
 import type { AnnotationSummaryEntry } from './annotation';
-import type { StoredMetricResult } from './metric-results';
+import type { SpanCitation, StoredMetricResult } from './metric-results';
 import type { MetricResult } from './test-results';
 
 /** One evaluation phase's results on a span. */
@@ -142,6 +142,8 @@ export interface TraceDetailResponse {
    * Results about the whole trace aren't counted here; they are in `trace_results`.
    */
   span_verdicts?: Record<string, ResultVerdict>;
+  /** The results whose judge cited each span, by span id. */
+  span_citations?: Record<string, SpanCitation[]>;
   /**
    * Stored results about the whole trace rather than one span: a conversation's, a test
    * result's own (the newest live result per metric) and per-span metrics' combined ones.

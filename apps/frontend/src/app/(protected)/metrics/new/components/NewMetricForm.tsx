@@ -53,6 +53,12 @@ import {
 } from '@/utils/metric-target-draft';
 import MetricTargetBuilder from '../../components/MetricTargetBuilder';
 import TargetSummaryText from '../../components/TargetSummaryText';
+import JudgeInputField from '../../components/JudgeInputField';
+import {
+  JUDGE_INPUT,
+  type JudgeInputValue,
+  withJudgeInput,
+} from '@/constants/judge-input';
 import RuleFields, { RuleSummary } from '../../components/RuleFields';
 import { METRIC_TYPES } from '@/constants/metric-types';
 import {
@@ -98,6 +104,7 @@ interface MetricFormData {
   explanation: string;
   model_id: string;
   target: TargetDraft;
+  judge_input: JudgeInputValue;
   rule: RuleDraft;
 }
 
@@ -118,6 +125,7 @@ const initialFormData: MetricFormData = {
   explanation: '',
   model_id: '',
   target: draftFromTarget(null, METRIC_TARGET.TURN),
+  judge_input: JUDGE_INPUT.INPUT_OUTPUT,
   rule: initialRuleDraft,
 };
 
@@ -437,7 +445,7 @@ export default function NewMetricForm({
               ? (formData.model_id as UUID)
               : undefined,
             owner_id: session?.user?.id as UUID,
-            config: { target },
+            config: withJudgeInput({ target }, formData.judge_input),
           };
 
       // Create the metric
@@ -570,6 +578,16 @@ export default function NewMetricForm({
           showErrors={showErrors}
           onSummaryChange={setTargetSummary}
         />
+        {!isRule && (
+          <Box sx={{ mt: 3 }}>
+            <JudgeInputField
+              value={formData.judge_input}
+              onChange={judge_input =>
+                setFormData(prev => ({ ...prev, judge_input }))
+              }
+            />
+          </Box>
+        )}
       </Box>
     );
 
