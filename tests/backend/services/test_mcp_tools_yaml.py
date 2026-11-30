@@ -1590,6 +1590,16 @@ class TestRescoreTracesTool:
             tool.inputSchema["properties"]
         )
 
+    def test_a_run_rescore_takes_a_target_per_metric(self):
+        from rhesis.backend.app.main import app
+        from rhesis.backend.app.mcp_server.tools import build_tools_and_operations
+
+        tools, _ = build_tools_and_operations(app)
+        props = {t.name: t for t in tools}["execute_test_set"].inputSchema["properties"]
+        assert {"metrics", "reference_test_run_id"} <= set(props)
+        execute = {tc["name"]: tc for tc in load_tool_configs()}["execute_test_set"]
+        assert "in this run only" in " ".join(execute["description"].split())
+
     def test_it_says_targets_change_first_and_reviews_stay(self):
         description = " ".join(self._cfg()["description"].split())
         assert "update_metric first" in description
