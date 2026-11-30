@@ -201,9 +201,7 @@ class TestModelChecksFollowRunNeeds:
     @pytest.mark.asyncio
     async def test_all_sdk_single_turn_skips_the_evaluation_model(self):
 
-        sdk_metric = SimpleNamespace(
-            name="tone_check", class_name="tone_check", metric_scope=["Single-Turn"]
-        )
+        sdk_metric = SimpleNamespace(name="tone_check", class_name="tone_check")
         resolve_model = MagicMock()
         with ExitStack() as stack:
             resolve = stack.enter_context(

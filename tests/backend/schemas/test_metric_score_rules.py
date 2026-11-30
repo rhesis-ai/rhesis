@@ -50,7 +50,6 @@ _TEXT = {
     "evaluation_steps": "Step 1:\nRead it.",
     "reasoning": "Quote it.",
     "explanation": "A fail means the wrong language.",
-    "metric_scope": ["Single-Turn"],
 }
 
 
