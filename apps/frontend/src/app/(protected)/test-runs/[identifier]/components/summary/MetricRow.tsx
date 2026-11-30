@@ -21,6 +21,7 @@ import {
   GRID_GAP,
   GRID_PADDING_X,
   INLINE_ICON_SIZE,
+  REQUIREMENT_CHEVRON_SIZE,
   STRIP_HEIGHTS,
   gridMorphTransition,
   type DensityMode,
@@ -40,6 +41,8 @@ interface MetricRowProps {
   fullName: string;
   dataVersion: number;
   onViewMetric?: (metricName: string, requirementId?: string) => void;
+  /** Under a requirement header: start the name where the requirement's name starts. */
+  indented?: boolean;
 }
 
 function MetricRowInner({
@@ -53,6 +56,7 @@ function MetricRowInner({
   fullName,
   dataVersion,
   onViewMetric,
+  indented = false,
 }: MetricRowProps) {
   const theme = useTheme();
   const reducedMotion = useReducedMotion();
@@ -143,6 +147,10 @@ function MetricRowInner({
           gap: 0.5,
           minWidth: 0,
           overflow: 'hidden',
+          // Chevron plus the header's 0.5 gap.
+          ...(indented && {
+            pl: `calc(${REQUIREMENT_CHEVRON_SIZE} + ${theme.spacing(0.5)})`,
+          }),
         }}
       >
         <Tooltip title={fullName} placement="top" arrow>

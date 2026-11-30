@@ -37,6 +37,7 @@ import {
   STRIP_HEIGHTS,
   gridMorphTransition,
   type DensityMode,
+  REQUIREMENT_CHEVRON_SIZE,
 } from './summary-tokens';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
 import type {
@@ -44,7 +45,6 @@ import type {
   VerdictRow,
 } from '@/utils/api-client/interfaces/test-run';
 import { passRate } from '@/constants/outcomes';
-import { rem } from '@/styles/theme-constants';
 
 interface RequirementGroupProps {
   requirement: VerdictRequirement;
@@ -105,6 +105,7 @@ export default function RequirementGroup({
       dataVersion={dataVersion}
       // The placeholder row is no metric, so there's nothing to drill into.
       onViewMetric={row.metric_key ? onViewMetric : undefined}
+      indented={!headerless}
     />
   ));
 
@@ -260,7 +261,7 @@ function RequirementGroupHeader({
           <ExpandMoreIcon
             aria-hidden
             sx={{
-              fontSize: rem(18),
+              fontSize: REQUIREMENT_CHEVRON_SIZE,
               transform: expanded ? 'rotate(0deg)' : 'rotate(-90deg)',
               transition: 'transform 200ms',
               flexShrink: 0,
