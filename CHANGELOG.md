@@ -15,7 +15,7 @@ This is the main changelog for the entire Rhesis repository. For detailed compon
 
 ### Upgrading a self-hosted deployment
 
-1. The upgrade needs PostgreSQL 15 or later. The bundled database runs 16. If you run your own database on 14 or earlier, upgrade it first, or the migration that adds the `metric_result` table fails. The migration also copies every stored metric result into that table, so it takes longer on a large database. It copies in batches and doesn't block writes, and results stored by the previous release during a rolling upgrade are copied by an hourly job, so no manual step is needed.
+1. The upgrade needs PostgreSQL 15 or later. The bundled database runs 16. If you run your own database on 14 or earlier, upgrade it first, or the migration that adds the `metric_result` table fails. The migration also copies every stored metric result into that table, so it takes longer on a large database. It copies in batches and doesn't block writes, so no manual step is needed.
 
 ### Added
 
