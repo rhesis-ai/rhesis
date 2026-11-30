@@ -13,9 +13,14 @@ This is the main changelog for the entire Rhesis repository. For detailed compon
 
 ## [Unreleased]
 
+### Upgrading a self-hosted deployment
+
+1. The upgrade needs PostgreSQL 15 or later. The bundled database runs 16. If you run your own database on 14 or earlier, upgrade it first, or the migration that adds the `metric_result` table fails. The migration also copies every stored metric result into that table, so it takes longer on a large database. It copies in batches and doesn't block writes, and results stored by the previous release during a rolling upgrade are copied by an hourly job, so no manual step is needed.
+
 ### Added
 
 - Span targets. A metric can judge each span that meets conditions on its kind, name, duration, status or any attribute (`{"on": "span", "where": [...]}`), and say what it reads as input and output. The metric form builds them with suggestions from the project's attribute keys and a preview on recent traces. The API adds `GET /telemetry/attributes`, `POST /metrics/targets/preview` and a `target` filter on `GET /telemetry/spans`, the MCP server adds `list_trace_attributes`, `preview_target` and `list_spans`, and the SDK adds `Target.spans`, `Condition`, `expand`, `describe`, `select`, `target.preview()` and `Project.trace_attributes()`. A metric card's Traces link now filters by the target itself. A database migration fills two new span columns for existing traces on its own. See Metrics → Metric Targets → Span targets.
+- Results by span. A metric that judges each tool call, retrieval or turn now keeps a result for each one, from test runs and production alike. The trace view shows a verdict badge on each judged span and lists the metrics that judged a span in its Evaluation tab. A test result's Evaluation tab reads "3 of 4 tool calls passed" and lists each judged span, linked to the span in its trace. A turn of a conversation is coloured only by the metrics run on that turn. The new `metric_unit` insights entity counts results by span name, kind and agent, and the insights page breaks a per-span metric down that way, for test runs, production or both. See Metrics → Metric Targets and SDK → Insights.
 
 ### Changed
 
@@ -25,6 +30,7 @@ This is the main changelog for the entire Rhesis repository. For detailed compon
 - Spans stored by a pod still on the previous release during the upgrade may miss `within` and root filters until they are ingested again.
 - The SDK connector (`@endpoint`, `@metric`) registers in the project of its API key, and you no longer set a project id for it. An organization-level API key can't run a connector any more; create a key with a project selected.
 - Architect sessions saved before metric targets are updated by a migration. Each planned metric scoped to Multi-Turn alone now judges the conversation, every other one judges each turn, and the old scope is removed from the saved plan.
+- The `metric` insights entity includes results from production traces as well as test runs, with a `source` dimension to tell them apart. `count` leaves out not applicable results, which the new `not_applicable` measure counts.
 
 ### Fixed
 
@@ -97,7 +103,6 @@ This release includes the following component versions:
 3. If API clients call `Endpoint.invoke()` on endpoints slower than a minute, raise the read timeout on the proxy in front of the API host to at least `MAX_ENDPOINT_TIMEOUT`. ingress-nginx defaults to 60 seconds; set the `nginx.ingress.kubernetes.io/proxy-read-timeout` annotation on the backend ingress.
 4. Make sure a Celery worker consumes the new `trace-ingest` queue. The stock worker image (`apps/worker/start.sh`), docker-compose and the Helm chart already do. A worker started with its own `--queues` list must add `trace-ingest`; without it, traces are accepted but never stored.
 5. Background jobs now run on named queues by kind: `test-runs`, `long-jobs`, `architect`, `trace-ingest`, `trace-eval`, `quick-tasks`, `cpu-bound` and `maintenance`. The stock worker image consumes all of them, plus the old `celery`, `execution` and `telemetry` queues so jobs queued before the upgrade still run. A worker started with its own `--queues` list must add the new names; without them, those jobs wait in the queue. During a rolling upgrade, jobs the new API queues wait until the new workers start; none are lost.
-6. The upgrade needs PostgreSQL 15 or later. The bundled database runs 16. If you run your own database on 14 or earlier, upgrade it first, or the migration that adds the `metric_result` table fails. The migration also copies every stored metric result into that table, so it takes longer on a large database. It copies in batches and doesn't block writes, and results stored by the previous release during a rolling upgrade are copied by an hourly job, so no manual step is needed.
 
 ### Added
 
@@ -108,7 +113,6 @@ This release includes the following component versions:
 - Scheduled test runs. Run a test set against an endpoint once at a set time or on a repeating schedule, from the run drawer or the new Schedules tab on Test Runs. Schedules have a week calendar, a page of their own, notifications, and MCP tools. Self-hosted deployments need no change: the existing `beat` service starts the runs. `SCHEDULE_MIN_INTERVAL_MINUTES` and `SCHEDULE_DISPATCH_ENABLED` are optional.
 - OTLP/HTTP trace ingest (Enterprise): `POST /telemetry/v1/traces` accepts traces from any OpenTelemetry exporter (Collector, Grafana Alloy, an SDK's `OTLPSpanExporter`) in protobuf or JSON, gzip or not, and translates the OpenTelemetry GenAI semantic conventions (v0.1.0) into the Rhesis trace model. Turns sharing `gen_ai.conversation.id` become one conversation. See Tracing → OTLP (GenAI Conventions).
 - The trace list shows each trace's agent and filters by agent name; `GET /telemetry/agents` lists the agents in a project, and the spans list and its facets filter by agent too.
-- Results by span. A metric that judges each tool call, retrieval or turn now keeps a result for each one, from test runs and production alike. The trace view shows a verdict badge on each judged span and lists the metrics that judged a span in its Evaluation tab. A test result's Evaluation tab reads "3 of 4 tool calls passed" and lists each judged span, linked to the span in its trace. A turn of a conversation is coloured only by the metrics run on that turn. The new `metric_unit` insights entity counts results by span name, kind and agent, and the insights page breaks a per-span metric down that way, for test runs, production or both. See Metrics → Metric Targets and SDK → Insights.
 
 ### Changed
 
@@ -136,7 +140,6 @@ This release includes the following component versions:
 - Test set generation (OWASP included), metric tuning runs and Garak syncs now stop themselves at a time limit, as test runs and explorations already did: 2 hours for generation (`GENERATION_TIME_LIMIT`), 1 hour for tuning (`METRIC_TUNING_TIME_LIMIT`) and 30 minutes for a Garak sync (`GARAK_SYNC_TIME_LIMIT`). Embedding graphs, file text extraction and Garak imports get Celery time limits, which a worker on the prefork pool enforces. A job stopped at its limit is not retried.
 - A job that never reports an end, because its worker stopped or was killed, is now marked failed 30 minutes after its time limit, and a job still queued after 24 hours is marked failed. Marking it failed gives back the quota it reserved and fails its test run if the run was still queued or in progress. The `beat` service runs the check every 15 minutes.
 - SDK integrations for Microsoft Agent Framework and Pydantic AI: `create_agent` spans are now `ai.agent.create` with `ai.operation.type` `agent.create` (were `ai.agent.invoke`), and `ai.llm.tokens.input` from GenAI-convention spans no longer includes cache reads and writes, which are reported in `ai.llm.tokens.cache_read` and `ai.llm.tokens.cache_write`.
-- The `metric` insights entity includes results from production traces as well as test runs, with a `source` dimension to tell them apart. `count` leaves out not applicable results, which the new `not_applicable` measure counts.
 
 ### Fixed
 
