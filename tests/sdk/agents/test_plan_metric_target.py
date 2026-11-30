@@ -22,20 +22,6 @@ class TestMetricTargetField:
         with pytest.raises(ValueError, match="target"):
             MetricSpec(name="Accuracy", description="d", target="Single-Turn")
 
-    @pytest.mark.parametrize(
-        "scope, target",
-        [
-            (["Single-Turn"], TargetKind.TURN),
-            (["Single-Turn", "Multi-Turn"], TargetKind.TURN),
-            (["Multi-Turn"], TargetKind.CONVERSATION),
-        ],
-    )
-    def test_an_old_plan_with_a_scope_still_loads(self, scope, target):
-        metric = MetricSpec.model_validate(
-            {"name": "Accuracy", "description": "d", "metric_scope": scope}
-        )
-        assert metric.target is target
-
     def test_save_plan_offers_every_target(self):
         schema = build_save_plan_tool()
         assert all(kind.value in str(schema) for kind in TargetKind)

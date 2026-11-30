@@ -13,6 +13,10 @@ This is the main changelog for the entire Rhesis repository. For detailed compon
 
 ## [Unreleased]
 
+### Changed
+
+- Architect sessions saved before metric targets are updated by a migration. Each planned metric scoped to Multi-Turn alone now judges the conversation, every other one judges each turn, and the old scope is removed from the saved plan.
+
 ## [0.23.1] - 2026-11-28
 
 ### Platform Release

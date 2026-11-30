@@ -176,15 +176,6 @@ class MetricSpec(BaseModel):
         default=False, description="Whether this metric has been created/resolved"
     )
 
-    @model_validator(mode="before")
-    @classmethod
-    def _read_legacy_scope(cls, data: Any) -> Any:
-        # Plans saved before targets carry metric_scope; Multi-Turn alone judged conversations.
-        if isinstance(data, dict) and "target" not in data:
-            if data.get("metric_scope") == ["Multi-Turn"]:
-                return {**data, "target": TargetKind.CONVERSATION}
-        return data
-
 
 class MappingSpec(BaseModel):
     """Specification for a requirement-to-metric mapping."""

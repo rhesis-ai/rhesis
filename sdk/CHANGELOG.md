@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `metric_scope`. `save_plan` refuses a Single-Turn test set whose requirement is linked only to
   metrics judging the conversation, and a `create_metric` call whose target differs from the
   planned one.
+- **BREAKING:** The Architect no longer reads `metric_scope` from a saved plan. Plans stored on the platform are moved to `target` by a migration; a plan kept elsewhere needs a `target` on each metric, or its metrics judge each turn.
 - `MetricSynthesizer` proposes a `target` (`"turn"` or `"conversation"`) instead of a scope.
 - Each unit a target picks is judged as its own trace: the span and everything under it. Targets take `where`, attributes a unit's root span must have (a list means any of its values). A metric reading `trace` can take every target.
 - `Span.duration_ms` is `None` when timing is unknown, for reported spans and for traces built with `Trace.from_response` or `Trace.from_conversation`, instead of 0.
