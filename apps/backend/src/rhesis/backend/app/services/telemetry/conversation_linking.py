@@ -530,15 +530,17 @@ def apply_pending_conversation_links(
 
     Called by the post-ingest job after spans are committed, with ``db``
     already bound to the ingesting tenant. The cache scope comes from the
-    stored trace rows, never from the cache entry.
+    stored trace rows, never from the cache entry. A link waits for its trace's root span:
+    until then the next turn finds the trace through the cache.
     Returns the total number of span rows updated.
     """
-    if not stored_spans:
+    roots = [span for span in stored_spans if span.parent_span_id is None]
+    if not roots:
         return 0
 
     cache = _get_cache()
     total = 0
-    for (organization_id, project_id), trace_ids in _trace_ids_by_scope(stored_spans).items():
+    for (organization_id, project_id), trace_ids in _trace_ids_by_scope(roots).items():
         matched = cache.pop_links_for_traces(organization_id, project_id, trace_ids)
         for trace_id, conversation_id in matched:
             count = update_conversation_id_for_trace(db, trace_id, conversation_id, organization_id)
