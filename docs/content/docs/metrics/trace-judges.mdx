@@ -11,7 +11,7 @@ On a judge's page, or when you create one, **The judge reads** has two choices:
 - **The input and output.** The judge sees the request, the answer and any context, metadata and tool calls reported with them. This is the default.
 - **The trace.** The judge sees the part of the trace its [target](/docs/metrics/targets) picks: the whole run, the conversation, one turn, or one span and everything under it.
 
-Reading the trace makes prompts longer, so each judged part costs more tokens. Numeric and categorical judges can read the trace. Conversational judges, such as Goal Achievement, read the conversation and can't.
+Reading the trace makes prompts longer, so each judged part costs more tokens. Numeric and categorical judges can read the trace. A categorical judge that uses a decision model reads the trace too, but can't cite spans. Conversational judges, such as Goal Achievement, read the conversation and can't.
 
 The setting is `judge_input` in the metric's `config`: `input_output` or `trace`. Through the API and MCP, send it with the target:
 
@@ -52,16 +52,16 @@ Sizes are capped in characters:
 | The judged span's own input and output | twice that |
 | Spans shown | 150; past that, the first 100 and the last 50, with a line counting what was left out by kind |
 
-Every shown span keeps its header line; long text is cut first. A judge can change the total with `trace_text_max_chars` in its `config`, from 1,000 to 200,000.
+Every shown span keeps its header line on one line; long text is cut first. The request and answer shown beside the trace are cut to share the same total. A judge can change the total with `trace_text_max_chars` in its `config`, from 1,000 to 200,000.
 
 ## Citations
 
-A judge reading the trace returns `relevant_spans` with its score: the spans it based the score on. They are asked for as a record of the score, after it is chosen, so asking doesn't change the score. Numbers that aren't in the text the judge read are dropped.
+A judge reading the trace also returns `relevant_spans`, the spans it based its score on. They are asked for as a record of the score, after it is chosen, so asking doesn't change the score. Numbers that aren't in the text the judge read are dropped.
 
-- In the test result, a check lists "Based on [4] lookup_order, [5] issue_refund". Each links to its span.
+- In the test result, a check lists "Based on [4] lookup_order, [5] issue_refund". Each links to its span when the trace is stored.
 - In the trace view, a cited span shows a "cited" marker, and its Evaluation tab lists the metrics that cited it.
 - On a conversation, the turns the cited spans sit in become the check's turn links.
-- Through the API, each result carries `relevant_spans`: `{index, span_id, kind, name}`. A tool call reported in a response has no span id. The trace detail's `span_citations` lists the results citing each span.
+- Through the API, each result carries `relevant_spans`, each as `{index, span_id, kind, name}`. A span reported in a response, or one of a trace built from a response with nothing stored, has no span id, so it is shown as text and not linked. The trace detail's `span_citations` lists the results citing each span.
 
 Results stored before judges could read the trace have no citations.
 

@@ -144,6 +144,29 @@ Keep judges for questions of meaning, such as whether an answer is grounded or h
 
 ---
 
+## When a judge should read the trace
+
+A judge reads the input and output by default. When the criterion is about the steps the endpoint
+took, such as "refunds are issued only after the order was looked up", send
+`{"judge_input": "trace"}` in its `config` next to the target. The judge then reads the part of
+the trace its target picks as numbered spans, and names the spans its score rests on; the test
+result links to them. Prompts are longer, so keep the default when the answer alone decides.
+Conversational judges, such as Goal Achievement, can't read the trace.
+
+To score the path an agent took when several paths are acceptable, reuse the seeded
+**Trajectory Judge**. It always reads the trace, compares the path with the tests'
+`expected_tool_calls` (or its criteria when there are none), and passes at 0.7. It takes `run`,
+`conversation`, `turn` and `agent`. When the calls must match the expected ones, reuse the
+**Tool Call Trajectory** rule instead.
+
+| Requirement | Metric | Config |
+|---|---|---|
+| Refunds follow the lookup-first policy | Judge | `{"judge_input": "trace", "target": {"on": "run"}}` |
+| The agent takes a sound path to the goal | Trajectory Judge | `{"target": {"on": "run"}}` |
+| Calls exactly the expected tools in order | Tool Call Trajectory | `{"match": "exact"}` |
+
+---
+
 ## Sending it
 
 `create_metric` takes it in `config`. It is optional: leave it out and the default (`turn` for custom judges) is stored and returned in the response's `config`.
@@ -152,7 +175,7 @@ Keep judges for questions of meaning, such as whether an answer is grounded or h
 {"config": {"target": {"on": "conversation"}}}
 ```
 
-`update_metric` changes it the same way. The whole `config` is replaced, so send any other settings the metric keeps there along with the target. A target the metric can't take is refused with the choices it can take.
+`update_metric` changes it the same way. A `config` without `target` or `judge_input` keeps the stored ones; other settings are replaced, so send any the metric keeps along with a change. A target the metric can't take is refused with the choices it can take.
 
 `list_metrics` returns `config`, so read `config.target.on` when reusing a metric.
 
