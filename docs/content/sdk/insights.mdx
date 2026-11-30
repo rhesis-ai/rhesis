@@ -37,6 +37,15 @@ trend = Insights(
     time_grain="week",
 ).get()
 
+# Failing tool calls by tool name, across tests and production
+by_tool = Insights(
+    entity="metric_unit",
+    group_by=["span_name"],
+    measures=["count", "failed", "not_applicable", "pass_rate"],
+    filters={"targets": ["tool_call"]},
+    order_by=["-failed"],
+).get()
+
 # Distinct test IDs (not test_result IDs) matching a filter, e.g. for drill-down from a chart
 failed_ids = Insights(entity="test_result", filters={"test_run_ids": ["your-run-id"]}).ids(outcome="fail").ids`}
 </CodeBlock>
@@ -76,3 +85,19 @@ Filters narrow which rows are aggregated, and which keys are valid depends on th
 `test_set_ids` on `test_result` and `metric` matches results from runs of that test set; on `test` it matches tests that belong to the set. `impact_ids` takes `RequirementImpact` type lookup IDs; `requirement_parent_ids` matches tests whose requirement sits under one of those parents.
 
 `months`, `start_date`, and `end_date` bound the date range and apply to every entity.
+
+## Results of one trace or test result
+
+`Insights` counts results across many runs. For the results of one trace or one test result, read `metric_results`: one row per metric, and one per span or turn a per-span or per-turn metric judged. `failing()` keeps the failures, leaving out not applicable and inconclusive rows, and `by_span()` groups the per-span rows by the span they judged.
+
+<CodeBlock filename="span_results.py" language="python">
+{`from rhesis.sdk.entities import Traces
+
+trace = Traces.pull(trace_id="your-trace-id", project_id="your-project-id")
+
+for span_id, rows in trace.metric_results.failing().by_span().items():
+    for row in rows:
+        print(f"{row.span_name} ({row.agent}): {row.metric} failed, {row.reason}")`}
+</CodeBlock>
+
+`TestResult.metric_results` reads the same rows for a test result, and `TestResult.trace_id` names its trace.

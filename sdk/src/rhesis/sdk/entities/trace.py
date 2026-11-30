@@ -21,6 +21,11 @@ from pydantic import BaseModel, Field, PrivateAttr, model_validator
 from rhesis.sdk.clients import APIClient, Endpoints, Methods
 from rhesis.sdk.entities.base_collection import BaseCollection
 from rhesis.sdk.entities.base_entity import BaseEntity, handle_http_errors
+from rhesis.sdk.entities.metric_result import (
+    MetricResults,
+    MetricResultsField,
+    ResultVerdict,
+)
 from rhesis.sdk.entities.project import Project
 from rhesis.sdk.entities.prompt import Prompt
 from rhesis.sdk.entities.test import Test, TestConfiguration
@@ -265,6 +270,9 @@ class Span(BaseModel):
     trace_metrics: Optional[Dict[str, Any]] = None
     execution: Optional[str] = None
     verdict: Optional[str] = None
+    # The stored results about this span: per-span metrics' verdicts on it, and on a root
+    # span its turn's and the conversation's results. Empty from older platforms.
+    metric_results: MetricResultsField = Field(default_factory=MetricResults)
     # Read-only projections of the annotations on this span, embedded by the
     # backend so a caller can see the verdict without a second request.
     last_annotation: Optional[Dict[str, Any]] = None
@@ -457,6 +465,8 @@ class Trace(BaseEntity):
     # Detail only. Empty on a trace that came from a listing, which is why
     # anything reading them goes through _ensure_detail() first.
     root_spans: List[Span] = Field(default_factory=list)
+    # Detail only: the worst stored verdict per judged span id.
+    span_verdicts: Dict[str, ResultVerdict] = Field(default_factory=dict)
 
     # Set once the detail route has answered, so a trace that genuinely has no
     # spans is not fetched again on every call that reads them.
@@ -532,6 +542,19 @@ class Trace(BaseEntity):
         for name in fresh.model_fields_set:
             setattr(self, name, getattr(fresh, name))
         self._detail_loaded = True
+
+    @property
+    def metric_results(self) -> MetricResults:
+        """Every stored result about this trace's spans, read with its span tree. Empty for a
+        trace no metric judged, and from a platform that does not return them."""
+        self._ensure_detail()
+        rows = MetricResults()
+        stack = list(self.root_spans)
+        while stack:
+            span = stack.pop(0)
+            rows.extend(span.metric_results)
+            stack[:0] = span.children
+        return rows
 
     def pull(self) -> "Trace":
         """Re-read this trace, including its full span tree."""
