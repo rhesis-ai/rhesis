@@ -16,6 +16,7 @@ from fastapi.routing import APIRoute
 from mcp.types import ToolAnnotations
 from sqlalchemy.orm import Session
 
+from rhesis.backend.app.auth.capabilities import declared_capability
 from rhesis.backend.app.auth.feature_gates import feature_for_route
 from rhesis.backend.app.auth.principal import Principal
 from rhesis.backend.app.auth.rbac import effective_permissions, enforced_capability_for_route
@@ -134,11 +135,17 @@ def build_tools_and_operations(
             "default_query": tc.get("default_query", {}),
             "page_size": tc.get("page_size"),
             "count_check": tc.get("count_check"),
-            "capability": enforced_capability_for_route(route) if route else None,
+            "capability": _tool_capability(route) if route else None,
             "feature": feature_for_route(route) if route else None,
         }
 
     return tools, operation_map
+
+
+def _tool_capability(route: Any) -> Optional[str]:
+    """The capability a tool's route checks: the one the backstop enforces, else the one a
+    route that authorizes in its handler (such as re-scoring in the body's project) names."""
+    return enforced_capability_for_route(route) or declared_capability(route)
 
 
 # ── Visibility ────────────────────────────────────────────────────

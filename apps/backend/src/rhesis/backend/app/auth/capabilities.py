@@ -554,6 +554,15 @@ def capability(name: "str | Permission") -> dict:
     return {"openapi_extra": {_CAPABILITY_KEY: str(name)}}
 
 
+def declared_capability(route: object) -> Optional[str]:
+    """The capability *route* names with :func:`capability`, or ``None``.
+
+    Set even on a route exempt from the backstop that authorizes in its handler.
+    """
+    extra: dict = getattr(route, "openapi_extra", None) or {}
+    return extra.get(_CAPABILITY_KEY)
+
+
 # ---------------------------------------------------------------------------
 # Core deriver
 # ---------------------------------------------------------------------------
