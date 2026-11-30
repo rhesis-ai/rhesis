@@ -43,6 +43,8 @@ logger = logging.getLogger(__name__)
 #: Key of a reviewer's override inside a stored metric entry, and what it kept.
 OVERRIDE_KEY = "override"
 ORIGINAL_VALUE_KEY = "original_value"
+#: Key of the metrics dict inside ``test_result.test_metrics``.
+METRICS_KEY = "metrics"
 #: Longest span id a row stores (OpenTelemetry span ids are 16 hex characters).
 _SPAN_ID_LENGTH = 16
 
@@ -329,6 +331,24 @@ def store_test_result_rows(
         return 0
     trace_id = first_trace_id_of_test_result(db, subject.key.test_result_id)
     return store_metric_results(db, replace(subject, trace_id=trace_id), metrics)
+
+
+def sync_posted_test_result_rows(db: Session, result: Any) -> int:
+    """Rows for a test result posted or updated through the API, with its ``test_metrics``
+    as they now stand: every earlier row of the result goes, metrics removed included.
+    Nothing evaluated these results, so their metric ids are looked up by name."""
+    subject = Subject(
+        key=SubjectKey.for_test_result(result.id),
+        organization_id=result.organization_id,
+        project_id=result.project_id,
+        occurred_at=result.created_at or datetime.now(timezone.utc),
+        test_run_id=result.test_run_id,
+        trace_id=first_trace_id_of_test_result(db, result.id),
+    )
+    metrics = (result.test_metrics or {}).get(METRICS_KEY)
+    return store_metric_results(
+        db, subject, metrics if isinstance(metrics, dict) else {}, by_name=True, replace_all=True
+    )
 
 
 def store_trace_rows(

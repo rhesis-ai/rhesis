@@ -16,7 +16,10 @@ from rhesis.backend.app.dependencies import (
 )
 from rhesis.backend.app.models.user import User
 from rhesis.backend.app.routers.base import RhesisRouter
-from rhesis.backend.app.services.metric_results import attach_test_result_rows
+from rhesis.backend.app.services.metric_results import (
+    attach_test_result_rows,
+    sync_posted_test_result_rows,
+)
 from rhesis.backend.app.utils.database_exceptions import handle_database_exceptions
 from rhesis.backend.app.utils.decorators import with_count_header
 
@@ -87,9 +90,13 @@ def create_test_result(
         test_result.execution = execution.value
         test_result.verdict = verdict.value if verdict else None
 
-    return test_result_crud.create_test_result(
+    created = test_result_crud.create_test_result(
         db=db, test_result=test_result, organization_id=organization_id, user_id=user_id
     )
+    # Insights and the run's grid read the stored rows, as for a result a run wrote.
+    sync_posted_test_result_rows(db, created)
+    db.commit()
+    return created
 
 
 @router.get("/", response_model=list[schemas.TestResultDetail])
@@ -219,13 +226,17 @@ def update_test_result(
         test_result.execution = execution.value
         test_result.verdict = verdict.value if verdict else None
 
-    return test_result_crud.update_test_result(
+    updated = test_result_crud.update_test_result(
         db=db,
         test_result_id=test_result_id,
         test_result=test_result,
         organization_id=organization_id,
         user_id=user_id,
     )
+    if updated is not None and "test_metrics" in test_result.model_fields_set:
+        sync_posted_test_result_rows(db, updated)
+        db.commit()
+    return updated
 
 
 @router.delete("/{test_result_id}", response_model=schemas.TestResult)

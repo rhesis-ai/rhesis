@@ -156,3 +156,95 @@ class TestTestResultResponses:
         ]
         assert [item["trace_id"] for item in listed] == [trace_id]
         assert len(listed[0]["metric_results"]) == 4
+
+
+def _stored(test_db, result_id):
+    from rhesis.backend.app import models
+
+    test_db.expire_all()
+    return test_db.query(models.MetricResult).filter_by(test_result_id=result_id).all()
+
+
+@pytest.fixture
+def run_parts(test_db, test_organization, db_project, db_user, db_status, db_endpoint):
+    from tests.backend.crud.test_metric_result_crud import make_test_result
+
+    template = make_test_result(
+        test_db, test_organization.id, db_project.id, db_user.id, db_status.id, db_endpoint.id
+    )
+    test_db.commit()
+    return template
+
+
+def _post(client, parts, test_metrics=None):
+    body = {
+        "test_configuration_id": str(parts.test_configuration_id),
+        "test_run_id": str(parts.test_run_id),
+        "test_id": str(parts.test_id),
+    }
+    if test_metrics is not None:
+        body["test_metrics"] = test_metrics
+    response = client.post("/test_results/", json=body)
+    assert response.status_code == status.HTTP_200_OK, response.text
+    return response.json()["id"]
+
+
+@pytest.mark.integration
+class TestPostedResults:
+    def test_a_posted_result_counts_in_insights_and_the_grid(
+        self, authenticated_client, test_db, run_parts
+    ):
+        metrics = {"metrics": {"Posted": {"is_successful": False, "score": 0.2}}}
+        result_id = _post(authenticated_client, run_parts, metrics)
+
+        rows = authenticated_client.get(
+            "/insights/",
+            params={
+                "entity": "metric",
+                "group_by": "metric",
+                "measures": ["count", "failed"],
+                "test_run_ids": str(run_parts.test_run_id),
+            },
+        ).json()["rows"]
+        grid = authenticated_client.get(f"/test_runs/{run_parts.test_run_id}/verdict-matrix")
+
+        assert [(r["metric"], r["count"], r["failed"]) for r in rows] == [("Posted", 1, 1)]
+        assert grid.status_code == status.HTTP_200_OK, grid.text
+        # The run has no plan, so its metric rows come from the stored results alone.
+        assert [row["metric_name"] for row in grid.json()["rows"]] == ["Posted"]
+        assert len(_stored(test_db, result_id)) == 1
+
+    def test_an_update_replaces_its_rows(self, authenticated_client, test_db, run_parts):
+        result_id = _post(
+            authenticated_client,
+            run_parts,
+            {"metrics": {"Old": {"is_successful": True}, "Kept": {"is_successful": True}}},
+        )
+
+        response = authenticated_client.put(
+            f"/test_results/{result_id}",
+            json={"test_metrics": {"metrics": {"Kept": {"is_successful": False}}}},
+        )
+
+        assert response.status_code == status.HTTP_200_OK, response.text
+        assert [(r.metric_name, r.is_successful) for r in _stored(test_db, result_id)] == [
+            ("Kept", False)
+        ]
+
+    def test_an_update_without_metrics_leaves_the_rows(
+        self, authenticated_client, test_db, run_parts
+    ):
+        result_id = _post(
+            authenticated_client, run_parts, {"metrics": {"M": {"is_successful": True}}}
+        )
+
+        authenticated_client.put(f"/test_results/{result_id}", json={"test_output": {"o": 1}})
+
+        assert [r.metric_name for r in _stored(test_db, result_id)] == ["M"]
+
+    def test_a_result_posted_without_metrics_writes_none(
+        self, authenticated_client, test_db, run_parts
+    ):
+        result_id = _post(authenticated_client, run_parts)
+
+        assert _stored(test_db, result_id) == []
