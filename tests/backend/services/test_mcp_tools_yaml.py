@@ -661,6 +661,7 @@ class TestTraceTools:
         "list_trace_providers",
         "list_trace_agents",
         "get_trace",
+        "get_trace_tool_calls",
         "get_trace_metrics",
         "lookup_span",
         "list_spans",
@@ -800,6 +801,15 @@ class TestTraceTools:
         assert "REQUIRED" in cfg["parameters"]["project_id"]["description"]
         by_name, _ = self._built()
         assert "project_id" in by_name["get_trace"].inputSchema["required"]
+
+    def test_get_trace_tool_calls_says_where_the_calls_go(self):
+        """Its only use is a test's expectation, and the two test types keep it in
+        different keys."""
+        description = self._cfg("get_trace_tool_calls")["description"]
+        assert "update_test" in description
+        assert "expected_tool_calls_per_turn" in description
+        by_name, _ = self._built()
+        assert "project_id" in by_name["get_trace_tool_calls"].inputSchema["required"]
 
     def test_get_trace_points_at_the_row_id(self):
         """This response is the only place the row id can be got."""

@@ -58,6 +58,7 @@ from rhesis.backend.app.schemas.telemetry import (
     TraceMetricsResponse,
     TraceSource,
     TraceSummary,
+    TraceToolCalls,
     TraceType,
 )
 from rhesis.backend.app.services.metric_results import attach_trace_results
@@ -74,6 +75,7 @@ from rhesis.backend.app.services.telemetry.token_totals import (
     trace_summary_usage,
     trace_token_totals,
 )
+from rhesis.backend.app.services.telemetry.trace_tool_calls import trace_tool_calls
 from rhesis.backend.app.utils.rate_limit import limiter
 
 # Legacy alias for backward compatibility
@@ -824,6 +826,34 @@ def get_trace(
         request, current_user, db, tenant_context, project_id, scope_project_id
     ) as effective_project_id:
         return _trace_detail(db, tenant_context[0], trace_id, effective_project_id)
+
+
+@router.get("/traces/{trace_id}/tool_calls", response_model=TraceToolCalls)
+def get_trace_tool_calls(
+    request: Request,
+    trace_id: str,
+    project_id: str = Query(..., description="Project ID"),
+    current_user: User = Depends(require_current_user_or_token),
+    db: Session = Depends(get_tenant_db_session),
+    tenant_context=Depends(get_tenant_context),
+    scope_project_id: Optional[str] = Depends(get_project_context),
+) -> TraceToolCalls:
+    """The trace's tool calls as a test's expected tool calls, read the way the tool-calls
+    rule reads them: the whole run's, and each turn's on a conversation.
+
+    Raises:
+        403: No access to the project
+        404: Trace not found
+    """
+    with _requested_project(
+        request, current_user, db, tenant_context, project_id, scope_project_id
+    ) as effective_project_id:
+        found = trace_tool_calls(db, trace_id, tenant_context[0], effective_project_id)
+    if found is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=f"Trace {trace_id} not found"
+        )
+    return found
 
 
 def _trace_detail(

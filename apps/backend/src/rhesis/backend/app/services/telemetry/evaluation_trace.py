@@ -15,6 +15,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 from rhesis.telemetry.attributes import AIAttributes
 from rhesis.telemetry.constants import ConversationContext
 from rhesis.telemetry.schemas import OTELSpan, StatusCode
+from sqlalchemy.orm import Session
 
 from rhesis.backend.app.constants import EnrichedDataKeys
 from rhesis.backend.app.crud.telemetry import get_trace_by_id
@@ -149,6 +150,24 @@ def stored_trace(trace_id: str, project_id: str, rows: Sequence[Any]) -> Optiona
     return _trace(trace_id, project_id, _from_rows(rows))
 
 
+def _stored_nodes(
+    db: Session, trace_id: str, organization_id: str, project_id: str
+) -> List[Dict[str, Any]]:
+    rows = get_trace_by_id(
+        db, trace_id=trace_id, project_id=project_id, organization_id=organization_id
+    )
+    return _from_rows(rows)
+
+
+def stored_evaluation_trace(
+    db: Session, trace_id: str, organization_id: str, project_id: str
+) -> Optional[Trace]:
+    """The stored trace as ``load_evaluation_trace`` builds it, read in the caller's session,
+    which is already scoped to the project. None when nothing is stored."""
+    nodes = _stored_nodes(db, trace_id, organization_id, project_id)
+    return _trace(trace_id, project_id, nodes) if nodes else None
+
+
 def load_evaluation_trace(
     trace_id: str,
     organization_id: str,
@@ -165,10 +184,7 @@ def load_evaluation_trace(
     """
     wait_until_stored(organization_id, project_id, trace_id)
     with get_db_with_tenant_variables(organization_id, user_id, project_id) as db:
-        rows = get_trace_by_id(
-            db, trace_id=trace_id, project_id=project_id, organization_id=organization_id
-        )
-        nodes = _from_rows(rows)
+        nodes = _stored_nodes(db, trace_id, organization_id, project_id)
 
     # Both at once: a service that received the traceparent may have stored its spans
     # while the invocation span above them is still waiting to be written.
