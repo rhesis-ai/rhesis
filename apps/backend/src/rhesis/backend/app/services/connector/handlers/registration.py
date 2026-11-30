@@ -76,6 +76,7 @@ class RegistrationHandler:
                         metrics_data=metrics_data,
                         organization_id=organization_id,
                         user_id=user_id,
+                        project_id=project_id,
                     )
                     logger.info(f"sync_sdk_metrics returned: {metric_stats}")
                     stats["metric_sync"] = metric_stats
@@ -119,6 +120,7 @@ class RegistrationHandler:
         metrics_data: List[Dict[str, Any]],
         organization_id: str,
         user_id: str,
+        project_id: str,
     ) -> Dict[str, Any]:
         """
         Sync SDK metrics with registered metrics.
@@ -128,6 +130,7 @@ class RegistrationHandler:
             metrics_data: List of metric metadata from SDK
             organization_id: Organization ID
             user_id: User ID
+            project_id: The connector's project
 
         Returns:
             Stats dict with created, updated, marked_inactive counts
@@ -142,6 +145,7 @@ class RegistrationHandler:
                 metrics_data=metrics_data,
                 organization_id=organization_id,
                 user_id=user_id,
+                project_id=project_id,
             )
             logger.info(f"Synced SDK metrics: {stats}")
             return stats

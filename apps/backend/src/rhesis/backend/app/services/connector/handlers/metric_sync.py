@@ -27,17 +27,21 @@ def sync_sdk_metrics(
     metrics_data: List[Dict[str, Any]],
     organization_id: str,
     user_id: str,
+    project_id: str,
 ) -> Dict[str, Any]:
     """
     Sync SDK metrics - create/update/mark inactive as needed.
 
-    Creates one Metric row per metric registered by the SDK.
+    Creates one Metric row per metric registered by the SDK, in the connector's
+    project. Only that project's SDK metrics are compared, so connectors in other
+    projects never mark each other's metrics inactive.
 
     Args:
         db: Database session
         metrics_data: List of metric metadata from SDK
         organization_id: Organization ID
         user_id: User ID
+        project_id: The connector's project
 
     Returns:
         Dict with sync statistics
@@ -53,7 +57,7 @@ def sync_sdk_metrics(
         commit=False,
     )
 
-    existing_by_name = _get_existing_sdk_metrics(db, organization_id, backend_type.id)
+    existing_by_name = _get_existing_sdk_metrics(db, organization_id, project_id, backend_type.id)
 
     registered_names: set[str] = set()
     stats: Dict[str, Any] = {
@@ -88,6 +92,7 @@ def sync_sdk_metrics(
                     metadata,
                     organization_id,
                     user_id,
+                    project_id,
                     backend_type,
                 )
                 stats["created"] += 1
@@ -125,13 +130,23 @@ def _empty_stats(error_msg: str) -> Dict[str, Any]:
 def _get_existing_sdk_metrics(
     db: Session,
     organization_id: str,
+    project_id: str,
     backend_type_id,
 ) -> Dict[str, models.Metric]:
-    """Get existing SDK metrics for this org keyed by name."""
+    """Get the project's existing SDK metrics keyed by name.
+
+    The explicit project filter matters: a project scope also shows the org's
+    project-less rows.
+    """
     existing = (
         QueryBuilder(db, models.Metric)
         .with_organization_filter(organization_id)
-        .with_custom_filter(lambda q: q.filter(models.Metric.backend_type_id == backend_type_id))
+        .with_custom_filter(
+            lambda q: q.filter(
+                models.Metric.backend_type_id == backend_type_id,
+                models.Metric.project_id == project_id,
+            )
+        )
         .all()
     )
 
@@ -227,6 +242,7 @@ def _create_new_metric(
     metadata: Dict[str, Any],
     organization_id: str,
     user_id: str,
+    project_id: str,
     backend_type,
 ) -> models.Metric:
     """Create a new Metric row for an SDK metric."""
@@ -267,6 +283,7 @@ def _create_new_metric(
             context_required=False,
             config=_default_config(accepted_params),
             evaluation_examples=_with_sdk_connection(None, metric_name, accepted_params),
+            project_id=project_id,
         ),
         organization_id=organization_id,
         user_id=user_id,
