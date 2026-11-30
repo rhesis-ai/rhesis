@@ -21,6 +21,7 @@ from rhesis.backend.app.models.enums import (
     TokenEndpointAuthMethod,
 )
 from rhesis.backend.app.schemas.base import Base, BulkIds, ServerIdentity
+from rhesis.backend.app.schemas.endpoint_report import EndpointCapabilities
 from rhesis.backend.app.schemas.references import ProjectReference, StatusReference
 from rhesis.backend.app.schemas.user import UserReference
 from rhesis.backend.app.schemas.validators import VersionInfoField
@@ -361,6 +362,16 @@ class Endpoint(Base, ServerIdentity):
     scopes: Optional[List[str]] = None
     audience: Optional[str] = None
     extra_payload: Optional[Dict[str, Any]] = None
+
+    # What the endpoint can report, from the settings above.
+    capabilities: Optional[EndpointCapabilities] = None
+
+    @model_validator(mode="after")
+    def _read_capabilities(self) -> "Endpoint":
+        from rhesis.backend.app.services.endpoint_report import endpoint_capabilities
+
+        self.capabilities = endpoint_capabilities(self)
+        return self
 
     @model_validator(mode="before")
     @classmethod

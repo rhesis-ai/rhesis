@@ -1,5 +1,5 @@
 import os
-from enum import Enum
+from enum import Enum, StrEnum
 
 # Largest WebSocket message accepted, sized for base64-encoded file attachments. The
 # server (uvicorn_worker.py, start.sh) refuses bigger frames before buffering them.
@@ -266,6 +266,18 @@ def categorize_test_result_status(status_name: str) -> str:
 
 # AISpanAttributes.SPAN_SOURCE of a span built from what a response reported.
 REPORTED_SPAN_SOURCE = "reported"
+
+
+class MappedField(StrEnum):
+    """Response mapping fields that put something in an endpoint's trace. Mirrored in the
+    SDK's ``entities/endpoint_report.py``."""
+
+    OUTPUT = "output"
+    TOOL_CALLS = "tool_calls"
+    CONTEXT = "context"
+    METADATA = "metadata"
+    USAGE = "usage"
+    CONVERSATION_ID = "conversation_id"
 
 
 # OpenTelemetry Semantic Convention attribute keys for AI/LLM spans.

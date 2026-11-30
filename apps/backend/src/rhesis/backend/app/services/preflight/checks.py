@@ -7,6 +7,7 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+from rhesis.backend.app.constants import MappedField
 from rhesis.backend.app.crud.requirement import (
     get_requirement_names,
     get_scorable_metrics_by_requirement,
@@ -19,12 +20,14 @@ from rhesis.backend.app.models.prompt import Prompt
 from rhesis.backend.app.models.test import Test
 from rhesis.backend.app.models.test_set import TestSet, test_test_set_association
 from rhesis.backend.app.models.user import User
+from rhesis.backend.app.schemas.endpoint_report import EndpointCapabilities
 from rhesis.backend.app.schemas.preflight import PreflightCheckResult, PreflightCheckStatus
 from rhesis.backend.app.services.connector.rpc_client import (
     METRIC_ROUTE_NOT_REGISTERED,
     METRIC_ROUTE_REGISTERED,
     sdk_metric_route_status,
 )
+from rhesis.backend.app.services.endpoint_report import endpoint_capabilities
 from rhesis.backend.app.services.preflight.constants import (
     CHECK_ENDPOINT_CONNECTIVITY,
     CHECK_EVALUATION_MODEL,
@@ -759,22 +762,12 @@ async def _validate_metrics_loadable(
     )
 
 
-def _infer_endpoint_capabilities(endpoint: Endpoint) -> dict[str, bool]:
-    """Derive what data the endpoint provides from its response_mapping."""
-    mapping = endpoint.response_mapping or {}
-    return {
-        "context": "context" in mapping,
-        "tool_calls": "tool_calls" in mapping,
-        "metadata": "metadata" in mapping,
-    }
-
-
 TOOL_CALLS_CLASS_NAMES = {"DeepEvalToolUse"}
 
 
 def _check_metric_endpoint_issues(
     metrics: List[Metric],
-    capabilities: dict[str, bool],
+    capabilities: EndpointCapabilities,
     missing_ground_truth_count: int,
     total_tests: int,
 ) -> list[str]:
@@ -782,7 +775,7 @@ def _check_metric_endpoint_issues(
     issues: list[str] = []
     for m in metrics:
         name = m.name or m.class_name or "Unknown"
-        if m.context_required and not capabilities["context"]:
+        if m.context_required and MappedField.CONTEXT not in capabilities.mapped:
             issues.append(
                 f"{name} requires context but endpoint response mapping has no context field"
             )
@@ -791,7 +784,8 @@ def _check_metric_endpoint_issues(
                 f"{name} requires ground truth but {missing_ground_truth_count} of "
                 f"{total_tests} test(s) have no expected_response"
             )
-        if m.class_name in TOOL_CALLS_CLASS_NAMES and not capabilities["tool_calls"]:
+        tool_calls = MappedField.TOOL_CALLS in capabilities.mapped
+        if m.class_name in TOOL_CALLS_CLASS_NAMES and not tool_calls:
             issues.append(
                 f"{name} requires tool_calls but endpoint response mapping has no tool_calls field"
             )
@@ -827,7 +821,7 @@ def _metric_compatibility_result(
             "No metrics that apply to this test set to validate",
         )
 
-    capabilities = _infer_endpoint_capabilities(endpoint)
+    capabilities = endpoint_capabilities(endpoint)
 
     # Ground-truth coverage only applies to single-turn tests: multi-turn tests
     # have prompt_id=NULL so the Prompt join would undercount. Skip the query
