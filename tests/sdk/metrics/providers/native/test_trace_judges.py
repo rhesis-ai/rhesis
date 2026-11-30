@@ -10,7 +10,7 @@ from trace_fixtures import conversation_trace, refund_trace
 from rhesis.sdk.metrics.conversational.types import ConversationHistory
 from rhesis.sdk.metrics.expectations import Expectations
 from rhesis.sdk.metrics.providers.native.categorical_judge import CategoricalJudge
-from rhesis.sdk.metrics.providers.native.configs import JudgeInput
+from rhesis.sdk.metrics.providers.native.configs import ConversationalNumericConfig, JudgeInput
 from rhesis.sdk.metrics.providers.native.conversational_judge import ConversationalJudge
 from rhesis.sdk.metrics.providers.native.factory import RhesisMetricFactory
 from rhesis.sdk.metrics.providers.native.goal_achievement_judge import GoalAchievementJudge
@@ -228,6 +228,18 @@ class TestTheSetting:
             cls(judge_input="trace")
         with pytest.raises(ValueError, match="reads the conversation"):
             cls.validate_config({"judge_input": "trace"})
+
+    def test_a_conversational_config_handed_in_whole_is_checked(self):
+        config = ConversationalNumericConfig(evaluation_prompt="p", judge_input="trace")
+
+        with pytest.raises(ValueError, match="reads the conversation"):
+            ConversationalJudge(config=config)
+
+    def test_a_judge_input_given_as_text_reads_the_trace(self):
+        judge = _numeric()
+        judge.judge_input = "trace"
+
+        assert judge.reads_trace
 
     def test_bad_values_are_refused(self):
         with pytest.raises(ValueError, match="judge_input must be one of"):

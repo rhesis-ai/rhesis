@@ -2,6 +2,10 @@ from typing import ClassVar, List
 
 from rhesis.sdk.metrics.base import BaseMetric, BaseMetricFactory
 from rhesis.sdk.metrics.providers.native.categorical_judge import CategoricalJudge
+from rhesis.sdk.metrics.providers.native.configs import (
+    JUDGE_INPUT_KEY,
+    TRACE_TEXT_MAX_CHARS_KEY,
+)
 from rhesis.sdk.metrics.providers.native.conversational_judge import ConversationalJudge
 from rhesis.sdk.metrics.providers.native.goal_achievement_judge import GoalAchievementJudge
 from rhesis.sdk.metrics.providers.native.numeric_judge import NumericJudge
@@ -46,8 +50,8 @@ class RhesisMetricFactory(BaseMetricFactory):
         "evaluation_steps",
         "reasoning",
         "evaluation_examples",
-        "judge_input",
-        "trace_text_max_chars",
+        JUDGE_INPUT_KEY,
+        TRACE_TEXT_MAX_CHARS_KEY,
     }
 
     # Numeric scoring parameters (for NumericJudgeConfig and ConversationalNumericConfig)

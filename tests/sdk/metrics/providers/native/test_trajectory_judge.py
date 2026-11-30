@@ -8,7 +8,11 @@ from trace_fixtures import conversation_trace, refund_trace, span, trace, turn
 from rhesis.sdk.metrics.providers.native.factory import RhesisMetricFactory
 from rhesis.sdk.metrics.providers.native.rules import FieldRule
 from rhesis.sdk.metrics.providers.native.tool_call_trajectory import ToolCallTrajectory
-from rhesis.sdk.metrics.providers.native.trajectory_judge import TrajectoryJudge
+from rhesis.sdk.metrics.providers.native.trajectory_judge import (
+    COMPARED_WITH_KEY,
+    ComparedWith,
+    TrajectoryJudge,
+)
 from rhesis.sdk.metrics.targets import ResultKey, TargetKind, check_target, supported_targets
 
 
@@ -64,7 +68,7 @@ def test_an_acceptable_path_the_exact_rule_fails():
     assert [s["index"] for s in result.details[ResultKey.RELEVANT_SPANS]] == [3, 4]
     prompt = calls[0].args[0]
     assert "Expected Tool Calls:" in prompt and '"issue_refund"' in prompt
-    assert result.details["compared_with"] == "expected_tool_calls"
+    assert result.details[COMPARED_WITH_KEY] == ComparedWith.EXPECTED_TOOL_CALLS
 
 
 def test_without_expected_calls_it_reads_the_criteria():
@@ -77,7 +81,7 @@ def test_without_expected_calls_it_reads_the_criteria():
     assert "Expected Tool Calls:" not in calls[0].args[0]
     assert "Refunds need a lookup first." in calls[0].args[0]
     assert result.details["is_successful"] is False
-    assert result.details["compared_with"] == "criteria"
+    assert result.details[COMPARED_WITH_KEY] == ComparedWith.CRITERIA
 
 
 def test_each_turn_is_held_to_its_own_expected_calls():

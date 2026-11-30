@@ -1,22 +1,22 @@
 """Rhesis custom metrics implementations."""
 
-from .categorical_judge import (
+from rhesis.sdk.metrics.providers.native.categorical_judge import (
     CategoricalJudge,
 )
-from .conversational_judge import (
+from rhesis.sdk.metrics.providers.native.conversational_judge import (
     ConversationalJudge,
 )
-from .factory import RhesisMetricFactory
-from .goal_achievement_judge import (
+from rhesis.sdk.metrics.providers.native.factory import RhesisMetricFactory
+from rhesis.sdk.metrics.providers.native.goal_achievement_judge import (
     CriterionEvaluation,
     GoalAchievementJudge,
     GoalAchievementScoreResponse,
 )
-from .numeric_judge import (
+from rhesis.sdk.metrics.providers.native.numeric_judge import (
     NumericJudge,
     NumericScoreResponse,
 )
-from .trajectory_judge import TrajectoryJudge
+from rhesis.sdk.metrics.providers.native.trajectory_judge import TrajectoryJudge
 
 __all__ = [
     "RhesisMetricFactory",

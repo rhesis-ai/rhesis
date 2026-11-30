@@ -197,6 +197,8 @@ class ConversationalJudge(
                 class_name=self.__class__.__name__,
                 id=id,
             )
+        # A config handed in whole is checked too.
+        self._refuse_trace({JUDGE_INPUT_KEY: self.config.judge_input})
 
         super().__init__(config=self.config, model=model)
         self.evaluation_prompt = self.config.evaluation_prompt

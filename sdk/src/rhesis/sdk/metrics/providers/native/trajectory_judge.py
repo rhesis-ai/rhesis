@@ -6,6 +6,7 @@ the expected tool calls when the unit has them and against its written criteria 
 """
 
 import json
+from enum import StrEnum
 from typing import Any, ClassVar, Dict, List, Optional, Tuple, Union
 
 from rhesis.sdk.async_utils import run_sync
@@ -40,6 +41,17 @@ DEFAULT_TRAJECTORY_CRITERIA = (
     "repeat work for no reason or take an action the request did not ask for."
 )
 _TEMPLATE = "trajectory_judge.jinja"
+
+#: The detail that says what the path was compared with.
+COMPARED_WITH_KEY = "compared_with"
+
+
+class ComparedWith(StrEnum):
+    """What the Trajectory Judge held the path to."""
+
+    EXPECTED_TOOL_CALLS = "expected_tool_calls"
+    CRITERIA = "criteria"
+
 
 #: The steps a path is made of; a unit with none of them below its root has no path.
 _STEP_KINDS = frozenset(
@@ -157,7 +169,11 @@ class TrajectoryJudge(NumericJudge):
         result = await self._a_execute_numeric_evaluation(
             prompt=prompt + SPAN_REFERENCE_INSTRUCTION,
             response_schema=NumericSpanScoreResponse,
-            additional_details={"compared_with": "expected_tool_calls" if expected else "criteria"},
+            additional_details={
+                COMPARED_WITH_KEY: (
+                    ComparedWith.EXPECTED_TOOL_CALLS if expected else ComparedWith.CRITERIA
+                ).value
+            },
         )
         return with_citations(result, rendered, trace)
 

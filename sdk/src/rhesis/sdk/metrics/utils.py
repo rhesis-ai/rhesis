@@ -11,8 +11,15 @@ from rhesis.sdk.metrics.base import MetricResult
 
 logger = logging.getLogger(__name__)
 
-#: A judge's settings the backend keeps in the metric's ``config``, beside its target.
-_JUDGE_SETTINGS = ("judge_input", "trace_text_max_chars")
+
+def _judge_settings() -> tuple:
+    """A judge's settings the backend keeps in the metric's ``config``, beside its target."""
+    from rhesis.sdk.metrics.providers.native.configs import (
+        JUDGE_INPUT_KEY,
+        TRACE_TEXT_MAX_CHARS_KEY,
+    )
+
+    return (JUDGE_INPUT_KEY, TRACE_TEXT_MAX_CHARS_KEY)
 
 
 def sdk_config_to_backend_config(config: Dict[str, Any]) -> Dict[str, Any]:
@@ -32,7 +39,7 @@ def sdk_config_to_backend_config(config: Dict[str, Any]) -> Dict[str, Any]:
     # The backend keeps the target, and a judge's reading, in the metric's config. Without a
     # target it stores the metric's default on create and keeps the stored one on update.
     target = config.pop("target", None)
-    settings = {key: config.pop(key) for key in _JUDGE_SETTINGS if key in config}
+    settings = {key: config.pop(key) for key in _judge_settings() if key in config}
     # The default reading (input and output) is left out, so a judge that never set one
     # sends no config.
     settings = {
@@ -68,7 +75,7 @@ def backend_config_to_sdk_config(config: Dict[str, Any]) -> Dict[str, Any]:
 
     settings = config.pop("config", None)
     if isinstance(settings, dict):
-        for key in ("target", *_JUDGE_SETTINGS):
+        for key in ("target", *_judge_settings()):
             if settings.get(key) is not None:
                 config[key] = settings[key]
 
