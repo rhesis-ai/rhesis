@@ -6,11 +6,13 @@ import CheckIcon from '@mui/icons-material/Check';
 import CloseIcon from '@mui/icons-material/Close';
 import RemoveIcon from '@mui/icons-material/Remove';
 import { BORDER_RADIUS, ELEVATION } from '@/styles/theme-constants';
+import CheckUnits from '@/components/common/CheckUnits';
 import {
   countChecks,
   noVerdictLabel,
   turnScopeLabel,
   type ResultCheck,
+  type UnitCheck,
   type ResultCheckGroup,
 } from '@/utils/result-checks';
 
@@ -45,10 +47,14 @@ function CheckRow({
   check,
   turnCount,
   actions,
+  unitLabels,
+  onOpenUnit,
 }: {
   check: ResultCheck;
   turnCount?: number;
   actions?: React.ReactNode;
+  unitLabels?: Record<string, string>;
+  onOpenUnit?: (unit: UnitCheck) => void;
 }) {
   const scope = turnCount
     ? turnScopeLabel(check.relevantTurns, turnCount)
@@ -94,6 +100,13 @@ function CheckRow({
             {check.reason}
           </Typography>
         )}
+        <CheckUnits
+          check={check}
+          unitLabel={
+            check.result?.target ? unitLabels?.[check.result.target] : undefined
+          }
+          onOpenUnit={onOpenUnit}
+        />
       </Box>
     </Box>
   );
@@ -131,6 +144,10 @@ interface ResultCheckCardProps {
   flat?: boolean;
   /** What the checks were read from, shown between the header and the checks. */
   intro?: React.ReactNode;
+  /** Target `on` to its units' plural noun, for "3 of 4 tool calls passed". */
+  unitLabels?: Record<string, string>;
+  /** Opens the trace on a judged unit's span. */
+  onOpenUnit?: (unit: UnitCheck) => void;
 }
 
 /** One group of checks: the test's own must do / must not do, or a set of metrics. */
@@ -142,6 +159,8 @@ export default function ResultCheckCard({
   footer,
   flat = false,
   intro,
+  unitLabels,
+  onOpenUnit,
 }: ResultCheckCardProps) {
   const { passed, total } = countChecks(group.checks);
   // Criteria split by kind; a group of whole metrics has no kind and stays one list.
@@ -156,6 +175,8 @@ export default function ResultCheckCard({
         check={check}
         turnCount={turnCount}
         actions={rowActions?.(check)}
+        unitLabels={unitLabels}
+        onOpenUnit={onOpenUnit}
       />
     ));
 

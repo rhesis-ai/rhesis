@@ -77,7 +77,7 @@ interface TestResultDrawerProps {
   currentUserPicture?: string;
   initialTab?: number;
   testSetType?: string; // e.g., "Multi-turn" or "Single-turn"
-  project?: { icon?: string; useCase?: string; name?: string };
+  project?: { id?: string; icon?: string; useCase?: string; name?: string };
   projectName?: string;
   /** Source of metrics used in this test run */
   metricsSource?: string;
@@ -502,6 +502,7 @@ export default function TestResultDrawer({
                 test.test?.prompt?.expected_response
               }
               onAnnotateMetric={handleAnnotateMetric}
+              projectId={project?.id}
             />
           </TabPanel>
 

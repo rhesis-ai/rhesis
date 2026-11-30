@@ -71,6 +71,8 @@ export interface MetricTargetChoice {
   per_span: boolean;
   /** The span type a per-span target judges one by one, e.g. `tool.invoke`. */
   span_kind?: string | null;
+  /** The plural noun of a per-unit target's units ("tool calls"); null for one unit. */
+  unit_label?: string | null;
 }
 
 /** What a condition's operator compares with: `ValueType` in the SDK. */

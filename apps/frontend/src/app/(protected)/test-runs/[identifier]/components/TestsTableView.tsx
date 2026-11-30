@@ -77,7 +77,7 @@ interface TestsTableViewProps {
   /** Drawer tab key when opening via deep-link (e.g. "annotations"). */
   initialDetailTab?: string;
   testSetType?: string;
-  project?: { icon?: string; useCase?: string; name?: string };
+  project?: { id?: string; icon?: string; useCase?: string; name?: string };
   projectName?: string;
   metricsSource?: string;
   /** When true, grid renders inside a parent card without its own Paper shell */

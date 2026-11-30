@@ -4,9 +4,13 @@ import {
   checksStatus,
   checksSummary,
   countChecks,
+  measuredText,
   noVerdictLabel,
   turnScopeLabel,
   turnVerdict,
+  unitCapNote,
+  unitTally,
+  withUnitTrace,
 } from '@/utils/result-checks';
 import type { MetricResult } from '@/utils/api-client/interfaces/test-results';
 
@@ -252,5 +256,78 @@ describe('checksStatus', () => {
       )
     ).toBe('Inconclusive');
     expect(checksStatus([])).toBeUndefined();
+  });
+});
+
+describe('per-unit checks', () => {
+  const retrievals = metric({
+    is_successful: false,
+    target: 'retrieval',
+    label: 'retrievals',
+    passed: 3,
+    matched: 40,
+    spans: [
+      { span_id: 's1', trace_id: 't1', name: 'kb', is_successful: true },
+      { span_id: 's2', name: 'kb', is_successful: true },
+      { span_id: 's3', name: 'kb', is_successful: true },
+      {
+        span_id: 's4',
+        name: 'kb',
+        is_successful: false,
+        measured: 4.25,
+        expected: 3,
+      },
+      { span_id: 's5', name: 'kb', is_successful: null, not_applicable: true },
+    ],
+  });
+  const [check] = buildResultChecks({ metrics: { Grounded: retrievals } })[0]
+    .checks;
+
+  it('gives each judged unit a row with its own verdict', () => {
+    expect(check.units?.map(u => u.verdict)).toEqual([
+      'pass',
+      'pass',
+      'pass',
+      'fail',
+      'not_applicable',
+    ]);
+  });
+
+  it('counts passed units out of the ones that reached a verdict', () => {
+    expect(unitTally(check)).toBe('3 of 4 retrievals passed');
+  });
+
+  it("falls back to the target's noun for results stored without a label", () => {
+    const unlabelled = {
+      ...check,
+      result: { ...retrievals, label: undefined },
+    };
+    expect(unitTally(unlabelled, 'tool calls')).toBe(
+      '3 of 4 tool calls passed'
+    );
+    expect(unitTally({ ...check, units: undefined })).toBeUndefined();
+  });
+
+  it('says when only the first units were judged', () => {
+    expect(unitCapNote(check)).toBe('Only the first 5 of 40 were judged');
+    expect(
+      unitCapNote({ ...check, result: { ...retrievals, matched: 5 } })
+    ).toBeUndefined();
+  });
+
+  it("fills a unit's trace from the result's when it was stored without one", () => {
+    const [group] = withUnitTrace(
+      buildResultChecks({ metrics: { Grounded: retrievals } }),
+      'result-trace'
+    );
+    const traces = group.checks[0].units?.map(u => u.traceId);
+    expect(traces?.[0]).toBe('t1');
+    expect(traces?.[1]).toBe('result-trace');
+  });
+
+  it("shows a rule's measured value against what it expected", () => {
+    expect(measuredText(4.25, 3)).toBe('Measured 4.25 · expected 3');
+    expect(measuredText('slow', undefined)).toBe('Measured slow');
+    expect(measuredText(undefined, 3)).toBeUndefined();
   });
 });
