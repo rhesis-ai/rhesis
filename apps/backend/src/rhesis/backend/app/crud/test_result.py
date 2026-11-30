@@ -277,14 +277,21 @@ def get_test_results_with_prompts(
 
 def get_trace_conversation_summary(db: Session, trace_id: str) -> Optional[List[Any]]:
     """The ``conversation_summary`` of the test result a trace's first root span points at,
-    or None when the trace belongs to no multi-turn test result in the session's scope."""
-    output = (
-        db.query(models.TestResult.test_output)
-        .join(models.Trace, models.Trace.test_result_id == models.TestResult.id)
+    or None when that root points at no multi-turn test result in the session's scope.
+
+    The first root is the earliest by start time, then id, as everywhere else a trace's
+    first root is picked; a later root's link is not used."""
+    result_id = (
+        db.query(models.Trace.test_result_id)
         .filter(models.Trace.trace_id == trace_id, models.Trace.parent_span_id.is_(None))
         .order_by(models.Trace.start_time, models.Trace.id)
         .limit(1)
         .scalar()
+    )
+    if result_id is None:
+        return None
+    output = (
+        db.query(models.TestResult.test_output).filter(models.TestResult.id == result_id).scalar()
     )
     summary = output.get(ConversationSummaryKey.SUMMARY) if isinstance(output, dict) else None
     return summary if isinstance(summary, list) and summary else None
