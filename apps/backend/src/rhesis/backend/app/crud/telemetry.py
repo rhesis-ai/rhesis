@@ -76,16 +76,13 @@ from rhesis.backend.app.crud.span_sql import (
     span_sort_clauses,
     span_token_columns,
 )
+from rhesis.backend.app.crud.trace_usage import refresh_trace_usage_isolated
 from rhesis.backend.app.crud.usage_sql import (
-    coalesced_input_tokens,
-    coalesced_output_tokens,
-    coalesced_tokens,
     distinct_breakdown_pairs,
     enriched_cost_expr,
     enriched_token_expr,
     models_used_rows,
     one_row_per_trace,
-    per_trace_usage_subquery,
     provider_breakdown_clause,
     span_total_tokens_expr,
     trace_first_model_expr,
@@ -456,6 +453,9 @@ def move_spans_to_trace(
             .all()
         )
         update_agent_paths(db, [(org, project, target_trace_id) for org, project in owners])
+        # The target's usage grows by the moved spans; the emptied source loses its row.
+        for org in {org for org, _ in owners}:
+            refresh_trace_usage_isolated(db, org, [source_trace_id, target_trace_id])
     return len(moved)
 
 
@@ -688,6 +688,9 @@ def create_trace_spans(
             # Before the commit, which releases the caller's ingest lock.
             update_agent_paths(
                 db, {(row.organization_id, row.project_id, row.trace_id) for row in trace_models}
+            )
+            refresh_trace_usage_isolated(
+                db, organization_id, {row.trace_id for row in trace_models}
             )
         db.expire_on_commit = False
         db.commit()
@@ -1787,6 +1790,11 @@ def mark_trace_processed(
             "updated_at": datetime.now(timezone.utc),
         },
     )
+    if ids:
+        organization_id = (
+            db.query(models.Trace.organization_id).filter(models.Trace.id == ids[0]).scalar()
+        )
+        refresh_trace_usage_isolated(db, organization_id, [trace_id])
 
     if commit:
         db.commit()
@@ -2201,21 +2209,25 @@ def get_trace_metrics_aggregated(
 
     base = db.query(T).filter(*filters).subquery()
 
-    # Tokens and costs aggregate per *trace*, not per span row -- see
-    # crud/usage_sql.py for why the collapse is needed and how it is built.
-    per_trace = per_trace_usage_subquery(db, base)
-
-    token_cost_agg = db.query(
-        func.coalesce(func.sum(coalesced_tokens(per_trace)), 0).label("total_tokens"),
-        func.coalesce(func.sum(coalesced_input_tokens(per_trace)), 0).label("total_input_tokens"),
-        func.coalesce(func.sum(coalesced_output_tokens(per_trace)), 0).label("total_output_tokens"),
-        func.coalesce(func.sum(per_trace.c.cost_usd), 0).label("total_cost_usd"),
-        func.coalesce(func.sum(per_trace.c.input_cost_usd), 0).label("total_input_cost_usd"),
-        func.coalesce(func.sum(per_trace.c.output_cost_usd), 0).label("total_output_cost_usd"),
-        # COUNT skips NULLs, so this is how many traces carry a cost figure at all --
-        # which is what separates a scope that cost nothing from one nobody has priced.
-        func.count(per_trace.c.known_cost_usd).label("priced_traces"),
-    ).one()
+    # Tokens and costs come from the stored per-trace rows of the traces in scope, so
+    # the spans are only read for their narrow columns. A row covers its whole trace.
+    TU = models.TraceUsage
+    traces_in_scope = select(base.c.trace_id).distinct().scalar_subquery()
+    token_cost_agg = (
+        db.query(
+            func.coalesce(func.sum(TU.total_tokens), 0).label("total_tokens"),
+            func.coalesce(func.sum(TU.input_tokens), 0).label("total_input_tokens"),
+            func.coalesce(func.sum(TU.output_tokens), 0).label("total_output_tokens"),
+            func.coalesce(func.sum(func.coalesce(TU.total_cost_usd, 0)), 0).label("total_cost_usd"),
+            func.coalesce(func.sum(TU.input_cost_usd), 0).label("total_input_cost_usd"),
+            func.coalesce(func.sum(TU.output_cost_usd), 0).label("total_output_cost_usd"),
+            # COUNT skips NULLs, so this is how many traces carry a cost figure at all --
+            # which is what separates a scope that cost nothing from one nobody has priced.
+            func.count(TU.total_cost_usd).label("priced_traces"),
+        )
+        .filter(TU.organization_id == UUID(organization_id), TU.trace_id.in_(traces_in_scope))
+        .one()
+    )
 
     agg = db.query(
         func.count(func.distinct(base.c.trace_id)).label("total_traces"),

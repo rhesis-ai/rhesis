@@ -13,16 +13,31 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from rhesis.telemetry.attributes import AIAttributes
 from rhesis.telemetry.schemas import SpanKind, StatusCode
+from sqlalchemy import event
 from sqlalchemy.dialects import postgresql
 
-from rhesis.backend.app.constants import TestExecutionContext
-from rhesis.backend.app.crud.telemetry import create_trace_spans, mark_trace_processed
+from rhesis.backend.app.constants import AISpanAttributes, TestExecutionContext
+from rhesis.backend.app.crud.telemetry import (
+    create_trace_spans,
+    mark_trace_processed,
+    move_spans_to_trace,
+)
 from rhesis.backend.app.crud.test_run import (
     get_test_runs,
     get_usage_statistics_for_runs,
 )
-from rhesis.backend.app.crud.usage_sql import per_trace_usage_subquery, run_spans_subquery
+from rhesis.backend.app.crud.trace_usage import (
+    refresh_trace_usage_isolated,
+    traces_without_usage,
+)
+from rhesis.backend.app.crud.usage_sql import (
+    coalesced_input_tokens,
+    coalesced_output_tokens,
+    coalesced_tokens,
+    per_trace_usage_subquery,
+)
 from rhesis.backend.app.models.trace import Trace
+from rhesis.backend.app.models.trace_usage import TraceUsage
 from rhesis.backend.app.schemas.telemetry import OTELSpanCreate
 
 
@@ -610,12 +625,11 @@ def test_the_per_trace_rollup_scans_the_runs_spans_once(test_db, test_org_id):
     Joined, a generic plan estimated one row per side and nested-looped them, re-running
     the whole span scan once per trace: the test runs list took seconds to minutes.
     """
-    base = run_spans_subquery(test_db, test_org_id, run_ids=[str(uuid.uuid4())])
-    per_trace = per_trace_usage_subquery(test_db, base, extra_group_by=(base.c.test_run_id,))
+    per_trace = per_trace_usage_subquery(test_db, _span_scope(test_db))
     sql = _compiled(test_db, per_trace)
-    # run_spans_subquery reads trace twice (roots, then their spans); a second scan
-    # of that scope would make it four. The blob is read by primary key, not scanned.
-    assert sql.count("FROM trace") - sql.count("FROM trace AS blob_span") == 2
+    # The scope reads trace once; a second scan of it would make it two. The blob is
+    # read by primary key, not scanned.
+    assert sql.count("FROM trace") - sql.count("FROM trace AS blob_span") == 1
 
 
 def test_the_per_trace_rollup_reads_one_blob_per_trace(test_db, test_org_id):
@@ -623,12 +637,242 @@ def test_the_per_trace_rollup_reads_one_blob_per_trace(test_db, test_org_id):
 
     One test runs page held 10,095 copies for 921 traces; that was most of its load time.
     """
-    base = run_spans_subquery(test_db, test_org_id, run_ids=[str(uuid.uuid4())])
-    per_trace = per_trace_usage_subquery(test_db, base, extra_group_by=(base.c.test_run_id,))
+    per_trace = per_trace_usage_subquery(test_db, _span_scope(test_db))
     sql = _compiled(test_db, per_trace)
     assert re.search(r"array_agg\([^)]*enriched_data", sql) is None
     assert "blob_span.id = (array_agg(" in sql
 
 
+def _span_scope(db):
+    """The span columns ``refresh_trace_usage`` rolls up, for one made-up trace."""
+    return (
+        db.query(
+            Trace.id, Trace.trace_id, Trace.attributes, Trace.enriched_data, Trace.processed_at
+        )
+        .filter(Trace.trace_id == uuid.uuid4().hex)
+        .subquery()
+    )
+
+
 def _compiled(db, subquery) -> str:
     return str(db.query(subquery).statement.compile(dialect=postgresql.dialect()))
+
+
+def _live_rollup(db, trace_id):
+    """The trace's usage rolled up from its spans right now, for comparison."""
+    scope = (
+        db.query(
+            Trace.id, Trace.trace_id, Trace.attributes, Trace.enriched_data, Trace.processed_at
+        )
+        .filter(Trace.trace_id == trace_id)
+        .subquery()
+    )
+    per_trace = per_trace_usage_subquery(db, scope)
+    row = db.query(
+        coalesced_tokens(per_trace),
+        coalesced_input_tokens(per_trace),
+        coalesced_output_tokens(per_trace),
+        per_trace.c.input_cost_usd,
+        per_trace.c.output_cost_usd,
+        per_trace.c.known_cost_usd,
+    ).one()
+    total, input_tokens, output_tokens, input_cost, output_cost, known_cost = row
+    return (
+        int(total or 0),
+        int(input_tokens or 0),
+        int(output_tokens or 0),
+        pytest.approx(float(input_cost or 0)),
+        pytest.approx(float(output_cost or 0)),
+        None if known_cost is None else pytest.approx(float(known_cost)),
+    )
+
+
+def _stored(db, trace_id):
+    row = db.query(TraceUsage).filter(TraceUsage.trace_id == trace_id).one()
+    return (
+        row.total_tokens,
+        row.input_tokens,
+        row.output_tokens,
+        row.input_cost_usd,
+        row.output_cost_usd,
+        row.total_cost_usd,
+    ), row
+
+
+@pytest.mark.integration
+class TestStoredTraceUsage:
+    """The per-trace rows the list reads must say what the spans say."""
+
+    def test_a_priced_trace_matches_its_spans(self, test_db, db_project, test_org_id, db_test_run):
+        trace_id = trace_for_run(
+            test_db,
+            str(db_project.id),
+            db_test_run.id,
+            test_org_id,
+            model="gpt-4",
+            tokens=(100, 50),
+            costs=(0.01, 0.005),
+        )
+
+        figures, row = _stored(test_db, trace_id)
+
+        assert figures == _live_rollup(test_db, trace_id)
+        assert row.test_run_id == db_test_run.id
+        assert row.models == [["gpt-4", None]]
+
+    def test_an_unenriched_trace_falls_back_to_its_llm_spans(
+        self, test_db, db_project, test_org_id, db_test_run
+    ):
+        trace_id = unenriched_trace_for_run(
+            test_db, str(db_project.id), db_test_run.id, test_org_id, children=[(10, 5), (3, 2)]
+        )
+
+        figures, row = _stored(test_db, trace_id)
+
+        assert figures == _live_rollup(test_db, trace_id)
+        assert (row.total_tokens, row.total_cost_usd) == (20, None)
+
+    def test_a_late_span_refreshes_the_row(self, test_db, db_project, test_org_id, db_test_run):
+        project_id = str(db_project.id)
+        trace_id = unenriched_trace_for_run(
+            test_db, project_id, db_test_run.id, test_org_id, children=[(10, 5)]
+        )
+        root_span_id = (
+            test_db.query(Trace.span_id)
+            .filter(Trace.trace_id == trace_id, Trace.parent_span_id.is_(None))
+            .scalar()
+        )
+        create_trace_spans(
+            test_db,
+            [llm_child_span(trace_id, project_id, root_span_id, tokens=(7, 3))],
+            organization_id=test_org_id,
+        )
+
+        figures, row = _stored(test_db, trace_id)
+
+        assert figures == _live_rollup(test_db, trace_id)
+        assert row.total_tokens == 25
+
+    def test_enrichment_refreshes_the_row(self, test_db, db_project, test_org_id, db_test_run):
+        trace_id = unenriched_trace_for_run(
+            test_db, str(db_project.id), db_test_run.id, test_org_id, children=[(10, 5)]
+        )
+
+        mark_trace_processed(test_db, trace_id, blob("gpt-4", 10, 5, 0.01, 0.005))
+
+        figures, row = _stored(test_db, trace_id)
+        assert figures == _live_rollup(test_db, trace_id)
+        assert row.total_cost_usd == pytest.approx(0.015)
+
+    def test_a_root_that_arrives_after_its_children_attributes_the_trace(
+        self, test_db, db_project, test_org_id, db_test_run
+    ):
+        """test_run_id rides on the root; a child can be ingested first."""
+        project_id = str(db_project.id)
+        trace_id = uuid.uuid4().hex
+        root = run_root_span(trace_id, project_id, db_test_run.id)
+        create_trace_spans(
+            test_db,
+            [llm_child_span(trace_id, project_id, root.span_id, tokens=(10, 5))],
+            organization_id=test_org_id,
+        )
+        assert _stored(test_db, trace_id)[1].test_run_id is None
+
+        create_trace_spans(test_db, [root], organization_id=test_org_id)
+
+        assert _stored(test_db, trace_id)[1].test_run_id == db_test_run.id
+
+    def test_the_run_rollup_does_not_read_spans(
+        self, test_db, db_project, test_org_id, db_test_run
+    ):
+        trace_for_run(
+            test_db,
+            str(db_project.id),
+            db_test_run.id,
+            test_org_id,
+            model="gpt-4",
+            tokens=(100, 50),
+            costs=(0.01, 0.005),
+        )
+        statements = []
+
+        def record(conn, cursor, statement, *args):
+            statements.append(statement)
+
+        engine = test_db.get_bind()
+        event.listen(engine, "before_cursor_execute", record)
+        try:
+            get_usage_statistics_for_runs(test_db, [db_test_run.id], organization_id=test_org_id)
+        finally:
+            event.remove(engine, "before_cursor_execute", record)
+
+        assert statements
+        assert not [s for s in statements if re.search(r"\bFROM trace\b", s)]
+
+
+def _bad_tokens_span(trace_id, project_id, parent_span_id):
+    """An llm.invoke span whose token count the rollup cannot cast to a number."""
+    span = llm_child_span(trace_id, project_id, parent_span_id, tokens=(1, 1))
+    span.attributes[AIAttributes.LLM_TOKENS_INPUT] = "not-a-number"
+    return span
+
+
+@pytest.mark.integration
+class TestARollupFailureIsContained:
+    """A trace the rollup chokes on must not cost the spans, or the other traces."""
+
+    def test_spans_are_stored_when_their_trace_cannot_be_rolled_up(
+        self, test_db, db_project, test_org_id, db_test_run
+    ):
+        project_id = str(db_project.id)
+        trace_id = uuid.uuid4().hex
+        root = run_root_span(trace_id, project_id, db_test_run.id)
+
+        create_trace_spans(
+            test_db,
+            [root, _bad_tokens_span(trace_id, project_id, root.span_id)],
+            organization_id=test_org_id,
+        )
+
+        assert test_db.query(Trace).filter(Trace.trace_id == trace_id).count() == 2
+        assert test_db.query(TraceUsage).filter(TraceUsage.trace_id == trace_id).count() == 0
+
+    def test_one_bad_trace_does_not_hold_back_the_batch(
+        self, test_db, db_project, test_org_id, db_test_run
+    ):
+        project_id = str(db_project.id)
+        good, bad = uuid.uuid4().hex, uuid.uuid4().hex
+        good_root = run_root_span(good, project_id, db_test_run.id)
+        bad_root = run_root_span(bad, project_id, db_test_run.id)
+
+        create_trace_spans(
+            test_db,
+            [
+                good_root,
+                llm_child_span(good, project_id, good_root.span_id, tokens=(10, 5)),
+                bad_root,
+                _bad_tokens_span(bad, project_id, bad_root.span_id),
+            ],
+            organization_id=test_org_id,
+        )
+
+        assert _stored(test_db, good)[0][0] == 15
+        assert traces_without_usage(test_db, test_org_id, project_id) == [bad]
+        assert refresh_trace_usage_isolated(test_db, test_org_id, [good, bad]) == [bad]
+
+
+@pytest.mark.integration
+def test_moving_spans_moves_their_usage(test_db, db_project, test_org_id, db_test_run):
+    """A conversation turn filed under the first trace counts there, and only there."""
+    project_id = str(db_project.id)
+    first = unenriched_trace_for_run(
+        test_db, project_id, db_test_run.id, test_org_id, children=[(10, 5)]
+    )
+    turn = unenriched_trace_for_run(
+        test_db, project_id, db_test_run.id, test_org_id, children=[(3, 2)]
+    )
+
+    move_spans_to_trace(test_db, turn, first, None, AISpanAttributes.SOURCE_TRACE_ID)
+
+    assert _stored(test_db, first)[0][0] == 20
+    assert test_db.query(TraceUsage).filter(TraceUsage.trace_id == turn).count() == 0

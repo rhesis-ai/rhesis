@@ -18,6 +18,7 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from rhesis.backend.app.crud.trace_usage import refresh_trace_usage
 from rhesis.backend.app.models.project import Project
 from rhesis.backend.app.models.trace import Trace
 from rhesis.backend.app.quota import QuotaPolicy, QuotaRegistry
@@ -143,8 +144,7 @@ def _trace_exists(db: Session, org, project_id: str, trace_id: str) -> bool:
     scope_session_to_project(db, project_id)
     db.expire_all()
     return (
-        db.execute(text("SELECT 1 FROM trace WHERE id = :id"), {"id": trace_id}).first()
-        is not None
+        db.execute(text("SELECT 1 FROM trace WHERE id = :id"), {"id": trace_id}).first() is not None
     )
 
 
@@ -235,9 +235,7 @@ class TestSweepDeletesInBatches:
         old_ids = [_trace(db, org, project_id, created_at=_OLD) for _ in range(5)]
         recent_id = _trace(db, org, project_id, created_at=_RECENT)
 
-        deleted = trace_retention._sweep_organization(
-            org, _NOW - timedelta(days=30), dry_run=False
-        )
+        deleted = trace_retention._sweep_organization(org, _NOW - timedelta(days=30), dry_run=False)
 
         assert deleted == 5, "every expired row must go, not just the first batch"
         for trace_id in old_ids:
@@ -388,3 +386,35 @@ class TestSweepOrgIsolation:
         assert result["orgs_swept"] == 0
         assert result["orgs_failed"] >= 1
         assert _trace_exists(db, org, project_id, old_trace_id)
+
+
+@pytest.mark.integration
+class TestSweepKeepsTraceUsageInStep:
+    def test_a_deleted_trace_loses_its_usage_row(
+        self, monkeypatch, real_commit_test_db: Session, clean_registry
+    ):
+        """The list reads usage rows, so a swept trace must stop counting there too."""
+        _settings(monkeypatch, enabled=True)
+        monkeypatch.setattr(
+            "rhesis.backend.app.quota.get_application_settings",
+            lambda: SimpleNamespace(usage_quotas_enabled=True),
+        )
+        _install(QuotaPolicy(limits={}, retention_days=30))
+        db = real_commit_test_db
+        org, _ = _org(db, "Trace Ret Usage Org", "trace-ret-usage@test.com")
+        org_id = _org_id(org)
+        project_id = _project(db, org_id)
+        _trace(db, org_id, project_id, created_at=_OLD)
+        scope_session_to_org(db, org_id)
+        scope_session_to_project(db, project_id)
+        refresh_trace_usage(db, org_id, ["deadbeef" * 4])
+        db.commit()
+
+        sweep_expired_traces()
+
+        scope_session_to_org(db, org_id)
+        scope_session_to_project(db, project_id)
+        remaining = db.execute(
+            text("SELECT count(*) FROM trace_usage WHERE trace_id = :t"), {"t": "deadbeef" * 4}
+        ).scalar()
+        assert remaining == 0
