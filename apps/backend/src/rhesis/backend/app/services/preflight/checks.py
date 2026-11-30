@@ -815,7 +815,7 @@ def _metric_target_issues(db: Session, endpoint: Endpoint, metrics: List[Metric]
                 evaluation_examples=m.evaluation_examples,
                 score_type=m.score_type,
             )
-            warnings = check_target_on_endpoint(db, endpoint, target, load_report, supported)
+            warnings = check_target_on_endpoint(endpoint, target, load_report, supported)
         except TargetNotPossible as e:
             warnings = [str(e)]
         except ValueError:  # a target this SDK can't read; loading the metric reports it

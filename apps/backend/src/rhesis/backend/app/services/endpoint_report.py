@@ -438,17 +438,18 @@ def not_seen_message(endpoint_name: str, report: EndpointReport, target: Any) ->
 
 
 def check_target_on_endpoint(
-    db: Session,
     endpoint: Any,
     target_config: Any,
-    load_report: Optional[Callable[[], EndpointReport]] = None,
+    load_report: Callable[[], EndpointReport],
     supported: Optional[Collection[str]] = None,
 ) -> list[str]:
     """Warnings for a metric judging ``target_config`` on ``endpoint``. Raises
     ``TargetNotPossible`` when the endpoint's settings rule the target out, naming the
     targets of ``supported`` (the metric's) the endpoint can give. No check on a core
-    install, or for a metric without a target. ``load_report`` lets a caller checking
-    several metrics read the report once."""
+    install, or for a metric without a target.
+
+    Needs no session: ``load_report`` returns the endpoint's report, and is called only
+    when the target needs it, so a caller checking several metrics can read it once."""
     try:
         from rhesis.sdk.metrics.targets import Target
     except ImportError:
@@ -460,7 +461,7 @@ def check_target_on_endpoint(
     hint = _not_possible_hint(capabilities, target)
     if hint is None and required_span_kinds(target) is None:
         return []
-    report = load_report() if load_report else full_endpoint_report(db, endpoint)
+    report = load_report()
     entry = target_availability(capabilities, report, target)
     if entry.availability is TargetAvailability.NOT_POSSIBLE:
         raise TargetNotPossible(
@@ -484,7 +485,9 @@ def metric_target_warnings(
     if endpoint_id is None:
         return []
     endpoint = find_endpoint(db, endpoint_id, organization_id, user_id)
-    return check_target_on_endpoint(db, endpoint, target_config, supported=supported)
+    return check_target_on_endpoint(
+        endpoint, target_config, lambda: full_endpoint_report(db, endpoint), supported
+    )
 
 
 def find_endpoint(db: Session, endpoint_id: UUID, organization_id: str, user_id: str) -> Any:

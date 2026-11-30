@@ -32,7 +32,7 @@ def _checked_on_endpoint(
 ) -> Tuple[Optional[Dict[str, Any]], List[str]]:
     """The target, or None when the endpoint rules it out, and what to tell the caller."""
     try:
-        return target, check_target_on_endpoint(None, endpoint, target, lambda: report)
+        return target, check_target_on_endpoint(endpoint, target, lambda: report)
     except TargetNotPossible as e:
         return None, [f"The proposed target wasn't used. {e} {_FALLBACK}"]
     except ValueError:  # a target the SDK can't read; MetricCreate says so below

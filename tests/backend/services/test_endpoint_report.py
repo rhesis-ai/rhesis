@@ -249,7 +249,7 @@ class TestCheckTargetOnEndpoint:
         report = with_targets(_report("tool.invoke"), endpoint_capabilities(endpoint))
 
         with pytest.raises(TargetNotPossible) as refused:
-            check_target_on_endpoint(None, endpoint, {"on": "retrieval"}, lambda: report)
+            check_target_on_endpoint(endpoint, {"on": "retrieval"}, lambda: report)
 
         assert str(refused.value) == (
             "Each retrieval can't be judged on Support API: it maps no context and it sends "
@@ -263,7 +263,7 @@ class TestCheckTargetOnEndpoint:
         endpoint = _endpoint(name="Support API")
         report = with_targets(_report(), endpoint_capabilities(endpoint))
 
-        warnings = check_target_on_endpoint(None, endpoint, {"on": "agent"}, lambda: report)
+        warnings = check_target_on_endpoint(endpoint, {"on": "agent"}, lambda: report)
 
         assert len(warnings) == 1
         assert warnings[0].startswith("No agent runs were seen on Support API in the last 7")
@@ -278,7 +278,6 @@ class TestCheckTargetOnEndpoint:
 
         with pytest.raises(TargetNotPossible) as refused:
             check_target_on_endpoint(
-                None,
                 endpoint,
                 {"on": "retrieval"},
                 lambda: report,
@@ -292,7 +291,7 @@ class TestCheckTargetOnEndpoint:
         report = with_targets(_report(), endpoint_capabilities(endpoint))
         report.partial = True
 
-        warnings = check_target_on_endpoint(None, endpoint, {"on": "agent"}, lambda: report)
+        warnings = check_target_on_endpoint(endpoint, {"on": "agent"}, lambda: report)
 
         assert warnings == [
             "Reading the recent traces of Support API took too long, so whether it reports "
@@ -303,12 +302,12 @@ class TestCheckTargetOnEndpoint:
         endpoint = _endpoint(name="Support API")
         report = with_targets(_report(traces=0), endpoint_capabilities(endpoint))
         for on in ("turn", "run"):
-            assert check_target_on_endpoint(None, endpoint, {"on": on}, lambda: report) == []
+            assert check_target_on_endpoint(endpoint, {"on": on}, lambda: report) == []
 
     def test_whole_trace_targets_need_no_report(self):
         def no_report():
             raise AssertionError("read the report")
 
         endpoint = _endpoint(name="Support API")
-        assert check_target_on_endpoint(None, endpoint, {"on": "turn"}, no_report) == []
-        assert check_target_on_endpoint(None, endpoint, None, no_report) == []
+        assert check_target_on_endpoint(endpoint, {"on": "turn"}, no_report) == []
+        assert check_target_on_endpoint(endpoint, None, no_report) == []
