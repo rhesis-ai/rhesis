@@ -80,6 +80,7 @@ export function EditRunsDrawer({ report, onClose, update }: DrawerProps) {
       onClose={onClose}
       title="Test runs in this report"
       width="75%"
+      resizable
       onSave={() =>
         void save(
           source === 'tag'
@@ -128,6 +129,7 @@ export function EditRequirementsDrawer({
       onClose={onClose}
       title="Requirements in this report"
       width="75%"
+      resizable
       onSave={() => void save({ requirement_ids: selected })}
       saveButtonText="Save"
       saveDisabled={sameSet(selected, initial)}

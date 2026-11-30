@@ -157,6 +157,7 @@ function ReportCreateForm({ onClose }: { onClose: () => void }) {
       onClose={onClose}
       title="Create report"
       width="75%"
+      resizable
       onSave={isLast ? create : () => setStep(step + 1)}
       saveButtonText={isLast ? 'Create draft' : 'Next'}
       saveDisabled={!stepValid[step]}
