@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Optional, Type, Union
 import aiohttp
 from pydantic import BaseModel
 
+from rhesis.errors import RebuiltFromInitArgs
 from rhesis.sdk.async_utils import run_sync
 from rhesis.sdk.clients import APIClient
 from rhesis.sdk.config import DEFAULT_LLM_TIMEOUT
@@ -48,7 +49,7 @@ REFUSED_ERROR_CODES = {
 THROTTLED_ERROR_CODES = {"hosted_model_throughput_limit"}
 
 
-class PlatformRefusedCall(ModelCallRefused):
+class PlatformRefusedCall(RebuiltFromInitArgs, ModelCallRefused):
     """The platform refused to run the model, e.g. its daily capacity is used up.
 
     Carries the platform's ``error`` code and HTTP status (as ``http_status``: a
@@ -62,7 +63,7 @@ class PlatformRefusedCall(ModelCallRefused):
         self.resets_daily = http_status == 503
 
 
-class PlatformThrottledCall(ModelCallThrottled):
+class PlatformThrottledCall(RebuiltFromInitArgs, ModelCallThrottled):
     """The platform asked to retry shortly: a per-minute limit was reached."""
 
     def __init__(self, message: str, retry_after: Optional[int]) -> None:

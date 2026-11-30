@@ -21,6 +21,8 @@ from dataclasses import dataclass
 from typing import AsyncIterator, Optional
 from urllib.parse import urlparse, urlunparse
 
+from rhesis.errors import RebuiltFromInitArgs
+
 from rhesis.backend.app.config.settings import TraceIngestSettings, get_redis_settings
 from rhesis.backend.app.services.redis_constants import RedisDatabase
 
@@ -45,7 +47,7 @@ class Rejection:
     retry_after: int
 
 
-class IngestRejected(Exception):
+class IngestRejected(RebuiltFromInitArgs, Exception):
     def __init__(self, rejection: Rejection) -> None:
         super().__init__(rejection.message)
         self.rejection = rejection

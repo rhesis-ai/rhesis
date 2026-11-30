@@ -2,8 +2,10 @@
 
 from typing import Literal, Optional
 
+from rhesis.errors import RebuiltFromInitArgs
 
-class MCPError(Exception):
+
+class MCPError(RebuiltFromInitArgs, Exception):
     """Base exception for all MCP-related errors.
 
     Attributes:

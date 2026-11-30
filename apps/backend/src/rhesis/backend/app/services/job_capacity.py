@@ -15,6 +15,7 @@ from rhesis.backend.app.config.settings import get_job_limit_settings
 from rhesis.backend.app.crud.job import count_active_jobs
 from rhesis.backend.app.database import advisory_xact_lock, sum_over_org_projects
 from rhesis.backend.app.services.job_deadlines import QUEUED_JOB_WINDOW, running_job_window
+from rhesis.errors import RebuiltFromInitArgs
 
 logger = logging.getLogger(__name__)
 
@@ -36,7 +37,7 @@ CAPPED_JOB_TYPES = frozenset(
 # They stop counting when the deadline sweep would fail them (see job_deadlines.py).
 
 
-class JobCapacityExceededError(HTTPException):
+class JobCapacityExceededError(RebuiltFromInitArgs, HTTPException):
     def __init__(self, limit: int, detail: str | None = None):
         super().__init__(
             status_code=429,
