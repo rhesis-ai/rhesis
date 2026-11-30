@@ -21,6 +21,7 @@ This is the main changelog for the entire Rhesis repository. For detailed compon
 ### Fixed
 
 - Starting runs from the run drawer, and creating or editing a schedule, with custom metrics no longer fails with a server error. The server still read the metric scope that targets replaced.
+- SDK connectors in different projects no longer mark each other's `@metric` metrics inactive. SDK metrics stored without a project move into their project where it can be told.
 
 ## [0.23.1] - 2026-11-28
 
