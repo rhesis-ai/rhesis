@@ -38,17 +38,12 @@ logger = logging.getLogger(__name__)
 
 load_dotenv()
 
-# Gate on the credentials themselves: ``RhesisClient.__init__`` eagerly installs OTEL
-# providers and tries to ship spans, so constructing it without an API key / project id
-# would export against ``project_id="unknown"`` with ``Authorization: Bearer None``.
-# Falling back to ``DisabledClient`` before construction is the only way to keep
-# telemetry genuinely off.
-if os.getenv("RHESIS_API_KEY") and os.getenv("RHESIS_PROJECT_ID"):
+# Gate on the API key; the client's project comes from it.
+if os.getenv("RHESIS_API_KEY"):
     rhesis_client = RhesisClient.from_environment()
 else:
     logger.info(
-        "RHESIS_API_KEY/RHESIS_PROJECT_ID not set; using DisabledClient. "
-        "Traces will NOT be shipped to the backend."
+        "RHESIS_API_KEY not set; using DisabledClient. Traces will NOT be shipped to the backend."
     )
     rhesis_client = DisabledClient()
 

@@ -70,8 +70,8 @@ span per agent activation, an `ai.llm.invoke` per model call with prompts, compl
 counts, an `ai.tool.invoke` per tool call with its input and output, and `ai.agent.handoff` edges
 between the coordinator and its specialists so the Graph View draws a connected graph.
 
-Set `RHESIS_API_KEY` and `RHESIS_PROJECT_ID` to turn it on. Without them the app runs exactly as
-before and nothing is shipped.
+Set `RHESIS_API_KEY` to turn it on. Traces go to the project the key belongs to. Without the key
+the app runs exactly as before and nothing is shipped.
 
 Each entry point has a traced twin, so tracing is never in the way of running the thing
 plainly:
@@ -114,8 +114,8 @@ Unit tests only. They use a mocked model and need no API key and no network.
 | `GOOGLE_API_KEY` | Yes | Gemini API key. `GEMINI_API_KEY` also works. |
 | `REG_ADVISOR_MODEL` | No | Gemini model id. Default `gemini-3.1-flash-lite`. |
 | `GOOGLE_GENAI_USE_VERTEXAI` | No | Set to `1` to use Vertex AI instead of the Gemini API, with `GOOGLE_CLOUD_PROJECT` and `GOOGLE_CLOUD_LOCATION`. |
-| `RHESIS_API_KEY` | No | Rhesis API key. Both this and `RHESIS_PROJECT_ID` must be set for traces to ship. |
-| `RHESIS_PROJECT_ID` | No | Rhesis project id. |
+| `RHESIS_API_KEY` | No | Rhesis API key. Set it to ship traces to the key's project. |
+| `RHESIS_PROJECT_ID` | No | Not needed. If set, it must match the key's project. |
 | `RHESIS_BASE_URL` | No | Point the SDK at a self-hosted or local backend. |
 | `RHESIS_DISABLE_CONTENT_CAPTURE` | No | Set to `1` to keep prompts, completions and tool I/O out of the spans. |
 

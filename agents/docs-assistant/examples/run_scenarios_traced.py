@@ -26,17 +26,14 @@ logger = logging.getLogger("docs_assistant.examples.run_scenarios_traced")
 def _enable_tracing() -> bool:
     """Install the Rhesis client and route Agents SDK spans to it.
 
-    Gated on the credentials: ``RhesisClient`` installs OTel providers and starts shipping
-    spans as soon as it is built, so without a key it would export to nowhere.
+    Gated on ``RHESIS_API_KEY``: without it ``RhesisClient`` has nowhere to ship spans.
     """
     from rhesis.sdk import RhesisClient
 
     from docs_assistant import tracing
 
     if not tracing.rhesis_configured():
-        logger.warning(
-            "RHESIS_API_KEY/RHESIS_PROJECT_ID not set; scenarios run, but no traces are shipped."
-        )
+        logger.warning("RHESIS_API_KEY not set; scenarios run, but no traces are shipped.")
         return False
     RhesisClient.from_environment()
     return tracing.install()

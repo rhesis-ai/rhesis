@@ -14,8 +14,8 @@ Run from ``agents/travel-agent/``:
     uv run python examples/run_scenarios_traced.py
 
 Required:
-    GOOGLE_API_KEY                    - Gemini key (also accepts GEMINI_API_KEY)
-    RHESIS_API_KEY, RHESIS_PROJECT_ID - to actually ship spans
+    GOOGLE_API_KEY - Gemini key (also accepts GEMINI_API_KEY)
+    RHESIS_API_KEY - to actually ship spans
 """
 
 from __future__ import annotations
@@ -37,12 +37,10 @@ logger = logging.getLogger("travel_agent.examples.traced")
 
 def _enable_tracing() -> None:
     """Turn on the SDK's MAF integration - the line this whole demo exists to exercise."""
-    if os.getenv("RHESIS_API_KEY") and os.getenv("RHESIS_PROJECT_ID"):
+    if os.getenv("RHESIS_API_KEY"):
         RhesisClient.from_environment()
     else:
-        logger.warning(
-            "RHESIS_API_KEY/RHESIS_PROJECT_ID not set; spans will be produced but not shipped."
-        )
+        logger.warning("RHESIS_API_KEY not set; spans will be produced but not shipped.")
         DisabledClient()
     auto_instrument("agent_framework")
 

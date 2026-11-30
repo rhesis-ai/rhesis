@@ -13,7 +13,7 @@ auto-instrumentation is tracked in https://github.com/rhesis-ai/rhesis/issues/10
 
 Prerequisites:
     1. Start the backend: docker compose up -d  (or ./rh dev up + ./rh dev backend)
-    2. Copy env.example to .env and set RHESIS_API_KEY, RHESIS_PROJECT_ID,
+    2. Copy env.example to .env and set RHESIS_API_KEY,
        OPENAI_API_KEY (default) or ANTHROPIC_API_KEY (set OPENAI_SDK_PROVIDER=anthropic)
 
 Run with:

@@ -14,7 +14,7 @@ auto-instrumentation for full traces is a follow-up.
 
 Prerequisites:
     1. Start the backend: docker compose up -d  (or ./rh dev up + ./rh dev backend)
-    2. Copy env.example to .env and set RHESIS_API_KEY, RHESIS_PROJECT_ID,
+    2. Copy env.example to .env and set RHESIS_API_KEY,
        plus OPENAI_API_KEY or GOOGLE_API_KEY (see CREWAI_MODEL)
 
 Run with:
@@ -60,9 +60,7 @@ def build_llm() -> LLM:
     if "gemini" in model_lower or model_lower.startswith("google/"):
         api_key = os.getenv("GOOGLE_API_KEY") or os.getenv("GEMINI_API_KEY")
         if not api_key:
-            raise ValueError(
-                f"GOOGLE_API_KEY (or GEMINI_API_KEY) is required for model {model!r}"
-            )
+            raise ValueError(f"GOOGLE_API_KEY (or GEMINI_API_KEY) is required for model {model!r}")
     elif "gpt" in model_lower or "openai" in model_lower:
         api_key = os.getenv("OPENAI_API_KEY")
         if not api_key:
@@ -94,8 +92,7 @@ def build_tasks(topic: str, llm: LLM) -> tuple[Task, Task, Task]:
         role="Research Specialist",
         goal="Collect concrete facts that satisfy the plan",
         backstory=(
-            "You execute research plans and return structured findings "
-            "for writers and analysts."
+            "You execute research plans and return structured findings for writers and analysts."
         ),
         llm=llm,
         verbose=True,
@@ -104,8 +101,7 @@ def build_tasks(topic: str, llm: LLM) -> tuple[Task, Task, Task]:
         role="Technical Writer",
         goal="Turn research into concise, accurate prose",
         backstory=(
-            "You produce short summaries for engineering audiences "
-            "based on prior agent outputs."
+            "You produce short summaries for engineering audiences based on prior agent outputs."
         ),
         llm=llm,
         verbose=True,

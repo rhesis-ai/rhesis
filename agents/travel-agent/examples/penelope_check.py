@@ -10,8 +10,8 @@ Run the FastAPI app first, then point this at it:
     uv run python examples/penelope_check.py
 
 Required:
-    GOOGLE_API_KEY                    - for both the agent and Penelope
-    RHESIS_API_KEY, RHESIS_PROJECT_ID - if you want the runs shipped to Rhesis
+    GOOGLE_API_KEY - for both the agent and Penelope
+    RHESIS_API_KEY - if you want the runs shipped to Rhesis
 
 Optional:
     TRAVEL_AGENT_URL - default http://localhost:8890/chat

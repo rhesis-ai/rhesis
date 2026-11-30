@@ -5,8 +5,8 @@ integration turned on, so every agent activation, model call and tool call in
 each turn is shipped to Rhesis as a trace. Turns group into a conversation by the
 REPL's own conversation id; a ``reset`` starts a new one.
 
-Needs ``RHESIS_API_KEY`` and ``RHESIS_PROJECT_ID`` on top of the Gemini key that
-``chat.py`` already needs. Run from the project root:
+Needs ``RHESIS_API_KEY`` on top of the Gemini key that ``chat.py`` already
+needs. Run from the project root:
 
     cd agents/reg-advisor
     uv run python chat_terminal/chat_traced.py
@@ -32,9 +32,9 @@ from rhesis.sdk import RhesisClient  # noqa: E402
 from rhesis.sdk.telemetry import auto_instrument  # noqa: E402
 from rhesis.telemetry.provider import shutdown_tracer_provider  # noqa: E402
 
-if not (os.getenv("RHESIS_API_KEY") and os.getenv("RHESIS_PROJECT_ID")):
+if not os.getenv("RHESIS_API_KEY"):
     print(
-        f"Rhesis tracing is not configured. Set RHESIS_API_KEY and RHESIS_PROJECT_ID in "
+        f"Rhesis tracing is not configured. Set RHESIS_API_KEY in "
         f"{PROJECT_ROOT / '.env'} (see .env.example), or use chat.py for an untraced REPL.",
         file=sys.stderr,
     )

@@ -29,15 +29,8 @@ logger = logging.getLogger(__name__)
 # Load environment variables
 load_dotenv()
 
-# Initialize Rhesis Client for tracing and remote endpoint testing
+# Returns a DisabledClient without RHESIS_API_KEY; the project comes from the key.
 rhesis_client = RhesisClient.from_environment()
-
-# If no project_id, default to DisabledClient
-if rhesis_client and not getattr(rhesis_client, "project_id", None):
-    logger.info("No project_id found, defaulting to DisabledClient")
-    from rhesis.sdk.clients import DisabledClient
-
-    rhesis_client = DisabledClient()
 
 # Enable auto-instrumentation for LangGraph (traces LLM calls and tool invocations)
 auto_instrument("langgraph")

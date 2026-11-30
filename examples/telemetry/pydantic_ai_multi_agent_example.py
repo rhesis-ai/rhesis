@@ -16,7 +16,7 @@ With auto_instrument() enabled, each delegation renders in Rhesis as:
 
 Prerequisites:
     1. Start the backend: docker compose up -d  (or ./rh dev up + ./rh dev backend)
-    2. Copy env.example to .env and set RHESIS_API_KEY, RHESIS_PROJECT_ID,
+    2. Copy env.example to .env and set RHESIS_API_KEY,
        plus OPENAI_API_KEY or GOOGLE_API_KEY (see PYDANTIC_AI_MODEL)
 
 Run with:

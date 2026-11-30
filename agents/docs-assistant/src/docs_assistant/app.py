@@ -31,13 +31,12 @@ logger = logging.getLogger(__name__)
 
 load_dotenv()
 
-# Gate on the credentials themselves: RhesisClient installs OTel providers and starts shipping
-# spans as soon as it is built, so without a key it would export against an unknown project.
-if os.getenv("RHESIS_API_KEY") and os.getenv("RHESIS_PROJECT_ID"):
+# Gate on the key: the client's project comes from it, and the bridge needs a live client.
+if os.getenv("RHESIS_API_KEY"):
     rhesis_client = RhesisClient.from_environment()
     tracing.install()
 else:
-    logger.info("RHESIS_API_KEY/RHESIS_PROJECT_ID not set; traces will NOT be shipped.")
+    logger.info("RHESIS_API_KEY not set; traces will NOT be shipped.")
     rhesis_client = DisabledClient()
 
 # What the Rhesis platform sends and reads back when it tests this app as an endpoint.

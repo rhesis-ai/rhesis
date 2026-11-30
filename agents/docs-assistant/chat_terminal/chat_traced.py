@@ -5,8 +5,8 @@ to Rhesis, so every turn (triage, the answer agent's model and tool calls, groun
 critic and the route decision) lands as one trace. Turns group by the REPL's conversation id;
 ``reset`` starts a new conversation.
 
-Needs ``RHESIS_API_KEY`` and ``RHESIS_PROJECT_ID`` (and ``RHESIS_BASE_URL`` for a local stack)
-on top of the model key. Run from the project root:
+Needs ``RHESIS_API_KEY`` (and ``RHESIS_BASE_URL`` for a local stack) on top of the model key.
+Traces go to the project the key belongs to. Run from the project root:
 
     uv run python chat_terminal/chat_traced.py
 """
@@ -29,9 +29,9 @@ from rhesis.telemetry.provider import shutdown_tracer_provider  # noqa: E402
 
 from docs_assistant import tracing  # noqa: E402
 
-if not (os.getenv("RHESIS_API_KEY") and os.getenv("RHESIS_PROJECT_ID")):
+if not os.getenv("RHESIS_API_KEY"):
     print(
-        f"Rhesis tracing is not configured. Set RHESIS_API_KEY and RHESIS_PROJECT_ID in "
+        f"Rhesis tracing is not configured. Set RHESIS_API_KEY in "
         f"{PROJECT_ROOT / '.env'} (see .env.example), or use chat.py for an untraced REPL.",
         file=sys.stderr,
     )

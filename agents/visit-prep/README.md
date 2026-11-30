@@ -35,7 +35,7 @@ No Rhesis credentials needed — the agent runs standalone:
 
 ### Run with tracing
 
-Requires `RHESIS_API_KEY` and `RHESIS_PROJECT_ID` in `.env`.
+Requires `RHESIS_API_KEY` in `.env`. Traces go to the project the key belongs to.
 
 Two Haystack tracing integrations exist, and each has its own entry point so the two paths never
 share a file. **native** is `rhesis-sdk[haystack]`, the integration in this repo, installed by
@@ -148,8 +148,8 @@ Unit tests use mocked generators and do not require an API key.
 |---|---|---|
 | `GOOGLE_API_KEY` | Yes | Gemini API key (also accepts `GEMINI_API_KEY`) |
 | `VISIT_PREP_MODEL` | No | Model id (default: `gemini-3.1-flash-lite`) |
-| `RHESIS_API_KEY` | For tracing only | Rhesis tracing (set with `RHESIS_PROJECT_ID`) |
-| `RHESIS_PROJECT_ID` | For tracing only | Rhesis project id |
+| `RHESIS_API_KEY` | For tracing only | Rhesis tracing and the `@endpoint` connector, in the key's project |
+| `RHESIS_PROJECT_ID` | For parameters only | Project to read [experiment parameters](#experiment-parameters) from with `RHESIS_PARAMETERS_ENVIRONMENT`, and to push the schema to. Not needed for tracing. If set, it must match the key's project |
 | `RHESIS_PARAMETERS_ENVIRONMENT` | No | Read [experiment parameters](#experiment-parameters) from this environment outside test runs |
 | `RHESIS_BASE_URL` | No | Backend spans are shipped to (default: `http://localhost:8080`) |
 | `RHESIS_FRONTEND_URL` | No | Frontend origin used to build clickable trace links |

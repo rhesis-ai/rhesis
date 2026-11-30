@@ -127,8 +127,8 @@ the previous run (`evals/last_run.json`, not committed).
 
 ## Tracing and the Rhesis endpoint
 
-Set `RHESIS_API_KEY` and `RHESIS_PROJECT_ID` (and `RHESIS_BASE_URL` for a local `./rh dev`
-stack). Then:
+Set `RHESIS_API_KEY` (and `RHESIS_BASE_URL` for a local `./rh dev` stack). The project comes
+from the key. Then:
 
 - `/chat` registers as the Rhesis endpoint **`docs_assistant_chat`**, so the platform can run
   test sets against it. The response mapping sends `output`, `session_id` and `metadata`
@@ -194,7 +194,7 @@ repository's top-level `tests/`.
 | `DOCS_ASSISTANT_MAX_PARTS` | `3` | Questions answered per message |
 | `DOCS_ASSISTANT_MAX_CLARIFY_STREAK` | `1` | Clarifying questions in a row before it must answer |
 | `DOCS_ASSISTANT_SESSION_TTL` | `1800` | Idle seconds before a conversation is forgotten |
-| `RHESIS_API_KEY`, `RHESIS_PROJECT_ID`, `RHESIS_BASE_URL` | — | Rhesis endpoint and tracing (optional) |
+| `RHESIS_API_KEY`, `RHESIS_BASE_URL` | — | Rhesis endpoint and tracing (optional) |
 | `RHESIS_DISABLE_CONTENT_CAPTURE` | — | Keep prompts and tool content out of traces |
 | `DOCS_ASSISTANT_PORT` | `8893` | Dev server port |
 
