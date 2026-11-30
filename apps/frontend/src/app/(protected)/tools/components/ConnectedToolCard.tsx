@@ -1,7 +1,8 @@
 import React from 'react';
 import { useTheme } from '@mui/material/styles';
 import SmartToyIcon from '@mui/icons-material/SmartToy';
-import EntityCard, { skeletonCardKeys } from '@/components/common/EntityCard';
+import EntityCard from '@/components/common/EntityCard';
+import { skeletonCardKeys } from '@/components/common/skeletonCardKeys';
 import { Tool } from '@/utils/api-client/interfaces/tool';
 import {
   TOOL_PROVIDER_ICONS,

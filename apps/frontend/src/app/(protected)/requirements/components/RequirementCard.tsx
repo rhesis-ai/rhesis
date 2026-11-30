@@ -5,10 +5,10 @@ import { useNotifications } from '@/components/common/NotificationContext';
 import { RequirementClient } from '@/utils/api-client/requirement-client';
 import { DeleteModal } from '@/components/common/DeleteModal';
 import EntityCard, {
-  skeletonCardKeys,
   type EntityCardFact,
   type EntityCardRelation,
 } from '@/components/common/EntityCard';
+import { skeletonCardKeys } from '@/components/common/skeletonCardKeys';
 import type { RequirementListItem } from '@/utils/api-client/interfaces/requirement';
 import type { UUID } from 'crypto';
 import { useCan } from '@/components/common/Can';

@@ -1,9 +1,9 @@
 import React from 'react';
 import EntityCard, {
-  skeletonCardKeys,
   type EntityCardFact,
   type EntityCardRelation,
 } from '@/components/common/EntityCard';
+import { skeletonCardKeys } from '@/components/common/skeletonCardKeys';
 import { RequirementsIcon, TuneIcon } from '@/components/icons';
 import type {
   MetricTarget,

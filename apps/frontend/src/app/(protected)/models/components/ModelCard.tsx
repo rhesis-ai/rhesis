@@ -6,9 +6,9 @@ import WarningIcon from '@mui/icons-material/Warning';
 import VpnKeyIcon from '@mui/icons-material/VpnKey';
 import SendIcon from '@mui/icons-material/Send';
 import EntityCard, {
-  skeletonCardKeys,
   type EntityCardFact,
 } from '@/components/common/EntityCard';
+import { skeletonCardKeys } from '@/components/common/skeletonCardKeys';
 import { can } from '@/components/common/Can';
 import { Capability } from '@/constants/capabilities';
 import { Model } from '@/utils/api-client/interfaces/model';
