@@ -175,9 +175,7 @@ def _settings_attributes(
     )
 
     settings = settings or TestSetExecutionRequest()
-    metrics = [
-        {"id": str(m.id), "name": m.name, "scope": m.scope} for m in settings.metrics or []
-    ] or None
+    metrics = [{"id": str(m.id), "name": m.name} for m in settings.metrics or []] or None
     attributes: dict[str, Any] = {
         k: v
         for k, v in (settings.execution_options or {"execution_mode": "Parallel"}).items()

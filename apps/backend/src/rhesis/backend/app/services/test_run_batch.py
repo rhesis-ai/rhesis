@@ -101,9 +101,7 @@ def start_batch(db: Session, user: models.User, request: TestRunBatchCreate) -> 
 
     is_group = size > 1 or request.test_set_tag is not None
     batch_id = str(uuid.uuid4()) if is_group else None
-    metrics = [
-        {"id": str(m.id), "name": m.name, "scope": m.scope} for m in settings.metrics or []
-    ] or None
+    metrics = [{"id": str(m.id), "name": m.name} for m in settings.metrics or []] or None
 
     prepared = []
     # One SAVEPOINT for the whole group: a member refused for its models or its experiment

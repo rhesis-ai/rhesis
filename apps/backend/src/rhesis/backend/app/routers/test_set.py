@@ -635,7 +635,7 @@ def execute_test_set(
     The request body can include:
     - execution_options: Execution mode (Parallel/Sequential)
     - metrics: Optional list of execution-time metrics that override test set
-               and requirement metrics. Each metric should have id, name, and scope.
+               and requirement metrics. Each metric should have id and name.
     - reference_test_run_id: Optional UUID of a previous test run whose outputs
                should be reused (re-scoring mode).
     - tests_tagged: Optional tag names; only the tests carrying any of them run.
