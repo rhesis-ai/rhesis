@@ -1,5 +1,5 @@
-import { auth, getFreshAccessToken } from '@/auth';
-import { headers } from 'next/headers';
+import { auth } from '@/auth';
+import { getServerAccessToken } from '@/utils/api-client/server-factory';
 import { FeatureName } from '@/constants/features';
 import type { FeaturesResponse } from '@/utils/api-client/features-client';
 import { fetchTermsStatusServer } from '@/utils/api-client/auth-client.server';
@@ -43,9 +43,7 @@ export default async function ProtectedLayout({
   let initialTermsStatus: TermsStatus | null = null;
 
   if (session && !session.error) {
-    const { accessToken } = await getFreshAccessToken({
-      headers: await headers(),
-    });
+    const accessToken = await getServerAccessToken();
 
     // `/features` answers 403 until onboarding has created an organization.
     const hasOrganization = !!session.user?.organization_id;

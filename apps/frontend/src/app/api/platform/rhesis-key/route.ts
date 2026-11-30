@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { applyRefreshedSessionCookie, getFreshAccessToken } from '@/auth';
 import { getServerBackendUrl } from '@/utils/url-resolver';
+import { stampLookupVersion } from '@/utils/server-request-cache';
 
 export const dynamic = 'force-dynamic';
 
@@ -62,6 +63,7 @@ async function proxy(
     // deployments, which the frontend treats as "feature unavailable".
     const proxied = NextResponse.json(data, { status: response.status });
     applyRefreshedSessionCookie(proxied, refreshedCookie);
+    if (response.ok && method !== 'GET') stampLookupVersion(proxied);
     return proxied;
   } catch (error) {
     console.error(`Error in platform/rhesis-key ${method} route:`, error);

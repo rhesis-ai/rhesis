@@ -1,8 +1,12 @@
 import { cache } from 'react';
-import { headers } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { ApiClientFactory } from './client-factory';
 import { getServerActiveProjectId } from '../server-active-project';
-import { getFreshAccessToken } from '@/auth';
+import {
+  LOOKUP_VERSION_COOKIE,
+  parseLookupVersion,
+} from '../server-request-cache';
+import { decodeJwtUser, getFreshAccessToken } from '@/auth';
 import { webClientHeaders } from '../provenance';
 import { provideServerRequestHeaders } from './request-headers';
 
@@ -43,10 +47,48 @@ export const createServerApiFactory = cache(
   async (): Promise<ApiClientFactory> => {
     const incoming = await headers();
     requestClientHeaders().current = webClientHeaders(incoming);
-    const [{ accessToken }, projectId] = await Promise.all([
-      getFreshAccessToken({ headers: incoming }),
+    const [accessToken, projectId] = await Promise.all([
+      getServerAccessToken(),
       getServerActiveProjectId(),
     ]);
     return new ApiClientFactory(accessToken ?? undefined, projectId);
+  }
+);
+
+/** The render's fresh access token, resolved once per render. */
+export const getServerAccessToken = cache(async (): Promise<string | null> => {
+  const { accessToken } = await getFreshAccessToken({
+    headers: await headers(),
+  });
+  return accessToken;
+});
+
+export interface ServerIdentity {
+  userId: string;
+  organizationId: string;
+  /** When this browser last wrote something the lookup cache holds. */
+  lookupVersion: string;
+}
+
+/**
+ * The caller's user and organisation ids, read from the access token, plus
+ * the lookup version the BFF stamps on writes; together they key the
+ * cross-request lookup cache (`server-request-cache.ts`).
+ */
+export const getServerIdentity = cache(
+  async (): Promise<ServerIdentity | null> => {
+    const [accessToken, cookieStore] = await Promise.all([
+      getServerAccessToken(),
+      cookies(),
+    ]);
+    const claims = accessToken ? decodeJwtUser(accessToken) : null;
+    if (!claims?.id || !claims.organization_id) return null;
+    return {
+      userId: claims.id,
+      organizationId: claims.organization_id,
+      lookupVersion: parseLookupVersion(
+        cookieStore.get(LOOKUP_VERSION_COOKIE)?.value
+      ),
+    };
   }
 );
