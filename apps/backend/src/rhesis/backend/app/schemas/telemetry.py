@@ -7,7 +7,7 @@ from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, model_serializer
 
-from rhesis.backend.app.constants import SpanType, SpanVerdict
+from rhesis.backend.app.constants import ResultVerdict, SpanType
 from rhesis.backend.app.schemas.metric_result import MetricResultRead
 
 # Import canonical schemas from SDK (source of truth)
@@ -444,7 +444,7 @@ class TraceDetailResponse(BaseModel):
         "trace was priced and came to nothing.",
     )
     root_spans: List[SpanNode]
-    span_verdicts: Dict[str, SpanVerdict] = Field(
+    span_verdicts: Dict[str, ResultVerdict] = Field(
         default_factory=dict,
         description="The worst stored verdict per span id that has results, for the "
         "span badges: fail, then inconclusive, then pass, then not_applicable",

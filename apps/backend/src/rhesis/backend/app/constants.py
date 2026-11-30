@@ -325,7 +325,7 @@ class MetricResultLevel(str, Enum):
     UNIT = "unit"
 
 
-class SpanVerdict(str, Enum):
+class ResultVerdict(str, Enum):
     """A stored result's verdict, and a span's worst one for the trace view's badges."""
 
     PASS = "pass"
@@ -335,11 +335,11 @@ class SpanVerdict(str, Enum):
 
 
 #: Worse verdicts rank higher; a span's badge shows its worst.
-SPAN_VERDICT_RANK = {
-    SpanVerdict.NOT_APPLICABLE: 0,
-    SpanVerdict.PASS: 1,
-    SpanVerdict.INCONCLUSIVE: 2,
-    SpanVerdict.FAIL: 3,
+RESULT_VERDICT_RANK = {
+    ResultVerdict.NOT_APPLICABLE: 0,
+    ResultVerdict.PASS: 1,
+    ResultVerdict.INCONCLUSIVE: 2,
+    ResultVerdict.FAIL: 3,
 }
 
 

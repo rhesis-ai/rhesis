@@ -17,11 +17,11 @@ from sqlalchemy.orm import Session
 
 from rhesis.backend.app.constants import (
     METRIC_RESULT_REASON_LIMIT,
-    SPAN_VERDICT_RANK,
+    RESULT_VERDICT_RANK,
     MetricEntryKey,
     MetricResultLevel,
     MetricResultSource,
-    SpanVerdict,
+    ResultVerdict,
 )
 from rhesis.backend.app.crud.metric_result import (
     SubjectKey,
@@ -392,13 +392,13 @@ def _node_for(row: Any, by_span_id: Mapping[str, Any], by_row_id: Mapping[str, A
 
 def attach_trace_results(
     db: Session, project_id: Any, trace_id: str, roots: List[Any]
-) -> Dict[str, SpanVerdict]:
+) -> Dict[str, ResultVerdict]:
     """Put each stored row about ``trace_id`` on its span node's ``metric_results``, and
     return the worst verdict per span id that has any."""
     nodes = list(_nodes(roots))
     by_span_id = {node.span_id: node for node in nodes}
     by_row_id = {node.id: node for node in nodes}
-    verdicts: Dict[str, SpanVerdict] = {}
+    verdicts: Dict[str, ResultVerdict] = {}
     for row in results_for_trace(db, project_id, trace_id):
         node = _node_for(row, by_span_id, by_row_id, roots[0] if roots else None)
         if node is None:
@@ -406,7 +406,7 @@ def attach_trace_results(
         result = MetricResultRead.model_validate(row)
         node.metric_results.append(result)
         worst = verdicts.get(node.span_id)
-        if worst is None or SPAN_VERDICT_RANK[result.verdict] > SPAN_VERDICT_RANK[worst]:
+        if worst is None or RESULT_VERDICT_RANK[result.verdict] > RESULT_VERDICT_RANK[worst]:
             verdicts[node.span_id] = result.verdict
     return verdicts
 

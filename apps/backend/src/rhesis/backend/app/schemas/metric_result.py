@@ -5,15 +5,15 @@ from typing import Any, Optional
 
 from pydantic import UUID4, BaseModel, ConfigDict, computed_field
 
-from rhesis.backend.app.constants import SpanVerdict
+from rhesis.backend.app.constants import ResultVerdict
 
 
-def verdict_of(is_successful: Optional[bool], not_applicable: bool) -> SpanVerdict:
+def verdict_of(is_successful: Optional[bool], not_applicable: bool) -> ResultVerdict:
     if not_applicable:
-        return SpanVerdict.NOT_APPLICABLE
+        return ResultVerdict.NOT_APPLICABLE
     if is_successful is None:
-        return SpanVerdict.INCONCLUSIVE
-    return SpanVerdict.PASS if is_successful else SpanVerdict.FAIL
+        return ResultVerdict.INCONCLUSIVE
+    return ResultVerdict.PASS if is_successful else ResultVerdict.FAIL
 
 
 class MetricResultRead(BaseModel):
@@ -50,6 +50,6 @@ class MetricResultRead(BaseModel):
 
     @computed_field
     @property
-    def verdict(self) -> SpanVerdict:
+    def verdict(self) -> ResultVerdict:
         """pass, fail, not_applicable or inconclusive."""
         return verdict_of(self.is_successful, self.not_applicable)
