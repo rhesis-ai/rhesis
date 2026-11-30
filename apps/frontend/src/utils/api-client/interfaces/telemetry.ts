@@ -58,8 +58,8 @@ export interface SpanNode {
   children: SpanNode[];
   trace_metrics?: TraceMetrics | null;
   /**
-   * Stored results about this span: units judged on it, and on a root its turn's or the
-   * conversation's results. Filled by the trace detail only.
+   * Stored results that judged this span: per-span metrics' units, and on a turn's root the
+   * metrics that judged the turn. Filled by the trace detail only.
    */
   metric_results?: StoredMetricResult[];
   execution: Execution;
@@ -137,8 +137,16 @@ export interface TraceDetailResponse {
   total_cost_usd: number | null;
 
   root_spans: SpanNode[];
-  /** The worst stored verdict per span id that has results, for the span badges. */
+  /**
+   * The worst verdict of the results that judged each span, by span id, for the badges.
+   * Results about the whole trace aren't counted here; they are in `trace_results`.
+   */
   span_verdicts?: Record<string, ResultVerdict>;
+  /**
+   * Stored results about the whole trace rather than one span: a conversation's, a test
+   * result's own (the newest live result per metric) and per-span metrics' combined ones.
+   */
+  trace_results?: StoredMetricResult[];
 
   // Trace metrics evaluation. execution/verdict are the source of truth
   // (see constants/outcomes.ts); trace_metrics_status is the legacy display

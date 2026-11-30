@@ -283,7 +283,10 @@ export interface TestResultDetail extends TestResult {
   };
   /** The trace of the result's first root span. */
   trace_id?: string | null;
-  /** Stored rows: one per metric, plus one per judged span or turn. */
+  /**
+   * Stored rows: one per metric, plus one per judged span or turn. Always on a single
+   * result's read; a list has them only with `include_metric_results=true`.
+   */
   metric_results?: StoredMetricResult[];
 }
 
