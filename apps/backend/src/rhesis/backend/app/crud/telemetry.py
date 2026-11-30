@@ -1982,6 +1982,22 @@ def first_trace_id_of_test_result(db: Session, test_result_id: UUID) -> Optional
     ).scalar_one_or_none()
 
 
+def trace_ids_of_test_results(db: Session, test_result_ids: List[UUID]) -> Dict[UUID, str]:
+    """Each test result's trace: the one its first root span belongs to."""
+    if not test_result_ids:
+        return {}
+    rows = db.execute(
+        select(models.Trace.test_result_id, models.Trace.trace_id)
+        .where(
+            models.Trace.test_result_id.in_(test_result_ids),
+            models.Trace.parent_span_id.is_(None),
+        )
+        .distinct(models.Trace.test_result_id)
+        .order_by(models.Trace.test_result_id, models.Trace.start_time)
+    ).all()
+    return {test_result_id: trace_id for test_result_id, trace_id in rows}
+
+
 def get_trace_metrics_aggregated(
     db: Session,
     organization_id: str,

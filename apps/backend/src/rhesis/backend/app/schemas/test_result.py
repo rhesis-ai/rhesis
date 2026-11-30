@@ -1,11 +1,12 @@
 from datetime import datetime
 from typing import Any, ClassVar, Dict, List, Optional, Union
 
-from pydantic import UUID4, ConfigDict
+from pydantic import UUID4, ConfigDict, Field
 
 from rhesis.backend.app.auth.capabilities import ResourceType
 from rhesis.backend.app.schemas.affordances import WithPermittedActions
 from rhesis.backend.app.schemas.base import Base, ServerIdentity
+from rhesis.backend.app.schemas.metric_result import MetricResultRead
 from rhesis.backend.app.schemas.references import (
     PromptReference,
     RequirementReference,
@@ -90,3 +91,7 @@ class TestResultDetail(TestResult):
     # update/delete routes return the base schema off a row with no eager loads, where
     # serializing counts would lazy-load all three relationships per response.
     counts: Optional[Dict[str, Any]] = None
+    # The trace of the result's first root span, and its stored metric rows (one per
+    # metric and per judged span or turn). Filled by the test result read routes.
+    trace_id: Optional[str] = None
+    metric_results: List[MetricResultRead] = Field(default_factory=list)

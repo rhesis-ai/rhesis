@@ -360,6 +360,7 @@ def read_metric_targets(current_user: User = Depends(require_current_user_or_tok
                 description=preset.description,
                 per_span=preset.span_kind is not None,
                 span_kind=preset.span_kind,
+                unit_label=preset.noun[1] or None,
             )
             for kind, preset in TARGETS.items()
         ],

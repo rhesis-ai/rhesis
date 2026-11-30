@@ -16,6 +16,7 @@ from rhesis.backend.app.dependencies import (
 )
 from rhesis.backend.app.models.user import User
 from rhesis.backend.app.routers.base import RhesisRouter
+from rhesis.backend.app.services.metric_results import attach_test_result_rows
 from rhesis.backend.app.utils.database_exceptions import handle_database_exceptions
 from rhesis.backend.app.utils.decorators import with_count_header
 
@@ -130,7 +131,7 @@ def read_test_results(
         user_id=user_id,
         strip_conversation=strip_conversation,
     )
-    return results
+    return attach_test_result_rows(db, results)
 
 
 @router.get("/{test_result_id}", response_model=schemas.TestResultDetail)
@@ -148,7 +149,7 @@ def read_test_result(
     )
     if db_test_result is None:
         raise HTTPException(status_code=404, detail="Test result not found")
-    return db_test_result
+    return attach_test_result_rows(db, [db_test_result])[0]
 
 
 @router.put("/{test_result_id}", response_model=schemas.TestResult)

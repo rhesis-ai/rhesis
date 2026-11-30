@@ -5,9 +5,10 @@ from datetime import datetime
 from enum import Enum
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_serializer
 
-from rhesis.backend.app.constants import SpanType
+from rhesis.backend.app.constants import SpanType, SpanVerdict
+from rhesis.backend.app.schemas.metric_result import MetricResultRead
 
 # Import canonical schemas from SDK (source of truth)
 from rhesis.telemetry.schemas import (
@@ -344,6 +345,39 @@ class SpanAttributeCatalogue(BaseModel):
     since: datetime
 
 
+def _present(values: Dict[str, Any]) -> Dict[str, Any]:
+    # The stored JSON round-trips as it was: no key it lacked comes back as null.
+    return {key: value for key, value in values.items() if value is not None}
+
+
+class TraceMetricsPhase(BaseModel):
+    """One evaluation phase's results on a span: the metrics by name, and how long it took."""
+
+    model_config = ConfigDict(extra="allow")
+
+    execution_time: Optional[float] = None
+    metrics: Optional[Dict[str, Any]] = None
+
+    @model_serializer(mode="wrap")
+    def _without_absent_keys(self, handler):
+        return _present(handler(self))
+
+
+class TraceMetrics(BaseModel):
+    """``trace.trace_metrics``: turn results on the turn's root span, conversation results
+    on every span of the trace, and reviewers' turn verdicts. Absent keys stay absent."""
+
+    model_config = ConfigDict(extra="allow")
+
+    turn_metrics: Optional[TraceMetricsPhase] = None
+    conversation_metrics: Optional[TraceMetricsPhase] = None
+    turn_overrides: Optional[Dict[str, Any]] = None
+
+    @model_serializer(mode="wrap")
+    def _without_absent_keys(self, handler):
+        return _present(handler(self))
+
+
 class SpanNode(BaseModel):
     """Span node in trace tree."""
 
@@ -367,9 +401,12 @@ class SpanNode(BaseModel):
 
     # Trace metrics. execution/verdict are the source of truth for this
     # span's outcome (app/outcomes.py); trace_metrics is the raw evidence.
-    trace_metrics: Optional[Dict[str, Any]] = None
+    trace_metrics: Optional[TraceMetrics] = None
     execution: str = "not_run"
     verdict: Optional[str] = None
+    # Stored results about this span: the units judged on it, and on a root the results of
+    # its turn or of the conversation. Filled by the trace detail only.
+    metric_results: List[MetricResultRead] = Field(default_factory=list)
 
     # Human annotations
     last_annotation: Optional[Dict[str, Any]] = None
@@ -407,6 +444,11 @@ class TraceDetailResponse(BaseModel):
         "trace was priced and came to nothing.",
     )
     root_spans: List[SpanNode]
+    span_verdicts: Dict[str, SpanVerdict] = Field(
+        default_factory=dict,
+        description="The worst stored verdict per span id that has results, for the "
+        "span badges: fail, then inconclusive, then pass, then not_applicable",
+    )
 
     # Trace metrics evaluation outcome. execution/verdict are the source of
     # truth (see app/outcomes.py); trace_metrics_status is the legacy

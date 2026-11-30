@@ -325,6 +325,24 @@ class MetricResultLevel(str, Enum):
     UNIT = "unit"
 
 
+class SpanVerdict(str, Enum):
+    """A stored result's verdict, and a span's worst one for the trace view's badges."""
+
+    PASS = "pass"
+    FAIL = "fail"
+    NOT_APPLICABLE = "not_applicable"
+    INCONCLUSIVE = "inconclusive"
+
+
+#: Worse verdicts rank higher; a span's badge shows its worst.
+SPAN_VERDICT_RANK = {
+    SpanVerdict.NOT_APPLICABLE: 0,
+    SpanVerdict.PASS: 1,
+    SpanVerdict.INCONCLUSIVE: 2,
+    SpanVerdict.FAIL: 3,
+}
+
+
 class MetricEntryKey(str, Enum):
     """Keys of one stored metric entry (in ``test_metrics`` or ``trace_metrics``) and of each
     judged unit's row in its ``spans``. The SDK writes them as ``ResultKey``; stored JSON from

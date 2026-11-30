@@ -9,7 +9,7 @@ savepoint and a failed write is logged.
 import logging
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
+from typing import Any, Dict, Iterable, Iterator, List, Mapping, Optional, Tuple
 from uuid import UUID
 
 from sqlalchemy import inspect as sa_inspect
@@ -17,17 +17,26 @@ from sqlalchemy.orm import Session
 
 from rhesis.backend.app.constants import (
     METRIC_RESULT_REASON_LIMIT,
+    SPAN_VERDICT_RANK,
     MetricEntryKey,
     MetricResultLevel,
     MetricResultSource,
+    SpanVerdict,
 )
 from rhesis.backend.app.crud.metric_result import (
     SubjectKey,
     metric_ids_by_name,
     replace_results,
+    results_for_test_results,
+    results_for_trace,
     set_metric_override,
 )
-from rhesis.backend.app.crud.telemetry import first_trace_id_of_test_result, span_row_ids
+from rhesis.backend.app.crud.telemetry import (
+    first_trace_id_of_test_result,
+    span_row_ids,
+    trace_ids_of_test_results,
+)
+from rhesis.backend.app.schemas.metric_result import MetricResultRead
 
 logger = logging.getLogger(__name__)
 
@@ -324,3 +333,55 @@ def store_trace_rows(
         environment=anchor.environment,
     )
     return store_metric_results(db, subject, metrics, metric_ids_of(configs))
+
+
+def _nodes(roots: Iterable[Any]) -> Iterator[Any]:
+    for node in roots:
+        yield node
+        yield from _nodes(node.children)
+
+
+def _node_for(row: Any, by_span_id: Mapping[str, Any], by_row_id: Mapping[str, Any], first):
+    """The span a stored row belongs on: a unit on its span; a turn's results on the turn's
+    root; a conversation's, and a test result's own, on the span they hang off or the first
+    root."""
+    if row.level == MetricResultLevel.UNIT.value:
+        return by_span_id.get(row.unit_span_id)
+    if row.subject_span_id:
+        return by_span_id.get(row.subject_span_id)
+    return by_row_id.get(str(row.span_row_id)) or first
+
+
+def attach_trace_results(
+    db: Session, project_id: Any, trace_id: str, roots: List[Any]
+) -> Dict[str, SpanVerdict]:
+    """Put each stored row about ``trace_id`` on its span node's ``metric_results``, and
+    return the worst verdict per span id that has any."""
+    nodes = list(_nodes(roots))
+    by_span_id = {node.span_id: node for node in nodes}
+    by_row_id = {node.id: node for node in nodes}
+    verdicts: Dict[str, SpanVerdict] = {}
+    for row in results_for_trace(db, project_id, trace_id):
+        node = _node_for(row, by_span_id, by_row_id, roots[0] if roots else None)
+        if node is None:
+            continue
+        result = MetricResultRead.model_validate(row)
+        node.metric_results.append(result)
+        worst = verdicts.get(node.span_id)
+        if worst is None or SPAN_VERDICT_RANK[result.verdict] > SPAN_VERDICT_RANK[worst]:
+            verdicts[node.span_id] = result.verdict
+    return verdicts
+
+
+def attach_test_result_rows(db: Session, results: List[Any]) -> List[Any]:
+    """Give each test result its stored rows and its trace id, for test result responses:
+    two queries for the whole page."""
+    ids = [result.id for result in results if getattr(result, "id", None)]
+    rows = results_for_test_results(db, ids)
+    trace_ids = trace_ids_of_test_results(db, ids)
+    for result in results:
+        result.metric_results = [
+            MetricResultRead.model_validate(row) for row in rows.get(result.id, [])
+        ]
+        result.trace_id = trace_ids.get(result.id)
+    return results
