@@ -18,6 +18,8 @@ from rhesis.backend.app.services.endpoint_report import (
     check_target_on_endpoint,
     endpoint_capabilities,
     gets_traced_spans,
+    required_span_kinds,
+    required_span_names,
     target_availability,
     with_targets,
 )
@@ -236,6 +238,62 @@ class TestTargetAvailability:
         assert named.availability == TargetAvailability.SEEN
         other = _availability(_caps(), "tool_call", report, name="cancel_order")
         assert other.availability == TargetAvailability.NOT_SEEN
+
+
+def _span_target(*where):
+    return Target.spans(where=list(where))
+
+
+@pytest.mark.unit
+class TestSpanTargetAvailability:
+    """A span target is read through its span form, as the presets are."""
+
+    def test_kinds_and_names_come_from_its_conditions(self):
+        target = Target.spans(kind="tool_call", name=["issue_refund", "cancel_order"])
+        assert required_span_kinds(target) == {"tool.invoke"}
+        assert required_span_names(target) == {"issue_refund", "cancel_order"}
+        preset = Target(on="tool_call", name="issue_refund")
+        assert required_span_kinds(preset) == {"tool.invoke"}
+        assert required_span_names(preset) == {"issue_refund"}
+
+    def test_whole_trace_targets_have_no_kinds(self):
+        assert required_span_kinds(Target(on="run")) is None
+        assert required_span_kinds(Target(on="turn")) is None
+
+    def test_a_span_target_without_a_kind_takes_any(self):
+        target = _span_target(("app.tier", "==", "gold"))
+        assert required_span_kinds(target) == frozenset()
+        assert required_span_names(target) is None
+
+    def test_a_tool_call_span_target_needs_tool_calls_or_traced_spans(self):
+        target = Target.spans(kind="tool_call", where=[("status", "==", "ok")])
+        ruled_out = target_availability(_caps(**_BARE), None, target)
+        assert ruled_out.availability == TargetAvailability.NOT_POSSIBLE
+        assert ruled_out.hint.startswith("Map tool_calls in the response mapping")
+        mapped = target_availability(_caps("tool_calls", **_BARE), None, target)
+        assert mapped.availability == TargetAvailability.NOT_SEEN
+
+    def test_a_model_call_span_target_needs_traced_spans(self):
+        target = Target.spans(kind="model_call")
+        ruled_out = target_availability(_caps("usage", **_BARE), None, target)
+        assert ruled_out.availability == TargetAvailability.NOT_POSSIBLE
+        assert ruled_out.hint.startswith("Turn on trace context")
+
+    def test_seen_by_kind_and_name_in_the_report(self):
+        report = _report("tool.invoke")
+        named = Target.spans(kind="tool_call", name="issue_refund")
+        assert target_availability(_caps(), report, named).traces == 30
+        other = Target.spans(kind="tool_call", name="cancel_order")
+        unseen = target_availability(_caps(), report, other)
+        assert unseen.availability == TargetAvailability.NOT_SEEN
+        assert unseen.hint == Target(on="tool_call").hint
+
+    def test_a_counted_value_wins_over_the_report(self):
+        target = Target.spans(kind="tool_call")
+        counted = target_availability(_caps(), _report("tool.invoke"), target, seen_traces=0)
+        assert counted.availability == TargetAvailability.NOT_SEEN
+        seen = target_availability(_caps(), None, target, seen_traces=3)
+        assert (seen.availability, seen.traces) == (TargetAvailability.SEEN, 3)
 
 
 @pytest.mark.unit

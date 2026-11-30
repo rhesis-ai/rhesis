@@ -11,7 +11,7 @@ from datetime import datetime
 from typing import Any, Iterator, List
 from uuid import UUID
 
-from sqlalchemy import Text, and_, case, func, literal, select, text, union_all
+from sqlalchemy import Text, func, literal, select, text, union_all
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
@@ -24,14 +24,12 @@ from rhesis.backend.app.constants import (
 from rhesis.backend.app.crud.span_sql import (
     span_breakdown_entry,
     span_cost_expr,
+    span_name_field_expr,
     span_token_columns,
 )
 from rhesis.telemetry.attributes import AIAttributes
 from rhesis.telemetry.schemas import StatusCode
 
-#: The attributes holding a span's name, ahead of its span name, as metric targets read it.
-_NAME_KEYS = (AISpanAttributes.TOOL_NAME, AISpanAttributes.AGENT_NAME, AISpanAttributes.MODEL_NAME)
-_JSONB_STRING = "string"
 _SET_STATUSES = (StatusCode.OK.value, StatusCode.ERROR.value)
 
 
@@ -61,19 +59,6 @@ def set_statement_time_limit(db: Session, milliseconds: int) -> None:
         text("SELECT set_config('statement_timeout', :limit, true)"),
         {"limit": f"{max(milliseconds, 1)}ms"},
     )
-
-
-def _span_name_expr() -> Any:
-    """The ``name`` a metric target reads: the first of the tool, agent or model name that
-    is a non-empty string, else the span name."""
-    trace = models.Trace
-
-    def named(key: str) -> Any:
-        value = trace.attributes.op("->")(literal(key, Text))
-        as_text = trace.attributes.op("->>", return_type=Text)(literal(key, Text))
-        return case((and_(func.jsonb_typeof(value) == _JSONB_STRING, as_text != ""), as_text))
-
-    return func.coalesce(*(named(key) for key in _NAME_KEYS), trace.span_name)
 
 
 def _scope(organization_id: UUID, project_id: UUID) -> list:
@@ -160,7 +145,7 @@ def span_groups(
     reported = func.coalesce(source == REPORTED_SPAN_SOURCE, False)
     _, _, total_tokens = span_token_columns()
     cost = span_cost_expr(span_breakdown_entry())
-    name = _span_name_expr()
+    name = span_name_field_expr()
 
     def counted(condition: Any) -> Any:
         return func.count().filter(condition)
