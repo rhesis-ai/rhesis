@@ -16,24 +16,22 @@ export default function TestResultTags({
   testResult,
   onUpdate,
 }: TestResultTagsProps) {
-  // BaseTag saves each change itself; afterwards the parent gets the fresh
-  // result so its table shows the new tags. The delay lets those calls finish.
-  const refreshParent = () => {
-    setTimeout(async () => {
-      try {
-        const updated = await new ApiClientFactory()
-          .getTestResultsClient()
-          .getTestResult(testResult.id);
-        onUpdate(updated);
-      } catch (_error) {}
-    }, 500);
+  // After a saved change the parent gets the fresh result, so its table
+  // shows the new tags.
+  const refreshParent = async () => {
+    try {
+      const updated = await new ApiClientFactory()
+        .getTestResultsClient()
+        .getTestResult(testResult.id);
+      onUpdate(updated);
+    } catch (_error) {}
   };
 
   return (
     <EntityTagsCard
       entityType={EntityType.TEST_RESULT}
       entity={testResult}
-      onChange={refreshParent}
+      onSaved={refreshParent}
     />
   );
 }
