@@ -2019,6 +2019,20 @@ def update_trace_conversation_metrics(
     return len(ids)
 
 
+def root_span_rows(db: Session, project_id: Any, trace_id: str) -> List[models.Trace]:
+    """The trace's root spans in one project, first root first (``start_time``, then id)."""
+    return (
+        db.query(models.Trace)
+        .filter(
+            models.Trace.project_id == project_id,
+            models.Trace.trace_id == trace_id,
+            models.Trace.parent_span_id.is_(None),
+        )
+        .order_by(asc(models.Trace.start_time), asc(models.Trace.id))
+        .all()
+    )
+
+
 def lock_span(db: Session, span_row_id: Any) -> Optional[models.Trace]:
     """The span row, reloaded and locked (``FOR UPDATE``) until the transaction ends.
 

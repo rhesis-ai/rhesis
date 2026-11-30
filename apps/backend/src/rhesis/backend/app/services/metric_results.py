@@ -499,10 +499,12 @@ def store_trace_rows(
     subject_span_id: Optional[str],
     metrics: Mapping[str, Any],
     configs: Iterable[Any],
+    replace_all: bool = True,
 ) -> int:
     """Rows for one production evaluation. ``anchor`` is the root span row the results hang
     off: the turn's root, or for conversation-phase results (``subject_span_id`` None) the
-    first root of the trace."""
+    first root of the trace. Without ``replace_all`` (a re-score of some metrics) only the
+    rows of ``metrics`` are replaced."""
     subject = Subject(
         key=SubjectKey.for_trace(anchor.project_id, anchor.trace_id, subject_span_id),
         organization_id=anchor.organization_id,
@@ -513,7 +515,9 @@ def store_trace_rows(
         environment=anchor.environment,
     )
     # A phase's evaluation overwrites the span's JSONB for it, so it replaces all its rows.
-    return store_metric_results(db, subject, metrics, metric_ids_of(configs), replace_all=True)
+    return store_metric_results(
+        db, subject, metrics, metric_ids_of(configs), replace_all=replace_all
+    )
 
 
 def _nodes(roots: Iterable[Any]) -> Iterator[Any]:

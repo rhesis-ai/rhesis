@@ -7,7 +7,7 @@ Failures are never cached: the next evaluation resolves again.
 """
 
 import logging
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Collection, Dict, List, Optional, Tuple
 
 from sqlalchemy.orm import Session
 
@@ -57,10 +57,26 @@ def load_project_trace_metrics(
     return [m for m in metrics if judged_in_phase(metric_target(m), phase)]
 
 
+def load_metric_configs(
+    db: Session, organization_id: str, metric_ids: Collection[str], phase: str
+) -> Tuple[List[MetricConfig], Dict[str, Any]]:
+    """The metrics among ``metric_ids`` judged in *phase*, read now, without the cache."""
+    metrics = get_metrics_by_ids(db, organization_id, list(metric_ids))
+    return validate_metric_configs([m for m in metrics if judged_in_phase(metric_target(m), phase)])
+
+
 def project_metric_configs(
-    db: Session, organization_id: str, project_id: str, config: Dict[str, Any], phase: str
+    db: Session,
+    organization_id: str,
+    project_id: str,
+    config: Dict[str, Any],
+    phase: str,
+    metric_ids: Optional[Collection[str]] = None,
 ) -> Tuple[List[MetricConfig], Dict[str, Any]]:
     """The project's metrics judged in *phase*: valid configs, and error results for the rest.
+
+    ``metric_ids`` (a re-score) judges only those metrics, read fresh: a re-score usually
+    follows a change to a metric's target, which the cache would still hide.
 
     Plain configs and result dicts, not ORM rows: they are shared across threads and
     sessions, and building a config reads the metric's lazy relationships, which must
@@ -73,6 +89,8 @@ def project_metric_configs(
         metrics = load_project_trace_metrics(db, organization_id, config, phase=phase)
         return validate_metric_configs(metrics)
 
+    if metric_ids is not None:
+        return load_metric_configs(db, organization_id, metric_ids, phase)
     key = (str(organization_id), str(project_id), phase, tuple(config.get("metric_ids") or ()))
     return _metric_configs.get_or_load(key, load)
 
