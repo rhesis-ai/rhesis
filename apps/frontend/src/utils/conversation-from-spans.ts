@@ -37,6 +37,16 @@ function verdictRank(result: MetricResult): number {
 }
 
 /**
+ * The root span holding the trace's conversation results: the first root that has them.
+ * Copies an older release wrote onto later spans are ignored, so they show once.
+ */
+export function conversationRootOf(
+  rootSpans: SpanNode[]
+): SpanNode | undefined {
+  return rootSpans.find(s => s.trace_metrics?.conversation_metrics?.metrics);
+}
+
+/**
  * A trace's turn and conversation metrics in one map, as ConversationHistory takes them.
  * Every turn's metrics count: a metric run on each turn keeps its worst turn's result and
  * cites the turns it failed on. The conversation ones win on a name clash, as in the trace
@@ -70,9 +80,8 @@ export function traceMetricsFromSpans(
       relevant_turns: turns[name].relevant_turns ?? failed,
     };
   }
-  const conversation = rootSpans.find(
-    s => s.trace_metrics?.conversation_metrics?.metrics
-  )?.trace_metrics?.conversation_metrics?.metrics;
+  const conversation =
+    conversationRootOf(rootSpans)?.trace_metrics?.conversation_metrics?.metrics;
   return { ...turns, ...(conversation ?? {}) };
 }
 
