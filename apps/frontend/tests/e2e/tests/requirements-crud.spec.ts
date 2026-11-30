@@ -52,33 +52,19 @@ test.describe('Requirements — CRUD @crud', () => {
       timeout: 15_000,
     });
 
-    // --- Edit: click pencil icon on the card ---
+    // --- Edit: General Information switches to edit mode in place ---
     await requirementsPage.clickEditOnCard(UNIQUE_NAME);
 
-    // The edit drawer should open — use :not([aria-hidden="true"]) to avoid
-    // matching the permanently-hidden RequirementMetricsViewer portal.
-    await page
-      .locator('.MuiDrawer-anchorRight:not([aria-hidden="true"])')
-      .waitFor({ state: 'visible', timeout: 10_000 });
-
-    // Clear and re-fill the name
-    const nameInput = page
-      .locator('.MuiDrawer-anchorRight:not([aria-hidden="true"])')
-      .getByRole('textbox', { name: /name/i })
-      .first();
+    const main = page.locator('main');
+    const nameInput = main.getByRole('textbox', { name: /^name/i }).first();
     await nameInput.clear();
     await nameInput.fill(UPDATED_NAME);
 
-    // Save changes
-    await page
-      .locator('.MuiDrawer-anchorRight:not([aria-hidden="true"])')
-      .getByRole('button', { name: /save changes|save/i })
-      .first()
-      .click();
+    await main.getByRole('button', { name: /^save$/i }).click();
 
-    // Drawer should close
-    await page
-      .locator('.MuiDrawer-anchorRight:not([aria-hidden="true"])')
+    // Back in view mode once the save lands
+    await main
+      .getByRole('button', { name: /^save$/i })
       .waitFor({ state: 'hidden', timeout: 15_000 });
     await page.waitForLoadState('networkidle');
 
