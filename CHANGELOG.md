@@ -31,6 +31,7 @@ This is the main changelog for the entire Rhesis repository. For detailed compon
 - The SDK connector (`@endpoint`, `@metric`) registers in the project of its API key, and you no longer set a project id for it. An organization-level API key can't run a connector any more; create a key with a project selected.
 - Architect sessions saved before metric targets are updated by a migration. Each planned metric scoped to Multi-Turn alone now judges the conversation, every other one judges each turn, and the old scope is removed from the saved plan.
 - The `metric` insights entity includes results from production traces as well as test runs, with a `source` dimension to tell them apart. `count` leaves out not applicable results, which the new `not_applicable` measure counts.
+- A production conversation's results are stored on its first turn only, instead of copied onto every span of the trace, and the trace view shows them once. Listing every span (`root_spans_only=false`), each span carries its trace's evaluation verdict, and the verdict filter matches the trace's spans. A migration drops the old copies.
 
 ### Fixed
 

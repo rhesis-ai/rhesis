@@ -42,6 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Cached tokens count at 10% toward model tokens**: where usage quotas are enforced (`USAGE_QUOTAS_ENABLED`), a token the model reads from a prompt cache now counts as a tenth of a token toward the `model_tokens` quota, so prompt caching lowers an organization's usage, not only the provider bill. Other tokens count as before. Without quotas, model tokens are recorded in full.
 - **Metric Insights Read The Table**: `v_metric_stats` reads `metric_result` instead of unpacking `test_metrics`, so the `metric` entity covers production results too. Its `count` leaves out not applicable results, which it used to count, and `not_applicable` counts them. Pass rate leaves them out, as before.
 - **Posted Results Write Rows**: `POST /test_results` writes the result's `metric_result` rows from `test_metrics`, and `PUT /test_results/{id}` rewrites them when it sends `test_metrics`, so a result posted through the API counts in insights and the run's grid.
+- **Conversation Results On The First Root**: a production conversation's `conversation_metrics` and verdict are written to the trace's first root span only, instead of every span, and a migration drops the old copies. With `root_spans_only=false`, `GET /telemetry/traces` gives each span its trace's verdict and annotations, and `trace_metrics_status` matches every span of a trace with that verdict. `GET /telemetry/traces/{trace_id}` reads the verdict from the first root, not from the earliest span.
 
 ### Fixed
 
