@@ -33,6 +33,7 @@ from rhesis.sdk.entities.test_result import TestResult
 from rhesis.sdk.entities.test_run import TestRun
 from rhesis.sdk.enums import TestType
 from rhesis.sdk.errors import RhesisAPIError
+from rhesis.sdk.metrics.expectations import ExpectedToolCall
 
 if TYPE_CHECKING:
     from rhesis.sdk.entities.annotation import Annotation, Verdict
@@ -671,6 +672,21 @@ class Trace(BaseEntity):
     def tool_calls(self) -> List[Dict[str, Any]]:
         """Every tool call in the trace, in order, as ``{"name", "arguments", "output"}``."""
         return _tool_calls(self.spans() if self._root() else [])
+
+    def expected_tool_calls(self) -> List[ExpectedToolCall]:
+        """``tool_calls`` as expectations, for a test that should make these calls again.
+        The tool-calls rule compares a whole run with exactly these."""
+        return [ExpectedToolCall.from_call(call) for call in self.tool_calls]
+
+    def tool_calls_per_turn(self) -> Optional[List[List[ExpectedToolCall]]]:
+        """Each turn's tool calls as expectations, read the way the tool-calls rule reads a
+        turn on "Each turn". None when the trace isn't a conversation."""
+        if not self.is_conversation:
+            return None
+        return [
+            [ExpectedToolCall.from_call(call) for call in _tool_calls(_subtree(root))]
+            for root in self._turn_roots()
+        ]
 
     @property
     def metadata(self) -> Any:
