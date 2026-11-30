@@ -2473,8 +2473,9 @@ tools:
           but none of the attributes or events that make get_trace large. What
           it does not give you is the parent-child shape; reach for get_trace
           when you need the tree rather than the list. Note that with false a
-          "trace" row is really a span, and span_count and the cost totals
-          still describe the whole trace.
+          "trace" row is really a span, and span_count, the cost totals and
+          the evaluation verdict (trace_metrics_status) still describe the
+          whole trace.
       sort_by:
         description: >
           One of start_time, duration_ms, trace_id, environment,

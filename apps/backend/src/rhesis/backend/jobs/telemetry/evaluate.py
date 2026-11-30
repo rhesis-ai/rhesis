@@ -16,7 +16,7 @@ from celery.exceptions import SoftTimeLimitExceeded
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
-from rhesis.backend.app.constants import TRACE_SKIPPED_STATUS, EntityType
+from rhesis.backend.app.constants import TRACE_SKIPPED_STATUS, EntityType, TraceMetricsSection
 from rhesis.backend.app.crud.telemetry import (
     update_trace_conversation_metrics,
     update_trace_turn_metrics,
@@ -101,15 +101,15 @@ def _derive_combined_outcome(
     db: Session,
     organization_id: str,
     span: models.Trace,
-    new_section: str,
+    new_section: TraceMetricsSection,
     new_results: Dict[str, Any],
 ) -> Tuple[Optional[str], str, Optional[str]]:
     """Re-derive the outcome from combined turn + conversation metrics."""
     existing = span.trace_metrics or {}
     all_metrics = {}
 
-    for section in ("turn_metrics", "conversation_metrics"):
-        data = new_results if section == new_section else existing.get(section, {})
+    for section in TraceMetricsSection:
+        data = new_results if section == new_section else existing.get(section.value, {})
         section_metrics = data.get("metrics", {})
         all_metrics.update(section_metrics)
 
@@ -152,10 +152,11 @@ def _turn_root_span(db: Session, trace_id: str, root_span_id: Optional[str]):
 
 
 def _conversation_root_spans(db: Session, trace_id: str) -> List[models.Trace]:
+    """The conversation's root spans, first root first (start_time, then id, as everywhere)."""
     return (
         db.query(models.Trace)
         .filter(models.Trace.trace_id == trace_id, models.Trace.parent_span_id.is_(None))
-        .order_by(models.Trace.start_time.asc())
+        .order_by(models.Trace.start_time.asc(), models.Trace.id.asc())
         .all()
     )
 
@@ -407,6 +408,7 @@ def evaluate_conversation_trace_metrics(
         db.commit()
         conversation_metrics = _judge(evaluator, metric_configs, invalid_metrics, trace)
 
+        # The first root is the conversation's one home for its results and verdict.
         first_span = root_spans[0]
         # A turn evaluation may have written its metrics during the judge calls.
         db.refresh(first_span, ["trace_metrics"])
@@ -414,14 +416,14 @@ def evaluate_conversation_trace_metrics(
             db,
             organization_id,
             first_span,
-            "conversation_metrics",
+            TraceMetricsSection.CONVERSATION,
             conversation_metrics,
         )
 
         store_trace_rows(db, first_span, None, conversation_metrics["metrics"], metric_configs)
         update_trace_conversation_metrics(
             db=db,
-            trace_id=trace_id,
+            first_root=first_span,
             conversation_metrics=conversation_metrics,
             status_id=status_id,
             execution=execution,

@@ -366,6 +366,14 @@ class MetricEntryKey(str, Enum):
     """The id of the metric that produced the entry, stamped by the evaluator."""
 
 
+class TraceMetricsSection(str, Enum):
+    """Top-level keys of ``trace.trace_metrics``. Turn results sit on the turn's root span,
+    conversation results on the trace's first root span only."""
+
+    TURN = "turn_metrics"
+    CONVERSATION = "conversation_metrics"
+
+
 #: Stored metric reasons are cut to this many characters.
 METRIC_RESULT_REASON_LIMIT = 4000
 

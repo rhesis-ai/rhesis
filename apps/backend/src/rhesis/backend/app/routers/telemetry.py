@@ -24,6 +24,7 @@ from rhesis.backend.app.constants import (
 )
 from rhesis.backend.app.crud import file as file_crud
 from rhesis.backend.app.crud.telemetry import (
+    first_root_of,
     get_trace_by_db_id,
     get_trace_by_id,
     get_trace_metrics_aggregated,
@@ -361,8 +362,9 @@ def list_traces(
                 trace_endpoint_id = str(endpoint.id)
                 trace_endpoint_name = endpoint.name
 
-            # Outcome and annotations come from the first root: a conversation lists
-            # its latest turn, but its verdict and human annotations live on the first.
+            # Outcome and annotations come from the first root: a conversation lists its
+            # latest turn (and every span when root_spans_only is off), but its verdict
+            # and human annotations live on the first root.
             first_root = row.first_root
             trace_metrics_status_name = None
             if first_root.trace_metrics_status:
@@ -875,7 +877,9 @@ def _trace_detail(
         from rhesis.backend.app.schemas.test_result import TestResult
         from rhesis.backend.app.schemas.test_run import TestRun
 
-        first_span = spans[0]
+        # The trace's verdict and annotations sit on its first root. spans[0] can be a child
+        # that started in the same instant.
+        first_span = first_root_of(spans)
 
         # Project (always present)
         project_obj = None
