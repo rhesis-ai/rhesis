@@ -38,8 +38,8 @@ import { DeleteModal } from '@/components/common/DeleteModal';
 // Type definitions
 export interface TaggableEntity {
   id: UUID;
-  organization_id?: UUID;
-  user_id?: UUID;
+  organization_id?: UUID | null;
+  user_id?: UUID | null;
   tags?: Tag[];
 }
 
