@@ -1460,7 +1460,18 @@ class TestSpanTargetTools:
         by_name, _ = self._built()
         schema = by_name["preview_target"].inputSchema
         assert {"project_id", "target", "traces"} <= set(schema["properties"])
-        assert {"project_id", "target"} <= set(schema["required"])
+        assert "project_id" in schema["required"]
+
+    def test_the_preview_estimates_a_saved_metric(self):
+        by_name, _ = self._built()
+        schema = by_name["preview_target"].inputSchema
+        # Without a target, the metric's own is previewed, so target isn't required.
+        assert "metric_id" in schema["properties"]
+        assert "target" not in schema["required"]
+        description = self._cfg("preview_target")["description"]
+        for named in ("estimate", "model_calls_per_trace", "cost_usd_per_1000_traces"):
+            assert named in description
+        assert "metric_id" in schema["properties"]["target"]["description"]
 
     def test_the_preview_changes_nothing_so_needs_no_confirmation(self):
         assert "requires_confirmation" not in self._cfg("preview_target")

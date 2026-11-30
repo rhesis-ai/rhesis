@@ -2969,6 +2969,21 @@ tools:
       partial is true it stopped early, and the counts cover only the traces
       it read; say so when you report them. It changes nothing.
 
+      With metric_id it also returns estimate: what judging those traces with
+      that metric would take. judged_units_per_trace (units per trace, each
+      trace capped at 25, a trace with none counting 0), model_calls_per_unit
+      and model_calls_per_trace, input_tokens_per_call (the metric's own
+      prompt, rendered for a few units and counted), output_tokens_per_call
+      (a fixed allowance), model, cost_usd_per_trace,
+      cost_usd_per_1000_traces and capped_traces (traces with more units than
+      are judged). Without target, the metric's saved target is previewed;
+      with one, that target is tried with the metric. cost_usd_* is null when
+      the model has no listed price, and the calls are null for a metric
+      whose model calls can't be counted (a framework or code metric); say
+      so instead of guessing. A rule makes no model calls and costs nothing.
+      Call it an estimate when you report it: real prompts vary with each
+      unit's text.
+
       A target that picks no units, or far more than the user expects, is
       almost always a wrong key, value or operator. Check the conditions
       against list_trace_attributes and try again before writing the metric.
@@ -2986,12 +3001,21 @@ tools:
           list_projects or a list_traces row; never ask the user for it.
       target:
         description: >
-          REQUIRED. The target to try, as an object, the same one a metric's
+          The target to try, as an object, the same one a metric's
           config.target holds, such as {"on": "tool_call", "name":
           "issue_refund"}; or a preset's name such as "tool_call". See TARGETS
-          in create_metric's description.
+          in create_metric's description. REQUIRED unless metric_id is sent,
+          in which case it defaults to that metric's saved target.
       traces:
         description: "How many of the latest traces to read, 1 to 200. Defaults to 50."
+      metric_id:
+        description: >
+          UUID of a saved metric (from list_metrics) to estimate the cost of
+          judging the traces with. Optional.
+      metric:
+        description: >
+          Leave out. A metric not saved yet, as the app's metric editor sends
+          it; use metric_id for a saved metric.
 
   # ── Knowledge Sources ────────────────────────────────────
   - name: list_sources
