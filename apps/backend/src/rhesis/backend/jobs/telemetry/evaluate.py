@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
 from rhesis.backend.app.constants import TraceMetricsSection
+from rhesis.backend.app.crud.telemetry import NotFirstRootError
 from rhesis.backend.app.database import SessionLocal, bind_scope_to_session
 from rhesis.backend.app.quota.enforcement import QuotaExceededError
 from rhesis.backend.app.services.telemetry.evaluation_context import (
@@ -338,6 +339,11 @@ def evaluate_conversation_trace_metrics(
         if not isinstance(e.orig, DeadlockDetected):
             raise
         logger.warning(f"Deadlock in conversation eval for trace {trace_id}, retrying: {e}")
+        raise self.retry(exc=e)
+
+    except NotFirstRootError as e:
+        # An earlier root arrived after the roots were read: the retry reads them again.
+        logger.info(f"First root of trace {trace_id} changed, retrying: {e}")
         raise self.retry(exc=e)
 
     except Exception as e:

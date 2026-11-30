@@ -17,6 +17,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
+from rhesis.backend.app.crud.telemetry import NotFirstRootError
 from rhesis.backend.app.services.telemetry.trace_metrics_config import trace_metrics_config
 from rhesis.backend.jobs.telemetry.evaluate import (
     CONVERSATION_INPUT_KEY,
@@ -896,6 +897,37 @@ class TestEvaluateConversationTraceMetrics:
 
         mock_retry.assert_called_once()
         db.close.assert_called_once()
+
+    def test_a_changed_first_root_retries(self):
+        """An earlier root arrived after the roots were read: the retry reads them again."""
+        project = _mock_project()
+        span1 = _mock_root_span()
+        db = _db_mock_conversation(project, [span1], _mock_status_row())
+
+        with (
+            patch("rhesis.backend.jobs.telemetry.evaluate.SessionLocal", return_value=db),
+            patch("rhesis.backend.jobs.telemetry.evaluate.bind_scope_to_session"),
+            patch(LOAD_METRICS, return_value=[_mock_metric_model()]),
+            patch("rhesis.backend.metrics.evaluator.MetricEvaluator"),
+            patch(
+                "rhesis.backend.jobs.telemetry.evaluate.load_evaluation_trace",
+                return_value=_stored_conversation(),
+            ),
+            patch(
+                "rhesis.backend.jobs.telemetry.evaluate.record_conversation_results",
+                side_effect=NotFirstRootError("not the first root"),
+            ),
+            patch.object(
+                evaluate_conversation_trace_metrics,
+                "retry",
+                side_effect=lambda exc=None: (_ for _ in ()).throw(Retry("retry")),
+            ) as mock_retry,
+        ):
+            with pytest.raises(Retry):
+                evaluate_conversation_trace_metrics.run(TRACE_ID, PROJECT_ID, ORG_ID)
+
+        mock_retry.assert_called_once()
+        assert isinstance(mock_retry.call_args.kwargs["exc"], NotFirstRootError)
 
 
 @pytest.mark.unit

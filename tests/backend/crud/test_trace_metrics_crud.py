@@ -10,6 +10,7 @@ from sqlalchemy import event, text
 
 from rhesis.backend.app import models
 from rhesis.backend.app.crud.telemetry import (
+    NotFirstRootError,
     get_trace_by_id,
     require_first_root,
     update_trace_conversation_metrics,
@@ -162,7 +163,7 @@ class TestUpdateTraceConversationMetrics:
         later_turn = _second_root(test_db, org, project, trace_id, 1000)
 
         require_first_root(test_db, rows[0])
-        with pytest.raises(ValueError, match="not the first root"):
+        with pytest.raises(NotFirstRootError, match="not the first root"):
             require_first_root(test_db, later_turn)
 
     def test_refuses_a_child_span(self, test_db, test_organization, db_project):

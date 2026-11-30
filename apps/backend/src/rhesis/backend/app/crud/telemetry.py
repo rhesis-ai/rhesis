@@ -1942,8 +1942,13 @@ def _trace_scope(span: models.Trace) -> List[Any]:
     ]
 
 
+class NotFirstRootError(ValueError):
+    """The span isn't its trace's first root, usually because an earlier root arrived
+    after the caller read the roots: reading them again finds the real one."""
+
+
 def require_first_root(db: Session, span: models.Trace) -> None:
-    """Raise ValueError unless *span* is its trace's first root (earliest root by
+    """Raise NotFirstRootError unless *span* is its trace's first root (earliest root by
     ``start_time``, then ``id``): conversation results written elsewhere would land on the
     wrong span and drop the real ones."""
     actual = (
@@ -1953,7 +1958,7 @@ def require_first_root(db: Session, span: models.Trace) -> None:
         .first()
     )
     if actual is None or actual[0] != span.id:
-        raise ValueError(f"Span {span.id} is not the first root of trace {span.trace_id}")
+        raise NotFirstRootError(f"Span {span.id} is not the first root of trace {span.trace_id}")
 
 
 def update_trace_conversation_metrics(

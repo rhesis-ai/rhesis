@@ -55,8 +55,8 @@ def record_conversation_results(
     configs: Iterable[Any],
 ) -> bool:
     """Store a conversation's results on the trace's first root and settle its verdict.
-    False if the span no longer exists; ValueError, writing nothing, if it isn't the
-    trace's first root."""
+    False if the span no longer exists; NotFirstRootError, writing nothing, if it isn't
+    the trace's first root."""
     span = _locked(db, first_root)
     if span is None:
         db.rollback()
@@ -80,6 +80,7 @@ def mark_skipped_at_token_limit(
 
     A span that already has a status (an earlier result or a reviewer's verdict) keeps it.
     Each is checked under its row lock, so a verdict committed meanwhile is seen."""
+    # One fixed order, so concurrent writers lock the same spans in the same order.
     ids = sorted({span.id for span in spans if span is not None}, key=str)
     locked = (lock_span(db, span_id) for span_id in ids)
     pending = [span for span in locked if span is not None and span.trace_metrics_status_id is None]
