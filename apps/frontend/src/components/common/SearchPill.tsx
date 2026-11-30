@@ -104,14 +104,14 @@ export function SearchPill({
           <CloseIcon sx={{ fontSize: rem(18) }} />
         </IconButton>
       )}
-      {/* Decorative icon button — clicking focuses the input */}
+      {/* Decorative: hidden from assistive tech and not a real button, but a
+          mouse click on it still focuses the input. */}
       <Box
-        component="button"
-        type="button"
+        component="span"
         aria-hidden
-        tabIndex={-1}
-        disabled={disabled}
-        onClick={() => inputRef.current?.focus()}
+        onClick={() => {
+          if (!disabled) inputRef.current?.focus();
+        }}
         sx={{
           display: 'inline-flex',
           alignItems: 'center',
