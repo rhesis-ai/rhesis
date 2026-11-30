@@ -35,6 +35,7 @@ import SelectMetricsDialog, {
 } from '@/components/common/SelectMetricsDialog';
 import RunMetricTargetSelect from './RunMetricTargetSelect';
 import type { LastTestRunSummary } from '@/utils/api-client/interfaces/test-set';
+import type { MetricTarget } from '@/utils/api-client/interfaces/metric';
 import { formatDate } from '@/utils/date';
 import { BORDER_RADIUS } from '@/styles/theme';
 import {
@@ -77,7 +78,7 @@ interface MetricsFieldProps {
   onRemoveMetric: (id: UUID) => void;
   testType?: string;
   /** A re-score: each metric can judge another target in this run only. */
-  onTargetChange?: (id: UUID, target: string | undefined) => void;
+  onTargetChange?: (id: UUID, target: MetricTarget | undefined) => void;
 }
 
 export function MetricsField({

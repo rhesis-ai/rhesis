@@ -6,6 +6,9 @@ import type { UUID } from 'crypto';
 import { MetricsField } from '../ScoringFields';
 import { requestMetric } from '../run-drawer-format';
 import { METRIC_MODE, type SelectedMetric } from '../run-drawer-types';
+import type { MetricTarget } from '@/utils/api-client/interfaces/metric';
+
+const mockMetricDetail = jest.fn();
 
 jest.mock('@/hooks/useLookups', () => ({
   useMetricTargets: () => ({
@@ -17,6 +20,11 @@ jest.mock('@/hooks/useLookups', () => ({
       { on: 'tool_call', label: 'Each tool call', per_span: true },
     ],
   }),
+}));
+
+jest.mock('@/hooks/useMetricDetail', () => ({
+  useMetricDetail: (id: string, enabled: boolean) =>
+    mockMetricDetail(id, enabled),
 }));
 
 jest.mock('@/components/common/SelectMetricsDialog', () => ({
@@ -31,9 +39,11 @@ const RELEVANCE: SelectedMetric = {
   savedTarget: 'turn',
 };
 
+const REFUNDS: MetricTarget = { on: 'tool_call', name: 'issue_refund' };
+
 function renderField(
   metric: SelectedMetric,
-  onTargetChange?: (id: UUID, target: string | undefined) => void
+  onTargetChange?: (id: UUID, target: MetricTarget | undefined) => void
 ) {
   return render(
     <MetricsField
@@ -48,16 +58,23 @@ function renderField(
   );
 }
 
+function options() {
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: /^Target for / }));
+  return within(screen.getByRole('listbox'))
+    .getAllByRole('option')
+    .map(o => o.textContent);
+}
+
+beforeEach(() => {
+  mockMetricDetail.mockReset();
+  mockMetricDetail.mockReturnValue({ data: undefined });
+});
+
 describe('a re-score target per metric', () => {
   it('offers only the targets the metric can take, in registry order', () => {
     renderField(RELEVANCE, jest.fn());
 
-    fireEvent.mouseDown(
-      screen.getByRole('combobox', { name: 'Target for Answer Relevancy' })
-    );
-    const options = within(screen.getByRole('listbox')).getAllByRole('option');
-
-    expect(options.map(o => o.textContent)).toEqual([
+    expect(options()).toEqual([
       'Its own target (Each turn)',
       'The whole run',
       'Each retrieval',
@@ -68,11 +85,9 @@ describe('a re-score target per metric', () => {
     const onTargetChange = jest.fn();
     renderField(RELEVANCE, onTargetChange);
 
-    fireEvent.mouseDown(
-      screen.getByRole('combobox', { name: 'Target for Answer Relevancy' })
-    );
+    options();
     fireEvent.click(screen.getByRole('option', { name: 'Each retrieval' }));
-    expect(onTargetChange).toHaveBeenLastCalledWith('m-1', 'retrieval');
+    expect(onTargetChange).toHaveBeenLastCalledWith('m-1', { on: 'retrieval' });
   });
 
   it('is only offered in a re-score', () => {
@@ -85,7 +100,7 @@ describe('a re-score target per metric', () => {
 
   it('has no accessibility violations', async () => {
     const { container } = renderField(
-      { ...RELEVANCE, target: 'retrieval' },
+      { ...RELEVANCE, target: { on: 'retrieval' } },
       jest.fn()
     );
 
@@ -93,8 +108,63 @@ describe('a re-score target per metric', () => {
   });
 });
 
+describe('a re-run of a run with a named target', () => {
+  // A re-run knows only what the earlier run stored: the id, name and target.
+  const carried: SelectedMetric = {
+    id: 'm-2' as UUID,
+    name: 'Refund Policy',
+    target: REFUNDS,
+  };
+
+  it('reads what the metric can take and shows the whole target', () => {
+    mockMetricDetail.mockReturnValue({
+      data: {
+        supported_targets: ['turn', 'tool_call'],
+        config: { target: { on: 'turn' } },
+      },
+    });
+    renderField(carried, jest.fn());
+
+    expect(mockMetricDetail).toHaveBeenCalledWith('m-2', true);
+    expect(
+      screen.getByRole('combobox', { name: 'Target for Refund Policy' })
+    ).toHaveTextContent('Each tool call (issue_refund)');
+    expect(options()).toEqual([
+      'Its own target (Each turn)',
+      'Each tool call (issue_refund)',
+    ]);
+  });
+
+  it('can go back to the metric own target', () => {
+    mockMetricDetail.mockReturnValue({
+      data: { supported_targets: ['turn', 'tool_call'], config: {} },
+    });
+    const onTargetChange = jest.fn();
+    renderField(carried, onTargetChange);
+
+    options();
+    fireEvent.click(screen.getByRole('option', { name: 'Its own target' }));
+
+    expect(onTargetChange).toHaveBeenLastCalledWith('m-2', undefined);
+  });
+
+  it('sends the whole target', () => {
+    expect(requestMetric(carried, true)).toEqual({
+      id: 'm-2',
+      name: 'Refund Policy',
+      target: REFUNDS,
+    });
+  });
+
+  it('a metric picked in the drawer needs no lookup', () => {
+    renderField(RELEVANCE, jest.fn());
+
+    expect(mockMetricDetail).toHaveBeenCalledWith('m-1', false);
+  });
+});
+
 describe('requestMetric', () => {
-  const chosen = { ...RELEVANCE, target: 'retrieval' };
+  const chosen = { ...RELEVANCE, target: { on: 'retrieval' } };
 
   it('sends the run target in a re-score', () => {
     expect(requestMetric(chosen, true)).toEqual({

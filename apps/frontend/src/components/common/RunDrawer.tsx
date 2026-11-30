@@ -105,6 +105,7 @@ import type {
   TestRunScheduleUpdate,
 } from '@/utils/api-client/interfaces/test-run-schedule';
 import type { ExecutionMetric } from '@/utils/api-client/interfaces/test-configuration';
+import type { MetricTarget } from '@/utils/api-client/interfaces/metric';
 import type { SelectedMetricChoice } from '@/components/common/SelectMetricsDialog';
 import { useQueryClient } from '@tanstack/react-query';
 import { scheduleKeys } from '@/constants/query-keys';
@@ -633,7 +634,7 @@ export default function RunDrawer(props: RunDrawerProps) {
         origMetrics.map(m => ({
           id: m.id as UUID,
           name: m.name,
-          target: m.target?.on,
+          target: m.target,
         }))
       );
     }
@@ -762,7 +763,7 @@ export default function RunDrawer(props: RunDrawerProps) {
 
   const handleMetricTargetChange = (
     metricId: UUID,
-    target: string | undefined
+    target: MetricTarget | undefined
   ) => {
     setSelectedMetrics(prev =>
       prev.map(m => (m.id === metricId ? { ...m, target } : m))

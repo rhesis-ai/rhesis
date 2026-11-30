@@ -9,7 +9,7 @@ export function requestMetric(
   return {
     id: m.id,
     name: m.name,
-    ...(withTarget && m.target ? { target: { on: m.target } } : {}),
+    ...(withTarget && m.target ? { target: m.target } : {}),
   };
 }
 
