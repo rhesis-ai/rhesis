@@ -710,6 +710,12 @@ export function MetricDetailView({
   }, []);
 
   const [isDuplicating, setIsDuplicating] = React.useState(false);
+  // Tags are saved in place without refetching the metric, so `metric.tags`
+  // can be stale; a duplicate takes the names the card last showed.
+  const [editedTagNames, setEditedTagNames] = React.useState<string[] | null>(
+    null
+  );
+  React.useEffect(() => setEditedTagNames(null), [metric?.id]);
 
   const handleDuplicate = React.useCallback(async () => {
     if (!isAuthenticated(status) || !metric) return;
@@ -722,7 +728,7 @@ export function MetricDetailView({
       const created = await metricsClient.createMetric({
         name: generateCopyName(metric.name),
         description: metric.description || undefined,
-        tags: metric.tags?.map(t => t.name) || [],
+        tags: editedTagNames ?? metric.tags?.map(t => t.name) ?? [],
         evaluation_prompt: metric.evaluation_prompt || '',
         evaluation_steps: metric.evaluation_steps || undefined,
         evaluation_examples: metric.evaluation_examples || undefined,
@@ -758,7 +764,7 @@ export function MetricDetailView({
     } finally {
       setIsDuplicating(false);
     }
-  }, [metric, notifications, router, status]);
+  }, [metric, editedTagNames, notifications, router, status]);
 
   if (loading) {
     if (mode === 'embedded') {
@@ -1541,6 +1547,7 @@ export function MetricDetailView({
             entityType={EntityType.METRIC}
             entity={metric}
             disabled={!canEditMetric}
+            onChange={setEditedTagNames}
           />
         </Stack>
       </Box>
