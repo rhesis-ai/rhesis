@@ -24,6 +24,11 @@ for _logger_name in ("LiteLLM", "LiteLLM Router", "LiteLLM Proxy"):
     logging.getLogger(_logger_name).setLevel(logging.WARNING)
 
 
+#: LiteLLM routes that turn a ``cache_control`` mark into a prompt cache: Anthropic's
+#: cache breakpoints, and Gemini's cached content (on AI Studio and Vertex).
+_CACHE_MARK_ROUTES = ("anthropic/", "gemini/", "vertex_ai/gemini", "vertex_ai/claude")
+
+
 def _unique_ordered_model_ids(models: List[str]) -> List[str]:
     """Remove repeated model ids while keeping first-seen order (LiteLLM can repeat ids)."""
     return list(dict.fromkeys(models))
@@ -85,6 +90,11 @@ class LiteLLM(BaseLLM):
         LiteLLM handles model loading internally, so no loading is needed
         """
         pass
+
+    @property
+    def caches_marked_prompts(self) -> bool:
+        # Other routes either cache on their own (OpenAI) or may reject the mark.
+        return self.model_name.startswith(_CACHE_MARK_ROUTES)
 
     async def a_generate(
         self,

@@ -600,3 +600,36 @@ class TestFormatTools:
             self._tool({"test_type": {"type": "string", "enum": ["Single-Turn", "Multi-Turn"]}})
         )
         assert 'test_type: "Single-Turn" | "Multi-Turn"' in out
+
+
+class TestSystemPromptCaching:
+    """The per-step call marks the system prompt for the cache where the model supports it."""
+
+    def _model(self, caches: bool):
+        model = Mock(spec=BaseLLM)
+        model.caches_marked_prompts = caches
+        model.a_generate = AsyncMock(return_value=_finish_dict("hello"))
+        return model
+
+    @pytest.mark.asyncio
+    async def test_marks_system_prompt_when_supported(self):
+        model = self._model(True)
+        await _make_agent(model).run_async("hi")
+
+        kwargs = model.a_generate.call_args.kwargs
+        system, user = kwargs["messages"]
+        assert system["role"] == "system"
+        assert system["content"][0]["cache_control"] == {"type": "ephemeral"}
+        assert system["content"][0]["text"] == _make_agent(model).system_prompt
+        assert user["role"] == "user" and "hi" in user["content"]
+        assert "system_prompt" not in kwargs
+
+    @pytest.mark.asyncio
+    async def test_plain_prompt_when_not_supported(self):
+        model = self._model(False)
+        await _make_agent(model).run_async("hi")
+
+        kwargs = model.a_generate.call_args.kwargs
+        assert "messages" not in kwargs
+        assert "hi" in kwargs["prompt"]
+        assert kwargs["system_prompt"]

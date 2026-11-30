@@ -494,6 +494,11 @@ class BaseLLM(UsageReporting, BaseModel):
         """
         pass
 
+    @property
+    def caches_marked_prompts(self) -> bool:
+        """Whether a ``cache_control`` mark on a message reaches the provider's prompt cache."""
+        return False
+
     def generate(self, *args, **kwargs) -> Union[str, Dict[str, Any]]:
         """Runs the model to output LLM response.
 

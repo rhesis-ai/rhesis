@@ -440,6 +440,27 @@ class BaseAgent:
         template = self._jinja_env.get_template("system_prompt.j2")
         return template.render()
 
+    def _prompt_kwargs(self, prompt: str) -> Dict[str, Any]:
+        """The prompt arguments for one step's model call.
+
+        The system prompt is the same on every step of every session, so where the
+        provider supports it, it is marked for the prompt cache. Implicit caching
+        alone was seen missing even on identical back-to-back calls.
+        """
+        if not self.system_prompt or self.model.caches_marked_prompts is not True:
+            return {"prompt": prompt, "system_prompt": self.system_prompt}
+        system_block = {
+            "type": "text",
+            "text": self.system_prompt,
+            "cache_control": {"type": "ephemeral"},
+        }
+        return {
+            "messages": [
+                {"role": "system", "content": [system_block]},
+                {"role": "user", "content": prompt},
+            ]
+        }
+
     def _build_prompt(
         self,
         user_query: str,
@@ -791,9 +812,7 @@ class BaseAgent:
 
             try:
                 response = await self.model.a_generate(
-                    prompt=prompt,
-                    system_prompt=self.system_prompt,
-                    schema=AgentAction,
+                    schema=AgentAction, **self._prompt_kwargs(prompt)
                 )
 
                 # Providers signal failure (HTTP error, no JSON in output,
