@@ -37,7 +37,7 @@ describe('MetricCard target line', () => {
       'href',
       '/traces?view=spans&span_type=tool.invoke&tool=issue_refund&from_metric=metric-1'
     );
-    expect(screen.getByTestId('BuildIcon')).toBeInTheDocument();
+    expect(screen.getByTestId('BuildOutlinedIcon')).toBeInTheDocument();
   });
 
   it('opens the target, not the metric, when the link is clicked', () => {

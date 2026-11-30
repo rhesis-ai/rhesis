@@ -10,8 +10,6 @@ import {
   IconButton,
   Paper,
   Stack,
-  Button,
-  ButtonGroup,
   Dialog,
   Tooltip,
 } from '@mui/material';
@@ -39,8 +37,8 @@ import ReactFlow, {
 import 'reactflow/dist/style.css';
 import dagre from 'dagre';
 import { SpanNode } from '@/utils/api-client/interfaces/telemetry';
-import PsychologyIcon from '@mui/icons-material/Psychology';
-import BuildIcon from '@mui/icons-material/Build';
+import AgentIcon from '@mui/icons-material/SmartToyOutlined';
+import BuildIcon from '@mui/icons-material/BuildOutlined';
 import { scaledVh } from '@/styles/viewport-scaling';
 
 interface SpanGraphViewProps {
@@ -49,6 +47,8 @@ interface SpanGraphViewProps {
   onSpanSelect: (span: SpanNode) => void;
   isConversationTrace?: boolean;
   rootSpans?: SpanNode[];
+  /** The turn (index into rootSpans) to show, set by the explorer's turn switcher; null shows all. */
+  activeTurn?: number | null;
 }
 
 // Node dimensions for layout calculation
@@ -531,7 +531,7 @@ function MarkovStateNode({ data }: NodeProps) {
 
       {/* Icon - Agent or Tool */}
       {isAgent ? (
-        <PsychologyIcon
+        <AgentIcon
           sx={{
             fontSize: theme.spacing(3),
             color: state.hasError ? theme.palette.error.main : stateColor,
@@ -1023,11 +1023,10 @@ export default function SpanGraphView({
   onSpanSelect,
   isConversationTrace,
   rootSpans,
+  activeTurn = null,
 }: SpanGraphViewProps) {
   const theme = useTheme();
 
-  // Turn navigation state for conversation traces
-  const [activeTurn, setActiveTurn] = useState<number | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
   // Determine effective spans based on active turn filter
@@ -1579,7 +1578,7 @@ export default function SpanGraphView({
           gap: theme.spacing(2),
         }}
       >
-        <PsychologyIcon
+        <AgentIcon
           sx={{ fontSize: theme.spacing(6), color: theme.palette.grey[400] }}
         />
         <Typography color="text.secondary">
@@ -1605,37 +1604,6 @@ export default function SpanGraphView({
         },
       }}
     >
-      {/* Turn Navigation (for conversation traces) */}
-      {showTurnNavigation && (
-        <Box
-          sx={{
-            display: 'flex',
-            justifyContent: 'center',
-            py: 1,
-            backgroundColor: theme.palette.background.default,
-            borderBottom: `1px solid ${theme.palette.divider}`,
-          }}
-        >
-          <ButtonGroup size="small" variant="outlined">
-            <Button
-              onClick={() => setActiveTurn(null)}
-              variant={activeTurn === null ? 'contained' : 'outlined'}
-            >
-              All
-            </Button>
-            {(rootSpans ?? []).map((span, i) => (
-              <Button
-                key={span.span_id}
-                onClick={() => setActiveTurn(i)}
-                variant={activeTurn === i ? 'contained' : 'outlined'}
-              >
-                Turn {i + 1}
-              </Button>
-            ))}
-          </ButtonGroup>
-        </Box>
-      )}
-
       {/* Time Slider Controls */}
       <Paper
         elevation={0}
@@ -1830,7 +1798,7 @@ export default function SpanGraphView({
           <Stack direction="row" spacing={1} sx={{ mb: 0.5 }}>
             <Chip
               icon={
-                <PsychologyIcon
+                <AgentIcon
                   sx={{ fontSize: `${theme.spacing(1.75)} !important` }}
                 />
               }

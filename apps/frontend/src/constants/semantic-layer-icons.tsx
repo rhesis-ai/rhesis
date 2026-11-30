@@ -1,13 +1,13 @@
-import SmartToyIcon from '@mui/icons-material/SmartToy';
-import BuildIcon from '@mui/icons-material/Build';
-import SearchIcon from '@mui/icons-material/Search';
-import ExtensionIcon from '@mui/icons-material/Extension';
-import FunctionsIcon from '@mui/icons-material/Functions';
-import StorageIcon from '@mui/icons-material/Storage';
-import HttpIcon from '@mui/icons-material/Http';
-import CodeIcon from '@mui/icons-material/Code';
-import PsychologyIcon from '@mui/icons-material/Psychology';
-import SwapHorizIcon from '@mui/icons-material/SwapHoriz';
+import SmartToyIcon from '@mui/icons-material/SmartToyOutlined';
+import AutoAwesomeIcon from '@mui/icons-material/AutoAwesomeOutlined';
+import BuildIcon from '@mui/icons-material/BuildOutlined';
+import SearchIcon from '@mui/icons-material/SearchOutlined';
+import ExtensionIcon from '@mui/icons-material/ExtensionOutlined';
+import StorageIcon from '@mui/icons-material/StorageOutlined';
+import HttpIcon from '@mui/icons-material/HttpOutlined';
+import CodeIcon from '@mui/icons-material/CodeOutlined';
+import CircleIcon from '@mui/icons-material/CircleOutlined';
+import SwapHorizIcon from '@mui/icons-material/SwapHorizOutlined';
 
 /**
  * Semantic Layer Icon Mapping
@@ -16,22 +16,23 @@ import SwapHorizIcon from '@mui/icons-material/SwapHoriz';
  */
 export const SEMANTIC_LAYER_ICONS = {
   // AI Operations (from semantic layer)
-  'ai.llm.invoke': SmartToyIcon, // LLM invocations
+  'ai.llm.invoke': AutoAwesomeIcon, // LLM invocations
   'ai.tool.invoke': BuildIcon, // Tool/function calls
   'ai.retrieval': SearchIcon, // Vector store queries
   'ai.embedding': ExtensionIcon, // Embedding generation
 
   // Agent Operations (framework-agnostic agent tracing)
-  'ai.agent.invoke': PsychologyIcon, // Agent execution
+  'ai.agent.invoke': SmartToyIcon, // Agent execution
   'ai.agent.handoff': SwapHorizIcon, // Control transfer between agents
 
   // Common patterns
-  'function.': FunctionsIcon, // Generic function calls
+  'function.': CodeIcon, // Generic function calls
   'db.': StorageIcon, // Database operations
   'http.': HttpIcon, // HTTP requests
 
   // Default
-  default: CodeIcon, // Fallback icon
+  // Neutral, so unknown spans don't look like function calls.
+  default: CircleIcon,
 } as const;
 
 /**
