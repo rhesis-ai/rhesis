@@ -2,7 +2,6 @@
 
 import { useState, useCallback } from 'react';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
-import { EditIcon } from '@/components/icons';
 import { Project } from '@/utils/api-client/interfaces/project';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import { useRouter, useParams, useSearchParams } from 'next/navigation';
@@ -23,7 +22,6 @@ import {
   ACTIVE_PROJECT_DELETE_BLOCKED,
   PROJECT_DELETE_WARNING,
 } from '../constants';
-import ProjectEditDrawer from './edit-drawer';
 import ProjectDetailTabs, {
   type ProjectDetailInitialData,
 } from './components/ProjectDetailTabs';
@@ -51,7 +49,6 @@ export default function ClientWrapper({
   const tourId = searchParams.get('tour');
   useOnboardingTour(tourId === 'endpoint' ? 'endpoint' : undefined);
 
-  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [currentProject, setCurrentProject] = useState<Project>(project);
   const [isUpdating, setIsUpdating] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -177,15 +174,6 @@ export default function ClientWrapper({
     <FabGroup>
       <Can capability={Capability.Project.UPDATE}>
         <Fab
-          icon={<EditIcon sx={{ fontSize: rem(28) }} />}
-          tooltip="Edit project"
-          aria-label="Edit project"
-          onClick={() => setIsDrawerOpen(true)}
-          disabled={isUpdating || isDeleting}
-        />
-      </Can>
-      <Can capability={Capability.Project.UPDATE}>
-        <Fab
           icon={<DeleteOutlineIcon sx={{ fontSize: rem(28) }} />}
           tooltip={
             isActiveProject ? ACTIVE_PROJECT_DELETE_BLOCKED : 'Delete project'
@@ -215,13 +203,6 @@ export default function ClientWrapper({
         projectId={projectId}
         onProjectUpdate={handleUpdateProject}
         initialData={initialData}
-      />
-
-      <ProjectEditDrawer
-        project={currentProject}
-        open={isDrawerOpen}
-        onClose={() => setIsDrawerOpen(false)}
-        onSave={handleUpdateProject}
       />
 
       <DeleteModal

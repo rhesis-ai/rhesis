@@ -89,11 +89,6 @@ jest.mock('../components/ProjectDetailTabs', () => ({
   default: () => <div data-testid="project-detail-tabs" />,
 }));
 
-jest.mock('../edit-drawer', () => ({
-  __esModule: true,
-  default: () => null,
-}));
-
 jest.mock('@/components/common/DeleteModal', () => ({
   DeleteModal: ({
     open,
@@ -128,12 +123,6 @@ const makeProject = (): Project =>
 function deleteFab() {
   return within(screen.getByTestId('page-actions')).getByRole('button', {
     name: 'Delete project',
-  });
-}
-
-function editFab() {
-  return within(screen.getByTestId('page-actions')).getByRole('button', {
-    name: 'Edit project',
   });
 }
 
@@ -245,14 +234,6 @@ describe('Project detail ClientWrapper active-project guard', () => {
     render(<ClientWrapper project={makeProject()} projectId="proj-1" />);
 
     expect(deleteFab()).toBeEnabled();
-  });
-
-  it('keeps edit available on the active project', () => {
-    mockActiveProject = { id: 'proj-1', name: 'My Project' } as Project;
-
-    render(<ClientWrapper project={makeProject()} projectId="proj-1" />);
-
-    expect(editFab()).toBeEnabled();
   });
 
   it('refuses the delete when the project became active while the dialog was open', async () => {

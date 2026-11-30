@@ -45,6 +45,30 @@ const ICON_MAP: Record<string, React.ComponentType> = {
   AccountTree: AccountTreeIcon,
 };
 
+/** The icons a project can pick, in menu order. */
+export const PROJECT_ICON_OPTIONS: { name: string; label: string }[] = [
+  { name: 'SmartToy', label: 'AI Assistant' },
+  { name: 'Psychology', label: 'AI Brain' },
+  { name: 'Chat', label: 'Chatbot' },
+  { name: 'Web', label: 'Web App' },
+  { name: 'Devices', label: 'Multi-platform' },
+  { name: 'Code', label: 'Development' },
+  { name: 'Terminal', label: 'CLI Tool' },
+  { name: 'Storage', label: 'Database' },
+  { name: 'DataObject', label: 'Data Model' },
+  { name: 'Cloud', label: 'Cloud Service' },
+  { name: 'Analytics', label: 'Analytics' },
+  { name: 'Dashboard', label: 'Dashboard' },
+  { name: 'ShoppingCart', label: 'E-commerce' },
+  { name: 'VideogameAsset', label: 'Game' },
+  { name: 'Search', label: 'Search Tool' },
+  { name: 'AutoFixHigh', label: 'Automation' },
+  { name: 'PhoneIphone', label: 'Mobile App' },
+  { name: 'School', label: 'Education' },
+  { name: 'Science', label: 'Research' },
+  { name: 'AccountTree', label: 'Workflow' },
+];
+
 /**
  * Get the appropriate icon component for a project
  * @param project - Project object or icon name

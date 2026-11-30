@@ -31,6 +31,10 @@ import { SECTION_GRID, rem } from '@/styles/theme-constants';
 import { Project } from '@/utils/api-client/interfaces/project';
 import { User } from '@/utils/api-client/interfaces/user';
 import { useUsers } from '@/hooks/useLookups';
+import {
+  getProjectIconComponent,
+  PROJECT_ICON_OPTIONS,
+} from '@/components/common/ProjectIcons';
 import { AVATAR_SIZES } from '@/constants/avatar-sizes';
 
 const readOnlySelectSx: SxProps<Theme> = [
@@ -43,12 +47,23 @@ interface MetadataDraft {
   description: string;
   is_active: boolean;
   owner_id: string;
+  icon: string;
 }
 
 interface ProjectMetadataCardProps {
   project: Project;
   onSave: (updatedProject: Partial<Project>) => Promise<boolean>;
   editable?: boolean;
+}
+
+function IconOption({ name, label }: { name: string; label: string }) {
+  const Icon = getProjectIconComponent(name);
+  return (
+    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+      <Box component={Icon} aria-hidden sx={{ fontSize: rem(20) }} />
+      <Typography variant="body2">{label}</Typography>
+    </Box>
+  );
 }
 
 function getUserDisplayName(user: User): string {
@@ -70,6 +85,10 @@ export default function ProjectMetadataCard({
       description: project.description ?? '',
       is_active: project.is_active ?? true,
       owner_id: String(project.owner?.id ?? project.owner_id ?? ''),
+      // An unknown or legacy icon shows (and saves) as the default.
+      icon: PROJECT_ICON_OPTIONS.some(o => o.name === project.icon)
+        ? (project.icon as string)
+        : 'SmartToy',
     }),
     [project]
   );
@@ -77,6 +96,7 @@ export default function ProjectMetadataCard({
   const [copied, setCopied] = useState(false);
   const statusLabelId = React.useId();
   const ownerLabelId = React.useId();
+  const iconLabelId = React.useId();
 
   const handleCopyId = useCallback(async () => {
     try {
@@ -95,6 +115,7 @@ export default function ProjectMetadataCard({
       description: draft.description,
       is_active: draft.is_active,
       owner_id: draft.owner_id || undefined,
+      icon: draft.icon,
     });
 
   const ownerFromProject =
@@ -158,7 +179,7 @@ export default function ProjectMetadataCard({
               </ViewField>
             </Grid>
 
-            <Grid size={{ xs: 12, sm: 6, md: 6 }}>
+            <Grid size={{ xs: 12, sm: 6, md: 3 }}>
               <EditableField
                 fullWidth
                 editing={isEditing}
@@ -167,6 +188,42 @@ export default function ProjectMetadataCard({
                 onChange={e => setDraft(d => ({ ...d, name: e.target.value }))}
                 required={isEditing}
               />
+            </Grid>
+
+            <Grid size={{ xs: 12, sm: 6, md: 3 }}>
+              <FormControl
+                fullWidth
+                sx={isEditing ? editableOutlinedFieldSx : readOnlySelectSx}
+              >
+                <InputLabel id={iconLabelId}>Icon</InputLabel>
+                <Select
+                  labelId={iconLabelId}
+                  value={draft.icon}
+                  label="Icon"
+                  onChange={e =>
+                    setDraft(d => ({ ...d, icon: e.target.value }))
+                  }
+                  readOnly={!isEditing}
+                  tabIndex={isEditing ? undefined : -1}
+                  renderValue={selected => {
+                    const option = PROJECT_ICON_OPTIONS.find(
+                      o => o.name === selected
+                    );
+                    return (
+                      <IconOption
+                        name={selected}
+                        label={option?.label ?? selected}
+                      />
+                    );
+                  }}
+                >
+                  {PROJECT_ICON_OPTIONS.map(option => (
+                    <MenuItem key={option.name} value={option.name}>
+                      <IconOption name={option.name} label={option.label} />
+                    </MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
             </Grid>
 
             <Grid size={{ xs: 12, sm: 6, md: 3 }}>
@@ -194,7 +251,7 @@ export default function ProjectMetadataCard({
               </FormControl>
             </Grid>
 
-            <Grid size={{ xs: 12, md: 3 }}>
+            <Grid size={{ xs: 12, sm: 6, md: 3 }}>
               <FormControl
                 fullWidth
                 sx={isEditing ? editableOutlinedFieldSx : readOnlySelectSx}
