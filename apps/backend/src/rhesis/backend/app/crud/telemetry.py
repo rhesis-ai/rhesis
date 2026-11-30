@@ -1955,6 +1955,29 @@ def update_trace_turn_metrics(
     return len(ids)
 
 
+def _trace_scope(span: models.Trace) -> List[Any]:
+    """Criteria for the rows of *span*'s trace, in its org and project."""
+    return [
+        models.Trace.organization_id == span.organization_id,
+        models.Trace.project_id == span.project_id,
+        models.Trace.trace_id == span.trace_id,
+    ]
+
+
+def require_first_root(db: Session, span: models.Trace) -> None:
+    """Raise ValueError unless *span* is its trace's first root (earliest root by
+    ``start_time``, then ``id``): conversation results written elsewhere would land on the
+    wrong span and drop the real ones."""
+    actual = (
+        db.query(models.Trace.id)
+        .filter(*_trace_scope(span), models.Trace.parent_span_id.is_(None))
+        .order_by(asc(models.Trace.start_time), asc(models.Trace.id))
+        .first()
+    )
+    if actual is None or actual[0] != span.id:
+        raise ValueError(f"Span {span.id} is not the first root of trace {span.trace_id}")
+
+
 def update_trace_conversation_metrics(
     db: Session,
     first_root: models.Trace,
@@ -1966,30 +1989,13 @@ def update_trace_conversation_metrics(
 ) -> int:
     """Set trace_metrics.conversation_metrics on the trace's first root span, its one home.
 
-    Keeps the span's turn_metrics; status is re-derived by the caller from both, and the
-    caller commits. Any copy on the trace's other spans (such as a root that stopped being
-    first when an earlier turn arrived late) is dropped in the same transaction, so the
-    result shows once.
-
-    Raises ValueError, writing nothing, when *first_root* is not the trace's first root:
-    otherwise the results would land on the wrong span and the real ones be dropped.
+    Keeps the span's turn_metrics. Any copy on the trace's other spans (such as a root that
+    stopped being first when an earlier turn arrived late) is dropped in the same
+    transaction, so the result shows once. The caller checks *first_root* with
+    ``require_first_root``, sets the verdict and commits.
     """
     section = TraceMetricsSection.CONVERSATION
-    scope = [
-        models.Trace.organization_id == first_root.organization_id,
-        models.Trace.project_id == first_root.project_id,
-        models.Trace.trace_id == first_root.trace_id,
-    ]
-    actual = (
-        db.query(models.Trace.id)
-        .filter(*scope, models.Trace.parent_span_id.is_(None))
-        .order_by(asc(models.Trace.start_time), asc(models.Trace.id))
-        .first()
-    )
-    if actual is None or actual[0] != first_root.id:
-        raise ValueError(
-            f"Span {first_root.id} is not the first root of trace {first_root.trace_id}"
-        )
+    scope = _trace_scope(first_root)
     other_copies = [
         *scope,
         models.Trace.id != first_root.id,

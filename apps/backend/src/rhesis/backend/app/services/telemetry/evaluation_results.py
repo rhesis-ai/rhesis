@@ -14,6 +14,7 @@ from rhesis.backend.app import models
 from rhesis.backend.app.constants import TraceMetricsSection
 from rhesis.backend.app.crud.telemetry import (
     lock_span,
+    require_first_root,
     update_trace_conversation_metrics,
     update_trace_turn_metrics,
 )
@@ -53,11 +54,15 @@ def record_conversation_results(
     configs: Iterable[Any],
 ) -> bool:
     """Store a conversation's results on the trace's first root and settle its verdict.
-    False if the span no longer exists."""
+    False if the span no longer exists; ValueError, writing nothing, if it isn't the
+    trace's first root."""
     span = _locked(db, first_root)
     if span is None:
         db.rollback()
         return False
+    # Before any row is written: a root that arrived late may be first now, and writing
+    # under the wrong one would also wait on the real one's lock.
+    require_first_root(db, span)
     store_trace_rows(db, span, None, conversation_metrics["metrics"], configs)
     update_trace_conversation_metrics(
         db=db, first_root=span, conversation_metrics=conversation_metrics

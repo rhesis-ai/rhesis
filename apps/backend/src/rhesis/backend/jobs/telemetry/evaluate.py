@@ -13,6 +13,8 @@ import time
 from typing import Any, Dict, List, Optional
 
 from celery.exceptions import SoftTimeLimitExceeded
+from psycopg.errors import DeadlockDetected
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
@@ -259,6 +261,13 @@ def evaluate_turn_trace_metrics(
         logger.warning(f"Transient error in turn eval for trace {trace_id}: {e}")
         raise self.retry(exc=e)
 
+    except OperationalError as e:
+        # Another writer of the trace's spans took them in the other order: try again.
+        if not isinstance(e.orig, DeadlockDetected):
+            raise
+        logger.warning(f"Deadlock in turn eval for trace {trace_id}, retrying: {e}")
+        raise self.retry(exc=e)
+
     except Exception as e:
         logger.error(
             f"Turn metrics evaluation failed for trace {trace_id}: {e}",
@@ -337,6 +346,13 @@ def evaluate_conversation_trace_metrics(
 
     except (IOError, ConnectionError, SoftTimeLimitExceeded, OSError) as e:
         logger.warning(f"Transient error in conversation eval for trace {trace_id}: {e}")
+        raise self.retry(exc=e)
+
+    except OperationalError as e:
+        # Another writer of the trace's spans took them in the other order: try again.
+        if not isinstance(e.orig, DeadlockDetected):
+            raise
+        logger.warning(f"Deadlock in conversation eval for trace {trace_id}, retrying: {e}")
         raise self.retry(exc=e)
 
     except Exception as e:

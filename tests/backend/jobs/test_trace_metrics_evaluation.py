@@ -12,6 +12,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from celery.exceptions import Retry
+from psycopg.errors import DeadlockDetected
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
@@ -534,6 +536,32 @@ class TestEvaluateTurnTraceMetrics:
 
         mock_retry.assert_called_once()
         db.close.assert_called_once()
+
+    @pytest.mark.parametrize("deadlock,retried", [(True, True), (False, False)])
+    def test_a_deadlock_retries(self, deadlock, retried):
+        """Two writers taking the trace's spans in opposite orders: one is retried."""
+        project = _mock_project()
+        root = _mock_root_span()
+        db = _db_mock_turn(project, root, _mock_status_row())
+        orig = DeadlockDetected("deadlock detected") if deadlock else Exception("other")
+        error = OperationalError("UPDATE trace", {}, orig)
+
+        with (
+            patch("rhesis.backend.jobs.telemetry.evaluate.SessionLocal", return_value=db),
+            patch("rhesis.backend.jobs.telemetry.evaluate.bind_scope_to_session"),
+            patch(LOAD_METRICS, return_value=[_mock_metric_model()]),
+            patch("rhesis.backend.metrics.evaluator.MetricEvaluator"),
+            patch("rhesis.backend.jobs.telemetry.evaluate.record_turn_results", side_effect=error),
+            patch.object(
+                evaluate_turn_trace_metrics,
+                "retry",
+                side_effect=lambda exc=None: (_ for _ in ()).throw(Retry("retry")),
+            ) as mock_retry,
+        ):
+            with pytest.raises(Retry if retried else OperationalError):
+                evaluate_turn_trace_metrics.run(TRACE_ID, PROJECT_ID, ORG_ID)
+
+        assert mock_retry.called is retried
 
 
 @pytest.mark.unit

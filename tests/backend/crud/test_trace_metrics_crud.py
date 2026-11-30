@@ -12,6 +12,7 @@ from rhesis.backend.app import models
 from rhesis.backend.app.constants import EntityType
 from rhesis.backend.app.crud.telemetry import (
     get_trace_by_id,
+    require_first_root,
     update_trace_conversation_metrics,
     update_trace_turn_metrics,
 )
@@ -190,22 +191,16 @@ class TestUpdateTraceConversationMetrics:
         org, project = str(test_organization.id), str(db_project.id)
         trace_id, rows = _store_trace(test_db, org, project, 1)
         later_turn = _second_root(test_db, org, project, trace_id, 1000)
-        update_trace_conversation_metrics(test_db, rows[0], {"c": 1})
 
+        require_first_root(test_db, rows[0])
         with pytest.raises(ValueError, match="not the first root"):
-            update_trace_conversation_metrics(test_db, later_turn, {"c": 2})
-
-        by_id = {row.id: row for row in _rows(test_db, trace_id)}
-        assert by_id[rows[0].id].trace_metrics == {"conversation_metrics": {"c": 1}}
-        assert by_id[later_turn.id].trace_metrics is None
+            require_first_root(test_db, later_turn)
 
     def test_refuses_a_child_span(self, test_db, test_organization, db_project):
-        trace_id, rows = _store_trace(test_db, str(test_organization.id), str(db_project.id), 2)
+        _, rows = _store_trace(test_db, str(test_organization.id), str(db_project.id), 2)
 
         with pytest.raises(ValueError, match="not the first root"):
-            update_trace_conversation_metrics(test_db, rows[1], {"c": 2})
-
-        assert all(row.trace_metrics is None for row in _rows(test_db, trace_id))
+            require_first_root(test_db, rows[1])
 
     def test_keeps_the_first_roots_turn_metrics(self, test_db, test_organization, db_project):
         trace_id, rows = _store_trace(test_db, str(test_organization.id), str(db_project.id), 2)

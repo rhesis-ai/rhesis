@@ -80,6 +80,23 @@ class TestTheVerdictComesFromBothSections:
         assert set(stored.trace_metrics) == {"turn_metrics", "conversation_metrics"}
         assert stored.verdict == Verdict.FAIL.value
 
+    def test_a_conversation_on_a_later_root_writes_nothing(self, test_db, first_root):
+        later = (
+            test_db.query(models.Trace)
+            .filter(models.Trace.trace_id == first_root.trace_id, models.Trace.id != first_root.id)
+            .one()
+        )
+
+        with pytest.raises(ValueError, match="not the first root"):
+            _judge_conversation(test_db, later, _results(False))
+        test_db.rollback()
+
+        assert _stored(test_db, later).trace_metrics is None
+        rows = test_db.query(models.MetricResult).filter(
+            models.MetricResult.trace_id == first_root.trace_id
+        )
+        assert rows.count() == 0
+
     def test_an_evaluation_with_no_metric_is_an_error(self, test_db, first_root):
         _judge_turn(test_db, first_root, {"execution_time": 1.0, "metrics": {}})
 
