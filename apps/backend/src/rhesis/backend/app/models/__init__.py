@@ -15,6 +15,7 @@ from .file import File
 from .guid import GUID
 from .job import Job
 from .metric import Metric, behavior_metric_association, requirement_metric_association
+from .metric_result import MetricResult
 from .mixins import ProjectMixin, TagsMixin
 from .model import Model
 from .notification import Notification
@@ -78,6 +79,7 @@ __all__ = [
     "File",
     "GUID",
     "Job",
+    "MetricResult",
     "Metric",
     "Model",
     "Notification",

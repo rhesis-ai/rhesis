@@ -1,0 +1,158 @@
+"""CRUD for stored metric results (``metric_result``).
+
+Rows are never edited one by one: an evaluation replaces every row of the metrics it ran on
+one subject, so a re-scored turn or result never leaves stale units behind. The only update
+is a human override of a metric's combined verdict.
+"""
+
+import uuid
+from dataclasses import dataclass
+from typing import Any, Dict, Iterable, List, Optional, Sequence
+
+from sqlalchemy import insert, select
+from sqlalchemy.orm import Session
+
+from rhesis.backend.app import models
+from rhesis.backend.app.constants import MetricResultLevel, MetricResultSource
+from rhesis.backend.app.utils.crud_utils import bulk_delete, bulk_update
+
+
+@dataclass(frozen=True)
+class SubjectKey:
+    """What one evaluation judged: a test result, or a production turn or conversation.
+
+    A production key is ``(trace_id, subject_span_id)``, the turn's root span id, or None for
+    the conversation-phase results of the whole trace."""
+
+    test_result_id: Optional[uuid.UUID] = None
+    trace_id: Optional[str] = None
+    subject_span_id: Optional[str] = None
+
+    @classmethod
+    def for_test_result(cls, test_result_id: uuid.UUID) -> "SubjectKey":
+        return cls(test_result_id=test_result_id)
+
+    @classmethod
+    def for_trace(cls, trace_id: str, subject_span_id: Optional[str]) -> "SubjectKey":
+        return cls(trace_id=trace_id, subject_span_id=subject_span_id)
+
+    @property
+    def source(self) -> MetricResultSource:
+        return MetricResultSource.TEST if self.test_result_id else MetricResultSource.TRACE
+
+    def criteria(self) -> List[Any]:
+        table = models.MetricResult
+        if self.test_result_id:
+            return [
+                table.source == MetricResultSource.TEST.value,
+                table.test_result_id == self.test_result_id,
+            ]
+        subject = (
+            table.subject_span_id.is_(None)
+            if self.subject_span_id is None
+            else table.subject_span_id == self.subject_span_id
+        )
+        return [
+            table.source == MetricResultSource.TRACE.value,
+            table.trace_id == self.trace_id,
+            subject,
+        ]
+
+
+def replace_results(
+    db: Session,
+    key: SubjectKey,
+    metric_names: Iterable[str],
+    rows: Sequence[Dict[str, Any]],
+) -> int:
+    """Replace the stored rows of ``metric_names`` on ``key`` with ``rows``, in the caller's
+    transaction. Every row carries its own ``organization_id`` and ``project_id``: a Core
+    insert skips the stamping listener. Returns the number of rows written."""
+    names = sorted(set(metric_names))
+    if names:
+        bulk_delete(
+            db,
+            models.MetricResult,
+            [*key.criteria(), models.MetricResult.metric_name.in_(names)],
+            synchronize_session=False,
+        )
+    if rows:
+        db.execute(insert(models.MetricResult), list(rows))
+    return len(rows)
+
+
+def results_for_trace(db: Session, project_id: uuid.UUID, trace_id: str) -> List[Any]:
+    """Every live row about one trace, production and test alike, for the trace view."""
+    table = models.MetricResult
+    return list(
+        db.execute(
+            select(table)
+            .where(
+                table.project_id == project_id,
+                table.trace_id == trace_id,
+                table.deleted_at.is_(None),
+            )
+            .order_by(table.metric_name, table.level, table.unit_index)
+        ).scalars()
+    )
+
+
+def results_for_test_results(
+    db: Session, test_result_ids: Sequence[uuid.UUID]
+) -> Dict[uuid.UUID, List[Any]]:
+    """Live rows per test result, for test result responses."""
+    if not test_result_ids:
+        return {}
+    table = models.MetricResult
+    rows = db.execute(
+        select(table)
+        .where(table.test_result_id.in_(list(test_result_ids)), table.deleted_at.is_(None))
+        .order_by(table.metric_name, table.level, table.unit_index)
+    ).scalars()
+    found: Dict[uuid.UUID, List[Any]] = {}
+    for row in rows:
+        found.setdefault(row.test_result_id, []).append(row)
+    return found
+
+
+def set_metric_override(
+    db: Session,
+    key: SubjectKey,
+    metric_name: str,
+    is_successful: Optional[bool],
+    automated_success: Optional[bool],
+    has_override: bool,
+) -> List[uuid.UUID]:
+    """Mirror a reviewer's override of one metric's verdict on its combined row."""
+    table = models.MetricResult
+    return bulk_update(
+        db,
+        table,
+        [
+            *key.criteria(),
+            table.level == MetricResultLevel.METRIC.value,
+            table.metric_name == metric_name,
+        ],
+        {
+            "is_successful": is_successful,
+            "automated_success": automated_success,
+            "has_override": has_override,
+        },
+        synchronize_session=False,
+    )
+
+
+def metric_ids_by_name(db: Session, names: Iterable[str]) -> Dict[str, uuid.UUID]:
+    """The metric id for each name that names exactly one metric in scope."""
+    names = list(set(names))
+    if not names:
+        return {}
+    rows = db.execute(
+        select(models.Metric.id, models.Metric.name).where(
+            models.Metric.name.in_(names), models.Metric.deleted_at.is_(None)
+        )
+    ).all()
+    ids: Dict[str, List[uuid.UUID]] = {}
+    for metric_id, name in rows:
+        ids.setdefault(name, []).append(metric_id)
+    return {name: found[0] for name, found in ids.items() if len(found) == 1}

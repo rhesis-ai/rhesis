@@ -311,6 +311,24 @@ class SpanType:
     MAX_LENGTH = 64
 
 
+class MetricResultSource(str, Enum):
+    """Where a stored metric result came from: a test run, or production traces."""
+
+    TEST = "test"
+    TRACE = "trace"
+
+
+class MetricResultLevel(str, Enum):
+    """A stored metric result is a metric's combined verdict, or one unit it judged."""
+
+    METRIC = "metric"
+    UNIT = "unit"
+
+
+#: Stored metric reasons are cut to this many characters.
+METRIC_RESULT_REASON_LIMIT = 4000
+
+
 # Keys inside Trace.enriched_data (JSONB) populated by the enrichment service.
 class EnrichedDataKeys:
     """Top-level and nested keys in Trace.enriched_data."""

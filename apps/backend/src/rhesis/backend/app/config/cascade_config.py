@@ -95,6 +95,11 @@ CASCADE_RELATIONSHIPS: Dict[Type, List[CascadeRelationship]] = {
             extra_filters={"entity_type": "TestResult"},
             description="Annotations judge a test result and go with it",
         ),
+        CascadeRelationship(
+            child_model=models.MetricResult,
+            foreign_key="test_result_id",
+            description="Metric result rows are a test result's results and go with it",
+        ),
     ],
     # Trace cascades to the annotations left on it.
     models.Trace: [
@@ -103,6 +108,11 @@ CASCADE_RELATIONSHIPS: Dict[Type, List[CascadeRelationship]] = {
             foreign_key="entity_id",
             extra_filters={"entity_type": "Trace"},
             description="Annotations judge a trace and go with it",
+        ),
+        CascadeRelationship(
+            child_model=models.MetricResult,
+            foreign_key="span_row_id",
+            description="Metric result rows hang off the span they judged",
         ),
     ],
     # Metric cascades to its tuning test set and that set's test cases.
