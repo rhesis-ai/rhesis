@@ -251,7 +251,7 @@ describe('turn checks', () => {
     ).toBe(0);
   });
 
-  it("gives every turn a per-turn metric judged the reviewer's verdict on it", () => {
+  it('clears the red turns of a per-turn metric a reviewer passed', () => {
     // A reviewer passed the metric that failed on turn 2.
     const overridden = {
       ...perTurn,
@@ -280,22 +280,35 @@ describe('turn checks', () => {
           ...base,
           id: 'm',
           level: RESULT_LEVEL.METRIC,
-          is_successful: false,
+          is_successful: true,
           has_override: true,
-          verdict: RESULT_VERDICT.FAIL,
+          verdict: RESULT_VERDICT.PASS,
         },
         {
           ...base,
           id: 'u',
           level: RESULT_LEVEL.UNIT,
           unit_index: 0,
-          is_successful: true,
+          is_successful: false,
           has_override: false,
-          verdict: RESULT_VERDICT.PASS,
+          verdict: RESULT_VERDICT.FAIL,
         },
       ] as StoredMetricResult[],
     });
-    expect(turnVerdict(byTurn, 1)).toBe('Fail');
+    // The reviewer passed the metric, so its failed turn is no longer red.
+    expect(turnVerdict(byTurn, 1)).toBe('Pass');
+  });
+
+  it('leaves the turns as judged when a reviewer failed the metric', () => {
+    const failed = {
+      ...perTurn,
+      is_successful: false,
+      override: { original_value: true },
+    };
+    const byTurn = buildTurnChecks({ metrics: { Relevance: failed } });
+    expect(turnVerdict(byTurn, 1)).toBe('Pass');
+    expect(turnVerdict(byTurn, 2)).toBe('Fail');
+    expect(byTurn.get(1)?.[0].result?.override).toBeUndefined();
   });
 
   it("doesn't number old turn units by position, which a filter can skip", () => {

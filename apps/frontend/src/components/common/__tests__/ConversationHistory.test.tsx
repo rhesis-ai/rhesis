@@ -332,7 +332,7 @@ describe('ConversationHistory', () => {
       ).not.toBeInTheDocument();
     });
 
-    it("colours a turn from a reviewer's override on its per-turn metric", () => {
+    it('clears red turns when a reviewer passed their per-turn metric', () => {
       renderConversation({
         conversationSummary: [makeTurn(1), makeTurn(2)],
         metrics: {
@@ -344,6 +344,22 @@ describe('ConversationHistory', () => {
         },
       });
       expect(turnStatuses()).toEqual(['Pass', 'Pass']);
+    });
+
+    it("doesn't paint passing turns red when a reviewer failed the metric", () => {
+      renderConversation({
+        conversationSummary: [makeTurn(1), makeTurn(2)],
+        metrics: {
+          Relevance: {
+            ...perTurn.Relevance,
+            is_successful: false,
+            override: { original_value: true },
+          },
+        },
+      });
+      expect(turnStatuses()).toEqual(['Pass', 'Fail']);
+      // The override shows on the conversation's summary instead.
+      expect(screen.getByTestId('result-summary')).toHaveTextContent('Fail');
     });
 
     it("lists a turn's own checks under the turn", async () => {

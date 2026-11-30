@@ -470,22 +470,27 @@ function metricTurnChecks(
   });
 }
 
-/** A turn check with the verdict a reviewer set on its whole metric. */
+/**
+ * A turn check under a reviewer's verdict on its whole metric. A pass clears the turns the
+ * metric failed; a fail leaves every turn as it was judged, so only the turns that really
+ * failed are red and the conversation's summary carries the override.
+ */
 function withOverride(check: ResultCheck, passed: boolean): ResultCheck {
+  if (!passed || check.passed !== false) return check;
   return {
     ...check,
-    passed,
+    passed: true,
     result: {
       ...check.result,
-      override: { original_value: !passed },
+      override: { original_value: false },
     } as MetricResult,
   };
 }
 
 /**
  * A conversation's per-turn checks, by turn: each judged turn of a `turn` metric, from the
- * stored rows when there are any, else from the results map. A metric a reviewer overrode
- * as a whole gives every turn it judged the verdict they set.
+ * stored rows when there are any, else from the results map. A metric a reviewer passed as
+ * a whole no longer fails any turn.
  */
 export function buildTurnChecks({
   metrics,
