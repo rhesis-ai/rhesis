@@ -1910,47 +1910,25 @@ def without_metrics_key(column, section: TraceMetricsSection):
 
 
 def _metrics_update_values(
-    section: TraceMetricsSection,
-    metrics: dict,
-    status_id: Optional[str],
-    execution: Optional[str],
-    verdict: Optional[str],
-    processed_at: Optional[datetime],
+    section: TraceMetricsSection, metrics: dict, processed_at: Optional[datetime]
 ) -> Dict[Any, Any]:
     now = datetime.now(timezone.utc)
-    values: Dict[Any, Any] = {
+    return {
         "trace_metrics": _with_metrics_key(section, metrics),
         "trace_metrics_processed_at": processed_at or now,
         "updated_at": now,
     }
-    if status_id is not None:
-        values["trace_metrics_status_id"] = status_id
-    if execution is not None:
-        # verdict is written unconditionally alongside execution: the
-        # ck_trace_verdict_requires_ok constraint means leaving a stale
-        # verdict behind when execution moves off 'ok' would fail the write.
-        values["execution"] = execution
-        values["verdict"] = verdict
-    return values
 
 
 def update_trace_turn_metrics(
     db: Session,
     span_id: str,
     turn_metrics: dict,
-    status_id: Optional[str] = None,
-    execution: Optional[str] = None,
-    verdict: Optional[str] = None,
     processed_at: Optional[datetime] = None,
 ) -> int:
-    """Set trace_metrics.turn_metrics on one span row, keeping conversation_metrics.
-
-    ``execution``/``verdict`` are the source of truth (app/outcomes.py) and are written
-    together with the legacy ``status_id`` when given. Does not commit.
-    """
-    values = _metrics_update_values(
-        TraceMetricsSection.TURN, turn_metrics, status_id, execution, verdict, processed_at
-    )
+    """Set trace_metrics.turn_metrics on one span row, keeping conversation_metrics. The
+    caller sets the verdict and commits."""
+    values = _metrics_update_values(TraceMetricsSection.TURN, turn_metrics, processed_at)
     ids = bulk_update(db, models.Trace, [models.Trace.id == span_id], values)
     return len(ids)
 
@@ -1982,9 +1960,6 @@ def update_trace_conversation_metrics(
     db: Session,
     first_root: models.Trace,
     conversation_metrics: dict,
-    status_id: Optional[str] = None,
-    execution: Optional[str] = None,
-    verdict: Optional[str] = None,
     processed_at: Optional[datetime] = None,
 ) -> int:
     """Set trace_metrics.conversation_metrics on the trace's first root span, its one home.
@@ -2001,9 +1976,7 @@ def update_trace_conversation_metrics(
         models.Trace.id != first_root.id,
         models.Trace.trace_metrics.has_key(section.value),
     ]
-    values = _metrics_update_values(
-        section, conversation_metrics, status_id, execution, verdict, processed_at
-    )
+    values = _metrics_update_values(section, conversation_metrics, processed_at)
     ids = bulk_update(db, models.Trace, [models.Trace.id == first_root.id], values)
     bulk_update(
         db,
@@ -2017,8 +1990,8 @@ def update_trace_conversation_metrics(
 def lock_span(db: Session, span_row_id: Any) -> Optional[models.Trace]:
     """The span row, reloaded and locked (``FOR UPDATE``) until the transaction ends.
 
-    Evaluations that write the same span's results and verdict take this first, so each
-    derives the verdict from what the other committed rather than from what it read."""
+    Evaluations and trace annotations that write the same span's results and verdict take
+    this first, so each works from what the others committed rather than from what it read."""
     return (
         db.query(models.Trace)
         .filter(models.Trace.id == span_row_id)

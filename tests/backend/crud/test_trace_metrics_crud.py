@@ -9,7 +9,6 @@ from rhesis.telemetry.schemas import SpanKind, StatusCode
 from sqlalchemy import event, text
 
 from rhesis.backend.app import models
-from rhesis.backend.app.constants import EntityType
 from rhesis.backend.app.crud.telemetry import (
     get_trace_by_id,
     require_first_root,
@@ -18,7 +17,6 @@ from rhesis.backend.app.crud.telemetry import (
 )
 from rhesis.backend.app.schemas.telemetry import OTELSpanCreate
 from rhesis.backend.app.services.telemetry.span_storage import store_spans
-from rhesis.backend.app.utils.crud_utils import get_or_create_status
 
 
 def _store_trace(db, organization_id, project_id, span_count=1):
@@ -77,25 +75,6 @@ class TestUpdateTraceTurnMetrics:
     def test_a_missing_span_updates_nothing(self, test_db):
         assert update_trace_turn_metrics(test_db, str(uuid4()), {"x": 1}) == 0
 
-    def test_writes_status_and_outcome(self, test_db, test_organization, db_project):
-        trace_id, rows = _store_trace(test_db, str(test_organization.id), str(db_project.id))
-        status = get_or_create_status(
-            test_db, "Pass", EntityType.TRACE, organization_id=str(test_organization.id)
-        )
-
-        update_trace_turn_metrics(
-            test_db,
-            str(rows[0].id),
-            {"k": "v"},
-            status_id=str(status.id),
-            execution="ok",
-            verdict="pass",
-        )
-
-        row = _rows(test_db, trace_id)[0]
-        assert row.trace_metrics_status_id == status.id
-        assert (row.execution, row.verdict) == ("ok", "pass")
-
     def test_is_one_statement(self, test_db, test_organization, db_project):
         _, rows = _store_trace(test_db, str(test_organization.id), str(db_project.id))
         statements = []
@@ -143,22 +122,12 @@ class TestUpdateTraceConversationMetrics:
         org, project = str(test_organization.id), str(db_project.id)
         trace_id, rows = _store_trace(test_db, org, project, 3)
         later_turn = _second_root(test_db, org, project, trace_id, 1000)
-        status = get_or_create_status(test_db, "Fail", EntityType.TRACE, organization_id=org)
-
-        updated = update_trace_conversation_metrics(
-            test_db,
-            rows[0],
-            {"overall": 0.9},
-            status_id=str(status.id),
-            execution="ok",
-            verdict="fail",
-        )
+        updated = update_trace_conversation_metrics(test_db, rows[0], {"overall": 0.9})
 
         assert updated == 1
         by_id = {row.id: row for row in _rows(test_db, trace_id)}
         first = by_id[rows[0].id]
         assert first.trace_metrics == {"conversation_metrics": {"overall": 0.9}}
-        assert (first.trace_metrics_status_id, first.verdict) == (status.id, "fail")
         for other in (rows[1], rows[2], later_turn):
             assert by_id[other.id].trace_metrics is None
             assert by_id[other.id].trace_metrics_status_id is None
