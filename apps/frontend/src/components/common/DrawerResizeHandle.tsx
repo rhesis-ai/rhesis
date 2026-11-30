@@ -29,13 +29,15 @@ export function useDrawerResize(initialPercent: number) {
     const handleUp = () => setIsResizing(false);
     document.addEventListener('mousemove', handleMove);
     document.addEventListener('mouseup', handleUp);
+    // Put back whatever the body had, not just empty strings.
+    const { userSelect, cursor } = document.body.style;
     document.body.style.userSelect = 'none';
     document.body.style.cursor = 'ew-resize';
     return () => {
       document.removeEventListener('mousemove', handleMove);
       document.removeEventListener('mouseup', handleUp);
-      document.body.style.userSelect = '';
-      document.body.style.cursor = '';
+      document.body.style.userSelect = userSelect;
+      document.body.style.cursor = cursor;
     };
   }, [isResizing]);
 
