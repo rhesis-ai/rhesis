@@ -63,6 +63,19 @@ def run_metric_entries(
     return entries
 
 
+def checked_run_targets(metrics: Iterable[Any], targets: Mapping[str, Any]) -> Dict[str, Any]:
+    """``targets`` checked against their loaded metrics as a run checks them, as stored.
+
+    Raises:
+        InvalidRunTarget: a metric can't take its target.
+    """
+    return {
+        str(m.id): _target_config(m, targets[str(m.id)])
+        for m in metrics
+        if targets.get(str(m.id)) is not None
+    }
+
+
 def run_targets(entries: Optional[Iterable[Mapping[str, Any]]]) -> Dict[str, Any]:
     """Metric id to the target a run chose for it, for the metrics that have one."""
     return {

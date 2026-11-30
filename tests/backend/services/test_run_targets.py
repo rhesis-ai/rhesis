@@ -179,6 +179,30 @@ class TestTheRunReadsItsTarget:
 
         assert metric_target(checked) == "retrieval"
 
+    def test_preflight_refuses_a_target_the_run_would_refuse(
+        self, test_db, test_organization, db_user
+    ):
+        from rhesis.backend.app.schemas.preflight import PreflightMetricRef
+        from rhesis.backend.app.services.preflight.checks import _metric_functionality_metrics
+
+        rule = _metric(
+            test_db, test_organization.id, db_user.id, class_name="GoalAchievementJudge", config={}
+        )
+        user = MagicMock(organization_id=test_organization.id)
+
+        fitting, result = _metric_functionality_metrics(
+            test_db,
+            user,
+            uuid.uuid4(),
+            "define_custom",
+            [PreflightMetricRef(id=rule.id, name=rule.name, target="tool_call")],
+            False,
+        )
+
+        assert fitting is None
+        assert result.status == "failed"
+        assert "Choices" in result.detail
+
     def test_run_targets_reads_only_entries_with_one(self):
         assert run_targets(
             [
