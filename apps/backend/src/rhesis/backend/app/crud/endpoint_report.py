@@ -37,14 +37,21 @@ _SET_STATUSES = (StatusCode.OK.value, StatusCode.ERROR.value)
 
 @contextmanager
 def statement_time_limit(db: Session, milliseconds: int) -> Iterator[None]:
-    """Cancel any statement in the block that runs past ``milliseconds``.
+    """Cancel any statement in the block that runs past ``milliseconds``, then put the
+    previous limit back, on success and on an error alike.
 
-    Use it inside a savepoint (``db.begin_nested()``): on success the previous limit is put
-    back; on an error the savepoint's rollback puts it back."""
+    The block runs in its own savepoint, so a cancelled statement rolls only that back and
+    the caller's transaction stays usable. The limit is put back after the savepoint ends,
+    not left to its rollback: a ``set_config(..., true)`` outlives a released savepoint."""
     previous = db.execute(text("SELECT current_setting('statement_timeout')")).scalar()
-    set_statement_time_limit(db, milliseconds)
-    yield
-    db.execute(text("SELECT set_config('statement_timeout', :limit, true)"), {"limit": previous})
+    try:
+        with db.begin_nested():
+            set_statement_time_limit(db, milliseconds)
+            yield
+    finally:
+        db.execute(
+            text("SELECT set_config('statement_timeout', :limit, true)"), {"limit": previous}
+        )
 
 
 def set_statement_time_limit(db: Session, milliseconds: int) -> None:

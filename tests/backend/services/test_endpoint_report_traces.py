@@ -9,6 +9,7 @@ import pytest
 from rhesis.telemetry.attributes import AIAttributes
 from rhesis.telemetry.schemas import SpanKind, StatusCode
 from sqlalchemy import text
+from sqlalchemy.exc import OperationalError
 
 from rhesis.backend.app import models
 from rhesis.backend.app.constants import (
@@ -18,6 +19,7 @@ from rhesis.backend.app.constants import (
     EndpointTraceTier,
     TargetAvailability,
 )
+from rhesis.backend.app.crud.endpoint_report import statement_time_limit
 from rhesis.backend.app.crud.project import create_project
 from rhesis.backend.app.crud.telemetry import create_trace_spans
 from rhesis.backend.app.schemas.telemetry import OTELSpanCreate
@@ -360,3 +362,30 @@ class TestTimeLimit:
         assert report.partial is True
         assert report.traces == 1
         assert report.tier == EndpointTraceTier.UNKNOWN
+
+
+def _timeout(db) -> str:
+    return db.execute(text("SELECT current_setting('statement_timeout')")).scalar()
+
+
+@pytest.mark.integration
+class TestStatementTimeLimit:
+    """The session's own limit is back after the block, however the block ends."""
+
+    def test_restored_after_a_normal_exit(self, test_db):
+        test_db.execute(text("SELECT set_config('statement_timeout', '7s', true)"))
+
+        with statement_time_limit(test_db, 50):
+            assert _timeout(test_db) == "50ms"
+
+        assert _timeout(test_db) == "7s"
+
+    def test_restored_after_a_cancel(self, test_db):
+        test_db.execute(text("SELECT set_config('statement_timeout', '7s', true)"))
+
+        with pytest.raises(OperationalError):
+            with statement_time_limit(test_db, 50):
+                test_db.execute(text("SELECT pg_sleep(1)"))
+
+        assert _timeout(test_db) == "7s"
+        assert test_db.execute(text("SELECT 1")).scalar() == 1

@@ -223,7 +223,7 @@ def endpoint_report(db: Session, endpoint: Any, days: int = DEFAULT_REPORT_DAYS)
     deadline = _Deadline(REPORT_TIME_LIMIT_MS)
     try:
         # In a savepoint, so a cancelled statement leaves the request's transaction usable.
-        with db.begin_nested(), statement_time_limit(db, deadline.left_ms()):
+        with statement_time_limit(db, deadline.left_ms()):
             trace_ids = newest_endpoint_trace_ids(
                 db, *scope, endpoint.id, since, REPORT_TRACE_LIMIT
             )
