@@ -701,6 +701,8 @@ class Trace(BaseEntity):
 
         A call the endpoint both recorded and reported counts once. On a conversation that is
         decided turn by turn, so the whole conversation's calls are its turns' calls joined."""
+        # Reported calls carry no id to match against recorded ones, and are usually the same
+        # calls, so a turn with any recorded call counts only its recorded calls.
         if not self._root():
             return []
         turns = self._turn_roots()

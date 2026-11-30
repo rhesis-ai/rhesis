@@ -123,6 +123,20 @@ class TestAConversationsToolCalls:
 
         assert result.details["is_successful"], result.details["reason"]
 
+    def test_a_turn_with_a_recorded_call_counts_only_recorded_ones(self):
+        # Reported calls have no id to tell a different call from a duplicate.
+        trace = Trace(
+            root_spans=[
+                turn(1, tool("lookup_order", "{}"), tool("issue_refund", "{}", reported=True)),
+                turn(2, tool("issue_refund", "{}", reported=True)),
+            ]
+        )
+
+        assert [[c.name for c in t] for t in trace.tool_calls_per_turn()] == [
+            ["lookup_order"],
+            ["issue_refund"],
+        ]
+
     def test_a_single_turn_still_prefers_its_recorded_calls(self):
         assert [call["name"] for call in recorded_and_reported().tool_calls] == ["lookup_order"]
 
