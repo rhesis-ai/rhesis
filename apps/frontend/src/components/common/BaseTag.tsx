@@ -36,7 +36,7 @@ import { useAccessibilityMode } from '@/hooks/useAccessibilityMode';
 import { DeleteModal } from '@/components/common/DeleteModal';
 
 // Type definitions
-interface TaggableEntity {
+export interface TaggableEntity {
   id: UUID;
   organization_id?: UUID;
   user_id?: UUID;

@@ -61,7 +61,8 @@ export default function TestSetDetailLoading() {
             fields={['Name', 'Description']}
             columns={1}
           />
-          <SectionPlaceholder title="Metrics & tags" editable />
+          <SectionPlaceholder title="Metrics" />
+          <SectionPlaceholder fields={['Tags']} columns={1} />
         </DetailTabPanel>
       </PageLayout>
     </SkeletonMode>
