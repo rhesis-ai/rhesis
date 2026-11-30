@@ -48,7 +48,9 @@ def rescore_match(db: Session, metric_ids: Collection[str]) -> MetricMatch:
     """The re-scored metrics: their ids, and their current names for results stored
     without an id."""
     names = metric_names_by_id(db, metric_ids)
-    return MetricMatch(ids=frozenset(map(str, metric_ids)), names=frozenset(names.values()))
+    return MetricMatch(
+        ids=frozenset(map(str, metric_ids)), names=frozenset(n for n in names.values() if n)
+    )
 
 
 def _locked(db: Session, span: models.Trace) -> Optional[models.Trace]:

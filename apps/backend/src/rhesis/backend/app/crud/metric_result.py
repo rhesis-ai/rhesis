@@ -77,7 +77,7 @@ class MetricMatch:
         table = models.MetricResult
         return or_(
             table.metric_id.in_([uuid.UUID(str(i)) for i in self.ids]),
-            and_(table.metric_id.is_(None), table.metric_name.in_(sorted(self.names))),
+            and_(table.metric_id.is_(None), table.metric_name.in_([n for n in self.names if n])),
         )
 
     def matches(self, name: str, entry: Any) -> bool:
