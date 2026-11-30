@@ -388,7 +388,9 @@ def read_endpoint(
     if not include_report:
         return db_endpoint
     detail = schemas.EndpointDetail.model_validate(db_endpoint)
-    detail.report = endpoint_report_service.endpoint_report(db, db_endpoint)
+    detail.report = endpoint_report_service.with_targets(
+        endpoint_report_service.endpoint_report(db, db_endpoint), detail.capabilities
+    )
     return detail
 
 
@@ -399,11 +401,11 @@ def read_endpoint_report(
     db: Session = Depends(get_tenant_db_session),
     tenant_context=Depends(get_tenant_context),
 ):
-    """What the endpoint's newest traces hold: span kinds and names, fields and reported
-    keys. Traces an application sends without going
+    """What the endpoint's newest traces hold: span kinds and names, fields, reported keys,
+    and which metric targets it can give. Traces an application sends without going
     through Rhesis carry no endpoint and aren't counted."""
     db_endpoint = _get_endpoint_or_404(db, endpoint_id, tenant_context)
-    return endpoint_report_service.endpoint_report(db, db_endpoint, days)
+    return endpoint_report_service.full_endpoint_report(db, db_endpoint, days)
 
 
 @router.delete("/{endpoint_id}", response_model=schemas.Endpoint)

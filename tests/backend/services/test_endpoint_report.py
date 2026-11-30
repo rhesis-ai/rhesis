@@ -1,11 +1,27 @@
 """What an endpoint can report, from its settings alone."""
 
+import uuid
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
 
-from rhesis.backend.app.constants import MappedField
-from rhesis.backend.app.services.endpoint_report import endpoint_capabilities, gets_traced_spans
+from rhesis.backend.app.constants import MappedField, TargetAvailability
+from rhesis.backend.app.schemas.endpoint_report import (
+    EndpointCapabilities,
+    EndpointReport,
+    KindReport,
+    NameCount,
+)
+from rhesis.backend.app.services.endpoint_report import (
+    TargetNotPossible,
+    check_target_on_endpoint,
+    endpoint_capabilities,
+    gets_traced_spans,
+    target_availability,
+    with_targets,
+)
+from rhesis.sdk.metrics.targets import Target
 
 
 def _endpoint(**fields):
@@ -85,3 +101,133 @@ class TestEndpointCapabilities:
 
         endpoint = _endpoint(endpoint_metadata=EndpointMetadata(propagate_trace_context=False))
         assert endpoint_capabilities(endpoint).trace_context is False
+
+
+def _caps(*mapped, connection_type="REST", tracing=True, trace_context=True, multi_turn=False):
+    return EndpointCapabilities(
+        tracing=tracing,
+        trace_context=trace_context,
+        connection_type=connection_type,
+        mapped=list(mapped),
+        multi_turn=multi_turn,
+    )
+
+
+def _report(*kinds, traces=42):
+    return EndpointReport(
+        endpoint_id=uuid.uuid4(),
+        since=datetime.now(timezone.utc) - timedelta(days=7),
+        traces=traces,
+        kinds=[
+            KindReport(
+                kind=kind,
+                spans=40,
+                traces=30,
+                reported_share=0.0,
+                timed_share=1.0,
+                names=[NameCount(name="issue_refund", count=12)],
+            )
+            for kind in kinds
+        ],
+    )
+
+
+def _availability(caps, on, report=None, **narrowing):
+    return target_availability(caps, report, Target(on=on, **narrowing))
+
+
+# Neither traced spans nor a mapping: REST with trace context off.
+_BARE = {"trace_context": False}
+
+
+@pytest.mark.unit
+class TestTargetAvailability:
+    @pytest.mark.parametrize("on", ["turn", "run"])
+    def test_whole_trace_targets_are_never_ruled_out(self, on):
+        entry = _availability(_caps(tracing=False), on, _report(traces=0))
+        assert entry.availability == TargetAvailability.SEEN
+
+    def test_conversation_needs_an_endpoint_that_holds_one(self):
+        entry = _availability(_caps(), "conversation")
+        assert entry.availability == TargetAvailability.NOT_POSSIBLE
+        assert "conversation id" in entry.hint
+        held = _availability(_caps(multi_turn=True), "conversation", _report())
+        assert held.availability == TargetAvailability.SEEN
+
+    @pytest.mark.parametrize(
+        ("on", "field"),
+        [("tool_call", "tool_calls"), ("retrieval", "context"), ("model_call", "usage")],
+    )
+    def test_mapped_kinds_need_their_field_or_traced_spans(self, on, field):
+        ruled_out = _availability(_caps(**_BARE), on)
+        assert ruled_out.availability == TargetAvailability.NOT_POSSIBLE
+        assert ruled_out.hint == (
+            f"Map {field} in the response mapping, or turn on trace context, so the "
+            "endpoint's own spans join its traces."
+        )
+        mapped = _availability(_caps(field, **_BARE), on)
+        assert mapped.availability == TargetAvailability.NOT_SEEN
+        assert _availability(_caps(), on).availability == TargetAvailability.NOT_SEEN
+        tracing_off = _availability(_caps(tracing=False), on)
+        assert tracing_off.hint == f"Map {field} in the response mapping, or turn on tracing."
+
+    @pytest.mark.parametrize("on", ["agent", "guardrail"])
+    def test_traced_only_kinds_need_traced_spans(self, on):
+        mapped = ("tool_calls", "context", "usage")
+        ruled_out = _availability(_caps(*mapped, **_BARE), on)
+        assert ruled_out.availability == TargetAvailability.NOT_POSSIBLE
+        assert ruled_out.hint.startswith("Turn on trace context")
+        sdk = _caps(connection_type="SDK", trace_context=False)
+        assert _availability(sdk, on).availability == TargetAvailability.NOT_SEEN
+
+    def test_seen_when_the_report_has_the_kind(self):
+        entry = _availability(_caps(), "tool_call", _report("tool.invoke"))
+        assert entry.availability == TargetAvailability.SEEN
+        assert entry.traces == 30
+        assert entry.hint is None
+
+    def test_a_name_must_have_been_seen_too(self):
+        report = _report("tool.invoke")
+        named = _availability(_caps(), "tool_call", report, name="issue_refund")
+        assert named.availability == TargetAvailability.SEEN
+        other = _availability(_caps(), "tool_call", report, name="cancel_order")
+        assert other.availability == TargetAvailability.NOT_SEEN
+
+
+@pytest.mark.unit
+class TestCheckTargetOnEndpoint:
+    def test_refuses_a_target_the_settings_rule_out(self):
+        endpoint = _endpoint(
+            name="Support API",
+            response_mapping={"tool_calls": "$.tools"},
+            endpoint_metadata={"propagate_trace_context": False},
+        )
+        report = with_targets(_report("tool.invoke"), endpoint_capabilities(endpoint))
+
+        with pytest.raises(TargetNotPossible) as refused:
+            check_target_on_endpoint(None, endpoint, {"on": "retrieval"}, lambda: report)
+
+        assert str(refused.value) == (
+            "Each retrieval can't be judged on Support API: it maps no context and it sends "
+            "no trace context, so its own spans can't join its traces. Targets it can take: "
+            "Each turn, The whole run, Each tool call (seen in 30 of 42 traces). To judge "
+            "retrievals, map context in the response mapping, or turn on trace context, so "
+            "the endpoint's own spans join its traces."
+        )
+
+    def test_warns_on_a_target_not_seen(self):
+        endpoint = _endpoint(name="Support API")
+        report = with_targets(_report(), endpoint_capabilities(endpoint))
+
+        warnings = check_target_on_endpoint(None, endpoint, {"on": "agent"}, lambda: report)
+
+        assert len(warnings) == 1
+        assert warnings[0].startswith("No agent runs were seen on Support API in the last 7")
+
+    def test_whole_trace_targets_need_no_report(self):
+        def no_report():
+            raise AssertionError("read the report")
+
+        endpoint = _endpoint(name="Support API")
+        assert check_target_on_endpoint(None, endpoint, {"on": "turn"}, no_report) == []
+        assert check_target_on_endpoint(None, endpoint, None, no_report) == []

@@ -11,6 +11,7 @@ from uuid import uuid4
 import pytest
 
 from rhesis.backend.app.schemas.preflight import PreflightCheckStatus
+from rhesis.backend.app.services.endpoint_report import endpoint_capabilities
 from rhesis.backend.app.services.preflight import (
     CHECK_ENDPOINT_CONNECTIVITY,
     CHECK_EVALUATION_MODEL,
@@ -747,6 +748,57 @@ class TestCheckMetricEndpointIssues:
         caps = _caps()
         issues = _check_metric_endpoint_issues([m1, m2], caps, 2, 5)
         assert len(issues) == 2
+
+
+class TestMetricTargetIssues:
+    """Preflight warns when a metric's target is one the endpoint can't give or hasn't sent."""
+
+    def _endpoint(self):
+        from types import SimpleNamespace
+
+        return SimpleNamespace(
+            id=uuid4(),
+            name="Support API",
+            connection_type="REST",
+            disable_tracing=False,
+            endpoint_metadata={"propagate_trace_context": False},
+            response_mapping={"tool_calls": "$.tools"},
+            request_mapping=None,
+        )
+
+    def _metric(self, name, target):
+        m = MagicMock()
+        m.name = name
+        m.config = {"target": target} if target else None
+        return m
+
+    def test_names_each_metric_and_reads_the_report_once(self):
+        from datetime import datetime, timezone
+
+        from rhesis.backend.app.schemas.endpoint_report import EndpointReport
+        from rhesis.backend.app.services.endpoint_report import with_targets
+        from rhesis.backend.app.services.preflight.checks import _metric_target_issues
+
+        endpoint = self._endpoint()
+        report = EndpointReport(endpoint_id=endpoint.id, since=datetime.now(timezone.utc))
+        metrics = [
+            self._metric("Retrieval Relevance", {"on": "retrieval"}),
+            self._metric("Refund Policy", {"on": "tool_call"}),
+            self._metric("Answer Quality", {"on": "turn"}),
+            self._metric("Untargeted", None),
+        ]
+        with patch(
+            "rhesis.backend.app.services.preflight.checks.full_endpoint_report",
+            side_effect=lambda db, ep: with_targets(report, endpoint_capabilities(ep)),
+        ) as load:
+            issues = _metric_target_issues(MagicMock(), endpoint, metrics)
+
+        assert load.call_count == 1
+        assert len(issues) == 2
+        assert issues[0].startswith(
+            "Retrieval Relevance: Each retrieval can't be judged on Support API"
+        )
+        assert issues[1].startswith("Refund Policy: No tool calls were seen on Support API")
 
 
 class TestCheckMetricCompatibility:

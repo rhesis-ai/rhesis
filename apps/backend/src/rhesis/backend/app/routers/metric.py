@@ -1,5 +1,5 @@
 import logging
-from typing import List
+from typing import List, Optional
 from uuid import UUID
 
 from fastapi import Depends, HTTPException, Query, Request, Response
@@ -12,7 +12,7 @@ from rhesis.backend.app.auth.capabilities import Permission, capability
 from rhesis.backend.app.auth.rbac import project_id_from_scope
 from rhesis.backend.app.auth.user_utils import require_current_user_or_token
 from rhesis.backend.app.config.settings import get_model_settings
-from rhesis.backend.app.constants import MetricBackendType
+from rhesis.backend.app.constants import MetricBackendType, MetricConfigKey
 from rhesis.backend.app.crud import metric as metric_crud
 from rhesis.backend.app.database import temporary_project_scope
 from rhesis.backend.app.dependencies import (
@@ -28,6 +28,10 @@ from rhesis.backend.app.schemas.metric import (
     check_updated_config,
     check_updated_score_fields,
     read_target,
+)
+from rhesis.backend.app.services.endpoint_report import (
+    TargetNotPossible,
+    metric_target_warnings,
 )
 from rhesis.backend.app.services.metric_tuning import attach_tuning_case_counts
 from rhesis.backend.app.services.telemetry.span_attributes import target_key_warnings
@@ -63,10 +67,31 @@ def _refuse_decision_model_on_metric(db: Session, model_id, organization_id, sco
         raise HTTPException(status_code=422, detail=str(e)) from e
 
 
+_ENDPOINT_ID = Query(
+    None,
+    description=(
+        "The endpoint the metric is for. A target its settings rule out is refused, and one "
+        "it hasn't reported recently gives a warning."
+    ),
+)
+
+
 def _saved(metric: models.Metric, warnings: List[str]) -> schemas.MetricSaved:
     saved = schemas.MetricSaved.model_validate(metric)
     saved.warnings = warnings
     return saved
+
+
+def _endpoint_target_warnings(db: Session, endpoint_id, tenant_context, config) -> List[str]:
+    """422 for a target the endpoint can't give, 404 for an endpoint the caller can't see."""
+    organization_id, user_id = tenant_context
+    target = (config or {}).get(MetricConfigKey.TARGET.value)
+    try:
+        return metric_target_warnings(db, endpoint_id, organization_id, user_id, target)
+    except TargetNotPossible as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
 
 
 @router.post("/", response_model=schemas.MetricSaved)
@@ -75,6 +100,7 @@ def _saved(metric: models.Metric, warnings: List[str]) -> schemas.MetricSaved:
 )
 def create_metric(
     metric: schemas.MetricCreate,
+    endpoint_id: Optional[UUID] = _ENDPOINT_ID,
     db: Session = Depends(get_tenant_db_session),
     tenant_context=Depends(get_tenant_context),
     current_user: User = Depends(require_current_user_or_token),
@@ -85,7 +111,10 @@ def create_metric(
 
     _refuse_decision_model_on_metric(db, metric.model_id, organization_id, metric.score_type)
     # Checked before the write, which stamps the metric with the request's project.
-    warnings = target_key_warnings(db, organization_id, project_id_from_scope(db), metric.config)
+    warnings = [
+        *target_key_warnings(db, organization_id, project_id_from_scope(db), metric.config),
+        *_endpoint_target_warnings(db, endpoint_id, tenant_context, metric.config),
+    ]
 
     try:
         # Set the current user as the owner if not specified
@@ -495,6 +524,7 @@ def read_metric(
 def update_metric(
     metric_id: UUID,
     metric: schemas.MetricUpdate,
+    endpoint_id: Optional[UUID] = _ENDPOINT_ID,
     db: Session = Depends(get_tenant_db_session),
     tenant_context=Depends(get_tenant_context),
     current_user: User = Depends(require_current_user_or_token),
@@ -523,7 +553,11 @@ def update_metric(
         check_updated_score_fields(metric, db_metric)
     except ValueError as e:
         raise HTTPException(status_code=422, detail=f"Invalid score fields: {e}") from e
-    warnings = target_key_warnings(db, organization_id, db_metric.project_id, metric.config)
+    config = metric.config if metric.config is not None else db_metric.config
+    warnings = [
+        *target_key_warnings(db, organization_id, db_metric.project_id, metric.config),
+        *_endpoint_target_warnings(db, endpoint_id, tenant_context, config),
+    ]
 
     result = metric_crud.update_metric(
         db=db, metric_id=metric_id, metric=metric, organization_id=organization_id, user_id=user_id

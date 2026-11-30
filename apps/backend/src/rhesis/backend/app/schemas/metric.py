@@ -371,7 +371,8 @@ class Metric(MetricBase, ServerIdentity):
 class MetricSaved(Metric):
     """A created or updated metric, with what the write noticed but didn't refuse."""
 
-    # Such as a target condition on an attribute key no recent span carries.
+    # Such as a target condition on an attribute key no recent span carries, or a target
+    # the endpoint named by ``endpoint_id`` hasn't reported recently.
     warnings: List[str] = []
 
 

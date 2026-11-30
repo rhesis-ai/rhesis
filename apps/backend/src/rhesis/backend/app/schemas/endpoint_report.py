@@ -6,7 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel
 
-from rhesis.backend.app.constants import EndpointTraceTier, MappedField
+from rhesis.backend.app.constants import EndpointTraceTier, MappedField, TargetAvailability
 
 
 class EndpointCapabilities(BaseModel):
@@ -57,6 +57,17 @@ class ReportFields(BaseModel):
     cost: bool = False
 
 
+class TargetReport(BaseModel):
+    """Whether the endpoint can give one preset target something to judge."""
+
+    on: str
+    availability: TargetAvailability
+    traces: int = 0
+    """Traces holding spans the target judges; every trace for a whole-trace target."""
+    hint: Optional[str] = None
+    """How to get spans of this kind, when they aren't seen."""
+
+
 class EndpointReport(BaseModel):
     """What an endpoint's newest traces hold, computed on each request."""
 
@@ -70,3 +81,5 @@ class EndpointReport(BaseModel):
     fields: ReportFields = ReportFields()
     reported_keys: List[str] = []
     """``rhesis.reported.*`` attribute keys on invocation spans, at most 50."""
+    targets: List[TargetReport] = []
+    """Every preset target's availability; empty on a core install, which runs no metric."""

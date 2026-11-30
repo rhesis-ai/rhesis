@@ -1,13 +1,14 @@
 """Individual preflight check functions."""
 
 import asyncio
+import functools
 import logging
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Set
 from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from rhesis.backend.app.constants import MappedField
+from rhesis.backend.app.constants import MappedField, MetricConfigKey
 from rhesis.backend.app.crud.requirement import (
     get_requirement_names,
     get_scorable_metrics_by_requirement,
@@ -27,7 +28,12 @@ from rhesis.backend.app.services.connector.rpc_client import (
     METRIC_ROUTE_REGISTERED,
     sdk_metric_route_status,
 )
-from rhesis.backend.app.services.endpoint_report import endpoint_capabilities
+from rhesis.backend.app.services.endpoint_report import (
+    TargetNotPossible,
+    check_target_on_endpoint,
+    endpoint_capabilities,
+    full_endpoint_report,
+)
 from rhesis.backend.app.services.preflight.constants import (
     CHECK_ENDPOINT_CONNECTIVITY,
     CHECK_EVALUATION_MODEL,
@@ -792,6 +798,25 @@ def _check_metric_endpoint_issues(
     return issues
 
 
+def _metric_target_issues(db: Session, endpoint: Endpoint, metrics: List[Metric]) -> list[str]:
+    """One issue per metric whose target the endpoint can't give, or hasn't reported
+    recently. The report is read once, and only when a metric needs it."""
+    load_report = functools.cache(lambda: full_endpoint_report(db, endpoint))
+    issues: list[str] = []
+    for m in metrics:
+        config = m.config if isinstance(m.config, dict) else {}
+        target = config.get(MetricConfigKey.TARGET.value)
+        name = m.name or m.class_name or "Unknown"
+        try:
+            warnings = check_target_on_endpoint(db, endpoint, target, load_report)
+        except TargetNotPossible as e:
+            warnings = [str(e)]
+        except ValueError:  # a target this SDK can't read; loading the metric reports it
+            continue
+        issues += [f"{name}: {warning}" for warning in warnings]
+    return issues
+
+
 def _metric_compatibility_result(
     db: Session,
     endpoint: Endpoint,
@@ -849,6 +874,7 @@ def _metric_compatibility_result(
         missing_ground_truth = 0
 
     issues = _check_metric_endpoint_issues(fitting, capabilities, missing_ground_truth, total_tests)
+    issues += _metric_target_issues(db, endpoint, fitting)
 
     if issues:
         # Dedupe by metric: each metric contributes at most one entry per requirement,

@@ -501,6 +501,7 @@ __all__ = [
     "MetricCreate",
     "MetricUpdate",
     "MetricDetail",
+    "MetricSaved",
     "GenerateMetricRequest",
     "ImproveMetricRequest",
     "ScoreType",

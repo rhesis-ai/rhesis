@@ -284,6 +284,16 @@ class MappedField(StrEnum):
     CONVERSATION_ID = "conversation_id"
 
 
+class TargetAvailability(StrEnum):
+    """Whether an endpoint can give a metric target something to judge."""
+
+    SEEN = "seen"
+    NOT_SEEN = "not_seen"
+    """Possible, but nothing of the kind was seen recently."""
+    NOT_POSSIBLE = "not_possible"
+    """The endpoint's settings rule it out."""
+
+
 class EndpointTraceTier(StrEnum):
     """How much an endpoint's recent traces hold; the highest one present."""
 
