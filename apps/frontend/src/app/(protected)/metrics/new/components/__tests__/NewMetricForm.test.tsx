@@ -201,6 +201,7 @@ describe('NewMetricForm target', () => {
         on: 'span',
         where: [{ field: 'kind', op: '==', value: 'tool.invoke' }],
       },
+      judge_input: 'input_output',
     });
   });
 
