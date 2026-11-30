@@ -220,14 +220,27 @@ def find_or_create_magic_link_user(db: Session, email: str) -> Tuple[Optional[Us
     return user, True
 
 
+def is_deactivated(user: User) -> bool:
+    """Whether the account was switched off (``is_active`` false).
+
+    ``is`` rather than falsiness: rows created before ``is_active`` had a database
+    default may still hold NULL, and those accounts have always been usable.
+    """
+    return user.is_active is False
+
+
 def _load_user_by_id(user_id) -> Optional[User]:
     """Look a user up in a short-lived session. Runs in a worker thread.
+
+    A deactivated user counts as not found, so their cookie session, JWTs and
+    WebSocket tokens stop working with it.
 
     ``get_db`` is read from this module at call time on purpose: the test
     fixtures monkeypatch ``user_utils.get_db`` to share the test transaction.
     """
     with get_db() as db:
-        return user_crud.get_user_by_id(db, user_id)
+        user = user_crud.get_user_by_id(db, user_id)
+        return None if user is None or is_deactivated(user) else user
 
 
 class _ApiTokenAuth(NamedTuple):
@@ -250,7 +263,7 @@ def _load_user_for_api_token(token_value: str) -> Optional[_ApiTokenAuth]:
         if not is_valid:
             return None
         user = user_crud.get_user_by_id(db, token.user_id)
-        if not user:
+        if not user or is_deactivated(user):
             return None
         project_id = str(token.project_id) if token.project_id is not None else None
         scopes = getattr(token, "scopes", None)
