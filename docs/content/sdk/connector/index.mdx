@@ -181,7 +181,7 @@ if __name__ == "__main__":
 
 ### A script with only metrics
 
-A script can register `@metric` functions without any `@endpoint`. The metrics register in the API key's project.
+A script can register `@metric` functions without any `@endpoint`. The metrics register in the API key's project, and a metric removed from the script turns `Inactive` there on its next connect. Connectors in other projects keep their own metrics.
 
 <CodeBlock filename="metrics_only.py" language="python">
 {`from rhesis.sdk import RhesisClient, metric
