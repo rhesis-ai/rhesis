@@ -139,6 +139,11 @@ interface BaseDataGridProps {
   toolbarSlot?: React.ComponentType;
   // Styling props
   disablePaperWrapper?: boolean;
+  /**
+   * Inset the content and row dividers 30px from the grid's edges (default).
+   * Turn off when the grid sits in a card that already pads its content.
+   */
+  contentInset?: boolean;
   /** Hide column resize handles (enabled by default). */
   disableColumnResize?: boolean;
   /**
@@ -398,6 +403,9 @@ const StyledDataGrid = styled(DataGrid)(({ theme }) => ({
   '& .MuiDataGrid-cell--textRight': {
     justifyContent: 'flex-end',
   },
+  // The inset below; `contentInset={false}` sets it to 0 for a grid that sits
+  // inside a card with its own padding.
+  '--grid-inset': theme.spacing(3.75),
   // Figma: the table's content and its row dividers sit 30px in from the card
   // edges, flush with the toolbar's filter button and the pagination footer.
   //
@@ -406,22 +414,22 @@ const StyledDataGrid = styled(DataGrid)(({ theme }) => ({
   // `:first-child` / `--first` match nothing. `aria-colindex` marks the first
   // real column; the last data cell is the one before the filler.
   '&& .MuiDataGrid-columnHeader[aria-colindex="1"]': {
-    paddingLeft: theme.spacing(3.75),
+    paddingLeft: 'var(--grid-inset)',
   },
   '&& .MuiDataGrid-columnHeader--last': {
-    paddingRight: theme.spacing(3.75),
+    paddingRight: 'var(--grid-inset)',
   },
   '&& .MuiDataGrid-cell[aria-colindex="1"]': {
-    paddingLeft: theme.spacing(3.75),
+    paddingLeft: 'var(--grid-inset)',
   },
   '&& .MuiDataGrid-cell:has(+ .MuiDataGrid-cellEmpty)': {
-    paddingRight: theme.spacing(3.75),
+    paddingRight: 'var(--grid-inset)',
   },
   // A leading checkbox column is the first column: its box sits on the 30px line
   // (the checkbox button's own padding is subtracted).
   '&& .MuiDataGrid-cellCheckbox[aria-colindex="1"], && .MuiDataGrid-columnHeaderCheckbox[aria-colindex="1"]':
     {
-      paddingLeft: `calc(${theme.spacing(3.75)} - ${theme.spacing(1.125)})`,
+      paddingLeft: `max(0px, calc(var(--grid-inset) - ${theme.spacing(1.125)}))`,
       justifyContent: 'flex-start',
       '& .MuiDataGrid-columnHeaderTitleContainer': {
         justifyContent: 'flex-start',
@@ -438,8 +446,8 @@ const StyledDataGrid = styled(DataGrid)(({ theme }) => ({
     content: '""',
     position: 'absolute',
     top: 0,
-    left: theme.spacing(3.75),
-    right: theme.spacing(3.75),
+    left: 'var(--grid-inset)',
+    right: 'var(--grid-inset)',
     borderTop: `1px solid ${theme.palette.greyscale.border}`,
     pointerEvents: 'none',
   },
@@ -667,6 +675,7 @@ export default function BaseDataGrid({
   pageSizeOptions = [10, 25, 50],
   toolbarSlot,
   disablePaperWrapper = false,
+  contentInset = true,
   disableColumnResize = false,
   autoHeight = true,
   initialState,
@@ -1022,6 +1031,7 @@ export default function BaseDataGrid({
   const wrapText = Boolean(theme.palette.accessibilityMode);
 
   const dataGridSx: SxProps<Theme> = [
+    !contentInset && { '--grid-inset': '0px' },
     // A loading view holds one page of rows, so the card is as tall as the
     // page it stands in for. Auto height would size an empty grid at two rows,
     // and the skeleton overlay draws rows to fill the measured area.
