@@ -8,9 +8,8 @@ import CircularProgress from '@mui/material/CircularProgress';
 import LinearProgress from '@mui/material/LinearProgress';
 import Alert from '@mui/material/Alert';
 import TablePagination from '@mui/material/TablePagination';
-import Button from '@mui/material/Button';
-import type { Theme } from '@mui/material/styles';
-import ButtonGroup from '@mui/material/ButtonGroup';
+import ToggleButton from '@mui/material/ToggleButton';
+import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import ViewModuleIcon from '@mui/icons-material/ViewModule';
 import TableRowsIcon from '@mui/icons-material/TableRows';
 import { FilterButton } from '@/components/common/FilterButton';
@@ -76,11 +75,8 @@ interface RequirementsClientProps {
 }
 
 // Same height as the 36px filter and settings buttons beside it.
-const toggleButtonSx = {
-  minWidth: 'auto',
-  px: 1.5,
-  height: (theme: Theme) => theme.spacing(4.5),
-};
+// Same look as the trace view switch.
+const toggleButtonSx = { py: 0.25, px: 1.25, textTransform: 'none' } as const;
 
 export default function RequirementsClient({
   organizationId,
@@ -618,24 +614,24 @@ export default function RequirementsClient({
           // Same switch as the test run's Split/Table toggle.
           rightContent={
             <SkeletonSlot>
-              <ButtonGroup size="small" variant="outlined">
-                <Button
-                  onClick={() => changeView('cards')}
-                  variant={view === 'cards' ? 'contained' : 'outlined'}
-                  startIcon={<ViewModuleIcon fontSize="small" />}
-                  sx={toggleButtonSx}
-                >
+              <ToggleButtonGroup
+                value={view}
+                exclusive
+                size="small"
+                aria-label="Requirements view"
+                onChange={(_, next: typeof view | null) => {
+                  if (next) changeView(next);
+                }}
+              >
+                <ToggleButton value="cards" sx={toggleButtonSx}>
+                  <ViewModuleIcon fontSize="small" sx={{ mr: 0.5 }} />
                   Cards
-                </Button>
-                <Button
-                  onClick={() => changeView('table')}
-                  variant={view === 'table' ? 'contained' : 'outlined'}
-                  startIcon={<TableRowsIcon fontSize="small" />}
-                  sx={toggleButtonSx}
-                >
+                </ToggleButton>
+                <ToggleButton value="table" sx={toggleButtonSx}>
+                  <TableRowsIcon fontSize="small" sx={{ mr: 0.5 }} />
                   Table
-                </Button>
-              </ButtonGroup>
+                </ToggleButton>
+              </ToggleButtonGroup>
             </SkeletonSlot>
           }
         />

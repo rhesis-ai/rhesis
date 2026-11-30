@@ -5,11 +5,11 @@ import {
   Box,
   TextField,
   Button,
-  ButtonGroup,
+  ToggleButton,
+  ToggleButtonGroup,
   InputAdornment,
   Badge,
   Tooltip,
-  useTheme,
 } from '@mui/material';
 import SearchIcon from '@mui/icons-material/Search';
 import FilterListIcon from '@mui/icons-material/FilterList';
@@ -18,7 +18,6 @@ import CompareArrowsIcon from '@mui/icons-material/CompareArrows';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 import BlockOutlinedIcon from '@mui/icons-material/BlockOutlined';
 import HelpOutlineIcon from '@mui/icons-material/HelpOutline';
-import ListIcon from '@mui/icons-material/List';
 import ViewColumnIcon from '@mui/icons-material/ViewColumn';
 import TableRowsIcon from '@mui/icons-material/TableRows';
 import ReplayIcon from '@mui/icons-material/Replay';
@@ -33,6 +32,9 @@ import TestRunDetailFilterDrawer, {
 } from './TestRunDetailFilterDrawer';
 
 export type MetricOutcomeFilter = 'evaluated' | 'passed' | 'failed';
+
+// Same look as the trace view switch.
+const viewToggleSx = { py: 0.25, px: 1.25, textTransform: 'none' } as const;
 
 export type StatusFilter = 'all' | 'passed' | 'failed' | 'inconclusive';
 
@@ -97,7 +99,6 @@ export default function TestRunFilterBar({
 }: TestRunFilterBarProps) {
   const showHeaderActions = variant !== 'linkedEntities';
   const showViewMode = !hideViewModeToggle && onViewModeChange;
-  const theme = useTheme();
   const [filterDrawerOpen, setFilterDrawerOpen] = useState(false);
 
   const handleSearchChange = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -110,6 +111,21 @@ export default function TestRunFilterBar({
   // Kept while selected, so the option can't vanish out from under an active filter.
   const showInconclusive =
     hasInconclusive || filter.statusFilter === 'inconclusive';
+
+  const statusTabs = [
+    { value: 'all', label: 'All' },
+    { value: 'passed', label: 'Passed', icon: <CheckCircleOutlineIcon /> },
+    { value: 'failed', label: 'Failed', icon: <BlockOutlinedIcon /> },
+    ...(showInconclusive
+      ? [
+          {
+            value: 'inconclusive',
+            label: 'Inconclusive',
+            icon: <HelpOutlineIcon />,
+          },
+        ]
+      : []),
+  ];
 
   const handleStatusFilterChange = (status: StatusFilter) => {
     onFilterChange({
@@ -167,28 +183,7 @@ export default function TestRunFilterBar({
           middleContent={
             <PrimarySegmentedPills
               mode="single"
-              tabs={[
-                { value: 'all', label: 'All' },
-                {
-                  value: 'passed',
-                  label: 'Passed',
-                  icon: <CheckCircleOutlineIcon />,
-                },
-                {
-                  value: 'failed',
-                  label: 'Failed',
-                  icon: <BlockOutlinedIcon />,
-                },
-                ...(showInconclusive
-                  ? [
-                      {
-                        value: 'inconclusive',
-                        label: 'Inconclusive',
-                        icon: <HelpOutlineIcon />,
-                      },
-                    ]
-                  : []),
-              ]}
+              tabs={statusTabs}
               activeValue={filter.statusFilter}
               onSingleChange={value =>
                 handleStatusFilterChange(value as StatusFilter)
@@ -236,62 +231,14 @@ export default function TestRunFilterBar({
           sx={{ minWidth: { xs: '100%', sm: 250 } }}
         />
 
-        <ButtonGroup size="small" variant="outlined">
-          <Button
-            onClick={() => handleStatusFilterChange('all')}
-            variant={filter.statusFilter === 'all' ? 'contained' : 'outlined'}
-            startIcon={<ListIcon fontSize="small" />}
-          >
-            All
-          </Button>
-          <Button
-            onClick={() => handleStatusFilterChange('passed')}
-            variant={
-              filter.statusFilter === 'passed' ? 'contained' : 'outlined'
-            }
-            startIcon={<CheckCircleOutlineIcon fontSize="small" />}
-            sx={{
-              ...(filter.statusFilter === 'passed' && {
-                backgroundColor: theme.palette.success.main,
-                '&:hover': {
-                  backgroundColor: theme.palette.success.dark,
-                },
-              }),
-            }}
-          >
-            Passed
-          </Button>
-          <Button
-            onClick={() => handleStatusFilterChange('failed')}
-            variant={
-              filter.statusFilter === 'failed' ? 'contained' : 'outlined'
-            }
-            startIcon={<BlockOutlinedIcon fontSize="small" />}
-            sx={{
-              ...(filter.statusFilter === 'failed' && {
-                backgroundColor: theme.palette.error.main,
-                '&:hover': {
-                  backgroundColor: theme.palette.error.dark,
-                },
-              }),
-            }}
-          >
-            Failed
-          </Button>
-          {showInconclusive && (
-            <Button
-              onClick={() => handleStatusFilterChange('inconclusive')}
-              variant={
-                filter.statusFilter === 'inconclusive'
-                  ? 'contained'
-                  : 'outlined'
-              }
-              startIcon={<HelpOutlineIcon fontSize="small" />}
-            >
-              Inconclusive
-            </Button>
-          )}
-        </ButtonGroup>
+        <PrimarySegmentedPills
+          tabs={statusTabs}
+          mode="single"
+          activeValue={filter.statusFilter}
+          onSingleChange={value =>
+            handleStatusFilterChange(value as StatusFilter)
+          }
+        />
 
         <Badge
           badgeContent={
@@ -329,24 +276,24 @@ export default function TestRunFilterBar({
               mr: 1,
             }}
           >
-            <ButtonGroup size="small" variant="outlined">
-              <Button
-                onClick={() => onViewModeChange('split')}
-                variant={viewMode === 'split' ? 'contained' : 'outlined'}
-                startIcon={<ViewColumnIcon fontSize="small" />}
-                sx={{ minWidth: 'auto', px: 1.5 }}
-              >
+            <ToggleButtonGroup
+              value={viewMode}
+              exclusive
+              size="small"
+              aria-label="Test results view"
+              onChange={(_, next: typeof viewMode | null) => {
+                if (next) onViewModeChange(next);
+              }}
+            >
+              <ToggleButton value="split" sx={viewToggleSx}>
+                <ViewColumnIcon fontSize="small" sx={{ mr: 0.5 }} />
                 Split
-              </Button>
-              <Button
-                onClick={() => onViewModeChange('table')}
-                variant={viewMode === 'table' ? 'contained' : 'outlined'}
-                startIcon={<TableRowsIcon fontSize="small" />}
-                sx={{ minWidth: 'auto', px: 1.5 }}
-              >
+              </ToggleButton>
+              <ToggleButton value="table" sx={viewToggleSx}>
+                <TableRowsIcon fontSize="small" sx={{ mr: 0.5 }} />
                 Table
-              </Button>
-            </ButtonGroup>
+              </ToggleButton>
+            </ToggleButtonGroup>
           </Box>
         )}
 
