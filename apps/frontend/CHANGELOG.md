@@ -7,8 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Spans a Metric Judges**: A metric card says what the metric judges under its name, such as "on each tool call named `issue_refund`", with the target's icon. The target links to the Traces page filtered to those spans, where a chip names the target and its metric and removing it clears those filters. Each target judged span by span has the icon the trace view gives that kind of span, so each tool call shows a wrench and each retrieval a magnifier. The spans list's filters include models and tools, kept in the URL.
+
 ### Changed
 
+- **Metric Targets Replace Metric Scope**: The metric form, detail view, cards and filters show and set a metric's target, the part of the trace it looks at ("Target: Each turn", "The conversation", "Each tool call" and the rest, fetched from `GET /metrics/targets`), instead of its Single-Turn or Multi-Turn scope. A per-span target can be narrowed by name. The detail page shows the target in its own card, which stays editable on framework metrics, since the target says where a metric is applied rather than what it is. Editing offers only the targets the metric supports and keeps its other settings. Picking metrics for a single-turn test set leaves out those judging the conversation. The metrics list filter and its URL parameter are now `target`.
 - When model tokens have a quota, the usage page says under their meter that tokens read from a prompt cache count at 10%.
 
 ## [0.23.1] - 2026-11-28

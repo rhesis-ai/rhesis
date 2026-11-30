@@ -7,8 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Spans by tool**: `GET /telemetry/spans` and its facets take `tool`, a tool name (`ai.tool.name`), repeatable.
+- **Target span kinds**: each choice from `GET /metrics/targets` carries `span_kind`, the span type a per-span target judges (`tool.invoke`, `retrieval`, `llm.invoke`, `agent.invoke`, `guardrail`), or `null`.
+
 ### Changed
 
+- **BREAKING: Targets Replace Metric Scope**: `metric_scope` is removed from the `metric` table, the API, the MCP metric tools and the seed data, with no alias. A metric's target (`config.target`) now decides which tests it runs on: one judging the conversation never runs on single-turn tests, and every other target runs on both, so a metric judging each turn now judges every turn of a multi-turn test and fails when a turn fails. Metrics that compare with a reference answer are left out of multi-turn tests and production conversations, which have none. A migration gives every stored metric a target: `conversation` for conversational classes and metrics scoped to Multi-Turn alone, `run` for metrics scoped to both (which keeps what they did, including the OWASP metrics), Tool Call Trajectory and SDK metrics reading only the trace, and `turn` for the rest. A metric created without a target is stored with its default, which the response returns. `GET /metrics/?target=turn,conversation` replaces the `metric_scope` filter, `GET /metrics/targets` lists the choices, and each metric carries `supported_targets`. A framework metric (DeepEval, Garak, Ragas) stays read-only except its target: `PUT /metrics/{id}` accepts `config` holding a new target and nothing else, so answer relevancy can judge each retrieval. The requirement list's metric references carry `config` instead of `metric_scope`. A request that still sends `metric_scope` gets a 422 saying what replaced it, so SDK releases from before this one can't create or update metrics. Execution-time metric overrides and preflight metric references no longer take `scope`.
 - **Deactivated accounts can't authenticate**: a user whose `is_active` is false is refused on every request, whether it carries a session token, browser session, API token or WebSocket token, not only on token refresh.
 - **Cached tokens count at 10% toward model tokens**: where usage quotas are enforced (`USAGE_QUOTAS_ENABLED`), a token the model reads from a prompt cache now counts as a tenth of a token toward the `model_tokens` quota, so prompt caching lowers an organization's usage, not only the provider bill. Other tokens count as before. Without quotas, model tokens are recorded in full.
 
