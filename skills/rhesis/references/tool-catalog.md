@@ -863,8 +863,8 @@ The span whose `status_code` is `"ERROR"`, or whose `duration_ms` dominates the 
 The tool calls a trace made, in the shape a test's expected tool calls take, read the way the Tool Call Trajectory rule reads them. A call both recorded and reported counts once, and each turn's calls are the ones under that turn. `tool_calls` is the whole run's list; `per_turn` has one list per turn on a conversation and is null otherwise. The response is small, unlike `get_trace`.
 
 **Key parameters:**
-- `trace_id` (required) — the 32-char hex, from a `list_traces` row or a test result's `trace_id`
-- `project_id` (**required**) — from the `list_traces` row, or the test's project
+- `trace_id` (required), the 32-char hex from a `list_traces` row or a test result's `trace_id`
+- `project_id` (**required**), taken from the `list_traces` row, or the test's project
 
 **CHAIN:** `get_trace_tool_calls` → `update_test` with `test_configuration.expected_tool_calls` set to `tool_calls` on a Single-Turn test, or `expected_tool_calls_per_turn` set to `per_turn` on a Multi-Turn test. Send the test's whole current `test_configuration` with that key changed. Drop arguments a later run may change (ids, timestamps); a call without arguments matches any arguments.
 

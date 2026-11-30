@@ -10,6 +10,36 @@ The Tool Call Trajectory rule passes only when the calls line up with the expect
 
 ## Giving a test its expected tool calls
 
+### On the test page
+
+The **Expected tool calls** card on a test's page lists the calls the test expects, in order. Select **Edit** to change them:
+
+- Turn on **Expect tool calls** to give the test an expectation. With the switch on and no calls in the list, the test expects the endpoint to call no tools.
+- Each call has a tool name and its arguments as a JSON object. Turn on **Any arguments** to compare the name only.
+- Use the arrow buttons to move a call up or down, and the delete button to remove it.
+
+On a multi-turn test the card has one list per turn. **Add a turn** adds the next turn, and turning off **Expect calls in turn N** leaves that turn without an expectation (see [Expecting calls turn by turn](#expecting-calls-turn-by-turn)).
+
+### Copying the calls from a trace
+
+When a run made the right calls, select **Use these as expected tool calls** in the test result drawer, or the same button in the header of the trace drawer of a test's trace. A dialog shows the trace's calls next to the test's current ones. Turn off **Keep the arguments** when they change from run to run, like ids or dates; each call then matches any arguments. **Save as expected calls** replaces the test's expected tool calls. On a multi-turn test it sets the calls turn by turn and removes the list for the whole conversation, so the conversation expects its turns' calls in order.
+
+The calls are read the same way this metric reads them: a call the endpoint both recorded and reported in its response counts once, and each turn's calls are the ones made under that turn. So the trace they came from passes the metric, in every `match` and `arguments` mode.
+
+In the SDK, `Test.expect_tool_calls(trace)` does the same, and `arguments=False` leaves the arguments out:
+
+<CodeBlock filename="copy_calls.py" language="python">
+{`from rhesis.sdk.entities import Test, Trace
+
+test = Test(id="<test id>").pull()
+test.expect_tool_calls(Trace(trace_id="<trace id>", project_id="<project id>"))
+test.push()`}
+</CodeBlock>
+
+Through the API, `GET /telemetry/traces/{trace_id}/tool_calls?project_id=…` returns `tool_calls` for the whole run and `per_turn` for each turn of a conversation. Over MCP, the `get_trace_tool_calls` tool returns the same.
+
+### From code or the API
+
 A test lists the calls it expects in `test_configuration.expected_tool_calls`, in order. Each call has a `name`, and optionally `arguments` with only the keys that matter. Both single-turn and multi-turn tests can carry them; on a multi-turn test they cover the whole conversation.
 
 <CodeBlock filename="tool_tests.py" language="python">

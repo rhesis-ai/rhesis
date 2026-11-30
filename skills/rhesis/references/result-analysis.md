@@ -222,6 +222,18 @@ For cost and latency rather than one request's shape, `get_trace_metrics(project
 
 Traces exist for production traffic too, not just test runs: `trace_source="operation"` is how you answer questions about live behaviour.
 
+### Turning a good run's calls into the expectation
+
+When a result shows the endpoint calling the right tools and the person wants later runs held to the same calls, copy them into the test instead of typing them out:
+
+```
+get_trace_tool_calls(trace_id="<32-char hex>", project_id="<uuid>")
+get_test(test_id="<uuid>")
+update_test(test_id="<uuid>", test_configuration={...current, "expected_tool_calls": tool_calls})
+```
+
+On a Multi-Turn test, set `expected_tool_calls_per_turn` to `per_turn` instead. The calls come back read the way the Tool Call Trajectory metric reads them, so the same trace passes it. Leave out arguments that change from run to run, like ids or dates: a call without `arguments` matches any arguments. Confirm with the person before saving, since it replaces the test's current expectation.
+
 ---
 
 ## Checking what people already flagged
