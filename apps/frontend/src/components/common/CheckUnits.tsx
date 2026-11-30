@@ -18,8 +18,6 @@ import {
 
 interface CheckUnitsProps {
   check: ResultCheck;
-  /** The target's plural noun, for results stored before they carried their own. */
-  unitLabel?: string | null;
   /** Opens the trace on a unit's span; without it, or a unit's trace, names are plain text. */
   onOpenUnit?: (unit: UnitCheck) => void;
   /** Which units can be opened; by default those that carry their span and trace. */
@@ -106,14 +104,13 @@ function UnitRow({
  */
 export default function CheckUnits({
   check,
-  unitLabel,
   onOpenUnit,
   canOpenUnit = hasSpanAndTrace,
 }: CheckUnitsProps) {
   const listId = useId();
   // A failed check opens on its units, since that is where the failure is.
   const [open, setOpen] = useState(check.passed === false);
-  const tally = unitTally(check, unitLabel);
+  const tally = unitTally(check);
   if (!tally || !check.units) return null;
   const capNote = unitCapNote(check);
   return (

@@ -483,14 +483,7 @@ describe('per-unit checks', () => {
     expect(unitTally(check)).toBe('3 of 4 retrievals passed');
   });
 
-  it("falls back to the target's noun for results stored without a label", () => {
-    const unlabelled = {
-      ...check,
-      result: { ...retrievals, label: undefined },
-    };
-    expect(unitTally(unlabelled, 'tool calls')).toBe(
-      '3 of 4 tool calls passed'
-    );
+  it('is undefined for a check with no units', () => {
     expect(unitTally({ ...check, units: undefined })).toBeUndefined();
   });
 

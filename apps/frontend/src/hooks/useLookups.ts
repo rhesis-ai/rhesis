@@ -259,22 +259,15 @@ export function usePriorities(enabled = true) {
 }
 
 /**
- * Text from the target registry by target `on`: each per-unit target's plural noun, for
- * "3 of 4 tool calls passed", and each target's description, shown on a not applicable
- * result as the hint to what it looks for.
+ * Text from the target registry by target `on`: each target's description, shown on a
+ * not applicable result as the hint to what it looks for.
  */
 export function useMetricTargetText(): {
-  unitLabels: Record<string, string>;
   targetHints: Record<string, string>;
 } {
   const { data: targets } = useMetricTargets();
   return useMemo(
     () => ({
-      unitLabels: Object.fromEntries(
-        (targets ?? []).flatMap(t =>
-          t.unit_label ? [[t.on, t.unit_label]] : []
-        )
-      ),
       targetHints: Object.fromEntries(
         (targets ?? []).flatMap(t =>
           t.description ? [[t.on, t.description]] : []

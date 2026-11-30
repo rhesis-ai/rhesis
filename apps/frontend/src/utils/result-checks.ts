@@ -170,13 +170,9 @@ export function metricChecks(
 
 /**
  * "3 of 4 retrievals passed" for a per-unit check, from its stored `passed` and the units
- * that reached a verdict. `fallbackLabel` is the target's noun, for results stored before
- * they carried their own. Undefined for a check with no units.
+ * that reached a verdict. Undefined for a check with no units.
  */
-export function unitTally(
-  check: ResultCheck,
-  fallbackLabel?: string | null
-): string | undefined {
+export function unitTally(check: ResultCheck): string | undefined {
   const units = check.units;
   if (!units?.length) return undefined;
   const decided = units.filter(
@@ -185,7 +181,7 @@ export function unitTally(
   const passed =
     check.result?.passed ??
     units.filter(u => u.verdict === RESULT_VERDICT.PASS).length;
-  const label = check.result?.label || fallbackLabel || 'units';
+  const label = check.result?.label || 'units';
   if (decided === 0) return `None of ${units.length} ${label} judged`;
   return `${passed} of ${decided} ${label} passed`;
 }

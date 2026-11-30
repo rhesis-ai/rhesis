@@ -55,14 +55,12 @@ function CheckRow({
   check,
   turnCount,
   actions,
-  unitLabels,
   onOpenUnit,
   canOpenUnit,
 }: {
   check: ResultCheck;
   turnCount?: number;
   actions?: React.ReactNode;
-  unitLabels?: Record<string, string>;
   onOpenUnit?: (unit: UnitCheck) => void;
   canOpenUnit?: (unit: UnitCheck) => boolean;
 }) {
@@ -145,9 +143,6 @@ function CheckRow({
         )}
         <CheckUnits
           check={check}
-          unitLabel={
-            check.result?.target ? unitLabels?.[check.result.target] : undefined
-          }
           onOpenUnit={onOpenUnit}
           canOpenUnit={canOpenUnit}
         />
@@ -191,8 +186,6 @@ interface CheckSectionProps {
   headerActions?: React.ReactNode;
   rowActions?: (check: ResultCheck) => React.ReactNode;
   footer?: React.ReactNode;
-  /** Target `on` to its units' plural noun, for "3 of 4 tool calls passed". */
-  unitLabels?: Record<string, string>;
   /** Opens the trace on a judged unit's span. */
   onOpenUnit?: (unit: UnitCheck) => void;
   /** Which units can be opened; by default those that carry their span and trace. */
@@ -212,7 +205,6 @@ export default function CheckSection({
   headerActions,
   rowActions,
   footer,
-  unitLabels,
   onOpenUnit,
   canOpenUnit,
 }: CheckSectionProps) {
@@ -232,7 +224,6 @@ export default function CheckSection({
         check={check}
         turnCount={turnCount}
         actions={rowActions?.(check)}
-        unitLabels={unitLabels}
         onOpenUnit={onOpenUnit}
         canOpenUnit={canOpenUnit}
       />

@@ -197,7 +197,7 @@ export default function EvaluationTab({
   onSpanSelect,
 }: EvaluationTabProps) {
   const { testResult, loading, error, deleted } = useTraceTestResult(trace);
-  const { unitLabels, targetHints } = useMetricTargetText();
+  const { targetHints } = useMetricTargetText();
   // A unit opens in place when its span is in this trace; units of other traces (another
   // turn's) and units stored without a trace get no link.
   const unitSpan = (unit: UnitCheck) =>
@@ -352,7 +352,6 @@ export default function EvaluationTab({
             }
             checks={group.checks}
             turnCount={turnCount}
-            unitLabels={unitLabels}
             onOpenUnit={openUnit}
             canOpenUnit={unit => !!unitSpan(unit)}
             intro={groupIntro(group, testResult)}

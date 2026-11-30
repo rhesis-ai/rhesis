@@ -47,7 +47,6 @@ import {
   type ResultCheckGroup,
   type UnitCheck,
 } from '@/utils/result-checks';
-import { useMetricTargetText } from '@/hooks/useLookups';
 import TraceDrawer from '@/app/(protected)/traces/components/TraceDrawer';
 
 interface TestDetailEvaluationTabProps {
@@ -185,7 +184,6 @@ interface CheckGroupCardProps {
   turnCount?: number;
   annotations: Map<string, AnnotationSummaryEntry>;
   onAnnotateMetric?: (metricName: string) => void;
-  unitLabels?: Record<string, string>;
   onOpenUnit?: (unit: UnitCheck) => void;
 }
 
@@ -285,7 +283,6 @@ function CheckGroupCard({
   turnCount,
   annotations,
   onAnnotateMetric,
-  unitLabels,
   onOpenUnit,
 }: CheckGroupCardProps) {
   const groupMetric = group.metric
@@ -299,7 +296,6 @@ function CheckGroupCard({
       group={group}
       turnCount={turnCount}
       intro={groupIntro(group, test)}
-      unitLabels={unitLabels}
       onOpenUnit={onOpenUnit}
       headerActions={
         group.metric && (
@@ -344,7 +340,6 @@ export default function TestDetailEvaluationTab({
   projectId,
 }: TestDetailEvaluationTabProps) {
   const [openSpan, setOpenSpan] = useState<OpenSpan | null>(null);
-  const { unitLabels } = useMetricTargetText();
   const handleOpenUnit = projectId
     ? (unit: UnitCheck) => {
         if (unit.traceId && unit.spanId) {
@@ -478,7 +473,6 @@ export default function TestDetailEvaluationTab({
             turnCount={turnCount}
             annotations={metricAnnotations}
             onAnnotateMetric={onAnnotateMetric}
-            unitLabels={unitLabels}
             onOpenUnit={handleOpenUnit}
           />
         ))

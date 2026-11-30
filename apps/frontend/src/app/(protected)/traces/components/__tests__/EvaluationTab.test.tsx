@@ -22,7 +22,6 @@ jest.mock('../useTraceTestResult', () => ({
 
 jest.mock('@/hooks/useLookups', () => ({
   useMetricTargetText: () => ({
-    unitLabels: { tool_call: 'tool calls' },
     targetHints: {},
   }),
 }));
@@ -130,6 +129,7 @@ describe('EvaluationTab', () => {
             is_successful: false,
             reason: '0 of 2 tool calls passed.',
             target: 'tool_call',
+            label: 'tool calls',
             matched: 2,
             passed: 0,
             spans: [

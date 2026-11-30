@@ -10,7 +10,6 @@ import type { UUID } from 'crypto';
 
 jest.mock('@/hooks/useLookups', () => ({
   useMetricTargetText: () => ({
-    unitLabels: { tool_call: 'tool calls' },
     targetHints: {},
   }),
 }));
@@ -129,6 +128,7 @@ const toolCallResult = {
         description: '',
         is_successful: false,
         target: 'tool_call',
+        label: 'tool calls',
         matched: 2,
         passed: 1,
         spans: [

@@ -47,13 +47,11 @@ function CheckRow({
   check,
   turnCount,
   actions,
-  unitLabels,
   onOpenUnit,
 }: {
   check: ResultCheck;
   turnCount?: number;
   actions?: React.ReactNode;
-  unitLabels?: Record<string, string>;
   onOpenUnit?: (unit: UnitCheck) => void;
 }) {
   const scope = turnCount
@@ -100,13 +98,7 @@ function CheckRow({
             {check.reason}
           </Typography>
         )}
-        <CheckUnits
-          check={check}
-          unitLabel={
-            check.result?.target ? unitLabels?.[check.result.target] : undefined
-          }
-          onOpenUnit={onOpenUnit}
-        />
+        <CheckUnits check={check} onOpenUnit={onOpenUnit} />
       </Box>
     </Box>
   );
@@ -144,8 +136,6 @@ interface ResultCheckCardProps {
   flat?: boolean;
   /** What the checks were read from, shown between the header and the checks. */
   intro?: React.ReactNode;
-  /** Target `on` to its units' plural noun, for "3 of 4 tool calls passed". */
-  unitLabels?: Record<string, string>;
   /** Opens the trace on a judged unit's span. */
   onOpenUnit?: (unit: UnitCheck) => void;
 }
@@ -159,7 +149,6 @@ export default function ResultCheckCard({
   footer,
   flat = false,
   intro,
-  unitLabels,
   onOpenUnit,
 }: ResultCheckCardProps) {
   const { passed, total } = countChecks(group.checks);
@@ -175,7 +164,6 @@ export default function ResultCheckCard({
         check={check}
         turnCount={turnCount}
         actions={rowActions?.(check)}
-        unitLabels={unitLabels}
         onOpenUnit={onOpenUnit}
       />
     ));
