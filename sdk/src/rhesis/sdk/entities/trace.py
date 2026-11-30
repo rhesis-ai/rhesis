@@ -29,6 +29,7 @@ from rhesis.sdk.entities.metric_result import (
 )
 from rhesis.sdk.entities.project import Project
 from rhesis.sdk.entities.prompt import Prompt
+from rhesis.sdk.entities.run_metrics import resolve_metric_id
 from rhesis.sdk.entities.test import Test, TestConfiguration
 from rhesis.sdk.entities.test_result import TestResult
 from rhesis.sdk.entities.test_run import TestRun
@@ -981,6 +982,7 @@ class TraceRescore(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     traces: int
+    matched: int
     turns: int
     conversations: int
     metrics: List[RescoredMetric] = Field(default_factory=list)
@@ -1152,6 +1154,7 @@ class Traces(BaseCollection):
         since: Optional[Union[str, datetime]] = None,
         until: Optional[Union[str, datetime]] = None,
         environment: Optional[str] = None,
+        test_run_id: Optional[str] = None,
         metrics: Optional[Sequence[str]] = None,
         limit: int = MAX_RESCORE_TRACES,
         dry_run: bool = False,
@@ -1162,15 +1165,16 @@ class Traces(BaseCollection):
         Each metric is judged on its saved target: to re-score with a new target, change
         the metric's target first. A re-scored metric's old results are removed from every
         turn and the conversation, and a reviewer's verdict stays. Pick traces with
-        ``trace_ids`` or the filters (newest first); at most 500. ``metrics`` takes names
-        or ids of the project's trace metrics, every one when left out. ``dry_run`` only
-        counts. A project runs one re-score at a time.
+        ``trace_ids`` or the filters (newest first); at most 500, and ``matched`` says how
+        many matched. ``metrics`` takes a list of names or ids of the project's trace
+        metrics, every one when left out. ``dry_run`` only counts. A project runs one
+        re-score at a time.
 
             Traces.rescore(project_id=p, since="2026-11-01", dry_run=True)
             Traces.rescore(project_id=p, trace_ids=[t.trace_id], metrics=["Answer Relevancy"])
         """
-        from rhesis.sdk.entities.run_metrics import resolve_metric_id
-
+        if isinstance(metrics, str):
+            raise TypeError("metrics takes a list of metric names or ids, not one string")
         client = APIClient()
         body: Dict[str, Any] = {"project_id": project_id, "limit": limit, "dry_run": dry_run}
         filters = {
@@ -1178,6 +1182,7 @@ class Traces(BaseCollection):
             "since": _as_timestamp(since),
             "until": _as_timestamp(until),
             "environment": environment,
+            "test_run_id": test_run_id,
             "metric_ids": [resolve_metric_id(m, client) for m in metrics] if metrics else None,
         }
         body.update({k: v for k, v in filters.items() if v is not None})

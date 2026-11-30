@@ -80,6 +80,7 @@ class TestRunTargets:
 class TestTracesRescore:
     RESPONSE = {
         "traces": 2,
+        "matched": 7,
         "turns": 3,
         "conversations": 1,
         "metrics": [{"id": METRIC_ID, "name": "Answer Relevancy"}],
@@ -96,7 +97,7 @@ class TestTracesRescore:
         )
 
         assert isinstance(found, TraceRescore)
-        assert (found.traces, found.turns, found.conversations) == (2, 3, 1)
+        assert (found.traces, found.matched, found.turns, found.conversations) == (2, 7, 3, 1)
         assert found.metrics[0].name == "Answer Relevancy"
         call = mock_request.call_args
         assert call.kwargs["url"].endswith("/telemetry/rescore")
@@ -122,3 +123,15 @@ class TestTracesRescore:
         assert body["metric_ids"] == [METRIC_ID]
         assert body["trace_ids"] == ["abc"]
         assert "since" not in body
+
+    def test_one_metric_name_must_be_in_a_list(self):
+        with pytest.raises(TypeError, match="list"):
+            Traces.rescore(project_id="p-1", metrics="Answer Relevancy")
+
+    @patch("requests.request")
+    def test_a_test_run_filter(self, mock_request):
+        mock_request.return_value = _response(self.RESPONSE)
+
+        Traces.rescore(project_id="p-1", test_run_id="run-1", dry_run=True)
+
+        assert mock_request.call_args.kwargs["json"]["test_run_id"] == "run-1"

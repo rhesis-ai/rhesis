@@ -6,33 +6,32 @@ This module providess the entity classes for interacting with the Rhesis API.
 
 from dotenv import load_dotenv
 
+from rhesis.sdk.entities.annotation import AnnotatableEntity, Annotation, Annotations, Verdict
+from rhesis.sdk.entities.base_collection import BaseCollection
+from rhesis.sdk.entities.base_entity import BaseEntity
+from rhesis.sdk.entities.category import Categories, Category
 from rhesis.sdk.entities.endpoint import Endpoint, Endpoints
-
-from .annotation import AnnotatableEntity, Annotation, Annotations, Verdict
-from .base_collection import BaseCollection
-from .base_entity import BaseEntity
-from .category import Categories, Category
-from .experiment import Experiment, Experiments
-from .file import File
-from .insights import Insights
-from .metric_result import (
+from rhesis.sdk.entities.experiment import Experiment, Experiments
+from rhesis.sdk.entities.file import File
+from rhesis.sdk.entities.insights import Insights
+from rhesis.sdk.entities.metric_result import (
     ResultLevel,
     ResultSource,
     ResultVerdict,
     StoredMetricResult,
     StoredMetricResults,
 )
-from .model import Model, Models
-from .project import Project, Projects
-from .prompt import Prompt, Prompts
-from .requirement import Requirement, Requirements
-from .status import Status, Statuses
-from .test import Test, Tests
-from .test_result import TestResult, TestResults
-from .test_run import RunStatus, TestRun, TestRuns
-from .test_set import TestSet, TestSets
-from .topic import Topic, Topics
-from .trace import ConversationTurn, Span, Spans, Trace, TraceRescore, Traces
+from rhesis.sdk.entities.model import Model, Models
+from rhesis.sdk.entities.project import Project, Projects
+from rhesis.sdk.entities.prompt import Prompt, Prompts
+from rhesis.sdk.entities.requirement import Requirement, Requirements
+from rhesis.sdk.entities.status import Status, Statuses
+from rhesis.sdk.entities.test import Test, Tests
+from rhesis.sdk.entities.test_result import TestResult, TestResults
+from rhesis.sdk.entities.test_run import RunStatus, TestRun, TestRuns
+from rhesis.sdk.entities.test_set import TestSet, TestSets
+from rhesis.sdk.entities.topic import Topic, Topics
+from rhesis.sdk.entities.trace import ConversationTurn, Span, Spans, Trace, TraceRescore, Traces
 
 __all__ = [
     "AnnotatableEntity",
