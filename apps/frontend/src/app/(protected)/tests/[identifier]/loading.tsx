@@ -74,11 +74,7 @@ export default function TestDetailLoading() {
             <Grid container columnSpacing={4} rowSpacing={6}>
               {TEST_DETAIL_FIELDS.map(({ label, md }) => (
                 <Grid key={label} size={{ xs: 12, sm: 6, md }}>
-                  <ViewField
-                    label={label}
-                    value={PLACEHOLDER_TEXT.value}
-                    helperText="Infotext"
-                  />
+                  <ViewField label={label} value={PLACEHOLDER_TEXT.value} />
                 </Grid>
               ))}
             </Grid>

@@ -1,22 +1,32 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useMemo } from 'react';
 import Link from 'next/link';
-import { Box, Link as MuiLink, Stack } from '@mui/material';
-import GeneralInfoCard from '@/components/common/GeneralInfoCard';
+import {
+  Box,
+  Link as MuiLink,
+  MenuItem,
+  Stack,
+  TextField,
+} from '@mui/material';
 import ViewField from '@/components/common/ViewField';
+import { drawerOutlinedFieldSx } from '@/components/common/drawerFormFieldSx';
+import { useNotifications } from '@/components/common/NotificationContext';
+import RequirementAutocomplete from '@/components/requirements/RequirementAutocomplete';
 import EditableSectionCard from '@/components/common/EditableSection';
 import TagsField from '@/components/common/TagsField';
 import { useCan } from '@/components/common/Can';
 import { Capability } from '@/constants/capabilities';
-import type { RequirementWithMetrics } from '@/utils/api-client/interfaces/requirement';
+import type {
+  RequirementOption,
+  RequirementWithMetrics,
+} from '@/utils/api-client/interfaces/requirement';
 import { EntityType, type Tag } from '@/utils/api-client/interfaces/tag';
 import { RequirementClient } from '@/utils/api-client/requirement-client';
 import { TagsClient } from '@/utils/api-client/tags-client';
 import type { UUID } from 'crypto';
-import RequirementDrawer, {
-  type RequirementDetailsInput,
-} from '../../components/RequirementDrawer';
+import { SECTION_SPACING } from '@/styles/theme-constants';
+import { useRequirementImpacts } from '../../components/requirement-lookups';
 import RequirementSourcesCard from './RequirementSourcesCard';
 import { useRequirementActions } from './useRequirementActions';
 
@@ -27,14 +37,22 @@ interface RequirementBasicInfoProps {
 
 const normalizeTag = (s: string) => s.trim().toLowerCase();
 
+/** What General Information edits in place. */
+interface GeneralDraft {
+  name: string;
+  description: string;
+  impactId: string;
+  parent: RequirementOption | null;
+}
+
 export default function RequirementBasicInfo({
   requirement,
   onUpdated,
 }: RequirementBasicInfoProps) {
   const canEdit = useCan(Capability.Requirement.UPDATE);
-  const [editOpen, setEditOpen] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState<string | undefined>();
+  const notifications = useNotifications();
+  const { data: impactOptions = [] } = useRequirementImpacts(canEdit);
+  const hasChildren = (requirement.children_count ?? 0) > 0;
 
   const requirementId = requirement.id as UUID;
   const { refresh } = useRequirementActions(requirementId, onUpdated);
@@ -72,33 +90,37 @@ export default function RequirementBasicInfo({
     );
   };
 
-  const handleSave = async (
-    name: string,
-    description: string,
-    nextTagNames: string[],
-    details: RequirementDetailsInput
-  ) => {
-    try {
-      setSaving(true);
-      setSaveError(undefined);
-      await new RequirementClient().updateRequirement(requirementId, {
-        name: name.trim(),
-        description: description.trim() || null,
-        ...details,
-      });
-      await syncTags(nextTagNames);
-      await refresh();
-      setEditOpen(false);
-    } catch {
-      setSaveError('Failed to save. Please try again.');
-    } finally {
-      setSaving(false);
-    }
+  const generalDraft: GeneralDraft = {
+    name: requirement.name,
+    description: requirement.description ?? '',
+    impactId: String(requirement.impact_id ?? requirement.impact?.id ?? ''),
+    parent: requirement.parent
+      ? { id: requirement.parent.id, name: requirement.parent.name }
+      : null,
   };
 
-  const parentOption = requirement.parent
-    ? { id: requirement.parent.id, name: requirement.parent.name }
-    : null;
+  // Returning false keeps the card in edit mode, the draft intact.
+  const saveGeneral = async (draft: GeneralDraft) => {
+    if (!draft.name.trim()) {
+      notifications.show('Name is required', { severity: 'error' });
+      return false;
+    }
+    try {
+      await new RequirementClient().updateRequirement(requirementId, {
+        name: draft.name.trim(),
+        description: draft.description.trim() || null,
+        impact_id: (draft.impactId || null) as UUID | null,
+        parent_id: draft.parent ? (draft.parent.id as UUID) : null,
+      });
+      await refresh();
+      return true;
+    } catch {
+      notifications.show('Failed to save. Please try again.', {
+        severity: 'error',
+      });
+      return false;
+    }
+  };
 
   return (
     <>
@@ -106,35 +128,104 @@ export default function RequirementBasicInfo({
         {/* Section cards below carry their own bottom margin; this gives
             General Information the same, so every gap matches. */}
         <Box sx={{ mb: 3 }}>
-          <GeneralInfoCard
-            onEdit={canEdit ? () => setEditOpen(true) : undefined}
+          <EditableSectionCard
+            editable={canEdit}
+            title="General Information"
+            initialValue={generalDraft}
+            onSave={saveGeneral}
+            isDirty={(draft, initial) =>
+              draft.name !== initial.name ||
+              draft.description !== initial.description ||
+              draft.impactId !== initial.impactId ||
+              String(draft.parent?.id ?? '') !==
+                String(initial.parent?.id ?? '')
+            }
           >
-            <Stack spacing={3}>
-              <ViewField label="Name" value={requirement.name} />
-              <ViewField
-                label="Description"
-                value={requirement.description || undefined}
-                multiline
-              />
-              <ViewField
-                label="Impact"
-                value={requirement.impact?.type_value}
-              />
-              {requirement.parent ? (
-                <ViewField label="Parent requirement">
-                  <MuiLink
-                    component={Link}
-                    href={`/requirements/${requirement.parent.id}`}
-                    underline="hover"
+            {({ draft, setDraft, isEditing }) =>
+              isEditing ? (
+                <Stack spacing={SECTION_SPACING.betweenFields}>
+                  <TextField
+                    label="Name"
+                    value={draft.name}
+                    onChange={e =>
+                      setDraft(d => ({ ...d, name: e.target.value }))
+                    }
+                    required
+                    fullWidth
+                    sx={drawerOutlinedFieldSx}
+                  />
+                  <TextField
+                    label="Description"
+                    value={draft.description}
+                    onChange={e =>
+                      setDraft(d => ({ ...d, description: e.target.value }))
+                    }
+                    multiline
+                    minRows={3}
+                    fullWidth
+                  />
+                  <TextField
+                    select
+                    label="Impact"
+                    value={draft.impactId}
+                    onChange={e =>
+                      setDraft(d => ({ ...d, impactId: e.target.value }))
+                    }
+                    helperText="What it costs if the assistant gets this wrong. If several apply, pick the worst"
+                    fullWidth
+                    sx={drawerOutlinedFieldSx}
                   >
-                    {requirement.parent.name}
-                  </MuiLink>
-                </ViewField>
+                    <MenuItem value="">None</MenuItem>
+                    {impactOptions.map(option => (
+                      <MenuItem key={option.id} value={String(option.id)}>
+                        {option.type_value}
+                      </MenuItem>
+                    ))}
+                  </TextField>
+                  <RequirementAutocomplete
+                    label="Parent requirement"
+                    value={draft.parent}
+                    onChange={parent => setDraft(d => ({ ...d, parent }))}
+                    excludeIds={[String(requirementId)]}
+                    topLevelOnly
+                    helperText={
+                      hasChildren
+                        ? 'It has its own children, so it stays at the top level'
+                        : 'Group this requirement under a broader one'
+                    }
+                    disabled={hasChildren}
+                    sx={drawerOutlinedFieldSx}
+                  />
+                </Stack>
               ) : (
-                <ViewField label="Parent requirement" />
-              )}
-            </Stack>
-          </GeneralInfoCard>
+                <Stack spacing={SECTION_SPACING.betweenFields}>
+                  <ViewField label="Name" value={requirement.name} />
+                  <ViewField
+                    label="Description"
+                    value={requirement.description || undefined}
+                    multiline
+                  />
+                  <ViewField
+                    label="Impact"
+                    value={requirement.impact?.type_value}
+                  />
+                  {requirement.parent ? (
+                    <ViewField label="Parent requirement">
+                      <MuiLink
+                        component={Link}
+                        href={`/requirements/${requirement.parent.id}`}
+                        underline="hover"
+                      >
+                        {requirement.parent.name}
+                      </MuiLink>
+                    </ViewField>
+                  ) : (
+                    <ViewField label="Parent requirement" />
+                  )}
+                </Stack>
+              )
+            }
+          </EditableSectionCard>
         </Box>
 
         <RequirementSourcesCard
@@ -167,25 +258,6 @@ export default function RequirementBasicInfo({
           )}
         </EditableSectionCard>
       </Box>
-
-      <RequirementDrawer
-        open={editOpen}
-        onClose={() => setEditOpen(false)}
-        name={requirement.name}
-        description={requirement.description ?? ''}
-        initialTagNames={tagNames}
-        tagSuggestions={tagNames}
-        initialImpactId={
-          requirement.impact_id ?? requirement.impact?.id ?? null
-        }
-        initialParent={parentOption}
-        selfId={requirementId}
-        hasChildren={(requirement.children_count ?? 0) > 0}
-        onSave={handleSave}
-        isNew={false}
-        loading={saving}
-        error={saveError}
-      />
     </>
   );
 }

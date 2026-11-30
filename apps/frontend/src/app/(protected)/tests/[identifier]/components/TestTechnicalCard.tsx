@@ -23,9 +23,8 @@ import MultiTurnConfigFields, {
   createMultiTurnDraft,
 } from './MultiTurnConfigFields';
 import FilePreview from '@/components/common/FilePreview';
-import TestParametersBlock from './TestParametersBlock';
 import { useRouter } from 'next/navigation';
-import { rem } from '@/styles/theme-constants';
+import { rem, SECTION_SPACING } from '@/styles/theme-constants';
 
 interface PromptDraft {
   content: string;
@@ -212,7 +211,6 @@ export default function TestTechnicalCard({
               setDraft={setDraft}
               isEditing={isEditing}
             />
-            <TestParametersBlock test={test} onUpdate={onUpdate} />
             <AttachmentsBlock test={test} />
           </Box>
         )}
@@ -228,7 +226,7 @@ export default function TestTechnicalCard({
       onSave={handleSave}
     >
       {({ draft, setDraft, isEditing }) => (
-        <Grid container rowSpacing={isEditing ? 2 : '50px'}>
+        <Grid container rowSpacing={SECTION_SPACING.betweenFields}>
           <Grid size={12}>
             {isEditing ? (
               <TextField
@@ -241,7 +239,6 @@ export default function TestTechnicalCard({
                 multiline
                 rows={8}
                 variant="outlined"
-                helperText="Infotext"
                 inputProps={{ style: MONO_SX }}
                 InputProps={{ style: MONO_SX }}
               />
@@ -249,7 +246,6 @@ export default function TestTechnicalCard({
               <ViewField
                 label="Test Prompt"
                 value={draft.content}
-                helperText="Infotext"
                 multiline
                 inputSx={MONO_SX}
               />
@@ -268,7 +264,6 @@ export default function TestTechnicalCard({
                 multiline
                 rows={8}
                 variant="outlined"
-                helperText="Infotext"
                 inputProps={{ style: MONO_SX }}
                 InputProps={{ style: MONO_SX }}
               />
@@ -276,7 +271,6 @@ export default function TestTechnicalCard({
               <ViewField
                 label="Expected Response"
                 value={draft.expected_response}
-                helperText="Infotext"
                 multiline
                 inputSx={MONO_SX}
               />
@@ -327,10 +321,6 @@ export default function TestTechnicalCard({
               </Grid>
             </Grid>
           )}
-
-          <Grid size={12}>
-            <TestParametersBlock test={test} onUpdate={onUpdate} />
-          </Grid>
 
           <Grid size={12}>
             <AttachmentsBlock test={test} />
