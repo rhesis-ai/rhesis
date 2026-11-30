@@ -857,6 +857,20 @@ class TestTraceTools:
         description = self._cfg("get_trace")["description"]
         assert "metric_results" in description
         assert "span_verdicts" in description
+        # Whole-trace results colour no span (#3022), and the rows carry expected too.
+        assert "trace_results" in description and "colour no span" in description
+        assert "measured and expected" in description
+
+    def test_get_test_result_leads_to_its_trace_and_rows(self):
+        description = self._cfg("get_test_result")["description"]
+        assert "trace_id and project_id" in description
+        assert "get_trace needs both" in description
+        assert "metric_results" in description
+
+    def test_metric_unit_is_scoped_and_production_rows_say_what_they_lack(self):
+        description = self._cfg("get_insights")["description"]
+        assert "test_run_ids (or a date window)" in description
+        assert "test_run, test_set or endpoint" in description
 
     def test_get_insights_describes_metric_unit_and_source(self):
         from rhesis.backend.app.services.insights.registry import REGISTRY

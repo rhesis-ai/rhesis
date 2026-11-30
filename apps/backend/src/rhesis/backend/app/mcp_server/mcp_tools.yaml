@@ -860,6 +860,14 @@ tools:
           was given — this is the most useful field for failure analysis
         - threshold (float): the pass/fail threshold (numeric metrics)
       - status: overall pass/fail for this test result
+      - trace_id and project_id: the trace the result was produced in, and its
+        project. get_trace needs both, so a failing result leads straight to
+        its trace.
+      - metric_results: the stored result rows, one per metric (level
+        "metric") and one per span or turn a per-span or per-turn metric
+        judged (level "unit", with unit_span_id, span_name, span_kind and
+        agent_name). Each has a verdict of pass, fail, not_applicable or
+        inconclusive; not_applicable had nothing to judge and is not a failure.
       - last_annotation: the newest human judgement on the result as a
         whole, or null. When present its status.name outranks the
         automated status above, because a human looked at this one.
@@ -1853,14 +1861,15 @@ tools:
       for what the metric judged. count leaves out not applicable results
       (nothing to judge); the not_applicable measure counts them. Report them
       apart from failures, never as failures. Production rows have no
-      requirement, topic, test_run or endpoint.
+      requirement, topic, test_run, test_set or endpoint.
       entity="metric_unit" -- one row per span or turn a per-span or per-turn
-      metric judged: each tool call, retrieval, model call, agent run,
-      guardrail check or turn, from tests and production. This is where "which
-      spans fail" is answered: group by span_name (the tool, agent or model
-      name), agent (the agent the span ran inside), span_kind or target. A
-      metric judged once (conversation, run) has no units. Filter with
-      metric_names to one metric, and sources=[trace] for production only.
+      metric judged, such as each tool call, retrieval, model call, agent run,
+      guardrail check or turn, from tests and production. It answers "which
+      spans fail". Group by span_name (the tool, agent or model name), agent
+      (the agent the span ran inside), span_kind or target. A metric judged
+      once (conversation, run) has no units. Filter with metric_names to one
+      metric, with test_run_ids (or a date window) to the run or period being
+      analysed, and with sources=[trace] for production only.
       entity="test_run" -- one row per run. Run volume, completion and
       duration (completed, failed, completion_rate come from the run's status,
       not its tests' verdicts; avg/p50/p95/max_duration_ms are start to
@@ -2540,14 +2549,17 @@ tools:
       you need to see where. The span whose status_code is "ERROR", or whose
       duration_ms dominates the total, is the answer to "why".
 
-      Metric verdicts per span: each span carries metric_results, the stored
-      results about it (on a tool call, retrieval or other judged span, the
-      unit verdict of a per-span metric; on a root span, its turn's and the
-      conversation's metric results), each with a verdict of pass, fail,
-      not_applicable or inconclusive, the score, the reason, and a rule's
-      measured value. span_verdicts maps each judged span_id to its worst
-      verdict. A failing span here is the concrete example of a failure that
-      get_insights with entity=metric_unit counts.
+      Each span carries metric_results, the stored results that judged it. On a
+      tool call, retrieval or other judged span that is a per-span metric's
+      verdict on it, and on a turn's root span the results of metrics that
+      judged the turn. Each has a verdict of pass, fail, not_applicable or
+      inconclusive, the score, the reason, and a rule's measured and expected
+      values. span_verdicts maps each judged span_id to the worst verdict of
+      the results that judged it. Results about the whole trace (a
+      conversation's, a test result's own, a per-span metric's combined
+      verdict) are in trace_results and colour no span. A failing span here is
+      the concrete example of a failure that get_insights with
+      entity=metric_unit counts.
 
       THIS RESPONSE CAN BE VERY LARGE, and nothing truncates it. Every span
       carries its full attributes, events and trace_metrics: an LLM span holds

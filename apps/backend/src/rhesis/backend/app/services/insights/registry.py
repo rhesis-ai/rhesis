@@ -149,12 +149,12 @@ def _unit_success_outcome(view, outcome: str):
 
 _SOURCES = ", ".join(source.value for source in MetricResultSource)
 _SOURCE_DESCRIPTION = (
-    f"Where the result came from: {MetricResultSource.TEST.value} (a test run) or "
-    f"{MetricResultSource.TRACE.value} (production)"
+    f"Where the result came from, {MetricResultSource.TEST.value} for a test run or "
+    f"{MetricResultSource.TRACE.value} for production"
 )
 _TARGET_DESCRIPTION = (
-    "What the metric judged: turn, conversation, run, tool_call, retrieval, model_call, agent "
-    "or guardrail; null for results stored before targets"
+    "What the metric judged (turn, conversation, run, tool_call, retrieval, model_call, agent "
+    "or guardrail), or null for results stored before targets"
 )
 _NOT_APPLICABLE_DESCRIPTION = (
     "Results with nothing to judge (no matching span, or a rule's data not recorded); "
@@ -164,7 +164,7 @@ _NOT_APPLICABLE_DESCRIPTION = (
 
 def _source_filters(view) -> Dict[str, Filter]:
     return {
-        "sources": Filter(view.source, f"Result sources: {_SOURCES}"),
+        "sources": Filter(view.source, f"Result sources ({_SOURCES})"),
         "targets": Filter(view.target, "Target kinds (turn, tool_call, retrieval...)"),
         "environments": Filter(view.environment, "Environment names (production results)"),
     }
@@ -286,7 +286,7 @@ REGISTRY: Dict[str, Entity] = {
     "metric": Entity(
         view=ME,
         description=(
-            "One row per metric result: per test result, and per production turn or "
+            "One row per metric result, from a test result or from a production turn or "
             "conversation (source). Use for per-metric pass rates and scores, which metrics "
             "fail where, and production versus tests. For which spans a per-span metric "
             "fails on, use metric_unit."
@@ -362,10 +362,11 @@ REGISTRY: Dict[str, Entity] = {
     "metric_unit": Entity(
         view=MU,
         description=(
-            "One row per unit a per-span or per-turn metric judged: each tool call, "
+            "One row per unit a per-span or per-turn metric judged, such as each tool call, "
             "retrieval, model call, agent run, guardrail check or turn, from test runs and "
-            "production. Use for which spans fail: a tool-call metric by tool name, a "
-            "retrieval metric by agent. A metric judged once (conversation, run) has no units."
+            "production. Use it to find which spans fail, for example a tool-call metric by "
+            "tool name or a retrieval metric by agent. A metric judged once (conversation, run) "
+            "has no units."
         ),
         date_column=MU.occurred_at,
         id_column=MU.test_id,
@@ -377,7 +378,8 @@ REGISTRY: Dict[str, Entity] = {
                 MU.span_kind, "Kind of the judged span (tool.invoke, retrieval...)"
             ),
             "span_name": Dimension(
-                MU.span_name, "Name of the judged span: the tool, agent or model, else its name"
+                MU.span_name,
+                "Name of the judged span, which is its tool, agent or model name when it has one",
             ),
             "agent": Dimension(MU.agent_name, "Innermost agent the span ran inside, if any"),
             "source": Dimension(MU.source, _SOURCE_DESCRIPTION),
@@ -417,9 +419,9 @@ REGISTRY: Dict[str, Entity] = {
             "metric_names": Filter(MU.metric_name, "Metric names"),
             "targets": Filter(MU.target, "Target kinds (tool_call, retrieval, turn...)"),
             "span_kinds": Filter(MU.span_kind, "Span kinds (tool.invoke, retrieval...)"),
-            "span_names": Filter(MU.span_name, "Span names: tool, agent or model names"),
+            "span_names": Filter(MU.span_name, "Span names, such as tool, agent or model names"),
             "agents": Filter(MU.agent_name, "Names of the agents the spans ran inside"),
-            "sources": Filter(MU.source, f"Result sources: {_SOURCES}"),
+            "sources": Filter(MU.source, f"Result sources ({_SOURCES})"),
             "test_run_ids": Filter(MU.test_run_id, "Test run IDs"),
             "test_set_ids": Filter(MU.test_set_id, "Test set IDs (the set the run executed)"),
             "endpoint_ids": Filter(MU.endpoint_id, "Endpoint IDs"),
