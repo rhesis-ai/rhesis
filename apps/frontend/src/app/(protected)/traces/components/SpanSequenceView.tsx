@@ -5,6 +5,8 @@ import { Box, Typography, Tooltip, useTheme } from '@mui/material';
 import { SpanNode } from '@/utils/api-client/interfaces/telemetry';
 import { getSpanIcon, getSpanColor } from '@/utils/span-icon-mapper';
 import { formatSpanDuration } from '@/utils/format-duration';
+import type { ResultVerdict } from '@/constants/metric-results';
+import ResultVerdictIcon from '@/components/common/ResultVerdictIcon';
 
 interface SpanSequenceViewProps {
   spans: SpanNode[];
@@ -14,6 +16,8 @@ interface SpanSequenceViewProps {
   rootSpans?: SpanNode[];
   /** The turn (index into rootSpans) to show, set by the explorer's turn switcher; null shows all. */
   activeTurn?: number | null;
+  /** The worst stored verdict per span id, from the trace detail. */
+  spanVerdicts?: Record<string, ResultVerdict>;
 }
 
 interface FlattenedSpan {
@@ -184,6 +188,7 @@ export default function SpanSequenceView({
   isConversationTrace,
   rootSpans,
   activeTurn = null,
+  spanVerdicts,
 }: SpanSequenceViewProps) {
   const theme = useTheme();
 
@@ -661,6 +666,31 @@ export default function SpanSequenceView({
                     </Typography>
                   </Box>
                 </Tooltip>
+              )}
+
+              {/* Verdict badge, left of the activation box */}
+              {isCall && spanVerdicts?.[span.span_id] && (
+                <Box
+                  sx={{
+                    position: 'absolute',
+                    left:
+                      spanX -
+                      BOX_WIDTH / 2 -
+                      BOX_VERTICAL_PADDING -
+                      Number(theme.spacing(2).replace('px', '')),
+                    top:
+                      ROW_HEIGHT / 2 -
+                      Number(theme.spacing(1).replace('px', '')),
+                    display: 'flex',
+                    bgcolor: 'background.paper',
+                    borderRadius: theme.shape.circular,
+                  }}
+                >
+                  <ResultVerdictIcon
+                    verdict={spanVerdicts[span.span_id]}
+                    context={`Evaluation of ${getSpanDisplayName(span)}`}
+                  />
+                </Box>
               )}
 
               {/* Return marker - small circle at return point for return events */}

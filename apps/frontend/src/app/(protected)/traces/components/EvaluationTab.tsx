@@ -35,6 +35,7 @@ import type { TestResultStatus } from '@/constants/outcomes';
 import {
   buildResultChecks,
   checksSummary,
+  metricChecks,
   type ResultCheck,
   type ResultCheckGroup,
 } from '@/utils/result-checks';
@@ -44,6 +45,7 @@ import {
 } from '@/utils/test-result-status';
 import CheckSection, { SectionText } from '@/components/common/CheckSection';
 import EvaluationVerdict from './EvaluationVerdict';
+import SpanMetricResults, { spanUnitResults } from './SpanMetricResults';
 import TraceAnnotationsTab from './TraceAnnotationsTab';
 import { automatedVerdictFor } from './trace-verdict';
 import { useTraceTestResult } from './useTraceTestResult';
@@ -62,23 +64,12 @@ interface EvaluationTabProps {
   mentionableTurns: MentionOption[];
 }
 
-interface MetricSection {
-  metrics?: Record<string, MetricResult>;
-}
-
 /** A span's own metrics as check rows, so they read like the test's. */
-function metricChecks(metrics: Record<string, MetricResult>): ResultCheck[] {
-  return Object.entries(metrics).map(([name, result]) => ({
-    key: name,
-    label: name,
-    passed:
-      !result.error && typeof result.is_successful === 'boolean'
-        ? result.is_successful
-        : null,
-    reason: result.reason ?? '',
+function spanChecks(metrics: Record<string, MetricResult>): ResultCheck[] {
+  return metricChecks(metrics).map(check => ({
+    ...check,
+    reason: check.reason ?? '',
     relevantTurns: [],
-    metric: name,
-    result,
   }));
 }
 
@@ -212,13 +203,12 @@ export default function EvaluationTab({
     return turns.length || undefined;
   }, [testResult]);
 
-  const traceMetrics = span.trace_metrics as
-    | Record<string, MetricSection | undefined>
-    | undefined;
-  const turnChecks = metricChecks(traceMetrics?.turn_metrics?.metrics ?? {});
+  const traceMetrics = span.trace_metrics;
+  const turnChecks = spanChecks(traceMetrics?.turn_metrics?.metrics ?? {});
   const conversationChecks = isConversationTrace
-    ? metricChecks(traceMetrics?.conversation_metrics?.metrics ?? {})
+    ? spanChecks(traceMetrics?.conversation_metrics?.metrics ?? {})
     : [];
+  const unitResults = spanUnitResults(span.metric_results);
 
   const testAnnotations = useMemo(
     () => metricAnnotationsOf(testResult?.annotation_summary),
@@ -388,7 +378,9 @@ export default function EvaluationTab({
         />
       )}
 
-      {!loading && !hasChecks && (
+      <SpanMetricResults results={unitResults} />
+
+      {!loading && !hasChecks && unitResults.length === 0 && (
         <Typography variant="body2" color="text.secondary">
           No checks were recorded for this span.
         </Typography>

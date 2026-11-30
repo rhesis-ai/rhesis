@@ -18,12 +18,16 @@ import { SpanNode } from '@/utils/api-client/interfaces/telemetry';
 import { getSpanIcon, getSpanColor } from '@/utils/span-icon-mapper';
 import { formatDuration, formatSpanDuration } from '@/utils/format-duration';
 import { formatTokenCount, spanUsage } from '@/utils/trace-utils';
+import type { ResultVerdict } from '@/constants/metric-results';
+import ResultVerdictIcon from '@/components/common/ResultVerdictIcon';
 
 interface SpanTreeViewProps {
   spans: SpanNode[];
   selectedSpan: SpanNode | null;
   onSpanSelect: (span: SpanNode) => void;
   isConversationTrace?: boolean;
+  /** The worst stored verdict per span id, from the trace detail. */
+  spanVerdicts?: Record<string, ResultVerdict>;
 }
 
 /** The time window a row's bar is drawn against: the whole trace, or one turn. */
@@ -115,6 +119,7 @@ export default function SpanTreeView({
   selectedSpan,
   onSpanSelect,
   isConversationTrace,
+  spanVerdicts,
 }: SpanTreeViewProps) {
   const [query, setQuery] = useState('');
   // Each turn gets its own scale; one shared axis would squeeze every turn
@@ -224,6 +229,7 @@ export default function SpanTreeView({
                 level={0}
                 timeline={timelines[index]}
                 visible={visible}
+                spanVerdicts={spanVerdicts}
                 turnLabel={perTurn ? `Turn ${index + 1}` : undefined}
                 turnGap={
                   gap !== null ? formatDuration(Math.round(gap)) : undefined
@@ -253,6 +259,7 @@ interface SpanTreeNodeProps {
   timeline: Timeline;
   /** Ids left by the filter, or null when nothing is filtered. */
   visible: Set<string> | null;
+  spanVerdicts?: Record<string, ResultVerdict>;
   turnLabel?: string;
   /** Time since the previous turn ended, already formatted. */
   turnGap?: string;
@@ -265,6 +272,7 @@ function SpanTreeNode({
   level,
   timeline,
   visible,
+  spanVerdicts,
   turnLabel,
   turnGap,
 }: SpanTreeNodeProps) {
@@ -294,6 +302,7 @@ function SpanTreeNode({
     usage && `${formatTokenCount(usage.total)} tok`,
     turnGap && `${turnGap} after previous turn`,
   ].filter((part): part is string => Boolean(part));
+  const verdict = spanVerdicts?.[span.span_id];
 
   const offset =
     (new Date(span.start_time).getTime() - timeline.start) / timeline.duration;
@@ -420,6 +429,10 @@ function SpanTreeNode({
                 {getSpanDisplayName(span)}
               </Typography>
 
+              {verdict && (
+                <ResultVerdictIcon verdict={verdict} context="Evaluation" />
+              )}
+
               {span.status_code === 'ERROR' && (
                 <Chip
                   label="ERROR"
@@ -503,6 +516,7 @@ function SpanTreeNode({
                 level={level + 1}
                 timeline={timeline}
                 visible={visible}
+                spanVerdicts={spanVerdicts}
               />
             ))}
           </Box>

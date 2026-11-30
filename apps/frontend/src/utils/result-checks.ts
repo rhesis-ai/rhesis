@@ -2,7 +2,13 @@ import type {
   CriterionEvaluation,
   GoalEvaluation,
   MetricResult,
+  UnitResult,
 } from '@/utils/api-client/interfaces/test-results';
+import {
+  RESULT_VERDICT,
+  resultVerdictOf,
+  type ResultVerdict,
+} from '@/constants/metric-results';
 import {
   MetricsSource,
   getMetricsSourceLabel,
@@ -26,6 +32,26 @@ export interface ResultCheck {
   /** The metric that produced the check, which is what annotations target. */
   metric: string;
   result?: MetricResult;
+  /** Per-unit metrics: one row per span or turn the metric judged. */
+  units?: UnitCheck[];
+}
+
+/** One span or turn a per-unit metric judged. */
+export interface UnitCheck {
+  key: string;
+  name: string;
+  verdict: ResultVerdict;
+  score?: number | string | null;
+  reason?: string | null;
+  measured?: unknown;
+  expected?: unknown;
+  spanId?: string;
+  /** Absent on rows stored before units carried their trace. */
+  traceId?: string;
+  kind?: string;
+  agent?: string;
+  /** Turn units: the turn number, 1 for the first. */
+  turn?: number;
 }
 
 /** A check whose metric had nothing to judge, such as a rule reading a value the trace lacks. */
@@ -86,7 +112,31 @@ function goalChecks(
     );
 }
 
+/** A stored unit row as a check row. Turns are numbered from 1, as the conversation shows them. */
+export function unitCheck(unit: UnitResult, index: number): UnitCheck {
+  const turn = typeof unit.turn === 'number' ? unit.turn + 1 : undefined;
+  return {
+    key: `${unit.span_id ?? ''}-${index}`,
+    name: unit.name || (turn ? `Turn ${turn}` : unit.span_id),
+    verdict: resultVerdictOf(unit.is_successful, unit.not_applicable),
+    score: unit.score,
+    reason: unit.reason,
+    measured: unit.measured,
+    expected: unit.expected,
+    spanId: unit.span_id,
+    traceId: unit.trace_id,
+    kind: unit.kind,
+    agent: unit.agent,
+    turn,
+  };
+}
+
+function unitsOf(result: MetricResult): UnitCheck[] | undefined {
+  return result.spans?.length ? result.spans.map(unitCheck) : undefined;
+}
+
 function metricCheck(name: string, result: MetricResult): ResultCheck {
+  const units = unitsOf(result);
   return {
     key: name,
     label: name,
@@ -95,7 +145,102 @@ function metricCheck(name: string, result: MetricResult): ResultCheck {
     relevantTurns: result.relevant_turns ?? [],
     metric: name,
     result,
+    units,
   };
+}
+
+/** A metric's results map as one check row each, in stored order. */
+export function metricChecks(
+  metrics: Record<string, MetricResult> | undefined
+): ResultCheck[] {
+  return Object.entries(metrics ?? {}).map(([name, result]) =>
+    metricCheck(name, result)
+  );
+}
+
+/**
+ * "3 of 4 retrievals passed" for a per-unit check, from its stored `passed` and the units
+ * that reached a verdict. `fallbackLabel` is the target's noun, for results stored before
+ * they carried their own. Undefined for a check with no units.
+ */
+export function unitTally(
+  check: ResultCheck,
+  fallbackLabel?: string | null
+): string | undefined {
+  const units = check.units;
+  if (!units?.length) return undefined;
+  const decided = units.filter(
+    u => u.verdict === RESULT_VERDICT.PASS || u.verdict === RESULT_VERDICT.FAIL
+  ).length;
+  const passed =
+    check.result?.passed ??
+    units.filter(u => u.verdict === RESULT_VERDICT.PASS).length;
+  const label = check.result?.label || fallbackLabel || 'units';
+  return `${passed} of ${decided} ${label} passed`;
+}
+
+/**
+ * The groups with every unit's trace filled in, from the result's own trace for units
+ * stored before they carried one.
+ */
+export function withUnitTrace(
+  groups: ResultCheckGroup[],
+  traceId: string | null | undefined
+): ResultCheckGroup[] {
+  if (!traceId) return groups;
+  return groups.map(group => ({
+    ...group,
+    checks: group.checks.map(check =>
+      check.units
+        ? {
+            ...check,
+            units: check.units.map(u => ({
+              ...u,
+              traceId: u.traceId ?? traceId,
+            })),
+          }
+        : check
+    ),
+  }));
+}
+
+function formatValue(value: unknown): string {
+  if (typeof value === 'number') {
+    return Number.isInteger(value) ? String(value) : value.toFixed(2);
+  }
+  if (typeof value === 'string') return value;
+  return JSON.stringify(value);
+}
+
+/** "Measured 4.2 · expected 5" for a rule's result; undefined when it measured nothing. */
+export function measuredText(
+  measured: unknown,
+  expected: unknown
+): string | undefined {
+  if (measured === undefined || measured === null) return undefined;
+  const parts = [`Measured ${formatValue(measured)}`];
+  if (expected !== undefined && expected !== null) {
+    parts.push(`expected ${formatValue(expected)}`);
+  }
+  return parts.join(' · ');
+}
+
+/** A unit's or row's score as text, numbers to two places. */
+export function scoreValueText(
+  score: number | string | null | undefined
+): string | undefined {
+  if (typeof score === 'number') return score.toFixed(2);
+  return score || undefined;
+}
+
+/** "Only the first 25 of 40 were judged", when the target matched more units than it judged. */
+export function unitCapNote(check: ResultCheck): string | undefined {
+  const judged = check.units?.length ?? 0;
+  const matched = check.result?.matched;
+  if (!judged || typeof matched !== 'number' || matched <= judged) {
+    return undefined;
+  }
+  return `Only the first ${judged} of ${matched} were judged`;
 }
 
 function metricsGroupTitle(
