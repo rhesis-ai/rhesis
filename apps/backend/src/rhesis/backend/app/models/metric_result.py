@@ -74,8 +74,9 @@ class MetricResult(Base):
     score_label = Column(Text, nullable=True)
     reason = Column(Text, nullable=True)
     # A rule's measured value and the value it was held to; stored, never filtered on.
-    measured = Column(JSONB, nullable=True)
-    expected = Column(JSONB, nullable=True)
+    # none_as_null: a missing value is SQL NULL, not a JSON null.
+    measured = Column(JSONB(none_as_null=True), nullable=True)
+    expected = Column(JSONB(none_as_null=True), nullable=True)
     automated_success = Column(Boolean, nullable=True)
     has_override = Column(Boolean, nullable=False, server_default="false", default=False)
     environment = Column(String, nullable=True)

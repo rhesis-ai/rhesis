@@ -158,6 +158,24 @@ def set_metric_override(
     )
 
 
+def metric_names_by_id(db: Session, ids: Iterable[Any]) -> Dict[str, str]:
+    """The name of each of ``ids`` that is a live metric in scope, by id as text."""
+    wanted = []
+    for value in set(ids):
+        try:
+            wanted.append(uuid.UUID(str(value)))
+        except ValueError:
+            continue
+    if not wanted:
+        return {}
+    rows = db.execute(
+        select(models.Metric.id, models.Metric.name).where(
+            models.Metric.id.in_(wanted), models.Metric.deleted_at.is_(None)
+        )
+    ).all()
+    return {str(metric_id): name for metric_id, name in rows}
+
+
 def metric_ids_by_name(db: Session, names: Iterable[str]) -> Dict[str, uuid.UUID]:
     """The metric id for each name that names exactly one metric in scope."""
     names = list(set(names))
