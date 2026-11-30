@@ -19,10 +19,6 @@ recalculation does. The first root's take in the conversation result it received
 other spans' lose the one their copy gave them (a span left with no result goes back to not
 evaluated). A span with a reviewer's verdict on the whole trace keeps it.
 
-Old pods still running during a rolling deploy can write copies again after this runs. The
-next conversation evaluation of that trace drops them, and the frontend shows conversation
-results on the first root only, so they never show twice.
-
 Walks every project of every organization (``iter_tenant_scopes``), a page of traces per
 statement. Rerunning finds nothing to do.
 
@@ -208,6 +204,5 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # The copies held the same result as the first root; the previous release reads the
-    # first root for the list's verdict and rewrites every span on the next evaluation.
+    # The copies held the same result as the first root, so there is nothing to restore.
     pass

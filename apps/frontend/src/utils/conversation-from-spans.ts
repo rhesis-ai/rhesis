@@ -57,8 +57,8 @@ function byStartThenId(a: SpanNode, b: SpanNode): number {
 
 /**
  * The trace's first root, by start time then id, as the backend picks it. It is the one
- * home of the conversation results: a copy an older release left on another span never
- * shows, even when the first root has none yet.
+ * home of the conversation results: a copy left on another span never shows, even when
+ * the first root has none yet.
  */
 export function firstRootOf(rootSpans: SpanNode[]): SpanNode | undefined {
   return [...rootSpans].sort(byStartThenId)[0];

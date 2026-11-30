@@ -15,8 +15,7 @@ type MetricEntry = {
 
 /**
  * The verdicts of the metrics stored on the span and of the units judged on it. Conversation
- * results count on the trace's first root only, not on a copy an older release left on
- * another span.
+ * results count on the trace's first root only, not on a copy left on another span.
  */
 function spanVerdicts(
   span: SpanNode,

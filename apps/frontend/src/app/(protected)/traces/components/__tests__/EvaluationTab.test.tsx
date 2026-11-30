@@ -184,7 +184,7 @@ describe('EvaluationTab conversation results', () => {
       trace_metrics: { conversation_metrics: conversationMetrics },
     }) as unknown as SpanNode;
   const first = turnRoot('first');
-  // A copy an older release wrote onto a later turn.
+  // A copy left on a later turn.
   const later = turnRoot('later');
   const conversation = {
     trace_id: 't-2',

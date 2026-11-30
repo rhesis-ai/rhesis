@@ -1970,9 +1970,8 @@ def update_trace_conversation_metrics(
     """Set trace_metrics.conversation_metrics on the trace's first root span, its one home.
 
     Keeps the span's turn_metrics; status is re-derived by the caller from both. Any copy
-    on the trace's other spans (written before conversation results moved to the first
-    root, or onto an earlier first root) is dropped in the same transaction, so the result
-    shows once.
+    on the trace's other spans (such as a root that stopped being first when an earlier
+    turn arrived late) is dropped in the same transaction, so the result shows once.
 
     Raises ValueError, writing nothing, when *first_root* is not the trace's first root:
     otherwise the results would land on the wrong span and the real ones be dropped.

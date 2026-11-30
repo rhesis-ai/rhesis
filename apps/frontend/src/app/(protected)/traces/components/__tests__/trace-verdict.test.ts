@@ -131,7 +131,7 @@ describe('automatedVerdictFor', () => {
         },
       }) as unknown as SpanNode;
     const first = holding('first', '2026-11-01T10:00:00Z');
-    // A copy an older release left on a later turn.
+    // A copy left on a later turn.
     const later = holding('later', '2026-11-01T10:01:00Z');
 
     it('count on the first root', () => {
