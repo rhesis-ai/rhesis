@@ -271,6 +271,7 @@ class GoalAchievementJudge(ConversationalJudge, NumericEvaluationMixin):
             for quick setup while still supporting full customization.
         """
 
+        self._refuse_trace(kwargs)
         # Use parent ConversationalNumericConfig which now includes numeric fields
         self.config = ConversationalNumericConfig(
             evaluation_prompt=evaluation_prompt,

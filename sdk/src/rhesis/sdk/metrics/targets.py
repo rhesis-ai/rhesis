@@ -93,6 +93,8 @@ class ResultKey(StrEnum):
     TURN = "turn"
     MEASURED = "measured"
     EXPECTED = "expected"
+    RELEVANT_SPANS = "relevant_spans"
+    """The spans a judge reading the trace based its score on, by number, kind and name."""
 
 
 #: Keys of a span event as stored on a span.
@@ -1029,8 +1031,9 @@ def _is_not_applicable(result: MetricResult) -> bool:
 
 #: Facts about a unit written on its row when known, so storage never looks the span up.
 _UNIT_FACTS = (ResultKey.TRACE_ID, ResultKey.AGENT, ResultKey.TURN)
-#: What a rule read and compared it with, copied from the unit's result when present.
-_RESULT_FACTS = (ResultKey.MEASURED, ResultKey.EXPECTED)
+#: Copied from the unit's result when present: what a rule read and compared it with, and
+#: the spans a judge cited.
+_RESULT_FACTS = (ResultKey.MEASURED, ResultKey.EXPECTED, ResultKey.RELEVANT_SPANS)
 
 
 def _unit_row(unit: Unit, result: MetricResult, verdict: Optional[bool]) -> Dict[str, Any]:

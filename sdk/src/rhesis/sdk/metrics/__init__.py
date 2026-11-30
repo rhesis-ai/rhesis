@@ -35,6 +35,7 @@ from rhesis.sdk.metrics.factory import MetricFactory
 
 if TYPE_CHECKING:
     from rhesis.sdk.metrics.providers.native.categorical_judge import CategoricalJudge
+    from rhesis.sdk.metrics.providers.native.configs import JudgeInput
     from rhesis.sdk.metrics.providers.native.conversational_judge import ConversationalJudge
     from rhesis.sdk.metrics.providers.native.factory import RhesisMetricFactory
     from rhesis.sdk.metrics.providers.native.goal_achievement_judge import (
@@ -96,6 +97,7 @@ _LAZY_EXPORTS: dict[str, tuple[str, str]] = {
         "rhesis.sdk.metrics.providers.native.tool_call_trajectory",
         "ArgumentMatch",
     ),
+    "JudgeInput": ("rhesis.sdk.metrics.providers.native.configs", "JudgeInput"),
     "Target": ("rhesis.sdk.metrics.targets", "Target"),
     "TargetKind": ("rhesis.sdk.metrics.targets", "TargetKind"),
     "UnsupportedTarget": ("rhesis.sdk.metrics.targets", "UnsupportedTarget"),
@@ -218,4 +220,5 @@ __all__ = [
     "ToolCallTrajectory",
     "TrajectoryMatch",
     "ArgumentMatch",
+    "JudgeInput",
 ]

@@ -13,6 +13,10 @@ from typing import TYPE_CHECKING, Any, Dict, List, Literal, Optional
 from pydantic import create_model
 
 from rhesis.sdk.metrics.constants import JUDGE_TEMPERATURE
+from rhesis.sdk.metrics.providers.native.span_references import (
+    SPAN_REFERENCE_INSTRUCTION,
+    SpanReferences,
+)
 from rhesis.sdk.metrics.providers.native.turn_references import (
     TURN_REFERENCE_INSTRUCTION,
     TurnReferences,
@@ -35,6 +39,9 @@ class Evidence:
     tool_calls_text: Optional[str] = None
     # ``output`` is a numbered multi-turn transcript, so ask which turns the verdict rests on.
     cite_turns: bool = False
+    # The unit's trace as numbered spans, for a judge reading the trace; it cites spans.
+    trace_text: Optional[str] = None
+    span: Optional[Dict[str, Any]] = None
 
 
 @dataclass(frozen=True)
@@ -44,6 +51,7 @@ class Request:
     prompt: str
     payload: Any
     cite_turns: bool = False
+    cite_spans: bool = False
 
 
 @dataclass(frozen=True)
@@ -75,19 +83,27 @@ class TextCategoricalScorer(CategoricalScorer):
             evidence.context,
             metadata_text=evidence.metadata_text,
             tool_calls_text=evidence.tool_calls_text,
+            trace_text=evidence.trace_text,
+            span=evidence.span,
         )
-        if evidence.cite_turns:
+        cite_spans = evidence.trace_text is not None
+        if cite_spans:
+            prompt += SPAN_REFERENCE_INSTRUCTION
+        elif evidence.cite_turns:
             prompt += TURN_REFERENCE_INSTRUCTION
-        return Request(prompt=prompt, payload=prompt, cite_turns=evidence.cite_turns)
+        return Request(
+            prompt=prompt, payload=prompt, cite_turns=evidence.cite_turns, cite_spans=cite_spans
+        )
 
     async def a_score(self, request: Request) -> Verdict:
         categories = self.judge.categories
         score_literal = (
             Literal[tuple(categories)] if len(categories) > 1 else Literal[categories[0]]
         )
+        references = SpanReferences if request.cite_spans else TurnReferences
         schema = create_model(
             "ScoreResponseCategorical",
-            __base__=TurnReferences if request.cite_turns else None,
+            __base__=references if request.cite_spans or request.cite_turns else None,
             score=(score_literal, ...),
             reason=(str, ...),
         )
@@ -95,7 +111,7 @@ class TextCategoricalScorer(CategoricalScorer):
             request.payload, schema=schema, temperature=JUDGE_TEMPERATURE
         )
         parsed = schema(**response)  # type: ignore[arg-type]
-        details = {"relevant_turns": parsed.relevant_turns} if request.cite_turns else {}  # type: ignore[attr-defined]
+        details = parsed.model_dump(exclude={"score", "reason"})
         return Verdict(score=parsed.score, reason=parsed.reason, details=details)  # type: ignore[attr-defined]
 
 
@@ -109,6 +125,7 @@ class DecisionCategoricalScorer(CategoricalScorer):
             "context": "\n".join(evidence.context) if evidence.context else None,
             "metadata": evidence.metadata_text,
             "tool_calls": evidence.tool_calls_text,
+            "trace": evidence.trace_text,
             "expected_output": evidence.expected_output,
         }
         # Input and output are always sent: an empty reply is evidence, not a missing field.

@@ -4,12 +4,22 @@ from typing import Any, Dict, List, Optional, TypeVar, Union
 
 from rhesis.sdk.entities.trace import Trace
 from rhesis.sdk.metrics.base import BaseMetric, MetricResult
-from rhesis.sdk.metrics.providers.native.configs import BaseJudgeConfig
+from rhesis.sdk.metrics.providers.native.configs import (
+    BaseJudgeConfig,
+    JudgeInput,
+    check_judge_settings,
+)
 from rhesis.sdk.metrics.providers.native.serialization import BackendSyncMixin, SerializationMixin
 from rhesis.sdk.metrics.providers.native.shared_utils import (
     get_base_details,
     handle_evaluation_error,
     setup_jinja_environment,
+)
+from rhesis.sdk.metrics.trace_text import (
+    TRACE_TEXT_MAX_CHARS,
+    TraceText,
+    render_trace,
+    unit_span,
 )
 from rhesis.sdk.models.base import BaseLLM
 
@@ -30,9 +40,43 @@ class JudgeBase(BaseMetric, SerializationMixin, BackendSyncMixin):
         self.evaluation_steps = self.config.evaluation_steps
         self.reasoning = self.config.reasoning
         self.evaluation_examples = self.config.evaluation_examples
+        self.judge_input = JudgeInput(self.config.judge_input)
+        self.trace_text_max_chars = self.config.trace_text_max_chars
 
     def evaluate(self, *args, **kwargs) -> MetricResult:
         raise NotImplementedError("Subclasses should override this method")
+
+    @classmethod
+    def validate_config(cls, config: Dict[str, Any]) -> Dict[str, Any]:
+        return check_judge_settings(config, class_name=cls.__name__)
+
+    @property
+    def reads_trace(self) -> bool:
+        """Whether the judge reads the unit's trace as numbered spans and cites them."""
+        return self.judge_input is JudgeInput.TRACE
+
+    def _render_trace(self, trace: Trace) -> TraceText:
+        return render_trace(trace, self.trace_text_max_chars or TRACE_TEXT_MAX_CHARS)
+
+    @staticmethod
+    def _trace_text_vars(trace: Trace, rendered: TraceText) -> Dict[str, Any]:
+        """What the judge templates render for a judge reading the trace. The trace holds the
+        context, metadata and tool calls, so their own sections are left out."""
+        return {
+            "context": trace.context,
+            "metadata_text": None,
+            "tool_calls_text": None,
+            "trace_text": rendered.text,
+            "span": unit_span(trace),
+            "span_index": trace._span_index_base,
+        }
+
+    def _judge_vars(self, trace: Trace) -> tuple[Dict[str, Any], Optional[TraceText]]:
+        """The template variables for ``trace``, and its text when the judge reads it."""
+        if not self.reads_trace:
+            return self._trace_template_vars(trace), None
+        rendered = self._render_trace(trace)
+        return self._trace_text_vars(trace, rendered), rendered
 
     @staticmethod
     def _trace_template_vars(trace: Trace) -> Dict[str, Any]:

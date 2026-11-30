@@ -10,8 +10,13 @@ from rhesis.sdk.metrics.base import MetricResult, MetricType, ScoreType
 from rhesis.sdk.metrics.constants import OPERATOR_MAP, ThresholdOperator
 from rhesis.sdk.metrics.expectations import ExpectationsLike
 from rhesis.sdk.metrics.providers.native.base import JudgeBase
-from rhesis.sdk.metrics.providers.native.configs import NumericJudgeConfig
+from rhesis.sdk.metrics.providers.native.configs import JudgeInput, NumericJudgeConfig
 from rhesis.sdk.metrics.providers.native.evaluation_patterns import NumericEvaluationMixin
+from rhesis.sdk.metrics.providers.native.span_references import (
+    SPAN_REFERENCE_INSTRUCTION,
+    SpanReferences,
+    with_citations,
+)
 from rhesis.sdk.metrics.providers.native.turn_references import (
     TURN_REFERENCE_INSTRUCTION,
     TurnReferences,
@@ -30,6 +35,10 @@ class NumericScoreResponse(BaseModel):
 
 class NumericTurnScoreResponse(NumericScoreResponse, TurnReferences):
     """``NumericScoreResponse`` plus the turns cited, for scoring a conversation."""
+
+
+class NumericSpanScoreResponse(NumericScoreResponse, SpanReferences):
+    """``NumericScoreResponse`` plus the spans cited, for a judge reading the trace."""
 
 
 class NumericJudge(JudgeBase, NumericEvaluationMixin):
@@ -54,6 +63,8 @@ class NumericJudge(JudgeBase, NumericEvaluationMixin):
         target: Optional[Union[str, Dict[str, Any]]] = None,
         model: Optional[Union[str, BaseLLM]] = None,
         id: Optional[str] = None,
+        judge_input: Union[JudgeInput, str] = JudgeInput.INPUT_OUTPUT,
+        trace_text_max_chars: Optional[int] = None,
         **kwargs,
     ):
         """
@@ -79,6 +90,11 @@ class NumericJudge(JudgeBase, NumericEvaluationMixin):
                 with the metric when it is pushed. Defaults to the metric's own default.
             model (Optional[str], optional): The language model to use for evaluation.
                 If None, uses the default model. Defaults to None.
+            judge_input (Union[JudgeInput, str], optional): What the judge reads: the input
+                and output ("input_output"), or the unit's trace as numbered spans ("trace"),
+                citing the spans its score rests on. Defaults to "input_output".
+            trace_text_max_chars (Optional[int], optional): The most characters of trace
+                text, from 1,000 to 200,000. Defaults to 40,000.
             **kwargs: Additional keyword arguments passed to the base class
 
         Raises:
@@ -102,6 +118,8 @@ class NumericJudge(JudgeBase, NumericEvaluationMixin):
             score_type=SCORE_TYPE,
             class_name=self.__class__.__name__,
             id=id,
+            judge_input=judge_input,
+            trace_text_max_chars=trace_text_max_chars,
         )
         super().__init__(config=self.config, model=model)
 
@@ -183,7 +201,8 @@ class NumericJudge(JudgeBase, NumericEvaluationMixin):
             expectations: What should have happened; ``response`` is the reference answer.
                 A string is read as the reference answer.
 
-        On a conversation the judge also returns ``relevant_turns``.
+        On a conversation the judge also returns ``relevant_turns``. A judge reading the trace
+        returns ``relevant_spans`` instead, and on a conversation the turns those spans sit in.
 
         Returns:
             MetricResult: The evaluation result containing:
@@ -212,12 +231,18 @@ class NumericJudge(JudgeBase, NumericEvaluationMixin):
             Only ground truth validation errors are raised as exceptions.
         """
         expected = expectations.response if expectations else None
-        template_vars = self._trace_template_vars(trace)
+        template_vars, rendered = self._judge_vars(trace)
         context = template_vars.pop("context")
         self._validate_evaluate_inputs(input, output, expected, context)
 
         prompt = self._get_prompt_template(input, output, expected or "", context, **template_vars)
 
+        if rendered is not None:
+            result = await self._a_execute_numeric_evaluation(
+                prompt=prompt + SPAN_REFERENCE_INSTRUCTION,
+                response_schema=NumericSpanScoreResponse,
+            )
+            return with_citations(result, rendered, trace)
         if not trace.is_conversation:
             return await self._a_execute_numeric_evaluation(
                 prompt=prompt, response_schema=NumericScoreResponse

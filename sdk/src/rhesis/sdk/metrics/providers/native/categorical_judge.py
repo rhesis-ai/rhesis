@@ -8,7 +8,8 @@ from rhesis.sdk.metrics.base import MetricResult, MetricType, ScoreType
 from rhesis.sdk.metrics.expectations import ExpectationsLike
 from rhesis.sdk.metrics.providers.native.base import JudgeBase
 from rhesis.sdk.metrics.providers.native.categorical_scorers import Evidence, scorer_for
-from rhesis.sdk.metrics.providers.native.configs import CategoricalJudgeConfig
+from rhesis.sdk.metrics.providers.native.configs import CategoricalJudgeConfig, JudgeInput
+from rhesis.sdk.metrics.providers.native.span_references import with_citations
 from rhesis.sdk.models.base import BaseDecisionModel, BaseLLM
 
 METRIC_TYPE = MetricType.RAG
@@ -39,6 +40,8 @@ class CategoricalJudge(JudgeBase):
         requires_context: bool = False,
         target: Optional[Union[str, Dict[str, Any]]] = None,
         id: Optional[str] = None,
+        judge_input: Union[JudgeInput, str] = JudgeInput.INPUT_OUTPUT,
+        trace_text_max_chars: Optional[int] = None,
     ):
         """
         Initialize the categorical prompt metric.
@@ -64,6 +67,11 @@ class CategoricalJudge(JudgeBase):
             target (Optional[Union[str, Dict[str, Any]]], optional): What the metric judges in
                 a trace, such as "turn" or {"on": "tool_call", "name": "issue_refund"}. Kept
                 with the metric when it is pushed. Defaults to the metric's own default.
+            judge_input (Union[JudgeInput, str], optional): What the judge reads: the input
+                and output ("input_output"), or the unit's trace as numbered spans ("trace"),
+                citing the spans its score rests on. Defaults to "input_output".
+            trace_text_max_chars (Optional[int], optional): The most characters of trace
+                text, from 1,000 to 200,000. Defaults to 40,000.
 
         Raises:
             ValueError: If categories has fewer than 2 items
@@ -87,6 +95,8 @@ class CategoricalJudge(JudgeBase):
             target=target,
             class_name=self.__class__.__name__,
             id=id,
+            judge_input=judge_input,
+            trace_text_max_chars=trace_text_max_chars,
         )
 
         super().__init__(config=self.config, model=model)
@@ -167,7 +177,8 @@ class CategoricalJudge(JudgeBase):
             expectations: What should have happened; ``response`` is the reference answer.
                 A string is read as the reference answer.
 
-        On a conversation a text judge also returns ``relevant_turns``.
+        On a conversation a text judge also returns ``relevant_turns``. A text judge reading
+        the trace returns ``relevant_spans`` instead.
 
         Returns:
             MetricResult: The evaluation result containing:
@@ -197,7 +208,7 @@ class CategoricalJudge(JudgeBase):
             Only input validation errors are raised as exceptions.
         """
         expected = expectations.response if expectations else None
-        template_vars = self._trace_template_vars(trace)
+        template_vars, rendered = self._judge_vars(trace)
         context = template_vars["context"]
         self._validate_evaluate_inputs(input, output, expected, context)
 
@@ -210,7 +221,9 @@ class CategoricalJudge(JudgeBase):
                 context=context,
                 metadata_text=template_vars["metadata_text"],
                 tool_calls_text=template_vars["tool_calls_text"],
-                cite_turns=trace.is_conversation,
+                cite_turns=trace.is_conversation and rendered is None,
+                trace_text=template_vars.get("trace_text"),
+                span=template_vars.get("span"),
             )
         )
 
@@ -235,7 +248,8 @@ class CategoricalJudge(JudgeBase):
                     **verdict.details,
                 }
             )
-            return MetricResult(score=verdict.score, details=details)
+            result = MetricResult(score=verdict.score, details=details)
+            return with_citations(result, rendered, trace) if rendered else result
 
         except Exception as e:
             return self._handle_evaluation_error(e, details, "error")

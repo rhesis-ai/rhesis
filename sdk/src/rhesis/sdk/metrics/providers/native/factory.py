@@ -44,6 +44,8 @@ class RhesisMetricFactory(BaseMetricFactory):
         "evaluation_steps",
         "reasoning",
         "evaluation_examples",
+        "judge_input",
+        "trace_text_max_chars",
     }
 
     # Numeric scoring parameters (for NumericJudgeConfig and ConversationalNumericConfig)
