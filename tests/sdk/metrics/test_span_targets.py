@@ -11,7 +11,7 @@ from rhesis.sdk.metrics import FieldRule, NumericJudge
 from rhesis.sdk.metrics.arguments import evaluation_arguments
 from rhesis.sdk.metrics.base import BaseMetric, MetricConfig, MetricResult
 from rhesis.sdk.metrics.conditions import Condition, check_portable_pattern
-from rhesis.sdk.metrics.targets import TARGETS, Target, TargetKind, matching_units
+from rhesis.sdk.metrics.targets import TARGETS, Target, TargetKind, evaluate_unit, matching_units
 from rhesis.sdk.metrics.utils import backend_config_to_sdk_config, sdk_config_to_backend_config
 
 REPORTED = {"rhesis.span.source": "reported"}
@@ -400,6 +400,31 @@ def test_select_is_what_the_platform_judges():
 
     assert selected == [u.span.span_id for u in matching_units(trace, target)]
     assert len(selected) == 1
+
+
+@pytest.mark.parametrize("target", ["tool_call", "turn", "run"])
+def test_evaluate_unit_gives_what_evaluate_target_gives_each_unit(target):
+    class Recording(BaseMetric):
+        def __init__(self):
+            super().__init__(MetricConfig(name="recording"), model=AsyncMock())
+            self.seen = []
+
+        def set_model(self, model):
+            return model
+
+        @evaluation_arguments
+        def evaluate(self, input=None, output=None, trace=None, expectations=None):
+            self.seen.append((input, output, trace.trace_id, expectations))
+            return MetricResult(score=1.0, details={"is_successful": True})
+
+    trace, whole, one_by_one = support_trace(), Recording(), Recording()
+
+    whole.evaluate(trace=trace, target=target)
+    for unit in Target.coerce(target).select(trace):
+        evaluate_unit(one_by_one, target, unit)
+
+    assert one_by_one.seen == whole.seen
+    assert whole.seen
 
 
 # ---------------------------------------------------------------------------

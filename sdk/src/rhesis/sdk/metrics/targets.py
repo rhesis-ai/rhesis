@@ -1265,6 +1265,25 @@ def unit_arguments(
     return {name: value for name, value in values.items() if name in declared}
 
 
+def evaluate_unit(
+    metric: Any,
+    target: Union[Target, Dict[str, Any], str],
+    unit: Unit,
+    expectations: Any = None,
+) -> MetricResult:
+    """Evaluate ``metric`` on one ``unit`` that ``target`` picked, with the arguments
+    ``evaluate_target`` gives it for that unit."""
+    target = Target.coerce(target)
+    expectations = Expectations.coerce(expectations)
+    if target.on in PER_UNIT:
+        expectations = unit_expectations(target, expectations, unit)
+    token = judging_unit.set(True)
+    try:
+        return metric.evaluate(**unit_arguments(_declared(metric), unit, expectations))
+    finally:
+        judging_unit.reset(token)
+
+
 def evaluate_target(
     metric: Any,
     trace: Trace,
