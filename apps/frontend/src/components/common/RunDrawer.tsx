@@ -1017,7 +1017,7 @@ export default function RunDrawer(props: RunDrawerProps) {
 
   const customMetricsPayload = () =>
     metricMode === METRIC_MODE.CUSTOM && selectedMetrics.length > 0
-      ? selectedMetrics.map(m => ({ id: m.id, name: m.name, scope: m.scope }))
+      ? selectedMetrics.map(m => ({ id: m.id, name: m.name }))
       : null;
 
   const doExecute = async () => {

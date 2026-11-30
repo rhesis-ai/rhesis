@@ -21,7 +21,7 @@ export interface ScheduleSpec {
 /** What each run uses; the same body the run drawer sends to execute a test set. */
 export interface ScheduleRunSettings {
   execution_options?: Record<string, unknown>;
-  metrics?: { id: string; name: string; scope?: string[] }[];
+  metrics?: { id: string; name: string }[];
   execution_model_id?: string | null;
   evaluation_model_id?: string | null;
   tests_tagged?: string[];

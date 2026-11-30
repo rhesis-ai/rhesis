@@ -35,5 +35,4 @@ export type RunTarget = (typeof RUN_TARGET)[keyof typeof RUN_TARGET];
 export interface SelectedMetric {
   id: UUID;
   name: string;
-  scope?: string[];
 }

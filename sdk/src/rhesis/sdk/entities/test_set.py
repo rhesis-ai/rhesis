@@ -435,9 +435,8 @@ class TestSet(BaseEntity):
                 ``ExecutionMode.SEQUENTIAL``, or ``"parallel"`` / ``"sequential"``.
             metrics: Optional list of metrics for this execution.
                 Overrides test set and requirement metrics.  Each item
-                can be a dict with ``"id"``, ``"name"``, and optional
-                ``"scope"``; or a metric name string (resolved via
-                the ``/metrics`` API).
+                can be a dict with ``"id"`` and ``"name"``, or a metric
+                name string (resolved via the ``/metrics`` API).
             execution_model_id: Optional model ID to override the default
                 execution model for multi-turn tests (Penelope).
             evaluation_model_id: Optional model ID to override the default

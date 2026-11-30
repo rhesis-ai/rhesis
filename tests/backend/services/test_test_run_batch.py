@@ -298,3 +298,23 @@ def test_route_starts_the_group(authenticated_client, org_sets, db_endpoint):
         )
     assert response.status_code == 200, response.text
     assert start.call_args.args[2].test_set_tag == "nightly"
+
+
+def test_route_starts_a_group_with_custom_metrics(
+    authenticated_client, test_db, org_sets, submit, db_endpoint
+):
+    metric = {"id": str(uuid.uuid4()), "name": "Answer relevance"}
+    response = authenticated_client.post(
+        "/test_runs/batches",
+        json={
+            "test_set_tag": "nightly",
+            "endpoint_id": str(db_endpoint.id),
+            "run_settings": {"metrics": [metric]},
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    assert [c.attributes["metrics"] for c in _configs(test_db, response.json())] == [
+        [metric],
+        [metric],
+    ]
