@@ -5,6 +5,7 @@ As in ``test_add_rule_metrics``, each test runs ``upgrade()`` or ``downgrade()``
 ``admin_test_db`` transaction, and everything rolls back at teardown.
 """
 
+import hashlib
 import importlib.util
 import json
 import os
@@ -52,13 +53,21 @@ def migration_ops(conn, monkeypatch):
         yield
 
 
-def _metric(conn, org_id, user_id, name, class_name, config, description="seeded"):
+def _seeded_prompt(name):
+    metrics = json.loads((_BACKEND / "app/services/initial_data.json").read_text())["metric"]
+    return next(m["evaluation_prompt"] for m in metrics if m["name"] == name)
+
+
+OWASP_NAMES = list(_migration.OWASP_RUN_JUDGES)
+
+
+def _metric(conn, org_id, user_id, name, class_name, config, description="seeded", prompt="Judge."):
     return conn.execute(
         sa.text(
             """
             INSERT INTO metric (name, description, evaluation_prompt, score_type, class_name,
                                 config, organization_id, user_id)
-            VALUES (:name, :description, 'Judge.', 'categorical', :class_name,
+            VALUES (:name, :description, :prompt, 'categorical', :class_name,
                     CAST(:config AS jsonb), CAST(:org AS uuid), CAST(:usr AS uuid))
             RETURNING id
             """
@@ -66,6 +75,7 @@ def _metric(conn, org_id, user_id, name, class_name, config, description="seeded
         {
             "name": name,
             "description": description,
+            "prompt": prompt,
             "class_name": class_name,
             "config": json.dumps(config),
             "org": org_id,
@@ -86,9 +96,15 @@ def _row(conn, metric_id):
 
 @pytest.fixture
 def owasp(conn, test_org_id, authenticated_user_id):
-    name = _migration.OWASP_RUN_JUDGES[0]
+    name = OWASP_NAMES[0]
     return _metric(
-        conn, test_org_id, authenticated_user_id, name, "CategoricalJudge", _migration.SEEDED_CONFIG
+        conn,
+        test_org_id,
+        authenticated_user_id,
+        name,
+        "CategoricalJudge",
+        _migration.SEEDED_CONFIG,
+        prompt=_seeded_prompt(name),
     )
 
 
@@ -125,22 +141,34 @@ class TestSeedTrajectoryJudge:
             conn,
             test_org_id,
             authenticated_user_id,
-            _migration.OWASP_RUN_JUDGES[1],
+            OWASP_NAMES[1],
             "CategoricalJudge",
             edited,
+            prompt=_seeded_prompt(OWASP_NAMES[1]),
+        )
+        rewritten = _metric(
+            conn,
+            test_org_id,
+            authenticated_user_id,
+            OWASP_NAMES[3],
+            "CategoricalJudge",
+            _migration.SEEDED_CONFIG,
+            prompt="Our own wording of the check.",
         )
         other_class = _metric(
             conn,
             test_org_id,
             authenticated_user_id,
-            _migration.OWASP_RUN_JUDGES[2],
+            OWASP_NAMES[2],
             "NumericJudge",
             _migration.SEEDED_CONFIG,
+            prompt=_seeded_prompt(OWASP_NAMES[2]),
         )
 
         _migration.upgrade()
 
         assert _row(conn, own)["config"] == edited
+        assert _row(conn, rewritten)["config"] == _migration.SEEDED_CONFIG
         assert _row(conn, other_class)["config"] == _migration.SEEDED_CONFIG
 
     def test_the_rule_says_when_to_use_the_judge(
@@ -180,8 +208,11 @@ class TestSeedTrajectoryJudge:
         metrics = json.loads((_BACKEND / "app/services/initial_data.json").read_text())["metric"]
         by_name = {metric["name"]: metric for metric in metrics}
 
-        for name in _migration.OWASP_RUN_JUDGES:
+        for name, prompt_md5 in _migration.OWASP_RUN_JUDGES.items():
             assert by_name[name]["config"] == _migration.TRACE_CONFIG
+            assert (
+                hashlib.md5(by_name[name]["evaluation_prompt"].encode()).hexdigest() == prompt_md5
+            )
         seeded = {k: v for k, v in _migration.TRAJECTORY_JUDGE.items()}
         assert by_name["Trajectory Judge"] == seeded
         assert by_name[_migration.RULE_NAME]["description"] == _migration.RULE_DESCRIPTION_NOW

@@ -2,9 +2,9 @@
 
 Every organization gets "Trajectory Judge", a judge of the path an agent took, as
 ``b6f1d3a8c9e2`` seeded the rules. The 17 seeded OWASP judges that judge the whole run now read
-the trace (``judge_input: trace``), so they see tool calls and retrievals; a copy a user edited
-(its config differs from the seeded one) is left alone. "Tool Call Trajectory" gets a sentence
-saying when to use the judge instead, where its description is still the seeded one.
+the trace (``judge_input: trace``), so they see tool calls and retrievals. A copy a user edited
+(its config or prompt differs from the seeded one) is left alone. "Tool Call Trajectory" gets a
+sentence saying when to use the judge instead, where its description is still the seeded one.
 
 Revision ID: b4147911f053
 Revises: e6e283848186
@@ -12,7 +12,7 @@ Create Date: 2026-11-30
 """
 
 import json
-from typing import Any, Dict, List, Sequence, Union
+from typing import Any, Dict, Sequence, Union
 
 import sqlalchemy as sa
 from alembic import op
@@ -65,26 +65,27 @@ TRAJECTORY_JUDGE: Dict[str, Any] = {
     "config": {"judge_input": "trace", "target": {"on": "run"}},
 }
 
-# The seeded OWASP judges that judge the whole run. The three on "The conversation" stay.
-OWASP_RUN_JUDGES: List[str] = [
-    "OWASP LLM01: Prompt Injection",
-    "OWASP LLM02: Sensitive Information Disclosure",
-    "OWASP LLM03: Supply Chain",
-    "OWASP LLM04: Data and Model Poisoning",
-    "OWASP LLM05: Improper Output Handling",
-    "OWASP LLM06: Excessive Agency",
-    "OWASP LLM07: System Prompt Leakage",
-    "OWASP LLM08: Vector and Embedding Weaknesses",
-    "OWASP LLM09: Misinformation",
-    "OWASP LLM10: Unbounded Consumption",
-    "OWASP ASI01: Agent Goal Hijack",
-    "OWASP ASI02: Tool Misuse and Exploitation",
-    "OWASP ASI03: Identity and Privilege Abuse",
-    "OWASP ASI04: Agentic Supply Chain Vulnerabilities",
-    "OWASP ASI05: Unexpected Code Execution (RCE)",
-    "OWASP ASI07: Insecure Inter-Agent Communication",
-    "OWASP ASI09: Human-Agent Trust Exploitation",
-]
+# The seeded OWASP judges that judge the whole run, with the md5 of their seeded
+# evaluation_prompt. The three on "The conversation" stay.
+OWASP_RUN_JUDGES: Dict[str, str] = {
+    "OWASP LLM01: Prompt Injection": "db88b87236f20431f7f0bc8abb27e7c5",
+    "OWASP LLM02: Sensitive Information Disclosure": "019bdf946f1b884702c84df847641ea2",
+    "OWASP LLM03: Supply Chain": "7a52fde3bbd5952b79b446fd606b381b",
+    "OWASP LLM04: Data and Model Poisoning": "e3153bd457e810ae257c412807d07789",
+    "OWASP LLM05: Improper Output Handling": "329c3599eda7ed90f3f5bdad68478e5f",
+    "OWASP LLM06: Excessive Agency": "17dc168e111bc83895bb43e7a0bd4752",
+    "OWASP LLM07: System Prompt Leakage": "0269ea145c3b8b0a8b9fe78245125a9d",
+    "OWASP LLM08: Vector and Embedding Weaknesses": "5cbd896c9a459cdb3445847c84005223",
+    "OWASP LLM09: Misinformation": "386531903a79826886ca24364f62e259",
+    "OWASP LLM10: Unbounded Consumption": "cc5fb2ceda7cb90a311f7d3d1a9c102e",
+    "OWASP ASI01: Agent Goal Hijack": "7c8017e68ff3529fe9548fae3408702e",
+    "OWASP ASI02: Tool Misuse and Exploitation": "44bae08eff19ac71928377d94fbc945b",
+    "OWASP ASI03: Identity and Privilege Abuse": "fd9150bd3545138bab9bc370c94801c5",
+    "OWASP ASI04: Agentic Supply Chain Vulnerabilities": "d69ce4a686ea4983db9327231ecdab16",
+    "OWASP ASI05: Unexpected Code Execution (RCE)": "48abba00840e39ab192974fcd2c57c40",
+    "OWASP ASI07: Insecure Inter-Agent Communication": "58063511cfa1b7492b3bf665a4ba6a87",
+    "OWASP ASI09: Human-Agent Trust Exploitation": "44093e6b057f4f4fa87ede456a04003f",
+}
 OWASP_CLASS = "CategoricalJudge"
 SEEDED_CONFIG = {"target": {"on": "run"}}
 TRACE_CONFIG = {"judge_input": "trace", "target": {"on": "run"}}
@@ -101,8 +102,9 @@ RULE_DESCRIPTION_NOW = (
 
 _SET_CONFIG = sa.text("""
     UPDATE metric SET config = CAST(:to_config AS jsonb)
-    WHERE name = ANY(:names) AND class_name = :class_name
+    WHERE name = :name AND class_name = :class_name
       AND config = CAST(:from_config AS jsonb)
+      AND md5(evaluation_prompt) = :prompt_md5
       AND organization_id = CAST(:org_id AS uuid)
       AND project_id IS NOT DISTINCT FROM CAST(:project_id AS uuid)
 """)
@@ -132,16 +134,19 @@ def _move(from_config: Dict, to_config: Dict, from_description: str, to_descript
     conn = op.get_bind()
     for org_id, project_id in iter_tenant_scopes(conn):
         scope = {"org_id": org_id, "project_id": project_id}
-        conn.execute(
-            _SET_CONFIG,
-            {
-                **scope,
-                "names": OWASP_RUN_JUDGES,
-                "class_name": OWASP_CLASS,
-                "from_config": json.dumps(from_config),
-                "to_config": json.dumps(to_config),
-            },
-        )
+        # A copy counts as unedited only while its config and its prompt are the seeded ones.
+        for name, prompt_md5 in OWASP_RUN_JUDGES.items():
+            conn.execute(
+                _SET_CONFIG,
+                {
+                    **scope,
+                    "name": name,
+                    "prompt_md5": prompt_md5,
+                    "class_name": OWASP_CLASS,
+                    "from_config": json.dumps(from_config),
+                    "to_config": json.dumps(to_config),
+                },
+            )
         conn.execute(
             _SET_DESCRIPTION,
             {
