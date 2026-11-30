@@ -22,6 +22,7 @@ from rhesis.backend.app.models.test import Test
 from rhesis.backend.app.models.test_set import TestSet, test_test_set_association
 from rhesis.backend.app.models.user import User
 from rhesis.backend.app.schemas.endpoint_report import EndpointCapabilities
+from rhesis.backend.app.schemas.metric import supported_target_values
 from rhesis.backend.app.schemas.preflight import PreflightCheckResult, PreflightCheckStatus
 from rhesis.backend.app.services.connector.rpc_client import (
     METRIC_ROUTE_NOT_REGISTERED,
@@ -808,7 +809,13 @@ def _metric_target_issues(db: Session, endpoint: Endpoint, metrics: List[Metric]
         target = config.get(MetricConfigKey.TARGET.value)
         name = m.name or m.class_name or "Unknown"
         try:
-            warnings = check_target_on_endpoint(db, endpoint, target, load_report)
+            supported = supported_target_values(
+                m.class_name,
+                ground_truth_required=bool(m.ground_truth_required),
+                evaluation_examples=m.evaluation_examples,
+                score_type=m.score_type,
+            )
+            warnings = check_target_on_endpoint(db, endpoint, target, load_report, supported)
         except TargetNotPossible as e:
             warnings = [str(e)]
         except ValueError:  # a target this SDK can't read; loading the metric reports it

@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import List, Optional
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, PrivateAttr
 
 from rhesis.backend.app.constants import EndpointTraceTier, MappedField, TargetAvailability
 
@@ -46,6 +46,10 @@ class KindReport(BaseModel):
     """Model calls only: share with a price."""
     names: List[NameCount] = []
     """The most frequent tool, agent, model or span names, at most 20."""
+    # Every name seen, and what the endpoint recorded rather than reported, for availability.
+    _all_names: set = PrivateAttr(default_factory=set)
+    _recorded_names: set = PrivateAttr(default_factory=set)
+    _recorded_traces: int = PrivateAttr(default=0)
 
 
 class ReportFields(BaseModel):

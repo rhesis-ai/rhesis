@@ -3,9 +3,10 @@
 import json
 import logging
 import re
+import time
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Collection, Optional
 from uuid import UUID
 
 from sqlalchemy.exc import OperationalError
@@ -22,6 +23,7 @@ from rhesis.backend.app.crud.endpoint_report import (
     SpanGroup,
     newest_endpoint_trace_ids,
     reported_keys,
+    set_statement_time_limit,
     span_groups,
     statement_time_limit,
 )
@@ -106,7 +108,7 @@ def gets_traced_spans(capabilities: EndpointCapabilities) -> bool:
 
 #: The report reads at most this many of the endpoint's newest traces.
 REPORT_TRACE_LIMIT = 100
-#: Statements past this are cancelled, and the report comes back partial.
+#: The report's statements share this much time; past it the report comes back partial.
 REPORT_TIME_LIMIT_MS = 2000
 MAX_NAMES_PER_KIND = 20
 MAX_REPORTED_KEYS = 50
@@ -118,6 +120,23 @@ _QUERY_CANCELED = "57014"
 
 def _cancelled(error: OperationalError) -> bool:
     return getattr(error.orig, "sqlstate", None) == _QUERY_CANCELED
+
+
+class _OutOfTime(Exception):
+    """The report's shared deadline passed between two statements."""
+
+
+class _Deadline:
+    """One time budget for all of a report's statements: each gets only what is left."""
+
+    def __init__(self, milliseconds: int):
+        self.ends = time.monotonic() + milliseconds / 1000
+
+    def left_ms(self) -> int:
+        left = int((self.ends - time.monotonic()) * 1000)
+        if left <= 0:
+            raise _OutOfTime
+        return left
 
 
 def _preset_targets() -> dict[str, str]:
@@ -138,7 +157,7 @@ def _kind_report(kind: str, groups: list[SpanGroup], target: Optional[str]) -> K
     traces = {trace_id for group in groups for trace_id in group.trace_ids}
     model_call = kind == SpanType.LLM_INVOKE
     names = sorted(groups, key=lambda group: (-group.spans, group.name))[:MAX_NAMES_PER_KIND]
-    return KindReport(
+    report = KindReport(
         kind=kind,
         target=target,
         spans=spans,
@@ -149,14 +168,21 @@ def _kind_report(kind: str, groups: list[SpanGroup], target: Optional[str]) -> K
         cost_share=_share(sum(g.with_cost for g in groups), spans) if model_call else None,
         names=[NameCount(name=group.name, count=group.spans) for group in names],
     )
+    report._all_names = {group.name for group in groups}
+    report._recorded_names = {group.name for group in groups if group.timed}
+    report._recorded_traces = len({t for group in groups for t in group.recorded_trace_ids})
+    return report
 
 
-def _tier(kinds: list[KindReport], keys: list[str], traces: int) -> EndpointTraceTier:
-    if not traces:
-        return EndpointTraceTier.NONE
-    if any(kind.timed_share > 0 for kind in kinds):
+def _tier(report: EndpointReport) -> EndpointTraceTier:
+    if any(kind.timed_share > 0 for kind in report.kinds):
         return EndpointTraceTier.TRACED
-    if kinds or keys:
+    # Cut short, what wasn't read could have held more.
+    if report.partial:
+        return EndpointTraceTier.UNKNOWN
+    if not report.traces:
+        return EndpointTraceTier.NONE
+    if report.kinds or report.reported_keys:
         return EndpointTraceTier.REPORTED
     return EndpointTraceTier.INVOCATION
 
@@ -165,45 +191,47 @@ def _fill(report: EndpointReport, groups: list[SpanGroup], keys: list[str]) -> E
     by_kind: dict[str, list[SpanGroup]] = defaultdict(list)
     for group in groups:
         by_kind[group.kind].append(group)
+    # The invocation span is in every trace, with timing and status; the kinds and fields
+    # are what else the trace holds.
+    by_kind.pop(AIAttributes.OPERATION_ENDPOINT_INVOKE, None)
     targets = _preset_targets()
-    # The invocation span is in every trace; the kinds are what else the trace holds.
-    kinds = [
-        _kind_report(kind, members, targets.get(kind))
-        for kind, members in by_kind.items()
-        if kind != AIAttributes.OPERATION_ENDPOINT_INVOKE
-    ]
+    kinds = [_kind_report(kind, members, targets.get(kind)) for kind, members in by_kind.items()]
     report.kinds = sorted(kinds, key=lambda kind: (-kind.spans, kind.kind))
+    others = [group for members in by_kind.values() for group in members]
     report.fields = ReportFields(
-        duration=any(group.timed for group in groups),
-        status=any(group.with_status for group in groups),
-        tokens=any(group.with_tokens for group in groups),
-        cost=any(group.with_cost for group in groups),
+        duration=any(group.timed for group in others),
+        status=any(group.with_status for group in others),
+        tokens=any(group.with_tokens for group in others),
+        cost=any(group.with_cost for group in others),
     )
     report.reported_keys = keys
-    report.tier = _tier(report.kinds, keys, report.traces)
+    report.tier = _tier(report)
     return report
 
 
 def endpoint_report(db: Session, endpoint: Any, days: int = DEFAULT_REPORT_DAYS) -> EndpointReport:
     """What the endpoint's newest traces of the last ``days`` days hold. Computed on each
-    request, under a statement time limit: past it, the report holds what was read so far
-    and says ``partial``."""
+    request, with one time limit its statements share: past it, the report holds what was
+    read so far and says ``partial``."""
     since = datetime.now(timezone.utc) - timedelta(days=days)
     report = EndpointReport(endpoint_id=endpoint.id, since=since)
     scope = (endpoint.organization_id, endpoint.project_id)
     groups: list[SpanGroup] = []
     keys: list[str] = []
+    deadline = _Deadline(REPORT_TIME_LIMIT_MS)
     try:
         # In a savepoint, so a cancelled statement leaves the request's transaction usable.
-        with db.begin_nested(), statement_time_limit(db, REPORT_TIME_LIMIT_MS):
+        with db.begin_nested(), statement_time_limit(db, deadline.left_ms()):
             trace_ids = newest_endpoint_trace_ids(
                 db, *scope, endpoint.id, since, REPORT_TRACE_LIMIT
             )
             report.traces = len(trace_ids)
+            set_statement_time_limit(db, deadline.left_ms())
             groups = span_groups(db, *scope, trace_ids)
+            set_statement_time_limit(db, deadline.left_ms())
             keys = reported_keys(db, *scope, trace_ids, MAX_REPORTED_KEYS)
-    except OperationalError as error:
-        if not _cancelled(error):
+    except (OperationalError, _OutOfTime) as error:
+        if isinstance(error, OperationalError) and not _cancelled(error):
             raise
         logger.warning("endpoint_report.partial", extra={"endpoint_id": str(endpoint.id)})
         report.partial = True
@@ -254,13 +282,36 @@ def _not_possible_hint(capabilities: EndpointCapabilities, target: Any) -> Optio
     return f"Map {field} in the response mapping, or {_traced_fix(capabilities)}."
 
 
-def _seen_kinds(report: Optional[EndpointReport], target: Any) -> list[KindReport]:
+def _judgeable(kind: KindReport, recorded_only: bool) -> tuple[set, int]:
+    """The names seen of a kind, and the traces holding it. With ``recorded_only``, only
+    spans the endpoint recorded count. A report built without its private counts (from
+    stored JSON) falls back to the public fields."""
+    if kind._all_names:
+        if recorded_only:
+            return kind._recorded_names, kind._recorded_traces
+        return kind._all_names, kind.traces
+    names = {name.name for name in kind.names}
+    if recorded_only and not kind.timed_share:
+        return set(), 0
+    return names, kind.traces
+
+
+def _seen_traces(report: Optional[EndpointReport], target: Any) -> int:
+    """Traces holding spans ``target`` can judge; 0 when the report has none.
+
+    A target with no mapping field (a model call, an agent, a guardrail check) counts only
+    spans the endpoint recorded: a reported model call holds token counts and nothing to
+    judge."""
     kinds = required_span_kinds(target) or frozenset()
-    seen = [kind for kind in (report.kinds if report else []) if kind.kind in kinds]
-    if target.name:
-        named = [k for k in seen if any(n.name == target.name for n in k.names)]
-        return named
-    return [kind for kind in seen if kind.spans]
+    recorded_only = target.preset.mapping_field is None
+    traces = 0
+    for kind in report.kinds if report else []:
+        if kind.kind not in kinds:
+            continue
+        names, seen = _judgeable(kind, recorded_only)
+        if not target.name or target.name in names:
+            traces = max(traces, seen)
+    return traces
 
 
 def target_availability(
@@ -269,21 +320,22 @@ def target_availability(
     """Whether the endpoint can give ``target`` (an SDK ``Target``) something to judge.
 
     Only the endpoint's settings make a target ``not_possible``. A whole-trace target is
-    ``seen`` whenever it's possible, since every call gives a turn and a run; a per-span one
-    is ``seen`` when the report found spans of its kind (and name, when it has one)."""
+    ``seen`` when the report has any trace, since every call gives a turn and a run; a
+    per-span one when the report found spans it can judge (with its name, when it has one).
+    """
     on = target.on.value
     hint = _not_possible_hint(capabilities, target)
     if hint is not None:
         return TargetReport(on=on, availability=TargetAvailability.NOT_POSSIBLE, hint=hint)
     if required_span_kinds(target) is None:
         traces = report.traces if report else 0
-        return TargetReport(on=on, availability=TargetAvailability.SEEN, traces=traces)
-    seen = _seen_kinds(report, target)
-    if not seen:
+        availability = TargetAvailability.SEEN if traces else TargetAvailability.NOT_SEEN
+        return TargetReport(on=on, availability=availability, traces=traces)
+    traces = _seen_traces(report, target)
+    if not traces:
         return TargetReport(
             on=on, availability=TargetAvailability.NOT_SEEN, hint=target.preset.hint
         )
-    traces = max(kind.traces for kind in seen)
     return TargetReport(on=on, availability=TargetAvailability.SEEN, traces=traces)
 
 
@@ -330,12 +382,15 @@ def _not_possible_reason(capabilities: EndpointCapabilities, target: Any) -> str
     return f"it maps no {field} and {_no_spans_reason(capabilities)}"
 
 
-def _choices(report: EndpointReport) -> str:
+def _choices(report: EndpointReport, supported: Optional[Collection[str]]) -> str:
+    """The targets the endpoint can give, of those the metric can take (all when unknown)."""
     from rhesis.sdk.metrics.targets import TARGETS, TargetKind
 
     described = []
     for entry in report.targets:
         if entry.availability is TargetAvailability.NOT_POSSIBLE:
+            continue
+        if supported is not None and entry.on not in supported:
             continue
         target = TARGETS[TargetKind(entry.on)]
         label = target.label
@@ -344,7 +399,7 @@ def _choices(report: EndpointReport) -> str:
         elif target.span_kind:
             label += " (not seen yet)"
         described.append(label)
-    return ", ".join(described)
+    return ", ".join(described) or "none"
 
 
 def not_possible_message(
@@ -353,12 +408,13 @@ def not_possible_message(
     report: EndpointReport,
     target: Any,
     entry: TargetReport,
+    supported: Optional[Collection[str]] = None,
 ) -> str:
     hint = entry.hint or ""
     return (
         f"{target.preset.label} can't be judged on {endpoint_name}: "
         f"{_not_possible_reason(capabilities, target)}. "
-        f"Targets it can take: {_choices(report)}. "
+        f"Targets it can take: {_choices(report, supported)}. "
         f"To judge {_plural(target)}, {hint[:1].lower()}{hint[1:]}"
     )
 
@@ -368,6 +424,11 @@ def not_seen_message(endpoint_name: str, report: EndpointReport, target: Any) ->
     if target.name:
         what = f"{what} named {target.name}"
     days = (datetime.now(timezone.utc) - report.since).days or 1
+    if report.partial:
+        return (
+            f"Reading the recent traces of {endpoint_name} took too long, so whether it "
+            f"reports {what} isn't known yet."
+        )
     return (
         f"No {what} were seen on {endpoint_name} in the last {days} days, so "
         f"{target.preset.label} may find nothing to judge there. {target.preset.hint}"
@@ -379,10 +440,12 @@ def check_target_on_endpoint(
     endpoint: Any,
     target_config: Any,
     load_report: Optional[Callable[[], EndpointReport]] = None,
+    supported: Optional[Collection[str]] = None,
 ) -> list[str]:
     """Warnings for a metric judging ``target_config`` on ``endpoint``. Raises
-    ``TargetNotPossible`` when the endpoint's settings rule the target out. No check on a
-    core install, or for a metric without a target. ``load_report`` lets a caller checking
+    ``TargetNotPossible`` when the endpoint's settings rule the target out, naming the
+    targets of ``supported`` (the metric's) the endpoint can give. No check on a core
+    install, or for a metric without a target. ``load_report`` lets a caller checking
     several metrics read the report once."""
     try:
         from rhesis.sdk.metrics.targets import Target
@@ -399,9 +462,9 @@ def check_target_on_endpoint(
     entry = target_availability(capabilities, report, target)
     if entry.availability is TargetAvailability.NOT_POSSIBLE:
         raise TargetNotPossible(
-            not_possible_message(endpoint.name, capabilities, report, target, entry)
+            not_possible_message(endpoint.name, capabilities, report, target, entry, supported)
         )
-    if entry.availability is TargetAvailability.NOT_SEEN:
+    if entry.availability is TargetAvailability.NOT_SEEN and required_span_kinds(target):
         return [not_seen_message(endpoint.name, report, target)]
     return []
 
@@ -412,13 +475,14 @@ def metric_target_warnings(
     organization_id: str,
     user_id: str,
     target_config: Any,
+    supported: Optional[Collection[str]] = None,
 ) -> list[str]:
     """``check_target_on_endpoint`` for a metric saved with an ``endpoint_id``; none without
     one. Raises ``LookupError`` for an endpoint the caller can't see."""
     if endpoint_id is None:
         return []
     endpoint = find_endpoint(db, endpoint_id, organization_id, user_id)
-    return check_target_on_endpoint(db, endpoint, target_config)
+    return check_target_on_endpoint(db, endpoint, target_config, supported=supported)
 
 
 def find_endpoint(db: Session, endpoint_id: UUID, organization_id: str, user_id: str) -> Any:

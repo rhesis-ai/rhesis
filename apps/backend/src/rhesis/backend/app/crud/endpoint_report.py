@@ -11,7 +11,7 @@ from datetime import datetime
 from typing import Any, Iterator, List
 from uuid import UUID
 
-from sqlalchemy import Text, and_, case, func, literal, or_, select, text
+from sqlalchemy import Text, and_, case, func, literal, select, text, union_all
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
@@ -42,12 +42,18 @@ def statement_time_limit(db: Session, milliseconds: int) -> Iterator[None]:
     Use it inside a savepoint (``db.begin_nested()``): on success the previous limit is put
     back; on an error the savepoint's rollback puts it back."""
     previous = db.execute(text("SELECT current_setting('statement_timeout')")).scalar()
-    db.execute(
-        text("SELECT set_config('statement_timeout', :limit, true)"),
-        {"limit": f"{milliseconds}ms"},
-    )
+    set_statement_time_limit(db, milliseconds)
     yield
     db.execute(text("SELECT set_config('statement_timeout', :limit, true)"), {"limit": previous})
+
+
+def set_statement_time_limit(db: Session, milliseconds: int) -> None:
+    """Change the limit inside ``statement_time_limit``, such as to the time a deadline
+    leaves."""
+    db.execute(
+        text("SELECT set_config('statement_timeout', :limit, true)"),
+        {"limit": f"{max(milliseconds, 1)}ms"},
+    )
 
 
 def _span_name_expr() -> Any:
@@ -80,29 +86,38 @@ def newest_endpoint_trace_ids(
     since: datetime,
     limit: int,
 ) -> List[str]:
-    """The ids of the endpoint's newest traces started since ``since``, newest first."""
+    """The ids of the endpoint's newest traces started since ``since``, newest first.
+
+    Two arms joined by UNION ALL, so each uses its own index: root spans carrying the
+    endpoint's id (the GIN index on ``attributes``), and root spans of test runs against the
+    endpoint (``idx_trace_test_run``). An OR of the two scans every root span instead."""
     trace = models.Trace
-    linked_results = (
-        select(models.TestResult.id)
+    roots = [
+        *_scope(organization_id, project_id),
+        trace.parent_span_id.is_(None),
+        trace.start_time >= since,
+    ]
+    invoked = select(trace.trace_id, trace.start_time).where(
+        *roots, trace.attributes.contains({ENDPOINT_ID_SPAN_ATTRIBUTE: str(endpoint_id)})
+    )
+    tested = (
+        select(trace.trace_id, trace.start_time)
+        .join(models.TestRun, trace.test_run_id == models.TestRun.id)
         .join(
             models.TestConfiguration,
-            models.TestResult.test_configuration_id == models.TestConfiguration.id,
+            models.TestRun.test_configuration_id == models.TestConfiguration.id,
         )
-        .where(models.TestConfiguration.endpoint_id == endpoint_id)
-    )
-    statement = (
-        select(trace.trace_id)
         .where(
-            *_scope(organization_id, project_id),
-            trace.parent_span_id.is_(None),
-            trace.start_time >= since,
-            or_(
-                trace.attributes.contains({ENDPOINT_ID_SPAN_ATTRIBUTE: str(endpoint_id)}),
-                trace.test_result_id.in_(linked_results),
-            ),
+            *roots,
+            trace.test_result_id.isnot(None),
+            models.TestConfiguration.endpoint_id == endpoint_id,
         )
-        .group_by(trace.trace_id)
-        .order_by(func.max(trace.start_time).desc())
+    )
+    both = union_all(invoked, tested).subquery("endpoint_roots")
+    statement = (
+        select(both.c.trace_id)
+        .group_by(both.c.trace_id)
+        .order_by(func.max(both.c.start_time).desc())
         .limit(limit)
     )
     return list(db.execute(statement).scalars())
@@ -121,6 +136,8 @@ class SpanGroup:
     with_tokens: int
     with_cost: int
     trace_ids: List[str]
+    recorded_trace_ids: List[str]
+    """Traces holding a span of this group the endpoint recorded, not one it reported."""
 
 
 def span_groups(
@@ -152,11 +169,13 @@ def span_groups(
             counted(total_tokens.isnot(None)),
             counted(cost.isnot(None)),
             func.array_agg(func.distinct(trace.trace_id)),
+            func.array_agg(func.distinct(trace.trace_id)).filter(~reported),
         )
         .where(*_scope(organization_id, project_id), trace.trace_id.in_(trace_ids))
         .group_by(trace.span_type, name)
     )
-    return [SpanGroup(*row) for row in db.execute(statement).all()]
+    rows = db.execute(statement).all()
+    return [SpanGroup(*row[:-1], recorded_trace_ids=row[-1] or []) for row in rows]
 
 
 def reported_keys(

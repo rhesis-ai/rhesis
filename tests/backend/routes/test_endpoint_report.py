@@ -7,7 +7,7 @@ import pytest
 from fastapi import status
 from fastapi.testclient import TestClient
 
-from .endpoints import APIEndpoints
+from tests.backend.routes.endpoints import APIEndpoints
 
 ENDPOINTS = APIEndpoints.ENDPOINTS
 METRICS = APIEndpoints.METRICS
@@ -89,7 +89,7 @@ class TestReportRoutes:
         assert detail["report"]["tier"] == "none"
         assert detail["capabilities"]["connection_type"] == "REST"
         targets = {entry["on"]: entry for entry in detail["report"]["targets"]}
-        assert targets["turn"]["availability"] == "seen"
+        assert targets["turn"]["availability"] == "not_seen"
         assert targets["tool_call"]["availability"] == "not_seen"
         assert targets["conversation"]["availability"] == "not_possible"
 
@@ -281,6 +281,19 @@ class TestGenerateMetricForAnEndpoint:
         [warning] = body["warnings"]
         assert warning.startswith("The proposed target wasn't used. Each retrieval can't be")
         assert warning.endswith("The metric judges its default target instead.")
+
+    def test_a_warning_names_the_target_by_its_value(self, authenticated_client):
+        from rhesis.backend.app.services.metric_generation import build_generated_metric
+        from rhesis.sdk.metrics.synthesizer import GeneratedMetric
+
+        generated = GeneratedMetric.model_validate(
+            {**_GENERATED, "target": {"on": "turn", "name": "issue_refund"}}
+        ).model_dump()
+
+        metric, warnings = build_generated_metric(generated)
+
+        assert metric.config["target"] == {"on": "turn"}
+        assert warnings[0].startswith("The proposed target (turn) doesn't fit")
 
     def test_a_target_the_metric_cant_take_falls_back(self, authenticated_client):
         proposed = {"on": "turn", "name": "issue_refund"}

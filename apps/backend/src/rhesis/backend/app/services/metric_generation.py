@@ -19,7 +19,11 @@ def _target_config(proposed: Any) -> Optional[Dict[str, Any]]:
     if isinstance(proposed, str) and proposed:
         return {"on": proposed}
     if isinstance(proposed, dict):
-        return {key: value for key, value in proposed.items() if value not in (None, "")}
+        return {
+            key: getattr(value, "value", value)
+            for key, value in proposed.items()
+            if value not in (None, "")
+        }
     return None
 
 

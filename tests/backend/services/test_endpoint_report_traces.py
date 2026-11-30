@@ -16,12 +16,19 @@ from rhesis.backend.app.constants import (
     REPORTED_SPAN_SOURCE,
     AISpanAttributes,
     EndpointTraceTier,
+    TargetAvailability,
 )
 from rhesis.backend.app.crud.project import create_project
 from rhesis.backend.app.crud.telemetry import create_trace_spans
 from rhesis.backend.app.schemas.telemetry import OTELSpanCreate
 from rhesis.backend.app.services import endpoint_report as service
-from rhesis.backend.app.services.endpoint_report import endpoint_report
+from rhesis.backend.app.services.endpoint_report import (
+    endpoint_capabilities,
+    endpoint_report,
+    target_availability,
+    with_targets,
+)
+from rhesis.sdk.metrics.targets import Target
 from tests.backend.fixtures.rls import as_project
 
 INVOKE = AIAttributes.OPERATION_ENDPOINT_INVOKE
@@ -86,7 +93,13 @@ class TestTiers:
         assert report.traces == 1
         assert report.tier == EndpointTraceTier.INVOCATION
         assert report.kinds == []
-        assert report.fields.duration and report.fields.status
+        # The invocation span is in every trace; fields say what else the trace holds.
+        assert report.fields.model_dump() == {
+            "duration": False,
+            "status": False,
+            "tokens": False,
+            "cost": False,
+        }
 
     def test_reported_spans_and_keys(self, test_db, test_org_id, endpoint):
         project = str(endpoint.project_id)
@@ -162,6 +175,61 @@ class TestTiers:
         assert model.names[0].name == "gpt-4o-mini"
         assert by_kind["tool.invoke"].token_share is None
         assert report.fields.tokens is True
+        assert report.fields.duration is True
+
+    def test_a_reported_model_call_gives_no_model_call_to_judge(
+        self, test_db, test_org_id, endpoint
+    ):
+        project = str(endpoint.project_id)
+        trace_id = uuid.uuid4().hex
+        root = _invocation(trace_id, project, endpoint.id)
+        usage = _span(
+            trace_id,
+            project,
+            name="ai.llm.invoke",
+            operation="llm.invoke",
+            parent=root.span_id,
+            **{
+                AISpanAttributes.SPAN_SOURCE: REPORTED_SPAN_SOURCE,
+                AISpanAttributes.TOKENS_INPUT: 10,
+            },
+        )
+        _store(test_db, test_org_id, [root, usage])
+        endpoint.connection_type, endpoint.disable_tracing = "SDK", False
+        endpoint.endpoint_metadata = endpoint.response_mapping = endpoint.request_mapping = None
+
+        report = with_targets(_report(test_db, endpoint), endpoint_capabilities(endpoint))
+
+        model_call = next(entry for entry in report.targets if entry.on == "model_call")
+        assert model_call.availability == TargetAvailability.NOT_SEEN
+
+    def test_a_name_past_the_top_twenty_still_counts(self, test_db, test_org_id, endpoint):
+        project = str(endpoint.project_id)
+        trace_id = uuid.uuid4().hex
+        root = _invocation(trace_id, project, endpoint.id)
+        tools = [
+            _span(
+                trace_id,
+                project,
+                name="ai.tool.invoke",
+                operation="tool.invoke",
+                parent=root.span_id,
+                **{AISpanAttributes.TOOL_NAME: f"tool_{index:02d}"},
+            )
+            for index in range(25)
+        ]
+        _store(test_db, test_org_id, [root, *tools])
+        endpoint.connection_type, endpoint.disable_tracing = "SDK", False
+        endpoint.endpoint_metadata = endpoint.response_mapping = endpoint.request_mapping = None
+
+        report = _report(test_db, endpoint)
+
+        [kind] = report.kinds
+        assert len(kind.names) == 20
+        assert "tool_24" not in {name.name for name in kind.names}
+        named = Target(on="tool_call", name="tool_24")
+        entry = target_availability(endpoint_capabilities(endpoint), report, named)
+        assert entry.availability == TargetAvailability.SEEN
 
 
 @pytest.mark.integration
@@ -184,15 +252,26 @@ class TestWhichTracesCount:
         )
         test_db.add(configuration)
         test_db.flush()
-        result = models.TestResult(
+        run = models.TestRun(
             test_configuration_id=configuration.id, organization_id=org, user_id=user
+        )
+        test_db.add(run)
+        test_db.flush()
+        result = models.TestResult(
+            test_configuration_id=configuration.id,
+            test_run_id=run.id,
+            organization_id=org,
+            user_id=user,
         )
         test_db.add(result)
         test_db.flush()
         project = str(db_project.id)
         trace_id = uuid.uuid4().hex
         root = _span(
-            trace_id, project, name="function.answer", **{"rhesis.test.result_id": str(result.id)}
+            trace_id,
+            project,
+            name="function.answer",
+            **{"rhesis.test.run_id": str(run.id), "rhesis.test.result_id": str(result.id)},
         )
         _store(test_db, test_org_id, [root])
 
@@ -245,5 +324,39 @@ class TestTimeLimit:
 
         assert report.partial is True
         assert report.traces == 1
+        assert report.tier == EndpointTraceTier.UNKNOWN
         # The request's transaction is still usable.
         assert test_db.execute(text("SELECT 1")).scalar() == 1
+
+    def test_later_statements_get_only_the_time_left(
+        self, test_db, test_org_id, endpoint, monkeypatch
+    ):
+        project = str(endpoint.project_id)
+        _store(test_db, test_org_id, [_invocation(uuid.uuid4().hex, project, endpoint.id)])
+        limits = []
+        real = service.set_statement_time_limit
+
+        def recorded(db, milliseconds):
+            limits.append(milliseconds)
+            real(db, milliseconds)
+
+        monkeypatch.setattr(service, "set_statement_time_limit", recorded)
+
+        assert _report(test_db, endpoint).partial is False
+        assert len(limits) == 2
+        assert all(0 < limit <= service.REPORT_TIME_LIMIT_MS for limit in limits)
+        assert limits[1] <= limits[0]
+
+    def test_a_spent_deadline_makes_the_report_partial(
+        self, test_db, test_org_id, endpoint, monkeypatch
+    ):
+        project = str(endpoint.project_id)
+        _store(test_db, test_org_id, [_invocation(uuid.uuid4().hex, project, endpoint.id)])
+        clock = iter([0.0, 0.0, 5.0, 5.0, 5.0])
+        monkeypatch.setattr(service.time, "monotonic", lambda: next(clock))
+
+        report = _report(test_db, endpoint)
+
+        assert report.partial is True
+        assert report.traces == 1
+        assert report.tier == EndpointTraceTier.UNKNOWN

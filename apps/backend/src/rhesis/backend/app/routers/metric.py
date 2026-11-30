@@ -1,5 +1,5 @@
 import logging
-from typing import List, Optional
+from typing import Any, List, Optional
 from uuid import UUID
 
 from fastapi import Depends, HTTPException, Query, Request, Response
@@ -28,6 +28,7 @@ from rhesis.backend.app.schemas.metric import (
     check_updated_config,
     check_updated_score_fields,
     read_target,
+    supported_target_values,
 )
 from rhesis.backend.app.services.endpoint_report import (
     TargetNotPossible,
@@ -85,12 +86,23 @@ def _saved(metric: models.Metric, warnings: List[str]) -> schemas.MetricSaved:
     return saved
 
 
-def _endpoint_target_warnings(db: Session, endpoint_id, tenant_context, config) -> List[str]:
+def _supported(metric: Any) -> Optional[List[str]]:
+    return supported_target_values(
+        metric.class_name,
+        ground_truth_required=bool(metric.ground_truth_required),
+        evaluation_examples=metric.evaluation_examples,
+        score_type=metric.score_type,
+    )
+
+
+def _endpoint_target_warnings(
+    db: Session, endpoint_id, tenant_context, config, supported: Optional[List[str]]
+) -> List[str]:
     """422 for a target the endpoint can't give, 404 for an endpoint the caller can't see."""
     organization_id, user_id = tenant_context
     target = (config or {}).get(MetricConfigKey.TARGET.value)
     try:
-        return metric_target_warnings(db, endpoint_id, organization_id, user_id, target)
+        return metric_target_warnings(db, endpoint_id, organization_id, user_id, target, supported)
     except TargetNotPossible as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
     except LookupError as e:
@@ -116,7 +128,9 @@ def create_metric(
     # Checked before the write, which stamps the metric with the request's project.
     warnings = [
         *target_key_warnings(db, organization_id, project_id_from_scope(db), metric.config),
-        *_endpoint_target_warnings(db, endpoint_id, tenant_context, metric.config),
+        *_endpoint_target_warnings(
+            db, endpoint_id, tenant_context, metric.config, _supported(metric)
+        ),
     ]
 
     try:
@@ -566,7 +580,7 @@ def update_metric(
     config = metric.config if metric.config is not None else db_metric.config
     warnings = [
         *target_key_warnings(db, organization_id, db_metric.project_id, metric.config),
-        *_endpoint_target_warnings(db, endpoint_id, tenant_context, config),
+        *_endpoint_target_warnings(db, endpoint_id, tenant_context, config, _supported(db_metric)),
     ]
 
     result = metric_crud.update_metric(

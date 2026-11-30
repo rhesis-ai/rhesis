@@ -156,8 +156,12 @@ _BARE = {"trace_context": False}
 class TestTargetAvailability:
     @pytest.mark.parametrize("on", ["turn", "run"])
     def test_whole_trace_targets_are_never_ruled_out(self, on):
-        entry = _availability(_caps(tracing=False), on, _report(traces=0))
-        assert entry.availability == TargetAvailability.SEEN
+        none_yet = _availability(_caps(tracing=False), on, _report(traces=0))
+        assert none_yet.availability == TargetAvailability.NOT_SEEN
+        assert none_yet.hint is None
+        seen = _availability(_caps(tracing=False), on, _report())
+        assert seen.availability == TargetAvailability.SEEN
+        assert seen.traces == 42
 
     def test_conversation_needs_an_endpoint_that_holds_one(self):
         entry = _availability(_caps(), "conversation")
@@ -235,6 +239,43 @@ class TestCheckTargetOnEndpoint:
 
         assert len(warnings) == 1
         assert warnings[0].startswith("No agent runs were seen on Support API in the last 7")
+
+    def test_lists_only_targets_the_metric_can_take(self):
+        endpoint = _endpoint(
+            name="Support API",
+            response_mapping={"tool_calls": "$.tools"},
+            endpoint_metadata={"propagate_trace_context": False},
+        )
+        report = with_targets(_report("tool.invoke"), endpoint_capabilities(endpoint))
+
+        with pytest.raises(TargetNotPossible) as refused:
+            check_target_on_endpoint(
+                None,
+                endpoint,
+                {"on": "retrieval"},
+                lambda: report,
+                supported=["conversation", "run", "retrieval"],
+            )
+
+        assert "Targets it can take: The whole run. To judge" in str(refused.value)
+
+    def test_a_report_cut_short_says_so_instead_of_not_seen(self):
+        endpoint = _endpoint(name="Support API")
+        report = with_targets(_report(), endpoint_capabilities(endpoint))
+        report.partial = True
+
+        warnings = check_target_on_endpoint(None, endpoint, {"on": "agent"}, lambda: report)
+
+        assert warnings == [
+            "Reading the recent traces of Support API took too long, so whether it reports "
+            "agent runs isn't known yet."
+        ]
+
+    def test_turn_and_run_never_warn_without_traces(self):
+        endpoint = _endpoint(name="Support API")
+        report = with_targets(_report(traces=0), endpoint_capabilities(endpoint))
+        for on in ("turn", "run"):
+            assert check_target_on_endpoint(None, endpoint, {"on": on}, lambda: report) == []
 
     def test_whole_trace_targets_need_no_report(self):
         def no_report():

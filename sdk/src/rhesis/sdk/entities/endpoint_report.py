@@ -22,6 +22,8 @@ class EndpointTraceTier(StrEnum):
     """Plus spans or attributes from the response mapping."""
     TRACED = "traced"
     """Plus the endpoint's own spans."""
+    UNKNOWN = "unknown"
+    """The report was cut short before it could tell."""
 
 
 class TargetAvailability(StrEnum):
