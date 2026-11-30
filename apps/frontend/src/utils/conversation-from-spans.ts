@@ -56,16 +56,12 @@ function byStartThenId(a: SpanNode, b: SpanNode): number {
 }
 
 /**
- * The root span holding the trace's conversation results: the first root, by start time
- * then id, that has them. Copies an older release wrote onto later spans are ignored, so
- * they show once.
+ * The trace's first root, by start time then id, as the backend picks it. It is the one
+ * home of the conversation results: a copy an older release left on another span never
+ * shows, even when the first root has none yet.
  */
-export function conversationRootOf(
-  rootSpans: SpanNode[]
-): SpanNode | undefined {
-  return [...rootSpans]
-    .sort(byStartThenId)
-    .find(s => s.trace_metrics?.conversation_metrics?.metrics);
+export function firstRootOf(rootSpans: SpanNode[]): SpanNode | undefined {
+  return [...rootSpans].sort(byStartThenId)[0];
 }
 
 /**
@@ -103,7 +99,7 @@ export function traceMetricsFromSpans(
     };
   }
   const conversation =
-    conversationRootOf(rootSpans)?.trace_metrics?.conversation_metrics?.metrics;
+    firstRootOf(rootSpans)?.trace_metrics?.conversation_metrics?.metrics;
   return { ...turns, ...(conversation ?? {}) };
 }
 

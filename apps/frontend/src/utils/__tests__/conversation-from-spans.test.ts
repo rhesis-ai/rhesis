@@ -1,5 +1,5 @@
 import {
-  conversationRootOf,
+  firstRootOf,
   conversationToMessages,
   reconstructConversationFromSpans,
   conversationRootSpans,
@@ -115,7 +115,7 @@ describe('conversation to extraction messages', () => {
   });
 });
 
-describe('conversationRootOf', () => {
+describe('firstRootOf', () => {
   const holding = (overrides: Partial<SpanNode>) =>
     span({
       trace_metrics: {
@@ -133,7 +133,7 @@ describe('conversationRootOf', () => {
       span_id: 'first',
       start_time: '2026-09-29T10:00:00Z',
     });
-    expect(conversationRootOf([later, first])?.span_id).toBe('first');
+    expect(firstRootOf([later, first])?.span_id).toBe('first');
   });
 
   it('reads the microseconds below the millisecond', () => {
@@ -145,22 +145,31 @@ describe('conversationRootOf', () => {
       span_id: 'first',
       start_time: '2026-09-29T10:00:00.000100Z',
     });
-    expect(conversationRootOf([later, first])?.span_id).toBe('first');
+    expect(firstRootOf([later, first])?.span_id).toBe('first');
   });
 
   it('breaks a tie on start time by row id, as the backend does', () => {
     const b = holding({ span_id: 'b', id: 'bbbb' });
     const a = holding({ span_id: 'a', id: 'aaaa' });
-    expect(conversationRootOf([b, a])?.span_id).toBe('a');
+    expect(firstRootOf([b, a])?.span_id).toBe('a');
   });
 
-  it('skips an earlier root without the results', () => {
+  it('keeps the first root even when only a later root has the results', () => {
     const first = span({
       span_id: 'first',
       start_time: '2026-09-29T09:00:00Z',
     });
     const later = holding({ span_id: 'later' });
-    expect(conversationRootOf([later, first])?.span_id).toBe('later');
+    expect(firstRootOf([later, first])?.span_id).toBe('first');
+  });
+
+  it('shows no conversation results when the first root has none', () => {
+    const first = span({
+      span_id: 'first',
+      start_time: '2026-09-29T09:00:00Z',
+    });
+    const later = holding({ span_id: 'later' });
+    expect(traceMetricsFromSpans([later, first])).not.toHaveProperty('Goal');
   });
 });
 

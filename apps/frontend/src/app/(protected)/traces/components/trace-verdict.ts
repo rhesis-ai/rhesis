@@ -5,7 +5,7 @@ import {
 } from '@/constants/outcomes';
 import { RESULT_LEVEL, RESULT_VERDICT } from '@/constants/metric-results';
 import type { SpanNode } from '@/utils/api-client/interfaces/telemetry';
-import { conversationRootOf } from '@/utils/conversation-from-spans';
+import { firstRootOf } from '@/utils/conversation-from-spans';
 
 type MetricEntry = {
   is_successful?: boolean | null;
@@ -23,7 +23,7 @@ function spanVerdicts(
   rootSpans: SpanNode[]
 ): (boolean | null)[] {
   const sections =
-    conversationRootOf(rootSpans)?.span_id === span.span_id
+    firstRootOf(rootSpans)?.span_id === span.span_id
       ? (['turn_metrics', 'conversation_metrics'] as const)
       : (['turn_metrics'] as const);
   const verdicts: (boolean | null)[] = [];

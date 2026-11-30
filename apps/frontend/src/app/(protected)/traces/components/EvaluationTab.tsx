@@ -41,7 +41,7 @@ import {
   type UnitCheck,
 } from '@/utils/result-checks';
 import { useMetricTargetText } from '@/hooks/useLookups';
-import { conversationRootOf } from '@/utils/conversation-from-spans';
+import { firstRootOf } from '@/utils/conversation-from-spans';
 import {
   getEffectiveTestResultStatus,
   isPassedStatusName,
@@ -237,7 +237,7 @@ export default function EvaluationTab({
   // Conversation results belong to the trace and show on its first root only.
   const conversationChecks =
     isConversationTrace &&
-    conversationRootOf(trace.root_spans)?.span_id === span.span_id
+    firstRootOf(trace.root_spans)?.span_id === span.span_id
       ? spanChecks(traceMetrics?.conversation_metrics?.metrics ?? {})
       : [];
   const hasUnitResults = spanResultGroups(span).length > 0;
