@@ -179,6 +179,19 @@ export const SECTION_GRID = {
   rowSpacing: 4,
 } as const;
 
+/**
+ * Vertical rhythm inside section cards (Figma review), in view and edit mode:
+ * 50px between form fields, 40px between fields that read as a sequence (a
+ * multi-turn test's goal, instructions, restrictions, scenario), 30px below a
+ * subheadline that form fields follow. Read-only content under a
+ * SubsectionHeader keeps its tighter 20px: chips 30px down look detached.
+ */
+export const SECTION_SPACING = {
+  betweenFields: '50px',
+  inSequence: '40px',
+  afterSubheadline: '30px',
+} as const;
+
 /** MUI spacing units for page-level section stacking. */
 export const PAGE_SECTION_GAP = 3;
 

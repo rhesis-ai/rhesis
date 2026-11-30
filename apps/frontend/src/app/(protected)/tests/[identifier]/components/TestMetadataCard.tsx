@@ -23,6 +23,7 @@ import {
   categoryKeys,
 } from '@/constants/query-keys';
 import { isAuthenticated } from '@/hooks/useIsAuthenticated';
+import { SECTION_SPACING } from '@/styles/theme-constants';
 
 interface TestDetailOption {
   id: UUID;
@@ -164,7 +165,7 @@ export default function TestMetadataCard({
         <Grid
           container
           columnSpacing={isEditing ? 2 : '30px'}
-          rowSpacing={isEditing ? 2 : '50px'}
+          rowSpacing={SECTION_SPACING.betweenFields}
         >
           {/* Row 1: Requirement, Type, Topic, Category */}
           <Grid size={{ xs: 12, sm: 6, md: 3 }}>
@@ -198,11 +199,7 @@ export default function TestMetadataCard({
                 popperWidth="100%"
               />
             ) : (
-              <ViewField
-                label="Requirement"
-                value={draft.requirement_name}
-                helperText="Infotext"
-              />
+              <ViewField label="Requirement" value={draft.requirement_name} />
             )}
           </Grid>
 
@@ -213,14 +210,12 @@ export default function TestMetadataCard({
                 label="Type"
                 value={test.test_type?.type_value ?? ''}
                 variant="outlined"
-                helperText="Infotext"
                 disabled
               />
             ) : (
               <ViewField
                 label="Type"
                 value={test.test_type?.type_value ?? ''}
-                helperText="Infotext"
               />
             )}
           </Grid>
@@ -252,11 +247,7 @@ export default function TestMetadataCard({
                 popperWidth="100%"
               />
             ) : (
-              <ViewField
-                label="Topic"
-                value={draft.topic_name}
-                helperText="Infotext"
-              />
+              <ViewField label="Topic" value={draft.topic_name} />
             )}
           </Grid>
 
@@ -291,11 +282,7 @@ export default function TestMetadataCard({
                 popperWidth="100%"
               />
             ) : (
-              <ViewField
-                label="Category"
-                value={draft.category_name}
-                helperText="Infotext"
-              />
+              <ViewField label="Category" value={draft.category_name} />
             )}
           </Grid>
 
@@ -310,7 +297,6 @@ export default function TestMetadataCard({
                   setDraft(d => ({ ...d, priority: Number(e.target.value) }))
                 }
                 variant="outlined"
-                helperText="Infotext"
               >
                 {[0, 1, 2, 3].map(v => (
                   <MenuItem key={v} value={v}>
@@ -322,7 +308,6 @@ export default function TestMetadataCard({
               <ViewField
                 label="Priority"
                 value={priorityLabel(draft.priority)}
-                helperText="Infotext"
               />
             )}
           </Grid>

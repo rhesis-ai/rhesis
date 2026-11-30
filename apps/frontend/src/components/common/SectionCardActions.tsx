@@ -1,6 +1,8 @@
 'use client';
 
-import { Box, Button, CircularProgress } from '@mui/material';
+import { useEffect, useSyncExternalStore } from 'react';
+import { Box, Button, CircularProgress, Tooltip } from '@mui/material';
+import type { Theme } from '@mui/material/styles';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import { SkeletonSlot } from '@/components/loading/SkeletonMode';
 import { BORDER_RADIUS, rem } from '@/styles/theme-constants';
@@ -29,7 +31,8 @@ export const sectionEditButtonSx = {
   },
 } as const;
 
-export const sectionContainedButtonSx = {
+// Type and padding shared by a section's Save and Cancel.
+const sectionActionButtonBaseSx = {
   fontWeight: 700,
   fontSize: rem(14),
   lineHeight: rem(22),
@@ -38,8 +41,50 @@ export const sectionContainedButtonSx = {
   borderRadius: BORDER_RADIUS.sm,
 } as const;
 
+export const sectionContainedButtonSx = {
+  ...sectionActionButtonBaseSx,
+  // Same 2px edge as the outlined Cancel beside it, so both are one height and
+  // the disabled outline below doesn't change the button's size.
+  border: '2px solid transparent',
+  // Figma's disabled button: grey outline and label. The theme otherwise strips
+  // a disabled contained button down to bare text.
+  '&.Mui-disabled': {
+    bgcolor: 'transparent',
+    borderColor: (theme: Theme) => theme.palette.greyscale.border,
+    color: (theme: Theme) => theme.palette.greyscale.border,
+  },
+} as const;
+
+/*
+ * Sections being edited right now. A section shows Save/Cancel exactly while it
+ * is in edit mode, so those buttons register here; every Edit button disables
+ * itself while any section is open, so only one is edited at a time.
+ */
+let openSectionEditors = 0;
+const editorListeners = new Set<() => void>();
+
+function subscribeToEditors(listener: () => void) {
+  editorListeners.add(listener);
+  return () => {
+    editorListeners.delete(listener);
+  };
+}
+
+function changeOpenEditors(delta: number) {
+  openSectionEditors += delta;
+  editorListeners.forEach(listener => listener());
+}
+
+function useAnotherSectionIsEditing(): boolean {
+  return useSyncExternalStore(
+    subscribeToEditors,
+    () => openSectionEditors > 0,
+    () => false
+  );
+}
+
 export const sectionOutlinedCancelButtonSx = {
-  ...sectionContainedButtonSx,
+  ...sectionActionButtonBaseSx,
   borderWidth: 2,
   '&:hover': { borderWidth: 2 },
 } as const;
@@ -53,18 +98,24 @@ export function SectionEditButton({
   onClick,
   disabled,
 }: SectionEditButtonProps) {
+  const blocked = useAnotherSectionIsEditing();
   return (
     <SkeletonSlot>
-      <Button
-        size="small"
-        variant="outlined"
-        startIcon={<EditOutlinedIcon sx={{ fontSize: rem(20) }} />}
-        onClick={onClick}
-        disabled={disabled}
-        sx={sectionEditButtonSx}
-      >
-        Edit
-      </Button>
+      <Tooltip title={blocked ? 'Finish editing the open section first' : ''}>
+        {/* A disabled button fires no events, so the tooltip needs a wrapper. */}
+        <span>
+          <Button
+            size="small"
+            variant="outlined"
+            startIcon={<EditOutlinedIcon sx={{ fontSize: rem(20) }} />}
+            onClick={onClick}
+            disabled={disabled || blocked}
+            sx={sectionEditButtonSx}
+          >
+            Edit
+          </Button>
+        </span>
+      </Tooltip>
     </SkeletonSlot>
   );
 }
@@ -82,6 +133,12 @@ export function SectionSaveCancelActions({
   isSaving = false,
   saveDisabled = false,
 }: SectionSaveCancelActionsProps) {
+  // Present only while its section is in edit mode.
+  useEffect(() => {
+    changeOpenEditors(1);
+    return () => changeOpenEditors(-1);
+  }, []);
+
   return (
     <Box sx={{ display: 'flex', gap: '10px' }}>
       <Button
