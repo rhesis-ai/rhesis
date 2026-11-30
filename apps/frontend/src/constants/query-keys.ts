@@ -209,8 +209,11 @@ export const toolProviderKeys = {
 export const metricTargetKeys = {
   all: () => ['metric-targets'] as const,
   /** A draft target tried on a project's latest traces. */
-  preview: (projectId: string, target: string) =>
-    ['metric-targets', 'preview', projectId, target] as const,
+  preview: (projectId: string, target: string, metric = '') =>
+    ['metric-targets', 'preview', projectId, target, metric] as const,
+  /** Which of a project's endpoints give a draft target spans. */
+  availability: (projectId: string, target: string) =>
+    ['metric-targets', 'availability', projectId, target] as const,
 };
 
 // Per project: the attribute keys recent spans carry, for target conditions.

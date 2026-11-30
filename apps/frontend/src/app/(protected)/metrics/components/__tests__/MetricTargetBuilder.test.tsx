@@ -5,9 +5,11 @@ import '@testing-library/jest-dom';
 import MetricTargetBuilder from '../MetricTargetBuilder';
 import { draftFromTarget, type TargetDraft } from '@/utils/metric-target-draft';
 import type {
+  MetricEstimateSubject,
   MetricTarget,
   MetricTargetChoice,
   MetricTargetPreview,
+  TargetAvailabilityReport,
 } from '@/utils/api-client/interfaces/metric';
 import type { SpanAttributeCatalogue } from '@/utils/api-client/interfaces/telemetry';
 
@@ -96,12 +98,25 @@ let mockPreviewResult: {
   isPlaceholderData: boolean;
   error: Error | null;
 };
+let mockAvailabilityResult: {
+  data?: TargetAvailabilityReport;
+  pending: boolean;
+  isFetching: boolean;
+  error: Error | null;
+} = { data: undefined, pending: false, isFetching: false, error: null };
 const mockPreviewArgs = jest.fn();
 jest.mock('@/hooks/useMetricTargetBuilder', () => ({
   TARGET_PREVIEW_TRACES: 50,
+  TARGET_AVAILABILITY_DAYS: 7,
+  useTargetAvailability: () => mockAvailabilityResult,
   useSpanAttributeCatalogue: () => ({ data: mockCatalogue }),
-  useMetricTargetPreview: (projectId: string, target: unknown) => {
-    mockPreviewArgs(projectId, target);
+  useMetricTargetPreview: (
+    projectId: string,
+    target: unknown,
+    subject: unknown = null
+  ) => {
+    // Recorded only when sent, so the target-only calls read as before.
+    mockPreviewArgs(projectId, target, ...(subject ? [subject] : []));
     return mockPreviewResult;
   },
 }));
@@ -156,10 +171,12 @@ function Harness({
   initial,
   saved,
   savedSummary,
+  estimateFor,
 }: {
   initial: MetricTarget | null;
   saved?: MetricTarget | null;
   savedSummary?: string | null;
+  estimateFor?: MetricEstimateSubject;
 }) {
   const [draft, setDraft] = React.useState<TargetDraft>(() =>
     draftFromTarget(initial, 'turn')
@@ -179,6 +196,7 @@ function Harness({
       onChange={setDraft}
       savedTarget={saved}
       savedSummary={savedSummary}
+      estimateFor={estimateFor}
     />
   );
 }
@@ -492,6 +510,69 @@ describe('MetricTargetBuilder preview', () => {
     render(<Harness initial={{ on: 'tool_call' }} />);
     expect(screen.getByTestId('target-preview-error')).toHaveTextContent(
       'Invalid target: bad pattern'
+    );
+  });
+});
+
+describe('MetricTargetBuilder estimate and endpoints', () => {
+  const ESTIMATE = {
+    judged_units_per_trace: 2.6,
+    model_calls_per_unit: 1,
+    model_calls_per_trace: 2.6,
+    input_tokens_per_call: 1830,
+    output_tokens_per_call: 300,
+    model: 'openai/gpt-4o-mini',
+    cost_usd_per_trace: 0.0021,
+    cost_usd_per_1000_traces: 2.1,
+    capped_traces: 0,
+  };
+
+  it('sends the metric to estimate and shows the estimate by the preview', () => {
+    settled({ ...PREVIEW, estimate: ESTIMATE });
+    render(
+      <Harness
+        initial={{ on: 'tool_call' }}
+        estimateFor={{ metric_id: 'metric-1' }}
+      />
+    );
+    expect(mockPreviewArgs).toHaveBeenLastCalledWith(
+      'project-1',
+      { on: 'tool_call' },
+      { metric_id: 'metric-1' }
+    );
+    const panel = screen.getByTestId('target-estimate');
+    expect(panel).toHaveTextContent('2.6model calls per trace');
+    expect(panel).toHaveTextContent('$2.10per 1,000 traces');
+  });
+
+  it('shows no estimate without a metric', () => {
+    render(<Harness initial={{ on: 'tool_call' }} />);
+    expect(screen.queryByTestId('target-estimate')).not.toBeInTheDocument();
+  });
+
+  it('lists which endpoints report the target', () => {
+    mockAvailabilityResult = {
+      data: {
+        since: '2026-11-24T00:00:00Z',
+        endpoints: [
+          {
+            endpoint_id: 'ep-1',
+            name: 'Support API',
+            availability: 'seen',
+            traces: 30,
+            recent_traces: 42,
+          },
+        ],
+        more_endpoints: false,
+        partial: false,
+      },
+      pending: false,
+      isFetching: false,
+      error: null,
+    };
+    render(<Harness initial={{ on: 'tool_call' }} />);
+    expect(screen.getByTestId('target-availability')).toHaveTextContent(
+      'Support APISeen in 30 of 42 recent traces'
     );
   });
 });

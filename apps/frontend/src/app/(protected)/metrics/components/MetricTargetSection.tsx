@@ -16,6 +16,7 @@ import { tracesHrefForTarget } from '@/app/(protected)/traces/components/target-
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import type {
   MetricDetail,
+  MetricEstimateSubject,
   MetricTargetChoice,
 } from '@/utils/api-client/interfaces/metric';
 import { getApiErrorMessage } from '@/utils/error-utils';
@@ -85,6 +86,10 @@ export default function MetricTargetSection({
   );
   const [warnings, setWarnings] = React.useState<string[]>([]);
   const [showErrors, setShowErrors] = React.useState(false);
+  const estimateFor = React.useMemo<MetricEstimateSubject>(
+    () => ({ metric_id: String(metric.id) }),
+    [metric.id]
+  );
 
   const handleSave = React.useCallback(
     async (draft: TargetDraft) => {
@@ -212,6 +217,7 @@ export default function MetricTargetSection({
             savedTarget={stored}
             savedSummary={metric.target_summary}
             showErrors={showErrors}
+            estimateFor={estimateFor}
           />
         ) : (
           view()

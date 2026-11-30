@@ -6,9 +6,11 @@ import {
   MetricDetail,
   MetricQueryParams,
   MetricSaved,
+  MetricTarget,
   MetricTargetOptions,
   MetricTargetPreview,
   MetricTargetPreviewRequest,
+  TargetAvailabilityReport,
 } from './interfaces/metric';
 import { PaginatedResponse, PaginationParams } from './interfaces/pagination';
 import { UUID } from 'crypto';
@@ -71,6 +73,22 @@ export class MetricsClient extends BaseApiClient {
     return this.fetch<MetricTargetPreview>(
       `${API_ENDPOINTS.metrics}/targets/preview`,
       { method: 'POST', body: JSON.stringify(request), signal }
+    );
+  }
+
+  /** Which of a project's endpoints give a target something to judge. */
+  async getTargetAvailability(
+    params: { project_id: string; target: MetricTarget; days?: number },
+    signal?: AbortSignal
+  ): Promise<TargetAvailabilityReport> {
+    const query = new URLSearchParams({
+      project_id: params.project_id,
+      target: JSON.stringify(params.target),
+    });
+    if (params.days !== undefined) query.set('days', String(params.days));
+    return this.fetch<TargetAvailabilityReport>(
+      `${API_ENDPOINTS.metrics}/targets/availability?${query.toString()}`,
+      { signal }
     );
   }
 

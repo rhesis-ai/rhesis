@@ -74,6 +74,7 @@ import { isAuthenticated } from '@/hooks/useIsAuthenticated';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { validateScore } from '@/utils/validation';
 import { formatEvaluationSteps } from '@/utils/evaluation-steps';
+import { estimateSubjectForForm } from '@/utils/metric-estimate-draft';
 import {
   canJudgeScoreType,
   isEmbeddingModel,
@@ -188,6 +189,15 @@ export default function NewMetricForm({
   const spanKinds = React.useMemo(
     () => allTargets.filter(choice => choice.per_span),
     [allTargets]
+  );
+  const estimateFor = React.useMemo(
+    () =>
+      estimateSubjectForForm(
+        formData,
+        backendTypeValue,
+        isRule ? formData.rule.ruleClass : null
+      ),
+    [formData, backendTypeValue, isRule]
   );
 
   const handleRuleChange = (rule: RuleDraft) => {
@@ -577,6 +587,7 @@ export default function NewMetricForm({
           onChange={target => setFormData(prev => ({ ...prev, target }))}
           showErrors={showErrors}
           onSummaryChange={setTargetSummary}
+          estimateFor={estimateFor}
         />
         {!isRule && (
           <Box sx={{ mt: 3 }}>
