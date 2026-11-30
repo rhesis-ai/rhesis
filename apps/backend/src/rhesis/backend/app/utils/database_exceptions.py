@@ -13,6 +13,7 @@ from typing import Callable, ClassVar, Dict, Optional
 from fastapi import HTTPException
 
 from rhesis.backend.app.error_handlers import reraise_model_refusal
+from rhesis.sdk.errors import RebuiltFromInitArgs
 
 logger = logging.getLogger(__name__)
 
@@ -314,7 +315,7 @@ def with_database_error_handling(
     return DatabaseErrorContext()
 
 
-class ItemDeletedException(Exception):
+class ItemDeletedException(RebuiltFromInitArgs, Exception):
     """Raised when trying to access a soft-deleted item."""
 
     def __init__(
@@ -331,7 +332,7 @@ class ItemDeletedException(Exception):
         super().__init__(f"{model_name} with ID {item_id} has been deleted")
 
 
-class ItemNotFoundException(Exception):
+class ItemNotFoundException(RebuiltFromInitArgs, Exception):
     """Raised when trying to access an item that doesn't exist."""
 
     def __init__(self, model_name: str, item_id: str, table_name: str | None = None):

@@ -14,6 +14,7 @@ from sqlalchemy import inspect, select
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.utils.uuid_utils import safe_uuid_convert
+from rhesis.sdk.errors import RebuiltFromInitArgs
 
 logger = logging.getLogger(__name__)
 
@@ -30,7 +31,7 @@ _ORG_CATALOG_TABLES = frozenset({"status", "type_lookup", "model"})
 _VALIDATED_TABLES = frozenset({"user", "project"}) | _ORG_CATALOG_TABLES
 
 
-class ForeignReferenceError(ValueError):
+class ForeignReferenceError(RebuiltFromInitArgs, ValueError):
     """A foreign id in the payload is not usable by the caller (HTTP 400)."""
 
     def __init__(self, field: str, message: Optional[str] = None):

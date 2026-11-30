@@ -40,6 +40,7 @@ from rhesis.backend.app.services.usage import (
     release_usage,
     reserve_usage,
 )
+from rhesis.sdk.errors import RebuiltFromInitArgs
 
 logger = logging.getLogger(__name__)
 
@@ -81,7 +82,7 @@ class QuotaVerdict:
     remaining: Optional[int] = None
 
 
-class QuotaExceededError(Exception):
+class QuotaExceededError(RebuiltFromInitArgs, Exception):
     """*resource* is at or past its enforceable ceiling; the request is blocked.
 
     A domain exception, not an ``HTTPException``: the token gate in

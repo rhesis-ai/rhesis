@@ -11,6 +11,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
+from rhesis.sdk.errors import RebuiltFromInitArgs
 from rhesis.sdk.models.base import ModelCallRefused, ModelCallThrottled
 
 logger = logging.getLogger(__name__)
@@ -83,7 +84,7 @@ class HostedModelOrgCapReached(HostedModelRefused):
         super().__init__(ORG_CAP_REACHED_MESSAGE)
 
 
-class HostedRequestTooLarge(HostedModelRefused):
+class HostedRequestTooLarge(RebuiltFromInitArgs, HostedModelRefused):
     """One request is bigger than a hosted call may be."""
 
     error_code = "hosted_model_request_too_large"
@@ -97,7 +98,7 @@ class HostedRequestTooLarge(HostedModelRefused):
         )
 
 
-class HostedThroughputExceeded(ModelCallThrottled, HostedModelRefused):
+class HostedThroughputExceeded(RebuiltFromInitArgs, ModelCallThrottled, HostedModelRefused):
     """The platform or an org is over its per-minute throughput limit.
 
     Transient, unlike the daily caps (``ModelCallThrottled``): the SDK's ``llm_retry``

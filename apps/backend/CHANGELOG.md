@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **Users without `is_active`**: a user created through `POST /users` without `is_active`, or inserted with SQL, was stored with `NULL`, which some checks read as inactive: its WebSocket and SDK connector connections were closed within 30 seconds. The column now defaults to `true` in the database and is `NOT NULL`, and existing `NULL` rows are set to `true`.
+- **Job errors keep their type**: a quota, job-limit, model-setup, hosted-model or missing-item error raised inside a background job used to reach the job result as `UnpickleableExceptionWrapper`, without its message or type. It now arrives as itself.
 
 ## [0.23.1] - 2026-11-28
 

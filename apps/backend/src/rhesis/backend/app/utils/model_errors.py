@@ -6,6 +6,8 @@ from typing import Optional
 
 from pydantic import ValidationError
 
+from rhesis.sdk.errors import RebuiltFromInitArgs
+
 #: The one error code every model check returns when a model cannot be built.
 #: Lowercase like the other codes on the wire (``quota_exceeded``, ``password_not_set``).
 MODEL_NOT_CONFIGURED = "model_not_configured"
@@ -37,7 +39,7 @@ def model_setup_message(purpose: str, cause: BaseException) -> str:
     return f"No usable {purpose} model is set up. {MODELS_PAGE_HINT}"
 
 
-class ModelNotConfiguredError(ValueError):
+class ModelNotConfiguredError(RebuiltFromInitArgs, ValueError):
     """A model that cannot be built, worded for the user; wraps the org's own broken
     model or an unbuildable deployment default so every check reports it the same way."""
 
