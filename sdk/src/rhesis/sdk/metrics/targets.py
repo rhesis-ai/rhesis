@@ -17,6 +17,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence, Tup
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from rhesis.sdk.entities.endpoint_report import MappedField
 from rhesis.sdk.entities.trace import (
     _REPORTED,
     _SPAN_SOURCE,
@@ -136,6 +137,9 @@ class TargetPreset:
     """Singular and plural, for reasons ("2 of 3 tool calls passed")."""
     hint: str = "Send traces from the endpoint."
     """How an endpoint that reports none of these spans can report them."""
+    mapping_field: Optional[MappedField] = None
+    """The response mapping field that reports these spans for an endpoint sending no
+    traces; None when only traces can."""
 
 
 NAME_KEYS = (AIAttributes.TOOL_NAME, AIAttributes.AGENT_NAME, AIAttributes.MODEL_NAME)
@@ -159,6 +163,7 @@ TARGETS: Dict[TargetKind, TargetPreset] = {
         span_kind=AIAttributes.OPERATION_TOOL_INVOKE,
         noun=("tool call", "tool calls"),
         hint="If the endpoint makes them, map tool_calls in its response or send traces.",
+        mapping_field=MappedField.TOOL_CALLS,
     ),
     TargetKind.RETRIEVAL: TargetPreset(
         "Each retrieval",
@@ -166,12 +171,15 @@ TARGETS: Dict[TargetKind, TargetPreset] = {
         span_kind=AIAttributes.OPERATION_RETRIEVAL,
         noun=("retrieval", "retrievals"),
         hint="If the endpoint retrieves documents, map context in its response or send traces.",
+        mapping_field=MappedField.CONTEXT,
     ),
     TargetKind.MODEL_CALL: TargetPreset(
         "Each model call",
         "Every call to a model: its prompt as input, its completion as output.",
         span_kind=AIAttributes.OPERATION_LLM_INVOKE,
         noun=("model call", "model calls"),
+        hint="If the endpoint calls a model, map usage in its response or send traces.",
+        mapping_field=MappedField.USAGE,
     ),
     TargetKind.AGENT: TargetPreset(
         "Each agent",
