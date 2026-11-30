@@ -66,6 +66,31 @@ describe('useDocumentTitle', () => {
     list.unmount();
   });
 
+  it('writes a title exactly as the browser will read it back', () => {
+    // A mismatch made the observer rewrite the title forever: browsers collapse
+    // whitespace in document.title, and a test is often named after a prompt
+    // with line breaks.
+    const proto = Object.getOwnPropertyDescriptor(Document.prototype, 'title');
+    const written: string[] = [];
+    Object.defineProperty(document, 'title', {
+      configurable: true,
+      get: () => proto?.get?.call(document),
+      set: (value: string) => {
+        written.push(value);
+        proto?.set?.call(document, value);
+      },
+    });
+    try {
+      renderHook(() => useDocumentTitle('List 10\n----------\n  Ignore'), {
+        wrapper: wrapperFor('Acme Testing'),
+      });
+      expect(written).toEqual(['List 10 ---------- Ignore | Acme Testing']);
+      expect(document.title).toBe(written[0]);
+    } finally {
+      delete (document as { title?: string }).title;
+    }
+  });
+
   it('restores the product name on unmount', () => {
     const { unmount } = renderHook(() => useDocumentTitle('Settings'), {
       wrapper: wrapperFor('Acme Testing'),
