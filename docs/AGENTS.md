@@ -157,4 +157,11 @@ export default meta;
 
 ### Before committing
 
-Build locally and check that links resolve — watch especially for unescaped curly braces.
+Run `make lint` from `docs/`, which is what CI runs here. It covers formatting, ESLint, image
+formats and page titles. There is no build step, so nothing compiles the MDX. Check curly braces
+and links yourself.
+
+Running the site (`npm run dev` or `npm run build` in `docs/src`) regenerates the glossary pages
+first, so it can leave `content/glossary/*/index.mdx` files modified. Leave them out of your
+commit. `.gitignore` treats them as build output, and 43 of them are tracked only because they
+predate that rule.
