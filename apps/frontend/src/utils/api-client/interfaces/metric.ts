@@ -347,6 +347,8 @@ export interface MetricDetail extends Metric {
   model?: Model;
   /** Set by the list endpoint only; null elsewhere. */
   tuning_cases_count?: number | null;
+  /** Set by GET /metrics/{id} only: target keys no recent span carries. */
+  target_warnings?: string[] | null;
 }
 
 export interface MetricQueryParams extends PaginationParams {
