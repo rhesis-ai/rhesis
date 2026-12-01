@@ -13,6 +13,7 @@ import { formatDuration } from '@/utils/format-duration';
 import { formatTokenCount, tokenSplitLabel } from '@/utils/trace-utils';
 import { shortVersion } from '@/utils/api-client/interfaces/parameters';
 import { experimentHref } from '@/utils/experiment-links';
+import CopyToolCallsButton from '@/components/tests/CopyToolCallsButton';
 import TurnSwitcher from './TurnSwitcher';
 
 export interface TraceExperimentInfo {
@@ -317,6 +318,15 @@ export default function TraceDrawerHeader({
             onChange={onTurnChange}
           />
         </Box>
+      )}
+
+      {trace.test && trace.project && (
+        <CopyToolCallsButton
+          variant="icon"
+          traceId={trace.trace_id}
+          projectId={trace.project.id}
+          testId={trace.test.id}
+        />
       )}
 
       {onClose && (

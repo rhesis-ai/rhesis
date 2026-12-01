@@ -10,6 +10,36 @@ The Tool Call Trajectory rule passes only when the calls line up with the expect
 
 ## Giving a test its expected tool calls
 
+### On the test page
+
+The **Expected tool calls** card on a test's page lists the calls the test expects, in order. Select **Edit** to change them:
+
+- Turn on **Expect tool calls** to give the test an expectation. With the switch on and no calls in the list, the test expects the endpoint to call no tools.
+- Each call has a tool name and its arguments as a JSON object. Turn on **Any arguments** to compare the name only.
+- Use the arrow buttons to move a call up or down, and the delete button to remove it.
+
+On a multi-turn test the card has one list per turn, up to the test's maximum number of turns. **Add a turn** adds the next turn, and turning off **Expect calls in turn N** leaves that turn without an expectation (see [Expecting calls turn by turn](#expecting-calls-turn-by-turn)). When the test also has a list for the whole conversation, set through the API or SDK, the card shows it and **Remove the whole-conversation list** removes it.
+
+### Copying the calls from a trace
+
+When a run made the right calls, select **Use these as expected tool calls** in the test result drawer, or the same button in the header of the trace drawer of a test's trace. A dialog shows the trace's calls next to the test's current ones. Turn off **Keep the arguments** when they change from run to run, like ids or dates; each call then matches any arguments. **Save as expected calls** replaces the test's expected tool calls. On a multi-turn test it sets the calls turn by turn and removes the list for the whole conversation, so the conversation expects its turns' calls in order.
+
+The calls are read the way the test's evaluation reads them. A call the endpoint both recorded and reported in its response counts once within each turn, each turn's calls are the ones made under that turn, and a failed turn the conversation retried is left out. Judged on the trace they came from, the copied calls pass the metric in every `match` and `arguments` mode, with two limits. Arguments recorded as text rather than a JSON object are copied as any arguments. A retried turn is left out only when the trace is linked to its multi-turn test result in the same project; otherwise the failed attempt is copied as a turn of its own.
+
+In the SDK, `Test.expect_tool_calls(trace)` does the same, and `arguments=False` leaves the arguments out. For a stored trace it asks the platform for the calls, so they are read the same way:
+
+<CodeBlock filename="copy_calls.py" language="python">
+{`from rhesis.sdk.entities import Test, Trace
+
+test = Test(id="<test id>").pull()
+test.expect_tool_calls(Trace(trace_id="<trace id>", project_id="<project id>"))
+test.push()`}
+</CodeBlock>
+
+Through the API, `GET /telemetry/traces/{trace_id}/tool_calls?project_id=…` returns `tool_calls` for the whole run and `per_turn` for each turn of a conversation. Over MCP, the `get_trace_tool_calls` tool returns the same.
+
+### From code or the API
+
 A test lists the calls it expects in `test_configuration.expected_tool_calls`, in order. Each call has a `name`, and optionally `arguments` with only the keys that matter. Both single-turn and multi-turn tests can carry them; on a multi-turn test they cover the whole conversation.
 
 <CodeBlock filename="tool_tests.py" language="python">
@@ -34,6 +64,8 @@ Through the API and MCP, send the same list as `test_configuration.expected_tool
 ### Expecting calls turn by turn
 
 A multi-turn test can list the calls it expects in each turn with `expected_tool_calls_per_turn` (`Test(expected_tool_calls_per_turn=[...])` in the SDK): one entry per turn, the first for turn 1, each a list like `expected_tool_calls`, or `null` where the test says nothing about that turn. With the target "Each turn", the metric compares each turn's calls with that turn's entry, and a turn without one is not applicable. With "The conversation" or "The whole run", it compares every call of the conversation with all the entries in order, unless the test also gives `expected_tool_calls`.
+
+When a turn's endpoint both records its calls and reports them in its response, the recorded ones count. A reported call has no id to match it with a recorded one, and is usually the same call, so a turn with any recorded call counts only its recorded calls. A turn that mixes traced tools with calls that appear only in the response therefore counts only the traced ones; trace every tool, or none, to have them all compared. That is decided turn by turn, so a turn that only reported its calls still counts them when another turn recorded its own.
 
 ## Adding the metric
 

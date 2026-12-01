@@ -164,6 +164,9 @@ export interface TestOutput {
     restrictions?: string | null;
     scenario?: string | null;
   };
+  /** Set when the result was scored from an existing trace: that trace, and its project. */
+  trace_id?: string;
+  trace_project_id?: string;
   // Status field for multi-turn tests
   status?: 'success' | 'failure' | 'timeout' | 'error' | 'max_turns';
   // Penelope's summary lines; on status 'error' one of them says why it stopped.

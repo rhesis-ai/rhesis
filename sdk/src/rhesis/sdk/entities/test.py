@@ -7,6 +7,7 @@ from pydantic import BaseModel, field_validator, model_validator
 if TYPE_CHECKING:
     from rhesis.sdk.entities.annotation import Annotation, Verdict
     from rhesis.sdk.entities.file import File
+    from rhesis.sdk.entities.trace import Trace
 
 from rhesis.sdk.clients import APIClient, Endpoints, Methods
 from rhesis.sdk.entities.base_collection import BaseCollection
@@ -53,6 +54,10 @@ class TestConfiguration(BaseModel):
         if not self.goal:
             payload = {key: value for key, value in payload.items() if value != ""}
         return payload
+
+
+def _kept(calls: List[ExpectedToolCall], arguments: bool) -> List[ExpectedToolCall]:
+    return calls if arguments else [call.without_arguments() for call in calls]
 
 
 class Test(BaseEntity):
@@ -196,6 +201,39 @@ class Test(BaseEntity):
         if isinstance(d.get("test_configuration"), dict) and self.test_configuration:
             d["test_configuration"] = self.test_configuration.to_payload()
         return d
+
+    @property
+    def is_multi_turn(self) -> bool:
+        """Whether this is a multi-turn test: its type says so, or it has a goal."""
+        if self.test_type is not None:
+            return TestType(self.test_type) is TestType.MULTI_TURN
+        return bool(self.test_configuration and self.test_configuration.goal)
+
+    def expect_tool_calls(self, trace: "Trace", arguments: bool = True) -> "Test":
+        """Expect the tool calls ``trace`` made, so a later run must make them again.
+
+        A single-turn test gets ``expected_tool_calls``. A multi-turn test gets
+        ``expected_tool_calls_per_turn``, and its list for the whole conversation is
+        cleared, so the conversation expects its turns' calls joined. With
+        ``arguments=False`` any arguments are accepted. Call ``push()`` to save.
+
+        A stored trace is read by the platform (``Trace.copied_tool_calls()``), the way its
+        evaluation reads it.
+
+            test.expect_tool_calls(Trace(trace_id="...", project_id="...")).push()
+        """
+        config = self.test_configuration or TestConfiguration()
+        whole, per_turn = trace.copied_tool_calls()
+        if self.is_multi_turn:
+            turns = per_turn or [whole]
+            update = {
+                "expected_tool_calls": None,
+                "expected_tool_calls_per_turn": [_kept(calls, arguments) for calls in turns],
+            }
+        else:
+            update = {"expected_tool_calls": _kept(whole, arguments)}
+        self.test_configuration = config.model_copy(update=update)
+        return self
 
     def push(self) -> Optional[Dict[str, Any]]:
         """Save the test, then upload any attached files."""

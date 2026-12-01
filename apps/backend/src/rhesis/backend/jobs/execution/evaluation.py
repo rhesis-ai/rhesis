@@ -116,7 +116,7 @@ def conversation_trace(
     """
     from rhesis.backend.app.services.telemetry.evaluation_trace import (
         evaluation_trace_loader,
-        with_conversation_values,
+        with_conversation_summary,
     )
 
     summary = stored_output.get(CONVERSATION_SUMMARY_KEY) or []
@@ -130,11 +130,7 @@ def conversation_trace(
         except Exception:
             logger.warning("Could not read the conversation's trace", exc_info=True)
     if stored is not None and stored.root_spans:
-        turns = [
-            (turn.get(PENELOPE_MESSAGE_KEY) or "", turn.get(TARGET_RESPONSE_KEY) or "")
-            for turn in summary
-        ]
-        return with_conversation_values(stored, turns)
+        return with_conversation_summary(stored, summary)
 
     history = _build_conversation_history(summary)
     return Trace.from_conversation(history) if history is not None else None

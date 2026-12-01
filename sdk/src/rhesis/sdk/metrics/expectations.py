@@ -14,6 +14,18 @@ class ExpectedToolCall(BaseModel):
     arguments: Optional[Dict[str, Any]] = None
     """Only the keys that matter. None means any arguments."""
 
+    @classmethod
+    def from_call(cls, call: Dict[str, Any], arguments: bool = True) -> "ExpectedToolCall":
+        """A call from ``Trace.tool_calls`` as an expectation. Arguments recorded as anything
+        but a JSON object can't be compared key by key, so they become "any arguments"."""
+        found = call.get("arguments")
+        kept = found if arguments and isinstance(found, dict) else None
+        return cls(name=call["name"], arguments=kept)
+
+    def without_arguments(self) -> "ExpectedToolCall":
+        """The same call, expecting any arguments."""
+        return self.model_copy(update={"arguments": None})
+
 
 class Expectations(BaseModel):
     """What a test expects. Every field is optional, and production traces have none.

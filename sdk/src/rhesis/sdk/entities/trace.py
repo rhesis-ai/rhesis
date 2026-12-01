@@ -13,6 +13,7 @@ from typing import (
     NoReturn,
     Optional,
     Sequence,
+    Tuple,
     Union,
 )
 
@@ -33,6 +34,7 @@ from rhesis.sdk.entities.test_result import TestResult
 from rhesis.sdk.entities.test_run import TestRun
 from rhesis.sdk.enums import TestType
 from rhesis.sdk.errors import RhesisAPIError
+from rhesis.sdk.metrics.expectations import ExpectedToolCall
 
 if TYPE_CHECKING:
     from rhesis.sdk.entities.annotation import Annotation, Verdict
@@ -541,6 +543,32 @@ class Trace(BaseEntity):
             params={"project_id": self._resolve_project_id()},
         )
 
+    def copied_tool_calls(
+        self,
+    ) -> Tuple[List[ExpectedToolCall], Optional[List[List[ExpectedToolCall]]]]:
+        """The whole run's calls and each turn's (None when not a conversation), to copy
+        into a test.
+
+        A stored trace (one with a trace and project id) is read by the platform, which also
+        leaves out a failed turn its multi-turn test retried, as evaluation does. A trace
+        built in memory is read here.
+        """
+        if not (self.trace_id and self.project_id):
+            return self.expected_tool_calls(), self.tool_calls_per_turn()
+        found = APIClient().send_request(
+            endpoint=self.endpoint,
+            method=Methods.GET,
+            url_params=f"{self.trace_id}/tool_calls",
+            params={"project_id": self.project_id},
+        )
+        per_turn = found.get("per_turn")
+        return (
+            [ExpectedToolCall.model_validate(call) for call in found.get("tool_calls") or []],
+            None
+            if per_turn is None
+            else [[ExpectedToolCall.model_validate(c) for c in turn] for turn in per_turn],
+        )
+
     def _ensure_detail(self) -> None:
         """Fill in the span tree, which a listing does not carry."""
         if self.root_spans or self._detail_loaded:
@@ -669,8 +697,33 @@ class Trace(BaseEntity):
 
     @property
     def tool_calls(self) -> List[Dict[str, Any]]:
-        """Every tool call in the trace, in order, as ``{"name", "arguments", "output"}``."""
-        return _tool_calls(self.spans() if self._root() else [])
+        """Every tool call in the trace, in order, as ``{"name", "arguments", "output"}``.
+
+        A call the endpoint both recorded and reported counts once. On a conversation that is
+        decided turn by turn, so the whole conversation's calls are its turns' calls joined."""
+        # Reported calls carry no id to match against recorded ones, and are usually the same
+        # calls, so a turn with any recorded call counts only its recorded calls.
+        if not self._root():
+            return []
+        turns = self._turn_roots()
+        if len(turns) > 1:
+            return [call for root in turns for call in _tool_calls(_subtree(root))]
+        return _tool_calls(self.spans())
+
+    def expected_tool_calls(self) -> List[ExpectedToolCall]:
+        """``tool_calls`` as expectations, for a test that should make these calls again.
+        The tool-calls rule compares a whole run with exactly these."""
+        return [ExpectedToolCall.from_call(call) for call in self.tool_calls]
+
+    def tool_calls_per_turn(self) -> Optional[List[List[ExpectedToolCall]]]:
+        """Each turn's tool calls as expectations, read the way the tool-calls rule reads a
+        turn on "Each turn". None when the trace isn't a conversation."""
+        if not self.is_conversation:
+            return None
+        return [
+            [ExpectedToolCall.from_call(call) for call in _tool_calls(_subtree(root))]
+            for root in self._turn_roots()
+        ]
 
     @property
     def metadata(self) -> Any:

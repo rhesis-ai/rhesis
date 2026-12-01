@@ -859,6 +859,17 @@ The span whose `status_code` is `"ERROR"`, or whose `duration_ms` dominates the 
 
 ---
 
+### `get_trace_tool_calls`
+The tool calls a trace made, in the shape a test's expected tool calls take, read the way the Tool Call Trajectory rule reads them. A call both recorded and reported counts once within each turn, each turn's calls are the ones under that turn, and a failed turn a multi-turn test retried is left out. `tool_calls` is the whole run's list; `per_turn` has one list per turn on a conversation and is null otherwise. The response is small, unlike `get_trace`.
+
+**Key parameters:**
+- `trace_id` (required), the 32-char hex from a `list_traces` row or a test result's `trace_id`
+- `project_id` (**required**), taken from the `list_traces` row, or the test's project
+
+**CHAIN:** `get_trace_tool_calls` → `get_test` → `update_test` with the test's whole current `test_configuration` and one change. On a Single-Turn test, set `expected_tool_calls` to `tool_calls`. On a Multi-Turn test, set `expected_tool_calls_per_turn` to `per_turn` (or to `[tool_calls]` when `per_turn` is null) and remove `expected_tool_calls`, so the conversation expects its turns' calls joined. Drop arguments a later run may change, such as ids or timestamps, since a call without arguments matches any arguments.
+
+---
+
 ### `get_trace_metrics`
 Aggregate cost and latency across a project's traces: total traces and spans, input/output token counts, total cost USD, models and providers involved, error rate and error span count, and latency percentiles (p50, p95, p99) alongside the average.
 

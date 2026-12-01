@@ -1,12 +1,14 @@
 """Constants for test execution tasks."""
 
 # Penelope ConversationTurn serialisation keys.  Values must stay in sync
-# with rhesis.penelope.context but are inlined here to avoid pulling the
+# with rhesis.penelope.context but are defined in the backend to avoid pulling the
 # entire penelope → sdk → litellm → gRPC import chain into the Celery
 # main process at autodiscovery time (gRPC is not fork-safe).
-CONVERSATION_SUMMARY_KEY = "conversation_summary"
-PENELOPE_MESSAGE_KEY = "penelope_message"
-TARGET_RESPONSE_KEY = "target_response"
+from rhesis.backend.app.constants import ConversationSummaryKey
+
+CONVERSATION_SUMMARY_KEY = ConversationSummaryKey.SUMMARY.value
+PENELOPE_MESSAGE_KEY = ConversationSummaryKey.MESSAGE.value
+TARGET_RESPONSE_KEY = ConversationSummaryKey.RESPONSE.value
 TURN_CONTEXT_KEY = "context"
 TURN_METADATA_KEY = "metadata"
 TURN_TOOL_CALLS_KEY = "tool_calls"

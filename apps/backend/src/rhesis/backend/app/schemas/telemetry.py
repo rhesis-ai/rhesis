@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_serializer
 
 from rhesis.backend.app.constants import ResultVerdict, SpanType
 from rhesis.backend.app.schemas.metric_result import MetricResultRead, SpanCitation
+from rhesis.backend.app.schemas.multi_turn_test_config import ExpectedToolCall
 
 # Import canonical schemas from SDK (source of truth)
 from rhesis.telemetry.schemas import (
@@ -550,3 +551,19 @@ class TraceMetricsResponse(BaseModel):
     p95_duration_ms: float
     p99_duration_ms: float
     operation_breakdown: Dict[str, int]  # operation_type -> count
+
+
+class TraceToolCalls(BaseModel):
+    """A trace's tool calls as a test's expected tool calls, read the way the tool-calls rule
+    reads them, so a copy passes that rule on the same trace."""
+
+    tool_calls: List[ExpectedToolCall] = Field(
+        description="Every call in the trace, in order: the whole run's calls. A call both "
+        "recorded and reported in the response counts once",
+    )
+    per_turn: Optional[List[List[ExpectedToolCall]]] = Field(
+        default=None,
+        description="Each turn's calls, for a multi-turn test's expected_tool_calls_per_turn. "
+        "Null on a trace that isn't a conversation",
+    )
+    turns: int = Field(description="How many turns the trace has")

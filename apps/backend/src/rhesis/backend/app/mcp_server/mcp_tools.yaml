@@ -2703,6 +2703,38 @@ tools:
           REQUIRED by this route, unlike most. Take it from the list_traces
           row for this trace, or from an annotation's context.project_id.
 
+  - name: get_trace_tool_calls
+    label: Reading the trace's tool calls
+    method: GET
+    path: /telemetry/traces/{trace_id}/tool_calls
+    description: >
+      The tool calls a trace made, in the shape a test's expected tool calls
+      take, read the way the Tool Call Trajectory rule reads them: a call both
+      recorded and reported counts once within each turn, each turn's calls
+      are the ones under that turn, and a failed turn a multi-turn test
+      retried is left out. tool_calls is the whole run's list; per_turn has
+      one list per turn on a conversation and is null otherwise. Small,
+      unlike get_trace. ENTITY: Trace. PREREQUISITES: trace_id and
+      project_id from list_traces, or a test result's trace_id. CHAIN: to
+      turn a good run's calls into a test's expectation, call this, then
+      get_test, then update_test with the test's whole current
+      test_configuration and one change. On a Single-Turn test, set
+      expected_tool_calls to tool_calls. On a Multi-Turn test, set
+      expected_tool_calls_per_turn to per_turn (or to [tool_calls] when
+      per_turn is null) and remove expected_tool_calls, so the conversation
+      expects its turns' calls joined. Leave out arguments a later run may
+      change, such as ids or timestamps, since a call without arguments
+      matches any arguments.
+    parameters:
+      trace_id:
+        description: >
+          REQUIRED. The 32-char hex OpenTelemetry trace id, from a
+          list_traces row or a test result's trace_id.
+      project_id:
+        description: >
+          REQUIRED by this route. Take it from the list_traces row for this
+          trace, or the test's project.
+
   - name: get_trace_metrics
     label: Aggregating trace metrics
     method: GET

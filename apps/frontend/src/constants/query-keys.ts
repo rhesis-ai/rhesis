@@ -87,6 +87,12 @@ export const typeLookupKeys = {
   list: (filter = '') => ['type-lookups', 'list', filter] as const,
 };
 
+export const traceKeys = {
+  /** A trace's tool calls, read as a test's expected tool calls. */
+  toolCalls: (traceId: string, projectId: string) =>
+    ['traces', 'tool-calls', traceId, projectId] as const,
+};
+
 export const fileKeys = {
   all: ['files'] as const,
   list: (entityType: string, entityId: string) =>
