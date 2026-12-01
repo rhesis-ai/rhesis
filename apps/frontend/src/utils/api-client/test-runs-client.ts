@@ -12,6 +12,9 @@ import { Requirement } from './interfaces/requirement';
 import type {
   TestRunBatch,
   TestRunBatchCreate,
+  TestRunBatchDetail,
+  TestRunBatchListParams,
+  TestRunBatchSummary,
 } from './interfaces/test-run-batch';
 import { PaginatedResponse, PaginationParams } from './interfaces/pagination';
 import { joinUrl } from '@/utils/url';
@@ -105,6 +108,27 @@ export class TestRunsClient extends BaseApiClient {
       method: 'POST',
       body: JSON.stringify(body),
     });
+  }
+
+  /** A group of runs with each run's results so far. */
+  async getBatch(batchId: string): Promise<TestRunBatchDetail> {
+    return this.fetch<TestRunBatchDetail>(
+      `${API_ENDPOINTS.testRuns}/batches/${encodeURIComponent(batchId)}`
+    );
+  }
+
+  /** Groups, newest first. */
+  async listBatches(
+    params: TestRunBatchListParams = {}
+  ): Promise<TestRunBatchSummary[]> {
+    const query = new URLSearchParams();
+    Object.entries(params).forEach(([key, value]) => {
+      if (value !== undefined && value !== null) query.set(key, String(value));
+    });
+    const suffix = query.toString() ? `?${query}` : '';
+    return this.fetch<TestRunBatchSummary[]>(
+      `${API_ENDPOINTS.testRuns}/batches${suffix}`
+    );
   }
 
   async getTestRunsCount(): Promise<number> {

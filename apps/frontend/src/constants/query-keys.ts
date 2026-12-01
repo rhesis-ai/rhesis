@@ -15,6 +15,17 @@ export const testKeys = {
 };
 export const testSetKeys = createEntityKeys('test-sets');
 export const testRunKeys = createEntityKeys('test-runs');
+// Groups of runs started together, keyed by the runs' shared batch id.
+export const testRunBatchKeys = {
+  all: () => ['test-run-batches'] as const,
+  detail: (batchId: string) => ['test-run-batches', 'detail', batchId] as const,
+  /** Groups of the same tag or schedule started before ``before``. */
+  earlier: (
+    testSetTag: string | null,
+    scheduleId: string | null,
+    before: string
+  ) => ['test-run-batches', 'earlier', testSetTag, scheduleId, before] as const,
+};
 export const scheduleKeys = {
   ...createEntityKeys('test-run-schedules'),
   /** Calendar window: every active schedule's runs between two instants. */
