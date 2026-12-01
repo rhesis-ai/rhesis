@@ -84,7 +84,6 @@ from rhesis.backend.app.crud.usage_sql import (
     distinct_breakdown_pairs,
     enriched_cost_expr,
     enriched_token_expr,
-    one_row_per_trace,
     provider_breakdown_clause,
     span_total_tokens_expr,
     trace_first_model_expr,
@@ -937,17 +936,22 @@ def list_trace_agents(
     return sorted(row[0] for row in rows if row[0])
 
 
-def _provider_scope(db: Session, org_uuid, project_id: Optional[str]):
-    """One row per trace in scope, for resolving which models map to which provider.
-
-    Collapsed rather than scanned raw because the enrichment blob is duplicated onto
-    every span row: unnesting it per span expands the same breakdown once per span, which
-    on the dev instance is 49x the entries actually needed.
-    """
-    scope_filters = [models.Trace.organization_id == org_uuid, models.Trace.deleted_at.is_(None)]
+def _model_provider_pairs(db: Session, org_uuid, project_id: Optional[str]) -> list:
+    """The scope's distinct (model name, provider as recorded) pairs, from the enrichment
+    breakdown on its root spans. The blob is the same on every span of a trace, so the
+    roots carry every pair; collapsing every span to one row per trace instead sorted the
+    whole project (17 MB on disk) to answer with a handful of names."""
+    trace = models.Trace
+    clauses = [
+        trace.organization_id == org_uuid,
+        trace.deleted_at.is_(None),
+        span_is_root_expr(trace),
+        trace.processed_at.isnot(None),
+    ]
     if project_id:
-        scope_filters.append(models.Trace.project_id == project_id)
-    return one_row_per_trace(db, models.Trace, *scope_filters)
+        clauses.append(trace.project_id == project_id)
+    roots = select(trace.enriched_data).where(*clauses).subquery("provider_roots")
+    return distinct_breakdown_pairs(db, roots)
 
 
 def _provider_filter(db: Session, org_uuid, project_id: Optional[str], providers: List[str]):
@@ -972,10 +976,8 @@ def _provider_filter(db: Session, org_uuid, project_id: Optional[str], providers
     if not wanted:
         return false()
 
-    scope = _provider_scope(db, org_uuid, project_id)
-
     recorded, model_names = set(), set()
-    for row in distinct_breakdown_pairs(db, scope):
+    for row in _model_provider_pairs(db, org_uuid, project_id):
         resolved = resolve_provider({AISpanAttributes.MODEL_PROVIDER: row.recorded}, row.model_name)
         if resolved not in wanted:
             continue
@@ -1003,12 +1005,10 @@ def list_trace_providers(
     """
     from uuid import UUID as _UUID
 
-    scope = _provider_scope(db, _UUID(str(organization_id)), project_id)
-
     return sorted(
         {
             resolve_provider({AISpanAttributes.MODEL_PROVIDER: row.recorded}, row.model_name)
-            for row in distinct_breakdown_pairs(db, scope)
+            for row in _model_provider_pairs(db, _UUID(str(organization_id)), project_id)
         }
     )
 
