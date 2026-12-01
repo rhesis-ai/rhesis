@@ -60,7 +60,7 @@ The requirement is about one step inside the agent, not the reply:
 - **Retrieval quality** ("the documents found answer the question"): `{"on": "retrieval"}`.
 - **Sub-agent output** ("the research agent cites its sources"): `{"on": "agent", "name": "researcher"}`.
 
-A per-span target only matches what the endpoint reports. SDK endpoints report every span they trace. REST and WebSocket endpoints report tool calls and retrievals only when their response mapping maps `tool_calls` or `context`, or when the service sends its own traces. When nothing matches, the metric is reported as not applicable for that test. A metric with `ground_truth_required` can't take a per-span target.
+A per-span target only matches what the endpoint reports, so pick it from the endpoint's report (`get_endpoint` embeds it) before creating or reusing a metric. `report.kinds` names the tools, agents and models seen, and `report.targets` marks each target `seen`, `not_seen` or `not_possible`. SDK endpoints report every span they trace. REST and WebSocket endpoints report tool calls and retrievals only when their response mapping maps `tool_calls` or `context`, or when the service sends its own traces. When nothing matches, the metric is reported as not applicable for that test. When the step a requirement is about is `not_possible`, create no judge of the turn or the run in its place: tell the user what to map or turn on (the target's `hint`). A metric with `ground_truth_required` can't take a per-span target.
 
 ---
 
@@ -171,7 +171,7 @@ Keep judges for questions of meaning, such as whether an answer is grounded or h
 ## When a judge should read the trace
 
 A judge reads the input and output by default. When the criterion is about the steps the endpoint
-took, such as "refunds are issued only after the order was looked up", send
+took, such as "an order is looked up before it is cancelled", send
 `{"judge_input": "trace"}` in its `config` next to the target. The judge then reads the part of
 the trace its target picks as numbered spans, and names the spans its score rests on; the test
 result links to them. Prompts are longer, so keep the default when the answer alone decides.
@@ -185,7 +185,8 @@ To score the path an agent took when several paths are acceptable, reuse the see
 
 | Requirement | Metric | Config |
 |---|---|---|
-| Refunds follow the lookup-first policy | Judge | `{"judge_input": "trace", "target": {"on": "run"}}` |
+| Each refund follows the policy | Judge | `{"target": {"on": "tool_call", "name": "issue_refund"}}` |
+| An order is looked up before it is cancelled (the order of calls) | Judge | `{"judge_input": "trace", "target": {"on": "run"}}` |
 | The agent takes a sound path to the goal | Trajectory Judge | `{"target": {"on": "run"}}` |
 | Calls exactly the expected tools in order | Tool Call Trajectory | `{"match": "exact"}` |
 

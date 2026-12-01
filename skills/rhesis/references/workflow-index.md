@@ -7,7 +7,7 @@ Read this file first when routing a request. Do **not** answer platform mechanic
 ## Shared skeleton (every full workflow)
 
 ```text
-resolve by name → list_requirements + list_metrics once → plan → user approval → create in order → optional execute → analyze
+resolve by name → get_endpoint report (metrics for an endpoint) → list_requirements + list_metrics once → plan → user approval → create in order → optional execute → analyze
 ```
 
 Creation order: requirements → metrics (with targets) → mappings → tags (if planned) → generate_test_set → verify.

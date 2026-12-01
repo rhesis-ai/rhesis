@@ -29,14 +29,14 @@ def _target_config(proposed: Any) -> Optional[Dict[str, Any]]:
 
 def _checked_on_endpoint(
     target: Dict[str, Any], endpoint: Any, report: EndpointReport
-) -> Tuple[Optional[Dict[str, Any]], List[str]]:
-    """The target, or None when the endpoint rules it out, and what to tell the caller."""
+) -> List[str]:
+    """What to tell the caller about the target on the endpoint."""
     try:
-        return target, check_target_on_endpoint(endpoint, target, lambda: report)
-    except TargetNotPossible as e:
-        return None, [f"The proposed target wasn't used. {e} {_FALLBACK}"]
+        return check_target_on_endpoint(endpoint, target, lambda: report)
+    except TargetNotPossible:
+        raise
     except ValueError:  # a target the SDK can't read; MetricCreate says so below
-        return target, []
+        return []
 
 
 def build_generated_metric(
@@ -45,12 +45,14 @@ def build_generated_metric(
     report: Optional[EndpointReport] = None,
 ) -> Tuple[MetricCreate, List[str]]:
     """The metric to create from the synthesizer's fields, and warnings. A proposed target
-    the endpoint rules out, or one the metric can't take, is dropped for the default."""
+    the metric can't take is dropped for the default. Raises ``TargetNotPossible``, whose
+    message says what to map, when the endpoint rules the target out: a metric judging
+    something else instead would look like it covers the request."""
     generated = dict(generated)
     target = _target_config(generated.pop("target", None))
     warnings: List[str] = []
     if target and endpoint is not None and report is not None:
-        target, warnings = _checked_on_endpoint(target, endpoint, report)
+        warnings = _checked_on_endpoint(target, endpoint, report)
     if target:
         try:
             return MetricCreate(**generated, config={"target": target}), warnings
@@ -58,4 +60,6 @@ def build_generated_metric(
             warnings.append(
                 f"The proposed target ({target.get('on')}) doesn't fit this metric. {_FALLBACK}"
             )
+    else:
+        warnings.append(f"The generator proposed no target. {_FALLBACK}")
     return MetricCreate(**generated), warnings

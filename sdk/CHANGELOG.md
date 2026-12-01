@@ -42,6 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **MetricSynthesizer**: the structured-output schema asks for every field, so models that leave optional ones out (such as Gemini with `max_score` or the target) answer each one, with null where it doesn't apply. With an endpoint report, the prompt picks the step the description is about, by name, and still proposes it when the endpoint marks it `not_possible`, so the platform can say what to map. The Architect reads the endpoint report before creating or reusing a metric, and reuses a metric only when its target fits.
 - `Target.describe()` states a pass rule other than "all must pass": "each turn (at least 90% of turns must pass)", "each tool call (at least one tool call must pass)". Two conditions on `kind` are both said instead of the second reading as the noun. A bad condition in `where` is named by its place: "Condition 2: ...".
 - `Target.preview()` takes `endpoint` (an `Endpoint` or its id) to read only that endpoint's latest traces.
 

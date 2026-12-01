@@ -611,3 +611,33 @@ def test_generated_target_takes_a_preset_and_a_name():
     metric = GeneratedMetric.model_validate({**_NUMERIC_RESPONSE, "target": {"on": "retrieval"}})
     assert metric.target.on.value == "retrieval"
     assert metric.target.name is None
+
+
+def test_the_schema_asks_for_every_field():
+    """Gemini left optional fields out, such as max_score and the target; asked for every
+    field, it answers each, with null where one doesn't apply."""
+    for schema in (GeneratedMetric.model_json_schema(), ImprovedMetric.model_json_schema()):
+        assert set(schema["required"]) == set(schema["properties"])
+
+
+def test_an_answer_without_the_optional_fields_still_validates():
+    answer = {
+        key: value
+        for key, value in _CATEGORICAL_RESPONSE.items()
+        if key not in ("min_score", "max_score", "threshold", "threshold_operator")
+    }
+    assert GeneratedMetric.model_validate(answer).target is None
+
+
+def test_a_step_the_endpoint_rules_out_is_still_the_one_to_propose():
+    """The platform then says what to map, instead of saving a judge of something else."""
+    mock_model = Mock(spec=BaseLLM)
+    mock_model.generate.return_value = dict(_NUMERIC_RESPONSE)
+
+    MetricSynthesizer(model=mock_model).generate(
+        "refunds follow policy", report=_report(turn="seen", tool_call="not_possible")
+    )
+
+    prompt = mock_model.generate.call_args.args[0]
+    assert "**tool_call**: not_possible" in prompt
+    assert 'marked "not_possible", still choose it' in " ".join(prompt.split())

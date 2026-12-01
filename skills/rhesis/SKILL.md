@@ -40,7 +40,7 @@ another way.
 ## Shared skeleton
 
 ```text
-resolve by name → list_requirements + list_metrics once → plan → user approval → create in order → optional execute → analyze
+resolve by name → get_endpoint report (metrics for an endpoint) → list_requirements + list_metrics once → plan → user approval → create in order → optional execute → analyze
 ```
 
 Not every request needs the full cycle — see `references/phases/direct-requests.md`.
@@ -85,6 +85,18 @@ Skip the menu when intent is already clear. Spec and run/analyze paths skip expl
 ## Resolving entities by name
 
 Look up by name via `list_*` — never ask for IDs. Use `tolower()` in `$filter`. See `references/odata-patterns.md`.
+
+## Metrics for an endpoint
+
+Before creating or reusing a metric for an endpoint, read the report `get_endpoint` embeds and pick
+the target from it. A requirement about one step the endpoint reports, such as refunds through
+`issue_refund`, targets that step by name (`{"on": "tool_call", "name": "issue_refund"}`), not the
+turn or the whole run (the run is only for the order of several calls). When the target it needs is
+`not_possible`, as tool calls are on an endpoint that maps only its output, create nothing. Tell
+the user what to map or turn on (the target's `hint`, such as mapping `tool_calls` in the response
+mapping). A judge of what the reply says is no stand-in, because it can't see whether a refund was
+issued; create one only if the user asks for it after hearing that. See
+`references/metric-targets.md`.
 
 ## Output conventions
 

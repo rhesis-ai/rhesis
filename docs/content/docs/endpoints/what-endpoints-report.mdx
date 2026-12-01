@@ -70,7 +70,7 @@ When you create or update a metric for one endpoint through the API, pass the en
 {"name": "Refund Policy", ..., "config": {"target": {"on": "tool_call", "name": "issue_refund"}}}`}
 </CodeBlock>
 
-`POST /metrics/generate` takes `endpoint_id` in its body, and then proposes a target the endpoint reports. A test run's checks warn about a metric whose target the endpoint can't give or hasn't sent.
+`POST /metrics/generate` takes `endpoint_id` in its body, and then picks the target from what the endpoint reports. When the step the description is about isn't possible, it creates no metric and answers 422 with what to map. A test run's checks warn about a metric whose target the endpoint can't give or hasn't sent.
 
 <Callout type="info">
   The endpoint list shows the endpoint's settings only: whether tracing is on and which fields are mapped. What the endpoint has actually sent is on its page.

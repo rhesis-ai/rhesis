@@ -32,7 +32,7 @@ What an endpoint's newest traces hold: the tier (`none`, `invocation`, `reported
 - `endpoint_id` (required)
 - `days`, from 1 to 30 (default 7)
 
-Read `report.targets` before choosing a target other than `turn`, `conversation` or `run`. It counts the calls Rhesis makes, test results run against the endpoint, and traces from the SDK's `@endpoint` functions while the connector runs. Other traces an application sends aren't counted.
+Read the report before creating, planning or reusing a metric for the endpoint, and pick the target from it (see `metric-targets.md`). It counts the calls Rhesis makes, test results run against the endpoint, and traces from the SDK's `@endpoint` functions while the connector runs. Other traces an application sends aren't counted.
 
 ---
 
@@ -175,11 +175,13 @@ List the LLM configurations saved in this organization — the judge models a me
 ### `list_test_runs`
 List test runs. Each run tracks one execution of a test set.
 
-**Key fields:** `id`, `status`, `test_set`, `endpoint`, `created_at`, `completed_at`
+**Key fields:** `id`, `status`, `test_set`, `created_at`, `completed_at`
 
 **Status values:** Queued → Running → Completed | Failed
 
 **Typical call:** `$select=id,status,test_set,created_at`, `$filter=status/name eq 'Completed'`
+
+Pass `endpoint_id` for only the runs against one endpoint. A run whose tests failed is usually `Completed`; `Failed` means the run itself broke.
 
 Pass `trigger=schedule` for runs a schedule started, `trigger=manual` for runs a person started.
 
@@ -364,7 +366,7 @@ An LLM produces all required fields and the metric is persisted automatically. U
 
 **Key parameters:**
 - `prompt` (required) — e.g., `"measure whether responses are factually accurate, on a 1-5 numeric scale"`
-- `endpoint_id` (optional) is the endpoint the metric is for. The proposed target is then one that endpoint reports, such as each `issue_refund` tool call; one it can't give falls back to the default, and `warnings` says why
+- `endpoint_id` (optional) is the endpoint the metric is for. The proposed target is then picked from what that endpoint reports, such as each `issue_refund` tool call. When the step the description needs is one the endpoint can't report, no metric is created and the error says what to map; pass that on rather than creating a judge of the turn instead
 
 ---
 

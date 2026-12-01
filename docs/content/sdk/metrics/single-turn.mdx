@@ -266,7 +266,7 @@ from rhesis.sdk.metrics import NumericJudge, TrajectoryJudge
 trace = Traces.pull("4bf92f3577b34da6a3ce929d0e0e4736")
 
 judge = NumericJudge(
-    name="Refund policy",
+    name="Lookup before refund",
     evaluation_prompt="Refunds are issued only after the order was looked up.",
     min_score=0,
     max_score=1,
