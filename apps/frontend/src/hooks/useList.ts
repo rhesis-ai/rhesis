@@ -73,6 +73,8 @@ interface UseListOptions<T, S extends FilterSpecMap> {
   onError?: (error: unknown) => void;
   /** Live polling -- see `usePaginatedList`. */
   pollMs?: (data: T[]) => number | false;
+  /** URL search param for the page -- see `usePaginatedList`. */
+  pageParam?: string;
 }
 
 /**
@@ -93,6 +95,7 @@ export function useList<T, S extends FilterSpecMap>(
     onData,
     onError,
     pollMs,
+    pageParam,
   }: UseListOptions<T, S>
 ) {
   const gate = useListAuthGate(descriptor);
@@ -176,6 +179,7 @@ export function useList<T, S extends FilterSpecMap>(
     onData,
     onError,
     pollMs,
+    pageParam,
     enabled: gate.ready && enabled,
   });
 

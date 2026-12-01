@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import { useSession } from 'next-auth/react';
+import { useSearchParams } from 'next/navigation';
 import type { PaginatedResponse } from '@/utils/api-client/interfaces/pagination';
 import { isAuthenticated, isSessionLoading } from './useIsAuthenticated';
 
@@ -42,6 +43,17 @@ export interface UsePaginatedListOptions<T> {
    * set `isLoading`, so the grid doesn't flash its loading overlay.
    */
   pollMs?: (data: T[]) => number | false;
+  /**
+   * URL search param that holds the page (1-based), so Back from a detail
+   * page returns to it. Leave unset when a page has more than one list.
+   */
+  pageParam?: string;
+}
+
+/** The 0-based page a `?page=` value asks for; 0 when missing or invalid. */
+export function pageFromParam(value: string | null | undefined): number {
+  const page = Number(value);
+  return Number.isInteger(page) && page > 1 ? page - 1 : 0;
 }
 
 export interface UsePaginatedListResult<T> {
@@ -86,15 +98,22 @@ export function usePaginatedList<T>({
   onData,
   onError,
   pollMs,
+  pageParam,
 }: UsePaginatedListOptions<T>): UsePaginatedListResult<T> {
   const { status: sessionStatus } = useSession();
+  const searchParams = useSearchParams();
+  const [initialPage] = React.useState(() =>
+    pageParam ? pageFromParam(searchParams?.get(pageParam)) : 0
+  );
+  // Prefetched data is always the first page, so a later page fetches its own.
+  const seedData = initialPage === 0 ? initialData : undefined;
 
-  const [data, setData] = React.useState<T[]>(initialData ?? []);
+  const [data, setData] = React.useState<T[]>(seedData ?? []);
   const [totalCount, setTotalCount] = React.useState(initialTotalCount);
-  const [isLoading, setIsLoading] = React.useState(initialData === undefined);
+  const [isLoading, setIsLoading] = React.useState(seedData === undefined);
   const [error, setError] = React.useState<string | null>(null);
 
-  const [page, setPage] = React.useState(0);
+  const [page, setPage] = React.useState(initialPage);
   const [rowsPerPage, setRowsPerPage] = React.useState(defaultPageSize);
   const [refreshKey, setRefreshKey] = React.useState(0);
   // Set by the poll timer just before it bumps `refreshKey`, so that one
@@ -107,7 +126,7 @@ export function usePaginatedList<T>({
   // once they settle and trigger a redundant fetch (skeleton flash on empty
   // pages). `page`/`rowsPerPage`/`refreshKey` are still at their initial values here.
   const loadedRequestKeyRef = React.useRef<string | null>(
-    initialData !== undefined
+    seedData !== undefined
       ? `${page}|${rowsPerPage}|${filterFingerprint}|${refreshKey}|authenticated|true`
       : null
   );
@@ -226,6 +245,17 @@ export function usePaginatedList<T>({
       setPage(lastPage);
     }
   }, [totalCount, rowsPerPage, page]);
+
+  // Replace, not push: paging shouldn't add Back steps.
+  React.useEffect(() => {
+    if (!pageParam) return;
+    const url = new URL(window.location.href);
+    const wanted = page > 0 ? String(page + 1) : null;
+    if (url.searchParams.get(pageParam) === wanted) return;
+    if (wanted) url.searchParams.set(pageParam, wanted);
+    else url.searchParams.delete(pageParam);
+    window.history.replaceState(null, '', url);
+  }, [page, pageParam]);
 
   const refresh = React.useCallback(() => {
     setRefreshKey(prev => prev + 1);

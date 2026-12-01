@@ -104,6 +104,7 @@ export default function MetricsClientComponent({
     enabled: !skeleton,
     initialData,
     initialTotalCount,
+    pageParam: 'page',
     onError: () => {
       notifications.show('Failed to load metrics data', {
         severity: 'error',
