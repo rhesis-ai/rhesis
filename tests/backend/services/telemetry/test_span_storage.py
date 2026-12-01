@@ -110,7 +110,7 @@ def test_a_batch_is_stored_with_one_insert(test_db, test_organization, db_projec
     inserts = []
 
     def count(conn, cursor, statement, params, context, executemany):
-        if statement.lstrip().upper().startswith("INSERT INTO TRACE"):
+        if statement.lstrip().upper().startswith("INSERT INTO TRACE ("):
             inserts.append(statement)
 
     engine = test_db.get_bind()
@@ -155,7 +155,15 @@ def test_a_later_batch_commits_once_with_the_lock_held(test_db, test_organizatio
         event.remove(engine, "before_cursor_execute", record)
 
     lock = next(i for i, s in enumerate(statements) if "pg_advisory_xact_lock" in s)
-    ends = [i for i, s in enumerate(statements) if s.startswith(("COMMIT", "RELEASE SAVEPOINT"))]
+    # Savepoints opened inside the store (the usage refresh) end inside it too; they are
+    # not the commit.
+    inner = {s.split()[-1] for s in statements[lock:] if s.startswith("SAVEPOINT")}
+    ends = [
+        i
+        for i, s in enumerate(statements)
+        if s.startswith("COMMIT")
+        or (s.startswith("RELEASE SAVEPOINT") and s.split()[-1] not in inner)
+    ]
     writes = [
         i for i, s in enumerate(statements) if s.startswith(("UPDATE trace", "INSERT INTO trace"))
     ]

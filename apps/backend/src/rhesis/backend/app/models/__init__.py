@@ -58,6 +58,7 @@ from .token import Token
 from .tool import Tool
 from .topic import Topic
 from .trace import Trace
+from .trace_usage import TraceUsage
 from .type_lookup import TypeLookup
 from .usage import Usage
 from .user import User
@@ -116,6 +117,7 @@ __all__ = [
     "Test",
     "Tool",
     "Trace",
+    "TraceUsage",
     "ExecutionTrace",
     "behavior_metric_association",
     "requirement_metric_association",

@@ -11,7 +11,6 @@ itself.
 """
 
 from typing import Any, Optional, Sequence
-from uuid import UUID
 
 from sqlalchemy import and_, case, column, false, func, literal, or_, select, true, type_coerce
 from sqlalchemy.dialects.postgresql import JSONB, aggregate_order_by
@@ -250,49 +249,6 @@ def enriched_token_expr(enriched_data, rollup_key: str, breakdown_key: str) -> A
     )
 
 
-def run_spans_subquery(db: Session, organization_id=None, run_ids=None) -> Any:
-    """Every span of the traces test runs own, each row carrying its run's ``test_run_id``.
-
-    ``test_run_id`` is stamped on root spans only, so a scan filtered on it misses the
-    llm.invoke children that carry the tokens, and a run reads zero until enrichment
-    copies its totals onto the root. Joining back on ``trace_id`` brings the children in.
-
-    Only the columns the usage rollups read. The tenant filter is explicit on both halves
-    because this is nested as a plain subquery, which the ORM auto-filter does not reach.
-
-    Args:
-        organization_id: narrows to one organization; left out, every organization.
-        run_ids: narrows to these runs; left out, every run.
-    """
-    trace = models.Trace
-    root_filters = [trace.test_run_id.isnot(None), trace.deleted_at.is_(None)]
-    span_filters = [trace.deleted_at.is_(None)]
-    if run_ids is not None:
-        root_filters.append(trace.test_run_id.in_(run_ids))
-    if organization_id:
-        org_filter = trace.organization_id == UUID(str(organization_id))
-        root_filters.append(org_filter)
-        span_filters.append(org_filter)
-
-    # DISTINCT because a multi-turn trace has one root per turn, and each would
-    # otherwise join its spans in again.
-    roots = select(trace.trace_id, trace.test_run_id).where(*root_filters).distinct().subquery()
-
-    return (
-        db.query(
-            roots.c.test_run_id.label("test_run_id"),
-            trace.id,
-            trace.trace_id,
-            trace.attributes,
-            trace.enriched_data,
-            trace.processed_at,
-        )
-        .join(roots, roots.c.trace_id == trace.trace_id)
-        .filter(*span_filters)
-        .subquery()
-    )
-
-
 def _one_blob_per_trace(base, *, extra_columns: Sequence = ()) -> Any:
     """One ``enriched_data`` row per trace, to run the JSONB work on once.
 
@@ -490,7 +446,6 @@ __all__ = [
     "models_used_select",
     "per_trace_usage_subquery",
     "provider_breakdown_clause",
-    "run_spans_subquery",
     "span_token_expr",
     "span_total_tokens_expr",
     "trace_first_model_expr",

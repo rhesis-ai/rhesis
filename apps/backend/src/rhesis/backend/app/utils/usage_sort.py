@@ -1,10 +1,7 @@
 """Virtual sort fields for a test run's token and cost totals.
 
-Sibling of ``count_sort.py``, with one structural difference worth knowing. A count is a
-single aggregate, so it fits in a correlated scalar subquery. Usage is two aggregates --
-collapse the enrichment blob per trace, then sum those traces per run -- and a subquery
-in a FROM clause cannot reference the outer query without LATERAL. So this joins a
-standalone grouped subquery rather than correlating one.
+Sibling of ``count_sort.py``. The totals come from the stored per-trace usage rows,
+summed per run in a standalone grouped subquery that is joined rather than correlated.
 
 The join produces at most one row per run, so it cannot duplicate the rows being ordered.
 """
@@ -12,8 +9,10 @@ The join produces at most one row per run, so it cannot duplicate the rows being
 from __future__ import annotations
 
 from typing import Optional
+from uuid import UUID
 
-from sqlalchemy import asc, desc, func, select
+from sqlalchemy import asc, column, desc, func, select, true
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Query, Session
 
 MODEL_SORT_FIELD = "model"
@@ -35,21 +34,14 @@ VIRTUAL_USAGE_SORT_FIELDS = frozenset(
 )
 
 
-def _sum_expression(sort_by: str, per_trace):
-    """The per-trace column a run's total is summed from."""
-    from rhesis.backend.app.crud.usage_sql import (
-        coalesced_input_tokens,
-        coalesced_output_tokens,
-        coalesced_tokens,
-    )
-
-    if sort_by == "total_tokens":
-        return coalesced_tokens(per_trace)
-    if sort_by == "total_input_tokens":
-        return coalesced_input_tokens(per_trace)
-    if sort_by == "total_output_tokens":
-        return coalesced_output_tokens(per_trace)
-    return getattr(per_trace.c, sort_by.removeprefix("total_"))
+_SUM_COLUMNS = {
+    "total_tokens": "total_tokens",
+    "total_input_tokens": "input_tokens",
+    "total_output_tokens": "output_tokens",
+    "total_cost_usd": "total_cost_usd",
+    "total_input_cost_usd": "input_cost_usd",
+    "total_output_cost_usd": "output_cost_usd",
+}
 
 
 def is_virtual_usage_sort(sort_by: Optional[str]) -> bool:
@@ -72,41 +64,48 @@ def model_supports_usage_sort(model, sort_by: str) -> bool:
     return any(fk.column.table.name == table for fk in Trace.__table__.c.test_run_id.foreign_keys)
 
 
-def _usage_subquery(db: Session, sort_by: str, organization_id: Optional[str]):
-    """One row per test run, carrying just the figure being sorted on."""
-    from rhesis.backend.app.crud.usage_sql import (
-        models_used_select,
-        per_trace_usage_subquery,
-        run_spans_subquery,
-    )
+def _usage_subquery(sort_by: str, organization_id: Optional[str]):
+    """One row per test run, carrying just the figure being sorted on.
 
-    base = run_spans_subquery(db, organization_id)
+    Read from the stored per-trace usage rows (``crud/trace_usage.py``), so ordering the
+    organization's runs never reads their spans.
+    """
+    from rhesis.backend.app.models.trace_usage import TraceUsage
+
+    # Explicit, because the ORM tenant filter does not reach a nested subquery.
+    scope = [TraceUsage.test_run_id.isnot(None)]
+    if organization_id:
+        scope.append(TraceUsage.organization_id == UUID(str(organization_id)))
 
     if sort_by == MODEL_SORT_FIELD:
         # Alphabetically first, which is the model the grid cell shows before its "+N".
-        pairs = models_used_select(base, extra_columns=(base.c.test_run_id,)).subquery()
+        pair = func.jsonb_array_elements(TraceUsage.models).table_valued(
+            column("value", JSONB), name="pair"
+        )
         return (
             select(
-                pairs.c.test_run_id.label("test_run_id"),
-                func.min(pairs.c.model_name).label("value"),
+                TraceUsage.test_run_id.label("test_run_id"),
+                func.min(pair.c.value[0].as_string()).label("value"),
             )
-            .group_by(pairs.c.test_run_id)
+            .select_from(TraceUsage)
+            .join(pair, true())
+            .where(*scope)
+            .group_by(TraceUsage.test_run_id)
             .subquery()
         )
 
-    per_trace = per_trace_usage_subquery(db, base, extra_group_by=(base.c.test_run_id,))
+    summed = getattr(TraceUsage, _SUM_COLUMNS[sort_by])
     return (
         select(
-            per_trace.c.test_run_id.label("test_run_id"),
+            TraceUsage.test_run_id.label("test_run_id"),
             # Coalesced so that having traces always yields a number, even when none of
-            # them has been priced: cost_usd is NULL for an unenriched trace while the
-            # input/output halves already bottom out at zero, and summing both untouched
-            # would put one run in two different places depending on which cost column
-            # you sorted by. The only genuine unknown is a run with no traces at all,
-            # which has no row here and picks up its NULL from the outer join.
-            func.coalesce(func.sum(_sum_expression(sort_by, per_trace)), 0).label("value"),
+            # them has been priced: total_cost_usd is NULL for a trace nothing could
+            # price. The only genuine unknown is a run with no traces at all, which has
+            # no row here and picks up its NULL from the outer join.
+            func.coalesce(func.sum(func.coalesce(summed, 0)), 0).label("value"),
         )
-        .group_by(per_trace.c.test_run_id)
+        .where(*scope)
+        .group_by(TraceUsage.test_run_id)
         .subquery()
     )
 
@@ -123,7 +122,7 @@ def apply_virtual_usage_sort(
     if not model_supports_usage_sort(model, sort_by):
         return query
 
-    usage = _usage_subquery(db, sort_by, organization_id)
+    usage = _usage_subquery(sort_by, organization_id)
     ordered = desc(usage.c.value) if sort_order == "desc" else asc(usage.c.value)
 
     # nullslast so a run with no traces sinks to the bottom either way, rather than

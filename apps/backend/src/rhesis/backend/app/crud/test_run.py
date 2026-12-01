@@ -28,14 +28,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from rhesis.backend.app import models, schemas
 from rhesis.backend.app.constants import AISpanAttributes
-from rhesis.backend.app.crud.usage_sql import (
-    coalesced_input_tokens,
-    coalesced_output_tokens,
-    coalesced_tokens,
-    models_used_rows,
-    per_trace_usage_subquery,
-    run_spans_subquery,
-)
+from rhesis.backend.app.crud.trace_usage import run_model_pairs, run_usage_totals
 from rhesis.backend.app.outcomes import INCONCLUSIVE_RESULT, Verdict
 from rhesis.backend.app.scope import bypass_tenant_filter
 from rhesis.backend.app.services.telemetry.providers import resolve_provider
@@ -797,15 +790,11 @@ def get_usage_statistics_for_runs(
     test_run_ids,
     organization_id: Optional[str] = None,
 ) -> Dict[str, Dict[str, Any]]:
-    """Aggregate per-run token and cost totals in a single pass over the run's traces.
+    """Per-run token and cost totals, summed from the stored per-trace usage rows.
 
-    Batched the same way as ``get_test_statistics_for_runs``, for the same reason: the
-    test runs grid needs these for a whole page and one query per run would be an N+1.
-
-    Covers every span of a run's traces, not just the root rows ``test_run_id`` is stamped
-    on, so tokens count before enrichment reaches a trace (see ``run_spans_subquery``).
-    Spans are collapsed per trace before being summed per run, because the enrichment
-    blob sits on every span row of a trace.
+    Batched for the test runs grid, which needs these for a whole page. The rows are kept
+    current from the spans (``crud/trace_usage.py``), so this reads a few rows per trace
+    rather than every span of every trace.
 
     Returns:
         Dict keyed by ``str(test_run_id)``, each holding the six usage figures plus the
@@ -817,28 +806,7 @@ def get_usage_statistics_for_runs(
     if not run_id_strs:
         return stats
 
-    base = run_spans_subquery(db, organization_id, run_ids=run_id_strs)
-    per_trace = per_trace_usage_subquery(db, base, extra_group_by=(base.c.test_run_id,))
-
-    rows = (
-        db.query(
-            per_trace.c.test_run_id.label("run_id"),
-            func.coalesce(func.sum(coalesced_tokens(per_trace)), 0).label("total_tokens"),
-            func.coalesce(func.sum(coalesced_input_tokens(per_trace)), 0).label(
-                "total_input_tokens"
-            ),
-            func.coalesce(func.sum(coalesced_output_tokens(per_trace)), 0).label(
-                "total_output_tokens"
-            ),
-            func.coalesce(func.sum(per_trace.c.cost_usd), 0).label("total_cost_usd"),
-            func.coalesce(func.sum(per_trace.c.input_cost_usd), 0).label("total_input_cost_usd"),
-            func.coalesce(func.sum(per_trace.c.output_cost_usd), 0).label("total_output_cost_usd"),
-        )
-        .group_by(per_trace.c.test_run_id)
-        .all()
-    )
-
-    for row in rows:
+    for row in run_usage_totals(db, run_id_strs, organization_id):
         bucket = stats.setdefault(str(row.run_id), empty_usage())
         bucket["total_tokens"] = int(row.total_tokens or 0)
         bucket["total_input_tokens"] = int(row.total_input_tokens or 0)
@@ -847,16 +815,16 @@ def get_usage_statistics_for_runs(
         bucket["total_input_cost_usd"] = round(float(row.total_input_cost_usd or 0), 6)
         bucket["total_output_cost_usd"] = round(float(row.total_output_cost_usd or 0), 6)
 
-    _attach_models_per_run(db, base, stats)
+    _attach_models_per_run(db, run_id_strs, organization_id, stats)
     return stats
 
 
-def _attach_models_per_run(db: Session, base, stats: Dict[str, Dict[str, Any]]) -> None:
+def _attach_models_per_run(
+    db: Session, run_ids, organization_id, stats: Dict[str, Dict[str, Any]]
+) -> None:
     """Fill in each run's distinct models and providers.
 
-    A second query rather than more columns on the aggregate above: the model list comes
-    from unnesting a JSONB array, which does not collapse into the same GROUP BY. The
-    provider is finished in Python because placing a model that reported none is a
+    The provider is finished in Python because placing a model that reported none is a
     LiteLLM lookup.
     """
     # Kept as (model, provider) pairs rather than two sets. Deriving the lists separately
@@ -865,10 +833,9 @@ def _attach_models_per_run(db: Session, base, stats: Dict[str, Dict[str, Any]]) 
     # model is served by two. See services/telemetry/token_totals.model_provider_pairs.
     pairs_by_run: Dict[str, set] = {}
 
-    for row in models_used_rows(db, base, extra_columns=(base.c.test_run_id,)):
-        run_id = str(row.test_run_id)
-        provider = resolve_provider({AISpanAttributes.MODEL_PROVIDER: row.provider}, row.model_name)
-        pairs_by_run.setdefault(run_id, set()).add((row.model_name, provider))
+    for run_id, model_name, reported in run_model_pairs(db, run_ids, organization_id):
+        provider = resolve_provider({AISpanAttributes.MODEL_PROVIDER: reported}, model_name)
+        pairs_by_run.setdefault(run_id, set()).add((model_name, provider))
 
     for run_id, pairs in pairs_by_run.items():
         ordered = sorted(pairs)

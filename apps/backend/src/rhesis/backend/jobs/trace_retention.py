@@ -25,6 +25,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 
 from rhesis.backend.app.config.settings import get_trace_retention_settings
+from rhesis.backend.app.crud.trace_usage import refresh_trace_usage_isolated
 from rhesis.backend.app.database import (
     SessionLocal,
     bind_scope_to_session,
@@ -96,14 +97,17 @@ def _delete_in_batches(db, org: Organization, cutoff: datetime, project_id) -> i
     while True:
         batch = (
             _expired_traces(db, org, cutoff, project_id)
-            .with_entities(Trace.id)
+            .with_entities(Trace.id, Trace.trace_id)
             .limit(DELETE_BATCH_SIZE)
+            .all()
         )
-        ids = [row[0] for row in batch]
+        ids = [row.id for row in batch]
         if not ids:
             break
 
         db.query(Trace).filter(Trace.id.in_(ids)).delete(synchronize_session=False)
+        # A trace can lose only its older spans, so its usage row is rolled up again.
+        refresh_trace_usage_isolated(db, org.id, {row.trace_id for row in batch})
         db.commit()
         total += len(ids)
 
