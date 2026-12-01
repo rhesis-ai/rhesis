@@ -21,6 +21,10 @@ jest.mock('@/utils/active-project', () => ({
   readActiveProjectId: () => 'project-1',
 }));
 
+jest.mock('@/contexts/WebSocketContext', () => ({
+  useWebSocketContext: () => ({ isConnected: false }),
+}));
+
 const POLL_MS = 3000;
 const MINUTE = 60 * 1000;
 
@@ -72,6 +76,12 @@ describe('nextPollDelay', () => {
   it('polls while the run is still going, whatever the numbers say', () => {
     expect(nextPollDelay(undefined, true, 0)).toBe(POLL_MS);
     expect(nextPollDelay(priced(), true, 10 * MINUTE)).toBe(POLL_MS);
+  });
+
+  it('polls slowly while the run is going and the WebSocket is up', () => {
+    expect(nextPollDelay(undefined, true, 0, true)).toBe(15000);
+    // Once the run ends, enrichment's tail is read at the normal pace.
+    expect(nextPollDelay(behind(), false, 2000, true)).toBe(POLL_MS);
   });
 
   it('polls until the first response arrives', () => {
@@ -184,6 +194,22 @@ describe('useTestRunUsage', () => {
     });
 
     await waitFor(() => expect(result.current?.total_tokens).toBe(4200));
+  });
+
+  it('reads the figures again as soon as the run ends', async () => {
+    getMetrics.mockResolvedValue(usage({ total_tokens: 100 }));
+    const { result, rerender } = renderHook(
+      ({ running }) => useTestRunUsage('run-1', running),
+      { wrapper, initialProps: { running: true } }
+    );
+    await waitFor(() => expect(result.current?.total_tokens).toBe(100));
+    expect(getMetrics).toHaveBeenCalledTimes(1);
+
+    getMetrics.mockResolvedValue(usage({ total_tokens: 900 }));
+    rerender({ running: false });
+
+    await waitFor(() => expect(result.current?.total_tokens).toBe(900));
+    expect(getMetrics).toHaveBeenCalledTimes(2);
   });
 
   it('survives a failed request without taking the summary down', async () => {

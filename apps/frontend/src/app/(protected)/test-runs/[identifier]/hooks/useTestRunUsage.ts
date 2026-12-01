@@ -1,7 +1,8 @@
 'use client';
 
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { useWebSocketContext } from '@/contexts/WebSocketContext';
 import { useActiveProject } from '@/contexts/ActiveProjectContext';
 import { readActiveProjectId } from '@/utils/active-project';
 import { testRunUsageKeys } from '@/constants/query-keys';
@@ -10,6 +11,12 @@ import type { TraceMetricsResponse } from '@/utils/api-client/interfaces/telemet
 import { useAccessibilityMode } from '@/hooks/useAccessibilityMode';
 
 const POLL_MS = 3000;
+
+/**
+ * While the run is going and the WebSocket is up. The run's status comes over
+ * the socket, and the run turning terminal reads the figures at once.
+ */
+const LIVE_RUNNING_POLL_MS = 15000;
 
 /** Key scope for a render that has no active project yet; never fetched. */
 const NO_PROJECT = 'no-project';
@@ -60,9 +67,11 @@ function signatureOf(usage: TraceMetricsResponse): string {
 export function nextPollDelay(
   usage: TraceMetricsResponse | undefined,
   isRunning: boolean,
-  msSinceChange: number
+  msSinceChange: number,
+  live = false
 ): number | false {
-  if (isRunning || !usage) return POLL_MS;
+  if (isRunning) return live ? LIVE_RUNNING_POLL_MS : POLL_MS;
+  if (!usage) return POLL_MS;
   const caughtUp = usage.enriched_traces >= usage.total_traces;
   return msSinceChange < (caughtUp ? SETTLE_MS : STALL_MS) ? POLL_MS : false;
 }
@@ -89,6 +98,7 @@ export function useTestRunUsage(
   isRunning = false
 ): TraceMetricsResponse | null {
   const accessibilityMode = useAccessibilityMode();
+  const { isConnected } = useWebSocketContext();
   const { activeProject } = useActiveProject();
   const projectId = activeProject?.id
     ? String(activeProject.id)
@@ -98,7 +108,7 @@ export function useTestRunUsage(
   // during render, so it tracks responses rather than re-renders.
   const lastChange = useRef({ signature: '', at: 0 });
 
-  const { data } = useQuery<TraceMetricsResponse>({
+  const { data, refetch } = useQuery<TraceMetricsResponse>({
     // A sentinel rather than an empty string, so a render with no project yet
     // cannot share a cache entry with a real one or be swept up by a prefix
     // invalidation aimed at it.
@@ -122,9 +132,24 @@ export function useTestRunUsage(
       if (signature !== lastChange.current.signature) {
         lastChange.current = { signature, at: now };
       }
-      return nextPollDelay(usage, isRunning, now - lastChange.current.at);
+      return nextPollDelay(
+        usage,
+        isRunning,
+        now - lastChange.current.at,
+        isConnected
+      );
     },
   });
+
+  // The run just finished: read the figures now rather than at the next tick.
+  const wasRunning = useRef(isRunning);
+  const canFetch = Boolean(projectId && testRunId);
+  useEffect(() => {
+    if (wasRunning.current && !isRunning && canFetch && !accessibilityMode) {
+      void refetch();
+    }
+    wasRunning.current = isRunning;
+  }, [isRunning, canFetch, accessibilityMode, refetch]);
 
   // The card is supplementary, so a failed request renders nothing rather than
   // taking the summary down. useQuery already swallows the throw.

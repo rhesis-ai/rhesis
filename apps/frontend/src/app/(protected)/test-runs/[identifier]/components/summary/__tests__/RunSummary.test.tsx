@@ -81,6 +81,10 @@ jest.mock('../hooks/useTestRunLive', () => ({
   }),
 }));
 
+jest.mock('@/contexts/WebSocketContext', () => ({
+  useWebSocketContext: () => ({ isConnected: true }),
+}));
+
 function setMatchMediaNarrow(isNarrow: boolean) {
   window.matchMedia = jest.fn().mockImplementation(query => ({
     matches: isNarrow,
