@@ -29,6 +29,7 @@ from sqlalchemy import (
     String,
     Text,
     and_,
+    any_,
     asc,
     case,
     cast,
@@ -63,6 +64,7 @@ from rhesis.backend.app.crud.span_sql import (
     SKIP_MODEL,
     SKIP_SPAN_NAME,
     SKIP_SPAN_TYPE,
+    indexed_attribute_text,
     provider_clause,
     run_trace_clause,
     span_agent_expr,
@@ -796,16 +798,26 @@ def _trace_of_endpoint(conversation_spans: Any, project_id: str, endpoint_id: An
     )
 
 
+def _trace_id_in(trace_ids: Any) -> Any:
+    """Keep rows whose trace is one of *trace_ids* (a select of one column), read once into
+    an array. As an IN, the planner guessed a row or two for the list filters' subqueries
+    and nested-looped every listed root against every match: 1.8M join rows and 1.5 s for
+    an endpoint on 5k traces, 3.8M and 1.2 s for a search."""
+    return models.Trace.trace_id == any_(func.array(trace_ids.scalar_subquery()))
+
+
 def _endpoint_trace_ids(root_filters: list, endpoint_id: UUID) -> Any:
     """The traces of an endpoint: those whose root span names it (production calls through
     ``@endpoint``, or calls the platform made), and those of tests run against it, found
     through their run or, when only that is linked, their result.
 
-    Arms joined by UNION, so each uses its own index: the GIN index on ``attributes``,
-    ``idx_trace_test_run`` and ``idx_trace_test_result``. An OR scans every root span."""
+    Arms joined by UNION, so each uses its own index: ``ix_trace_endpoint_id`` (see
+    ``_names_endpoint``), ``idx_trace_test_run`` and ``idx_trace_test_result``. An OR scans
+    every root span."""
     trace = models.Trace
     named = select(trace.trace_id).where(
-        *root_filters, trace.attributes.contains({ENDPOINT_ID_SPAN_ATTRIBUTE: str(endpoint_id)})
+        *root_filters,
+        indexed_attribute_text(trace.attributes, ENDPOINT_ID_SPAN_ATTRIBUTE) == str(endpoint_id),
     )
     tested = (
         select(trace.trace_id)
@@ -893,32 +905,19 @@ def _build_trace_search_conditions(pattern: str):
     )
 
 
-def _attribution_clauses(
-    db: Session,
-    org_uuid,
-    project_id: Optional[str],
-    providers: Optional[List[str]],
-    agents: Optional[List[str]],
-) -> list:
-    """Trace-list filters on who served or ran the trace: LLM providers and agents."""
-    clauses = []
-    if providers:
-        clauses.append(_provider_filter(db, org_uuid, project_id, providers))
-    if agents:
-        clauses.append(_agent_filter(org_uuid, project_id, agents))
-    return clauses
-
-
 def _agent_filter(org_uuid, project_id: Optional[str], agents: List[str]):
-    """Keep traces in which any span ran one of *agents*."""
+    """Keep traces in which any span ran one of *agents*.
+
+    The agent name is compared as text, which ix_trace_agent_name serves."""
+    agent = aliased(models.Trace)
     scope = [
-        models.Trace.organization_id == org_uuid,
-        models.Trace.deleted_at.is_(None),
-        span_agent_expr().in_(agents),
+        agent.organization_id == org_uuid,
+        agent.deleted_at.is_(None),
+        indexed_attribute_text(agent.attributes, AISpanAttributes.AGENT_NAME).in_(agents),
     ]
     if project_id:
-        scope.append(models.Trace.project_id == project_id)
-    return models.Trace.trace_id.in_(select(models.Trace.trace_id).where(*scope))
+        scope.append(agent.project_id == project_id)
+    return _trace_id_in(select(agent.trace_id).where(*scope).distinct())
 
 
 def list_trace_agents(
@@ -1163,33 +1162,6 @@ def query_traces(
     # each span of the trace and on each turn of a conversation.
     first_roots = _first_root_per_trace(db, root_filters)
 
-    if root_spans_only:
-        query = query.filter(models.Trace.parent_span_id.is_(None))
-
-        # Deduplicate by trace_id.
-        #
-        # Why this is needed: in multi-turn conversations, each turn produces
-        # its own root span, but they all share the same trace_id. Without
-        # dedup, the list would show the same trace once per turn.
-        #
-        # How it works: DISTINCT ON (trace_id) keeps one row per trace_id —
-        # the one with the latest start_time (most recent turn). The result
-        # is a set of row IDs that the outer query filters against.
-        #
-        # The subquery must include the same scoping filters as the outer
-        # query (at minimum project_id) so DISTINCT ON picks a row that
-        # the outer query can actually see.  Without this, a trace_id
-        # shared across projects could cause the selected row to be
-        # filtered out, making the trace disappear from results.
-        latest_root_per_trace = (
-            db.query(models.Trace.id)
-            .filter(*root_filters)
-            .distinct(models.Trace.trace_id)
-            .order_by(models.Trace.trace_id, desc(models.Trace.start_time))
-            .subquery()
-        )
-        query = query.filter(models.Trace.id.in_(select(latest_root_per_trace.c.id)))
-
     # Filter by trace source
     if trace_source == TraceSource.TEST:
         query = query.filter(models.Trace.test_run_id.isnot(None))
@@ -1201,31 +1173,10 @@ def query_traces(
     if project_id:
         query = query.filter(models.Trace.project_id == project_id)
 
-    if endpoint_id:
-        endpoint_uuid = validate_uuid_param(endpoint_id, "endpoint_id")
-        if endpoint_uuid:
-            query = query.filter(
-                models.Trace.trace_id.in_(_endpoint_trace_ids(root_filters, endpoint_uuid))
-            )
-
     if environment:
         query = query.filter(models.Trace.environment == environment)
 
-    if search and search.strip():
-        pattern = f"%{_escape_like_pattern(search.strip())}%"
-        search_filters = [
-            models.Trace.organization_id == org_uuid,
-            _build_trace_search_conditions(pattern),
-        ]
-        if project_id:
-            search_filters.append(models.Trace.project_id == project_id)
-
-        matching_trace_ids = (
-            db.query(models.Trace.trace_id).filter(*search_filters).distinct().subquery()
-        )
-        query = query.filter(models.Trace.trace_id.in_(select(matching_trace_ids.c.trace_id)))
-
-    elif span_name:
+    if span_name and not (search and search.strip()):
         query = query.filter(models.Trace.span_name == span_name)
 
     if status_code:
@@ -1261,7 +1212,43 @@ def query_traces(
     if conversation_id:
         query = query.filter(models.Trace.conversation_id == conversation_id)
 
-    query = query.filter(*_attribution_clauses(db, org_uuid, project_id, providers, agents))
+    if providers:
+        query = query.filter(_provider_filter(db, org_uuid, project_id, providers))
+    # Filters on the trace as a whole (any of its spans matches). With root_spans_only they
+    # narrow the per-trace dedup below, which the planner sizes well, rather than the outer
+    # query: there its guess of a row or two for them nested-looped the dedup's every root.
+    trace_set = _trace_set_filters(
+        db, org_uuid, project_id, root_filters, endpoint_id, search, agents
+    )
+
+    if root_spans_only:
+        query = query.filter(models.Trace.parent_span_id.is_(None))
+
+        # Deduplicate by trace_id.
+        #
+        # Why this is needed: in multi-turn conversations, each turn produces
+        # its own root span, but they all share the same trace_id. Without
+        # dedup, the list would show the same trace once per turn.
+        #
+        # How it works: DISTINCT ON (trace_id) keeps one row per trace_id —
+        # the one with the latest start_time (most recent turn). The result
+        # is a set of row IDs that the outer query filters against.
+        #
+        # The subquery must include the same scoping filters as the outer
+        # query (at minimum project_id) so DISTINCT ON picks a row that
+        # the outer query can actually see.  Without this, a trace_id
+        # shared across projects could cause the selected row to be
+        # filtered out, making the trace disappear from results.
+        latest_root_per_trace = (
+            db.query(models.Trace.id)
+            .filter(*root_filters, *trace_set)
+            .distinct(models.Trace.trace_id)
+            .order_by(models.Trace.trace_id, desc(models.Trace.start_time))
+            .subquery()
+        )
+        query = query.filter(models.Trace.id.in_(select(latest_root_per_trace.c.id)))
+    else:
+        query = query.filter(*trace_set)
 
     # Trace type filter (single-turn vs multi-turn)
     if trace_type == TraceType.MULTI_TURN:
@@ -1290,6 +1277,39 @@ def query_traces(
         )
         for r in results
     ]
+
+
+def _trace_set_filters(
+    db: Session,
+    org_uuid,
+    project_id: Optional[str],
+    root_filters: list,
+    endpoint_id: Optional[str],
+    search: Optional[str],
+    agents: Optional[List[str]],
+) -> list:
+    """The traces list's filters on a trace as a whole: its endpoint, a search over its
+    spans, and the agents it ran."""
+    clauses = []
+    endpoint_uuid = validate_uuid_param(endpoint_id, "endpoint_id") if endpoint_id else None
+    if endpoint_uuid:
+        endpoint_traces = _endpoint_trace_ids(root_filters, endpoint_uuid).subquery()
+        clauses.append(_trace_id_in(select(endpoint_traces.c.trace_id)))
+    if search and search.strip():
+        pattern = f"%{_escape_like_pattern(search.strip())}%"
+        search_filters = [
+            models.Trace.organization_id == org_uuid,
+            _build_trace_search_conditions(pattern),
+        ]
+        if project_id:
+            search_filters.append(models.Trace.project_id == project_id)
+        matching_trace_ids = (
+            db.query(models.Trace.trace_id).filter(*search_filters).distinct().subquery()
+        )
+        clauses.append(_trace_id_in(select(matching_trace_ids.c.trace_id)))
+    if agents:
+        clauses.append(_agent_filter(org_uuid, project_id, agents))
+    return clauses
 
 
 def _filter_by_status(query, status_name: str, org_uuid, first_roots):

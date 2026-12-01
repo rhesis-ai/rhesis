@@ -183,6 +183,31 @@ class TestTraceListEndpoint:
         for trace in data["traces"]:
             assert trace["root_operation"] == "ai.llm.invoke"
 
+    def test_list_traces_filter_by_agent(self, authenticated_client: TestClient, db_project):
+        """A trace matches when any of its spans ran the agent, not only its root."""
+        project_id = str(db_project.id)
+        traces = {}
+        for agent in ("billing_agent", "travel_agent"):
+            root = TraceDataFactory.sample_data(project_id=project_id)
+            root["parent_span_id"] = None
+            child = TraceDataFactory.sample_data(project_id=project_id)
+            child.update(
+                trace_id=root["trace_id"],
+                parent_span_id=root["span_id"],
+                attributes={"ai.agent.name": agent},
+            )
+            response = authenticated_client.post("/telemetry/traces", json={"spans": [root, child]})
+            assert response.status_code == status.HTTP_200_OK, response.text
+            traces[agent] = root["trace_id"]
+
+        response = authenticated_client.get(
+            "/telemetry/traces",
+            params={"project_id": project_id, "agent": ["billing_agent"]},
+        )
+
+        assert response.status_code == status.HTTP_200_OK, response.text
+        assert [t["trace_id"] for t in response.json()["traces"]] == [traces["billing_agent"]]
+
     def test_list_traces_filter_by_status_code(self, authenticated_client: TestClient, db_project):
         """Test filtering traces by status code"""
         # Create traces with different status codes
