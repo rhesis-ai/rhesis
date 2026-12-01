@@ -158,6 +158,9 @@ test.describe('Test Runs — preflight @crud', () => {
   });
 
   test('the checks settle and offer a way on', async ({ page }) => {
+    // The checks call out to the endpoint and the model before giving up, which
+    // takes longer than the 30s this project allows a test by default.
+    test.setTimeout(60_000);
     const drawer = await startChecks(page);
 
     // Nothing here can reach the endpoint or the model, so the checks report
@@ -166,11 +169,12 @@ test.describe('Test Runs — preflight @crud', () => {
       drawer.getByRole('button', {
         name: /^(run checks again|execute anyway|execute)$/i,
       })
-    ).toBeVisible({ timeout: 90_000 });
+    ).toBeVisible({ timeout: 45_000 });
     // The bar fills instead of unmounting, so the panel keeps its height.
     await expect(drawer.getByRole('progressbar')).toHaveAttribute(
       'aria-valuenow',
-      '100'
+      '100',
+      { timeout: 10_000 }
     );
   });
 });
