@@ -7,6 +7,8 @@ import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import type { TraceToolCalls } from '@/utils/api-client/interfaces/expected-tool-calls';
 import type { TestDetail } from '@/utils/api-client/interfaces/tests';
 
+const TRACE_TOOL_CALLS_STALE_MS = 60_000;
+
 /** A trace's tool calls as expected tool calls; fetched only while `enabled`. */
 export function useTraceToolCalls(
   traceId: string,
@@ -21,6 +23,8 @@ export function useTraceToolCalls(
         .getTelemetryClient()
         .getTraceToolCalls(traceId, projectId),
     enabled: enabled && Boolean(traceId && projectId) && isAuthenticated,
+    // A stored trace's calls don't change; the copy button and its dialog share one read.
+    staleTime: TRACE_TOOL_CALLS_STALE_MS,
   });
 }
 
