@@ -42,6 +42,7 @@ class Endpoints(Enum):
     TEST_RESULTS = "test_results"
     TEST_RUNS = "test_runs"
     TEST_CONFIGURATIONS = "test_configurations"
+    TEST_RUN_SCHEDULES = "test_run_schedules"
     MODELS = "models"
     TYPE_LOOKUPS = "type_lookups"
     USERS = "users"

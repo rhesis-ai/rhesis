@@ -81,6 +81,41 @@ status = TestRuns.get_group(group["batch_id"])
 print(status["status"], status["totals"]["passed"], status["totals"]["failed"])`}
 </CodeBlock>
 
+### Running Later
+
+`TestRunSchedules.create()` schedules a test set, several (one schedule each), or every set
+carrying a tag, without running anything now. A tag schedule looks the tag up at each run time
+and starts a group with the sets carrying it then, so a set tagged later joins without the
+schedule changing.
+
+Pass exactly one of `test_set`, `test_sets` or `tag`, and exactly one of `cron` (five fields,
+read in `timezone`) or `run_at`.
+
+<CodeBlock filename="schedule.py" language="python">
+{`from rhesis.sdk.entities import TestRunSchedules
+
+# Every set tagged "nightly", each night at 02:00 Berlin time
+schedules = TestRunSchedules.create(
+    endpoint, tag="nightly", cron="0 2 * * *", timezone="Europe/Berlin"
+)
+
+# Say the repeats text and the next run, not the cron expression
+print(schedules[0].repeats, schedules[0].next_run_at)
+
+# Once, at a set moment, with only the smoke tests
+TestRunSchedules.create(
+    endpoint,
+    test_set=safety,
+    run_at="2026-12-24T09:00:00+01:00",
+    run_settings={"tests_tagged": ["smoke"]},
+)
+
+TestRunSchedules.pause(schedules[0].id)
+TestRunSchedules.resume(schedules[0].id)
+TestRunSchedules.run_now(schedules[0].id)   # does not move the next run time
+TestRunSchedules.skip_next(schedules[0].id)`}
+</CodeBlock>
+
 ### Experiment Parameters
 
 Pass an `Experiment` object to execute with its parameter values. You can also provide inline
