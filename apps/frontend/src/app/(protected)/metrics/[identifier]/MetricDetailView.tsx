@@ -64,6 +64,11 @@ import {
   isDecisionModel,
   isEmbeddingModel,
 } from '@/utils/model-capabilities';
+import {
+  DEFAULT_MODEL_HINT,
+  DEFAULT_MODEL_LABEL,
+} from '@/constants/model-types';
+import { getApiErrorMessage } from '@/utils/error-utils';
 import { SCORE_TYPES } from '@/constants/score-types';
 import { PAGE_HEADERS, directoryCrumb } from '@/constants/page-headers';
 import InfoRow from './MetricInfoRow';
@@ -130,7 +135,8 @@ interface EditData {
   name?: string;
   description?: string;
   tags?: string[];
-  model_id?: UUID;
+  /** '' is the default model. */
+  model_id?: UUID | '';
   evaluation_prompt?: string;
   evaluation_steps?: string[];
   reasoning?: string;
@@ -286,7 +292,10 @@ export function MetricDetailView({
         const metricsClient = clientFactory.getMetricsClient();
 
         // Fetch metric data
-        const metricData = await metricsClient.getMetric(metricId as UUID);
+        const metricData = await metricsClient.getMetric(
+          metricId as UUID,
+          true
+        );
 
         setMetric(metricData);
 
@@ -381,7 +390,10 @@ export function MetricDetailView({
     }
 
     if (isEditing === 'evaluation') {
-      if (editData.model_id && editData.model_id !== metric.model_id) {
+      if (
+        editData.model_id !== undefined &&
+        (editData.model_id || null) !== (metric.model_id ?? null)
+      ) {
         return true;
       }
     } else if (isEditing === 'configuration') {
@@ -506,6 +518,15 @@ export function MetricDetailView({
     },
     []
   );
+
+  // A re-read after another section's save leaves out the target's key warnings,
+  // which only the first read and a target save ask for, so they're kept.
+  const keepTargetWarnings = React.useCallback((updated: MetricDetail) => {
+    setMetric(prev => ({
+      ...updated,
+      target_warnings: updated.target_warnings ?? prev?.target_warnings,
+    }));
+  }, []);
 
   const handleTargetSaved = React.useCallback(
     (updated: MetricDetail) => {
@@ -658,13 +679,17 @@ export function MetricDetailView({
           delete dataToSend[key];
         }
       });
+      // Picking "Default model" sends an explicit null, which clears the metric's own.
+      if (editData.model_id === '' && metric.model_id) {
+        dataToSend.model_id = null;
+      }
 
       const clientFactory = new ApiClientFactory();
       const metricsClient = clientFactory.getMetricsClient();
       await metricsClient.updateMetric(metric.id, dataToSend);
 
       const updatedMetric = await metricsClient.getMetric(metric.id);
-      setMetric(updatedMetric as MetricDetail);
+      keepTargetWarnings(updatedMetric as MetricDetail);
       setIsEditing(null);
       setEditData({});
       setStepsWithIds([]);
@@ -675,9 +700,9 @@ export function MetricDetailView({
       });
       onSaved?.();
     } catch (error) {
-      const errorMessage =
-        error instanceof Error ? error.message : 'Failed to update metric';
-      notifications.show(errorMessage, { severity: 'error' });
+      notifications.show(getApiErrorMessage(error, 'Failed to update metric'), {
+        severity: 'error',
+      });
     } finally {
       setIsSaving(false);
     }
@@ -916,7 +941,7 @@ export function MetricDetailView({
               editable={canEditMetric}
               spanKinds={spanKinds}
               onSaved={updated => {
-                setMetric(updated);
+                keepTargetWarnings(updated);
                 onSaved?.();
               }}
             />
@@ -937,18 +962,40 @@ export function MetricDetailView({
               <InfoRow label="LLM Judge Model">
                 {isEditing === 'evaluation' ? (
                   <FormControl fullWidth>
-                    <InputLabel id={`${a11yId}-model`}>Model</InputLabel>
+                    <InputLabel id={`${a11yId}-model`} shrink>
+                      Model
+                    </InputLabel>
                     <Select
                       labelId={`${a11yId}-model`}
                       value={editData.model_id || ''}
                       onChange={e =>
                         setEditData(prev => ({
                           ...prev,
-                          model_id: e.target.value as UUID,
+                          model_id: e.target.value as UUID | '',
                         }))
                       }
                       label="Model"
+                      notched
+                      displayEmpty
+                      renderValue={id =>
+                        models.find(model => model.id === id)?.name ??
+                        DEFAULT_MODEL_LABEL
+                      }
                     >
+                      <MenuItem value="">
+                        <Box>
+                          <Typography variant="subtitle2">
+                            {DEFAULT_MODEL_LABEL}
+                          </Typography>
+                          <Typography
+                            variant="caption"
+                            color="text.secondary"
+                            display="block"
+                          >
+                            {DEFAULT_MODEL_HINT}
+                          </Typography>
+                        </Box>
+                      </MenuItem>
                       {models
                         .filter(model => !isEmbeddingModel(model))
                         .map(model => {
@@ -1539,7 +1586,7 @@ export function MetricDetailView({
           <JudgeInputSection
             metric={metric}
             editable={canEditMetric}
-            onSaved={setMetric}
+            onSaved={keepTargetWarnings}
           />
 
           {/* Tags Section */}

@@ -218,6 +218,14 @@ def check_metric_config(
     return {**settings, "target": target.to_config()}
 
 
+def _target_problem(error: Dict[str, Any]) -> str:
+    """One validation problem: where it is, then what. A check of the whole target says only
+    what, without pydantic's "Value error, " framing."""
+    where = " -> ".join(str(loc) for loc in error["loc"])
+    what = str(error["ctx"]["error"]) if "error" in error.get("ctx", {}) else error["msg"]
+    return f"{where}: {what}" if where else what
+
+
 def read_target(value: Any) -> Any:
     """``value`` as the SDK's ``Target``, or a ValueError ("Invalid target: …") naming each
     problem, whatever reading it raised, so a route answers 422 and never 500. Raises
@@ -227,11 +235,7 @@ def read_target(value: Any) -> Any:
     try:
         return Target.coerce(value)
     except ValidationError as e:
-        problems = "; ".join(
-            f"{' -> '.join(str(loc) for loc in err['loc']) or 'target'}: {err['msg']}"
-            for err in e.errors()
-        )
-        raise ValueError(f"Invalid target: {problems}") from None
+        raise ValueError(f"Invalid target: {'; '.join(map(_target_problem, e.errors()))}") from None
     except UnsupportedTarget as e:
         raise ValueError(f"Invalid target: {e.reason}") from None
     # A shape the SDK didn't expect ("where": 5), or a number too large for it.
@@ -592,6 +596,9 @@ class MetricDetail(Metric):
     requirements: Optional[List[RequirementReference]] = []
     # Filled by the list endpoint only; None elsewhere rather than a misleading 0.
     tuning_cases_count: Optional[int] = None
+    # Filled by GET /metrics/{id} only: the attribute keys the target reads that no recent
+    # span carries, as the save that stored it warned.
+    target_warnings: Optional[List[str]] = None
 
 
 class GenerateMetricRequest(Base):

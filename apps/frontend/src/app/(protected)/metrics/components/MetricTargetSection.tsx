@@ -19,7 +19,11 @@ import type {
   MetricEstimateSubject,
   MetricTargetChoice,
 } from '@/utils/api-client/interfaces/metric';
-import { getApiErrorMessage } from '@/utils/error-utils';
+import {
+  getApiErrorMessage,
+  type TargetApiError,
+  targetApiError,
+} from '@/utils/error-utils';
 import {
   draftFromTarget,
   draftProblem,
@@ -84,8 +88,13 @@ export default function MetricTargetSection({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- storedKey stands for stored
     [storedKey, choices]
   );
-  const [warnings, setWarnings] = React.useState<string[]>([]);
+  // The stored target's unknown keys, as the API reads them now; dismissed per target.
+  const warnings = metric.target_warnings ?? [];
+  const [dismissedFor, setDismissedFor] = React.useState<string | null>(null);
   const [showErrors, setShowErrors] = React.useState(false);
+  const [saveError, setSaveError] = React.useState<TargetApiError | null>(null);
+  const [targetRefusal, setTargetRefusal] =
+    React.useState<TargetApiError | null>(null);
   const estimateFor = React.useMemo<MetricEstimateSubject>(
     () => ({ metric_id: String(metric.id) }),
     [metric.id]
@@ -99,6 +108,12 @@ export default function MetricTargetSection({
         notifications.show(problem, { severity: 'error' });
         return false;
       }
+      if (targetRefusal) {
+        notifications.show(`Fix the target first: ${targetRefusal.message}`, {
+          severity: 'error',
+        });
+        return false;
+      }
       const metricsClient = new ApiClientFactory().getMetricsClient();
       try {
         // A PUT replaces the whole config, so the class settings go back too.
@@ -108,8 +123,9 @@ export default function MetricTargetSection({
             target: targetFromDraft(draft, allTargets, operators ?? []),
           },
         });
-        const updated = await metricsClient.getMetric(metric.id as UUID);
-        setWarnings(saved?.warnings ?? []);
+        const updated = await metricsClient.getMetric(metric.id as UUID, true);
+        setDismissedFor(null);
+        setSaveError(null);
         setShowErrors(false);
         onSaved(updated);
         notifications.show(savedTargetMessage(saved?.warnings), {
@@ -118,18 +134,27 @@ export default function MetricTargetSection({
         });
         return true;
       } catch (error) {
+        const refusal = targetApiError(error);
+        // A refused target is shown on the condition it names, not only in a toast.
+        setSaveError(refusal);
         notifications.show(
-          getApiErrorMessage(error, 'Failed to update target'),
+          refusal
+            ? `The target was refused: ${refusal.message}`
+            : getApiErrorMessage(error, 'Failed to update target'),
           { severity: 'error' }
         );
         return false;
       }
     },
-    [allTargets, operators, metric, notifications, onSaved]
+    [allTargets, operators, metric, notifications, onSaved, targetRefusal]
   );
 
   const handleEditingChange = React.useCallback((editing: boolean) => {
-    if (!editing) setShowErrors(false);
+    if (!editing) {
+      setShowErrors(false);
+      setSaveError(null);
+      setTargetRefusal(null);
+    }
   }, []);
 
   const view = () => {
@@ -185,8 +210,12 @@ export default function MetricTargetSection({
             Judges <TargetSummaryText summary={metric.target_summary} />.
           </Typography>
         )}
-        {warnings.length > 0 && (
-          <Alert severity="warning" onClose={() => setWarnings([])}>
+        {warnings.length > 0 && dismissedFor !== storedKey && (
+          <Alert
+            severity="warning"
+            data-testid="metric-target-warnings"
+            onClose={() => setDismissedFor(storedKey)}
+          >
             {warnings.join(' ')}
           </Alert>
         )}
@@ -213,11 +242,16 @@ export default function MetricTargetSection({
           <MetricTargetBuilder
             choices={choices}
             value={draft}
-            onChange={setDraft}
+            onChange={next => {
+              setSaveError(null);
+              setDraft(next);
+            }}
             savedTarget={stored}
             savedSummary={metric.target_summary}
             showErrors={showErrors}
             estimateFor={estimateFor}
+            saveError={saveError}
+            onTargetErrorChange={setTargetRefusal}
           />
         ) : (
           view()

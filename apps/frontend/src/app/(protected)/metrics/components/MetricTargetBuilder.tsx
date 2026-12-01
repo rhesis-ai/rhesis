@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import Alert from '@mui/material/Alert';
 import Autocomplete from '@mui/material/Autocomplete';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -10,6 +11,7 @@ import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import AddIcon from '@mui/icons-material/Add';
 import { useActiveProject } from '@/contexts/ActiveProjectContext';
+import { useAnnounce } from '@/components/common/LiveAnnouncer';
 import { useMetricTargetOptions } from '@/hooks/useLookups';
 import {
   TARGET_AVAILABILITY_DAYS,
@@ -20,6 +22,7 @@ import {
   useTargetAvailability,
 } from '@/hooks/useMetricTargetBuilder';
 import { readActiveProjectId } from '@/utils/active-project';
+import { type TargetApiError, targetApiError } from '@/utils/error-utils';
 import type {
   ConditionOperatorChoice,
   MetricEstimateSubject,
@@ -37,6 +40,7 @@ import {
   isPerSpanTarget,
   isPerUnitTarget,
   readKeySuggestions,
+  type RemovedPart,
   shareProblem,
   switchTarget,
   TARGET_AGGREGATE,
@@ -68,6 +72,17 @@ interface MetricTargetBuilderProps {
   onSummaryChange?: (summary: string | null) => void;
   /** The metric to estimate the cost of: a saved one or a draft. */
   estimateFor?: MetricEstimateSubject | null;
+  /** A save's refusal of the target, shown on the condition it names. */
+  saveError?: TargetApiError | null;
+  /** Told when the preview refuses the target, and when it stops refusing it. */
+  onTargetErrorChange?: (error: TargetApiError | null) => void;
+}
+
+/** The last "Start from" switch, while its target is still chosen, so it can be undone. */
+interface LastSwitch {
+  previous: TargetDraft;
+  on: string;
+  removed: RemovedPart[];
 }
 
 const PASS_RULE_LABELS: Record<MetricTargetAggregate, string> = {
@@ -194,6 +209,8 @@ export default function MetricTargetBuilder({
   showErrors = false,
   onSummaryChange,
   estimateFor,
+  saveError = null,
+  onTargetErrorChange,
 }: MetricTargetBuilderProps) {
   const a11yId = React.useId();
   const { activeProject } = useActiveProject();
@@ -248,6 +265,23 @@ export default function MetricTargetBuilder({
     onSummaryChange?.(summary);
   }, [summary, onSummaryChange]);
 
+  // The last answered refusal stays while the next check is on its way, so Next
+  // stays blocked and the row's alert isn't read out again on every edit.
+  const lastRefusal = React.useRef<TargetApiError | null>(null);
+  if (problem) lastRefusal.current = null;
+  else if (!preview.pending && !preview.isFetching) {
+    lastRefusal.current = targetApiError(preview.error);
+  }
+  const previewRefusal = lastRefusal.current;
+  const refusalKey = previewRefusal
+    ? `${previewRefusal.condition}:${previewRefusal.message}`
+    : '';
+  React.useEffect(() => {
+    onTargetErrorChange?.(refusalKey ? previewRefusal : null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- refusalKey stands for previewRefusal
+  }, [refusalKey, onTargetErrorChange]);
+  const targetError = previewRefusal ?? saveError;
+
   const fieldOptionList = React.useMemo(
     () => buildFieldOptions(specialFields, catalogue, allTargets),
     [specialFields, catalogue, allTargets]
@@ -258,11 +292,42 @@ export default function MetricTargetBuilder({
     [catalogue, spanKind]
   );
 
-  const update = (patch: Partial<TargetDraft>) =>
+  const [lastSwitch, setLastSwitch] = React.useState<LastSwitch | null>(null);
+  // Any other edit ends the chance to undo the switch, so Undo never drops it.
+  const update = (patch: Partial<TargetDraft>) => {
+    setLastSwitch(null);
     onChange({ ...draft, ...patch });
-
-  const choose = (on: string) =>
-    onChange(switchTarget(draft, on, allTargets, operators));
+  };
+  const announce = useAnnounce();
+  const startFrom = React.useRef<HTMLDivElement>(null);
+  const choose = (on: string) => {
+    const { draft: next, removed } = switchTarget(
+      draft,
+      on,
+      allTargets,
+      operators
+    );
+    setLastSwitch(removed.length ? { previous: draft, on, removed } : null);
+    if (removed.length) {
+      announce(
+        `Removed: ${removed.map(r => `${r.part}. ${r.reason}`).join(' ')}`
+      );
+    }
+    onChange(next);
+  };
+  const undoSwitch = () => {
+    if (!lastSwitch) return;
+    onChange(lastSwitch.previous);
+    setLastSwitch(null);
+    announce('The previous target and its conditions are back.');
+    // The Undo button goes with the note, so focus returns to the chosen target.
+    window.setTimeout(() =>
+      startFrom.current
+        ?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')
+        ?.focus()
+    );
+  };
+  const switchNote = lastSwitch?.on === draft.on ? lastSwitch : null;
 
   // After a row is removed, focus moves to the next row's remove button, else
   // the previous one's, else "Add condition", never to the page's top.
@@ -309,13 +374,15 @@ export default function MetricTargetBuilder({
       >
         <Box>
           <SectionLabel id={`${a11yId}-start`}>Start from</SectionLabel>
-          <TargetChoiceRadios
-            labelledBy={`${a11yId}-start`}
-            choices={choices}
-            registry={allTargets}
-            value={draft.on}
-            onChange={choose}
-          />
+          <Box ref={startFrom}>
+            <TargetChoiceRadios
+              labelledBy={`${a11yId}-start`}
+              choices={choices}
+              registry={allTargets}
+              value={draft.on}
+              onChange={choose}
+            />
+          </Box>
           {selected && (
             <Typography
               variant="body2"
@@ -325,6 +392,31 @@ export default function MetricTargetBuilder({
             >
               {selected.description}
             </Typography>
+          )}
+          {switchNote && (
+            // Announced through the live announcer when it appears, so not a live region.
+            <Alert
+              severity="info"
+              role="note"
+              data-testid="target-switch-note"
+              sx={{ mt: 1.5 }}
+              action={
+                <Button color="inherit" size="small" onClick={undoSwitch}>
+                  Undo
+                </Button>
+              }
+            >
+              {switchNote.removed.length === 1
+                ? 'This no longer applies, so it was removed:'
+                : 'These no longer apply, so they were removed:'}
+              <Box component="ul" sx={{ m: 0, pl: 2.5 }}>
+                {switchNote.removed.map(({ part, reason }) => (
+                  <li key={`${part} ${reason}`}>
+                    {part}. {reason}
+                  </li>
+                ))}
+              </Box>
+            </Alert>
           )}
         </Box>
 
@@ -381,6 +473,11 @@ export default function MetricTargetBuilder({
                       : NO_STRINGS
                   }
                   showErrors={showErrors}
+                  apiError={
+                    targetError?.condition === i + 1
+                      ? targetError.message
+                      : null
+                  }
                   onChange={next =>
                     update({
                       conditions: draft.conditions.map(c =>
@@ -513,6 +610,10 @@ export default function MetricTargetBuilder({
           {problem && showErrors ? (
             <Typography variant="body2" color="error.main" role="alert">
               {problem}
+            </Typography>
+          ) : targetError && targetError.condition === null ? (
+            <Typography variant="body2" color="error.main" role="alert">
+              {targetError.message}
             </Typography>
           ) : summary ? (
             <Typography variant="body2">

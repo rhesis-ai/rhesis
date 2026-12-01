@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, fireEvent, within } from '@/test-utils';
+import { act, render, screen, fireEvent, within } from '@/test-utils';
 import '@testing-library/jest-dom';
 
 import MetricTargetBuilder from '../MetricTargetBuilder';
@@ -663,5 +663,135 @@ describe('MetricTargetBuilder conditions', () => {
       .getAllByRole('option')
       .map(o => o.textContent);
     expect(options).toEqual(['gold']);
+  });
+
+  it('switches a filled row from "is" to "is any of" and back without breaking', () => {
+    render(
+      <Harness
+        initial={{
+          on: 'tool_call',
+          where: [{ field: 'ai.tool.name', op: '==', value: 'issue_refund' }],
+        }}
+      />
+    );
+
+    fireEvent.mouseDown(within(row()).getByLabelText('Operator'));
+    fireEvent.click(screen.getByRole('option', { name: 'is any of' }));
+    expect(within(row()).getByLabelText('Values')).toBeInTheDocument();
+    expect(within(row()).getByText('issue_refund')).toBeInTheDocument();
+
+    fireEvent.mouseDown(within(row()).getByLabelText('Operator'));
+    fireEvent.click(screen.getByRole('option', { name: 'is' }));
+    expect(within(row()).getByLabelText('Value')).toHaveValue('issue_refund');
+  });
+});
+
+describe('MetricTargetBuilder start from', () => {
+  it('says what a switch removed and why, and undoes it', () => {
+    render(
+      <Harness
+        initial={{
+          on: 'tool_call',
+          name: 'issue_refund',
+          where: [{ field: 'app.customer_tier', op: '==', value: 'gold' }],
+        }}
+      />
+    );
+    fireEvent.click(screen.getByRole('radio', { name: /The whole run/ }));
+
+    const note = screen.getByTestId('target-switch-note');
+    expect(note).toHaveTextContent('Condition "app.customer_tier is gold"');
+    expect(note).toHaveTextContent('Name "issue_refund"');
+    expect(mockPreviewArgs).toHaveBeenLastCalledWith('project-1', {
+      on: 'run',
+    });
+
+    fireEvent.click(within(note).getByRole('button', { name: 'Undo' }));
+    expect(screen.queryByTestId('target-switch-note')).not.toBeInTheDocument();
+    expect(mockPreviewArgs).toHaveBeenLastCalledWith('project-1', {
+      on: 'tool_call',
+      name: 'issue_refund',
+      where: [{ field: 'app.customer_tier', op: '==', value: 'gold' }],
+    });
+  });
+
+  it('announces the removal and returns focus to the chosen target on Undo', () => {
+    jest.useFakeTimers();
+    render(<Harness initial={{ on: 'tool_call', name: 'issue_refund' }} />);
+    fireEvent.click(screen.getByRole('radio', { name: /The whole run/ }));
+    expect(mockAnnounce).toHaveBeenCalledWith(
+      expect.stringContaining('Name "issue_refund"')
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    act(() => {
+      jest.runOnlyPendingTimers();
+    });
+    expect(screen.getByRole('radio', { name: /Each tool call/ })).toHaveFocus();
+    jest.useRealTimers();
+  });
+
+  it('drops the Undo once anything else is edited, so no edit is lost', () => {
+    render(
+      <Harness
+        initial={{
+          on: 'span',
+          where: [
+            { field: 'kind', op: '==', value: 'retrieval' },
+            { field: 'name', op: '==', value: 'x' },
+          ],
+        }}
+      />
+    );
+    fireEvent.click(screen.getByRole('radio', { name: /Each tool call/ }));
+    expect(screen.getByTestId('target-switch-note')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Name'), {
+      target: { value: 'issue_refund' },
+    });
+    expect(screen.queryByTestId('target-switch-note')).not.toBeInTheDocument();
+  });
+
+  it("marks the condition the API refused, with the API's words", () => {
+    const onTargetErrorChange = jest.fn();
+    mockPreviewResult = {
+      ...mockPreviewResult,
+      data: undefined,
+      error: new Error(
+        'API error: 422 - Invalid target: Condition 1: The regular expression uses \\d; write [0-9] instead'
+      ),
+    };
+    function Refused() {
+      const [draft, setDraft] = React.useState<TargetDraft>(() =>
+        draftFromTarget(
+          {
+            on: 'turn',
+            where: [{ field: 'name', op: 'matches', value: '\\d{6}' }],
+          },
+          'turn'
+        )
+      );
+      return (
+        <MetricTargetBuilder
+          choices={mockChoices}
+          value={draft}
+          onChange={setDraft}
+          onTargetErrorChange={onTargetErrorChange}
+        />
+      );
+    }
+    render(<Refused />);
+
+    const row = screen.getByRole('group', { name: 'Condition 1' });
+    expect(within(row).getByTestId('target-condition-error')).toHaveTextContent(
+      'The regular expression uses \\d; write [0-9] instead'
+    );
+    expect(row).toHaveAccessibleDescription(
+      'The regular expression uses \\d; write [0-9] instead'
+    );
+    expect(onTargetErrorChange).toHaveBeenLastCalledWith({
+      condition: 1,
+      message: 'The regular expression uses \\d; write [0-9] instead',
+    });
   });
 });

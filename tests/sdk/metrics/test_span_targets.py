@@ -236,6 +236,23 @@ def test_a_target_condition_with_a_non_portable_pattern_is_refused_at_once():
         Target.spans(kind="tool_call", where=[("ai.tool.name", "matches", r"\brefund")])
 
 
+def test_a_bad_condition_is_named_by_its_place_in_where():
+    with pytest.raises(ValidationError) as caught:
+        Target.coerce(
+            {
+                "on": "turn",
+                "where": [
+                    {"field": "channel", "op": "==", "value": "web"},
+                    {"field": "name", "op": "matches", "value": r"\d{6}"},
+                ],
+            }
+        )
+
+    message = caught.value.errors()[0]["ctx"]["error"]
+    assert str(message).startswith("Condition 2: The regular expression uses \\d")
+    assert "Value error" not in str(message)
+
+
 # ---------------------------------------------------------------------------
 # The target's shape
 # ---------------------------------------------------------------------------
@@ -531,6 +548,26 @@ def test_read_of_something_missing_gives_no_text():
             Target.spans(where=[("ai.tool.name", "==", "a")]),
             "each span where `ai.tool.name` is `a`",
             "each span where `ai.tool.name` is `a`",
+        ),
+        (
+            Target(on="turn", aggregate="share", min_share=0.9),
+            "each turn (at least 90% of turns must pass)",
+            "each turn (at least 90% of turns must pass)",
+        ),
+        (
+            Target(on="tool_call", name="issue_refund", aggregate="any"),
+            "each tool call named `issue_refund` (at least one tool call must pass)",
+            "each tool call named `issue_refund` (at least one tool call must pass)",
+        ),
+        (
+            Target.spans(where=[("app.tier", "==", "gold")], aggregate="share", min_share=0.125),
+            "each span where `app.tier` is `gold` (at least 12.5% of spans must pass)",
+            "each span where `app.tier` is `gold` (at least 12.5% of spans must pass)",
+        ),
+        (
+            Target.spans(where=[("kind", "==", "tool.invoke"), ("kind", "==", "retrieval")]),
+            "each span where `kind` is `tool.invoke` and `kind` is `retrieval`",
+            "each span where `kind` is `tool.invoke`, and 1 more condition",
         ),
     ],
 )

@@ -33,6 +33,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Metric Target Builder**: Choosing "is any of" on a filled condition no longer crashes the editor. Switching Start from keeps the conditions that still apply and removes the rest, naming each and why, with an Undo. The confirmation step lists every condition. A target the preview refuses blocks Next, and the API's reason shows on the condition row it names, without the "API error: 422 - body:" prefix.
+- **Metric Model**: The Evaluation Model and LLM Judge Model selects offer Default model, which puts a metric back on the default model.
+- **Target Warnings**: A warning about an attribute key no recent span carries stays on the Target card after a reload. A rule's Attribute key suggests the keys the project's spans carry. A rule's page names its kind ("Field rule") instead of its class. The Traces target chip waits for its metric, so it doesn't flash the preset's label first.
+
 - **Span Input and Timing**: A REST invocation span shows the turn's input and output, and a retrieval span its query and documents. A span the endpoint reported shows No timing instead of 0µs.
 - **Not Applicable Results**: A test's Evaluation tab says Not applicable for such a result, where it said Not scored. A single-turn test's turn no longer reads as an error when a metric fails or is not applicable; only a failed endpoint call does. A rule's page no longer shows the raw target value while the target labels load.
 - **Every Turn's Trace Metrics**: A production conversation's results read every turn, not only the first turn with results, so a metric that passed on turn 1 and failed on turn 3 now shows as failed.

@@ -39,6 +39,8 @@ interface TargetConditionRowProps {
   removeButtonRef?: React.Ref<HTMLButtonElement>;
   /** Mark incomplete parts as errors (after a save attempt). */
   showErrors?: boolean;
+  /** The API's refusal of this row, such as a pattern that doesn't work everywhere. */
+  apiError?: string | null;
 }
 
 const codeInputSx: SxProps<Theme> = {
@@ -61,8 +63,10 @@ export default function TargetConditionRow({
   onRemove,
   removeButtonRef,
   showErrors = false,
+  apiError = null,
 }: TargetConditionRowProps) {
   const id = React.useId();
+  const errorId = `${id}-error`;
   const operator = findOperator(condition.op, operators);
   const valueType = operator?.value_type ?? VALUE_TYPE.TEXT;
   const isSpecial = specialFields.some(f => f.field === condition.field);
@@ -75,13 +79,17 @@ export default function TargetConditionRow({
   const valueInput = () => {
     if (!operator?.takes_value) return null;
     const missing =
-      showErrors &&
-      (Array.isArray(condition.value)
-        ? condition.value.length === 0
-        : !condition.value.trim());
+      !!apiError ||
+      (showErrors &&
+        (Array.isArray(condition.value)
+          ? condition.value.length === 0
+          : !condition.value.trim()));
     if (valueType === VALUE_TYPE.LIST) {
+      // Each value input is keyed by its type: one Autocomplete reused for the
+      // other would keep the list's undefined inputValue and crash.
       return (
         <Autocomplete
+          key={VALUE_TYPE.LIST}
           multiple
           freeSolo
           size="small"
@@ -103,6 +111,7 @@ export default function TargetConditionRow({
     if (valueType === VALUE_TYPE.TEXT) {
       return (
         <Autocomplete
+          key={VALUE_TYPE.TEXT}
           freeSolo
           size="small"
           options={suggestions}
@@ -122,6 +131,7 @@ export default function TargetConditionRow({
     const isNumber = valueType === VALUE_TYPE.NUMBER;
     return (
       <TextField
+        key={valueType}
         size="small"
         fullWidth
         label={isNumber ? 'Number' : 'Pattern'}
@@ -140,6 +150,7 @@ export default function TargetConditionRow({
     <Box
       role="group"
       aria-label={`Condition ${index}`}
+      aria-describedby={apiError ? errorId : undefined}
       data-testid="target-condition-row"
       sx={{
         display: 'grid',
@@ -279,6 +290,18 @@ export default function TargetConditionRow({
       >
         <CloseIcon fontSize="small" />
       </IconButton>
+      {apiError && (
+        <Typography
+          id={errorId}
+          variant="caption"
+          color="error.main"
+          role="alert"
+          data-testid="target-condition-error"
+          sx={{ gridColumn: '1 / -1' }}
+        >
+          {apiError}
+        </Typography>
+      )}
     </Box>
   );
 }

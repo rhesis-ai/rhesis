@@ -92,8 +92,10 @@ export class MetricsClient extends BaseApiClient {
     );
   }
 
-  async getMetric(id: UUID): Promise<MetricDetail> {
-    return this.fetch<MetricDetail>(`${API_ENDPOINTS.metrics}/${id}`);
+  /** With *targetWarnings*, also the target keys no recent span carries. */
+  async getMetric(id: UUID, targetWarnings = false): Promise<MetricDetail> {
+    const query = targetWarnings ? '?target_warnings=true' : '';
+    return this.fetch<MetricDetail>(`${API_ENDPOINTS.metrics}/${id}${query}`);
   }
 
   async createMetric(metric: MetricCreate): Promise<MetricSaved> {

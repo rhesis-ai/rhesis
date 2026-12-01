@@ -252,7 +252,8 @@ class TestCreateCallTarget:
 
         problem = check_metric_shape(self._plan(target=_REFUND), self._create(sent))
 
-        assert problem is not None and "how the verdicts combine" in problem
+        # describe() states the pass rule, so the two targets' words already differ.
+        assert problem is not None and "(at least one tool call must pass)" in problem
 
     def test_the_fix_sends_the_planned_target(self):
         problem = check_metric_shape(

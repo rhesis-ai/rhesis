@@ -214,6 +214,54 @@ describe('NewMetricForm target', () => {
     });
   });
 
+  it('lists the conditions on the confirmation step', async () => {
+    render(<NewMetricForm type="custom-prompt" initialModels={[]} />);
+    const builder = screen.getByTestId('metric-target-builder');
+    fillRequiredFields();
+    fireEvent.click(
+      within(builder).getByRole('radio', { name: 'Each tool call' })
+    );
+    fireEvent.click(
+      within(builder).getByRole('radio', { name: 'Custom spans' })
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    });
+
+    expect(screen.getByTestId('confirm-target-conditions')).toHaveTextContent(
+      'kind is tool.invoke'
+    );
+  });
+
+  it('takes a refused target back to its condition row', async () => {
+    const show = jest.fn();
+    jest
+      .spyOn(
+        jest.requireMock('@/components/common/NotificationContext'),
+        'useNotifications'
+      )
+      .mockReturnValue({ show });
+    mockCreateMetric.mockRejectedValue(
+      new Error(
+        'API error: 422 - body: Value error, Invalid target: Condition 1: Write [0-9] instead'
+      )
+    );
+    render(<NewMetricForm type="custom-prompt" initialModels={[]} />);
+    fillRequiredFields();
+    fireEvent.click(screen.getByRole('radio', { name: 'Each tool call' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Custom spans' }));
+    await submit();
+
+    const row = await screen.findByRole('group', { name: 'Condition 1' });
+    expect(within(row).getByTestId('target-condition-error')).toHaveTextContent(
+      'Write [0-9] instead'
+    );
+    expect(show).toHaveBeenCalledWith(
+      'The target was refused: Write [0-9] instead',
+      { severity: 'error' }
+    );
+  });
+
   it('shows the create warnings', async () => {
     const show = jest.fn();
     jest

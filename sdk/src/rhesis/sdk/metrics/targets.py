@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from enum import Enum, StrEnum
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from rhesis.sdk.entities.endpoint_report import MappedField
 from rhesis.sdk.entities.trace import (
@@ -337,6 +337,18 @@ def span_kind_value(value: Any) -> Any:
 _KIND_VALUE_OPS = (ConditionOp.EQ, ConditionOp.NE, ConditionOp.IN, ConditionOp.NOT_IN)
 
 
+def _problem(error: Exception) -> str:
+    """What a condition's validation found, without pydantic's "Value error, " framing."""
+    if not isinstance(error, ValidationError):
+        return str(error)
+    problems = []
+    for err in error.errors():
+        what = str(err["ctx"]["error"]) if "error" in err.get("ctx", {}) else err["msg"]
+        where = ".".join(str(loc) for loc in err["loc"])
+        problems.append(f"{where}: {what}" if where else what)
+    return "; ".join(problems)
+
+
 def _normalised_where(where: Any) -> Any:
     """``where`` as a list of conditions, with a kind written as a target name made a span kind."""
     if where is None:
@@ -344,8 +356,12 @@ def _normalised_where(where: Any) -> Any:
     if not isinstance(where, (list, tuple)):
         raise ValueError(f"where is a list of conditions; got {type(where).__name__}")
     conditions = []
-    for item in where:
-        condition = Condition.coerce(item)
+    for number, item in enumerate(where, start=1):
+        try:
+            condition = Condition.coerce(item)
+        except (ValueError, TypeError) as e:
+            # Numbered as an editor shows the rows, so it can mark the one at fault.
+            raise ValueError(f"Condition {number}: {_problem(e)}") from None
         if condition.field == SpecialField.KIND and condition.op in _KIND_VALUE_OPS:
             condition = condition.model_copy(update={"value": span_kind_value(condition.value)})
         conditions.append(condition)
@@ -501,8 +517,9 @@ class Target(BaseModel):
     def describe(self, short: bool = False) -> str:
         """What the target picks, in words: "each tool call named `issue_refund` inside
         `billing_agent`". ``short`` lists only the first condition beyond kind, name and
-        agent, and counts the rest."""
-        return _phrase(self, plural=False, short=short)
+        agent, and counts the rest. A pass rule other than "all must pass" is added:
+        "each turn (at least 90% of turns must pass)"."""
+        return _phrase(self, plural=False, short=short) + _pass_rule(self)
 
     @property
     def hint(self) -> str:
@@ -593,25 +610,44 @@ def _kind_noun(kinds: Sequence[Any], plural: bool) -> Optional[str]:
     return nouns.pop() if known and len(nouns) == 1 else None
 
 
+def _noun(target: Target, plural: bool) -> Tuple[str, List[Condition], Optional[List[Any]]]:
+    """The noun for one of a per-unit target's units ("tool call"), the conditions left to
+    say after it, and the kinds the noun took from them."""
+    expanded = target.expand()
+    rest = list(expanded.where or ())
+    if target.on is TargetKind.TURN:
+        return ("turns" if plural else "turn"), rest, None
+    # Two conditions on kind contradict each other unless they agree, so both are said.
+    kind_rows = [c for c in rest if c.field == SpecialField.KIND and c.op in CHOICE_OPS]
+    kinds = _taken(rest, SpecialField.KIND) if len(kind_rows) == 1 else None
+    noun = _kind_noun(kinds, plural) if kinds is not None else None
+    if noun is None:
+        if kinds is not None:
+            rest.insert(0, Condition(field=SpecialField.KIND, op=ConditionOp.IN, value=list(kinds)))
+        noun = "spans" if plural else "span"
+    return noun, rest, kinds
+
+
+def _share(min_share: float) -> str:
+    return f"{round(min_share * 100, 1):g}%"
+
+
+def _pass_rule(target: Target) -> str:
+    """How the units' verdicts make the metric's, when not every unit must pass."""
+    if target.on not in PER_UNIT or target.aggregate is Aggregation.ALL:
+        return ""
+    if target.aggregate is Aggregation.ANY:
+        return f" (at least one {_noun(target, plural=False)[0]} must pass)"
+    return f" (at least {_share(target.min_share)} of {_noun(target, plural=True)[0]} must pass)"
+
+
 def _phrase(target: Target, plural: bool, short: bool, each: bool = True) -> str:
     if target.on is TargetKind.CONVERSATION:
         return "the conversation"
     if target.on is TargetKind.RUN:
         return "the whole run"
     expanded = target.expand()
-    kinds = None
-    if target.on is TargetKind.TURN:
-        noun, rest = ("turns" if plural else "turn"), list(expanded.where or ())
-    else:
-        rest = list(expanded.where or ())
-        kinds = _taken(rest, SpecialField.KIND)
-        noun = _kind_noun(kinds, plural) if kinds is not None else None
-        if noun is None:
-            if kinds is not None:
-                rest.insert(
-                    0, Condition(field=SpecialField.KIND, op=ConditionOp.IN, value=list(kinds))
-                )
-            noun = "spans" if plural else "span"
+    noun, rest, kinds = _noun(target, plural)
     parts = [noun if plural or not each else f"each {noun}"]
     names = _taken(rest, SpecialField.NAME)
     own_key = _OWN_NAME_KEY.get(kinds[0]) if kinds and len(kinds) == 1 else None

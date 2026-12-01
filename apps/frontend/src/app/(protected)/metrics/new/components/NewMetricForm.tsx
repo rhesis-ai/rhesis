@@ -39,6 +39,10 @@ import { Model } from '@/utils/api-client/interfaces/model';
 import CircularProgress from '@mui/material/CircularProgress';
 import { EntityType } from '@/utils/api-client/interfaces/tag';
 import { SCORE_TYPES, ScoreTypeValue } from '@/constants/score-types';
+import {
+  DEFAULT_MODEL_HINT,
+  DEFAULT_MODEL_LABEL,
+} from '@/constants/model-types';
 import { useMetricTargetOptions, useTypeLookups } from '@/hooks/useLookups';
 import {
   formatMetricTarget,
@@ -46,11 +50,19 @@ import {
   offeredTargetsWithCustom,
 } from '@/utils/metric-targets';
 import {
+  conditionFromDraft,
+  conditionWords,
   draftFromTarget,
   draftProblem,
+  isPerUnitTarget,
   targetFromDraft,
   type TargetDraft,
 } from '@/utils/metric-target-draft';
+import {
+  getApiErrorMessage,
+  type TargetApiError,
+  targetApiError,
+} from '@/utils/error-utils';
 import MetricTargetBuilder from '../../components/MetricTargetBuilder';
 import TargetSummaryText from '../../components/TargetSummaryText';
 import JudgeInputField from '../../components/JudgeInputField';
@@ -181,6 +193,11 @@ export default function NewMetricForm({
     React.useState<MetricFormData>(initialFormData);
   // The draft's summary as the preview words it, for the confirmation step.
   const [targetSummary, setTargetSummary] = React.useState<string | null>(null);
+  // The preview's refusal of the target blocks Next; a save's is shown on its row.
+  const [targetRefusal, setTargetRefusal] =
+    React.useState<TargetApiError | null>(null);
+  const [saveTargetError, setSaveTargetError] =
+    React.useState<TargetApiError | null>(null);
   // The form has no "ground truth required" field, so only a rule narrows this.
   const targetChoices = React.useMemo(
     () => withCustomSpans(ruleOrAllTargets(isRule, formData.rule, allTargets)),
@@ -329,6 +346,7 @@ export default function NewMetricForm({
     if (draftProblem(formData.target, allTargets, operators) !== null) {
       return false;
     }
+    if (targetRefusal) return false;
     if (isRule) return ruleDraftError(formData.rule) === null;
     if (!formData.evaluation_prompt.trim()) return false;
 
@@ -349,7 +367,7 @@ export default function NewMetricForm({
     }
 
     return true;
-  }, [formData, isRule, allTargets, operators]);
+  }, [formData, isRule, allTargets, operators, targetRefusal]);
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -494,10 +512,20 @@ export default function NewMetricForm({
       );
       router.push('/metrics?tab=directory');
     } catch (error) {
-      notifications.show(
-        error instanceof Error ? error.message : 'Failed to create metric',
-        { severity: 'error' }
-      );
+      const refusal = targetApiError(error);
+      if (refusal) {
+        // Back to the builder, with the refusal on the row it names.
+        setSaveTargetError(refusal);
+        setActiveStep(0);
+        notifications.show(`The target was refused: ${refusal.message}`, {
+          severity: 'error',
+        });
+      } else {
+        notifications.show(
+          getApiErrorMessage(error, 'Failed to create metric'),
+          { severity: 'error' }
+        );
+      }
     } finally {
       setIsCreating(false);
     }
@@ -584,10 +612,15 @@ export default function NewMetricForm({
         <MetricTargetBuilder
           choices={targetChoices}
           value={formData.target}
-          onChange={target => setFormData(prev => ({ ...prev, target }))}
+          onChange={target => {
+            setSaveTargetError(null);
+            setFormData(prev => ({ ...prev, target }));
+          }}
           showErrors={showErrors}
           onSummaryChange={setTargetSummary}
           estimateFor={estimateFor}
+          saveError={saveTargetError}
+          onTargetErrorChange={setTargetRefusal}
         />
         {!isRule && (
           <Box sx={{ mt: 3 }}>
@@ -634,15 +667,34 @@ export default function NewMetricForm({
         </Typography>
 
         <FormControl fullWidth sx={{ mb: 3 }}>
-          <InputLabel id={`${a11yId}-evaluation-model`}>
+          <InputLabel id={`${a11yId}-evaluation-model`} shrink>
             Evaluation Model
           </InputLabel>
           <Select
             labelId={`${a11yId}-evaluation-model`}
             value={formData.model_id}
             label="Evaluation Model"
+            notched
+            displayEmpty
+            renderValue={id =>
+              models.find(model => model.id === id)?.name ?? DEFAULT_MODEL_LABEL
+            }
             onChange={handleModelChange}
           >
+            <MenuItem value="">
+              <Box>
+                <Typography variant="subtitle2">
+                  {DEFAULT_MODEL_LABEL}
+                </Typography>
+                <Typography
+                  variant="caption"
+                  color="text.secondary"
+                  display="block"
+                >
+                  {DEFAULT_MODEL_HINT}
+                </Typography>
+              </Box>
+            </MenuItem>
             {isLoadingModels ? (
               <MenuItem disabled>
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
@@ -1062,6 +1114,13 @@ export default function NewMetricForm({
     </Box>
   );
 
+  // Every condition the target is saved with, so none is a surprise later.
+  const sentConditions = isPerUnitTarget(formData.target.on, allTargets)
+    ? formData.target.conditions.filter(
+        c => conditionFromDraft(c, operators) !== null
+      )
+    : [];
+
   const renderTargetConfirmation = () => (
     <Box sx={{ mb: 3 }}>
       <Typography
@@ -1083,6 +1142,20 @@ export default function NewMetricForm({
         <Typography variant="body2" sx={{ mt: 1 }}>
           Judges <TargetSummaryText summary={targetSummary} />.
         </Typography>
+      )}
+      {sentConditions.length > 0 && (
+        <Box sx={{ mt: 1 }} data-testid="confirm-target-conditions">
+          <Typography variant="body2" color="text.secondary">
+            {sentConditions.length === 1 ? 'Condition' : 'Conditions'}
+          </Typography>
+          <Box component="ul" sx={{ m: 0, pl: 2.5 }}>
+            {sentConditions.map(c => (
+              <Typography component="li" variant="body2" key={c.id}>
+                {conditionWords(c)}
+              </Typography>
+            ))}
+          </Box>
+        </Box>
       )}
     </Box>
   );
@@ -1124,7 +1197,7 @@ export default function NewMetricForm({
           </Typography>
           <Typography sx={{ color: 'text.primary' }}>
             {models.find(model => model.id === formData.model_id)?.name ||
-              'No model selected'}
+              DEFAULT_MODEL_LABEL}
           </Typography>
         </Box>
 

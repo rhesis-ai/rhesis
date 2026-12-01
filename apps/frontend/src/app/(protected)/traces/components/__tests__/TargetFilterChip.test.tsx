@@ -172,4 +172,23 @@ describe('TargetFilterChip', () => {
     await new Promise(resolve => setTimeout(resolve, 0));
     expect(screen.queryByTestId('target-filter-chip')).not.toBeInTheDocument();
   });
+
+  it("waits for the metric, so it never shows the preset's label without the metric", async () => {
+    let resolve: (value: unknown) => void = () => undefined;
+    mockGetMetric.mockReturnValue(new Promise(r => (resolve = r)));
+
+    render(
+      <TargetFilterChip
+        metricId="metric-1"
+        target={JSON.stringify(REFUND_TARGET)}
+        onRemove={jest.fn()}
+      />
+    );
+    expect(screen.queryByTestId('target-filter-chip')).not.toBeInTheDocument();
+
+    resolve(REFUND_METRIC);
+    expect(await screen.findByTestId('target-filter-chip')).toHaveTextContent(
+      'from Correct refund arguments'
+    );
+  });
 });

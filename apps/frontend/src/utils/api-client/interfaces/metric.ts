@@ -331,7 +331,8 @@ export interface MetricUpdate {
   status_id?: UUID;
   assignee_id?: UUID;
   owner_id?: UUID;
-  model_id?: UUID;
+  /** null puts the metric back on the default model. */
+  model_id?: UUID | null;
 }
 
 export interface RequirementReference {
@@ -346,6 +347,8 @@ export interface MetricDetail extends Metric {
   model?: Model;
   /** Set by the list endpoint only; null elsewhere. */
   tuning_cases_count?: number | null;
+  /** Set by GET /metrics/{id} only: target keys no recent span carries. */
+  target_warnings?: string[] | null;
 }
 
 export interface MetricQueryParams extends PaginationParams {
