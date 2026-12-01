@@ -2,6 +2,7 @@ import React from 'react';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom';
+import { axe } from 'jest-axe';
 import { ThemeProvider } from '@mui/material/styles';
 import lightTheme from '@/styles/theme';
 import ConversationHistory from '../ConversationHistory';
@@ -91,6 +92,19 @@ describe('ConversationHistory', () => {
     expect(
       screen.getByText('Conversation ended after 2 turns')
     ).toBeInTheDocument();
+  });
+
+  it('shows a single-turn test as one exchange, without a turn count', async () => {
+    const { container } = renderConversation({
+      conversationSummary: [makeTurn(1)],
+      singleExchange: true,
+    });
+    expect(screen.getByText('Exchange')).toBeInTheDocument();
+    expect(screen.queryByText('Turn 1')).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/Conversation ended after/)
+    ).not.toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it('says who confirmed the verdict once it was reviewed', () => {

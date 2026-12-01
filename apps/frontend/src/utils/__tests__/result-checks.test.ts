@@ -500,13 +500,13 @@ describe('per-unit checks', () => {
     expect(traces?.[1]).toBeUndefined();
   });
 
-  it('says none were judged rather than 0 of 0', () => {
+  it('says none were judged rather than 0 of 0, counting every matched unit', () => {
     const skipped = {
       ...check,
       result: { ...retrievals, passed: 0 },
       units: check.units?.filter(u => u.verdict === 'not_applicable'),
     };
-    expect(unitTally(skipped)).toBe('None of 1 retrievals judged');
+    expect(unitTally(skipped)).toBe('40 retrievals, none could be judged');
     expect(passedOfDecided([{ verdict: 'not_applicable' }])).toBe(
       'None judged'
     );

@@ -356,34 +356,14 @@ export default function TraceExplorer({
     return idx >= 0 ? idx + 1 : null;
   }, [selectedSpan, trace, turns, turnIndex]);
 
-  const handleAnnotateMetric = useCallback(
-    (metricName: string) => {
-      const traceMetrics = selectedSpan?.trace_metrics as
-        | Record<string, unknown>
-        | undefined;
-      if (!traceMetrics) return;
-
-      let isSuccessful = false;
-      for (const section of ['turn_metrics', 'conversation_metrics']) {
-        const sectionData = traceMetrics[section] as
-          | Record<string, unknown>
-          | undefined;
-        const metrics = sectionData?.metrics as
-          | Record<string, { is_successful?: boolean }>
-          | undefined;
-        if (metrics?.[metricName]) {
-          isSuccessful = !!metrics[metricName].is_successful;
-          break;
-        }
-      }
-
-      const slug = toMentionId(metricName);
-      setAnnotationInitialComment(`@[${metricName}](metric:${slug}) `);
-      setAnnotationInitialStatus(isSuccessful ? 'failed' : 'passed');
-      setAnnotationDrawerOpen(true);
-    },
-    [selectedSpan]
-  );
+  // A reviewer may open it to confirm the verdict as often as to dispute it, so nothing
+  // is pre-selected.
+  const handleAnnotateMetric = useCallback((metricName: string) => {
+    const slug = toMentionId(metricName);
+    setAnnotationInitialComment(`@[${metricName}](metric:${slug}) `);
+    setAnnotationInitialStatus(undefined);
+    setAnnotationDrawerOpen(true);
+  }, []);
 
   const handleAnnotateTrace = useCallback(() => {
     setAnnotationInitialComment(undefined);
@@ -391,16 +371,11 @@ export default function TraceExplorer({
     setAnnotationDrawerOpen(true);
   }, []);
 
-  const handleAnnotateTurn = useCallback(
-    (turnNumber: number, turnPassed?: boolean) => {
-      setAnnotationInitialComment(`@[Turn ${turnNumber}](turn:${turnNumber}) `);
-      setAnnotationInitialStatus(
-        turnPassed === undefined ? undefined : turnPassed ? 'failed' : 'passed'
-      );
-      setAnnotationDrawerOpen(true);
-    },
-    []
-  );
+  const handleAnnotateTurn = useCallback((turnNumber: number) => {
+    setAnnotationInitialComment(`@[Turn ${turnNumber}](turn:${turnNumber}) `);
+    setAnnotationInitialStatus(undefined);
+    setAnnotationDrawerOpen(true);
+  }, []);
 
   const handleAnnotationSave = useCallback(async () => {
     await refreshTrace();

@@ -49,11 +49,13 @@ function CheckRow({
   turnCount,
   actions,
   onOpenUnit,
+  canOpenUnit,
 }: {
   check: ResultCheck;
   turnCount?: number;
   actions?: React.ReactNode;
   onOpenUnit?: (unit: UnitCheck) => void;
+  canOpenUnit?: (unit: UnitCheck) => boolean;
 }) {
   const scope = turnCount
     ? turnScopeLabel(check.relevantTurns, turnCount)
@@ -99,8 +101,16 @@ function CheckRow({
             {check.reason}
           </Typography>
         )}
-        <CheckUnits check={check} onOpenUnit={onOpenUnit} />
-        <CheckCitations check={check} onOpenSpan={onOpenUnit} />
+        <CheckUnits
+          check={check}
+          onOpenUnit={onOpenUnit}
+          canOpenUnit={canOpenUnit}
+        />
+        <CheckCitations
+          check={check}
+          onOpenSpan={onOpenUnit}
+          canOpenSpan={canOpenUnit}
+        />
       </Box>
     </Box>
   );
@@ -140,6 +150,8 @@ interface ResultCheckCardProps {
   intro?: React.ReactNode;
   /** Opens the trace on a judged unit's span. */
   onOpenUnit?: (unit: UnitCheck) => void;
+  /** Which units and cited spans can be opened; by default those with a span and trace. */
+  canOpenUnit?: (unit: UnitCheck) => boolean;
 }
 
 /** One group of checks: the test's own must do / must not do, or a set of metrics. */
@@ -152,6 +164,7 @@ export default function ResultCheckCard({
   flat = false,
   intro,
   onOpenUnit,
+  canOpenUnit,
 }: ResultCheckCardProps) {
   const { passed, total } = countChecks(group.checks);
   // Criteria split by kind; a group of whole metrics has no kind and stays one list.
@@ -167,6 +180,7 @@ export default function ResultCheckCard({
         turnCount={turnCount}
         actions={rowActions?.(check)}
         onOpenUnit={onOpenUnit}
+        canOpenUnit={canOpenUnit}
       />
     ));
 

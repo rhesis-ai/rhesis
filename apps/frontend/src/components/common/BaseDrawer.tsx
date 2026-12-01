@@ -62,6 +62,11 @@ export interface BaseDrawerProps {
    * width. Starts at `width` when that is a percentage, else at 75%.
    */
   resizable?: boolean;
+  /**
+   * Keeps the closed drawer's content in the page. Off for a drawer a page mounts in
+   * several places, whose closed copies would repeat its title and fields.
+   */
+  keepMounted?: boolean;
 }
 
 // Utility function to filter out duplicates and invalid entries
@@ -115,6 +120,7 @@ export default function BaseDrawer({
   contentLayout = 'form',
   disablePadding = false,
   resizable = false,
+  keepMounted = true,
 }: BaseDrawerProps) {
   const initialPercent =
     typeof width === 'string' && width.endsWith('%') ? parseFloat(width) : 75;
@@ -159,7 +165,7 @@ export default function BaseDrawer({
       open={open}
       onClose={onClose}
       variant="temporary"
-      ModalProps={{ keepMounted: true }}
+      ModalProps={{ keepMounted }}
       PaperProps={{
         ref: paperRef,
         sx: {

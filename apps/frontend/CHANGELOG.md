@@ -44,6 +44,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Every Turn's Trace Metrics**: A production conversation's results read every turn, not only the first turn with results, so a metric that passed on turn 1 and failed on turn 3 now shows as failed.
 - **Inconclusive Is Not a Fail**: A span whose metrics include an inconclusive result shows Inconclusive instead of Failed, and the pass count covers only the metrics that reached a verdict.
 
+- **Result Drawer**: A unit or citation of a single-turn result without its own trace opens in the result's trace, at its span or at the root. The verdict rows come before the Judged against block, and run-time metrics are headed Metrics for this run. A per-unit check where nothing got a verdict says how many units matched, such as "40 tool calls, none could be judged". Use these as expected tool calls shows only on a trace with tool calls.
+- **Single-Turn Tests**: The Conversation tab shows a single-turn test as one exchange, without turn numbers or "Conversation ended after 1 turn", and the trace view labels it Single-turn even when the endpoint returned a conversation id.
+- **Annotate**: Annotating a metric or a turn pre-selects no verdict. The closed annotation drawer no longer stays in the page, so its title and fields don't repeat where a page mounts it twice.
+- **Not Applicable and Reported**: The grid's Evaluation summary counts not-applicable metrics on their own, and reported spans read Reported, no timing.
+
 ## [0.23.1] - 2026-11-28
 
 ### Fixed

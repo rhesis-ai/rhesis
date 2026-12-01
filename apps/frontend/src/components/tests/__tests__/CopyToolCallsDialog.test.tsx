@@ -53,10 +53,12 @@ function render(ui: React.ReactElement) {
   );
 }
 
-function open() {
+async function open() {
   render(<CopyToolCallsButton traceId="t-1" projectId="p-1" testId="test-1" />);
   fireEvent.click(
-    screen.getByRole('button', { name: 'Use these as expected tool calls' })
+    await screen.findByRole('button', {
+      name: 'Use these as expected tool calls',
+    })
   );
   return screen.getByRole('dialog');
 }
@@ -81,7 +83,7 @@ describe('CopyToolCallsDialog', () => {
       test_configuration: { expected_tool_calls: [{ name: 'old' }], other: 1 },
     });
 
-    const dialog = open();
+    const dialog = await open();
     const fromTrace = await within(dialog).findByRole('group', {
       name: 'From this trace',
     });
@@ -127,7 +129,7 @@ describe('CopyToolCallsDialog', () => {
         test_configuration: { edited: 2 },
       });
 
-    const dialog = open();
+    const dialog = await open();
     await within(dialog).findByRole('group', { name: 'From this trace' });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -162,7 +164,7 @@ describe('CopyToolCallsDialog', () => {
       test_configuration: null,
     });
 
-    const dialog = open();
+    const dialog = await open();
     fireEvent.click(
       await within(dialog).findByRole('switch', { name: 'Keep the arguments' })
     );
@@ -193,7 +195,7 @@ describe('CopyToolCallsDialog', () => {
       },
     });
 
-    const dialog = open();
+    const dialog = await open();
     expect(
       await within(dialog).findByRole('list', {
         name: 'From this trace, turn 3',
@@ -222,35 +224,33 @@ describe('CopyToolCallsDialog', () => {
     );
   });
 
-  it('says when the trace made no calls', async () => {
+  it('hides the button on a trace with no tool calls', async () => {
     mockGetTraceToolCalls.mockResolvedValue({
       tool_calls: [],
       per_turn: null,
       turns: 1,
     });
-    mockGetTest.mockResolvedValue({
-      id: 'test-1',
-      test_type: { type_value: 'Single-Turn' },
-    });
 
-    const dialog = open();
+    render(
+      <CopyToolCallsButton traceId="t-1" projectId="p-1" testId="test-1" />
+    );
 
+    await waitFor(() => expect(mockGetTraceToolCalls).toHaveBeenCalled());
     expect(
-      await within(dialog).findByText(/This trace made no tool calls/)
-    ).toBeInTheDocument();
+      screen.queryByRole('button', { name: 'Use these as expected tool calls' })
+    ).not.toBeInTheDocument();
   });
 
-  it('says when the trace cannot be read', async () => {
+  it('hides the button when the trace cannot be read', async () => {
     mockGetTraceToolCalls.mockRejectedValue(new Error('404'));
-    mockGetTest.mockResolvedValue({ id: 'test-1' });
 
-    const dialog = open();
+    render(
+      <CopyToolCallsButton traceId="t-1" projectId="p-1" testId="test-1" />
+    );
 
+    await waitFor(() => expect(mockGetTraceToolCalls).toHaveBeenCalled());
     expect(
-      await within(dialog).findByText(/Could not read the trace/)
-    ).toBeInTheDocument();
-    expect(
-      within(dialog).getByRole('button', { name: 'Save as expected calls' })
-    ).toBeDisabled();
+      screen.queryByRole('button', { name: 'Use these as expected tool calls' })
+    ).not.toBeInTheDocument();
   });
 });

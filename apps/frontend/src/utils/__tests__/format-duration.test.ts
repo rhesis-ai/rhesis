@@ -7,12 +7,12 @@ describe('formatSpanDuration', () => {
         duration_ms: 0,
         attributes: { 'rhesis.span.source': 'reported' },
       })
-    ).toBe('No timing');
+    ).toBe('Reported, no timing');
   });
 
   it('reads a span list row, which says reported instead of carrying attributes', () => {
     expect(formatSpanDuration({ duration_ms: 0, reported: true })).toBe(
-      'No timing'
+      'Reported, no timing'
     );
     expect(formatSpanDuration({ duration_ms: 12, reported: false })).toBe(
       '12ms'

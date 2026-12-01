@@ -254,7 +254,11 @@ export function unitTally(check: ResultCheck): string | undefined {
     check.result?.passed ??
     units.filter(u => u.verdict === RESULT_VERDICT.PASS).length;
   const label = check.result?.label || 'units';
-  if (decided === 0) return `None of ${units.length} ${label} judged`;
+  // Counted over every unit the target matched, so a capped check doesn't hide the rest.
+  if (decided === 0) {
+    const matched = Math.max(check.result?.matched ?? 0, units.length);
+    return `${matched} ${label}, none could be judged`;
+  }
   return `${passed} of ${decided} ${label} passed`;
 }
 
@@ -313,6 +317,9 @@ function metricsGroupTitle(
     !metricsSource || metricsSource === MetricsSource.REQUIREMENT;
   if (fromRequirement && requirementName) {
     return `Requirement: ${requirementName}`;
+  }
+  if (metricsSource === MetricsSource.EXECUTION_TIME) {
+    return 'Metrics for this run';
   }
   if (metricsSource && !fromRequirement) {
     return getMetricsSourceLabel(metricsSource);

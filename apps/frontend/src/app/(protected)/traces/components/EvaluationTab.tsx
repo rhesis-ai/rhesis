@@ -41,7 +41,10 @@ import {
   type UnitCheck,
 } from '@/utils/result-checks';
 import { useMetricTargetText } from '@/hooks/useLookups';
-import { firstRootOf } from '@/utils/conversation-from-spans';
+import {
+  firstRootOf,
+  isMultiTurnTestResult,
+} from '@/utils/conversation-from-spans';
 import {
   getEffectiveTestResultStatus,
   isPassedStatusName,
@@ -170,9 +173,14 @@ function groupIntro(group: ResultCheckGroup, test: TestResultDetail) {
   return null;
 }
 
-/** "Multi-turn · 6 of 6 turns · Oct 20, 2:15 PM" */
-function testMeta(test: TestResultDetail, isConversation: boolean): string {
-  const parts = [isConversation ? 'Multi-turn' : 'Single-turn'];
+/**
+ * "Multi-turn · 6 of 6 turns · Oct 20, 2:15 PM". The kind is the test's: an endpoint that
+ * maps a conversation id gives single-turn tests one too.
+ */
+function testMeta(test: TestResultDetail): string {
+  // A multi-turn test has no prompt, even one that stopped before any turn was stored.
+  const multiTurn = isMultiTurnTestResult(test) || !test.prompt_id;
+  const parts = [multiTurn ? 'Multi-turn' : 'Single-turn'];
   const used = test.test_output?.turns_used;
   const max = test.test_output?.test_configuration?.max_turns;
   if (used) parts.push(max ? `${used} of ${max} turns` : `${used} turns`);
@@ -306,7 +314,7 @@ export default function EvaluationTab({
         {testResult && (
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 0.75 }}>
             <Typography variant="caption" color="text.secondary">
-              {testMeta(testResult, isConversationTrace)}
+              {testMeta(testResult)}
             </Typography>
             {trace.test && (
               <Typography

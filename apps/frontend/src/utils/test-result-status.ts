@@ -222,6 +222,7 @@ function countMetrics(count: number): string {
 }
 
 function metricVerdictLabel(metric: MetricResult): string {
+  if (metric.not_applicable) return 'Not applicable';
   if (metric.is_successful === true) return 'Passed';
   if (metric.is_successful === false) return 'Failed';
   return 'No verdict';
@@ -236,6 +237,22 @@ function metricVerdictLabel(metric: MetricResult): string {
  */
 export function getTestEvaluationSummary(test: TestResultDetail): string {
   const metrics = Object.entries(applicableMetrics(test.test_metrics?.metrics));
+  // Not applicable is its own state: neither a pass nor a missing verdict.
+  const notApplicable = Object.entries(test.test_metrics?.metrics ?? {}).filter(
+    ([, m]) => m?.not_applicable
+  );
+  // In brackets, so the names after the colon stay the failing metrics' own.
+  const naNote =
+    notApplicable.length > 0 ? ` (${notApplicable.length} not applicable)` : '';
+
+  // A goal verdict says more than metrics that didn't apply, so it goes first.
+  const hasGoal = !!test.test_output?.goal_evaluation;
+  if (metrics.length === 0 && notApplicable.length > 0 && !hasGoal) {
+    const names = notApplicable.map(([name]) => name).join(', ');
+    const reason = notApplicable[0][1].reason?.trim();
+    const headline = `${countMetrics(notApplicable.length)} not applicable: ${names}.`;
+    return reason ? `${headline} ${reason}` : headline;
+  }
 
   if (metrics.length > 0) {
     const total = metrics.length;
@@ -254,12 +271,12 @@ export function getTestEvaluationSummary(test: TestResultDetail): string {
               [],
             ];
 
-    if (cause.length === 0) return `${headline}.`;
+    if (cause.length === 0) return `${headline}${naNote}.`;
     const names = cause.map(([name]) => name).join(', ');
     const reason = cause[0][1].reason?.trim();
     return reason
-      ? `${headline}: ${names}. ${reason}`
-      : `${headline}: ${names}.`;
+      ? `${headline}${naNote}: ${names}. ${reason}`
+      : `${headline}${naNote}: ${names}.`;
   }
 
   const goalEvaluation = test.test_output?.goal_evaluation;
@@ -288,13 +305,13 @@ export function getTestEvaluationSummary(test: TestResultDetail): string {
 
 /** One line per metric — "Name — Failed: reason" — for the Evaluation tooltip and search. */
 export function getTestEvaluationDetails(test: TestResultDetail): string[] {
-  return Object.entries(applicableMetrics(test.test_metrics?.metrics)).map(
-    ([name, metric]) => {
+  return Object.entries(test.test_metrics?.metrics ?? {})
+    .filter(([, metric]) => metric)
+    .map(([name, metric]) => {
       const reason = metric.reason?.trim();
       const verdict = metricVerdictLabel(metric);
       return reason
         ? `${name} — ${verdict}: ${reason}`
         : `${name} — ${verdict}`;
-    }
-  );
+    });
 }
