@@ -7,6 +7,12 @@ import {
   useActiveProject,
 } from '@/contexts/ActiveProjectContext';
 import type { Project } from '@/utils/api-client/interfaces/project';
+import { reloadForProjectSwitch } from '@/utils/active-project';
+
+jest.mock('@/utils/active-project', () => ({
+  ...jest.requireActual('@/utils/active-project'),
+  reloadForProjectSwitch: jest.fn(),
+}));
 
 let mockSession: { data: unknown; status: string } = {
   data: null,
@@ -121,6 +127,74 @@ describe('ActiveProjectProvider.syncProject', () => {
     });
 
     expect(screen.getByTestId('project-list')).toHaveTextContent('New Name');
+  });
+});
+
+describe('ActiveProjectProvider.setActiveProject', () => {
+  const reload = reloadForProjectSwitch as jest.Mock;
+
+  beforeEach(() => reload.mockClear());
+
+  afterEach(() => {
+    document.cookie = 'rh_active_project_id=; path=/; SameSite=Lax; max-age=0';
+  });
+
+  function SwitchProbe({ to }: { to: Project }) {
+    const { setActiveProject } = useActiveProject();
+    return (
+      <button type="button" onClick={() => void setActiveProject(to)}>
+        switch
+      </button>
+    );
+  }
+
+  it('reloads when another tab already wrote the new project to the cookie', async () => {
+    const shown = { id: 'proj-1', name: 'Shown' } as Project;
+    const next = { id: 'proj-2', name: 'Next' } as Project;
+    document.cookie = 'rh_active_project_id=proj-2; path=/';
+
+    render(
+      <ActiveProjectProvider initialActiveProject={shown}>
+        <SwitchProbe to={next} />
+      </ActiveProjectProvider>
+    );
+    act(() => {
+      screen.getByRole('button', { name: 'switch' }).click();
+    });
+
+    await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+  });
+
+  it('reloads a page showing no project, whatever the cookie says', async () => {
+    const next = { id: 'proj-2', name: 'Next' } as Project;
+    document.cookie = 'rh_active_project_id=proj-2; path=/';
+
+    render(
+      <ActiveProjectProvider>
+        <SwitchProbe to={next} />
+      </ActiveProjectProvider>
+    );
+    act(() => {
+      screen.getByRole('button', { name: 'switch' }).click();
+    });
+
+    await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+  });
+
+  it('does not reload when the shown project is picked again', async () => {
+    const shown = { id: 'proj-1', name: 'Shown' } as Project;
+
+    render(
+      <ActiveProjectProvider initialActiveProject={shown}>
+        <SwitchProbe to={shown} />
+      </ActiveProjectProvider>
+    );
+    act(() => {
+      screen.getByRole('button', { name: 'switch' }).click();
+    });
+
+    await act(async () => {});
+    expect(reload).not.toHaveBeenCalled();
   });
 });
 

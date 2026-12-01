@@ -1,9 +1,11 @@
 import {
   dedupeHistoryByTestRun,
+  fetchTestExecutionHistory,
   mapTestResultToHistoryRow,
   TestExecutionHistoryRow,
 } from '../test-execution-history';
 import { TestResultDetail } from '@/utils/api-client/interfaces/test-results';
+import type { ApiClientFactory } from '@/utils/api-client/client-factory';
 
 function makeRow(
   overrides: Partial<TestExecutionHistoryRow>
@@ -152,5 +154,51 @@ describe('dedupeHistoryByTestRun', () => {
 
     expect(deduped).toHaveLength(2);
     expect(deduped.map(row => row.id)).toEqual(['newer', 'other-run']);
+  });
+});
+
+describe('fetchTestExecutionHistory', () => {
+  function factoryWith(results: Partial<TestResultDetail>[]) {
+    const getTestResults = jest.fn().mockResolvedValue({ data: results });
+    const getTestRun = jest.fn().mockResolvedValue({ name: 'looked-up' });
+    const factory = {
+      getTestResultsClient: () => ({ getTestResults }),
+      getTestRunsClient: () => ({ getTestRun }),
+    } as unknown as ApiClientFactory;
+    return { factory, getTestResults, getTestRun };
+  }
+
+  it('asks for results without transcripts and skips runs it already has', async () => {
+    const { factory, getTestResults, getTestRun } = factoryWith([
+      {
+        id: 'r1',
+        test_run_id: 'run-1',
+        test_run: { id: 'run-1', name: null },
+        created_at: '2026-07-01T10:00:00Z',
+      } as unknown as TestResultDetail,
+    ]);
+
+    const rows = await fetchTestExecutionHistory(factory, 'test-1');
+
+    expect(getTestResults).toHaveBeenCalledWith(
+      expect.objectContaining({ stripConversation: true })
+    );
+    expect(getTestRun).not.toHaveBeenCalled();
+    expect(rows[0].testRunName).toBe('run-1');
+  });
+
+  it('looks up a run the results do not embed', async () => {
+    const { factory, getTestRun } = factoryWith([
+      {
+        id: 'r1',
+        test_run_id: 'run-2',
+        created_at: '2026-07-01T10:00:00Z',
+      } as unknown as TestResultDetail,
+    ]);
+
+    const rows = await fetchTestExecutionHistory(factory, 'test-1');
+
+    expect(getTestRun).toHaveBeenCalledWith('run-2');
+    expect(rows[0].testRunName).toBe('looked-up');
   });
 });
