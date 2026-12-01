@@ -307,6 +307,15 @@ class TestGenerateMetricForAnEndpoint:
         assert response.json()["config"]["target"] == {"on": "turn"}
         assert "doesn't fit this metric" in response.json()["warnings"][0]
 
+    def test_no_proposed_target_says_the_default_is_used(self, authenticated_client):
+        generated = {**_GENERATED, "name": f"No Target {uuid.uuid4()}", "target": None}
+        with patch(self.GENERATE, return_value=generated):
+            response = authenticated_client.post(METRICS.generate, json={"prompt": "anything"})
+
+        assert response.status_code == status.HTTP_200_OK, response.text
+        assert response.json()["config"]["target"] == {"on": "turn"}
+        assert response.json()["warnings"][0].startswith("The generator proposed no target.")
+
     def test_unknown_endpoint(self, authenticated_client):
         with patch(self.GENERATE, return_value=dict(_GENERATED)):
             response = authenticated_client.post(
