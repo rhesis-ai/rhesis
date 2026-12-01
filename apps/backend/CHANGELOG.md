@@ -74,6 +74,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Test-run traces aren't judged as production**: the project's trace metrics, turn and conversation, no longer judge the traces of a test run, which the run judges with its own metrics. A re-score that names a test run still judges them. They doubled the judge cost and showed test traffic as Production.
 - **Production traces belong to their endpoint**: `GET /telemetry/traces?endpoint_id=` also returns traces whose root span names the endpoint (`@endpoint` calls and calls the platform made), and the list's `endpoint_id` and `endpoint_name` and the trace detail's `endpoint` are filled for them. Only test-run traces were found before.
 - **Run traces carry their conversation**: `GET /test_runs/{id}/traces` returns `conversation_id`, built by the same code as the traces list.
+- **Left-out metrics are named**: a metric that can judge none of a run's tests, such as a conversation metric on single-turn tests, is listed with the reason in the run's `attributes.left_out_metrics` and in preflight. It was dropped silently.
+- **Preflight names each metric**: the Metric-Endpoint Compatibility warning is its issue when there is one; with several it counts them and lists each on its own line in `detail`, each naming the metric and what to map. It showed only a count, with at most five issues in one line.
 
 ## [0.23.1] - 2026-11-28
 
