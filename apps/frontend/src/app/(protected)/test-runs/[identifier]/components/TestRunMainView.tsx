@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import { testRunKeys } from '@/constants/query-keys';
 import DetailTabNav from '@/components/common/DetailTabNav';
-import RunGroupBanner from './RunGroupBanner';
+import RunBatchBanner from './RunBatchBanner';
 import { TabCountBadge } from '@/components/common/TabCountBadge';
 import {
   TestRunTitle,
@@ -601,7 +601,7 @@ export default function TestRunMainView({
         />
       </BaseDrawer>
 
-      <RunGroupBanner testRun={testRun} />
+      <RunBatchBanner testRun={testRun} />
 
       <DetailTabNav
         tabs={navTabs}

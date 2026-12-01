@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **A Batch Is Called a Batch**: The caption under a run's name reads "In batch:" rather than "In group:", and a run's banner says it is part of a batch with a View batch button, matching the Run batch button and the rest of the product.
+
 ### Added
 
 - **Trace context and usage on REST endpoints**: a REST or WebSocket endpoint's details have a "Send trace context" switch, so the service's own spans can join its traces, and the response mapping offers a `usage` row for token counts. Both are what the endpoint report's hints ask for when a target isn't possible.

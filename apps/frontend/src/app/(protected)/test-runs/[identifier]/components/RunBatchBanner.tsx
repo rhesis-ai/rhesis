@@ -5,16 +5,16 @@ import WorkspacesIcon from '@mui/icons-material/WorkspacesOutlined';
 import Link from 'next/link';
 import type { TestRunDetail } from '@/utils/api-client/interfaces/test-run';
 import { batchHref } from '@/utils/test-run-batch';
-import { groupOf } from '../../components/RunNameCell';
+import { batchOf } from '../../components/RunNameCell';
 
-/** Above the run's tabs when it is one run of a group started together. */
-export default function RunGroupBanner({
+/** Above the run's tabs when it is one run of a batch started together. */
+export default function RunBatchBanner({
   testRun,
 }: {
   testRun: TestRunDetail;
 }) {
-  const group = groupOf(testRun);
-  if (!group) return null;
+  const batch = batchOf(testRun);
+  if (!batch) return null;
   return (
     <Alert
       severity="info"
@@ -23,15 +23,15 @@ export default function RunGroupBanner({
       action={
         <Button
           component={Link}
-          href={batchHref(group.batchId)}
+          href={batchHref(batch.batchId)}
           color="inherit"
           size="small"
         >
-          View group
+          View batch
         </Button>
       }
     >
-      Part of a group of runs: {group.label}
+      Part of a batch of runs: {batch.label}
     </Alert>
   );
 }
