@@ -396,7 +396,7 @@ describe('RunDrawer sections', () => {
       'Creates 1 schedule'
     );
     expect(
-      screen.getByText("Schedules don't keep test run tags.")
+      screen.getByText("Schedules don't keep labels.")
     ).toBeInTheDocument();
   });
 

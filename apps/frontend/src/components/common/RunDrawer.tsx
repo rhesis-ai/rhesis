@@ -1384,7 +1384,7 @@ export default function RunDrawer(props: RunDrawerProps) {
   const optionsSummary = summaryOf(
     executionMode,
     preflightEnabled ? 'preflight on' : 'preflight off',
-    !scheduleMode && tags.length > 0 && plural(tags.length, 'tag')
+    !scheduleMode && tags.length > 0 && plural(tags.length, 'label')
   );
 
   const footerSummary = scheduleMode
@@ -1701,14 +1701,14 @@ export default function RunDrawer(props: RunDrawerProps) {
             />
             {scheduleMode ? (
               <Typography variant="body2" color="text.secondary">
-                Schedules don&apos;t keep test run tags.
+                Schedules don&apos;t keep labels.
               </Typography>
             ) : (
               <BaseTag
                 value={tags}
                 onChange={setTags}
-                label="Test run tags"
-                placeholder="Add tags (press Enter or comma to add)"
+                label="Labels on this run"
+                placeholder="Add labels (press Enter or comma to add)"
                 chipColor="default"
                 addOnBlur
                 delimiters={[',', 'Enter']}
