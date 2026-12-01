@@ -248,7 +248,7 @@ describe('getMetricTargetIcon', () => {
   it("gives custom spans their kind condition's icon, else a generic one", () => {
     expect(
       iconId('span', kinds, [{ field: 'kind', op: '==', value: 'tool.invoke' }])
-    ).toBe('BuildIcon');
+    ).toBe('BuildOutlinedIcon');
     expect(
       iconId('span', kinds, [{ field: 'app.tier', op: '==', value: 'gold' }])
     ).toBe('TuneOutlinedIcon');
