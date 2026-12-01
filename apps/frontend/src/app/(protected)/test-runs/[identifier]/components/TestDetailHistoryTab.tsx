@@ -96,28 +96,40 @@ export default function TestDetailHistoryTab({
               elevation={0}
               sx={{
                 flex: 1,
-                bgcolor: 'grey.100',
                 borderRadius: BORDER_RADIUS.sm,
                 boxShadow: 'none',
+                border: theme => `1px solid ${theme.palette.greyscale.border}`,
+                // `&&` beats the drawer theme rule that paints every Paper
+                // inside a drawer the drawer's own colour.
+                '&&': {
+                  bgcolor: theme =>
+                    theme.palette.mode === 'light'
+                      ? theme.palette.grey[100]
+                      : theme.palette.greyscale.surface2,
+                },
               }}
             >
               <CardContent
                 sx={{
                   p: 3,
-                  height: 140,
                   display: 'flex',
                   flexDirection: 'column',
-                  justifyContent: 'space-between',
+                  gap: 1,
                   '&:last-child': { pb: 3 },
                 }}
               >
-                <Typography variant="caption" color="text.primary">
+                {/* Same label and value sizes as the run summary's KPI cards. */}
+                <Typography
+                  variant="body2"
+                  color="text.secondary"
+                  fontWeight={500}
+                >
                   {stat.label}
                 </Typography>
                 <Typography
-                  variant="h3"
+                  variant="h4"
                   sx={{
-                    fontWeight: 700,
+                    fontWeight: 600,
                     color:
                       stat.color === 'success'
                         ? 'success.main'

@@ -4,6 +4,7 @@ import React, { useCallback, useState } from 'react';
 import { Box } from '@mui/material';
 import { EntityType, type Task } from '@/types/tasks';
 import type { Comment } from '@/types/comments';
+import { CompactSections } from '@/components/common/SectionCard';
 import type { TaskCreate } from '@/utils/api-client/interfaces/task';
 import { useTasks } from '@/hooks/useTasks';
 import { TasksSection } from './TasksSection';
@@ -22,6 +23,8 @@ interface TasksAndCommentsWrapperProps {
   initialTasks?: Task[];
   initialTasksTotalCount?: number;
   initialComments?: Comment[];
+  /** Drawer sizing: smaller headings and inputs. */
+  compact?: boolean;
 }
 
 export function TasksAndCommentsWrapper({
@@ -35,6 +38,7 @@ export function TasksAndCommentsWrapper({
   initialTasks,
   initialTasksTotalCount,
   initialComments,
+  compact = false,
 }: TasksAndCommentsWrapperProps) {
   // Bumped after a create/delete so the tasks grid re-reads its page.
   const [tasksRefreshToken, setTasksRefreshToken] = useState(0);
@@ -110,7 +114,7 @@ export function TasksAndCommentsWrapper({
   }, [isCreating]);
 
   return (
-    <>
+    <CompactSections value={compact}>
       <Box
         sx={{
           display: 'flex',
@@ -153,6 +157,6 @@ export function TasksAndCommentsWrapper({
         isLoading={isCreating}
         commentId={pendingCommentId}
       />
-    </>
+    </CompactSections>
   );
 }

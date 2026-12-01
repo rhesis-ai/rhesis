@@ -13,6 +13,13 @@ interface EntityTagsCardProps {
   entity: TaggableEntity;
   /** For people who may view but not change the entity. */
   disabled?: boolean;
+  /**
+   * Called with the names the card shows whenever they change: right away on
+   * an edit, before it is saved, and again with the old names if the save fails.
+   */
+  onChange?: (tagNames: string[]) => void;
+  /** Called after a change has been saved. */
+  onSaved?: () => void;
 }
 
 /**
@@ -23,6 +30,8 @@ export default function EntityTagsCard({
   entityType,
   entity,
   disabled = false,
+  onChange,
+  onSaved,
 }: EntityTagsCardProps) {
   const [tagNames, setTagNames] = useState<string[]>([]);
 
@@ -49,7 +58,10 @@ export default function EntityTagsCard({
           what gives the input its accessible name. */}
       <BaseTag
         value={tagNames}
-        onChange={setTagNames}
+        onChange={names => {
+          setTagNames(names);
+          onChange?.(names);
+        }}
         label="Tags"
         placeholder="Add tags (press Enter or comma to add)"
         chipColor="default"
@@ -61,6 +73,7 @@ export default function EntityTagsCard({
         disabled={disabled}
         entityType={entityType}
         entity={entity}
+        onTagUpdate={onSaved}
         sx={drawerTagFieldSx}
       />
     </Paper>

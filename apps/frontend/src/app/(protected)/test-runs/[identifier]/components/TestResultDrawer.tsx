@@ -549,8 +549,10 @@ export default function TestResultDrawer({
           </TabPanel>
 
           <TabPanel value={activeTab} index={TAB.tasks}>
-            <Box sx={{ pt: '40px' }}>
+            {/* Same top gap as the History tab; drawer-sized headings. */}
+            <Box sx={{ pt: 3 }}>
               <TasksAndCommentsWrapper
+                compact
                 entityType="TestResult"
                 entityId={test.id}
                 currentUserId={currentUserId}
@@ -559,7 +561,7 @@ export default function TestResultDrawer({
                 onCountsChange={handleCountsChange}
                 additionalMetadata={{ test_run_id: testRunId }}
               />
-              <Box sx={{ mt: 4 }}>
+              <Box sx={{ mt: '30px' }}>
                 <TestResultTags
                   testResult={test}
                   onUpdate={onTestResultUpdate}

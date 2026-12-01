@@ -12,7 +12,10 @@ import {
 import { SendIcon } from '@/components/icons';
 import { Comment, EntityType } from '@/types/comments';
 import { CommentItem } from './CommentItem';
-import { SectionCard } from '@/components/common/SectionCard';
+import {
+  SectionCard,
+  useCompactSections,
+} from '@/components/common/SectionCard';
 import { UserAvatar } from '@/components/common/UserAvatar';
 import { Can } from '@/components/common/Can';
 import { Capability } from '@/constants/capabilities';
@@ -47,6 +50,7 @@ export function CommentsSection({
   currentUserPicture,
   isLoading = false,
 }: CommentsSectionProps) {
+  const compact = useCompactSections();
   const [highlightedCommentId, setHighlightedCommentId] = useState<
     string | null
   >(null);
@@ -189,6 +193,12 @@ export function CommentsSection({
               minRows={1}
               fullWidth
               variant="outlined"
+              size={compact ? 'small' : 'medium'}
+              sx={
+                compact
+                  ? { '& .MuiInputBase-input': { typography: 'body2' } }
+                  : undefined
+              }
               onKeyDown={e => {
                 if (e.key === 'Enter' && !e.shiftKey) {
                   e.preventDefault();

@@ -42,8 +42,9 @@ export default function TestExecutionHistoryTable({
       {
         field: 'testRunName',
         headerName: 'Test Run',
-        flex: 1,
-        minWidth: 220,
+        // Widest column: the name plus the "Current" chip must fit.
+        flex: 2,
+        minWidth: 280,
         sortable: false,
         renderCell: params => {
           const item = params.row as TestExecutionHistoryRow;
@@ -109,7 +110,7 @@ export default function TestExecutionHistoryTable({
       {
         field: 'metrics',
         headerName: 'Metrics',
-        flex: 1.4,
+        flex: 1,
         sortable: false,
         renderCell: params => {
           const item = params.row as TestExecutionHistoryRow;
@@ -123,7 +124,7 @@ export default function TestExecutionHistoryTable({
       {
         field: 'executedAt',
         headerName: 'Executed At',
-        flex: 2,
+        flex: 1.2,
         sortable: false,
         renderCell: params => (
           <Typography variant="body2" color="text.secondary">

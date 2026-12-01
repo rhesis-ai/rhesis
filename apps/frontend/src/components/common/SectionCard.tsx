@@ -1,11 +1,19 @@
 'use client';
 
-import React from 'react';
+import React, { createContext, useContext } from 'react';
 import { Box, Paper, Typography } from '@mui/material';
 import { alpha, type Theme } from '@mui/material/styles';
 import { ELEVATION, BORDER_RADIUS } from '@/styles/theme';
 
 export type SectionCardVariant = 'default' | 'danger' | 'success';
+
+/**
+ * Smaller headings and text for section cards inside a drawer, where the
+ * page-level sizes read too large. Set it once around the cards.
+ */
+const CompactSectionsContext = createContext(false);
+export const CompactSections = CompactSectionsContext.Provider;
+export const useCompactSections = () => useContext(CompactSectionsContext);
 
 export interface SectionCardProps {
   /** When omitted (along with subtitle and actions), the header row is skipped entirely */
@@ -67,6 +75,7 @@ export function SectionCard({
   children,
 }: SectionCardProps) {
   const titleColor = variant === 'danger' ? 'error.main' : 'primary.main';
+  const compact = useCompactSections();
   const hasHeader = Boolean(title || subtitle || actions);
 
   return (
@@ -86,7 +95,7 @@ export function SectionCard({
           <Box sx={{ flex: 1, minWidth: 0 }}>
             {title && (
               <Typography
-                variant="h6"
+                variant={compact ? 'subtitle1' : 'h6'}
                 sx={{ fontWeight: 600, color: titleColor }}
               >
                 {title}
