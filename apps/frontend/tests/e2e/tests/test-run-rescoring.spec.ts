@@ -170,6 +170,26 @@ test.describe('Test Runs — re-scoring @interaction', () => {
       await reuseOption.click();
     }
 
+    // Preflight pings the endpoint and model, which E2E can't reach, so leaving
+    // it on stops the drawer on the checks instead of starting the re-run.
+    const moreOptions = page
+      .locator('[role="presentation"]')
+      .getByRole('button', { name: /more options/i })
+      .first();
+    if (
+      await moreOptions
+        .waitFor({ state: 'visible', timeout: 5_000 })
+        .then(() => true)
+        .catch(() => false)
+    ) {
+      await moreOptions.click();
+      await page
+        .locator('[role="presentation"]')
+        .getByLabel(/run preflight checks/i)
+        .first()
+        .uncheck();
+    }
+
     // Submit the re-run
     const submitBtn = page
       .locator('[role="presentation"]')
