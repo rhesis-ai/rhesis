@@ -11,6 +11,8 @@ import type {
 } from '@/utils/api-client/interfaces/metric';
 import {
   describeRule,
+  isRuleClass,
+  RULE_CLASS_LABELS,
   ruleConfig,
   ruleDraftError,
   ruleDraftFromConfig,
@@ -96,13 +98,11 @@ export default function RuleEvaluation({
               <RuleSummary draft={stored} />
             </InfoRow>
             {metric.class_name && (
-              <InfoRow label="Implementation">
-                <Typography
-                  sx={theme => ({
-                    fontFamily: theme.typography.fontFamilyCode,
-                  })}
-                >
-                  {metric.class_name}
+              <InfoRow label="Kind of rule">
+                <Typography>
+                  {isRuleClass(metric.class_name)
+                    ? RULE_CLASS_LABELS[metric.class_name]
+                    : metric.class_name}
                 </Typography>
               </InfoRow>
             )}

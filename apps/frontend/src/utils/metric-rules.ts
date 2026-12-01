@@ -13,10 +13,20 @@ export const RULE_CLASSES = {
 
 export type RuleClass = (typeof RULE_CLASSES)[keyof typeof RULE_CLASSES];
 
+/** What each rule class is called on the page, instead of its SDK class name. */
+export const RULE_CLASS_LABELS: Record<RuleClass, string> = {
+  [RULE_CLASSES.FIELD]: 'Field rule',
+  [RULE_CLASSES.RESPONSE]: 'Response rule',
+  [RULE_CLASSES.TOOL_CALLS]: 'Tool call trajectory rule',
+};
+
 /** The rules the create form offers. Tool Call Trajectory is a seeded metric. */
 export const CREATABLE_RULE_CLASSES: { value: RuleClass; label: string }[] = [
-  { value: RULE_CLASSES.FIELD, label: 'Field rule' },
-  { value: RULE_CLASSES.RESPONSE, label: 'Response rule' },
+  { value: RULE_CLASSES.FIELD, label: RULE_CLASS_LABELS[RULE_CLASSES.FIELD] },
+  {
+    value: RULE_CLASSES.RESPONSE,
+    label: RULE_CLASS_LABELS[RULE_CLASSES.RESPONSE],
+  },
 ];
 
 export function isRuleClass(
