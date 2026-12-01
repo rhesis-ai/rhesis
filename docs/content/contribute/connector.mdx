@@ -49,11 +49,11 @@ graph LR
 2. SDK opens an authenticated WebSocket connection to the backend (`/connector/ws`). The connection's project is the API key's project; a key without one is closed with code 1008
 3. Backend sends `connected` with the key's `project_id`
 4. SDK sends a `register` message with function metadata and `environment`, binding the connection to the key's project and that environment. A `project_id` that differs from the key's, or a project the key's owner can't access, closes the socket with 1008
-5. Backend stores the connection routing and creates endpoint records
+5. Backend routes the project and environment, and each registered function and metric, to this connection, and creates endpoint records. Several connections can serve one project and environment: each function goes to the newest connection that registered it, and to the next one when that one disconnects
 
 **Test Execution Flow**:
 1. Worker receives test execution task
-2. Worker looks up which backend instance owns the connection (`ws:routing:{project_id}:{environment}`) and pushes the RPC request onto that instance's queue (`ws:rpc:{worker_id}`)
+2. Worker looks up which backend instance holds a connection serving the function (`ws:routing:{project_id}:{environment}:function:{name}`) and pushes the RPC request onto that instance's queue (`ws:rpc:{worker_id}`)
 3. Backend pops the request and forwards it to the SDK via WebSocket
 4. SDK executes the function in the target app
 5. SDK sends the result back via WebSocket
@@ -137,7 +137,7 @@ Workers run in separate processes and cannot access backend's in-memory connecti
 ### Solution: Redis-Based RPC
 
 **Flow**:
-1. Worker resolves the owning backend instance via a routing key (`ws:routing:{project_id}:{environment}`)
+1. Worker resolves the owning backend instance via the function's routing key (`ws:routing:{project_id}:{environment}:function:{name}`)
 2. Worker pushes the request onto that instance's Redis list (`ws:rpc:{worker_id}`)
 3. Backend pops the request (`BLPOP`) and forwards it over the WebSocket
 4. SDK executes the function and returns the result

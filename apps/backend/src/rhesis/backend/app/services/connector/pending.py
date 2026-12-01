@@ -10,6 +10,8 @@ import json
 from dataclasses import dataclass, field
 from typing import Any, Dict, Optional
 
+from rhesis.backend.app.services.connector.routes import metric_route_key, redis_route_key
+
 # How long a call waits once neither its dispatching connection nor any connection
 # of its scope is up. Covers the SDK's reconnect backoff and a rolling backend
 # restart, and is short next to endpoint timeouts.
@@ -27,6 +29,9 @@ CONNECTION_LOST_ERROR = "connection_lost"
 
 TEST = "test"
 METRIC = "metric"
+
+# RPC request_type of a metric call; test calls carry "execute_test" or none.
+EXECUTE_METRIC = "execute_metric"
 
 # Delete KEYS[1] only while it still holds ARGV[1].
 _COMPARE_AND_DELETE = """
@@ -60,6 +65,8 @@ class PendingCall:
     timeout: float = DEFAULT_CALL_TIMEOUT_SECONDS
     project_key: Optional[str] = None
     metric_name: Optional[str] = None
+    # The function or metric route it was dispatched on (see routes.py).
+    route: Optional[str] = None
     # Whether an API-process waiter on ``worker_id`` holds an asyncio.Event for it.
     has_local_waiter: bool = False
     # Local bookkeeping, not part of the Redis record.
@@ -77,11 +84,15 @@ class PendingCall:
         return int(self.timeout + CALL_RECORD_MARGIN_SECONDS)
 
     def scope_liveness_key(self) -> Optional[str]:
-        """The Redis key that exists while some connection of this scope is up."""
-        if self.project_key:
-            return f"ws:routing:{self.project_key}"
+        """The Redis key that exists while some connection serving this call is up.
+
+        Another app in the same project keeps the project route alive, so a call
+        dispatched on a function or metric route waits on that route.
+        """
+        if self.route or self.project_key:
+            return redis_route_key(self.route or self.project_key)
         if self.organization_id and self.metric_name:
-            return f"ws:metric:{self.organization_id}:{self.metric_name}"
+            return metric_route_key(self.organization_id, self.metric_name)
         return None
 
     def to_record(self) -> str:
@@ -96,6 +107,7 @@ class PendingCall:
                 "timeout": self.timeout,
                 "project_key": self.project_key,
                 "metric_name": self.metric_name,
+                "route": self.route,
                 "has_local_waiter": self.has_local_waiter,
             }
         )
@@ -114,6 +126,7 @@ class PendingCall:
                 timeout=float(data.get("timeout") or DEFAULT_CALL_TIMEOUT_SECONDS),
                 project_key=data.get("project_key"),
                 metric_name=data.get("metric_name"),
+                route=data.get("route"),
                 has_local_waiter=bool(data.get("has_local_waiter")),
                 record_written=True,
             )

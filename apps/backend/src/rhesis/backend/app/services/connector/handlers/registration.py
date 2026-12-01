@@ -1,7 +1,7 @@
 """Registration message handler for SDK WebSocket connections."""
 
 import logging
-from typing import Any, Dict, List, Optional
+from typing import AbstractSet, Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
@@ -46,6 +46,8 @@ class RegistrationHandler:
         db: Optional[Session] = None,
         organization_id: Optional[str] = None,
         user_id: Optional[str] = None,
+        served_functions: AbstractSet[str] = frozenset(),
+        served_metrics: AbstractSet[str] = frozenset(),
     ) -> Dict[str, Any]:
         """
         Handle registration message from SDK.
@@ -57,6 +59,9 @@ class RegistrationHandler:
             db: Optional database session for metadata updates
             organization_id: Optional organization ID for metadata updates
             user_id: Optional user ID for metadata updates
+            served_functions: Functions a connection still serves in this project
+                and environment; their endpoints stay active
+            served_metrics: Metrics a connection still serves in the project
 
         Returns:
             Response message with sync stats
@@ -91,6 +96,7 @@ class RegistrationHandler:
                     functions_data=functions_data,
                     organization_id=organization_id,
                     user_id=user_id,
+                    still_served=served_functions,
                 )
                 logger.info(f"sync_function_endpoints returned: {stats}")
                 endpoint_ids: Optional[Dict[str, str]] = _endpoint_ids(
@@ -105,6 +111,7 @@ class RegistrationHandler:
                         organization_id=organization_id,
                         user_id=user_id,
                         project_id=project_id,
+                        still_served=served_metrics,
                     )
                     logger.info(f"sync_sdk_metrics returned: {metric_stats}")
                     stats["metric_sync"] = metric_stats
@@ -155,6 +162,7 @@ class RegistrationHandler:
         organization_id: str,
         user_id: str,
         project_id: str,
+        still_served: AbstractSet[str] = frozenset(),
     ) -> Dict[str, Any]:
         """
         Sync SDK metrics with registered metrics.
@@ -180,6 +188,7 @@ class RegistrationHandler:
                 organization_id=organization_id,
                 user_id=user_id,
                 project_id=project_id,
+                still_served=still_served,
             )
             logger.info(f"Synced SDK metrics: {stats}")
             return stats
@@ -195,6 +204,7 @@ class RegistrationHandler:
         functions_data: List[Dict[str, Any]],
         organization_id: str,
         user_id: str,
+        still_served: AbstractSet[str] = frozenset(),
     ) -> Dict[str, Any]:
         """
         Sync SDK function endpoints with registered functions.
@@ -221,6 +231,7 @@ class RegistrationHandler:
                 functions_data=functions_data,
                 organization_id=organization_id,
                 user_id=user_id,
+                still_served=still_served,
             )
             logger.info(f"Synced SDK endpoints for {project_id}:{environment}: {stats}")
             return stats

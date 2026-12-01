@@ -70,13 +70,16 @@ class SdkEndpointInvoker(BaseEndpointInvoker):
 
         return function_name, str(project_id), environment
 
-    def _determine_invocation_context(self, project_id: str, environment: str) -> tuple[bool, str]:
+    def _determine_invocation_context(
+        self, project_id: str, environment: str, function_name: str
+    ) -> tuple[bool, str]:
         """
         Determine whether to use RPC or direct WebSocket.
 
         Args:
             project_id: Project identifier
             environment: Environment name
+            function_name: The SDK function to call
 
         Returns:
             Tuple of (use_rpc, context_type_description)
@@ -85,7 +88,9 @@ class SdkEndpointInvoker(BaseEndpointInvoker):
 
         from rhesis.backend.app.services.connector.manager import connection_manager
 
-        has_local_connection = connection_manager.has_local_route(project_id, environment)
+        has_local_connection = connection_manager.has_local_route(
+            project_id, environment, function_name
+        )
 
         # Determine invocation method:
         # - Workers: always use RPC (they never have WebSocket connections)
@@ -618,7 +623,9 @@ class SdkEndpointInvoker(BaseEndpointInvoker):
             function_kwargs = self._prepare_function_kwargs(function_name)
 
             # Step 3: Determine invocation context (RPC vs direct WebSocket)
-            use_rpc, context_type = self._determine_invocation_context(project_id, environment)
+            use_rpc, context_type = self._determine_invocation_context(
+                project_id, environment, function_name
+            )
             logger.info(f"SDK invocation context: {context_type}")
 
             # Strip any user-supplied _rhesis_* keys to prevent injection,

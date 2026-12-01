@@ -114,8 +114,8 @@ async def test_connector_endpoint_registration_and_trigger(docker_compose_test_e
 
         await _wait_until(
             lambda: any(
-                func["name"] == "sdk_echo"
-                for func in _connector_status(base_url, api_key).get("functions", [])
+                "sdk_echo" in env["functions"]
+                for env in _connector_status(base_url, api_key)["environments"]
             ),
             timeout=12,
         )

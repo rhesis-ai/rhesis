@@ -89,7 +89,7 @@ class TestConnectorWebSocket:
             mock_mgr.handle_message = AsyncMock(return_value={"type": "ack", "status": "ok"})
             mock_mgr.is_connected = AsyncMock(return_value=True)
             mock_mgr.send_test_request = AsyncMock(return_value=True)
-            mock_mgr.get_connection_status = Mock()
+            mock_mgr.environment_statuses = AsyncMock()
             yield mock_mgr
 
     @pytest.fixture
@@ -279,64 +279,74 @@ class TestConnectorHTTPEndpoints:
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
 
-    def test_get_status_success(self, authenticated_client: TestClient):
-        """Test getting connection status"""
-        from rhesis.backend.app.services.connector.schemas import ConnectionStatus, FunctionMetadata
-
-        mock_status = ConnectionStatus(
-            project_id=_STATUS_PROJECT_ID,
-            environment="development",
-            connected=True,
-            functions=[
-                FunctionMetadata(
-                    name="test_func",
-                    parameters={"param1": {"type": "string"}},
-                    return_type="string",
-                    metadata={},
-                )
-            ],
-        )
+    def test_get_status_one_environment(self, authenticated_client: TestClient):
+        """Asking for one environment reports only that one."""
+        from rhesis.backend.app.services.connector.schemas import EnvironmentConnectionStatus
 
         with (
             patch("rhesis.backend.app.routers.connector.connection_manager") as mock_mgr,
             patch(_MEMBERSHIP_GUARD),
         ):
-            mock_mgr.get_connection_status = Mock(return_value=mock_status)
+            mock_mgr.environment_statuses = AsyncMock(
+                return_value=[
+                    EnvironmentConnectionStatus(
+                        environment="production", connected=True, functions=["test_func"]
+                    )
+                ]
+            )
 
             response = authenticated_client.get(
-                f"/connector/status/{_STATUS_PROJECT_ID}", params={"environment": "development"}
+                f"/connector/status/{_STATUS_PROJECT_ID}", params={"environment": "production"}
             )
 
             assert response.status_code == status.HTTP_200_OK
             data = response.json()
             assert data["project_id"] == _STATUS_PROJECT_ID
-            assert data["environment"] == "development"
             assert data["connected"] is True
-            assert len(data["functions"]) == 1
-            assert data["functions"][0]["name"] == "test_func"
+            assert data["environments"] == [
+                {"environment": "production", "connected": True, "functions": ["test_func"]}
+            ]
+            mock_mgr.environment_statuses.assert_awaited_once_with(
+                _STATUS_PROJECT_ID, ["production"]
+            )
 
-    def test_get_status_default_environment(self, authenticated_client: TestClient):
-        """Test getting connection status with default environment"""
-        from rhesis.backend.app.services.connector.schemas import ConnectionStatus
+    def test_get_status_every_environment(self, authenticated_client: TestClient):
+        """Without an environment, every environment is reported."""
+        from rhesis.backend.app.models.enums import EndpointEnvironment
+        from rhesis.backend.app.services.connector.schemas import EnvironmentConnectionStatus
 
-        mock_status = ConnectionStatus(
-            project_id=_STATUS_PROJECT_ID,
-            environment="development",
-            connected=False,
-            functions=[],
-        )
+        async def status_of(project_id, environments):
+            return [
+                EnvironmentConnectionStatus(
+                    environment=env,
+                    connected=env == "production",
+                    functions=["chat"] if env == "production" else [],
+                )
+                for env in environments
+            ]
 
         with (
             patch("rhesis.backend.app.routers.connector.connection_manager") as mock_mgr,
             patch(_MEMBERSHIP_GUARD),
         ):
-            mock_mgr.get_connection_status = Mock(return_value=mock_status)
+            mock_mgr.environment_statuses = AsyncMock(side_effect=status_of)
 
             response = authenticated_client.get(f"/connector/status/{_STATUS_PROJECT_ID}")
 
             assert response.status_code == status.HTTP_200_OK
             data = response.json()
-            assert data["environment"] == "development"  # Default environment
+            assert data["connected"] is True
+            by_env = {e["environment"]: e for e in data["environments"]}
+            assert set(by_env) == {e.value for e in EndpointEnvironment}
+            assert by_env["production"]["functions"] == ["chat"]
+            assert by_env["development"]["connected"] is False
+
+    def test_get_status_unknown_environment(self, authenticated_client: TestClient):
+        with patch(_MEMBERSHIP_GUARD):
+            response = authenticated_client.get(
+                f"/connector/status/{_STATUS_PROJECT_ID}", params={"environment": "moon"}
+            )
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
 
     def test_receive_trace_success(
         self, authenticated_client: TestClient, seeded_project, shared_tenant_session
@@ -559,7 +569,7 @@ class TestConnectorIntegration:
 
     def test_full_trigger_flow(self, authenticated_client: TestClient):
         """Test complete flow: check status, trigger test, check status again"""
-        from rhesis.backend.app.services.connector.schemas import ConnectionStatus
+        from rhesis.backend.app.services.connector.schemas import EnvironmentConnectionStatus
 
         project_id = _TEST_PROJECT_ID
         environment = "development"
@@ -570,13 +580,8 @@ class TestConnectorIntegration:
         ):
             # Initially not connected
             mock_mgr.has_local_route = Mock(return_value=False)
-            mock_mgr.get_connection_status = Mock(
-                return_value=ConnectionStatus(
-                    project_id=project_id,
-                    environment=environment,
-                    connected=False,
-                    functions=[],
-                )
+            mock_mgr.environment_statuses = AsyncMock(
+                return_value=[EnvironmentConnectionStatus(environment=environment, connected=False)]
             )
 
             # Check initial status
@@ -600,13 +605,8 @@ class TestConnectorIntegration:
 
             # Simulate connection
             mock_mgr.has_local_route = Mock(return_value=True)
-            mock_mgr.get_connection_status = Mock(
-                return_value=ConnectionStatus(
-                    project_id=project_id,
-                    environment=environment,
-                    connected=True,
-                    functions=[],
-                )
+            mock_mgr.environment_statuses = AsyncMock(
+                return_value=[EnvironmentConnectionStatus(environment=environment, connected=True)]
             )
             mock_mgr.send_test_request = AsyncMock(return_value=True)
 
@@ -658,29 +658,6 @@ class TestConnectorEdgeCases:
         )
 
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
-
-    def test_get_status_nonexistent_project(self, authenticated_client: TestClient):
-        """Test getting status for nonexistent project"""
-        from rhesis.backend.app.services.connector.schemas import ConnectionStatus
-
-        mock_status = ConnectionStatus(
-            project_id=_STATUS_PROJECT_ID,
-            environment="development",
-            connected=False,
-            functions=[],
-        )
-
-        with (
-            patch("rhesis.backend.app.routers.connector.connection_manager") as mock_mgr,
-            patch(_MEMBERSHIP_GUARD),
-        ):
-            mock_mgr.get_connection_status = Mock(return_value=mock_status)
-
-            response = authenticated_client.get(f"/connector/status/{_STATUS_PROJECT_ID}")
-
-            assert response.status_code == status.HTTP_200_OK
-            data = response.json()
-            assert data["connected"] is False
 
 
 async def test_message_loop_opens_no_session_for_test_result():

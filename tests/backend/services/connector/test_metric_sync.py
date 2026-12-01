@@ -44,7 +44,7 @@ def _project(db, org_id, user_id):
     return str(project.id)
 
 
-def _sync(db, org_id, user_id, project_id, *names):
+def _sync(db, org_id, user_id, project_id, *names, still_served=frozenset()):
     with as_project(db, project_id):
         stats = sync_sdk_metrics(
             db=db,
@@ -52,6 +52,7 @@ def _sync(db, org_id, user_id, project_id, *names):
             organization_id=org_id,
             user_id=user_id,
             project_id=project_id,
+            still_served=still_served,
         )
     assert stats["errors"] == []
     return stats
@@ -100,6 +101,24 @@ class TestSyncPerProject:
         assert stats["marked_inactive"] == 1
         assert _statuses(test_db, a) == {"keep": "Active", "drop": "Inactive"}
         assert _statuses(test_db, b) == {"keep": "Active", "drop": "Active"}
+
+    def test_another_apps_metric_in_the_project_stays_active(
+        self, test_db, test_org_id, authenticated_user_id
+    ):
+        a = _project(test_db, test_org_id, authenticated_user_id)
+        _sync(test_db, test_org_id, authenticated_user_id, a, "travel_tone")
+
+        stats = _sync(
+            test_db,
+            test_org_id,
+            authenticated_user_id,
+            a,
+            "research_tone",
+            still_served={"travel_tone", "research_tone"},
+        )
+
+        assert stats["marked_inactive"] == 0
+        assert _statuses(test_db, a) == {"travel_tone": "Active", "research_tone": "Active"}
 
     def test_a_project_less_sdk_metric_is_left_alone(
         self, test_db, test_org_id, authenticated_user_id

@@ -59,6 +59,7 @@ class CallTrackingMixin:
         timeout: Optional[float],
         project_key: Optional[str] = None,
         metric_name: Optional[str] = None,
+        route: Optional[str] = None,
     ) -> PendingCall:
         """Record a call before it is sent: locally now, in Redis in the background."""
         context = self._contexts.get(connection_id)
@@ -72,6 +73,7 @@ class CallTrackingMixin:
             timeout=float(timeout or pending_calls.DEFAULT_CALL_TIMEOUT_SECONDS),
             project_key=project_key,
             metric_name=metric_name,
+            route=route,
             has_local_waiter=run_id in self._result_events,
         )
         call.expires_at = time.monotonic() + call.record_ttl
@@ -350,13 +352,11 @@ class CallTrackingMixin:
     async def _call_reachable(self, call: PendingCall) -> bool:
         if call.connection_id in self._connections:
             return True
-        if call.project_key and self._project_routing.get(call.project_key) in self._connections:
+        if call.project_key and self._serving_connection(call.route or call.project_key):
             return True
         if not call.project_key and call.metric_name:
-            wanted = (call.organization_id, call.metric_name)
-            for conn_id, keys in self._connection_metric_keys.items():
-                if wanted in keys and conn_id in self._connections:
-                    return True
+            if self._local_metric_connection(call.organization_id, call.metric_name):
+                return True
         if not redis_manager.is_available:
             return False
         try:
