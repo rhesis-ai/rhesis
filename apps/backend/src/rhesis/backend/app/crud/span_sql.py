@@ -21,6 +21,7 @@ from sqlalchemy import (
     false,
     func,
     literal,
+    literal_column,
     or_,
     select,
     type_coerce,
@@ -140,6 +141,13 @@ def same_trace(other, trace) -> list:
         other.trace_id == trace.trace_id,
         other.deleted_at.is_(None),
     ]
+
+
+def indexed_attribute_text(attributes: Any, key: str) -> Any:
+    """``attributes ->> 'key'`` with the key inline, so it matches an expression index on
+    it. A bound key would be a parameter, and a generic plan never matches it to the index.
+    ``key`` is a constant from the code, never user input."""
+    return attributes.op("->>", return_type=Text)(literal_column(f"'{key}'"))
 
 
 def span_is_root_expr(trace=models.Trace) -> Any:
