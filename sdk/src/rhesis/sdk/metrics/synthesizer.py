@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Literal, Optional, Union
 
 from jinja2 import Environment, FileSystemLoader
-from pydantic import BaseModel, Field, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from rhesis.sdk.entities.endpoint_report import EndpointReport
 from rhesis.sdk.metrics.base import ScoreType, ThresholdOperator
@@ -43,8 +43,15 @@ def _target_choices() -> List[Dict[str, Any]]:
     ]
 
 
+def _ask_for_every_field(schema: Dict[str, Any]) -> None:
+    # Gemini leaves optional fields out (max_score, the target); required, it answers null.
+    schema["required"] = list(schema.get("properties", {}))
+
+
 class GeneratedMetric(BaseModel):
     """Schema the LLM fills in when synthesizing a metric."""
+
+    model_config = ConfigDict(json_schema_extra=_ask_for_every_field)
 
     name: str = Field(
         description=(

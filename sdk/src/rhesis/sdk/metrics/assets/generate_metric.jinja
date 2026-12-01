@@ -154,10 +154,15 @@ The metric is for one endpoint. In its newest {{ report.traces }} trace(s):
 {%- for kind in report.kinds if kind.target == entry.on and kind.names %}; names seen: {% for item in kind.names %}{{ item.name }} ({{ item.count }}){% if not loop.last %}, {% endif %}{% endfor %}{% endfor %}
 {%- endfor %}
 
-Choose a target the endpoint reports ("seen"). Never choose one marked
-"not_possible": the endpoint's settings rule it out. Choose a "not_seen" one
-only when the description can't be judged any other way. Prefer a name from
-those seen; the list shows only the most frequent ones.
+Pick the target from this list. When the description is about a step the
+endpoint reports, such as refunds and an issue_refund tool among the names
+seen, judge that step by its name, not the turn or the run. An action the
+agent takes (a refund, a booking, a cancellation) is a tool call even when
+no names were seen. When the step it is about is marked "not_possible",
+still choose it: the platform then tells the user what to map, instead of
+saving a metric that judges something else. Choose a "not_seen" one only when the description can't be
+judged any other way. Prefer a name from those seen; the list shows only
+the most frequent ones.
 {% endif %}
 
 ### Turn Evaluation Criteria
