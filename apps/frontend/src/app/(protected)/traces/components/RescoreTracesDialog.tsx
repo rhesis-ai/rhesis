@@ -10,6 +10,10 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  FormControlLabel,
+  FormGroup,
+  FormLabel,
+  Checkbox,
   LinearProgress,
   Typography,
 } from '@mui/material';
@@ -21,6 +25,7 @@ import {
 import { getApiErrorMessage } from '@/utils/error-utils';
 import {
   MAX_RESCORE_TRACES,
+  type RescoredMetric,
   type TraceRescoreRequest,
   type TraceRescoreResponse,
 } from '@/utils/api-client/interfaces/trace-rescore';
@@ -47,7 +52,6 @@ const plural = (count: number, word: string) =>
   `${count} ${word}${count === 1 ? '' : 's'}`;
 
 function Counts({ preview }: { preview: TraceRescoreResponse }) {
-  const names = preview.metrics.map(m => m.name).join(', ');
   const traces =
     preview.matched > preview.traces
       ? `The newest ${preview.traces} of ${plural(preview.matched, 'matching trace')}`
@@ -57,7 +61,7 @@ function Counts({ preview }: { preview: TraceRescoreResponse }) {
       <Typography variant="body1">
         {traces} ({plural(preview.turns, 'turn')},{' '}
         {plural(preview.conversations, 'conversation')}) will be judged again
-        with {names}.
+        with the metrics chosen below.
       </Typography>
       <Typography variant="body2" color="text.secondary">
         Their stored results for these metrics are replaced. Each metric is
@@ -118,6 +122,37 @@ function Progress({ job, queued }: { job: Job | undefined; queued: number }) {
   );
 }
 
+/** The project's trace metrics to judge again, every one chosen to start with. */
+function MetricChoice({
+  metrics,
+  chosen,
+  onToggle,
+}: {
+  metrics: RescoredMetric[];
+  chosen: Set<string>;
+  onToggle: (id: string) => void;
+}) {
+  return (
+    <Box component="fieldset" sx={{ border: 0, m: 0, p: 0 }}>
+      <FormLabel component="legend">Metrics</FormLabel>
+      <FormGroup>
+        {metrics.map(metric => (
+          <FormControlLabel
+            key={metric.id}
+            control={
+              <Checkbox
+                checked={chosen.has(metric.id)}
+                onChange={() => onToggle(metric.id)}
+              />
+            }
+            label={metric.name}
+          />
+        ))}
+      </FormGroup>
+    </Box>
+  );
+}
+
 /** Two steps: the dry run's counts, then the job's progress. */
 export default function RescoreTracesDialog({
   open,
@@ -127,6 +162,8 @@ export default function RescoreTracesDialog({
   onFinished,
 }: RescoreTracesDialogProps) {
   const [queued, setQueued] = React.useState<TraceRescoreResponse | null>(null);
+  // Ids left out of the re-score; every metric the dry run lists is in by default.
+  const [skipped, setSkipped] = React.useState<Set<string>>(new Set());
   const preview = useRescorePreview(request, open && !queued);
   const start = useStartRescore();
   const job = useRescoreJob(queued?.job_id ?? null);
@@ -138,15 +175,30 @@ export default function RescoreTracesDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [finished]);
 
+  const metrics = preview.data?.metrics ?? [];
+  const chosen = new Set(
+    metrics.filter(m => !skipped.has(m.id)).map(m => m.id)
+  );
+  const toggle = (id: string) =>
+    setSkipped(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
   const close = () => {
     setQueued(null);
+    setSkipped(new Set());
     start.reset();
     onClose();
   };
 
   const confirm = async () => {
     try {
-      setQueued(await start.mutateAsync(request));
+      // Every metric chosen is the default, which judges every project trace metric.
+      const metricIds = skipped.size > 0 ? [...chosen] : request.metric_ids;
+      setQueued(await start.mutateAsync({ ...request, metric_ids: metricIds }));
     } catch {
       // Shown from start.error.
     }
@@ -187,7 +239,10 @@ export default function RescoreTracesDialog({
           <Alert severity="info">No stored traces match.</Alert>
         )}
         {!queued && preview.data && !nothing && (
-          <Counts preview={preview.data} />
+          <>
+            <Counts preview={preview.data} />
+            <MetricChoice metrics={metrics} chosen={chosen} onToggle={toggle} />
+          </>
         )}
         {start.error && (
           <Alert severity="error">
@@ -214,7 +269,9 @@ export default function RescoreTracesDialog({
           <Button
             variant="contained"
             onClick={confirm}
-            disabled={!preview.data || nothing || start.isPending}
+            disabled={
+              !preview.data || nothing || chosen.size === 0 || start.isPending
+            }
           >
             Re-score
           </Button>

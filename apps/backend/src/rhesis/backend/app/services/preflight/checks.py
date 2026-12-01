@@ -65,7 +65,7 @@ from rhesis.backend.app.utils.model_errors import (
     ModelNotConfiguredError,
     describe_model_error,
 )
-from rhesis.backend.metrics.applicability import fits
+from rhesis.backend.metrics.applicability import fits, misfit_reason
 
 logger = logging.getLogger(__name__)
 
@@ -839,6 +839,27 @@ def _metric_target_issues(db: Session, endpoint: Endpoint, metrics: List[Metric]
     return issues
 
 
+def _left_out_issues(
+    metrics: List[Metric], fitting: List[Metric], is_multi_turn: bool
+) -> list[str]:
+    """One line per metric the run will leave out because it can't judge this kind of test."""
+    kept = {id(m) for m in fitting}
+    return [
+        f"{m.name or m.class_name} is left out. {misfit_reason(m, conversation=is_multi_turn)}"
+        for m in metrics
+        if m.class_name and id(m) not in kept
+    ]
+
+
+def _issues_result(check_id: str, issues: list[str]) -> PreflightCheckResult:
+    """A warning naming each metric and what to do, one per line, never folded behind a
+    count. The run still goes ahead."""
+    if len(issues) == 1:
+        return _make_result(check_id, PreflightCheckStatus.WARNING, issues[0])
+    message = f"{len(issues)} metric issues, the run will still go ahead"
+    return _make_result(check_id, PreflightCheckStatus.WARNING, message, "\n".join(issues))
+
+
 def _metric_compatibility_result(
     db: Session,
     endpoint: Endpoint,
@@ -864,7 +885,10 @@ def _metric_compatibility_result(
         )
 
     fitting = _fitting_metrics(metrics, is_multi_turn)
+    left_out = _left_out_issues(metrics, fitting, is_multi_turn)
     if not fitting:
+        if left_out:
+            return _issues_result(check_id, left_out)
         return _make_result(
             check_id,
             PreflightCheckStatus.SKIPPED,
@@ -900,16 +924,10 @@ def _metric_compatibility_result(
 
     issues = _check_metric_endpoint_issues(fitting, capabilities, missing_ground_truth, total_tests)
     issues += _metric_target_issues(db, endpoint, fitting)
+    issues += left_out
 
     if issues:
-        # Dedupe by metric: each metric contributes at most one entry per requirement,
-        # so count unique issues (one per metric-requirement pair) for the summary.
-        return _make_result(
-            check_id,
-            PreflightCheckStatus.WARNING,
-            f"{len(issues)} compatibility issue(s) detected",
-            "; ".join(issues[:5]),
-        )
+        return _issues_result(check_id, issues)
 
     metric_names = [m.name for m in fitting if m.name]
     return _make_result(

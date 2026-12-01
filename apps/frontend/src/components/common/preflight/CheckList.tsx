@@ -38,8 +38,10 @@ export function CheckList({
   return (
     <List dense disablePadding>
       {checks.map(check => {
-        const expandable = !loading && !!check.detail;
-        const isExpanded = expanded.has(check.composite_key);
+        // A warning's detail is what to fix, so it stays open; other details fold.
+        const warning = check.status === 'warning';
+        const expandable = !loading && !!check.detail && !warning;
+        const isExpanded = warning || expanded.has(check.composite_key);
         const text = (
           <ListItemText
             primary={loading ? <Skeleton width="40%" /> : check.label}
@@ -61,7 +63,8 @@ export function CheckList({
         );
 
         return (
-          <React.Fragment key={check.composite_key}>
+          // One list item per check, holding its row and its detail.
+          <Box component="li" key={check.composite_key}>
             {expandable ? (
               <ListItemButton
                 onClick={() => onToggle(check.composite_key)}
@@ -77,12 +80,12 @@ export function CheckList({
                 )}
               </ListItemButton>
             ) : (
-              <ListItem sx={{ py: 0.5 }}>
+              <ListItem component="div" sx={{ py: 0.5 }}>
                 {icon}
                 {text}
               </ListItem>
             )}
-            {expandable && (
+            {!loading && check.detail && (expandable || warning) && (
               <Collapse in={isExpanded}>
                 <Box
                   sx={{
@@ -94,13 +97,17 @@ export function CheckList({
                     borderRadius: 1, // Intentional: MUI sx multiplier of theme.shape.borderRadius
                   }}
                 >
-                  <Typography variant="caption" color="text.secondary">
+                  <Typography
+                    variant="caption"
+                    color="text.secondary"
+                    sx={{ whiteSpace: 'pre-line' }}
+                  >
                     {check.detail}
                   </Typography>
                 </Box>
               </Collapse>
             )}
-          </React.Fragment>
+          </Box>
         );
       })}
     </List>

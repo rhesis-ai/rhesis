@@ -925,8 +925,56 @@ class TestCheckMetricCompatibility:
         )
 
         assert result.status == PreflightCheckStatus.WARNING
-        assert "issue(s)" in result.message
-        assert "context" in result.detail
+        # Named in the message itself, not folded behind a count.
+        assert result.message.startswith("Faithfulness requires context")
+        assert result.detail is None  # one issue is the message, not repeated
+
+    @pytest.mark.asyncio
+    async def test_a_metric_the_run_leaves_out_is_named_with_why(self):
+        from rhesis.backend.app.services.preflight.checks import check_metric_compatibility
+
+        def metric(name, target):
+            m = MagicMock()
+            m.name, m.class_name, m.target = name, "NumericJudge", {"on": target}
+            m.context_required = m.ground_truth_required = False
+            return m
+
+        test_set = MagicMock()
+        test_set.metrics = [metric("Resolved", "conversation"), metric("Helpful", "turn")]
+        endpoint = MagicMock()
+        endpoint.response_mapping = {"output": "$.output"}
+
+        with (
+            patch(
+                "rhesis.backend.app.services.preflight.checks.get_item_detail",
+                return_value=test_set,
+            ),
+            patch(
+                "rhesis.backend.app.services.preflight.checks._metric_target_issues",
+                return_value=[],
+            ),
+        ):
+            result = await check_metric_compatibility(
+                _off_loop(MagicMock()), endpoint, uuid4(), "use_test_set", publish=False
+            )
+
+        assert result.status == PreflightCheckStatus.WARNING
+        assert result.message.startswith("Resolved is left out")
+        assert "single-turn" in result.message
+
+    @pytest.mark.asyncio
+    async def test_several_issues_are_listed_one_per_line(self):
+        from rhesis.backend.app.services.preflight.checks import (
+            CHECK_METRIC_COMPATIBILITY,
+            _issues_result,
+        )
+
+        result = _issues_result(
+            CHECK_METRIC_COMPATIBILITY, ["A: map tool_calls.", "B: map context."]
+        )
+
+        assert result.message == "2 metric issues, the run will still go ahead"
+        assert result.detail.splitlines() == ["A: map tool_calls.", "B: map context."]
 
     @pytest.mark.asyncio
     async def test_warning_on_partial_ground_truth(self):
@@ -961,8 +1009,8 @@ class TestCheckMetricCompatibility:
         )
 
         assert result.status == PreflightCheckStatus.WARNING
-        assert "3" in result.detail
-        assert "10" in result.detail
+        assert "3" in result.message
+        assert "10" in result.message
 
     @pytest.mark.asyncio
     async def test_multi_turn_skips_ground_truth_query(self):

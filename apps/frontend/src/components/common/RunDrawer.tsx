@@ -61,7 +61,9 @@ import {
   plural,
   requestMetric,
   summaryOf,
+  unjudgeableNotes,
 } from '@/components/common/run-drawer/run-drawer-format';
+import { useEndpointReport } from '@/hooks/useEndpointReport';
 import WhenField from '@/components/common/run-drawer/WhenField';
 import {
   EndpointField,
@@ -932,6 +934,28 @@ export default function RunDrawer(props: RunDrawerProps) {
     return selectedEndpoint;
   };
 
+  // Chosen metrics the endpoint can't give anything to judge, said under each one. Only
+  // read once custom metrics are chosen; preflight checks the other metric sources.
+  const reportEndpointId = resolveEndpointId() ?? '';
+  const wantsReport =
+    open && metricMode === METRIC_MODE.CUSTOM && selectedMetrics.length > 0;
+  const { data: endpointReport } = useEndpointReport(
+    reportEndpointId,
+    undefined,
+    wantsReport
+  );
+  const unjudgeable = useMemo(
+    () =>
+      wantsReport
+        ? unjudgeableNotes(
+            selectedMetrics,
+            endpointReport,
+            endpoints.find(e => e.id === reportEndpointId)?.name
+          )
+        : {},
+    [wantsReport, selectedMetrics, endpointReport, endpoints, reportEndpointId]
+  );
+
   const resolveExperiments = (): SelectedExperiment[] => {
     if (mode === 'runExperiment') {
       return Array.from(internalVersionHashes).map(hash => ({
@@ -1625,6 +1649,7 @@ export default function RunDrawer(props: RunDrawerProps) {
               onRemoveMetric={handleRemoveMetric}
               testType={metricTestType}
               onTargetChange={runTargets ? handleMetricTargetChange : undefined}
+              unjudgeable={unjudgeable}
             />
             <ModelSelector
               value={selectedEvaluationModelId}

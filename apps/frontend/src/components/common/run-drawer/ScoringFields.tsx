@@ -79,6 +79,8 @@ interface MetricsFieldProps {
   testType?: string;
   /** A re-score: each metric can judge another target in this run only. */
   onTargetChange?: (id: UUID, target: MetricTarget | undefined) => void;
+  /** Per metric id, why the chosen endpoint can't give it anything to judge. */
+  unjudgeable?: Record<string, string>;
 }
 
 export function MetricsField({
@@ -90,6 +92,7 @@ export function MetricsField({
   onRemoveMetric,
   testType,
   onTargetChange,
+  unjudgeable = {},
 }: MetricsFieldProps) {
   const labelId = React.useId();
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -176,6 +179,11 @@ export function MetricsField({
                       <CloseIcon fontSize="small" />
                     </IconButton>
                   </Box>
+                  {unjudgeable[metric.id] && (
+                    <Alert severity="warning" role="status">
+                      {unjudgeable[metric.id]}
+                    </Alert>
+                  )}
                   {onTargetChange && (
                     <RunMetricTargetSelect
                       metric={metric}

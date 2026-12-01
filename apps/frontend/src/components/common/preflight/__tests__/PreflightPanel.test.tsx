@@ -2,6 +2,7 @@
 import React from 'react';
 import { render, screen, within, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { axe } from 'jest-axe';
 import '@testing-library/jest-dom';
 import { EventType } from '@/utils/websocket/types';
 
@@ -252,5 +253,34 @@ describe('PreflightPanel', () => {
 
     expect(screen.queryByRole('table')).toBeNull();
     expect(screen.getByText('Metric Functionality')).toBeInTheDocument();
+  });
+
+  it("shows a warning's issues open, one per line, naming each metric", async () => {
+    const { container } = renderPanel({
+      testSetCount: 1,
+      initialChecks: initialChecks([{ id: 'ts-1', name: 'Chemical Safety' }]),
+    });
+
+    act(() => {
+      handlers[EventType.PREFLIGHT_CHECK_UPDATE]({
+        payload: {
+          check_id: 'metric_compatibility',
+          label: 'Metric-Endpoint Compatibility',
+          status: 'warning',
+          message: "2 metrics can't all be judged",
+          detail:
+            "Refund policy: Each tool call can't be judged on Support REST. Map tool_calls.\nResolved is left out. It judges a whole conversation.",
+          correlation_id: 'corr-1',
+          composite_key: 'metric_compatibility',
+        },
+      });
+    });
+
+    expect(screen.getByText(/Refund policy: Each tool call/)).toBeVisible();
+    expect(screen.getByText(/Resolved is left out/)).toBeVisible();
+    expect(
+      screen.queryByRole('button', { name: /Metric-Endpoint Compatibility/ })
+    ).toBeNull();
+    expect(await axe(container)).toHaveNoViolations();
   });
 });

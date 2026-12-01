@@ -1,6 +1,7 @@
 import React from 'react';
 import { render, screen } from '@/test-utils';
 import '@testing-library/jest-dom';
+import { axe } from 'jest-axe';
 import TestRunConfigurationTab from '../TestRunConfigurationTab';
 import type { TestRunDetail } from '@/utils/api-client/interfaces/test-run';
 
@@ -111,6 +112,46 @@ describe('TestRunConfigurationTab run targets', () => {
       screen.getByText('Answer Relevancy: judged on Each retrieval in this run')
     ).toBeInTheDocument();
     expect(screen.getByText('Tone')).toBeInTheDocument();
+  });
+});
+
+describe('TestRunConfigurationTab left-out metrics', () => {
+  const leftOut = {
+    run_config: { metrics_source: 'test_set' },
+    left_out_metrics: [
+      {
+        id: 'm-6',
+        name: 'Conversation resolved',
+        reason:
+          'It judges a whole conversation, and these tests are single-turn.',
+      },
+    ],
+  };
+
+  it('names each metric the run left out, and why', () => {
+    render(<TestRunConfigurationTab testRun={testRun(leftOut, {})} />);
+
+    const item = screen.getByRole('listitem');
+    expect(item).toHaveTextContent(
+      'Conversation resolved: It judges a whole conversation, and these tests are single-turn.'
+    );
+  });
+
+  it('says nothing when no metric was left out', () => {
+    render(
+      <TestRunConfigurationTab
+        testRun={testRun({ run_config: { metrics_source: 'test_set' } }, {})}
+      />
+    );
+
+    expect(screen.queryByText('Left out')).not.toBeInTheDocument();
+  });
+
+  it('has no axe violations', async () => {
+    const { container } = render(
+      <TestRunConfigurationTab testRun={testRun(leftOut, {})} />
+    );
+    expect(await axe(container)).toHaveNoViolations();
   });
 });
 

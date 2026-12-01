@@ -137,13 +137,22 @@ def _compares_with_response(metric: Any) -> bool:
     return getattr(metric, "requires_ground_truth", False) is True
 
 
+def misfit_reason(metric: Any, conversation: bool) -> Optional[str]:
+    """Why the metric can't judge a conversation (``conversation``) or a single turn,
+    whatever the test expects; None when it can."""
+    if conversation:
+        if _compares_with_response(metric):
+            return "It compares with an expected response, and a conversation has none."
+        return None
+    if metric_target(metric) == "conversation":
+        return "It judges a whole conversation, and these tests are single-turn."
+    return None
+
+
 def fits(metric: Any, conversation: bool) -> bool:
     """Whether the metric can judge a conversation (``conversation``) or a single turn,
     whatever the test expects."""
-    if conversation:
-        # A conversation has no expected response to compare with.
-        return not _compares_with_response(metric)
-    return metric_target(metric) != "conversation"
+    return misfit_reason(metric, conversation) is None
 
 
 def missing_expectation(metric: Any, expectations: Optional[Expectations]) -> Optional[str]:
