@@ -4,6 +4,7 @@ The quota and job slots are checked for the whole group, and every run is create
 models checked, its experiment resolved) before any is queued, so a refusal starts nothing.
 """
 
+import contextlib
 import logging
 import uuid
 from datetime import datetime
@@ -286,15 +287,22 @@ def _named(obj) -> Dict[str, Any] | None:
     return {"id": obj.id, "name": getattr(obj, "name", None)} if obj is not None else None
 
 
-def _schedule_ref(db: Session, schedule_id: str | None) -> Dict[str, Any] | None:
-    from rhesis.backend.app.crud.test_configuration import get_schedule
+def _schedule_refs(db: Session, runs: Iterable[models.TestRun]) -> Dict[str, Dict[str, Any]]:
+    """The schedule behind each group, looked up once for the whole page rather than per group."""
+    from rhesis.backend.app.crud.test_configuration import schedule_names
 
-    if not schedule_id:
-        return None
-    config = get_schedule(db, uuid.UUID(schedule_id))
-    if config is None:  # the schedule was removed; its runs stay
-        return None
-    return {"id": config.id, "name": (config.attributes or {}).get("schedule", {}).get("name")}
+    ids = set()
+    for run in runs:
+        schedule_id = (run.attributes or {}).get("schedule_id")
+        if not schedule_id:
+            continue
+        with contextlib.suppress(ValueError, AttributeError, TypeError):
+            ids.add(uuid.UUID(str(schedule_id)))
+    # A schedule that was removed is left out; its runs stay.
+    return {
+        key: {"id": uuid.UUID(key), "name": name}
+        for key, name in schedule_names(db, sorted(ids)).items()
+    }
 
 
 def _summaries(
@@ -308,6 +316,7 @@ def _summaries(
     usage = test_run_crud.get_usage_statistics_for_runs(
         db, run_ids, organization_id=organization_id
     )
+    schedules = _schedule_refs(db, runs)
     by_batch: Dict[str, list] = {}
     for run in runs:
         by_batch.setdefault((run.attributes or {}).get("batch_id"), []).append(run)
@@ -331,7 +340,7 @@ def _summaries(
                 "run_count": len(members),
                 "runs_done": sum(1 for s in statuses if s and s not in RUNNING_STATUSES),
                 "endpoint": _named(endpoint),
-                "schedule": _schedule_ref(db, attributes.get("schedule_id")),
+                "schedule": schedules.get(str(attributes.get("schedule_id"))),
                 "trigger": attributes.get("trigger") or "manual",
                 "scheduled_for": attributes.get("scheduled_for"),
                 "totals": _totals(members, stats, usage),
