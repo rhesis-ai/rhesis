@@ -11,6 +11,7 @@ import type {
   MetricTargetChoice,
 } from '@/utils/api-client/interfaces/metric';
 import MetricTargetLine from './MetricTargetLine';
+import { backendLabel } from './list';
 
 interface MetricCardProps {
   type?: 'custom-prompt' | 'api-call' | 'custom-code' | 'grading';
@@ -112,7 +113,7 @@ export default function MetricCard({
         )
       }
       description={description}
-      context={backend ? capitalize(backend) : undefined}
+      context={backend ? backendLabel(backend) : undefined}
       facts={facts}
       relations={
         showUsage
