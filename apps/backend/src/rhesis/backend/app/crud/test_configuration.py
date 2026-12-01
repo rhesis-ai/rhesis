@@ -294,7 +294,19 @@ def list_schedules(
 ) -> List[models.TestConfiguration]:
     query = _scheduled_configurations(db)
     if test_set_id is not None:
-        query = query.filter(models.TestConfiguration.test_set_id == test_set_id)
+        from rhesis.backend.app.crud.tag import entity_tag_names
+        from rhesis.backend.app.schemas.tag import EntityType
+
+        # A schedule for a set tag names no test set, so filtering on the column alone
+        # would report a set as unscheduled while a tag schedule runs it every night.
+        query = query.filter(
+            or_(
+                models.TestConfiguration.test_set_id == test_set_id,
+                models.TestConfiguration.attributes["batch_set_tag"].astext.in_(
+                    entity_tag_names(EntityType.TEST_SET, test_set_id)
+                ),
+            )
+        )
     if status_names:
         query = query.join(
             models.Status, models.TestConfiguration.status_id == models.Status.id
