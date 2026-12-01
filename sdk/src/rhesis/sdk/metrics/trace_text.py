@@ -23,7 +23,7 @@ from pydantic import BaseModel, Field
 
 from rhesis.sdk.entities.trace import _REPORTED, _SPAN_SOURCE, Span, Trace
 from rhesis.sdk.metrics.targets import TARGETS, _name
-from rhesis.sdk.telemetry.reported_spans import REPORTED_METADATA_PREFIX
+from rhesis.sdk.telemetry.reported_spans import REPORTED_METADATA_PREFIX, UNSTORED_ATTRIBUTE
 from rhesis.telemetry.attributes import AIAttributes
 
 #: The most characters of a whole trace's text, about 10k tokens.
@@ -415,9 +415,10 @@ def render_trace(trace: Trace, max_chars: int = TRACE_TEXT_MAX_CHARS) -> TraceTe
 
 
 def _rendered(trace: Trace, span: Span, index: int) -> RenderedSpan:
-    """A shown span. A span reported in a response, or one of a trace built in memory, has a
-    made-up id that names nothing stored, so it is left out."""
-    stored = not _reported(span) and not trace._built_in_memory
+    """A shown span. A span of a trace built in memory, or one added to a stored trace in
+    memory, has a made-up id that names nothing stored, so it is left out. A reported span
+    is stored with its id, and keeps it."""
+    stored = not trace._built_in_memory and not span.attributes.get(UNSTORED_ATTRIBUTE)
     return RenderedSpan(
         index=index, span_id=span.span_id if stored else None, kind=span.kind, name=_name(span)
     )

@@ -5,7 +5,7 @@ import json
 import pytest
 from trace_fixtures import conversation_trace, refund_trace, span, trace, turn
 
-from rhesis.sdk.entities.trace import Trace
+from rhesis.sdk.entities.trace import Span, Trace
 from rhesis.sdk.metrics.targets import Target, matching_units
 from rhesis.sdk.metrics.trace_text import (
     FIELD_MAX_CHARS,
@@ -228,9 +228,26 @@ def test_only_the_first_root_gets_the_larger_share():
     assert answer not in second
 
 
-def test_reported_spans_and_traces_built_in_memory_have_no_span_id():
+def test_stored_reported_spans_keep_their_span_id():
     reported = span("x", "tool.invoke", "issue_refund", **{"rhesis.span.source": "reported"})
     stored = trace(turn("r", "q", "a", children=[reported]))
+
+    assert [s.span_id for s in render_trace(stored).spans] == ["r", "x"]
+
+
+def test_made_up_ids_are_left_out():
+    added = span(
+        "x",
+        "retrieval",
+        "context",
+        **{"rhesis.span.source": "reported", "rhesis.span.unstored": True},
+    )
+    # As a connector metric receives it: JSON, validated again.
+    stored = trace(
+        Span.model_validate(
+            Span.model_validate(turn("r", "q", "a", children=[added])).model_dump(mode="json")
+        ).model_dump()
+    )
     in_memory = Trace.from_response("q", "a", tool_calls=[{"name": "lookup"}])
 
     assert [s.span_id for s in render_trace(stored).spans] == ["r", None]
