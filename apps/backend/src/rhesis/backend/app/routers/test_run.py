@@ -210,12 +210,19 @@ def read_test_runs(
         trigger=trigger,
         endpoint_id=endpoint_id,
     )
-    if trigger or endpoint_id:
+    if any(f is not None for f in (has_experiment, has_annotations, trigger, endpoint_id)):
         # with_count_header can't see these filters, so the total is counted again with them.
         organization_id, user_id = tenant_context
         response.headers["X-Total-Count"] = str(
             test_run_crud.count_test_runs(
-                db, filter, organization_id, user_id, trigger=trigger, endpoint_id=endpoint_id
+                db,
+                filter,
+                organization_id,
+                user_id,
+                has_experiment=has_experiment,
+                has_annotations=has_annotations,
+                trigger=trigger,
+                endpoint_id=endpoint_id,
             )
         )
 

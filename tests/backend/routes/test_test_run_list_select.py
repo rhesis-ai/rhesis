@@ -76,3 +76,15 @@ def test_endpoint_id_lists_only_the_runs_against_that_endpoint(
     assert mine.headers["X-Total-Count"] == "1"
     assert other.json() == []
     assert other.headers["X-Total-Count"] == "0"
+
+
+def test_the_count_keeps_every_list_filter(client: TestClient, test_db: Session):
+    test_run, token = _setup(test_db, "endpoint-experiment")
+    endpoint_id = str(test_run.test_configuration.endpoint_id)
+
+    response = client.get(
+        f"/test_runs/?endpoint_id={endpoint_id}&has_experiment=true", headers=_auth(token)
+    )
+
+    assert response.json() == []
+    assert response.headers["X-Total-Count"] == "0"

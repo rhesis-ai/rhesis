@@ -328,17 +328,22 @@ def count_test_runs(
     filter: str | None = None,
     organization_id: str | None = None,
     user_id: str | None = None,
+    has_experiment: bool | None = None,
+    has_annotations: bool | None = None,
     trigger: str | None = None,
     endpoint_id: uuid.UUID | None = None,
 ) -> int:
-    """The list total when the runs list is filtered by trigger or endpoint."""
+    """The list total with the filters ``with_count_header`` can't see."""
+    selection = _test_run_experiment_filter(
+        db, None, None, has_experiment, has_annotations, trigger
+    )
     return count_items(
         db,
         models.TestRun,
         filter,
         organization_id,
         user_id,
-        extra_filter=lambda q: endpoint_filter(endpoint_id)(trigger_filter(trigger)(q)),
+        extra_filter=lambda q: endpoint_filter(endpoint_id)(selection(q)),
     )
 
 
