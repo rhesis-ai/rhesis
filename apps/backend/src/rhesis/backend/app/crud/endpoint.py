@@ -249,3 +249,23 @@ def sdk_endpoint_ids(
     """The id of each named function's SDK endpoint in a project and environment."""
     by_function = sdk_endpoints_by_function(db, project_id, environment)
     return {name: str(by_function[name].id) for name in function_names if name in by_function}
+
+
+def endpoint_by_id(
+    db: Session, endpoint_id: uuid.UUID, organization_id: Optional[str] = None
+) -> Optional[models.Endpoint]:
+    """One endpoint by id, in ``organization_id`` when given, else in the session's scope."""
+    query = db.query(models.Endpoint).filter(models.Endpoint.id == endpoint_id)
+    if organization_id is not None:
+        query = query.filter(models.Endpoint.organization_id == organization_id)
+    return query.first()
+
+
+def endpoint_names_by_id(db: Session, endpoint_ids: set) -> Dict[uuid.UUID, str]:
+    """The names of these endpoints the session's scope can see."""
+    if not endpoint_ids:
+        return {}
+    rows = db.query(models.Endpoint.id, models.Endpoint.name).filter(
+        models.Endpoint.id.in_(endpoint_ids)
+    )
+    return {endpoint_id: name for endpoint_id, name in rows}

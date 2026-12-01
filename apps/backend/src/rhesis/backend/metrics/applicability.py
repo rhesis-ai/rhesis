@@ -10,7 +10,7 @@ not-applicable result saying so.
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional
 
 from sqlalchemy import inspect as sa_inspect
 
@@ -168,6 +168,23 @@ def applies(metric: Any, expectations: Optional[Expectations], conversation: boo
     return fits(metric, conversation)
 
 
+def _not_applicable(metric: Any, reason: str) -> tuple[str, Dict[str, Any]]:
+    """The metric's result key and a not-applicable result saying ``reason``."""
+    from rhesis.backend.metrics.result_builder import MetricResultBuilder
+
+    name = getattr(metric, "name", None) or getattr(metric, "class_name", None) or "metric"
+    backend = getattr(metric, "backend", None)
+    return name, MetricResultBuilder.success(
+        score=None,
+        reason=reason,
+        is_successful=None,
+        backend=str(getattr(backend, "value", backend) or "rhesis"),
+        name=name,
+        class_name=getattr(metric, "class_name", None) or "",
+        extra={"not_applicable": True},
+    )
+
+
 _MISSING_REASONS = {
     "response": "The test has no expected response, so there is nothing to compare with.",
     "tool_calls": "The test has no expected tool calls, so there is nothing to compare with.",
@@ -180,8 +197,6 @@ def not_applicable_results(
     """Not-applicable results for the metrics a test leaves out only because it lacks an
     expectation they compare with, keyed by name. A metric left out for its target stays
     out, and production traces (no expectations at all) get none."""
-    from rhesis.backend.metrics.result_builder import MetricResultBuilder
-
     if expectations is None:
         return {}
     results: Dict[str, Dict[str, Any]] = {}
@@ -189,18 +204,54 @@ def not_applicable_results(
         missing = missing_expectation(metric, expectations)
         if missing is None or not fits(metric, conversation):
             continue
-        name = getattr(metric, "name", None) or getattr(metric, "class_name", None) or "metric"
-        backend = getattr(metric, "backend", None)
-        results[name] = MetricResultBuilder.success(
-            score=None,
-            reason=_MISSING_REASONS.get(missing, f"The test has no expected {missing}."),
-            is_successful=None,
-            backend=str(getattr(backend, "value", backend) or "rhesis"),
-            name=name,
-            class_name=getattr(metric, "class_name", None) or "",
-            extra={"not_applicable": True},
+        name, result = _not_applicable(
+            metric, _MISSING_REASONS.get(missing, f"The test has no expected {missing}.")
         )
+        results[name] = result
     return results
+
+
+def _unreported_target(metric: Any, unreported: Mapping[str, str]) -> Optional[str]:
+    """The target kind the metric compares with (a trajectory metric's tool calls) that
+    the endpoint can't report, if any."""
+    from rhesis.sdk.metrics.targets import ExpectationName, TargetKind
+
+    by_expectation = {ExpectationName.TOOL_CALLS.value: TargetKind.TOOL_CALL.value}
+    required = getattr(metric_class(metric), "REQUIRED_EXPECTATIONS", ())
+    return next((by_expectation[f] for f in required if by_expectation.get(f) in unreported), None)
+
+
+def _plural(kind: str) -> str:
+    from rhesis.sdk.metrics.targets import TARGETS, TargetKind
+
+    return TARGETS[TargetKind(kind)].noun[1]
+
+
+def without_unreported(
+    metrics: List[Any], unreported: Mapping[str, str]
+) -> tuple[List[Any], Dict[str, Dict[str, Any]]]:
+    """The metrics that can still judge the test, and a not-applicable result for each that
+    compares with something the endpoint can't report (expected tool calls on an endpoint
+    that maps none and sends no spans). ``unreported`` maps such a target kind to the hint
+    that makes it possible. A traced endpoint that made no calls still fails the metric."""
+    if not unreported:
+        return list(metrics), {}
+    kept: List[Any] = []
+    results: Dict[str, Dict[str, Any]] = {}
+    for metric in metrics:
+        kind = _unreported_target(metric, unreported)
+        if kind is None:
+            kept.append(metric)
+            continue
+        name, result = _not_applicable(
+            metric,
+            (
+                f"The endpoint can't report {_plural(kind)}, so there is nothing "
+                f"to compare with. {unreported[kind]}"
+            ),
+        )
+        results[name] = result
+    return kept, results
 
 
 _NO_TEXT_REASON = (
@@ -216,25 +267,14 @@ def without_text(metrics: List[Any]) -> tuple[List[Any], Dict[str, Dict[str, Any
     """For a trace with no input or output: the metrics that can still judge it, and a
     not-applicable result for each model metric that would read the missing text. Rules and
     metrics on a span (each tool call, each retrieval) read their own values and still run."""
-    from rhesis.backend.metrics.result_builder import MetricResultBuilder
-
     kept: List[Any] = []
     results: Dict[str, Dict[str, Any]] = {}
     for metric in metrics:
         if not (needs_model(metric) and metric_target(metric) in _WHOLE_TURN_TARGETS):
             kept.append(metric)
             continue
-        name = getattr(metric, "name", None) or getattr(metric, "class_name", None) or "metric"
-        backend = getattr(metric, "backend", None)
-        results[name] = MetricResultBuilder.success(
-            score=None,
-            reason=_NO_TEXT_REASON,
-            is_successful=None,
-            backend=str(getattr(backend, "value", backend) or "rhesis"),
-            name=name,
-            class_name=getattr(metric, "class_name", None) or "",
-            extra={"not_applicable": True},
-        )
+        name, result = _not_applicable(metric, _NO_TEXT_REASON)
+        results[name] = result
     return kept, results
 
 

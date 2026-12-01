@@ -152,6 +152,38 @@ class TestEvaluation:
 
         assert results["Tool Call Trajectory"]["not_applicable"] is True
 
+    def test_an_endpoint_that_cant_report_tool_calls_is_not_applicable(self):
+        hint = "Map tool_calls in the response mapping, or turn on tracing."
+        evaluator = MetricEvaluator(unreported_targets={"tool_call": hint})
+
+        results = evaluator.evaluate([trajectory()], response(), Expectations(tool_calls=EXPECTED))
+
+        result = results["Tool Call Trajectory"]
+        assert result["not_applicable"] is True
+        assert result["is_successful"] is None and result["score"] is None
+        assert "can't report tool calls" in result["reason"] and hint in result["reason"]
+
+    def test_an_endpoint_that_can_report_them_still_fails_without_calls(self):
+        evaluator = MetricEvaluator(unreported_targets={"retrieval": "Map context."})
+
+        results = evaluator.evaluate([trajectory()], response(), Expectations(tool_calls=EXPECTED))
+
+        assert results["Tool Call Trajectory"]["is_successful"] is False
+
+    def test_other_metrics_run_when_tool_calls_cant_be_reported(self):
+        evaluator = MetricEvaluator(unreported_targets={"tool_call": "Map tool_calls."})
+        exact = MetricConfig(
+            class_name="ResponseRule",
+            backend="rhesis",
+            name="Exact Match",
+            score_type="numeric",
+            parameters={"match": "exact"},
+        )
+
+        results = evaluator.evaluate([exact], response(), Expectations(response="Done."))
+
+        assert results["Exact Match"]["is_successful"] is True
+
     def test_production_traces_leave_it_out(self):
         assert MetricEvaluator().evaluate([trajectory()], response(), None) == {}
 

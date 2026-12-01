@@ -7,6 +7,7 @@ from typing import Any, Callable, Dict, Optional, Tuple
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.models.test import Test
+from rhesis.backend.app.services.endpoint_report import unreported_targets_of
 from rhesis.backend.app.services.telemetry.evaluation_trace import evaluation_trace_loader
 from rhesis.backend.app.services.test_run_timing import TestPhase
 from rhesis.backend.app.utils.response_extractor import (
@@ -279,6 +280,7 @@ class SingleTurnRunner(BaseRunner):
                     ep_project_id, ep_environment, organization_id
                 ),
                 require_model=True,
+                unreported_targets=unreported_targets_of(db, endpoint_id, organization_id),
             )
 
             if model:
@@ -459,6 +461,7 @@ class MultiTurnRunner(BaseRunner):
 
         # --- Entity 2: Evaluate metrics ---
         ep_project_id, ep_environment = _get_endpoint_routing(db, endpoint_id, organization_id)
+        unreported = unreported_targets_of(db, endpoint_id, organization_id)
 
         if output.source == "live" and ep_project_id:
             _signal_penelope_conversation_complete(
@@ -483,6 +486,7 @@ class MultiTurnRunner(BaseRunner):
                 exclude_class_names=PENELOPE_EVALUATED_METRICS,
                 project_id=ep_project_id,
                 environment=ep_environment,
+                unreported_targets=unreported,
             )
             if additional_metrics:
                 metrics_results.update(additional_metrics)
@@ -500,6 +504,7 @@ class MultiTurnRunner(BaseRunner):
                 project_id=ep_project_id,
                 environment=ep_environment,
                 score_goal=output.source == "test_result",
+                unreported_targets=unreported,
             )
 
         if output.source == "live":

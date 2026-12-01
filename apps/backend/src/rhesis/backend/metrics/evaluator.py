@@ -1,12 +1,16 @@
 import asyncio
 import logging
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Mapping, Optional, Union
 
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.constants import MetricEntryKey
 from rhesis.backend.app.models.metric import Metric as MetricModel
-from rhesis.backend.metrics.applicability import applicable, not_applicable_results
+from rhesis.backend.metrics.applicability import (
+    applicable,
+    not_applicable_results,
+    without_unreported,
+)
 from rhesis.backend.metrics.inputs import EvaluationInputs, ResponseTrace
 from rhesis.backend.metrics.metric_config import validate_metric_configs
 from rhesis.backend.metrics.score_evaluator import ScoreEvaluator
@@ -50,6 +54,7 @@ class MetricEvaluator:
         metric_models: Optional[Dict[str, Any]] = None,
         require_model: bool = False,
         text_model: Optional[Any] = None,
+        unreported_targets: Optional[Mapping[str, str]] = None,
     ) -> None:
         """
         Initialize evaluator with optional backend strategy overrides.
@@ -71,7 +76,11 @@ class MetricEvaluator:
                 instead of letting the SDK build its own default. Set by test runs.
             text_model: What a metric that can't judge with `model` uses instead, when `model`
                 is a decision model; see `user_model_utils.text_model_for`.
+            unreported_targets: The target kinds the tested endpoint can't report, each
+                with the hint that makes it possible (`endpoint_report.unreported_targets`).
+                A metric comparing with one is not applicable instead of failing.
         """
+        self._unreported = dict(unreported_targets or {})
         score_evaluator = ScoreEvaluator()
 
         self._local_strategy: MetricStrategy = LocalStrategy(
@@ -156,7 +165,7 @@ class MetricEvaluator:
         if conversation is None:
             conversation = _is_conversation(trace)
         metric_configs, not_applicable = _split_applicable(
-            metric_configs, expectations, conversation
+            metric_configs, expectations, conversation, self._unreported
         )
         if not metric_configs:
             return _with_not_applicable(dict(invalid_metric_results), not_applicable)
@@ -200,7 +209,7 @@ class MetricEvaluator:
         if conversation is None:
             conversation = _is_conversation(trace)
         metric_configs, not_applicable = _split_applicable(
-            metric_configs, expectations, conversation
+            metric_configs, expectations, conversation, self._unreported
         )
         if not metric_configs:
             return _with_not_applicable(dict(invalid_metric_results), not_applicable)
@@ -245,14 +254,19 @@ def _with_metric_ids(results: Dict[str, Any], configs: List[MetricConfig]) -> Di
 
 
 def _split_applicable(
-    metric_configs: List[MetricConfig], expectations: Optional[Expectations], conversation: bool
+    metric_configs: List[MetricConfig],
+    expectations: Optional[Expectations],
+    conversation: bool,
+    unreported: Mapping[str, str],
 ) -> tuple[List[MetricConfig], Dict[str, Any]]:
     """The metrics to run, and not-applicable results for those a test's missing expectation
-    rules out."""
+    or the endpoint's missing data rules out."""
     kept = applicable(metric_configs, expectations, conversation)
     kept_ids = {id(config) for config in kept}
     skipped = [config for config in metric_configs if id(config) not in kept_ids]
-    return kept, not_applicable_results(skipped, expectations, conversation)
+    not_applicable = not_applicable_results(skipped, expectations, conversation)
+    kept, unreportable = without_unreported(kept, unreported)
+    return kept, {**not_applicable, **unreportable}
 
 
 def _with_not_applicable(results: Dict[str, Any], not_applicable: Dict[str, Any]) -> Dict[str, Any]:

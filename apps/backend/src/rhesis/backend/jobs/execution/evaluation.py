@@ -333,6 +333,7 @@ def evaluate_multi_turn_metrics(
     project_id: Optional[str] = None,
     environment: Optional[str] = None,
     score_goal: bool = False,
+    unreported_targets: Optional[Dict[str, str]] = None,
 ) -> Dict[str, Any]:
     """Evaluate conversational metrics on a stored Penelope trace or conversation.
 
@@ -353,6 +354,7 @@ def evaluate_multi_turn_metrics(
             (e.g., {"GoalAchievementJudge"} when Penelope already evaluated it)
         score_goal: Add Penelope's own Goal Achievement judge, for a re-score of a
             test run, where Penelope is not running
+        unreported_targets: The targets the endpoint's settings rule out, with their hints
 
     Returns:
         Dictionary of metric evaluation results
@@ -409,6 +411,7 @@ def evaluate_multi_turn_metrics(
             project_id, environment, organization_id
         ),
         require_model=True,
+        unreported_targets=unreported_targets,
     )
 
     trace = conversation_trace(stored_output, organization_id, project_id, user_id)

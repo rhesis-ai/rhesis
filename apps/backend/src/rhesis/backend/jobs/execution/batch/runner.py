@@ -382,6 +382,7 @@ async def run_batch(
             # models for per-metric `model_id` overrides were resolved in prefetch.
             metric_models=ctx.metric_models,
             require_model=True,
+            unreported_targets=ctx.unreported_targets,
         )
 
     # Snapshot test data before the main pass so recovery rounds can restore it

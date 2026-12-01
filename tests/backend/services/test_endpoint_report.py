@@ -23,6 +23,7 @@ from rhesis.backend.app.services.endpoint_report import (
     required_span_kinds,
     required_span_names,
     target_availability,
+    unreported_targets,
     with_targets,
 )
 from rhesis.sdk.metrics.targets import Target
@@ -384,3 +385,24 @@ class TestCheckTargetOnEndpoint:
         endpoint = _endpoint(name="Support API")
         assert check_target_on_endpoint(endpoint, {"on": "turn"}, no_report) == []
         assert check_target_on_endpoint(endpoint, None, no_report) == []
+
+
+@pytest.mark.unit
+class TestUnreportedTargets:
+    def test_output_only_rest_without_trace_context_cant_report_tool_calls(self):
+        endpoint = _endpoint(endpoint_metadata={"propagate_trace_context": False})
+
+        unreported = unreported_targets(endpoint)
+
+        assert "tool_call" in unreported and "map tool_calls" in unreported["tool_call"].lower()
+
+    def test_mapped_tool_calls_are_reported(self):
+        endpoint = _endpoint(
+            response_mapping={"tool_calls": "$.tools"},
+            endpoint_metadata={"propagate_trace_context": False},
+        )
+
+        assert "tool_call" not in unreported_targets(endpoint)
+
+    def test_a_traced_endpoint_reports_every_kind(self):
+        assert unreported_targets(_endpoint(connection_type="SDK")) == {}

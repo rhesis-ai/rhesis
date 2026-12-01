@@ -18,7 +18,7 @@ from rhesis.backend.app.constants import (
     SpanType,
     TargetAvailability,
 )
-from rhesis.backend.app.crud.endpoint import get_endpoint
+from rhesis.backend.app.crud.endpoint import endpoint_by_id, get_endpoint
 from rhesis.backend.app.crud.endpoint_report import (
     SpanGroup,
     newest_endpoint_trace_ids,
@@ -419,6 +419,33 @@ def with_targets(report: EndpointReport, capabilities: EndpointCapabilities) -> 
         target_availability(capabilities, report, Target(on=kind)) for kind in TARGETS
     ]
     return report
+
+
+def unreported_targets(endpoint: Any) -> dict[str, str]:
+    """The per-span preset targets the endpoint's settings rule out, each with the hint that
+    makes it possible. Read from settings alone; empty on a core install."""
+    try:
+        from rhesis.sdk.metrics.targets import TARGETS, Target
+    except ImportError:
+        return {}
+    capabilities = endpoint_capabilities(endpoint)
+    hints = {
+        kind.value: _not_possible_hint(capabilities, Target(on=kind))
+        for kind, preset in TARGETS.items()
+        if preset.span_kind
+    }
+    return {kind: hint for kind, hint in hints.items() if hint is not None}
+
+
+def unreported_targets_of(db: Session, endpoint_id: Any, organization_id: str) -> dict[str, str]:
+    """``unreported_targets`` of an endpoint read by id; empty when it can't be read, so a
+    run still evaluates as it did before."""
+    try:
+        endpoint = endpoint_by_id(db, endpoint_id, organization_id)
+        return unreported_targets(endpoint) if endpoint else {}
+    except Exception as e:
+        logger.warning(f"Could not read what endpoint {endpoint_id} reports: {e}")
+        return {}
 
 
 def full_endpoint_report(db: Session, endpoint: Any, days: int = DEFAULT_REPORT_DAYS):
