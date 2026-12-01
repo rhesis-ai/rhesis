@@ -65,6 +65,7 @@ import { useList } from '@/hooks/useList';
 import { requirementsList } from './list';
 import { rem } from '@/styles/theme-constants';
 import { PAGE_HEADERS } from '@/constants/page-headers';
+import { showsPagination } from '@/constants/pagination';
 
 interface RequirementsClientProps {
   organizationId: UUID;
@@ -733,7 +734,7 @@ export default function RequirementsClient({
             ))}
           </Box>
         )}
-        {totalCount > 0 && (
+        {showsPagination(totalCount, page) && (
           <TablePagination
             component="div"
             count={totalCount}

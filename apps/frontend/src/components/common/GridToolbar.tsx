@@ -5,6 +5,7 @@ import Box from '@mui/material/Box';
 import { SxProps, Theme } from '@mui/material/styles';
 import { FilterButton } from '@/components/common/FilterButton';
 import { SearchPill } from '@/components/common/SearchPill';
+import { tertiaryButtonSx } from '@/components/common/tertiaryButtonSx';
 import {
   BORDER_RADIUS,
   GRID_CARD_INSET,
@@ -24,8 +25,6 @@ export interface GridToolbarProps {
   onSearchChange: (value: string) => void;
   searchPlaceholder?: string;
   searchWidth?: number;
-  /** Use `standalone` on directory pages where the toolbar sits on the page bg. */
-  searchVariant?: 'embedded' | 'standalone';
   /** When true, the search pill grows to fill remaining toolbar width. */
   searchFullWidth?: boolean;
   onFilterClick?: (event: React.MouseEvent<HTMLButtonElement>) => void;
@@ -51,16 +50,12 @@ export const directoryToolbarSx: SxProps<Theme> = {
   gap: '20px',
 };
 
-/** Spread on directory toolbars: layout + raised search pill for page-bg contrast. */
+/** Spread on directory toolbars: their layout and search width. */
 export const directoryToolbarProps = {
   sx: directoryToolbarSx,
-  searchVariant: 'standalone',
   /** Figma Toolbar 841:38547 — Searchfield width */
   searchWidth: 288,
-} as const satisfies Pick<
-  GridToolbarProps,
-  'sx' | 'searchVariant' | 'searchWidth'
->;
+} as const satisfies Pick<GridToolbarProps, 'sx' | 'searchWidth'>;
 
 export interface PrimarySegmentedPillsProps {
   tabs: ToolbarPillTab[];
@@ -234,16 +229,18 @@ export const sectionCardGridTableEdgeCellResetSx: SxProps<Theme> = {
 
 /** DataGrid column/footer horizontal inset inside a bleeded section-card grid area. */
 export const sectionCardGridDataGridInsetSx: SxProps<Theme> = {
-  '&& .MuiDataGrid-columnHeader--first': {
+  // DataGrid v7 has no `--first` header class and starts rows with a spacer;
+  // see BaseDataGrid for why these selectors are used.
+  '&& .MuiDataGrid-columnHeader[aria-colindex="1"]': {
     paddingLeft: SECTION_CARD_GRID_INSET_PX,
   },
   '&& .MuiDataGrid-columnHeader--last': {
     paddingRight: SECTION_CARD_GRID_INSET_PX,
   },
-  '&& .MuiDataGrid-cell:first-child': {
+  '&& .MuiDataGrid-cell[aria-colindex="1"]': {
     paddingLeft: SECTION_CARD_GRID_INSET_PX,
   },
-  '&& .MuiDataGrid-cell:last-of-type': {
+  '&& .MuiDataGrid-cell:has(+ .MuiDataGrid-cellEmpty)': {
     paddingRight: SECTION_CARD_GRID_INSET_PX,
   },
 };
@@ -282,7 +279,6 @@ export function GridToolbar({
   onSearchChange,
   searchPlaceholder = 'Search…',
   searchWidth = 240,
-  searchVariant = 'embedded',
   searchFullWidth = false,
   onFilterClick,
   hasActiveFilters = false,
@@ -327,7 +323,6 @@ export function GridToolbar({
               onChange={onSearchChange}
               placeholder={searchPlaceholder}
               width="100%"
-              variant={searchVariant}
             />
           </Box>
         ) : (
@@ -337,7 +332,6 @@ export function GridToolbar({
               onChange={onSearchChange}
               placeholder={searchPlaceholder}
               width={searchWidth}
-              variant={searchVariant}
             />
           </SkeletonSlot>
         )
@@ -356,6 +350,9 @@ export function GridToolbar({
             flexWrap: 'wrap',
             alignItems: 'center',
             gap: 0.5,
+            // DataGrid's Columns, Density and Export buttons: the only text
+            // buttons here that open a menu.
+            '& .MuiButton-text[aria-haspopup="menu"]': tertiaryButtonSx,
           }}
         >
           {rightContent}

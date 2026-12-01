@@ -37,13 +37,12 @@ import {
   GridSortModel,
   GridInitialState,
   GridRowParams,
-  GridColumnMenu,
   type GridCellParams,
   GRID_CHECKBOX_SELECTION_FIELD,
+  GRID_CHECKBOX_SELECTION_COL_DEF,
   gridClasses,
   type GridCallbackDetails,
   type GridColumnGroupingModel,
-  type GridColumnMenuProps,
 } from '@mui/x-data-grid';
 import type { SxProps, Theme } from '@mui/material/styles';
 import { useRouter } from 'next/navigation';
@@ -61,6 +60,7 @@ import {
   SkeletonSlot,
   useSkeletonMode,
 } from '@/components/loading/SkeletonMode';
+import { showsPagination } from '@/constants/pagination';
 
 /**
  * Shared "grid card" look — the bordered, rounded, shadowed Paper every grid
@@ -139,6 +139,11 @@ interface BaseDataGridProps {
   toolbarSlot?: React.ComponentType;
   // Styling props
   disablePaperWrapper?: boolean;
+  /**
+   * Inset the content and row dividers 30px from the grid's edges (default).
+   * Turn off when the grid sits in a card that already pads its content.
+   */
+  contentInset?: boolean;
   /** Hide column resize handles (enabled by default). */
   disableColumnResize?: boolean;
   /**
@@ -211,6 +216,33 @@ function reconcileOrderedFields(
   }
 
   return result;
+}
+
+/** The 30px edge inset plus the checkbox button, so the next column follows closely. */
+const INSET_CHECKBOX_COLUMN_WIDTH = 60;
+
+/**
+ * Places the selection checkbox column explicitly, widened to carry the grid's
+ * left inset (see the `cellCheckbox[aria-colindex="1"]` rule). DataGrid uses a
+ * checkbox column found in `columns` instead of adding its own.
+ */
+export function withInsetCheckboxColumn(
+  columns: GridColDef[],
+  checkboxSelection: boolean
+): GridColDef[] {
+  if (
+    !checkboxSelection ||
+    columns.some(c => c.field === GRID_CHECKBOX_SELECTION_FIELD)
+  ) {
+    return columns;
+  }
+  return [
+    {
+      ...GRID_CHECKBOX_SELECTION_COL_DEF,
+      width: INSET_CHECKBOX_COLUMN_WIDTH,
+    },
+    ...columns,
+  ];
 }
 
 function RowActionsHoverGrid({
@@ -341,6 +373,19 @@ const StyledDataGrid = styled(DataGrid)(({ theme }) => ({
     textAlign: 'right',
     width: '100%',
   },
+  // Every header reads name, then sort arrow. DataGrid reverses right-aligned
+  // headers, which put the arrow before the name.
+  '& .MuiDataGrid-columnHeader--alignRight .MuiDataGrid-columnHeaderDraggableContainer, & .MuiDataGrid-columnHeader--alignRight .MuiDataGrid-columnHeaderTitleContainer':
+    {
+      flexDirection: 'row',
+      justifyContent: 'flex-end',
+    },
+  // 1px column dividers; resizing still widens the one under the pointer.
+  '& .MuiDataGrid-columnSeparator:not(:hover):not(.MuiDataGrid-columnSeparator--resizing) .MuiDataGrid-iconSeparator rect':
+    {
+      width: 1,
+      x: 11.5,
+    },
   '& .MuiDataGrid-cell': {
     display: 'flex',
     alignItems: 'center',
@@ -358,24 +403,53 @@ const StyledDataGrid = styled(DataGrid)(({ theme }) => ({
   '& .MuiDataGrid-cell--textRight': {
     justifyContent: 'flex-end',
   },
-  // Figma: 30px horizontal inset for first/last column, aligned with the
-  // toolbar and pagination footer (both use px: '30px').
-  // Use MUI's own --first/--last classes for headers (reliable, avoids the
-  // scrollbar-filler div that breaks :first/:last-of-type selectors).
-  // Use :first-child for cells (no element precedes the first cell in a row).
-  // The trailing empty filler cell gets paddingRight via :last-of-type which
-  // creates the visual 30px right gap at the grid edge.
-  '&& .MuiDataGrid-columnHeader--first': {
-    paddingLeft: theme.spacing(3.75),
+  // The inset below; `contentInset={false}` sets it to 0 for a grid that sits
+  // inside a card with its own padding.
+  '--grid-inset': theme.spacing(3.75),
+  // Figma: the table's content and its row dividers sit 30px in from the card
+  // edges, flush with the toolbar's filter button and the pagination footer.
+  //
+  // DataGrid v7 starts each row with a `cellOffsetLeft` spacer and ends it with
+  // an empty filler cell, and gives the first header no `--first` class, so
+  // `:first-child` / `--first` match nothing. `aria-colindex` marks the first
+  // real column; the last data cell is the one before the filler.
+  '&& .MuiDataGrid-columnHeader[aria-colindex="1"]': {
+    paddingLeft: 'var(--grid-inset)',
   },
   '&& .MuiDataGrid-columnHeader--last': {
-    paddingRight: theme.spacing(3.75),
+    paddingRight: 'var(--grid-inset)',
   },
-  '&& .MuiDataGrid-cell:first-child': {
-    paddingLeft: theme.spacing(3.75),
+  '&& .MuiDataGrid-cell[aria-colindex="1"]': {
+    paddingLeft: 'var(--grid-inset)',
   },
-  '&& .MuiDataGrid-cell:last-of-type': {
-    paddingRight: theme.spacing(3.75),
+  '&& .MuiDataGrid-cell:has(+ .MuiDataGrid-cellEmpty)': {
+    paddingRight: 'var(--grid-inset)',
+  },
+  // A leading checkbox column is the first column: its box sits on the 30px line
+  // (the checkbox button's own padding is subtracted).
+  '&& .MuiDataGrid-cellCheckbox[aria-colindex="1"], && .MuiDataGrid-columnHeaderCheckbox[aria-colindex="1"]':
+    {
+      paddingLeft: `max(0px, calc(var(--grid-inset) - ${theme.spacing(1.125)}))`,
+      justifyContent: 'flex-start',
+      '& .MuiDataGrid-columnHeaderTitleContainer': {
+        justifyContent: 'flex-start',
+      },
+    },
+  // Row dividers are inset like the content: the cells' own top borders are
+  // turned off and each row draws one line between the two 30px insets. The
+  // first visible row keeps no line, as before.
+  '&& .MuiDataGrid-row': {
+    '--rowBorderColor': 'transparent',
+    position: 'relative',
+  },
+  '&& .MuiDataGrid-row:not(.MuiDataGrid-row--firstVisible)::before': {
+    content: '""',
+    position: 'absolute',
+    top: 0,
+    left: 'var(--grid-inset)',
+    right: 'var(--grid-inset)',
+    borderTop: `1px solid ${theme.palette.greyscale.border}`,
+    pointerEvents: 'none',
   },
   // Hide the trailing filler column once flex columns consume the full width.
   '& .MuiDataGrid-filler': {
@@ -410,23 +484,6 @@ const StyledDataGrid = styled(DataGrid)(({ theme }) => ({
   },
 }));
 
-// Column menu that only shows sort actions (no Filter, no Hide/Manage columns).
-function SortOnlyColumnMenu(props: GridColumnMenuProps) {
-  if (props.colDef?.sortable === false) {
-    return null;
-  }
-
-  return (
-    <GridColumnMenu
-      {...props}
-      slots={{
-        columnMenuFilterItem: null,
-        columnMenuColumnsItem: null,
-      }}
-    />
-  );
-}
-
 // Context to pass pageSizeOptions into the DataGrid footer slot
 const PaginationSizeContext = React.createContext<number[]>([10, 25, 50]);
 
@@ -458,6 +515,7 @@ function FigmaPaginationFooter() {
   const hideRowsPerPageBelow = React.useContext(HideRowsPerPageBelowContext);
 
   const { page, pageSize } = paginationModel;
+  if (!showsPagination(rowCount, page)) return null;
   const from = rowCount === 0 ? 0 : page * pageSize + 1;
   const to = Math.min((page + 1) * pageSize, rowCount);
   const isFirst = page === 0;
@@ -617,6 +675,7 @@ export default function BaseDataGrid({
   pageSizeOptions = [10, 25, 50],
   toolbarSlot,
   disablePaperWrapper = false,
+  contentInset = true,
   disableColumnResize = false,
   autoHeight = true,
   initialState,
@@ -632,7 +691,10 @@ export default function BaseDataGrid({
   const apiRef = useGridApiRef();
 
   const gridColumns = React.useMemo(() => {
-    const sized = applyFlexColumnSizing(columns);
+    const sized = withInsetCheckboxColumn(
+      applyFlexColumnSizing(columns),
+      checkboxSelection
+    );
     if (!skeleton) return sized;
     // A loading view shows no column names either: each header is a
     // placeholder as wide as its label, and the sort and menu icons wait.
@@ -646,7 +708,7 @@ export default function BaseDataGrid({
         </SkeletonSlot>
       ),
     }));
-  }, [columns, skeleton]);
+  }, [columns, skeleton, checkboxSelection]);
 
   const hasActionsColumn = gridColumns.some(col => col.field === 'actions');
 
@@ -955,9 +1017,7 @@ export default function BaseDataGrid({
 
   // Consolidated slots — computed once, used in both DataGrid render paths
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const resolvedSlots: Record<string, React.ComponentType<any>> = {
-    columnMenu: SortOnlyColumnMenu,
-  };
+  const resolvedSlots: Record<string, React.ComponentType<any>> = {};
   if (!hideFooter) {
     resolvedSlots.footer = FigmaPaginationFooter;
   }
@@ -971,6 +1031,7 @@ export default function BaseDataGrid({
   const wrapText = Boolean(theme.palette.accessibilityMode);
 
   const dataGridSx: SxProps<Theme> = [
+    !contentInset && { '--grid-inset': '0px' },
     // A loading view holds one page of rows, so the card is as tall as the
     // page it stands in for. Auto height would size an empty grid at two rows,
     // and the skeleton overlay draws rows to fill the measured area.
@@ -1038,6 +1099,8 @@ export default function BaseDataGrid({
             <HideRowsPerPageBelowContext.Provider value={hideRowsPerPageBelow}>
               <PaginationSizeContext.Provider value={pageSizeOptions}>
                 <StyledDataGrid
+                  // Its menu only repeated sorting, which a header click does.
+                  disableColumnMenu
                   apiRef={apiRef}
                   rows={rows}
                   columns={gridColumns}
