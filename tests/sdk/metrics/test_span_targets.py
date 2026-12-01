@@ -7,7 +7,7 @@ import pytest
 from pydantic import ValidationError
 
 from rhesis.sdk.entities.trace import Span, Trace
-from rhesis.sdk.metrics import FieldRule, NumericJudge
+from rhesis.sdk.metrics import FieldRule, NumericJudge, ResponseRule
 from rhesis.sdk.metrics.arguments import evaluation_arguments
 from rhesis.sdk.metrics.base import BaseMetric, MetricConfig, MetricResult
 from rhesis.sdk.metrics.conditions import Condition, check_portable_pattern
@@ -425,6 +425,14 @@ def test_evaluate_unit_gives_what_evaluate_target_gives_each_unit(target):
 
     assert one_by_one.seen == whole.seen
     assert whole.seen
+
+
+def test_evaluate_unit_refuses_a_target_the_metric_cant_take():
+    # A response rule compares with the whole response, so a single step is refused.
+    [unit] = Target(on="tool_call").select(support_trace())[:1]
+
+    with pytest.raises(ValueError, match="can't judge 'tool_call'"):
+        evaluate_unit(ResponseRule(), "tool_call", unit)
 
 
 # ---------------------------------------------------------------------------
