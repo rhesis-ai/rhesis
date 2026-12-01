@@ -1,24 +1,18 @@
 """One row per trace, for the insights `trace` entity.
 
-Unlike the other entities this is not a database view: tokens and cost come from
-crud/usage_sql.py's per-trace collapse, so insights reports the same figure for a
-trace as the traces list and GET /telemetry/metrics. The trace's own fields come
+Unlike the other entities this is not a database view: tokens and cost come from the
+trace's stored usage row (crud/trace_usage.py), so insights reports the same figure for
+a trace as the test runs list and GET /telemetry/metrics. The trace's own fields come
 from its first root span, which is the canonical one when a trace has several.
 """
 
 from datetime import datetime
 from typing import Optional
 
-from sqlalchemy import case, func
+from sqlalchemy import and_, case, func
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
-from rhesis.backend.app.crud.usage_sql import (
-    coalesced_input_tokens,
-    coalesced_output_tokens,
-    coalesced_tokens,
-    per_trace_usage_subquery,
-)
 
 
 def trace_stats(
@@ -59,8 +53,7 @@ def trace_stats(
         .group_by(spans.c.trace_id)
         .subquery("trace_errors")
     )
-    usage = per_trace_usage_subquery(db, spans)
-
+    TU = models.TraceUsage
     TR, TC, E = models.TestRun, models.TestConfiguration, models.Endpoint
     return (
         db.query(
@@ -77,13 +70,20 @@ def trace_stats(
             TR.name.label("test_run_name"),
             TC.endpoint_id,
             E.name.label("endpoint_name"),
-            coalesced_tokens(usage).label("tokens"),
-            coalesced_input_tokens(usage).label("input_tokens"),
-            coalesced_output_tokens(usage).label("output_tokens"),
-            usage.c.cost_usd,
+            # A trace whose usage row could not be written counts as zero, not as absent.
+            func.coalesce(TU.total_tokens, 0).label("tokens"),
+            func.coalesce(TU.input_tokens, 0).label("input_tokens"),
+            func.coalesce(TU.output_tokens, 0).label("output_tokens"),
+            func.coalesce(TU.total_cost_usd, 0.0).label("cost_usd"),
         )
         .join(errors, errors.c.trace_id == roots.c.trace_id)
-        .join(usage, usage.c.trace_id == roots.c.trace_id)
+        .outerjoin(
+            TU,
+            and_(
+                TU.organization_id == roots.c.organization_id,
+                TU.trace_id == roots.c.trace_id,
+            ),
+        )
         .outerjoin(TR, TR.id == roots.c.test_run_id)
         .outerjoin(TC, TC.id == TR.test_configuration_id)
         .outerjoin(E, E.id == TC.endpoint_id)
