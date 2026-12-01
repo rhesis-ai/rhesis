@@ -88,10 +88,18 @@ const getScoreTypeIcon = (scoreType: string) => {
 const capitalize = (s: string) =>
   s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
 
+/** A chosen metric, with what the run drawer needs to offer it another target. */
+export interface SelectedMetricChoice {
+  id: UUID;
+  name: string;
+  supportedTargets: string[] | null;
+  savedTarget: string | null;
+}
+
 interface SelectMetricsDialogProps {
   open: boolean;
   onClose: () => void;
-  onSelect: (metric: { id: UUID; name: string }) => void;
+  onSelect: (metric: SelectedMetricChoice) => void;
   excludeMetricIds?: UUID[];
   title?: string;
   subtitle?: string;
@@ -206,6 +214,8 @@ export default function SelectMetricsDialog({
     onSelect({
       id: metric.id as UUID,
       name: metric.name || 'Unnamed metric',
+      supportedTargets: metric.supported_targets ?? null,
+      savedTarget: metric.config?.target?.on ?? null,
     });
     onClose();
   };

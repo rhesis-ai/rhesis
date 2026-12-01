@@ -50,16 +50,39 @@ jest.mock('../TargetFilterChip', () => ({
   ),
 }));
 
+const mockCan = jest.fn(() => true);
+jest.mock('@/components/common/Can', () => ({
+  useCan: () => mockCan(),
+  useCanWithStatus: () => ({ allowed: true, loading: false }),
+  Can: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  can: () => true,
+}));
+
+const mockRescoreProps = jest.fn();
+jest.mock('../RescoreTracesDialog', () => ({
+  __esModule: true,
+  default: (props: any) => {
+    mockRescoreProps(props);
+    return null;
+  },
+}));
+
 // The real tables (and their toolbar) need a grid; these read the same toolbar
-// context and offer the switch and one clickable row.
+// context and offer the switch, the re-score button and one clickable row.
 function MockSwitch() {
   const { TracesToolbarContext } = jest.requireActual('../TracesToolbar');
-  const { onViewChange } = React.useContext(TracesToolbarContext) as any;
-  if (!onViewChange) return null;
+  const { onViewChange, onRescore } = React.useContext(
+    TracesToolbarContext
+  ) as any;
   return (
     <>
-      <button onClick={() => onViewChange('traces')}>Traces</button>
-      <button onClick={() => onViewChange('spans')}>Spans</button>
+      {onViewChange && (
+        <>
+          <button onClick={() => onViewChange('traces')}>Traces</button>
+          <button onClick={() => onViewChange('spans')}>Spans</button>
+        </>
+      )}
+      {onRescore && <button onClick={onRescore}>Re-score traces</button>}
     </>
   );
 }
@@ -127,6 +150,62 @@ beforeEach(() => {
   mockUseList.mockReset();
   mockUseList.mockImplementation(listResult);
   mockDrawerProps.mockReset();
+  mockRescoreProps.mockReset();
+  mockCan.mockReturnValue(true);
+});
+
+describe('TracesClient re-score', () => {
+  const rescoreButton = () =>
+    screen.queryByRole('button', { name: 'Re-score traces' });
+
+  it('opens the dialog on the active project and the filters it can take', () => {
+    render(
+      <TracesClient
+        initialFilters={{
+          timeRange: 'all',
+          environment: 'production',
+          testRunId: 'run-3',
+          endpointId: 'ep-1',
+        }}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Re-score traces' }));
+
+    const { request, scopeNote } = mockRescoreProps.mock.calls[0][0];
+    expect(request).toEqual({
+      project_id: 'proj-1',
+      environment: 'production',
+      test_run_id: 'run-3',
+    });
+    expect(scopeNote).toBe(
+      'Takes the newest traces matching this project, environment production and the test run. ' +
+        "It doesn't apply the endpoint filter."
+    );
+  });
+
+  it('is offered only with permission to update traces', () => {
+    mockCan.mockReturnValue(false);
+    render(<TracesClient />);
+
+    expect(rescoreButton()).toBeNull();
+  });
+
+  it('is not offered on a project other than the active one', () => {
+    render(
+      <TracesClient
+        initialFilters={{ timeRange: 'all', projectId: 'proj-2' }}
+      />
+    );
+
+    expect(rescoreButton()).toBeNull();
+  });
+
+  it("is not offered on a run's traces", () => {
+    render(<TracesClient fixedTestRunId="run-1" />);
+
+    expect(rescoreButton()).toBeNull();
+  });
 });
 
 describe('TracesClient view switch', () => {

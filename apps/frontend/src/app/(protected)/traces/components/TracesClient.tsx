@@ -10,6 +10,10 @@ import { TracesToolbarContext } from './TracesToolbar';
 import TraceDrawer from './TraceDrawer';
 import TraceFilterDrawer from './TraceFilterDrawer';
 import TraceMetricsSummary from './TraceMetricsSummary';
+import RescoreTracesDialog from './RescoreTracesDialog';
+import { rescoreScope } from './rescore-scope';
+import { useCan } from '@/components/common/Can';
+import { Capability } from '@/constants/capabilities';
 import { useList } from '@/hooks/useList';
 import { tracesList } from './list';
 import { spansList, spansListFilters } from './spans-list';
@@ -315,6 +319,18 @@ export default function TracesClient({
 
   const openFilterDrawer = useCallback(() => setFilterDrawerOpen(true), []);
 
+  // Production traces only: a run's results are re-scored from the run.
+  const canRescore = useCan(Capability.Telemetry.UPDATE);
+  const [rescoreOpen, setRescoreOpen] = useState(false);
+  const openRescore = useCallback(() => setRescoreOpen(true), []);
+  const offersRescore =
+    canRescore &&
+    !fixedTestRunId &&
+    !skeleton &&
+    view === 'traces' &&
+    !!scopedProjectId &&
+    (!drawerFilters.projectId || drawerFilters.projectId === scopedProjectId);
+
   const toolbarState = useMemo(
     () => ({
       view,
@@ -324,6 +340,7 @@ export default function TracesClient({
       openFilterDrawer,
       hasActiveDrawerFilters,
       activeFilterCount,
+      onRescore: offersRescore ? openRescore : undefined,
     }),
     [
       view,
@@ -331,6 +348,8 @@ export default function TracesClient({
       openFilterDrawer,
       hasActiveDrawerFilters,
       activeFilterCount,
+      offersRescore,
+      openRescore,
     ]
   );
 
@@ -372,6 +391,17 @@ export default function TracesClient({
   const rollupTimeParams = useMemo(
     () => buildTraceQueryParams(drawerFilters, ''),
     [drawerFilters]
+  );
+  // The project the permission was checked in is the one the re-score writes to.
+  const rescore = useMemo(
+    () =>
+      rescoreScope(
+        scopedProjectId ?? '',
+        drawerFilters,
+        rollupTimeParams,
+        searchQuery
+      ),
+    [scopedProjectId, drawerFilters, rollupTimeParams, searchQuery]
   );
 
   return (
@@ -473,6 +503,16 @@ export default function TracesClient({
             currentUserPicture={currentUserPicture}
             onTraceUpdated={refresh}
           />
+
+          {offersRescore && rescoreOpen && (
+            <RescoreTracesDialog
+              open
+              onClose={() => setRescoreOpen(false)}
+              request={rescore.request}
+              scopeNote={rescore.note}
+              onFinished={refresh}
+            />
+          )}
         </>
       )}
     </>

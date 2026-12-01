@@ -235,7 +235,7 @@ Use to verify requirement associations before calling `add_requirement_to_metric
 ---
 
 ### `get_job_status`
-Poll the status of a background job started by `explore_endpoint`, `generate_test_set`, or `execute_test_set`.
+Poll the status of a background job started by `explore_endpoint`, `generate_test_set`, `execute_test_set` or `rescore_traces`.
 
 **Status flow:** PENDING → STARTED → PROGRESS → SUCCESS | FAILURE
 
@@ -243,8 +243,9 @@ When `SUCCESS`, the `result` field contains job-specific data:
 - `explore_endpoint` — full exploration findings (domain, capabilities, conversation, `strategy_findings`)
 - `generate_test_set` — `test_set_id` (UUID of the created test set)
 - `execute_test_set` — use the `test_run_id` returned in the original response
+- `rescore_traces` returns the `traces`, `rescored` and `failed` counts, and `dropped_metrics` for chosen metrics no longer on the project
 
-When `FAILURE`: the `error` field describes what went wrong.
+When `FAILURE`: the `error` field describes what went wrong. A re-score stopped at the token limit says how many traces it finished.
 
 **Key parameters:** `task_id` (path parameter, required)
 
@@ -867,6 +868,21 @@ The tool calls a trace made, in the shape a test's expected tool calls take, rea
 - `project_id` (**required**), taken from the `list_traces` row, or the test's project
 
 **CHAIN:** `get_trace_tool_calls` → `get_test` → `update_test` with the test's whole current `test_configuration` and one change. On a Single-Turn test, set `expected_tool_calls` to `tool_calls`. On a Multi-Turn test, set `expected_tool_calls_per_turn` to `per_turn` (or to `[tool_calls]` when `per_turn` is null) and remove `expected_tool_calls`, so the conversation expects its turns' calls joined. Drop arguments a later run may change, such as ids or timestamps, since a call without arguments matches any arguments.
+
+---
+
+### `rescore_traces`
+Judge stored production traces again with the project's trace metrics, overwriting their stored results. Each metric is judged on its saved target, so to re-score with a new target, change the target with `update_metric` first. A re-scored metric's old results are removed from every turn and the conversation before the new ones are written, and a reviewer's verdict on a metric or the trace stays. Needs confirmation.
+
+**Key parameters:**
+- `project_id` (required)
+- `trace_ids` (at most 500), or the filters `since`, `until`, `environment`, `test_run_id` (newest traces first, up to `limit`; `matched` says how many matched)
+- `metric_ids`, the trace metrics to re-score; every one when left out
+- `dry_run`, counts only
+
+**CHAIN:** `rescore_traces(dry_run=true)` → tell the user the counts → `rescore_traces` → poll `get_job_status` with `task_id` → `list_traces` or `get_trace`.
+
+**Careful:** a project runs one re-score at a time; a second gets 409. At the token limit the job stops and its error says how many traces it finished.
 
 ---
 

@@ -24,6 +24,7 @@ from rhesis.backend.app.services.invokers.common.errors import (
     INTERNAL_ERROR_TYPE,
     EndpointInvocationError,
 )
+from rhesis.backend.app.services.run_metrics import InvalidRunTarget
 from rhesis.backend.app.utils.database_exceptions import ItemDeletedException
 from rhesis.backend.app.utils.model_errors import (
     ModelConfigurationError,
@@ -120,6 +121,9 @@ def handle_execution_error(
     if isinstance(error, ModelConfigurationError):
         problem = ModelNotConfiguredError(purpose, error)
         return model_setup_http_exception(problem, operation)
+
+    if isinstance(error, InvalidRunTarget):
+        return HTTPException(status_code=422, detail=str(error))
 
     if isinstance(error, ValueError):
         logger.error(f"Validation error for {operation}: {str(error)}", exc_info=True)

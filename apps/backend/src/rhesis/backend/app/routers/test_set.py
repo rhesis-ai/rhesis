@@ -38,6 +38,7 @@ from rhesis.backend.app.schemas.embedding import (
 from rhesis.backend.app.services.audit_events import record_audit_event
 from rhesis.backend.app.services.generation import requirement_descriptions_in_project
 from rhesis.backend.app.services.prompt import get_prompts_for_test_set, prompts_to_csv
+from rhesis.backend.app.services.run_metrics import run_metric_entries
 from rhesis.backend.app.services.test import (
     create_test_set_associations,
     remove_test_set_associations,
@@ -635,7 +636,8 @@ def execute_test_set(
     The request body can include:
     - execution_options: Execution mode (Parallel/Sequential)
     - metrics: Optional list of execution-time metrics that override test set
-               and requirement metrics. Each metric should have id and name.
+               and requirement metrics. Each has id, name, and an optional target
+               that replaces the metric's saved target for this run.
     - reference_test_run_id: Optional UUID of a previous test run whose outputs
                should be reused (re-scoring mode).
     - tests_tagged: Optional tag names; only the tests carrying any of them run.
@@ -645,11 +647,12 @@ def execute_test_set(
         if test_configuration_attributes and test_configuration_attributes.execution_options:
             attributes = test_configuration_attributes.execution_options
 
-        metrics = None
-        if test_configuration_attributes and test_configuration_attributes.metrics:
-            metrics = [
-                {"id": str(m.id), "name": m.name} for m in test_configuration_attributes.metrics
-            ]
+        organization_id, user_id = tenant_context
+        metrics = run_metric_entries(
+            db,
+            organization_id,
+            test_configuration_attributes.metrics if test_configuration_attributes else None,
+        )
 
         reference_test_run_id = None
         execution_model_id = None
@@ -659,7 +662,6 @@ def execute_test_set(
             execution_model_id = test_configuration_attributes.execution_model_id
             evaluation_model_id = test_configuration_attributes.evaluation_model_id
 
-        organization_id, user_id = tenant_context
         experiment_id = None
         experiment_version = None
         experiment_environment = None

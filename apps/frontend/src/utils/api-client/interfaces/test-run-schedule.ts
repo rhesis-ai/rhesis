@@ -1,4 +1,5 @@
 import type { WithPermittedActions } from '@/types/affordances';
+import type { ExecutionMetric } from './test-configuration';
 import type {
   PausedReason,
   ScheduleNotify,
@@ -21,7 +22,7 @@ export interface ScheduleSpec {
 /** What each run uses; the same body the run drawer sends to execute a test set. */
 export interface ScheduleRunSettings {
   execution_options?: Record<string, unknown>;
-  metrics?: { id: string; name: string }[];
+  metrics?: ExecutionMetric[];
   execution_model_id?: string | null;
   evaluation_model_id?: string | null;
   tests_tagged?: string[];

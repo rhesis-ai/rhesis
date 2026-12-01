@@ -429,6 +429,21 @@ class MetricConfigKey(str, Enum):
     TRACE_TEXT_MAX_CHARS = "trace_text_max_chars"
 
 
+class RunMetricKey(str, Enum):
+    """Keys of a run's chosen metrics (``test_configuration.attributes["metrics"]``)."""
+
+    ID = "id"
+    NAME = "name"
+    TARGET = "target"
+    """What the metric judges in this run only, in place of its saved target."""
+
+
+class JobType(StrEnum):
+    """``job.job_type`` of the jobs that code looks up by type."""
+
+    TRACE_RESCORE = "telemetry.rescore.rescore_traces"
+
+
 class JudgeClass(str, Enum):
     """The judge a metric created without a class becomes, by its score type."""
 

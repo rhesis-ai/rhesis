@@ -304,6 +304,13 @@ class ExecutionMetric(BaseModel):
 
     id: UUID4
     name: str
+    target: Optional[Union[str, Dict[str, Any]]] = Field(
+        default=None,
+        description=(
+            "What the metric judges in this run only, in place of its saved target: a "
+            'preset such as "retrieval", or a target object.'
+        ),
+    )
 
 
 #: How many tags a run can filter its tests by.

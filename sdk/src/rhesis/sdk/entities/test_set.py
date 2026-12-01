@@ -13,6 +13,7 @@ from rhesis.sdk.entities import BaseEntity, Endpoint
 from rhesis.sdk.entities.base_collection import BaseCollection
 from rhesis.sdk.entities.base_entity import handle_http_errors
 from rhesis.sdk.entities.prompt import Prompt
+from rhesis.sdk.entities.run_metrics import MetricRef, resolve_metric_id, run_metric
 from rhesis.sdk.entities.test import Test
 from rhesis.sdk.enums import ExecutionMode, TestType
 from rhesis.sdk.errors import RhesisAPIError
@@ -225,44 +226,12 @@ class TestSet(BaseEntity):
             if not mid:
                 raise ValueError("Metric dict must contain an 'id' key")
             return str(mid)
+        return resolve_metric_id(str(metric), client)
 
-        metric_str = str(metric)
-
-        # Check if it looks like a UUID
-        try:
-            uuid_mod.UUID(metric_str)
-            return metric_str
-        except ValueError:
-            pass
-
-        # Treat as a name – look up via the metrics endpoint
-        if client is None:
-            client = APIClient()
-        results = client.send_request(
-            endpoint=Endpoints.METRICS,
-            method=Methods.GET,
-            params={"$filter": f"name eq '{metric_str}'"},
-        )
-        if not results:
-            raise ValueError(f"Metric not found: {metric_str}")
-
-        items = results if isinstance(results, list) else [results]
-        if not items:
-            raise ValueError(f"Metric not found: {metric_str}")
-
-        return str(items[0]["id"])
-
-    def _resolve_metrics(self, metrics: List[Union[Dict[str, Any], str]]) -> List[Dict[str, Any]]:
-        """Resolve a mixed list of metric dicts / name strings."""
+    def _resolve_metrics(self, metrics: List[MetricRef]) -> List[Dict[str, Any]]:
+        """Resolve a mixed list of metric dicts / names, keeping each run target."""
         client = APIClient()
-        resolved: List[Dict[str, Any]] = []
-        for m in metrics:
-            if isinstance(m, dict):
-                resolved.append(m)
-            else:
-                metric_id = self._resolve_metric_id(m, client=client)
-                resolved.append({"id": metric_id, "name": str(m)})
-        return resolved
+        return [run_metric(m, client) for m in metrics]
 
     def _resolve_run_id(self, run: Union[str, Any]) -> str:
         """Resolve a test run reference to an ID.
@@ -435,8 +404,10 @@ class TestSet(BaseEntity):
                 ``ExecutionMode.SEQUENTIAL``, or ``"parallel"`` / ``"sequential"``.
             metrics: Optional list of metrics for this execution.
                 Overrides test set and requirement metrics.  Each item
-                can be a dict with ``"id"`` and ``"name"``, or a metric
-                name string (resolved via the ``/metrics`` API).
+                is a metric name or id, or a dict with ``"id"`` or
+                ``"name"`` and an optional ``"target"`` that replaces the
+                metric's saved target for this run (a preset such as
+                ``"retrieval"``, a target dict, or a ``Target``).
             execution_model_id: Optional model ID to override the default
                 execution model for multi-turn tests (Penelope).
             evaluation_model_id: Optional model ID to override the default
@@ -538,7 +509,9 @@ class TestSet(BaseEntity):
 
             mode: Execution mode -- ``ExecutionMode.PARALLEL`` (default),
                 ``ExecutionMode.SEQUENTIAL``, or ``"parallel"`` / ``"sequential"``.
-            metrics: Optional list of metrics for re-scoring.
+            metrics: Optional list of metrics for re-scoring, as for
+                ``execute``. A ``"target"`` judges the metric on another
+                target in this re-score only; the metric keeps its own.
             evaluation_model_id: Optional model ID to override the default
                 evaluation model (LLM as Judge) for re-scoring.
 
@@ -554,6 +527,9 @@ class TestSet(BaseEntity):
             >>> test_set.rescore(endpoint)
             >>> test_set.rescore(endpoint, run="Safety - Run 42")
             >>> test_set.rescore(endpoint, metrics=["Accuracy"])
+            >>> test_set.rescore(
+            ...     endpoint, metrics=[{"name": "Answer Relevancy", "target": "retrieval"}]
+            ... )
             >>> test_set.rescore(endpoint, evaluation_model_id="<uuid>")
         """
         if not self.id:

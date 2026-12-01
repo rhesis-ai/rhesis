@@ -9,11 +9,11 @@ import uuid
 from dataclasses import dataclass
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
-from sqlalchemy import and_, insert, or_, select
+from sqlalchemy import and_, false, insert, not_, or_, select
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
-from rhesis.backend.app.constants import MetricResultLevel, MetricResultSource
+from rhesis.backend.app.constants import MetricEntryKey, MetricResultLevel, MetricResultSource
 from rhesis.backend.app.utils.crud_utils import bulk_delete, bulk_update
 
 
@@ -62,6 +62,71 @@ class SubjectKey:
             table.trace_id == self.trace_id,
             subject,
         ]
+
+
+@dataclass(frozen=True)
+class MetricMatch:
+    """Which metrics' results a re-score replaces: by metric id, and by name only for rows
+    and entries stored without an id. A renamed metric is still found by its id, and of two
+    metrics sharing a name only the re-scored one is."""
+
+    ids: frozenset = frozenset()
+    names: frozenset = frozenset()
+
+    def criteria(self) -> Any:
+        table = models.MetricResult
+        return or_(
+            table.metric_id.in_([uuid.UUID(str(i)) for i in self.ids]),
+            and_(table.metric_id.is_(None), table.metric_name.in_([n for n in self.names if n])),
+        )
+
+    def matches(self, name: str, entry: Any) -> bool:
+        """Whether a stored JSON entry ``name`` belongs to one of these metrics."""
+        metric_id = entry.get(MetricEntryKey.METRIC_ID.value) if isinstance(entry, dict) else None
+        return str(metric_id) in self.ids if metric_id else name in self.names
+
+
+def replace_metric_rows(
+    db: Session, key: SubjectKey, match: MetricMatch, rows: Sequence[Dict[str, Any]]
+) -> int:
+    """Replace the rows of the ``match`` metrics on ``key`` with ``rows``, leaving the rows of
+    other metrics, same-named ones included. Returns the number of rows written."""
+    bulk_delete(
+        db, models.MetricResult, [*key.criteria(), match.criteria()], synchronize_session=False
+    )
+    if rows:
+        db.execute(insert(models.MetricResult), list(rows))
+    return len(rows)
+
+
+def delete_trace_rows_of_metrics(
+    db: Session,
+    project_id: Any,
+    trace_id: str,
+    match: MetricMatch,
+    keep: Iterable[Optional[str]],
+) -> None:
+    """Delete the ``match`` metrics' production rows of a trace, except on the subjects in
+    ``keep`` (a turn's root span id, or None for the conversation)."""
+    table = models.MetricResult
+    kept = list(keep)
+    spans = [s for s in kept if s is not None]
+    keep_subject = or_(
+        table.subject_span_id.in_(spans),
+        table.subject_span_id.is_(None) if None in kept else false(),
+    )
+    bulk_delete(
+        db,
+        table,
+        [
+            table.source == MetricResultSource.TRACE.value,
+            table.project_id == project_id,
+            table.trace_id == trace_id,
+            match.criteria(),
+            not_(keep_subject),
+        ],
+        synchronize_session=False,
+    )
 
 
 def replace_results(

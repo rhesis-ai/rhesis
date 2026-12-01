@@ -7,6 +7,7 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.models.test import Test
+from rhesis.backend.app.services.run_metrics import apply_run_targets, run_targets
 from rhesis.backend.app.utils.garak_nul_escape import decode_prompt
 from rhesis.backend.app.utils.query_utils import include
 from rhesis.backend.jobs.execution.metrics_utils import get_requirement_metrics
@@ -202,6 +203,8 @@ def get_test_metrics(
                         .all()
                     )
                     metrics = [m for m in loaded_metrics if m.class_name]
+                    # The run's own targets, read by its plan and its evaluation alike.
+                    apply_run_targets(metrics, run_targets(config_metrics))
                     if metrics:
                         logger.debug(
                             f"Using {len(metrics)} execution-time metrics for test {test.id} "

@@ -135,7 +135,7 @@ def test_schedule_keeps_tags_and_drops_stray_option(test_db, tagged_set):
         execution_options={"execution_mode": "Parallel", "tests_tagged": ["billing"]},
         tests_tagged=["smoke"],
     )
-    attributes = _settings_attributes(test_db, test_set.id, settings)
+    attributes = _settings_attributes(test_db, test_set.organization_id, test_set.id, settings)
     assert attributes["tests_tagged"] == ["smoke"]
 
 
@@ -143,7 +143,10 @@ def test_schedule_refuses_an_empty_slice(test_db, tagged_set):
     test_set, _ = tagged_set
     with pytest.raises(ScheduleValidationError, match="carry the tags"):
         _settings_attributes(
-            test_db, test_set.id, TestSetExecutionRequest(tests_tagged=["missing"])
+            test_db,
+            test_set.organization_id,
+            test_set.id,
+            TestSetExecutionRequest(tests_tagged=["missing"]),
         )
 
 

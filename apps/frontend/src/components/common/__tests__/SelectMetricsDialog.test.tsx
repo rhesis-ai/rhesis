@@ -172,7 +172,12 @@ describe('SelectMetricsDialog', () => {
     const onSelect = jest.fn();
     const onClose = jest.fn();
     mockGetAllMetrics.mockResolvedValue([
-      makeMetric({ id: 'metric-abc', name: 'Precision' }),
+      makeMetric({
+        id: 'metric-abc',
+        name: 'Precision',
+        supported_targets: ['turn', 'retrieval'],
+        config: { target: { on: 'turn' } },
+      }),
     ]);
     renderDialog({ onSelect, onClose });
     await screen.findByText('Precision');
@@ -182,6 +187,8 @@ describe('SelectMetricsDialog', () => {
     expect(onSelect).toHaveBeenCalledWith({
       id: 'metric-abc',
       name: 'Precision',
+      supportedTargets: ['turn', 'retrieval'],
+      savedTarget: 'turn',
     });
     expect(onClose).toHaveBeenCalled();
   });

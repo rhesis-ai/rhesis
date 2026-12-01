@@ -333,7 +333,11 @@ tools:
       manually. Response includes test_run_id, test_run_name and
       task_id — refer to the new run by test_run_name. To run only part
       of the set, pass tests_tagged: only tests carrying any of those tags
-      run (list_test_set_test_tags shows the names and counts).
+      run (list_test_set_test_tags shows the names and counts). To re-score
+      an earlier run's outputs without calling the endpoint, pass
+      reference_test_run_id; each entry of metrics ({id, name}) then takes
+      an optional target, such as "retrieval", that the metric is judged on
+      in this run only.
     parameters:
       test_set_identifier:
         description: "REQUIRED. Test set UUID, nano_id, or slug (path parameter)."
@@ -2736,6 +2740,50 @@ tools:
           REQUIRED by this route. Take it from the list_traces row for this
           trace, or the test's project.
 
+  - name: rescore_traces
+    label: Re-scoring traces
+    method: POST
+    path: /telemetry/rescore
+    requires_confirmation: true
+    description: >
+      Judge stored production traces again with the project's trace metrics
+      and overwrite their stored results. Each metric is judged on its saved
+      target, so to re-score with a new target, change the metric's target
+      with update_metric first. A re-scored metric's old results are removed
+      from every turn and the conversation before the new ones are written.
+      A reviewer's verdict on a metric or the trace stays. ENTITY: Trace.
+      PREREQUISITES: project_id; trace_ids from list_traces, or the filters
+      since, until, environment and test_run_id (newest traces first). At
+      most 500 traces per request, and one re-score per project at a time
+      (409 while one runs). CHAIN: call with dry_run true first and tell the
+      user the counts (traces, and matched when more traces match than are
+      re-scored; turns, conversations, metrics), then call again without it.
+      The response has task_id: poll get_job_status with it. Report the
+      re-scored results with list_traces or get_trace once it succeeds.
+    parameters:
+      project_id:
+        description: "REQUIRED. The project whose traces to re-score."
+      trace_ids:
+        description: >
+          The 32-char hex trace ids to re-score, at most 500. Use this or the
+          filters, not both.
+      since:
+        description: "Optional. ISO timestamp; traces started at or after it."
+      until:
+        description: "Optional. ISO timestamp; traces started before it."
+      environment:
+        description: "Optional. Only traces from this environment, e.g. production."
+      test_run_id:
+        description: "Optional. Only traces of this test run."
+      metric_ids:
+        description: >
+          Optional. The project trace metrics to re-score. Leave out to
+          re-score every one.
+      limit:
+        description: "Optional. The most traces to re-score, 1 to 500 (default 500)."
+      dry_run:
+        description: "Count what would be re-scored without changing anything."
+
   - name: get_trace_metrics
     label: Aggregating trace metrics
     method: GET
@@ -3310,9 +3358,12 @@ tools:
       - generate_test_set: "test_set_id" — then call get_test_set and
         list_test_set_tests to verify before offering execute_test_set.
       - execute_test_set: use the test_run_id from the original response.
-      If FAILURE, the "error" field describes what went wrong.
+      - rescore_traces: "traces", "rescored" and "failed" counts.
+      If FAILURE, the "error" field describes what went wrong; a re-score
+      stopped at the token limit says how many traces it finished.
     parameters:
       task_id:
         description: >
           REQUIRED. The task ID returned by explore_endpoint,
-          generate_test_set, or execute_test_set (path parameter).
+          generate_test_set, execute_test_set or rescore_traces (path
+          parameter).

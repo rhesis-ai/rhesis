@@ -1,4 +1,5 @@
 import type { UUID } from 'crypto';
+import type { MetricTarget } from '@/utils/api-client/interfaces/metric';
 
 export const METRIC_MODE = {
   TEST_SET: 'use_test_set',
@@ -35,4 +36,11 @@ export type RunTarget = (typeof RUN_TARGET)[keyof typeof RUN_TARGET];
 export interface SelectedMetric {
   id: UUID;
   name: string;
+  /** Targets the metric can take; null or missing when unknown. */
+  supportedTargets?: string[] | null;
+  /** The metric's saved target `on`, shown as the default. */
+  savedTarget?: string | null;
+  /** A re-score's own target for this metric, in place of the saved one. A re-run keeps
+   * the earlier run's whole target, a name or conditions included. */
+  target?: MetricTarget;
 }

@@ -24,6 +24,7 @@ from rhesis.backend.app.routers.base import RhesisRouter
 from rhesis.backend.app.schemas.telemetry import TraceListResponse, TraceSource, TraceSummary
 from rhesis.backend.app.schemas.test_run_batch import TestRunBatchCreate, TestRunBatchOut
 from rhesis.backend.app.services import test_run as services_test_run
+from rhesis.backend.app.services.run_metrics import InvalidRunTarget, run_metric_entries
 from rhesis.backend.app.services.telemetry.token_totals import trace_summary_usage
 from rhesis.backend.app.services.test_run import (
     get_test_results_for_test_run,
@@ -495,16 +496,12 @@ def rescore_test_run_endpoint(
     """
     organization_id, user_id = tenant_context
 
-    # Convert metrics from schema to dicts if provided
-    metrics = None
-    if request and request.metrics:
-        metrics = [{"id": str(m.id), "name": m.name} for m in request.metrics]
-
     evaluation_model_id = None
     if request and request.evaluation_model_id:
         evaluation_model_id = request.evaluation_model_id
 
     try:
+        metrics = run_metric_entries(db, organization_id, request.metrics if request else None)
         result = rescore_test_run(
             db=db,
             reference_test_run_id=str(test_run_id),
@@ -516,6 +513,8 @@ def rescore_test_run_endpoint(
     # Caught before ValueError, which it subclasses, so it does not become a 404.
     except ModelNotConfiguredError as e:
         raise model_setup_http_exception(e, "re-score this test run") from e
+    except InvalidRunTarget as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
 

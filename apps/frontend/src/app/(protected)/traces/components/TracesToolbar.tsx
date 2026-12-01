@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useContext } from 'react';
+import { Button } from '@mui/material';
+import ReplayIcon from '@mui/icons-material/Replay';
 import {
   GridToolbarColumnsButton,
   GridToolbarDensitySelector,
@@ -12,6 +14,7 @@ import GridToolbar, {
 } from '@/components/common/GridToolbar';
 import { SkeletonSlot } from '@/components/loading/SkeletonMode';
 import type { TraceView } from './trace-filter-params';
+import { RESCORE_TRACES_LABEL } from './rescore-scope';
 
 const VIEW_TABS: ToolbarPillTab[] = [
   { label: 'Traces', value: 'traces' },
@@ -33,6 +36,8 @@ export interface TracesToolbarState {
   openFilterDrawer: () => void;
   hasActiveDrawerFilters: boolean;
   activeFilterCount: number;
+  /** Unset hides the re-score button. */
+  onRescore?: () => void;
 }
 
 /**
@@ -57,6 +62,7 @@ export default function TracesToolbar() {
     openFilterDrawer,
     hasActiveDrawerFilters,
     activeFilterCount,
+    onRescore,
   } = useContext(TracesToolbarContext);
 
   return (
@@ -78,6 +84,17 @@ export default function TracesToolbar() {
       }
       rightContent={
         <>
+          {onRescore && (
+            <SkeletonSlot>
+              <Button
+                size="small"
+                startIcon={<ReplayIcon />}
+                onClick={onRescore}
+              >
+                {RESCORE_TRACES_LABEL}
+              </Button>
+            </SkeletonSlot>
+          )}
           <SkeletonSlot>
             <GridToolbarColumnsButton />
           </SkeletonSlot>

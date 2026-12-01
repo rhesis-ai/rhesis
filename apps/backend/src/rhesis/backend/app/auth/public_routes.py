@@ -115,6 +115,10 @@ AUTHZ_EXEMPT_ROUTES: frozenset[tuple[str, str]] = frozenset(
         # PUT/DELETE below, which mutate the org-wide key and are gated by
         # Permission.Platform.MANAGE (owner-only) instead of being exempt here.
         ("GET", "/platform/rhesis-key"),
+        # Re-scoring writes to the project the body names, which can differ from the
+        # X-Project-Id the backstop would check. The handler authorizes telemetry:update
+        # in the body's project, under that project's scope.
+        ("POST", "/telemetry/rescore"),
     }
 )
 

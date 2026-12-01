@@ -91,6 +91,9 @@ export const traceKeys = {
   /** A trace's tool calls, read as a test's expected tool calls. */
   toolCalls: (traceId: string, projectId: string) =>
     ['traces', 'tool-calls', traceId, projectId] as const,
+  /** What a re-score with these filters would cover (its dry run). */
+  rescorePreview: (request: object) =>
+    ['traces', 'rescore-preview', request] as const,
 };
 
 export const fileKeys = {

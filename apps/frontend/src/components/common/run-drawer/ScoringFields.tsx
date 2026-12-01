@@ -30,8 +30,12 @@ import {
   drawerOutlineButtonSx,
   drawerOutlinedFieldSx,
 } from '@/components/common/drawerFormFieldSx';
-import SelectMetricsDialog from '@/components/common/SelectMetricsDialog';
+import SelectMetricsDialog, {
+  type SelectedMetricChoice,
+} from '@/components/common/SelectMetricsDialog';
+import RunMetricTargetSelect from './RunMetricTargetSelect';
 import type { LastTestRunSummary } from '@/utils/api-client/interfaces/test-set';
+import type { MetricTarget } from '@/utils/api-client/interfaces/metric';
 import { formatDate } from '@/utils/date';
 import { BORDER_RADIUS } from '@/styles/theme';
 import {
@@ -70,9 +74,11 @@ interface MetricsFieldProps {
   onMetricModeChange: (mode: MetricMode) => void;
   testSetMetricCount: number;
   selectedMetrics: SelectedMetric[];
-  onAddMetric: (metric: { id: UUID; name: string }) => void;
+  onAddMetric: (metric: SelectedMetricChoice) => void;
   onRemoveMetric: (id: UUID) => void;
   testType?: string;
+  /** A re-score: each metric can judge another target in this run only. */
+  onTargetChange?: (id: UUID, target: MetricTarget | undefined) => void;
 }
 
 export function MetricsField({
@@ -83,6 +89,7 @@ export function MetricsField({
   onAddMetric,
   onRemoveMetric,
   testType,
+  onTargetChange,
 }: MetricsFieldProps) {
   const labelId = React.useId();
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -131,6 +138,8 @@ export function MetricsField({
           <Alert severity="info">
             These metrics will only be used for this specific execution and will
             not be saved to the test set.
+            {onTargetChange &&
+              ' Each can judge another target in this re-score; the metric keeps its own.'}
           </Alert>
 
           {selectedMetrics.length > 0 && (
@@ -140,25 +149,39 @@ export function MetricsField({
                   key={metric.id}
                   sx={{
                     display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
+                    flexDirection: 'column',
+                    gap: 1,
                     p: 1,
                     border: 1,
                     borderColor: 'divider',
                     borderRadius: BORDER_RADIUS.sm,
                   }}
                 >
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                    <AutoGraphIcon fontSize="small" color="primary" />
-                    <Typography variant="body2">{metric.name}</Typography>
-                  </Box>
-                  <IconButton
-                    aria-label={`Remove ${metric.name}`}
-                    size="small"
-                    onClick={() => onRemoveMetric(metric.id)}
+                  <Box
+                    sx={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                    }}
                   >
-                    <CloseIcon fontSize="small" />
-                  </IconButton>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                      <AutoGraphIcon fontSize="small" color="primary" />
+                      <Typography variant="body2">{metric.name}</Typography>
+                    </Box>
+                    <IconButton
+                      aria-label={`Remove ${metric.name}`}
+                      size="small"
+                      onClick={() => onRemoveMetric(metric.id)}
+                    >
+                      <CloseIcon fontSize="small" />
+                    </IconButton>
+                  </Box>
+                  {onTargetChange && (
+                    <RunMetricTargetSelect
+                      metric={metric}
+                      onChange={target => onTargetChange(metric.id, target)}
+                    />
+                  )}
                 </Box>
               ))}
             </Stack>

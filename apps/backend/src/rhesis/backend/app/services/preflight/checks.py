@@ -53,6 +53,11 @@ from rhesis.backend.app.services.preflight.utils import (
     _publish_result,
     _verify_model_responds,
 )
+from rhesis.backend.app.services.run_metrics import (
+    InvalidRunTarget,
+    apply_run_targets,
+    checked_run_targets,
+)
 from rhesis.backend.app.services.run_models import SDK_BACKEND
 from rhesis.backend.app.utils.crud_utils import get_item_detail
 from rhesis.backend.app.utils.model_errors import (
@@ -225,6 +230,13 @@ def _prepare_metrics(
     return tasks, refused, failed
 
 
+def _refused_target(check_id: str, error: InvalidRunTarget) -> PreflightCheckResult:
+    """A run target the metric can't take fails the check, as the run would refuse it."""
+    return _make_result(
+        check_id, PreflightCheckStatus.FAILED, "A metric can't take its target", str(error)
+    )
+
+
 def _resolve_check_metrics(
     db: Session,
     test_set_id: UUID,
@@ -235,7 +247,10 @@ def _resolve_check_metrics(
     """The metrics a check should validate, for the caller's metric mode."""
     if metric_mode == "define_custom" and selected_metrics:
         metric_ids = [m.id for m in selected_metrics]
-        return db.query(Metric).filter(Metric.id.in_(metric_ids)).all()
+        metrics = db.query(Metric).filter(Metric.id.in_(metric_ids)).all()
+        targets = {str(m.id): m.target for m in selected_metrics if m.target is not None}
+        apply_run_targets(metrics, checked_run_targets(metrics, targets))
+        return metrics
 
     if metric_mode == "use_test_set":
         test_set = get_item_detail(db, TestSet, test_set_id, organization_id=organization_id)
@@ -834,9 +849,12 @@ def _metric_compatibility_result(
 ) -> PreflightCheckResult:
     """Compare the metrics' data requirements against the endpoint's mapping."""
     check_id = CHECK_METRIC_COMPATIBILITY
-    metrics = _resolve_check_metrics(
-        db, test_set_id, metric_mode, selected_metrics, str(endpoint.organization_id)
-    )
+    try:
+        metrics = _resolve_check_metrics(
+            db, test_set_id, metric_mode, selected_metrics, str(endpoint.organization_id)
+        )
+    except InvalidRunTarget as e:
+        return _refused_target(check_id, e)
 
     if not metrics:
         return _make_result(
@@ -967,9 +985,12 @@ def _metric_functionality_metrics(
     check_id = CHECK_METRIC_FUNCTIONALITY
     metrics = resolved_metrics
     if metrics is None:
-        metrics = _resolve_check_metrics(
-            db, test_set_id, metric_mode, selected_metrics, str(user.organization_id)
-        )
+        try:
+            metrics = _resolve_check_metrics(
+                db, test_set_id, metric_mode, selected_metrics, str(user.organization_id)
+            )
+        except InvalidRunTarget as e:
+            return None, _refused_target(check_id, e)
 
     if not metrics:
         return None, _make_result(

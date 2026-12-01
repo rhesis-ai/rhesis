@@ -13,7 +13,10 @@ from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models, schemas
+from rhesis.backend.app.auth.capabilities import Permission, capability
+from rhesis.backend.app.auth.principal import resolve_principal_from_request
 from rhesis.backend.app.auth.quota_gates import require_backstop
+from rhesis.backend.app.auth.rbac import authorize, denial
 from rhesis.backend.app.auth.user_utils import require_current_user_or_token
 from rhesis.backend.app.constants import (
     AISpanAttributes,
@@ -56,6 +59,8 @@ from rhesis.backend.app.schemas.telemetry import (
     TraceIngestResponse,
     TraceListResponse,
     TraceMetricsResponse,
+    TraceRescoreRequest,
+    TraceRescoreResponse,
     TraceSource,
     TraceSummary,
     TraceToolCalls,
@@ -68,6 +73,12 @@ from rhesis.backend.app.services.telemetry.ingest import (
     TooManySpans,
     apply_span_limits,
 )
+from rhesis.backend.app.services.telemetry.rescore import (
+    InvalidRescore,
+    RescoreRunning,
+    plan_rescore,
+    start_rescore,
+)
 from rhesis.backend.app.services.telemetry.span_attributes import get_attribute_catalogue
 from rhesis.backend.app.services.telemetry.span_list import get_span_facets, list_spans
 from rhesis.backend.app.services.telemetry.token_totals import (
@@ -76,7 +87,7 @@ from rhesis.backend.app.services.telemetry.token_totals import (
     trace_token_totals,
 )
 from rhesis.backend.app.services.telemetry.trace_tool_calls import trace_tool_calls
-from rhesis.backend.app.utils.rate_limit import limiter
+from rhesis.backend.app.utils.rate_limit import EXECUTION_RATE_LIMIT, hit_post_parse_limit, limiter
 
 # Legacy alias for backward compatibility
 TraceResponse = TraceIngestResponse
@@ -854,6 +865,75 @@ def get_trace_tool_calls(
             status_code=status.HTTP_404_NOT_FOUND, detail=f"Trace {trace_id} not found"
         )
     return found
+
+
+@contextmanager
+def _updatable_project(
+    request: Request, current_user: User, db: Session, tenant_context, project_id
+) -> Iterator[None]:
+    """Scope *db* to *project_id* and require telemetry:update there.
+
+    The re-score writes to the body's project, which can differ from the header's, so the
+    route is exempt from the header-scoped backstop and checks here instead. Membership and
+    role are read under the body project's scope, so its rows are visible."""
+    organization_id, user_id = tenant_context
+    with temporary_project_scope(db, organization_id, user_id, str(project_id)):
+        assert_project_access(request, current_user, str(project_id), db=db)
+        principal = resolve_principal_from_request(current_user, request)
+        permission = Permission.Telemetry.UPDATE
+        if not authorize(principal, permission, project_id=project_id, db=db):
+            raise denial(
+                permission,
+                request,
+                current_user,
+                f"Missing permission {permission} in project {project_id}",
+                project_id=project_id,
+                headers={"X-Accepted-Permissions": str(permission)},
+            )
+        yield
+
+
+@router.post(
+    "/rescore",
+    response_model=TraceRescoreResponse,
+    **capability(Permission.Telemetry.UPDATE),
+)
+def rescore_traces(
+    request: Request,
+    body: TraceRescoreRequest,
+    current_user: User = Depends(require_current_user_or_token),
+    db: Session = Depends(get_tenant_db_session),
+    tenant_context=Depends(get_tenant_context),
+) -> TraceRescoreResponse:
+    """Judge stored production traces again with the project's trace metrics, each on its
+    saved target, and overwrite their stored results. Reviewers' verdicts stay.
+
+    Pick traces with ``trace_ids`` or the filters (newest first), at most 500. ``dry_run``
+    only counts what would be re-scored, and doesn't count against the job cap or the
+    rate limit.
+
+    Raises:
+        403: No access to the project, or no permission to update its traces
+        409: The project is already re-scoring traces
+        422: A metric isn't one of the project's trace metrics, or no trace matches
+        429: Too many re-scores, or the organization's job cap is reached
+    """
+    with _updatable_project(request, current_user, db, tenant_context, body.project_id):
+        try:
+            plan = plan_rescore(db, tenant_context[0], body)
+            if body.dry_run:
+                return plan.response()
+            hit_post_parse_limit(
+                EXECUTION_RATE_LIMIT,
+                namespace=f"user:{request.url.path}",
+                key=str(current_user.id),
+            )
+            job_id, task_id = start_rescore(db, current_user, plan)
+        except InvalidRescore as e:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e)) from e
+        except RescoreRunning as e:
+            raise HTTPException(status.HTTP_409_CONFLICT, detail=str(e)) from e
+    return plan.response(job_id, task_id)
 
 
 def _trace_detail(

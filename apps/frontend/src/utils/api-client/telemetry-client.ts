@@ -12,6 +12,10 @@ import {
   TraceMetricsResponse,
 } from './interfaces/telemetry';
 import type { TraceToolCalls } from './interfaces/expected-tool-calls';
+import type {
+  TraceRescoreRequest,
+  TraceRescoreResponse,
+} from './interfaces/trace-rescore';
 
 /**
  * `path?query` with empty values left out. Arrays are appended one entry at a time:
@@ -132,6 +136,16 @@ export class TelemetryClient extends BaseApiClient {
       `/telemetry/traces/${traceId}?project_id=${projectId}`,
       { cache: 'no-store' }
     );
+  }
+
+  /** Re-score stored traces, or with `dry_run` only count what it would cover. */
+  async rescoreTraces(
+    request: TraceRescoreRequest
+  ): Promise<TraceRescoreResponse> {
+    return this.fetch<TraceRescoreResponse>('/telemetry/rescore', {
+      method: 'POST',
+      body: JSON.stringify(request),
+    });
   }
 
   /** The trace's tool calls as a test's expected tool calls, whole and per turn. */

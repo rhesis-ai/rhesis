@@ -684,6 +684,85 @@ class TestEvaluateTurnWithRootSpanId:
         assert out == {"status": "no_root_span", "trace_id": TRACE_ID}
 
 
+FETCH_METRICS = "rhesis.backend.app.services.telemetry.evaluation_context.get_metrics_by_ids"
+
+
+@pytest.mark.unit
+class TestForcedEvaluation:
+    """A re-score judges chosen metrics again, read fresh, and merges them in."""
+
+    def _run(self, project, root, metrics):
+        db = _db_mock_turn(project, root, _mock_status_row())
+
+        def target(metric):
+            config = metric.config if isinstance(metric.config, dict) else {}
+            return config.get("target", {}).get("on", "turn")
+
+        with (
+            patch("rhesis.backend.jobs.telemetry.evaluate.SessionLocal", return_value=db),
+            patch("rhesis.backend.jobs.telemetry.evaluate.bind_scope_to_session"),
+            patch(
+                "rhesis.backend.app.services.telemetry.evaluation_context.metric_target",
+                side_effect=target,
+            ),
+            patch(LOAD_METRICS) as cached,
+            patch(FETCH_METRICS, return_value=metrics) as fetched,
+            patch("rhesis.backend.jobs.telemetry.evaluate.record_turn_results") as record,
+            patch("rhesis.backend.metrics.evaluator.MetricEvaluator") as evaluator,
+            patch(
+                "rhesis.backend.app.services.telemetry.trace_metrics_cache."
+                "schedule_conversation_eval"
+            ) as schedule,
+        ):
+            evaluator.return_value.evaluate.return_value = {"m1": {"is_successful": True}}
+            out = evaluate_turn_trace_metrics.run(
+                TRACE_ID,
+                PROJECT_ID,
+                ORG_ID,
+                root_span_id=SPAN_DB_ID,
+                force=True,
+                metric_ids=["m1-id"],
+            )
+        return out, cached, fetched, record, schedule
+
+    def test_force_judges_an_evaluated_turn_again(self):
+        root = _mock_root_span(
+            conversation_id="conv-1",
+            trace_metrics={"turn_metrics": {"metrics": {"m1": {"is_successful": False}}}},
+            trace_metrics_processed_at="2026-11-30T00:00:00Z",
+        )
+
+        out, cached, fetched, record, schedule = self._run(
+            _mock_project(), root, [_mock_metric_model()]
+        )
+
+        assert out["status"] == "success"
+        # Fresh, not from the project's cache, so a target changed a moment ago counts.
+        cached.assert_not_called()
+        assert fetched.call_args.args[2] == ["m1-id"]
+        assert record.call_args.kwargs["rescored"].ids == frozenset({"m1-id"})
+        # The re-score judges the conversation itself.
+        schedule.assert_not_called()
+
+    def test_force_runs_when_the_projects_evaluation_is_off(self):
+        project = _mock_project({"metric_ids": ["m1-id"], "enabled": False, "sampling_rate": 0})
+
+        out, *_ = self._run(project, _mock_root_span(), [_mock_metric_model()])
+
+        assert out["status"] == "success"
+
+    def test_a_metric_judged_in_another_phase_is_left_out(self):
+        moved = _mock_metric_model()
+        moved.config = {"target": {"on": "conversation"}}
+
+        out, _, _, record, _ = self._run(
+            _mock_project(), _mock_root_span(conversation_id="conv-1"), [moved]
+        )
+
+        assert out["status"] == "no_metrics"
+        record.assert_not_called()
+
+
 @pytest.mark.unit
 class TestEvaluateConversationTraceMetrics:
     def test_multi_turn_evaluation(self):

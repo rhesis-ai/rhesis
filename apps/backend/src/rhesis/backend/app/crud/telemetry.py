@@ -2019,6 +2019,75 @@ def update_trace_conversation_metrics(
     return len(ids)
 
 
+def newest_trace_ids(
+    db: Session,
+    project_id: Any,
+    limit: int,
+    *,
+    trace_ids: Optional[List[str]] = None,
+    since: Optional[datetime] = None,
+    until: Optional[datetime] = None,
+    environment: Optional[str] = None,
+    test_run_id: Optional[Any] = None,
+) -> Tuple[List[str], int]:
+    """Ids of the project's traces with a root span, newest first by their latest root,
+    and how many matched before ``limit``: among ``trace_ids`` when given, else those whose
+    roots match the filters."""
+    trace = models.Trace
+    criteria = [trace.project_id == project_id, trace.parent_span_id.is_(None)]
+    if trace_ids is not None:
+        criteria.append(trace.trace_id.in_(trace_ids))
+    if since is not None:
+        criteria.append(trace.start_time >= since)
+    if until is not None:
+        criteria.append(trace.start_time < until)
+    if environment is not None:
+        criteria.append(trace.environment == environment)
+    if test_run_id is not None:
+        criteria.append(trace.test_run_id == test_run_id)
+    latest = func.max(trace.start_time)
+    rows = db.execute(
+        select(trace.trace_id, func.count().over())
+        .where(*criteria)
+        .group_by(trace.trace_id)
+        .order_by(latest.desc(), trace.trace_id)
+        .limit(limit)
+    ).all()
+    return [trace_id for trace_id, _ in rows], (rows[0][1] if rows else 0)
+
+
+def root_span_counts(db: Session, project_id: Any, trace_ids: List[str]) -> Tuple[int, int]:
+    """``(root spans, traces that are conversations)`` among ``trace_ids`` in one project."""
+    if not trace_ids:
+        return 0, 0
+    trace = models.Trace
+    conversations = func.count(func.distinct(trace.trace_id)).filter(
+        trace.conversation_id.isnot(None)
+    )
+    roots, conversational = db.execute(
+        select(func.count(trace.id), conversations).where(
+            trace.project_id == project_id,
+            trace.parent_span_id.is_(None),
+            trace.trace_id.in_(trace_ids),
+        )
+    ).one()
+    return roots, conversational
+
+
+def root_span_rows(db: Session, project_id: Any, trace_id: str) -> List[models.Trace]:
+    """The trace's root spans in one project, first root first (``start_time``, then id)."""
+    return (
+        db.query(models.Trace)
+        .filter(
+            models.Trace.project_id == project_id,
+            models.Trace.trace_id == trace_id,
+            models.Trace.parent_span_id.is_(None),
+        )
+        .order_by(asc(models.Trace.start_time), asc(models.Trace.id))
+        .all()
+    )
+
+
 def lock_span(db: Session, span_row_id: Any) -> Optional[models.Trace]:
     """The span row, reloaded and locked (``FOR UPDATE``) until the transaction ends.
 

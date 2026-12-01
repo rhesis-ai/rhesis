@@ -4,6 +4,12 @@ import '@testing-library/jest-dom';
 import TestRunConfigurationTab from '../TestRunConfigurationTab';
 import type { TestRunDetail } from '@/utils/api-client/interfaces/test-run';
 
+jest.mock('@/hooks/useLookups', () => ({
+  useMetricTargets: () => ({
+    data: [{ on: 'retrieval', label: 'Each retrieval', per_span: true }],
+  }),
+}));
+
 function testRun(
   runAttributes: Record<string, unknown>,
   configAttributes: Record<string, unknown>
@@ -75,6 +81,36 @@ describe('TestRunConfigurationTab configuration source', () => {
     );
 
     expect(screen.getByText('Parallel')).toBeInTheDocument();
+  });
+});
+
+describe('TestRunConfigurationTab run targets', () => {
+  it("names a metric's target for this run", () => {
+    render(
+      <TestRunConfigurationTab
+        testRun={testRun(
+          {
+            run_config: {
+              metrics_source: 'execution_time',
+              metrics: [
+                {
+                  id: 'm-1',
+                  name: 'Answer Relevancy',
+                  target: { on: 'retrieval' },
+                },
+                { id: 'm-2', name: 'Tone' },
+              ],
+            },
+          },
+          {}
+        )}
+      />
+    );
+
+    expect(
+      screen.getByText('Answer Relevancy: judged on Each retrieval in this run')
+    ).toBeInTheDocument();
+    expect(screen.getByText('Tone')).toBeInTheDocument();
   });
 });
 
