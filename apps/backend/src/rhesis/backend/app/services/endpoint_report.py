@@ -250,6 +250,12 @@ _CONVERSATION_HINT = (
 )
 
 
+CONTRADICTION_HINT = (
+    "Its conditions on kind or name allow no value at all, so it matches no span. "
+    "Use in to allow several."
+)
+
+
 class TargetNotPossible(ValueError):
     """The endpoint's settings rule the target out; the message says why and what to do."""
 
@@ -291,11 +297,25 @@ def required_span_names(target: Any) -> Optional[frozenset[str]]:
     return _choice_values(target, SpecialField.NAME)
 
 
+def contradicts(target: Any) -> bool:
+    """Whether the target's ``kind`` or ``name`` conditions allow no value at all (``kind ==
+    tool.invoke`` and ``kind == retrieval``), so it can match no span."""
+    from rhesis.sdk.metrics.conditions import SpecialField
+
+    return any(
+        _choice_values(target, field) == frozenset()
+        for field in (SpecialField.KIND, SpecialField.NAME)
+    )
+
+
 def mapping_fields(target: Any) -> frozenset[str]:
     """The response mapping fields that report spans the target judges: those of the presets
-    for its kinds, or of every preset when any kind will do."""
+    for its kinds, or of every preset when any kind will do. Empty for a target that can
+    match nothing."""
     from rhesis.sdk.metrics.targets import TARGETS
 
+    if contradicts(target):
+        return frozenset()
     kinds = required_span_kinds(target) or frozenset()
     return frozenset(
         preset.mapping_field.value
@@ -369,23 +389,23 @@ def target_availability(
 ) -> TargetReport:
     """Whether the endpoint can give ``target`` (an SDK ``Target``) something to judge.
 
-    Only the endpoint's settings make a target ``not_possible``. A whole-trace target is
-    ``seen`` when the report has any trace, since every call gives a turn and a run; a
-    per-span one when the report found spans it can judge (with its name, when it has one).
-    ``seen_traces``, when the caller counted the traces the target matches, is used instead
-    of reading the report's kinds.
+    Only the endpoint's settings make a target ``not_possible``, or conditions that allow no
+    kind or name. A whole-trace target is ``seen`` when the report has any trace, since every
+    call gives a turn and a run; a per-span one when the report found spans it can judge
+    (with its name, when it has one). ``seen_traces``, when the caller counted the traces the
+    target matches (a turn's ``where`` included), is used instead of reading the report.
     """
     on = target.on.value
-    hint = _not_possible_hint(capabilities, target)
+    hint = CONTRADICTION_HINT if contradicts(target) else _not_possible_hint(capabilities, target)
     if hint is not None:
         return TargetReport(on=on, availability=TargetAvailability.NOT_POSSIBLE, hint=hint)
-    if required_span_kinds(target) is None:
-        traces = report.traces if report else 0
-        availability = TargetAvailability.SEEN if traces else TargetAvailability.NOT_SEEN
-        return TargetReport(on=on, availability=availability, traces=traces)
+    per_span = required_span_kinds(target) is not None
+    if not per_span and seen_traces is None:
+        seen_traces = report.traces if report else 0
     traces = _seen_traces(report, target) if seen_traces is None else seen_traces
     if not traces:
-        return TargetReport(on=on, availability=TargetAvailability.NOT_SEEN, hint=target.hint)
+        hint = target.hint if per_span else None
+        return TargetReport(on=on, availability=TargetAvailability.NOT_SEEN, hint=hint)
     return TargetReport(on=on, availability=TargetAvailability.SEEN, traces=traces)
 
 
@@ -426,6 +446,8 @@ def _not_possible_reason(capabilities: EndpointCapabilities, target: Any) -> str
 
     if target.on is TargetKind.CONVERSATION:
         return "it can't hold a conversation"
+    if contradicts(target):
+        return "no span can meet its conditions"
     fields = sorted(mapping_fields(target))
     if not fields:
         return _no_spans_reason(capabilities)

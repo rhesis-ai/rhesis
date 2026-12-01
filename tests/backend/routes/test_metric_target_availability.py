@@ -194,11 +194,19 @@ class TestTargetAvailability:
         found = _by_name(body)
         assert found["A traced"]["availability"] == TargetAvailability.NOT_SEEN
         assert found["A traced"]["hint"] is None
+        # Its traces weren't read, which is not the same as having none.
+        assert found["A traced"]["recent_traces"] is None
         assert found["B bare"]["availability"] == TargetAvailability.NOT_POSSIBLE
 
 
 @pytest.mark.integration
 class TestTargetAvailabilityRefusals:
+    def test_a_null_target_says_so(self, authenticated_client, db_project):
+        response = _availability(authenticated_client, str(db_project.id), "null")
+
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+        assert response.json()["detail"].startswith("Invalid target: null")
+
     def test_a_bad_target_is_refused_naming_the_problem(self, authenticated_client, db_project):
         response = _availability(authenticated_client, str(db_project.id), {"on": "trajectory"})
 

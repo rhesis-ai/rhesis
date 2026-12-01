@@ -98,8 +98,8 @@ class EndpointTargetAvailability(BaseModel):
     traces: int = 0
     """Its recent traces holding spans the target picks; every trace for a whole-trace
     target."""
-    recent_traces: int = 0
-    """Its recent traces read."""
+    recent_traces: Optional[int] = 0
+    """Its recent traces read; None when reading them ran out of time (``partial``)."""
     hint: Optional[str] = None
     """How to get what the target picks, when it isn't seen or can't be."""
 
@@ -113,5 +113,5 @@ class TargetAvailabilityReport(BaseModel):
     more_endpoints: bool = False
     """The project has more endpoints than ``endpoints`` lists."""
     partial: bool = False
-    """Reading the traces ran out of time: availability comes from settings alone, and an
-    endpoint whose settings allow the target reads ``not_seen``."""
+    """Reading the traces ran out of time. Availability then comes from settings alone: an
+    endpoint whose settings allow the target reads ``not_seen`` with ``recent_traces`` null."""

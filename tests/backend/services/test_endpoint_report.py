@@ -16,8 +16,10 @@ from rhesis.backend.app.schemas.endpoint_report import (
 from rhesis.backend.app.services.endpoint_report import (
     TargetNotPossible,
     check_target_on_endpoint,
+    contradicts,
     endpoint_capabilities,
     gets_traced_spans,
+    mapping_fields,
     required_span_kinds,
     required_span_names,
     target_availability,
@@ -287,6 +289,19 @@ class TestSpanTargetAvailability:
         unseen = target_availability(_caps(), report, other)
         assert unseen.availability == TargetAvailability.NOT_SEEN
         assert unseen.hint == Target(on="tool_call").hint
+
+    def test_contradicting_kinds_match_nothing_rather_than_any_kind(self):
+        target = _span_target(("kind", "==", "tool.invoke"), ("kind", "==", "retrieval"))
+        assert contradicts(target)
+        assert mapping_fields(target) == frozenset()
+        entry = target_availability(_caps(), _report("tool.invoke"), target)
+        assert entry.availability == TargetAvailability.NOT_POSSIBLE
+        assert not contradicts(_span_target(("kind", "in", ["tool.invoke", "retrieval"])))
+
+    def test_a_turn_with_conditions_reads_a_counted_value(self):
+        target = Target(on="turn", where=[{"field": "app.channel", "op": "==", "value": "x"}])
+        entry = target_availability(_caps(), _report(), target, seen_traces=0)
+        assert (entry.availability, entry.hint) == (TargetAvailability.NOT_SEEN, None)
 
     def test_a_counted_value_wins_over_the_report(self):
         target = Target.spans(kind="tool_call")

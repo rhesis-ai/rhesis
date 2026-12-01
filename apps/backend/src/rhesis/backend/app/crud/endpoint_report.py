@@ -11,7 +11,20 @@ from datetime import datetime
 from typing import Any, Iterator, List, Optional
 from uuid import UUID
 
-from sqlalchemy import Text, and_, cast, func, literal, select, text, union_all
+from sqlalchemy import (
+    Text,
+    and_,
+    cast,
+    column,
+    func,
+    literal,
+    select,
+    text,
+    true,
+    union_all,
+    values,
+)
+from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
@@ -75,15 +88,27 @@ def _scope(organization_id: UUID, project_id: UUID) -> list:
     ]
 
 
-def newest_endpoint_trace_ids(
-    db: Session,
+def _names_endpoint(endpoint: Any) -> Any:
+    """A root span names ``endpoint`` (an id, or a column of ids) in its attributes, as a
+    containment the GIN index on ``attributes`` serves."""
+    trace = models.Trace
+    if isinstance(endpoint, UUID):
+        return trace.attributes.contains({ENDPOINT_ID_SPAN_ATTRIBUTE: str(endpoint)})
+    named = func.jsonb_build_object(literal(ENDPOINT_ID_SPAN_ATTRIBUTE, Text), cast(endpoint, Text))
+    return trace.attributes.op("@>")(named)
+
+
+def newest_endpoint_traces(
     organization_id: UUID,
     project_id: UUID,
-    endpoint_id: UUID,
+    endpoint: Any,
     since: datetime,
     limit: int,
-) -> List[str]:
-    """The ids of the endpoint's newest traces started since ``since``, newest first.
+    correlate: Optional[Any] = None,
+) -> Any:
+    """The ids of the endpoint's newest traces started since ``since``, newest first, as a
+    statement. ``endpoint`` is an id, or a column of ``correlate`` for a LATERAL join over
+    several endpoints.
 
     Two arms joined by UNION ALL, so each uses its own index: root spans carrying the
     endpoint's id (the GIN index on ``attributes``), and root spans of test runs against the
@@ -94,9 +119,7 @@ def newest_endpoint_trace_ids(
         trace.parent_span_id.is_(None),
         trace.start_time >= since,
     ]
-    invoked = select(trace.trace_id, trace.start_time).where(
-        *roots, trace.attributes.contains({ENDPOINT_ID_SPAN_ATTRIBUTE: str(endpoint_id)})
-    )
+    invoked = select(trace.trace_id, trace.start_time).where(*roots, _names_endpoint(endpoint))
     tested = (
         select(trace.trace_id, trace.start_time)
         .join(models.TestRun, trace.test_run_id == models.TestRun.id)
@@ -107,16 +130,30 @@ def newest_endpoint_trace_ids(
         .where(
             *roots,
             trace.test_result_id.isnot(None),
-            models.TestConfiguration.endpoint_id == endpoint_id,
+            models.TestConfiguration.endpoint_id == endpoint,
         )
     )
+    if correlate is not None:
+        invoked, tested = invoked.correlate(correlate), tested.correlate(correlate)
     both = union_all(invoked, tested).subquery("endpoint_roots")
-    statement = (
+    return (
         select(both.c.trace_id)
         .group_by(both.c.trace_id)
         .order_by(func.max(both.c.start_time).desc())
         .limit(limit)
     )
+
+
+def newest_endpoint_trace_ids(
+    db: Session,
+    organization_id: UUID,
+    project_id: UUID,
+    endpoint_id: UUID,
+    since: datetime,
+    limit: int,
+) -> List[str]:
+    """The ids of the endpoint's newest traces started since ``since``, newest first."""
+    statement = newest_endpoint_traces(organization_id, project_id, endpoint_id, since, limit)
     return list(db.execute(statement).scalars())
 
 
@@ -158,54 +195,19 @@ def _newest_traces_by_endpoint(
     since: datetime,
     limit: int,
 ) -> Any:
-    """Each endpoint's newest ``limit`` traces since ``since``, as ``newest_endpoint_trace_ids``
-    finds one endpoint's: root spans naming the endpoint, and root spans of test runs against
-    it."""
-    trace = models.Trace
-    roots = [
-        *_scope(organization_id, project_id),
-        trace.parent_span_id.is_(None),
-        trace.start_time >= since,
-    ]
-    named = trace.attributes.op("->>", return_type=Text)(literal(ENDPOINT_ID_SPAN_ATTRIBUTE, Text))
-    invoked = select(trace.trace_id, named.label("endpoint_id"), trace.start_time).where(
-        *roots, named.in_([str(endpoint_id) for endpoint_id in endpoint_ids])
+    """Each endpoint's newest ``limit`` traces since ``since``: ``newest_endpoint_traces`` run
+    once per endpoint in a LATERAL join, so each endpoint's arms use their indexes and only
+    its own traces are sorted."""
+    endpoints = values(column("endpoint_id", PG_UUID(as_uuid=True)), name="endpoints").data(
+        [(endpoint_id,) for endpoint_id in endpoint_ids]
     )
-    tested = (
-        select(
-            trace.trace_id,
-            cast(models.TestConfiguration.endpoint_id, Text).label("endpoint_id"),
-            trace.start_time,
-        )
-        .join(models.TestRun, trace.test_run_id == models.TestRun.id)
-        .join(
-            models.TestConfiguration,
-            models.TestRun.test_configuration_id == models.TestConfiguration.id,
-        )
-        .where(
-            *roots,
-            trace.test_result_id.isnot(None),
-            models.TestConfiguration.endpoint_id.in_(endpoint_ids),
-        )
-    )
-    both = union_all(invoked, tested).subquery("endpoint_roots")
-    ranked = (
-        select(
-            both.c.endpoint_id,
-            both.c.trace_id,
-            func.row_number()
-            .over(
-                partition_by=both.c.endpoint_id,
-                order_by=func.max(both.c.start_time).desc(),
-            )
-            .label("rank"),
-        )
-        .group_by(both.c.endpoint_id, both.c.trace_id)
-        .subquery("ranked")
-    )
+    newest = newest_endpoint_traces(
+        organization_id, project_id, endpoints.c.endpoint_id, since, limit, correlate=endpoints
+    ).lateral("newest")
     return (
-        select(ranked.c.endpoint_id, ranked.c.trace_id)
-        .where(ranked.c.rank <= limit)
+        select(cast(endpoints.c.endpoint_id, Text).label("endpoint_id"), newest.c.trace_id)
+        .select_from(endpoints)
+        .join(newest, true())
         .subquery("recent")
     )
 

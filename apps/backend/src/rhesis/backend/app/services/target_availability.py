@@ -42,10 +42,15 @@ logger = logging.getLogger(__name__)
 MAX_AVAILABILITY_ENDPOINTS = 20
 
 
+def _counted(target: Any) -> bool:
+    """Whether a target needs its spans counted: a per-span one, or a turn with ``where``.
+    A bare turn, the conversation and the run are given by every trace."""
+    return required_span_kinds(target) is not None or target.where is not None
+
+
 def _picked(target: Any) -> Optional[Any]:
-    """The SQL keeping the spans a per-span target picks; None for a whole-trace target,
-    which every trace gives."""
-    if required_span_kinds(target) is None:
+    """The SQL keeping the spans the target picks, when it needs counting."""
+    if not _counted(target):
         return None
     from rhesis.backend.app.crud.span_target_sql import target_clause
 
@@ -69,16 +74,17 @@ def _entry(
 ) -> EndpointTargetAvailability:
     traces = count.traces if count else 0
     report = EndpointReport(endpoint_id=endpoint.id, since=since, traces=traces, partial=partial)
-    seen = None if required_span_kinds(target) is None else _seen(target, count)
+    seen = _seen(target, count) if _counted(target) else None
     entry = target_availability(endpoint_capabilities(endpoint), report, target, seen)
     if partial and entry.availability is not TargetAvailability.NOT_POSSIBLE:
+        # Not seen only because its traces weren't read: no hint on how to get them.
         entry.hint = None
     return EndpointTargetAvailability(
         endpoint_id=endpoint.id,
         name=endpoint.name,
         availability=entry.availability,
         traces=entry.traces,
-        recent_traces=traces,
+        recent_traces=None if partial else traces,
         hint=entry.hint,
     )
 
