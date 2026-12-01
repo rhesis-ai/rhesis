@@ -6,11 +6,13 @@ import { Box, Button, Typography } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import RemoveIcon from '@mui/icons-material/Remove';
 import EditableSection from '@/components/common/EditableSection';
+import { sectionEditButtonSx } from '@/components/common/SectionCardActions';
 import { useCan } from '@/components/common/Can';
 import { useNotifications } from '@/components/common/NotificationContext';
 import ExpectedToolCallsList from '@/components/tests/ExpectedToolCallsList';
 import { Capability } from '@/constants/capabilities';
 import { testKeys } from '@/constants/query-keys';
+import { rem } from '@/styles/theme-constants';
 import { isMultiTurnTest } from '@/constants/test-types';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import {
@@ -38,8 +40,7 @@ const SUBTITLE =
 const NO_EXPECTATION =
   'No expected tool calls. The Tool Call Trajectory rule skips this test until it has some.';
 const NO_TURN_CALLS = 'No calls are set turn by turn.';
-const NO_CALLS_HINT =
-  'With no calls in the list, the endpoint is expected to call no tools.';
+const NO_CALLS_HINT = 'The endpoint is expected to call no tools.';
 const WHOLE_CONVERSATION = 'The whole conversation';
 const WHOLE_CONVERSATION_HINT =
   'Set through the API or SDK. "The conversation" and "The whole run" compare with this list instead of the turns joined.';
@@ -111,10 +112,10 @@ function WholeConversation({
       />
       {isEditing && (
         <Button
+          sx={{ ...sectionEditButtonSx, mt: 1 }}
           size="small"
           variant="outlined"
-          startIcon={<RemoveIcon />}
-          sx={{ mt: 1 }}
+          startIcon={<RemoveIcon sx={{ fontSize: rem(20) }} />}
           onClick={onRemove}
         >
           Remove the whole-conversation list
@@ -201,7 +202,6 @@ function MultiTurnEditor({
             }
             label={turnLabel(index)}
             idPrefix={`expected-turn-${list.key}`}
-            expectLabel={`Expect calls in turn ${index + 1}`}
             emptyHint={NO_CALLS_HINT}
             showErrors={showErrors}
           />
@@ -209,9 +209,10 @@ function MultiTurnEditor({
       ))}
       <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
         <Button
+          sx={sectionEditButtonSx}
           size="small"
           variant="outlined"
-          startIcon={<AddIcon />}
+          startIcon={<AddIcon sx={{ fontSize: rem(20) }} />}
           disabled={draft.lists.length >= maxTurns}
           onClick={() => setLists([...draft.lists, draftList([])])}
         >
@@ -219,9 +220,10 @@ function MultiTurnEditor({
         </Button>
         {draft.lists.length > 0 && (
           <Button
+            sx={sectionEditButtonSx}
             size="small"
             variant="outlined"
-            startIcon={<RemoveIcon />}
+            startIcon={<RemoveIcon sx={{ fontSize: rem(20) }} />}
             onClick={() => setLists(draft.lists.slice(0, -1))}
           >
             Remove the last turn
@@ -312,7 +314,6 @@ export default function ExpectedToolCallsCard({
               onChange={list => setDraft({ ...draft, lists: [list] })}
               label={TITLE}
               idPrefix="expected-calls"
-              expectLabel="Expect tool calls"
               emptyHint={NO_CALLS_HINT}
               showErrors={showErrors}
             />

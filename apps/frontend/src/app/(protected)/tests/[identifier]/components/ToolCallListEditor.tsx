@@ -17,7 +17,8 @@ import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
 import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import JsonMonacoField from '@/app/(protected)/endpoints/[identifier]/components/JsonMonacoField';
-import { BORDER_RADIUS } from '@/styles/theme-constants';
+import { sectionEditButtonSx } from '@/components/common/SectionCardActions';
+import { BORDER_RADIUS, rem } from '@/styles/theme-constants';
 import {
   type DraftCall,
   type DraftList,
@@ -36,9 +37,7 @@ interface ToolCallListEditorProps {
   /** Prefix for ids and accessible names, e.g. "Turn 2". */
   label: string;
   idPrefix: string;
-  /** The switch's label; switched off, the list is "no expectation". */
-  expectLabel: string;
-  /** Shown under the switch when it is on and the list has no calls. */
+  /** Shown when the list expects no calls at all. */
   emptyHint: string;
   /** Show every error, as after a save was refused, not only those of fields left. */
   showErrors?: boolean;
@@ -184,7 +183,6 @@ export default function ToolCallListEditor({
   onChange,
   label,
   idPrefix,
-  expectLabel,
   emptyHint,
   showErrors = false,
 }: ToolCallListEditorProps) {
@@ -213,78 +211,94 @@ export default function ToolCallListEditor({
     buttons.current.get(`${focus.key}-${direction}`)?.focus();
   }, [list.calls]);
 
+  const hasCalls = list.expected && list.calls.length > 0;
+
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-      <FormControlLabel
-        control={
-          <Switch
-            checked={list.expected}
-            onChange={e => onChange({ ...list, expected: e.target.checked })}
-          />
-        }
-        label={expectLabel}
-      />
-      {list.expected && (
-        <>
-          {list.calls.length === 0 ? (
-            <Typography variant="body2" color="text.secondary">
-              {emptyHint}
-            </Typography>
-          ) : (
-            <Box
-              component="ol"
-              aria-label={label}
-              sx={{
-                m: 0,
-                p: 0,
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 1.5,
-              }}
-            >
-              {list.calls.map((call, index) => (
-                <CallRow
-                  key={call.key}
-                  call={call}
-                  index={index}
-                  count={list.calls.length}
-                  label={label}
-                  idPrefix={idPrefix}
-                  showErrors={showErrors}
-                  onChange={next =>
-                    setCalls(
-                      list.calls.map(c => (c.key === call.key ? next : c))
-                    )
-                  }
-                  onMove={(to, direction) => {
-                    pendingFocus.current = { key: call.key, direction };
-                    setCalls(moved(list.calls, index, to));
-                  }}
-                  onRemove={() =>
-                    setCalls(list.calls.filter(c => c.key !== call.key))
-                  }
-                  buttonRef={(direction, node) => {
-                    const id = `${call.key}-${direction}`;
-                    if (node) buttons.current.set(id, node);
-                    else buttons.current.delete(id);
-                  }}
-                />
-              ))}
-            </Box>
-          )}
-          <Box>
-            <Button
-              size="small"
-              variant="outlined"
-              startIcon={<AddIcon />}
-              aria-label={`Add a call to ${label}`}
-              onClick={() => setCalls([...list.calls, draftCall()])}
-            >
-              Add a call
-            </Button>
-          </Box>
-        </>
+      {list.expected && list.calls.length === 0 && (
+        <Typography variant="body2" color="text.secondary">
+          {emptyHint}
+        </Typography>
       )}
+      {hasCalls && (
+        <Box
+          component="ol"
+          aria-label={label}
+          sx={{
+            m: 0,
+            p: 0,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 1.5,
+          }}
+        >
+          {list.calls.map((call, index) => (
+            <CallRow
+              key={call.key}
+              call={call}
+              index={index}
+              count={list.calls.length}
+              label={label}
+              idPrefix={idPrefix}
+              showErrors={showErrors}
+              onChange={next =>
+                setCalls(list.calls.map(c => (c.key === call.key ? next : c)))
+              }
+              onMove={(to, direction) => {
+                pendingFocus.current = { key: call.key, direction };
+                setCalls(moved(list.calls, index, to));
+              }}
+              onRemove={() => {
+                const calls = list.calls.filter(c => c.key !== call.key);
+                // Removing the last call leaves no expectation, not "expect none".
+                onChange({ ...list, calls, expected: calls.length > 0 });
+              }}
+              buttonRef={(direction, node) => {
+                const id = `${call.key}-${direction}`;
+                if (node) buttons.current.set(id, node);
+                else buttons.current.delete(id);
+              }}
+            />
+          ))}
+        </Box>
+      )}
+      <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+        <Button
+          sx={sectionEditButtonSx}
+          size="small"
+          variant="outlined"
+          startIcon={<AddIcon sx={{ fontSize: rem(20) }} />}
+          aria-label={`Add a call to ${label}`}
+          onClick={() =>
+            onChange({
+              ...list,
+              expected: true,
+              calls: [...list.calls, draftCall()],
+            })
+          }
+        >
+          Add a call
+        </Button>
+        {list.expected ? (
+          <Button
+            sx={sectionEditButtonSx}
+            size="small"
+            aria-label={`Clear ${label}`}
+            onClick={() => onChange({ ...list, expected: false, calls: [] })}
+          >
+            Clear
+          </Button>
+        ) : (
+          <Button
+            sx={sectionEditButtonSx}
+            size="small"
+            aria-label={`Expect no calls in ${label}`}
+            onClick={() => onChange({ ...list, expected: true, calls: [] })}
+          >
+            Expect no calls
+          </Button>
+        )}
+      </Box>
     </Box>
   );
 }
