@@ -392,6 +392,8 @@ export default function TestResultDrawer({
         entity_id: test.id,
         status_id: targetStatus.id,
         comments: `Confirmed automated ${automatedPassed ? 'pass' : 'fail'} result.`,
+        // Agreeing with the automation leaves nothing open to act on.
+        resolved: true,
         target: { type: ANNOTATION_TARGET_TYPES.TEST_RESULT, reference: null },
       });
 

@@ -2,7 +2,7 @@ import { createServerApiFactory } from '@/utils/api-client/server-factory';
 import { prefetchList } from '@/utils/server-prefetch';
 import { firstPageParams } from '@/utils/list';
 import AnnotationsPageClient from './components/AnnotationsPageClient';
-import { annotationsList } from './components/list';
+import { ANNOTATIONS_INITIAL_STATUS, annotationsList } from './components/list';
 
 /**
  * Server component: fetches the first page of annotations before rendering
@@ -15,7 +15,11 @@ export default async function AnnotationsPage() {
 
   const { initialData, initialTotalCount } = await prefetchList(
     annotationsList.capability,
-    () => annotationsList.list(factory, firstPageParams(annotationsList))
+    () =>
+      annotationsList.list(
+        factory,
+        firstPageParams(annotationsList, { status: ANNOTATIONS_INITIAL_STATUS })
+      )
   );
 
   return (

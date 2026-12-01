@@ -74,6 +74,13 @@ class AnnotationCreate(Base):
     requirement_id: Optional[UUID] = Field(
         None, description="Requirement this annotation is an example of"
     )
+    resolved: bool = Field(
+        False,
+        description=(
+            "Create it already resolved, e.g. a confirmation that the automated verdict "
+            "was right, which leaves nothing open to act on"
+        ),
+    )
 
     model_config = ConfigDict(from_attributes=True, use_enum_values=True)
 

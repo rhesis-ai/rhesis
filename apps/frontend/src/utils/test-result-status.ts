@@ -140,6 +140,23 @@ export function getEffectiveTestResultStatus(
 }
 
 /**
+ * Whether every metric passed as scored automatically, before any human
+ * override. Undefined when there are no metrics or any metric has no verdict,
+ * so an unscored metric never reads as a failure.
+ */
+export function automatedMetricsPassed(
+  test: TestResultDetail
+): boolean | undefined {
+  const metrics = Object.values(test.test_metrics?.metrics ?? {});
+  if (metrics.length === 0) return undefined;
+  const verdicts = metrics.map(
+    m => m.override?.original_value ?? m.is_successful
+  );
+  if (verdicts.some(v => typeof v !== 'boolean')) return undefined;
+  return verdicts.every(Boolean);
+}
+
+/**
  * Whether a result belongs under one of the Tests tab's status filters.
  *
  * "failed" is what the Failures card counts -- a failed verdict or an error.

@@ -20,7 +20,7 @@ import {
 } from '@/utils/api-client/interfaces/annotation';
 import AnnotationDrawer from '@/components/annotations/AnnotationDrawer';
 import { annotationEntityUrl } from '@/components/annotations/annotation-links';
-import { annotationsList } from './list';
+import { annotationsList, ANNOTATIONS_INITIAL_STATUS } from './list';
 import { isPassedStatusName } from '@/utils/test-result-status';
 import AnnotationFilterDrawer, {
   type AnnotationFilters,
@@ -262,7 +262,10 @@ export default function AnnotationsGrid({
       initialTotalCount={initialTotalCount}
       onDataChange={handleDataChange}
       searchPlaceholder="Search annotations…"
-      pills={{ tabs: STATUS_PILL_TABS }}
+      pills={{
+        tabs: STATUS_PILL_TABS,
+        initialValue: ANNOTATIONS_INITIAL_STATUS,
+      }}
       drawer={drawerAdapter}
       onRowClick={handleRowClick}
       editAction={{

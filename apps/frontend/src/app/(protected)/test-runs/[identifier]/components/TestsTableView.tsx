@@ -42,6 +42,7 @@ import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import TestResultDrawer, { TEST_RESULT_DRAWER_TAB } from './TestResultDrawer';
 import AnnotationDrawer from '@/components/annotations/AnnotationDrawer';
 import {
+  automatedMetricsPassed,
   findStatusByCategory,
   getEffectiveTestResultStatus,
   getTestEvaluationDetails,
@@ -271,6 +272,8 @@ export default function TestsTableView({
           entity_id: test.id,
           status_id: targetStatus.id,
           comments: `Confirmed automated ${automatedPassed ? 'pass' : 'fail'} result.`,
+          // Agreeing with the automation leaves nothing open to act on.
+          resolved: true,
           target: {
             type: ANNOTATION_TARGET_TYPES.TEST_RESULT,
             reference: null,
@@ -374,7 +377,9 @@ export default function TestsTableView({
                   : status.passed
                     ? 'success.dark'
                     : 'error.dark',
-                ...(status.isOverruled && {
+                // Orange only when a person overturned the verdict; confirming
+                // it leaves the chip as scored.
+                ...(status.hasConflict && {
                   border: `${theme.spacing(0.125)} solid ${theme.palette.warning.main}`,
                 }),
               }}
@@ -398,8 +403,11 @@ export default function TestsTableView({
             const who = status.annotationData.annotator;
             const what =
               status.annotationData.newStatus === 'passed' ? 'Pass' : 'Fail';
+            const title = status.hasConflict
+              ? `Changed to ${what} by ${who}`
+              : `Confirmed by ${who}`;
             return (
-              <Tooltip title={`Changed to ${what} by ${who}`} enterDelay={500}>
+              <Tooltip title={title} enterDelay={500}>
                 <Box component="span" sx={{ display: 'inline-flex' }}>
                   {badge}
                 </Box>
@@ -789,6 +797,9 @@ export default function TestsTableView({
         entityId={testToOverrule?.id}
         onSaved={() => handleOverruleSave(testToOverrule?.id ?? '')}
         initialRequirement={testToOverrule?.test?.requirement ?? null}
+        automatedPassed={
+          testToOverrule ? automatedMetricsPassed(testToOverrule) : undefined
+        }
       />
     </Box>
   );
