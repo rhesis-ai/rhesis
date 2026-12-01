@@ -12,7 +12,16 @@ import type { VersionInfoSource } from '@/constants/version-info';
 export interface TestRunAttributes {
   version_info?: Record<string, unknown>;
   version_info_source?: VersionInfoSource;
+  /** Metrics the run judged on none of its tests, and why. */
+  left_out_metrics?: LeftOutMetric[];
   [key: string]: unknown;
+}
+
+/** A metric the run left out because it can't judge any of the run's tests. */
+export interface LeftOutMetric {
+  id: string | null;
+  name: string;
+  reason: string;
 }
 
 // Base interfaces for TestRun

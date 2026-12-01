@@ -54,6 +54,14 @@ const captionSx = {
   pt: '3px',
 } as const;
 
+const listLabelSx = {
+  fontSize: rem(14),
+  lineHeight: rem(22),
+  color: (theme: Theme) => theme.palette.greyscale.subtitle,
+  px: FIELD_INSET,
+  mb: 0.75,
+} as const;
+
 const fieldsSx = {
   display: 'flex',
   flexDirection: 'column',
@@ -84,6 +92,7 @@ export default function TestRunConfigurationTab({
     execMetrics.some(m => m.target)
   );
   const metricsSource = attrs?.metrics_source as string | undefined;
+  const leftOut = testRun.attributes?.left_out_metrics ?? [];
   const executionMode = attrs?.execution_mode as string | undefined;
   const scoringTarget =
     (attrs?.is_rescore as boolean | undefined) === true
@@ -96,6 +105,8 @@ export default function TestRunConfigurationTab({
   const preflightEnabled =
     (attrs?.run_preflight_checks as boolean | undefined) ?? true;
   const testsTagged = runTestsTagged(testRun);
+  const preflightLabelId = React.useId();
+  const leftOutLabelId = React.useId();
 
   // Deliberately the run's own snapshot, not config.endpoint.version_info: the endpoint may
   // have been edited since, and a finished run must keep reporting what it actually tested.
@@ -253,17 +264,7 @@ export default function TestRunConfigurationTab({
           />
           {execMetrics.length > 0 && (
             <Box>
-              <Typography
-                sx={{
-                  fontSize: rem(14),
-                  lineHeight: rem(22),
-                  color: theme => theme.palette.greyscale.subtitle,
-                  px: FIELD_INSET,
-                  mb: '6px',
-                }}
-              >
-                Metrics
-              </Typography>
+              <Typography sx={listLabelSx}>Metrics</Typography>
               <Box
                 sx={{
                   display: 'flex',
@@ -287,6 +288,43 @@ export default function TestRunConfigurationTab({
               </Box>
             </Box>
           )}
+          {leftOut.length > 0 && (
+            <Box>
+              <Typography id={leftOutLabelId} sx={listLabelSx}>
+                Left out
+              </Typography>
+              <Box
+                component="ul"
+                role="list"
+                aria-labelledby={leftOutLabelId}
+                sx={{
+                  m: 0,
+                  px: FIELD_INSET,
+                  listStyle: 'none',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 0.5,
+                }}
+              >
+                {leftOut.map(m => (
+                  <Typography
+                    key={m.id ?? m.name}
+                    component="li"
+                    variant="body2"
+                    color="text.secondary"
+                  >
+                    <Box
+                      component="span"
+                      sx={{ fontWeight: 600, color: 'text.primary' }}
+                    >
+                      {m.name}
+                    </Box>
+                    {`: ${m.reason}`}
+                  </Typography>
+                ))}
+              </Box>
+            </Box>
+          )}
         </Box>
       </Box>
 
@@ -295,8 +333,17 @@ export default function TestRunConfigurationTab({
         <Box sx={fieldsSx}>
           <ViewField label="Evaluation Model" value={evaluationModel} />
           <Box sx={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <Switch checked={preflightEnabled} disabled size="small" />
+            <Switch
+              checked={preflightEnabled}
+              disabled
+              size="small"
+              // slotProps.input replaces MUI's own input props, role included.
+              slotProps={{
+                input: { role: 'switch', 'aria-labelledby': preflightLabelId },
+              }}
+            />
             <Typography
+              id={preflightLabelId}
               sx={{
                 fontSize: rem(16),
                 lineHeight: rem(24),
