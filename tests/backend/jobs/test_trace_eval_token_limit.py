@@ -17,6 +17,7 @@ from rhesis.backend.jobs.telemetry.evaluate import (
 )
 
 EVALUATE = "rhesis.backend.jobs.telemetry.evaluate"
+SERVICE = "rhesis.backend.app.services.telemetry.evaluation_results"
 TRACE_ID, PROJECT_ID, ORG_ID = "trace-1", str(uuid4()), str(uuid4())
 
 
@@ -34,8 +35,14 @@ def _exceeded() -> QuotaExceededError:
     )
 
 
+#: Spans by id, as the row lock reloads them.
+_SPANS = {}
+
+
 def _span(status_id=None, conversation_id=None):
     span = MagicMock()
+    span.id = uuid4()
+    _SPANS[span.id] = span
     span.trace_metrics = None
     span.trace_metrics_processed_at = None
     span.trace_metrics_status_id = status_id
@@ -54,10 +61,11 @@ def at_the_limit():
         patch(f"{EVALUATE}._load_evaluation_config", return_value={"metric_ids": ["m1"]}),
         patch(f"{EVALUATE}.project_metric_configs", return_value=([MagicMock()], {})) as metrics,
         patch(f"{EVALUATE}.build_evaluator", side_effect=_exceeded()),
-        patch(f"{EVALUATE}.get_or_create_status", return_value=status) as get_status,
+        patch(f"{SERVICE}.get_or_create_status", return_value=status) as get_status,
+        patch(f"{SERVICE}.lock_span", side_effect=lambda db, span_id: _SPANS[span_id]) as lock,
         patch(f"{EVALUATE}._schedule_debounced_conversation_eval") as schedule,
     ):
-        yield {"get_status": get_status, "metrics": metrics, "schedule": schedule}
+        yield {"get_status": get_status, "metrics": metrics, "schedule": schedule, "lock": lock}
 
 
 def _run_turn(span):
@@ -77,6 +85,10 @@ class TestSkippedAtTheTokenLimit:
         assert status_args[1] == TRACE_SKIPPED_STATUS
         assert status_args[2] == EntityType.TRACE
         assert span.trace_metrics is None  # Nothing but the status is written.
+        # The status is checked under the span's row lock.
+        at_the_limit["lock"].assert_called_once_with(
+            at_the_limit["lock"].call_args.args[0], span.id
+        )
 
     def test_turn_of_a_conversation_still_schedules_the_conversation(self, at_the_limit):
         _run_turn(_span(conversation_id="conv-1"))

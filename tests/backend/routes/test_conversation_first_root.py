@@ -44,14 +44,9 @@ def _evaluated_conversation(test_db, project_id, organization_id, fail_status):
     test_db.add_all([first, child, latest])
     test_db.commit()
     store_trace_rows(test_db, first, None, CONVERSATION["metrics"], [])
-    update_trace_conversation_metrics(
-        test_db,
-        first,
-        CONVERSATION,
-        status_id=str(fail_status.id),
-        execution="ok",
-        verdict="fail",
-    )
+    update_trace_conversation_metrics(test_db, first, CONVERSATION)
+    first.trace_metrics_status_id, first.execution, first.verdict = fail_status.id, "ok", "fail"
+    test_db.commit()
     return hex_id, first, child, latest
 
 

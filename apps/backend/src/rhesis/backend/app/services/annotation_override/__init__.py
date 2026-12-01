@@ -63,6 +63,8 @@ def revert_override(
             models.Annotation.target_reference == target_reference,
             models.Annotation.id != deleted_annotation_id,
             models.Annotation.deleted_at.is_(None),
+            # A comment without a verdict overrides nothing, as on re-evaluation.
+            models.Annotation.status_id.isnot(None),
         )
         .order_by(models.Annotation.updated_at.desc())
         .first()

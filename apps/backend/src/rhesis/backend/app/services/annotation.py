@@ -16,7 +16,7 @@ from rhesis.backend.app.constants import ENTITY_LEVEL_TARGETS, EntityType
 from rhesis.backend.app.crud import annotation as annotation_crud
 from rhesis.backend.app.crud.requirement import get_requirement_names
 from rhesis.backend.app.crud.status import get_status_with_entity_type
-from rhesis.backend.app.crud.telemetry import get_first_root_id
+from rhesis.backend.app.crud.telemetry import get_first_root_id, lock_span
 from rhesis.backend.app.crud.test import get_test_requirement_id
 from rhesis.backend.app.services.annotation_override import apply_override, revert_override
 from rhesis.backend.app.services.annotation_override.trace import has_metrics
@@ -40,7 +40,11 @@ def _load_parent(db: Session, entity_type: str, entity_id: uuid.UUID):
             status_code=400,
             detail=f"Cannot annotate '{entity_type}'. Must be one of: {', '.join(_PARENT_MODELS)}",
         )
-    parent = db.query(model).filter(model.id == entity_id).first()
+    if model is models.Trace:
+        # Held until the annotation commits: evaluations rewrite the same span's results.
+        parent = lock_span(db, entity_id)
+    else:
+        parent = db.query(model).filter(model.id == entity_id).first()
     if parent is None:
         raise HTTPException(status_code=404, detail=f"{entity_type} {entity_id} not found")
     return parent

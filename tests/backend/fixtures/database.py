@@ -353,6 +353,7 @@ def admin_test_db(test_org_id, authenticated_user_id, monkeypatch):
 # one organization_id rather than wiping every row in the table.
 _ORG_SCOPED_TABLES = [
     "project_membership",
+    "metric_result",
     "trace",
     "test_test_set",
     "prompt_test_set",

@@ -1910,96 +1910,78 @@ def without_metrics_key(column, section: TraceMetricsSection):
 
 
 def _metrics_update_values(
-    section: TraceMetricsSection,
-    metrics: dict,
-    status_id: Optional[str],
-    execution: Optional[str],
-    verdict: Optional[str],
-    processed_at: Optional[datetime],
+    section: TraceMetricsSection, metrics: dict, processed_at: Optional[datetime]
 ) -> Dict[Any, Any]:
     now = datetime.now(timezone.utc)
-    values: Dict[Any, Any] = {
+    return {
         "trace_metrics": _with_metrics_key(section, metrics),
         "trace_metrics_processed_at": processed_at or now,
         "updated_at": now,
     }
-    if status_id is not None:
-        values["trace_metrics_status_id"] = status_id
-    if execution is not None:
-        # verdict is written unconditionally alongside execution: the
-        # ck_trace_verdict_requires_ok constraint means leaving a stale
-        # verdict behind when execution moves off 'ok' would fail the write.
-        values["execution"] = execution
-        values["verdict"] = verdict
-    return values
 
 
 def update_trace_turn_metrics(
     db: Session,
     span_id: str,
     turn_metrics: dict,
-    status_id: Optional[str] = None,
-    execution: Optional[str] = None,
-    verdict: Optional[str] = None,
     processed_at: Optional[datetime] = None,
 ) -> int:
-    """Set trace_metrics.turn_metrics on one span row, keeping conversation_metrics.
-
-    ``execution``/``verdict`` are the source of truth (app/outcomes.py) and
-    are written together with the legacy ``status_id``; see
-    jobs/telemetry/evaluate.py's _derive_outcome, which produces all three
-    from one classification.
-    """
-    values = _metrics_update_values(
-        TraceMetricsSection.TURN, turn_metrics, status_id, execution, verdict, processed_at
-    )
+    """Set trace_metrics.turn_metrics on one span row, keeping conversation_metrics. The
+    caller sets the verdict and commits."""
+    values = _metrics_update_values(TraceMetricsSection.TURN, turn_metrics, processed_at)
     ids = bulk_update(db, models.Trace, [models.Trace.id == span_id], values)
-    db.commit()
     return len(ids)
+
+
+def _trace_scope(span: models.Trace) -> List[Any]:
+    """Criteria for the rows of *span*'s trace, in its org and project."""
+    return [
+        models.Trace.organization_id == span.organization_id,
+        models.Trace.project_id == span.project_id,
+        models.Trace.trace_id == span.trace_id,
+    ]
+
+
+class NotFirstRootError(ValueError):
+    """The span isn't its trace's first root, usually because an earlier root arrived
+    after the caller read the roots: reading them again finds the real one."""
+
+
+def require_first_root(db: Session, span: models.Trace) -> None:
+    """Raise NotFirstRootError unless *span* is its trace's first root (earliest root by
+    ``start_time``, then ``id``): conversation results written elsewhere would land on the
+    wrong span and drop the real ones."""
+    actual = (
+        db.query(models.Trace.id)
+        .filter(*_trace_scope(span), models.Trace.parent_span_id.is_(None))
+        .order_by(asc(models.Trace.start_time), asc(models.Trace.id))
+        .first()
+    )
+    if actual is None or actual[0] != span.id:
+        raise NotFirstRootError(f"Span {span.id} is not the first root of trace {span.trace_id}")
 
 
 def update_trace_conversation_metrics(
     db: Session,
     first_root: models.Trace,
     conversation_metrics: dict,
-    status_id: Optional[str] = None,
-    execution: Optional[str] = None,
-    verdict: Optional[str] = None,
     processed_at: Optional[datetime] = None,
 ) -> int:
     """Set trace_metrics.conversation_metrics on the trace's first root span, its one home.
 
-    Keeps the span's turn_metrics; status is re-derived by the caller from both. Any copy
-    on the trace's other spans (such as a root that stopped being first when an earlier
-    turn arrived late) is dropped in the same transaction, so the result shows once.
-
-    Raises ValueError, writing nothing, when *first_root* is not the trace's first root:
-    otherwise the results would land on the wrong span and the real ones be dropped.
+    Keeps the span's turn_metrics. Any copy on the trace's other spans (such as a root that
+    stopped being first when an earlier turn arrived late) is dropped in the same
+    transaction, so the result shows once. The caller checks *first_root* with
+    ``require_first_root``, sets the verdict and commits.
     """
     section = TraceMetricsSection.CONVERSATION
-    scope = [
-        models.Trace.organization_id == first_root.organization_id,
-        models.Trace.project_id == first_root.project_id,
-        models.Trace.trace_id == first_root.trace_id,
-    ]
-    actual = (
-        db.query(models.Trace.id)
-        .filter(*scope, models.Trace.parent_span_id.is_(None))
-        .order_by(asc(models.Trace.start_time), asc(models.Trace.id))
-        .first()
-    )
-    if actual is None or actual[0] != first_root.id:
-        raise ValueError(
-            f"Span {first_root.id} is not the first root of trace {first_root.trace_id}"
-        )
+    scope = _trace_scope(first_root)
     other_copies = [
         *scope,
         models.Trace.id != first_root.id,
         models.Trace.trace_metrics.has_key(section.value),
     ]
-    values = _metrics_update_values(
-        section, conversation_metrics, status_id, execution, verdict, processed_at
-    )
+    values = _metrics_update_values(section, conversation_metrics, processed_at)
     ids = bulk_update(db, models.Trace, [models.Trace.id == first_root.id], values)
     bulk_update(
         db,
@@ -2007,8 +1989,21 @@ def update_trace_conversation_metrics(
         other_copies,
         {"trace_metrics": without_metrics_key(models.Trace.trace_metrics, section)},
     )
-    db.commit()
     return len(ids)
+
+
+def lock_span(db: Session, span_row_id: Any) -> Optional[models.Trace]:
+    """The span row, reloaded and locked (``FOR UPDATE``) until the transaction ends.
+
+    Evaluations and trace annotations that write the same span's results and verdict take
+    this first, so each works from what the others committed rather than from what it read."""
+    return (
+        db.query(models.Trace)
+        .filter(models.Trace.id == span_row_id)
+        .with_for_update(of=models.Trace)
+        .populate_existing()
+        .one_or_none()
+    )
 
 
 def span_row_ids(
