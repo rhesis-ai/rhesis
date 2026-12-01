@@ -28,6 +28,15 @@ function soonest(schedules: TestRunSchedule[]): TestRunSchedule | null {
   return planned[0] ?? null;
 }
 
+/** A schedule for a set tag runs this set because it carries the tag, not by naming it.
+ * Saying so is the difference between "we scheduled this set" and "a tag sweeps it up". */
+const scheduledFor = (schedule: TestRunSchedule, paused: boolean): string => {
+  const state = paused ? 'Paused' : 'Scheduled';
+  return schedule.test_set_tag
+    ? `${state} with sets tagged ${schedule.test_set_tag}`
+    : state;
+};
+
 /** Text of the banner. Exported for tests. */
 export function bannerText(schedules: TestRunSchedule[]): string {
   const next = soonest(schedules);
@@ -42,12 +51,14 @@ export function bannerText(schedules: TestRunSchedule[]): string {
       only.last_run?.pass_rate !== undefined
         ? `Last run ${Math.round(only.last_run.pass_rate * 100)}% pass`
         : null;
-    return [allPaused ? 'Paused' : 'Scheduled', only.repeats, nextText, lastRun]
+    return [scheduledFor(only, allPaused), only.repeats, nextText, lastRun]
       .filter(Boolean)
       .join(' · ');
   }
+  const byTag = schedules.filter(s => s.test_set_tag).length;
   return [
     `${schedules.length} schedules`,
+    byTag > 0 ? `${byTag} by tag` : null,
     allPaused ? 'Paused' : null,
     nextText,
   ]

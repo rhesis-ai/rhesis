@@ -8,7 +8,11 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from rhesis.backend.app import models
-from rhesis.backend.app.crud.test_configuration import count_schedule_runs, set_schedule
+from rhesis.backend.app.crud.test_configuration import (
+    count_schedule_runs,
+    list_schedules,
+    set_schedule,
+)
 from rhesis.backend.app.database import bind_scope_to_session
 from rhesis.backend.app.schemas.test_run_schedule import ScheduleSpecIn
 from rhesis.backend.app.schemas.test_set import TestSetExecutionRequest
@@ -133,6 +137,32 @@ class TestCreate:
         item = views.schedule_item(config)
         assert item["test_set_tag"] == tag.name
         assert item["test_set"] is None
+
+    def test_it_shows_on_the_pages_of_every_set_the_tag_carries(self, test_db, make, tag):
+        """The schedule names no test set, so a set it runs would otherwise look
+        unscheduled while the tag sweeps it up every run time."""
+        config = make()
+        carrying = (
+            test_db.query(models.TestSet)
+            .join(
+                models.TaggedItem,
+                (models.TaggedItem.entity_id == models.TestSet.id)
+                & (models.TaggedItem.entity_type == "TestSet"),
+            )
+            .filter(models.TaggedItem.tag_id == tag.id)
+            .all()
+        )
+        assert len(carrying) == 2
+
+        for test_set in carrying:
+            listed = list_schedules(test_db, test_set_id=test_set.id)
+            assert [c.id for c in listed] == [config.id]
+
+    def test_it_stays_off_the_pages_of_sets_without_the_tag(self, test_db, make, make_test_set):
+        make()
+        other = make_test_set("Unrelated checks")
+
+        assert list_schedules(test_db, test_set_id=other.id) == []
 
     def test_a_tag_no_set_carries_is_refused(self, make):
         with pytest.raises(ScheduleValidationError, match="No test sets carry the tag"):

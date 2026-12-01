@@ -35,6 +35,20 @@ describe('bannerText', () => {
     );
   });
 
+  it('says a tag schedule runs this set because it carries the tag', () => {
+    const byTag = schedule({ test_set_tag: 'nightly' });
+    expect(bannerText([byTag])).toBe(
+      'Scheduled with sets tagged nightly · Every weekday at 09:00 · Next run at 2026-11-26T08:00:00Z (soon)'
+    );
+  });
+
+  it('counts how many of several schedules come from a tag', () => {
+    const byTag = schedule({ id: 's2', test_set_tag: 'nightly' });
+    expect(bannerText([schedule(), byTag])).toBe(
+      '2 schedules · 1 by tag · Next run at 2026-11-26T08:00:00Z (soon)'
+    );
+  });
+
   it('says paused when nothing is planned', () => {
     const paused = schedule({ status: 'Paused', next_run_at: null });
     expect(bannerText([paused])).toBe('Paused · Every weekday at 09:00');

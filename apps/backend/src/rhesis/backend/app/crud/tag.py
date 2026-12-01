@@ -51,6 +51,18 @@ def tagged_entity_ids(entity_type: EntityType, tag_names: Sequence[str]) -> Sele
     )
 
 
+def entity_tag_names(entity_type: EntityType, entity_id: uuid.UUID) -> Select:
+    """Names of the tags one entity carries, for use in IN."""
+    return (
+        select(models.Tag.name)
+        .join(models.TaggedItem, models.Tag.id == models.TaggedItem.tag_id)
+        .where(
+            models.TaggedItem.entity_type == entity_type.value,
+            models.TaggedItem.entity_id == entity_id,
+        )
+    )
+
+
 def get_tag(
     db: Session, tag_id: uuid.UUID, organization_id: str | None = None, user_id: str | None = None
 ) -> Optional[models.Tag]:
