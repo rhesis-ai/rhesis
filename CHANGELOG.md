@@ -13,8 +13,16 @@ This is the main changelog for the entire Rhesis repository. For detailed compon
 
 ## [Unreleased]
 
+### Added
+
+- Span targets. A metric can judge each span that meets conditions on its kind, name, duration, status or any attribute (`{"on": "span", "where": [...]}`), and say what it reads as input and output. The metric form builds them with suggestions from the project's attribute keys and a preview on recent traces. The API adds `GET /telemetry/attributes`, `POST /metrics/targets/preview` and a `target` filter on `GET /telemetry/spans`, the MCP server adds `list_trace_attributes`, `preview_target` and `list_spans`, and the SDK adds `Target.spans`, `Condition`, `expand`, `describe`, `select`, `target.preview()` and `Project.trace_attributes()`. A metric card's Traces link now filters by the target itself. A database migration fills two new span columns for existing traces on its own. See Metrics → Metric Targets → Span targets.
+
 ### Changed
 
+- **Breaking:** a `matches` pattern, in a rule or a target condition, must mean the same in Python and Postgres and can't take exponential time. A pattern using `\d`, `\w`, `\s`, `\b`, `\A`, `\Z`, named groups, lookbehind, inline flags such as `(?i)`, possessive quantifiers or a nested repeat such as `(a+)+` is refused, with the portable form where there is one. An existing rule with such a pattern still runs, and is refused on its next save until the pattern is rewritten.
+- **Breaking:** `GET /metrics/targets` returns `{"targets": [...], "operators": [...], "special_fields": [...], "readers": [...], "event_prefix": ...}` instead of a list of targets.
+- Upgrade rhesis-sdk together with the platform: older SDKs can't read targets that use `where`, `read` or `on: span`.
+- Spans stored by a pod still on the previous release during the upgrade may miss `within` and root filters until they are ingested again.
 - The SDK connector (`@endpoint`, `@metric`) registers in the project of its API key, and you no longer set a project id for it. An organization-level API key can't run a connector any more; create a key with a project selected.
 - Architect sessions saved before metric targets are updated by a migration. Each planned metric scoped to Multi-Turn alone now judges the conversation, every other one judges each turn, and the old scope is removed from the saved plan.
 

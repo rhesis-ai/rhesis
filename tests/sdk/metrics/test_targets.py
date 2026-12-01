@@ -113,7 +113,8 @@ def agent_trace():
 
 
 def test_every_target_has_a_label_and_a_description():
-    assert set(TARGETS) == set(TargetKind)
+    # "span" is what the presets are short forms of, not a preset of its own.
+    assert set(TARGETS) == set(TargetKind) - {TargetKind.SPAN}
     assert all(preset.label and preset.description for preset in TARGETS.values())
 
 
@@ -129,10 +130,10 @@ def test_every_target_has_a_label_and_a_description():
         {"on": "tool_call", "tool": "x"},
         {"on": "run", "aggregate": "any"},
         {"on": "conversation", "aggregate": "share", "min_share": 0.5},
-        {"on": "run", "where": {"channel": "email"}},
-        {"on": "turn", "where": {}},
-        {"on": "turn", "where": {"channel": []}},
-        {"on": "turn", "where": {"channel": {"nested": "x"}}},
+        {"on": "run", "where": [{"field": "channel", "op": "==", "value": "email"}]},
+        {"on": "span", "where": []},
+        {"on": "turn", "where": {"channel": "email"}},
+        {"on": "turn", "where": [{"field": "channel", "op": "in", "value": []}]},
     ],
 )
 def test_malformed_targets_are_refused(config):
@@ -170,9 +171,11 @@ def test_a_metric_reading_the_trace_takes_every_target():
         TargetKind.MODEL_CALL,
         TargetKind.AGENT,
         TargetKind.GUARDRAIL,
+        TargetKind.SPAN,
     ]
     assert default_target(ToolCallTrajectory) is TargetKind.RUN
     assert TargetKind.TOOL_CALL not in supported_targets(ToolCallTrajectory)
+    assert TargetKind.SPAN not in supported_targets(ToolCallTrajectory)
 
 
 def test_judges_read_both():
@@ -260,7 +263,11 @@ def test_where_keeps_the_spans_with_those_attributes():
     metric = Longer(threshold=0)
 
     result = metric.evaluate(
-        trace=trace, target={"on": "tool_call", "where": {"region": ["eu", "apac"]}}
+        trace=trace,
+        target={
+            "on": "tool_call",
+            "where": [{"field": "region", "op": "in", "value": ["eu", "apac"]}],
+        },
     )
 
     assert [call[1] for call in metric.calls] == ["a", "ccc"]
@@ -290,14 +297,18 @@ def test_where_keeps_the_turns_with_those_attributes():
     metric = Longer(threshold=10)
 
     result = metric.evaluate(
-        trace=trace, target={"on": "turn", "where": {"rhesis.reported.metadata.channel": "email"}}
+        trace=trace,
+        target={
+            "on": "turn",
+            "where": [{"field": "rhesis.reported.metadata.channel", "op": "==", "value": "email"}],
+        },
     )
 
     assert metric.calls == [("Hi", "Hello")]
     # One turn left by a filter still reads as a count, not as the metric's own result.
     assert result.details["matched"] == 1
     assert result.details["reason"].startswith(
-        "0 of 1 turn where `rhesis.reported.metadata.channel` is email passed."
+        "0 of 1 turn where `rhesis.reported.metadata.channel` is `email` passed."
     )
 
 
@@ -307,18 +318,25 @@ def test_where_matches_values_however_they_were_recorded(stored, wanted):
     trace._detail_loaded = True
     metric = Longer(threshold=0)
 
-    metric.evaluate(trace=trace, target={"on": "turn", "where": {"status": wanted}})
+    metric.evaluate(
+        trace=trace,
+        target={
+            "on": "turn",
+            "where": [{"field": "attributes.status", "op": "==", "value": wanted}],
+        },
+    )
 
     assert metric.calls == [("Hi", "Hello")]
 
 
 def test_where_matching_nothing_is_not_applicable_and_says_why():
     result = Longer().evaluate(
-        trace=agent_trace(), target={"on": "tool_call", "where": {"region": "eu"}}
+        trace=agent_trace(),
+        target={"on": "tool_call", "where": [{"field": "region", "op": "==", "value": "eu"}]},
     )
 
     assert result.details["not_applicable"] is True
-    assert "tool calls where `region` is eu" in result.details["reason"]
+    assert "tool calls where `region` is `eu`" in result.details["reason"]
 
 
 @pytest.mark.parametrize(

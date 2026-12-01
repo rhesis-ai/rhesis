@@ -187,6 +187,24 @@ class TestSpanRows:
         assert not by_id[span_ids["tool"]].is_root
         assert {s.trace_name for s in by_id.values()} == {"ai.agent.invoke"}
 
+    def test_a_span_whose_parent_is_missing_is_a_root(self, test_db, test_org_id, db_project):
+        """A root as the span tree has it (``trace.is_root``), in the row and the filter."""
+        project_id = str(db_project.id)
+        trace_id = uuid.uuid4().hex
+        orphan = uuid.uuid4().hex[:16]
+        create_trace_spans(
+            test_db,
+            [
+                make_span(
+                    trace_id, project_id, name="function.orphan", span_id=orphan, parent="f" * 16
+                )
+            ],
+            organization_id=test_org_id,
+        )
+        [row] = spans(test_db, test_org_id, project_id).spans
+        assert row.is_root
+        assert ids(spans(test_db, test_org_id, project_id, SpanFilters(is_root=True))) == {orphan}
+
     def test_span_types(self, test_db, test_org_id, agent_trace):
         project_id, _, span_ids = agent_trace
 
