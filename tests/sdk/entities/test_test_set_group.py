@@ -64,3 +64,29 @@ def test_reads_a_group(sent):
 
     assert sent.call_args.kwargs["method"] == "GET"
     assert sent.call_args.kwargs["url"].endswith("/test_runs/batches/b-1")
+
+
+def test_groups_are_listed_newest_first():
+    rows = [
+        {"batch_id": "b-2", "totals": {"passed": 9}},
+        {"batch_id": "b-1", "totals": {"passed": 7}},
+    ]
+    with patch("requests.request") as request:
+        request.return_value = MagicMock(json=MagicMock(return_value=rows))
+        listed = TestRuns.list_groups(test_set_tag="nightly", schedule_id="sch-1", limit=5)
+
+    assert [g["batch_id"] for g in listed] == ["b-2", "b-1"]
+    assert request.call_args.kwargs["url"].endswith("/test_runs/batches")
+    assert request.call_args.kwargs["params"] == {
+        "limit": 5,
+        "test_set_tag": "nightly",
+        "schedule_id": "sch-1",
+    }
+
+
+def test_listing_groups_sends_only_the_filters_given():
+    with patch("requests.request") as request:
+        request.return_value = MagicMock(json=MagicMock(return_value=[]))
+        assert TestRuns.list_groups() == []
+
+    assert request.call_args.kwargs["params"] == {"limit": 20}

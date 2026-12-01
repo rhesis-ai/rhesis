@@ -35,7 +35,7 @@ from rhesis.sdk.entities.test_run_schedule import (
     TestRunSchedule,
     TestRunSchedules,
 )
-from rhesis.sdk.entities.test_set import TestSet, TestSets
+from rhesis.sdk.entities.test_set import TagMatch, TestSet, TestSets, TestTag
 from rhesis.sdk.entities.topic import Topic, Topics
 from rhesis.sdk.entities.trace import ConversationTurn, Span, Spans, Trace, TraceRescore, Traces
 
@@ -88,6 +88,8 @@ __all__ = [
     "Notify",
     "TestSet",
     "TestSets",
+    "TagMatch",
+    "TestTag",
     "Topic",
     "Topics",
 ]
