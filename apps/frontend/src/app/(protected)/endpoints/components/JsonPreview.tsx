@@ -45,6 +45,13 @@ export const OUTPUT_VARIABLES = [
       'Tool or function calls made during response generation. Available to metrics that evaluate tool use.',
   },
   {
+    name: 'usage',
+    label: '{{ usage }}',
+    groupLabel: 'Usage',
+    description:
+      "Token counts for the call, such as $.usage. Counted in the trace's token totals.",
+  },
+  {
     name: 'version_info',
     label: '{{ version_info }}',
     groupLabel: 'Version Information',
