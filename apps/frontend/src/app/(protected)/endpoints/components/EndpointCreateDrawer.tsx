@@ -44,6 +44,7 @@ export default function EndpointCreateDrawer({
       onClose={onClose}
       title="Create REST endpoint"
       width="75%"
+      resizable
       onSave={() => formRef.current?.advance()}
       // Steps 2-4 go back step by step; only the first step offers Cancel.
       closeButtonText={submitState.isFirstStep ? 'Cancel' : ''}
