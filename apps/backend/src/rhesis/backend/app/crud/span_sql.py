@@ -6,6 +6,7 @@ those filters look at every row of the trace (matched by ``trace_id``); testing 
 itself would drop every child span.
 """
 
+import re
 from typing import Any, Callable, Collection, List, Optional
 
 from fastapi import HTTPException
@@ -143,10 +144,16 @@ def same_trace(other, trace) -> list:
     ]
 
 
+#: What ``indexed_attribute_text`` inlines: dotted names, nothing that could end the literal.
+_PLAIN_ATTRIBUTE_KEY = re.compile(r"[A-Za-z0-9_.\-]+")
+
+
 def indexed_attribute_text(attributes: Any, key: str) -> Any:
     """``attributes ->> 'key'`` with the key inline, so it matches an expression index on
     it. A bound key would be a parameter, and a generic plan never matches it to the index.
     ``key`` is a constant from the code, never user input."""
+    if not _PLAIN_ATTRIBUTE_KEY.fullmatch(key):
+        raise ValueError(f"Not a plain attribute key: {key!r}")
     return attributes.op("->>", return_type=Text)(literal_column(f"'{key}'"))
 
 
