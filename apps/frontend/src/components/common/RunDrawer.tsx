@@ -16,7 +16,9 @@ import {
   drawerTagFieldSx,
 } from '@/components/common/drawerFormFieldSx';
 import ModelSelector from '@/components/common/ModelSelector';
-import { PreflightDialog } from '@/components/common/PreflightDialog';
+import { PreflightPanel } from '@/components/common/preflight/PreflightPanel';
+import type { PreflightOutcome } from '@/components/common/preflight/types';
+import type { PreflightCheckInfo } from '@/utils/api-client/preflight-client';
 import SelectExperimentsDrawer from '@/components/common/SelectExperimentsDrawer';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import { safeRandomUUID } from '@/utils/uuid';
@@ -392,18 +394,16 @@ export default function RunDrawer(props: RunDrawerProps) {
 
   // ---- Preflight ----
   const [preflightEnabled, setPreflightEnabled] = useState(true);
-  const [preflightDialogOpen, setPreflightDialogOpen] = useState(false);
+  // Set once Run is pressed; the checks then run inside the drawer.
+  const [preflightStarted, setPreflightStarted] = useState(false);
+  const [preflightOutcome, setPreflightOutcome] =
+    useState<PreflightOutcome | null>(null);
   const [preflightCorrelationId, setPreflightCorrelationId] = useState('');
-  const [preflightChecks, setPreflightChecks] = useState<
-    Array<{
-      check_id: string;
-      label: string;
-      applicable: boolean;
-      test_set_id?: string;
-      test_set_name?: string;
-      composite_key?: string;
-    }>
-  >([]);
+  // Known before the checks come back, so the panel can lay itself out up front.
+  const [preflightTestSetCount, setPreflightTestSetCount] = useState(1);
+  const [preflightChecks, setPreflightChecks] = useState<PreflightCheckInfo[]>(
+    []
+  );
 
   const apiFactory = useMemo(() => new ApiClientFactory(), []);
   const queryClient = useQueryClient();
@@ -455,9 +455,8 @@ export default function RunDrawer(props: RunDrawerProps) {
     setSelectedExperiments([]);
     setSelectedTestSet(null);
     setPreflightEnabled(true);
-    setPreflightDialogOpen(false);
+    resetPreflight();
     setPreflightCorrelationId('');
-    setPreflightChecks([]);
 
     if (cfg.projectEditable) {
       // The session's active project filters the endpoints.
@@ -950,6 +949,16 @@ export default function RunDrawer(props: RunDrawerProps) {
     correlationId: string;
   } | null>(null);
 
+  // A second complete event for the same run must not queue the run twice.
+  const preflightSettledRef = useRef<string | null>(null);
+
+  const resetPreflight = useCallback(() => {
+    preflightSettledRef.current = null;
+    setPreflightStarted(false);
+    setPreflightOutcome(null);
+    setPreflightChecks([]);
+  }, []);
+
   const startPreflight = () => {
     setError(undefined);
     const testSetIds = resolveTestSetIds();
@@ -958,6 +967,7 @@ export default function RunDrawer(props: RunDrawerProps) {
 
     const correlationId = safeRandomUUID();
     setPreflightCorrelationId(correlationId);
+    setPreflightTestSetCount(testSetIds.length);
 
     preflightRequestRef.current = {
       testSetIds,
@@ -965,8 +975,10 @@ export default function RunDrawer(props: RunDrawerProps) {
       correlationId,
     };
 
+    preflightSettledRef.current = null;
     setPreflightChecks([]);
-    setPreflightDialogOpen(true);
+    setPreflightOutcome(null);
+    setPreflightStarted(true);
   };
 
   const firePreflightPost = useCallback(async () => {
@@ -995,7 +1007,7 @@ export default function RunDrawer(props: RunDrawerProps) {
       setPreflightChecks(response.checks);
     } catch (err) {
       setError(getApiErrorMessage(err, 'Failed to start preflight checks'));
-      setPreflightDialogOpen(false);
+      setPreflightStarted(false);
     }
   }, [
     apiFactory,
@@ -1005,31 +1017,6 @@ export default function RunDrawer(props: RunDrawerProps) {
     selectedExecutionModelId,
     selectedEvaluationModelId,
   ]);
-
-  const handlePreflightProceed = () => {
-    setPreflightDialogOpen(false);
-    doExecute();
-  };
-
-  const handlePreflightCancel = () => {
-    setPreflightDialogOpen(false);
-  };
-
-  const handlePreflightRetry = () => {
-    const testSetIds = resolveTestSetIds();
-    const endpointId = resolveEndpointId();
-    if (!endpointId || testSetIds.length === 0) return;
-
-    const newCorrelationId = safeRandomUUID();
-    setPreflightCorrelationId(newCorrelationId);
-    setPreflightChecks([]);
-
-    preflightRequestRef.current = {
-      testSetIds,
-      endpointId,
-      correlationId: newCorrelationId,
-    };
-  };
 
   const customMetricsPayload = () =>
     metricMode === METRIC_MODE.CUSTOM && selectedMetrics.length > 0
@@ -1222,17 +1209,50 @@ export default function RunDrawer(props: RunDrawerProps) {
     }
   };
 
+  const handlePreflightOutcome = (outcome: PreflightOutcome) => {
+    if (preflightSettledRef.current === preflightCorrelationId) return;
+    preflightSettledRef.current = preflightCorrelationId;
+    setPreflightOutcome(outcome);
+    // Nothing to tell the user about, so the Run they already pressed goes through.
+    if (outcome.kind === 'passed') doExecute();
+  };
+
   const handleExecute = async () => {
     if (scheduleMode) {
       await doSchedule();
       return;
     }
-    if (preflightEnabled) {
-      startPreflight();
+    if (!preflightEnabled) {
+      await doExecute();
       return;
     }
-    await doExecute();
+    // The checks have had their say, so this press is the run: warnings are the
+    // user's call, and a pass that got here means the automatic run failed and is
+    // being retried. Only a failure or a timeout sends the checks round again.
+    if (
+      preflightOutcome?.kind === 'warning' ||
+      preflightOutcome?.kind === 'passed'
+    ) {
+      await doExecute();
+      return;
+    }
+    startPreflight();
   };
+
+  // What the checks were run against. Any change to it makes the result stale, so
+  // the drawer drops it and the Run button goes back to running the checks.
+  const preflightSignature = JSON.stringify({
+    testSetIds: resolveTestSetIds(),
+    endpointId: resolveEndpointId(),
+    scoringTarget,
+    metricMode,
+    metrics: selectedMetrics.map(m => [m.id, m.target ?? null]),
+    executionModelId: selectedExecutionModelId,
+    evaluationModelId: selectedEvaluationModelId,
+  });
+  useEffect(() => {
+    resetPreflight();
+  }, [preflightSignature, resetPreflight]);
 
   // -----------------------------------------------------------------------
   // Form validity
@@ -1493,7 +1513,7 @@ export default function RunDrawer(props: RunDrawerProps) {
           : 'Execute Test Set'
         : cfg.title;
 
-  const saveButtonText = editingSchedule
+  const baseSaveButtonText = editingSchedule
     ? 'Save'
     : scheduleMode
       ? 'Schedule Run'
@@ -1503,6 +1523,20 @@ export default function RunDrawer(props: RunDrawerProps) {
           : 'Run Test Set'
         : cfg.saveButtonText;
 
+  const preflightRunning = preflightStarted && !preflightOutcome;
+  const saveButtonText = scheduleMode
+    ? baseSaveButtonText
+    : preflightRunning
+      ? 'Checking…'
+      : preflightOutcome?.kind === 'warning'
+        ? 'Execute Anyway'
+        : preflightOutcome?.kind === 'passed'
+          ? 'Execute'
+          : preflightOutcome?.kind === 'failed' ||
+              preflightOutcome?.kind === 'timeout'
+            ? 'Run Checks Again'
+            : baseSaveButtonText;
+
   // -----------------------------------------------------------------------
   // Render
   // -----------------------------------------------------------------------
@@ -1511,11 +1545,12 @@ export default function RunDrawer(props: RunDrawerProps) {
     <BaseDrawer
       open={open}
       onClose={onClose}
-      title={title}
+      title={preflightStarted ? 'Preflight checks' : title}
+      onBack={preflightStarted ? resetPreflight : undefined}
       loading={endpointsLoading || executing}
       error={error ?? quotaExhaustedMessage}
       onSave={handleExecute}
-      saveDisabled={!canSave}
+      saveDisabled={!canSave || preflightRunning}
       saveButtonText={saveButtonText}
       loadingText={
         editingSchedule
@@ -1532,9 +1567,15 @@ export default function RunDrawer(props: RunDrawerProps) {
         </Box>
       ) : (
         // Keyed per opening so each section starts from that opening's default fold.
+        // Hidden rather than unmounted while the checks are up: Back comes straight
+        // back to the filled-in form, and its pending requests are not restarted.
         <Box
           key={session}
-          sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}
+          sx={{
+            display: preflightStarted ? 'none' : 'flex',
+            flexDirection: 'column',
+            gap: 2,
+          }}
         >
           <RunDrawerSection title="What to run" summary={testSetSummary}>
             {renderTestSetField()}
@@ -1665,6 +1706,16 @@ export default function RunDrawer(props: RunDrawerProps) {
           </RunDrawerSection>
         </Box>
       )}
+      {preflightStarted && (
+        <PreflightPanel
+          correlationId={preflightCorrelationId}
+          initialChecks={preflightChecks}
+          testSetCount={preflightTestSetCount}
+          outcome={preflightOutcome}
+          onStart={firePreflightPost}
+          onOutcome={handlePreflightOutcome}
+        />
+      )}
       {cfg.experimentsEditable && effectiveProjectId && (
         <SelectExperimentsDrawer
           open={experimentsDrawerOpen}
@@ -1674,17 +1725,6 @@ export default function RunDrawer(props: RunDrawerProps) {
           initialSelection={selectedExperiments}
           title={`Experiments for this ${mode === 'rerunTestRun' ? 're-run' : 'run'}`}
           subtitle="Selecting multiple experiments queues one run per experiment."
-        />
-      )}
-      {preflightDialogOpen && (
-        <PreflightDialog
-          open={preflightDialogOpen}
-          correlationId={preflightCorrelationId}
-          initialChecks={preflightChecks}
-          onStart={firePreflightPost}
-          onProceed={handlePreflightProceed}
-          onCancel={handlePreflightCancel}
-          onRetry={handlePreflightRetry}
         />
       )}
     </BaseDrawer>
