@@ -123,7 +123,7 @@ describe('TestRunConfigurationTab left-out metrics', () => {
         id: 'm-6',
         name: 'Conversation resolved',
         reason:
-          "It judges a whole conversation, and these tests are single-turn.",
+          'It judges a whole conversation, and these tests are single-turn.',
       },
     ],
   };
@@ -133,7 +133,7 @@ describe('TestRunConfigurationTab left-out metrics', () => {
 
     const item = screen.getByRole('listitem');
     expect(item).toHaveTextContent(
-      "Conversation resolved: It judges a whole conversation, and these tests are single-turn."
+      'Conversation resolved: It judges a whole conversation, and these tests are single-turn.'
     );
   });
 
