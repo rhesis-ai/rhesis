@@ -12,11 +12,17 @@ from sqlalchemy import (
     Index,
     String,
     Text,
+    text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import relationship
 
-from rhesis.backend.app.constants import AISpanAttributes, AnnotationTarget, SpanType
+from rhesis.backend.app.constants import (
+    ENDPOINT_ID_SPAN_ATTRIBUTE,
+    AISpanAttributes,
+    AnnotationTarget,
+    SpanType,
+)
 from rhesis.backend.app.models.audit_policy import NOT_AUDITED
 from rhesis.backend.app.models.base import Base
 from rhesis.backend.app.models.guid import GUID
@@ -150,6 +156,28 @@ class Trace(
             "attributes",
             postgresql_using="gin",
             postgresql_ops={"attributes": "jsonb_path_ops"},
+        ),
+        # A project's newest roots (the target preview's traces) without reading every span.
+        Index(
+            "ix_trace_project_root_time",
+            "project_id",
+            start_time.desc(),
+            postgresql_include=["trace_id", "organization_id"],
+            postgresql_where=text("is_root IS TRUE AND deleted_at IS NULL"),
+        ),
+        # The traces list's endpoint and agent filters compare these as text. Under RLS the
+        # planner can't use the GIN index on attributes for them.
+        Index(
+            "ix_trace_endpoint_id",
+            text(f"(attributes ->> '{ENDPOINT_ID_SPAN_ATTRIBUTE}')"),
+            "project_id",
+            postgresql_where=text(f"(attributes ->> '{ENDPOINT_ID_SPAN_ATTRIBUTE}') IS NOT NULL"),
+        ),
+        Index(
+            "ix_trace_agent_name",
+            text(f"(attributes ->> '{AISpanAttributes.AGENT_NAME}')"),
+            "project_id",
+            postgresql_where=text(f"(attributes ->> '{AISpanAttributes.AGENT_NAME}') IS NOT NULL"),
         ),
         Index(
             "idx_trace_metrics_unprocessed",
