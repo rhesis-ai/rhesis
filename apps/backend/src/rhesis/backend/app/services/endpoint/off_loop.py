@@ -89,10 +89,11 @@ def _existing_trace_id(
         conversation_id=conversation_id,
         project_id=str(endpoint.project_id),
         organization_id=organization_id,
+        endpoint_id=endpoint.id,
     )
     # Turn 1's spans may not be ingested yet; the id is then still in the cache.
     return trace_id or get_trace_id_from_pending_links(
-        conversation_id, endpoint.organization_id, endpoint.project_id
+        conversation_id, endpoint.organization_id, endpoint.project_id, endpoint.id
     )
 
 

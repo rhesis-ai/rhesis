@@ -17,6 +17,7 @@ from rhesis.sdk.connector.registry import (
     MetricRegistry,
 )
 from rhesis.sdk.connector.schemas import (
+    REGISTERED_ENDPOINT_IDS,
     ExecuteMetricMessage,
     ExecuteTestMessage,
     MetricResultMessage,
@@ -115,6 +116,8 @@ class ConnectorManager:
         # The socket the backend last acknowledged a registration on.
         self._registered_socket: Any = None
         self._resend_task: asyncio.Task | None = None
+        # Platform endpoint id of each registered function, from the backend's reply.
+        self._endpoint_ids: dict[str, str] = {}
 
     def _spawn(self, coro: Coroutine[Any, Any, Any]) -> asyncio.Task:
         """Start a background task, keeping a reference until it finishes."""
@@ -599,6 +602,13 @@ class ConnectorManager:
     def _handle_registered(self, message: dict[str, Any]) -> None:
         """The backend routes this scope to us again: resend what it has not confirmed."""
         self._outbox.acks = message.get("result_ack") is True
+        endpoint_ids = message.get(REGISTERED_ENDPOINT_IDS)
+        if isinstance(endpoint_ids, dict):
+            self._endpoint_ids = {
+                name: endpoint_id
+                for name, endpoint_id in endpoint_ids.items()
+                if isinstance(endpoint_id, str)
+            }
         socket = self._connection.websocket if self._connection else None
         # Re-registering on the same socket (a newly decorated function) changes nothing
         # about delivery; only a new socket needs everything sent again.
@@ -608,6 +618,10 @@ class ConnectorManager:
             self._spawn(self._outbox.flush(resend_all=new_socket))
         if self._resend_task is None or self._resend_task.done():
             self._resend_task = self._spawn(self._resend_loop())
+
+    def endpoint_id(self, function_name: str) -> str | None:
+        """The platform endpoint a registered function belongs to, once the backend said."""
+        return self._endpoint_ids.get(function_name)
 
     def _is_registered_now(self) -> bool:
         connection = self._connection
@@ -684,6 +698,7 @@ class ConnectorManager:
         args: tuple,
         kwargs: dict,
         span_name: str | None = None,
+        extra_attributes: dict | None = None,
     ) -> Any:
         """
         Trace function execution and send telemetry to backend.
@@ -696,11 +711,14 @@ class ConnectorManager:
             args: Positional arguments
             kwargs: Keyword arguments
             span_name: Optional custom span name (e.g., 'ai.llm.invoke')
+            extra_attributes: Optional additional span attributes
 
         Returns:
             Function result (or wrapped generator)
         """
-        return self._tracer.trace_execution(function_name, func, args, kwargs, span_name)
+        return self._tracer.trace_execution(
+            function_name, func, args, kwargs, span_name, extra_attributes
+        )
 
     async def trace_execution_async(
         self,
@@ -709,6 +727,7 @@ class ConnectorManager:
         args: tuple,
         kwargs: dict,
         span_name: str | None = None,
+        extra_attributes: dict | None = None,
     ) -> Any:
         """
         Trace async function execution and send telemetry to backend.
@@ -721,10 +740,11 @@ class ConnectorManager:
             args: Positional arguments
             kwargs: Keyword arguments
             span_name: Optional custom span name (e.g., 'ai.llm.invoke')
+            extra_attributes: Optional additional span attributes
 
         Returns:
             Function result
         """
         return await self._tracer.trace_execution_async(
-            function_name, func, args, kwargs, span_name
+            function_name, func, args, kwargs, span_name, extra_attributes
         )

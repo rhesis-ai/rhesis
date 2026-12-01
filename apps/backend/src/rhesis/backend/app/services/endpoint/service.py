@@ -9,7 +9,10 @@ from typing import Any, Dict, Optional
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
-from rhesis.backend.app.crud.telemetry import update_conversation_id_for_trace
+from rhesis.backend.app.crud.telemetry import (
+    get_first_root_id,
+    update_conversation_id_for_trace,
+)
 from rhesis.backend.app.models.endpoint import Endpoint
 from rhesis.backend.app.schemas.endpoint import EndpointTestRequest
 from rhesis.backend.app.services.invokers import create_invoker
@@ -342,6 +345,7 @@ class EndpointService:
                             deferred_data.first_turn_link = {
                                 "trace_id": result["trace_id"],
                                 "conversation_id": response_conversation_id,
+                                "endpoint_id": str(endpoint.id),
                             }
                         elif invoker.automatic_tracing:
                             from rhesis.backend.app.services.invokers.tracing import (
@@ -353,6 +357,7 @@ class EndpointService:
                                 conversation_id=response_conversation_id,
                                 organization_id=organization_id,
                                 project_id=endpoint_project_id,
+                                endpoint_id=str(endpoint.id),
                             )
                     elif db:
                         self._link_first_turn_trace(
@@ -361,6 +366,7 @@ class EndpointService:
                             conversation_id=response_conversation_id,
                             organization_id=organization_id,
                             project_id=endpoint_project_id,
+                            endpoint_id=str(endpoint.id),
                         )
 
             logger.debug(f"Endpoint invocation completed: {endpoint.name}")
@@ -408,6 +414,7 @@ class EndpointService:
         conversation_id: str,
         organization_id: str,
         project_id: str | None,
+        endpoint_id: str | None = None,
     ) -> None:
         """Retroactively set conversation_id on a first-turn trace.
 
@@ -416,8 +423,9 @@ class EndpointService:
         stamps the discovered ID onto the already-stored trace spans so future
         turns can find and reuse the same trace_id.
 
-        If the immediate UPDATE matches 0 rows (SDK spans not yet ingested),
-        the mapping is parked for deferred application when spans arrive.
+        Until the trace's root span is stored (SDK spans arrive in batches, and
+        the root ends last), the mapping is also parked: the next turn finds the
+        trace through it, and it is applied when the root arrives.
         """
         updated_count = update_conversation_id_for_trace(
             db=db,
@@ -425,7 +433,7 @@ class EndpointService:
             conversation_id=conversation_id,
             organization_id=organization_id,
         )
-        if updated_count == 0:
+        if updated_count == 0 or get_first_root_id(db, trace_id) is None:
             from rhesis.backend.app.services.telemetry.conversation_linking import (
                 register_pending_conversation_link,
             )
@@ -435,6 +443,7 @@ class EndpointService:
                 conversation_id=conversation_id,
                 organization_id=organization_id,
                 project_id=project_id,
+                endpoint_id=endpoint_id,
             )
 
     def _get_endpoint(

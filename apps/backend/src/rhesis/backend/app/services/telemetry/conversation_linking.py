@@ -72,6 +72,7 @@ class PendingConversationLink(NamedTuple):
 
     conversation_id: str
     registered_at: float
+    endpoint_id: Optional[str] = None
 
 
 class PendingOutput(NamedTuple):
@@ -107,6 +108,11 @@ _PREFIX_FILES = "convlink:v2:files:"
 
 def _key(prefix: str, organization_id: str, project_id: str, item_id: str) -> str:
     return f"{prefix}{organization_id}:{project_id}:{item_id}"
+
+
+def _conversation_key(conversation_id: str, endpoint_id: Optional[str]) -> str:
+    """Reverse-lookup key: two endpoints returning the same conversation id stay apart."""
+    return f"{endpoint_id}:{conversation_id}" if endpoint_id else conversation_id
 
 
 def _scope(organization_id: Any, project_id: Any) -> Optional[Tuple[str, str]]:
@@ -148,7 +154,7 @@ class ConversationLinkingCache(RedisBackedCache):
             outputs, self._pending_outputs = self._pending_outputs, {}
             files, self._pending_files = self._pending_files, {}
         for (org, project, trace_id), link in links.items():
-            self.register_link(org, project, trace_id, link.conversation_id)
+            self.register_link(org, project, trace_id, link.conversation_id, link.endpoint_id)
         for (org, project, trace_id), output in outputs.items():
             self.register_output(org, project, trace_id, output.mapped_output)
         for (org, project, trace_id), entry in files.items():
@@ -164,6 +170,7 @@ class ConversationLinkingCache(RedisBackedCache):
         project_id: str,
         trace_id: str,
         conversation_id: str,
+        endpoint_id: Optional[str] = None,
     ) -> None:
         """Park a conversation-id link for deferred application."""
         if self._using_redis:
@@ -171,11 +178,16 @@ class ConversationLinkingCache(RedisBackedCache):
                 pipe = self._redis.pipeline()
                 pipe.set(
                     _key(_PREFIX_PENDING, organization_id, project_id, trace_id),
-                    json.dumps({"conversation_id": conversation_id}),
+                    json.dumps({"conversation_id": conversation_id, "endpoint_id": endpoint_id}),
                     ex=_CACHE_TTL,
                 )
                 pipe.set(
-                    _key(_PREFIX_REVERSE, organization_id, project_id, conversation_id),
+                    _key(
+                        _PREFIX_REVERSE,
+                        organization_id,
+                        project_id,
+                        _conversation_key(conversation_id, endpoint_id),
+                    ),
                     trace_id,
                     ex=_CACHE_TTL,
                 )
@@ -190,6 +202,7 @@ class ConversationLinkingCache(RedisBackedCache):
             self._pending_links[(organization_id, project_id, trace_id)] = PendingConversationLink(
                 conversation_id=conversation_id,
                 registered_at=time.monotonic(),
+                endpoint_id=endpoint_id,
             )
             _evict_stale(self._pending_links)
 
@@ -198,12 +211,18 @@ class ConversationLinkingCache(RedisBackedCache):
         organization_id: str,
         project_id: str,
         conversation_id: str,
+        endpoint_id: Optional[str] = None,
     ) -> Optional[str]:
         """Reverse-lookup: find the trace_id parked for a conversation in this scope."""
         if self._using_redis:
             try:
                 result = self._redis.get(
-                    _key(_PREFIX_REVERSE, organization_id, project_id, conversation_id)
+                    _key(
+                        _PREFIX_REVERSE,
+                        organization_id,
+                        project_id,
+                        _conversation_key(conversation_id, endpoint_id),
+                    )
                 )
                 if result is not None:
                     return result
@@ -219,6 +238,7 @@ class ConversationLinkingCache(RedisBackedCache):
                     org == organization_id
                     and project == project_id
                     and link.conversation_id == conversation_id
+                    and link.endpoint_id == endpoint_id
                 ):
                     return tid
         return None
@@ -264,10 +284,12 @@ class ConversationLinkingCache(RedisBackedCache):
         for tid, key, val in zip(trace_ids, keys, values, strict=True):
             if val is None:
                 continue
-            conversation_id = json.loads(val)["conversation_id"]
+            link = json.loads(val)
+            conversation_id = link["conversation_id"]
             matched.append((tid, conversation_id))
             delete_keys.append(key)
-            delete_keys.append(_key(_PREFIX_REVERSE, organization_id, project_id, conversation_id))
+            reverse = _conversation_key(conversation_id, link.get("endpoint_id"))
+            delete_keys.append(_key(_PREFIX_REVERSE, organization_id, project_id, reverse))
 
         if delete_keys:
             self._redis.delete(*delete_keys)
@@ -441,6 +463,7 @@ def register_pending_conversation_link(
     conversation_id: str,
     organization_id: Any,
     project_id: Any,
+    endpoint_id: Any = None,
 ) -> None:
     """Park a conversation-id link for deferred application.
 
@@ -450,7 +473,7 @@ def register_pending_conversation_link(
     scope = _scope(organization_id, project_id)
     if scope is None:
         return
-    _get_cache().register_link(*scope, trace_id, conversation_id)
+    _get_cache().register_link(*scope, trace_id, conversation_id, _optional_str(endpoint_id))
     logger.debug(
         f"[CONVERSATION_LINKING] Parked pending link: "
         f"trace_id={trace_id}, conversation_id={conversation_id}"
@@ -461,6 +484,7 @@ def get_trace_id_from_pending_links(
     conversation_id: str,
     organization_id: Any,
     project_id: Any,
+    endpoint_id: Any = None,
 ) -> Optional[str]:
     """Look up a trace_id from the pending conversation links cache.
 
@@ -472,12 +496,19 @@ def get_trace_id_from_pending_links(
     trace_id without waiting for span ingestion.
 
     Only links parked under the caller's organization and project are
-    visible. Returns the trace_id if found, None otherwise.
+    visible, and with an endpoint only links that endpoint parked. Returns the
+    trace_id if found, None otherwise.
     """
     scope = _scope(organization_id, project_id)
     if scope is None:
         return None
-    return _get_cache().get_trace_id_for_conversation(*scope, conversation_id)
+    return _get_cache().get_trace_id_for_conversation(
+        *scope, conversation_id, _optional_str(endpoint_id)
+    )
+
+
+def _optional_str(value: Any) -> Optional[str]:
+    return str(value) if value else None
 
 
 def _trace_ids_by_scope(stored_spans: List[models.Trace]) -> Dict[Tuple[str, str], List[str]]:
@@ -499,15 +530,17 @@ def apply_pending_conversation_links(
 
     Called by the post-ingest job after spans are committed, with ``db``
     already bound to the ingesting tenant. The cache scope comes from the
-    stored trace rows, never from the cache entry.
+    stored trace rows, never from the cache entry. A link waits for its trace's root span:
+    until then the next turn finds the trace through the cache.
     Returns the total number of span rows updated.
     """
-    if not stored_spans:
+    roots = [span for span in stored_spans if span.parent_span_id is None]
+    if not roots:
         return 0
 
     cache = _get_cache()
     total = 0
-    for (organization_id, project_id), trace_ids in _trace_ids_by_scope(stored_spans).items():
+    for (organization_id, project_id), trace_ids in _trace_ids_by_scope(roots).items():
         matched = cache.pop_links_for_traces(organization_id, project_id, trace_ids)
         for trace_id, conversation_id in matched:
             count = update_conversation_id_for_trace(db, trace_id, conversation_id, organization_id)

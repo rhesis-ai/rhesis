@@ -31,7 +31,7 @@ from rhesis.backend.app.services.endpoint_report import (
     with_targets,
 )
 from rhesis.sdk.metrics.targets import Target
-from tests.backend.fixtures.rls import as_project
+from tests.backend.fixtures.rls import as_project, scope_to_project
 
 INVOKE = AIAttributes.OPERATION_ENDPOINT_INVOKE
 
@@ -297,6 +297,51 @@ class TestWhichTracesCount:
                 test_org_id,
                 [_invocation(uuid.uuid4().hex, str(other.id), endpoint.id)],
             )
+
+        assert _report(test_db, endpoint).traces == 0
+
+    def test_an_app_trace_sent_through_the_sdk(self, authenticated_client, test_db, endpoint):
+        # What the SDK's @endpoint sends once its connector knows the endpoint id.
+        project = str(endpoint.project_id)
+        trace_id = uuid.uuid4().hex
+        root = _span(
+            trace_id,
+            project,
+            name="function.chat",
+            **{ENDPOINT_ID_SPAN_ATTRIBUTE: str(endpoint.id)},
+        )
+        llm = _span(
+            trace_id,
+            project,
+            name="ai.llm.invoke",
+            operation=AIAttributes.OPERATION_LLM_INVOKE,
+            parent=root.span_id,
+        )
+        spans = [span.model_dump(mode="json") for span in (root, llm)]
+
+        response = authenticated_client.post("/telemetry/traces", json={"spans": spans})
+        assert response.status_code == 200
+        # The request blanks this session's project GUC.
+        scope_to_project(test_db, project)
+
+        report = _report(test_db, endpoint)
+
+        assert report.traces == 1
+        assert report.tier == EndpointTraceTier.TRACED
+        assert AIAttributes.OPERATION_LLM_INVOKE in [kind.kind for kind in report.kinds]
+
+    def test_an_endpoint_span_below_the_root_is_not_counted(self, test_db, test_org_id, endpoint):
+        project = str(endpoint.project_id)
+        trace_id = uuid.uuid4().hex
+        root = _span(trace_id, project, name="function.handle_request")
+        nested = _span(
+            trace_id,
+            project,
+            name="function.chat",
+            parent=root.span_id,
+            **{ENDPOINT_ID_SPAN_ATTRIBUTE: str(endpoint.id)},
+        )
+        _store(test_db, test_org_id, [root, nested])
 
         assert _report(test_db, endpoint).traces == 0
 

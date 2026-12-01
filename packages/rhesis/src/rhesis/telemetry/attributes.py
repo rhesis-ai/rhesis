@@ -53,6 +53,8 @@ class AIAttributes:
     OPERATION_AGENT_PLAN = "agent.plan"
     # The platform's call to a REST or WebSocket endpoint: the root span of each turn.
     OPERATION_ENDPOINT_INVOKE = "endpoint.invoke"
+    # The platform endpoint a trace's root span belongs to; the endpoint report reads it.
+    ENDPOINT_ID = "endpoint.id"
 
     # Model
     MODEL_PROVIDER = "ai.model.provider"

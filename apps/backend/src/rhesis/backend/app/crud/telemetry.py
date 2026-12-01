@@ -46,10 +46,11 @@ from sqlalchemy import (
     true,
 )
 from sqlalchemy.dialects.postgresql import JSONB, aggregate_order_by
-from sqlalchemy.orm import Session, make_transient_to_detached
+from sqlalchemy.orm import Session, aliased, make_transient_to_detached
 
 from rhesis.backend.app import models
 from rhesis.backend.app.constants import (
+    ENDPOINT_ID_SPAN_ATTRIBUTE,
     REPORTED_SPAN_SOURCE,
     AISpanAttributes,
     EnrichedDataKeys,
@@ -762,11 +763,42 @@ def get_trace_by_id(
     return builder.with_sorting(sort_by="start_time", secondary_sort_by="id").all()
 
 
+def _trace_of_endpoint(conversation_spans: Any, project_id: str, endpoint_id: Any) -> Any:
+    """The conversation's earliest trace with a root span naming this endpoint.
+
+    The conversation's traces are found first, so each one's roots are read once.
+    """
+    candidates = (
+        conversation_spans.with_entities(
+            models.Trace.trace_id, func.min(models.Trace.created_at).label("first_at")
+        )
+        .group_by(models.Trace.trace_id)
+        .subquery()
+    )
+    root = aliased(models.Trace)
+    return (
+        select(candidates.c.trace_id)
+        .join(
+            root,
+            and_(
+                root.trace_id == candidates.c.trace_id,
+                root.project_id == project_id,
+                root.parent_span_id.is_(None),
+                # Writers store str(UUID); a caller's str id may be written another way.
+                root.attributes.contains({ENDPOINT_ID_SPAN_ATTRIBUTE: str(UUID(str(endpoint_id)))}),
+            ),
+        )
+        .order_by(candidates.c.first_at)
+        .limit(1)
+    )
+
+
 def get_trace_id_for_conversation(
     db: Session,
     conversation_id: str,
     project_id: str,
     organization_id: str,
+    endpoint_id: Optional[Any] = None,
 ) -> Optional[str]:
     """
     Get the trace_id associated with a conversation.
@@ -779,27 +811,22 @@ def get_trace_id_for_conversation(
         conversation_id: The conversation identifier
         project_id: Project ID for access control
         organization_id: Organization ID for multi-tenant security
+        endpoint_id: When given, only a trace whose root span names this endpoint counts,
+            so two endpoints that return the same conversation id keep their own traces
 
     Returns:
         The trace_id string, or None if no trace exists for this conversation
     """
-    from uuid import UUID
-
     org_uuid = UUID(organization_id)
 
-    result = (
-        db.query(models.Trace.trace_id)
-        .filter(
-            and_(
-                models.Trace.conversation_id == conversation_id,
-                models.Trace.project_id == project_id,
-                models.Trace.organization_id == org_uuid,
-            )
-        )
-        .order_by(models.Trace.created_at)
-        .limit(1)
-        .first()
+    spans = db.query(models.Trace.trace_id).filter(
+        models.Trace.conversation_id == conversation_id,
+        models.Trace.project_id == project_id,
+        models.Trace.organization_id == org_uuid,
     )
+    if endpoint_id is not None:
+        return db.execute(_trace_of_endpoint(spans, project_id, endpoint_id)).scalar()
+    result = spans.order_by(models.Trace.created_at).limit(1).first()
 
     return result[0] if result else None
 

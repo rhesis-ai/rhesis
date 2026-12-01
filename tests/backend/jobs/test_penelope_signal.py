@@ -43,10 +43,7 @@ class TestSignalPenelopeConversationComplete:
             _signal_penelope_conversation_complete(db, trace, PROJECT_ID, ORG_ID)
 
         mock_lookup.assert_called_once_with(
-            db,
-            CONVERSATION_ID,
-            PROJECT_ID,
-            ORG_ID,
+            db, CONVERSATION_ID, PROJECT_ID, ORG_ID, endpoint_id=None
         )
         mock_signal.assert_called_once_with(TRACE_ID, PROJECT_ID, ORG_ID)
 
@@ -73,12 +70,7 @@ class TestSignalPenelopeConversationComplete:
         ):
             _signal_penelope_conversation_complete(db, trace, PROJECT_ID, ORG_ID)
 
-        mock_lookup.assert_called_once_with(
-            db,
-            "conv-first",
-            PROJECT_ID,
-            ORG_ID,
-        )
+        mock_lookup.assert_called_once_with(db, "conv-first", PROJECT_ID, ORG_ID, endpoint_id=None)
 
     def test_returns_silently_when_no_conversation_summary(self):
         db = MagicMock()
@@ -133,3 +125,22 @@ class TestSignalPenelopeConversationComplete:
             side_effect=RuntimeError("db exploded"),
         ):
             _signal_penelope_conversation_complete(db, trace, PROJECT_ID, ORG_ID)
+
+    def test_the_lookup_is_scoped_to_the_tests_endpoint(self):
+        trace = _penelope_trace_with_conversation_id()
+
+        with (
+            patch(
+                "rhesis.backend.app.crud.telemetry.get_trace_id_for_conversation",
+                return_value=TRACE_ID,
+            ) as mock_lookup,
+            patch(
+                "rhesis.backend.app.services.telemetry.trace_metrics_cache."
+                "signal_conversation_complete",
+            ),
+        ):
+            _signal_penelope_conversation_complete(
+                MagicMock(), trace, PROJECT_ID, ORG_ID, "endpoint-1"
+            )
+
+        assert mock_lookup.call_args.kwargs["endpoint_id"] == "endpoint-1"

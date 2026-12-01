@@ -10,6 +10,7 @@ from typing import Any
 
 from rhesis.sdk.decorators._state import get_default_client, is_client_disabled
 from rhesis.sdk.decorators.direct_call import recording_turn
+from rhesis.telemetry.attributes import AIAttributes
 
 # Module-level logger
 logger = logging.getLogger(__name__)
@@ -78,6 +79,14 @@ def cleanup_resources(handlers: list[ResourceHandler]) -> None:
                 f"Error cleaning up {handler.resource_type.value} "
                 f"dependency '{handler.param_name}': {e}"
             )
+
+
+def endpoint_attributes(client: Any, function_name: str) -> dict | None:
+    """The endpoint id to put on a call's span, once the connector has registered the
+    function. Without a connector the SDK can't know which platform endpoint it is."""
+    manager = getattr(client, "_connector_manager", None)
+    endpoint_id = manager.endpoint_id(function_name) if manager is not None else None
+    return {AIAttributes.ENDPOINT_ID: endpoint_id} if isinstance(endpoint_id, str) else None
 
 
 def endpoint(
@@ -417,7 +426,14 @@ def endpoint(
                     if not observe:
                         return await func(*args, **kwargs)
                     traced = recording_turn(func, args, kwargs, request_mapping, response_mapping)
-                    return await trace_func(func_name, traced, args, kwargs, span_name)
+                    return await trace_func(
+                        func_name,
+                        traced,
+                        args,
+                        kwargs,
+                        span_name,
+                        extra_attributes=endpoint_attributes(_default_client, func_name),
+                    )
                 finally:
                     cleanup_resources(cleanup_handlers)
 
@@ -439,7 +455,14 @@ def endpoint(
                 if not observe:
                     return func(*args, **kwargs)
                 traced = recording_turn(func, args, kwargs, request_mapping, response_mapping)
-                return trace_func(func_name, traced, args, kwargs, span_name)
+                return trace_func(
+                    func_name,
+                    traced,
+                    args,
+                    kwargs,
+                    span_name,
+                    extra_attributes=endpoint_attributes(_default_client, func_name),
+                )
             finally:
                 cleanup_resources(cleanup_handlers)
 

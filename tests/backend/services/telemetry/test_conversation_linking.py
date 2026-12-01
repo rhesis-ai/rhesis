@@ -96,7 +96,7 @@ class TestApplyPendingConversationLinks:
     def test_applies_matching_link(self):
         register_pending_conversation_link("trace-1", "conv-1", ORG, PROJ)
 
-        mock_span = Mock()
+        mock_span = Mock(parent_span_id=None)
         mock_span.trace_id = "trace-1"
         mock_span.project_id = "proj-1"
         mock_span.organization_id = ORG
@@ -122,7 +122,7 @@ class TestApplyPendingConversationLinks:
     def test_removes_entry_after_application(self):
         register_pending_conversation_link("trace-1", "conv-1", ORG, PROJ)
 
-        mock_span = Mock()
+        mock_span = Mock(parent_span_id=None)
         mock_span.trace_id = "trace-1"
         mock_span.project_id = "proj-1"
         mock_span.organization_id = ORG
@@ -167,11 +167,11 @@ class TestApplyPendingConversationLinks:
         """Multiple spans with the same trace_id should only trigger one UPDATE."""
         register_pending_conversation_link("trace-1", "conv-1", ORG, PROJ)
 
-        span_a = Mock()
+        span_a = Mock(parent_span_id=None)
         span_a.trace_id = "trace-1"
         span_a.project_id = "proj-1"
         span_a.organization_id = ORG
-        span_b = Mock()
+        span_b = Mock(parent_span_id=None)
         span_b.trace_id = "trace-1"
         span_b.project_id = "proj-1"
         span_b.organization_id = ORG
@@ -559,7 +559,7 @@ class TestConversationLinkingCacheRedis:
         pending_call = pipe.set.call_args_list[0]
         assert pending_call[0][0] == "convlink:v2:pending:org-1:proj-1:trace-1"
         payload = json.loads(pending_call[0][1])
-        assert payload == {"conversation_id": "conv-1"}
+        assert payload == {"conversation_id": "conv-1", "endpoint_id": None}
 
         # Verify the reverse key
         reverse_call = pipe.set.call_args_list[1]

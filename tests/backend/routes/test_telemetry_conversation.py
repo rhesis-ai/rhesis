@@ -6,10 +6,13 @@ Tests cover:
 - get_trace_id_for_conversation CRUD function
 """
 
+import uuid
+
 import pytest
 from fastapi import status
 from fastapi.testclient import TestClient
 
+from rhesis.backend.app.constants import ENDPOINT_ID_SPAN_ATTRIBUTE
 from rhesis.backend.app.crud.telemetry import get_trace_id_for_conversation
 from tests.backend.fixtures.rls import scope_to_project
 from tests.backend.routes.fixtures.data_factories import TraceDataFactory
@@ -226,3 +229,101 @@ class TestGetTraceIdForConversation:
 
         # Should be the first one ingested (earliest created_at)
         assert result == first_trace_id
+
+
+@pytest.mark.integration
+class TestConversationTraceOfEndpoint:
+    """Two endpoints that return the same conversation id keep their own traces."""
+
+    @pytest.fixture
+    def turn(self, authenticated_client: TestClient, db_project, test_db):
+        project_id = str(db_project.id)
+
+        def ingest(conversation_id, endpoint_id=None, parent_span_id=None, trace_id=None):
+            span = TraceDataFactory.minimal_data(project_id=project_id)
+            span["conversation_id"] = conversation_id
+            if endpoint_id:
+                span["attributes"][ENDPOINT_ID_SPAN_ATTRIBUTE] = str(endpoint_id)
+            if parent_span_id:
+                span["parent_span_id"] = parent_span_id
+            if trace_id:
+                span["trace_id"] = trace_id
+            resp = authenticated_client.post("/telemetry/traces", json={"spans": [span]})
+            assert resp.status_code == status.HTTP_200_OK
+            # The request blanks this session's project GUC.
+            scope_to_project(test_db, project_id)
+            return span
+
+        return ingest
+
+    @pytest.fixture
+    def lookup(self, db_project, test_db):
+        def find(conversation_id, endpoint_id=None):
+            return get_trace_id_for_conversation(
+                db=test_db,
+                conversation_id=conversation_id,
+                project_id=str(db_project.id),
+                organization_id=str(db_project.organization_id),
+                endpoint_id=endpoint_id,
+            )
+
+        return find
+
+    def test_any_form_of_the_endpoint_id_finds_the_trace(self, turn, lookup):
+        # Writers store str(UUID): lowercase and hyphenated.
+        endpoint_a = uuid.uuid4()
+        conversation_id = f"form-{uuid.uuid4().hex[:8]}"
+        trace = turn(conversation_id, endpoint_a)["trace_id"]
+
+        assert lookup(conversation_id, endpoint_a) == trace
+        assert lookup(conversation_id, str(endpoint_a).upper()) == trace
+        assert lookup(conversation_id, endpoint_a.hex) == trace
+
+    def test_two_endpoints_same_conversation_id_two_traces(self, turn, lookup):
+        endpoint_a, endpoint_b = uuid.uuid4(), uuid.uuid4()
+        conversation_id = f"shared-{uuid.uuid4().hex[:8]}"
+        trace_a = turn(conversation_id, endpoint_a)["trace_id"]
+
+        # Endpoint B's first turn finds no trace of its own, so it starts one.
+        assert lookup(conversation_id, endpoint_b) is None
+        trace_b = turn(conversation_id, endpoint_b)["trace_id"]
+
+        assert trace_a != trace_b
+        assert lookup(conversation_id, endpoint_a) == trace_a
+        assert lookup(conversation_id, endpoint_b) == trace_b
+
+    def test_same_endpoint_same_conversation_id_one_trace(self, turn, lookup):
+        endpoint_a = uuid.uuid4()
+        conversation_id = f"own-{uuid.uuid4().hex[:8]}"
+        first = turn(conversation_id, endpoint_a)
+
+        # The second turn joins the first turn's trace.
+        assert lookup(conversation_id, endpoint_a) == first["trace_id"]
+        turn(conversation_id, parent_span_id=first["span_id"], trace_id=first["trace_id"])
+
+        assert lookup(conversation_id, endpoint_a) == first["trace_id"]
+
+    def test_a_trace_naming_no_endpoint_is_not_found_with_one(self, turn, lookup):
+        conversation_id = f"unnamed-{uuid.uuid4().hex[:8]}"
+        unnamed = turn(conversation_id)["trace_id"]
+
+        assert lookup(conversation_id, uuid.uuid4()) is None
+        assert lookup(conversation_id) == unnamed
+
+    def test_a_stamped_trace_is_skipped_however_many_turns_it_has(self, turn, lookup):
+        # Every turn root names endpoint A, so B starts its own trace.
+        conversation_id = f"long-{uuid.uuid4().hex[:8]}"
+        endpoint_a = uuid.uuid4()
+        first = turn(conversation_id, endpoint_a)
+        for _ in range(3):
+            turn(conversation_id, endpoint_a, trace_id=first["trace_id"])
+            turn(conversation_id, parent_span_id=first["span_id"], trace_id=first["trace_id"])
+
+        assert lookup(conversation_id, uuid.uuid4()) is None
+        assert lookup(conversation_id, endpoint_a) == first["trace_id"]
+
+    def test_without_an_endpoint_any_trace_of_the_conversation_counts(self, turn, lookup):
+        conversation_id = f"any-{uuid.uuid4().hex[:8]}"
+        traces = {turn(conversation_id, uuid.uuid4())["trace_id"] for _ in range(2)}
+
+        assert lookup(conversation_id) in traces

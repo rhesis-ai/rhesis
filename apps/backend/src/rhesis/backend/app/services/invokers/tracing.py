@@ -56,6 +56,7 @@ class DeferredConversationLink:
     conversation_id: str
     organization_id: str
     project_id: Optional[str] = None
+    endpoint_id: Optional[str] = None
 
 
 def pop_deferred_trace(result: Any) -> Any:
@@ -86,6 +87,7 @@ def persist_deferred_trace(
             conversation_id=trace_data.conversation_id,
             organization_id=trace_data.organization_id,
             project_id=trace_data.project_id,
+            endpoint_id=trace_data.endpoint_id,
         )
         return
 
@@ -111,6 +113,7 @@ def persist_deferred_trace(
             conversation_id=trace_data.first_turn_link["conversation_id"],
             organization_id=trace_data.organization_id,
             project_id=trace_data.project_id,
+            endpoint_id=trace_data.first_turn_link.get("endpoint_id"),
         )
 
 
@@ -334,6 +337,7 @@ async def create_invocation_trace(
             conversation_id=conversation_id,
             project_id=str(endpoint.project_id),
             organization_id=organization_id,
+            endpoint_id=endpoint.id,
         )
 
         if existing_trace_id is None:
@@ -342,7 +346,7 @@ async def create_invocation_trace(
             )
 
             existing_trace_id = get_trace_id_from_pending_links(
-                conversation_id, organization_id, endpoint.project_id
+                conversation_id, organization_id, endpoint.project_id, endpoint.id
             )
             if existing_trace_id:
                 logger.debug(f"Found trace_id from pending links cache: {existing_trace_id}")

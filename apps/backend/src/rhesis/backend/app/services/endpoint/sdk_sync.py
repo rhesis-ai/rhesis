@@ -20,7 +20,6 @@ from rhesis.backend.app.quota.enforcement import QuotaExceededError, enforce_quo
 from rhesis.backend.app.services.endpoint.mapper import generate_and_apply_mappings
 from rhesis.backend.app.services.endpoint.validation import validate_and_update_status
 from rhesis.backend.app.utils.crud_utils import get_or_create_status
-from rhesis.backend.app.utils.query_utils import QueryBuilder
 
 logger = logging.getLogger(__name__)
 
@@ -178,35 +177,10 @@ async def sync_sdk_endpoints(
     project_name = project.name
     logger.info(f"Project validated: {project_name} ({project_id})")
 
-    # Get all existing SDK endpoints for this project/environment
-    # Use QueryBuilder which properly handles soft delete filtering
-    existing_endpoints = (
-        QueryBuilder(db, models.Endpoint)
-        .with_organization_filter(organization_id)
-        .with_custom_filter(
-            lambda q: q.filter(
-                models.Endpoint.project_id == project_id,
-                models.Endpoint.environment == environment,
-                models.Endpoint.connection_type == EndpointConnectionType.SDK.value,
-            )
-        )
-        .all()
+    # The same pick the registered reply's endpoint ids make.
+    existing_by_function = endpoint_crud.sdk_endpoints_by_function(
+        db, project_id, environment, organization_id
     )
-
-    # Map existing endpoints by function name
-    existing_by_function = {}
-    for ep in existing_endpoints:
-        logger.debug(f"Checking endpoint {ep.id} ({ep.name}), metadata: {ep.endpoint_metadata}")
-        if ep.endpoint_metadata and ep.endpoint_metadata.get("sdk_connection"):
-            func_name = ep.endpoint_metadata["sdk_connection"].get("function_name")
-            if func_name:
-                existing_by_function[func_name] = ep
-                logger.debug(f"Mapped function '{func_name}' to endpoint {ep.id}")
-        else:
-            logger.warning(
-                f"Endpoint {ep.id} ({ep.name}) has no sdk_connection in metadata: "
-                f"{ep.endpoint_metadata}"
-            )
 
     logger.info(f"Found {len(existing_by_function)} existing SDK function endpoints")
     logger.info(f"Existing function names: {list(existing_by_function.keys())}")

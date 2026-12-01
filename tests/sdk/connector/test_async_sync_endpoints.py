@@ -16,11 +16,11 @@ def mock_client():
         mock.is_disabled = False  # Ensure client is not disabled
         mock._tracer = Mock()
         mock._tracer.trace_execution = Mock(
-            side_effect=lambda name, func, args, kwargs, span: func(*args, **kwargs)
+            side_effect=lambda name, func, args, kwargs, span, **_: func(*args, **kwargs)
         )
 
         # Async side effect needs to properly await the coroutine
-        async def async_side_effect(name, func, args, kwargs, span):
+        async def async_side_effect(name, func, args, kwargs, span, **_):
             return await func(*args, **kwargs)
 
         mock._tracer.trace_execution_async = AsyncMock(side_effect=async_side_effect)
@@ -118,7 +118,7 @@ class TestSyncEndpoint:
         """Test sync function uses connector manager when available."""
         mock_client._connector_manager = Mock()
         mock_client._connector_manager.trace_execution = Mock(
-            side_effect=lambda name, func, args, kwargs, span: func(*args, **kwargs)
+            side_effect=lambda name, func, args, kwargs, span, **_: func(*args, **kwargs)
         )
 
         @endpoint()
@@ -234,7 +234,7 @@ class TestAsyncEndpoint:
         """Test async function uses connector manager when available."""
         mock_client._connector_manager = Mock()
 
-        async def async_side_effect(name, func, args, kwargs, span):
+        async def async_side_effect(name, func, args, kwargs, span, **_):
             return await func(*args, **kwargs)
 
         mock_client._connector_manager.trace_execution_async = AsyncMock(

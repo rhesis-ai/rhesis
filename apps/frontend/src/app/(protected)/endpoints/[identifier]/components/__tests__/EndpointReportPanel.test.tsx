@@ -100,7 +100,7 @@ describe('EndpointReportPanel', () => {
       await screen.findByText(/No call to this endpoint left a trace/)
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/Traces your app sends without going through Rhesis/)
+      screen.getByText(/@endpoint functions while the connector runs/)
     ).toBeInTheDocument();
     expect(await screen.findByText('Each retrieval')).toBeInTheDocument();
     expect(

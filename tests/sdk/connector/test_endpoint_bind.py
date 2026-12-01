@@ -17,14 +17,14 @@ def mock_client():
 
         # The wrapper already calls inject_bound_params and modifies kwargs
         # So we just need to call the function with the provided args and kwargs
-        def sync_side_effect(name, func, args, kwargs, span):
+        def sync_side_effect(name, func, args, kwargs, span, **_):
             # At this point, kwargs already has bound parameters injected
             return func(*args, **kwargs)
 
         mock._tracer.trace_execution = Mock(side_effect=sync_side_effect)
 
         # Async side effect needs to properly await the coroutine
-        async def async_side_effect(name, func, args, kwargs, span):
+        async def async_side_effect(name, func, args, kwargs, span, **_):
             # At this point, kwargs already has bound parameters injected
             return await func(*args, **kwargs)
 
@@ -198,10 +198,12 @@ class TestBindParameterInjection:
         call_count = {"count": 0}
 
         @endpoint(
-    bind={
-        "counter": lambda: (call_count.update(count=call_count["count"] + 1) or call_count["count"])
-    }
-)
+            bind={
+                "counter": lambda: (
+                    call_count.update(count=call_count["count"] + 1) or call_count["count"]
+                )
+            }
+        )
         def increment(counter, value: int) -> int:
             return value + counter
 
@@ -357,6 +359,7 @@ class TestBindParameterEdgeCases:
 
     def test_bind_empty_dict(self, mock_client):
         """Test bind with empty dict (no bindings)."""
+
         @endpoint(bind={})
         def query_data(input: str) -> str:
             return f"Querying {input}"
@@ -366,6 +369,7 @@ class TestBindParameterEdgeCases:
 
     def test_bind_none(self, mock_client):
         """Test bind with None (no bindings)."""
+
         @endpoint(bind=None)
         def query_data(input: str) -> str:
             return f"Querying {input}"
@@ -375,6 +379,7 @@ class TestBindParameterEdgeCases:
 
     def test_bind_callable_returns_none(self, mock_client):
         """Test bind with callable that returns None."""
+
         @endpoint(bind={"db": lambda: None})
         def query_data(db, input: str) -> str:
             assert db is None
@@ -444,7 +449,7 @@ class TestBindParameterRealWorldScenario:
             db=fastapi_db,
             user=fastapi_user,
             organization_id="org-789",
-            user_id="user-999"
+            user_id="user-999",
         )
 
         assert result == "OK"

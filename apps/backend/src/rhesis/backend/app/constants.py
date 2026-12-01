@@ -1,6 +1,8 @@
 import os
 from enum import Enum, StrEnum
 
+from rhesis.telemetry.attributes import AIAttributes
+
 # Largest WebSocket message accepted, sized for base64-encoded file attachments. The
 # server (uvicorn_worker.py, start.sh) refuses bigger frames before buffering them.
 WS_MAX_MESSAGE_SIZE = 10 * 1024 * 1024
@@ -266,9 +268,9 @@ def categorize_test_result_status(status_name: str) -> str:
 
 # AISpanAttributes.SPAN_SOURCE of a span built from what a response reported.
 REPORTED_SPAN_SOURCE = "reported"
-# Attributes the invoker writes on the invocation span: the endpoint's id, and each value
-# the response mapping reported (``rhesis.reported.<name>``).
-ENDPOINT_ID_SPAN_ATTRIBUTE = "endpoint.id"
+# Attributes on a trace's root span: the endpoint's id (written by the invoker and by the
+# SDK's @endpoint), and each value the response mapping reported (``rhesis.reported.<name>``).
+ENDPOINT_ID_SPAN_ATTRIBUTE = AIAttributes.ENDPOINT_ID
 REPORTED_ATTRIBUTE_PREFIX = "rhesis.reported."
 
 

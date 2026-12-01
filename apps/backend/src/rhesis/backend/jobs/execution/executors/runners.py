@@ -306,6 +306,7 @@ def _signal_penelope_conversation_complete(
     penelope_trace: Dict[str, Any],
     project_id: str,
     organization_id: str,
+    endpoint_id: Optional[str] = None,
 ) -> None:
     """Signal that a Penelope multi-turn conversation is finished.
 
@@ -329,10 +330,7 @@ def _signal_penelope_conversation_complete(
         )
 
         trace_id = get_trace_id_for_conversation(
-            db,
-            conversation_id,
-            project_id,
-            organization_id,
+            db, conversation_id, project_id, organization_id, endpoint_id=endpoint_id
         )
         if not trace_id:
             return
@@ -464,7 +462,7 @@ class MultiTurnRunner(BaseRunner):
 
         if output.source == "live" and ep_project_id:
             _signal_penelope_conversation_complete(
-                db, penelope_trace, ep_project_id, organization_id
+                db, penelope_trace, ep_project_id, organization_id, endpoint_id
             )
 
         if output.metrics:

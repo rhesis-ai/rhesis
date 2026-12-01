@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models, schemas
+from rhesis.backend.app.models.enums import EndpointConnectionType
 from rhesis.backend.app.utils.crud_utils import (
     bulk_delete_by_ids,
     create_item,
@@ -217,3 +218,34 @@ def user_endpoint_exists(db: Session, organization_id: str) -> bool:
         models.Endpoint.deleted_at.is_(None),
     )
     return bool(db.query(query.exists()).scalar())
+
+
+def sdk_endpoints_by_function(
+    db: Session, project_id: str, environment: str, organization_id: Optional[str] = None
+) -> Dict[str, models.Endpoint]:
+    """Each function's live SDK endpoint in a project and environment, by function name.
+
+    When two share a function name, the newest (by created_at, then id) is the one.
+    """
+    query = db.query(models.Endpoint).filter(
+        models.Endpoint.project_id == project_id,
+        models.Endpoint.environment == environment,
+        models.Endpoint.connection_type == EndpointConnectionType.SDK.value,
+        models.Endpoint.deleted_at.is_(None),
+    )
+    if organization_id:
+        query = query.filter(models.Endpoint.organization_id == organization_id)
+    by_function = {}
+    for endpoint in query.order_by(models.Endpoint.created_at, models.Endpoint.id):
+        connection = (endpoint.endpoint_metadata or {}).get("sdk_connection") or {}
+        if connection.get("function_name"):
+            by_function[connection["function_name"]] = endpoint
+    return by_function
+
+
+def sdk_endpoint_ids(
+    db: Session, project_id: str, environment: str, function_names: List[str]
+) -> Dict[str, str]:
+    """The id of each named function's SDK endpoint in a project and environment."""
+    by_function = sdk_endpoints_by_function(db, project_id, environment)
+    return {name: str(by_function[name].id) for name in function_names if name in by_function}
