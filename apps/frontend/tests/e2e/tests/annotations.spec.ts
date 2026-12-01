@@ -99,10 +99,15 @@ test.describe('Annotations — test result level @crud', () => {
       .last()
       .click();
 
-    // Annotating the failed metric preselects Pass and mentions the metric.
+    // Annotating a metric mentions it and pre-selects no verdict.
     const comment = page.getByPlaceholder(/explain your verdict/i);
     await expect(comment).toContainText('@Answer Fluency');
     const save = page.getByRole('button', { name: /^save$/i }).last();
+    await expect(save).toBeDisabled();
+    await page
+      .getByRole('button', { name: /^pass$/i })
+      .last()
+      .click();
     await save.click();
     await expect(save).toBeHidden({ timeout: 10_000 });
     await expect(
