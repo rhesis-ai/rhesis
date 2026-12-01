@@ -3,20 +3,23 @@
 import * as React from 'react';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
+import MenuItem from '@mui/material/MenuItem';
 import Paper from '@mui/material/Paper';
+import TextField from '@mui/material/TextField';
 import Skeleton from '@mui/material/Skeleton';
 import Typography from '@mui/material/Typography';
 import { useAnnounce } from '@/components/common/LiveAnnouncer';
 import { getApiErrorMessage } from '@/utils/error-utils';
 import type {
+  EndpointTargetAvailability,
   MetricTargetPreview,
   MetricTargetPreviewSample,
 } from '@/utils/api-client/interfaces/metric';
+import { spanTypeLabel } from '@/constants/span-types';
+import { formatDuration, NO_TIMING_LABEL } from '@/utils/format-duration';
 import { BORDER_RADIUS } from '@/styles/theme-constants';
 import TargetSummaryText from './TargetSummaryText';
 
-import { spanTypeLabel } from '@/constants/span-types';
-import { formatDuration, NO_TIMING_LABEL } from '@/utils/format-duration';
 /** The span status the preview reports for a failed span: the SDK's `SpanStatus`. */
 const ERROR_STATUS = 'error';
 
@@ -34,7 +37,17 @@ interface TargetPreviewPanelProps {
   traces: number;
   /** "spans", "turns": what one unit of the target is called. */
   unitNoun: { one: string; many: string };
+  /** The project's endpoints, to read one's traces only. */
+  endpoints?: EndpointTargetAvailability[];
+  /** The endpoint read: null for the whole project, undefined while it is decided. */
+  endpointId?: string | null;
+  /** The endpoint was picked by the user, not as the busiest for the target. */
+  endpointChosen?: boolean;
+  onEndpointChange?: (endpointId: string | null) => void;
 }
+
+/** The select's value for "the whole project", which a Select can't hold as null. */
+const ALL_ENDPOINTS = 'all';
 
 function plural(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`;
@@ -66,6 +79,9 @@ export function previewAnnouncement(
   if (preview.matching_traces === 0) {
     return `Preview: nothing matches in the last ${plural(preview.traces, 'trace', 'traces')}.${partial}`;
   }
+  const skipped = preview.not_applicable_traces
+    ? ` ${skippedText(preview.not_applicable_traces, unitNoun.one)}`
+    : '';
   return `Preview: ${plural(preview.units, unitNoun.one, unitNoun.many)} in ${plural(
     preview.matching_traces,
     'trace',
@@ -79,9 +95,6 @@ function partialText(traces: number): string {
     'trace',
     'traces'
   )} it read.`;
-  const skipped = preview.not_applicable_traces
-    ? ` ${skippedText(preview.not_applicable_traces, unitNoun.one)}`
-    : '';
 }
 
 function PartialNote({ preview }: { preview: MetricTargetPreview }) {
@@ -214,8 +227,13 @@ export default function TargetPreviewPanel({
   noProject,
   traces,
   unitNoun,
+  endpoints,
+  endpointId,
+  endpointChosen = false,
+  onEndpointChange,
 }: TargetPreviewPanelProps) {
   const headingId = React.useId();
+  const endpointName = endpoints?.find(e => e.endpoint_id === endpointId)?.name;
   const announce = useAnnounce();
   const announced = React.useRef<string | null>(null);
 
@@ -369,8 +387,37 @@ export default function TargetPreviewPanel({
         Matches in recent traces
       </Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-        The last {plural(traces, 'trace', 'traces')} of this project
+        The last {plural(traces, 'trace', 'traces')} of{' '}
+        {endpointName ?? 'this project'}
       </Typography>
+      {endpoints && endpoints.length > 0 && onEndpointChange && (
+        <TextField
+          select
+          size="small"
+          fullWidth
+          label="Traces from"
+          value={endpointId === undefined ? '' : (endpointId ?? ALL_ENDPOINTS)}
+          onChange={e =>
+            onEndpointChange(
+              e.target.value === ALL_ENDPOINTS ? null : e.target.value
+            )
+          }
+          helperText={
+            !endpointChosen && endpointId
+              ? 'The endpoint with the most matching traces.'
+              : undefined
+          }
+          sx={{ mb: 2 }}
+          data-testid="target-preview-endpoint"
+        >
+          <MenuItem value={ALL_ENDPOINTS}>All endpoints</MenuItem>
+          {endpoints.map(e => (
+            <MenuItem key={e.endpoint_id} value={e.endpoint_id}>
+              {e.name} ({plural(e.traces, 'matching trace', 'matching traces')})
+            </MenuItem>
+          ))}
+        </TextField>
+      )}
       {body()}
     </Paper>
   );

@@ -53,74 +53,87 @@ export function useDebouncedValue<T>(value: T, delay: number): T {
   return debounced;
 }
 
-/**
- * What *target* picks in the project's latest traces, re-read a moment after
- * the last edit. Null *target* (an incomplete draft) previews nothing.
- */
-export function useMetricTargetPreview(
-  projectId: string | null,
-  target: MetricTarget | null
-) {
-  const isAuthenticated = useIsAuthenticated();
-  const key = target ? JSON.stringify(target) : '';
-  const debouncedKey = useDebouncedValue(key, TARGET_PREVIEW_DEBOUNCE_MS);
-  const query = useQuery<MetricTargetPreview, Error>({
-    queryKey: metricTargetKeys.preview(projectId ?? '', debouncedKey),
-    queryFn: ({ signal }) =>
-      new ApiClientFactory().getMetricsClient().previewMetricTarget(
-        {
-          project_id: projectId ?? '',
-          target: JSON.parse(debouncedKey) as MetricTarget,
-          traces: TARGET_PREVIEW_TRACES,
-        },
-        signal
-      ),
-    enabled: isAuthenticated && !!projectId && !!debouncedKey,
-    // Keep the last counts on screen while the next edit's preview loads.
-    placeholderData: keepPreviousData,
-    retry: false,
-    staleTime: 30_000,
-  });
-  return { ...query, pending: key !== debouncedKey };
+/** A preview as fetched, with the target and endpoint it was asked for. */
+interface ScopedPreview {
+  preview: MetricTargetPreview;
+  scope: string;
+}
+
+export interface TargetPreviewOptions {
+  /** A metric (saved or a draft) to estimate the cost of in the same request. */
+  subject?: MetricEstimateSubject | null;
+  /** Read only this endpoint's latest traces; null reads the project's. */
+  endpointId?: string | null;
+  /** False holds the request, such as while the endpoint to read is decided. */
+  ready?: boolean;
 }
 
 /**
- * What judging *target*'s units in the project's latest traces with
- * *subject* (a saved metric or a draft) would cost. A request of its own, so
- * typing the metric's criteria re-reads only the estimate, never the match
- * preview, and only once the typing pauses for longer.
+ * What *target* picks in the latest traces of the project (or of one
+ * endpoint), and with a *subject*, what judging them would cost: one request
+ * for both. The target is re-read a moment after the last edit, the subject
+ * (criteria as they are typed) only after a longer pause, and the endpoint at
+ * once. Null *target* (an incomplete draft) previews nothing.
+ *
+ * `targetStale` says the shown counts are for another target or endpoint;
+ * `estimateStale` also covers a subject not sent yet.
  */
-export function useMetricTargetEstimate(
+export function useMetricTargetPreview(
   projectId: string | null,
   target: MetricTarget | null,
-  subject: MetricEstimateSubject | null
+  { subject = null, endpointId = null, ready = true }: TargetPreviewOptions = {}
 ) {
   const isAuthenticated = useIsAuthenticated();
-  const key = target && subject ? JSON.stringify([target, subject]) : '';
-  const debouncedKey = useDebouncedValue(key, TARGET_ESTIMATE_DEBOUNCE_MS);
-  const query = useQuery<MetricTargetPreview, Error>({
-    queryKey: metricTargetKeys.estimate(projectId ?? '', debouncedKey),
-    queryFn: ({ signal }) => {
-      const [sentTarget, sentSubject] = JSON.parse(debouncedKey) as [
-        MetricTarget,
-        MetricEstimateSubject,
-      ];
-      return new ApiClientFactory().getMetricsClient().previewMetricTarget(
-        {
-          project_id: projectId ?? '',
-          target: sentTarget,
-          traces: TARGET_PREVIEW_TRACES,
-          ...sentSubject,
-        },
-        signal
-      );
+  const targetKey = target ? JSON.stringify(target) : '';
+  const sentTarget = useDebouncedValue(targetKey, TARGET_PREVIEW_DEBOUNCE_MS);
+  const subjectKey = subject ? JSON.stringify(subject) : '';
+  const sentSubject = useDebouncedValue(
+    subjectKey,
+    TARGET_ESTIMATE_DEBOUNCE_MS
+  );
+  const scope = JSON.stringify([sentTarget, endpointId]);
+  const query = useQuery<ScopedPreview, Error>({
+    queryKey: metricTargetKeys.preview(
+      projectId ?? '',
+      JSON.stringify([sentTarget, endpointId, sentSubject])
+    ),
+    queryFn: async ({ signal }) => {
+      const preview = await new ApiClientFactory()
+        .getMetricsClient()
+        .previewMetricTarget(
+          {
+            project_id: projectId ?? '',
+            target: JSON.parse(sentTarget) as MetricTarget,
+            traces: TARGET_PREVIEW_TRACES,
+            ...(endpointId ? { endpoint_id: endpointId } : {}),
+            ...(sentSubject
+              ? (JSON.parse(sentSubject) as MetricEstimateSubject)
+              : {}),
+          },
+          signal
+        );
+      return { preview, scope };
     },
-    enabled: isAuthenticated && !!projectId && !!debouncedKey,
+    enabled: isAuthenticated && !!projectId && !!sentTarget && ready,
+    // Keep the last counts on screen, marked stale, while the next ones load.
     placeholderData: keepPreviousData,
     retry: false,
     staleTime: 30_000,
   });
-  return { ...query, pending: key !== debouncedKey };
+  const targetStale =
+    targetKey !== sentTarget ||
+    !ready ||
+    (query.data !== undefined &&
+      query.data.scope !== JSON.stringify([targetKey, endpointId]));
+  return {
+    data: query.data?.preview,
+    error: query.error,
+    isLoading: query.isLoading,
+    isFetching: query.isFetching,
+    targetStale,
+    estimateStale:
+      targetStale || subjectKey !== sentSubject || query.isFetching,
+  };
 }
 
 /**

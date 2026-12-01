@@ -6,7 +6,6 @@ import {
   TARGET_AVAILABILITY_DAYS,
   TARGET_ESTIMATE_DEBOUNCE_MS,
   TARGET_PREVIEW_TRACES,
-  useMetricTargetEstimate,
   useMetricTargetPreview,
   useTargetAvailability,
 } from '../useMetricTargetBuilder';
@@ -58,12 +57,12 @@ describe('useMetricTargetPreview', () => {
         initialProps: { target: { on: 'turn' } as MetricTarget | null },
       }
     );
-    expect(result.current.pending).toBe(false);
+    expect(result.current.targetStale).toBe(false);
     await waitFor(() => expect(mockPreview).toHaveBeenCalledTimes(1));
 
     rerender({ target: { on: 'retrieval' } });
     rerender({ target: { on: 'tool_call' } });
-    expect(result.current.pending).toBe(true);
+    expect(result.current.targetStale).toBe(true);
     act(() => {
       jest.advanceTimersByTime(TARGET_PREVIEW_DEBOUNCE_MS - 1);
     });
@@ -78,7 +77,8 @@ describe('useMetricTargetPreview', () => {
       target: { on: 'tool_call' },
       traces: TARGET_PREVIEW_TRACES,
     });
-    expect(result.current.pending).toBe(false);
+    // Fresh once the answer for this target is in.
+    await waitFor(() => expect(result.current.targetStale).toBe(false));
   });
 
   it('previews nothing for an incomplete draft or without a project', () => {
@@ -91,14 +91,14 @@ describe('useMetricTargetPreview', () => {
   });
 });
 
-describe('useMetricTargetEstimate', () => {
-  it('sends the metric with the target, in a request of its own', async () => {
+describe('useMetricTargetPreview with a metric and an endpoint', () => {
+  it('asks for the preview and the estimate in one request', async () => {
     renderHook(
       () =>
-        useMetricTargetEstimate(
+        useMetricTargetPreview(
           'project-1',
           { on: 'tool_call' },
-          { metric_id: 'metric-1' }
+          { subject: { metric_id: 'metric-1' }, endpointId: 'endpoint-1' }
         ),
       { wrapper }
     );
@@ -108,24 +108,27 @@ describe('useMetricTargetEstimate', () => {
       project_id: 'project-1',
       target: { on: 'tool_call' },
       traces: TARGET_PREVIEW_TRACES,
+      endpoint_id: 'endpoint-1',
       metric_id: 'metric-1',
     });
   });
 
-  it('waits longer than the preview while the criteria are typed', async () => {
+  it('waits longer for typed criteria, and keeps the counts current meanwhile', async () => {
     type Props = { prompt: string };
-    const { rerender } = renderHook(
+    const { result, rerender } = renderHook(
       ({ prompt }: Props) =>
-        useMetricTargetEstimate(
+        useMetricTargetPreview(
           'project-1',
           { on: 'turn' },
-          { metric: { evaluation_prompt: prompt } }
+          { subject: { metric: { evaluation_prompt: prompt } } }
         ),
       { wrapper, initialProps: { prompt: 'a' } }
     );
     await waitFor(() => expect(mockPreview).toHaveBeenCalledTimes(1));
 
     rerender({ prompt: 'ab' });
+    expect(result.current.targetStale).toBe(false);
+    expect(result.current.estimateStale).toBe(true);
     act(() => {
       jest.advanceTimersByTime(TARGET_PREVIEW_DEBOUNCE_MS);
     });
@@ -138,9 +141,10 @@ describe('useMetricTargetEstimate', () => {
     await waitFor(() => expect(mockPreview).toHaveBeenCalledTimes(2));
   });
 
-  it('asks nothing without a metric', () => {
+  it('holds the request until it is ready', () => {
     renderHook(
-      () => useMetricTargetEstimate('project-1', { on: 'turn' }, null),
+      () =>
+        useMetricTargetPreview('project-1', { on: 'turn' }, { ready: false }),
       { wrapper }
     );
     act(() => {

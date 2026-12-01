@@ -92,42 +92,50 @@ const mockCatalogue: SpanAttributeCatalogue = {
 
 let mockPreviewResult: {
   data?: MetricTargetPreview;
-  pending: boolean;
+  targetStale: boolean;
+  estimateStale: boolean;
   isFetching: boolean;
   isLoading: boolean;
-  isPlaceholderData: boolean;
   error: Error | null;
 };
 let mockAvailabilityResult: {
   data?: TargetAvailabilityReport;
   pending: boolean;
   isFetching: boolean;
-  error: Error | null;
-} = { data: undefined, pending: false, isFetching: false, error: null };
-let mockEstimateResult: {
-  data?: MetricTargetPreview;
-  pending: boolean;
-  isFetching: boolean;
+  isPlaceholderData?: boolean;
   error: Error | null;
 } = { data: undefined, pending: false, isFetching: false, error: null };
 const mockPreviewArgs = jest.fn();
-const mockEstimateArgs = jest.fn();
+const mockPreviewOptions = jest.fn();
 jest.mock('@/hooks/useMetricTargetBuilder', () => ({
   TARGET_PREVIEW_TRACES: 50,
   TARGET_AVAILABILITY_DAYS: 7,
   useTargetAvailability: () => mockAvailabilityResult,
   useSpanAttributeCatalogue: () => ({ data: mockCatalogue }),
-  useMetricTargetPreview: (projectId: string, target: unknown) => {
-    mockPreviewArgs(projectId, target);
-    return mockPreviewResult;
-  },
-  useMetricTargetEstimate: (
+  useMetricTargetPreview: (
     projectId: string,
     target: unknown,
-    subject: unknown
+    options: unknown
   ) => {
-    mockEstimateArgs(projectId, target, subject);
-    return mockEstimateResult;
+    mockPreviewArgs(projectId, target);
+    mockPreviewOptions(options);
+    return mockPreviewResult;
+  },
+}));
+const mockEndpointReport = jest.fn();
+jest.mock('@/hooks/useEndpointReport', () => ({
+  useEndpointReport: (id: string, days: number, enabled: boolean) => {
+    mockEndpointReport(id, days, enabled);
+    return {
+      data: {
+        kinds: [
+          {
+            kind: 'agent.invoke',
+            names: [{ name: 'trip_coordinator', count: 141 }],
+          },
+        ],
+      },
+    };
   },
 }));
 
@@ -168,10 +176,10 @@ const PREVIEW: MetricTargetPreview = {
 function settled(data?: MetricTargetPreview) {
   mockPreviewResult = {
     data,
-    pending: false,
+    targetStale: false,
+    estimateStale: false,
     isFetching: false,
     isLoading: false,
-    isPlaceholderData: false,
     error: null,
   };
 }
@@ -459,18 +467,20 @@ describe('MetricTargetBuilder preview', () => {
     const { rerender } = render(<Harness initial={{ on: 'tool_call' }} />);
     const panel = screen.getByTestId('target-preview');
     expect(panel).toHaveTextContent('38spans in 27 traces');
-    expect(panel).toHaveTextContent('23traces not applicable');
+    expect(panel).toHaveTextContent(
+      "23 traces have no matching span; they'll be skipped."
+    );
     expect(
       within(panel).getByRole('list', { name: 'Examples' })
     ).toHaveTextContent('issue_refund');
     expect(mockAnnounce).toHaveBeenCalledWith(
-      'Preview: 38 spans in 27 traces; 23 traces not applicable.'
+      "Preview: 38 spans in 27 traces. 23 traces have no matching span; they'll be skipped."
     );
     rerender(<Harness initial={{ on: 'tool_call' }} />);
     expect(mockAnnounce).toHaveBeenCalledTimes(1);
 
     // An edit that ends with the same counts is announced again.
-    mockPreviewResult = { ...mockPreviewResult, pending: true };
+    mockPreviewResult = { ...mockPreviewResult, targetStale: true };
     fireEvent.change(screen.getByLabelText('Inside agent'), {
       target: { value: 'billing_agent' },
     });
@@ -540,11 +550,29 @@ describe('MetricTargetBuilder estimate and endpoints', () => {
     failed_units: 0,
   };
 
-  it('asks for the estimate apart from the preview, and shows it below', () => {
-    mockEstimateResult = {
+  it('asks for the estimate with the preview, and shows it below', () => {
+    settled({ ...PREVIEW, estimate: ESTIMATE });
+    render(
+      <Harness
+        initial={{ on: 'tool_call' }}
+        estimateFor={{ metric_id: 'metric-1' }}
+      />
+    );
+    expect(mockPreviewOptions).toHaveBeenLastCalledWith(
+      expect.objectContaining({ subject: { metric_id: 'metric-1' } })
+    );
+    const panel = screen.getByTestId('target-estimate');
+    expect(panel).toHaveTextContent('2.6model calls per trace');
+    expect(panel).toHaveTextContent('$2.10per 1,000 traces');
+  });
+
+  it("never shows another target's estimate beside this one's preview", () => {
+    mockPreviewResult = {
       data: { ...PREVIEW, estimate: ESTIMATE },
-      pending: false,
-      isFetching: false,
+      targetStale: true,
+      estimateStale: true,
+      isFetching: true,
+      isLoading: false,
       error: null,
     };
     render(
@@ -553,18 +581,9 @@ describe('MetricTargetBuilder estimate and endpoints', () => {
         estimateFor={{ metric_id: 'metric-1' }}
       />
     );
-    // The match preview keys on the target alone, so criteria edits don't re-run it.
-    expect(mockPreviewArgs).toHaveBeenLastCalledWith('project-1', {
-      on: 'tool_call',
-    });
-    expect(mockEstimateArgs).toHaveBeenLastCalledWith(
-      'project-1',
-      { on: 'tool_call' },
-      { metric_id: 'metric-1' }
-    );
     const panel = screen.getByTestId('target-estimate');
-    expect(panel).toHaveTextContent('2.6model calls per trace');
-    expect(panel).toHaveTextContent('$2.10per 1,000 traces');
+    expect(panel).not.toHaveTextContent('$2.10');
+    expect(panel).toHaveTextContent('Working out the estimate');
   });
 
   it('shows no estimate without a metric', () => {
@@ -793,5 +812,100 @@ describe('MetricTargetBuilder start from', () => {
       condition: 1,
       message: 'The regular expression uses \\d; write [0-9] instead',
     });
+  });
+});
+
+describe('MetricTargetBuilder preview per endpoint', () => {
+  function endpoints(travel: number, support: number) {
+    mockAvailabilityResult = {
+      data: {
+        since: '2026-11-24T00:00:00Z',
+        endpoints: [
+          {
+            endpoint_id: 'support',
+            name: 'Support REST',
+            availability: 'seen',
+            traces: support,
+            recent_traces: 50,
+          },
+          {
+            endpoint_id: 'travel',
+            name: 'Travel agent',
+            availability: 'seen',
+            traces: travel,
+            recent_traces: 50,
+          },
+        ],
+        more_endpoints: false,
+        partial: false,
+      },
+      pending: false,
+      isFetching: false,
+      isPlaceholderData: false,
+      error: null,
+    };
+  }
+
+  afterEach(() => {
+    mockAvailabilityResult = {
+      data: undefined,
+      pending: false,
+      isFetching: false,
+      error: null,
+    };
+  });
+
+  it('reads the endpoint with the most matching traces, and lets another be chosen', () => {
+    endpoints(41, 3);
+    render(<Harness initial={{ on: 'tool_call' }} />);
+
+    expect(mockPreviewOptions).toHaveBeenLastCalledWith(
+      expect.objectContaining({ endpointId: 'travel', ready: true })
+    );
+    expect(screen.getByTestId('target-preview')).toHaveTextContent(
+      'The last 50 traces of Travel agent'
+    );
+
+    fireEvent.mouseDown(screen.getByLabelText('Traces from'));
+    fireEvent.click(screen.getByRole('option', { name: 'All endpoints' }));
+    expect(mockPreviewOptions).toHaveBeenLastCalledWith(
+      expect.objectContaining({ endpointId: null, ready: true })
+    );
+  });
+
+  it('reads the whole project when no endpoint holds a match', () => {
+    endpoints(0, 0);
+    render(<Harness initial={{ on: 'tool_call' }} />);
+    expect(mockPreviewOptions).toHaveBeenLastCalledWith(
+      expect.objectContaining({ endpointId: null, ready: true })
+    );
+  });
+
+  it('holds the preview until the endpoints are read', () => {
+    mockAvailabilityResult = {
+      data: undefined,
+      pending: true,
+      isFetching: false,
+      error: null,
+    };
+    render(<Harness initial={{ on: 'tool_call' }} />);
+    expect(mockPreviewOptions).toHaveBeenLastCalledWith(
+      expect.objectContaining({ ready: false })
+    );
+  });
+
+  it("offers the endpoint's agents for Inside agent once the list opens", () => {
+    endpoints(41, 3);
+    render(<Harness initial={{ on: 'tool_call' }} />);
+    expect(mockEndpointReport).toHaveBeenLastCalledWith('travel', 7, false);
+
+    const field = screen.getByLabelText('Inside agent');
+    fireEvent.mouseDown(field);
+    fireEvent.keyDown(field, { key: 'ArrowDown' });
+
+    expect(mockEndpointReport).toHaveBeenLastCalledWith('travel', 7, true);
+    expect(
+      screen.getByRole('option', { name: 'trip_coordinator' })
+    ).toBeInTheDocument();
   });
 });

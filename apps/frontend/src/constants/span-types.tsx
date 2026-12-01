@@ -15,6 +15,10 @@ export interface SpanTypeInfo {
   color: string;
 }
 
+/** An agent run's span type, and the attribute naming the agent. */
+export const AGENT_SPAN_TYPE = 'agent.invoke';
+export const AGENT_NAME_ATTRIBUTE = 'ai.agent.name';
+
 /** The generic type the backend gives a span with no operation type and no model. */
 export const GENERIC_SPAN_TYPE = 'span';
 
