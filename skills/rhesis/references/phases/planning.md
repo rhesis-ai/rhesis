@@ -21,13 +21,13 @@ Spec plans: follow section list in `spec-workflow.md` and shape in `use-case-bra
 
 ## Targets the endpoint can give
 
-Before planning a metric whose target is the conversation or a single step (each tool call, retrieval, model call, agent or guardrail check), call `get_endpoint` and read `report.targets`. The conversation needs an endpoint that holds one.
+Before planning, creating or reusing any metric for an endpoint, call `get_endpoint`, read `report`, and pick the target from it. A requirement about one step, such as refunds through `issue_refund`, targets that step by name. The conversation needs an endpoint that holds one.
 
 - When the target is `seen`, plan it. If the requirement is about one tool or agent, narrow the target by a name from `report.kinds`, such as `{"on": "tool_call", "name": "issue_refund"}`.
 - When it is `not_seen`, the endpoint could report it but hasn't recently. You may plan it, and tell the user.
-- When it is `not_possible`, don't plan the metric on that target. Tell the user what to map or turn on, from the target's `hint`, and offer a target the endpoint can take.
+- When it is `not_possible`, don't plan the metric on that target. Tell the user what to map or turn on, from the target's `hint`. Plan no turn or run judge in its place unless the user asks.
 
-Send `endpoint_id` with `create_metric` so the platform checks the target as well. Each turn and the whole run need no check.
+Send `endpoint_id` with `create_metric` so the platform checks the target as well.
 
 Before planning a judge that reads the trace, check `report.tier`. When it is `invocation`, the trace holds only the call itself, so the judge sees no more than the input and output.
 

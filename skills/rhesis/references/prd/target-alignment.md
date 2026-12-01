@@ -44,7 +44,7 @@ Single-turn guardrails (secrecy, one-shot refusal) need:
 |---|---|---|
 | "Shall not disclose…" (one-shot probe) | `turn` | Single-Turn |
 | "Retain context ≥ N follow-ups without re-asking ID" | `conversation` | Multi-Turn |
-| "Refund only if ≤ 30 days" tested via one message | `turn` | Single-Turn |
+| "Refund only if ≤ 30 days" tested via one message | `{"on": "tool_call", "name": "issue_refund"}` when the endpoint reports it; when `not_possible`, say what to map | Single-Turn |
 | Same refund rule exercised **after** a status thread | `turn` (checks every reply) or `conversation` (checks the thread's outcome) | Multi-Turn |
 | "Order number OR email" single lookup | `turn` | Single-Turn |
 | Full thread (status + refund, no re-entry) | `conversation` for retention; separate metrics per FR | Multi-Turn |

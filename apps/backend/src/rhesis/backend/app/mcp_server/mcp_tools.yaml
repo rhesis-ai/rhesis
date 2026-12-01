@@ -1380,10 +1380,7 @@ tools:
       endpoint_id:
         description: >
           UUID of the endpoint the metric is for (query parameter). Send it
-          whenever the metric is planned for one endpoint and its target is
-          anything other than "turn" or "run": the conversation needs an
-          endpoint that holds one, and each step needs one that reports
-          those steps. A target the
+          whenever the metric is for one endpoint. A target the
           endpoint's settings rule out is refused with a 422 that names the
           targets it can take and what to map; one it hasn't reported
           recently is saved and listed in the response's warnings, which
