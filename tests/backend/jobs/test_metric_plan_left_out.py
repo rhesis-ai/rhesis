@@ -42,3 +42,13 @@ class TestLeftOut:
         groups = [([conversation], [False]), ([conversation], [True])]
 
         assert _left_out(groups) == []
+
+
+@pytest.mark.unit
+def test_a_metric_no_test_of_either_kind_takes_gives_both_reasons():
+    metric = _metric("Exact answer", target="conversation", ground_truth=True)
+    metric.ground_truth_required = True
+
+    [entry] = _left_out([([metric], [False, True, False])])
+
+    assert "single-turn" in entry["reason"] and "expected response" in entry["reason"]

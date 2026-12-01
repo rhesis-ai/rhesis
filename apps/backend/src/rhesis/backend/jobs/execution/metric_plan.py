@@ -203,13 +203,13 @@ def _cell_keys_for_test(
 
 
 def _left_out_reason(metric: models.Metric, multi_turn: List[bool]) -> Optional[str]:
-    """Why the metric judges none of tests of these kinds; None when it judges one. Penelope
-    scores a listed Goal Achievement metric on a conversation itself."""
+    """Why the metric judges none of tests of these kinds, each reason once; None when it
+    judges one. Penelope scores a listed Goal Achievement metric on a conversation itself."""
     reasons = [
         None if multi and _is_penelope_metric(metric) else misfit_reason(metric, multi)
         for multi in multi_turn
     ]
-    return None if None in reasons else reasons[0]
+    return None if None in reasons else " ".join(dict.fromkeys(reasons))
 
 
 def _left_out(groups: List[Tuple[List[models.Metric], List[bool]]]) -> List[Dict[str, Any]]:
