@@ -17,11 +17,15 @@ logger = logging.getLogger(__name__)
 _TENANT_VARS_KEY = "_tenant_vars"
 _SCOPE_KEY = "_scope"  # RequestScope stored on Session.info for async-safe access
 
+# jit rides along: the app's reads are short, and once the planner costs one high (a
+# per-trace probe over a few hundred traces) JIT compiles for 200-400 ms to save a few.
+# Set per transaction, not as a startup option, so it survives a transaction pooler.
 _SET_CONFIG_SQL = text("""
     SELECT
         set_config('app.current_organization', :org_id, true),
         set_config('app.current_user', :user_id, true),
-        set_config('app.current_project', :project_id, true)
+        set_config('app.current_project', :project_id, true),
+        set_config('jit', 'off', true)
 """)
 
 
