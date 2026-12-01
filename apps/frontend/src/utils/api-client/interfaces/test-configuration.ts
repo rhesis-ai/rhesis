@@ -23,7 +23,7 @@ export function getMetricsSourceLabel(source: MetricsSource | string): string {
     case MetricsSource.TEST_SET:
       return 'Test Set';
     case MetricsSource.EXECUTION_TIME:
-      return 'Execution-Time';
+      return 'Chosen for this run';
     default:
       return 'Unknown';
   }

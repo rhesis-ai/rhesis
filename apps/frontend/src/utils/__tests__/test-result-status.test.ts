@@ -346,13 +346,51 @@ describe('testResultStatus', () => {
       ).toBe('1 metric passed.');
     });
 
-    it('ignores metrics that did not apply', () => {
+    it('counts metrics that did not apply as their own state', () => {
       const test = withMetrics({
         a: createMetricResult(true),
         b: { ...createMetricResult(false), not_applicable: true },
       });
 
-      expect(getTestEvaluationSummary(test)).toBe('1 metric passed.');
+      expect(getTestEvaluationSummary(test)).toBe(
+        '1 metric passed (1 not applicable).'
+      );
+      expect(getTestEvaluationDetails(test)[1]).toMatch(/^b — Not applicable/);
+    });
+
+    it('keeps the failing names apart from the not-applicable count', () => {
+      const test = withMetrics({
+        a: { ...createMetricResult(false), reason: 'Too slow.' },
+        b: { ...createMetricResult(false), not_applicable: true },
+        c: createMetricResult(true),
+      });
+
+      expect(getTestEvaluationSummary(test)).toBe(
+        '1 of 2 metrics failed (1 not applicable): a. Too slow.'
+      );
+    });
+
+    it('says when no metric applied', () => {
+      const test = withMetrics({
+        b: {
+          ...createMetricResult(false),
+          not_applicable: true,
+          reason: 'No tool calls.',
+        },
+      });
+
+      expect(getTestEvaluationSummary(test)).toBe(
+        '1 metric not applicable: b. No tool calls.'
+      );
+    });
+
+    it('gives the goal reason when every metric was not applicable', () => {
+      const test = withMetrics(
+        { b: { ...createMetricResult(false), not_applicable: true } },
+        'Goal not met.'
+      );
+
+      expect(getTestEvaluationSummary(test)).toBe('Goal not met.');
     });
 
     it('falls back to the goal reason when there are no metrics', () => {

@@ -74,7 +74,7 @@ describe('TargetPreviewPanel partial results', () => {
 });
 
 describe('TargetPreviewPanel samples', () => {
-  it('labels each sample by its kind and marks a reported span No timing', () => {
+  it('labels each sample by its kind and marks a reported span as reported', () => {
     renderPanel(
       preview({
         samples: [
@@ -98,7 +98,7 @@ describe('TargetPreviewPanel samples', () => {
     );
 
     const [reported, timed] = screen.getAllByRole('listitem');
-    expect(reported).toHaveTextContent('Toolissue_refundNo timing');
+    expect(reported).toHaveTextContent('Toolissue_refundReported, no timing');
     expect(timed).toHaveTextContent('Toollookup_order412ms');
   });
 

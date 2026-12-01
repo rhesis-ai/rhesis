@@ -53,7 +53,7 @@ function plural(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`;
 }
 
-/** A sample's duration, "No timing" for a reported span, nothing for a whole trace. */
+/** A sample's duration, "Reported, no timing" for a reported span, nothing for a whole trace. */
 function sampleDuration(sample: MetricTargetPreviewSample): string | null {
   if (sample.reported) return NO_TIMING_LABEL;
   if (sample.duration_ms === null || sample.duration_ms === undefined) {

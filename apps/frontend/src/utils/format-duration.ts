@@ -14,7 +14,8 @@ export function formatDuration(ms: number): string {
 /** Span attribute marking a span built from what a response reported, not recorded. */
 export const SPAN_SOURCE_ATTRIBUTE = 'rhesis.span.source';
 export const REPORTED_SPAN_SOURCE = 'reported';
-export const NO_TIMING_LABEL = 'No timing';
+// Names the span as reported, which is why it has no timing.
+export const NO_TIMING_LABEL = 'Reported, no timing';
 
 /**
  * Whether the span was built from a response's reported values, which carry no
@@ -30,7 +31,7 @@ export function isReportedSpan(span: {
   );
 }
 
-/** A span's duration, or "No timing" for a reported span, whose zero is not a measurement. */
+/** A span's duration, or "Reported, no timing" for a reported span, whose zero is not a measurement. */
 export function formatSpanDuration(span: {
   duration_ms: number;
   attributes?: Record<string, unknown> | null;
