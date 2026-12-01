@@ -2,6 +2,7 @@
 import React from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { axe } from 'jest-axe';
 import '@testing-library/jest-dom';
 import AnnotationDrawer from '../AnnotationDrawer';
 import { ANNOTATION_COPY } from '../annotation-copy';
@@ -261,5 +262,16 @@ describe('AnnotationDrawer "improve the evaluation"', () => {
 
     await waitFor(() => expect(mockUpdate).toHaveBeenCalled());
     expect(mockUpdate.mock.calls[0][1]).toHaveProperty('requirement_id', null);
+  });
+});
+
+describe('AnnotationDrawer when closed', () => {
+  it('leaves nothing in the page, so a second drawer repeats no title or field', async () => {
+    const { container } = renderDrawer({ open: false });
+    expect(
+      screen.queryByText(ANNOTATION_COPY.drawerTitle)
+    ).not.toBeInTheDocument();
+    expect(document.querySelector('textarea')).toBeNull();
+    expect(await axe(container)).toHaveNoViolations();
   });
 });

@@ -386,6 +386,7 @@ export default function AnnotationDrawer({
       }
       onSave={handleSave}
       anchor="right"
+      keepMounted={false}
       saveButtonText="Save"
       saveDisabled={
         !selectedStatusId ||
