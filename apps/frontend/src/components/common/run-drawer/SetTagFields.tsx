@@ -10,7 +10,7 @@ import {
 import { RUN_TARGET, type RunTarget } from './run-drawer-types';
 import { plural } from './run-drawer-format';
 
-/** Run one picked test set, or every test set carrying a tag. */
+/** Run one picked test set, several picked by hand, or every set carrying a tag. */
 export function RunTargetToggle({
   value,
   onChange,
@@ -27,6 +27,7 @@ export function RunTargetToggle({
       aria-label="What to run"
     >
       <ToggleButton value={RUN_TARGET.SET}>One test set</ToggleButton>
+      <ToggleButton value={RUN_TARGET.SETS}>Several test sets</ToggleButton>
       <ToggleButton value={RUN_TARGET.TAG}>Sets with a tag</ToggleButton>
     </ToggleButtonGroup>
   );
