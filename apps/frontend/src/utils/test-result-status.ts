@@ -305,13 +305,13 @@ export function getTestEvaluationSummary(test: TestResultDetail): string {
 
 /** One line per metric — "Name — Failed: reason" — for the Evaluation tooltip and search. */
 export function getTestEvaluationDetails(test: TestResultDetail): string[] {
-  return Object.entries(test.test_metrics?.metrics ?? {}).map(
-    ([name, metric]) => {
+  return Object.entries(test.test_metrics?.metrics ?? {})
+    .filter(([, metric]) => metric)
+    .map(([name, metric]) => {
       const reason = metric.reason?.trim();
       const verdict = metricVerdictLabel(metric);
       return reason
         ? `${name} — ${verdict}: ${reason}`
         : `${name} — ${verdict}`;
-    }
-  );
+    });
 }
