@@ -9,8 +9,8 @@ set -e
 # before starting the container.
 #
 # WORKER_LAYOUT picks how the queues are spread over Celery processes:
-#   combined  two processes, main (every queue but architect) and architect.
-#             For one worker container (docker compose, ./rh start).
+#   combined  three processes: main (every queue but trace-ingest and architect),
+#             ingest and architect. For one worker container (docker compose, ./rh start).
 #   split     one process per execution class (celery/queues.py QUEUES), each
 #             sized for its work. For replicated deployments (the Helm chart).
 # All processes share the container's CPU; an idle thread costs none.
@@ -26,9 +26,9 @@ set -e
 : "${CELERY_WORKER_PREFETCH_MULTIPLIER:=1}"    # combined: main worker
 : "${CELERY_ARCHITECT_PREFETCH_MULTIPLIER:=1}"
 : "${CELERY_LONG_CONCURRENCY:=24}"             # split: test-runs, long-jobs
-: "${CELERY_INGEST_CONCURRENCY:=16}"           # split: trace-ingest
+: "${CELERY_INGEST_CONCURRENCY:=16}"           # trace-ingest (both layouts)
 : "${CELERY_FAST_CONCURRENCY:=32}"             # split: trace-eval, quick-tasks, maintenance
-: "${CELERY_FAST_PREFETCH_MULTIPLIER:=8}"      # split: trace-ingest and the fast queues
+: "${CELERY_FAST_PREFETCH_MULTIPLIER:=8}"      # trace-ingest, and split's fast queues
 : "${LOG_LEVEL:=INFO}"                         # application logs (set_logger() root logger)
 : "${CELERY_WORKER_LOGLEVEL:=$LOG_LEVEL}"      # celery's own task-lifecycle logger; defaults to LOG_LEVEL
 : "${CELERY_WORKER_OPTS:=}"                   # extra flags passed to every worker
@@ -196,10 +196,13 @@ if [ "$WORKER_LAYOUT" = "split" ]; then
         "cpu|cpu-bound|prefork|1|1|2|2|10"
     )
 else
-    # Every queue in celery/queues.py QUEUES but architect.
-    MAIN_QUEUES="test-runs,long-jobs,trace-ingest,trace-eval,quick-tasks,cpu-bound,maintenance,celery,execution,telemetry"
+    # Every queue in celery/queues.py QUEUES but trace-ingest and architect. Ingest gets
+    # its own process for its prefetch: at main's 1, its 30-90 ms tasks drained at about
+    # 2.3 a second under ./rh dev worker, because each thread idles between fetches.
+    MAIN_QUEUES="test-runs,long-jobs,trace-eval,quick-tasks,cpu-bound,maintenance,celery,execution,telemetry"
     WORKERS=(
         "main|$MAIN_QUEUES|threads|$CELERY_WORKER_CONCURRENCY|$CELERY_WORKER_PREFETCH_MULTIPLIER|10|20|0"
+        "ingest|trace-ingest|threads|$CELERY_INGEST_CONCURRENCY|$CELERY_FAST_PREFETCH_MULTIPLIER|4|4|0"
         "architect|architect|threads|$CELERY_ARCHITECT_CONCURRENCY|$CELERY_ARCHITECT_PREFETCH_MULTIPLIER|4|6|0"
     )
 fi
