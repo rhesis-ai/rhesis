@@ -62,7 +62,11 @@ function UnitRow({
               variant="body2"
               underline="hover"
               onClick={() => onOpenUnit(unit)}
-              aria-label={`Open span ${unit.name}`}
+              aria-label={
+                unit.spanId
+                  ? `Open span ${unit.name}`
+                  : `Open trace for ${unit.name}`
+              }
               sx={{ textAlign: 'left', wordBreak: 'break-word' }}
             >
               {unit.name}

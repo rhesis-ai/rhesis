@@ -49,6 +49,7 @@ import {
   type UnitCheck,
 } from '@/utils/result-checks';
 import TraceDrawer from '@/app/(protected)/traces/components/TraceDrawer';
+import { isMultiTurnTestResult } from '@/utils/conversation-from-spans';
 
 interface TestDetailEvaluationTabProps {
   test: TestResultDetail;
@@ -59,12 +60,14 @@ interface TestDetailEvaluationTabProps {
   expectedResponse?: string;
   /** The run's project; with it, each judged span opens in the trace drawer. */
   projectId?: string;
+  /** "Multi-turn" or "Single-turn", which the result alone may not show. */
+  testSetType?: string;
 }
 
 /** A judged span to open in the trace drawer. */
 interface OpenSpan {
   traceId: string;
-  spanId: string;
+  spanId?: string;
 }
 
 const annotationVerdict = (entry?: AnnotationSummaryEntry) =>
@@ -186,6 +189,7 @@ interface CheckGroupCardProps {
   annotations: Map<string, AnnotationSummaryEntry>;
   onAnnotateMetric?: (metricName: string) => void;
   onOpenUnit?: (unit: UnitCheck) => void;
+  canOpenUnit?: (unit: UnitCheck) => boolean;
 }
 
 /** What a group's checks were read from: the test's goal and restrictions, or the requirement. */
@@ -285,6 +289,7 @@ function CheckGroupCard({
   annotations,
   onAnnotateMetric,
   onOpenUnit,
+  canOpenUnit,
 }: CheckGroupCardProps) {
   const groupMetric = group.metric
     ? test.test_metrics?.metrics?.[group.metric]
@@ -298,6 +303,7 @@ function CheckGroupCard({
       turnCount={turnCount}
       intro={groupIntro(group, test)}
       onOpenUnit={onOpenUnit}
+      canOpenUnit={canOpenUnit}
       headerActions={
         group.metric && (
           <MetricActions
@@ -339,13 +345,21 @@ export default function TestDetailEvaluationTab({
   onAnnotateMetric,
   expectedResponse,
   projectId,
+  testSetType,
 }: TestDetailEvaluationTabProps) {
   const [openSpan, setOpenSpan] = useState<OpenSpan | null>(null);
+  // A single-turn result has one trace, so a unit or citation without its own sits in
+  // it, and one without a span id opens it at its root. A conversation's other turns may
+  // have traces of their own, so there nothing is guessed.
+  const singleTrace = isMultiTurnTestResult(test, testSetType)
+    ? undefined
+    : test.trace_id;
+  const traceOf = (unit: UnitCheck) => unit.traceId ?? singleTrace ?? undefined;
+  const canOpenUnit = (unit: UnitCheck) => !!traceOf(unit);
   const handleOpenUnit = projectId
     ? (unit: UnitCheck) => {
-        if (unit.traceId && unit.spanId) {
-          setOpenSpan({ traceId: unit.traceId, spanId: unit.spanId });
-        }
+        const traceId = traceOf(unit);
+        if (traceId) setOpenSpan({ traceId, spanId: unit.spanId });
       }
     : undefined;
 
@@ -462,8 +476,6 @@ export default function TestDetailEvaluationTab({
         )}
       </Box>
 
-      <JudgedAgainst test={test} expectedResponse={expectedResponse} />
-
       {groups.length === 0 ? (
         <Typography variant="body2" color="text.secondary">
           No checks were recorded for this test.
@@ -478,9 +490,12 @@ export default function TestDetailEvaluationTab({
             annotations={metricAnnotations}
             onAnnotateMetric={onAnnotateMetric}
             onOpenUnit={handleOpenUnit}
+            canOpenUnit={canOpenUnit}
           />
         ))
       )}
+      {/* After the verdicts, which are what the reader opened the tab for. */}
+      <JudgedAgainst test={test} expectedResponse={expectedResponse} />
       {projectId && (
         <TraceDrawer
           open={openSpan !== null}

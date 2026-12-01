@@ -195,26 +195,23 @@ export default function TestResultDrawer({
     }
   }, [open, initialTab]);
 
-  const handleAnnotateTurn = (turnNumber: number, turnPassed?: boolean) => {
+  // Annotating a turn or a metric pre-selects no verdict: a reviewer opens it to confirm
+  // as often as to dispute. "Override" is the action that starts from the opposite.
+  const handleAnnotateTurn = (turnNumber: number) => {
     setAnnotationInitialComment(`@[Turn ${turnNumber}](turn:${turnNumber}) `);
-    setAnnotationInitialStatus(
-      turnPassed === undefined ? undefined : turnPassed ? 'failed' : 'passed'
-    );
+    setAnnotationInitialStatus(undefined);
     // Opens the annotation drawer as an overlay via TestDetailAnnotationsTab's own
     // effect — the Conversation tab stays active so context isn't lost.
   };
 
   const handleAnnotateMetric = useCallback(
     (metricName: string) => {
-      const metrics = test?.test_metrics?.metrics ?? {};
-      const metricResult = metrics[metricName];
-      const isSuccessful = !!metricResult?.is_successful;
       const slug = toMentionId(metricName);
       setAnnotationInitialComment(`@[${metricName}](metric:${slug}) `);
-      setAnnotationInitialStatus(isSuccessful ? 'failed' : 'passed');
+      setAnnotationInitialStatus(undefined);
       setActiveTab(TAB.annotations);
     },
-    [test, TAB.annotations]
+    [TAB.annotations]
   );
 
   // Opens the annotation form set to the opposite of what automation decided.
@@ -515,6 +512,7 @@ export default function TestResultDrawer({
               }
               onAnnotateMetric={handleAnnotateMetric}
               projectId={test.project_id ?? projectId}
+              testSetType={testSetType}
             />
           </TabPanel>
 

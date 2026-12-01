@@ -1,6 +1,7 @@
 import React from 'react';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { axe } from 'jest-axe';
 import '@testing-library/jest-dom';
 import { ThemeProvider } from '@mui/material/styles';
 import lightTheme from '@/styles/theme';
@@ -288,9 +289,55 @@ describe('TestDetailEvaluationTab', () => {
       );
     });
 
-    it('gives a unit stored without its trace no link', () => {
+    it("opens a single-turn unit stored without its trace in the result's", async () => {
+      const user = userEvent.setup();
+      const { container } = renderTab({
+        test: toolCallResult,
+        projectId: 'project-1',
+      });
+      await user.click(
+        screen.getByRole('button', { name: 'Open span lookup_order' })
+      );
+      expect(screen.getByTestId('trace-drawer')).toHaveTextContent(
+        'trace-1/span-a'
+      );
+      expect(await axe(container)).toHaveNoViolations();
+    });
+
+    it('opens a unit without a span at the trace, and says so', async () => {
+      const user = userEvent.setup();
+      const noSpan = {
+        ...toolCallResult,
+        test_metrics: {
+          execution_time: 1,
+          metrics: {
+            'Refund Policy': {
+              ...toolCallResult.test_metrics!.metrics!['Refund Policy'],
+              spans: [{ name: 'issue_refund', is_successful: false }],
+            },
+          },
+        },
+      } as unknown as TestResultDetail;
+      const { container } = renderTab({ test: noSpan, projectId: 'project-1' });
+      await user.click(
+        screen.getByRole('button', { name: 'Open trace for issue_refund' })
+      );
+      expect(screen.getByTestId('trace-drawer')).toHaveTextContent(
+        'trace-1/undefined'
+      );
+      expect(await axe(container)).toHaveNoViolations();
+    });
+
+    it('gives a conversation unit stored without its trace no link', () => {
       // The result's own trace may be another turn's, so it isn't guessed.
-      renderTab({ test: toolCallResult, projectId: 'project-1' });
+      const conversation = {
+        ...toolCallResult,
+        test_output: {
+          output: 'Refunded.',
+          conversation_summary: [{ turn: 1 }],
+        },
+      } as unknown as TestResultDetail;
+      renderTab({ test: conversation, projectId: 'project-1' });
       expect(
         screen.queryByRole('button', { name: 'Open span lookup_order' })
       ).not.toBeInTheDocument();

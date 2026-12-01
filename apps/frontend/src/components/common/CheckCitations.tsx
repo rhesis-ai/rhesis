@@ -49,7 +49,11 @@ export default function CheckCitations({
             variant="caption"
             underline="hover"
             onClick={() => onOpenSpan(span)}
-            aria-label={`Open span ${span.name}`}
+            aria-label={
+              span.spanId
+                ? `Open span ${span.name}`
+                : `Open trace for ${span.name}`
+            }
             sx={theme => ({ fontFamily: theme.typography.fontFamilyCode })}
           >
             {span.name}
