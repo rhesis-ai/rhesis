@@ -534,6 +534,8 @@ def _preview_target(value: Any, missing: str = _NO_TARGET) -> Any:
         raise HTTPException(status_code=422, detail=missing)
     try:
         return read_target(value)
+    except ImportError as e:  # a core install, which runs no metric
+        raise HTTPException(status_code=501, detail="Targets need the metrics SDK") from e
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
     except (TypeError, OverflowError, RecursionError) as e:  # read_target turns these too

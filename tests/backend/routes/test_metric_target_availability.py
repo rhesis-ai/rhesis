@@ -213,6 +213,18 @@ class TestTargetAvailabilityRefusals:
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
         assert response.json()["detail"].startswith("Invalid target: ")
 
+    def test_without_the_metrics_sdk_it_is_501(self, authenticated_client, db_project, monkeypatch):
+        from rhesis.backend.app.routers import metric as metric_routes
+
+        def no_sdk(_value):
+            raise ImportError("rhesis.sdk")
+
+        monkeypatch.setattr(metric_routes, "read_target", no_sdk)
+
+        response = _availability(authenticated_client, str(db_project.id), "run")
+
+        assert response.status_code == status.HTTP_501_NOT_IMPLEMENTED
+
     def test_days_are_bounded(self, authenticated_client, db_project):
         response = _availability(authenticated_client, str(db_project.id), "run", days=31)
 
