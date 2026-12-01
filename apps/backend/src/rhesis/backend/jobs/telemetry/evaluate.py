@@ -88,6 +88,10 @@ def _conversation_root_spans(db: Session, trace_id: str) -> List[models.Trace]:
     )
 
 
+def _belongs_to_test_run(root_span: models.Trace) -> bool:
+    return root_span.test_run_id is not None or root_span.test_result_id is not None
+
+
 def _load_evaluation_config(
     db: Session, trace_id: str, organization_id: str, project_id: str, force: bool = False
 ) -> Optional[Dict[str, Any]]:
@@ -317,6 +321,9 @@ def evaluate_conversation_trace_metrics(
         root_spans = _conversation_root_spans(db, trace_id)
         if not root_spans:
             return {"status": "no_spans", "trace_id": trace_id}
+        # A test run judges its conversations with its own metrics; a re-score may ask.
+        if not force and _belongs_to_test_run(root_spans[0]):
+            return {"status": "test_run", "trace_id": trace_id}
 
         trace = load_evaluation_trace(trace_id, organization_id, project_id)
         if trace is None or not trace.messages().messages:
