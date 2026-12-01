@@ -68,9 +68,6 @@ test.describe('Test Runs — re-scoring @crud', () => {
   });
 
   test('submitting re-run creates a new test run entry', async ({ page }) => {
-    // Counted before and after, so the assertion is about this submit rather
-    // than about rows an earlier test happened to leave behind.
-    const rowsBefore = await page.locator('[role="row"]').count();
     const drawer = await openRerunDrawer(page);
 
     // Left on fresh outputs. The seeded run has results for two tests while its
@@ -85,11 +82,17 @@ test.describe('Test Runs — re-scoring @crud', () => {
     await drawer.getByRole('button', { name: /re.?run tests/i }).click();
     await expect(drawer).toBeHidden({ timeout: 20_000 });
 
+    // Seeded runs are Completed and nothing executes here, so a Queued row is
+    // the one this submit created. Counting rows instead would be read through
+    // a virtualised grid, where another row need not mean another DOM node.
     const runsPage = new TestRunsPage(page);
     await runsPage.goto();
     await runsPage.expectLoaded();
-    await expect
-      .poll(() => page.locator('[role="row"]').count(), { timeout: 15_000 })
-      .toBeGreaterThan(rowsBefore);
+    await expect(
+      page
+        .locator('[role="row"]')
+        .filter({ hasText: /queued/i })
+        .first()
+    ).toBeVisible({ timeout: 15_000 });
   });
 });
