@@ -1237,8 +1237,8 @@ tools:
       JUDGES THAT READ THE TRACE. A judge reads the input and output by
       default. Send config {"judge_input": "trace"} for a judge that must
       see what the endpoint did (tool calls, retrievals, model calls,
-      agents) to score it, such as "refunds are issued only after the order
-      was looked up". It then reads the part of the trace its target picks
+      agents) to score it, such as "an order is looked up before it is
+      cancelled". It then reads the part of the trace its target picks
       as numbered spans and cites the spans its score rests on. Prompts are
       longer, so keep "input_output" when the answer alone decides.
       "trace_text_max_chars" (1,000 to 200,000, default 40,000) caps the
@@ -1732,12 +1732,13 @@ tools:
       the tool, agent and model names seen. report.targets says, for each
       metric target, "seen", "not_seen" or "not_possible", with a hint.
 
-      READ report.targets BEFORE choosing a target other than "turn" or
-      "run". The conversation needs an endpoint that holds one, so it can
-      be "not_possible" too. Plan only targets the endpoint reports
-      ("seen") or could report ("not_seen", and say so). For a
-      "not_possible" one, tell the user what to map or turn on (the hint)
-      instead of planning the metric. Before planning a judge that reads
+      READ the report BEFORE creating, planning or reusing any metric for
+      this endpoint, and pick its target from it: a requirement about one
+      step (refunds through issue_refund) targets that step by name, not
+      the turn or the run. Plan only targets the endpoint reports ("seen")
+      or could report ("not_seen", and say so). When the one needed is
+      "not_possible", tell the user what to map or turn on (the hint)
+      instead of creating a stand-in judge. Before planning a judge that reads
       the trace, check report.tier: on "invocation" the trace holds only
       the call, so the judge sees no more than the input and output.
       The report counts the calls Rhesis makes, test results run against

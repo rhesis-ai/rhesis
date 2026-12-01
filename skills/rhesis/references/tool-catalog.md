@@ -32,7 +32,7 @@ What an endpoint's newest traces hold: the tier (`none`, `invocation`, `reported
 - `endpoint_id` (required)
 - `days`, from 1 to 30 (default 7)
 
-Read `report.targets` before choosing a target other than `turn`, `conversation` or `run`. It counts the calls Rhesis makes, test results run against the endpoint, and traces from the SDK's `@endpoint` functions while the connector runs. Other traces an application sends aren't counted.
+Read the report before creating, planning or reusing a metric for the endpoint, and pick the target from it (see `metric-targets.md`). It counts the calls Rhesis makes, test results run against the endpoint, and traces from the SDK's `@endpoint` functions while the connector runs. Other traces an application sends aren't counted.
 
 ---
 
