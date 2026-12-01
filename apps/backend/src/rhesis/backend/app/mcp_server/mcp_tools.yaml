@@ -2969,20 +2969,26 @@ tools:
       partial is true it stopped early, and the counts cover only the traces
       it read; say so when you report them. It changes nothing.
 
-      With metric_id it also returns estimate: what judging those traces with
-      that metric would take. judged_units_per_trace (units per trace, each
-      trace capped at 25, a trace with none counting 0), model_calls_per_unit
-      and model_calls_per_trace, input_tokens_per_call (the metric's own
-      prompt, rendered for a few units and counted), output_tokens_per_call
-      (a fixed allowance), model, cost_usd_per_trace,
-      cost_usd_per_1000_traces and capped_traces (traces with more units than
-      are judged). Without target, the metric's saved target is previewed;
-      with one, that target is tried with the metric. cost_usd_* is null when
-      the model has no listed price, and the calls are null for a metric
-      whose model calls can't be counted (a framework or code metric); say
-      so instead of guessing. A rule makes no model calls and costs nothing.
-      Call it an estimate when you report it: real prompts vary with each
-      unit's text.
+      With metric_id it also returns estimate, what judging those traces with
+      that metric in production would take. judged_units_per_trace counts the
+      units judged per trace, at most 25 under each root span (each turn of
+      a conversation), and 0 for a trace with none. model_calls_per_trace
+      counts only units that send a prompt; not_applicable_units and
+      failed_units say how many of the sampled_units sent none or couldn't
+      be rendered. input_tokens_per_call comes from the metric's own prompt,
+      output_tokens_per_call is a fixed allowance, model is the one production
+      judges with (the metric's own, else the project owner's evaluation
+      model), and cost_usd_per_trace and cost_usd_per_1000_traces price them.
+      capped_traces counts traces where the cap left units out. Without
+      target, the metric's saved target is previewed; with one, that target is
+      tried with the metric, and refused when the metric can't take it.
+      The cost is 0 when nothing needs a model call (a rule, or a target
+      that picks nothing). It is null when the model has no listed price or
+      no prompt could be rendered, and the calls are null for a metric whose
+      model calls can't be counted (a framework or code metric). Say which,
+      instead of guessing. Call it an estimate when you report it, since real
+      prompts vary with each unit's text. Sending metric_id needs read access
+      to metrics.
 
       A target that picks no units, or far more than the user expects, is
       almost always a wrong key, value or operator. Check the conditions

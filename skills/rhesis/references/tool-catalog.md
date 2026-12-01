@@ -938,7 +938,7 @@ Try a metric target on a project's latest traces before saving it. Returns how m
 
 A target that picks nothing, or far more than expected, usually has a wrong key, value or operator. Check it against `list_trace_attributes` and try again.
 
-With `metric_id` it also returns `estimate`: units judged per trace (at most 25 per trace), model calls per unit and per trace, input tokens per call from the metric's own prompt, a fixed allowance of output tokens, the model, and the cost per trace and per 1,000 traces. The cost is null when the model has no listed price, and the calls are null for a framework or code metric. A rule makes no calls. Report it as an estimate.
+With `metric_id` it also returns `estimate`, what judging those traces with the metric in production would take. It gives the units judged per trace (at most 25 under each turn), model calls per unit and per trace (only units that send a prompt count), input tokens per call from the metric's own prompt, a fixed allowance of output tokens, the model production judges with, and the cost per trace and per 1,000 traces. The cost is 0 when nothing needs a model call, and null when the model has no listed price or no prompt could be rendered (`failed_units`). The calls are null for a framework or code metric. A target the metric can't take is refused. Sending `metric_id` needs read access to metrics. Report it as an estimate.
 
 **Key parameters:** `project_id` (required), `target` (an object as `config.target` holds it, or a preset's name; required unless `metric_id` is sent, which defaults it to the metric's saved target), `traces` (1 to 200, default 50), `metric_id` (a saved metric to estimate)
 
