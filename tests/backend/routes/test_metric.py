@@ -429,6 +429,46 @@ class TestMetricValidation(MetricTestMixin, BaseEntityTests):
         assert created_metric["max_score"] == 10.0
 
 
+@pytest.mark.integration
+class TestMetricModel(MetricTestMixin, BaseEntityTests):
+    """A metric's own judge model can be cleared, which puts it back on the default."""
+
+    def _model_id(self, client) -> str:
+        from .fixtures.data_factories import find_or_create_type_lookup_id
+
+        response = client.post(
+            APIEndpoints.MODELS.create,
+            json={
+                "name": f"Judge {uuid.uuid4().hex[:8]}",
+                "model_name": "gpt-4o",
+                "key": fake.uuid4(),
+                "provider_type_id": find_or_create_type_lookup_id(client, "ProviderType", "openai"),
+            },
+        )
+        assert response.status_code == status.HTTP_200_OK, response.text
+        return response.json()["id"]
+
+    def test_a_null_model_id_clears_the_model(self, metric_factory):
+        client = metric_factory.client
+        metric = metric_factory.create(
+            {**self.get_sample_data(), "model_id": self._model_id(client)}
+        )
+
+        response = client.put(self.endpoints.put(metric["id"]), json={"model_id": None})
+
+        assert response.status_code == status.HTTP_200_OK, response.text
+        assert response.json()["model_id"] is None
+
+    def test_an_update_without_model_id_keeps_it(self, metric_factory):
+        client = metric_factory.client
+        model_id = self._model_id(client)
+        metric = metric_factory.create({**self.get_sample_data(), "model_id": model_id})
+
+        response = client.put(self.endpoints.put(metric["id"]), json={"threshold": 0.9})
+
+        assert response.json()["model_id"] == model_id
+
+
 # === EDGE CASE TESTS (Enhanced with Factory Data) ===
 
 

@@ -146,6 +146,10 @@ def _preprocess_metric_data(
             metric_dict = metric.model_dump(exclude_unset=is_update, exclude_none=is_update)
         else:
             metric_dict = metric.dict(exclude_unset=is_update, exclude_none=is_update)
+        # An explicit null model_id is the one null kept: it puts the metric back on the
+        # default model.
+        if is_update and "model_id" in metric.model_fields_set and metric.model_id is None:
+            metric_dict["model_id"] = None
     except Exception as e:
         logger.error(f"Failed to convert metric to dict: {e}")
         raise
