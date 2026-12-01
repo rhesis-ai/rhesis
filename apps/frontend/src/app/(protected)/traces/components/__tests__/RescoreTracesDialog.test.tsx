@@ -96,9 +96,13 @@ describe('RescoreTracesDialog', () => {
 
     expect(
       await screen.findByText(
-        /40 traces \(52 turns, 6 conversations\) will be judged again with Answer Relevancy, Tone/
+        /40 traces \(52 turns, 6 conversations\) will be judged again with the metrics chosen below/
       )
     ).toBeInTheDocument();
+    expect(
+      screen.getByRole('checkbox', { name: 'Answer Relevancy' })
+    ).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Tone' })).toBeChecked();
     expect(mockRescore).toHaveBeenCalledTimes(1);
     expect(mockRescore).toHaveBeenCalledWith({ ...REQUEST, dry_run: true });
     expect(await axe(container.ownerDocument.body)).toHaveNoViolations();
@@ -123,6 +127,36 @@ describe('RescoreTracesDialog', () => {
     expect(mockGetJob).toHaveBeenCalledWith('job-1');
     expect(screen.queryByRole('button', { name: 'Re-score' })).toBeNull();
     expect(await axe(container.ownerDocument.body)).toHaveNoViolations();
+  });
+
+  it('re-scores only the metrics left chosen', async () => {
+    queuesJob();
+    mockGetJob.mockResolvedValue(job({}));
+    const { container } = render();
+
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Tone' }));
+    expect(await axe(container.ownerDocument.body)).toHaveNoViolations();
+    await confirm();
+
+    await waitFor(() =>
+      expect(mockRescore).toHaveBeenLastCalledWith({
+        ...REQUEST,
+        metric_ids: ['m-1'],
+        dry_run: false,
+      })
+    );
+  });
+
+  it('needs at least one metric', async () => {
+    mockRescore.mockResolvedValue(COUNTS);
+    render();
+
+    fireEvent.click(
+      await screen.findByRole('checkbox', { name: 'Answer Relevancy' })
+    );
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Tone' }));
+
+    expect(screen.getByRole('button', { name: 'Re-score' })).toBeDisabled();
   });
 
   it('says when the job finished and reads the results again', async () => {
