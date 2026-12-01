@@ -72,3 +72,41 @@ describe('TargetPreviewPanel partial results', () => {
     );
   });
 });
+
+describe('TargetPreviewPanel samples', () => {
+  it('labels each sample by its kind and marks a reported span No timing', () => {
+    renderPanel(
+      preview({
+        samples: [
+          {
+            trace_id: 't1',
+            span_id: 's1',
+            name: 'issue_refund',
+            kind: 'tool.invoke',
+            reported: true,
+            duration_ms: null,
+          },
+          {
+            trace_id: 't2',
+            span_id: 's2',
+            name: 'lookup_order',
+            kind: 'tool.invoke',
+            duration_ms: 412,
+          },
+        ],
+      })
+    );
+
+    const [reported, timed] = screen.getAllByRole('listitem');
+    expect(reported).toHaveTextContent('Toolissue_refundNo timing');
+    expect(timed).toHaveTextContent('Toollookup_order412ms');
+  });
+
+  it('says the traces without a match are skipped, not that they failed', () => {
+    renderPanel(preview());
+
+    expect(screen.getByTestId('target-preview-skipped')).toHaveTextContent(
+      "8 traces have no matching span; they'll be skipped."
+    );
+  });
+});

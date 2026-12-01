@@ -190,6 +190,10 @@ export interface MetricTargetPreviewSample {
   status?: string | null;
 }
 
+  /** The span's kind, such as `tool.invoke`. */
+  kind?: string | null;
+  /** Built from what a response reported: its duration is no measurement. */
+  reported?: boolean;
 /** What a target picks in the project's latest traces. */
 export interface MetricTargetPreview {
   traces: number;

@@ -15,6 +15,8 @@ import type {
 import { BORDER_RADIUS } from '@/styles/theme-constants';
 import TargetSummaryText from './TargetSummaryText';
 
+import { spanTypeLabel } from '@/constants/span-types';
+import { formatDuration, NO_TIMING_LABEL } from '@/utils/format-duration';
 /** The span status the preview reports for a failed span: the SDK's `SpanStatus`. */
 const ERROR_STATUS = 'error';
 
@@ -38,9 +40,20 @@ function plural(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`;
 }
 
-function formatDuration(ms: number | null | undefined): string | null {
-  if (ms === null || ms === undefined) return null;
-  return ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms)} ms`;
+/** A sample's duration, "No timing" for a reported span, nothing for a whole trace. */
+function sampleDuration(sample: MetricTargetPreviewSample): string | null {
+  if (sample.reported) return NO_TIMING_LABEL;
+  if (sample.duration_ms === null || sample.duration_ms === undefined) {
+    return null;
+  }
+  return formatDuration(sample.duration_ms);
+}
+
+/** "46 traces have no matching span; they'll be skipped." */
+function skippedText(count: number, unitOne: string): string {
+  return count === 1
+    ? `1 trace has no matching ${unitOne}; it will be skipped.`
+    : `${count} traces have no matching ${unitOne}; they'll be skipped.`;
 }
 
 /** What screen readers hear when the counts change. */
@@ -57,7 +70,7 @@ export function previewAnnouncement(
     preview.matching_traces,
     'trace',
     'traces'
-  )}; ${plural(preview.not_applicable_traces, 'trace', 'traces')} not applicable.${partial}`;
+  )}.${skipped}${partial}`;
 }
 
 function partialText(traces: number): string {
@@ -66,6 +79,9 @@ function partialText(traces: number): string {
     'trace',
     'traces'
   )} it read.`;
+  const skipped = preview.not_applicable_traces
+    ? ` ${skippedText(preview.not_applicable_traces, unitNoun.one)}`
+    : '';
 }
 
 function PartialNote({ preview }: { preview: MetricTargetPreview }) {
@@ -130,7 +146,7 @@ function SampleText({ label, text }: { label: string; text?: string | null }) {
 
 function Sample({ sample }: { sample: MetricTargetPreviewSample }) {
   const failed = sample.status === ERROR_STATUS;
-  const duration = formatDuration(sample.duration_ms);
+  const duration = sampleDuration(sample);
   return (
     <Box
       component="li"
@@ -145,16 +161,28 @@ function Sample({ sample }: { sample: MetricTargetPreviewSample }) {
       }}
     >
       <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 1 }}>
-        <Typography
-          variant="body2"
-          sx={{
-            fontFamily: theme => theme.typography.fontFamilyCode,
-            fontWeight: 'medium',
-            wordBreak: 'break-all',
-          }}
-        >
-          {sample.name ?? sample.span_id ?? sample.trace_id}
-        </Typography>
+        <Box sx={{ minWidth: 0 }}>
+          {sample.kind && (
+            <Typography
+              variant="caption"
+              color="text.secondary"
+              component="p"
+              data-testid="target-preview-sample-kind"
+            >
+              {spanTypeLabel(sample.kind)}
+            </Typography>
+          )}
+          <Typography
+            variant="body2"
+            sx={{
+              fontFamily: theme => theme.typography.fontFamilyCode,
+              fontWeight: 'medium',
+              wordBreak: 'break-all',
+            }}
+          >
+            {sample.name ?? sample.span_id ?? sample.trace_id}
+          </Typography>
+        </Box>
         {duration && (
           <Typography variant="caption" color="text.secondary">
             {duration}
@@ -278,20 +306,24 @@ export default function TargetPreviewPanel({
     }
     return (
       <>
-        <Box sx={{ display: 'flex', gap: 1.5 }}>
-          <Stat
-            value={preview.units}
-            label={`${preview.units === 1 ? unitNoun.one : unitNoun.many} in ${plural(
-              preview.matching_traces,
-              'trace',
-              'traces'
-            )}`}
-          />
-          <Stat
-            value={preview.not_applicable_traces}
-            label={`${preview.not_applicable_traces === 1 ? 'trace' : 'traces'} not applicable`}
-          />
-        </Box>
+        <Stat
+          value={preview.units}
+          label={`${preview.units === 1 ? unitNoun.one : unitNoun.many} in ${plural(
+            preview.matching_traces,
+            'trace',
+            'traces'
+          )}`}
+        />
+        {preview.not_applicable_traces > 0 && (
+          <Typography
+            variant="body2"
+            color="text.secondary"
+            sx={{ mt: 1 }}
+            data-testid="target-preview-skipped"
+          >
+            {skippedText(preview.not_applicable_traces, unitNoun.one)}
+          </Typography>
+        )}
         <PartialNote preview={preview} />
         {preview.samples.length > 0 && (
           <Box
