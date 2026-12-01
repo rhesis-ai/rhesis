@@ -1459,7 +1459,7 @@ class TestSpanTargetTools:
     def test_the_preview_takes_project_target_and_traces(self):
         by_name, _ = self._built()
         schema = by_name["preview_target"].inputSchema
-        assert {"project_id", "target", "traces"} <= set(schema["properties"])
+        assert {"project_id", "target", "traces", "endpoint_id"} <= set(schema["properties"])
         assert "project_id" in schema["required"]
 
     def test_the_preview_estimates_a_saved_metric(self):

@@ -491,6 +491,10 @@ class TargetPreviewRequest(BaseModel):
     """A saved metric to estimate the cost of."""
     metric: Optional[MetricDraft] = None
     """A metric not saved yet to estimate the cost of."""
+    endpoint_id: Optional[UUID4] = None
+    """Read only this endpoint's latest traces: those whose root span names it, and its test
+    runs'. In a project with several endpoints, the project's latest traces may hold none of
+    the one a metric is for."""
 
     @field_validator("traces")
     @classmethod
@@ -560,6 +564,10 @@ class TargetPreviewSample(BaseModel):
     duration_ms: Optional[float] = None
     status: Optional[str] = None
     """The SDK's ``SpanStatus``: ok or error."""
+    kind: Optional[str] = None
+    """The span's kind (``tool.invoke``, ``endpoint.invoke``...), so an editor can label it."""
+    reported: bool = False
+    """Built from what a response reported: ``duration_ms`` is no measurement."""
 
 
 class TargetPreview(BaseModel):
