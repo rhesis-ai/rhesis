@@ -3,15 +3,20 @@
 import * as React from 'react';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
+import MenuItem from '@mui/material/MenuItem';
 import Paper from '@mui/material/Paper';
+import TextField from '@mui/material/TextField';
 import Skeleton from '@mui/material/Skeleton';
 import Typography from '@mui/material/Typography';
 import { useAnnounce } from '@/components/common/LiveAnnouncer';
 import { getApiErrorMessage } from '@/utils/error-utils';
 import type {
+  EndpointTargetAvailability,
   MetricTargetPreview,
   MetricTargetPreviewSample,
 } from '@/utils/api-client/interfaces/metric';
+import { spanTypeLabel } from '@/constants/span-types';
+import { formatDuration, NO_TIMING_LABEL } from '@/utils/format-duration';
 import { BORDER_RADIUS } from '@/styles/theme-constants';
 import TargetSummaryText from './TargetSummaryText';
 
@@ -32,15 +37,36 @@ interface TargetPreviewPanelProps {
   traces: number;
   /** "spans", "turns": what one unit of the target is called. */
   unitNoun: { one: string; many: string };
+  /** The project's endpoints, to read one's traces only. */
+  endpoints?: EndpointTargetAvailability[];
+  /** The endpoint read: null for the whole project, undefined while it is decided. */
+  endpointId?: string | null;
+  /** The endpoint was picked by the user, not as the busiest for the target. */
+  endpointChosen?: boolean;
+  onEndpointChange?: (endpointId: string | null) => void;
 }
+
+/** The select's value for "the whole project", which a Select can't hold as null. */
+const ALL_ENDPOINTS = 'all';
 
 function plural(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`;
 }
 
-function formatDuration(ms: number | null | undefined): string | null {
-  if (ms === null || ms === undefined) return null;
-  return ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms)} ms`;
+/** A sample's duration, "No timing" for a reported span, nothing for a whole trace. */
+function sampleDuration(sample: MetricTargetPreviewSample): string | null {
+  if (sample.reported) return NO_TIMING_LABEL;
+  if (sample.duration_ms === null || sample.duration_ms === undefined) {
+    return null;
+  }
+  return formatDuration(sample.duration_ms);
+}
+
+/** "46 traces have no matching span; they'll be skipped." */
+function skippedText(count: number, unitOne: string): string {
+  return count === 1
+    ? `1 trace has no matching ${unitOne}; it will be skipped.`
+    : `${count} traces have no matching ${unitOne}; they'll be skipped.`;
 }
 
 /** What screen readers hear when the counts change. */
@@ -53,11 +79,14 @@ export function previewAnnouncement(
   if (preview.matching_traces === 0) {
     return `Preview: nothing matches in the last ${plural(preview.traces, 'trace', 'traces')}.${partial}`;
   }
+  const skipped = preview.not_applicable_traces
+    ? ` ${skippedText(preview.not_applicable_traces, unitNoun.one)}`
+    : '';
   return `Preview: ${plural(preview.units, unitNoun.one, unitNoun.many)} in ${plural(
     preview.matching_traces,
     'trace',
     'traces'
-  )}; ${plural(preview.not_applicable_traces, 'trace', 'traces')} not applicable.${partial}`;
+  )}.${skipped}${partial}`;
 }
 
 function partialText(traces: number): string {
@@ -130,7 +159,7 @@ function SampleText({ label, text }: { label: string; text?: string | null }) {
 
 function Sample({ sample }: { sample: MetricTargetPreviewSample }) {
   const failed = sample.status === ERROR_STATUS;
-  const duration = formatDuration(sample.duration_ms);
+  const duration = sampleDuration(sample);
   return (
     <Box
       component="li"
@@ -145,16 +174,28 @@ function Sample({ sample }: { sample: MetricTargetPreviewSample }) {
       }}
     >
       <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 1 }}>
-        <Typography
-          variant="body2"
-          sx={{
-            fontFamily: theme => theme.typography.fontFamilyCode,
-            fontWeight: 'medium',
-            wordBreak: 'break-all',
-          }}
-        >
-          {sample.name ?? sample.span_id ?? sample.trace_id}
-        </Typography>
+        <Box sx={{ minWidth: 0 }}>
+          {sample.kind && (
+            <Typography
+              variant="caption"
+              color="text.secondary"
+              component="p"
+              data-testid="target-preview-sample-kind"
+            >
+              {spanTypeLabel(sample.kind)}
+            </Typography>
+          )}
+          <Typography
+            variant="body2"
+            sx={{
+              fontFamily: theme => theme.typography.fontFamilyCode,
+              fontWeight: 'medium',
+              wordBreak: 'break-all',
+            }}
+          >
+            {sample.name ?? sample.span_id ?? sample.trace_id}
+          </Typography>
+        </Box>
         {duration && (
           <Typography variant="caption" color="text.secondary">
             {duration}
@@ -186,8 +227,13 @@ export default function TargetPreviewPanel({
   noProject,
   traces,
   unitNoun,
+  endpoints,
+  endpointId,
+  endpointChosen = false,
+  onEndpointChange,
 }: TargetPreviewPanelProps) {
   const headingId = React.useId();
+  const endpointName = endpoints?.find(e => e.endpoint_id === endpointId)?.name;
   const announce = useAnnounce();
   const announced = React.useRef<string | null>(null);
 
@@ -278,20 +324,24 @@ export default function TargetPreviewPanel({
     }
     return (
       <>
-        <Box sx={{ display: 'flex', gap: 1.5 }}>
-          <Stat
-            value={preview.units}
-            label={`${preview.units === 1 ? unitNoun.one : unitNoun.many} in ${plural(
-              preview.matching_traces,
-              'trace',
-              'traces'
-            )}`}
-          />
-          <Stat
-            value={preview.not_applicable_traces}
-            label={`${preview.not_applicable_traces === 1 ? 'trace' : 'traces'} not applicable`}
-          />
-        </Box>
+        <Stat
+          value={preview.units}
+          label={`${preview.units === 1 ? unitNoun.one : unitNoun.many} in ${plural(
+            preview.matching_traces,
+            'trace',
+            'traces'
+          )}`}
+        />
+        {preview.not_applicable_traces > 0 && (
+          <Typography
+            variant="body2"
+            color="text.secondary"
+            sx={{ mt: 1 }}
+            data-testid="target-preview-skipped"
+          >
+            {skippedText(preview.not_applicable_traces, unitNoun.one)}
+          </Typography>
+        )}
         <PartialNote preview={preview} />
         {preview.samples.length > 0 && (
           <Box
@@ -337,8 +387,39 @@ export default function TargetPreviewPanel({
         Matches in recent traces
       </Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-        The last {plural(traces, 'trace', 'traces')} of this project
+        The last {plural(traces, 'trace', 'traces')} of{' '}
+        {endpointName ?? 'this project'}
       </Typography>
+      {endpoints && endpoints.length > 0 && onEndpointChange && (
+        <TextField
+          select
+          size="small"
+          fullWidth
+          label="Traces from"
+          // Held while the busiest endpoint for the target is worked out.
+          disabled={endpointId === undefined}
+          value={endpointId === undefined ? '' : (endpointId ?? ALL_ENDPOINTS)}
+          onChange={e =>
+            onEndpointChange(
+              e.target.value === ALL_ENDPOINTS ? null : e.target.value
+            )
+          }
+          helperText={
+            !endpointChosen && endpointId
+              ? 'The endpoint with the most matching traces.'
+              : undefined
+          }
+          sx={{ mb: 2 }}
+          data-testid="target-preview-endpoint"
+        >
+          <MenuItem value={ALL_ENDPOINTS}>All endpoints</MenuItem>
+          {endpoints.map(e => (
+            <MenuItem key={e.endpoint_id} value={e.endpoint_id}>
+              {e.name} ({plural(e.traces, 'matching trace', 'matching traces')})
+            </MenuItem>
+          ))}
+        </TextField>
+      )}
       {body()}
     </Paper>
   );

@@ -149,6 +149,8 @@ export type MetricEstimateSubject =
 export type MetricTargetPreviewRequest = {
   project_id: string;
   traces?: number;
+  /** Read only this endpoint's latest traces. */
+  endpoint_id?: string;
 } & (
   | { target: MetricTarget; metric?: MetricDraft; metric_id?: never }
   | { target?: MetricTarget; metric_id: string; metric?: never }
@@ -188,6 +190,10 @@ export interface MetricTargetPreviewSample {
   output?: string | null;
   duration_ms?: number | null;
   status?: string | null;
+  /** The span's kind, such as `tool.invoke`. */
+  kind?: string | null;
+  /** Built from what a response reported: its duration is no measurement. */
+  reported?: boolean;
 }
 
 /** What a target picks in the project's latest traces. */

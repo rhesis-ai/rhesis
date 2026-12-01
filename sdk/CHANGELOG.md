@@ -38,6 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - `Target.describe()` states a pass rule other than "all must pass": "each turn (at least 90% of turns must pass)", "each tool call (at least one tool call must pass)". Two conditions on `kind` are both said instead of the second reading as the noun. A bad condition in `where` is named by its place: "Condition 2: ...".
+- `Target.preview()` takes `endpoint` (an `Endpoint` or its id) to read only that endpoint's latest traces.
 
 - **BREAKING:** The connector behind `@endpoint` and `@metric` runs in the project of its API
   key, so `RhesisClient` needs only an API key. An organization-level key (one without a project)

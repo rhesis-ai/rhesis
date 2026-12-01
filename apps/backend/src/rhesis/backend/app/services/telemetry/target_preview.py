@@ -6,11 +6,18 @@ so the preview counts exactly the units a metric would be run on.
 
 import time
 from collections import defaultdict
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Sequence
+from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from rhesis.backend.app.crud.telemetry import load_trace_spans, recent_trace_ids
+from rhesis.backend.app.crud.endpoint_report import newest_endpoint_trace_ids
+from rhesis.backend.app.crud.telemetry import (
+    RECENT_TRACE_DAYS,
+    load_trace_spans,
+    recent_trace_ids,
+)
 from rhesis.backend.app.schemas.metric import TargetPreview, TargetPreviewSample
 from rhesis.backend.app.services.telemetry.evaluation_trace import stored_trace
 from rhesis.backend.app.services.telemetry.target_estimate import (
@@ -22,6 +29,7 @@ from rhesis.sdk.entities.trace import Span, Trace
 from rhesis.sdk.metrics.arguments import judged_input_output
 from rhesis.sdk.metrics.conditions import span_status, text
 from rhesis.sdk.metrics.targets import Target, TargetKind, Unit
+from rhesis.sdk.telemetry.reported_spans import REPORTED, SOURCE_ATTRIBUTE
 
 #: Units shown as examples, and how much of each one's input and output.
 PREVIEW_SAMPLES = 5
@@ -58,6 +66,8 @@ def _sample(trace: Trace, unit: Unit) -> TargetPreviewSample:
         output=_cut(unit_output),
         duration_ms=span.duration_ms if span else None,
         status=span_status(span.status_code).value if span else None,
+        kind=span.kind if span else None,
+        reported=span is not None and span.attributes.get(SOURCE_ATTRIBUTE) == REPORTED,
     )
 
 
@@ -79,18 +89,39 @@ def _rows_by_trace(rows: Sequence[Any]) -> Dict[str, List[Any]]:
     return grouped
 
 
+def _trace_ids(
+    db: Session,
+    project_id: str,
+    traces: int,
+    organization_id: Optional[str],
+    endpoint_id: Optional[UUID],
+) -> List[str]:
+    """The ids of the latest ``traces`` traces of the project, or of one of its endpoints."""
+    if endpoint_id is None:
+        return recent_trace_ids(db, project_id, traces)
+    if organization_id is None:
+        raise ValueError("Reading an endpoint's traces needs its organization")
+    since = datetime.now(timezone.utc) - timedelta(days=RECENT_TRACE_DAYS)
+    return newest_endpoint_trace_ids(
+        db, UUID(str(organization_id)), UUID(str(project_id)), endpoint_id, since, traces
+    )
+
+
 def preview_target(
     db: Session,
     project_id: str,
     target: Target,
     traces: int,
     metric: Optional[EstimatedMetric] = None,
+    organization_id: Optional[str] = None,
+    endpoint_id: Optional[UUID] = None,
 ) -> TargetPreview:
-    """Match ``target`` on the project's ``traces`` latest traces: one query for their ids,
-    one for all their spans. ``db`` must be scoped to the project, so RLS lets its rows through.
+    """Match ``target`` on the project's ``traces`` latest traces, or with ``endpoint_id``
+    that endpoint's: one query for their ids, one for all their spans. ``db`` must be scoped
+    to the project, so RLS lets its rows through.
     Past ``PREVIEW_TIME_BUDGET_S`` it stops and counts the traces read so far (``partial``).
     With ``metric``, it also estimates what judging the traces read with it would take."""
-    trace_ids = recent_trace_ids(db, project_id, traces)
+    trace_ids = _trace_ids(db, project_id, traces, organization_id, endpoint_id)
     rows = _rows_by_trace(load_trace_spans(db, trace_ids, project_id))
     matching_traces = units = read = 0
     samples: List[TargetPreviewSample] = []

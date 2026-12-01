@@ -2996,12 +2996,14 @@ tools:
     path: /metrics/targets/preview
     read_only: true
     description: >
-      Try a metric target on a project's latest traces before saving it,
-      matched exactly as evaluation matches it. Returns traces (how many
-      were read), matching_traces, units (what the metric would run on in
-      all of them), not_applicable_traces (traces where it picks nothing,
-      which a metric reports as not applicable) and a few samples with their
-      trace_id, span_id, name, input, output, duration_ms and status. When
+      Try a metric target on a project's latest traces before saving it, or
+      with endpoint_id on one endpoint's latest traces, matched exactly as
+      evaluation matches it. Returns traces (how many were read),
+      matching_traces, units (what the metric would run on in all of them),
+      not_applicable_traces (traces where it picks nothing, which a metric
+      reports as not applicable) and a few samples with their trace_id,
+      span_id, name, kind, input, output, duration_ms, status and reported (a
+      span the response reported, whose duration is no measurement). When
       partial is true it stopped early, and the counts cover only the traces
       it read; say so when you report them. It changes nothing.
 
@@ -3058,6 +3060,13 @@ tools:
         description: >
           Leave out. A metric not saved yet, as the app's metric editor sends
           it; use metric_id for a saved metric.
+      endpoint_id:
+        description: >
+          UUID of one of the project's endpoints (from list_endpoints) to read
+          only its latest traces, such as the endpoint the metric is for. Send
+          it when the project has several endpoints: its latest traces may
+          hold none of that endpoint's, and the preview then says nothing
+          matches. Optional.
 
   # ── Knowledge Sources ────────────────────────────────────
   - name: list_sources

@@ -530,16 +530,22 @@ class Target(BaseModel):
         """The units this target picks from ``trace``, as the platform judges them."""
         return matching_units(trace, self)
 
-    def preview(self, project: Any, traces: int = PREVIEW_TRACES) -> Dict[str, Any]:
+    def preview(
+        self, project: Any, traces: int = PREVIEW_TRACES, endpoint: Any = None
+    ) -> Dict[str, Any]:
         """What this target picks in ``project``'s latest ``traces`` traces, matched on the
         platform as evaluation matches it: how many traces and units match, and samples.
-        ``project`` is a ``Project`` or its id."""
+        ``project`` is a ``Project`` or its id. With ``endpoint`` (an ``Endpoint`` or its
+        id), only that endpoint's latest traces are read."""
         from rhesis.sdk.clients import APIClient, Endpoints, Methods
 
         project_id = getattr(project, "id", project)
         if not project_id:
             raise ValueError("preview needs a project with an id; pull or push it first")
         body = {"project_id": str(project_id), "target": self.to_config(), "traces": traces}
+        endpoint_id = getattr(endpoint, "id", endpoint)
+        if endpoint_id:
+            body["endpoint_id"] = str(endpoint_id)
         return APIClient().send_request(
             endpoint=Endpoints.METRIC_TARGET_PREVIEW, method=Methods.POST, data=body
         )

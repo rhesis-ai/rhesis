@@ -475,7 +475,9 @@ def preview_metric_target(
             if subject is not None
             else None
         )
-        return preview_target(db, project_id, target, body.traces, metric)
+        return preview_target(
+            db, project_id, target, body.traces, metric, organization_id, body.endpoint_id
+        )
 
 
 def _preview_subject(

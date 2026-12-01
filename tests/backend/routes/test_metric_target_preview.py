@@ -79,17 +79,20 @@ def _tool(name: str, arguments: str, output: str, **attributes: Any) -> Dict[str
     }
 
 
-def _store(client: TestClient, project_id: str, started: datetime, children: List[dict]) -> str:
-    """A trace: a turn's root and ``children`` under it, as (name, attributes, kwargs)."""
+def _store(
+    client: TestClient,
+    project_id: str,
+    started: datetime,
+    children: List[dict],
+    endpoint_id: Optional[str] = None,
+) -> str:
+    """A trace: a turn's root and ``children`` under it, as (name, attributes, kwargs). With
+    ``endpoint_id``, the root names the endpoint, as an invocation's does."""
     trace_id = uuid.uuid4().hex
-    root = _span(
-        project_id,
-        trace_id,
-        ROOT_SPAN,
-        started,
-        {CONVERSATION_INPUT: "Refund my order", CONVERSATION_OUTPUT: "Done"},
-        millis=1000,
-    )
+    root_attributes = {CONVERSATION_INPUT: "Refund my order", CONVERSATION_OUTPUT: "Done"}
+    if endpoint_id:
+        root_attributes[AIAttributes.ENDPOINT_ID] = endpoint_id
+    root = _span(project_id, trace_id, ROOT_SPAN, started, root_attributes, millis=1000)
     spans = [root] + [
         _span(
             project_id,
@@ -246,6 +249,27 @@ class TestTargetPreview:
         assert sample["output"].endswith("…")
         assert sample["duration_ms"] == pytest.approx(250)
         assert sample["status"] == SpanStatus.ERROR
+        assert sample["kind"] == AIAttributes.OPERATION_TOOL_INVOKE
+        assert sample["reported"] is False
+
+    def test_a_reported_span_is_marked_as_reported(self, authenticated_client, db_project):
+        from rhesis.sdk.telemetry.reported_spans import REPORTED, SOURCE_ATTRIBUTE
+
+        project_id = str(db_project.id)
+        reported = _tool("issue_refund", "{}", "ok", **{SOURCE_ATTRIBUTE: REPORTED})
+        _store(
+            authenticated_client,
+            project_id,
+            datetime.now(timezone.utc),
+            [(TOOL_SPAN, reported, {})],
+        )
+
+        [sample] = _preview(authenticated_client, project_id, {"on": TargetKind.TOOL_CALL}).json()[
+            "samples"
+        ]
+
+        assert sample["reported"] is True
+        assert sample["duration_ms"] is None
 
     def test_samples_are_capped_and_read_newest_trace_first(
         self, authenticated_client, traces, monkeypatch
@@ -376,6 +400,43 @@ class TestTargetPreview:
         body = _preview(authenticated_client, project_id, {"on": TargetKind.RUN}).json()
 
         assert body["traces"] == 0
+
+
+@pytest.mark.integration
+class TestTargetPreviewEndpoint:
+    def test_an_endpoint_reads_only_its_own_traces(self, authenticated_client, traces):
+        project_id, _ = traces
+        endpoint_id = str(uuid.uuid4())
+        # Older than every project trace, so the project's latest hold it only last.
+        own = _store(
+            authenticated_client,
+            project_id,
+            datetime.now(timezone.utc) - timedelta(minutes=10),
+            [(TOOL_SPAN, _tool("book_trip", "{}", "booked"), {})],
+            endpoint_id=endpoint_id,
+        )
+        target = {"on": TargetKind.TOOL_CALL}
+
+        scoped = _preview(authenticated_client, project_id, target, endpoint_id=endpoint_id)
+        project_wide = _preview(authenticated_client, project_id, target, traces=3)
+
+        assert scoped.status_code == status.HTTP_200_OK, scoped.text
+        body = scoped.json()
+        assert (body["traces"], body["units"]) == (1, 1)
+        assert [s["trace_id"] for s in body["samples"]] == [own]
+        assert own not in [s["trace_id"] for s in project_wide.json()["samples"]]
+
+    def test_an_endpoint_without_traces_has_nothing_to_preview(self, authenticated_client, traces):
+        project_id, _ = traces
+
+        body = _preview(
+            authenticated_client,
+            project_id,
+            {"on": TargetKind.TOOL_CALL},
+            endpoint_id=str(uuid.uuid4()),
+        ).json()
+
+        assert (body["traces"], body["matching_traces"]) == (0, 0)
 
 
 @pytest.mark.integration

@@ -16,11 +16,12 @@ import { useMetricTargetOptions } from '@/hooks/useLookups';
 import {
   TARGET_AVAILABILITY_DAYS,
   TARGET_PREVIEW_TRACES,
-  useMetricTargetEstimate,
   useMetricTargetPreview,
   useSpanAttributeCatalogue,
   useTargetAvailability,
 } from '@/hooks/useMetricTargetBuilder';
+import { useEndpointReport } from '@/hooks/useEndpointReport';
+import { AGENT_NAME_ATTRIBUTE, AGENT_SPAN_TYPE } from '@/constants/span-types';
 import { readActiveProjectId } from '@/utils/active-project';
 import { type TargetApiError, targetApiError } from '@/utils/error-utils';
 import type {
@@ -31,6 +32,7 @@ import type {
   MetricTargetChoice,
   ReaderChoice,
   SpecialFieldChoice,
+  TargetAvailabilityReport,
 } from '@/utils/api-client/interfaces/metric';
 import {
   defaultOperator,
@@ -113,6 +115,66 @@ function SectionLabel({
     >
       {children}
     </Typography>
+  );
+}
+
+/**
+ * The endpoint whose recent traces hold most of what the target picks, null
+ * when none holds any (the preview then reads the whole project).
+ */
+export function busiestEndpoint(
+  report: TargetAvailabilityReport | undefined
+): string | null {
+  const best = (report?.endpoints ?? []).reduce<
+    TargetAvailabilityReport['endpoints'][number] | null
+  >((top, e) => (e.traces > (top?.traces ?? 0) ? e : top), null);
+  return best?.endpoint_id ?? null;
+}
+
+/** "Inside agent": any name can be typed; the agents the traces hold are offered. */
+function AgentField({
+  value,
+  onChange,
+  endpointId,
+  catalogueNames,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  /** The endpoint the preview reads, whose report names its agents. */
+  endpointId: string | null;
+  catalogueNames: string[];
+}) {
+  // The report is read only once the list is opened.
+  const [opened, setOpened] = React.useState(false);
+  const { data: report } = useEndpointReport(
+    endpointId ?? '',
+    TARGET_AVAILABILITY_DAYS,
+    opened && !!endpointId
+  );
+  const options = React.useMemo(() => {
+    const reported = endpointId
+      ? (report?.kinds.find(k => k.kind === AGENT_SPAN_TYPE)?.names ?? []).map(
+          n => n.name
+        )
+      : [];
+    return [...new Set([...reported, ...catalogueNames])];
+  }, [endpointId, report, catalogueNames]);
+  return (
+    <Autocomplete
+      freeSolo
+      size="small"
+      options={options}
+      inputValue={value}
+      onInputChange={(_e, text) => onChange(text)}
+      onOpen={() => setOpened(true)}
+      renderInput={params => (
+        <TextField
+          {...params}
+          label="Inside agent"
+          helperText="Optional. Only spans under the agent with this name, at any depth."
+        />
+      )}
+    />
   );
 }
 
@@ -240,19 +302,33 @@ export default function MetricTargetBuilder({
   const shareError = shareProblem(draft);
   const matchesSaved =
     !!savedTarget && targetKey(target) === targetKey(savedTarget);
-  const preview = useMetricTargetPreview(projectId, problem ? null : target);
-  const previewStale = preview.pending || preview.isFetching;
-  const estimate = useMetricTargetEstimate(
-    projectId,
-    problem ? null : target,
-    estimateFor ?? null
-  );
-  const availability = useTargetAvailability(
-    projectId,
-    problem ? null : target
-  );
+  // Nothing is asked before the options arrive: the draft can still change then.
+  const asked = options && !problem ? target : null;
+  const availability = useTargetAvailability(projectId, asked);
+  // Undefined: not chosen, so the busiest endpoint for this target, once known.
+  const [chosenEndpoint, setChosenEndpoint] = React.useState<
+    string | null | undefined
+  >(undefined);
+  const availabilitySettled =
+    !!availability.error ||
+    (!!availability.data &&
+      !availability.pending &&
+      !availability.isFetching &&
+      !availability.isPlaceholderData);
+  const endpointId =
+    chosenEndpoint !== undefined
+      ? chosenEndpoint
+      : availabilitySettled
+        ? busiestEndpoint(availability.data)
+        : undefined;
+  const preview = useMetricTargetPreview(projectId, asked, {
+    subject: estimateFor ?? null,
+    endpointId: endpointId ?? null,
+    ready: endpointId !== undefined || !projectId,
+  });
+  const previewStale = preview.targetStale;
   const previewSummary =
-    preview.data && !preview.pending && !preview.isPlaceholderData
+    preview.data && !preview.targetStale
       ? (preview.data.target_summary ?? null)
       : null;
   const summary = matchesSaved
@@ -269,7 +345,7 @@ export default function MetricTargetBuilder({
   // stays blocked and the row's alert isn't read out again on every edit.
   const lastRefusal = React.useRef<TargetApiError | null>(null);
   if (problem) lastRefusal.current = null;
-  else if (!preview.pending && !preview.isFetching) {
+  else if (!preview.targetStale && !preview.isFetching) {
     lastRefusal.current = targetApiError(preview.error);
   }
   const previewRefusal = lastRefusal.current;
@@ -282,6 +358,10 @@ export default function MetricTargetBuilder({
   }, [refusalKey, onTargetErrorChange]);
   const targetError = previewRefusal ?? saveError;
 
+  const agentNames = React.useMemo(
+    () => valueSuggestions(AGENT_NAME_ATTRIBUTE, catalogue),
+    [catalogue]
+  );
   const fieldOptionList = React.useMemo(
     () => buildFieldOptions(specialFields, catalogue, allTargets),
     [specialFields, catalogue, allTargets]
@@ -437,12 +517,11 @@ export default function MetricTargetBuilder({
                 helperText="Optional. Only spans with this tool, agent or model name."
               />
             )}
-            <TextField
-              size="small"
-              label="Inside agent"
+            <AgentField
               value={draft.within}
-              onChange={e => update({ within: e.target.value })}
-              helperText="Optional. Only spans under the agent with this name, at any depth."
+              onChange={within => update({ within })}
+              endpointId={endpointId ?? null}
+              catalogueNames={agentNames}
             />
           </Box>
         )}
@@ -640,13 +719,18 @@ export default function MetricTargetBuilder({
           noProject={!projectId}
           traces={TARGET_PREVIEW_TRACES}
           unitNoun={unit}
+          endpoints={availability.data?.endpoints}
+          endpointId={endpointId}
+          endpointChosen={chosenEndpoint !== undefined}
+          onEndpointChange={setChosenEndpoint}
         />
         {estimateFor && projectId && (
           <TargetEstimatePanel
-            estimate={estimate.data?.estimate}
-            stale={estimate.pending || estimate.isFetching}
-            traces={estimate.data?.traces}
-            error={problem ? null : estimate.error}
+            // Another target's figures are never shown beside this one's preview.
+            estimate={preview.targetStale ? undefined : preview.data?.estimate}
+            stale={preview.estimateStale}
+            traces={preview.data?.traces}
+            error={problem ? null : preview.error}
             blocked={previewBlocked}
           />
         )}

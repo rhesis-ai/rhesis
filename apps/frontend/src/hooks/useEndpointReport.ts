@@ -11,12 +11,16 @@ import type { EndpointReport } from '@/utils/api-client/interfaces/endpoint';
  * What the endpoint's newest traces hold. Under the `endpoints` root key, so saving the
  * endpoint refreshes it.
  */
-export function useEndpointReport(id: string, days = REPORT_DAYS) {
+export function useEndpointReport(
+  id: string,
+  days = REPORT_DAYS,
+  enabled = true
+) {
   const isAuthenticated = useIsAuthenticated();
   return useQuery<EndpointReport>({
     queryKey: endpointKeys.report(id, days),
     queryFn: () =>
       new ApiClientFactory().getEndpointsClient().getEndpointReport(id, days),
-    enabled: Boolean(id) && isAuthenticated,
+    enabled: enabled && Boolean(id) && isAuthenticated,
   });
 }
