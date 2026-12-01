@@ -39,6 +39,10 @@ import { Model } from '@/utils/api-client/interfaces/model';
 import CircularProgress from '@mui/material/CircularProgress';
 import { EntityType } from '@/utils/api-client/interfaces/tag';
 import { SCORE_TYPES, ScoreTypeValue } from '@/constants/score-types';
+import {
+  DEFAULT_MODEL_HINT,
+  DEFAULT_MODEL_LABEL,
+} from '@/constants/model-types';
 import { useMetricTargetOptions, useTypeLookups } from '@/hooks/useLookups';
 import {
   formatMetricTarget,
@@ -634,7 +638,7 @@ export default function NewMetricForm({
         </Typography>
 
         <FormControl fullWidth sx={{ mb: 3 }}>
-          <InputLabel id={`${a11yId}-evaluation-model`}>
+          <InputLabel id={`${a11yId}-evaluation-model`} shrink>
             Evaluation Model
           </InputLabel>
           <Select
@@ -670,8 +674,27 @@ export default function NewMetricForm({
                 </MenuItem>
               ))
             )}
+            notched
+            displayEmpty
+            renderValue={id =>
+              models.find(model => model.id === id)?.name ?? DEFAULT_MODEL_LABEL
+            }
           </Select>
         </FormControl>
+            <MenuItem value="">
+              <Box>
+                <Typography variant="subtitle2">
+                  {DEFAULT_MODEL_LABEL}
+                </Typography>
+                <Typography
+                  variant="caption"
+                  color="text.secondary"
+                  display="block"
+                >
+                  {DEFAULT_MODEL_HINT}
+                </Typography>
+              </Box>
+            </MenuItem>
 
         <TextField
           fullWidth
@@ -1124,7 +1147,7 @@ export default function NewMetricForm({
           </Typography>
           <Typography sx={{ color: 'text.primary' }}>
             {models.find(model => model.id === formData.model_id)?.name ||
-              'No model selected'}
+              DEFAULT_MODEL_LABEL}
           </Typography>
         </Box>
 
