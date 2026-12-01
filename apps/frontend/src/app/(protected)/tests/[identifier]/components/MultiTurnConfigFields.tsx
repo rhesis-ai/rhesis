@@ -9,7 +9,8 @@ import {
   MultiTurnTestConfig,
   createEmptyMultiTurnConfig,
 } from '@/utils/api-client/interfaces/multi-turn-test-config';
-import { rem } from '@/styles/theme-constants';
+import { rem, SECTION_SPACING } from '@/styles/theme-constants';
+import { sectionEditButtonSx } from '@/components/common/SectionCardActions';
 
 export type MultiTurnDraft = MultiTurnTestConfig;
 
@@ -202,7 +203,14 @@ export default function MultiTurnConfigFields({
   };
 
   return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+    // Goal, instructions, restrictions, scenario, turns: one sequence, 40px apart.
+    <Box
+      sx={{
+        display: 'flex',
+        flexDirection: 'column',
+        gap: SECTION_SPACING.inSequence,
+      }}
+    >
       {/* Goal — required, always visible */}
       {isEditing ? (
         <EditableTextField
@@ -252,30 +260,30 @@ export default function MultiTurnConfigFields({
         );
       })}
 
-      {/* Turn configuration — always visible, blends with the other fields */}
-      <TurnConfigEditor
-        draft={draft}
-        setDraft={setDraft}
-        disabled={!isEditing}
-      />
-
-      {/* Add optional field buttons — only in edit mode */}
+      {/* Add optional field buttons — only in edit mode, after the text fields they add to */}
       {isEditing && hiddenOptional.length > 0 && (
-        <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mt: 1 }}>
+        <Box sx={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
           {hiddenOptional.map(field => (
             <Button
               key={field.key}
               variant="outlined"
               size="small"
-              startIcon={<AddIcon />}
+              startIcon={<AddIcon sx={{ fontSize: rem(20) }} />}
               onClick={() => addOptional(field.key)}
-              sx={{ textTransform: 'none' }}
+              sx={sectionEditButtonSx}
             >
               {field.label}
             </Button>
           ))}
         </Box>
       )}
+
+      {/* Turn configuration — always visible, blends with the other fields */}
+      <TurnConfigEditor
+        draft={draft}
+        setDraft={setDraft}
+        disabled={!isEditing}
+      />
     </Box>
   );
 }

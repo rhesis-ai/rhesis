@@ -20,7 +20,7 @@ import type { User } from '@/utils/api-client/interfaces/user';
 import { useNotifications } from '@/components/common/NotificationContext';
 import { can } from '@/utils/affordances';
 import { Capability } from '@/constants/capabilities';
-import { rem } from '@/styles/theme-constants';
+import { rem, SECTION_SPACING } from '@/styles/theme-constants';
 
 interface AssigneeDisplay {
   name?: string;
@@ -171,7 +171,7 @@ export default function TaskDetailsCard({
         <Grid
           container
           columnSpacing={isEditing ? 2 : '30px'}
-          rowSpacing={isEditing ? 2 : '50px'}
+          rowSpacing={SECTION_SPACING.betweenFields}
         >
           <Grid size={12}>
             {isEditing ? (

@@ -15,7 +15,7 @@ import { useNotifications } from '@/components/common/NotificationContext';
 import { DeleteModal } from '@/components/common/DeleteModal';
 import { useAccessibilityMode } from '@/hooks/useAccessibilityMode';
 import JsonMonacoField from '@/app/(protected)/endpoints/[identifier]/components/JsonMonacoField';
-import { rem } from '@/styles/theme-constants';
+import { SectionCard } from '@/components/common/SectionCard';
 
 interface TestParametersBlockProps {
   test: TestDetail;
@@ -135,42 +135,26 @@ export default function TestParametersBlock({
   }, [test.id, notifications, onUpdate]);
 
   return (
-    <Box>
-      <Box
-        sx={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          mb: '2px',
-        }}
-      >
-        <Box>
-          <Typography
-            sx={{
-              fontSize: rem(18),
-              fontWeight: 700,
-              lineHeight: rem(25),
-              color: 'text.primary',
-            }}
-          >
-            Test Parameters
-          </Typography>
-          <Typography
-            sx={{
-              fontSize: rem(12),
-              lineHeight: rem(18),
-              color: 'text.secondary',
-              display: 'block',
-              mb: 2,
-            }}
-          >
-            Per-test key-value data available in endpoint mappings as{' '}
-            {'{{ test_parameters.<key> }}'}
-          </Typography>
-        </Box>
-        {canEdit && !isEditing && <SectionEditButton onClick={startEditing} />}
-      </Box>
-
+    <SectionCard
+      title="Test parameters"
+      subtitle={
+        <>
+          Per-test key-value data available in endpoint mappings as{' '}
+          {'{{ test_parameters.<key> }}'}
+        </>
+      }
+      actions={
+        isEditing ? (
+          <SectionSaveCancelActions
+            onCancel={cancelEditing}
+            onSave={handleSave}
+            isSaving={isSaving}
+          />
+        ) : canEdit ? (
+          <SectionEditButton onClick={startEditing} />
+        ) : undefined
+      }
+    >
       {isEditing ? (
         <Box>
           <JsonMonacoField
@@ -204,11 +188,6 @@ export default function TestParametersBlock({
                 Clear
               </Button>
             )}
-            <SectionSaveCancelActions
-              onCancel={cancelEditing}
-              onSave={handleSave}
-              isSaving={isSaving}
-            />
           </Box>
         </Box>
       ) : hasParams ? (
@@ -242,6 +221,6 @@ export default function TestParametersBlock({
         message="Remove all parameters from this test? This cannot be undone."
         confirmButtonText={isSaving ? 'Clearing...' : 'Clear'}
       />
-    </Box>
+    </SectionCard>
   );
 }

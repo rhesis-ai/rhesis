@@ -155,6 +155,7 @@ export class RequirementsPage extends BasePage {
   }
 
   /** Edit opens from the requirement detail page (card actions were removed). */
+  /** Opens the requirement and puts General Information into edit mode in place. */
   async clickEditOnCard(name: string) {
     await this.openRequirementDetail(name);
     await this.page
@@ -163,7 +164,8 @@ export class RequirementsPage extends BasePage {
       .first()
       .click();
     await this.page
-      .locator('.MuiDrawer-anchorRight:not([aria-hidden="true"])')
+      .locator('main')
+      .getByRole('button', { name: /^save$/i })
       .waitFor({ state: 'visible', timeout: 10_000 });
   }
 

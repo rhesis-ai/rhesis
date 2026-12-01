@@ -16,6 +16,7 @@ import LinkedTestSetsSection from '@/components/tests/LinkedTestSetsSection';
 import TestExecutionHistorySection from '@/components/tests/TestExecutionHistorySection';
 import TestMetadataCard from './TestMetadataCard';
 import TestTechnicalCard from './TestTechnicalCard';
+import TestParametersBlock from './TestParametersBlock';
 import ExpectedToolCallsCard from './ExpectedToolCallsCard';
 import TestFormElementsCard from './TestFormElementsCard';
 import TestInterpretationCard from './TestInterpretationCard';
@@ -77,6 +78,7 @@ export default function TestDetailTabs({
       <DetailTabPanel value={activeTab} index={0} prefix="test-detail">
         <TestMetadataCard test={test} onUpdate={handleTestUpdate} />
         <TestTechnicalCard test={test} onUpdate={handleTestUpdate} />
+        <TestParametersBlock test={test} onUpdate={handleTestUpdate} />
         <ExpectedToolCallsCard test={test} onUpdate={handleTestUpdate} />
         <TestInterpretationCard test={test} />
         <TestFormElementsCard test={test} onUpdate={handleTestUpdate} />

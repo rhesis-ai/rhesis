@@ -14,6 +14,7 @@ import { useNotifications } from '@/components/common/NotificationContext';
 import { useRouter } from 'next/navigation';
 import SubsectionHeader from '@/components/common/SubsectionHeader';
 import BorderedInfoCard from '@/components/common/BorderedInfoCard';
+import { SECTION_SPACING } from '@/styles/theme-constants';
 
 interface DetailsDraft {
   name: string;
@@ -74,7 +75,7 @@ export default function TestSetDetailsCard({
             <Grid
               container
               columnSpacing={isEditing ? 2 : '30px'}
-              rowSpacing={isEditing ? 2 : 3}
+              rowSpacing={SECTION_SPACING.betweenFields}
             >
               <Grid size={12}>
                 {isEditing ? (
