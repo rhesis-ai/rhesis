@@ -504,6 +504,11 @@ class Target(BaseModel):
         agent, and counts the rest."""
         return _phrase(self, plural=False, short=short)
 
+    @property
+    def hint(self) -> str:
+        """How an endpoint that reports none of the spans this target picks can report them."""
+        return _hint(self)
+
     def select(self, trace: Trace) -> List["Unit"]:
         """The units this target picks from ``trace``, as the platform judges them."""
         return matching_units(trace, self)
@@ -1260,6 +1265,31 @@ def unit_arguments(
     return {name: value for name, value in values.items() if name in declared}
 
 
+def _unit_kwargs(
+    declared: Sequence[str], target: Target, unit: Unit, expectations: Optional[Expectations]
+) -> Dict[str, Any]:
+    """What a metric receives for one unit of ``target``: shared by every way of judging a
+    unit, so they can't drift."""
+    return unit_arguments(declared, unit, unit_expectations(target, expectations, unit))
+
+
+def evaluate_unit(
+    metric: Any,
+    target: Union[Target, Dict[str, Any], str],
+    unit: Unit,
+    expectations: Any = None,
+) -> MetricResult:
+    """Evaluate ``metric`` on one ``unit`` that ``target`` picked, as ``evaluate_target``
+    evaluates each unit. A target the metric can't take is refused, as there."""
+    target = check_target(metric, target)
+    expectations = Expectations.coerce(expectations)
+    token = judging_unit.set(True)
+    try:
+        return metric.evaluate(**_unit_kwargs(_declared(metric), target, unit, expectations))
+    finally:
+        judging_unit.reset(token)
+
+
 def evaluate_target(
     metric: Any,
     trace: Trace,
@@ -1275,18 +1305,17 @@ def evaluate_target(
     target = check_target(metric, target)
     expectations = Expectations.coerce(expectations)
     declared = _declared(metric)
+
+    def judge(unit: Unit) -> MetricResult:
+        return metric.evaluate(**_unit_kwargs(declared, target, unit, expectations))
+
     token = judging_unit.set(True)
     try:
         if target.on not in PER_UNIT:
             [unit] = matching_units(trace, target)
-            return metric.evaluate(**unit_arguments(declared, unit, expectations))
+            return judge(unit)
         return judge_units(
-            trace,
-            target,
-            lambda unit: metric.evaluate(
-                **unit_arguments(declared, unit, unit_expectations(target, expectations, unit))
-            ),
-            verdict or (lambda result: _verdict(result, metric)),
+            trace, target, judge, verdict or (lambda result: _verdict(result, metric))
         )
     finally:
         judging_unit.reset(token)
@@ -1305,14 +1334,13 @@ async def a_evaluate_target(
     declared = _declared(metric, "a_evaluate")
 
     async def judge(unit: Unit) -> MetricResult:
-        held_to = unit_expectations(target, expectations, unit)
-        return await metric.a_evaluate(**unit_arguments(declared, unit, held_to))
+        return await metric.a_evaluate(**_unit_kwargs(declared, target, unit, expectations))
 
     token = judging_unit.set(True)
     try:
         if target.on not in PER_UNIT:
             [unit] = matching_units(trace, target)
-            return await metric.a_evaluate(**unit_arguments(declared, unit, expectations))
+            return await judge(unit)
         return await a_judge_units(
             trace, target, judge, verdict or (lambda result: _verdict(result, metric))
         )

@@ -183,6 +183,21 @@ def resolve_model(
     return _resolve_for_user(db, principal, purpose, override)
 
 
+def model_name_for(
+    db: Session, user: User, purpose: ModelPurpose, override: Optional[str] = None
+) -> str:
+    """The ``provider/model`` that :func:`resolve_model` would build for *user*, without
+    building it: no credentials, quota or spend checks. For naming and pricing the model,
+    such as in a cost estimate."""
+    _check_purpose(purpose)
+    model_id = override or getattr(user.settings.models, purpose).model_id
+    if model_id and user.organization_id:
+        row = _load_model_row(db, str(model_id), str(user.organization_id))
+        if row is not None:
+            return f"{row.provider_type.type_value}/{row.model_name}"
+    return _default_model(purpose)
+
+
 def resolve_embedder(
     db: Session,
     principal: Principal,

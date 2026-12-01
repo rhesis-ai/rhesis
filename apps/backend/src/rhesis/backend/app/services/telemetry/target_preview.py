@@ -13,6 +13,11 @@ from sqlalchemy.orm import Session
 from rhesis.backend.app.crud.telemetry import load_trace_spans, recent_trace_ids
 from rhesis.backend.app.schemas.metric import TargetPreview, TargetPreviewSample
 from rhesis.backend.app.services.telemetry.evaluation_trace import stored_trace
+from rhesis.backend.app.services.telemetry.target_estimate import (
+    EstimatedMetric,
+    estimate,
+    judged_units,
+)
 from rhesis.sdk.entities.trace import Span, Trace
 from rhesis.sdk.metrics.arguments import judged_input_output
 from rhesis.sdk.metrics.conditions import span_status, text
@@ -74,14 +79,23 @@ def _rows_by_trace(rows: Sequence[Any]) -> Dict[str, List[Any]]:
     return grouped
 
 
-def preview_target(db: Session, project_id: str, target: Target, traces: int) -> TargetPreview:
+def preview_target(
+    db: Session,
+    project_id: str,
+    target: Target,
+    traces: int,
+    metric: Optional[EstimatedMetric] = None,
+) -> TargetPreview:
     """Match ``target`` on the project's ``traces`` latest traces: one query for their ids,
     one for all their spans. ``db`` must be scoped to the project, so RLS lets its rows through.
-    Past ``PREVIEW_TIME_BUDGET_S`` it stops and counts the traces read so far (``partial``)."""
+    Past ``PREVIEW_TIME_BUDGET_S`` it stops and counts the traces read so far (``partial``).
+    With ``metric``, it also estimates what judging the traces read with it would take."""
     trace_ids = recent_trace_ids(db, project_id, traces)
     rows = _rows_by_trace(load_trace_spans(db, trace_ids, project_id))
     matching_traces = units = read = 0
     samples: List[TargetPreviewSample] = []
+    judged: List[List[Unit]] = []
+    capped_traces = 0
     deadline = time.monotonic() + PREVIEW_TIME_BUDGET_S
     for trace_id in trace_ids:
         # Checked between traces: one trace is always read whole.
@@ -90,6 +104,10 @@ def preview_target(db: Session, project_id: str, target: Target, traces: int) ->
         read += 1
         trace = stored_trace(trace_id, project_id, rows.get(trace_id, ()))
         picked = _units(target, trace)
+        if metric is not None:
+            kept, capped = judged_units(trace, target, picked)
+            judged.append(kept)
+            capped_traces += capped
         if not picked:
             continue
         matching_traces += 1
@@ -104,4 +122,5 @@ def preview_target(db: Session, project_id: str, target: Target, traces: int) ->
         samples=samples,
         target_summary=target.describe(),
         target_summary_short=target.describe(short=True),
+        estimate=estimate(metric, target, judged, capped_traces) if metric else None,
     )

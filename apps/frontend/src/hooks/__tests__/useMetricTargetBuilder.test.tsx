@@ -3,8 +3,12 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   TARGET_PREVIEW_DEBOUNCE_MS,
+  TARGET_AVAILABILITY_DAYS,
+  TARGET_ESTIMATE_DEBOUNCE_MS,
   TARGET_PREVIEW_TRACES,
+  useMetricTargetEstimate,
   useMetricTargetPreview,
+  useTargetAvailability,
 } from '../useMetricTargetBuilder';
 import type { MetricTarget } from '@/utils/api-client/interfaces/metric';
 
@@ -13,9 +17,13 @@ jest.mock('@/hooks/useIsAuthenticated', () => ({
 }));
 
 const mockPreview = jest.fn();
+const mockAvailability = jest.fn();
 jest.mock('@/utils/api-client/client-factory', () => ({
   ApiClientFactory: jest.fn().mockImplementation(() => ({
-    getMetricsClient: () => ({ previewMetricTarget: mockPreview }),
+    getMetricsClient: () => ({
+      previewMetricTarget: mockPreview,
+      getTargetAvailability: mockAvailability,
+    }),
   })),
 }));
 
@@ -80,5 +88,97 @@ describe('useMetricTargetPreview', () => {
       jest.advanceTimersByTime(TARGET_PREVIEW_DEBOUNCE_MS * 2);
     });
     expect(mockPreview).not.toHaveBeenCalled();
+  });
+});
+
+describe('useMetricTargetEstimate', () => {
+  it('sends the metric with the target, in a request of its own', async () => {
+    renderHook(
+      () =>
+        useMetricTargetEstimate(
+          'project-1',
+          { on: 'tool_call' },
+          { metric_id: 'metric-1' }
+        ),
+      { wrapper }
+    );
+
+    await waitFor(() => expect(mockPreview).toHaveBeenCalledTimes(1));
+    expect(mockPreview.mock.calls[0][0]).toEqual({
+      project_id: 'project-1',
+      target: { on: 'tool_call' },
+      traces: TARGET_PREVIEW_TRACES,
+      metric_id: 'metric-1',
+    });
+  });
+
+  it('waits longer than the preview while the criteria are typed', async () => {
+    type Props = { prompt: string };
+    const { rerender } = renderHook(
+      ({ prompt }: Props) =>
+        useMetricTargetEstimate(
+          'project-1',
+          { on: 'turn' },
+          { metric: { evaluation_prompt: prompt } }
+        ),
+      { wrapper, initialProps: { prompt: 'a' } }
+    );
+    await waitFor(() => expect(mockPreview).toHaveBeenCalledTimes(1));
+
+    rerender({ prompt: 'ab' });
+    act(() => {
+      jest.advanceTimersByTime(TARGET_PREVIEW_DEBOUNCE_MS);
+    });
+    expect(mockPreview).toHaveBeenCalledTimes(1);
+    act(() => {
+      jest.advanceTimersByTime(
+        TARGET_ESTIMATE_DEBOUNCE_MS - TARGET_PREVIEW_DEBOUNCE_MS
+      );
+    });
+    await waitFor(() => expect(mockPreview).toHaveBeenCalledTimes(2));
+  });
+
+  it('asks nothing without a metric', () => {
+    renderHook(
+      () => useMetricTargetEstimate('project-1', { on: 'turn' }, null),
+      { wrapper }
+    );
+    act(() => {
+      jest.advanceTimersByTime(TARGET_ESTIMATE_DEBOUNCE_MS * 2);
+    });
+    expect(mockPreview).not.toHaveBeenCalled();
+  });
+});
+
+describe('useTargetAvailability', () => {
+  beforeEach(() => {
+    mockAvailability.mockReset();
+    mockAvailability.mockResolvedValue({
+      since: '2026-11-24T00:00:00Z',
+      endpoints: [],
+      more_endpoints: false,
+      partial: false,
+    });
+  });
+
+  it('reads the endpoints for the target over the report days', async () => {
+    renderHook(() => useTargetAvailability('project-1', { on: 'retrieval' }), {
+      wrapper,
+    });
+
+    await waitFor(() => expect(mockAvailability).toHaveBeenCalledTimes(1));
+    expect(mockAvailability.mock.calls[0][0]).toEqual({
+      project_id: 'project-1',
+      target: { on: 'retrieval' },
+      days: TARGET_AVAILABILITY_DAYS,
+    });
+  });
+
+  it('reads nothing for an incomplete draft', () => {
+    renderHook(() => useTargetAvailability('project-1', null), { wrapper });
+    act(() => {
+      jest.advanceTimersByTime(TARGET_PREVIEW_DEBOUNCE_MS * 2);
+    });
+    expect(mockAvailability).not.toHaveBeenCalled();
   });
 });

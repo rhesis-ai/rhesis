@@ -47,31 +47,41 @@ def hosted_embedding_model(embedder: Any) -> Optional[str]:
     return None
 
 
-def cost_usd(model_name: str, input_tokens: int, output_tokens: int) -> float:
-    """USD cost of *input_tokens* and *output_tokens* on *model_name*.
-
-    Cached-input discounts are ignored, so cached input is counted at the full
-    rate: over-counting is the safe direction for a cap.
-    """
+def listed_cost_usd(model_name: str, input_tokens: int, output_tokens: int) -> Optional[float]:
+    """USD cost of the tokens on *model_name* from litellm's price list; None when the list
+    has no price for it. An estimate uses this as is; :func:`cost_usd` adds the cap's
+    fallback rate."""
     import litellm
 
     try:
         prompt_cost, completion_cost = litellm.cost_per_token(
             model=model_name, prompt_tokens=input_tokens, completion_tokens=output_tokens
         )
-        return prompt_cost + completion_cost
     except Exception:
-        rate = _fallback_rate()
-        if model_name not in _unpriced_warned:
-            _unpriced_warned.add(model_name)
-            log = logger.error if rate == 0 else logger.warning
-            log(
-                "hosted_spend: litellm has no price for %s; counting its tokens at the "
-                "highest output rate of our default models (%s USD/token)",
-                model_name,
-                rate,
-            )
-        return (input_tokens + output_tokens) * rate
+        return None
+    return prompt_cost + completion_cost
+
+
+def cost_usd(model_name: str, input_tokens: int, output_tokens: int) -> float:
+    """USD cost of *input_tokens* and *output_tokens* on *model_name*.
+
+    Cached-input discounts are ignored, so cached input is counted at the full
+    rate: over-counting is the safe direction for a cap.
+    """
+    listed = listed_cost_usd(model_name, input_tokens, output_tokens)
+    if listed is not None:
+        return listed
+    rate = _fallback_rate()
+    if model_name not in _unpriced_warned:
+        _unpriced_warned.add(model_name)
+        log = logger.error if rate == 0 else logger.warning
+        log(
+            "hosted_spend: litellm has no price for %s; counting its tokens at the "
+            "highest output rate of our default models (%s USD/token)",
+            model_name,
+            rate,
+        )
+    return (input_tokens + output_tokens) * rate
 
 
 def _fallback_rate() -> float:

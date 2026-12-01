@@ -136,6 +136,8 @@ _DEFAULT_SETTING_READERS = {
     "app/services/test_generation_pipeline.py",
     # Compares names to price and cap hosted calls; builds nothing from them.
     "app/quota/hosted_pricing.py",
+    # Names the judge model to price a target estimate; builds nothing from it.
+    "app/services/telemetry/target_estimate.py",
 }
 
 

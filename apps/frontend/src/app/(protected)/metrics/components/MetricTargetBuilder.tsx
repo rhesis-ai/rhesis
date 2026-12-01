@@ -12,13 +12,17 @@ import AddIcon from '@mui/icons-material/Add';
 import { useActiveProject } from '@/contexts/ActiveProjectContext';
 import { useMetricTargetOptions } from '@/hooks/useLookups';
 import {
+  TARGET_AVAILABILITY_DAYS,
   TARGET_PREVIEW_TRACES,
+  useMetricTargetEstimate,
   useMetricTargetPreview,
   useSpanAttributeCatalogue,
+  useTargetAvailability,
 } from '@/hooks/useMetricTargetBuilder';
 import { readActiveProjectId } from '@/utils/active-project';
 import type {
   ConditionOperatorChoice,
+  MetricEstimateSubject,
   MetricTarget,
   MetricTargetAggregate,
   MetricTargetChoice,
@@ -45,6 +49,8 @@ import { METRIC_TARGET, targetSpanKind } from '@/utils/metric-targets';
 import { BORDER_RADIUS } from '@/styles/theme-constants';
 import TargetChoiceRadios from './TargetChoiceRadios';
 import TargetConditionRow from './TargetConditionRow';
+import TargetAvailabilityPanel from './TargetAvailabilityPanel';
+import TargetEstimatePanel from './TargetEstimatePanel';
 import TargetPreviewPanel from './TargetPreviewPanel';
 import TargetSummaryText from './TargetSummaryText';
 
@@ -60,6 +66,8 @@ interface MetricTargetBuilderProps {
   showErrors?: boolean;
   /** Told the summary of the draft as the API words it, once known. */
   onSummaryChange?: (summary: string | null) => void;
+  /** The metric to estimate the cost of: a saved one or a draft. */
+  estimateFor?: MetricEstimateSubject | null;
 }
 
 const PASS_RULE_LABELS: Record<MetricTargetAggregate, string> = {
@@ -185,6 +193,7 @@ export default function MetricTargetBuilder({
   savedSummary,
   showErrors = false,
   onSummaryChange,
+  estimateFor,
 }: MetricTargetBuilderProps) {
   const a11yId = React.useId();
   const { activeProject } = useActiveProject();
@@ -215,6 +224,16 @@ export default function MetricTargetBuilder({
   const matchesSaved =
     !!savedTarget && targetKey(target) === targetKey(savedTarget);
   const preview = useMetricTargetPreview(projectId, problem ? null : target);
+  const previewStale = preview.pending || preview.isFetching;
+  const estimate = useMetricTargetEstimate(
+    projectId,
+    problem ? null : target,
+    estimateFor ?? null
+  );
+  const availability = useTargetAvailability(
+    projectId,
+    problem ? null : target
+  );
   const previewSummary =
     preview.data && !preview.pending && !preview.isPlaceholderData
       ? (preview.data.target_summary ?? null)
@@ -508,16 +527,37 @@ export default function MetricTargetBuilder({
         </Box>
       </Box>
 
-      <TargetPreviewPanel
-        preview={preview.data}
-        stale={preview.pending || preview.isFetching}
-        loading={preview.isLoading}
-        error={problem ? null : preview.error}
-        blocked={previewBlocked}
-        noProject={!projectId}
-        traces={TARGET_PREVIEW_TRACES}
-        unitNoun={unit}
-      />
+      <Box
+        sx={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}
+      >
+        <TargetPreviewPanel
+          preview={preview.data}
+          stale={previewStale}
+          loading={preview.isLoading}
+          error={problem ? null : preview.error}
+          blocked={previewBlocked}
+          noProject={!projectId}
+          traces={TARGET_PREVIEW_TRACES}
+          unitNoun={unit}
+        />
+        {estimateFor && projectId && (
+          <TargetEstimatePanel
+            estimate={estimate.data?.estimate}
+            stale={estimate.pending || estimate.isFetching}
+            traces={estimate.data?.traces}
+            error={problem ? null : estimate.error}
+            blocked={previewBlocked}
+          />
+        )}
+        <TargetAvailabilityPanel
+          report={availability.data}
+          stale={availability.pending || availability.isFetching}
+          error={problem ? null : availability.error}
+          blocked={previewBlocked}
+          noProject={!projectId}
+          days={TARGET_AVAILABILITY_DAYS}
+        />
+      </Box>
     </Box>
   );
 }

@@ -8,10 +8,23 @@ endpoints whose own spans don't carry the attribute.
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Iterator, List
+from typing import Any, Iterator, List, Optional
 from uuid import UUID
 
-from sqlalchemy import Text, and_, case, func, literal, select, text, union_all
+from sqlalchemy import (
+    Text,
+    and_,
+    cast,
+    column,
+    func,
+    literal,
+    select,
+    text,
+    true,
+    union_all,
+    values,
+)
+from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
@@ -24,14 +37,12 @@ from rhesis.backend.app.constants import (
 from rhesis.backend.app.crud.span_sql import (
     span_breakdown_entry,
     span_cost_expr,
+    span_name_field_expr,
     span_token_columns,
 )
 from rhesis.telemetry.attributes import AIAttributes
 from rhesis.telemetry.schemas import StatusCode
 
-#: The attributes holding a span's name, ahead of its span name, as metric targets read it.
-_NAME_KEYS = (AISpanAttributes.TOOL_NAME, AISpanAttributes.AGENT_NAME, AISpanAttributes.MODEL_NAME)
-_JSONB_STRING = "string"
 _SET_STATUSES = (StatusCode.OK.value, StatusCode.ERROR.value)
 
 
@@ -63,17 +74,9 @@ def set_statement_time_limit(db: Session, milliseconds: int) -> None:
     )
 
 
-def _span_name_expr() -> Any:
-    """The ``name`` a metric target reads: the first of the tool, agent or model name that
-    is a non-empty string, else the span name."""
-    trace = models.Trace
-
-    def named(key: str) -> Any:
-        value = trace.attributes.op("->")(literal(key, Text))
-        as_text = trace.attributes.op("->>", return_type=Text)(literal(key, Text))
-        return case((and_(func.jsonb_typeof(value) == _JSONB_STRING, as_text != ""), as_text))
-
-    return func.coalesce(*(named(key) for key in _NAME_KEYS), trace.span_name)
+def _span_source(trace) -> Any:
+    """Where the span came from: ``reported`` for one the response mapping reported."""
+    return trace.attributes.op("->>", return_type=Text)(literal(AISpanAttributes.SPAN_SOURCE, Text))
 
 
 def _scope(organization_id: UUID, project_id: UUID) -> list:
@@ -85,15 +88,27 @@ def _scope(organization_id: UUID, project_id: UUID) -> list:
     ]
 
 
-def newest_endpoint_trace_ids(
-    db: Session,
+def _names_endpoint(endpoint: Any) -> Any:
+    """A root span names ``endpoint`` (an id, or a column of ids) in its attributes, as a
+    containment the GIN index on ``attributes`` serves."""
+    trace = models.Trace
+    if isinstance(endpoint, UUID):
+        return trace.attributes.contains({ENDPOINT_ID_SPAN_ATTRIBUTE: str(endpoint)})
+    named = func.jsonb_build_object(literal(ENDPOINT_ID_SPAN_ATTRIBUTE, Text), cast(endpoint, Text))
+    return trace.attributes.op("@>")(named)
+
+
+def newest_endpoint_traces(
     organization_id: UUID,
     project_id: UUID,
-    endpoint_id: UUID,
+    endpoint: Any,
     since: datetime,
     limit: int,
-) -> List[str]:
-    """The ids of the endpoint's newest traces started since ``since``, newest first.
+    correlate: Optional[Any] = None,
+) -> Any:
+    """The ids of the endpoint's newest traces started since ``since``, newest first, as a
+    statement. ``endpoint`` is an id, or a column of ``correlate`` for a LATERAL join over
+    several endpoints.
 
     Two arms joined by UNION ALL, so each uses its own index: root spans carrying the
     endpoint's id (the GIN index on ``attributes``), and root spans of test runs against the
@@ -104,9 +119,7 @@ def newest_endpoint_trace_ids(
         trace.parent_span_id.is_(None),
         trace.start_time >= since,
     ]
-    invoked = select(trace.trace_id, trace.start_time).where(
-        *roots, trace.attributes.contains({ENDPOINT_ID_SPAN_ATTRIBUTE: str(endpoint_id)})
-    )
+    invoked = select(trace.trace_id, trace.start_time).where(*roots, _names_endpoint(endpoint))
     tested = (
         select(trace.trace_id, trace.start_time)
         .join(models.TestRun, trace.test_run_id == models.TestRun.id)
@@ -117,17 +130,127 @@ def newest_endpoint_trace_ids(
         .where(
             *roots,
             trace.test_result_id.isnot(None),
-            models.TestConfiguration.endpoint_id == endpoint_id,
+            models.TestConfiguration.endpoint_id == endpoint,
         )
     )
+    if correlate is not None:
+        invoked, tested = invoked.correlate(correlate), tested.correlate(correlate)
     both = union_all(invoked, tested).subquery("endpoint_roots")
-    statement = (
+    return (
         select(both.c.trace_id)
         .group_by(both.c.trace_id)
         .order_by(func.max(both.c.start_time).desc())
         .limit(limit)
     )
+
+
+def newest_endpoint_trace_ids(
+    db: Session,
+    organization_id: UUID,
+    project_id: UUID,
+    endpoint_id: UUID,
+    since: datetime,
+    limit: int,
+) -> List[str]:
+    """The ids of the endpoint's newest traces started since ``since``, newest first."""
+    statement = newest_endpoint_traces(organization_id, project_id, endpoint_id, since, limit)
     return list(db.execute(statement).scalars())
+
+
+def project_endpoints(
+    db: Session, organization_id: UUID, project_id: UUID, limit: int
+) -> List[models.Endpoint]:
+    """The project's live endpoints by name, at most ``limit``."""
+    endpoint = models.Endpoint
+    statement = (
+        select(endpoint)
+        .where(
+            endpoint.organization_id == organization_id,
+            endpoint.project_id == project_id,
+            endpoint.deleted_at.is_(None),
+        )
+        .order_by(endpoint.name, endpoint.id)
+        .limit(limit)
+    )
+    return list(db.execute(statement).scalars())
+
+
+@dataclass(frozen=True)
+class EndpointTargetCount:
+    """What one endpoint's newest traces hold of a target."""
+
+    endpoint_id: str
+    traces: int
+    """The endpoint's traces read."""
+    matched: int
+    """Traces holding a span the target picks."""
+    recorded: int
+    """Traces holding such a span that the endpoint recorded, not one it reported."""
+
+
+def _newest_traces_by_endpoint(
+    organization_id: UUID,
+    project_id: UUID,
+    endpoint_ids: List[UUID],
+    since: datetime,
+    limit: int,
+) -> Any:
+    """Each endpoint's newest ``limit`` traces since ``since``: ``newest_endpoint_traces`` run
+    once per endpoint in a LATERAL join, so each endpoint's arms use their indexes and only
+    its own traces are sorted."""
+    endpoints = values(column("endpoint_id", PG_UUID(as_uuid=True)), name="endpoints").data(
+        [(endpoint_id,) for endpoint_id in endpoint_ids]
+    )
+    newest = newest_endpoint_traces(
+        organization_id, project_id, endpoints.c.endpoint_id, since, limit, correlate=endpoints
+    ).lateral("newest")
+    return (
+        select(cast(endpoints.c.endpoint_id, Text).label("endpoint_id"), newest.c.trace_id)
+        .select_from(endpoints)
+        .join(newest, true())
+        .subquery("recent")
+    )
+
+
+def endpoint_target_counts(
+    db: Session,
+    organization_id: UUID,
+    project_id: UUID,
+    endpoint_ids: List[UUID],
+    since: datetime,
+    limit: int,
+    picked: Optional[Any] = None,
+) -> List[EndpointTargetCount]:
+    """For each endpoint, its newest ``limit`` traces since ``since``, and how many hold a
+    span ``picked`` keeps (a target's clause over ``trace``), in one grouped query. Without
+    ``picked`` only the traces are counted."""
+    if not endpoint_ids:
+        return []
+    recent = _newest_traces_by_endpoint(organization_id, project_id, endpoint_ids, since, limit)
+    traces = func.count(func.distinct(recent.c.trace_id))
+    if picked is None:
+        statement = select(recent.c.endpoint_id, traces, literal(0), literal(0)).group_by(
+            recent.c.endpoint_id
+        )
+    else:
+        trace = models.Trace
+        reported = func.coalesce(_span_source(trace) == REPORTED_SPAN_SOURCE, False)
+        matched = func.count(func.distinct(trace.trace_id))
+        statement = (
+            select(
+                recent.c.endpoint_id,
+                traces,
+                matched.filter(picked),
+                matched.filter(and_(picked, ~reported)),
+            )
+            .select_from(recent)
+            .outerjoin(
+                trace,
+                and_(trace.trace_id == recent.c.trace_id, *_scope(organization_id, project_id)),
+            )
+            .group_by(recent.c.endpoint_id)
+        )
+    return [EndpointTargetCount(*row) for row in db.execute(statement).all()]
 
 
 @dataclass(frozen=True)
@@ -154,13 +277,10 @@ def span_groups(
     if not trace_ids:
         return []
     trace = models.Trace
-    source = trace.attributes.op("->>", return_type=Text)(
-        literal(AISpanAttributes.SPAN_SOURCE, Text)
-    )
-    reported = func.coalesce(source == REPORTED_SPAN_SOURCE, False)
+    reported = func.coalesce(_span_source(trace) == REPORTED_SPAN_SOURCE, False)
     _, _, total_tokens = span_token_columns()
     cost = span_cost_expr(span_breakdown_entry())
-    name = _span_name_expr()
+    name = span_name_field_expr()
 
     def counted(condition: Any) -> Any:
         return func.count().filter(condition)

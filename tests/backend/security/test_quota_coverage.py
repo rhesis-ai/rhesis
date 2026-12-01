@@ -461,7 +461,8 @@ class TestHostedDefaultsAreGated:
             self._prepare(Mock())
 
     def test_trace_evaluation_without_a_user_uses_the_gated_default(self):
-        project = Mock(owner=None, user=None)
+        # The judge is read by id (owner_id, else user_id), which a request session allows.
+        project = Mock(owner_id=None, user_id=None)
         with (
             patch(f"{USER_MODEL_UTILS}.resolve_default_hosted_model", return_value=Mock()) as gated,
             patch("rhesis.backend.metrics.evaluator.MetricEvaluator") as evaluator,

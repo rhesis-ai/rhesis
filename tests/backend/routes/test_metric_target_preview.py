@@ -204,6 +204,7 @@ class TestTargetPreview:
             "samples": [],
             "target_summary": "each retrieval",
             "target_summary_short": "each retrieval",
+            "estimate": None,
         }
 
     def test_the_draft_target_is_described_as_a_saved_metric_would_be(

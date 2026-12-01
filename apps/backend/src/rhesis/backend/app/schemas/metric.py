@@ -447,19 +447,102 @@ PREVIEW_TRACES_DEFAULT = 50
 PREVIEW_TRACES_LIMIT = 200
 
 
+class MetricDraft(BaseModel):
+    """A metric not saved yet, as an editor holds it: enough to estimate what judging with
+    it costs. Fields mean what they mean on ``MetricCreate``."""
+
+    class_name: Optional[str] = None
+    """Empty for a judge, which its score type then picks."""
+    backend_type: Optional[str] = None
+    """The ``BackendType`` value, such as ``rhesis`` (the default) or ``deepeval``."""
+    model_id: Optional[UUID4] = None
+    score_type: Optional[ScoreType] = None
+    min_score: Optional[float] = None
+    max_score: Optional[float] = None
+    threshold: Optional[float] = None
+    threshold_operator: Optional[ThresholdOperator] = None
+    categories: Optional[List[str]] = None
+    passing_categories: Optional[List[str]] = None
+    evaluation_prompt: Optional[str] = None
+    evaluation_steps: Optional[str] = None
+    reasoning: Optional[str] = None
+    evaluation_examples: Optional[str] = None
+    ground_truth_required: Optional[bool] = False
+    context_required: Optional[bool] = False
+    config: Optional[Dict[str, Any]] = None
+    """The class's settings, such as ``judge_input``; a ``target`` here is ignored."""
+
+
 class TargetPreviewRequest(BaseModel):
-    """Body of POST /metrics/targets/preview: a target, tried on a project's latest traces."""
+    """Body of POST /metrics/targets/preview: a target, tried on a project's latest traces,
+    and with a metric, what judging those traces with it would cost."""
 
     project_id: UUID4
-    target: Union[Dict[str, Any], str]
-    """A target as a metric's ``config.target`` holds it, or a preset's name."""
+    target: Optional[Union[Dict[str, Any], str]] = None
+    """A target as a metric's ``config.target`` holds it, or a preset's name. Left out with
+    ``metric_id``, the metric's own target."""
     traces: int = Field(default=PREVIEW_TRACES_DEFAULT, ge=1)
     """How many of the latest traces to read; more than ``PREVIEW_TRACES_LIMIT`` reads that many."""
+    metric_id: Optional[UUID4] = None
+    """A saved metric to estimate the cost of."""
+    metric: Optional[MetricDraft] = None
+    """A metric not saved yet to estimate the cost of."""
 
     @field_validator("traces")
     @classmethod
     def _capped(cls, traces: int) -> int:
         return min(traces, PREVIEW_TRACES_LIMIT)
+
+    @model_validator(mode="after")
+    def _one_metric(self) -> "TargetPreviewRequest":
+        if self.metric_id is not None and self.metric is not None:
+            raise ValueError("Send metric_id or metric, not both")
+        if self.target is None and self.metric_id is None:
+            raise ValueError("target is required unless metric_id names a saved metric")
+        return self
+
+
+#: Output tokens counted per model call, and per call that also cites spans or turns.
+ESTIMATED_OUTPUT_TOKENS = 300
+ESTIMATED_OUTPUT_TOKENS_WITH_CITATIONS = 400
+#: Judged units the estimate runs the metric on, to see which send a prompt.
+ESTIMATE_SAMPLED_UNITS = 50
+#: Prompts whose tokens the estimate counts.
+ESTIMATE_COUNTED_PROMPTS = 5
+
+
+class TargetEstimate(BaseModel):
+    """What judging the previewed traces with a metric would take, worked out from them. An
+    estimate, since real prompts vary with each unit's text."""
+
+    judged_units_per_trace: float
+    """Units evaluation judges per trace read: at most ``MAX_JUDGED_SPANS`` under each root
+    span (each turn of a conversation), and 0 for a trace the target picks nothing in."""
+    model_calls_per_unit: Optional[int] = None
+    """None when the metric's class can't be estimated (a framework or code metric)."""
+    model_calls_per_trace: Optional[float] = None
+    """Judged units per trace times the calls per unit, counting only the share of sampled
+    units that send a prompt."""
+    input_tokens_per_call: Optional[int] = None
+    """The metric's real prompt, rendered for a few units and counted. None when no unit
+    sent one."""
+    output_tokens_per_call: Optional[int] = None
+    model: Optional[str] = None
+    """The ``provider/model`` the metric is judged with in production."""
+    cost_usd_per_trace: Optional[float] = None
+    """0 with no model call to make. None when the model has no listed price, when no
+    prompt could be rendered, or when the class can't be estimated."""
+    cost_usd_per_1000_traces: Optional[float] = None
+    capped_traces: int = 0
+    """Traces where a root span holds more units than are judged, so only its first count."""
+    sampled_units: int = 0
+    """Judged units the metric was run on to see which send a prompt."""
+    not_applicable_units: int = 0
+    """Sampled units the metric judged without a prompt, such as a turn with no steps for
+    the Trajectory Judge. They count no call."""
+    failed_units: int = 0
+    """Sampled units whose prompt couldn't be rendered. They count as calls, priced like
+    the others, or leave the cost null when no unit rendered."""
 
 
 class TargetPreviewSample(BaseModel):
@@ -491,6 +574,8 @@ class TargetPreview(BaseModel):
     target_summary: Optional[str] = None
     """The previewed target in words, as a saved metric's ``target_summary`` reads."""
     target_summary_short: Optional[str] = None
+    estimate: Optional[TargetEstimate] = None
+    """With a metric, what judging these traces with it would take; None without one."""
 
 
 class ModelReference(Base, ServerIdentity):

@@ -118,7 +118,7 @@ MAX_REPORT_DAYS = 30
 _QUERY_CANCELED = "57014"
 
 
-def _cancelled(error: OperationalError) -> bool:
+def query_cancelled(error: OperationalError) -> bool:
     return getattr(error.orig, "sqlstate", None) == _QUERY_CANCELED
 
 
@@ -233,7 +233,7 @@ def endpoint_report(db: Session, endpoint: Any, days: int = DEFAULT_REPORT_DAYS)
             set_statement_time_limit(db, deadline.left_ms())
             keys = reported_keys(db, *scope, trace_ids, MAX_REPORTED_KEYS)
     except (OperationalError, _OutOfTime) as error:
-        if isinstance(error, OperationalError) and not _cancelled(error):
+        if isinstance(error, OperationalError) and not query_cancelled(error):
             raise
         logger.warning("endpoint_report.partial", extra={"endpoint_id": str(endpoint.id)})
         report.partial = True
@@ -250,15 +250,78 @@ _CONVERSATION_HINT = (
 )
 
 
+CONTRADICTION_HINT = (
+    "Its conditions on kind or name allow no value at all, so it matches no span. "
+    "Use in to allow several."
+)
+
+
 class TargetNotPossible(ValueError):
     """The endpoint's settings rule the target out; the message says why and what to do."""
 
 
+def _choice_values(target: Any, field: str) -> Optional[frozenset[str]]:
+    """The values the ``==`` and ``in`` conditions on ``field`` allow in the target's span
+    form (``Target.expand``); None when it has none."""
+    from rhesis.sdk.metrics.conditions import CHOICE_OPS
+
+    values: Optional[set[str]] = None
+    for condition in target.expand().where or ():
+        if condition.field != field or condition.op not in CHOICE_OPS:
+            continue
+        value = condition.value
+        taken = {str(item) for item in (value if isinstance(value, list) else [value])}
+        # Every condition must hold, so two on one field leave what both allow.
+        values = taken if values is None else values & taken
+    return frozenset(values) if values is not None else None
+
+
 def required_span_kinds(target: Any) -> Optional[frozenset[str]]:
-    """The span kinds a target judges one by one; None for a target judged on the whole
-    trace (a turn, the conversation, the run)."""
-    kind = target.preset.span_kind
-    return frozenset({kind}) if kind else None
+    """The span kinds a target judges one by one, read from the ``kind`` conditions of its
+    span form (``Target.expand``). None for a target judged on the whole trace (a turn, the
+    conversation, the run); an empty set for a span target with no kind condition, which
+    a span of any kind can meet."""
+    from rhesis.sdk.metrics.conditions import SpecialField
+    from rhesis.sdk.metrics.targets import PER_SPAN
+
+    if target.on not in PER_SPAN:
+        return None
+    return _choice_values(target, SpecialField.KIND) or frozenset()
+
+
+def required_span_names(target: Any) -> Optional[frozenset[str]]:
+    """The names a per-span target keeps (its ``name``, or ``name`` conditions); None when
+    any name will do."""
+    from rhesis.sdk.metrics.conditions import SpecialField
+
+    return _choice_values(target, SpecialField.NAME)
+
+
+def contradicts(target: Any) -> bool:
+    """Whether the target's ``kind`` or ``name`` conditions allow no value at all (``kind ==
+    tool.invoke`` and ``kind == retrieval``), so it can match no span."""
+    from rhesis.sdk.metrics.conditions import SpecialField
+
+    return any(
+        _choice_values(target, field) == frozenset()
+        for field in (SpecialField.KIND, SpecialField.NAME)
+    )
+
+
+def mapping_fields(target: Any) -> frozenset[str]:
+    """The response mapping fields that report spans the target judges: those of the presets
+    for its kinds, or of every preset when any kind will do. Empty for a target that can
+    match nothing."""
+    from rhesis.sdk.metrics.targets import TARGETS
+
+    if contradicts(target):
+        return frozenset()
+    kinds = required_span_kinds(target) or frozenset()
+    return frozenset(
+        preset.mapping_field.value
+        for preset in TARGETS.values()
+        if preset.span_kind and preset.mapping_field and (not kinds or preset.span_kind in kinds)
+    )
 
 
 def _traced_fix(capabilities: EndpointCapabilities) -> str:
@@ -275,13 +338,13 @@ def _not_possible_hint(capabilities: EndpointCapabilities, target: Any) -> Optio
         return None if capabilities.multi_turn else _CONVERSATION_HINT
     if required_span_kinds(target) is None or gets_traced_spans(capabilities):
         return None
-    field = target.preset.mapping_field
-    if field is None:
+    fields = sorted(mapping_fields(target))
+    if not fields:
         fix = _traced_fix(capabilities)
         return f"{fix[0].upper()}{fix[1:]}."
-    if field in capabilities.mapped:
+    if any(field in capabilities.mapped for field in fields):
         return None
-    return f"Map {field} in the response mapping, or {_traced_fix(capabilities)}."
+    return f"Map {' or '.join(fields)} in the response mapping, or {_traced_fix(capabilities)}."
 
 
 def _judgeable(kind: KindReport, recorded_only: bool) -> tuple[set, int]:
@@ -301,43 +364,48 @@ def _judgeable(kind: KindReport, recorded_only: bool) -> tuple[set, int]:
 def _seen_traces(report: Optional[EndpointReport], target: Any) -> int:
     """Traces holding spans ``target`` can judge; 0 when the report has none.
 
-    A target with no mapping field (a model call, an agent, a guardrail check) counts only
+    A target no mapping field reports (a model call, an agent, a guardrail check) counts only
     spans the endpoint recorded: a reported model call holds token counts and nothing to
-    judge."""
+    judge. Kinds and names are checked; a span target's other conditions aren't, since the
+    report holds no attribute values."""
     kinds = required_span_kinds(target) or frozenset()
-    recorded_only = target.preset.mapping_field is None
+    wanted = required_span_names(target)
+    recorded_only = not mapping_fields(target)
     traces = 0
     for kind in report.kinds if report else []:
-        if kind.kind not in kinds:
+        if kinds and kind.kind not in kinds:
             continue
         names, seen = _judgeable(kind, recorded_only)
-        if not target.name or target.name in names:
+        if wanted is None or wanted & names:
             traces = max(traces, seen)
     return traces
 
 
 def target_availability(
-    capabilities: EndpointCapabilities, report: Optional[EndpointReport], target: Any
+    capabilities: EndpointCapabilities,
+    report: Optional[EndpointReport],
+    target: Any,
+    seen_traces: Optional[int] = None,
 ) -> TargetReport:
     """Whether the endpoint can give ``target`` (an SDK ``Target``) something to judge.
 
-    Only the endpoint's settings make a target ``not_possible``. A whole-trace target is
-    ``seen`` when the report has any trace, since every call gives a turn and a run; a
-    per-span one when the report found spans it can judge (with its name, when it has one).
+    Only the endpoint's settings make a target ``not_possible``, or conditions that allow no
+    kind or name. A whole-trace target is ``seen`` when the report has any trace, since every
+    call gives a turn and a run; a per-span one when the report found spans it can judge
+    (with its name, when it has one). ``seen_traces``, when the caller counted the traces the
+    target matches (a turn's ``where`` included), is used instead of reading the report.
     """
     on = target.on.value
-    hint = _not_possible_hint(capabilities, target)
+    hint = CONTRADICTION_HINT if contradicts(target) else _not_possible_hint(capabilities, target)
     if hint is not None:
         return TargetReport(on=on, availability=TargetAvailability.NOT_POSSIBLE, hint=hint)
-    if required_span_kinds(target) is None:
-        traces = report.traces if report else 0
-        availability = TargetAvailability.SEEN if traces else TargetAvailability.NOT_SEEN
-        return TargetReport(on=on, availability=availability, traces=traces)
-    traces = _seen_traces(report, target)
+    per_span = required_span_kinds(target) is not None
+    if not per_span and seen_traces is None:
+        seen_traces = report.traces if report else 0
+    traces = _seen_traces(report, target) if seen_traces is None else seen_traces
     if not traces:
-        return TargetReport(
-            on=on, availability=TargetAvailability.NOT_SEEN, hint=target.preset.hint
-        )
+        hint = target.hint if per_span else None
+        return TargetReport(on=on, availability=TargetAvailability.NOT_SEEN, hint=hint)
     return TargetReport(on=on, availability=TargetAvailability.SEEN, traces=traces)
 
 
@@ -378,10 +446,12 @@ def _not_possible_reason(capabilities: EndpointCapabilities, target: Any) -> str
 
     if target.on is TargetKind.CONVERSATION:
         return "it can't hold a conversation"
-    field = target.preset.mapping_field
-    if field is None:
+    if contradicts(target):
+        return "no span can meet its conditions"
+    fields = sorted(mapping_fields(target))
+    if not fields:
         return _no_spans_reason(capabilities)
-    return f"it maps no {field} and {_no_spans_reason(capabilities)}"
+    return f"it maps no {' or '.join(fields)} and {_no_spans_reason(capabilities)}"
 
 
 def _choices(report: EndpointReport, supported: Optional[Collection[str]]) -> str:
@@ -423,8 +493,9 @@ def not_possible_message(
 
 def not_seen_message(endpoint_name: str, report: EndpointReport, target: Any) -> str:
     what = _plural(target)
-    if target.name:
-        what = f"{what} named {target.name}"
+    names = required_span_names(target)
+    if names:
+        what = f"{what} named {' or '.join(sorted(names))}"
     days = (datetime.now(timezone.utc) - report.since).days or 1
     if report.partial:
         return (
@@ -433,7 +504,7 @@ def not_seen_message(endpoint_name: str, report: EndpointReport, target: Any) ->
         )
     return (
         f"No {what} were seen on {endpoint_name} in the last {days} days, so "
-        f"{target.preset.label} may find nothing to judge there. {target.preset.hint}"
+        f"{target.preset.label} may find nothing to judge there. {target.hint}"
     )
 
 
@@ -467,7 +538,10 @@ def check_target_on_endpoint(
         raise TargetNotPossible(
             not_possible_message(endpoint.name, capabilities, report, target, entry, supported)
         )
-    if entry.availability is TargetAvailability.NOT_SEEN and required_span_kinds(target):
+    if (
+        entry.availability is TargetAvailability.NOT_SEEN
+        and required_span_kinds(target) is not None
+    ):
         return [not_seen_message(endpoint.name, report, target)]
     return []
 

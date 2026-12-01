@@ -3,6 +3,7 @@ import { TypeLookup } from './type-lookup';
 import { Tag } from './tag';
 import { PaginationParams } from './pagination';
 import { Model } from './model';
+import type { TargetAvailability } from '@/constants/endpoint-report';
 
 // 'binary' is returned by the backend (ScoreType.BINARY) but was missing here.
 // Note src/constants/score-types.ts deliberately still omits it: that constant
@@ -110,11 +111,72 @@ export interface MetricTargetOptions {
   event_prefix: string | null;
 }
 
-/** Body of `POST /metrics/targets/preview`. */
-export interface MetricTargetPreviewRequest {
+/**
+ * A metric not saved yet, as the editor holds it: what the preview needs to
+ * estimate the cost of judging with it. Fields mean what they mean on
+ * `MetricCreate`.
+ */
+export interface MetricDraft {
+  class_name?: string;
+  /** The `BackendType` value; `rhesis` when left out. */
+  backend_type?: string;
+  model_id?: string;
+  score_type?: ScoreType;
+  min_score?: number;
+  max_score?: number;
+  threshold?: number;
+  threshold_operator?: ThresholdOperator;
+  categories?: string[];
+  passing_categories?: string[];
+  evaluation_prompt?: string;
+  evaluation_steps?: string;
+  reasoning?: string;
+  ground_truth_required?: boolean;
+  /** The class's settings, such as `judge_input`. */
+  config?: MetricConfig | null;
+}
+
+/** Which metric the preview estimates: a saved one, or a draft. */
+export type MetricEstimateSubject =
+  | { metric_id: string; metric?: never }
+  | { metric: MetricDraft; metric_id?: never };
+
+/**
+ * Body of `POST /metrics/targets/preview`. `metric_id` and `metric` exclude
+ * each other, and `target` may be left out only with `metric_id`, which then
+ * previews the saved metric's own target.
+ */
+export type MetricTargetPreviewRequest = {
   project_id: string;
-  target: MetricTarget;
   traces?: number;
+} & (
+  | { target: MetricTarget; metric?: MetricDraft; metric_id?: never }
+  | { target?: MetricTarget; metric_id: string; metric?: never }
+);
+
+/**
+ * What judging the previewed traces with a metric would take. Nulls mean it
+ * can't be worked out: no price for the model, or a class whose model calls
+ * can't be counted.
+ */
+export interface MetricTargetEstimate {
+  judged_units_per_trace: number;
+  model_calls_per_unit: number | null;
+  model_calls_per_trace: number | null;
+  input_tokens_per_call: number | null;
+  output_tokens_per_call: number | null;
+  /** `provider/model`. */
+  model: string | null;
+  cost_usd_per_trace: number | null;
+  cost_usd_per_1000_traces: number | null;
+  /** Traces where one root span (one turn) holds more units than are judged. */
+  capped_traces: number;
+  /** Judged units the metric was run on to see which send a prompt. */
+  sampled_units: number;
+  /** Sampled units it judged without a prompt; they count no call. */
+  not_applicable_units: number;
+  /** Sampled units whose prompt couldn't be rendered; counted as calls. */
+  failed_units: number;
 }
 
 /** One unit a previewed target picked, its input and output cut short. */
@@ -140,6 +202,31 @@ export interface MetricTargetPreview {
   /** The draft target in words, as `Metric.target_summary` reads. */
   target_summary?: string | null;
   target_summary_short?: string | null;
+  /** With a metric in the request, what judging these traces would take. */
+  estimate?: MetricTargetEstimate | null;
+}
+
+/** One of a project's endpoints, and whether it gives a target spans. */
+export interface EndpointTargetAvailability {
+  endpoint_id: string;
+  name: string;
+  availability: TargetAvailability;
+  /** Recent traces holding what the target picks. */
+  traces: number;
+  /** Recent traces read; null when reading them ran out of time. */
+  recent_traces: number | null;
+  /** How to get what the target picks, when it isn't seen or can't be. */
+  hint?: string | null;
+}
+
+/** `GET /metrics/targets/availability`. */
+export interface TargetAvailabilityReport {
+  since: string;
+  /** At most 20, by name. */
+  endpoints: EndpointTargetAvailability[];
+  more_endpoints: boolean;
+  /** Reading traces ran out of time: availability comes from settings alone. */
+  partial: boolean;
 }
 
 export interface Metric {
