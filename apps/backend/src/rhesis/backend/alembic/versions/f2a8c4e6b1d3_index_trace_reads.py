@@ -79,10 +79,10 @@ def upgrade() -> None:
     with op.get_context().autocommit_block():
         for name, definition in INDEXES.items():
             _drop_if_invalid(name)
-            op.execute(f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {name} ON trace {definition}")
+            op.execute(f'CREATE INDEX CONCURRENTLY IF NOT EXISTS "{name}" ON trace {definition}')
 
 
 def downgrade() -> None:
     with op.get_context().autocommit_block():
         for name in INDEXES:
-            op.execute(f"DROP INDEX CONCURRENTLY IF EXISTS {name}")
+            op.execute(f'DROP INDEX CONCURRENTLY IF EXISTS "{name}"')
