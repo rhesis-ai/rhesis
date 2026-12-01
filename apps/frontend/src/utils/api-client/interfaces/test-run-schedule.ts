@@ -26,6 +26,7 @@ export interface ScheduleRunSettings {
   execution_model_id?: string | null;
   evaluation_model_id?: string | null;
   tests_tagged?: string[];
+  tests_tagged_match?: string;
 }
 
 export interface TestRunScheduleCreate {
@@ -117,6 +118,7 @@ export interface TestRunScheduleDetail extends TestRunSchedule {
     evaluation_model_id: string | null;
     execution_mode: string | null;
     tests_tagged: string[];
+    tests_tagged_match?: string;
   };
 }
 

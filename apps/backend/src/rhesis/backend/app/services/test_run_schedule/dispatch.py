@@ -198,7 +198,11 @@ def _submit(
 
 
 def _check_targets(db: Session, config: TestConfiguration) -> None:
-    from rhesis.backend.app.services.test_set import count_test_set_tests, tagged_test_filter
+    from rhesis.backend.app.services.test_set import (
+        count_test_set_tests,
+        tagged_test_filter,
+        tagged_test_match,
+    )
 
     if config.endpoint is None or config.endpoint.deleted_at is not None:
         raise TargetMissing("endpoint_missing")
@@ -209,7 +213,8 @@ def _check_targets(db: Session, config: TestConfiguration) -> None:
     if config.test_set is None or config.test_set.deleted_at is not None:
         raise TargetMissing("test_set_missing")
     tests_tagged = tagged_test_filter(config.attributes)
-    if count_test_set_tests(db, config.test_set_id, tests_tagged) == 0:
+    match = tagged_test_match(config.attributes)
+    if count_test_set_tests(db, config.test_set_id, tests_tagged, match=match) == 0:
         raise TargetMissing("no_tagged_tests" if tests_tagged else "test_set_empty")
 
 
@@ -218,7 +223,11 @@ def _check_group_targets(db: Session, config: TestConfiguration, tag: str) -> No
     run, pauses the schedule the way a missing or empty test set does."""
     from rhesis.backend.app.crud.test_set import get_test_sets_tagged
     from rhesis.backend.app.schemas.test_run_batch import MAX_BATCH_RUNS
-    from rhesis.backend.app.services.test_set import count_test_set_tests, tagged_test_filter
+    from rhesis.backend.app.services.test_set import (
+        count_test_set_tests,
+        tagged_test_filter,
+        tagged_test_match,
+    )
 
     test_sets = get_test_sets_tagged(db, tag)
     if not test_sets:
@@ -228,7 +237,9 @@ def _check_group_targets(db: Session, config: TestConfiguration, tag: str) -> No
     if len(test_sets) > MAX_BATCH_RUNS:
         raise TargetMissing("too_many_sets")
     tests_tagged = tagged_test_filter(config.attributes)
-    if any(count_test_set_tests(db, t.id, tests_tagged) == 0 for t in test_sets):
+    match = tagged_test_match(config.attributes)
+    # One set going empty is left out of the group, so only an empty group pauses.
+    if all(count_test_set_tests(db, t.id, tests_tagged, match=match) == 0 for t in test_sets):
         raise TargetMissing("no_tagged_tests" if tests_tagged else "test_set_empty")
 
 

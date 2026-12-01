@@ -59,6 +59,11 @@ A set with no test carrying any of the tags is refused with an error that names 
 test run per set (and per experiment, when given), all sharing a `batch_id`. Every set and the
 quota are checked first, so either every run starts or none does.
 
+A set with nothing to run, because it is empty or because none of its tests carry `tests_tagged`,
+is left out and the rest still run. The response's `skipped` names those sets and why, so a run
+count below the number of sets carrying the tag has an explanation. Only a group with nothing
+left to run is refused.
+
 <CodeBlock filename="execute_group.py" language="python">
 {`from rhesis.sdk.entities import TestRuns, TestSets
 
@@ -67,9 +72,48 @@ group = TestSets.execute_group(endpoint, tag="nightly", tests_tagged=["smoke"])
 # Or pick the sets, each run once per experiment's latest version
 group = TestSets.execute_group(endpoint, test_sets=[safety, billing], experiments=[exp])
 
+# Sets left out because they had nothing to run
+for left_out in group["skipped"]:
+    print(left_out["test_set"], left_out["reason"])
+
 # Each run with its results so far, and the group's totals
 status = TestRuns.get_group(group["batch_id"])
 print(status["status"], status["totals"]["passed"], status["totals"]["failed"])`}
+</CodeBlock>
+
+### Running Later
+
+`TestRunSchedules.create()` schedules a test set, several (one schedule each), or every set
+carrying a tag, without running anything now. A tag schedule looks the tag up at each run time
+and starts a group with the sets carrying it then, so a set tagged later joins without the
+schedule changing.
+
+Pass exactly one of `test_set`, `test_sets` or `tag`, and exactly one of `cron` (five fields,
+read in `timezone`) or `run_at`.
+
+<CodeBlock filename="schedule.py" language="python">
+{`from rhesis.sdk.entities import TestRunSchedules
+
+# Every set tagged "nightly", each night at 02:00 Berlin time
+schedules = TestRunSchedules.create(
+    endpoint, tag="nightly", cron="0 2 * * *", timezone="Europe/Berlin"
+)
+
+# Say the repeats text and the next run, not the cron expression
+print(schedules[0].repeats, schedules[0].next_run_at)
+
+# Once, at a set moment, with only the smoke tests
+TestRunSchedules.create(
+    endpoint,
+    test_set=safety,
+    run_at="2026-12-24T09:00:00+01:00",
+    run_settings={"tests_tagged": ["smoke"]},
+)
+
+TestRunSchedules.pause(schedules[0].id)
+TestRunSchedules.resume(schedules[0].id)
+TestRunSchedules.run_now(schedules[0].id)   # does not move the next run time
+TestRunSchedules.skip_next(schedules[0].id)`}
 </CodeBlock>
 
 ### Experiment Parameters

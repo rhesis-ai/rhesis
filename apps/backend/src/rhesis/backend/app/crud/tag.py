@@ -22,7 +22,7 @@ import uuid
 from typing import List, Optional, Sequence
 from uuid import UUID
 
-from sqlalchemy import Select, select
+from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models, schemas
@@ -48,6 +48,25 @@ def tagged_entity_ids(entity_type: EntityType, tag_names: Sequence[str]) -> Sele
             models.TaggedItem.entity_type == entity_type.value,
             models.Tag.name.in_(list(tag_names)),
         )
+    )
+
+
+def entities_with_every_tag(entity_type: EntityType, tag_names: Sequence[str]) -> Select:
+    """Ids of the entities of one type carrying *every* one of ``tag_names``, for use in ``IN``.
+
+    Counts distinct tag names rather than rows, so the same tag applied twice doesn't
+    stand in for a tag the entity lacks.
+    """
+    wanted = list(dict.fromkeys(tag_names))
+    return (
+        select(models.TaggedItem.entity_id)
+        .join(models.Tag, models.Tag.id == models.TaggedItem.tag_id)
+        .where(
+            models.TaggedItem.entity_type == entity_type.value,
+            models.Tag.name.in_(wanted),
+        )
+        .group_by(models.TaggedItem.entity_id)
+        .having(func.count(func.distinct(models.Tag.name)) == len(wanted))
     )
 
 

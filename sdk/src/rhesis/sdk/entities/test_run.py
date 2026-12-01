@@ -126,6 +126,9 @@ class TestRuns(BaseCollection):
     def get_group(cls, batch_id: str) -> Optional[Dict[str, Any]]:
         """A group of runs started together: each run with its results so far, and totals.
 
+        ``skipped`` names the sets the group left out, each with ``test_set`` and ``reason``,
+        so a run count below the number of sets carrying the tag has an explanation.
+
         Example:
             >>> group = TestRuns.get_group(batch_id)
             >>> group["status"], group["totals"]["passed"]

@@ -220,6 +220,7 @@ class RunSettingsOut(BaseModel):
     evaluation_model_id: str | None = None
     execution_mode: str | None = None
     tests_tagged: list[str] = Field(default_factory=list)
+    tests_tagged_match: str = "any"
 
 
 class TestRunScheduleDetail(TestRunScheduleOut):

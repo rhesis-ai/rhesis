@@ -7,7 +7,7 @@ import React, {
   useCallback,
   useRef,
 } from 'react';
-import { Box, CircularProgress, Typography } from '@mui/material';
+import { Alert, Box, CircularProgress, Typography } from '@mui/material';
 import { useSession } from 'next-auth/react';
 import BaseDrawer from '@/components/common/BaseDrawer';
 import BaseTag from '@/components/common/BaseTag';
@@ -87,6 +87,8 @@ import {
   EXECUTION_MODE,
   METRIC_MODE,
   RUN_TARGET,
+  TAG_MATCH,
+  type TagMatch,
   RUN_WHEN,
   RUN_WHEN_LABEL,
   SCORING_TARGET,
@@ -137,6 +139,7 @@ export interface RerunConfig {
       label?: string;
     };
     tests_tagged?: string[];
+    tests_tagged_match?: string;
     [key: string]: unknown;
   };
 }
@@ -182,6 +185,8 @@ type RunDrawerProps = {
   scheduleSeed?: ScheduleForm;
   /** Endpoint to preselect, e.g. carried over from the compact create drawer. */
   endpointSeed?: string;
+  /** Open on "Sets with a tag" with this tag chosen, e.g. from a list filtered to it. */
+  testSetTagSeed?: string;
 } & RunDrawerModeProps;
 
 // ---------------------------------------------------------------------------
@@ -385,6 +390,9 @@ export default function RunDrawer(props: RunDrawerProps) {
 
   // Run only the tests carrying any of these tags; empty runs every test.
   const [testsTagged, setTestsTagged] = useState<string[]>([]);
+  const [testsTaggedMatch, setTestsTaggedMatch] = useState<TagMatch>(
+    TAG_MATCH.ANY
+  );
 
   // A new run can cover every test set carrying a tag, resolved again when it starts.
   const [runTarget, setRunTarget] = useState<RunTarget>(RUN_TARGET.SET);
@@ -446,9 +454,12 @@ export default function RunDrawer(props: RunDrawerProps) {
     setReuseDropped(false);
     setTags([]);
     setTestsTagged([]);
+    setTestsTaggedMatch(TAG_MATCH.ANY);
     setTestTagOptions([]);
-    setRunTarget(RUN_TARGET.SET);
-    setTestSetTag(editingTag);
+    setRunTarget(
+      editingTag || props.testSetTagSeed ? RUN_TARGET.TAG : RUN_TARGET.SET
+    );
+    setTestSetTag(editingTag ?? props.testSetTagSeed ?? null);
     setTaggedSets(null);
     setExecutionMode(EXECUTION_MODE.PARALLEL);
     setScoringTarget(SCORING_TARGET.FRESH);
@@ -591,6 +602,11 @@ export default function RunDrawer(props: RunDrawerProps) {
     if (!open || !editingSchedule) return;
     const settings = editingSchedule.run_settings;
     setTestsTagged(settings.tests_tagged ?? []);
+    setTestsTaggedMatch(
+      settings.tests_tagged_match === TAG_MATCH.ALL
+        ? TAG_MATCH.ALL
+        : TAG_MATCH.ANY
+    );
     setExecutionMode(settings.execution_mode ?? EXECUTION_MODE.PARALLEL);
     setSelectedExecutionModelId(settings.execution_model_id ?? '');
     setSelectedEvaluationModelId(settings.evaluation_model_id ?? '');
@@ -633,6 +649,11 @@ export default function RunDrawer(props: RunDrawerProps) {
   useEffect(() => {
     if (!open || mode !== 'rerunTestRun' || !rerunConfig) return;
     setTestsTagged(rerunConfig.originalAttributes?.tests_tagged ?? []);
+    setTestsTaggedMatch(
+      rerunConfig.originalAttributes?.tests_tagged_match === TAG_MATCH.ALL
+        ? TAG_MATCH.ALL
+        : TAG_MATCH.ANY
+    );
     const origMetrics = rerunConfig.originalAttributes?.metrics;
     if (origMetrics && origMetrics.length > 0) {
       setMetricMode(METRIC_MODE.CUSTOM);
@@ -1078,7 +1099,10 @@ export default function RunDrawer(props: RunDrawerProps) {
         baseAttributes.evaluation_model_id = selectedEvaluationModelId;
       }
 
-      if (testsTagged.length > 0) baseAttributes.tests_tagged = testsTagged;
+      if (testsTagged.length > 0) {
+        baseAttributes.tests_tagged = testsTagged;
+        baseAttributes.tests_tagged_match = testsTaggedMatch;
+      }
 
       if (scoringTarget === SCORING_TARGET.REUSE) {
         if (mode === 'rerunTestRun' && rerunConfig?.testRunId) {
@@ -1191,6 +1215,7 @@ export default function RunDrawer(props: RunDrawerProps) {
         evaluation_model_id: selectedEvaluationModelId || null,
         // Always sent: saving a schedule replaces all its run settings.
         tests_tagged: testsTagged,
+        tests_tagged_match: testsTaggedMatch,
       };
       if (editingSchedule) {
         await saveScheduleSettings(editingSchedule, endpointId, runSettings);
@@ -1307,12 +1332,24 @@ export default function RunDrawer(props: RunDrawerProps) {
     resolveTestSetIds(),
     Math.max(resolveExperiments().length, 1),
     open,
-    testsTagged
+    testsTagged,
+    testsTaggedMatch
   );
   const executionQuota = useQuotaGate(
     QuotaResource.TEST_EXECUTIONS,
-    runTestCount ?? 1
+    runTestCount?.total ?? 1
   );
+
+  // A set with nothing matching is left out by the server rather than refusing the
+  // whole batch, so the drawer names those sets before the run rather than after.
+  const emptySetNames = useMemo(() => {
+    if (!runTestCount) return [];
+    return resolveTestSetIds()
+      .filter(id => runTestCount.perSet[id] === 0)
+      .map(id => taggedSets?.find(s => s.id === id)?.name ?? testSetName ?? id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- resolveTestSetIds reads current state
+  }, [runTestCount, taggedSets, testSetName]);
+  const runningSetCount = runCount - emptySetNames.length;
 
   const canExecute = useMemo(() => {
     const endpointId = resolveEndpointId();
@@ -1404,7 +1441,7 @@ export default function RunDrawer(props: RunDrawerProps) {
   const optionsSummary = summaryOf(
     executionMode,
     preflightEnabled ? 'preflight on' : 'preflight off',
-    !scheduleMode && tags.length > 0 && plural(tags.length, 'tag')
+    !scheduleMode && tags.length > 0 && plural(tags.length, 'label')
   );
 
   const footerSummary = scheduleMode
@@ -1415,12 +1452,10 @@ export default function RunDrawer(props: RunDrawerProps) {
         : resolveTestSetIds().length > 1
           ? `Creates ${plural(resolveTestSetIds().length, 'schedule')}`
           : 'Creates 1 schedule'
-    : runCount > 0
+    : runningSetCount > 0
       ? summaryOf(
-          plural(runCount, 'run'),
-          runTestCount !== null &&
-            runTestCount !== undefined &&
-            plural(runTestCount, 'test')
+          plural(runningSetCount, 'run'),
+          runTestCount ? plural(runTestCount.total, 'test') : false
         )
       : null;
 
@@ -1620,7 +1655,16 @@ export default function RunDrawer(props: RunDrawerProps) {
                 tags={testTagOptions}
                 value={testsTagged}
                 onChange={setTestsTagged}
+                match={testsTaggedMatch}
+                onMatchChange={setTestsTaggedMatch}
               />
+            )}
+            {emptySetNames.length > 0 && (
+              <Alert severity="info">
+                {emptySetNames.length === 1
+                  ? `${emptySetNames[0]} has nothing to run and will be left out.`
+                  : `${emptySetNames.length} test sets have nothing to run and will be left out: ${emptySetNames.join(', ')}.`}
+              </Alert>
             )}
           </RunDrawerSection>
 
@@ -1722,14 +1766,14 @@ export default function RunDrawer(props: RunDrawerProps) {
             />
             {scheduleMode ? (
               <Typography variant="body2" color="text.secondary">
-                Schedules don&apos;t keep test run tags.
+                Schedules don&apos;t keep labels.
               </Typography>
             ) : (
               <BaseTag
                 value={tags}
                 onChange={setTags}
-                label="Test run tags"
-                placeholder="Add tags (press Enter or comma to add)"
+                label="Labels on this run"
+                placeholder="Add labels (press Enter or comma to add)"
                 chipColor="default"
                 addOnBlur
                 delimiters={[',', 'Enter']}

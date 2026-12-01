@@ -2,6 +2,7 @@ import csv
 import json
 import logging
 import uuid as uuid_mod
+from enum import Enum
 from pathlib import Path
 from typing import Any, ClassVar, Dict, List, Optional, Union
 
@@ -80,6 +81,13 @@ class TestSetProperties(BaseModel):
     name: str
     description: str
     short_description: str
+
+
+class TagMatch(str, Enum):
+    """Whether a test needs any of the chosen tags, or every one of them."""
+
+    ANY = "any"
+    ALL = "all"
 
 
 class TestSet(BaseEntity):
@@ -269,6 +277,7 @@ class TestSet(BaseEntity):
         version: Optional[str] = None,
         environment: Optional[str] = None,
         tests_tagged: Optional[List[str]] = None,
+        tests_tagged_match: Union[str, TagMatch] = TagMatch.ANY,
     ) -> Dict[str, Any]:
         """Build the request body for the execute endpoint."""
         resolved_mode = ExecutionMode.from_string(mode)
@@ -293,6 +302,7 @@ class TestSet(BaseEntity):
             body["environment"] = environment
         if tests_tagged:
             body["tests_tagged"] = list(tests_tagged)
+            body["tests_tagged_match"] = TagMatch(tests_tagged_match).value
         return body
 
     # ------------------------------------------------------------------
@@ -387,6 +397,7 @@ class TestSet(BaseEntity):
         version: Optional[str] = None,
         environment: Optional[str] = None,
         tests_tagged: Optional[List[str]] = None,
+        tests_tagged_match: Union[str, TagMatch] = TagMatch.ANY,
     ) -> Optional[Dict[str, Any]]:
         """Execute the test set against the given endpoint.
 
@@ -417,6 +428,8 @@ class TestSet(BaseEntity):
                 experiment's latest version automatically.
             version: Optional version pin for parameter resolution.
             environment: Optional environment name for parameter resolution.
+            tests_tagged_match: ``"any"`` (default) runs a test carrying any of
+                ``tests_tagged``; ``"all"`` runs only the tests carrying every one.
             tests_tagged: Optional tag names. Only the tests carrying any of
                 them run; omit to run every test in the set.
 
@@ -472,6 +485,7 @@ class TestSet(BaseEntity):
             version=version,
             environment=environment,
             tests_tagged=tests_tagged,
+            tests_tagged_match=tests_tagged_match,
         )
         client = APIClient()
         return client.send_request(
@@ -1615,6 +1629,7 @@ class TestSets(BaseCollection):
         execution_model_id: Optional[str] = None,
         evaluation_model_id: Optional[str] = None,
         tests_tagged: Optional[List[str]] = None,
+        tests_tagged_match: Union[str, TagMatch] = TagMatch.ANY,
     ) -> Optional[Dict[str, Any]]:
         """Run several test sets, or every set carrying a tag, as one group.
 
@@ -1622,17 +1637,22 @@ class TestSets(BaseCollection):
         ``batch_id``. The server checks every set and the quota for the whole group first, so
         either every run starts or none does.
 
+        A set with nothing to run, because it is empty or because none of its tests carry
+        ``tests_tagged``, is left out and the rest still run; the response's ``skipped``
+        names those sets. Only a group with nothing left to run is refused.
+
         Args:
             endpoint: The endpoint every run calls.
             test_sets: ``TestSet`` objects or ids. Mutually exclusive with ``tag``.
             tag: Run every test set carrying this tag, looked up when the group starts.
             experiments: ``Experiment`` objects (their latest version runs) or dicts with
                 ``"experiment_id"`` and optional ``"version"``. Each set runs once per entry.
-            mode, metrics, execution_model_id, evaluation_model_id, tests_tagged: As in
-                ``TestSet.execute``, shared by every run.
+            mode, metrics, execution_model_id, evaluation_model_id, tests_tagged,
+                tests_tagged_match: As in ``TestSet.execute``, shared by every run.
 
         Returns:
-            Dict with ``batch_id`` and one member per run started.
+            Dict with ``batch_id``, one member per run started, and ``skipped``: the sets
+            left out, each with ``test_set`` and ``reason``.
 
         Example:
             >>> group = TestSets.execute_group(endpoint, tag="nightly")
@@ -1646,6 +1666,7 @@ class TestSets(BaseCollection):
             execution_model_id=execution_model_id,
             evaluation_model_id=evaluation_model_id,
             tests_tagged=tests_tagged,
+            tests_tagged_match=tests_tagged_match,
         )
         body: Dict[str, Any] = {"endpoint_id": str(endpoint.id), "run_settings": run_settings}
         if tag is not None:

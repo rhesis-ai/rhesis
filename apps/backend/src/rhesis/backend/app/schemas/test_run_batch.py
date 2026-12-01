@@ -47,6 +47,13 @@ class TestRunBatchCreate(BaseModel):
         return self
 
 
+class SkippedTestSet(BaseModel):
+    """A test set the group left out because it had nothing to run."""
+
+    test_set: str
+    reason: str
+
+
 class TestRunBatchMember(BaseModel):
     test_set_id: UUID4
     test_set_name: str
@@ -63,6 +70,8 @@ class TestRunBatchOut(BaseModel):
     batch_id: Optional[str] = None
     test_set_tag: Optional[str] = None
     members: List[TestRunBatchMember]
+    #: Sets carrying the tag that had nothing to run, so the group left them out.
+    skipped: List[SkippedTestSet] = Field(default_factory=list)
 
 
 # --- reading a group ---------------------------------------------------------------------------
@@ -91,6 +100,8 @@ class TestRunBatchSummary(BaseModel):
     created_at: datetime
     test_set_tag: Optional[str] = None
     tests_tagged: List[str] = Field(default_factory=list)
+    #: "any" (default) or "all" of those tags.
+    tests_tagged_match: str = "any"
     status: str
     run_count: int
     runs_done: int
@@ -98,6 +109,8 @@ class TestRunBatchSummary(BaseModel):
     schedule: Optional[NamedRef] = None
     #: "schedule" when a schedule started the group at its run time.
     trigger: str = "manual"
+    #: Sets carrying the tag that had nothing to run, so the group left them out.
+    skipped: List[SkippedTestSet] = Field(default_factory=list)
     totals: BatchTotals
 
 

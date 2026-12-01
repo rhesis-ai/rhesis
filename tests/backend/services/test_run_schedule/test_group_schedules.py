@@ -19,6 +19,7 @@ from rhesis.backend.app.schemas.test_set import TestSetExecutionRequest
 from rhesis.backend.app.services.test_run_batch import (
     GROUP_TAG_KEY,
     get_batch,
+    latest_batch_by_schedule,
     list_batches,
     start_group_run,
 )
@@ -31,6 +32,7 @@ from rhesis.backend.app.utils.crud_utils import get_or_create_status
 
 _DISPATCH = "rhesis.backend.app.services.test_run_schedule.dispatch"
 _BATCH_SCHEMAS = "rhesis.backend.app.schemas.test_run_batch"
+_BATCH = "rhesis.backend.app.services.test_run_batch"
 
 
 @pytest.fixture(autouse=True)
@@ -312,6 +314,32 @@ class TestReadGroups:
         ]
         detail = views.detail(test_db, config, org)
         assert [(r["batch_id"], r["run_count"]) for r in detail["recent_runs"]] == [(batch_id, 2)]
+
+    def test_the_schedules_list_reads_every_group_in_one_pass(self, test_db, make, tag, launched):
+        """Each tag schedule's newest group is picked in one query for the whole page,
+        rather than running the group pipeline once per schedule."""
+        first, second = make(), make()
+        _fire(first)
+        _fire(second)
+        org = str(first.organization_id)
+
+        with patch(f"{_BATCH}.latest_batch_by_schedule", wraps=latest_batch_by_schedule) as batched:
+            items = views.list_items(test_db, org)
+
+        assert batched.call_count == 1
+        listed = {item["id"]: item for item in items}
+        for config in (first, second):
+            summary = listed[config.id]["last_run"]
+            assert summary is not None
+            assert summary["run_count"] == 2
+            assert summary["name"] == tag.name
+
+    def test_a_tag_schedule_that_never_ran_lists_without_a_group(self, test_db, make):
+        config = make()
+
+        items = views.list_items(test_db, str(config.organization_id))
+
+        assert [item["last_run"] for item in items if item["id"] == config.id] == [None]
 
     def test_an_unknown_group_is_none(self, test_db, test_org_id):
         assert get_batch(test_db, str(uuid.uuid4()), test_org_id) is None

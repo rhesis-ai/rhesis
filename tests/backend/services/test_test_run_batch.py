@@ -238,15 +238,34 @@ def test_one_set_is_not_a_batch(test_db, org_sets, user, submit, db_endpoint):
     assert "batch_id" not in _configs(test_db, result)[0].attributes
 
 
-def test_a_set_without_the_tagged_tests_stops_the_whole_group(
+def test_a_set_without_the_tagged_tests_is_left_out_and_reported(
     test_db, org_sets, user, submit, db_endpoint
 ):
+    """A tag collects sets that change on their own, so one going empty leaves the rest
+    running. What was left out is reported rather than inferred from a count."""
     request = TestRunBatchCreate(
         test_set_tag="nightly",
         endpoint_id=db_endpoint.id,
         run_settings={"tests_tagged": ["smoke"]},
     )
-    with pytest.raises(ValueError, match="No tests in beta carry the tags: smoke"):
+
+    result = start_batch(test_db, user, request)
+
+    assert [m["test_set_name"] for m in result["members"]] == ["alpha"]
+    assert result["skipped"] == [
+        {"test_set": "beta", "reason": "No tests in beta carry the tags: smoke."}
+    ]
+    # Every run of the group carries it, so the group's page can say so later.
+    assert _configs(test_db, result)[0].attributes["batch_skipped"] == result["skipped"]
+
+
+def test_a_group_with_nothing_left_to_run_is_refused(test_db, org_sets, user, submit, db_endpoint):
+    request = TestRunBatchCreate(
+        test_set_tag="nightly",
+        endpoint_id=db_endpoint.id,
+        run_settings={"tests_tagged": ["nobody-has-this"]},
+    )
+    with pytest.raises(ValueError, match="No test set in this group has anything to run"):
         start_batch(test_db, user, request)
     submit.assert_not_called()
 

@@ -112,7 +112,7 @@ jest.mock('@/components/common/Can', () => ({
 
 /** Tests in the drawer's test set; the gate asks for this many. */
 let mockTestSetTestCount = 1;
-const mockGetTestSetTests = jest.fn(() =>
+const mockGetTestSetTests = jest.fn((_id?: string) =>
   Promise.resolve({
     data: [],
     pagination: { totalCount: mockTestSetTestCount },
@@ -396,7 +396,7 @@ describe('RunDrawer sections', () => {
       'Creates 1 schedule'
     );
     expect(
-      screen.getByText("Schedules don't keep test run tags.")
+      screen.getByText("Schedules don't keep labels.")
     ).toBeInTheDocument();
   });
 
@@ -464,6 +464,58 @@ describe('RunDrawer sections', () => {
     expect(options.map(o => o.textContent)).toEqual(['smoke6 tests']);
     mockGetTestSetTestTags.mockImplementation(() =>
       Promise.resolve(mockTestSetTestTags)
+    );
+  });
+
+  it('opens on the seeded tag, for a list already narrowed to it', async () => {
+    const client = new QueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <RunDrawer
+          open
+          onClose={jest.fn()}
+          mode="newTestRun"
+          testSetTagSeed="nightly"
+        />
+      </QueryClientProvider>
+    );
+
+    // No toggling and no picking: the drawer opens on the tag the list was filtered to.
+    expect(
+      await screen.findByText('2 test sets: Billing, Claims')
+    ).toBeInTheDocument();
+  });
+
+  it('names the sets with nothing to run, which the batch leaves out', async () => {
+    // Billing has tests, Claims has none: the batch runs Billing and says so first.
+    mockGetTestSetTests.mockImplementation((id?: string) =>
+      Promise.resolve({
+        data: [],
+        pagination: { totalCount: id === 'ts-b' ? 0 : 4 },
+      })
+    );
+    const client = new QueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <RunDrawer
+          open
+          onClose={jest.fn()}
+          mode="newTestRun"
+          testSetTagSeed="nightly"
+        />
+      </QueryClientProvider>
+    );
+
+    expect(
+      await screen.findByText(
+        /Claims has nothing to run and will be left out\./
+      )
+    ).toBeInTheDocument();
+    mockGetTestSetTests.mockImplementation(() =>
+      Promise.resolve({
+        data: [],
+        pagination: { totalCount: mockTestSetTestCount },
+      })
     );
   });
 

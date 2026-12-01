@@ -332,8 +332,9 @@ tools:
       the internal test configuration — do NOT create test configurations
       manually. Response includes test_run_id, test_run_name and
       task_id — refer to the new run by test_run_name. To run only part
-      of the set, pass tests_tagged: only tests carrying any of those tags
-      run (list_test_set_test_tags shows the names and counts). To re-score
+      of the set, pass tests_tagged: only tests carrying those tags run,
+      any of them or all of them per tests_tagged_match
+      (list_test_set_test_tags shows the names and counts). To re-score
       an earlier run's outputs without calling the endpoint, pass
       reference_test_run_id; each entry of metrics ({id, name}) then takes
       an optional target, such as "retrieval", that the metric is judged on
@@ -345,8 +346,12 @@ tools:
         description: "REQUIRED. The UUID of the target endpoint (path parameter)."
       tests_tagged:
         description: >
-          Optional. Test tag names; only the tests carrying any of them
-          run. Omit to run every test in the set.
+          Optional. Test tag names; only the tests carrying them run.
+          Omit to run every test in the set.
+      tests_tagged_match:
+        description: >
+          Optional. "any" (default) runs a test carrying any of
+          tests_tagged; "all" runs only the tests carrying every one.
 
   - name: execute_test_set_group
     label: Running test sets
@@ -361,9 +366,13 @@ tools:
       batch_id. Every set is checked, and the quota for the whole group,
       before any run starts, so a refusal starts nothing. run_settings
       takes the same options as execute_test_set (execution_options,
-      metrics, execution_model_id, evaluation_model_id, tests_tagged).
-      Response has batch_id and members (test_set_name, test_run_id,
-      test_run_name). A group starts at most 50 runs. CHAIN: then
+      metrics, execution_model_id, evaluation_model_id, tests_tagged,
+      tests_tagged_match).
+      Response has batch_id, members (test_set_name, test_run_id,
+      test_run_name) and skipped (test_set, reason) for sets left out
+      because they had nothing to run. Report skipped sets to the user
+      rather than letting a smaller member list pass unexplained. A group
+      starts at most 50 runs. CHAIN: then
       get_test_run_group with the batch_id for the group's progress and
       totals. NEVER: use for a single set — use execute_test_set.
     parameters:
@@ -390,7 +399,10 @@ tools:
       test set, status and results so far, plus group totals and status
       (Queued or Progress until every run ends). totals.passed and
       totals.failed are results so far; totals.total_tests is what will
-      run. previous_batch_id is the group before it from the same tag or
+      run. skipped lists sets the group left out (test_set, reason) because
+      they had nothing to run; report them, because otherwise fewer runs
+      than sets carrying the tag looks like something went wrong.
+      previous_batch_id is the group before it from the same tag or
       schedule, for comparing pass rates set by set.
     parameters:
       batch_id:
@@ -402,7 +414,8 @@ tools:
     path: /test_runs/batches
     description: >
       List groups of test runs, newest first, each with status, run count
-      and totals so far. Filter by test_set_tag or schedule_id. CHAIN: then
+      and totals so far, plus skipped for the sets a group left out.
+      Filter by test_set_tag or schedule_id. CHAIN: then
       get_test_run_group for one group's runs.
     parameters:
       test_set_tag:
@@ -455,8 +468,8 @@ tools:
         description: >
           Optional. Same options as execute_test_set: execution_options
           ({execution_mode: Parallel|Sequential}), metrics,
-          execution_model_id, evaluation_model_id, tests_tagged. Omit for
-          defaults.
+          execution_model_id, evaluation_model_id, tests_tagged,
+          tests_tagged_match. Omit for defaults.
 
   - name: list_test_run_schedules
     label: Listing schedules

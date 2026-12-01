@@ -34,7 +34,7 @@ for example a cron expression that runs more than once an hour, the box says why
 />
 
 Scheduled runs always call the endpoint, so **Reuse Outputs** is not available, and schedules
-don't keep experiments or test run tags. An SDK endpoint is
+don't keep experiments or run labels. An SDK endpoint is
 reached only while your connector is running. Each run uses the tests in the set when it starts.
 
 You can also schedule from **Test Runs › Schedules** with **+**, or by clicking a day on the
@@ -48,8 +48,8 @@ again and starts a group with one run per set carrying it then, so a set tagged 
 from the next run on. The schedule's previous runs list one row per group, linking to the group
 page, and its pass rate and notifications count the whole group once its last run ends.
 
-A schedule for a tag pauses when no set carries the tag, or when a set it runs has no tests (or
-none carrying the tags picked in **Only tests tagged**).
+A set carrying the tag that has nothing to run is left out of that group, and the rest still run.
+The schedule pauses only when no set carries the tag, or when no set it runs has anything left.
 
 ## Follow and change schedules
 
@@ -85,8 +85,8 @@ run is skipped because your organization reached its test execution limit.
 |---|---|
 | The previous run of the schedule is still going | Skips this run |
 | Your organization reached its test execution limit | Skips this run |
-| The endpoint or test set was deleted, or the test set is empty | Pauses the schedule |
-| The schedule runs only tagged tests, and no test carries those tags any more | Pauses the schedule |
+| The endpoint or test set was deleted, or every test set it runs is empty | Pauses the schedule |
+| The schedule runs only tagged tests, and no test in any of its sets carries those tags any more | Pauses the schedule |
 | A model the runs need isn't available | Pauses the schedule |
 | Five runs in a row failed | Pauses the schedule |
 | The owner can no longer run tests in the project | Pauses and shows **Needs a new owner** |

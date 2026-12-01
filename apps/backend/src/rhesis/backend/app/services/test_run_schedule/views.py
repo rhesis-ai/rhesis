@@ -137,15 +137,23 @@ def schedule_item(
 def list_items(
     db: Session, organization_id: str, *, test_set_id=None, status_names=None
 ) -> list[dict[str, Any]]:
+    from rhesis.backend.app.services.test_run_batch import latest_batch_by_schedule
+
     configs = list_schedules(db, test_set_id=test_set_id, status_names=status_names)
     singles = [c for c in configs if not group_tag_of(c)]
     last_runs = {c.id: (recent_configuration_runs(db, c.id, limit=1) or [None])[0] for c in singles}
     runs = [r for r in last_runs.values() if r is not None]
     stats = _run_stats(db, runs, organization_id) if runs else {}
+    # Both halves of the page are read in one go: the single sets' last runs above, the
+    # tag schedules' newest groups here, rather than a group pipeline per schedule.
+    groups = latest_batch_by_schedule(
+        db, organization_id, [c.id for c in configs if group_tag_of(c)]
+    )
     items = []
     for config in configs:
         if group_tag_of(config):
-            summary = (_recent_groups(db, config, organization_id, 1, 0) or [None])[0]
+            batch = groups.get(str(config.id))
+            summary = _group_summary(batch) if batch else None
         else:
             run = last_runs[config.id]
             summary = _run_summary(run, stats.get(str(run.id)), None) if run else None
@@ -201,6 +209,7 @@ def _run_settings(config: TestConfiguration) -> dict[str, Any]:
         "evaluation_model_id": attributes.get("evaluation_model_id"),
         "execution_mode": attributes.get("execution_mode"),
         "tests_tagged": attributes.get("tests_tagged") or [],
+        "tests_tagged_match": attributes.get("tests_tagged_match") or "any",
     }
 
 

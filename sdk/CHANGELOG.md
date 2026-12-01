@@ -15,6 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `TestRunSchedules` schedules a test set, several, or every set carrying a tag, and pauses, resumes, runs or skips one. Scheduling was previously only reachable through the API.
+- `tests_tagged_match` on `TestSet.execute()` and `TestSets.execute_group()`: `"any"` (default) runs a test carrying any of `tests_tagged`, `"all"` only the tests carrying every one.
+
+### Added
+
 - Span targets. `{"on": "span", "where": [...]}` judges each span that meets its conditions, built in Python with `Target.spans(kind=, name=, where=, within=, read=)`. A `Condition(field, op, value)` reads `kind`, `name`, `span_name`, `duration_ms`, `status` or any span attribute, with the rule operators plus `not_exists`. A span without the field passes only `!=`, `not_in` and `not_exists`.
 - `read` on a per-unit target says what the metric gets as input and output: an attribute key, `input`, `output`, `conversation.input`, `conversation.output` or `event:<name>`.
 - `Target.expand()` writes a preset as the span target it stands for, and matching uses that form. `Target.describe()` and `describe(short=True)` give the target in words, and `Target.select(trace)` returns the units it picks, as the platform matches them.

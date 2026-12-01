@@ -176,6 +176,7 @@ def _settings_attributes(
     from rhesis.backend.app.schemas.test_set import MetricsSource
     from rhesis.backend.app.services.test_set import (
         TESTS_TAGGED_KEY,
+        TESTS_TAGGED_MATCH_KEY,
         count_test_set_tests,
         no_tagged_tests_message,
         resolve_metrics_source,
@@ -189,12 +190,19 @@ def _settings_attributes(
         if k != TESTS_TAGGED_KEY
     }
     if settings.tests_tagged:
-        if test_set_id and count_test_set_tests(db, test_set_id, settings.tests_tagged) == 0:
+        if (
+            test_set_id
+            and count_test_set_tests(
+                db, test_set_id, settings.tests_tagged, match=settings.tests_tagged_match
+            )
+            == 0
+        ):
             from rhesis.backend.app.crud.test_set import get_test_set_name
 
             name = get_test_set_name(db, test_set_id) or "this test set"
             raise ScheduleValidationError(no_tagged_tests_message(name, settings.tests_tagged))
         attributes[TESTS_TAGGED_KEY] = settings.tests_tagged
+        attributes[TESTS_TAGGED_MATCH_KEY] = settings.tests_tagged_match.value
     if test_set_id:
         attributes["metrics_source"] = resolve_metrics_source(db, test_set_id, metrics)
     elif metrics:
@@ -318,9 +326,9 @@ def _group_settings(
         )
     except ValueError as exc:
         raise ScheduleValidationError(str(exc)) from exc
-    if len(resolved) > MAX_BATCH_RUNS:
+    if len(resolved.test_sets) > MAX_BATCH_RUNS:
         raise ScheduleValidationError(
-            f"{len(resolved)} test sets carry the tag {test_set_tag}; "
+            f"{len(resolved.test_sets)} test sets carry the tag {test_set_tag}; "
             f"a schedule can run at most {MAX_BATCH_RUNS}."
         )
     return _settings_attributes(db, user.organization_id, None, settings) | {

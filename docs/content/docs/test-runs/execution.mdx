@@ -54,6 +54,11 @@ carrying it. The field lists the sets the tag covers. Each set gets its own test
 share a group so they can be found together. Every set is checked, and the quota for all of their
 tests, before any run starts, so a refusal starts nothing. A group starts at most 50 runs.
 
+A set carrying the tag that has no tests to run, because it is empty or because none of its tests
+carry the tags picked in **Only tests tagged**, is left out and the rest still run. The drawer
+names those sets before you start, and the group's page names them afterwards. The group is
+refused only when no set has anything to run.
+
 These runs call the endpoint, so **Reuse Outputs** doesn't apply. Pick **Repeat** or **Once,
 later** in **When** to schedule the tag instead: see
 [Scheduling Test Runs](/docs/test-runs/scheduling#schedule-every-set-with-a-tag).
@@ -247,13 +252,16 @@ before starting the test run.
   metrics before continuing.
 </Callout>
 
-### Test Run Tags
+### Labels on This Run
 
-Add tags to organize and filter test runs:
+Under **More options**, label a run to find it again later:
 
-- Type tag names and press Enter or comma to add
-- Tags help categorize runs by purpose, sprint, or feature
-- Filter test runs by tags in the Test Runs overview
+- Type a label and press Enter or comma to add it
+- Labels group runs by purpose, sprint, or feature
+- Filter test runs by label in the Test Runs overview
+
+These are labels on the run itself. They are not the tags under **What to run**,
+which choose the tests that run.
 
 ## Re-running Tests
 

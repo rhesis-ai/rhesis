@@ -29,6 +29,12 @@ from rhesis.sdk.entities.status import Status, Statuses
 from rhesis.sdk.entities.test import Test, Tests
 from rhesis.sdk.entities.test_result import TestResult, TestResults
 from rhesis.sdk.entities.test_run import RunStatus, TestRun, TestRuns
+from rhesis.sdk.entities.test_run_schedule import (
+    Notify,
+    ScheduleStatus,
+    TestRunSchedule,
+    TestRunSchedules,
+)
 from rhesis.sdk.entities.test_set import TestSet, TestSets
 from rhesis.sdk.entities.topic import Topic, Topics
 from rhesis.sdk.entities.trace import ConversationTurn, Span, Spans, Trace, TraceRescore, Traces
@@ -76,6 +82,10 @@ __all__ = [
     "RunStatus",
     "TestRun",
     "TestRuns",
+    "TestRunSchedule",
+    "TestRunSchedules",
+    "ScheduleStatus",
+    "Notify",
     "TestSet",
     "TestSets",
     "Topic",

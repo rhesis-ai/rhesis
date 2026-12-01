@@ -541,10 +541,15 @@ export function countActiveJobFilters(f: JobFilters): number {
 
 /** Rows carrying any of `names`, matched exactly the way a run matches its tests. */
 export function anyTagFilter(names: string[]): string {
+  return tagFilter(names, 'any');
+}
+
+/** Rows carrying any of the names, or every one of them. */
+export function tagFilter(names: string[], match: 'any' | 'all'): string {
   return `(${names
     .map(
       name =>
         `_tags_relationship/any(t: t/tag/name eq '${escapeODataValue(name)}')`
     )
-    .join(' or ')})`;
+    .join(match === 'all' ? ' and ' : ' or ')})`;
 }

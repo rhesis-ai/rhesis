@@ -9,7 +9,7 @@ import logging
 import uuid
 from datetime import datetime
 from itertools import product
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, Iterable, List, NamedTuple, Optional, Sequence, Tuple
 
 from sqlalchemy.orm import Session
 
@@ -32,6 +32,7 @@ from rhesis.backend.app.services.test_configuration_execution import (
     prepare_run,
 )
 from rhesis.backend.app.services.test_set import (
+    NothingToRun,
     count_test_set_tests,
     create_test_set_configuration,
     enforce_test_execution_quota,
@@ -41,10 +42,23 @@ from rhesis.backend.app.services.test_set import (
 logger = logging.getLogger(__name__)
 
 
+class GroupTargets(NamedTuple):
+    """What a group would run, and what it would leave out."""
+
+    test_sets: List[models.TestSet]
+    #: (test set name, why it has nothing to run), in the order they were considered.
+    skipped: List[Tuple[str, str]]
+
+
 def resolve_group_test_sets(
     db: Session, user: models.User, request: TestRunBatchCreate
-) -> List[models.TestSet]:
-    """The group's test sets, each checked the way a single run checks it."""
+) -> GroupTargets:
+    """The group's test sets, each checked the way a single run checks it.
+
+    A set with nothing to run is left out rather than refusing the whole group: a tag
+    collects sets that change on their own, and one of them going empty should not stop
+    the rest. What was left out is reported so nobody has to infer it from a count.
+    """
     if request.test_set_tag is not None:
         candidates = [
             str(test_set.id)
@@ -55,28 +69,49 @@ def resolve_group_test_sets(
     else:
         candidates = list(dict.fromkeys(str(test_set_id) for test_set_id in request.test_set_ids))
 
-    test_sets, problems = [], []
+    test_sets: List[models.TestSet] = []
+    skipped: List[Tuple[str, str]] = []
+    problems = []
     for identifier in candidates:
         try:
             test_set, _ = resolve_execution_targets(
-                db, identifier, request.endpoint_id, user, request.run_settings.tests_tagged
+                db,
+                identifier,
+                request.endpoint_id,
+                user,
+                request.run_settings.tests_tagged,
+                request.run_settings.tests_tagged_match,
             )
             test_sets.append(test_set)
+        except NothingToRun as exc:
+            name = test_set_crud.get_test_set_name(db, uuid.UUID(identifier)) or identifier
+            skipped.append((name, str(exc)))
         except ValueError as exc:
             problems.append(str(exc))
     if problems:
         raise ValueError(" ".join(problems))
-    return test_sets
+    if not test_sets:
+        raise ValueError(
+            "No test set in this group has anything to run. "
+            + " ".join(reason for _, reason in skipped)
+        )
+    return GroupTargets(test_sets, skipped)
 
 
 def _batch_attributes(
-    batch_id: str, size: int, index: int, request: TestRunBatchCreate
+    batch_id: str,
+    size: int,
+    index: int,
+    request: TestRunBatchCreate,
+    skipped: List[Tuple[str, str]] = (),
 ) -> Dict[str, Any]:
     attributes: Dict[str, Any] = {
         "batch_id": batch_id,
         "batch_size": size,
         "batch_index": index,
     }
+    if skipped:
+        attributes["batch_skipped"] = [{"test_set": name, "reason": why} for name, why in skipped]
     if request.experiments:
         attributes["batch_experiments"] = [
             {"experiment_id": str(e.experiment_id), "version": e.version}
@@ -101,7 +136,7 @@ def start_batch(
     ``schedule_id`` marks the runs as started by that group schedule.
     """
     settings = request.run_settings
-    test_sets = resolve_group_test_sets(db, user, request)
+    test_sets, skipped = resolve_group_test_sets(db, user, request)
     experiments: List[Optional[BatchExperiment]] = list(request.experiments) or [None]
     size = len(test_sets) * len(experiments)
     if size > MAX_BATCH_RUNS:
@@ -111,7 +146,10 @@ def start_batch(
 
     organization_id, user_id = str(user.organization_id), str(user.id)
     tests_per_round = sum(
-        count_test_set_tests(db, test_set.id, settings.tests_tagged) for test_set in test_sets
+        count_test_set_tests(
+            db, test_set.id, settings.tests_tagged, match=settings.tests_tagged_match
+        )
+        for test_set in test_sets
     )
     enforce_test_execution_quota(db, organization_id, user_id, tests_per_round * len(experiments))
     enforce_job_capacity(db, organization_id, user_id, slots=size)
@@ -128,7 +166,7 @@ def start_batch(
         for index, (test_set, experiment) in enumerate(product(test_sets, experiments)):
             attributes = dict(settings.execution_options or {})
             if batch_id:
-                attributes |= _batch_attributes(batch_id, size, index, request)
+                attributes |= _batch_attributes(batch_id, size, index, request, skipped)
             if schedule_id is not None:
                 attributes["schedule_id"] = str(schedule_id)
             _, _, config_id = create_test_set_configuration(
@@ -146,6 +184,7 @@ def start_batch(
                 experiment_id=experiment.experiment_id if experiment else None,
                 experiment_version=experiment.version if experiment else None,
                 tests_tagged=settings.tests_tagged,
+                tests_tagged_match=settings.tests_tagged_match,
                 check_quota=False,
             )
             config = get_test_configuration(
@@ -166,6 +205,7 @@ def start_batch(
     return {
         "batch_id": batch_id,
         "test_set_tag": request.test_set_tag,
+        "skipped": [{"test_set": name, "reason": why} for name, why in skipped],
         "members": [
             {
                 "test_set_id": test_set.id,
@@ -335,7 +375,10 @@ def _summaries(
                 "batch_id": batch_id,
                 "created_at": created_at,
                 "test_set_tag": attributes.get("batch_set_tag"),
+                "skipped": attributes.get("batch_skipped") or [],
                 "tests_tagged": (attributes.get("run_config") or {}).get("tests_tagged") or [],
+                "tests_tagged_match": (attributes.get("run_config") or {}).get("tests_tagged_match")
+                or "any",
                 "status": group_status(statuses),
                 "run_count": len(members),
                 "runs_done": sum(1 for s in statuses if s and s not in RUNNING_STATUSES),
@@ -347,6 +390,24 @@ def _summaries(
             }
         )
     return summaries, by_batch, stats, usage
+
+
+def latest_batch_by_schedule(
+    db: Session, organization_id: str, schedule_ids: Sequence[uuid.UUID]
+) -> Dict[str, Dict[str, Any]]:
+    """Each schedule's newest group by schedule id, for a page of schedules at once."""
+    newest = test_run_crud.latest_batch_per_schedule(db, schedule_ids)
+    if not newest:
+        return {}
+    summaries, _, _, _ = _summaries(
+        db, [(batch_id, started) for batch_id, started in newest.values()], organization_id
+    )
+    by_batch = {summary["batch_id"]: summary for summary in summaries}
+    return {
+        schedule_id: by_batch[batch_id]
+        for schedule_id, (batch_id, _) in newest.items()
+        if batch_id in by_batch
+    }
 
 
 def list_batches(

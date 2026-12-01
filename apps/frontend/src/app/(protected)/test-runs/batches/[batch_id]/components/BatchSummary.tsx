@@ -90,8 +90,19 @@ export default function BatchSummary({ batch }: { batch: TestRunBatchDetail }) {
   const baselineLabel = baseline ? startedLabel(baseline) : '';
   const selectable = options.some(o => o.batch_id === baselineId);
 
+  const skipped = batch.skipped ?? [];
+
   return (
     <>
+      {skipped.length > 0 && (
+        <Alert severity="info" sx={{ mb: 2 }}>
+          {skipped.length === 1
+            ? `${skipped[0].test_set} was left out: it had nothing to run.`
+            : `${skipped.length} test sets were left out, with nothing to run: ${skipped
+                .map(s => s.test_set)
+                .join(', ')}.`}
+        </Alert>
+      )}
       <BatchKpis
         batch={batch}
         baseline={baseline ? { batch: baseline, label: baselineLabel } : null}
