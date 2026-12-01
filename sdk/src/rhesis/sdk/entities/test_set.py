@@ -90,6 +90,18 @@ class TagMatch(str, Enum):
     ALL = "all"
 
 
+class TestTag(BaseModel):
+    """A tag on a test set's tests, and how many of them carry it."""
+
+    __test__ = False
+
+    name: str
+    test_count: int
+
+    def __str__(self) -> str:
+        return f"{self.name} ({self.test_count})"
+
+
 class TestSet(BaseEntity):
     endpoint: ClassVar[Endpoints] = ENDPOINT
     _push_required_fields: ClassVar[tuple[str, ...]] = ("name", "test_set_type")
@@ -722,6 +734,35 @@ class TestSet(BaseEntity):
             url_params=f"{self.id}/disassociate",
             data={"test_ids": test_ids},
         )
+
+    @handle_http_errors
+    def test_tags(self) -> List[TestTag]:
+        """The tags on this set's tests, each with how many tests carry it.
+
+        Pass the names you want to ``execute`` or ``preflight`` as
+        ``tests_tagged`` to run only those tests. An empty list means the set's
+        tests carry no tags, so the set can only run whole.
+
+        Returns:
+            One ``TestTag`` per distinct tag, with its ``test_count``.
+
+        Raises:
+            ValueError: If the test set has no id.
+            RhesisAPIError: If the API request fails.
+
+        Example:
+            >>> test_set = TestSets.pull(name="Safety Tests")
+            >>> [str(tag) for tag in test_set.test_tags()]
+            ['smoke (12)', 'regression (40)']
+        """
+        if not self.id:
+            raise ValueError("Test set ID must be set before reading its test tags")
+        response = APIClient().send_request(
+            endpoint=self.endpoint,
+            method=Methods.GET,
+            url_params=f"{self.id}/test-tags",
+        )
+        return [TestTag.model_validate(item) for item in response or []]
 
     # ------------------------------------------------------------------
     # Test set metric management

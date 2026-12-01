@@ -14,6 +14,11 @@ import type {
 import { TagsClient } from '@/utils/api-client/tags-client';
 import { EntityType, type TagCreate } from '@/utils/api-client/interfaces/tag';
 
+/** The most runs one batch may start. Mirrors MAX_BATCH_RUNS in
+ * apps/backend/src/rhesis/backend/app/schemas/test_run_batch.py, which is the
+ * check that actually refuses the request. */
+export const MAX_BATCH_RUNS = 50;
+
 export interface SelectedExperiment {
   /** Experiment UUID. */
   experiment_id: UUID | string;

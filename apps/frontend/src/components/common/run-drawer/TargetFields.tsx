@@ -105,6 +105,82 @@ export function EndpointField({
 
 const testSetLabel = (testSet: TestSet) => testSet.name || 'Unnamed Test Set';
 
+/** Several test sets, run together as one batch: one test run each.
+ *
+ * The chips are the batch, so removing one here is how a caller drops a set the
+ * list picked. Over the server's ceiling the field says so rather than letting
+ * the run be refused after the fact.
+ */
+export function TestSetsField({
+  testSets,
+  value,
+  onChange,
+  maxSets,
+  loading = false,
+}: {
+  testSets: TestSet[];
+  value: TestSet[];
+  onChange: (testSets: TestSet[]) => void;
+  /** The most runs one batch may start. */
+  maxSets: number;
+  loading?: boolean;
+}) {
+  const overCeiling = value.length > maxSets;
+  const helperText = loading
+    ? 'Loading the chosen test sets…'
+    : overCeiling
+      ? `A batch runs at most ${maxSets} test sets. Remove ${value.length - maxSets}.`
+      : value.length === 0
+        ? 'Each test set becomes its own test run, all started together.'
+        : `${value.length} test sets, so ${value.length} test runs.`;
+
+  return (
+    <Autocomplete
+      multiple
+      disableCloseOnSelect
+      // A picked set drops out of the list, so what is left is what can still be added.
+      filterSelectedOptions
+      options={testSets}
+      value={value}
+      onChange={(_, next) => onChange(next)}
+      getOptionLabel={testSetLabel}
+      isOptionEqualToValue={(a, b) => a.id === b.id}
+      renderOption={(props, option) => {
+        const { key: _key, ...otherProps } = props;
+        return (
+          <Box component="li" key={option.id} {...otherProps}>
+            {testSetLabel(option)}
+          </Box>
+        );
+      }}
+      renderValue={(selected, getItemProps) =>
+        selected.map((option, index) => {
+          const { key: _key, ...chipProps } = getItemProps({ index });
+          return (
+            <Chip
+              key={option.id}
+              label={testSetLabel(option)}
+              size="small"
+              {...chipProps}
+            />
+          );
+        })
+      }
+      fullWidth
+      renderInput={params => (
+        <TextField
+          {...params}
+          label="Test sets"
+          required
+          placeholder={value.length === 0 ? 'Search test sets' : undefined}
+          error={overCeiling}
+          helperText={helperText}
+        />
+      )}
+    />
+  );
+}
+
 export function TestSetField({
   testSets,
   value,

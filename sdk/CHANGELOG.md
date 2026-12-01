@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `TestRunSchedules` schedules a test set, several, or every set carrying a tag, and pauses, resumes, runs or skips one. Scheduling was previously only reachable through the API.
+- `TestRunSchedules.update()` changes a schedule's name, times, timezone, end, run ceiling, notifications, endpoint or run settings, and `TestRunSchedules.delete()` stops and removes one. Only the fields passed change, and past runs keep what they ran with.
+- `TestRuns.list_groups()` lists groups of runs, newest first, narrowed by `test_set_tag` or `schedule_id`. Reading one group was already possible with `TestRuns.get_group()`; finding the groups to read was not.
+- `TestSet.test_tags()` gives the tags on a set's tests, each with how many tests carry it, which is where the names for `tests_tagged` come from.
 - `tests_tagged_match` on `TestSet.execute()` and `TestSets.execute_group()`: `"any"` (default) runs a test carrying any of `tests_tagged`, `"all"` only the tests carrying every one.
 
 ### Added

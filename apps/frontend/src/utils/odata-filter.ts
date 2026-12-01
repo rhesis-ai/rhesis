@@ -539,6 +539,13 @@ export function countActiveJobFilters(f: JobFilters): number {
   );
 }
 
+/** Rows with any of these ids. Empty gives a filter that matches nothing, so a
+ * caller never has to special-case the empty case into "everything". */
+export function idsFilter(ids: string[]): string {
+  if (ids.length === 0) return '(1 eq 0)';
+  return `(${ids.map(id => `id eq '${escapeODataValue(id)}'`).join(' or ')})`;
+}
+
 /** Rows carrying any of `names`, matched exactly the way a run matches its tests. */
 export function anyTagFilter(names: string[]): string {
   return tagFilter(names, 'any');

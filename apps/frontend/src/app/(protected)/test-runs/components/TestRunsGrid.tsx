@@ -36,7 +36,7 @@ import { formatDate } from '@/utils/date';
 import { useCurrency } from '@/contexts/CurrencyContext';
 import { usageColumns, USAGE_COLUMNS_HIDDEN_BY_DEFAULT } from './usage-columns';
 import { rem } from '@/styles/theme-constants';
-import RunNameCell, { groupOf, scheduleOf } from './RunNameCell';
+import RunNameCell, { batchOf, scheduleOf } from './RunNameCell';
 
 interface TestRunsGridProps {
   canCreate?: boolean;
@@ -172,7 +172,7 @@ export default function TestRunsGrid({
           <RunNameCell
             name={params.row.name || ''}
             schedule={scheduleOf(params.row)}
-            group={groupOf(params.row)}
+            batch={batchOf(params.row)}
           />
         ),
       },

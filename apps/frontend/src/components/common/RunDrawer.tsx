@@ -36,6 +36,7 @@ import { getApiErrorStatus } from '@/utils/api-client/is-not-found-error';
 import {
   executeBatchedTestRuns,
   assignTagsToRuns,
+  MAX_BATCH_RUNS,
   type BatchRunOutcome,
   type SelectedExperiment,
 } from '@/utils/test-run-batch';
@@ -54,9 +55,9 @@ import {
   RunTargetToggle,
   TestSetTagField,
 } from '@/components/common/run-drawer/SetTagFields';
-import { anyTagFilter } from '@/utils/odata-filter';
 import { tagsOnEntityFilter } from '@/utils/api-client/tags-client';
 import { EntityType } from '@/utils/api-client/interfaces/tag';
+import { anyTagFilter, idsFilter } from '@/utils/odata-filter';
 import {
   plural,
   requestMetric,
@@ -69,6 +70,7 @@ import {
   EndpointField,
   FixedField,
   TestSetField,
+  TestSetsField,
   type EndpointOption,
 } from '@/components/common/run-drawer/TargetFields';
 import {
@@ -199,8 +201,8 @@ interface ModeConfig {
   /** Endpoints load and the active project filters them. */
   projectEditable: boolean;
   endpointEditable: boolean;
-  /** `fixed`: the caller chose the test set(s); `single`: pick one here. */
-  testSetMode: 'fixed' | 'single';
+  /** `fixed`: the caller chose the test set; `single`: pick one here; `multi`: pick several. */
+  testSetMode: 'fixed' | 'single' | 'multi';
   experimentsEditable: boolean;
 }
 
@@ -242,7 +244,7 @@ const MODE_CONFIGS: Record<RunDrawerProps['mode'], ModeConfig> = {
     saveButtonText: 'Run Test Sets',
     projectEditable: true,
     endpointEditable: true,
-    testSetMode: 'fixed',
+    testSetMode: 'multi',
     experimentsEditable: true,
   },
 };
@@ -316,6 +318,10 @@ export default function RunDrawer(props: RunDrawerProps) {
   // ---- Test set (single-select for newTestRun / runExperiment) ----
   const [testSets, setTestSets] = useState<TestSet[]>([]);
   const [selectedTestSet, setSelectedTestSet] = useState<TestSet | null>(null);
+  // Several sets run as one batch: picked here, or seeded from the list's selection
+  // and then still editable, so a set can be dropped without closing the drawer.
+  const [selectedTestSets, setSelectedTestSets] = useState<TestSet[]>([]);
+  const [seedingTestSets, setSeedingTestSets] = useState(false);
 
   // ---- Test set info (for metrics/multi-turn) ----
   const [testSetName, setTestSetName] = useState<string | null>(null);
@@ -470,6 +476,7 @@ export default function RunDrawer(props: RunDrawerProps) {
     setSelectedEvaluationModelId('');
     setSelectedExperiments([]);
     setSelectedTestSet(null);
+    setSelectedTestSets([]);
     setPreflightEnabled(true);
     resetPreflight();
     setPreflightCorrelationId('');
@@ -516,7 +523,7 @@ export default function RunDrawer(props: RunDrawerProps) {
 
   useEffect(() => {
     if (!open || !isAuthenticated(status)) return;
-    if (cfg.testSetMode !== 'single') return;
+    if (cfg.testSetMode === 'fixed') return;
     let mounted = true;
     const load = async () => {
       try {
@@ -576,6 +583,41 @@ export default function RunDrawer(props: RunDrawerProps) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- editingSchedule is fixed while open
   }, [open, executeTestSetId, rerunConfig?.testSetId, mode, apiFactory]);
+
+  // The list hands over ids only, and its rows may sit past the first page of
+  // options, so the chosen sets are fetched by id rather than looked up locally.
+  const gridTestSetIdsKey = (gridTestSetIds ?? []).join(',');
+  useEffect(() => {
+    if (!open || !gridTestSetIds || gridTestSetIds.length === 0) return;
+    let mounted = true;
+    setSeedingTestSets(true);
+    apiFactory
+      .getTestSetsClient()
+      .getTestSets({
+        limit: gridTestSetIds.length,
+        $filter: idsFilter(gridTestSetIds),
+      })
+      .then(page => {
+        if (!mounted) return;
+        // Keep the list's order, so the chips read the way the rows did.
+        const byId = new Map(page.data.map(set => [String(set.id), set]));
+        setSelectedTestSets(
+          gridTestSetIds
+            .map(id => byId.get(id))
+            .filter((set): set is TestSet => !!set)
+        );
+      })
+      .catch(() => {
+        if (mounted) setSelectedTestSets([]);
+      })
+      .finally(() => {
+        if (mounted) setSeedingTestSets(false);
+      });
+    return () => {
+      mounted = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the ids, not the array
+  }, [open, gridTestSetIdsKey, apiFactory]);
 
   // One set picked in the test sets list: name it in "What to run".
   const singleGridTestSetId =
@@ -841,11 +883,16 @@ export default function RunDrawer(props: RunDrawerProps) {
     Boolean(editingTag) ||
     (mode === 'newTestRun' && runTarget === RUN_TARGET.TAG);
 
-  // Runs by tag call the endpoint: outputs belong to one set's run, so reuse doesn't apply.
+  /** Several sets picked by hand, each becoming its own run. */
+  const bySeveralSets =
+    mode === 'createFromGrid' ||
+    (mode === 'newTestRun' && runTarget === RUN_TARGET.SETS);
+
   const handleRunTargetChange = (next: RunTarget) => {
     setRunTarget(next);
     setTestsTagged([]);
-    if (next === RUN_TARGET.TAG) setScoringTarget(SCORING_TARGET.FRESH);
+    // Outputs belong to one set's run, so neither a tag nor several sets can reuse them.
+    if (next !== RUN_TARGET.SET) setScoringTarget(SCORING_TARGET.FRESH);
   };
 
   useEffect(() => {
@@ -904,13 +951,14 @@ export default function RunDrawer(props: RunDrawerProps) {
         return [props.data.testSetId];
       case 'newTestRun':
         if (byTag) return (taggedSets ?? []).map(set => set.id);
+        if (bySeveralSets) return selectedTestSets.map(set => String(set.id));
         return selectedTestSet ? [selectedTestSet.id as string] : [];
       case 'runExperiment':
         return selectedTestSet ? [selectedTestSet.id as string] : [];
       case 'rerunTestRun':
         return [props.data.testSetId];
       case 'createFromGrid':
-        return props.data.selectedTestSetIds;
+        return selectedTestSets.map(set => String(set.id));
     }
   };
 
@@ -1346,15 +1394,23 @@ export default function RunDrawer(props: RunDrawerProps) {
     if (!runTestCount) return [];
     return resolveTestSetIds()
       .filter(id => runTestCount.perSet[id] === 0)
-      .map(id => taggedSets?.find(s => s.id === id)?.name ?? testSetName ?? id);
+      .map(
+        id =>
+          taggedSets?.find(s => s.id === id)?.name ??
+          selectedTestSets.find(s => String(s.id) === id)?.name ??
+          testSetName ??
+          id
+      );
     // eslint-disable-next-line react-hooks/exhaustive-deps -- resolveTestSetIds reads current state
-  }, [runTestCount, taggedSets, testSetName]);
+  }, [runTestCount, taggedSets, selectedTestSets, testSetName]);
   const runningSetCount = runCount - emptySetNames.length;
 
   const canExecute = useMemo(() => {
     const endpointId = resolveEndpointId();
     const testSetIds = resolveTestSetIds();
     if (!endpointId || testSetIds.length === 0) return false;
+    // The server refuses a larger batch; the field says so, so don't send it.
+    if (testSetIds.length > MAX_BATCH_RUNS) return false;
     if (mode === 'runExperiment' && internalVersionHashes.size === 0)
       return false;
     if (executionQuota.exhausted) return false;
@@ -1399,6 +1455,14 @@ export default function RunDrawer(props: RunDrawerProps) {
   // Section summaries (shown while a section is folded)
   // -----------------------------------------------------------------------
 
+  // One picked set is named; otherwise it is the count, which is also the run count.
+  const severalSetsSummary =
+    selectedTestSets.length === 0
+      ? 'Choose test sets'
+      : selectedTestSets.length === 1
+        ? (selectedTestSets[0].name ?? UNKNOWN_TEST_SET_NAME)
+        : plural(selectedTestSets.length, 'test set');
+
   const setNameSummary = byTag
     ? testSetTag
       ? summaryOf(
@@ -1406,8 +1470,8 @@ export default function RunDrawer(props: RunDrawerProps) {
           taggedSets && plural(taggedSets.length, 'test set')
         )
       : 'Choose a test set tag'
-    : gridTestSetIds && gridTestSetIds.length > 1
-      ? plural(gridTestSetIds.length, 'test set')
+    : bySeveralSets
+      ? severalSetsSummary
       : (rerunConfig?.testSetName ??
         selectedTestSet?.name ??
         testSetName ??
@@ -1463,12 +1527,27 @@ export default function RunDrawer(props: RunDrawerProps) {
   // Sections
   // -----------------------------------------------------------------------
 
+  const renderTestSetsField = () => (
+    <TestSetsField
+      testSets={testSets}
+      value={selectedTestSets}
+      onChange={next => {
+        setSelectedTestSets(next);
+        setTestsTagged([]);
+      }}
+      maxSets={MAX_BATCH_RUNS}
+      loading={seedingTestSets}
+    />
+  );
+
   const renderTestSetField = () => {
     if (mode === 'newTestRun') {
       return (
         <>
           <RunTargetToggle value={runTarget} onChange={handleRunTargetChange} />
-          {byTag ? (
+          {bySeveralSets ? (
+            renderTestSetsField()
+          ) : byTag ? (
             <TestSetTagField
               tags={setTagOptions}
               value={testSetTag}
@@ -1504,14 +1583,7 @@ export default function RunDrawer(props: RunDrawerProps) {
         />
       );
     }
-    if (gridTestSetIds && gridTestSetIds.length > 1) {
-      return (
-        <FixedField
-          label="Test Sets"
-          value={`${gridTestSetIds.length} selected in the list`}
-        />
-      );
-    }
+    if (cfg.testSetMode === 'multi') return renderTestSetsField();
     if (editingTag) {
       return <FixedField label="Test sets" value={setNameSummary} />;
     }
@@ -1578,20 +1650,20 @@ export default function RunDrawer(props: RunDrawerProps) {
       ? resolveTestSetIds().length > 1
         ? 'Schedule Test Sets'
         : 'Schedule Test Set'
-      : mode === 'createFromGrid' && gridTestSetIds
-        ? gridTestSetIds.length > 1
-          ? 'Execute Test Sets'
-          : 'Execute Test Set'
+      : mode === 'createFromGrid'
+        ? selectedTestSets.length === 1
+          ? 'Execute Test Set'
+          : 'Execute Test Sets'
         : cfg.title;
 
   const baseSaveButtonText = editingSchedule
     ? 'Save'
     : scheduleMode
       ? 'Schedule Run'
-      : mode === 'createFromGrid' && gridTestSetIds
-        ? gridTestSetIds.length > 1
-          ? 'Run Test Sets'
-          : 'Run Test Set'
+      : mode === 'createFromGrid'
+        ? selectedTestSets.length === 1
+          ? 'Run Test Set'
+          : 'Run Test Sets'
         : cfg.saveButtonText;
 
   const preflightRunning = preflightStarted && !preflightOutcome;
@@ -1713,6 +1785,7 @@ export default function RunDrawer(props: RunDrawerProps) {
               reuseDisabled={
                 scheduleMode ||
                 byTag ||
+                bySeveralSets ||
                 (mode !== 'rerunTestRun' && !lastTestRun)
               }
               reusedRun={mode === 'executeTestSet' ? lastTestRun : null}

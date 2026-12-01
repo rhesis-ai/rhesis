@@ -1,5 +1,5 @@
 from enum import Enum
-from typing import Any, ClassVar, Dict, NoReturn, Optional
+from typing import Any, ClassVar, Dict, List, NoReturn, Optional
 
 from pydantic import field_validator
 
@@ -136,6 +136,40 @@ class TestRuns(BaseCollection):
         return APIClient().send_request(
             endpoint=cls.endpoint, method=Methods.GET, url_params=f"batches/{batch_id}"
         )
+
+    @classmethod
+    @handle_http_errors
+    def list_groups(
+        cls,
+        *,
+        test_set_tag: Optional[str] = None,
+        schedule_id: Optional[str] = None,
+        limit: int = 20,
+    ) -> List[Dict[str, Any]]:
+        """Groups of runs, newest first, each with its status, run count and totals so far.
+
+        Each row also carries ``skipped``, the sets that group left out. Narrowing by
+        ``test_set_tag`` or ``schedule_id`` is how you compare a nightly group against the
+        ones before it.
+
+        Args:
+            test_set_tag: Only groups started for this set tag.
+            schedule_id: Only groups this schedule started.
+            limit: At most this many groups, 1 to 100.
+
+        Example:
+            >>> runs = TestRuns.list_groups(test_set_tag="nightly", limit=5)
+            >>> [(g["batch_id"], g["totals"]["passed"]) for g in runs]
+        """
+        params: Dict[str, Any] = {"limit": limit}
+        if test_set_tag is not None:
+            params["test_set_tag"] = test_set_tag
+        if schedule_id is not None:
+            params["schedule_id"] = str(schedule_id)
+        response = APIClient().send_request(
+            endpoint=cls.endpoint, method=Methods.GET, url_params="batches", params=params
+        )
+        return list(response or [])
 
     @classmethod
     def stats(cls, *args: Any, **kwargs: Any) -> NoReturn:

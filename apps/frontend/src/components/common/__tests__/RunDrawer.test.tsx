@@ -138,12 +138,19 @@ jest.mock('@/utils/api-client/client-factory', () => ({
       getLastTestRun: jest.fn().mockResolvedValue(null),
       getTestSets: jest.fn((params: { $filter?: string }) =>
         Promise.resolve({
-          data: params?.$filter
-            ? [
-                { id: 'ts-a', name: 'Billing' },
-                { id: 'ts-b', name: 'Claims' },
-              ]
-            : [],
+          // A filter on ids is the drawer seeding its picker from the list's
+          // selection, so answer with those very sets.
+          data: params?.$filter?.includes('id eq')
+            ? [...params.$filter.matchAll(/id eq '([^']+)'/g)].map(match => ({
+                id: match[1],
+                name: match[1] === 'ts-1' ? 'Safety checks' : 'Billing rules',
+              }))
+            : params?.$filter
+              ? [
+                  { id: 'ts-a', name: 'Billing' },
+                  { id: 'ts-b', name: 'Claims' },
+                ]
+              : [],
           pagination: { totalCount: 0 },
         })
       ),
@@ -548,6 +555,33 @@ describe('RunDrawer sections', () => {
     );
   });
 
+  it('offers several test sets as a third thing to run', async () => {
+    const client = new QueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <RunDrawer open onClose={jest.fn()} mode="newTestRun" />
+      </QueryClientProvider>
+    );
+
+    const several = await screen.findByRole('button', {
+      name: 'Several test sets',
+    });
+    // One set to start with, so nothing says anything about a batch yet.
+    expect(
+      screen.queryByText(
+        'Each test set becomes its own test run, all started together.'
+      )
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(several);
+
+    expect(
+      await screen.findByText(
+        'Each test set becomes its own test run, all started together.'
+      )
+    ).toBeInTheDocument();
+  });
+
   it('names the one test set picked in the list', async () => {
     const client = new QueryClient();
     render(
@@ -561,9 +595,40 @@ describe('RunDrawer sections', () => {
       </QueryClientProvider>
     );
 
-    await waitFor(() =>
-      expect(screen.getByLabelText('Test Set')).toHaveValue('Safety checks')
+    expect(await screen.findByText('Safety checks')).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Run Test Set' })
+    ).toBeInTheDocument();
+  });
+
+  it('drops a set the list picked, without closing the drawer', async () => {
+    const client = new QueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <RunDrawer
+          open
+          onClose={jest.fn()}
+          mode="createFromGrid"
+          data={{ selectedTestSetIds: ['ts-1', 'ts-2'] }}
+        />
+      </QueryClientProvider>
     );
+
+    await screen.findByText('Safety checks');
+    expect(screen.getByText('Billing rules')).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Run Test Sets' })
+    ).toBeInTheDocument();
+
+    // The chips are the batch, so clearing one is how a set gets left out.
+    fireEvent.click(screen.getAllByTestId('CancelIcon')[1]);
+
+    await waitFor(() =>
+      expect(screen.queryByText('Billing rules')).not.toBeInTheDocument()
+    );
+    expect(
+      screen.getByRole('button', { name: 'Run Test Set' })
+    ).toBeInTheDocument();
   });
 });
 

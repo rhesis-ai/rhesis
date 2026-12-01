@@ -108,3 +108,34 @@ def test_each_action_posts_to_its_own_path(sent, action, path):
 
     assert sent.call_args.kwargs["url"].endswith(f"/test_run_schedules/sch-1/{path}")
     assert sent.call_args.kwargs["method"] == "POST"
+
+
+def test_only_the_fields_passed_are_changed(endpoint):
+    # One schedule comes back, not a list, so this one answers for itself.
+    with patch("requests.request") as request:
+        request.return_value = MagicMock(
+            json=MagicMock(
+                return_value={"id": "sch-1", "name": "Nightly", "repeats": "Every day at 03:00"}
+            )
+        )
+        changed = TestRunSchedules.update(
+            "sch-1", cron="0 3 * * *", notify=Notify.NEVER, endpoint=endpoint
+        )
+
+    assert changed.repeats == "Every day at 03:00"
+    assert request.call_args.kwargs["method"] == "PATCH"
+    assert request.call_args.kwargs["url"].endswith("/test_run_schedules/sch-1")
+    body = request.call_args.kwargs["json"]
+    assert body == {"cron": "0 3 * * *", "notify": "never", "endpoint_id": "ep-1"}
+
+
+def test_an_update_that_changes_nothing_is_refused():
+    with pytest.raises(ValueError, match="at least one field"):
+        TestRunSchedules.update("sch-1")
+
+
+def test_delete_goes_to_the_schedule(sent):
+    TestRunSchedules.delete("sch-1")
+
+    assert sent.call_args.kwargs["method"] == "DELETE"
+    assert sent.call_args.kwargs["url"].endswith("/test_run_schedules/sch-1")

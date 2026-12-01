@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import type { TestRunSchedule } from '@/utils/api-client/interfaces/test-run-schedule';
 import ScheduleStatusChip from '../ScheduleStatusChip';
 import SchedulesListView, { sortSchedules } from '../SchedulesListView';
-import { groupOf, scheduleOf } from '../../RunNameCell';
+import { batchOf, scheduleOf } from '../../RunNameCell';
 import { scheduleRunHref, scheduleTargetLabel } from '@/utils/test-run-batch';
 import type { TestRunDetail } from '@/utils/api-client/interfaces/test-run';
 
@@ -124,13 +124,13 @@ describe('scheduleOf', () => {
   });
 });
 
-describe('groupOf', () => {
+describe('batchOf', () => {
   const run = (attributes: Record<string, unknown>) =>
     ({ attributes }) as unknown as TestRunDetail;
 
   it("names the tag and the run's place in its group", () => {
     expect(
-      groupOf(
+      batchOf(
         run({
           batch_id: 'b1',
           batch_index: 1,
@@ -142,7 +142,7 @@ describe('groupOf', () => {
   });
 
   it('is empty for a run started on its own', () => {
-    expect(groupOf(run({}))).toBeNull();
+    expect(batchOf(run({}))).toBeNull();
   });
 });
 

@@ -7,8 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **A Batch Is Called a Batch**: The caption under a run's name reads "In batch:" rather than "In group:", and a run's banner says it is part of a batch with a View batch button, matching the Run batch button and the rest of the product.
+
 ### Added
 
+- **Several Test Sets in the Run Drawer**: What to run offers Several test sets beside One test set and Sets with a tag, picking sets by hand so each becomes its own run. Sets carried over from the test sets list now arrive as chips that can be removed or added to, instead of a count that could not be changed, and the field says so when the selection is over the 50 runs a batch may start.
 - **Trace context and usage on REST endpoints**: a REST or WebSocket endpoint's details have a "Send trace context" switch, so the service's own spans can join its traces, and the response mapping offers a `usage` row for token counts. Both are what the endpoint report's hints ask for when a target isn't possible.
 - **Group Page**: Runs started together have a page with a summary, each run's results, the shared settings, and a comparison with an earlier group of the same tag or schedule, set by set. Starting a group from the run drawer opens it; the runs list and each run's page link to it.
 - **Sets With Nothing to Run Are Left Out**: A test set carrying the tag that has no tests, or none carrying the tags picked in Only tests tagged, is left out of the group instead of refusing it. The run drawer names those sets before the run starts and the group's page names them afterwards. The group is refused only when no set has anything to run.

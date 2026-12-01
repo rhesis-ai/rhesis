@@ -27,13 +27,13 @@ export function scheduleOf(run: TestRunDetail): RunSchedule | null {
   return typeof name === 'string' ? { id: String(config.id), name } : null;
 }
 
-export interface RunGroup {
+export interface RunBatch {
   batchId: string;
   label: string;
 }
 
-/** The group of runs this run started with, if it was one of several. */
-export function groupOf(run: TestRunDetail): RunGroup | null {
+/** The batch of runs this run started with, if it was one of several. */
+export function batchOf(run: TestRunDetail): RunBatch | null {
   const attributes = run.attributes ?? {};
   const batchId = attributes.batch_id;
   if (typeof batchId !== 'string' || !batchId) return null;
@@ -50,27 +50,27 @@ export function groupOf(run: TestRunDetail): RunGroup | null {
   ]
     .filter(Boolean)
     .join(' · ');
-  return { batchId, label: label || 'Group of runs' };
+  return { batchId, label: label || 'Batch of runs' };
 }
 
 export default function RunNameCell({
   name,
   schedule,
-  group = null,
+  batch = null,
 }: {
   name: string;
   schedule: RunSchedule | null;
-  group?: RunGroup | null;
+  batch?: RunBatch | null;
 }) {
-  if (group) {
+  if (batch) {
     return (
       <Caption
         name={name}
         icon={<WorkspacesIcon sx={{ fontSize: 'inherit' }} />}
-        prefix="In group:"
-        title={`In group: ${group.label}`}
-        href={batchHref(group.batchId)}
-        label={group.label}
+        prefix="In batch:"
+        title={`In batch: ${batch.label}`}
+        href={batchHref(batch.batchId)}
+        label={batch.label}
       />
     );
   }

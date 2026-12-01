@@ -53,6 +53,14 @@ Pass `tests_tagged` to run only the tests carrying any of the given tag names:
 
 A set with no test carrying any of the tags is refused with an error that names them.
 
+`test_set.test_tags()` gives the names to pass, each with how many of the set's tests carry it.
+An empty list means the set's tests carry no tags, so the set can only run whole.
+
+<CodeBlock filename="test_tags.py" language="python">
+{`for tag in test_set.test_tags():
+    print(tag.name, tag.test_count)`}
+</CodeBlock>
+
 ### Several Test Sets at Once
 
 `TestSets.execute_group()` runs several test sets, or every set carrying a tag, as one group: one
@@ -78,7 +86,11 @@ for left_out in group["skipped"]:
 
 # Each run with its results so far, and the group's totals
 status = TestRuns.get_group(group["batch_id"])
-print(status["status"], status["totals"]["passed"], status["totals"]["failed"])`}
+print(status["status"], status["totals"]["passed"], status["totals"]["failed"])
+
+# The groups a tag has run, newest first, to compare one night against the last
+for earlier in TestRuns.list_groups(test_set_tag="nightly", limit=5):
+    print(earlier["batch_id"], earlier["totals"]["passed"])`}
 </CodeBlock>
 
 ### Running Later
@@ -114,6 +126,19 @@ TestRunSchedules.pause(schedules[0].id)
 TestRunSchedules.resume(schedules[0].id)
 TestRunSchedules.run_now(schedules[0].id)   # does not move the next run time
 TestRunSchedules.skip_next(schedules[0].id)`}
+</CodeBlock>
+
+`TestRunSchedules.update()` changes a schedule from now on; only the fields passed change, and
+runs that already happened keep what they ran with. A schedule cannot move to another test set.
+`TestRunSchedules.delete()` stops and removes one, keeping its past runs.
+
+<CodeBlock filename="schedule_change.py" language="python">
+{`# Move it an hour later and stop telling anyone about it
+TestRunSchedules.update(schedules[0].id, cron="0 3 * * *", notify="never")
+
+TestRunSchedules.all()                       # every schedule
+TestRunSchedules.pull(id=schedules[0].id)    # one, with its next run times
+TestRunSchedules.delete(schedules[0].id)`}
 </CodeBlock>
 
 ### Experiment Parameters

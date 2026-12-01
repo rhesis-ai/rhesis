@@ -165,6 +165,81 @@ class TestRunSchedules(BaseCollection):
 
     @classmethod
     @handle_http_errors
+    def update(
+        cls,
+        schedule_id: str,
+        *,
+        name: Optional[str] = None,
+        cron: Optional[str] = None,
+        run_at: Optional[str] = None,
+        timezone: Optional[str] = None,
+        ends_at: Optional[str] = None,
+        max_runs: Optional[int] = None,
+        notify: Optional[Union[str, Notify]] = None,
+        endpoint: Optional[Union[Endpoint, str]] = None,
+        run_settings: Optional[Dict[str, Any]] = None,
+    ) -> TestRunSchedule:
+        """Change a schedule from now on. Only the fields passed change.
+
+        Runs that already happened keep the settings they ran with. A schedule
+        cannot move to another test set; make a new one instead. Giving a
+        run-once schedule that has finished a new future ``run_at`` sets it
+        going again.
+
+        Args:
+            schedule_id: The schedule to change.
+            name: What the schedule is called.
+            cron: Five fields, read in the schedule's timezone.
+            run_at: A single moment, ISO 8601 with offset, instead of ``cron``.
+            timezone: IANA name the cron fields are read in.
+            ends_at: Stop after this moment.
+            max_runs: Stop after this many runs. A batch counts once.
+            notify: ``"problems"``, ``"always"`` or ``"never"``.
+            endpoint: The endpoint each run calls, as an ``Endpoint`` or its id.
+            run_settings: The options ``TestSet.execute`` takes.
+
+        Returns:
+            The schedule as it now stands.
+
+        Raises:
+            ValueError: If nothing was passed to change.
+            RhesisAPIError: If the API request fails.
+        """
+        body: Dict[str, Any] = {}
+        for key, value in (
+            ("name", name),
+            ("cron", cron),
+            ("run_at", run_at),
+            ("timezone", timezone),
+            ("ends_at", ends_at),
+            ("max_runs", max_runs),
+        ):
+            if value is not None:
+                body[key] = value
+        if notify is not None:
+            body["notify"] = Notify(notify).value
+        if endpoint is not None:
+            body["endpoint_id"] = str(getattr(endpoint, "id", None) or endpoint)
+        if run_settings is not None:
+            body["run_settings"] = run_settings
+        if not body:
+            raise ValueError("Pass at least one field to change")
+
+        response = APIClient().send_request(
+            endpoint=ENDPOINT, method=Methods.PATCH, url_params=schedule_id, data=body
+        )
+        return TestRunSchedule.model_validate(response)
+
+    @classmethod
+    @handle_http_errors
+    def delete(cls, schedule_id: str) -> Optional[Dict[str, Any]]:
+        """Stop and remove a schedule. Its past runs are kept."""
+        return APIClient().send_request(
+            endpoint=ENDPOINT, method=Methods.DELETE, url_params=schedule_id
+        )
+
+    @classmethod
+    @handle_http_errors
     def pause(cls, schedule_id: str) -> Optional[Dict[str, Any]]:
         """Stop starting runs, keeping the schedule and its history."""
         return _action(schedule_id, "pause")
