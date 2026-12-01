@@ -90,7 +90,7 @@ export interface Endpoint {
   id: string;
   name: string;
   description?: string;
-  connection_type: 'REST' | 'WEBSOCKET' | 'GRPC' | 'SDK';
+  connection_type: 'REST' | 'WebSocket' | 'GRPC' | 'SDK';
   url?: string;
   environment: 'development' | 'staging' | 'production' | 'local';
 
@@ -194,7 +194,7 @@ export interface AutoConfigureResult {
 
 // Type for testing endpoints without saving to database
 export interface EndpointTestRequest {
-  connection_type: 'REST' | 'WEBSOCKET' | 'GRPC' | 'SDK';
+  connection_type: 'REST' | 'WebSocket' | 'GRPC' | 'SDK';
   url: string;
   method: string;
   request_headers: Record<string, string>;

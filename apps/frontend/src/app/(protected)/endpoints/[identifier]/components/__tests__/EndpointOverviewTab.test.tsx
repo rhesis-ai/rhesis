@@ -109,7 +109,7 @@ describe('EndpointOverviewTab trace context', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
-  it('turns it on and keeps the rest of the metadata', async () => {
+  it('turns it on without resending the timeout', async () => {
     const { container } = render(<EndpointOverviewTab />);
     fireEvent.click(screen.getAllByRole('button', { name: /edit/i })[0]);
     expect(await axe(container)).toHaveNoViolations();
@@ -120,13 +120,28 @@ describe('EndpointOverviewTab trace context', () => {
     await waitFor(() =>
       expect(mockSaveFields).toHaveBeenCalledWith(
         expect.objectContaining({
-          endpoint_metadata: {
-            propagate_trace_context: true,
-            timeout_seconds: 120,
-          },
+          endpoint_metadata: { propagate_trace_context: true },
         })
       )
     );
+  });
+
+  it('offers the switch on a WebSocket endpoint too', () => {
+    mockEndpoint = { ...sdkEndpoint, connection_type: 'WebSocket' } as Endpoint;
+    render(<EndpointOverviewTab />);
+
+    expect(screen.getByText('Sent')).toBeInTheDocument();
+  });
+
+  it('says not sent while tracing is off', () => {
+    mockEndpoint = {
+      ...sdkEndpoint,
+      connection_type: 'REST',
+      disable_tracing: true,
+    } as Endpoint;
+    render(<EndpointOverviewTab />);
+
+    expect(screen.getByText('Not sent')).toBeInTheDocument();
   });
 
   it('has no toggle for an SDK endpoint', () => {

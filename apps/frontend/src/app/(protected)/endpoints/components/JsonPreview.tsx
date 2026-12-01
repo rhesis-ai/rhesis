@@ -49,7 +49,7 @@ export const OUTPUT_VARIABLES = [
     label: '{{ usage }}',
     groupLabel: 'Usage',
     description:
-      "Token counts for the call, such as $.usage. Counted in the trace's token totals.",
+      "Token counts for the call, an object such as $.usage. Counted in the trace's token totals.",
   },
   {
     name: 'version_info',

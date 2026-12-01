@@ -46,7 +46,7 @@ interface EndpointDetailsDraft {
 // Only REST and WebSocket calls carry trace context in a header.
 const HEADER_TRACED_CONNECTIONS: ReadonlyArray<Endpoint['connection_type']> = [
   'REST',
-  'WEBSOCKET',
+  'WebSocket',
 ];
 
 function detailsFromEndpoint(endpoint: {
@@ -85,6 +85,10 @@ export default function EndpointOverviewTab() {
     endpoint.connection_type
   );
 
+  // timeout_seconds is saved on its own; a stale copy here must not compete with it.
+  const { timeout_seconds: _timeout, ...metadataWithoutTimeout } =
+    endpoint.endpoint_metadata ?? {};
+
   const projectName = endpoint.project_id
     ? projects[endpoint.project_id]?.name ||
       endpoint.project?.name ||
@@ -112,7 +116,7 @@ export default function EndpointOverviewTab() {
             disable_tracing: draft.disable_tracing,
             ...(sendsTraceContext && {
               endpoint_metadata: {
-                ...endpoint.endpoint_metadata,
+                ...metadataWithoutTimeout,
                 propagate_trace_context: draft.propagate_trace_context,
               },
             }),
@@ -250,6 +254,11 @@ export default function EndpointOverviewTab() {
                     control={
                       <Switch
                         checked={draft.disable_tracing}
+                        slotProps={{
+                          input: {
+                            'aria-describedby': `${a11yId}-tracing-help`,
+                          },
+                        }}
                         onChange={e =>
                           setDraft(prev => ({
                             ...prev,
@@ -260,7 +269,7 @@ export default function EndpointOverviewTab() {
                     }
                     label="Disable tracing"
                   />
-                  <FormHelperText>
+                  <FormHelperText id={`${a11yId}-tracing-help`}>
                     When enabled, invocations will not generate traces or
                     telemetry
                   </FormHelperText>
@@ -282,6 +291,11 @@ export default function EndpointOverviewTab() {
                       control={
                         <Switch
                           checked={draft.propagate_trace_context}
+                          slotProps={{
+                            input: {
+                              'aria-describedby': `${a11yId}-trace-context-help`,
+                            },
+                          }}
                           onChange={e =>
                             setDraft(prev => ({
                               ...prev,
@@ -292,7 +306,7 @@ export default function EndpointOverviewTab() {
                       }
                       label="Send trace context"
                     />
-                    <FormHelperText>
+                    <FormHelperText id={`${a11yId}-trace-context-help`}>
                       Adds a traceparent header to each call, so the
                       service&apos;s own spans join its Rhesis traces
                     </FormHelperText>
@@ -302,8 +316,9 @@ export default function EndpointOverviewTab() {
                     <GridBadge
                       size="detail"
                       label={
+                        endpoint.disable_tracing ||
                         endpoint.endpoint_metadata?.propagate_trace_context ===
-                        false
+                          false
                           ? 'Not sent'
                           : 'Sent'
                       }
