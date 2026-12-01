@@ -122,7 +122,7 @@ export default function SelectMetricsDialog({
   const searchRef = React.useRef<HTMLInputElement>(null);
   const { data: targetChoices } = useMetricTargets(open);
 
-  const [metrics, setMetrics] = React.useState<MetricDetail[]>([]);
+  const [allMetrics, setAllMetrics] = React.useState<MetricDetail[]>([]);
   const [filteredMetrics, setFilteredMetrics] = React.useState<MetricDetail[]>(
     []
   );
@@ -136,31 +136,34 @@ export default function SelectMetricsDialog({
       setIsLoading(true);
       setError(null);
       const metricsClient = new MetricsClient();
-      const allMetrics = await metricsClient.getAllMetrics({
+      const fetched = await metricsClient.getAllMetrics({
         sort_by: 'name',
         sort_order: 'asc',
       });
 
-      const availableMetrics = allMetrics.filter(
-        metric =>
-          !excludeMetricIds.includes(metric.id) &&
-          metricRunsOnTestType(metric, testType)
+      setAllMetrics(
+        fetched.filter(metric => metricRunsOnTestType(metric, testType))
       );
-
-      setMetrics(availableMetrics);
-      setFilteredMetrics(availableMetrics);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to fetch metrics');
     } finally {
       setIsLoading(false);
     }
-  }, [excludeMetricIds, testType]);
+  }, [testType]);
+
+  // Callers pass a new array each render, so the list is filtered here rather
+  // than refetched whenever it changes.
+  const excludedKey = excludeMetricIds.join('|');
+  const metrics = React.useMemo(() => {
+    const excluded = new Set(excludedKey.split('|'));
+    return allMetrics.filter(metric => !excluded.has(metric.id));
+  }, [allMetrics, excludedKey]);
 
   // Fetch metrics when dialog opens
   React.useEffect(() => {
     if (open) {
       setIsLoading(true);
-      setMetrics([]);
+      setAllMetrics([]);
       setFilteredMetrics([]);
       setError(null);
       setSearchQuery('');

@@ -87,6 +87,30 @@ describe('SelectMetricsDialog', () => {
     expect(screen.getByText('Pick a Metric')).toBeInTheDocument();
   });
 
+  it('fetches once while open, though the excluded ids arrive as a new array', async () => {
+    mockGetAllMetrics.mockResolvedValue([
+      makeMetric({ id: 'm-1', name: 'Coherence' }),
+      makeMetric({ id: 'm-2', name: 'Relevance' }),
+    ]);
+    const { rerender } = renderDialog({ excludeMetricIds: [] });
+    await screen.findByText('Coherence');
+
+    rerender(
+      <SelectMetricsDialog
+        open
+        onClose={jest.fn()}
+        onSelect={jest.fn()}
+        excludeMetricIds={['m-1'] as never[]}
+      />
+    );
+
+    await waitFor(() =>
+      expect(screen.queryByText('Coherence')).not.toBeInTheDocument()
+    );
+    expect(screen.getByText('Relevance')).toBeInTheDocument();
+    expect(mockGetAllMetrics).toHaveBeenCalledTimes(1);
+  });
+
   it('shows "No metrics available" when the API returns an empty list', async () => {
     mockGetAllMetrics.mockResolvedValue([]);
     renderDialog();
