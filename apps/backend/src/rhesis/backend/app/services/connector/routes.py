@@ -45,6 +45,11 @@ def redis_route_key(route: str) -> str:
     return f"{REDIS_ROUTE_PREFIX}{route}"
 
 
+def released_route_key(route: str) -> str:
+    """Set for one heartbeat after a replica gives a route up, while another may claim it."""
+    return f"ws:routing-released:{route}"
+
+
 def metric_route_key(organization_id: str, metric_name: str) -> str:
     """Redis key holding the connection that registered this metric for the organization."""
     return f"ws:metric:{organization_id}:{metric_name}"

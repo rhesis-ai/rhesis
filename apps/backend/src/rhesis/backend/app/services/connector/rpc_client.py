@@ -28,6 +28,7 @@ from rhesis.backend.app.services.connector.routes import (
     name_route,
     project_route,
     redis_route_key,
+    released_route_key,
 )
 
 # How often a dispatch re-reads a route another replica is about to claim.
@@ -244,7 +245,9 @@ class SDKRpcClient:
             run_id=test_run_id,
             timeout=timeout,
             disconnected_details=f"No connection serves {function_name} in {project_key}",
-            claim_wait_key=redis_route_key(project_key),
+            claim_wait_key=released_route_key(
+                name_route(project_key, RouteKind.FUNCTION, function_name)
+            ),
             dispatch_log_context=dispatch_context,
             kind=TEST,
         )
@@ -283,7 +286,9 @@ class SDKRpcClient:
             run_id=metric_run_id,
             timeout=timeout,
             disconnected_details=f"No connection serves metric {metric_name} in {project_key}",
-            claim_wait_key=redis_route_key(project_key),
+            claim_wait_key=released_route_key(
+                name_route(project_key, RouteKind.METRIC, metric_name)
+            ),
             kind=METRIC,
         )
 
@@ -429,8 +434,8 @@ class SDKRpcClient:
         """The replica holding *routing_key*.
 
         A route released by one replica is claimed by another one serving it on that
-        one's next heartbeat. While *claim_wait_key* shows a connection still up in
-        the project, wait up to one heartbeat for the claim.
+        one's next heartbeat. While *claim_wait_key* says the route was just released,
+        wait for the claim; a name nobody registered fails at once.
         """
         worker_id = await self._redis.get(routing_key)
         if worker_id or not claim_wait_key:

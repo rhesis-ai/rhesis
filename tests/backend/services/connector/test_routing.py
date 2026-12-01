@@ -1,6 +1,7 @@
 """Several SDK connections in one project and environment each keep their functions."""
 
 import asyncio
+import json
 import logging
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -8,11 +9,12 @@ import pytest
 
 from rhesis.backend.app.services.connector import rpc_client as rpc_module
 from rhesis.backend.app.services.connector.manager import ConnectionManager
-from rhesis.backend.app.services.connector.pending import TEST
+from rhesis.backend.app.services.connector.pending import TEST, PendingCall
 from rhesis.backend.app.services.connector.routes import (
     RouteKind,
     name_route,
     redis_route_key,
+    released_route_key,
 )
 from rhesis.backend.app.services.connector.rpc_client import SDKRpcClient
 from rhesis.backend.app.services.connector.schemas import (
@@ -394,11 +396,25 @@ async def test_call_scope_is_its_function_route_not_the_project():
     assert not await manager._call_reachable(call)
 
 
+def _released_key(name):
+    return released_route_key(name_route(KEY, RouteKind.FUNCTION, name))
+
+
 @pytest.mark.asyncio
-async def test_rpc_dispatch_waits_for_a_replica_to_claim_the_route(redis):
+async def test_releasing_a_route_marks_it_released(redis):
+    manager = ConnectionManager()
+    await _connect(manager, "replica-b", ["chat"])
+
+    await _drop(manager, "replica-b")
+
+    assert _released_key("chat") in redis.values
+
+
+@pytest.mark.asyncio
+async def test_rpc_dispatch_waits_for_a_replica_to_claim_a_released_route(redis):
     client = SDKRpcClient()
     client._redis = redis
-    redis.values[redis_route_key(KEY)] = "replica-b"  # a connection is still up
+    redis.values[_released_key("chat")] = "replica-a"
     claims = iter([None, None, "replica-b"])
     real_get = redis.get
 
@@ -409,14 +425,38 @@ async def test_rpc_dispatch_waits_for_a_replica_to_claim_the_route(redis):
 
     redis.get = get
     with patch.object(rpc_module, "_CLAIM_POLL_SECONDS", 0):
-        worker = await client._route_worker(_fn_key("chat"), redis_route_key(KEY))
+        worker = await client._route_worker(_fn_key("chat"), _released_key("chat"))
 
     assert worker == "replica-b"
 
 
 @pytest.mark.asyncio
-async def test_rpc_dispatch_does_not_wait_when_nothing_is_connected(redis):
+async def test_rpc_dispatch_fails_at_once_for_a_name_nobody_registered(redis):
+    """Another app being connected in the project is no reason to wait."""
     client = SDKRpcClient()
     client._redis = redis
+    redis.values[redis_route_key(KEY)] = "replica-a"
 
-    assert await client._route_worker(_fn_key("chat"), redis_route_key(KEY)) is None
+    with patch.object(rpc_module, "ROUTE_HEARTBEAT_SECONDS", 60):
+        worker = await asyncio.wait_for(
+            client._route_worker(_fn_key("missing"), _released_key("missing")), timeout=1
+        )
+
+    assert worker is None
+
+
+def test_call_record_from_an_older_pod_falls_back_to_the_project_route():
+    record = json.dumps(
+        {
+            "kind": TEST,
+            "run_id": "run-1",
+            "connection_id": "conn-a",
+            "worker_id": "w",
+            "project_key": KEY,
+        }
+    )
+
+    call = PendingCall.from_record(record)
+
+    assert call.route is None
+    assert call.scope_liveness_key() == redis_route_key(KEY)

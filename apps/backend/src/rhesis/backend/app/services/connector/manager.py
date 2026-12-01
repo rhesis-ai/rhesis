@@ -41,6 +41,7 @@ from rhesis.backend.app.services.connector.routes import (
     parse_route,
     project_route,
     redis_route_key,
+    released_route_key,
     routes_for,
 )
 from rhesis.backend.app.services.connector.schemas import (
@@ -329,7 +330,11 @@ class ConnectionManager(CallTrackingMixin):
             if self._serving_connection(route):
                 await refresh_if_ours(client, key, self.worker_id, ROUTE_TTL_SECONDS)
                 continue
-            await compare_and_delete(client, key, self.worker_id)
+            if await compare_and_delete(client, key, self.worker_id):
+                # Lets a dispatch wait for another replica's claim instead of failing.
+                await client.setex(
+                    released_route_key(route), ROUTE_HEARTBEAT_SECONDS + 1, self.worker_id
+                )
             # A re-register may have taken the route while the delete was in flight.
             if self._serving_connection(route):
                 await refresh_if_ours(client, key, self.worker_id, ROUTE_TTL_SECONDS)
