@@ -123,7 +123,7 @@ export default function MetricTargetSection({
             target: targetFromDraft(draft, allTargets, operators ?? []),
           },
         });
-        const updated = await metricsClient.getMetric(metric.id as UUID);
+        const updated = await metricsClient.getMetric(metric.id as UUID, true);
         setDismissedFor(null);
         setSaveError(null);
         setShowErrors(false);

@@ -648,21 +648,38 @@ def read_metrics(
 @router.get("/{metric_id}", response_model=schemas.MetricDetail)
 def read_metric(
     metric_id: UUID,
+    request: Request,
+    target_warnings: bool = Query(
+        False,
+        description=(
+            "Also warn of attribute keys the target reads that no recent span carries. It "
+            "reads recent spans, so it needs read access to traces."
+        ),
+    ),
     db: Session = Depends(get_tenant_db_session),
     tenant_context=Depends(get_tenant_context),
     current_user: User = Depends(require_current_user_or_token),
 ):
-    """Get a specific metric by ID with its related objects, and warnings for the attribute
-    keys its target reads that no recent span carries."""
+    """Get a specific metric by ID with its related objects; with ``target_warnings``, also
+    the attribute keys its target reads that no recent span carries."""
     organization_id, user_id = tenant_context
     db_metric = metric_crud.get_metric(db, metric_id, organization_id, user_id)
     if db_metric is None:
         raise HTTPException(status_code=404, detail="Metric not found")
     detail = schemas.MetricDetail.model_validate(db_metric)
-    detail.target_warnings = target_key_warnings(
-        db, organization_id, db_metric.project_id, db_metric.config
-    )
+    if target_warnings and _may_read_traces(request, current_user, db_metric.project_id, db):
+        detail.target_warnings = target_key_warnings(
+            db, organization_id, db_metric.project_id, db_metric.config
+        )
     return detail
+
+
+def _may_read_traces(request: Request, current_user: User, project_id: Any, db: Session) -> bool:
+    """Whether the caller may read the project's traces, which the key warnings describe."""
+    if project_id is None:
+        return False
+    principal = resolve_principal_from_request(current_user, request)
+    return authorize(principal, Permission.Telemetry.READ, project_id=UUID(str(project_id)), db=db)
 
 
 @router.put("/{metric_id}", response_model=schemas.MetricSaved)

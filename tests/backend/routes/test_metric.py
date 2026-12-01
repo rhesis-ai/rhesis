@@ -24,7 +24,11 @@ from fastapi import status
 
 from .base import BaseEntityRouteTests, BaseEntityTests
 from .endpoints import APIEndpoints
-from .fixtures.data_factories import MetricDataFactory, RequirementDataFactory
+from .fixtures.data_factories import (
+    MetricDataFactory,
+    RequirementDataFactory,
+    find_or_create_type_lookup_id,
+)
 
 # Initialize Faker
 fake = Faker()
@@ -434,8 +438,6 @@ class TestMetricModel(MetricTestMixin, BaseEntityTests):
     """A metric's own judge model can be cleared, which puts it back on the default."""
 
     def _model_id(self, client) -> str:
-        from .fixtures.data_factories import find_or_create_type_lookup_id
-
         response = client.post(
             APIEndpoints.MODELS.create,
             json={
@@ -466,6 +468,7 @@ class TestMetricModel(MetricTestMixin, BaseEntityTests):
 
         response = client.put(self.endpoints.put(metric["id"]), json={"threshold": 0.9})
 
+        assert response.status_code == status.HTTP_200_OK, response.text
         assert response.json()["model_id"] == model_id
 
 
@@ -1355,17 +1358,23 @@ class TestWhereKeyWarnings(MetricTestMixin):
     def test_reading_the_metric_again_still_warns(self, authenticated_client, in_project):
         metric = self._create(authenticated_client, _span_target(_condition("zzz", "exists")))
 
-        response = authenticated_client.get(self.endpoints.get(metric["id"]))
+        response = authenticated_client.get(
+            self.endpoints.get(metric["id"]), params={"target_warnings": True}
+        )
+        plain = authenticated_client.get(self.endpoints.get(metric["id"]))
 
         assert response.status_code == status.HTTP_200_OK, response.text
         assert response.json()["target_warnings"] == ["No recent span carries zzz"]
+        assert plain.json()["target_warnings"] is None
 
     def test_reading_a_metric_whose_keys_are_known_warns_of_nothing(
         self, authenticated_client, in_project
     ):
         metric = self._create(authenticated_client, _span_target(_condition(TIER, "exists")))
 
-        response = authenticated_client.get(self.endpoints.get(metric["id"]))
+        response = authenticated_client.get(
+            self.endpoints.get(metric["id"]), params={"target_warnings": True}
+        )
 
         assert response.json()["target_warnings"] == []
 

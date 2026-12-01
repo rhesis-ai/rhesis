@@ -292,7 +292,10 @@ export function MetricDetailView({
         const metricsClient = clientFactory.getMetricsClient();
 
         // Fetch metric data
-        const metricData = await metricsClient.getMetric(metricId as UUID);
+        const metricData = await metricsClient.getMetric(
+          metricId as UUID,
+          true
+        );
 
         setMetric(metricData);
 
@@ -516,6 +519,15 @@ export function MetricDetailView({
     []
   );
 
+  // A re-read after another section's save leaves out the target's key warnings,
+  // which only the first read and a target save ask for, so they're kept.
+  const keepTargetWarnings = React.useCallback((updated: MetricDetail) => {
+    setMetric(prev => ({
+      ...updated,
+      target_warnings: updated.target_warnings ?? prev?.target_warnings,
+    }));
+  }, []);
+
   const handleTargetSaved = React.useCallback(
     (updated: MetricDetail) => {
       setMetric(updated);
@@ -677,7 +689,7 @@ export function MetricDetailView({
       await metricsClient.updateMetric(metric.id, dataToSend);
 
       const updatedMetric = await metricsClient.getMetric(metric.id);
-      setMetric(updatedMetric as MetricDetail);
+      keepTargetWarnings(updatedMetric as MetricDetail);
       setIsEditing(null);
       setEditData({});
       setStepsWithIds([]);
@@ -929,7 +941,7 @@ export function MetricDetailView({
               editable={canEditMetric}
               spanKinds={spanKinds}
               onSaved={updated => {
-                setMetric(updated);
+                keepTargetWarnings(updated);
                 onSaved?.();
               }}
             />
@@ -1574,7 +1586,7 @@ export function MetricDetailView({
           <JudgeInputSection
             metric={metric}
             editable={canEditMetric}
-            onSaved={setMetric}
+            onSaved={keepTargetWarnings}
           />
 
           {/* Tags Section */}
