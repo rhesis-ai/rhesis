@@ -417,8 +417,11 @@ export function switchTarget(
     conditions = conditions.filter(c => {
       if (keep(c)) return true;
       // An unfinished row was never part of the target, so it goes unmentioned.
-      if (conditionFromDraft(c, operators) !== null) {
-        removed.push({ part: `Condition "${conditionWords(c)}"`, reason });
+      const part = `Condition "${conditionWords(c)}"`;
+      // Two identical rows are one line in the note.
+      const listed = removed.some(r => r.part === part && r.reason === reason);
+      if (conditionFromDraft(c, operators) !== null && !listed) {
+        removed.push({ part, reason });
       }
       return false;
     });
@@ -455,10 +458,11 @@ export function switchTarget(
       const values = kindValues(c);
       return !(values.length > 0 && values.every(v => implied.has(v)));
     });
-    drop(
-      c => kindValues(c).length === 0,
-      `${toLabel} picks only ${to.span_kind} spans, so it would match nothing.`
-    );
+    // A row that still allows the preset's kind keeps matching some of its spans.
+    drop(c => {
+      const values = kindValues(c);
+      return values.length === 0 || values.some(v => implied.has(v));
+    }, `${toLabel} picks only ${to.span_kind} spans, so it would match nothing.`);
   } else if (on === METRIC_TARGET.TURN) {
     drop(c => kindValues(c).length === 0, 'A turn is not picked by its kind.');
   }

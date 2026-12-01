@@ -387,6 +387,32 @@ describe('MetricDetailView — evaluation step formats (issue #3011)', () => {
       evaluation_steps: 'Step 1:\nFirst step\n---\nStep 2:\nEdited second step',
     });
   });
+
+  it('puts the metric back on the default model with an explicit null', async () => {
+    mockGetModels.mockResolvedValue({
+      data: [{ id: 'model-1', name: 'Judge', description: '' }],
+    });
+    await renderAndViewMetric();
+    await act(async () => {
+      fireEvent.click(findEvaluationEditButton());
+    });
+
+    fireEvent.mouseDown(screen.getByLabelText('Model'));
+    fireEvent.click(
+      await screen.findByRole('option', { name: /Default model/ })
+    );
+    const card = screen
+      .getByText('Evaluation Process')
+      .closest('.MuiPaper-root');
+    await act(async () => {
+      fireEvent.click(
+        within(card as HTMLElement).getByRole('button', { name: /save/i })
+      );
+    });
+
+    await waitFor(() => expect(mockUpdateMetric).toHaveBeenCalled());
+    expect(mockUpdateMetric.mock.calls[0][1]).toMatchObject({ model_id: null });
+  });
 });
 
 describe('MetricDetailView — framework metrics', () => {
@@ -518,24 +544,12 @@ describe('MetricDetailView — target', () => {
     expect(JSON.parse(params.get('target') ?? '')).toEqual(target);
   });
 
-  it('shows what the save noticed', async () => {
-    mockUpdateMetric.mockResolvedValue({
-      warnings: ['No recent span carries app.tier.'],
+  it('shows the target key warnings the metric is read with', async () => {
+    mockGetMetric.mockResolvedValue({
+      ...mockMetric,
+      target_warnings: ['No recent span carries app.tier.'],
     });
     await renderAndViewMetric();
-
-    const card = targetCard();
-    await act(async () => {
-      fireEvent.click(within(card).getByRole('button', { name: /^edit$/i }));
-    });
-    await act(async () => {
-      fireEvent.click(
-        within(card).getByRole('radio', { name: 'The conversation' })
-      );
-    });
-    await act(async () => {
-      fireEvent.click(within(card).getByRole('button', { name: /save/i }));
-    });
 
     expect(
       await within(targetCard()).findByText('No recent span carries app.tier.')
@@ -738,7 +752,7 @@ describe('MetricDetailView — rule', () => {
     await renderAndViewMetric();
 
     expect(within(ruleCard()).getByText('duration_ms <= 5000')).toBeVisible();
-    expect(within(ruleCard()).getByText('FieldRule')).toBeVisible();
+    expect(within(ruleCard()).getByText('Field rule')).toBeVisible();
     expect(screen.queryByText('Evaluation Prompt')).not.toBeInTheDocument();
     expect(screen.queryByText('Result Configuration')).not.toBeInTheDocument();
   });

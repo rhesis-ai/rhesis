@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, fireEvent, within } from '@/test-utils';
+import { act, render, screen, fireEvent, within } from '@/test-utils';
 import '@testing-library/jest-dom';
 
 import MetricTargetBuilder from '../MetricTargetBuilder';
@@ -713,6 +713,43 @@ describe('MetricTargetBuilder start from', () => {
       name: 'issue_refund',
       where: [{ field: 'app.customer_tier', op: '==', value: 'gold' }],
     });
+  });
+
+  it('announces the removal and returns focus to the chosen target on Undo', () => {
+    jest.useFakeTimers();
+    render(<Harness initial={{ on: 'tool_call', name: 'issue_refund' }} />);
+    fireEvent.click(screen.getByRole('radio', { name: /The whole run/ }));
+    expect(mockAnnounce).toHaveBeenCalledWith(
+      expect.stringContaining('Name "issue_refund"')
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    act(() => {
+      jest.runOnlyPendingTimers();
+    });
+    expect(screen.getByRole('radio', { name: /Each tool call/ })).toHaveFocus();
+    jest.useRealTimers();
+  });
+
+  it('drops the Undo once anything else is edited, so no edit is lost', () => {
+    render(
+      <Harness
+        initial={{
+          on: 'span',
+          where: [
+            { field: 'kind', op: '==', value: 'retrieval' },
+            { field: 'name', op: '==', value: 'x' },
+          ],
+        }}
+      />
+    );
+    fireEvent.click(screen.getByRole('radio', { name: /Each tool call/ }));
+    expect(screen.getByTestId('target-switch-note')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Name'), {
+      target: { value: 'issue_refund' },
+    });
+    expect(screen.queryByTestId('target-switch-note')).not.toBeInTheDocument();
   });
 
   it("marks the condition the API refused, with the API's words", () => {

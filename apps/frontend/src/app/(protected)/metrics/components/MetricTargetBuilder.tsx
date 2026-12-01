@@ -11,6 +11,7 @@ import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import AddIcon from '@mui/icons-material/Add';
 import { useActiveProject } from '@/contexts/ActiveProjectContext';
+import { useAnnounce } from '@/components/common/LiveAnnouncer';
 import { useMetricTargetOptions } from '@/hooks/useLookups';
 import {
   TARGET_AVAILABILITY_DAYS,
@@ -264,9 +265,14 @@ export default function MetricTargetBuilder({
     onSummaryChange?.(summary);
   }, [summary, onSummaryChange]);
 
-  // Read only once the preview has caught up, so a fixed row stops being marked.
-  const previewRefusal =
-    problem || preview.pending ? null : targetApiError(preview.error);
+  // The last answered refusal stays while the next check is on its way, so Next
+  // stays blocked and the row's alert isn't read out again on every edit.
+  const lastRefusal = React.useRef<TargetApiError | null>(null);
+  if (problem) lastRefusal.current = null;
+  else if (!preview.pending && !preview.isFetching) {
+    lastRefusal.current = targetApiError(preview.error);
+  }
+  const previewRefusal = lastRefusal.current;
   const refusalKey = previewRefusal
     ? `${previewRefusal.condition}:${previewRefusal.message}`
     : '';
@@ -286,10 +292,14 @@ export default function MetricTargetBuilder({
     [catalogue, spanKind]
   );
 
-  const update = (patch: Partial<TargetDraft>) =>
-    onChange({ ...draft, ...patch });
-
   const [lastSwitch, setLastSwitch] = React.useState<LastSwitch | null>(null);
+  // Any other edit ends the chance to undo the switch, so Undo never drops it.
+  const update = (patch: Partial<TargetDraft>) => {
+    setLastSwitch(null);
+    onChange({ ...draft, ...patch });
+  };
+  const announce = useAnnounce();
+  const startFrom = React.useRef<HTMLDivElement>(null);
   const choose = (on: string) => {
     const { draft: next, removed } = switchTarget(
       draft,
@@ -298,12 +308,24 @@ export default function MetricTargetBuilder({
       operators
     );
     setLastSwitch(removed.length ? { previous: draft, on, removed } : null);
+    if (removed.length) {
+      announce(
+        `Removed: ${removed.map(r => `${r.part}. ${r.reason}`).join(' ')}`
+      );
+    }
     onChange(next);
   };
   const undoSwitch = () => {
     if (!lastSwitch) return;
     onChange(lastSwitch.previous);
     setLastSwitch(null);
+    announce('The previous target and its conditions are back.');
+    // The Undo button goes with the note, so focus returns to the chosen target.
+    window.setTimeout(() =>
+      startFrom.current
+        ?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')
+        ?.focus()
+    );
   };
   const switchNote = lastSwitch?.on === draft.on ? lastSwitch : null;
 
@@ -352,13 +374,15 @@ export default function MetricTargetBuilder({
       >
         <Box>
           <SectionLabel id={`${a11yId}-start`}>Start from</SectionLabel>
-          <TargetChoiceRadios
-            labelledBy={`${a11yId}-start`}
-            choices={choices}
-            registry={allTargets}
-            value={draft.on}
-            onChange={choose}
-          />
+          <Box ref={startFrom}>
+            <TargetChoiceRadios
+              labelledBy={`${a11yId}-start`}
+              choices={choices}
+              registry={allTargets}
+              value={draft.on}
+              onChange={choose}
+            />
+          </Box>
           {selected && (
             <Typography
               variant="body2"
@@ -370,9 +394,10 @@ export default function MetricTargetBuilder({
             </Typography>
           )}
           {switchNote && (
+            // Announced through the live announcer when it appears, so not a live region.
             <Alert
               severity="info"
-              role="status"
+              role="note"
               data-testid="target-switch-note"
               sx={{ mt: 1.5 }}
               action={
@@ -386,7 +411,7 @@ export default function MetricTargetBuilder({
                 : 'These no longer apply, so they were removed:'}
               <Box component="ul" sx={{ m: 0, pl: 2.5 }}>
                 {switchNote.removed.map(({ part, reason }) => (
-                  <li key={part}>
+                  <li key={`${part} ${reason}`}>
                     {part}. {reason}
                   </li>
                 ))}

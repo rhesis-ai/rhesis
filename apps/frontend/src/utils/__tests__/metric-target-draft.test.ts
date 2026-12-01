@@ -472,6 +472,26 @@ describe('switchTarget (risk 3)', () => {
     ]);
   });
 
+  it('keeps a kind row that still allows the preset’s kind', () => {
+    const custom = draftFromTarget(
+      {
+        on: 'span',
+        where: [
+          { field: 'kind', op: 'in', value: ['retrieval', 'tool.invoke'] },
+        ],
+      },
+      'turn'
+    );
+    const { draft, removed } = switchTarget(
+      custom,
+      'retrieval',
+      REGISTRY,
+      OPERATORS
+    );
+    expect(rows(draft)).toEqual([['kind', 'in', ['retrieval', 'tool.invoke']]]);
+    expect(removed).toEqual([]);
+  });
+
   it('removes a name that named another kind', () => {
     const preset = draftFromTarget(
       { on: 'tool_call', name: 'issue_refund' },
