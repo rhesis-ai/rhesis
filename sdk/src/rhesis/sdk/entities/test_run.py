@@ -5,7 +5,7 @@ from pydantic import field_validator
 
 from rhesis.sdk.clients import APIClient, Endpoints, Methods
 from rhesis.sdk.entities.base_collection import BaseCollection
-from rhesis.sdk.entities.base_entity import BaseEntity
+from rhesis.sdk.entities.base_entity import BaseEntity, handle_http_errors
 
 ENDPOINT = Endpoints.TEST_RUNS
 
@@ -120,6 +120,19 @@ class TestRun(BaseEntity):
 class TestRuns(BaseCollection):
     endpoint = ENDPOINT
     entity_class = TestRun
+
+    @classmethod
+    @handle_http_errors
+    def get_group(cls, batch_id: str) -> Optional[Dict[str, Any]]:
+        """A group of runs started together: each run with its results so far, and totals.
+
+        Example:
+            >>> group = TestRuns.get_group(batch_id)
+            >>> group["status"], group["totals"]["passed"]
+        """
+        return APIClient().send_request(
+            endpoint=cls.endpoint, method=Methods.GET, url_params=f"batches/{batch_id}"
+        )
 
     @classmethod
     def stats(cls, *args: Any, **kwargs: Any) -> NoReturn:
