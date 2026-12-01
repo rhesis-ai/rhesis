@@ -166,6 +166,9 @@ def create_test_run(
         )
     if metric_plan is not None:
         snapshot.attributes["metric_plan"] = metric_plan
+        # The plan isn't served; what it left out is, for the Configuration tab.
+        if metric_plan.get("left_out"):
+            snapshot.attributes["left_out_metrics"] = metric_plan["left_out"]
 
     test_run_data = {
         "test_configuration_id": test_config.id,

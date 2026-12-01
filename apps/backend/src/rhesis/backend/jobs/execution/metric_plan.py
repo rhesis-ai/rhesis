@@ -22,6 +22,7 @@ Plan shape::
       "cell_keys": {test_id: {metric_ref: jsonb_key}},
       "metric_backends": ["rhesis", "sdk"],  # distinct backends of metrics that need a model
       "has_multi_turn": bool,
+      "left_out": [{"id", "name", "reason"}],  # metrics that can judge none of the tests
     }
 
 ``test_ids`` is what scopes a metric row to its own requirement's columns: a
@@ -73,6 +74,7 @@ from rhesis.backend.metrics.applicability import (
     expected_tool_calls,
     expected_tool_calls_per_turn,
     metric_class,
+    misfit_reason,
 )
 from rhesis.sdk.metrics import Expectations
 
@@ -83,6 +85,7 @@ _EMPTY_PLAN: Dict[str, Any] = {
     "cell_keys": {},
     "metric_backends": [],
     "has_multi_turn": False,
+    "left_out": [],
 }
 
 
@@ -199,6 +202,38 @@ def _cell_keys_for_test(
     return per_test
 
 
+def _left_out_reason(metric: models.Metric, multi_turn: List[bool]) -> Optional[str]:
+    """Why the metric judges none of tests of these kinds; None when it judges one. Penelope
+    scores a listed Goal Achievement metric on a conversation itself."""
+    reasons = [
+        None if multi and _is_penelope_metric(metric) else misfit_reason(metric, multi)
+        for multi in multi_turn
+    ]
+    return None if None in reasons else reasons[0]
+
+
+def _left_out(groups: List[Tuple[List[models.Metric], List[bool]]]) -> List[Dict[str, Any]]:
+    """The metrics no test of the run can be judged by, once each, and why."""
+    judged: set = set()
+    left_out: Dict[str, Dict[str, Any]] = {}
+    for metrics, multi_turn in groups:
+        for metric in metrics:
+            ref = _metric_ref(metric, metric.name or metric.class_name)
+            reason = _left_out_reason(metric, multi_turn)
+            if reason is None:
+                judged.add(ref)
+            else:
+                left_out.setdefault(
+                    ref,
+                    {
+                        "id": str(metric.id) if metric.id else None,
+                        "name": metric.name or metric.class_name,
+                        "reason": reason,
+                    },
+                )
+    return [entry for ref, entry in left_out.items() if ref not in judged]
+
+
 def _requirement_names(
     db: Session, requirement_ids: List[str], organization_id: Optional[str]
 ) -> Dict[str, str]:
@@ -285,6 +320,7 @@ def _build_metric_plan(
     # its own requirement, and "none" is nothing resolved at all.
     pooled_test_ids: List[str] = []
     pooled_metrics: Dict[uuid.UUID, models.Metric] = {}
+    judged_groups: List[Tuple[List[models.Metric], List[bool]]] = []
 
     for group in groups:
         group_test_ids = tests_by_group.get(group, [])
@@ -305,6 +341,9 @@ def _build_metric_plan(
             )
         sources.add(source)
         resolved_metrics.extend(metrics)
+        judged_groups.append(
+            (metrics, [bool(is_multi_turn_by_test.get(t)) for t in group_test_ids])
+        )
 
         keyed = _assign_metric_keys(metrics)
 
@@ -376,4 +415,5 @@ def _build_metric_plan(
         "cell_keys": cell_keys,
         "metric_backends": metric_backends(db, resolved_metrics),
         "has_multi_turn": bool(multi_turn_test_ids),
+        "left_out": _left_out(judged_groups),
     }
