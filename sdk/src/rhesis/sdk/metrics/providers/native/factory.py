@@ -2,11 +2,16 @@ from typing import ClassVar, List
 
 from rhesis.sdk.metrics.base import BaseMetric, BaseMetricFactory
 from rhesis.sdk.metrics.providers.native.categorical_judge import CategoricalJudge
+from rhesis.sdk.metrics.providers.native.configs import (
+    JUDGE_INPUT_KEY,
+    TRACE_TEXT_MAX_CHARS_KEY,
+)
 from rhesis.sdk.metrics.providers.native.conversational_judge import ConversationalJudge
 from rhesis.sdk.metrics.providers.native.goal_achievement_judge import GoalAchievementJudge
 from rhesis.sdk.metrics.providers.native.numeric_judge import NumericJudge
 from rhesis.sdk.metrics.providers.native.rules import FieldRule, ResponseRule
 from rhesis.sdk.metrics.providers.native.tool_call_trajectory import ToolCallTrajectory
+from rhesis.sdk.metrics.providers.native.trajectory_judge import TrajectoryJudge
 
 
 class RhesisMetricFactory(BaseMetricFactory):
@@ -20,6 +25,7 @@ class RhesisMetricFactory(BaseMetricFactory):
         "ToolCallTrajectory": ToolCallTrajectory,
         "FieldRule": FieldRule,
         "ResponseRule": ResponseRule,
+        "TrajectoryJudge": TrajectoryJudge,
     }
 
     # Common parameters supported by all metrics
@@ -44,6 +50,8 @@ class RhesisMetricFactory(BaseMetricFactory):
         "evaluation_steps",
         "reasoning",
         "evaluation_examples",
+        JUDGE_INPUT_KEY,
+        TRACE_TEXT_MAX_CHARS_KEY,
     }
 
     # Numeric scoring parameters (for NumericJudgeConfig and ConversationalNumericConfig)
@@ -88,6 +96,8 @@ class RhesisMetricFactory(BaseMetricFactory):
             "span_name",
         },
         "ResponseRule": {"name", "description", "target", "match", "similarity", "min_similarity"},
+        # Its scores run from 0 to 1, and it always reads the trace.
+        "TrajectoryJudge": {"name", "description", "target", "threshold"} | _base_judge_params,
     }
 
     # Define required parameters for each metric class
@@ -99,6 +109,7 @@ class RhesisMetricFactory(BaseMetricFactory):
         "ToolCallTrajectory": set(),
         "FieldRule": {"field", "op"},
         "ResponseRule": set(),
+        "TrajectoryJudge": set(),
     }
 
     def metric_class(self, class_name: str) -> type[BaseMetric]:

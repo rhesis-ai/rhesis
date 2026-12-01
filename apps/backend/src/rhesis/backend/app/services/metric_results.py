@@ -13,7 +13,7 @@ and the result itself stands; the API path raises instead.
 import json
 import logging
 import math
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Iterable, Iterator, List, Mapping, Optional, Tuple
 from uuid import UUID
@@ -47,7 +47,11 @@ from rhesis.backend.app.crud.telemetry import (
     trace_ids_of_test_results,
 )
 from rhesis.backend.app.crud.test_result import scope_of_test_result
-from rhesis.backend.app.schemas.metric_result import MetricResultRead
+from rhesis.backend.app.schemas.metric_result import (
+    MetricResultRead,
+    SpanCitation,
+    valid_relevant_spans,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -146,6 +150,12 @@ def override_state(entry: Mapping[str, Any]) -> Tuple[Optional[bool], bool]:
     return automated, has_override
 
 
+def _relevant_spans(value: Any) -> Optional[List[Dict[str, Any]]]:
+    """Citations a row can hold: the items that read as spans, else None."""
+    kept = valid_relevant_spans(value)
+    return _json([span.model_dump() for span in kept]) if kept else None
+
+
 def _verdict_values(entry: Mapping[str, Any]) -> Dict[str, Any]:
     score, label = _score(entry.get(MetricEntryKey.SCORE))
     return {
@@ -156,6 +166,7 @@ def _verdict_values(entry: Mapping[str, Any]) -> Dict[str, Any]:
         "reason": _reason(entry.get(MetricEntryKey.REASON)),
         "measured": _json(entry.get(MetricEntryKey.MEASURED)),
         "expected": _json(entry.get(MetricEntryKey.EXPECTED)),
+        "relevant_spans": _relevant_spans(entry.get(MetricEntryKey.RELEVANT_SPANS)),
     }
 
 
@@ -530,17 +541,48 @@ class TraceResults:
 
     span_verdicts: Dict[str, ResultVerdict]
     trace_results: List[MetricResultRead]
+    span_citations: Dict[str, List[SpanCitation]] = field(default_factory=dict)
+
+
+def _citing_metric(metric_id: Any, metric_name: str) -> Tuple[str, str]:
+    """Which metric a citation is from: its id, else its name for a row without one."""
+    return (str(metric_id), "") if metric_id else ("", metric_name)
+
+
+def _cite(citations: Dict[str, List[SpanCitation]], result: MetricResultRead) -> None:
+    """Add ``result`` under each span its judge cited, once per metric and source. Two
+    metrics sharing a name stay apart by id. A cited span without an id (a reported tool
+    call) can't be marked in the tree."""
+    metric = _citing_metric(result.metric_id, result.metric_name)
+    for span in result.relevant_spans or []:
+        if not span.span_id:
+            continue
+        cited = citations.setdefault(span.span_id, [])
+        if not any(
+            _citing_metric(c.metric_id, c.metric_name) == metric and c.source == result.source
+            for c in cited
+        ):
+            cited.append(
+                SpanCitation(
+                    metric_name=result.metric_name,
+                    metric_id=result.metric_id,
+                    source=result.source,
+                    verdict=result.verdict,
+                )
+            )
 
 
 def attach_trace_results(
     db: Session, project_id: Any, trace_id: str, roots: List[Any]
 ) -> TraceResults:
     """Put each stored row that judged a span on that span node's ``metric_results``, with
-    the worst verdict per such span; rows about the whole trace go to ``trace_results``."""
+    the worst verdict per such span; rows about the whole trace go to ``trace_results``. The
+    spans judges cited are read from the same rows, into ``span_citations``."""
     by_span_id = {node.span_id: node for node in _nodes(roots)}
     found = TraceResults(span_verdicts={}, trace_results=[])
     for row in results_for_trace(db, project_id, trace_id):
         result = MetricResultRead.model_validate(row)
+        _cite(found.span_citations, result)
         node = by_span_id.get(_judged_span(row))
         if node is None:
             found.trace_results.append(result)

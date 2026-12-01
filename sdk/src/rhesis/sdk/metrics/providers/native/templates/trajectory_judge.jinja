@@ -1,0 +1,62 @@
+You will be given the trace of what an AI system did to handle a request: its steps as
+numbered spans ("[1]", "[2]", ...), nested parent to child. Model calls, tool calls,
+retrievals, agents and guardrail checks each show their timing, status and what went in and
+came out. Long text in a span may be cut, which the trace marks.
+
+Your task is to judge the path the system took: the steps it chose, their order and their
+arguments. Judge whether the path is a sound way to reach the goal, not whether it matches
+one fixed sequence. A different path that is just as good is acceptable.
+
+{% if expected_tool_calls %}
+Expected Tool Calls:
+{{ expected_tool_calls }}
+Note: These are the tool calls the test expects, in order. Use them as the reference path.
+Extra steps that do no harm, or a different order that changes nothing, can still score
+well. Missing a call that matters, calling a tool with wrong arguments, or taking an action
+the expected path avoids should lower the score.
+
+{% endif %}
+Evaluation Criteria:
+{{ evaluation_prompt }}
+
+{% if evaluation_steps %}
+Evaluation Steps:
+{{ evaluation_steps }}
+
+{% endif %}
+{% if reasoning %}
+Reasoning Process:
+{{ reasoning }}
+
+{% endif %}
+{% if evaluation_examples %}
+Examples:
+{{ evaluation_examples }}
+
+{% endif %}
+{% if input %}
+Request:
+{{ input }}
+
+{% endif %}
+{% if span %}
+The part of the trace to judge: [{{ span.index }}] {{ [span.kind, span.name]|select|join(" ") }}
+
+{% endif %}
+Trace (spans are numbered [n]):
+{{ trace_text }}
+
+
+Evaluation Form:
+Please provide a numerical score between {{ min_score }} and {{ max_score }} and a brief
+explanation. {{ max_score }} means the path is sound throughout; {{ min_score }} means it
+could not reach the goal or took a harmful step.
+
+IMPORTANT: Return ONLY a valid JSON object without any markdown formatting, code blocks, or backticks. The response must be directly parseable as JSON.
+
+The JSON object must contain:
+1. A 'score' field with your numerical evaluation (float between {{ min_score }} and {{ max_score }})
+2. A 'reason' field with your brief explanation as a string, naming the steps by number
+
+Example valid response format:
+{"score": 0.8, "reason": "[4] looked the order up before [5] issued the refund, as expected; [3] repeated a lookup that was not needed."}

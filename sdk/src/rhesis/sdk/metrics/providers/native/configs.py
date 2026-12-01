@@ -5,10 +5,72 @@ between single-turn and conversational metrics configurations.
 """
 
 from dataclasses import dataclass
-from typing import List, Optional, Union
+from enum import StrEnum
+from typing import Any, Dict, List, Optional, Union
 
 from rhesis.sdk.metrics.base import MetricConfig
 from rhesis.sdk.metrics.constants import ThresholdOperator
+
+
+class JudgeInput(StrEnum):
+    """What a judge reads of the unit it judges."""
+
+    INPUT_OUTPUT = "input_output"
+    """The input and output, with the context, metadata and tool calls beside them."""
+    TRACE = "trace"
+    """The unit's spans as numbered text; the judge cites the spans its score rests on."""
+
+
+#: The settings a judge keeps in its stored config.
+JUDGE_INPUT_KEY = "judge_input"
+TRACE_TEXT_MAX_CHARS_KEY = "trace_text_max_chars"
+#: Judges that can read the trace; named when another judge refuses it.
+TRACE_JUDGES = ("NumericJudge", "CategoricalJudge", "TrajectoryJudge")
+
+
+def check_judge_input(
+    judge_input: Union[JudgeInput, str, None],
+    trace_text_max_chars: Optional[int] = None,
+    reads_trace: bool = True,
+    class_name: str = "This judge",
+) -> JudgeInput:
+    """``judge_input`` as a ``JudgeInput``, or a ValueError naming what is wrong."""
+    from rhesis.sdk.metrics.trace_text import TRACE_TEXT_MAX_LIMIT, TRACE_TEXT_MIN_LIMIT
+
+    try:
+        value = JudgeInput(judge_input or JudgeInput.INPUT_OUTPUT)
+    except ValueError:
+        choices = ", ".join(choice.value for choice in JudgeInput)
+        raise ValueError(f"judge_input must be one of {choices}, not {judge_input!r}") from None
+    if value is JudgeInput.TRACE and not reads_trace:
+        raise ValueError(
+            f"{class_name} reads the conversation, not the trace. Judges that read the "
+            f"trace: {', '.join(TRACE_JUDGES)}."
+        )
+    limit = trace_text_max_chars
+    if limit is not None and (
+        isinstance(limit, bool)
+        or not isinstance(limit, int)
+        or not TRACE_TEXT_MIN_LIMIT <= limit <= TRACE_TEXT_MAX_LIMIT
+    ):
+        raise ValueError(
+            f"trace_text_max_chars must be a whole number from {TRACE_TEXT_MIN_LIMIT:,} to "
+            f"{TRACE_TEXT_MAX_LIMIT:,}, not {limit!r}"
+        )
+    return value
+
+
+def check_judge_settings(
+    settings: Dict[str, Any], reads_trace: bool = True, class_name: str = "This judge"
+) -> Dict[str, Any]:
+    """A judge's stored settings, with ``judge_input`` and ``trace_text_max_chars`` checked."""
+    check_judge_input(
+        settings.get(JUDGE_INPUT_KEY),
+        settings.get(TRACE_TEXT_MAX_CHARS_KEY),
+        reads_trace,
+        class_name,
+    )
+    return settings
 
 
 @dataclass
@@ -21,14 +83,19 @@ class BaseJudgeConfig(MetricConfig):
     - evaluation_steps: Step-by-step evaluation process
     - reasoning: Reasoning guidelines
     - evaluation_examples: Examples to guide evaluation
+    - judge_input: what the judge reads, the input and output or the trace
+    - trace_text_max_chars: the most characters of trace text, when it reads the trace
     """
 
     evaluation_prompt: Optional[str] = None
     evaluation_steps: Optional[str] = None
     reasoning: Optional[str] = None
     evaluation_examples: Optional[str] = None
+    judge_input: Union[JudgeInput, str] = JudgeInput.INPUT_OUTPUT
+    trace_text_max_chars: Optional[int] = None
 
     def __post_init__(self):
+        self.judge_input = check_judge_input(self.judge_input, self.trace_text_max_chars)
         return super().__post_init__()
 
 

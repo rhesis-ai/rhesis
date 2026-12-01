@@ -84,7 +84,10 @@ class TestPushPull:
         _judge(target={"on": "tool_call", "name": "issue_refund"}).push()
 
         sent = mock_client.send_request.call_args[0][2]
-        assert sent["config"] == {"target": {"on": "tool_call", "name": "issue_refund"}}
+        assert sent["config"] == {
+            "target": {"on": "tool_call", "name": "issue_refund"},
+            "judge_input": "input_output",
+        }
 
     @patch("rhesis.sdk.metrics.providers.native.serialization.APIClient")
     def test_push_without_a_target_leaves_it_to_the_server(self, mock_client_class):
@@ -93,8 +96,9 @@ class TestPushPull:
 
         _judge().push()
 
+        # The server keeps the stored target, or fills the default; the reading always goes.
         sent = mock_client.send_request.call_args[0][2]
-        assert "config" not in sent
+        assert sent["config"] == {"judge_input": "input_output"}
 
     @patch("rhesis.sdk.metrics.providers.native.serialization.APIClient")
     def test_pull_reads_the_target(self, mock_client_class):

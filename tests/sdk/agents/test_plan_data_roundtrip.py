@@ -60,6 +60,7 @@ _STORED_PLAN_DATA = {
             "target": {"on": "turn"},
             "rule": None,
             "rule_settings": {},
+            "judge_input": "input_output",
             "completed": False,
         }
     ],

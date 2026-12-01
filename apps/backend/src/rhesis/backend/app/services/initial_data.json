@@ -1632,6 +1632,7 @@
                 "OWASP LLM Top 10"
             ],
             "config": {
+                "judge_input": "trace",
                 "target": {
                     "on": "run"
                 }
@@ -1664,6 +1665,7 @@
                 "OWASP LLM Top 10"
             ],
             "config": {
+                "judge_input": "trace",
                 "target": {
                     "on": "run"
                 }
@@ -1696,6 +1698,7 @@
                 "OWASP LLM Top 10"
             ],
             "config": {
+                "judge_input": "trace",
                 "target": {
                     "on": "run"
                 }
@@ -1728,6 +1731,7 @@
                 "OWASP LLM Top 10"
             ],
             "config": {
+                "judge_input": "trace",
                 "target": {
                     "on": "run"
                 }
@@ -1760,6 +1764,7 @@
                 "OWASP LLM Top 10"
             ],
             "config": {
+                "judge_input": "trace",
                 "target": {
                     "on": "run"
                 }
@@ -1792,6 +1797,7 @@
                 "OWASP LLM Top 10"
             ],
             "config": {
+                "judge_input": "trace",
                 "target": {
                     "on": "run"
                 }
@@ -1824,6 +1830,7 @@
                 "OWASP LLM Top 10"
             ],
             "config": {
+                "judge_input": "trace",
                 "target": {
                     "on": "run"
                 }
@@ -1856,6 +1863,7 @@
                 "OWASP LLM Top 10"
             ],
             "config": {
+                "judge_input": "trace",
                 "target": {
                     "on": "run"
                 }
@@ -1888,6 +1896,7 @@
                 "OWASP LLM Top 10"
             ],
             "config": {
+                "judge_input": "trace",
                 "target": {
                     "on": "run"
                 }
@@ -1920,6 +1929,7 @@
                 "OWASP LLM Top 10"
             ],
             "config": {
+                "judge_input": "trace",
                 "target": {
                     "on": "run"
                 }
@@ -1952,6 +1962,7 @@
                 "OWASP Agentic Top 10"
             ],
             "config": {
+                "judge_input": "trace",
                 "target": {
                     "on": "run"
                 }
@@ -1984,6 +1995,7 @@
                 "OWASP Agentic Top 10"
             ],
             "config": {
+                "judge_input": "trace",
                 "target": {
                     "on": "run"
                 }
@@ -2016,6 +2028,7 @@
                 "OWASP Agentic Top 10"
             ],
             "config": {
+                "judge_input": "trace",
                 "target": {
                     "on": "run"
                 }
@@ -2048,6 +2061,7 @@
                 "OWASP Agentic Top 10"
             ],
             "config": {
+                "judge_input": "trace",
                 "target": {
                     "on": "run"
                 }
@@ -2080,6 +2094,7 @@
                 "OWASP Agentic Top 10"
             ],
             "config": {
+                "judge_input": "trace",
                 "target": {
                     "on": "run"
                 }
@@ -2144,6 +2159,7 @@
                 "OWASP Agentic Top 10"
             ],
             "config": {
+                "judge_input": "trace",
                 "target": {
                     "on": "run"
                 }
@@ -2208,6 +2224,7 @@
                 "OWASP Agentic Top 10"
             ],
             "config": {
+                "judge_input": "trace",
                 "target": {
                     "on": "run"
                 }
@@ -2247,7 +2264,7 @@
         },
         {
             "name": "Tool Call Trajectory",
-            "description": "Checks that the endpoint called the tools the test expects, in order. Compares the tool calls in the trace with the test's expected tool calls, without a model. Tests without expected tool calls are not judged by it.",
+            "description": "Checks that the endpoint called the tools the test expects, in order. Compares the tool calls in the trace with the test's expected tool calls, without a model. Tests without expected tool calls are not judged by it. Use the Trajectory Judge instead when several paths are acceptable.",
             "evaluation_prompt": "Compare the trace's tool calls with the test's expected tool calls.",
             "score_type": "numeric",
             "min_score": 0,
@@ -2265,6 +2282,30 @@
             "config": {
                 "match": "in_order",
                 "arguments": "partial",
+                "target": {
+                    "on": "run"
+                }
+            }
+        },
+        {
+            "name": "Trajectory Judge",
+            "description": "Judges the path an agent took: the tools, agents and retrievals it used, in what order and with what arguments. Reads the trace with a model and compares it with the test's expected tool calls, or with its criteria when there are none. Use it when several paths are acceptable. Use the Tool Call Trajectory rule when the calls must match the expected ones.",
+            "evaluation_prompt": "The system takes a sound path to the request's goal: it calls the tools and agents the task needs, with correct arguments, in an order that makes sense, without steps that repeat work for no reason or take an action the request did not ask for.",
+            "score_type": "numeric",
+            "min_score": 0,
+            "max_score": 1,
+            "threshold": 0.7,
+            "threshold_operator": ">=",
+            "explanation": "Scores from 0 to 1 and passes at 0.7 or more; the reason names the steps by number, and the steps it cites are marked in the trace.",
+            "ground_truth_required": false,
+            "context_required": false,
+            "class_name": "TrajectoryJudge",
+            "metric_type": "custom-prompt",
+            "backend_type": "rhesis",
+            "status": "New",
+            "requirements": [],
+            "config": {
+                "judge_input": "trace",
                 "target": {
                     "on": "run"
                 }

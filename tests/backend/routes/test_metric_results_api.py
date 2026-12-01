@@ -115,7 +115,48 @@ class TestTraceDetail:
         ).json()
 
         assert body["span_verdicts"] == {}
+        assert body["span_citations"] == {}
         assert all(node["metric_results"] == [] for node in _walk(body["root_spans"]))
+
+    def test_cited_spans_list_the_metrics_citing_them(
+        self, authenticated_client, test_db, test_organization, db_project
+    ):
+        trace_id, (root, _, _) = _store_trace(
+            test_db, str(test_organization.id), str(db_project.id)
+        )
+        cited = [
+            {"index": 2, "span_id": TOOL, "kind": "tool.invoke", "name": "issue_refund"},
+            {"index": 4, "span_id": None, "kind": "tool.invoke", "name": "reported"},
+        ]
+        per_unit = {
+            "is_successful": False,
+            "target": "tool_call",
+            "spans": [
+                _unit(TOOL, False, relevant_spans=cited[:1]),
+                _unit(OTHER, True, relevant_spans=cited[:1]),
+            ],
+        }
+        store_trace_rows(test_db, root, ROOT, {"Refund policy": per_unit}, [])
+        store_trace_rows(
+            test_db,
+            root,
+            None,
+            {"Trajectory Judge": {"is_successful": True, "relevant_spans": cited}},
+            [],
+        )
+
+        body = authenticated_client.get(
+            f"/telemetry/traces/{trace_id}", params={"project_id": str(db_project.id)}
+        ).json()
+
+        citations = body["span_citations"]
+        assert set(citations) == {TOOL}
+        assert sorted((c["metric_name"], c["source"], c["verdict"]) for c in citations[TOOL]) == [
+            ("Refund policy", "trace", "fail"),
+            ("Trajectory Judge", "trace", "pass"),
+        ]
+        [judge] = [r for r in body["trace_results"] if r["metric_name"] == "Trajectory Judge"]
+        assert [s["index"] for s in judge["relevant_spans"]] == [2, 4]
 
 
 @pytest.mark.integration
@@ -226,6 +267,37 @@ class TestPostedResults:
         # The run has no plan, so its metric rows come from the stored results alone.
         assert [row["metric_name"] for row in grid.json()["rows"]] == ["Posted"]
         assert len(_stored(test_db, result_id)) == 1
+
+    def test_bad_citations_are_dropped_and_reads_still_work(
+        self, authenticated_client, test_db, run_parts
+    ):
+        good = {"index": 2, "span_id": "a" * 16, "kind": "tool.invoke", "name": "lookup"}
+        bad = [3, "[4]", {"index": "5"}, {"index": True}, {"index": 6, "name": {"x": 1}}, None]
+        metrics = {"metrics": {"Judge": {"is_successful": True, "relevant_spans": [*bad, good]}}}
+        result_id = _post(authenticated_client, run_parts, metrics)
+
+        [row] = _stored(test_db, result_id)
+        response = authenticated_client.get(
+            f"/test_results/{result_id}", params={"include_metric_results": True}
+        )
+
+        assert row.relevant_spans == [good]
+        assert response.status_code == status.HTTP_200_OK, response.text
+
+    def test_reads_tolerate_bad_citations_already_stored(
+        self, authenticated_client, test_db, run_parts
+    ):
+        from rhesis.backend.app.schemas.metric_result import MetricResultRead
+
+        result_id = _post(
+            authenticated_client, run_parts, {"metrics": {"J": {"is_successful": True}}}
+        )
+        [row] = _stored(test_db, result_id)
+        row.relevant_spans = [{"index": "x"}, {"index": 1, "kind": "tool.invoke"}, 7]
+
+        read = MetricResultRead.model_validate(row)
+
+        assert [span.index for span in read.relevant_spans] == [1]
 
     def test_an_update_replaces_its_rows(self, authenticated_client, test_db, run_parts):
         result_id = _post(

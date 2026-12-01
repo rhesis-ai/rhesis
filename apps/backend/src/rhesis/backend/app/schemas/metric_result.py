@@ -1,9 +1,9 @@
 """Stored metric results as the API returns them: on a trace's spans and on test results."""
 
 from datetime import datetime
-from typing import Any, Optional
+from typing import Any, List, Optional
 
-from pydantic import UUID4, BaseModel, ConfigDict, computed_field
+from pydantic import UUID4, BaseModel, ConfigDict, ValidationError, computed_field, field_validator
 
 from rhesis.backend.app.constants import ResultVerdict
 
@@ -14,6 +14,40 @@ def verdict_of(is_successful: Optional[bool], not_applicable: bool) -> ResultVer
     if is_successful is None:
         return ResultVerdict.INCONCLUSIVE
     return ResultVerdict.PASS if is_successful else ResultVerdict.FAIL
+
+
+class RelevantSpanRead(BaseModel):
+    """A span a judge reading the trace cited. A reported tool call has no span id."""
+
+    index: int
+    span_id: Optional[str] = None
+    kind: Optional[str] = None
+    name: Optional[str] = None
+
+
+def valid_relevant_spans(value: Any) -> Optional[List[RelevantSpanRead]]:
+    """The citations in ``value`` that read as spans; the rest are dropped, so one bad item
+    stored by a client can't fail a read. None when none is left."""
+    if not isinstance(value, list):
+        return None
+    kept = []
+    for item in value:
+        if isinstance(item, dict) and isinstance(item.get("index"), bool):
+            continue
+        try:
+            kept.append(RelevantSpanRead.model_validate(item, strict=True))
+        except ValidationError:
+            continue
+    return kept or None
+
+
+class SpanCitation(BaseModel):
+    """A stored result whose judge cited a span, for the trace view's marker."""
+
+    metric_name: str
+    metric_id: Optional[UUID4] = None
+    source: str
+    verdict: ResultVerdict
 
 
 class MetricResultRead(BaseModel):
@@ -42,11 +76,17 @@ class MetricResultRead(BaseModel):
     reason: Optional[str] = None
     measured: Optional[Any] = None
     expected: Optional[Any] = None
+    relevant_spans: Optional[List[RelevantSpanRead]] = None
     has_override: bool = False
     test_result_id: Optional[UUID4] = None
     test_run_id: Optional[UUID4] = None
     environment: Optional[str] = None
     occurred_at: datetime
+
+    @field_validator("relevant_spans", mode="before")
+    @classmethod
+    def _tolerate_bad_citations(cls, value: Any) -> Optional[List[RelevantSpanRead]]:
+        return valid_relevant_spans(value)
 
     @computed_field
     @property

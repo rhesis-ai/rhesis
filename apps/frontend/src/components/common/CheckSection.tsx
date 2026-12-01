@@ -13,6 +13,7 @@ import {
   type UnitCheck,
 } from '@/utils/result-checks';
 import CheckUnits from '@/components/common/CheckUnits';
+import CheckCitations from '@/components/common/CheckCitations';
 
 const overlineSx = (theme: Theme) => ({
   fontWeight: 600,
@@ -145,6 +146,11 @@ function CheckRow({
           check={check}
           onOpenUnit={onOpenUnit}
           canOpenUnit={canOpenUnit}
+        />
+        <CheckCitations
+          check={check}
+          onOpenSpan={onOpenUnit}
+          canOpenSpan={canOpenUnit}
         />
       </Box>
     </Box>

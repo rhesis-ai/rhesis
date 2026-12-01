@@ -77,6 +77,8 @@ class MetricResult(Base):
     # none_as_null: a missing value is SQL NULL, not a JSON null.
     measured = Column(JSONB(none_as_null=True), nullable=True)
     expected = Column(JSONB(none_as_null=True), nullable=True)
+    # The spans a judge reading the trace cited: [{index, span_id, kind, name}].
+    relevant_spans = Column(JSONB(none_as_null=True), nullable=True)
     automated_success = Column(Boolean, nullable=True)
     has_override = Column(Boolean, nullable=False, server_default="false", default=False)
     environment = Column(String, nullable=True)

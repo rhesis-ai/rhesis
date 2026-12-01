@@ -4,6 +4,10 @@ import { CodeBlock } from "@/components/CodeBlock";
 
 The **Tool Call Trajectory** metric compares the tools an endpoint called with the tools a test expects it to call. It is the [rule](/docs/metrics/rules) for expected tool calls: it needs no model, reads the tool calls from the run's [trace](/docs/metrics/code-metrics#checking-what-the-endpoint-did) and the expected ones from the test, and has the metric type `rule`.
 
+## A rule or a judge
+
+The Tool Call Trajectory rule passes only when the calls line up with the expected ones the way its `match` mode says. When several paths are acceptable, use the [Trajectory Judge](/docs/metrics/trace-judges#the-trajectory-judge) instead: it reads the trace with a model, scores the path from 0 to 1 against the same expected tool calls, and names the spans its score rests on. Without expected tool calls it judges the path against its written criteria.
+
 ## Giving a test its expected tool calls
 
 A test lists the calls it expects in `test_configuration.expected_tool_calls`, in order. Each call has a `name`, and optionally `arguments` with only the keys that matter. Both single-turn and multi-turn tests can carry them; on a multi-turn test they cover the whole conversation.

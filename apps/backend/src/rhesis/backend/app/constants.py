@@ -364,6 +364,24 @@ class MetricEntryKey(str, Enum):
     EXPECTED = "expected"
     METRIC_ID = "metric_id"
     """The id of the metric that produced the entry, stamped by the evaluator."""
+    RELEVANT_SPANS = "relevant_spans"
+    """The spans a judge reading the trace cited, each ``{index, span_id, kind, name}``."""
+
+
+class MetricConfigKey(str, Enum):
+    """Keys of ``metric.config`` an update keeps when it leaves them out: what the metric
+    judges, and what a judge reads. Mirrors the SDK's target and ``BaseJudgeConfig``."""
+
+    TARGET = "target"
+    JUDGE_INPUT = "judge_input"
+    TRACE_TEXT_MAX_CHARS = "trace_text_max_chars"
+
+
+class JudgeClass(str, Enum):
+    """The judge a metric created without a class becomes, by its score type."""
+
+    NUMERIC = "NumericJudge"
+    CATEGORICAL = "CategoricalJudge"
 
 
 class TraceMetricsSection(str, Enum):

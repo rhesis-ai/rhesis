@@ -20,6 +20,7 @@ import { formatDuration, formatSpanDuration } from '@/utils/format-duration';
 import { formatTokenCount, spanUsage } from '@/utils/trace-utils';
 import type { ResultVerdict } from '@/constants/metric-results';
 import ResultVerdictIcon from '@/components/common/ResultVerdictIcon';
+import type { SpanCitation } from '@/utils/api-client/interfaces/metric-results';
 
 interface SpanTreeViewProps {
   spans: SpanNode[];
@@ -28,6 +29,8 @@ interface SpanTreeViewProps {
   isConversationTrace?: boolean;
   /** The worst stored verdict per span id, from the trace detail. */
   spanVerdicts?: Record<string, ResultVerdict>;
+  /** The results whose judge cited each span, by span id, from the trace detail. */
+  spanCitations?: Record<string, SpanCitation[]>;
 }
 
 /** The time window a row's bar is drawn against: the whole trace, or one turn. */
@@ -120,6 +123,7 @@ export default function SpanTreeView({
   onSpanSelect,
   isConversationTrace,
   spanVerdicts,
+  spanCitations,
 }: SpanTreeViewProps) {
   const [query, setQuery] = useState('');
   // Each turn gets its own scale; one shared axis would squeeze every turn
@@ -230,6 +234,7 @@ export default function SpanTreeView({
                 timeline={timelines[index]}
                 visible={visible}
                 spanVerdicts={spanVerdicts}
+                spanCitations={spanCitations}
                 turnLabel={perTurn ? `Turn ${index + 1}` : undefined}
                 turnGap={
                   gap !== null ? formatDuration(Math.round(gap)) : undefined
@@ -260,6 +265,7 @@ interface SpanTreeNodeProps {
   /** Ids left by the filter, or null when nothing is filtered. */
   visible: Set<string> | null;
   spanVerdicts?: Record<string, ResultVerdict>;
+  spanCitations?: Record<string, SpanCitation[]>;
   turnLabel?: string;
   /** Time since the previous turn ended, already formatted. */
   turnGap?: string;
@@ -273,6 +279,7 @@ function SpanTreeNode({
   timeline,
   visible,
   spanVerdicts,
+  spanCitations,
   turnLabel,
   turnGap,
 }: SpanTreeNodeProps) {
@@ -303,6 +310,7 @@ function SpanTreeNode({
     turnGap && `${turnGap} after previous turn`,
   ].filter((part): part is string => Boolean(part));
   const verdict = spanVerdicts?.[span.span_id];
+  const citedBy = spanCitations?.[span.span_id] ?? [];
 
   const offset =
     (new Date(span.start_time).getTime() - timeline.start) / timeline.duration;
@@ -433,6 +441,17 @@ function SpanTreeNode({
                 <ResultVerdictIcon verdict={verdict} context="Evaluation" />
               )}
 
+              {/* Part of the row's name; the Evaluation tab lists who cited it. */}
+              {citedBy.length > 0 && (
+                <Chip
+                  label="cited"
+                  size="small"
+                  variant="outlined"
+                  data-testid="span-cited-marker"
+                  sx={{ flexShrink: 0 }}
+                />
+              )}
+
               {span.status_code === 'ERROR' && (
                 <Chip
                   label="ERROR"
@@ -517,6 +536,7 @@ function SpanTreeNode({
                 timeline={timeline}
                 visible={visible}
                 spanVerdicts={spanVerdicts}
+                spanCitations={spanCitations}
               />
             ))}
           </Box>

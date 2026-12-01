@@ -87,6 +87,8 @@ _EXTRA_DETAIL_KEYS = (
     # What a rule read and what it compared it with.
     ResultKey.MEASURED,
     ResultKey.EXPECTED,
+    # The spans a judge reading the trace cited.
+    ResultKey.RELEVANT_SPANS,
 )
 
 

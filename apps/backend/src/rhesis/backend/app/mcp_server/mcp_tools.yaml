@@ -1186,7 +1186,24 @@ tools:
       To check which tools an endpoint calls, do not write a judge: reuse
       the built-in "Tool Call Trajectory" metric and give the tests
       expected_tool_calls (see create_test_set_bulk). Change how it matches
-      with update_metric's config.
+      with update_metric's config. When several paths are acceptable, so
+      the calls need not line up in a fixed way, reuse the built-in
+      "Trajectory Judge" instead (class_name TrajectoryJudge): a judge that
+      reads the trace, scores the path from 0 to 1 against the tests'
+      expected_tool_calls or its own criteria, and passes at 0.7. It takes
+      the targets "run" (the default), "conversation", "turn" and "agent",
+      not a single tool call.
+
+      JUDGES THAT READ THE TRACE. A judge reads the input and output by
+      default. Send config {"judge_input": "trace"} for a judge that must
+      see what the endpoint did (tool calls, retrievals, model calls,
+      agents) to score it, such as "refunds are issued only after the order
+      was looked up". It then reads the part of the trace its target picks
+      as numbered spans and cites the spans its score rests on. Prompts are
+      longer, so keep "input_output" when the answer alone decides.
+      "trace_text_max_chars" (1,000 to 200,000, default 40,000) caps the
+      trace text. Conversational judges, such as Goal Achievement, can't
+      read the trace.
 
       RULES. A rule is a metric with no model: it reads a field of the
       trace, or one of the test's expectations, and compares it with a
@@ -1397,15 +1414,16 @@ tools:
           "ToolCallTrajectory" (see RULES in this tool's description).
       config:
         description: >
-          What the metric judges, as {"target": {...}}, and for a rule its
+          What the metric judges, as {"target": {...}}; for a rule its
           settings next to the target (see RULES in this tool's
-          description). Omit the target for the default, which is stored and
-          returned in the response's config: "turn" (each request and its
-          response, and every turn of a conversation on its own). Send
-          {"target": {"on": "conversation"}} for a metric that judges a whole
-          conversation at once. To judge one part of a trace, such as each
-          tool call or the spans with some attribute, see TARGETS in this
-          tool's description.
+          description); for a judge "judge_input", "input_output" (the
+          default) or "trace" (see JUDGES THAT READ THE TRACE). Omit the
+          target for the default, which is stored and returned in the
+          response's config: "turn" (each request and its response, and
+          every turn of a conversation on its own). Send {"target": {"on":
+          "conversation"}} for a metric that judges a whole conversation at
+          once. To judge one part of a trace, such as each tool call or the
+          spans with some attribute, see TARGETS in this tool's description.
       ground_truth_required:
         description: >
           Set true only when the metric cannot be scored without the
@@ -1545,9 +1563,13 @@ tools:
           expected call was made); arguments is "partial" (listed keys must
           match; the default), "exact" or "ignore". For the other rules
           (class_name FieldRule or ResponseRule), the settings are those
-          listed under RULES in create_metric's description. Omit to keep.
-          The whole object is replaced, so send the settings to keep with a
-          change.
+          listed under RULES in create_metric's description. For a judge,
+          "judge_input" is "input_output" or "trace", and
+          "trace_text_max_chars" caps the trace text (see JUDGES THAT READ
+          THE TRACE in create_metric's description). Omit to keep. A config
+          without "target", "judge_input" or "trace_text_max_chars" keeps the
+          stored ones; other settings are replaced, so send the ones to keep
+          with a change.
 
           Every metric's config holds "target", what it judges in a trace.
           Its choices, the span form with "where" conditions, and the calls
@@ -2558,7 +2580,9 @@ tools:
       values. span_verdicts maps each judged span_id to the worst verdict of
       the results that judged it. Results about the whole trace (a
       conversation's, a test result's own, a per-span metric's combined
-      verdict) are in trace_results and colour no span. A failing span here is
+      verdict) are in trace_results and colour no span. span_citations maps a
+      span_id to the results whose judge cited that span: a judge reading the
+      trace names the spans its score rests on. A failing span here is
       the concrete example of a failure that get_insights with
       entity=metric_unit counts.
 

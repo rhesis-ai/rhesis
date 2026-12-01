@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, ConfigDict, Field, model_serializer
 
 from rhesis.backend.app.constants import ResultVerdict, SpanType
-from rhesis.backend.app.schemas.metric_result import MetricResultRead
+from rhesis.backend.app.schemas.metric_result import MetricResultRead, SpanCitation
 
 # Import canonical schemas from SDK (source of truth)
 from rhesis.telemetry.schemas import (
@@ -450,6 +450,12 @@ class TraceDetailResponse(BaseModel):
         "id, for the span badges. Worst first: fail, inconclusive, pass, not_applicable. A "
         "conversation's results, a test result's own and per-span metrics' combined results "
         "judged no single span and are not counted here",
+    )
+    span_citations: Dict[str, List[SpanCitation]] = Field(
+        default_factory=dict,
+        description="The stored results whose judge cited each span, by span id: a judge "
+        "reading the trace names the spans its score rests on. One entry per metric and "
+        "source, with the result's verdict",
     )
     trace_results: List[MetricResultRead] = Field(
         default_factory=list,

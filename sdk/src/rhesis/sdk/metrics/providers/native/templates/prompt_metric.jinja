@@ -1,3 +1,12 @@
+{% if trace_text %}
+You will be given an input, the content to evaluate, and the trace of what the system did to
+produce it. The trace lists its steps as numbered spans ("[1]", "[2]", ...), nested parent to
+child: model calls, tool calls, retrievals, agents and guardrail checks, each with its timing,
+status and what went in and came out. Long text in a span may be cut, which the trace marks.
+
+Use the trace when making your evaluation: it is the system's observable behavior. Judge the
+input and output with it, not the trace on its own.
+{% else %}
 You will be given an input and the content to evaluate. The content may be:
 - A single LLM response, optionally accompanied by separate Metadata and tool calls sections.
 - A multi-turn conversation transcript, where each turn may include the following inline fields:
@@ -8,6 +17,7 @@ You will be given an input and the content to evaluate. The content may be:
 
 Use all available information — including context, metadata, and tool calls — when making
 your evaluation. Do not ignore these fields; they are part of the system's observable behavior.
+{% endif %}
 
 Your task is to rate the content based on the following criteria.
 
@@ -34,6 +44,15 @@ Examples:
 Input Query:
 {{ input if input|trim else "No input provided" }}
 
+{% if trace_text %}
+Trace (spans are numbered [n]):
+{{ trace_text }}
+
+{% if span %}
+The span to judge: [{{ span.index }}] {{ [span.kind, span.name]|select|join(" ") }}
+
+{% endif %}
+{% else %}
 {% if context_text|trim and context_text|trim != "No context provided." %}
 Context Information:
 {{ context_text }}
@@ -53,6 +72,7 @@ Tool Calls:
 {{ tool_calls_text }}
 Note: These are functions or APIs the endpoint invoked when generating the response. Consider
 whether the correct tools were used with appropriate arguments.
+{% endif %}
 {% endif %}
 
 Expected Response:

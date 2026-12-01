@@ -5,7 +5,7 @@ import { Tag } from './tag';
 import { FileResponse } from './file';
 import type { WithPermittedActions } from '@/types/affordances';
 import type { Execution, Verdict } from '@/constants/outcomes';
-import type { StoredMetricResult } from './metric-results';
+import type { RelevantSpan, StoredMetricResult } from './metric-results';
 
 // Override marker added by backend when a human annotation changes a metric or turn value
 export interface OverrideMarker {
@@ -46,6 +46,8 @@ export interface MetricResult {
   measured?: unknown;
   /** What a rule compared the measured value with. */
   expected?: unknown;
+  /** The spans a judge reading the trace cited; absent on older results. */
+  relevant_spans?: RelevantSpan[];
 }
 
 /** One span or turn a per-unit metric judged, as stored in the metric's `spans`. */
@@ -67,6 +69,8 @@ export interface UnitResult {
   not_applicable?: boolean;
   measured?: unknown;
   expected?: unknown;
+  /** The spans the judge cited for this unit. */
+  relevant_spans?: RelevantSpan[];
 }
 
 export interface TestMetrics {

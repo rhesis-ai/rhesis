@@ -2,7 +2,7 @@
 
 from dataclasses import fields
 from pathlib import Path
-from typing import Any, Dict, Optional, TypeVar, Union
+from typing import Any, ClassVar, Dict, Optional, TypeVar, Union
 
 from pydantic import Field
 
@@ -13,7 +13,12 @@ from rhesis.sdk.metrics.constants import OPERATOR_MAP, ThresholdOperator
 from rhesis.sdk.metrics.conversational.base import ConversationalMetricBase
 from rhesis.sdk.metrics.conversational.types import ConversationHistory
 from rhesis.sdk.metrics.expectations import ExpectationsLike
-from rhesis.sdk.metrics.providers.native.configs import ConversationalNumericConfig
+from rhesis.sdk.metrics.providers.native.configs import (
+    JUDGE_INPUT_KEY,
+    ConversationalNumericConfig,
+    check_judge_input,
+    check_judge_settings,
+)
 from rhesis.sdk.metrics.providers.native.evaluation_patterns import NumericEvaluationMixin
 from rhesis.sdk.metrics.providers.native.serialization import BackendSyncMixin, SerializationMixin
 from rhesis.sdk.metrics.providers.native.shared_utils import (
@@ -113,6 +118,18 @@ class ConversationalJudge(
     when truly necessary.
     """
 
+    MODEL_CALLS_PER_UNIT: ClassVar[Optional[int]] = 1
+
+    @classmethod
+    def validate_config(cls, config: Dict[str, Any]) -> Dict[str, Any]:
+        return check_judge_settings(config, reads_trace=False, class_name=cls.__name__)
+
+    @classmethod
+    def _refuse_trace(cls, settings: Dict[str, Any]) -> None:
+        """A conversational judge reads the conversation; asked to read the trace, it says
+        which judges do."""
+        check_judge_input(settings.get(JUDGE_INPUT_KEY), reads_trace=False, class_name=cls.__name__)
+
     def __init__(
         self,
         config: Optional[ConversationalNumericConfig] = None,
@@ -157,6 +174,7 @@ class ConversationalJudge(
             individual parameters are ignored. This allows for both legacy usage (with config)
             and modern usage (with direct parameters like GoalAchievementJudge).
         """
+        self._refuse_trace(kwargs)
         # If config is provided, use it directly (legacy mode)
         if config is not None:
             self.config = config
@@ -179,6 +197,8 @@ class ConversationalJudge(
                 class_name=self.__class__.__name__,
                 id=id,
             )
+        # A config handed in whole is checked too.
+        self._refuse_trace({JUDGE_INPUT_KEY: self.config.judge_input})
 
         super().__init__(config=self.config, model=model)
         self.evaluation_prompt = self.config.evaluation_prompt

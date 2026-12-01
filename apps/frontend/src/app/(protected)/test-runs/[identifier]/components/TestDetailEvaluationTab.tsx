@@ -43,6 +43,7 @@ import { testPreviewSx } from '@/app/(protected)/endpoints/components/endpoint-s
 import { BORDER_RADIUS, ELEVATION } from '@/styles/theme-constants';
 import {
   buildResultChecks,
+  withCitationTrace,
   checksSummary,
   type ResultCheckGroup,
   type UnitCheck,
@@ -350,12 +351,15 @@ export default function TestDetailEvaluationTab({
 
   const groups = useMemo(
     () =>
-      buildResultChecks({
-        metrics: test.test_metrics?.metrics,
-        goalEvaluation: test.test_output?.goal_evaluation,
-        requirementName: test.test?.requirement?.name,
-        metricsSource,
-      }),
+      withCitationTrace(
+        buildResultChecks({
+          metrics: test.test_metrics?.metrics,
+          goalEvaluation: test.test_output?.goal_evaluation,
+          requirementName: test.test?.requirement?.name,
+          metricsSource,
+        }),
+        test.trace_id
+      ),
     [test, metricsSource]
   );
 

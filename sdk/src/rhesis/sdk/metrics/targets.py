@@ -93,6 +93,8 @@ class ResultKey(StrEnum):
     TURN = "turn"
     MEASURED = "measured"
     EXPECTED = "expected"
+    RELEVANT_SPANS = "relevant_spans"
+    """The spans a judge reading the trace based its score on, by number, kind and name."""
 
 
 #: Keys of a span event as stored on a span.
@@ -693,9 +695,12 @@ def _compares(metric: Any) -> List[str]:
 
 def supported_targets(metric: Any, compares: Sequence[str] = ()) -> List[TargetKind]:
     """The targets a metric (class or instance) can take; see ``targets_for``. ``compares``
-    adds expectations its settings compare with, such as a required reference answer."""
+    adds expectations its settings compare with, such as a required reference answer. A
+    class setting ``SUPPORTED_TARGETS`` takes only those of them."""
     compared = [*_compares(metric), *compares]
-    return targets_for(_declared(metric), _conversational(metric), compared)
+    kinds = targets_for(_declared(metric), _conversational(metric), compared)
+    only = getattr(metric, "SUPPORTED_TARGETS", None)
+    return kinds if only is None else [kind for kind in kinds if kind in only]
 
 
 def default_target(metric: Any) -> Optional[TargetKind]:
@@ -786,9 +791,10 @@ def _reported(span: Span) -> bool:
     return span.attributes.get(_SPAN_SOURCE) == _REPORTED
 
 
-def _subtree(trace: Trace, span: Span) -> Trace:
-    """``span`` and everything under it, as a trace of its own. A turn of a conversation is
-    judged as a turn, not as a conversation."""
+def _subtree(trace: Trace, span: Span, number: int) -> Trace:
+    """``span`` and everything under it, as a trace of its own, numbered from ``number``, the
+    span's number in the whole trace. A turn of a conversation is judged as a turn, not as a
+    conversation."""
     attributes = {k: v for k, v in span.attributes.items() if k != TRACE_SOURCE_ATTRIBUTE}
     unit = Trace(
         trace_id=trace.trace_id,
@@ -797,6 +803,8 @@ def _subtree(trace: Trace, span: Span) -> Trace:
     )
     unit._detail_loaded = True
     unit._built_in_memory = trace._built_in_memory
+    unit._span_index_base = number
+    unit._is_unit = True
     return unit
 
 
@@ -816,6 +824,16 @@ def field_value(span: Span, field: str) -> Any:
     if field.startswith(ATTRIBUTE_PREFIX):
         return span.attributes.get(field[len(ATTRIBUTE_PREFIX) :])
     return span.attributes.get(field)
+
+
+def _numbered(trace: Trace):
+    """Each span with its number in the whole trace, its root and the agents it runs inside,
+    depth first."""
+    number = trace._span_index_base
+    for root in trace.root_spans:
+        for span, agents in _walk([root]):
+            yield number, span, root, agents
+            number += 1
 
 
 def _meets(span: Span, conditions: Optional[Sequence[Condition]]) -> bool:
@@ -874,29 +892,42 @@ def _unit(
     output: Any,
     target: Target,
     trace: Trace,
+    number: int,
     **turn: Any,
 ) -> Unit:
-    """One unit from ``span``; ``root`` is the root span of the turn it belongs to."""
+    """One unit from ``span``, the ``number``th span of the trace; ``root`` is the root span of
+    the turn it belongs to."""
     read = target.read
     if read is not None:
         own = (input, output)
         input = _read_value(span, read.input, input, own, root)
         output = _read_value(span, read.output, output, own, root)
-    return Unit(
-        span, _text(input), _text(output), _subtree(trace, span), turn.pop(ResultKey.NAME), **turn
-    )
+    subtree = _subtree(trace, span, number)
+    return Unit(span, _text(input), _text(output), subtree, turn.pop(ResultKey.NAME), **turn)
 
 
 def _turns(trace: Trace, target: Target) -> List[Unit]:
     units = []
     roots = trace._turn_roots()
+    numbers = {id(span): number for number, span, _, _ in _numbered(trace)}
     for turn, root in enumerate(roots):
         if not _meets(root, target.where):
             continue
         user = _turn_input(root)
         reply = root.attributes.get(_CONVERSATION_OUTPUT) or root.output
         units.append(
-            _unit(root, root, user, reply, target, trace, name=None, turn=turn, turns=len(roots))
+            _unit(
+                root,
+                root,
+                user,
+                reply,
+                target,
+                trace,
+                numbers[id(root)],
+                name=None,
+                turn=turn,
+                turns=len(roots),
+            )
         )
     return units
 
@@ -905,16 +936,15 @@ def _spans(trace: Trace, target: Target) -> List[Unit]:
     # Presets match as the span targets they stand for, so the two can't drift apart.
     target = target.expand()
     found = [
-        (span, root, agents)
-        for root in trace.root_spans
-        for span, agents in _walk([root])
+        (number, span, root, agents)
+        for number, span, root, agents in _numbered(trace)
         if (target.within is None or target.within in agents) and _meets(span, target.where)
     ]
     # A call the endpoint both recorded and reported counts once: where a kind was recorded,
     # its reported spans are left out.
-    recorded = {span.kind for span, _, _ in found if not _reported(span)}
+    recorded = {span.kind for _, span, _, _ in found if not _reported(span)}
     units = []
-    for span, root, agents in found:
+    for number, span, root, agents in found:
         if _reported(span) and span.kind in recorded:
             continue
         input, output = span.input, span.output
@@ -924,7 +954,9 @@ def _spans(trace: Trace, target: Target) -> List[Unit]:
                 # A response reports the documents, not the query: it is the turn's input.
                 input = _turn_input(root)
         agent = (agents[-1] if agents else None) or None
-        units.append(_unit(span, root, input, output, target, trace, name=_name(span), agent=agent))
+        units.append(
+            _unit(span, root, input, output, target, trace, number, name=_name(span), agent=agent)
+        )
     return units
 
 
@@ -1002,8 +1034,9 @@ def _is_not_applicable(result: MetricResult) -> bool:
 
 #: Facts about a unit written on its row when known, so storage never looks the span up.
 _UNIT_FACTS = (ResultKey.TRACE_ID, ResultKey.AGENT, ResultKey.TURN)
-#: What a rule read and compared it with, copied from the unit's result when present.
-_RULE_FACTS = (ResultKey.MEASURED, ResultKey.EXPECTED)
+#: Copied from the unit's result when present: what a rule read and compared it with, and
+#: the spans a judge cited.
+_RESULT_FACTS = (ResultKey.MEASURED, ResultKey.EXPECTED, ResultKey.RELEVANT_SPANS)
 
 
 def _unit_row(unit: Unit, result: MetricResult, verdict: Optional[bool]) -> Dict[str, Any]:
@@ -1025,7 +1058,7 @@ def _unit_row(unit: Unit, result: MetricResult, verdict: Optional[bool]) -> Dict
         ResultKey.TURN: unit.turn,
     }
     row.update({key: facts[key] for key in _UNIT_FACTS if facts[key] is not None})
-    row.update({key: result.details[key] for key in _RULE_FACTS if key in result.details})
+    row.update({key: result.details[key] for key in _RESULT_FACTS if key in result.details})
     if skipped:
         row[ResultKey.NOT_APPLICABLE] = True
     return row

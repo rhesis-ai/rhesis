@@ -9,6 +9,26 @@ import type {
   ResultVerdict,
 } from '@/constants/metric-results';
 
+/**
+ * A span a judge reading the trace cited. A span reported in a response, or one of a trace
+ * built in memory, has no span id: nothing stored to open.
+ */
+export interface RelevantSpan {
+  /** The span's number in the trace text the judge read: `[3]`. */
+  index: number;
+  span_id?: string | null;
+  kind?: string | null;
+  name?: string | null;
+}
+
+/** A stored result whose judge cited a span, from the trace detail's `span_citations`. */
+export interface SpanCitation {
+  metric_name: string;
+  metric_id?: string | null;
+  source: ResultSource;
+  verdict: ResultVerdict;
+}
+
 export interface StoredMetricResult {
   id: string;
   source: ResultSource;
@@ -36,6 +56,8 @@ export interface StoredMetricResult {
   measured?: unknown;
   /** What a rule compared the measured value with. */
   expected?: unknown;
+  /** The spans a judge reading the trace cited; absent on older results. */
+  relevant_spans?: RelevantSpan[] | null;
   has_override: boolean;
   test_result_id?: string | null;
   test_run_id?: string | null;

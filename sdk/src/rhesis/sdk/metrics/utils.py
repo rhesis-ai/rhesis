@@ -12,6 +12,16 @@ from rhesis.sdk.metrics.base import MetricResult
 logger = logging.getLogger(__name__)
 
 
+def _judge_settings() -> tuple:
+    """A judge's settings the backend keeps in the metric's ``config``, beside its target."""
+    from rhesis.sdk.metrics.providers.native.configs import (
+        JUDGE_INPUT_KEY,
+        TRACE_TEXT_MAX_CHARS_KEY,
+    )
+
+    return (JUDGE_INPUT_KEY, TRACE_TEXT_MAX_CHARS_KEY)
+
+
 def sdk_config_to_backend_config(config: Dict[str, Any]) -> Dict[str, Any]:
     # id/nano_id are server-owned. MetricConfig always carries id (it's a dataclass field, so
     # asdict emits it), but the backend assigns it; the update path addresses the metric by
@@ -24,11 +34,18 @@ def sdk_config_to_backend_config(config: Dict[str, Any]) -> Dict[str, Any]:
     else:
         config["reference_score"] = None
 
-    # The backend keeps the target in the metric's config. Without one it stores the
-    # metric's default on create and keeps the stored one on update.
+    # The backend keeps the target, and a judge's reading, in the metric's config. Without a
+    # target it stores the metric's default on create and keeps the stored one on update. A
+    # judge always sends its reading, so switching back to the input and output sticks.
     target = config.pop("target", None)
+    settings = {key: config.pop(key) for key in _judge_settings() if key in config}
+    settings = {
+        key: getattr(value, "value", value) for key, value in settings.items() if value is not None
+    }
     if target is not None:
-        config["config"] = {"target": target}
+        settings["target"] = target
+    if settings:
+        config["config"] = settings
 
     # Convert backend enum to string for backend API
     if config.get("backend"):
@@ -52,8 +69,10 @@ def backend_config_to_sdk_config(config: Dict[str, Any]) -> Dict[str, Any]:
     config["requires_context"] = config.pop("context_required", None)
 
     settings = config.pop("config", None)
-    if isinstance(settings, dict) and settings.get("target") is not None:
-        config["target"] = settings["target"]
+    if isinstance(settings, dict):
+        for key in ("target", *_judge_settings()):
+            if settings.get(key) is not None:
+                config[key] = settings[key]
 
     # Convert backend_type back to backend enum for SDK
     if config.get("backend_type"):

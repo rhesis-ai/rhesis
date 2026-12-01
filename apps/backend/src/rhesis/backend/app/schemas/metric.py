@@ -11,6 +11,7 @@ from pydantic import (
     model_validator,
 )
 
+from rhesis.backend.app.constants import JudgeClass, MetricConfigKey
 from rhesis.backend.app.schemas.base import Base, ServerIdentity
 from rhesis.backend.app.schemas.metric_types import (
     ScoreType,
@@ -150,6 +151,15 @@ def target_summaries(
         return None, None
 
 
+def default_judge_class(score_type: Any) -> Optional[str]:
+    """The judge class a metric created without one gets, from its score type."""
+    value = getattr(score_type, "value", score_type)
+    return {
+        ScoreType.NUMERIC.value: JudgeClass.NUMERIC.value,
+        ScoreType.CATEGORICAL.value: JudgeClass.CATEGORICAL.value,
+    }.get(value)
+
+
 def check_metric_config(
     class_name: Optional[str],
     config: Optional[Dict[str, Any]],
@@ -157,11 +167,13 @@ def check_metric_config(
     ground_truth_required: bool = False,
     accepted: Optional[List[str]] = None,
     default_target: bool = False,
+    score_type: Any = None,
 ) -> Optional[Dict[str, Any]]:
     """Refuse settings the metric's class would refuse when the metric runs (ValueError).
 
     ``config["target"]`` says what the metric judges; the other keys are the class's own
     settings. With ``default_target``, a config without a target gets the metric's default.
+    A metric without a class is checked as the judge its ``score_type`` makes it.
     """
     if config is None and not default_target:
         return config
@@ -170,6 +182,7 @@ def check_metric_config(
     except ImportError:  # a core install, which runs no native metric
         return config
 
+    class_name = class_name or default_judge_class(score_type)
     cls = builtin_metric_class(class_name)
     settings = {k: v for k, v in (config or {}).items() if k != "target"}
     if hasattr(cls, "validate_config"):
@@ -206,22 +219,40 @@ def read_target(value: Any) -> Any:
         raise ValueError(f"Invalid target: {e}") from None
 
 
+#: Stored settings an update keeps when its config leaves them out: the target and a
+#: judge's reading. Other class settings are replaced with the config, as before.
+KEPT_ON_UPDATE = tuple(key.value for key in MetricConfigKey)
+
+
+def updated_config(
+    sent: Optional[Dict[str, Any]], stored: Optional[Dict[str, Any]]
+) -> Optional[Dict[str, Any]]:
+    """The config an update stores: what it sent, with the stored target and judge settings
+    for those it left out. A client that sends only a judge's reading (an SDK push without a
+    target) keeps the metric's target."""
+    if sent is None:
+        return None
+    kept = {key: (stored or {})[key] for key in KEPT_ON_UPDATE if key in (stored or {})}
+    return {**kept, **sent}
+
+
 def check_updated_config(update: "MetricUpdate", stored: Any) -> Optional[Dict[str, Any]]:
     """``check_metric_config`` for an update, reading what it doesn't send from the stored
-    metric. A config sent without a target gets the metric's default, since the whole config
-    is replaced."""
+    metric. A config sent without a target keeps the stored one, else gets the default."""
 
     def current(field: str) -> Any:
         value = getattr(update, field)
         sent = field in update.model_fields_set and value is not None
         return value if sent else getattr(stored, field, None)
 
+    stored_config = getattr(stored, "config", None)
     return check_metric_config(
         current("class_name"),
-        update.config,
+        updated_config(update.config, stored_config if isinstance(stored_config, dict) else None),
         ground_truth_required=bool(current("ground_truth_required")),
         accepted=accepted_params(current("evaluation_examples")),
         default_target=update.config is not None,
+        score_type=current("score_type"),
     )
 
 
@@ -274,6 +305,7 @@ class _ChecksConfig:
                 ground_truth_required=bool(self.ground_truth_required),
                 accepted=accepted_params(self.evaluation_examples),
                 default_target=self.fills_default_target,
+                score_type=self.score_type,
             )
         except (TypeError, OverflowError) as e:
             # Pydantic turns only a ValueError into a 422; anything else would be a 500.
