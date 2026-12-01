@@ -72,8 +72,8 @@ const MAX_RESULTS = 100;
 
 /**
  * The test's most recent results, one row per test run. Runs the results
- * endpoint doesn't embed a name for are looked up individually so every row
- * has one. Shared by the server prefetch and the client hook.
+ * endpoint doesn't embed are looked up individually so every row has a name.
+ * Shared by the server prefetch and the client hook.
  */
 export async function fetchTestExecutionHistory(
   factory: ApiClientFactory,
@@ -85,12 +85,17 @@ export async function fetchTestExecutionHistory(
     skip: 0,
     sort_by: 'created_at',
     sort_order: 'desc',
+    stripConversation: true,
   });
 
   const testRunNames = new Map<string, string>();
   for (const result of results.data) {
-    if (result.test_run_id && result.test_run?.name) {
-      testRunNames.set(result.test_run_id, result.test_run.name);
+    // An embedded run is the run itself: one without a name has none to look up.
+    if (result.test_run_id && result.test_run) {
+      testRunNames.set(
+        result.test_run_id,
+        result.test_run.name || result.test_run_id
+      );
     }
   }
 
