@@ -56,9 +56,11 @@ def test_every_worker_layout_consumes_every_queue():
 
 
 def test_the_dev_worker_consumes_every_queue():
-    # ./rh dev worker runs one process for everything.
+    # ./rh dev worker runs one process for trace-ingest and one for everything else.
     script = DEV_WORKER.read_text()
-    queues = set(re.search(r"--queues=(\S+) ", script).group(1).split(","))
+    queues = set()
+    for listed in re.findall(r"--queues=(\S+) ", script):
+        queues |= set(listed.split(","))
 
     assert set(QUEUES) <= queues
 

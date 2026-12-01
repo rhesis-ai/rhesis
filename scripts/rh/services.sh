@@ -3,6 +3,10 @@
 
 CELERY_WORKER_CONCURRENCY="${CELERY_WORKER_CONCURRENCY:-4}"
 CELERY_WORKER_PREFETCH_MULTIPLIER="${CELERY_WORKER_PREFETCH_MULTIPLIER:-1}"
+# trace-ingest runs in its own process, as in the worker image: short tasks need a deep
+# prefetch to keep threads busy (see apps/worker/start.sh).
+CELERY_INGEST_CONCURRENCY="${CELERY_INGEST_CONCURRENCY:-4}"
+CELERY_INGEST_PREFETCH_MULTIPLIER="${CELERY_INGEST_PREFETCH_MULTIPLIER:-8}"
 
 # Ports come from ports.sh, which ./rh sources ahead of this file.
 
@@ -133,11 +137,12 @@ start_polyphemus() {
 
 FLOWER_PID=""
 WORKER_PID=""
+INGEST_WORKER_PID=""
 
 # Matching on the app alone would hit every checkout's worker, so the worker
 # carries this tag in its -n node name and Flower is found by its port.
 CELERY_WORKER_TAG="${RHESIS_WORKTREE_NAME:-main}"
-CELERY_WORKER_PATTERN="worker@[^ ]*-${CELERY_WORKER_TAG}-[0-9a-f]{8}"
+CELERY_WORKER_PATTERN="(worker|ingest)@[^ ]*-${CELERY_WORKER_TAG}-[0-9a-f]{8}"
 CELERY_FLOWER_PATTERN="flower.*--port=${DEV_FLOWER_PORT}([^0-9]|\$)"
 
 celery_worktree_pids() {
@@ -176,11 +181,14 @@ stop_existing_celery() {
 }
 
 cleanup_worker_stack() {
-    if [ -n "${WORKER_PID:-}" ] && kill -0 "$WORKER_PID" 2>/dev/null; then
-        echo -e "\n${YELLOW}Stopping Celery worker (PID ${WORKER_PID})...${NC}"
-        kill -TERM "$WORKER_PID" 2>/dev/null || true
-        wait "$WORKER_PID" 2>/dev/null || true
-    fi
+    local pid
+    for pid in "${WORKER_PID:-}" "${INGEST_WORKER_PID:-}"; do
+        if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+            echo -e "\n${YELLOW}Stopping Celery worker (PID ${pid})...${NC}"
+            kill -TERM "$pid" 2>/dev/null || true
+            wait "$pid" 2>/dev/null || true
+        fi
+    done
     if [ -n "${FLOWER_PID:-}" ] && kill -0 "$FLOWER_PID" 2>/dev/null; then
         step "Stopping Flower (PID ${FLOWER_PID})..."
         kill -TERM "$FLOWER_PID" 2>/dev/null || true
@@ -240,14 +248,35 @@ start_worker() {
         -n "$CELERY_WORKER_NAME" \
         --pool threads \
         --loglevel=DEBUG \
-        --queues=test-runs,long-jobs,trace-ingest,trace-eval,quick-tasks,cpu-bound,maintenance,architect,celery,execution,telemetry \
+        --queues=test-runs,long-jobs,trace-eval,quick-tasks,cpu-bound,maintenance,architect,celery,execution,telemetry \
         --concurrency="${CELERY_WORKER_CONCURRENCY}" \
         --prefetch-multiplier="${CELERY_WORKER_PREFETCH_MULTIPLIER}" \
         --optimization=fair &
     WORKER_PID=$!
 
-    wait "$WORKER_PID"
-    local worker_rc=$?
+    RHESIS_PROCESS_ROLE=rhesis-dev-ingest \
+        uv run celery -A rhesis.backend.worker.app worker \
+        -n "ingest@$(hostname)-${CELERY_WORKER_TAG}-${worker_uuid}" \
+        --pool threads \
+        --loglevel=DEBUG \
+        --queues=trace-ingest \
+        --concurrency="${CELERY_INGEST_CONCURRENCY}" \
+        --prefetch-multiplier="${CELERY_INGEST_PREFETCH_MULTIPLIER}" \
+        --optimization=fair &
+    INGEST_WORKER_PID=$!
+
+    # Either process exiting ends the stack, so a dead ingest worker isn't missed.
+    # (Polled: macOS ships bash 3.2, which has no wait -n.)
+    while kill -0 "$WORKER_PID" 2>/dev/null && kill -0 "$INGEST_WORKER_PID" 2>/dev/null; do
+        sleep 2
+    done
+    local worker_rc
+    if kill -0 "$WORKER_PID" 2>/dev/null; then
+        wait "$INGEST_WORKER_PID"
+    else
+        wait "$WORKER_PID"
+    fi
+    worker_rc=$?
     cleanup_worker_stack
     exit "$worker_rc"
 }
