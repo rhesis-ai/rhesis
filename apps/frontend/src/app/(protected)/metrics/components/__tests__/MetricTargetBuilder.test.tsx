@@ -685,3 +685,76 @@ describe('MetricTargetBuilder conditions', () => {
     expect(within(row()).getByLabelText('Value')).toHaveValue('issue_refund');
   });
 });
+
+describe('MetricTargetBuilder start from', () => {
+  it('says what a switch removed and why, and undoes it', () => {
+    render(
+      <Harness
+        initial={{
+          on: 'tool_call',
+          name: 'issue_refund',
+          where: [{ field: 'app.customer_tier', op: '==', value: 'gold' }],
+        }}
+      />
+    );
+    fireEvent.click(screen.getByRole('radio', { name: /The whole run/ }));
+
+    const note = screen.getByTestId('target-switch-note');
+    expect(note).toHaveTextContent('Condition "app.customer_tier is gold"');
+    expect(note).toHaveTextContent('Name "issue_refund"');
+    expect(mockPreviewArgs).toHaveBeenLastCalledWith('project-1', {
+      on: 'run',
+    });
+
+    fireEvent.click(within(note).getByRole('button', { name: 'Undo' }));
+    expect(screen.queryByTestId('target-switch-note')).not.toBeInTheDocument();
+    expect(mockPreviewArgs).toHaveBeenLastCalledWith('project-1', {
+      on: 'tool_call',
+      name: 'issue_refund',
+      where: [{ field: 'app.customer_tier', op: '==', value: 'gold' }],
+    });
+  });
+
+  it("marks the condition the API refused, with the API's words", () => {
+    const onTargetErrorChange = jest.fn();
+    mockPreviewResult = {
+      ...mockPreviewResult,
+      data: undefined,
+      error: new Error(
+        'API error: 422 - Invalid target: Condition 1: The regular expression uses \\d; write [0-9] instead'
+      ),
+    };
+    function Refused() {
+      const [draft, setDraft] = React.useState<TargetDraft>(() =>
+        draftFromTarget(
+          {
+            on: 'turn',
+            where: [{ field: 'name', op: 'matches', value: '\\d{6}' }],
+          },
+          'turn'
+        )
+      );
+      return (
+        <MetricTargetBuilder
+          choices={mockChoices}
+          value={draft}
+          onChange={setDraft}
+          onTargetErrorChange={onTargetErrorChange}
+        />
+      );
+    }
+    render(<Refused />);
+
+    const row = screen.getByRole('group', { name: 'Condition 1' });
+    expect(within(row).getByTestId('target-condition-error')).toHaveTextContent(
+      'The regular expression uses \\d; write [0-9] instead'
+    );
+    expect(row).toHaveAccessibleDescription(
+      'The regular expression uses \\d; write [0-9] instead'
+    );
+    expect(onTargetErrorChange).toHaveBeenLastCalledWith({
+      condition: 1,
+      message: 'The regular expression uses \\d; write [0-9] instead',
+    });
+  });
+});

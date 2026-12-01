@@ -361,26 +361,68 @@ function kindValues(condition: ConditionDraft): string[] {
   return [];
 }
 
+/** A part of the draft a target switch took out, and why it can't apply there. */
+export interface RemovedPart {
+  /** 'Condition "kind is retrieval"', 'Name "issue_refund"'. */
+  part: string;
+  reason: string;
+}
+
+export interface TargetSwitch {
+  draft: TargetDraft;
+  /** What no longer applies to the new target, so the builder can say so and undo. */
+  removed: RemovedPart[];
+}
+
+/** "kind is retrieval": a row as the builder shows it. */
+export function conditionWords(condition: ConditionDraft): string {
+  const value = Array.isArray(condition.value)
+    ? condition.value.join(', ')
+    : condition.value.trim();
+  const words = `${condition.field.trim()} ${operatorLabel(condition.op)}`;
+  return value ? `${words} ${value}` : words;
+}
+
+type SwitchShape = ChoiceShape & { label?: string };
+
 /**
- * The draft after choosing *on*, picking the same spans where it can:
+ * The draft after choosing *on*, keeping what still applies to it and taking
+ * out, with a reason, what can't:
  * - A preset to custom spans: the preset's kind and name become conditions, as
  *   the SDK expands them, unless a kind row already says the same.
- * - Custom spans to a preset: a kind row the preset implies goes (it would say
- *   the kind twice); one that names another kind stays, so the conflict shows.
- * - To a target with one unit: incomplete rows go, as they can't be finished there.
+ * - To a preset judging one kind: a kind row it implies goes (it would say the
+ *   kind twice), and one naming another kind goes, as it would match nothing.
+ * - To each turn: kind rows go, as a turn isn't picked by its kind.
+ * - To a target with one unit: every condition goes, as it takes none.
+ * - A name goes where it no longer narrows (another kind, or a target that
+ *   isn't per-span); an agent goes off targets that aren't per-span.
  */
 export function switchTarget(
   draft: TargetDraft,
   on: string,
-  registry: ChoiceShape[],
+  registry: SwitchShape[],
   operators: ConditionOperatorChoice[]
-): TargetDraft {
-  if (on === draft.on) return draft;
+): TargetSwitch {
+  if (on === draft.on) return { draft, removed: [] };
   const eq = defaultOperator(operators);
   const from = registry.find(c => c.on === draft.on);
   const to = registry.find(c => c.on === on);
+  const toLabel = to?.label ?? on;
+  const removed: RemovedPart[] = [];
   let conditions = draft.conditions;
   let name = draft.name;
+  let within = draft.within;
+
+  const drop = (keep: (c: ConditionDraft) => boolean, reason: string) => {
+    conditions = conditions.filter(c => {
+      if (keep(c)) return true;
+      // An unfinished row was never part of the target, so it goes unmentioned.
+      if (conditionFromDraft(c, operators) !== null) {
+        removed.push({ part: `Condition "${conditionWords(c)}"`, reason });
+      }
+      return false;
+    });
+  };
 
   if (on === METRIC_TARGET.SPAN) {
     const kind = from?.span_kind;
@@ -406,20 +448,43 @@ export function switchTarget(
     name = '';
     conditions = [...added, ...conditions];
     if (conditions.length === 0) conditions = [emptyCondition(eq)];
-  } else if (draft.on === METRIC_TARGET.SPAN && to?.span_kind) {
+  } else if (to?.span_kind) {
+    // A kind row the preset implies is the preset itself, so it goes unmentioned.
     const implied = new Set([to.span_kind, to.on]);
     conditions = conditions.filter(c => {
       const values = kindValues(c);
       return !(values.length > 0 && values.every(v => implied.has(v)));
     });
+    drop(
+      c => kindValues(c).length === 0,
+      `${toLabel} picks only ${to.span_kind} spans, so it would match nothing.`
+    );
+  } else if (on === METRIC_TARGET.TURN) {
+    drop(c => kindValues(c).length === 0, 'A turn is not picked by its kind.');
   }
 
   if (!isPerUnitTarget(on, registry)) {
-    conditions = conditions.filter(
-      c => conditionFromDraft(c, operators) !== null
-    );
+    drop(() => false, `${toLabel} is one unit, so it takes no conditions.`);
   }
-  return { ...draft, on, name, conditions };
+  const perSpan = isPerSpanTarget(on, registry);
+  const sameKind = !!from?.span_kind && from.span_kind === to?.span_kind;
+  if (name.trim() && on !== METRIC_TARGET.SPAN && !sameKind) {
+    removed.push({
+      part: `Name "${name.trim()}"`,
+      reason: perSpan
+        ? `It named a ${from?.span_kind ?? 'span'} span, and ${toLabel} picks ${to?.span_kind} spans.`
+        : `${toLabel} isn't judged span by span.`,
+    });
+    name = '';
+  }
+  if (within.trim() && !perSpan) {
+    removed.push({
+      part: `Inside agent "${within.trim()}"`,
+      reason: `${toLabel} isn't judged span by span.`,
+    });
+    within = '';
+  }
+  return { draft: { ...draft, on, name, within, conditions }, removed };
 }
 
 /* ------------------------------------------------------------------------ */

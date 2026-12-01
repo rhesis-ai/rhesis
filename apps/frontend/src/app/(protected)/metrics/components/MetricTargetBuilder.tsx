@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import Alert from '@mui/material/Alert';
 import Autocomplete from '@mui/material/Autocomplete';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -20,6 +21,7 @@ import {
   useTargetAvailability,
 } from '@/hooks/useMetricTargetBuilder';
 import { readActiveProjectId } from '@/utils/active-project';
+import { type TargetApiError, targetApiError } from '@/utils/error-utils';
 import type {
   ConditionOperatorChoice,
   MetricEstimateSubject,
@@ -37,6 +39,7 @@ import {
   isPerSpanTarget,
   isPerUnitTarget,
   readKeySuggestions,
+  type RemovedPart,
   shareProblem,
   switchTarget,
   TARGET_AGGREGATE,
@@ -68,6 +71,17 @@ interface MetricTargetBuilderProps {
   onSummaryChange?: (summary: string | null) => void;
   /** The metric to estimate the cost of: a saved one or a draft. */
   estimateFor?: MetricEstimateSubject | null;
+  /** A save's refusal of the target, shown on the condition it names. */
+  saveError?: TargetApiError | null;
+  /** Told when the preview refuses the target, and when it stops refusing it. */
+  onTargetErrorChange?: (error: TargetApiError | null) => void;
+}
+
+/** The last "Start from" switch, while its target is still chosen, so it can be undone. */
+interface LastSwitch {
+  previous: TargetDraft;
+  on: string;
+  removed: RemovedPart[];
 }
 
 const PASS_RULE_LABELS: Record<MetricTargetAggregate, string> = {
@@ -194,6 +208,8 @@ export default function MetricTargetBuilder({
   showErrors = false,
   onSummaryChange,
   estimateFor,
+  saveError = null,
+  onTargetErrorChange,
 }: MetricTargetBuilderProps) {
   const a11yId = React.useId();
   const { activeProject } = useActiveProject();
@@ -248,6 +264,18 @@ export default function MetricTargetBuilder({
     onSummaryChange?.(summary);
   }, [summary, onSummaryChange]);
 
+  // Read only once the preview has caught up, so a fixed row stops being marked.
+  const previewRefusal =
+    problem || preview.pending ? null : targetApiError(preview.error);
+  const refusalKey = previewRefusal
+    ? `${previewRefusal.condition}:${previewRefusal.message}`
+    : '';
+  React.useEffect(() => {
+    onTargetErrorChange?.(refusalKey ? previewRefusal : null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- refusalKey stands for previewRefusal
+  }, [refusalKey, onTargetErrorChange]);
+  const targetError = previewRefusal ?? saveError;
+
   const fieldOptionList = React.useMemo(
     () => buildFieldOptions(specialFields, catalogue, allTargets),
     [specialFields, catalogue, allTargets]
@@ -261,8 +289,23 @@ export default function MetricTargetBuilder({
   const update = (patch: Partial<TargetDraft>) =>
     onChange({ ...draft, ...patch });
 
-  const choose = (on: string) =>
-    onChange(switchTarget(draft, on, allTargets, operators));
+  const [lastSwitch, setLastSwitch] = React.useState<LastSwitch | null>(null);
+  const choose = (on: string) => {
+    const { draft: next, removed } = switchTarget(
+      draft,
+      on,
+      allTargets,
+      operators
+    );
+    setLastSwitch(removed.length ? { previous: draft, on, removed } : null);
+    onChange(next);
+  };
+  const undoSwitch = () => {
+    if (!lastSwitch) return;
+    onChange(lastSwitch.previous);
+    setLastSwitch(null);
+  };
+  const switchNote = lastSwitch?.on === draft.on ? lastSwitch : null;
 
   // After a row is removed, focus moves to the next row's remove button, else
   // the previous one's, else "Add condition", never to the page's top.
@@ -326,6 +369,30 @@ export default function MetricTargetBuilder({
               {selected.description}
             </Typography>
           )}
+          {switchNote && (
+            <Alert
+              severity="info"
+              role="status"
+              data-testid="target-switch-note"
+              sx={{ mt: 1.5 }}
+              action={
+                <Button color="inherit" size="small" onClick={undoSwitch}>
+                  Undo
+                </Button>
+              }
+            >
+              {switchNote.removed.length === 1
+                ? 'This no longer applies, so it was removed:'
+                : 'These no longer apply, so they were removed:'}
+              <Box component="ul" sx={{ m: 0, pl: 2.5 }}>
+                {switchNote.removed.map(({ part, reason }) => (
+                  <li key={part}>
+                    {part}. {reason}
+                  </li>
+                ))}
+              </Box>
+            </Alert>
+          )}
         </Box>
 
         {perSpan && (
@@ -381,6 +448,11 @@ export default function MetricTargetBuilder({
                       : NO_STRINGS
                   }
                   showErrors={showErrors}
+                  apiError={
+                    targetError?.condition === i + 1
+                      ? targetError.message
+                      : null
+                  }
                   onChange={next =>
                     update({
                       conditions: draft.conditions.map(c =>
@@ -513,6 +585,10 @@ export default function MetricTargetBuilder({
           {problem && showErrors ? (
             <Typography variant="body2" color="error.main" role="alert">
               {problem}
+            </Typography>
+          ) : targetError && targetError.condition === null ? (
+            <Typography variant="body2" color="error.main" role="alert">
+              {targetError.message}
             </Typography>
           ) : summary ? (
             <Typography variant="body2">

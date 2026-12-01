@@ -332,11 +332,11 @@ function rows(draft: TargetDraft) {
 describe('hidden rows (bug 1)', () => {
   it('a row left on a target with one unit blocks nothing and is not sent', () => {
     let draft = draftFromTarget(null, 'turn');
-    draft = switchTarget(draft, 'span', REGISTRY, OPERATORS);
+    draft = switchTarget(draft, 'span', REGISTRY, OPERATORS).draft;
     expect(rows(draft)).toEqual([['', '==', '']]);
     expect(draftProblem(draft, REGISTRY, OPERATORS)).toMatch(/incomplete/);
 
-    draft = switchTarget(draft, 'run', REGISTRY, OPERATORS);
+    draft = switchTarget(draft, 'run', REGISTRY, OPERATORS).draft;
     expect(draft.conditions).toEqual([]);
     expect(draftProblem(draft, REGISTRY, OPERATORS)).toBeNull();
     expect(targetFromDraft(draft, REGISTRY, OPERATORS)).toEqual({ on: 'run' });
@@ -361,7 +361,7 @@ describe('switchTarget (risk 3)', () => {
       },
       'turn'
     );
-    const custom = switchTarget(draft, 'span', REGISTRY, OPERATORS);
+    const custom = switchTarget(draft, 'span', REGISTRY, OPERATORS).draft;
     expect(rows(custom)).toEqual([
       ['kind', '==', 'tool.invoke'],
       ['name', '==', 'issue_refund'],
@@ -387,7 +387,7 @@ describe('switchTarget (risk 3)', () => {
       },
       'turn'
     );
-    const custom = switchTarget(draft, 'span', REGISTRY, OPERATORS);
+    const custom = switchTarget(draft, 'span', REGISTRY, OPERATORS).draft;
     expect(rows(custom)).toEqual([['kind', '==', 'tool.invoke']]);
   });
 
@@ -402,20 +402,89 @@ describe('switchTarget (risk 3)', () => {
       },
       'turn'
     );
-    const retrieval = switchTarget(custom, 'retrieval', REGISTRY, OPERATORS);
+    const retrieval = switchTarget(
+      custom,
+      'retrieval',
+      REGISTRY,
+      OPERATORS
+    ).draft;
     expect(rows(retrieval)).toEqual([['app.tier', '==', 'gold']]);
   });
 
-  it('keeps a kind row naming another kind, so the conflict shows', () => {
+  it('removes a kind row naming another kind, and says why', () => {
     const custom = draftFromTarget(
       {
         on: 'span',
-        where: [{ field: 'kind', op: '==', value: 'tool.invoke' }],
+        where: [
+          { field: 'kind', op: '==', value: 'tool.invoke' },
+          { field: 'app.tier', op: '==', value: 'gold' },
+        ],
       },
       'turn'
     );
-    const retrieval = switchTarget(custom, 'retrieval', REGISTRY, OPERATORS);
-    expect(rows(retrieval)).toEqual([['kind', '==', 'tool.invoke']]);
+    const { draft, removed } = switchTarget(
+      custom,
+      'retrieval',
+      REGISTRY,
+      OPERATORS
+    );
+    expect(rows(draft)).toEqual([['app.tier', '==', 'gold']]);
+    expect(removed).toEqual([
+      {
+        part: 'Condition "kind is tool.invoke"',
+        reason: expect.stringMatching(/would match nothing/),
+      },
+    ]);
+  });
+
+  it('keeps a pattern on name when going to each turn, where it still applies', () => {
+    const custom = draftFromTarget(
+      { on: 'span', where: [{ field: 'name', op: 'matches', value: 'ORD' }] },
+      'turn'
+    );
+    const { draft, removed } = switchTarget(
+      custom,
+      'turn',
+      REGISTRY,
+      OPERATORS
+    );
+    expect(rows(draft)).toEqual([['name', 'matches', 'ORD']]);
+    expect(removed).toEqual([]);
+  });
+
+  it('removes every condition, the name and the agent for a target with one unit', () => {
+    const preset = draftFromTarget(
+      {
+        on: 'tool_call',
+        name: 'issue_refund',
+        within: 'billing_agent',
+        where: [{ field: 'app.tier', op: '==', value: 'gold' }],
+      },
+      'turn'
+    );
+    const { draft, removed } = switchTarget(preset, 'run', REGISTRY, OPERATORS);
+    expect(targetFromDraft(draft, REGISTRY, OPERATORS)).toEqual({ on: 'run' });
+    expect(draft.conditions).toEqual([]);
+    expect(removed.map(r => r.part)).toEqual([
+      'Condition "app.tier is gold"',
+      'Name "issue_refund"',
+      'Inside agent "billing_agent"',
+    ]);
+  });
+
+  it('removes a name that named another kind', () => {
+    const preset = draftFromTarget(
+      { on: 'tool_call', name: 'issue_refund' },
+      'turn'
+    );
+    const { draft, removed } = switchTarget(
+      preset,
+      'retrieval',
+      REGISTRY,
+      OPERATORS
+    );
+    expect(draft.name).toBe('');
+    expect(removed.map(r => r.part)).toEqual(['Name "issue_refund"']);
   });
 
   it('writes the kind with ==, wherever the API lists it', () => {
@@ -426,7 +495,7 @@ describe('switchTarget (risk 3)', () => {
       'span',
       REGISTRY,
       reordered
-    );
+    ).draft;
     expect(rows(custom)).toEqual([['kind', '==', 'tool.invoke']]);
   });
 });
