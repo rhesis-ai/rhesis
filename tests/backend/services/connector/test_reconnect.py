@@ -634,11 +634,17 @@ async def test_stale_route_is_no_longer_refreshed_or_torn_down(redis):
     """Item 4: after a failed send drops the route, the heartbeat must not revive it."""
     manager = ConnectionManager()
     _connect(manager, "conn-a", redis=redis)
+    manager._connection_metric_keys["conn-a"] = {(ORG, "m")}
+    redis.values[f"ws:metric:{ORG}:m"] = "conn-a"
 
     await manager._drop_stale_connection("conn-a")
+    await asyncio.sleep(0)  # let the Redis cleanup run
     await manager._refresh_routes("conn-a")
+    assert "conn-a" not in manager._connections
     assert f"ws:routing:{PROJECT_KEY}" not in redis.values
     assert f"ws:routing:{FN_ROUTE}" not in redis.values
+    assert "ws:conn:conn-a" not in redis.values
+    assert f"ws:metric:{ORG}:m" not in redis.values
 
     redis.values[f"ws:routing:{PROJECT_KEY}"] = "other-replica"
     await _drop(manager, "conn-a")

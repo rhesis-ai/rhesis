@@ -1533,21 +1533,14 @@ class ConnectionManager(CallTrackingMixin):
             )
 
     async def _drop_stale_connection(self, connection_id: str) -> None:
-        """Stop routing to a connection whose send failed; it is broken.
+        """Treat a connection whose send failed as gone.
 
-        Its routes fall to the next connection serving them. It also leaves its
-        project scope, so neither its heartbeat nor its teardown touches them again.
+        Its routes fall to the next connection serving them, and its heartbeat stops
+        refreshing its connection and org metric keys. Its socket's own teardown
+        finds nothing left to clean.
         """
-        logger.warning(f"Removing stale routing for connection {connection_id}")
-        if connection_id in self._connection_projects:
-            self._connection_projects[connection_id] = set()
-        released = self._routes.remove_connection(connection_id)
-
-        if redis_manager.is_available:
-            try:
-                await self._release_redis_routes(released)
-            except Exception as e:
-                logger.warning(f"Failed to release stale routing keys: {e}")
+        logger.warning(f"Dropping connection {connection_id} after a failed send")
+        self.disconnect_by_connection_id(connection_id)
 
 
 # Global connection manager instance
