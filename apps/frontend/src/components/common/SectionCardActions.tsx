@@ -101,7 +101,13 @@ export function SectionEditButton({
   const blocked = useAnotherSectionIsEditing();
   return (
     <SkeletonSlot>
-      <Tooltip title={blocked ? 'Finish editing the open section first' : ''}>
+      {/* Listeners off rather than unmounting, so the button keeps focus. */}
+      <Tooltip
+        title={blocked ? 'Finish editing the open section first' : ''}
+        disableHoverListener={!blocked}
+        disableFocusListener={!blocked}
+        disableTouchListener={!blocked}
+      >
         {/* A disabled button fires no events, so the tooltip needs a wrapper. */}
         <span>
           <Button
