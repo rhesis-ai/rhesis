@@ -59,6 +59,11 @@ A set with no test carrying any of the tags is refused with an error that names 
 test run per set (and per experiment, when given), all sharing a `batch_id`. Every set and the
 quota are checked first, so either every run starts or none does.
 
+A set with nothing to run, because it is empty or because none of its tests carry `tests_tagged`,
+is left out and the rest still run. The response's `skipped` names those sets and why, so a run
+count below the number of sets carrying the tag has an explanation. Only a group with nothing
+left to run is refused.
+
 <CodeBlock filename="execute_group.py" language="python">
 {`from rhesis.sdk.entities import TestRuns, TestSets
 
@@ -66,6 +71,10 @@ group = TestSets.execute_group(endpoint, tag="nightly", tests_tagged=["smoke"])
 
 # Or pick the sets, each run once per experiment's latest version
 group = TestSets.execute_group(endpoint, test_sets=[safety, billing], experiments=[exp])
+
+# Sets left out because they had nothing to run
+for left_out in group["skipped"]:
+    print(left_out["test_set"], left_out["reason"])
 
 # Each run with its results so far, and the group's totals
 status = TestRuns.get_group(group["batch_id"])

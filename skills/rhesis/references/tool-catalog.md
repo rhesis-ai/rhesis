@@ -565,20 +565,25 @@ Run several test sets against one endpoint at once: one run per set, and per exp
 when `experiments` is given. The runs share a `batch_id`. Every set and the quota are checked
 before any run starts, so a refusal starts nothing. At most 50 runs per group.
 
+A set with nothing to run, because it is empty or because none of its tests carry `tests_tagged`,
+is left out and the rest still run. The group is refused only when no set has anything to run.
+
 **Key parameters:**
 - `test_set_ids` — the sets; or `test_set_tag` to run every set carrying that tag
 - `endpoint_id` (required)
 - `experiments` — `[{experiment_id, version}]`; omit to run each set once
 - `run_settings` — same options as `execute_test_set`, including `tests_tagged`
 
-The response lists `members` with `test_set_name`, `test_run_id` and `test_run_name`. Follow up
-with `get_test_run_group`.
+The response lists `members` with `test_set_name`, `test_run_id` and `test_run_name`, and
+`skipped` with `test_set` and `reason` for the sets left out. **Report the skipped sets**: fewer
+runs than sets carrying the tag otherwise reads as a failure. Follow up with `get_test_run_group`.
 
 ### `get_test_run_group`
 One group by its `batch_id`: each run with its test set, status and results so far, the group's
 `status` (Queued or Progress until every run ends) and `totals`. `totals.passed` and
-`totals.failed` are results so far; `totals.total_tests` is what will run. `previous_batch_id` is
-the group before it from the same tag or schedule: compare the two set by set.
+`totals.failed` are results so far; `totals.total_tests` is what will run. `skipped` names the
+sets the group left out and why. `previous_batch_id` is the group before it from the same tag or
+schedule: compare the two set by set.
 
 ### `list_test_run_groups`
 Groups newest first, with status, run count and totals so far. Filter with `test_set_tag` or

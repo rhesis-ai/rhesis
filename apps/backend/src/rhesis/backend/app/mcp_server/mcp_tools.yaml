@@ -393,7 +393,10 @@ tools:
       test set, status and results so far, plus group totals and status
       (Queued or Progress until every run ends). totals.passed and
       totals.failed are results so far; totals.total_tests is what will
-      run. previous_batch_id is the group before it from the same tag or
+      run. skipped lists sets the group left out (test_set, reason) because
+      they had nothing to run; report them, because otherwise fewer runs
+      than sets carrying the tag looks like something went wrong.
+      previous_batch_id is the group before it from the same tag or
       schedule, for comparing pass rates set by set.
     parameters:
       batch_id:
@@ -405,7 +408,8 @@ tools:
     path: /test_runs/batches
     description: >
       List groups of test runs, newest first, each with status, run count
-      and totals so far. Filter by test_set_tag or schedule_id. CHAIN: then
+      and totals so far, plus skipped for the sets a group left out.
+      Filter by test_set_tag or schedule_id. CHAIN: then
       get_test_run_group for one group's runs.
     parameters:
       test_set_tag:

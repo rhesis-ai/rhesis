@@ -1622,6 +1622,10 @@ class TestSets(BaseCollection):
         ``batch_id``. The server checks every set and the quota for the whole group first, so
         either every run starts or none does.
 
+        A set with nothing to run, because it is empty or because none of its tests carry
+        ``tests_tagged``, is left out and the rest still run; the response's ``skipped``
+        names those sets. Only a group with nothing left to run is refused.
+
         Args:
             endpoint: The endpoint every run calls.
             test_sets: ``TestSet`` objects or ids. Mutually exclusive with ``tag``.
@@ -1632,7 +1636,8 @@ class TestSets(BaseCollection):
                 ``TestSet.execute``, shared by every run.
 
         Returns:
-            Dict with ``batch_id`` and one member per run started.
+            Dict with ``batch_id``, one member per run started, and ``skipped``: the sets
+            left out, each with ``test_set`` and ``reason``.
 
         Example:
             >>> group = TestSets.execute_group(endpoint, tag="nightly")
