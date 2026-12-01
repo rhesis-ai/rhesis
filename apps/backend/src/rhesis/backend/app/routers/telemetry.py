@@ -676,9 +676,9 @@ def get_attribute_catalogue_endpoint(
 ) -> SpanAttributeCatalogue:
     """Attribute keys each span kind carries, with coverage, type and top values.
 
-    Reads the most recent spans of each kind only (at most 2000 per kind), so it stays
-    cheap on large projects. Keys where nearly every span has its own value (ids) are marked
-    ``unique``; they make poor suggestions.
+    Reads the most recent spans of each kind only (at most 500 per kind), and keeps the
+    result for five minutes, so it stays cheap on large projects. Keys where nearly every
+    span has its own value (ids) are marked ``unique``; they make poor suggestions.
     """
     return _in_requested_project(
         request,

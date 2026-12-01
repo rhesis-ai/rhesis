@@ -19,9 +19,10 @@ from rhesis.backend.app.schemas.telemetry import (
     SpanAttributeSummary,
     SpanKindAttributes,
 )
+from rhesis.backend.app.utils.ttl_cache import TTLCache
 
 #: Most recent spans the catalogue reads per kind, so it stays cheap on large projects.
-SAMPLE_SIZE = 2000
+SAMPLE_SIZE = 500
 TOP_VALUES = 10
 #: Longer values are cut in ``top_values``.
 VALUE_MAX_LENGTH = 200
@@ -39,7 +40,15 @@ KEY_SUGGESTION_CUTOFF = 0.6
 #: The key check gives up after this long, and the metric saves without warnings.
 KEY_CHECK_TIMEOUT_MS = 2000
 
+#: The editor reads the catalogue on every open, and each metric save reads it (with a
+#: larger key limit, so its own entry) to warn on unknown keys. The keys a project's spans
+#: carry change slowly. A key first sent in this window is missing from the suggestions;
+#: the save warning already says a key may be right before its first trace.
+CATALOGUE_CACHE_SECONDS = 5 * 60
+
 logger = logging.getLogger(__name__)
+
+_catalogues = TTLCache(lambda: CATALOGUE_CACHE_SECONDS)
 
 
 def _value_type(types: list) -> AttributeValueType:
@@ -67,6 +76,21 @@ def _summary(row) -> SpanAttributeSummary:
 
 
 def get_attribute_catalogue(
+    db: Session,
+    organization_id: str,
+    project_id: Optional[str],
+    kind: Optional[str],
+    days: int,
+    limit: int,
+) -> SpanAttributeCatalogue:
+    """The catalogue for this scope, at most ``CATALOGUE_CACHE_SECONDS`` old."""
+    key = (str(organization_id), project_id and str(project_id), kind, days, limit)
+    return _catalogues.get_or_load(
+        key, lambda: _read_catalogue(db, organization_id, project_id, kind, days, limit)
+    )
+
+
+def _read_catalogue(
     db: Session,
     organization_id: str,
     project_id: Optional[str],
