@@ -89,6 +89,7 @@ export default function EntityGrid<
   buildBulkActions,
   renderSelectionExtras,
   embedded = false,
+  pageInUrl = !embedded,
   banner,
   persistState = true,
   storageKey,
@@ -158,6 +159,7 @@ export default function EntityGrid<
     initialData,
     initialTotalCount,
     pollMs,
+    pageParam: pageInUrl ? 'page' : undefined,
     onError: () => setErrorDismissed(false),
   });
 

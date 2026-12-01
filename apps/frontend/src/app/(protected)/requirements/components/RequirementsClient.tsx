@@ -177,6 +177,7 @@ export default function RequirementsClient({
     enabled: !skeleton,
     initialData,
     initialTotalCount,
+    pageParam: 'page',
     onData: data => {
       data.forEach(requirement => {
         (requirement.tags ?? []).forEach(tag =>

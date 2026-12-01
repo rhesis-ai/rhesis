@@ -145,6 +145,8 @@ export interface EntityGridProps<
   // ── presentation ──
   /** Skip the Paper wrapper and loading/empty gate (embedded tabs). */
   embedded?: boolean;
+  /** Keep the page in `?page=` so Back returns to it. Defaults to `!embedded`. */
+  pageInUrl?: boolean;
   /** Rendered between the error alert and the grid (Tests' insights banner). */
   banner?: React.ReactNode;
   persistState?: boolean;
