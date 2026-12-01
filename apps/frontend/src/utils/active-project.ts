@@ -20,3 +20,8 @@ export function clearActiveProjectId(): void {
   if (typeof document === 'undefined') return;
   document.cookie = `${ACTIVE_PROJECT_COOKIE}=; path=/; SameSite=Lax; max-age=0`;
 }
+
+/** Reload the page, so every project-scoped view reads the new project. */
+export function reloadForProjectSwitch(): void {
+  window.location.reload();
+}

@@ -19,6 +19,7 @@ import {
 import {
   clearActiveProjectId,
   readActiveProjectId,
+  reloadForProjectSwitch,
   writeActiveProjectId,
 } from '@/utils/active-project';
 import type { UUID } from 'crypto';
@@ -71,6 +72,8 @@ export function ActiveProjectProvider({
   const [activeProject, setActiveProjectState] = useState<Project | null>(
     initialActiveProject
   );
+  const activeProjectRef = useRef(activeProject);
+  activeProjectRef.current = activeProject;
   const [loading, setLoading] = useState(!initialProjects);
   // Only the very first mount effect run may reuse the server-seeded list —
   // any later call (org switch, explicit refresh()) must hit the network.
@@ -183,7 +186,10 @@ export function ActiveProjectProvider({
 
   const setActiveProject = useCallback(
     async (project: Project | null) => {
-      const previousId = readActiveProjectId();
+      // The project this page shows, not the cookie: another tab may already have
+      // written the new id there, and then the page would never reload.
+      const shown = activeProjectRef.current;
+      const previousId = shown ? String(shown.id) : null;
       const nextId = project ? String(project.id) : null;
 
       if (project) {
@@ -214,7 +220,7 @@ export function ActiveProjectProvider({
       // so router.refresh() (server-only) would not refetch them. A full reload is the
       // reliable way to make every project-scoped view pick up the new project.
       if (previousId !== nextId && typeof window !== 'undefined') {
-        window.location.reload();
+        reloadForProjectSwitch();
       }
     },
     [queryClient, userScope, status]
