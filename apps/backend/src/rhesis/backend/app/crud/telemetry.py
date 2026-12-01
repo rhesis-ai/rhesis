@@ -54,6 +54,7 @@ from rhesis.backend.app.constants import (
     AISpanAttributes,
     EnrichedDataKeys,
     TestExecutionContext,
+    TraceMetricsSection,
 )
 from rhesis.backend.app.crud.span_sql import (
     SKIP_AGENT,
@@ -261,8 +262,9 @@ class TraceRow(NamedTuple):
     # been enriched yet -- see services/telemetry/token_totals.py.
     llm_tokens: int
     # The trace's first root span, which carries its verdict and annotations. The
-    # listed row is the latest turn's root, so a conversation's two differ.
-    first_root: models.Trace
+    # listed row is the latest turn's root (or, listing every span, any span), so the
+    # two can differ. None for a trace with no root span, which has no verdict.
+    first_root: Optional[models.Trace]
 
 
 def _first_root_per_trace(db: Session, root_filters: list):
@@ -278,6 +280,14 @@ def _first_root_per_trace(db: Session, root_filters: list):
         .order_by(models.Trace.trace_id, asc(models.Trace.start_time), asc(models.Trace.id))
         .subquery()
     )
+
+
+def first_root_of(spans: List[models.Trace]) -> Optional[models.Trace]:
+    """The first root among a trace's loaded *spans*, picked as the queries here pick it
+    (start_time, then id). None when none is a root: like the list, a trace with no root
+    span has no verdict or annotations."""
+    roots = [span for span in spans if span.parent_span_id is None]
+    return min(roots, key=lambda span: (span.start_time, span.id), default=None)
 
 
 def get_first_root_id(db: Session, trace_id: str) -> Optional[UUID]:
@@ -749,7 +759,7 @@ def get_trace_by_id(
         ]
         builder = builder.with_related(*options)
 
-    return builder.with_sorting(sort_by="start_time").all()
+    return builder.with_sorting(sort_by="start_time", secondary_sort_by="id").all()
 
 
 def get_trace_id_for_conversation(
@@ -979,8 +989,9 @@ def query_traces(
 
     When root_spans_only=True, conversation traces that share a trace_id
     across multiple turns are deduplicated — only the latest turn's root
-    span is returned, with the first turn's root as ``first_root``, which
-    carries the conversation's verdict and annotations.
+    span is returned. Either way each row comes with its trace's first root as
+    ``first_root``, which carries the trace's verdict and annotations, and the
+    ``trace_metrics_status`` filter reads it.
 
     Raises:
         HTTPException: 400 if any UUID parameter is malformed
@@ -1080,6 +1091,16 @@ def query_traces(
         )
     )
 
+    root_filters = [
+        models.Trace.parent_span_id.is_(None),
+        models.Trace.organization_id == org_uuid,
+    ]
+    if project_id:
+        root_filters.append(models.Trace.project_id == project_id)
+    # Every row's verdict is its trace's, from the trace's first root, so it is the same on
+    # each span of the trace and on each turn of a conversation.
+    first_roots = _first_root_per_trace(db, root_filters)
+
     if root_spans_only:
         query = query.filter(models.Trace.parent_span_id.is_(None))
 
@@ -1098,24 +1119,14 @@ def query_traces(
         # the outer query can actually see.  Without this, a trace_id
         # shared across projects could cause the selected row to be
         # filtered out, making the trace disappear from results.
-        dedup_filters = [
-            models.Trace.parent_span_id.is_(None),
-            models.Trace.organization_id == org_uuid,
-        ]
-        if project_id:
-            dedup_filters.append(models.Trace.project_id == project_id)
-
         latest_root_per_trace = (
             db.query(models.Trace.id)
-            .filter(*dedup_filters)
+            .filter(*root_filters)
             .distinct(models.Trace.trace_id)
             .order_by(models.Trace.trace_id, desc(models.Trace.start_time))
             .subquery()
         )
         query = query.filter(models.Trace.id.in_(select(latest_root_per_trace.c.id)))
-        first_roots = _first_root_per_trace(db, dedup_filters)
-    else:
-        first_roots = None
 
     # Filter by trace source
     if trace_source == TraceSource.TEST:
@@ -1223,7 +1234,7 @@ def query_traces(
             tags_count=r[3],
             comments_count=r[4],
             llm_tokens=int(r[5] or 0),
-            first_root=first_root_by_trace.get(r[0].trace_id, r[0]),
+            first_root=first_root_by_trace.get(r[0].trace_id),
         )
         for r in results
     ]
@@ -1232,17 +1243,15 @@ def query_traces(
 def _filter_by_status(query, status_name: str, org_uuid, first_roots):
     """Keep traces whose trace-metrics status (Pass / Fail / Error) has this name.
 
-    An IN subquery rather than a scalar, since an org can hold the same status
-    name for several entity types (e.g. more than one "Error" row).
+    The status is the trace's first root's: the conversation evaluation writes it there
+    only, and an annotation on the trace overrides it there. An IN subquery rather than a
+    scalar, since an org can hold the same status name for several entity types (e.g. more
+    than one "Error" row).
     """
     matching_status_ids = select(models.Status.id).where(
         models.Status.name == status_name,
         models.Status.organization_id == org_uuid,
     )
-    if first_roots is None:
-        return query.filter(models.Trace.trace_metrics_status_id.in_(matching_status_ids))
-    # A conversation's status is its first root's, which an annotation may have
-    # overridden while the listed (latest) root kept the automated one.
     return query.filter(
         models.Trace.trace_id.in_(
             select(first_roots.c.trace_id).where(
@@ -1253,30 +1262,39 @@ def _filter_by_status(query, status_name: str, org_uuid, first_roots):
 
 
 def _load_first_roots(db: Session, first_roots, listed: List[models.Trace]) -> dict:
-    """The first roots of the listed traces whose listed row is a later turn, by trace_id.
+    """The first root of each listed trace, by trace_id.
 
-    One query per page; a single-root trace is its own first root and is not reloaded.
-    Empty when every span is listed (``first_roots`` is None), since no row then
-    stands in for its trace.
+    One light query for their ids, then one for the rows not already on the page: a
+    single-root trace, or a span listed next to its root, is not reloaded.
     """
     from sqlalchemy.orm import joinedload
 
-    if first_roots is None or not listed:
+    if not listed:
         return {}
-    rows = (
-        db.query(models.Trace)
-        .join(first_roots, models.Trace.id == first_roots.c.id)
-        .filter(
-            first_roots.c.trace_id.in_([t.trace_id for t in listed]),
-            models.Trace.id.notin_([t.id for t in listed]),
-        )
-        .options(
-            joinedload(models.Trace.trace_metrics_status),
-            *_annotation_loads(),
-        )
+    first_root_ids = dict(
+        db.query(first_roots.c.trace_id, first_roots.c.id)
+        .filter(first_roots.c.trace_id.in_({t.trace_id for t in listed}))
         .all()
     )
-    return {row.trace_id: row for row in rows}
+    on_page = {t.id: t for t in listed}
+    by_trace = {
+        trace_id: on_page[row_id]
+        for trace_id, row_id in first_root_ids.items()
+        if row_id in on_page
+    }
+    missing = [row_id for row_id in first_root_ids.values() if row_id not in on_page]
+    if missing:
+        rows = (
+            db.query(models.Trace)
+            .filter(models.Trace.id.in_(missing))
+            .options(
+                joinedload(models.Trace.trace_metrics_status),
+                *_annotation_loads(),
+            )
+            .all()
+        )
+        by_trace.update({row.trace_id: row for row in rows})
+    return by_trace
 
 
 def _annotation_loads() -> list:
@@ -1874,20 +1892,25 @@ def update_conversation_id_for_trace(
 # ---------------------------------------------------------------
 
 
-def _with_metrics_key(key: str, value: dict):
-    """``trace_metrics`` with *key* set to *value*, merged in SQL.
+def _with_metrics_key(section: TraceMetricsSection, value: dict):
+    """``trace_metrics`` with *section* set to *value*, merged in SQL.
 
     Turn and conversation evaluations write different keys of the same column and can
     finish at once; merging in the UPDATE keeps both, where read-modify-write in Python
     would let the later one drop the other's key. It also saves reading the rows first.
     """
     return func.coalesce(models.Trace.trace_metrics, cast({}, JSONB)).op("||", return_type=JSONB)(
-        func.jsonb_build_object(key, cast(value, JSONB))
+        func.jsonb_build_object(section.value, cast(value, JSONB))
     )
 
 
+def without_metrics_key(column, section: TraceMetricsSection):
+    """*column* (a ``trace_metrics`` JSONB) without *section*, NULL when nothing is left."""
+    return func.nullif(column.op("-", return_type=JSONB)(section.value), cast({}, JSONB))
+
+
 def _metrics_update_values(
-    key: str,
+    section: TraceMetricsSection,
     metrics: dict,
     status_id: Optional[str],
     execution: Optional[str],
@@ -1896,7 +1919,7 @@ def _metrics_update_values(
 ) -> Dict[Any, Any]:
     now = datetime.now(timezone.utc)
     values: Dict[Any, Any] = {
-        "trace_metrics": _with_metrics_key(key, metrics),
+        "trace_metrics": _with_metrics_key(section, metrics),
         "trace_metrics_processed_at": processed_at or now,
         "updated_at": now,
     }
@@ -1928,7 +1951,7 @@ def update_trace_turn_metrics(
     from one classification.
     """
     values = _metrics_update_values(
-        "turn_metrics", turn_metrics, status_id, execution, verdict, processed_at
+        TraceMetricsSection.TURN, turn_metrics, status_id, execution, verdict, processed_at
     )
     ids = bulk_update(db, models.Trace, [models.Trace.id == span_id], values)
     db.commit()
@@ -1937,21 +1960,53 @@ def update_trace_turn_metrics(
 
 def update_trace_conversation_metrics(
     db: Session,
-    trace_id: str,
+    first_root: models.Trace,
     conversation_metrics: dict,
     status_id: Optional[str] = None,
     execution: Optional[str] = None,
     verdict: Optional[str] = None,
     processed_at: Optional[datetime] = None,
 ) -> int:
-    """Set trace_metrics.conversation_metrics on every span of *trace_id*, in one UPDATE.
+    """Set trace_metrics.conversation_metrics on the trace's first root span, its one home.
 
-    Keeps each span's turn_metrics; status is re-derived by the caller from both.
+    Keeps the span's turn_metrics; status is re-derived by the caller from both. Any copy
+    on the trace's other spans (such as a root that stopped being first when an earlier
+    turn arrived late) is dropped in the same transaction, so the result shows once.
+
+    Raises ValueError, writing nothing, when *first_root* is not the trace's first root:
+    otherwise the results would land on the wrong span and the real ones be dropped.
     """
-    values = _metrics_update_values(
-        "conversation_metrics", conversation_metrics, status_id, execution, verdict, processed_at
+    section = TraceMetricsSection.CONVERSATION
+    scope = [
+        models.Trace.organization_id == first_root.organization_id,
+        models.Trace.project_id == first_root.project_id,
+        models.Trace.trace_id == first_root.trace_id,
+    ]
+    actual = (
+        db.query(models.Trace.id)
+        .filter(*scope, models.Trace.parent_span_id.is_(None))
+        .order_by(asc(models.Trace.start_time), asc(models.Trace.id))
+        .first()
     )
-    ids = bulk_update(db, models.Trace, [models.Trace.trace_id == trace_id], values)
+    if actual is None or actual[0] != first_root.id:
+        raise ValueError(
+            f"Span {first_root.id} is not the first root of trace {first_root.trace_id}"
+        )
+    other_copies = [
+        *scope,
+        models.Trace.id != first_root.id,
+        models.Trace.trace_metrics.has_key(section.value),
+    ]
+    values = _metrics_update_values(
+        section, conversation_metrics, status_id, execution, verdict, processed_at
+    )
+    ids = bulk_update(db, models.Trace, [models.Trace.id == first_root.id], values)
+    bulk_update(
+        db,
+        models.Trace,
+        other_copies,
+        {"trace_metrics": without_metrics_key(models.Trace.trace_metrics, section)},
+    )
     db.commit()
     return len(ids)
 

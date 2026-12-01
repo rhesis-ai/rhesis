@@ -5,6 +5,7 @@ import {
 } from '@/constants/outcomes';
 import { RESULT_LEVEL, RESULT_VERDICT } from '@/constants/metric-results';
 import type { SpanNode } from '@/utils/api-client/interfaces/telemetry';
+import { firstRootOf } from '@/utils/conversation-from-spans';
 
 type MetricEntry = {
   is_successful?: boolean | null;
@@ -12,12 +13,20 @@ type MetricEntry = {
   override?: { original_value?: boolean };
 };
 
-const SECTIONS = ['turn_metrics', 'conversation_metrics'] as const;
-
-/** The verdicts of the metrics stored on the span and of the units judged on it. */
-function spanVerdicts(span: SpanNode): (boolean | null)[] {
+/**
+ * The verdicts of the metrics stored on the span and of the units judged on it. Conversation
+ * results count on the trace's first root only, not on a copy left on another span.
+ */
+function spanVerdicts(
+  span: SpanNode,
+  rootSpans: SpanNode[]
+): (boolean | null)[] {
+  const sections =
+    firstRootOf(rootSpans)?.span_id === span.span_id
+      ? (['turn_metrics', 'conversation_metrics'] as const)
+      : (['turn_metrics'] as const);
   const verdicts: (boolean | null)[] = [];
-  for (const section of SECTIONS) {
+  for (const section of sections) {
     const metrics = applicableMetrics(
       span.trace_metrics?.[section]?.metrics as
         | Record<string, MetricEntry>
@@ -59,8 +68,8 @@ function spanVerdicts(span: SpanNode): (boolean | null)[] {
  * `count` is passed out of the metrics that reached a verdict, and is left out
  * when none did.
  */
-export function automatedVerdictFor(span: SpanNode) {
-  const verdicts = spanVerdicts(span);
+export function automatedVerdictFor(span: SpanNode, rootSpans: SpanNode[]) {
+  const verdicts = spanVerdicts(span, rootSpans);
   // Nothing judged the span, so there is no automated verdict to show or to conflict with.
   if (verdicts.length === 0) return null;
 

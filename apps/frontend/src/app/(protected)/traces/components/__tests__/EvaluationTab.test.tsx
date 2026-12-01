@@ -166,3 +166,59 @@ describe('EvaluationTab', () => {
     expect(screen.getByText('other_turn_call')).toBeInTheDocument();
   });
 });
+
+describe('EvaluationTab conversation results', () => {
+  const conversationMetrics = {
+    execution_time: 1,
+    metrics: {
+      'Goal reached': { is_successful: false, reason: 'gave up' },
+    },
+  };
+  const turnRoot = (span_id: string) =>
+    ({
+      span_id,
+      span_name: 'chat',
+      attributes: { 'rhesis.conversation.input': span_id },
+      children: [],
+      metric_results: [],
+      trace_metrics: { conversation_metrics: conversationMetrics },
+    }) as unknown as SpanNode;
+  const first = turnRoot('first');
+  // A copy left on a later turn.
+  const later = turnRoot('later');
+  const conversation = {
+    trace_id: 't-2',
+    root_spans: [first, later],
+  } as unknown as TraceDetailResponse;
+
+  function renderSpan(span: SpanNode) {
+    render(
+      <EvaluationTab
+        span={span}
+        trace={conversation}
+        isConversationTrace
+        selectedTurnNumber={1}
+        traceMetricsStatus={null}
+        onTraceUpdated={jest.fn()}
+        mentionableMetrics={[]}
+        mentionableTurns={[]}
+      />
+    );
+  }
+
+  beforeEach(() => {
+    mockTestResult.current = null;
+  });
+
+  it('shows them on the first root', () => {
+    renderSpan(first);
+    expect(screen.getAllByText('Conversation metrics')).toHaveLength(1);
+    expect(screen.getByText('Goal reached')).toBeInTheDocument();
+  });
+
+  it('leaves them off a later turn, even one holding a copy', () => {
+    renderSpan(later);
+    expect(screen.queryByText('Conversation metrics')).not.toBeInTheDocument();
+    expect(screen.queryByText('Goal reached')).not.toBeInTheDocument();
+  });
+});

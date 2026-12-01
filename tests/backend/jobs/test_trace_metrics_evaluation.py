@@ -777,7 +777,8 @@ class TestEvaluateConversationTraceMetrics:
         assert out["trace_id"] == TRACE_ID
         mock_conv.assert_called_once()
         ucm = mock_conv.call_args.kwargs
-        assert ucm["trace_id"] == TRACE_ID
+        # Written to the first root only, not copied onto every span.
+        assert ucm["first_root"] is span1
         assert ucm["conversation_metrics"]["metrics"] == eval_results
         # Conversation rows hang off the first root and have no subject span.
         _, anchor, subject_span_id, metrics, _ = mock_rows.call_args.args

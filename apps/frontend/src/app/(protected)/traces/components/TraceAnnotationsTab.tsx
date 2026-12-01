@@ -34,7 +34,7 @@ interface TraceAnnotationsTabProps {
  */
 export default function TraceAnnotationsTab({
   selectedSpan,
-  trace: _trace,
+  trace,
   onTraceUpdated,
   mentionableMetrics = [],
   mentionableTurns = [],
@@ -63,8 +63,8 @@ export default function TraceAnnotationsTab({
   }, [initialComment, initialStatus, onCommentUsed]);
 
   const automatedStatus = useMemo(
-    () => automatedVerdictFor(selectedSpan),
-    [selectedSpan]
+    () => automatedVerdictFor(selectedSpan, trace.root_spans),
+    [selectedSpan, trace.root_spans]
   );
 
   // Traces snapshot original_status_id from the first annotation onward, so

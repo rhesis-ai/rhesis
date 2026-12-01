@@ -140,7 +140,7 @@ Context attributes added to spans during test execution:
 | `attributes` / `events` / `links` / `resource` | JSONB | Span data |
 | `processed_at` | TIMESTAMP | Set when enrichment last ran; `NULL` triggers re-enrichment |
 | `enriched_data` | JSONB | Cached enrichment results |
-| `trace_metrics` / `trace_metrics_status_id` / `trace_metrics_processed_at` | JSONB / UUID / TIMESTAMP | LLM-based metric evaluation results and status |
+| `trace_metrics` / `trace_metrics_status_id` / `trace_metrics_processed_at` | JSONB / UUID / TIMESTAMP | Metric evaluation results and status. `turn_metrics` sit on each turn's root span; `conversation_metrics`, and the conversation's verdict, on the trace's first root span only (the earliest root, by `start_time` then `id`) |
 | `original_status_id` | UUID | The automated verdict, snapshotted when an [annotation](/contribute/backend/annotations) first overrides it |
 
 ### metric_result Table

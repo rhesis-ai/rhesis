@@ -1,4 +1,5 @@
 import {
+  firstRootOf,
   conversationToMessages,
   reconstructConversationFromSpans,
   conversationRootSpans,
@@ -111,6 +112,64 @@ describe('conversation to extraction messages', () => {
       'Try Air France.',
       'And to New York?',
     ]);
+  });
+});
+
+describe('firstRootOf', () => {
+  const holding = (overrides: Partial<SpanNode>) =>
+    span({
+      trace_metrics: {
+        conversation_metrics: { metrics: { Goal: { is_successful: true } } },
+      } as unknown as SpanNode['trace_metrics'],
+      ...overrides,
+    });
+
+  it('picks the earliest root, whatever order the roots come in', () => {
+    const later = holding({
+      span_id: 'later',
+      start_time: '2026-09-29T10:00:01Z',
+    });
+    const first = holding({
+      span_id: 'first',
+      start_time: '2026-09-29T10:00:00Z',
+    });
+    expect(firstRootOf([later, first])?.span_id).toBe('first');
+  });
+
+  it('reads the microseconds below the millisecond', () => {
+    const later = holding({
+      span_id: 'later',
+      start_time: '2026-09-29T10:00:00.000200Z',
+    });
+    const first = holding({
+      span_id: 'first',
+      start_time: '2026-09-29T10:00:00.000100Z',
+    });
+    expect(firstRootOf([later, first])?.span_id).toBe('first');
+  });
+
+  it('breaks a tie on start time by row id, as the backend does', () => {
+    const b = holding({ span_id: 'b', id: 'bbbb' });
+    const a = holding({ span_id: 'a', id: 'aaaa' });
+    expect(firstRootOf([b, a])?.span_id).toBe('a');
+  });
+
+  it('keeps the first root even when only a later root has the results', () => {
+    const first = span({
+      span_id: 'first',
+      start_time: '2026-09-29T09:00:00Z',
+    });
+    const later = holding({ span_id: 'later' });
+    expect(firstRootOf([later, first])?.span_id).toBe('first');
+  });
+
+  it('shows no conversation results when the first root has none', () => {
+    const first = span({
+      span_id: 'first',
+      start_time: '2026-09-29T09:00:00Z',
+    });
+    const later = holding({ span_id: 'later' });
+    expect(traceMetricsFromSpans([later, first])).not.toHaveProperty('Goal');
   });
 });
 

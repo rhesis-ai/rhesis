@@ -136,7 +136,9 @@ export default function SpanDetailsPanel({
   const [spanFiles, setSpanFiles] = useState<FileResponse[]>([]);
   const [spanFilesLoading, setSpanFilesLoading] = useState(false);
 
-  const automated = span ? automatedVerdictFor(span) : null;
+  const automated = span
+    ? automatedVerdictFor(span, trace?.root_spans ?? [])
+    : null;
   const failedCount = automated?.failed ?? 0;
 
   const tabs = useMemo(() => {
