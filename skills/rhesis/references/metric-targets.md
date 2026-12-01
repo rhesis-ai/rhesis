@@ -79,12 +79,12 @@ A per-span target only matches what the endpoint reports. SDK endpoints report e
 
 ## What a target costs
 
-A per-span target judges every matching span, up to 25 per trace, so a judge's model calls grow with it. Before saving a per-span target on a judge, call **`preview_target`** with `metric_id` (an existing metric; leave `target` out to preview its saved target, or send the new one). Its `estimate` gives `model_calls_per_trace`, `cost_usd_per_trace` and `cost_usd_per_1000_traces`, worked out from the metric's own prompt on the project's recent traces. Tell the user the calls per trace and the cost per 1,000 traces, and call it an estimate.
+A per-span target judges every matching span, up to 25 in each turn, so a judge's model calls grow with it. Before saving a per-span target on a judge, call **`preview_target`** with `metric_id` (an existing metric; leave `target` out to preview its saved target, or send the new one). Its `estimate` gives `model_calls_per_trace`, `cost_usd_per_trace` and `cost_usd_per_1000_traces`, worked out from the metric's own prompt on the project's recent traces and priced with the model production judges with (the metric's own, else the project owner's). Units the metric judges without a prompt count no call. Tell the user the calls per trace and the cost per 1,000 traces, and call it an estimate. A target the metric can't take is refused.
 
-- `cost_usd_*` is null when the model has no listed price: report the calls and tokens only.
+- `cost_usd_*` is 0 when nothing needs a model call. It is null when the model has no listed price, or when no prompt could be rendered (`failed_units`, with `input_tokens_per_call` null). Say which, and report the calls.
 - The calls are null for a framework or code metric: say the cost can't be estimated, don't guess.
 - A rule makes no model calls; prefer one when the check is a field comparison (see [When a rule fits](#when-a-rule-fits)).
-- `capped_traces` counts traces with more than 25 matches, where only the first 25 are judged. If it is high, narrow the target with `name`, `within` or `where`.
+- `capped_traces` counts traces where a turn had more than 25 matches, of which only the first 25 are judged. If it is high, narrow the target with `name`, `within` or `where`.
 
 ---
 
