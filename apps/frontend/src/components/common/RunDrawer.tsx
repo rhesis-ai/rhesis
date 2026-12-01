@@ -180,6 +180,8 @@ type RunDrawerProps = {
   scheduleSeed?: ScheduleForm;
   /** Endpoint to preselect, e.g. carried over from the compact create drawer. */
   endpointSeed?: string;
+  /** Open on "Sets with a tag" with this tag chosen, e.g. from a list filtered to it. */
+  testSetTagSeed?: string;
 } & RunDrawerModeProps;
 
 // ---------------------------------------------------------------------------
@@ -445,8 +447,10 @@ export default function RunDrawer(props: RunDrawerProps) {
     setTags([]);
     setTestsTagged([]);
     setTestTagOptions([]);
-    setRunTarget(RUN_TARGET.SET);
-    setTestSetTag(editingTag);
+    setRunTarget(
+      editingTag || props.testSetTagSeed ? RUN_TARGET.TAG : RUN_TARGET.SET
+    );
+    setTestSetTag(editingTag ?? props.testSetTagSeed ?? null);
     setTaggedSets(null);
     setExecutionMode(EXECUTION_MODE.PARALLEL);
     setScoringTarget(SCORING_TARGET.FRESH);

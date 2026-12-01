@@ -147,8 +147,10 @@ export interface EntityGridProps<
   embedded?: boolean;
   /** Keep the page in `?page=` so Back returns to it. Defaults to `!embedded`. */
   pageInUrl?: boolean;
-  /** Rendered between the error alert and the grid (Tests' insights banner). */
-  banner?: React.ReactNode;
+  /** Rendered between the error alert and the grid (Tests' insights banner).
+   * As a function it also sees the drawer filters, for a banner that only applies
+   * to a narrowed list. */
+  banner?: React.ReactNode | ((filters: TDrawer) => React.ReactNode);
   persistState?: boolean;
   storageKey?: string;
   /** Server-side sorting. Default true. */

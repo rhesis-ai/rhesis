@@ -17,6 +17,7 @@ import EntityGrid, {
 } from '@/components/common/EntityGrid';
 import GridBadge from '@/components/common/GridBadge';
 import RunDrawer from '@/components/common/RunDrawer';
+import RunTaggedSetsBanner from './RunTaggedSetsBanner';
 import { useLandOnGroup } from '@/hooks/useLandOnGroup';
 import EntityEmptyState from '@/components/common/EntityEmptyState';
 import { getEntityEmptyStateEnrichment } from '@/constants/entity-empty-state-env';
@@ -146,6 +147,8 @@ export default function TestSetsGrid({
   const { status } = useSession();
   const canEditTestSet = useCan(Capability.TestSet.UPDATE);
   const [testRunDrawerOpen, setTestRunDrawerOpen] = useState(false);
+  // Set while the batch drawer is open, so closing it doesn't depend on the filter.
+  const [batchTag, setBatchTag] = useState<string | null>(null);
   const landOnGroup = useLandOnGroup();
 
   const buildBulkActions = useCallback(
@@ -388,6 +391,14 @@ export default function TestSetsGrid({
           enrichment={getEntityEmptyStateEnrichment('test-sets')}
         />
       }
+      banner={filters =>
+        filters.tag ? (
+          <RunTaggedSetsBanner
+            tag={filters.tag}
+            onRun={() => setBatchTag(filters.tag)}
+          />
+        ) : null
+      }
       initialData={initialData}
       initialTotalCount={initialTotalCount}
       refreshTrigger={refreshTrigger}
@@ -411,14 +422,26 @@ export default function TestSetsGrid({
       }}
       renderSelectionExtras={ctx =>
         isAuthenticated(status) && (
-          <RunDrawer
-            mode="createFromGrid"
-            open={testRunDrawerOpen}
-            onClose={() => setTestRunDrawerOpen(false)}
-            data={{ selectedTestSetIds: ctx.selectedIds }}
-            onExecuted={landOnGroup}
-            onSuccess={() => setTestRunDrawerOpen(false)}
-          />
+          <>
+            <RunDrawer
+              mode="createFromGrid"
+              open={testRunDrawerOpen}
+              onClose={() => setTestRunDrawerOpen(false)}
+              data={{ selectedTestSetIds: ctx.selectedIds }}
+              onExecuted={landOnGroup}
+              onSuccess={() => setTestRunDrawerOpen(false)}
+            />
+            {batchTag !== null && (
+              <RunDrawer
+                mode="newTestRun"
+                open
+                testSetTagSeed={batchTag}
+                onClose={() => setBatchTag(null)}
+                onExecuted={landOnGroup}
+                onSuccess={() => setBatchTag(null)}
+              />
+            )}
+          </>
         )
       }
     />
