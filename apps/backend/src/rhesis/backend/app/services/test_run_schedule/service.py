@@ -166,8 +166,14 @@ def _apply_spec(schedule: dict, spec: ScheduleSpecIn) -> None:
 
 
 def _settings_attributes(
-    db: Session, organization_id: Any, test_set_id: UUID, settings: TestSetExecutionRequest | None
+    db: Session,
+    organization_id: Any,
+    test_set_id: UUID | None,
+    settings: TestSetExecutionRequest | None,
 ) -> dict[str, Any]:
+    """The run settings a schedule stores. With no test set (a group), each set is checked
+    when its group starts, and each set's own metrics apply unless metrics are given."""
+    from rhesis.backend.app.schemas.test_set import MetricsSource
     from rhesis.backend.app.services.test_set import (
         TESTS_TAGGED_KEY,
         count_test_set_tests,
@@ -183,13 +189,16 @@ def _settings_attributes(
         if k != TESTS_TAGGED_KEY
     }
     if settings.tests_tagged:
-        if count_test_set_tests(db, test_set_id, settings.tests_tagged) == 0:
+        if test_set_id and count_test_set_tests(db, test_set_id, settings.tests_tagged) == 0:
             from rhesis.backend.app.crud.test_set import get_test_set_name
 
             name = get_test_set_name(db, test_set_id) or "this test set"
             raise ScheduleValidationError(no_tagged_tests_message(name, settings.tests_tagged))
         attributes[TESTS_TAGGED_KEY] = settings.tests_tagged
-    attributes["metrics_source"] = resolve_metrics_source(db, test_set_id, metrics)
+    if test_set_id:
+        attributes["metrics_source"] = resolve_metrics_source(db, test_set_id, metrics)
+    elif metrics:
+        attributes["metrics_source"] = MetricsSource.EXECUTION_TIME.value
     if metrics:
         attributes["metrics"] = metrics
     if settings.execution_model_id:
@@ -284,6 +293,72 @@ def create_schedules_bulk(
         raise
 
 
+def _group_settings(
+    db: Session,
+    user: User,
+    test_set_tag: str,
+    endpoint_id: UUID,
+    settings: TestSetExecutionRequest | None,
+) -> dict[str, Any]:
+    """Check a group schedule's settings against the sets carrying the tag right now."""
+    from rhesis.backend.app.services.test_run_batch import (
+        GROUP_SETTINGS_KEY,
+        GROUP_TAG_KEY,
+        group_request,
+        resolve_group_test_sets,
+    )
+
+    settings = settings or TestSetExecutionRequest()
+    if settings.environment:
+        raise ScheduleValidationError("A schedule for a set tag can't pin an environment.")
+    try:
+        resolve_group_test_sets(db, user, group_request(test_set_tag, endpoint_id, settings))
+    except ValueError as exc:
+        raise ScheduleValidationError(str(exc)) from exc
+    return _settings_attributes(db, user.organization_id, None, settings) | {
+        GROUP_TAG_KEY: test_set_tag,
+        GROUP_SETTINGS_KEY: settings.model_dump(mode="json"),
+    }
+
+
+def create_group_schedule(
+    db: Session,
+    user: User,
+    *,
+    test_set_tag: str,
+    endpoint_id: UUID,
+    spec: ScheduleSpecIn,
+    run_settings: TestSetExecutionRequest | None = None,
+) -> TestConfiguration:
+    """One schedule for every set carrying the tag. Each run time starts a group of runs,
+    one per set carrying the tag at that time."""
+    from rhesis.backend.app.crud.test_configuration import get_test_configuration
+    from rhesis.backend.app.services.test_set import _create_test_configuration
+
+    _refuse_reuse(run_settings)
+    attributes = _group_settings(db, user, test_set_tag, endpoint_id, run_settings)
+    config_id = _create_test_configuration(
+        db,
+        endpoint_id,
+        None,
+        user,
+        test_configuration_attributes=attributes,
+        organization_id=str(user.organization_id),
+        user_id=str(user.id),
+        commit=False,
+    )
+    config = get_test_configuration(
+        db, UUID(config_id), organization_id=str(user.organization_id), user_id=str(user.id)
+    )
+    schedule = _new_schedule(spec)
+    if not schedule["name"].strip():
+        schedule["name"] = f"Sets tagged {test_set_tag}"
+    state = plan_next_run(db, config, schedule, _now())
+    if state == FINISHED:
+        raise ScheduleValidationError("This schedule has no future runs.")
+    return set_schedule(db, config, schedule, state)
+
+
 # --- change -----------------------------------------------------------------------------------
 
 
@@ -291,7 +366,17 @@ def update_schedule(
     db: Session, config: TestConfiguration, update: ScheduleUpdate
 ) -> TestConfiguration:
     """Change the schedule from now on. Runs that already happened keep their settings."""
-    if update.test_set_id is not None and update.test_set_id != config.test_set_id:
+    from rhesis.backend.app.services.test_run_batch import group_tag_of
+
+    if group_tag_of(config) and update.test_set_id is not None:
+        raise ScheduleValidationError(
+            "A schedule for a set tag can't move to one test set. Create a new schedule instead."
+        )
+    if (
+        not group_tag_of(config)
+        and update.test_set_id is not None
+        and update.test_set_id != config.test_set_id
+    ):
         raise ScheduleValidationError(
             "A schedule can't move to another test set. Create a new schedule instead."
         )
@@ -317,10 +402,27 @@ def _apply_run_settings(db: Session, config: TestConfiguration, update: Schedule
         attributes = {
             k: v for k, v in (config.attributes or {}).items() if k not in _RUN_SETTING_KEYS
         }
-        attributes |= _settings_attributes(
+        attributes |= _new_settings(db, config, update)
+    replace_run_settings(db, config, attributes=attributes, endpoint_id=update.endpoint_id)
+
+
+def _new_settings(db: Session, config: TestConfiguration, update: ScheduleUpdate) -> dict:
+    from rhesis.backend.app.services.test_run_batch import group_tag_of
+
+    tag = group_tag_of(config)
+    if tag is None:
+        return _settings_attributes(
             db, config.organization_id, config.test_set_id, update.run_settings
         )
-    replace_run_settings(db, config, attributes=attributes, endpoint_id=update.endpoint_id)
+    if config.user is None:
+        raise ScheduleValidationError("This schedule has no owner. Take it over first.")
+    return _group_settings(
+        db,
+        config.user,
+        tag,
+        update.endpoint_id or config.endpoint_id,
+        update.run_settings,
+    )
 
 
 def _require_endpoint(db: Session, config: TestConfiguration, endpoint_id: UUID) -> None:
@@ -569,8 +671,22 @@ def delete_schedule(db: Session, config: TestConfiguration) -> TestConfiguration
     return set_schedule(db, config, None, None)
 
 
-def run_now(db: Session, config: TestConfiguration, user: User):
-    """Start a run as ``user`` now. The schedule's own times don't change."""
+def run_now(db: Session, config: TestConfiguration, user: User) -> dict[str, Any]:
+    """Start a run (a group, for a set tag) as ``user`` now. The schedule's times don't change."""
+    from rhesis.backend.app.services.test_run_batch import group_tag_of, start_group_run
+
     if has_in_flight_run(db, config.id, _now() - IN_FLIGHT_RUN_WINDOW, IN_FLIGHT_STATUSES):
         raise ScheduleConflict("A run of this schedule is still going. Wait for it to finish.")
-    return execute_configuration(db, config, user, trigger="manual")
+    if group_tag_of(config):
+        try:
+            group = start_group_run(db, config, user, trigger="manual")
+        except ValueError as exc:
+            raise ScheduleValidationError(str(exc)) from exc
+        first = group["members"][0]
+        return {
+            "test_run_id": str(first["test_run_id"]),
+            "batch_id": group["batch_id"],
+            "status": "submitted",
+        }
+    task, test_run = execute_configuration(db, config, user, trigger="manual")
+    return {"test_run_id": str(test_run.id), "task_id": task.id, "status": "submitted"}

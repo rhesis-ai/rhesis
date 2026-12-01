@@ -6,6 +6,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.crud.test_configuration import (
+    count_configuration_starts,
     count_schedule_runs,
     list_configuration_run_ids,
     list_schedules,
@@ -19,6 +20,7 @@ from rhesis.backend.app.schemas.test_run_schedule import (
     OccurrencesOut,
     ScheduleSpecIn,
 )
+from rhesis.backend.app.services.test_run_batch import group_tag_of, list_batches
 from rhesis.backend.app.services.test_run_schedule import timing
 from rhesis.backend.app.services.test_run_schedule.service import (
     schedule_of,
@@ -74,6 +76,29 @@ def _run_summary(run: TestRun, stats: dict | None, usage: dict | None) -> dict[s
     }
 
 
+def _group_summary(batch: dict) -> dict[str, Any]:
+    """A group a set tag schedule started, shaped like a run."""
+    totals = batch["totals"]
+    return {
+        "id": batch["batch_id"],
+        "batch_id": batch["batch_id"],
+        "run_count": batch["run_count"],
+        "name": batch.get("test_set_tag"),
+        "status": batch["status"],
+        "pass_rate": (totals["passed"] / totals["results"]) if totals["results"] else None,
+        "started_at": batch["created_at"],
+        "duration_s": None,
+        "total_cost_usd": totals["total_cost_usd"],
+        "trigger": batch.get("trigger") or "manual",
+        "scheduled_for": timing.parse_instant(batch.get("scheduled_for")),
+    }
+
+
+def _recent_groups(db: Session, config: TestConfiguration, organization_id: str, limit, offset):
+    batches = list_batches(db, organization_id, schedule_id=config.id, limit=limit, offset=offset)
+    return [_group_summary(batch) for batch in batches]
+
+
 def schedule_item(
     config: TestConfiguration, last_run: dict | None = None, now: datetime | None = None
 ) -> dict[str, Any]:
@@ -98,6 +123,7 @@ def schedule_item(
         "paused_reason": schedule.get("paused_reason"),
         "last_skip": schedule.get("last_skip"),
         "test_set": _named(config.test_set),
+        "test_set_tag": group_tag_of(config),
         "endpoint": _named(endpoint, connection_type=getattr(endpoint, "connection_type", None)),
         "owner": _owner(config),
         "user_id": config.user_id,
@@ -110,13 +136,17 @@ def list_items(
     db: Session, organization_id: str, *, test_set_id=None, status_names=None
 ) -> list[dict[str, Any]]:
     configs = list_schedules(db, test_set_id=test_set_id, status_names=status_names)
-    last_runs = {c.id: (recent_configuration_runs(db, c.id, limit=1) or [None])[0] for c in configs}
+    singles = [c for c in configs if not group_tag_of(c)]
+    last_runs = {c.id: (recent_configuration_runs(db, c.id, limit=1) or [None])[0] for c in singles}
     runs = [r for r in last_runs.values() if r is not None]
     stats = _run_stats(db, runs, organization_id) if runs else {}
     items = []
     for config in configs:
-        run = last_runs[config.id]
-        summary = _run_summary(run, stats.get(str(run.id)), None) if run else None
+        if group_tag_of(config):
+            summary = (_recent_groups(db, config, organization_id, 1, 0) or [None])[0]
+        else:
+            run = last_runs[config.id]
+            summary = _run_summary(run, stats.get(str(run.id)), None) if run else None
         items.append(schedule_item(config, summary))
     return items
 
@@ -134,7 +164,8 @@ def _usage(db: Session, config: TestConfiguration, organization_id: str) -> dict
         totals["total_cost_usd"] += float(usage.get("total_cost_usd") or 0)
     oldest = recent_configuration_runs(db, config.id, limit=1, offset=len(run_ids) - 1)
     first_run_at = oldest[0].created_at if oldest else None
-    count = len(run_ids)
+    # A set tag schedule starts a group per run time; its cost is per group.
+    count = count_configuration_starts(db, config.id)
     return {
         "run_count": count,
         "first_run_at": first_run_at,
@@ -175,14 +206,17 @@ def detail(
     db: Session, config: TestConfiguration, organization_id: str, runs_limit=10, runs_offset=0
 ) -> dict[str, Any]:
     """Everything the schedule page shows."""
-    runs = recent_configuration_runs(db, config.id, limit=runs_limit, offset=runs_offset)
-    stats = _run_stats(db, runs, organization_id) if runs else {}
-    usage = (
-        get_usage_statistics_for_runs(db, [r.id for r in runs], organization_id=organization_id)
-        if runs
-        else {}
-    )
-    summaries = [_run_summary(r, stats.get(str(r.id)), usage.get(str(r.id))) for r in runs]
+    if group_tag_of(config):
+        summaries = _recent_groups(db, config, organization_id, runs_limit, runs_offset)
+    else:
+        runs = recent_configuration_runs(db, config.id, limit=runs_limit, offset=runs_offset)
+        stats = _run_stats(db, runs, organization_id) if runs else {}
+        usage = (
+            get_usage_statistics_for_runs(db, [r.id for r in runs], organization_id=organization_id)
+            if runs
+            else {}
+        )
+        summaries = [_run_summary(r, stats.get(str(r.id)), usage.get(str(r.id))) for r in runs]
     totals = _usage(db, config, organization_id)
     if totals["run_count"] < MIN_RUNS_FOR_ESTIMATE:
         totals["expected_month_usd"] = None
