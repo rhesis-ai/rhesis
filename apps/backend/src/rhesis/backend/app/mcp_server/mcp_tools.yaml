@@ -835,7 +835,7 @@ tools:
     description: >
       List test runs in the organization. Each test run tracks one
       execution of a test set. Key fields: id, name, status, test_set,
-      endpoint, created_at, completed_at. Every run has a generated
+      created_at, completed_at. Every run has a generated
       memorable name — always request it and use it whenever you refer
       to a run, so the user can tell two runs of the same test set
       apart. Results come newest first (sort_by=created_at,
@@ -844,7 +844,9 @@ tools:
       Queued, Running, Completed, Failed. Use $select to request only
       the fields you need (e.g. $select=id,name,status,test_set,created_at).
       Use $filter to narrow results (e.g. $filter=status/name eq
-      'Completed'). Pass trigger=schedule for only the runs a schedule
+      'Completed'). Pass endpoint_id for only the runs against one
+      endpoint. A run whose tests failed is usually "Completed"; "Failed"
+      means the run itself broke. Pass trigger=schedule for only the runs a schedule
       started, trigger=manual for the ones a person started.
 
   - name: get_test_run

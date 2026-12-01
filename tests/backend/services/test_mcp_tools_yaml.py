@@ -1570,7 +1570,13 @@ class TestEndpointReportTools:
         _, operations = self._built()
         assert operations["get_endpoint"]["default_query"] == {"include_report": True}
         description = " ".join(self._cfg("get_endpoint")["description"].split())
-        assert "READ report.targets BEFORE choosing a target" in description
+        assert "READ the report BEFORE creating, planning or reusing any metric" in description
+
+    def test_list_test_runs_filters_by_endpoint(self):
+        tools, _ = self._built()
+        assert "endpoint_id" in tools["list_test_runs"].inputSchema["properties"]
+        key_fields = self._cfg("list_test_runs")["description"].split("Key fields:")[1]
+        assert "endpoint" not in key_fields.split(".")[0]
 
     def test_list_endpoints_describes_capabilities(self):
         assert "capabilities" in self._cfg("list_endpoints")["description"]

@@ -227,6 +227,21 @@ def trigger_filter(trigger: str | None):
     return _filter
 
 
+def endpoint_filter(endpoint_id: uuid.UUID | None):
+    """Runs against one endpoint, which a run holds through its test configuration."""
+
+    def _filter(q):
+        if endpoint_id is None:
+            return q
+        return q.filter(
+            models.TestRun.test_configuration.has(
+                models.TestConfiguration.endpoint_id == endpoint_id
+            )
+        )
+
+    return _filter
+
+
 def _test_run_experiment_filter(
     db: Session,
     experiment_id: str | None,
@@ -287,7 +302,11 @@ def get_test_runs(
     organization_id: str | None = None,
     user_id: str | None = None,
     trigger: str | None = None,
+    endpoint_id: uuid.UUID | None = None,
 ) -> List[models.TestRun]:
+    selection = _test_run_experiment_filter(
+        db, experiment_id, parameter_version, has_experiment, has_annotations, trigger
+    )
     return get_items_detail(
         db,
         models.TestRun,
@@ -299,28 +318,27 @@ def get_test_runs(
         related_fields=_TEST_RUN_RELATED_FIELDS,
         organization_id=organization_id,
         user_id=user_id,
-        extra_filter=_test_run_experiment_filter(
-            db, experiment_id, parameter_version, has_experiment, has_annotations, trigger
-        ),
+        extra_filter=lambda q: endpoint_filter(endpoint_id)(selection(q)),
         hydrate_filter=_defer_endpoint_last_token,
     )
 
 
-def count_test_runs_by_trigger(
+def count_test_runs(
     db: Session,
-    trigger: str,
     filter: str | None = None,
     organization_id: str | None = None,
     user_id: str | None = None,
+    trigger: str | None = None,
+    endpoint_id: uuid.UUID | None = None,
 ) -> int:
-    """The list total when the runs list is filtered by trigger."""
+    """The list total when the runs list is filtered by trigger or endpoint."""
     return count_items(
         db,
         models.TestRun,
         filter,
         organization_id,
         user_id,
-        extra_filter=trigger_filter(trigger),
+        extra_filter=lambda q: endpoint_filter(endpoint_id)(trigger_filter(trigger)(q)),
     )
 
 

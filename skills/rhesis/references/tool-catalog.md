@@ -175,11 +175,13 @@ List the LLM configurations saved in this organization — the judge models a me
 ### `list_test_runs`
 List test runs. Each run tracks one execution of a test set.
 
-**Key fields:** `id`, `status`, `test_set`, `endpoint`, `created_at`, `completed_at`
+**Key fields:** `id`, `status`, `test_set`, `created_at`, `completed_at`
 
 **Status values:** Queued → Running → Completed | Failed
 
 **Typical call:** `$select=id,status,test_set,created_at`, `$filter=status/name eq 'Completed'`
+
+Pass `endpoint_id` for only the runs against one endpoint. A run whose tests failed is usually `Completed`; `Failed` means the run itself broke.
 
 Pass `trigger=schedule` for runs a schedule started, `trigger=manual` for runs a person started.
 

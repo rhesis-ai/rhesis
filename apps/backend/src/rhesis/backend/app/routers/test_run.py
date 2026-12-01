@@ -190,6 +190,7 @@ def read_test_runs(
     trigger: Literal["manual", "schedule"] | None = Query(
         None, description="Only runs a schedule started, or only runs a person started"
     ),
+    endpoint_id: UUID | None = Query(None, description="Only runs against this endpoint"),
     db: Session = Depends(get_tenant_db_session),
     tenant_context=Depends(get_tenant_context),
     current_user: User = Depends(require_current_user_or_token),
@@ -207,12 +208,15 @@ def read_test_runs(
         organization_id=str(current_user.organization_id),
         user_id=str(current_user.id),
         trigger=trigger,
+        endpoint_id=endpoint_id,
     )
-    if trigger:
-        # with_count_header can't see this filter, so the total is counted again with it.
+    if trigger or endpoint_id:
+        # with_count_header can't see these filters, so the total is counted again with them.
         organization_id, user_id = tenant_context
         response.headers["X-Total-Count"] = str(
-            test_run_crud.count_test_runs_by_trigger(db, trigger, filter, organization_id, user_id)
+            test_run_crud.count_test_runs(
+                db, filter, organization_id, user_id, trigger=trigger, endpoint_id=endpoint_id
+            )
         )
 
     # Attach accurate per-run pass/fail counts so list views (e.g. the test
