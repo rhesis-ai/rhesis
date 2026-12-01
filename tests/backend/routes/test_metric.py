@@ -1352,6 +1352,33 @@ class TestWhereKeyWarnings(MetricTestMixin):
         assert response.json()["warnings"] == []
         assert catalogue_calls == []
 
+    def test_reading_the_metric_again_still_warns(self, authenticated_client, in_project):
+        metric = self._create(authenticated_client, _span_target(_condition("zzz", "exists")))
+
+        response = authenticated_client.get(self.endpoints.get(metric["id"]))
+
+        assert response.status_code == status.HTTP_200_OK, response.text
+        assert response.json()["target_warnings"] == ["No recent span carries zzz"]
+
+    def test_reading_a_metric_whose_keys_are_known_warns_of_nothing(
+        self, authenticated_client, in_project
+    ):
+        metric = self._create(authenticated_client, _span_target(_condition(TIER, "exists")))
+
+        response = authenticated_client.get(self.endpoints.get(metric["id"]))
+
+        assert response.json()["target_warnings"] == []
+
+    def test_a_bad_condition_is_named_by_its_row(self, authenticated_client, in_project):
+        target = _span_target(_condition(TIER, "exists"), _condition("name", "matches", r"\d{6}"))
+        data = {**MetricDataFactory.sample_data(), "config": target}
+
+        response = authenticated_client.post(self.endpoints.create, json=data)
+
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY, response.text
+        message = response.json()["detail"][0]["msg"]
+        assert "Invalid target: Condition 2: The regular expression uses \\d" in message
+
     def test_a_where_that_is_not_a_list_is_a_422(self, authenticated_client, in_project):
         bad = {"target": {"on": "span", "where": 5}}
         data = {**MetricDataFactory.sample_data(), "config": bad}
