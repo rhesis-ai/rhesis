@@ -22,7 +22,7 @@ from rhesis.backend.app.models.organization import Organization
 from rhesis.backend.app.models.user import User
 from rhesis.backend.app.quota import QuotaResource
 from rhesis.backend.app.routers.base import RhesisRouter
-from rhesis.backend.app.schemas.telemetry import TraceListResponse, TraceSource, TraceSummary
+from rhesis.backend.app.schemas.telemetry import TraceListResponse, TraceSource
 from rhesis.backend.app.schemas.test_run_batch import (
     TestRunBatchCreate,
     TestRunBatchDetail,
@@ -31,7 +31,7 @@ from rhesis.backend.app.schemas.test_run_batch import (
 )
 from rhesis.backend.app.services import test_run as services_test_run
 from rhesis.backend.app.services.run_metrics import InvalidRunTarget, run_metric_entries
-from rhesis.backend.app.services.telemetry.token_totals import trace_summary_usage
+from rhesis.backend.app.services.telemetry.trace_summary import trace_summaries
 from rhesis.backend.app.services.test_run import (
     get_test_results_for_test_run,
     rescore_test_run,
@@ -670,37 +670,7 @@ def get_test_run_traces(
 
     total = rows[0].total if rows else 0
 
-    summaries = []
-    for row in rows:
-        trace = row.trace
-        has_errors = trace.status_code == "ERROR"
-        usage = trace_summary_usage(trace.enriched_data, row.llm_tokens)
-
-        conversation_input = None
-        if isinstance(trace.attributes, dict):
-            raw_input = trace.attributes.get("rhesis.conversation.input")
-            if raw_input is not None:
-                conversation_input = str(raw_input)
-
-        summary = TraceSummary(
-            trace_id=trace.trace_id,
-            project_id=str(trace.project_id),
-            environment=trace.environment,
-            conversation_input=conversation_input,
-            start_time=trace.start_time,
-            duration_ms=trace.duration_ms or 0.0,
-            span_count=row.span_count,
-            root_operation=trace.span_name,
-            status_code=trace.status_code,
-            has_errors=has_errors,
-            **usage,
-            test_run_id=str(trace.test_run_id) if trace.test_run_id else None,
-            test_result_id=str(trace.test_result_id) if trace.test_result_id else None,
-            test_id=str(trace.test_id) if trace.test_id else None,
-            tags_count=row.tags_count,
-            comments_count=row.comments_count,
-        )
-        summaries.append(summary)
+    summaries = trace_summaries(db, rows)
 
     return TraceListResponse(
         traces=summaries,
