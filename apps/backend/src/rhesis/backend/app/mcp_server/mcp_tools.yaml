@@ -364,8 +364,8 @@ tools:
       metrics, execution_model_id, evaluation_model_id, tests_tagged).
       Response has batch_id and members (test_set_name, test_run_id,
       test_run_name). A group starts at most 50 runs. CHAIN: then
-      get_test_run per member, or get_insights with the members'
-      test_run_ids. NEVER: use for a single set — use execute_test_set.
+      get_test_run_group with the batch_id for the group's progress and
+      totals. NEVER: use for a single set — use execute_test_set.
     parameters:
       test_set_ids:
         description: "Test set UUIDs. Use this or test_set_tag."
@@ -379,6 +379,38 @@ tools:
           per entry. Omit to run each set once.
       run_settings:
         description: "Optional. Options shared by every run, as for execute_test_set."
+
+  - name: get_test_run_group
+    label: Checking test run group
+    method: GET
+    path: /test_runs/batches/{batch_id}
+    description: >
+      Get a group of test runs started together (by execute_test_set_group
+      or a schedule for a set tag). ENTITY: batch_id → each run with its
+      test set, status and results so far, plus group totals and status
+      (Queued or Progress until every run ends). totals.passed and
+      totals.failed are results so far; totals.total_tests is what will
+      run. previous_batch_id is the group before it from the same tag or
+      schedule, for comparing pass rates set by set.
+    parameters:
+      batch_id:
+        description: "REQUIRED. The group's batch_id."
+
+  - name: list_test_run_groups
+    label: Listing test run groups
+    method: GET
+    path: /test_runs/batches
+    description: >
+      List groups of test runs, newest first, each with status, run count
+      and totals so far. Filter by test_set_tag or schedule_id. CHAIN: then
+      get_test_run_group for one group's runs.
+    parameters:
+      test_set_tag:
+        description: "Optional. Only groups started for this set tag."
+      schedule_id:
+        description: "Optional. Only groups this schedule started."
+      limit:
+        description: "Optional. At most this many groups (default 20)."
 
   # ── Test Run Schedules ───────────────────────────────────
   - name: schedule_test_set
@@ -398,7 +430,9 @@ tools:
       the limit. schedule.notify is "problems" (default), "always" or
       "never". Leave schedule.name empty to name it after the test set.
       To schedule several test sets the same way, send test_set_ids
-      instead of test_set_id: one schedule each. Response is a list; each
+      instead of test_set_id: one schedule each. To schedule every set
+      carrying a tag, send test_set_tag: one schedule, and each run time
+      starts a group with the sets carrying the tag then. Response is a list; each
       item has id, name, repeats (plain words) and next_run_at — tell the
       user the repeats text and the next run, never the cron expression.
       Runs execute as the person who created the schedule. NEVER: use
@@ -408,6 +442,8 @@ tools:
         description: "Test set UUID. Use this or test_set_ids."
       test_set_ids:
         description: "Several test set UUIDs; creates one schedule per set."
+      test_set_tag:
+        description: "Tag name; one schedule that runs every set carrying it."
       endpoint_id:
         description: "REQUIRED. UUID of the endpoint each run calls."
       schedule:

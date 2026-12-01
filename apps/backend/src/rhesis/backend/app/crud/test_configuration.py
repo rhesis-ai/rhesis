@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import Any, List, Optional
 
-from sqlalchemy import DateTime, cast, func
+from sqlalchemy import DateTime, String, cast, distinct, func, or_
 from sqlalchemy.orm import Session, joinedload
 
 from rhesis.backend.app import models, schemas
@@ -280,8 +280,12 @@ def list_schedules(
 
 
 def _runs_of(db: Session, config_id: uuid.UUID):
+    """Runs of the configuration, and the runs its group schedule started for each set."""
     return db.query(models.TestRun).filter(
-        models.TestRun.test_configuration_id == config_id,
+        or_(
+            models.TestRun.test_configuration_id == config_id,
+            models.TestRun.attributes["schedule_id"].astext == str(config_id),
+        ),
         models.TestRun.deleted_at.is_(None),
     )
 
@@ -299,13 +303,27 @@ def has_in_flight_run(
 
 
 def count_schedule_runs(db: Session, config_id: uuid.UUID) -> int:
-    """Runs this configuration's schedule started, for ``max_runs``."""
+    """Times this configuration's schedule started runs, for ``max_runs``.
+
+    A group schedule starts one group per run time, so a group counts once.
+    """
+    started = func.coalesce(
+        models.TestRun.attributes["batch_id"].astext, cast(models.TestRun.id, String)
+    )
     return (
         _runs_of(db, config_id)
         .filter(models.TestRun.attributes["trigger"].astext == "schedule")
-        .with_entities(func.count(models.TestRun.id))
+        .with_entities(func.count(distinct(started)))
         .scalar()
     ) or 0
+
+
+def count_configuration_starts(db: Session, config_id: uuid.UUID) -> int:
+    """Runs of the configuration, a group counting once."""
+    started = func.coalesce(
+        models.TestRun.attributes["batch_id"].astext, cast(models.TestRun.id, String)
+    )
+    return _runs_of(db, config_id).with_entities(func.count(distinct(started))).scalar() or 0
 
 
 def list_configuration_run_ids(db: Session, config_id: uuid.UUID) -> List[uuid.UUID]:
