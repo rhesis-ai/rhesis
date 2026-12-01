@@ -44,9 +44,16 @@ export interface BatchTotals {
   total_cost_usd: number;
 }
 
+/** A test set the batch left out because it had nothing to run. */
+export interface SkippedTestSet {
+  test_set: string;
+  reason: string;
+}
+
 export interface TestRunBatchSummary {
   batch_id: string;
   created_at: string;
+  skipped?: SkippedTestSet[];
   test_set_tag: string | null;
   tests_tagged: string[];
   /** Queued or Progress until every run ends; Failed only when all failed. */

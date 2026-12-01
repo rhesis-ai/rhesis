@@ -7,7 +7,7 @@ import React, {
   useCallback,
   useRef,
 } from 'react';
-import { Box, CircularProgress, Typography } from '@mui/material';
+import { Alert, Box, CircularProgress, Typography } from '@mui/material';
 import { useSession } from 'next-auth/react';
 import BaseDrawer from '@/components/common/BaseDrawer';
 import BaseTag from '@/components/common/BaseTag';
@@ -1291,8 +1291,19 @@ export default function RunDrawer(props: RunDrawerProps) {
   );
   const executionQuota = useQuotaGate(
     QuotaResource.TEST_EXECUTIONS,
-    runTestCount ?? 1
+    runTestCount?.total ?? 1
   );
+
+  // A set with nothing matching is left out by the server rather than refusing the
+  // whole batch, so the drawer names those sets before the run rather than after.
+  const emptySetNames = useMemo(() => {
+    if (!runTestCount) return [];
+    return resolveTestSetIds()
+      .filter(id => runTestCount.perSet[id] === 0)
+      .map(id => taggedSets?.find(s => s.id === id)?.name ?? testSetName ?? id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- resolveTestSetIds reads current state
+  }, [runTestCount, taggedSets, testSetName]);
+  const runningSetCount = runCount - emptySetNames.length;
 
   const canExecute = useMemo(() => {
     const endpointId = resolveEndpointId();
@@ -1395,12 +1406,10 @@ export default function RunDrawer(props: RunDrawerProps) {
         : resolveTestSetIds().length > 1
           ? `Creates ${plural(resolveTestSetIds().length, 'schedule')}`
           : 'Creates 1 schedule'
-    : runCount > 0
+    : runningSetCount > 0
       ? summaryOf(
-          plural(runCount, 'run'),
-          runTestCount !== null &&
-            runTestCount !== undefined &&
-            plural(runTestCount, 'test')
+          plural(runningSetCount, 'run'),
+          runTestCount ? plural(runTestCount.total, 'test') : false
         )
       : null;
 
@@ -1601,6 +1610,13 @@ export default function RunDrawer(props: RunDrawerProps) {
                 value={testsTagged}
                 onChange={setTestsTagged}
               />
+            )}
+            {emptySetNames.length > 0 && (
+              <Alert severity="info">
+                {emptySetNames.length === 1
+                  ? `${emptySetNames[0]} has nothing to run and will be left out.`
+                  : `${emptySetNames.length} test sets have nothing to run and will be left out: ${emptySetNames.join(', ')}.`}
+              </Alert>
             )}
           </RunDrawerSection>
 

@@ -318,9 +318,9 @@ def _group_settings(
         )
     except ValueError as exc:
         raise ScheduleValidationError(str(exc)) from exc
-    if len(resolved) > MAX_BATCH_RUNS:
+    if len(resolved.test_sets) > MAX_BATCH_RUNS:
         raise ScheduleValidationError(
-            f"{len(resolved)} test sets carry the tag {test_set_tag}; "
+            f"{len(resolved.test_sets)} test sets carry the tag {test_set_tag}; "
             f"a schedule can run at most {MAX_BATCH_RUNS}."
         )
     return _settings_attributes(db, user.organization_id, None, settings) | {

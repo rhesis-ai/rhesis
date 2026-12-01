@@ -362,8 +362,11 @@ tools:
       before any run starts, so a refusal starts nothing. run_settings
       takes the same options as execute_test_set (execution_options,
       metrics, execution_model_id, evaluation_model_id, tests_tagged).
-      Response has batch_id and members (test_set_name, test_run_id,
-      test_run_name). A group starts at most 50 runs. CHAIN: then
+      Response has batch_id, members (test_set_name, test_run_id,
+      test_run_name) and skipped (test_set, reason) for sets left out
+      because they had nothing to run. Report skipped sets to the user
+      rather than letting a smaller member list pass unexplained. A group
+      starts at most 50 runs. CHAIN: then
       get_test_run_group with the batch_id for the group's progress and
       totals. NEVER: use for a single set — use execute_test_set.
     parameters:

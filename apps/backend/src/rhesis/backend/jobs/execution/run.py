@@ -129,6 +129,7 @@ def create_test_run(
         "batch_index",
         "batch_experiments",
         "batch_set_tag",
+        "batch_skipped",
         "schedule_id",
     ):
         if batch_key in cfg_attrs:

@@ -717,6 +717,14 @@ def get_last_completed_test_run(
     }
 
 
+class NothingToRun(ValueError):
+    """A test set that exists and is readable, but holds no test this run would execute.
+
+    A ``ValueError`` so a single run still refuses exactly as before. A batch catches it
+    on its own, to leave that set out instead of refusing every set along with it.
+    """
+
+
 def resolve_execution_targets(
     db: Session,
     test_set_identifier: str,
@@ -1069,8 +1077,8 @@ def _validate_test_set_not_empty(
     if count_test_set_tests(db, test_set.id, tests_tagged) > 0:
         return
     if tests_tagged:
-        raise ValueError(no_tagged_tests_message(test_set.name, tests_tagged))
-    raise ValueError("Cannot execute test set with 0 tests. Please add tests before executing.")
+        raise NothingToRun(no_tagged_tests_message(test_set.name, tests_tagged))
+    raise NothingToRun("Cannot execute test set with 0 tests. Please add tests before executing.")
 
 
 def _validate_user_access(

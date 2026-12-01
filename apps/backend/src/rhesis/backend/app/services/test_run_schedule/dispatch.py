@@ -228,7 +228,8 @@ def _check_group_targets(db: Session, config: TestConfiguration, tag: str) -> No
     if len(test_sets) > MAX_BATCH_RUNS:
         raise TargetMissing("too_many_sets")
     tests_tagged = tagged_test_filter(config.attributes)
-    if any(count_test_set_tests(db, t.id, tests_tagged) == 0 for t in test_sets):
+    # One set going empty is left out of the group, so only an empty group pauses.
+    if all(count_test_set_tests(db, t.id, tests_tagged) == 0 for t in test_sets):
         raise TargetMissing("no_tagged_tests" if tests_tagged else "test_set_empty")
 
 
