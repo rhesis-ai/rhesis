@@ -27,6 +27,7 @@ jest.mock('../BaseDrawer', () => ({
     open,
     children,
     onSave,
+    onBack,
     saveButtonText,
     saveDisabled,
     error,
@@ -39,11 +40,34 @@ jest.mock('../BaseDrawer', () => ({
         {error && <div role="alert">{error}</div>}
         {children}
         <p data-testid="footer-summary">{footerSummary}</p>
+        {onBack && <button onClick={onBack}>Back</button>}
         <button onClick={onSave} disabled={saveDisabled}>
           {saveButtonText}
         </button>
       </div>
     ) : null,
+}));
+
+/** The preflight panel talks over the WebSocket; the tests drive it by hand. */
+let preflightHandlers: Record<string, (msg: { payload: unknown }) => void> = {};
+jest.mock('@/hooks/useWebSocket', () => ({
+  useWebSocket: (options: {
+    eventHandlers: Record<string, (msg: { payload: unknown }) => void>;
+  }) => {
+    preflightHandlers = options.eventHandlers;
+    return { isConnected: true };
+  },
+}));
+
+const mockRunPreflightChecks = jest.fn<
+  Promise<unknown>,
+  [{ correlation_id: string }]
+>();
+const mockExecuteBatchedTestRuns = jest.fn();
+jest.mock('@/utils/test-run-batch', () => ({
+  ...jest.requireActual('@/utils/test-run-batch'),
+  executeBatchedTestRuns: (...args: unknown[]) =>
+    mockExecuteBatchedTestRuns(...args),
 }));
 
 jest.mock('../ModelSelector', () => ({
@@ -134,6 +158,9 @@ jest.mock('@/utils/api-client/client-factory', () => ({
       getProjects: jest.fn().mockResolvedValue({ data: [] }),
     }),
     getTestRunsClient: () => ({}),
+    getPreflightClient: () => ({
+      runPreflightChecks: mockRunPreflightChecks,
+    }),
     getTagsClient: () => ({
       getTags: jest.fn().mockResolvedValue([{ id: 'tag-1', name: 'nightly' }]),
     }),
@@ -480,6 +507,152 @@ describe('RunDrawer sections', () => {
 
     await waitFor(() =>
       expect(screen.getByLabelText('Test Set')).toHaveValue('Safety checks')
+    );
+  });
+});
+
+describe('RunDrawer preflight', () => {
+  const CHECKS = [
+    {
+      check_id: 'endpoint_connectivity',
+      label: 'Endpoint Connectivity',
+      applicable: true,
+    },
+    {
+      check_id: 'requirement_metric_coverage',
+      label: 'Requirement-Metric Coverage',
+      applicable: true,
+    },
+  ];
+
+  beforeEach(() => {
+    mockExecutionUsage(usageItem(0, 100));
+    mockRunPreflightChecks.mockResolvedValue({
+      correlation_id: 'corr-1',
+      checks: CHECKS,
+    });
+    mockExecuteBatchedTestRuns.mockResolvedValue({
+      members: [{ id: 'run-1' }],
+    });
+  });
+
+  afterEach(() => {
+    jest.clearAllMocks();
+    preflightHandlers = {};
+  });
+
+  /** The id the drawer sent with the request; events carrying any other are ignored. */
+  function sentCorrelationId() {
+    const calls = mockRunPreflightChecks.mock.calls;
+    return calls[calls.length - 1][0].correlation_id;
+  }
+
+  function complete(payload: Record<string, unknown>) {
+    act(() => {
+      preflightHandlers['preflight.complete']({
+        payload: {
+          correlation_id: sentCorrelationId(),
+          passed: 2,
+          failed: 0,
+          warnings: 0,
+          skipped: 0,
+          ...payload,
+        },
+      });
+    });
+  }
+
+  async function startChecks() {
+    renderRunDrawer();
+    fireEvent.click(screen.getByRole('button', { name: /re-run tests/i }));
+    await waitFor(() => expect(mockRunPreflightChecks).toHaveBeenCalled());
+  }
+
+  it('shows the checks in the drawer, in place of the form', async () => {
+    await startChecks();
+
+    expect(screen.getByRole('heading')).toHaveTextContent('Preflight checks');
+    expect(screen.getByText('What to run')).not.toBeVisible();
+    expect(
+      await screen.findByText('Endpoint Connectivity')
+    ).toBeInTheDocument();
+  });
+
+  it('holds the run while the checks are still going', async () => {
+    await startChecks();
+
+    expect(screen.getByRole('button', { name: 'Checking…' })).toBeDisabled();
+    expect(mockExecuteBatchedTestRuns).not.toHaveBeenCalled();
+  });
+
+  it('runs straight away when every check passes', async () => {
+    await startChecks();
+    complete({ summary: 'passed' });
+
+    await waitFor(() =>
+      expect(mockExecuteBatchedTestRuns).toHaveBeenCalledTimes(1)
+    );
+  });
+
+  it('waits for a second press when a check warns', async () => {
+    await startChecks();
+    complete({ summary: 'warning', passed: 1, warnings: 1 });
+
+    expect(mockExecuteBatchedTestRuns).not.toHaveBeenCalled();
+    const button = await screen.findByRole('button', {
+      name: 'Execute Anyway',
+    });
+    fireEvent.click(button);
+
+    await waitFor(() =>
+      expect(mockExecuteBatchedTestRuns).toHaveBeenCalledTimes(1)
+    );
+  });
+
+  it('offers another run of the checks after a failure', async () => {
+    await startChecks();
+    complete({ summary: 'failed', passed: 1, failed: 1 });
+
+    const button = await screen.findByRole('button', {
+      name: 'Run Checks Again',
+    });
+    fireEvent.click(button);
+
+    await waitFor(() =>
+      expect(mockRunPreflightChecks).toHaveBeenCalledTimes(2)
+    );
+    expect(mockExecuteBatchedTestRuns).not.toHaveBeenCalled();
+  });
+
+  it('ignores a complete event from an earlier run', async () => {
+    await startChecks();
+
+    act(() => {
+      preflightHandlers['preflight.complete']({
+        payload: {
+          correlation_id: 'a-previous-run',
+          summary: 'passed',
+          passed: 2,
+          failed: 0,
+          warnings: 0,
+          skipped: 0,
+        },
+      });
+    });
+
+    expect(mockExecuteBatchedTestRuns).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Checking…' })).toBeDisabled();
+  });
+
+  it('gives the form back, still filled in, on Back', async () => {
+    await startChecks();
+    complete({ summary: 'warning', passed: 1, warnings: 1 });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Back' }));
+
+    expect(screen.getByText('What to run')).toBeVisible();
+    expect(screen.getByRole('heading')).not.toHaveTextContent(
+      'Preflight checks'
     );
   });
 });
