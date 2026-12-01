@@ -1,0 +1,137 @@
+'use client';
+
+import { useMemo, useState } from 'react';
+import { Alert, MenuItem, TextField } from '@mui/material';
+import { useQuery } from '@tanstack/react-query';
+import dayjs from 'dayjs';
+import { SectionCard } from '@/components/common/SectionCard';
+import { testRunBatchKeys } from '@/constants/query-keys';
+import {
+  BATCH_COMPARE_LIMIT,
+  BATCH_TIME_FORMAT,
+} from '@/constants/test-run-batches';
+import { ApiClientFactory } from '@/utils/api-client/client-factory';
+import type {
+  TestRunBatchDetail,
+  TestRunBatchListParams,
+  TestRunBatchSummary,
+} from '@/utils/api-client/interfaces/test-run-batch';
+import {
+  formatRate,
+  pairRuns,
+  totalsRate,
+} from '@/utils/test-run-batch-compare';
+import BatchKpis from './BatchKpis';
+import GroupRunsTable from './GroupRunsTable';
+
+const NONE = '';
+
+/** Earlier groups worth comparing with: the same set tag, or the same schedule. A group
+ * started by hand from picked sets belongs to no such series, so it has nothing to compare. */
+function compareScope(
+  batch: TestRunBatchSummary
+): TestRunBatchListParams | null {
+  if (batch.test_set_tag) return { test_set_tag: batch.test_set_tag };
+  if (batch.schedule) return { schedule_id: batch.schedule.id };
+  return null;
+}
+
+const startedLabel = (batch: TestRunBatchSummary) =>
+  dayjs(batch.created_at).format(BATCH_TIME_FORMAT);
+
+function optionLabel(batch: TestRunBatchSummary) {
+  const rate = totalsRate(batch.totals);
+  return `${startedLabel(batch)} · ${rate === null ? 'no results' : formatRate(rate)}`;
+}
+
+/** The group's numbers and its runs, optionally against an earlier group. */
+export default function BatchSummary({ batch }: { batch: TestRunBatchDetail }) {
+  const [baselineId, setBaselineId] = useState<string>(
+    batch.previous_batch_id ?? NONE
+  );
+  const scope = compareScope(batch);
+
+  const earlier = useQuery({
+    queryKey: testRunBatchKeys.earlier(
+      scope?.test_set_tag ?? null,
+      scope?.schedule_id ?? null,
+      batch.created_at
+    ),
+    queryFn: () =>
+      new ApiClientFactory().getTestRunsClient().listBatches({
+        ...(scope ?? {}),
+        before: batch.created_at,
+        limit: BATCH_COMPARE_LIMIT,
+      }),
+    enabled: scope !== null,
+  });
+
+  const baselineQuery = useQuery({
+    queryKey: testRunBatchKeys.detail(baselineId),
+    queryFn: () =>
+      new ApiClientFactory().getTestRunsClient().getBatch(baselineId),
+    enabled: baselineId !== NONE,
+  });
+  const baseline = baselineId !== NONE ? baselineQuery.data : undefined;
+
+  const options = useMemo(() => {
+    const list = [...(earlier.data ?? [])];
+    // The chosen group may be older than the list reaches.
+    if (baseline && !list.some(o => o.batch_id === baseline.batch_id)) {
+      list.push(baseline);
+    }
+    return list;
+  }, [earlier.data, baseline]);
+
+  const comparison = useMemo(
+    () => pairRuns(batch.runs, baseline?.runs ?? null),
+    [batch.runs, baseline]
+  );
+  const baselineLabel = baseline ? startedLabel(baseline) : '';
+  const selectable = options.some(o => o.batch_id === baselineId);
+
+  return (
+    <>
+      <BatchKpis
+        batch={batch}
+        baseline={baseline ? { batch: baseline, label: baselineLabel } : null}
+      />
+      <SectionCard
+        title="Runs in this group"
+        subtitle="Each test set ran once. Open a run to see its results, traces and annotations."
+        actions={
+          scope && (
+            <TextField
+              select
+              size="small"
+              label="Compare with"
+              value={selectable ? baselineId : NONE}
+              onChange={event => setBaselineId(event.target.value)}
+              sx={{ minWidth: theme => theme.spacing(32) }}
+            >
+              <MenuItem value={NONE}>None</MenuItem>
+              {options.map(option => (
+                <MenuItem key={option.batch_id} value={option.batch_id}>
+                  {optionLabel(option)}
+                </MenuItem>
+              ))}
+            </TextField>
+          )
+        }
+      >
+        {baselineQuery.isError && baselineId !== NONE && (
+          <Alert severity="warning" sx={{ mb: 2 }}>
+            Could not load the group to compare with.
+          </Alert>
+        )}
+        <GroupRunsTable
+          comparison={comparison}
+          totals={batch.totals}
+          baseline={
+            baseline ? { label: baselineLabel, totals: baseline.totals } : null
+          }
+        />
+      </SectionCard>
+    </>
+  );
+}

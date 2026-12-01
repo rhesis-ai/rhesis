@@ -15,6 +15,7 @@ import {
   Typography,
 } from '@mui/material';
 import Link from 'next/link';
+import { scheduleRunHref, scheduleTargetLabel } from '@/utils/test-run-batch';
 import dayjs from 'dayjs';
 import { SectionCard } from '@/components/common/SectionCard';
 import ScheduleRow from './ScheduleRow';
@@ -166,8 +167,10 @@ function PreviousRuns({
               {runs.map(run => (
                 <TableRow key={run.id} hover>
                   <TableCell>
-                    <MuiLink component={Link} href={`/test-runs/${run.id}`}>
-                      {run.name || run.id}
+                    <MuiLink component={Link} href={scheduleRunHref(run)}>
+                      {run.batch_id
+                        ? `Group of ${run.run_count ?? 0} runs`
+                        : run.name || run.id}
                     </MuiLink>
                   </TableCell>
                   <TableCell>
@@ -260,9 +263,11 @@ export default function ScheduleSummary({
             }
           />
           <ScheduleRow
-            label="Test set"
+            label={schedule.test_set_tag ? 'Test sets' : 'Test set'}
             value={
-              schedule.test_set ? (
+              schedule.test_set_tag ? (
+                scheduleTargetLabel(schedule)
+              ) : schedule.test_set ? (
                 <MuiLink
                   component={Link}
                   href={`/test-sets/${schedule.test_set.id}`}

@@ -40,6 +40,17 @@ reached only while your connector is running. Each run uses the tests in the set
 You can also schedule from **Test Runs › Schedules** with **+**, or by clicking a day on the
 calendar.
 
+## Schedule every set with a tag
+
+From **Test Runs › New Test Run**, pick **Sets with a tag** and a tag, then **Repeat** or **Once,
+later** in **When**. This creates one schedule for the tag. Each time it runs, it looks the tag up
+again and starts a group with one run per set carrying it then, so a set tagged later is included
+from the next run on. The schedule's previous runs list one row per group, linking to the group
+page, and its pass rate and notifications count the whole group once its last run ends.
+
+A schedule for a tag pauses when no set carries the tag, or when a set it runs has no tests (or
+none carrying the tags picked in **Only tests tagged**).
+
 ## Follow and change schedules
 
 **Test Runs › Schedules** shows every schedule in the project as a week calendar or a list. Past

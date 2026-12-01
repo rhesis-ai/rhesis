@@ -12,6 +12,7 @@ import {
   Typography,
 } from '@mui/material';
 import Link from 'next/link';
+import { scheduleRunHref, scheduleTargetLabel } from '@/utils/test-run-batch';
 import ScheduleIcon from '@mui/icons-material/Schedule';
 import SectionEmptyState from '@/components/common/SectionEmptyState';
 import { useSkeletonMode } from '@/components/loading/SkeletonMode';
@@ -158,11 +159,13 @@ export default function SchedulesListView({
                 {schedule.last_run ? (
                   <MuiLink
                     component={Link}
-                    href={`/test-runs/${schedule.last_run.id}`}
+                    href={scheduleRunHref(schedule.last_run)}
                     onClick={event => event.stopPropagation()}
                     underline="hover"
                   >
-                    {schedule.last_run.name}
+                    {schedule.last_run.batch_id
+                      ? `Group of ${schedule.last_run.run_count ?? 0} runs`
+                      : schedule.last_run.name}
                     {percent(schedule.last_run.pass_rate)}
                   </MuiLink>
                 ) : (
@@ -171,7 +174,7 @@ export default function SchedulesListView({
                   </Typography>
                 )}
               </TableCell>
-              <TableCell>{schedule.test_set?.name ?? '—'}</TableCell>
+              <TableCell>{scheduleTargetLabel(schedule)}</TableCell>
               <TableCell>{schedule.endpoint?.name ?? '—'}</TableCell>
               <TableCell>{schedule.owner?.name ?? '—'}</TableCell>
               <TableCell align="right">

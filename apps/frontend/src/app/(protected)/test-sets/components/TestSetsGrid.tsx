@@ -17,6 +17,7 @@ import EntityGrid, {
 } from '@/components/common/EntityGrid';
 import GridBadge from '@/components/common/GridBadge';
 import RunDrawer from '@/components/common/RunDrawer';
+import { useLandOnGroup } from '@/hooks/useLandOnGroup';
 import EntityEmptyState from '@/components/common/EntityEmptyState';
 import { getEntityEmptyStateEnrichment } from '@/constants/entity-empty-state-env';
 import type { TestSet } from '@/utils/api-client/interfaces/test-set';
@@ -145,6 +146,7 @@ export default function TestSetsGrid({
   const { status } = useSession();
   const canEditTestSet = useCan(Capability.TestSet.UPDATE);
   const [testRunDrawerOpen, setTestRunDrawerOpen] = useState(false);
+  const landOnGroup = useLandOnGroup();
 
   const buildBulkActions = useCallback(
     (base: BulkDeleteActionsState): TestSetsBulkActionsState => ({
@@ -414,6 +416,7 @@ export default function TestSetsGrid({
             open={testRunDrawerOpen}
             onClose={() => setTestRunDrawerOpen(false)}
             data={{ selectedTestSetIds: ctx.selectedIds }}
+            onExecuted={landOnGroup}
             onSuccess={() => setTestRunDrawerOpen(false)}
           />
         )

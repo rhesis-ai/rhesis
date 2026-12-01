@@ -1600,3 +1600,72 @@ class TestSet(BaseEntity):
 class TestSets(BaseCollection):
     endpoint = ENDPOINT
     entity_class = TestSet
+
+    @classmethod
+    @handle_http_errors
+    def execute_group(
+        cls,
+        endpoint: Endpoint,
+        *,
+        test_sets: Optional[List[Union["TestSet", str]]] = None,
+        tag: Optional[str] = None,
+        experiments: Optional[List[Any]] = None,
+        mode: Union[str, ExecutionMode] = ExecutionMode.PARALLEL,
+        metrics: Optional[List[Union[Dict[str, Any], str]]] = None,
+        execution_model_id: Optional[str] = None,
+        evaluation_model_id: Optional[str] = None,
+        tests_tagged: Optional[List[str]] = None,
+    ) -> Optional[Dict[str, Any]]:
+        """Run several test sets, or every set carrying a tag, as one group.
+
+        Starts one test run per test set (and per experiment, when given), all sharing a
+        ``batch_id``. The server checks every set and the quota for the whole group first, so
+        either every run starts or none does.
+
+        Args:
+            endpoint: The endpoint every run calls.
+            test_sets: ``TestSet`` objects or ids. Mutually exclusive with ``tag``.
+            tag: Run every test set carrying this tag, looked up when the group starts.
+            experiments: ``Experiment`` objects (their latest version runs) or dicts with
+                ``"experiment_id"`` and optional ``"version"``. Each set runs once per entry.
+            mode, metrics, execution_model_id, evaluation_model_id, tests_tagged: As in
+                ``TestSet.execute``, shared by every run.
+
+        Returns:
+            Dict with ``batch_id`` and one member per run started.
+
+        Example:
+            >>> group = TestSets.execute_group(endpoint, tag="nightly")
+            >>> TestRuns.get_group(group["batch_id"])
+        """
+        if (test_sets is None) == (tag is None):
+            raise ValueError("Pass 'test_sets' or 'tag', not both")
+        run_settings = cls.entity_class.model_construct()._build_execution_body(
+            mode=mode,
+            metrics=metrics,
+            execution_model_id=execution_model_id,
+            evaluation_model_id=evaluation_model_id,
+            tests_tagged=tests_tagged,
+        )
+        body: Dict[str, Any] = {"endpoint_id": str(endpoint.id), "run_settings": run_settings}
+        if tag is not None:
+            body["test_set_tag"] = tag
+        else:
+            body["test_set_ids"] = [str(getattr(t, "id", None) or t) for t in test_sets or []]
+        if experiments:
+            body["experiments"] = [_experiment_ref(e) for e in experiments]
+        return APIClient().send_request(
+            endpoint=Endpoints.TEST_RUNS,
+            method=Methods.POST,
+            url_params="batches",
+            data=body,
+        )
+
+
+def _experiment_ref(experiment: Any) -> Dict[str, Any]:
+    """An experiment to run with: a dict as given, or an ``Experiment``'s latest version."""
+    if isinstance(experiment, dict):
+        return experiment
+    if experiment.latest_version is None:
+        raise ValueError("Experiment has no versions. Call experiment.commit(values) first.")
+    return {"experiment_id": str(experiment.id), "version": experiment.latest_version}

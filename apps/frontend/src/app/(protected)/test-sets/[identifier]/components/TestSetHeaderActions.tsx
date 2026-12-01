@@ -24,6 +24,7 @@ import { Can } from '@/components/common/Can';
 import { Capability } from '@/constants/capabilities';
 import {
   resolveSingleCreatedRun,
+  batchHref,
   watchRunHref,
   type BatchRunOutcome,
 } from '@/utils/test-run-batch';
@@ -98,9 +99,13 @@ export default function TestSetHeaderActions({
   };
 
   // Jump straight to the new run in Detail view so execution is visible as it
-  // happens. A group of several runs has no single run to jump to: toast only.
+  // happens, or to the group page when several runs started.
   const handleExecuted = React.useCallback(
     (outcome: BatchRunOutcome) => {
+      if (outcome.batch_id) {
+        router.push(batchHref(outcome.batch_id));
+        return;
+      }
       void (async () => {
         const factory = new ApiClientFactory();
         const testRun = await resolveSingleCreatedRun(

@@ -31,6 +31,8 @@ export interface ScheduleRunSettings {
 export interface TestRunScheduleCreate {
   test_set_id?: string;
   test_set_ids?: string[];
+  /** One schedule that runs every set carrying the tag, looked up at each run time. */
+  test_set_tag?: string;
   endpoint_id: string;
   schedule: ScheduleSpec;
   run_settings?: ScheduleRunSettings;
@@ -51,8 +53,11 @@ export interface NamedRef {
   name: string | null;
 }
 
+/** A run, or for a set tag schedule the group one run time started. */
 export interface ScheduleRunSummary {
   id: string;
+  batch_id?: string | null;
+  run_count?: number | null;
   name: string | null;
   status: string | null;
   pass_rate: number | null;
@@ -80,6 +85,8 @@ export interface TestRunSchedule extends WithPermittedActions {
   paused_reason: PausedReason | null;
   last_skip: { at: string; reason: string } | null;
   test_set: NamedRef | null;
+  /** Set for a schedule that runs every set carrying this tag; `test_set` is then null. */
+  test_set_tag?: string | null;
   endpoint: (NamedRef & { connection_type: string | null }) | null;
   owner: NamedRef | null;
   user_id: string | null;

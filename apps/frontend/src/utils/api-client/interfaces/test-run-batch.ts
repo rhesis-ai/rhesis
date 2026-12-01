@@ -26,3 +26,72 @@ export interface TestRunBatch {
   test_set_tag: string | null;
   members: TestRunBatchMember[];
 }
+
+// --- reading a group ---------------------------------------------------------
+
+export interface BatchRef {
+  id: string;
+  name: string | null;
+}
+
+/** Results so far, summed over runs. `total_tests` is what will run. */
+export interface BatchTotals {
+  total_tests: number;
+  results: number;
+  passed: number;
+  failed: number;
+  errors: number;
+  total_cost_usd: number;
+}
+
+export interface TestRunBatchSummary {
+  batch_id: string;
+  created_at: string;
+  test_set_tag: string | null;
+  tests_tagged: string[];
+  /** Queued or Progress until every run ends; Failed only when all failed. */
+  status: string;
+  run_count: number;
+  runs_done: number;
+  endpoint: BatchRef | null;
+  schedule: BatchRef | null;
+  trigger: string;
+  totals: BatchTotals;
+}
+
+export interface TestRunBatchRun {
+  id: string;
+  name: string | null;
+  status: string | null;
+  test_set: BatchRef | null;
+  experiment_id: string | null;
+  version: string | null;
+  started_at: string | null;
+  completed_at: string | null;
+  totals: BatchTotals;
+}
+
+export interface TestRunBatchSettings {
+  execution_mode: string | null;
+  metrics_source: string | null;
+  metrics: BatchRef[];
+  execution_model_id: string | null;
+  evaluation_model_id: string | null;
+  experiments: { experiment_id: string; version: string | null }[];
+}
+
+export interface TestRunBatchDetail extends TestRunBatchSummary {
+  runs: TestRunBatchRun[];
+  settings: TestRunBatchSettings;
+  /** The group before this one from the same tag or schedule. */
+  previous_batch_id: string | null;
+}
+
+export interface TestRunBatchListParams {
+  test_set_tag?: string;
+  schedule_id?: string;
+  /** Only groups started before this ISO time. */
+  before?: string;
+  skip?: number;
+  limit?: number;
+}

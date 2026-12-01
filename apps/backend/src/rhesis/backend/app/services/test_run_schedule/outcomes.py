@@ -3,6 +3,7 @@
 import logging
 from datetime import datetime
 from typing import Any
+from uuid import UUID
 
 from sqlalchemy.orm import Session
 
@@ -14,6 +15,7 @@ from rhesis.backend.app.crud.user import get_organization_users
 from rhesis.backend.app.models.enums import NotificationEventType
 from rhesis.backend.app.models.test_configuration import TestConfiguration
 from rhesis.backend.app.models.test_run import TestRun
+from rhesis.backend.app.schemas.test_run_batch import MAX_BATCH_RUNS
 from rhesis.backend.app.services.notification.catalog import RenderedNotification
 from rhesis.backend.app.services.notification.service import notify
 from rhesis.backend.app.services.test_run_schedule.service import (
@@ -32,8 +34,10 @@ PROBLEM_STATUSES = {"Failed", "Partial"}
 PAUSE_REASONS = {
     "endpoint_missing": "the endpoint was deleted",
     "test_set_missing": "the test set was deleted",
-    "test_set_empty": "the test set has no tests",
-    "no_tagged_tests": "none of its tests carry the chosen tags",
+    "test_set_empty": "a test set it runs has no tests",
+    "no_tagged_tests": "a test set it runs has no tests carrying the chosen tags",
+    "no_tagged_sets": "no test set carries its tag",
+    "too_many_sets": f"more than {MAX_BATCH_RUNS} test sets carry its tag",
     "model_unavailable": "a model its runs need isn't available",
     "failure_streak": f"its last {FAILURE_STREAK_LIMIT} runs failed",
     "creator_access": "its owner can no longer run tests here",
@@ -58,13 +62,26 @@ def record_run_outcome(
     attributes = test_run.attributes or {}
     if attributes.get("trigger") != "schedule":
         return None
-    config = get_schedule(db, test_run.test_configuration_id, for_update=True)
+    group_schedule_id = attributes.get("schedule_id")
+    config = get_schedule(
+        db,
+        UUID(group_schedule_id) if group_schedule_id else test_run.test_configuration_id,
+        for_update=True,
+    )
     if config is None:  # deleted since the run started
         return None
     schedule = schedule_of(config)
     status = attributes.get("status") or summary.get("execution_status")
     total = summary.get("total_tests") or 0
-    pass_rate = (summary.get("tests_passed", 0) / total) if total else None
+    passed = summary.get("tests_passed", 0)
+    if group_schedule_id and attributes.get("batch_id"):
+        group = _finished_group(db, attributes["batch_id"], schedule)
+        if group is None:
+            db.commit()  # releases the schedule's row lock
+            return None
+        status, total, passed = group
+        schedule["last_batch_id"] = attributes["batch_id"]
+    pass_rate = (passed / total) if total else None
 
     previous_rate = schedule.get("last_pass_rate")
     dropped = pass_rate is not None and previous_rate is not None and pass_rate < previous_rate
@@ -99,6 +116,28 @@ def record_run_outcome(
         # The email subject reads task_name.
         "task_name": name,
     }
+
+
+def _finished_group(db: Session, batch_id: str, schedule: dict) -> tuple[str, int, int] | None:
+    """The group's status, results and passes once its last run ended, else ``None``.
+
+    Called under the schedule's row lock, so of two runs ending together only the one that
+    takes the lock second sees the whole group, and ``last_batch_id`` stops a second count.
+    """
+    from rhesis.backend.app.crud.test_run import get_batch_runs
+    from rhesis.backend.app.services.test_run_batch import RUNNING_STATUSES, group_status
+    from rhesis.backend.jobs.execution.result_processor import get_test_statistics_for_runs
+
+    if schedule.get("last_batch_id") == batch_id:
+        return None
+    runs = get_batch_runs(db, [batch_id])
+    statuses = [run.status.name if run.status else None for run in runs]
+    if not runs or any(s is None or s in RUNNING_STATUSES for s in statuses):
+        return None
+    stats = get_test_statistics_for_runs(db, [run.id for run in runs])
+    total = sum(s["total"] for s in stats.values())
+    passed = sum(s["passed"] for s in stats.values())
+    return group_status(statuses), total, passed
 
 
 def _percent(rate: float | None) -> str:

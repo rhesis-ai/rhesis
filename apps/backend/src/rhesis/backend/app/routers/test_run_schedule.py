@@ -95,9 +95,23 @@ def create_test_run_schedule(
     db: Session = Depends(get_tenant_db_session),
     current_user: User = Depends(require_current_user_or_token),
 ):
-    """Schedule a test set, or several with one schedule each. Nothing runs yet."""
+    """Schedule a test set, several with one schedule each, or every set carrying a tag.
+
+    Nothing runs yet. A tag schedule starts a group of runs at each run time.
+    """
     with _schedule_errors("schedule test set"):
-        if body.test_set_ids:
+        if body.test_set_tag:
+            configs = [
+                service.create_group_schedule(
+                    db,
+                    current_user,
+                    test_set_tag=body.test_set_tag,
+                    endpoint_id=body.endpoint_id,
+                    spec=body.schedule,
+                    run_settings=body.run_settings,
+                )
+            ]
+        elif body.test_set_ids:
             configs = service.create_schedules_bulk(
                 db,
                 current_user,
@@ -221,10 +235,9 @@ def run_test_run_schedule_now(
 ):
     """Start a run now, as the caller. The schedule's own times don't change."""
     with _schedule_errors("run schedule now"):
-        task, test_run = service.run_now(
+        return service.run_now(
             db, service.load_schedule(db, schedule_id, for_update=True), current_user
         )
-        return {"test_run_id": str(test_run.id), "task_id": task.id, "status": "submitted"}
 
 
 @router.post(

@@ -2,7 +2,8 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import type { TestRunSchedule } from '@/utils/api-client/interfaces/test-run-schedule';
 import ScheduleStatusChip from '../ScheduleStatusChip';
 import SchedulesListView, { sortSchedules } from '../SchedulesListView';
-import { scheduleOf } from '../../RunNameCell';
+import { groupOf, scheduleOf } from '../../RunNameCell';
+import { scheduleRunHref, scheduleTargetLabel } from '@/utils/test-run-batch';
 import type { TestRunDetail } from '@/utils/api-client/interfaces/test-run';
 
 jest.mock('@/components/common/Can', () => ({
@@ -120,6 +121,46 @@ describe('scheduleOf', () => {
   it('is empty for manual runs and deleted schedules', () => {
     expect(scheduleOf(run({}, { name: 'Nightly' }))).toBeNull();
     expect(scheduleOf(run({ trigger: 'schedule' }))).toBeNull();
+  });
+});
+
+describe('groupOf', () => {
+  const run = (attributes: Record<string, unknown>) =>
+    ({ attributes }) as unknown as TestRunDetail;
+
+  it("names the tag and the run's place in its group", () => {
+    expect(
+      groupOf(
+        run({
+          batch_id: 'b1',
+          batch_index: 1,
+          batch_size: 3,
+          batch_set_tag: 'nightly',
+        })
+      )
+    ).toEqual({ batchId: 'b1', label: 'Sets tagged nightly · 2 of 3' });
+  });
+
+  it('is empty for a run started on its own', () => {
+    expect(groupOf(run({}))).toBeNull();
+  });
+});
+
+describe('set tag schedules', () => {
+  it('link a group run time to the group page', () => {
+    expect(scheduleRunHref({ id: 'b1', batch_id: 'b1' })).toBe(
+      '/test-runs/batches/b1'
+    );
+    expect(scheduleRunHref({ id: 'r1' })).toBe('/test-runs/r1');
+  });
+
+  it('name the tag instead of a test set', () => {
+    expect(
+      scheduleTargetLabel({ test_set: null, test_set_tag: 'nightly' })
+    ).toBe('Sets tagged nightly');
+    expect(scheduleTargetLabel({ test_set: { name: 'Billing' } })).toBe(
+      'Billing'
+    );
   });
 });
 

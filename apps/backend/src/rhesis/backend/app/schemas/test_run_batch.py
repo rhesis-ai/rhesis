@@ -1,5 +1,6 @@
 """Requests and responses for starting a group of test runs at once."""
 
+from datetime import datetime
 from typing import List, Optional
 
 from pydantic import UUID4, BaseModel, Field, model_validator
@@ -62,3 +63,69 @@ class TestRunBatchOut(BaseModel):
     batch_id: Optional[str] = None
     test_set_tag: Optional[str] = None
     members: List[TestRunBatchMember]
+
+
+# --- reading a group ---------------------------------------------------------------------------
+
+
+class NamedRef(BaseModel):
+    id: UUID4
+    name: Optional[str] = None
+
+
+class BatchTotals(BaseModel):
+    """Results so far, summed over the group's runs. ``total_tests`` is what will run."""
+
+    total_tests: int = 0
+    results: int = 0
+    passed: int = 0
+    failed: int = 0
+    errors: int = 0
+    total_cost_usd: float = 0
+
+
+class TestRunBatchSummary(BaseModel):
+    """One group as a row: what it ran and how it went so far."""
+
+    batch_id: str
+    created_at: datetime
+    test_set_tag: Optional[str] = None
+    tests_tagged: List[str] = Field(default_factory=list)
+    status: str
+    run_count: int
+    runs_done: int
+    endpoint: Optional[NamedRef] = None
+    schedule: Optional[NamedRef] = None
+    #: "schedule" when a schedule started the group at its run time.
+    trigger: str = "manual"
+    totals: BatchTotals
+
+
+class TestRunBatchRun(BaseModel):
+    id: UUID4
+    name: Optional[str] = None
+    status: Optional[str] = None
+    test_set: Optional[NamedRef] = None
+    experiment_id: Optional[UUID4] = None
+    version: Optional[str] = None
+    started_at: Optional[datetime] = None
+    completed_at: Optional[datetime] = None
+    totals: BatchTotals
+
+
+class TestRunBatchSettings(BaseModel):
+    """What every run of the group shared, read from its first run."""
+
+    execution_mode: Optional[str] = None
+    metrics_source: Optional[str] = None
+    metrics: List[NamedRef] = Field(default_factory=list)
+    execution_model_id: Optional[UUID4] = None
+    evaluation_model_id: Optional[UUID4] = None
+    experiments: List[BatchExperiment] = Field(default_factory=list)
+
+
+class TestRunBatchDetail(TestRunBatchSummary):
+    runs: List[TestRunBatchRun]
+    settings: TestRunBatchSettings
+    #: The group before this one from the same tag or schedule, to compare against.
+    previous_batch_id: Optional[str] = None

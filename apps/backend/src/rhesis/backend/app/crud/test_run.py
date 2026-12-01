@@ -20,7 +20,7 @@ import uuid
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from sqlalchemy import Integer, String, cast, column, func, or_
+from sqlalchemy import Integer, String, cast, column, func, literal_column, or_
 from sqlalchemy import true as sa_true
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.engine import Row
@@ -842,3 +842,61 @@ def _attach_models_per_run(
         bucket = stats.setdefault(run_id, empty_usage())
         bucket["models"] = list(dict.fromkeys(model for model, _ in ordered))
         bucket["providers"] = list(dict.fromkeys(provider for _, provider in ordered))
+
+
+# --- test run groups --------------------------------------------------------------------------
+# A group is the runs sharing ``attributes["batch_id"]``; nothing else stores it.
+
+
+def _batch_key():
+    return models.TestRun.attributes["batch_id"].astext
+
+
+def list_batch_ids(
+    db: Session,
+    *,
+    test_set_tag: str | None = None,
+    schedule_id: uuid.UUID | None = None,
+    before: datetime | None = None,
+    limit: int = 20,
+    offset: int = 0,
+) -> List[Tuple[str, datetime]]:
+    """Groups as (batch id, when its first run was created), newest first."""
+    started = func.min(models.TestRun.created_at)
+    query = db.query(_batch_key().label("batch_id"), started.label("created_at")).filter(
+        _batch_key().isnot(None), models.TestRun.deleted_at.is_(None)
+    )
+    if test_set_tag is not None:
+        query = query.filter(models.TestRun.attributes["batch_set_tag"].astext == test_set_tag)
+    if schedule_id is not None:
+        query = query.filter(models.TestRun.attributes["schedule_id"].astext == str(schedule_id))
+    # By the output name: each ``->>`` gets its own bound key, so Postgres won't match them.
+    query = query.group_by(literal_column("batch_id"))
+    if before is not None:
+        query = query.having(started < before)
+    rows = query.order_by(started.desc()).offset(offset).limit(limit).all()
+    return [(row.batch_id, row.created_at) for row in rows]
+
+
+def get_batch_runs(db: Session, batch_ids: Sequence[str]) -> List[models.TestRun]:
+    """Every run of the given groups, with what a group's page shows, in group order."""
+    if not batch_ids:
+        return []
+    return (
+        db.query(models.TestRun)
+        .options(
+            joinedload(models.TestRun.status),
+            joinedload(models.TestRun.test_configuration)
+            .joinedload(models.TestConfiguration.test_set)
+            .load_only(models.TestSet.id, models.TestSet.name),
+            joinedload(models.TestRun.test_configuration)
+            .joinedload(models.TestConfiguration.endpoint)
+            .load_only(models.Endpoint.id, models.Endpoint.name),
+        )
+        .filter(_batch_key().in_(list(batch_ids)), models.TestRun.deleted_at.is_(None))
+        .order_by(
+            cast(models.TestRun.attributes["batch_index"].astext, Integer),
+            models.TestRun.created_at,
+        )
+        .all()
+    )

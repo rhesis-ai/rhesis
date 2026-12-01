@@ -157,6 +157,28 @@ export function watchRunHref(testRunId: string): string {
   return `/test-runs/${testRunId}?density=detail`;
 }
 
+/** The page of a group of runs started together. */
+export function batchHref(batchId: string): string {
+  return `/test-runs/batches/${batchId}`;
+}
+
+/** A schedule's run, or for a set tag schedule the group one run time started. */
+export function scheduleRunHref(run: {
+  id: string;
+  batch_id?: string | null;
+}): string {
+  return run.batch_id ? batchHref(run.batch_id) : `/test-runs/${run.id}`;
+}
+
+/** What a schedule runs, in words: its test set, or the sets carrying its tag. */
+export function scheduleTargetLabel(schedule: {
+  test_set: { name: string | null } | null;
+  test_set_tag?: string | null;
+}): string {
+  if (schedule.test_set_tag) return `Sets tagged ${schedule.test_set_tag}`;
+  return schedule.test_set?.name ?? '—';
+}
+
 interface AssignTagsToRunsParams {
   outcome: BatchRunOutcome;
   tags: string[];

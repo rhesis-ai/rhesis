@@ -1,0 +1,66 @@
+"""Running several test sets, or every set carrying a tag, as one group."""
+
+import os
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+from rhesis.sdk.entities.endpoint import Endpoint
+from rhesis.sdk.entities.test_run import TestRuns
+from rhesis.sdk.entities.test_set import TestSet, TestSets
+
+os.environ["RHESIS_BASE_URL"] = "http://test:8000"
+
+
+@pytest.fixture
+def endpoint():
+    return Endpoint(id="ep-1", name="GPT-4o", url="https://example.com")
+
+
+@pytest.fixture
+def sent():
+    with patch("requests.request") as request:
+        request.return_value = MagicMock(json=MagicMock(return_value={"batch_id": "b-1"}))
+        yield request
+
+
+def test_a_tag_starts_every_set_carrying_it(sent, endpoint):
+    result = TestSets.execute_group(endpoint, tag="nightly", tests_tagged=["smoke"])
+
+    assert result == {"batch_id": "b-1"}
+    assert sent.call_args.kwargs["url"].endswith("/test_runs/batches")
+    body = sent.call_args.kwargs["json"]
+    assert body["test_set_tag"] == "nightly"
+    assert body["endpoint_id"] == "ep-1"
+    assert body["run_settings"]["tests_tagged"] == ["smoke"]
+    assert "test_set_ids" not in body
+
+
+def test_sets_and_experiments_are_sent_by_id(sent, endpoint):
+    experiment = MagicMock(id="exp-1", latest_version="v2")
+    TestSets.execute_group(
+        endpoint,
+        test_sets=[TestSet(id="ts-1", name="A"), "ts-2"],
+        experiments=[experiment, {"experiment_id": "exp-2"}],
+    )
+
+    body = sent.call_args.kwargs["json"]
+    assert body["test_set_ids"] == ["ts-1", "ts-2"]
+    assert body["experiments"] == [
+        {"experiment_id": "exp-1", "version": "v2"},
+        {"experiment_id": "exp-2"},
+    ]
+
+
+def test_needs_exactly_one_target(endpoint):
+    with pytest.raises(ValueError, match="not both"):
+        TestSets.execute_group(endpoint)
+    with pytest.raises(ValueError, match="not both"):
+        TestSets.execute_group(endpoint, test_sets=["ts-1"], tag="nightly")
+
+
+def test_reads_a_group(sent):
+    TestRuns.get_group("b-1")
+
+    assert sent.call_args.kwargs["method"] == "GET"
+    assert sent.call_args.kwargs["url"].endswith("/test_runs/batches/b-1")

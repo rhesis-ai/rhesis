@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import List, Literal, Optional
 from uuid import UUID
 
@@ -22,7 +23,12 @@ from rhesis.backend.app.models.user import User
 from rhesis.backend.app.quota import QuotaResource
 from rhesis.backend.app.routers.base import RhesisRouter
 from rhesis.backend.app.schemas.telemetry import TraceListResponse, TraceSource, TraceSummary
-from rhesis.backend.app.schemas.test_run_batch import TestRunBatchCreate, TestRunBatchOut
+from rhesis.backend.app.schemas.test_run_batch import (
+    TestRunBatchCreate,
+    TestRunBatchDetail,
+    TestRunBatchOut,
+    TestRunBatchSummary,
+)
 from rhesis.backend.app.services import test_run as services_test_run
 from rhesis.backend.app.services.run_metrics import InvalidRunTarget, run_metric_entries
 from rhesis.backend.app.services.telemetry.token_totals import trace_summary_usage
@@ -102,6 +108,49 @@ def start_test_run_batch(
         raise
     except Exception as e:
         raise handle_execution_error(e, operation="start test runs")
+
+
+@router.get("/batches", response_model=list[TestRunBatchSummary])
+def read_test_run_batches(
+    test_set_tag: str | None = Query(None, description="Only groups started for this set tag."),
+    schedule_id: UUID | None = Query(None, description="Only groups this schedule started."),
+    before: datetime | None = Query(None, description="Only groups started before this time."),
+    skip: int = Query(0, ge=0),
+    limit: int = Query(20, ge=1, le=100),
+    db: Session = Depends(get_tenant_db_session),
+    tenant_context=Depends(get_tenant_context),
+    current_user: User = Depends(require_current_user_or_token),
+):
+    """Groups of test runs, newest first, each with its results so far."""
+    from rhesis.backend.app.services.test_run_batch import list_batches
+
+    organization_id, _ = tenant_context
+    return list_batches(
+        db,
+        organization_id,
+        test_set_tag=test_set_tag,
+        schedule_id=schedule_id,
+        before=before,
+        limit=limit,
+        offset=skip,
+    )
+
+
+@router.get("/batches/{batch_id}", response_model=TestRunBatchDetail)
+def read_test_run_batch(
+    batch_id: UUID,
+    db: Session = Depends(get_tenant_db_session),
+    tenant_context=Depends(get_tenant_context),
+    current_user: User = Depends(require_current_user_or_token),
+):
+    """A group of test runs: each run with its results so far, and the group's totals."""
+    from rhesis.backend.app.services.test_run_batch import get_batch
+
+    organization_id, _ = tenant_context
+    batch = get_batch(db, str(batch_id), organization_id)
+    if batch is None:
+        raise HTTPException(status_code=404, detail="Test run group not found")
+    return batch
 
 
 @router.get("/", response_model=list[schemas.TestRunDetail])

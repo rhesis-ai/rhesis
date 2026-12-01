@@ -147,6 +147,7 @@ type RunDrawerModeProps =
   | {
       mode: 'executeTestSet';
       data: {
+        /** Empty when editing a schedule for a set tag. */
         testSetId: string;
         /** Edit this schedule's settings instead of starting or scheduling a run. */
         schedule?: TestRunScheduleDetail;
@@ -415,9 +416,11 @@ export default function RunDrawer(props: RunDrawerProps) {
   const rerunConfig = mode === 'rerunTestRun' ? props.data : null;
   const experimentData = mode === 'runExperiment' ? props.data : null;
   const executeTestSetId =
-    mode === 'executeTestSet' ? props.data.testSetId : null;
+    mode === 'executeTestSet' ? props.data.testSetId || null : null;
   const editingSchedule =
     mode === 'executeTestSet' ? (props.data.schedule ?? null) : null;
+  // A schedule for a set tag runs every set carrying it; its tag can't change here.
+  const editingTag = editingSchedule?.test_set_tag ?? null;
   const gridTestSetIds =
     mode === 'createFromGrid' ? props.data.selectedTestSetIds : null;
 
@@ -443,7 +446,7 @@ export default function RunDrawer(props: RunDrawerProps) {
     setTestsTagged([]);
     setTestTagOptions([]);
     setRunTarget(RUN_TARGET.SET);
-    setTestSetTag(null);
+    setTestSetTag(editingTag);
     setTaggedSets(null);
     setExecutionMode(EXECUTION_MODE.PARALLEL);
     setScoringTarget(SCORING_TARGET.FRESH);
@@ -811,16 +814,15 @@ export default function RunDrawer(props: RunDrawerProps) {
   // Resolve test set IDs + endpoint ID for execution
   // -----------------------------------------------------------------------
 
-  const byTag = mode === 'newTestRun' && runTarget === RUN_TARGET.TAG;
+  const byTag =
+    Boolean(editingTag) ||
+    (mode === 'newTestRun' && runTarget === RUN_TARGET.TAG);
 
-  // Runs by tag start now and call the endpoint: the When and reuse choices don't apply.
+  // Runs by tag call the endpoint: outputs belong to one set's run, so reuse doesn't apply.
   const handleRunTargetChange = (next: RunTarget) => {
     setRunTarget(next);
     setTestsTagged([]);
-    if (next === RUN_TARGET.TAG) {
-      setWhen(RUN_WHEN.NOW);
-      setScoringTarget(SCORING_TARGET.FRESH);
-    }
+    if (next === RUN_TARGET.TAG) setScoringTarget(SCORING_TARGET.FRESH);
   };
 
   useEffect(() => {
@@ -835,7 +837,8 @@ export default function RunDrawer(props: RunDrawerProps) {
         $filter: tagsOnEntityFilter(EntityType.TEST_SET),
       })
       .then(tags => {
-        if (mounted) setSetTagOptions(tags.map(tag => tag.name));
+        // A name can have a tag row per project; sets match by name.
+        if (mounted) setSetTagOptions([...new Set(tags.map(tag => tag.name))]);
       })
       .catch(() => {
         if (mounted) setSetTagOptions([]);
@@ -874,6 +877,7 @@ export default function RunDrawer(props: RunDrawerProps) {
   const resolveTestSetIds = (): string[] => {
     switch (mode) {
       case 'executeTestSet':
+        if (byTag) return (taggedSets ?? []).map(set => set.id);
         return [props.data.testSetId];
       case 'newTestRun':
         if (byTag) return (taggedSets ?? []).map(set => set.id);
@@ -1147,7 +1151,8 @@ export default function RunDrawer(props: RunDrawerProps) {
   const doSchedule = async () => {
     const testSetIds = resolveTestSetIds();
     const endpointId = resolveEndpointId();
-    if (!endpointId || testSetIds.length === 0) return;
+    if (!endpointId || (!byTag && testSetIds.length === 0)) return;
+    if (byTag && !testSetTag) return;
     setExecuting(true);
     try {
       const metrics = customMetricsPayload();
@@ -1168,9 +1173,11 @@ export default function RunDrawer(props: RunDrawerProps) {
         return;
       }
       const created = await apiFactory.getTestRunSchedulesClient().create({
-        ...(testSetIds.length > 1
-          ? { test_set_ids: testSetIds }
-          : { test_set_id: testSetIds[0] }),
+        ...(byTag && testSetTag
+          ? { test_set_tag: testSetTag }
+          : testSetIds.length > 1
+            ? { test_set_ids: testSetIds }
+            : { test_set_id: testSetIds[0] }),
         endpoint_id: endpointId,
         schedule: toScheduleSpec(scheduleForm),
         run_settings: runSettings,
@@ -1379,9 +1386,11 @@ export default function RunDrawer(props: RunDrawerProps) {
   const footerSummary = scheduleMode
     ? editingSchedule
       ? null
-      : resolveTestSetIds().length > 1
-        ? `Creates ${plural(resolveTestSetIds().length, 'schedule')}`
-        : 'Creates 1 schedule'
+      : byTag
+        ? 'Creates 1 schedule for the tag'
+        : resolveTestSetIds().length > 1
+          ? `Creates ${plural(resolveTestSetIds().length, 'schedule')}`
+          : 'Creates 1 schedule'
     : runCount > 0
       ? summaryOf(
           plural(runCount, 'run'),
@@ -1443,6 +1452,9 @@ export default function RunDrawer(props: RunDrawerProps) {
           value={`${gridTestSetIds.length} selected in the list`}
         />
       );
+    }
+    if (editingTag) {
+      return <FixedField label="Test sets" value={setNameSummary} />;
     }
     return <FixedField label="Test Set" value={setNameSummary} />;
   };
@@ -1639,7 +1651,7 @@ export default function RunDrawer(props: RunDrawerProps) {
             />
           </RunDrawerSection>
 
-          {(canSchedule || editingSchedule) && !byTag && (
+          {(canSchedule || editingSchedule) && (
             <RunDrawerSection title="When" summary={whenSummary}>
               <WhenField
                 when={when}
@@ -1649,7 +1661,7 @@ export default function RunDrawer(props: RunDrawerProps) {
                 onFormChange={setScheduleForm}
                 onPreviewError={setSchedulePreviewError}
                 sdkEndpoint={selectedEndpointIsSdk}
-                testSetCount={resolveTestSetIds().length}
+                testSetCount={byTag ? 1 : resolveTestSetIds().length}
                 initialForm={
                   editingSchedule ? fromSchedule(editingSchedule) : undefined
                 }

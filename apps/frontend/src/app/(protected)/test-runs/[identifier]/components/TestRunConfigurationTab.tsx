@@ -161,6 +161,14 @@ export default function TestRunConfigurationTab({
                 value={config?.endpoint?.project?.name}
               />
             </Grid>
+            {typeof testRun.attributes?.batch_set_tag === 'string' && (
+              <Grid size={{ xs: 12 }}>
+                <ViewField
+                  label="Test set tag"
+                  value={`Started with every set tagged ${testRun.attributes.batch_set_tag}`}
+                />
+              </Grid>
+            )}
             <Grid size={{ xs: 12 }}>
               <ViewField
                 label="Tests"

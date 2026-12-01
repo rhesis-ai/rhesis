@@ -54,7 +54,22 @@ carrying it. The field lists the sets the tag covers. Each set gets its own test
 share a group so they can be found together. Every set is checked, and the quota for all of their
 tests, before any run starts, so a refusal starts nothing. A group starts at most 50 runs.
 
-These runs start now and call the endpoint: **When** and **Reuse Outputs** don't apply.
+These runs call the endpoint, so **Reuse Outputs** doesn't apply. Pick **Repeat** or **Once,
+later** in **When** to schedule the tag instead: see
+[Scheduling Test Runs](/docs/test-runs/scheduling#schedule-every-set-with-a-tag).
+
+### The group page
+
+When runs of several sets or experiments start together, the app opens their group page. Each of
+the group's runs links to it from the runs list and from a banner on the run's page.
+
+- **Summary** shows the pass rate over every result so far, how many runs are done and the cost,
+  then one row per run. While runs are going, the page updates on its own.
+- **Compare with** picks an earlier group of the same tag or schedule, by default the one just
+  before. Each set's row then shows the change in pass rate, and **Compare runs** opens the two
+  runs of that set side by side.
+- **Runs** lists every run with its timing and results.
+- **Configuration** shows the settings every run shared.
 
 ### Only tests tagged
 

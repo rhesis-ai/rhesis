@@ -35,6 +35,7 @@ from rhesis.backend.app.models.test_configuration import TestConfiguration
 from rhesis.backend.app.provenance import bind_job_provenance
 from rhesis.backend.app.quota.enforcement import QuotaExceededError
 from rhesis.backend.app.services.test_configuration_execution import execute_configuration
+from rhesis.backend.app.services.test_run_batch import group_tag_of, start_group_run
 from rhesis.backend.app.services.test_run_schedule import outcomes, timing
 from rhesis.backend.app.services.test_run_schedule.service import (
     CREATOR_ACCESS,
@@ -163,9 +164,14 @@ def _submit(
     config_id = config.id
     try:
         _check_targets(db, config)
-        execute_configuration(
-            db, config, creator, trigger="schedule", scheduled_for=occurrence.original
-        )
+        if group_tag_of(config):
+            start_group_run(
+                db, config, creator, trigger="schedule", scheduled_for=occurrence.original
+            )
+        else:
+            execute_configuration(
+                db, config, creator, trigger="schedule", scheduled_for=occurrence.original
+            )
         return FireResult.FIRED
     except QuotaExceededError:
         db.rollback()
@@ -196,10 +202,33 @@ def _check_targets(db: Session, config: TestConfiguration) -> None:
 
     if config.endpoint is None or config.endpoint.deleted_at is not None:
         raise TargetMissing("endpoint_missing")
+    tag = group_tag_of(config)
+    if tag is not None:
+        _check_group_targets(db, config, tag)
+        return
     if config.test_set is None or config.test_set.deleted_at is not None:
         raise TargetMissing("test_set_missing")
     tests_tagged = tagged_test_filter(config.attributes)
     if count_test_set_tests(db, config.test_set_id, tests_tagged) == 0:
+        raise TargetMissing("no_tagged_tests" if tests_tagged else "test_set_empty")
+
+
+def _check_group_targets(db: Session, config: TestConfiguration, tag: str) -> None:
+    """The tag is looked up again at each run: no set carrying it, or a set with nothing to
+    run, pauses the schedule the way a missing or empty test set does."""
+    from rhesis.backend.app.crud.test_set import get_test_sets_tagged
+    from rhesis.backend.app.schemas.test_run_batch import MAX_BATCH_RUNS
+    from rhesis.backend.app.services.test_set import count_test_set_tests, tagged_test_filter
+
+    test_sets = get_test_sets_tagged(db, tag)
+    if not test_sets:
+        raise TargetMissing("no_tagged_sets")
+    # A schedule runs one experiment, so its group is one run per set. Pausing beats erroring
+    # every run time: the tag has grown past what a group can start and won't shrink by itself.
+    if len(test_sets) > MAX_BATCH_RUNS:
+        raise TargetMissing("too_many_sets")
+    tests_tagged = tagged_test_filter(config.attributes)
+    if any(count_test_set_tests(db, t.id, tests_tagged) == 0 for t in test_sets):
         raise TargetMissing("no_tagged_tests" if tests_tagged else "test_set_empty")
 
 

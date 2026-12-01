@@ -87,7 +87,10 @@ export class TestRunSchedulesClient extends BaseApiClient {
     return this.fetch<TestRunSchedule>(`${base}/${id}`, json('DELETE'));
   }
 
-  async runNow(id: string): Promise<{ test_run_id: string; task_id: string }> {
+  /** `batch_id` is set when a set tag schedule started a group. */
+  async runNow(
+    id: string
+  ): Promise<{ test_run_id: string; task_id?: string; batch_id?: string }> {
     return this.fetch(`${base}/${id}/run_now`, json('POST'));
   }
 

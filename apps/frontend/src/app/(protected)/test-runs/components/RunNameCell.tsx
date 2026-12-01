@@ -1,11 +1,14 @@
 'use client';
 
+import type React from 'react';
 import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
 import ScheduleIcon from '@mui/icons-material/Schedule';
+import WorkspacesIcon from '@mui/icons-material/WorkspacesOutlined';
 import Link from 'next/link';
 import type { TestRunDetail } from '@/utils/api-client/interfaces/test-run';
 import { SCHEDULE_TRIGGER, scheduleLink } from '@/constants/test-run-schedules';
+import { batchHref } from '@/utils/test-run-batch';
 
 export interface RunSchedule {
   id: string;
@@ -24,14 +27,82 @@ export function scheduleOf(run: TestRunDetail): RunSchedule | null {
   return typeof name === 'string' ? { id: String(config.id), name } : null;
 }
 
+export interface RunGroup {
+  batchId: string;
+  label: string;
+}
+
+/** The group of runs this run started with, if it was one of several. */
+export function groupOf(run: TestRunDetail): RunGroup | null {
+  const attributes = run.attributes ?? {};
+  const batchId = attributes.batch_id;
+  if (typeof batchId !== 'string' || !batchId) return null;
+  const tag = attributes.batch_set_tag;
+  const index = Number(attributes.batch_index);
+  const size = Number(attributes.batch_size);
+  const position =
+    Number.isFinite(index) && Number.isFinite(size) && size > 0
+      ? `${index + 1} of ${size}`
+      : null;
+  const label = [
+    typeof tag === 'string' && tag ? `Sets tagged ${tag}` : null,
+    position,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  return { batchId, label: label || 'Group of runs' };
+}
+
 export default function RunNameCell({
   name,
   schedule,
+  group = null,
 }: {
   name: string;
   schedule: RunSchedule | null;
+  group?: RunGroup | null;
 }) {
+  if (group) {
+    return (
+      <Caption
+        name={name}
+        icon={<WorkspacesIcon sx={{ fontSize: 'inherit' }} />}
+        prefix="In group:"
+        title={`In group: ${group.label}`}
+        href={batchHref(group.batchId)}
+        label={group.label}
+      />
+    );
+  }
   if (!schedule) return <>{name}</>;
+  return (
+    <Caption
+      name={name}
+      icon={<ScheduleIcon sx={{ fontSize: 'inherit' }} />}
+      prefix="From schedule:"
+      title={`From schedule: ${schedule.name}`}
+      href={scheduleLink(schedule.id)}
+      label={schedule.name}
+    />
+  );
+}
+
+/** The run's name, with a linked line under it saying where it came from. */
+function Caption({
+  name,
+  icon,
+  prefix,
+  title,
+  href,
+  label,
+}: {
+  name: string;
+  icon: React.ReactNode;
+  prefix: string;
+  title: string;
+  href: string;
+  label: string;
+}) {
   return (
     <Box
       sx={{
@@ -49,18 +120,18 @@ export default function RunNameCell({
         variant="caption"
         color="text.secondary"
         noWrap
-        title={`From schedule: ${schedule.name}`}
+        title={title}
         sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}
       >
-        <ScheduleIcon sx={{ fontSize: 'inherit' }} />
-        From schedule:{' '}
+        {icon}
+        {prefix}{' '}
         <Box
           component={Link}
-          href={scheduleLink(schedule.id)}
+          href={href}
           onClick={event => event.stopPropagation()}
           sx={{ color: 'inherit' }}
         >
-          {schedule.name}
+          {label}
         </Box>
       </Typography>
     </Box>

@@ -450,7 +450,8 @@ class TestRunNow:
             patch(_PLAN, return_value=None),
             patch("rhesis.backend.jobs.launch_job", return_value=MagicMock(id="task")),
         ):
-            _, run = service.run_now(test_db, config, user)
+            started = service.run_now(test_db, config, user)
+        run = test_db.get(models.TestRun, uuid.UUID(started["test_run_id"]))
         assert run.attributes["trigger"] == "manual"
         assert _next(config) == planned
 

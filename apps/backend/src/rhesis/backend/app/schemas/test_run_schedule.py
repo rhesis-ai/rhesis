@@ -121,18 +121,24 @@ class OccurrenceEdit(ScheduleUpdate):
 
 
 class ScheduleCreate(BaseModel):
-    """Schedule a test set (or several, one schedule each) against an endpoint."""
+    """Schedule a test set, several (one schedule each), or every set carrying a tag."""
 
     test_set_id: UUID4 | None = None
     test_set_ids: list[UUID4] | None = None
+    test_set_tag: str | None = Field(
+        default=None,
+        min_length=1,
+        description="One schedule that runs every set carrying this tag at each run time.",
+    )
     endpoint_id: UUID4
     schedule: ScheduleSpecIn
     run_settings: TestSetExecutionRequest | None = None
 
     @model_validator(mode="after")
-    def _one_or_many(self) -> "ScheduleCreate":
-        if (self.test_set_id is None) == (not self.test_set_ids):
-            raise ValueError("Send either test_set_id or test_set_ids.")
+    def _one_target(self) -> "ScheduleCreate":
+        targets = [self.test_set_id is not None, bool(self.test_set_ids), bool(self.test_set_tag)]
+        if sum(targets) != 1:
+            raise ValueError("Send one of test_set_id, test_set_ids or test_set_tag.")
         return self
 
 
@@ -149,7 +155,11 @@ class EndpointRef(NamedRef):
 
 
 class ScheduleRunSummary(BaseModel):
+    """A run, or for a set tag schedule the group one run time started (``batch_id``)."""
+
     id: UUID4
+    batch_id: str | None = None
+    run_count: int | None = None
     name: str | None = None
     status: str | None = None
     pass_rate: float | None = None
@@ -183,6 +193,7 @@ class TestRunScheduleOut(WithPermittedActions):
     paused_reason: str | None = None
     last_skip: LastSkip | None = None
     test_set: NamedRef | None = None
+    test_set_tag: str | None = None
     endpoint: EndpointRef | None = None
     owner: NamedRef | None = None
     # The owner, read by WithPermittedActions for ownership-gated actions.
