@@ -226,11 +226,12 @@ apps/documentation/.nyc_output/
 # Docs (new location)
 docs/src/public/_pagefind/
 
-# Auto-generated glossary pages (built from glossary-terms.json)
+# Auto-generated glossary pages, written from glossary-terms.jsonl by the
+# predev/prebuild hook in docs/src
 docs/content/glossary/*/
 docs/content/glossary/_meta.tsx
 !docs/content/glossary/index.mdx
-!docs/content/glossary/glossary-terms.json
+!docs/content/glossary/glossary-terms.jsonl
 !docs/content/glossary/.README.md
 
 # Debug logs
