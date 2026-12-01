@@ -6,7 +6,7 @@ open to act on. This resolves the ones made before, recognised by the comment
 the app has always written for them, by the person who confirmed.
 
 Revision ID: 84de22e9850a
-Revises: 67a5b243551e
+Revises: b4147911f053
 Create Date: 2026-11-30
 """
 
@@ -18,7 +18,7 @@ from alembic import op
 from rhesis.backend.alembic.utils.tenant_scope import iter_tenant_scopes
 
 revision: str = "84de22e9850a"
-down_revision: Union[str, None] = "67a5b243551e"
+down_revision: Union[str, None] = "b4147911f053"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
