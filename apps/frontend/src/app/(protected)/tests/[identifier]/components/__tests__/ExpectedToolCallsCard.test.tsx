@@ -238,7 +238,7 @@ describe('ExpectedToolCallsCard', () => {
       edit();
 
       fireEvent.click(
-        screen.getByRole('switch', { name: 'Expect tool calls' })
+        screen.getByRole('button', { name: 'Clear Expected tool calls' })
       );
       save();
 
@@ -281,13 +281,52 @@ describe('ExpectedToolCallsCard', () => {
       expect(mockUpdateTest).not.toHaveBeenCalled();
     });
 
-    it('adds a call with any arguments, which needs a name', async () => {
+    it('saves an expectation of no calls', async () => {
       render(<ExpectedToolCallsCard test={singleTurn()} />);
       edit();
 
       fireEvent.click(
-        screen.getByRole('switch', { name: 'Expect tool calls' })
+        screen.getByRole('button', {
+          name: 'Expect no calls in Expected tool calls',
+        })
       );
+      expect(
+        screen.getByText('The endpoint is expected to call no tools.')
+      ).toBeInTheDocument();
+      save();
+
+      await waitFor(() =>
+        expect(mockUpdateTest).toHaveBeenCalledWith('test-1', {
+          test_configuration: { expected_tool_calls: [] },
+        })
+      );
+    });
+
+    it('removing the last call leaves no expectation', () => {
+      render(
+        <ExpectedToolCallsCard
+          test={singleTurn({ expected_tool_calls: [LOOKUP] })}
+        />
+      );
+      edit();
+
+      fireEvent.click(
+        screen.getByRole('button', {
+          name: 'Remove Expected tool calls, call 1',
+        })
+      );
+
+      expect(
+        screen.getByRole('button', {
+          name: 'Expect no calls in Expected tool calls',
+        })
+      ).toBeInTheDocument();
+    });
+
+    it('adds a call with any arguments, which needs a name', async () => {
+      render(<ExpectedToolCallsCard test={singleTurn()} />);
+      edit();
+
       fireEvent.click(
         screen.getByRole('button', {
           name: 'Add a call to Expected tool calls',
@@ -353,9 +392,6 @@ describe('ExpectedToolCallsCard', () => {
       expect(await axe(container)).toHaveNoViolations();
 
       fireEvent.click(
-        screen.getByRole('switch', { name: 'Expect calls in turn 2' })
-      );
-      fireEvent.click(
         screen.getByRole('button', { name: 'Add a call to Turn 2' })
       );
       fireEvent.change(
@@ -393,9 +429,7 @@ describe('ExpectedToolCallsCard', () => {
         ),
         { target: { value: '' } }
       );
-      fireEvent.click(
-        screen.getByRole('switch', { name: 'Expect calls in turn 2' })
-      );
+      fireEvent.click(screen.getByRole('button', { name: 'Clear Turn 2' }));
       save();
 
       await waitFor(() =>
