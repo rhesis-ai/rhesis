@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import { testRunKeys } from '@/constants/query-keys';
 import DetailTabNav from '@/components/common/DetailTabNav';
+import RunGroupBanner from './RunGroupBanner';
 import { TabCountBadge } from '@/components/common/TabCountBadge';
 import {
   TestRunTitle,
@@ -35,6 +36,7 @@ import { Capability } from '@/constants/capabilities';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import {
   resolveSingleCreatedRun,
+  batchHref,
   watchRunHref,
   type BatchRunOutcome,
 } from '@/utils/test-run-batch';
@@ -481,9 +483,14 @@ export default function TestRunMainView({
   }, [queryClient]);
 
   // Jump straight to the new run in Detail view so execution is visible as
-  // it happens. Falls back to the runs list if the run can't be loaded.
+  // it happens, or to the group page when several runs started. Falls back to
+  // the runs list if the run can't be loaded.
   const handleRerunExecuted = useCallback(
     (outcome: BatchRunOutcome) => {
+      if (outcome.batch_id) {
+        router.push(batchHref(outcome.batch_id));
+        return;
+      }
       void (async () => {
         const factory = new ApiClientFactory();
         const newRun = await resolveSingleCreatedRun(
@@ -593,6 +600,8 @@ export default function TestRunMainView({
           sx={{ flexShrink: 0 }}
         />
       </BaseDrawer>
+
+      <RunGroupBanner testRun={testRun} />
 
       <DetailTabNav
         tabs={navTabs}

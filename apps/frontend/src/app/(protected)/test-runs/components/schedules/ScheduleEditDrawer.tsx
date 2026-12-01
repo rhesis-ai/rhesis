@@ -14,6 +14,7 @@ import {
   Typography,
 } from '@mui/material';
 import Link from 'next/link';
+import { scheduleTargetLabel } from '@/utils/test-run-batch';
 import dayjs from 'dayjs';
 import timezone from 'dayjs/plugin/timezone';
 import utc from 'dayjs/plugin/utc';
@@ -295,7 +296,7 @@ export default function ScheduleEditDrawer({
             >
               <ScheduleStatusChip schedule={schedule} />
               <Typography variant="body2" color="text.secondary">
-                {schedule.repeats} · {schedule.test_set?.name} →{' '}
+                {schedule.repeats} · {scheduleTargetLabel(schedule)} →{' '}
                 {schedule.endpoint?.name}
               </Typography>
             </Box>

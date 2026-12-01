@@ -52,6 +52,7 @@ export const PAUSED_REASON = {
   TEST_SET_MISSING: 'test_set_missing',
   TEST_SET_EMPTY: 'test_set_empty',
   NO_TAGGED_TESTS: 'no_tagged_tests',
+  NO_TAGGED_SETS: 'no_tagged_sets',
   MODEL_UNAVAILABLE: 'model_unavailable',
   FAILURE_STREAK: 'failure_streak',
 } as const;
@@ -62,8 +63,10 @@ export const PAUSED_REASON_LABEL: Record<PausedReason, string> = {
   creator_access: 'Needs a new owner',
   endpoint_missing: 'Paused: the endpoint was deleted',
   test_set_missing: 'Paused: the test set was deleted',
-  test_set_empty: 'Paused: the test set has no tests',
-  no_tagged_tests: 'Paused: none of its tests carry the chosen tags',
+  test_set_empty: 'Paused: a test set it runs has no tests',
+  no_tagged_tests:
+    'Paused: a test set it runs has no tests with the chosen tags',
+  no_tagged_sets: 'Paused: no test set carries its tag',
   model_unavailable: "Paused: a model its runs need isn't available",
   failure_streak: 'Paused: the last 5 runs failed',
 };
