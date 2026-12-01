@@ -683,6 +683,9 @@ def get_not_applicable_metrics_for_run(
         .filter(
             models.TestResult.test_run_id == test_run_id,
             models.TestResult.deleted_at.is_(None),
+            # jsonb_each raises on a non-object, so skip rows without a metrics object.
+            models.TestResult.test_metrics.isnot(None),
+            func.jsonb_typeof(models.TestResult.test_metrics["metrics"]) == "object",
             metric.c.value["not_applicable"].astext == "true",
         )
     )
