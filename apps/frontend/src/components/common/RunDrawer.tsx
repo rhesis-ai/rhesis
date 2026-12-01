@@ -839,8 +839,7 @@ export default function RunDrawer(props: RunDrawerProps) {
       })
       .then(tags => {
         // A name can have a tag row per project; sets match by name.
-        if (mounted)
-          setSetTagOptions([...new Set(tags.map(tag => tag.name))]);
+        if (mounted) setSetTagOptions([...new Set(tags.map(tag => tag.name))]);
       })
       .catch(() => {
         if (mounted) setSetTagOptions([]);

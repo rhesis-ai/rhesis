@@ -12,7 +12,12 @@ from rhesis.backend.app.crud.test_configuration import count_schedule_runs, set_
 from rhesis.backend.app.database import bind_scope_to_session
 from rhesis.backend.app.schemas.test_run_schedule import ScheduleSpecIn
 from rhesis.backend.app.schemas.test_set import TestSetExecutionRequest
-from rhesis.backend.app.services.test_run_batch import get_batch, list_batches
+from rhesis.backend.app.services.test_run_batch import (
+    GROUP_TAG_KEY,
+    get_batch,
+    list_batches,
+    start_group_run,
+)
 from rhesis.backend.app.services.test_run_schedule import dispatch, outcomes, service, views
 from rhesis.backend.app.services.test_run_schedule.errors import (
     ScheduleConflict,
@@ -21,6 +26,7 @@ from rhesis.backend.app.services.test_run_schedule.errors import (
 from rhesis.backend.app.utils.crud_utils import get_or_create_status
 
 _DISPATCH = "rhesis.backend.app.services.test_run_schedule.dispatch"
+_BATCH_SCHEMAS = "rhesis.backend.app.schemas.test_run_batch"
 
 
 @pytest.fixture(autouse=True)
@@ -132,6 +138,11 @@ class TestCreate:
         with pytest.raises(ScheduleValidationError, match="No test sets carry the tag"):
             make(test_set_tag="nobody-has-this")
 
+    def test_a_tag_on_too_many_sets_is_refused(self, make):
+        with patch(f"{_BATCH_SCHEMAS}.MAX_BATCH_RUNS", 1):
+            with pytest.raises(ScheduleValidationError, match="at most 1"):
+                make()
+
     def test_tests_tagged_must_match_in_every_set(self, make):
         settings = TestSetExecutionRequest(tests_tagged=["smoke"])
         with pytest.raises(ScheduleValidationError, match="carry the tags: smoke"):
@@ -184,6 +195,30 @@ class TestFire:
         config = service.load_schedule(test_db, config.id)
         assert service.schedule_of(config)["paused_reason"] == "no_tagged_sets"
         assert _group_runs(test_db, config) == []
+
+    def test_a_tag_on_more_sets_than_a_group_can_start_pauses(self, test_db, make, launched):
+        """The tag grew past the limit; it won't shrink by itself, so erring every run time
+        would loop forever. Pause with a reason instead."""
+        config = make()
+
+        with (
+            patch(f"{_BATCH_SCHEMAS}.MAX_BATCH_RUNS", 1),
+            patch(f"{_DISPATCH}.outcomes.notify_paused"),
+        ):
+            assert _fire(config) == dispatch.FireResult.PAUSED
+
+        test_db.expire_all()
+        config = service.load_schedule(test_db, config.id)
+        assert service.schedule_of(config)["paused_reason"] == "too_many_sets"
+        assert _group_runs(test_db, config) == []
+
+    def test_a_schedule_with_no_tag_is_refused(self, test_db, make, authenticated_user):
+        config = make()
+        config.attributes = {k: v for k, v in config.attributes.items() if k != GROUP_TAG_KEY}
+        test_db.commit()
+
+        with pytest.raises(ValueError, match="no set tag"):
+            start_group_run(test_db, config, authenticated_user, trigger="schedule")
 
 
 class TestRunNow:
@@ -246,9 +281,7 @@ class TestReadGroups:
             batch_id
         ]
         detail = views.detail(test_db, config, org)
-        assert [(r["batch_id"], r["run_count"]) for r in detail["recent_runs"]] == [
-            (batch_id, 2)
-        ]
+        assert [(r["batch_id"], r["run_count"]) for r in detail["recent_runs"]] == [(batch_id, 2)]
 
     def test_an_unknown_group_is_none(self, test_db, test_org_id):
         assert get_batch(test_db, str(uuid.uuid4()), test_org_id) is None

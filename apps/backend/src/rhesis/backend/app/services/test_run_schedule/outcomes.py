@@ -15,6 +15,7 @@ from rhesis.backend.app.crud.user import get_organization_users
 from rhesis.backend.app.models.enums import NotificationEventType
 from rhesis.backend.app.models.test_configuration import TestConfiguration
 from rhesis.backend.app.models.test_run import TestRun
+from rhesis.backend.app.schemas.test_run_batch import MAX_BATCH_RUNS
 from rhesis.backend.app.services.notification.catalog import RenderedNotification
 from rhesis.backend.app.services.notification.service import notify
 from rhesis.backend.app.services.test_run_schedule.service import (
@@ -36,6 +37,7 @@ PAUSE_REASONS = {
     "test_set_empty": "a test set it runs has no tests",
     "no_tagged_tests": "a test set it runs has no tests carrying the chosen tags",
     "no_tagged_sets": "no test set carries its tag",
+    "too_many_sets": f"more than {MAX_BATCH_RUNS} test sets carry its tag",
     "model_unavailable": "a model its runs need isn't available",
     "failure_streak": f"its last {FAILURE_STREAK_LIMIT} runs failed",
     "creator_access": "its owner can no longer run tests here",

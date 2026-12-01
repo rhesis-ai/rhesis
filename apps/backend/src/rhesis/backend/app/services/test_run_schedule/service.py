@@ -301,6 +301,7 @@ def _group_settings(
     settings: TestSetExecutionRequest | None,
 ) -> dict[str, Any]:
     """Check a group schedule's settings against the sets carrying the tag right now."""
+    from rhesis.backend.app.schemas.test_run_batch import MAX_BATCH_RUNS
     from rhesis.backend.app.services.test_run_batch import (
         GROUP_SETTINGS_KEY,
         GROUP_TAG_KEY,
@@ -312,9 +313,16 @@ def _group_settings(
     if settings.environment:
         raise ScheduleValidationError("A schedule for a set tag can't pin an environment.")
     try:
-        resolve_group_test_sets(db, user, group_request(test_set_tag, endpoint_id, settings))
+        resolved = resolve_group_test_sets(
+            db, user, group_request(test_set_tag, endpoint_id, settings)
+        )
     except ValueError as exc:
         raise ScheduleValidationError(str(exc)) from exc
+    if len(resolved) > MAX_BATCH_RUNS:
+        raise ScheduleValidationError(
+            f"{len(resolved)} test sets carry the tag {test_set_tag}; "
+            f"a schedule can run at most {MAX_BATCH_RUNS}."
+        )
     return _settings_attributes(db, user.organization_id, None, settings) | {
         GROUP_TAG_KEY: test_set_tag,
         GROUP_SETTINGS_KEY: settings.model_dump(mode="json"),

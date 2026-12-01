@@ -8,7 +8,6 @@ import { useModelName } from '@/hooks/useModelName';
 import { METRICS_SOURCE_LABEL } from '@/constants/test-run-batches';
 import type { TestRunBatchDetail } from '@/utils/api-client/interfaces/test-run-batch';
 
-
 function Chips({ labels }: { labels: string[] }) {
   return (
     <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap' }}>

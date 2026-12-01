@@ -26,11 +26,14 @@ import GroupRunsTable from './GroupRunsTable';
 
 const NONE = '';
 
-/** Where to look for earlier groups: same set tag, else same schedule, else any. */
-function compareScope(batch: TestRunBatchSummary): TestRunBatchListParams {
+/** Earlier groups worth comparing with: the same set tag, or the same schedule. A group
+ * started by hand from picked sets belongs to no such series, so it has nothing to compare. */
+function compareScope(
+  batch: TestRunBatchSummary
+): TestRunBatchListParams | null {
   if (batch.test_set_tag) return { test_set_tag: batch.test_set_tag };
   if (batch.schedule) return { schedule_id: batch.schedule.id };
-  return {};
+  return null;
 }
 
 const startedLabel = (batch: TestRunBatchSummary) =>
@@ -50,16 +53,17 @@ export default function BatchSummary({ batch }: { batch: TestRunBatchDetail }) {
 
   const earlier = useQuery({
     queryKey: testRunBatchKeys.earlier(
-      scope.test_set_tag ?? null,
-      scope.schedule_id ?? null,
+      scope?.test_set_tag ?? null,
+      scope?.schedule_id ?? null,
       batch.created_at
     ),
     queryFn: () =>
       new ApiClientFactory().getTestRunsClient().listBatches({
-        ...scope,
+        ...(scope ?? {}),
         before: batch.created_at,
         limit: BATCH_COMPARE_LIMIT,
       }),
+    enabled: scope !== null,
   });
 
   const baselineQuery = useQuery({
@@ -77,7 +81,7 @@ export default function BatchSummary({ batch }: { batch: TestRunBatchDetail }) {
       list.push(baseline);
     }
     return list;
-  }, [earlier.data, baseline, batch.batch_id, batch.created_at]);
+  }, [earlier.data, baseline]);
 
   const comparison = useMemo(
     () => pairRuns(batch.runs, baseline?.runs ?? null),
@@ -96,21 +100,23 @@ export default function BatchSummary({ batch }: { batch: TestRunBatchDetail }) {
         title="Runs in this group"
         subtitle="Each test set ran once. Open a run to see its results, traces and annotations."
         actions={
-          <TextField
-            select
-            size="small"
-            label="Compare with"
-            value={selectable ? baselineId : NONE}
-            onChange={event => setBaselineId(event.target.value)}
-            sx={{ minWidth: theme => theme.spacing(32) }}
-          >
-            <MenuItem value={NONE}>None</MenuItem>
-            {options.map(option => (
-              <MenuItem key={option.batch_id} value={option.batch_id}>
-                {optionLabel(option)}
-              </MenuItem>
-            ))}
-          </TextField>
+          scope && (
+            <TextField
+              select
+              size="small"
+              label="Compare with"
+              value={selectable ? baselineId : NONE}
+              onChange={event => setBaselineId(event.target.value)}
+              sx={{ minWidth: theme => theme.spacing(32) }}
+            >
+              <MenuItem value={NONE}>None</MenuItem>
+              {options.map(option => (
+                <MenuItem key={option.batch_id} value={option.batch_id}>
+                  {optionLabel(option)}
+                </MenuItem>
+              ))}
+            </TextField>
+          )
         }
       >
         {baselineQuery.isError && baselineId !== NONE && (

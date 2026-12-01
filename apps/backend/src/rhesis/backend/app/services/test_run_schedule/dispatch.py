@@ -217,11 +217,16 @@ def _check_group_targets(db: Session, config: TestConfiguration, tag: str) -> No
     """The tag is looked up again at each run: no set carrying it, or a set with nothing to
     run, pauses the schedule the way a missing or empty test set does."""
     from rhesis.backend.app.crud.test_set import get_test_sets_tagged
+    from rhesis.backend.app.schemas.test_run_batch import MAX_BATCH_RUNS
     from rhesis.backend.app.services.test_set import count_test_set_tests, tagged_test_filter
 
     test_sets = get_test_sets_tagged(db, tag)
     if not test_sets:
         raise TargetMissing("no_tagged_sets")
+    # A schedule runs one experiment, so its group is one run per set. Pausing beats erroring
+    # every run time: the tag has grown past what a group can start and won't shrink by itself.
+    if len(test_sets) > MAX_BATCH_RUNS:
+        raise TargetMissing("too_many_sets")
     tests_tagged = tagged_test_filter(config.attributes)
     if any(count_test_set_tests(db, t.id, tests_tagged) == 0 for t in test_sets):
         raise TargetMissing("no_tagged_tests" if tests_tagged else "test_set_empty")

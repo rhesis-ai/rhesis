@@ -243,7 +243,10 @@ def start_group_run(
     settings = TestSetExecutionRequest.model_validate(
         (config.attributes or {}).get(GROUP_SETTINGS_KEY) or {}
     )
-    request = group_request(group_tag_of(config), config.endpoint_id, settings)
+    tag = group_tag_of(config)
+    if tag is None:
+        raise ValueError(f"Schedule {config.id} has no set tag to run.")
+    request = group_request(tag, config.endpoint_id, settings)
     return start_batch(
         db, user, request, trigger=trigger, scheduled_for=scheduled_for, schedule_id=config.id
     )

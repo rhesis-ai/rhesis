@@ -79,13 +79,15 @@ def _run_summary(run: TestRun, stats: dict | None, usage: dict | None) -> dict[s
 def _group_summary(batch: dict) -> dict[str, Any]:
     """A group a set tag schedule started, shaped like a run."""
     totals = batch["totals"]
+    # Of the results that reached a verdict, as everywhere else the app shows a rate.
+    judged = totals["passed"] + totals["failed"]
     return {
         "id": batch["batch_id"],
         "batch_id": batch["batch_id"],
         "run_count": batch["run_count"],
         "name": batch.get("test_set_tag"),
         "status": batch["status"],
-        "pass_rate": (totals["passed"] / totals["results"]) if totals["results"] else None,
+        "pass_rate": (totals["passed"] / judged) if judged else None,
         "started_at": batch["created_at"],
         "duration_s": None,
         "total_cost_usd": totals["total_cost_usd"],

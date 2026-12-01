@@ -11,7 +11,6 @@ import SettingRow from '@/components/common/SettingRow';
 import { useModelName } from '@/hooks/useModelName';
 import type { TestRunScheduleDetail } from '@/utils/api-client/interfaces/test-run-schedule';
 
-
 const METRICS_SOURCE_LABEL: Record<string, string> = {
   requirement: 'From the requirements of each test',
   test_set: 'Set on the test set',
