@@ -11,6 +11,8 @@ import pytest
 from fastapi import status
 
 from rhesis.backend.app import models
+from rhesis.backend.app.crud.trace_usage import refresh_trace_usage
+from rhesis.backend.app.database import temporary_project_scope
 from tests.backend.fixtures.metric_results import write_pending_metric_rows
 
 # (requirement, topic, category, verdict in run A, verdict in run B); None = errored
@@ -410,7 +412,7 @@ def traces(test_db, test_organization, db_user, db_project, db_test_run):
     """Two traces from a test run (one with an errored span) and one production trace.
 
     Tokens sit on llm.invoke child spans and cost on every span's enriched_data, as
-    ingestion and enrichment leave them, so the per-trace collapse is exercised.
+    ingestion and enrichment leave them, so the stored per-trace rollup is exercised.
     """
     from rhesis.backend.app.scope import RequestScope
 
@@ -494,6 +496,12 @@ def traces(test_db, test_organization, db_user, db_project, db_test_run):
         user_id=str(db_user.id),
         project_id=str(db_project.id),
     )
+    # Ingestion rolls each trace's usage up as it stores the spans; these were added directly.
+    with temporary_project_scope(
+        test_db, str(test_organization.id), str(db_user.id), str(db_project.id)
+    ):
+        refresh_trace_usage(test_db, test_organization.id, ["a" * 32, "b" * 32, "c" * 32])
+        test_db.commit()
     yield db_test_run
     if previous is None:
         test_db.info.pop("_scope", None)
@@ -527,6 +535,15 @@ class TestTraceEntity:
             "cost_usd": 0.04,
             "avg_duration_ms": 1500.0,
         }
+
+    def test_a_trace_without_a_usage_row_still_counts(self, authenticated_client, traces, test_db):
+        """A trace whose usage could not be rolled up is counted, with no tokens or cost."""
+        test_db.query(models.TraceUsage).filter(models.TraceUsage.trace_id == "b" * 32).delete()
+        test_db.commit()
+
+        (row,) = _trace_rows(authenticated_client, [], ["count", "tokens", "cost_usd"])
+
+        assert row == {"count": 3, "tokens": 150, "cost_usd": 0.01}
 
     def test_by_test_run_and_endpoint(self, authenticated_client, traces):
         rows = _trace_rows(authenticated_client, ["test_run"], ["count", "p95_duration_ms"])

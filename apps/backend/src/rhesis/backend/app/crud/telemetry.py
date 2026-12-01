@@ -81,7 +81,6 @@ from rhesis.backend.app.crud.usage_sql import (
     distinct_breakdown_pairs,
     enriched_cost_expr,
     enriched_token_expr,
-    models_used_rows,
     one_row_per_trace,
     provider_breakdown_clause,
     span_total_tokens_expr,
@@ -2262,19 +2261,30 @@ def get_trace_metrics_aggregated(
         .all()
     )
 
-    # The provider is finished in Python, not SQL: a span that stamped none needs the
-    # model-name lookup, which is a LiteLLM call. Ordered by model name because a UNION
-    # has no defined order, and an API that reshuffles its own list between identical
-    # calls makes the UI jump and the tests flaky. Providers follow that same order
-    # rather than being sorted on their own, so index 0 of each still names one model
-    # and the provider that served it.
+    # The (model, provider) pairs come from the traces' stored usage rows. The provider
+    # is finished in Python, not SQL: a span that stamped none needs the model-name
+    # lookup, which is a LiteLLM call. Ordered by model name because the rows arrive in
+    # no defined order, and an API that reshuffles its own list between identical calls
+    # makes the UI jump and the tests flaky. Providers follow that same order rather than
+    # being sorted on their own, so index 0 of each still names one model and the
+    # provider that served it.
+    stored_pairs = (
+        db.query(TU.models)
+        .filter(
+            TU.organization_id == UUID(organization_id),
+            TU.trace_id.in_(traces_in_scope),
+            func.jsonb_array_length(TU.models) > 0,
+        )
+        .all()
+    )
     pairs = sorted(
         {
             (
-                row.model_name,
-                resolve_provider({AISpanAttributes.MODEL_PROVIDER: row.provider}, row.model_name),
+                model_name,
+                resolve_provider({AISpanAttributes.MODEL_PROVIDER: provider}, model_name),
             )
-            for row in models_used_rows(db, base)
+            for (trace_models,) in stored_pairs
+            for model_name, provider in trace_models
         }
     )
     models_used = list(dict.fromkeys(model for model, _ in pairs))
