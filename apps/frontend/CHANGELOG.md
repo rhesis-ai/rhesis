@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Fewer requests**: the traces search waits 300 ms after typing and ignores one-letter terms. The run drawer's metric picker fetches its list once per open. A test's execution history reads results without their transcripts and looks up only runs the results don't embed. A live run page with the WebSocket connected reads the run's usage every 15 s while it runs and at once when it ends; without the socket it keeps polling every 3 s. The run's status keeps its 3 s poll.
 - **Target Preview per Endpoint**: The target preview reads the endpoint with the most matching traces, or one picked under Traces from, or all endpoints. Inside agent suggests the agents that endpoint reports. Samples show their kind and No timing for reported spans, and traces without a match read as skipped. The preview and the cost estimate are one request, sent once the editor's options have loaded, and the estimate is blanked while it belongs to another target.
 
 - **Metric Targets Replace Metric Scope**: The metric form, detail view, cards and filters show and set a metric's target, the part of the trace it looks at ("Target: Each turn", "The conversation", "Each tool call" and the rest, fetched from `GET /metrics/targets`), instead of its Single-Turn or Multi-Turn scope. A per-span target can be narrowed by name. The detail page shows the target in its own card, which stays editable on framework metrics, since the target says where a metric is applied rather than what it is. Editing offers only the targets the metric supports and keeps its other settings. Picking metrics for a single-turn test set leaves out those judging the conversation. The metrics list filter and its URL parameter are now `target`.
@@ -37,6 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Switching projects**: picking a project in the sidebar reloads the page even when another tab already made it the active project. Before, the page kept the old project and the switcher stayed open with its spinner.
 - **Metric Target Builder**: Choosing "is any of" on a filled condition no longer crashes the editor. Switching Start from keeps the conditions that still apply and removes the rest, naming each and why, with an Undo. The confirmation step lists every condition. A target the preview refuses blocks Next, and the API's reason shows on the condition row it names, without the "API error: 422 - body:" prefix.
 - **Metric Model**: The Evaluation Model and LLM Judge Model selects offer Default model, which puts a metric back on the default model.
 - **Target Warnings**: A warning about an attribute key no recent span carries stays on the Target card after a reload. A rule's Attribute key suggests the keys the project's spans carry. A rule's page names its kind ("Field rule") instead of its class. The Traces target chip waits for its metric, so it doesn't flash the preset's label first.
