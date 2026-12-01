@@ -10,7 +10,7 @@ import { CodeBlock } from "@/components/CodeBlock";
 
 A rule is a metric with no model and no code. It reads one thing from what its [target](/docs/metrics/targets) picks, such as a turn's duration or a tool call's status, and compares it: with a fixed value, or with what the test expects. It passes or fails, and its result names the value it measured ("`duration_ms` is 4,210, so `duration_ms <= 5000` passes."). Rules have the metric type `rule`.
 
-When the thing a rule reads wasn't recorded, the rule is **not applicable**, never a pass or a fail. A latency rule on a span with no timing, or a cost rule on an endpoint that reports no tokens, says what is missing and how to report it. A not-applicable result doesn't count towards the test's verdict.
+When the thing a rule reads wasn't recorded, the rule is **not applicable**, never a pass or a fail. A latency rule on a span with no timing, or a cost rule on an endpoint that reports no tokens, says what is missing and how to report it. An empty input or output counts as not recorded, so a rule on it is not applicable. A not-applicable result doesn't count towards the test's verdict.
 
 There are two kinds of rule:
 
