@@ -21,6 +21,19 @@ List configured endpoints (the AI systems under test).
 
 **Typical call:** `$select=name,id,url,description`
 
+Each endpoint carries `capabilities`, worked out from its settings: `tracing`, `trace_context`, `connection_type`, `mapped` (the response mapping fields that put something in the trace) and `multi_turn`.
+
+---
+
+### `get_endpoint_report`
+What an endpoint's newest traces hold: the tier (`none`, `invocation`, `reported`, `traced`, or `unknown` when reading was cut short), each span kind with its counts and the tool, agent and model names seen, and for every metric target whether it is `seen`, `not_seen` or `not_possible`, with a hint. `get_endpoint` already embeds the report for the last 7 days; use this tool for a longer window.
+
+**Key parameters:**
+- `endpoint_id` (required)
+- `days`, from 1 to 30 (default 7)
+
+Read `report.targets` before choosing a target other than `turn`, `conversation` or `run`. Traces an application sends without going through Rhesis carry no endpoint and aren't counted.
+
 ---
 
 ### `create_endpoint`
@@ -321,6 +334,7 @@ Prefer `generate_metric` when you know what to measure but don't want to fill ev
 - `score_type` (required) — must be exactly `"numeric"` or `"categorical"`
 - `evaluation_prompt` (required) — the evaluation criteria the judge applies. Criteria text only: placeholders like `{{response}}` are **not** substituted, and the engine already injects the input, response, context, and transcript
 - `config` (optional) — what the metric judges, as `{"target": {"on": ...}}`. Omit it for the default, `"turn"`, which is stored and returned in the response's `config`. Send `{"target": {"on": "conversation"}}` for a metric that judges a whole conversation; it never runs on Single-Turn tests. See `metric-targets.md` for every choice
+- `endpoint_id` (optional) is the endpoint the metric is for. A target its settings rule out is refused with the targets it can take and what to map; one it hasn't reported recently is saved with a message in `warnings`. Send it for any single-step target
 - `description`, `evaluation_steps`, `reasoning`, `explanation` — optional to the API, expected in practice. Send all four, written out; see `metric-authoring.md` for the depth and for the `Step N:` / `---` format `evaluation_steps` must use
 
 **Fields required by `score_type`.** These are enforced by the server but cannot be expressed in the JSON schema, so they are easy to miss:
@@ -349,6 +363,7 @@ An LLM produces all required fields and the metric is persisted automatically. U
 
 **Key parameters:**
 - `prompt` (required) — e.g., `"measure whether responses are factually accurate, on a 1-5 numeric scale"`
+- `endpoint_id` (optional) is the endpoint the metric is for. The proposed target is then one that endpoint reports, such as each `issue_refund` tool call; one it can't give falls back to the default, and `warnings` says why
 
 ---
 

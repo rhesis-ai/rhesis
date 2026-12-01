@@ -31,11 +31,14 @@ from rhesis.backend.app.schemas.endpoint import (
     EndpointMappingTestRequest,
     EndpointSetupStatus,
 )
+from rhesis.backend.app.schemas.endpoint_report import EndpointReport
 from rhesis.backend.app.schemas.services import ExploreEndpointRequest, ExploreEndpointResponse
+from rhesis.backend.app.services import endpoint_report as endpoint_report_service
 from rhesis.backend.app.services.endpoint import EndpointService
 from rhesis.backend.app.services.endpoint.auto_configure import AutoConfigureService
 from rhesis.backend.app.services.endpoint.setup_status import get_endpoint_setup_status
 from rhesis.backend.app.services.endpoint.testing import build_mapping_test_endpoint
+from rhesis.backend.app.services.endpoint_report import DEFAULT_REPORT_DAYS, MAX_REPORT_DAYS
 from rhesis.backend.app.services.invokers.auth import AuthenticationManager
 from rhesis.backend.app.services.invokers.common.errors import EndpointInvocationError
 from rhesis.backend.app.services.usage_notifications import notify_stock_crossing
@@ -353,13 +356,7 @@ async def test_endpoint_mapping(
     )
 
 
-@router.get("/{endpoint_id}", response_model=schemas.EndpointDetail)
-def read_endpoint(
-    endpoint_id: uuid.UUID,
-    db: Session = Depends(get_tenant_db_session),
-    tenant_context=Depends(get_tenant_context),
-    current_user: User = Depends(require_current_user_or_token),
-):
+def _get_endpoint_or_404(db: Session, endpoint_id: uuid.UUID, tenant_context) -> models.Endpoint:
     organization_id, user_id = tenant_context
     db_endpoint = endpoint_crud.get_endpoint(
         db, endpoint_id=endpoint_id, organization_id=organization_id, user_id=user_id
@@ -367,6 +364,48 @@ def read_endpoint(
     if db_endpoint is None:
         raise HTTPException(status_code=404, detail=_endpoint_not_found_detail(db))
     return db_endpoint
+
+
+_REPORT_DAYS = Query(
+    DEFAULT_REPORT_DAYS,
+    ge=1,
+    le=MAX_REPORT_DAYS,
+    description="How many days back the report looks",
+)
+
+
+@router.get("/{endpoint_id}", response_model=schemas.EndpointDetail)
+def read_endpoint(
+    endpoint_id: uuid.UUID,
+    include_report: bool = Query(
+        False, description="Add `report`, what the endpoint's traces of the last 7 days hold"
+    ),
+    db: Session = Depends(get_tenant_db_session),
+    tenant_context=Depends(get_tenant_context),
+    current_user: User = Depends(require_current_user_or_token),
+):
+    db_endpoint = _get_endpoint_or_404(db, endpoint_id, tenant_context)
+    if not include_report:
+        return db_endpoint
+    detail = schemas.EndpointDetail.model_validate(db_endpoint)
+    detail.report = endpoint_report_service.with_targets(
+        endpoint_report_service.endpoint_report(db, db_endpoint), detail.capabilities
+    )
+    return detail
+
+
+@router.get("/{endpoint_id}/report", response_model=EndpointReport)
+def read_endpoint_report(
+    endpoint_id: uuid.UUID,
+    days: int = _REPORT_DAYS,
+    db: Session = Depends(get_tenant_db_session),
+    tenant_context=Depends(get_tenant_context),
+):
+    """What the endpoint's newest traces hold: span kinds and names, fields, reported keys,
+    and which metric targets it can give. Traces an application sends without going
+    through Rhesis carry no endpoint and aren't counted."""
+    db_endpoint = _get_endpoint_or_404(db, endpoint_id, tenant_context)
+    return endpoint_report_service.full_endpoint_report(db, db_endpoint, days)
 
 
 @router.delete("/{endpoint_id}", response_model=schemas.Endpoint)

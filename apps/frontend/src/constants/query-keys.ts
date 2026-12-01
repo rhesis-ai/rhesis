@@ -30,6 +30,8 @@ export const endpointKeys = {
   // Under the 'endpoints' root so invalidating endpoint queries refreshes it too.
   setupStatus: (userScope: string, projectId: string) =>
     ['endpoints', 'setup-status', userScope, projectId] as const,
+  report: (id: string, days: number) =>
+    ['endpoints', 'report', id, days] as const,
 };
 export const metricKeys = createEntityKeys('metrics');
 export const sourceKeys = createEntityKeys('sources');

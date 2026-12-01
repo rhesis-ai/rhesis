@@ -115,11 +115,16 @@ criteria text:
 - Each turn: the user input and the AI response are provided.
 - The conversation: the full conversation history and the conversation goal
   are provided.
+- Each tool call, retrieval, model call, agent run or guardrail check: that
+  step's input and output are provided.
 
 ## Target
 
-Always include target: what the metric judges. Valid values: "turn",
-"conversation".
+Always include target: what the metric judges, as {"on": "TARGET"}. The
+targets:
+{% for choice in targets %}
+- **{{ choice.on }}** ({{ choice.label }}): {{ choice.description }}
+{%- endfor %}
 
 ### Choosing the Right Target
 
@@ -129,6 +134,31 @@ Always include target: what the metric judges. Valid values: "turn",
 - **conversation**: Use when the metric judges a whole conversation at once:
   progress toward a goal, consistency across turns, what happens over
   several turns. It does not run on single-turn tests.
+- **A single step** (tool_call, retrieval, model_call, agent, guardrail): Use
+  only when the description is about that kind of step, such as "refunds
+  follow policy" for each refund tool call, or "retrieved documents are
+  relevant" for each retrieval. Write the criteria about that step's input
+  and output, not the final answer. When the description names one tool,
+  agent or model, add its name: {"on": "tool_call", "name": "issue_refund"}.
+  Never add a name to turn, conversation or run.
+- **run**: Use only when the metric judges everything the endpoint did at
+  once.
+{% if report and report.targets %}
+
+### What the endpoint reports
+
+The metric is for one endpoint. In its newest {{ report.traces }} trace(s):
+{% for entry in report.targets %}
+- **{{ entry.on }}**: {{ entry.availability }}
+{%- if entry.availability == "seen" and entry.traces %}, in {{ entry.traces }} trace(s){% endif %}
+{%- for kind in report.kinds if kind.target == entry.on and kind.names %}; names seen: {% for item in kind.names %}{{ item.name }} ({{ item.count }}){% if not loop.last %}, {% endif %}{% endfor %}{% endfor %}
+{%- endfor %}
+
+Choose a target the endpoint reports ("seen"). Never choose one marked
+"not_possible": the endpoint's settings rule it out. Choose a "not_seen" one
+only when the description can't be judged any other way. Prefer a name from
+those seen; the list shows only the most frequent ones.
+{% endif %}
 
 ### Turn Evaluation Criteria
 

@@ -2,6 +2,11 @@ import type {
   EndpointAuthType,
   TokenEndpointAuthMethod,
 } from '@/constants/endpoint-auth';
+import type {
+  EndpointTraceTier,
+  MappedField,
+  TargetAvailability,
+} from '@/constants/endpoint-report';
 import { Status } from './status';
 
 /** Known fields in endpoint_metadata - extensible via index signature */
@@ -33,6 +38,54 @@ export interface EndpointMetadata {
   [key: string]: unknown;
 }
 
+export type { EndpointTraceTier, MappedField, TargetAvailability };
+
+/** What an endpoint can report, worked out by the backend from its settings. */
+export interface EndpointCapabilities {
+  tracing: boolean;
+  trace_context: boolean;
+  connection_type: string;
+  mapped: MappedField[];
+  multi_turn: boolean;
+}
+
+export interface EndpointReportKind {
+  kind: string;
+  target?: string | null;
+  spans: number;
+  traces: number;
+  reported_share: number;
+  timed_share: number;
+  token_share?: number | null;
+  cost_share?: number | null;
+  names: { name: string; count: number }[];
+}
+
+export interface EndpointReportTarget {
+  on: string;
+  availability: TargetAvailability;
+  traces: number;
+  hint?: string | null;
+}
+
+/** `GET /endpoints/{id}/report`: what the endpoint's newest traces hold. */
+export interface EndpointReport {
+  endpoint_id: string;
+  since: string;
+  traces: number;
+  partial: boolean;
+  tier: EndpointTraceTier;
+  kinds: EndpointReportKind[];
+  fields: {
+    duration: boolean;
+    status: boolean;
+    tokens: boolean;
+    cost: boolean;
+  };
+  reported_keys: string[];
+  targets: EndpointReportTarget[];
+}
+
 export interface Endpoint {
   id: string;
   name: string;
@@ -61,6 +114,9 @@ export interface Endpoint {
 
   // Tracing control
   disable_tracing?: boolean;
+
+  // What the endpoint can report, from its settings.
+  capabilities: EndpointCapabilities;
 
   // Invocation timeout in seconds (null/undefined = system default per connection type)
   timeout_seconds?: number | null;

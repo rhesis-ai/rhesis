@@ -12,6 +12,7 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+from rhesis.backend.app.constants import ENDPOINT_ID_SPAN_ATTRIBUTE
 from rhesis.backend.app.constants import TestExecutionContext as TestContextConstants
 from rhesis.backend.app.models.endpoint import Endpoint
 from rhesis.backend.app.schemas.test_execution import TestExecutionContext
@@ -121,7 +122,7 @@ class EndpointAttributes:
     """
 
     # Endpoint metadata
-    ENDPOINT_ID = "endpoint.id"
+    ENDPOINT_ID = ENDPOINT_ID_SPAN_ATTRIBUTE
     ENDPOINT_NAME = "endpoint.name"
     ENDPOINT_TYPE = "endpoint.type"
     ENDPOINT_URL = "endpoint.url"

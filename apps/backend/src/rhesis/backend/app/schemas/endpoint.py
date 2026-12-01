@@ -21,6 +21,7 @@ from rhesis.backend.app.models.enums import (
     TokenEndpointAuthMethod,
 )
 from rhesis.backend.app.schemas.base import Base, BulkIds, ServerIdentity
+from rhesis.backend.app.schemas.endpoint_report import EndpointCapabilities, EndpointReport
 from rhesis.backend.app.schemas.references import ProjectReference, StatusReference
 from rhesis.backend.app.schemas.user import UserReference
 from rhesis.backend.app.schemas.validators import VersionInfoField
@@ -362,6 +363,16 @@ class Endpoint(Base, ServerIdentity):
     audience: Optional[str] = None
     extra_payload: Optional[Dict[str, Any]] = None
 
+    # What the endpoint can report, from the settings above.
+    capabilities: Optional[EndpointCapabilities] = None
+
+    @model_validator(mode="after")
+    def _read_capabilities(self) -> "Endpoint":
+        from rhesis.backend.app.services.endpoint_report import endpoint_capabilities
+
+        self.capabilities = endpoint_capabilities(self)
+        return self
+
     @model_validator(mode="before")
     @classmethod
     def _extract_timeout_from_metadata(cls, data):
@@ -390,6 +401,8 @@ class EndpointDetail(Endpoint):
     status: Optional[StatusReference] = None
     user: Optional[UserReference] = None
     project: Optional[ProjectReference] = None
+    # What the endpoint's recent traces hold; only with ``include_report=true``.
+    report: Optional[EndpointReport] = None
 
 
 class EndpointBulkDeleteRequest(BaseModel):

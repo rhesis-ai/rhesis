@@ -74,6 +74,8 @@ class BaseEntity(BaseModel):
     endpoint: ClassVar[Endpoints]
     _push_required_fields: ClassVar[tuple[str, ...]] = ()
     _write_only_fields: ClassVar[tuple[str, ...]] = ()
+    # Server-owned fields a response carries and a push never sends.
+    _read_only_fields: ClassVar[tuple[str, ...]] = ()
 
     def __str__(self) -> str:
         """Return a string representation of the entity."""
@@ -156,6 +158,9 @@ class BaseEntity(BaseModel):
         for field in self._write_only_fields:
             if field in data and data[field] is None:
                 del data[field]
+
+        for field in self._read_only_fields:
+            data.pop(field, None)
 
         # id is server-owned: it addresses the resource in the URL, never in the body.
         entity_id = data.pop("id", None)

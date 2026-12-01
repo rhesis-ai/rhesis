@@ -1,3 +1,4 @@
+import { REPORT_DAYS } from '@/constants/endpoint-report';
 import { BaseApiClient } from './base-client';
 import { API_ENDPOINTS } from './config';
 import {
@@ -5,6 +6,7 @@ import {
   AutoConfigureResult,
   Endpoint,
   EndpointBulkDeleteResponse,
+  EndpointReport,
   EndpointSetupStatus,
   EndpointTestRequest,
 } from './interfaces/endpoint';
@@ -18,7 +20,7 @@ const DEFAULT_PAGINATION: PaginationParams = {
   sort_order: 'desc',
 };
 
-export type EndpointCreate = Omit<Endpoint, 'id'> & {
+export type EndpointCreate = Omit<Endpoint, 'id' | 'capabilities'> & {
   auth_token?: string;
   client_secret?: string;
 };
@@ -46,6 +48,17 @@ export class EndpointsClient extends BaseApiClient {
 
   async getEndpoint(identifier: string): Promise<Endpoint> {
     return this.fetch<Endpoint>(`${API_ENDPOINTS.endpoints}/${identifier}`);
+  }
+
+  /** What the endpoint's newest traces of the last `days` days hold. */
+  async getEndpointReport(
+    id: string,
+    days = REPORT_DAYS
+  ): Promise<EndpointReport> {
+    return this.fetch<EndpointReport>(
+      `${API_ENDPOINTS.endpoints}/${id}/report?days=${days}`,
+      { cache: 'no-store' }
+    );
   }
 
   async createEndpoint(endpoint: EndpointCreate): Promise<Endpoint> {

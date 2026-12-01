@@ -11,6 +11,7 @@ from uuid import uuid4
 import pytest
 
 from rhesis.backend.app.schemas.preflight import PreflightCheckStatus
+from rhesis.backend.app.services.endpoint_report import endpoint_capabilities
 from rhesis.backend.app.services.preflight import (
     CHECK_ENDPOINT_CONNECTIVITY,
     CHECK_EVALUATION_MODEL,
@@ -658,35 +659,12 @@ class TestValidateMetricsLoadable:
         assert "Failed to create metric" in result.detail
 
 
-class TestInferEndpointCapabilities:
-    def test_all_fields_present(self):
-        from rhesis.backend.app.services.preflight.checks import _infer_endpoint_capabilities
+def _caps(*mapped):
+    from rhesis.backend.app.schemas.endpoint_report import EndpointCapabilities
 
-        endpoint = MagicMock()
-        endpoint.response_mapping = {"context": "$.ctx", "tool_calls": "$.tools", "output": "$.out"}
-        caps = _infer_endpoint_capabilities(endpoint)
-        assert caps["context"] is True
-        assert caps["tool_calls"] is True
-        assert caps["metadata"] is False
-
-    def test_empty_mapping(self):
-        from rhesis.backend.app.services.preflight.checks import _infer_endpoint_capabilities
-
-        endpoint = MagicMock()
-        endpoint.response_mapping = {}
-        caps = _infer_endpoint_capabilities(endpoint)
-        assert caps["context"] is False
-        assert caps["tool_calls"] is False
-        assert caps["metadata"] is False
-
-    def test_none_mapping(self):
-        from rhesis.backend.app.services.preflight.checks import _infer_endpoint_capabilities
-
-        endpoint = MagicMock()
-        endpoint.response_mapping = None
-        caps = _infer_endpoint_capabilities(endpoint)
-        assert caps["context"] is False
-        assert caps["tool_calls"] is False
+    return EndpointCapabilities(
+        tracing=True, trace_context=True, connection_type="REST", mapped=mapped, multi_turn=False
+    )
 
 
 class TestCheckMetricEndpointIssues:
@@ -704,7 +682,7 @@ class TestCheckMetricEndpointIssues:
         from rhesis.backend.app.services.preflight.checks import _check_metric_endpoint_issues
 
         metric = self._make_metric("Accuracy")
-        caps = {"context": True, "tool_calls": True, "metadata": True}
+        caps = _caps("context", "tool_calls", "metadata")
         issues = _check_metric_endpoint_issues([metric], caps, 0, 10)
         assert issues == []
 
@@ -712,7 +690,7 @@ class TestCheckMetricEndpointIssues:
         from rhesis.backend.app.services.preflight.checks import _check_metric_endpoint_issues
 
         metric = self._make_metric("Faithfulness", context_required=True)
-        caps = {"context": False, "tool_calls": False, "metadata": False}
+        caps = _caps()
         issues = _check_metric_endpoint_issues([metric], caps, 0, 10)
         assert len(issues) == 1
         assert "context" in issues[0]
@@ -722,7 +700,7 @@ class TestCheckMetricEndpointIssues:
         from rhesis.backend.app.services.preflight.checks import _check_metric_endpoint_issues
 
         metric = self._make_metric("CorrectnessMetric", ground_truth_required=True)
-        caps = {"context": False, "tool_calls": False, "metadata": False}
+        caps = _caps()
         issues = _check_metric_endpoint_issues([metric], caps, 5, 5)
         assert len(issues) == 1
         assert "ground truth" in issues[0]
@@ -732,7 +710,7 @@ class TestCheckMetricEndpointIssues:
         from rhesis.backend.app.services.preflight.checks import _check_metric_endpoint_issues
 
         metric = self._make_metric("CorrectnessMetric", ground_truth_required=True)
-        caps = {"context": False, "tool_calls": False, "metadata": False}
+        caps = _caps()
         issues = _check_metric_endpoint_issues([metric], caps, 3, 10)
         assert len(issues) == 1
         assert "3 of 10" in issues[0]
@@ -741,7 +719,7 @@ class TestCheckMetricEndpointIssues:
         from rhesis.backend.app.services.preflight.checks import _check_metric_endpoint_issues
 
         metric = self._make_metric("CorrectnessMetric", ground_truth_required=True)
-        caps = {"context": False, "tool_calls": False, "metadata": False}
+        caps = _caps()
         issues = _check_metric_endpoint_issues([metric], caps, 0, 10)
         assert issues == []
 
@@ -749,7 +727,7 @@ class TestCheckMetricEndpointIssues:
         from rhesis.backend.app.services.preflight.checks import _check_metric_endpoint_issues
 
         metric = self._make_metric("ToolAccuracy", class_name="DeepEvalToolUse")
-        caps = {"context": False, "tool_calls": False, "metadata": False}
+        caps = _caps()
         issues = _check_metric_endpoint_issues([metric], caps, 0, 10)
         assert len(issues) == 1
         assert "tool_calls" in issues[0]
@@ -758,7 +736,7 @@ class TestCheckMetricEndpointIssues:
         from rhesis.backend.app.services.preflight.checks import _check_metric_endpoint_issues
 
         metric = self._make_metric("ToolAccuracy", class_name="DeepEvalToolUse")
-        caps = {"context": False, "tool_calls": True, "metadata": False}
+        caps = _caps("tool_calls")
         issues = _check_metric_endpoint_issues([metric], caps, 0, 10)
         assert issues == []
 
@@ -767,9 +745,60 @@ class TestCheckMetricEndpointIssues:
 
         m1 = self._make_metric("Faithfulness", context_required=True)
         m2 = self._make_metric("Correctness", ground_truth_required=True)
-        caps = {"context": False, "tool_calls": False, "metadata": False}
+        caps = _caps()
         issues = _check_metric_endpoint_issues([m1, m2], caps, 2, 5)
         assert len(issues) == 2
+
+
+class TestMetricTargetIssues:
+    """Preflight warns when a metric's target is one the endpoint can't give or hasn't sent."""
+
+    def _endpoint(self):
+        from types import SimpleNamespace
+
+        return SimpleNamespace(
+            id=uuid4(),
+            name="Support API",
+            connection_type="REST",
+            disable_tracing=False,
+            endpoint_metadata={"propagate_trace_context": False},
+            response_mapping={"tool_calls": "$.tools"},
+            request_mapping=None,
+        )
+
+    def _metric(self, name, target):
+        m = MagicMock()
+        m.name = name
+        m.config = {"target": target} if target else None
+        return m
+
+    def test_names_each_metric_and_reads_the_report_once(self):
+        from datetime import datetime, timezone
+
+        from rhesis.backend.app.schemas.endpoint_report import EndpointReport
+        from rhesis.backend.app.services.endpoint_report import with_targets
+        from rhesis.backend.app.services.preflight.checks import _metric_target_issues
+
+        endpoint = self._endpoint()
+        report = EndpointReport(endpoint_id=endpoint.id, since=datetime.now(timezone.utc))
+        metrics = [
+            self._metric("Retrieval Relevance", {"on": "retrieval"}),
+            self._metric("Refund Policy", {"on": "tool_call"}),
+            self._metric("Answer Quality", {"on": "turn"}),
+            self._metric("Untargeted", None),
+        ]
+        with patch(
+            "rhesis.backend.app.services.preflight.checks.full_endpoint_report",
+            side_effect=lambda db, ep: with_targets(report, endpoint_capabilities(ep)),
+        ) as load:
+            issues = _metric_target_issues(MagicMock(), endpoint, metrics)
+
+        assert load.call_count == 1
+        assert len(issues) == 2
+        assert issues[0].startswith(
+            "Retrieval Relevance: Each retrieval can't be judged on Support API"
+        )
+        assert issues[1].startswith("Refund Policy: No tool calls were seen on Support API")
 
 
 class TestCheckMetricCompatibility:

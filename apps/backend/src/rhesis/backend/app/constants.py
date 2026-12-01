@@ -1,5 +1,5 @@
 import os
-from enum import Enum
+from enum import Enum, StrEnum
 
 # Largest WebSocket message accepted, sized for base64-encoded file attachments. The
 # server (uvicorn_worker.py, start.sh) refuses bigger frames before buffering them.
@@ -266,6 +266,47 @@ def categorize_test_result_status(status_name: str) -> str:
 
 # AISpanAttributes.SPAN_SOURCE of a span built from what a response reported.
 REPORTED_SPAN_SOURCE = "reported"
+# Attributes the invoker writes on the invocation span: the endpoint's id, and each value
+# the response mapping reported (``rhesis.reported.<name>``).
+ENDPOINT_ID_SPAN_ATTRIBUTE = "endpoint.id"
+REPORTED_ATTRIBUTE_PREFIX = "rhesis.reported."
+
+
+class MappedField(StrEnum):
+    """Response mapping fields that put something in an endpoint's trace. Mirrored in the
+    SDK's ``entities/endpoint_report.py``."""
+
+    OUTPUT = "output"
+    TOOL_CALLS = "tool_calls"
+    CONTEXT = "context"
+    METADATA = "metadata"
+    USAGE = "usage"
+    CONVERSATION_ID = "conversation_id"
+
+
+class TargetAvailability(StrEnum):
+    """Whether an endpoint can give a metric target something to judge."""
+
+    SEEN = "seen"
+    NOT_SEEN = "not_seen"
+    """Possible, but nothing of the kind was seen recently."""
+    NOT_POSSIBLE = "not_possible"
+    """The endpoint's settings rule it out."""
+
+
+class EndpointTraceTier(StrEnum):
+    """How much an endpoint's recent traces hold; the highest one present."""
+
+    NONE = "none"
+    """No trace in the window."""
+    INVOCATION = "invocation"
+    """Only the span the invoker writes."""
+    REPORTED = "reported"
+    """Plus spans or attributes from the response mapping."""
+    TRACED = "traced"
+    """Plus the endpoint's own spans."""
+    UNKNOWN = "unknown"
+    """The report was cut short before it could tell."""
 
 
 # OpenTelemetry Semantic Convention attribute keys for AI/LLM spans.

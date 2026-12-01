@@ -160,6 +160,26 @@ def default_judge_class(score_type: Any) -> Optional[str]:
     }.get(value)
 
 
+def supported_target_values(
+    class_name: Optional[str],
+    *,
+    ground_truth_required: bool = False,
+    evaluation_examples: Optional[str] = None,
+    score_type: Any = None,
+) -> Optional[List[str]]:
+    """The targets a metric can take, as values; None on a core install. A metric without
+    a class is the judge its ``score_type`` makes it."""
+    try:
+        supported, _ = metric_targets(
+            class_name or default_judge_class(score_type),
+            ground_truth_required=ground_truth_required,
+            accepted=accepted_params(evaluation_examples),
+        )
+    except ImportError:
+        return None
+    return [kind.value for kind in supported]
+
+
 def check_metric_config(
     class_name: Optional[str],
     config: Optional[Dict[str, Any]],
@@ -371,7 +391,8 @@ class Metric(MetricBase, ServerIdentity):
 class MetricSaved(Metric):
     """A created or updated metric, with what the write noticed but didn't refuse."""
 
-    # Such as a target condition on an attribute key no recent span carries.
+    # Such as a target condition on an attribute key no recent span carries, or a target
+    # the endpoint named by ``endpoint_id`` hasn't reported recently.
     warnings: List[str] = []
 
 
@@ -495,6 +516,8 @@ class GenerateMetricRequest(Base):
     """
 
     prompt: str
+    # The endpoint the metric is for: the proposed target is then one it reports.
+    endpoint_id: Optional[UUID4] = None
 
 
 class ImproveMetricRequest(Base):

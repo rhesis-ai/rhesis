@@ -1,0 +1,83 @@
+import { CodeBlock } from "@/components/CodeBlock";
+import { Callout } from "nextra/components";
+
+# What Endpoints Report
+
+What an endpoint reports is what its traces hold: the call Rhesis makes, what the response mapping adds, and the spans the endpoint sends itself. A metric can only judge what the trace holds, so a metric that judges each tool call needs an endpoint that reports tool calls.
+
+## The panel
+
+On an endpoint's **Basics** tab, **What this endpoint reports** reads the endpoint's newest 100 traces of the last 7 days and shows:
+
+- the tier, which says how much the traces hold;
+- each span kind with its number of spans and traces, the share with their own timing, and the most frequent tool, agent or model names;
+- which of timing, status, tokens and cost the spans beyond the call carry;
+- the reported keys, such as `rhesis.reported.metadata.channel`;
+- for each [target](/docs/metrics/targets) not seen, how to get it.
+
+An endpoint's traces are the ones Rhesis made by calling it (test runs, explorations, the endpoint's Test tab) and the ones linked to a test result run against it. Traces your application sends without going through Rhesis carry no endpoint, so they aren't counted.
+
+The report is read each time you open the page. When reading the traces takes longer than 2 seconds, the panel shows the part it read and says so, and the tier reads Unknown unless the part read already holds the endpoint's own spans.
+
+## Tiers
+
+| Tier | The traces hold |
+|---|---|
+| No traces | Nothing in the last 7 days |
+| Calls only | The `endpoint.invoke` span Rhesis writes for each call: input, output, timing and status |
+| Reported | Plus what the [response mapping](/docs/endpoints/response-mapping#platform-managed-fields) reports: tool calls, context, token usage or metadata. These spans have no timing of their own |
+| Traced | Plus the endpoint's own spans, with their timing |
+
+## Adding each kind
+
+| To judge | Map in the response | Or send traces |
+|---|---|---|
+| Each tool call | `tool_calls` | `tool.invoke` spans |
+| Each retrieval | `context` | `retrieval` spans |
+| Each model call | | `llm.invoke` spans, with the prompt and completion |
+| Each agent | | `agent.invoke` spans |
+| Each guardrail check | | `guardrail` spans |
+| The conversation | A conversation id, such as `conversation_id` or `session_id`, or the message history in the [request mapping](/docs/endpoints/request-mapping#multi-turn-conversations) | |
+
+Mapping `usage` adds the call's token counts to the trace, for token rules, but no prompt or completion, so it gives no model call to judge.
+
+An endpoint sends its own spans through the [Rhesis SDK](/docs/tracing) or OpenTelemetry. For a REST or WebSocket endpoint, those spans join the call's trace through the W3C `traceparent` header Rhesis sends with each call. Turning trace context off (`endpoint_metadata.propagate_trace_context: false`) or turning tracing off means the endpoint's own spans can't arrive.
+
+## Targets an endpoint can take
+
+For each target, the report says whether the endpoint can give it something to judge.
+
+- A target is **seen** when recent traces hold spans of its kind. For a model call, agent or guardrail check, only spans the endpoint sent count.
+- It is **not seen** when the endpoint's settings allow it but no such span arrived in the last 7 days. The endpoint may not have made one yet.
+- It is **not possible** when the endpoint's settings rule it out. A tool call or retrieval isn't possible when its field isn't mapped and the endpoint's own spans can't arrive. A model call, agent or guardrail check needs the endpoint's own spans. The conversation needs an endpoint that holds one.
+
+Each turn and the whole run are always possible, and seen once the endpoint has any trace.
+
+When you create or update a metric for one endpoint through the API, pass the endpoint's id. A target that isn't possible is refused with the reason, the targets the endpoint can take and what to map. One not seen is saved, with a warning in the response:
+
+<CodeBlock filename="request" language="bash">
+{`POST /metrics/?endpoint_id=<endpoint id>
+{"name": "Refund Policy", ..., "config": {"target": {"on": "tool_call", "name": "issue_refund"}}}`}
+</CodeBlock>
+
+`POST /metrics/generate` takes `endpoint_id` in its body, and then proposes a target the endpoint reports. A test run's checks warn about a metric whose target the endpoint can't give or hasn't sent.
+
+<Callout type="info">
+  The endpoint list shows the endpoint's settings only: whether tracing is on and which fields are mapped. What the endpoint has actually sent is on its page.
+</Callout>
+
+## From code and agents
+
+<CodeBlock filename="report.py" language="python">
+{`from rhesis.sdk.entities import Endpoint
+
+endpoint = Endpoint(id="<endpoint id>")
+endpoint.pull()
+print(endpoint.capabilities.mapped)
+
+report = endpoint.report(days=7)
+print(report.tier)
+print(report.target("tool_call").availability)`}
+</CodeBlock>
+
+The API route is `GET /endpoints/\{id\}/report?days=7` (1 to 30 days), and `GET /endpoints/\{id\}?include_report=true` embeds the same report. Through MCP, `get_endpoint` includes it, and `get_endpoint_report` reads a longer window.

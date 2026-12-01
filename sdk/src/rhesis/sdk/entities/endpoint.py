@@ -6,6 +6,7 @@ from rhesis.sdk.clients import Endpoints as ApiEndpoints
 from rhesis.sdk.config import INVOKE_RESPONSE_MARGIN, MAX_ENDPOINT_TIMEOUT
 from rhesis.sdk.entities.base_collection import BaseCollection
 from rhesis.sdk.entities.base_entity import BaseEntity, handle_http_errors
+from rhesis.sdk.entities.endpoint_report import EndpointCapabilities, EndpointReport
 from rhesis.sdk.errors import RhesisAPIError
 
 ENDPOINT = ApiEndpoints.ENDPOINTS
@@ -59,6 +60,7 @@ class Endpoint(BaseEntity):
     endpoint: ClassVar[ApiEndpoints] = ENDPOINT
     _push_required_fields: ClassVar[tuple[str, ...]] = ("name", "connection_type", "project_id")
     _write_only_fields: ClassVar[tuple[str, ...]] = ("auth_token",)
+    _read_only_fields: ClassVar[tuple[str, ...]] = ("capabilities",)
 
     name: Optional[str] = None
     description: Optional[str] = None
@@ -83,6 +85,9 @@ class Endpoint(BaseEntity):
 
     # Invocation timeout in seconds. None means use the system default.
     timeout_seconds: Optional[int] = None
+
+    # What the endpoint can report, worked out by the server from its settings.
+    capabilities: Optional[EndpointCapabilities] = None
 
     @handle_http_errors
     def invoke(
@@ -155,6 +160,26 @@ class Endpoint(BaseEntity):
             url_params=f"{self.id}/invoke",
             timeout=self._invoke_wait_seconds(),
         )
+
+    @handle_http_errors
+    def report(self, days: int = 7) -> EndpointReport:
+        """What the endpoint's newest traces of the last ``days`` days (1 to 30) hold: the
+        span kinds and names, the fields present, and which metric targets it can give.
+
+        Example:
+            >>> report = Endpoint(id="endpoint-123").report()
+            >>> report.target("tool_call").availability
+            'seen'
+        """
+        if not self.id:
+            raise ValueError("Endpoint ID must be set before reading its report")
+        response = APIClient().send_request(
+            endpoint=self.endpoint,
+            method=Methods.GET,
+            url_params=f"{self.id}/report",
+            params={"days": days},
+        )
+        return EndpointReport.model_validate(response)
 
     def _invoke_wait_seconds(self) -> float:
         """How long invoke() waits: as long as the backend waits for the endpoint, plus a margin."""

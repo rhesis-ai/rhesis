@@ -1,5 +1,5 @@
 import logging
-from typing import List
+from typing import Any, List, Optional
 from uuid import UUID
 
 from fastapi import Depends, HTTPException, Query, Request, Response
@@ -12,7 +12,7 @@ from rhesis.backend.app.auth.capabilities import Permission, capability
 from rhesis.backend.app.auth.rbac import project_id_from_scope
 from rhesis.backend.app.auth.user_utils import require_current_user_or_token
 from rhesis.backend.app.config.settings import get_model_settings
-from rhesis.backend.app.constants import MetricBackendType
+from rhesis.backend.app.constants import MetricBackendType, MetricConfigKey
 from rhesis.backend.app.crud import metric as metric_crud
 from rhesis.backend.app.database import temporary_project_scope
 from rhesis.backend.app.dependencies import (
@@ -28,7 +28,15 @@ from rhesis.backend.app.schemas.metric import (
     check_updated_config,
     check_updated_score_fields,
     read_target,
+    supported_target_values,
 )
+from rhesis.backend.app.services.endpoint_report import (
+    TargetNotPossible,
+    find_endpoint,
+    full_endpoint_report,
+    metric_target_warnings,
+)
+from rhesis.backend.app.services.metric_generation import build_generated_metric
 from rhesis.backend.app.services.metric_tuning import attach_tuning_case_counts
 from rhesis.backend.app.services.telemetry.span_attributes import target_key_warnings
 from rhesis.backend.app.utils.database_exceptions import handle_database_exceptions
@@ -63,10 +71,42 @@ def _refuse_decision_model_on_metric(db: Session, model_id, organization_id, sco
         raise HTTPException(status_code=422, detail=str(e)) from e
 
 
+_ENDPOINT_ID = Query(
+    None,
+    description=(
+        "The endpoint the metric is for. A target its settings rule out is refused, and one "
+        "it hasn't reported recently gives a warning."
+    ),
+)
+
+
 def _saved(metric: models.Metric, warnings: List[str]) -> schemas.MetricSaved:
     saved = schemas.MetricSaved.model_validate(metric)
     saved.warnings = warnings
     return saved
+
+
+def _supported(metric: Any) -> Optional[List[str]]:
+    return supported_target_values(
+        metric.class_name,
+        ground_truth_required=bool(metric.ground_truth_required),
+        evaluation_examples=metric.evaluation_examples,
+        score_type=metric.score_type,
+    )
+
+
+def _endpoint_target_warnings(
+    db: Session, endpoint_id, tenant_context, config, supported: Optional[List[str]]
+) -> List[str]:
+    """422 for a target the endpoint can't give, 404 for an endpoint the caller can't see."""
+    organization_id, user_id = tenant_context
+    target = (config or {}).get(MetricConfigKey.TARGET.value)
+    try:
+        return metric_target_warnings(db, endpoint_id, organization_id, user_id, target, supported)
+    except TargetNotPossible as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
 
 
 @router.post("/", response_model=schemas.MetricSaved)
@@ -75,6 +115,7 @@ def _saved(metric: models.Metric, warnings: List[str]) -> schemas.MetricSaved:
 )
 def create_metric(
     metric: schemas.MetricCreate,
+    endpoint_id: Optional[UUID] = _ENDPOINT_ID,
     db: Session = Depends(get_tenant_db_session),
     tenant_context=Depends(get_tenant_context),
     current_user: User = Depends(require_current_user_or_token),
@@ -85,7 +126,12 @@ def create_metric(
 
     _refuse_decision_model_on_metric(db, metric.model_id, organization_id, metric.score_type)
     # Checked before the write, which stamps the metric with the request's project.
-    warnings = target_key_warnings(db, organization_id, project_id_from_scope(db), metric.config)
+    warnings = [
+        *target_key_warnings(db, organization_id, project_id_from_scope(db), metric.config),
+        *_endpoint_target_warnings(
+            db, endpoint_id, tenant_context, metric.config, _supported(metric)
+        ),
+    ]
 
     try:
         # Set the current user as the owner if not specified
@@ -131,7 +177,7 @@ def _generation_model(
 
 @router.post(
     "/generate",
-    response_model=schemas.Metric,
+    response_model=schemas.MetricSaved,
     dependencies=[per_user_rate_limit(GENERATION_RATE_LIMIT)],
 )
 @handle_database_exceptions(
@@ -149,21 +195,28 @@ def generate_metric(
 
     An LLM produces all required metric fields (name, evaluation_prompt,
     score_type, thresholds, etc.) from the description. The resulting
-    metric is persisted and returned.
+    metric is persisted and returned. With ``endpoint_id``, the proposed target is one the
+    endpoint reports; one its settings rule out falls back to the default, with a warning.
     """
     from rhesis.backend.app.constants import MetricType
     from rhesis.sdk.metrics.synthesizer import GeneratedMetricRejected, MetricSynthesizer
 
     organization_id, user_id = tenant_context
+    endpoint, report = None, None
+    if request.endpoint_id is not None:
+        try:
+            endpoint = find_endpoint(db, request.endpoint_id, organization_id, user_id)
+        except LookupError as e:
+            raise HTTPException(status_code=404, detail=str(e)) from e
+        report = full_endpoint_report(db, endpoint)
 
     try:
         synthesizer = MetricSynthesizer(model=generation_model)
-        generated = synthesizer.generate(request.prompt)
+        generated = synthesizer.generate(
+            request.prompt, report=report.model_dump(mode="json") if report else None
+        )
         # Without a proposed target, the metric gets its default one.
-        if target := generated.pop("target", None):
-            generated["config"] = {"target": {"on": target}}
-
-        metric_data = schemas.MetricCreate(**generated)
+        metric_data, warnings = build_generated_metric(generated, endpoint, report)
         metric_data.metric_type = MetricType.CUSTOM_PROMPT
         metric_data.backend_type = MetricBackendType.CUSTOM
         if not metric_data.owner_id:
@@ -175,7 +228,7 @@ def generate_metric(
             organization_id=organization_id,
             user_id=user_id,
         )
-        return result
+        return _saved(result, warnings)
     except HTTPException:
         raise
     except SQLAlchemyError:
@@ -495,6 +548,7 @@ def read_metric(
 def update_metric(
     metric_id: UUID,
     metric: schemas.MetricUpdate,
+    endpoint_id: Optional[UUID] = _ENDPOINT_ID,
     db: Session = Depends(get_tenant_db_session),
     tenant_context=Depends(get_tenant_context),
     current_user: User = Depends(require_current_user_or_token),
@@ -523,7 +577,11 @@ def update_metric(
         check_updated_score_fields(metric, db_metric)
     except ValueError as e:
         raise HTTPException(status_code=422, detail=f"Invalid score fields: {e}") from e
-    warnings = target_key_warnings(db, organization_id, db_metric.project_id, metric.config)
+    config = metric.config if metric.config is not None else db_metric.config
+    warnings = [
+        *target_key_warnings(db, organization_id, db_metric.project_id, metric.config),
+        *_endpoint_target_warnings(db, endpoint_id, tenant_context, config, _supported(db_metric)),
+    ]
 
     result = metric_crud.update_metric(
         db=db, metric_id=metric_id, metric=metric, organization_id=organization_id, user_id=user_id

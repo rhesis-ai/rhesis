@@ -1,26 +1,25 @@
 import React from 'react';
 import { render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
-import EndpointCaptures, {
-  hasToolCallMapping,
-  supportsMultiTurn,
-} from '../EndpointCaptures';
-import type { Endpoint } from '@/utils/api-client/interfaces/endpoint';
+import EndpointCaptures from '../EndpointCaptures';
+import type {
+  Endpoint,
+  EndpointCapabilities,
+} from '@/utils/api-client/interfaces/endpoint';
 
-const endpoint = (fields: Partial<Endpoint>) => fields as Endpoint;
+const endpoint = (capabilities: EndpointCapabilities) =>
+  ({ capabilities }) as Endpoint;
 
 describe('EndpointCaptures', () => {
   it('shows every capture as available', () => {
     render(
       <EndpointCaptures
         endpoint={endpoint({
-          disable_tracing: false,
-          response_mapping: {
-            output: '$.text',
-            tool_calls: '$.tools',
-            session_id: '$.session',
-            context: '$.sources',
-          },
+          tracing: true,
+          trace_context: true,
+          connection_type: 'REST',
+          mapped: ['output', 'tool_calls', 'context'],
+          multi_turn: true,
         })}
       />
     );
@@ -34,8 +33,11 @@ describe('EndpointCaptures', () => {
     render(
       <EndpointCaptures
         endpoint={endpoint({
-          disable_tracing: true,
-          response_mapping: { output: '$.text' },
+          tracing: false,
+          trace_context: true,
+          connection_type: 'REST',
+          mapped: ['output'],
+          multi_turn: false,
         })}
       />
     );
@@ -43,25 +45,5 @@ describe('EndpointCaptures', () => {
     expect(screen.getByLabelText('Tool calls: no')).toBeInTheDocument();
     expect(screen.getByLabelText('Multi-turn: no')).toBeInTheDocument();
     expect(screen.getByLabelText('Context: no')).toBeInTheDocument();
-  });
-
-  it('ignores an empty tool_calls path', () => {
-    expect(
-      hasToolCallMapping(endpoint({ response_mapping: { tool_calls: ' ' } }))
-    ).toBe(false);
-    expect(hasToolCallMapping(endpoint({}))).toBe(false);
-  });
-
-  it('counts message history in the request as multi-turn', () => {
-    expect(
-      supportsMultiTurn(
-        endpoint({
-          request_mapping: { history: '{{ messages | tojson }}' },
-        })
-      )
-    ).toBe(true);
-    expect(
-      supportsMultiTurn(endpoint({ request_mapping: { q: '{{ input }}' } }))
-    ).toBe(false);
   });
 });

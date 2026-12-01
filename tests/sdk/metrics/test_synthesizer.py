@@ -9,6 +9,7 @@ from pydantic import ValidationError
 from rhesis.sdk.metrics.synthesizer import (
     GeneratedMetric,
     GeneratedMetricRejected,
+    ImprovedMetric,
     MetricSynthesizer,
 )
 from rhesis.sdk.models.base import BaseLLM
@@ -353,8 +354,8 @@ def test_generate_template_contains_multi_turn_guidance():
     rendered = synth.prompt_template.render(prompt="test")
     assert "Goal achievement" in rendered
     assert "Turn progression" in rendered
-    assert '"conversation"' in rendered
-    assert '"turn"' in rendered
+    assert "**conversation**" in rendered
+    assert "**turn**" in rendered
 
 
 def test_generate_template_contains_single_turn_guidance():
@@ -485,7 +486,7 @@ def test_improve_returns_dict():
 
 
 def test_improve_passes_schema_to_model():
-    """improve() passes GeneratedMetric as the schema."""
+    """improve() passes ImprovedMetric as the schema."""
     mock_model = Mock(spec=BaseLLM)
     mock_model.generate.return_value = dict(_NUMERIC_RESPONSE)
 
@@ -493,7 +494,7 @@ def test_improve_passes_schema_to_model():
     synth.improve(_NUMERIC_RESPONSE, "any edit")
 
     call_kwargs = mock_model.generate.call_args
-    assert call_kwargs.kwargs.get("schema") is GeneratedMetric
+    assert call_kwargs.kwargs.get("schema") is ImprovedMetric
 
 
 def test_improve_prompt_contains_existing_name_and_edit():
@@ -518,3 +519,95 @@ def test_improve_raises_on_error_response():
 
     with pytest.raises(RuntimeError, match="timeout"):
         synth.improve(_NUMERIC_RESPONSE, "anything")
+
+
+# ── Targets ───────────────────────────────────────────────────────
+
+
+def _report(**availability):
+    return {
+        "endpoint_id": "e-1",
+        "since": "2026-11-23T00:00:00Z",
+        "traces": 42,
+        "tier": "traced",
+        "kinds": [
+            {
+                "kind": "tool.invoke",
+                "target": "tool_call",
+                "spans": 42,
+                "traces": 30,
+                "names": [
+                    {"name": "lookup_order", "count": 30},
+                    {"name": "issue_refund", "count": 12},
+                ],
+            }
+        ],
+        "targets": [
+            {"on": on, "availability": value, "traces": 30 if value == "seen" else 0}
+            for on, value in availability.items()
+        ],
+    }
+
+
+def test_generate_lists_every_preset_target():
+    mock_model = Mock(spec=BaseLLM)
+    mock_model.generate.return_value = dict(_NUMERIC_RESPONSE)
+
+    MetricSynthesizer(model=mock_model).generate("refunds follow policy")
+
+    prompt = mock_model.generate.call_args.args[0]
+    for on in ("turn", "conversation", "run", "tool_call", "retrieval", "guardrail"):
+        assert f"**{on}**" in prompt
+    assert "What the endpoint reports" not in prompt
+
+
+def test_generate_with_a_report_lists_availability_and_names():
+    mock_model = Mock(spec=BaseLLM)
+    mock_model.generate.return_value = {
+        **_NUMERIC_RESPONSE,
+        "target": {"on": "tool_call", "name": "issue_refund"},
+    }
+
+    result = MetricSynthesizer(model=mock_model).generate(
+        "refunds follow policy", report=_report(tool_call="seen", retrieval="not_possible")
+    )
+
+    prompt = mock_model.generate.call_args.args[0]
+    assert "What the endpoint reports" in prompt
+    assert (
+        "**tool_call**: seen, in 30 trace(s); names seen: lookup_order (30), issue_refund (12)"
+        in (prompt)
+    )
+    assert "**retrieval**: not_possible" in prompt
+    assert result["target"] == {"on": "tool_call", "name": "issue_refund"}
+
+
+def test_a_report_without_targets_adds_no_section():
+    """A core install's report lists no targets, so there is nothing to choose from."""
+    mock_model = Mock(spec=BaseLLM)
+    mock_model.generate.return_value = dict(_NUMERIC_RESPONSE)
+
+    MetricSynthesizer(model=mock_model).generate("anything", report=_report())
+
+    assert "What the endpoint reports" not in mock_model.generate.call_args.args[0]
+
+
+def test_a_whole_trace_target_in_no_trace_gives_no_count():
+    mock_model = Mock(spec=BaseLLM)
+    mock_model.generate.return_value = dict(_NUMERIC_RESPONSE)
+    report = _report(turn="seen")
+    report["targets"][0]["traces"] = 0
+
+    MetricSynthesizer(model=mock_model).generate("anything", report=report)
+
+    prompt = mock_model.generate.call_args.args[0]
+    assert "**turn**: seen\n" in prompt
+    assert "in 0 trace(s)" not in prompt
+
+
+def test_generated_target_takes_a_preset_and_a_name():
+    target = GeneratedMetric.model_fields["target"].annotation
+    assert "GeneratedTarget" in str(target)
+    metric = GeneratedMetric.model_validate({**_NUMERIC_RESPONSE, "target": {"on": "retrieval"}})
+    assert metric.target.on.value == "retrieval"
+    assert metric.target.name is None

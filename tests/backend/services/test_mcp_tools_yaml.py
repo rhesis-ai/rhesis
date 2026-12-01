@@ -1520,3 +1520,39 @@ class TestSpanTargetTools:
         assert defs["preview_target"][ToolMeta.HTTP_METHOD] == "POST"
         assert defs["preview_target"][ToolMeta.READONLY_HINT] is True
         assert ToolMeta.READONLY_HINT not in defs["create_metric"]
+
+
+@pytest.mark.unit
+class TestEndpointReportTools:
+    """Agents read what an endpoint reports before choosing a per-span target."""
+
+    def _cfg(self, name):
+        return {tc["name"]: tc for tc in load_tool_configs()}[name]
+
+    def _built(self):
+        from rhesis.backend.app.main import app
+        from rhesis.backend.app.mcp_server.tools import build_tools_and_operations
+
+        tools, operations = build_tools_and_operations(app)
+        return {t.name: t for t in tools}, operations
+
+    def test_get_endpoint_report_resolves_and_is_read_only(self):
+        tools, _ = self._built()
+        tool = tools["get_endpoint_report"]
+        assert tool.annotations.readOnlyHint is True
+        assert {"endpoint_id", "days"} <= set(tool.inputSchema["properties"])
+
+    def test_get_endpoint_adds_the_report_by_default(self):
+        _, operations = self._built()
+        assert operations["get_endpoint"]["default_query"] == {"include_report": True}
+        description = " ".join(self._cfg("get_endpoint")["description"].split())
+        assert "READ report.targets BEFORE choosing a target" in description
+
+    def test_list_endpoints_describes_capabilities(self):
+        assert "capabilities" in self._cfg("list_endpoints")["description"]
+
+    @pytest.mark.parametrize("name", ["create_metric", "update_metric", "generate_metric"])
+    def test_metric_writes_take_an_endpoint(self, name):
+        tools, _ = self._built()
+        assert "endpoint_id" in tools[name].inputSchema["properties"]
+        assert "endpoint_id" in self._cfg(name)["parameters"]

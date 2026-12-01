@@ -1335,6 +1335,17 @@ tools:
       warning, and if the suggested key is the one meant, fix it with
       update_metric. A key can also be right before the first trace arrives.
     parameters:
+      endpoint_id:
+        description: >
+          UUID of the endpoint the metric is for (query parameter). Send it
+          whenever the metric is planned for one endpoint and its target is
+          anything other than "turn" or "run": the conversation needs an
+          endpoint that holds one, and each step needs one that reports
+          those steps. A target the
+          endpoint's settings rule out is refused with a 422 that names the
+          targets it can take and what to map; one it hasn't reported
+          recently is saved and listed in the response's warnings, which
+          you pass on to the user.
       name:
         description: "Metric name, unique within the organization (required, string)"
       project_id:
@@ -1478,13 +1489,22 @@ tools:
       score_type, thresholds, categories, etc.) and the metric is
       persisted automatically. Use this when you know WHAT to measure
       but don't want to fill every field manually. Returns the created
-      metric object.
+      metric object, with warnings about its target. It may propose any
+      target, including a single step such as each tool call; pass
+      endpoint_id so the target is one that endpoint reports.
     parameters:
       prompt:
         description: >
           REQUIRED. Natural-language description of what the metric
           should evaluate (e.g. "measure whether responses are factually
           accurate, on a 1-5 numeric scale").
+      endpoint_id:
+        description: >
+          UUID of the endpoint the metric is for. The generator then sees
+          what the endpoint reports and proposes a target it can give, such
+          as {"on": "tool_call", "name": "issue_refund"}. A proposed target
+          the endpoint rules out falls back to the default, and the
+          response's warnings say why.
       project_id:
         description: >
           Omit. The project scope is taken from the request, not from
@@ -1536,6 +1556,11 @@ tools:
     parameters:
       metric_id:
         description: "REQUIRED. UUID of the metric to update."
+      endpoint_id:
+        description: >
+          UUID of the endpoint the metric is for (query parameter). The
+          metric's target, sent or stored, is checked against it as for
+          create_metric.
       name:
         description: "Metric name (string). Omit to keep unchanged."
       description:
@@ -1637,20 +1662,70 @@ tools:
       CHAIN: resolve by name here, then get_endpoint for full config
       (mappings, auth) or pass id to check_endpoint, explore_endpoint,
       execute_test_set. Use $select=name,id,url,description for browsing.
+      Each endpoint carries capabilities, worked out from its settings:
+      tracing and trace_context (whether its own spans can reach its
+      traces), connection_type, mapped (the response mapping fields that
+      put something in the trace: output, tool_calls, context, metadata,
+      usage, conversation_id) and multi_turn (whether it can hold a
+      conversation). What it has actually sent is in get_endpoint's report.
 
   - name: get_endpoint
     label: Retrieving endpoint
     method: GET
     path: /endpoints/{endpoint_id}
+    default_query:
+      include_report: true
     description: >
       Get full endpoint configuration including request/response mappings
       and auth settings. ENTITY: Endpoint. PREREQUISITES: endpoint_id
       from list_endpoints. CHAIN: use before update_endpoint or when
       debugging execute_test_set failures. NEVER: rely on list_endpoints
       alone when you need mapping or auth details.
+
+      The response carries capabilities (from its settings) and report:
+      what its newest traces of the last 7 days hold. report.tier is
+      "none" (no trace), "invocation" (only the span Rhesis writes when it
+      calls the endpoint), "reported" (plus tool calls, context, usage or
+      metadata from the response mapping) or "traced" (plus the endpoint's
+      own spans). report.kinds lists each span kind with its counts and
+      the tool, agent and model names seen. report.targets says, for each
+      metric target, "seen", "not_seen" or "not_possible", with a hint.
+
+      READ report.targets BEFORE choosing a target other than "turn" or
+      "run". The conversation needs an endpoint that holds one, so it can
+      be "not_possible" too. Plan only targets the endpoint reports
+      ("seen") or could report ("not_seen", and say so). For a
+      "not_possible" one, tell the user what to map or turn on (the hint)
+      instead of planning the metric. Before planning a judge that reads
+      the trace, check report.tier: on "invocation" the trace holds only
+      the call, so the judge sees no more than the input and output.
+      Traces an application sends without going through Rhesis aren't
+      counted.
     parameters:
       endpoint_id:
         description: "REQUIRED. UUID of the endpoint."
+      include_report:
+        description: >
+          Leave as is. The report is added by default; false skips it.
+
+  - name: get_endpoint_report
+    label: Reading what the endpoint reports
+    method: GET
+    path: /endpoints/{endpoint_id}/report
+    description: >
+      What an endpoint's newest traces hold, over a chosen number of days:
+      the same report get_endpoint embeds for the last 7. ENTITY: Endpoint.
+      PREREQUISITES: endpoint_id from list_endpoints. CHAIN: before
+      create_metric or generate_metric with a per-span target, when the
+      last 7 days are too few. partial: true means the 2-second limit cut
+      it short: what it has is still right, its tier is "unknown" unless
+      it saw the endpoint's own spans, and a target "not_seen" there may
+      just not have been read.
+    parameters:
+      endpoint_id:
+        description: "REQUIRED. UUID of the endpoint."
+      days:
+        description: "How many days back to look, 1 to 30. Default 7."
 
   - name: create_endpoint
     label: Creating endpoint

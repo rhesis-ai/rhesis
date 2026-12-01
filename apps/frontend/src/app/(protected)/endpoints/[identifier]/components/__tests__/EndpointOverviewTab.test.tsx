@@ -11,6 +11,11 @@ jest.mock('@/components/common/Can', () => ({
   can: () => true,
 }));
 
+jest.mock('../EndpointReportPanel', () => ({
+  __esModule: true,
+  default: () => null,
+}));
+
 jest.mock('@/contexts/FeaturesContext', () => ({
   useMaxEndpointTimeoutSeconds: () => 600,
 }));
