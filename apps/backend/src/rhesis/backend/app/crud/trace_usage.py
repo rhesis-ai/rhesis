@@ -48,9 +48,12 @@ def refresh_trace_usage(db: Session, organization_id, trace_ids: Iterable[str]) 
     """Recompute and store the usage row of each trace in *trace_ids*.
 
     Call it after a trace's spans or enrichment change, in the same transaction. Reads
-    only those traces' spans, and drops the row of a trace that has none left. A batch
-    can hold traces of several projects, so the ORM project filter is bypassed; the
-    explicit organization filter and RLS still apply.
+    only those traces' spans, and drops the row of a trace that has none left.
+
+    Runs under the caller's RLS scope, which must hold the traces' project, as ingest,
+    the retention sweep and the migration each bind one project at a time. The ORM
+    filter is skipped so the reads do not also depend on the session's ORM scope
+    matching it; the explicit organization filter and RLS still apply.
 
     Returns:
         How many rows were written.

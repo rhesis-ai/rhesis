@@ -2212,7 +2212,7 @@ def get_trace_metrics_aggregated(
     # Tokens and costs come from the stored per-trace rows of the traces in scope, so
     # the spans are only read for their narrow columns. A row covers its whole trace.
     TU = models.TraceUsage
-    traces_in_scope = select(base.c.trace_id).distinct().scalar_subquery()
+    traces_in_scope = select(base.c.trace_id).distinct()
     token_cost_agg = (
         db.query(
             func.coalesce(func.sum(TU.total_tokens), 0).label("total_tokens"),
