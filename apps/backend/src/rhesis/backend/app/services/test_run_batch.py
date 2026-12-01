@@ -9,7 +9,7 @@ import logging
 import uuid
 from datetime import datetime
 from itertools import product
-from typing import Any, Dict, Iterable, List, NamedTuple, Optional, Tuple
+from typing import Any, Dict, Iterable, List, NamedTuple, Optional, Sequence, Tuple
 
 from sqlalchemy.orm import Session
 
@@ -390,6 +390,24 @@ def _summaries(
             }
         )
     return summaries, by_batch, stats, usage
+
+
+def latest_batch_by_schedule(
+    db: Session, organization_id: str, schedule_ids: Sequence[uuid.UUID]
+) -> Dict[str, Dict[str, Any]]:
+    """Each schedule's newest group by schedule id, for a page of schedules at once."""
+    newest = test_run_crud.latest_batch_per_schedule(db, schedule_ids)
+    if not newest:
+        return {}
+    summaries, _, _, _ = _summaries(
+        db, [(batch_id, started) for batch_id, started in newest.values()], organization_id
+    )
+    by_batch = {summary["batch_id"]: summary for summary in summaries}
+    return {
+        schedule_id: by_batch[batch_id]
+        for schedule_id, (batch_id, _) in newest.items()
+        if batch_id in by_batch
+    }
 
 
 def list_batches(

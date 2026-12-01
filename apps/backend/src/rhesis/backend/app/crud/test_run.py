@@ -878,6 +878,42 @@ def list_batch_ids(
     return [(row.batch_id, row.created_at) for row in rows]
 
 
+def latest_batch_per_schedule(
+    db: Session, schedule_ids: Sequence[uuid.UUID]
+) -> Dict[str, Tuple[str, datetime]]:
+    """Each schedule's newest group, as ``{schedule id: (batch id, when it started)}``.
+
+    One query for the whole page. A group's start is the first of its runs, so the groups
+    are built first and the newest per schedule picked with ``DISTINCT ON``.
+    """
+    if not schedule_ids:
+        return {}
+    schedule_key = models.TestRun.attributes["schedule_id"].astext
+    started = func.min(models.TestRun.created_at)
+    # By the output names: each ``->>`` gets its own bound key, so Postgres won't match them.
+    groups = (
+        db.query(
+            schedule_key.label("schedule_id"),
+            _batch_key().label("batch_id"),
+            started.label("created_at"),
+        )
+        .filter(
+            schedule_key.in_([str(schedule_id) for schedule_id in schedule_ids]),
+            _batch_key().isnot(None),
+            models.TestRun.deleted_at.is_(None),
+        )
+        .group_by(literal_column("schedule_id"), literal_column("batch_id"))
+        .subquery()
+    )
+    rows = (
+        db.query(groups.c.schedule_id, groups.c.batch_id, groups.c.created_at)
+        .distinct(groups.c.schedule_id)
+        .order_by(groups.c.schedule_id, groups.c.created_at.desc())
+        .all()
+    )
+    return {row.schedule_id: (row.batch_id, row.created_at) for row in rows}
+
+
 def get_batch_runs(db: Session, batch_ids: Sequence[str]) -> List[models.TestRun]:
     """Every run of the given groups, with what a group's page shows, in group order."""
     if not batch_ids:
