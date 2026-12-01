@@ -201,6 +201,7 @@ def _run_settings(config: TestConfiguration) -> dict[str, Any]:
         "evaluation_model_id": attributes.get("evaluation_model_id"),
         "execution_mode": attributes.get("execution_mode"),
         "tests_tagged": attributes.get("tests_tagged") or [],
+        "tests_tagged_match": attributes.get("tests_tagged_match") or "any",
     }
 
 

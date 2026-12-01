@@ -85,6 +85,8 @@ import {
   EXECUTION_MODE,
   METRIC_MODE,
   RUN_TARGET,
+  TAG_MATCH,
+  type TagMatch,
   RUN_WHEN,
   RUN_WHEN_LABEL,
   SCORING_TARGET,
@@ -135,6 +137,7 @@ export interface RerunConfig {
       label?: string;
     };
     tests_tagged?: string[];
+    tests_tagged_match?: string;
     [key: string]: unknown;
   };
 }
@@ -385,6 +388,9 @@ export default function RunDrawer(props: RunDrawerProps) {
 
   // Run only the tests carrying any of these tags; empty runs every test.
   const [testsTagged, setTestsTagged] = useState<string[]>([]);
+  const [testsTaggedMatch, setTestsTaggedMatch] = useState<TagMatch>(
+    TAG_MATCH.ANY
+  );
 
   // A new run can cover every test set carrying a tag, resolved again when it starts.
   const [runTarget, setRunTarget] = useState<RunTarget>(RUN_TARGET.SET);
@@ -446,6 +452,7 @@ export default function RunDrawer(props: RunDrawerProps) {
     setReuseDropped(false);
     setTags([]);
     setTestsTagged([]);
+    setTestsTaggedMatch(TAG_MATCH.ANY);
     setTestTagOptions([]);
     setRunTarget(
       editingTag || props.testSetTagSeed ? RUN_TARGET.TAG : RUN_TARGET.SET
@@ -593,6 +600,11 @@ export default function RunDrawer(props: RunDrawerProps) {
     if (!open || !editingSchedule) return;
     const settings = editingSchedule.run_settings;
     setTestsTagged(settings.tests_tagged ?? []);
+    setTestsTaggedMatch(
+      settings.tests_tagged_match === TAG_MATCH.ALL
+        ? TAG_MATCH.ALL
+        : TAG_MATCH.ANY
+    );
     setExecutionMode(settings.execution_mode ?? EXECUTION_MODE.PARALLEL);
     setSelectedExecutionModelId(settings.execution_model_id ?? '');
     setSelectedEvaluationModelId(settings.evaluation_model_id ?? '');
@@ -635,6 +647,11 @@ export default function RunDrawer(props: RunDrawerProps) {
   useEffect(() => {
     if (!open || mode !== 'rerunTestRun' || !rerunConfig) return;
     setTestsTagged(rerunConfig.originalAttributes?.tests_tagged ?? []);
+    setTestsTaggedMatch(
+      rerunConfig.originalAttributes?.tests_tagged_match === TAG_MATCH.ALL
+        ? TAG_MATCH.ALL
+        : TAG_MATCH.ANY
+    );
     const origMetrics = rerunConfig.originalAttributes?.metrics;
     if (origMetrics && origMetrics.length > 0) {
       setMetricMode(METRIC_MODE.CUSTOM);
@@ -1058,7 +1075,10 @@ export default function RunDrawer(props: RunDrawerProps) {
         baseAttributes.evaluation_model_id = selectedEvaluationModelId;
       }
 
-      if (testsTagged.length > 0) baseAttributes.tests_tagged = testsTagged;
+      if (testsTagged.length > 0) {
+        baseAttributes.tests_tagged = testsTagged;
+        baseAttributes.tests_tagged_match = testsTaggedMatch;
+      }
 
       if (scoringTarget === SCORING_TARGET.REUSE) {
         if (mode === 'rerunTestRun' && rerunConfig?.testRunId) {
@@ -1171,6 +1191,7 @@ export default function RunDrawer(props: RunDrawerProps) {
         evaluation_model_id: selectedEvaluationModelId || null,
         // Always sent: saving a schedule replaces all its run settings.
         tests_tagged: testsTagged,
+        tests_tagged_match: testsTaggedMatch,
       };
       if (editingSchedule) {
         await saveScheduleSettings(editingSchedule, endpointId, runSettings);
@@ -1287,7 +1308,8 @@ export default function RunDrawer(props: RunDrawerProps) {
     resolveTestSetIds(),
     Math.max(resolveExperiments().length, 1),
     open,
-    testsTagged
+    testsTagged,
+    testsTaggedMatch
   );
   const executionQuota = useQuotaGate(
     QuotaResource.TEST_EXECUTIONS,
@@ -1609,6 +1631,8 @@ export default function RunDrawer(props: RunDrawerProps) {
                 tags={testTagOptions}
                 value={testsTagged}
                 onChange={setTestsTagged}
+                match={testsTaggedMatch}
+                onMatchChange={setTestsTaggedMatch}
               />
             )}
             {emptySetNames.length > 0 && (

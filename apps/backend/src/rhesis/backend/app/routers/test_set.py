@@ -640,7 +640,8 @@ def execute_test_set(
                that replaces the metric's saved target for this run.
     - reference_test_run_id: Optional UUID of a previous test run whose outputs
                should be reused (re-scoring mode).
-    - tests_tagged: Optional tag names; only the tests carrying any of them run.
+    - tests_tagged: Optional tag names; only the tests carrying them run.
+    - tests_tagged_match: "any" (default) or "all" of those tags.
     """
     try:
         attributes = None
@@ -688,6 +689,9 @@ def execute_test_set(
             tests_tagged=test_configuration_attributes.tests_tagged
             if test_configuration_attributes
             else (),
+            tests_tagged_match=test_configuration_attributes.tests_tagged_match
+            if test_configuration_attributes
+            else None,
         )
         return result
 

@@ -4,7 +4,7 @@ import random
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence
 from uuid import UUID
 
 from pydantic import ValidationError
@@ -27,6 +27,10 @@ from rhesis.backend.app.models.organization import Organization
 from rhesis.backend.app.quota import QuotaResource
 from rhesis.backend.app.quota.enforcement import enforce_quota
 from rhesis.backend.app.services.test import bulk_create_test_set_associations, bulk_create_tests
+
+if TYPE_CHECKING:
+    from rhesis.backend.app.schemas.test_set import TagMatch
+
 from rhesis.backend.app.utils.crud_utils import get_or_create_status, get_or_create_type_lookup
 from rhesis.backend.app.utils.query_utils import QueryBuilder, include
 from rhesis.backend.app.utils.uuid_utils import (
@@ -731,6 +735,7 @@ def resolve_execution_targets(
     endpoint_id: uuid.UUID,
     current_user: models.User,
     tests_tagged: Sequence[str] = (),
+    tests_tagged_match: "TagMatch | None" = None,
 ) -> tuple[models.TestSet, models.Endpoint]:
     """The test set and endpoint a run would use, checked the way a run checks them.
 
@@ -765,7 +770,7 @@ def resolve_execution_targets(
     logger.info(f"Successfully verified endpoint: {db_endpoint.name} (ID: {db_endpoint.id})")
 
     _validate_user_access(current_user, db_test_set, db_endpoint)
-    _validate_test_set_not_empty(db, db_test_set, tests_tagged)
+    _validate_test_set_not_empty(db, db_test_set, tests_tagged, tests_tagged_match)
     return db_test_set, db_endpoint
 
 
@@ -804,6 +809,7 @@ def create_test_set_configuration(
     experiment_version: str | None = None,
     experiment_environment: str | None = None,
     tests_tagged: Sequence[str] = (),
+    tests_tagged_match: "TagMatch | None" = None,
     check_quota: bool = True,
 ) -> tuple[models.TestSet, models.Endpoint, str]:
     """Check a run's targets and options and create its configuration, without starting it.
@@ -816,7 +822,7 @@ def create_test_set_configuration(
         f"and endpoint: {endpoint_id}, user: {current_user.id}"
     )
     db_test_set, db_endpoint = resolve_execution_targets(
-        db, test_set_identifier, endpoint_id, current_user, tests_tagged
+        db, test_set_identifier, endpoint_id, current_user, tests_tagged, tests_tagged_match
     )
     if check_quota:
         enforce_test_run_quota(
@@ -832,6 +838,8 @@ def create_test_set_configuration(
     }
     if tests_tagged:
         test_configuration_attributes[TESTS_TAGGED_KEY] = list(tests_tagged)
+        if tests_tagged_match is not None:
+            test_configuration_attributes[TESTS_TAGGED_MATCH_KEY] = str(tests_tagged_match.value)
 
     # Validate reference test run if provided (output reuse / re-scoring)
     if reference_test_run_id:
@@ -887,6 +895,7 @@ def execute_test_set_on_endpoint(
     experiment_version: str | None = None,
     experiment_environment: str | None = None,
     tests_tagged: Sequence[str] = (),
+    tests_tagged_match: "TagMatch | None" = None,
 ) -> Dict[str, Any]:
     """
     Execute a test set against an endpoint by creating a test configuration
@@ -904,7 +913,8 @@ def execute_test_set_on_endpoint(
                  Each metric should have: id, name, and optionally scope.
         reference_test_run_id: Optional UUID of a previous test run whose outputs
                  should be reused instead of calling the endpoint (re-scoring).
-        tests_tagged: Run only the tests carrying any of these tags.
+        tests_tagged: Run only the tests carrying these tags.
+        tests_tagged_match: Whether a test needs any of them or all of them.
 
     Returns:
         Dict containing execution status and metadata
@@ -933,6 +943,7 @@ def execute_test_set_on_endpoint(
             experiment_version=experiment_version,
             experiment_environment=experiment_environment,
             tests_tagged=tests_tagged,
+            tests_tagged_match=tests_tagged_match,
         )
 
         # Submit for execution (creates test run with Queued status)
@@ -964,12 +975,25 @@ def execute_test_set_on_endpoint(
 
 #: Where the tags a run filters its tests by live in ``test_configuration.attributes``.
 TESTS_TAGGED_KEY = "tests_tagged"
+TESTS_TAGGED_MATCH_KEY = "tests_tagged_match"
 
 
 def tagged_test_filter(attributes: Dict[str, Any] | None) -> List[str]:
     """The tags a run filters its tests by; empty means every test in the set."""
     tags = (attributes or {}).get(TESTS_TAGGED_KEY)
     return [t for t in tags if isinstance(t, str)] if isinstance(tags, list) else []
+
+
+def tagged_test_match(attributes: Dict[str, Any] | None) -> "TagMatch":
+    """Whether a run's tags each had to be present, or any one of them was enough.
+
+    Anything unrecognised reads as ``ANY``: that is what every run stored before the
+    choice existed, and what a run means when it stored no mode at all.
+    """
+    from rhesis.backend.app.schemas.test_set import TagMatch
+
+    stored = (attributes or {}).get(TESTS_TAGGED_MATCH_KEY)
+    return TagMatch.ALL if stored == TagMatch.ALL.value else TagMatch.ANY
 
 
 def run_tests_tagged(test_run: models.TestRun) -> List[str]:
@@ -992,19 +1016,28 @@ def no_tagged_tests_message(test_set_name: str, tests_tagged: Sequence[str]) -> 
 
 
 def count_test_set_tests(
-    db: Session, test_set_id: uuid.UUID, tests_tagged: Sequence[str] = ()
+    db: Session,
+    test_set_id: uuid.UUID,
+    tests_tagged: Sequence[str] = (),
+    *,
+    match: "TagMatch | None" = None,
 ) -> int:
-    """Count active tests in a test set, or only those carrying any of ``tests_tagged``."""
-    return test_set_crud.count_set_tests(db, test_set_id, tests_tagged)
+    """Count active tests in a test set, or only those carrying ``tests_tagged``."""
+    return test_set_crud.count_set_tests(db, test_set_id, tests_tagged, match=match)
 
 
 def filter_tests_by_tags(
-    db: Session, test_set_id: uuid.UUID, tests: List[models.Test], tests_tagged: Sequence[str]
+    db: Session,
+    test_set_id: uuid.UUID,
+    tests: List[models.Test],
+    tests_tagged: Sequence[str],
+    *,
+    match: "TagMatch | None" = None,
 ) -> List[models.Test]:
-    """Keep the set's tests carrying any of ``tests_tagged``; all of them when there are none."""
+    """Keep the set's tests carrying ``tests_tagged``; all of them when there are none."""
     if not tests_tagged:
         return tests
-    tagged = test_set_crud.tagged_set_test_ids(db, test_set_id, tests_tagged)
+    tagged = test_set_crud.tagged_set_test_ids(db, test_set_id, tests_tagged, match=match)
     return [t for t in tests if t.id in tagged]
 
 
@@ -1071,10 +1104,13 @@ def enforce_test_execution_quota(
 
 
 def _validate_test_set_not_empty(
-    db: Session, test_set: models.TestSet, tests_tagged: Sequence[str] = ()
+    db: Session,
+    test_set: models.TestSet,
+    tests_tagged: Sequence[str] = (),
+    match: "TagMatch | None" = None,
 ) -> None:
     """Reject execution when a test set has no tests, or none carrying ``tests_tagged``."""
-    if count_test_set_tests(db, test_set.id, tests_tagged) > 0:
+    if count_test_set_tests(db, test_set.id, tests_tagged, match=match) > 0:
         return
     if tests_tagged:
         raise NothingToRun(no_tagged_tests_message(test_set.name, tests_tagged))

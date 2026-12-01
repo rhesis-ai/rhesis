@@ -11,6 +11,13 @@ from rhesis.backend.app.schemas.tag import Tag, TagRead
 from rhesis.backend.app.schemas.user import UserReference
 
 
+class TagMatch(str, Enum):
+    """Whether a test needs any of the chosen tags, or every one of them."""
+
+    ANY = "any"
+    ALL = "all"
+
+
 class MetricsSource(str, Enum):
     """Enum for tracking the source of metrics used in a test execution."""
 
@@ -335,6 +342,13 @@ class TestSetExecutionRequest(BaseModel):
     )
     version: Optional[str] = None
     environment: Optional[str] = None
+    tests_tagged_match: TagMatch = Field(
+        TagMatch.ANY,
+        description=(
+            "Whether a test needs any of tests_tagged or all of them. Ignored when "
+            "tests_tagged is empty."
+        ),
+    )
     tests_tagged: List[str] = Field(
         default_factory=list,
         max_length=MAX_TESTS_TAGGED,

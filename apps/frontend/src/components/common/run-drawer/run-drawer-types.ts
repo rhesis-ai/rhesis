@@ -29,6 +29,10 @@ export const RUN_WHEN_LABEL: Record<RunWhen, string> = {
   [RUN_WHEN.REPEAT]: 'Repeat',
 };
 
+/** Whether a test needs any of the chosen tags, or every one of them. */
+export const TAG_MATCH = { ANY: 'any', ALL: 'all' } as const;
+export type TagMatch = (typeof TAG_MATCH)[keyof typeof TAG_MATCH];
+
 /** What a new run covers: one picked test set, or every set carrying a tag. */
 export const RUN_TARGET = { SET: 'set', TAG: 'tag' } as const;
 export type RunTarget = (typeof RUN_TARGET)[keyof typeof RUN_TARGET];

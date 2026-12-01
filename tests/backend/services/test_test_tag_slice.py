@@ -15,7 +15,7 @@ from rhesis.backend.app.models.test_configuration import TestConfiguration
 from rhesis.backend.app.models.test_result import TestResult
 from rhesis.backend.app.models.test_run import TestRun
 from rhesis.backend.app.models.test_set import TestSet
-from rhesis.backend.app.schemas.test_set import TestSetExecutionRequest
+from rhesis.backend.app.schemas.test_set import TagMatch, TestSetExecutionRequest
 from rhesis.backend.app.services.run_config import RUN_CONFIG_KEY, snapshot_run_config
 from rhesis.backend.app.services.test_run_schedule.errors import ScheduleValidationError
 from rhesis.backend.app.services.test_run_schedule.service import _settings_attributes
@@ -27,6 +27,7 @@ from rhesis.backend.app.services.test_set import (
     filter_tests_by_tags,
     run_tests_tagged,
     tagged_test_filter,
+    tagged_test_match,
 )
 
 
@@ -83,6 +84,34 @@ def test_count_matches_any_tag(test_db, tagged_set):
     # A test with both tags counts once.
     assert count_test_set_tests(test_db, test_set.id, ["smoke", "billing"]) == 3
     assert count_test_set_tests(test_db, test_set.id, ["missing"]) == 0
+
+
+def test_count_matches_every_tag(test_db, tagged_set):
+    """Only test "c" carries both, so "all" is the intersection, not the union."""
+    test_set, _ = tagged_set
+    assert count_test_set_tests(test_db, test_set.id, ["smoke"], match=TagMatch.ALL) == 3
+    assert count_test_set_tests(test_db, test_set.id, ["smoke", "billing"], match=TagMatch.ALL) == 1
+    assert count_test_set_tests(test_db, test_set.id, ["smoke", "missing"], match=TagMatch.ALL) == 0
+
+
+def test_filter_keeps_only_tests_with_every_tag(test_db, tagged_set):
+    test_set, tests = tagged_set
+    every = list(tests.values())
+
+    kept = filter_tests_by_tags(
+        test_db, test_set.id, every, ["smoke", "billing"], match=TagMatch.ALL
+    )
+
+    assert [t.id for t in kept] == [tests["c"].id]
+
+
+def test_a_run_remembers_which_match_it_used(test_db, tagged_set):
+    """A run stored before the choice existed has no mode, and means "any"."""
+    assert tagged_test_match({"tests_tagged_match": "all"}) == TagMatch.ALL
+    assert tagged_test_match({"tests_tagged_match": "any"}) == TagMatch.ANY
+    assert tagged_test_match({"tests_tagged": ["smoke"]}) == TagMatch.ANY
+    assert tagged_test_match({"tests_tagged_match": "nonsense"}) == TagMatch.ANY
+    assert tagged_test_match(None) == TagMatch.ANY
 
 
 def test_count_skips_deleted_tests(test_db, tagged_set):

@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
-import { anyTagFilter } from '@/utils/odata-filter';
+import { tagFilter } from '@/utils/odata-filter';
+import type { TagMatch } from '@/components/common/run-drawer/run-drawer-types';
 
 /**
  * How many tests a Run click will execute: the tests in each test set (only
@@ -28,20 +29,25 @@ export function useRunTestCount(
   testSetIds: string[],
   runsPerTestSet: number,
   enabled: boolean,
-  testsTagged: string[] = []
+  testsTagged: string[] = [],
+  testsTaggedMatch: TagMatch = 'any'
 ): RunTestCount | null {
-  const key = JSON.stringify([testSetIds, testsTagged]);
+  const key = JSON.stringify([testSetIds, testsTagged, testsTaggedMatch]);
   const [counted, setCounted] = useState<{
     key: string;
     perSet: Record<string, number>;
   } | null>(null);
 
   useEffect(() => {
-    const [ids, tagged] = JSON.parse(key) as [string[], string[]];
+    const [ids, tagged, match] = JSON.parse(key) as [
+      string[],
+      string[],
+      TagMatch,
+    ];
     if (!enabled || ids.length === 0) return;
     let cancelled = false;
     const client = new ApiClientFactory().getTestSetsClient();
-    const filter = tagged.length > 0 ? anyTagFilter(tagged) : undefined;
+    const filter = tagged.length > 0 ? tagFilter(tagged, match) : undefined;
     Promise.all(
       ids.map(id =>
         client.getTestSetTests(id, {

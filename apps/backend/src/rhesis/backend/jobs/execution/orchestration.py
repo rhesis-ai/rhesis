@@ -18,6 +18,7 @@ from rhesis.backend.app.services.test_set import (
     get_test_set,
     no_tagged_tests_message,
     tagged_test_filter,
+    tagged_test_match,
 )
 from rhesis.backend.jobs.enums import ExecutionMode
 from rhesis.backend.jobs.execution.batch import execute_tests_as_batch
@@ -55,14 +56,15 @@ def execute_test_cases(
 
     test_set = get_test_set(session, str(test_config.test_set_id), str(test_config.organization_id))
     tests_tagged = tagged_test_filter(test_config.attributes)
-    if count_test_set_tests(session, test_set.id, tests_tagged) == 0:
+    match = tagged_test_match(test_config.attributes)
+    if count_test_set_tests(session, test_set.id, tests_tagged, match=match) == 0:
         if tests_tagged:
             raise TestExecutionError(no_tagged_tests_message(test_set.name, tests_tagged))
         raise TestExecutionError(
             "Cannot execute test set with 0 tests. Please add tests before executing."
         )
 
-    tests = filter_tests_by_tags(session, test_set.id, test_set.tests, tests_tagged)
+    tests = filter_tests_by_tags(session, test_set.id, test_set.tests, tests_tagged, match=match)
 
     execution_mode = get_execution_mode(test_config)
     logger.info(f"Executing test configuration {test_config.id} in {execution_mode.value} mode")

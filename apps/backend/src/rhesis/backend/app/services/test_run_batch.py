@@ -75,7 +75,12 @@ def resolve_group_test_sets(
     for identifier in candidates:
         try:
             test_set, _ = resolve_execution_targets(
-                db, identifier, request.endpoint_id, user, request.run_settings.tests_tagged
+                db,
+                identifier,
+                request.endpoint_id,
+                user,
+                request.run_settings.tests_tagged,
+                request.run_settings.tests_tagged_match,
             )
             test_sets.append(test_set)
         except NothingToRun as exc:
@@ -141,7 +146,10 @@ def start_batch(
 
     organization_id, user_id = str(user.organization_id), str(user.id)
     tests_per_round = sum(
-        count_test_set_tests(db, test_set.id, settings.tests_tagged) for test_set in test_sets
+        count_test_set_tests(
+            db, test_set.id, settings.tests_tagged, match=settings.tests_tagged_match
+        )
+        for test_set in test_sets
     )
     enforce_test_execution_quota(db, organization_id, user_id, tests_per_round * len(experiments))
     enforce_job_capacity(db, organization_id, user_id, slots=size)
@@ -176,6 +184,7 @@ def start_batch(
                 experiment_id=experiment.experiment_id if experiment else None,
                 experiment_version=experiment.version if experiment else None,
                 tests_tagged=settings.tests_tagged,
+                tests_tagged_match=settings.tests_tagged_match,
                 check_quota=False,
             )
             config = get_test_configuration(
@@ -368,6 +377,8 @@ def _summaries(
                 "test_set_tag": attributes.get("batch_set_tag"),
                 "skipped": attributes.get("batch_skipped") or [],
                 "tests_tagged": (attributes.get("run_config") or {}).get("tests_tagged") or [],
+                "tests_tagged_match": (attributes.get("run_config") or {}).get("tests_tagged_match")
+                or "any",
                 "status": group_status(statuses),
                 "run_count": len(members),
                 "runs_done": sum(1 for s in statuses if s and s not in RUNNING_STATUSES),

@@ -100,6 +100,8 @@ class TestRunBatchSummary(BaseModel):
     created_at: datetime
     test_set_tag: Optional[str] = None
     tests_tagged: List[str] = Field(default_factory=list)
+    #: "any" (default) or "all" of those tags.
+    tests_tagged_match: str = "any"
     status: str
     run_count: int
     runs_done: int

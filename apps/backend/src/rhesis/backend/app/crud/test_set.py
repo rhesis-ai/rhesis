@@ -2,7 +2,7 @@
 
 import logging
 import uuid
-from typing import Dict, List, Optional, Sequence, Set
+from typing import TYPE_CHECKING, Dict, List, Optional, Sequence, Set
 
 from sqlalchemy import and_, delete, func, insert, select
 from sqlalchemy.orm import Session
@@ -16,6 +16,9 @@ from rhesis.backend.app.utils.crud_utils import (
     update_item,
 )
 from rhesis.backend.app.utils.hidden_rows import exclude_metric_owned
+
+if TYPE_CHECKING:
+    from rhesis.backend.app.schemas.test_set import TagMatch
 from rhesis.backend.app.utils.query_utils import QueryBuilder, include
 
 logger = logging.getLogger(__name__)
@@ -295,10 +298,13 @@ def _active_set_tests(db: Session, test_set_id: uuid.UUID, columns):
     )
 
 
-def _tagged(tag_names: Sequence[str]):
-    from rhesis.backend.app.crud.tag import tagged_entity_ids
+def _tagged(tag_names: Sequence[str], match: "TagMatch | None" = None):
+    from rhesis.backend.app.crud.tag import entities_with_every_tag, tagged_entity_ids
     from rhesis.backend.app.schemas.tag import EntityType
+    from rhesis.backend.app.schemas.test_set import TagMatch
 
+    if match == TagMatch.ALL:
+        return models.Test.id.in_(entities_with_every_tag(EntityType.TEST, tag_names))
     return models.Test.id.in_(tagged_entity_ids(EntityType.TEST, tag_names))
 
 
@@ -307,14 +313,17 @@ def count_set_tests(
     test_set_id: uuid.UUID,
     tests_tagged: Sequence[str] = (),
     without_output_in_run: uuid.UUID | None = None,
+    *,
+    match: "TagMatch | None" = None,
 ) -> int:
-    """Active tests in the set, only those carrying any of ``tests_tagged`` when given.
+    """Active tests in the set, only those carrying ``tests_tagged`` when given.
 
+    ``match`` decides whether a test needs any of the tags or all of them.
     With ``without_output_in_run``, only the tests that run holds no stored output for.
     """
     query = _active_set_tests(db, test_set_id, [func.count(models.Test.id)])
     if tests_tagged:
-        query = query.filter(_tagged(tests_tagged))
+        query = query.filter(_tagged(tests_tagged, match))
     if without_output_in_run is not None:
         with_output = select(models.TestResult.test_id).where(
             models.TestResult.test_run_id == without_output_in_run,
@@ -326,10 +335,16 @@ def count_set_tests(
 
 
 def tagged_set_test_ids(
-    db: Session, test_set_id: uuid.UUID, tests_tagged: Sequence[str]
+    db: Session,
+    test_set_id: uuid.UUID,
+    tests_tagged: Sequence[str],
+    *,
+    match: "TagMatch | None" = None,
 ) -> Set[uuid.UUID]:
-    """Ids of the set's active tests carrying any of ``tests_tagged``."""
-    query = _active_set_tests(db, test_set_id, [models.Test.id]).filter(_tagged(tests_tagged))
+    """Ids of the set's active tests carrying ``tests_tagged``, any or all per ``match``."""
+    query = _active_set_tests(db, test_set_id, [models.Test.id]).filter(
+        _tagged(tests_tagged, match)
+    )
     return {row[0] for row in query}
 
 
