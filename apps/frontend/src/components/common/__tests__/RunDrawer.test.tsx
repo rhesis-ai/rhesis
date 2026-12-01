@@ -467,6 +467,25 @@ describe('RunDrawer sections', () => {
     );
   });
 
+  it('opens on the seeded tag, for a list already narrowed to it', async () => {
+    const client = new QueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <RunDrawer
+          open
+          onClose={jest.fn()}
+          mode="newTestRun"
+          testSetTagSeed="nightly"
+        />
+      </QueryClientProvider>
+    );
+
+    // No toggling and no picking: the drawer opens on the tag the list was filtered to.
+    expect(
+      await screen.findByText('2 test sets: Billing, Claims')
+    ).toBeInTheDocument();
+  });
+
   it('runs every test set carrying a tag', async () => {
     const client = new QueryClient();
     render(

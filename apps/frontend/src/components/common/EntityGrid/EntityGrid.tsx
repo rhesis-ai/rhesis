@@ -473,7 +473,7 @@ export default function EntityGrid<
           {error}
         </Alert>
       )}
-      {banner}
+      {typeof banner === 'function' ? banner(drawerFilters) : banner}
       <Box sx={{ position: 'relative' }}>
         <SkeletonMode active={placeholders}>
           <BaseDataGrid
