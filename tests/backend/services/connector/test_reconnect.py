@@ -514,7 +514,7 @@ async def test_rpc_waiter_gives_up_when_the_connector_does_not_return(fast_grace
     _connect(manager, "conn-a", redis=redis)
     await _dispatch_rpc(manager, "run-1", timeout=10)
     del redis.values["ws:conn:conn-a"]
-    del redis.values[f"ws:routing:{PROJECT_KEY}"]
+    del redis.values[f"ws:routing:{FN_ROUTE}"]  # the project route alone doesn't hold the call
 
     client = SDKRpcClient()
     client._redis = redis

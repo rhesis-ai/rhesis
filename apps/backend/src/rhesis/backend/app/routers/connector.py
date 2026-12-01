@@ -396,9 +396,9 @@ async def get_status(
         _assert_project_membership(db, project_id, current_user)
 
     environments = [environment] if environment else list(EndpointEnvironment)
-    statuses = [
-        await connection_manager.environment_status(project_id, env.value) for env in environments
-    ]
+    statuses = await connection_manager.environment_statuses(
+        project_id, [env.value for env in environments]
+    )
     return ConnectionStatusResponse(
         project_id=project_id,
         connected=any(s.connected for s in statuses),

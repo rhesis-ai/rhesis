@@ -1,7 +1,7 @@
 """Main message handler for SDK WebSocket connections."""
 
 import logging
-from typing import Any, Dict, Optional
+from typing import AbstractSet, Any, Dict, Optional
 
 from sqlalchemy.orm import Session
 
@@ -26,6 +26,8 @@ class SDKMessageHandler:
         db: Optional[Session] = None,
         organization_id: Optional[str] = None,
         user_id: Optional[str] = None,
+        served_functions: AbstractSet[str] = frozenset(),
+        served_metrics: AbstractSet[str] = frozenset(),
     ) -> Dict[str, Any]:
         """
         Handle registration message from SDK.
@@ -39,6 +41,8 @@ class SDKMessageHandler:
             db=db,
             organization_id=organization_id,
             user_id=user_id,
+            served_functions=served_functions,
+            served_metrics=served_metrics,
         )
 
     async def handle_test_result_message(

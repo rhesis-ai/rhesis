@@ -4,7 +4,7 @@ import json
 import logging
 import os
 import socket
-from typing import Any, Dict, Optional
+from typing import AbstractSet, Any, Dict, Optional
 
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
@@ -541,6 +541,7 @@ class EndpointService:
         functions_data: list,
         organization_id: str,
         user_id: str,
+        still_served: AbstractSet[str] = frozenset(),
     ) -> Dict[str, Any]:
         """Sync SDK endpoints — delegates to ``sdk_sync``."""
         return await sdk_sync.sync_sdk_endpoints(
@@ -550,6 +551,7 @@ class EndpointService:
             functions_data=functions_data,
             organization_id=organization_id,
             user_id=user_id,
+            still_served=still_served,
         )
 
 

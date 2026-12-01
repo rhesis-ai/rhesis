@@ -710,6 +710,32 @@ class TestSDKEndpointSync:
         assert active_status.name == "Active"
 
     @pytest.mark.asyncio
+    async def test_sync_sdk_endpoints_keeps_another_apps_function_active(
+        self, test_db: Session, sdk_project_context, sample_functions_data
+    ):
+        """A second app in the same project and environment leaves the first one's endpoints."""
+        service = EndpointService()
+        scope = {
+            "db": test_db,
+            "project_id": sdk_project_context["project_id"],
+            "environment": sdk_project_context["environment"],
+            "organization_id": sdk_project_context["organization_id"],
+            "user_id": sdk_project_context["user_id"],
+        }
+        first = await service.sync_sdk_endpoints(functions_data=sample_functions_data, **scope)
+        assert first["created"] == 2, first
+        test_db.expire_all()
+
+        result = await service.sync_sdk_endpoints(
+            functions_data=[sample_functions_data[0]],
+            still_served={f["name"] for f in sample_functions_data},
+            **scope,
+        )
+
+        assert result["marked_inactive"] == 0
+        assert result["errors"] == []
+
+    @pytest.mark.asyncio
     async def test_sync_sdk_endpoints_mixed_operations(
         self, test_db: Session, sdk_project_context, sample_functions_data
     ):

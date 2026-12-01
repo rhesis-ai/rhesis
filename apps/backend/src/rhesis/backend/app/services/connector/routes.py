@@ -9,12 +9,24 @@ as ``ws:routing:{route}`` -> the replica holding its newest connection.
 """
 
 from enum import Enum
-from typing import Dict, Iterable, List, Optional, Set
+from typing import Dict, Iterable, List, NamedTuple, Optional, Set
+
+REDIS_ROUTE_PREFIX = "ws:routing:"
+# Routing keys expire after ROUTE_TTL_SECONDS; each connection's heartbeat refreshes
+# them at most every ROUTE_HEARTBEAT_SECONDS, and claims the ones nobody holds.
+ROUTE_TTL_SECONDS = 30
+ROUTE_HEARTBEAT_SECONDS = 10
 
 
 class RouteKind(str, Enum):
     FUNCTION = "function"
     METRIC = "metric"
+
+
+class ParsedRoute(NamedTuple):
+    environment: str
+    kind: Optional[RouteKind]
+    name: Optional[str]
 
 
 def project_route(project_id: str, environment: str) -> str:
@@ -30,7 +42,26 @@ def name_route_prefix(project_key: str, kind: RouteKind) -> str:
 
 
 def redis_route_key(route: str) -> str:
-    return f"ws:routing:{route}"
+    return f"{REDIS_ROUTE_PREFIX}{route}"
+
+
+def metric_route_key(organization_id: str, metric_name: str) -> str:
+    """Redis key holding the connection that registered this metric for the organization."""
+    return f"ws:metric:{organization_id}:{metric_name}"
+
+
+def parse_route(project_id: str, route: str) -> Optional[ParsedRoute]:
+    """Split a route of *project_id* into environment, kind and name."""
+    if not route.startswith(f"{project_id}:"):
+        return None
+    environment, _, rest = route[len(project_id) + 1 :].partition(":")
+    if not rest:
+        return ParsedRoute(environment, None, None)
+    kind, _, name = rest.partition(":")
+    try:
+        return ParsedRoute(environment, RouteKind(kind), name)
+    except ValueError:
+        return None
 
 
 class RouteTable:
@@ -79,11 +110,8 @@ class RouteTable:
     def routes_of(self, connection_id: str) -> Set[str]:
         return set(self._routes.get(connection_id, set()))
 
-    def names(self, prefix: str) -> List[str]:
-        """Names of the live routes under *prefix*, sorted."""
-        return sorted(
-            route[len(prefix) :] for route in self._connections if route.startswith(prefix)
-        )
+    def routes_under(self, prefix: str) -> List[str]:
+        return [route for route in self._connections if route.startswith(prefix)]
 
     def names_of(self, connection_id: str, prefix: str) -> Set[str]:
         return {

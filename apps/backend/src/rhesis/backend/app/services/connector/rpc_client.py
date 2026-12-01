@@ -12,6 +12,7 @@ import redis.asyncio as redis
 from rhesis.backend.app.config.settings import get_redis_settings
 from rhesis.backend.app.services.connector import pending as pending_calls
 from rhesis.backend.app.services.connector.pending import (
+    EXECUTE_METRIC,
     METRIC,
     TEST,
     PendingCall,
@@ -21,11 +22,16 @@ from rhesis.backend.app.services.connector.pending import (
     reachable_via_redis,
 )
 from rhesis.backend.app.services.connector.routes import (
+    ROUTE_HEARTBEAT_SECONDS,
     RouteKind,
+    metric_route_key,
     name_route,
     project_route,
     redis_route_key,
 )
+
+# How often a dispatch re-reads a route another replica is about to claim.
+_CLAIM_POLL_SECONDS = 0.5
 
 logger = logging.getLogger(__name__)
 
@@ -38,11 +44,6 @@ METRIC_ROUTE_NO_CONNECTOR = "no_connector"
 def project_route_key(project_id: str, environment: str) -> str:
     """Redis key that exists while an SDK is connected for this project and environment."""
     return redis_route_key(project_route(project_id, environment))
-
-
-def metric_route_key(organization_id: str, metric_name: str) -> str:
-    """Redis key holding the connection that registered this metric for the organization."""
-    return f"ws:metric:{organization_id}:{metric_name}"
 
 
 async def sdk_metric_route_status(
@@ -243,6 +244,7 @@ class SDKRpcClient:
             run_id=test_run_id,
             timeout=timeout,
             disconnected_details=f"No connection serves {function_name} in {project_key}",
+            claim_wait_key=redis_route_key(project_key),
             dispatch_log_context=dispatch_context,
             kind=TEST,
         )
@@ -267,7 +269,7 @@ class SDKRpcClient:
         routing_key = redis_route_key(name_route(project_key, RouteKind.METRIC, metric_name))
         request = {
             "request_id": metric_run_id,
-            "request_type": "execute_metric",
+            "request_type": EXECUTE_METRIC,
             "project_id": project_id,
             "environment": environment,
             "metric_name": metric_name,
@@ -281,6 +283,7 @@ class SDKRpcClient:
             run_id=metric_run_id,
             timeout=timeout,
             disconnected_details=f"No connection serves metric {metric_name} in {project_key}",
+            claim_wait_key=redis_route_key(project_key),
             kind=METRIC,
         )
 
@@ -303,7 +306,7 @@ class SDKRpcClient:
         conn_key = f"ws:conn:{connection_id}"
         request = {
             "request_id": metric_run_id,
-            "request_type": "execute_metric",
+            "request_type": EXECUTE_METRIC,
             "connection_id": connection_id,
             "metric_name": metric_name,
             "inputs": inputs,
@@ -378,6 +381,7 @@ class SDKRpcClient:
         disconnected_details: str,
         dispatch_log_context: str = "",
         kind: str = TEST,
+        claim_wait_key: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Shared Redis RPC dispatch + response wait flow."""
         if not self._redis:
@@ -385,7 +389,7 @@ class SDKRpcClient:
             return {"error": "send_failed", "details": "Redis not initialized"}
 
         try:
-            worker_id = await self._redis.get(routing_key)
+            worker_id = await self._route_worker(routing_key, claim_wait_key)
         except Exception as e:
             logger.error(f"Failed to check routing for {routing_key}: {e}")
             return {"error": "send_failed", "details": f"Failed to check routing: {e}"}
@@ -420,6 +424,24 @@ class SDKRpcClient:
             except Exception:
                 pass  # Closing below drops the subscription anyway.
             await pubsub.close()
+
+    async def _route_worker(self, routing_key: str, claim_wait_key: Optional[str]) -> Optional[str]:
+        """The replica holding *routing_key*.
+
+        A route released by one replica is claimed by another one serving it on that
+        one's next heartbeat. While *claim_wait_key* shows a connection still up in
+        the project, wait up to one heartbeat for the claim.
+        """
+        worker_id = await self._redis.get(routing_key)
+        if worker_id or not claim_wait_key:
+            return worker_id
+        deadline = time.monotonic() + ROUTE_HEARTBEAT_SECONDS + 1
+        while time.monotonic() < deadline and await self._redis.exists(claim_wait_key):
+            await asyncio.sleep(_CLAIM_POLL_SECONDS)
+            worker_id = await self._redis.get(routing_key)
+            if worker_id:
+                return worker_id
+        return None
 
     async def _await_response(
         self, pubsub: Any, kind: str, run_id: str, timeout: float

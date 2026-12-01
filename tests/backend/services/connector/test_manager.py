@@ -188,7 +188,7 @@ class TestConnectionManager:
         manager._connections["conn-test-123"] = mock_websocket
         await manager._register_routes("conn-test-123", KEY, [_function("test_func")], [])
 
-        status = await manager.environment_status("project-123", "development")
+        [status] = await manager.environment_statuses("project-123", ["development"])
 
         assert status == EnvironmentConnectionStatus(
             environment="development", connected=True, functions=["test_func"]
@@ -196,7 +196,7 @@ class TestConnectionManager:
 
     @pytest.mark.asyncio
     async def test_environment_status_not_connected(self, manager: ConnectionManager):
-        status = await manager.environment_status("nonexistent", "development")
+        [status] = await manager.environment_statuses("nonexistent", ["development"])
 
         assert status.connected is False
         assert status.functions == []

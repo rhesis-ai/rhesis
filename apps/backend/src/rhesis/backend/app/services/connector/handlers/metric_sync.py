@@ -2,7 +2,7 @@
 
 import logging
 from datetime import datetime, timezone
-from typing import Any, Dict, List
+from typing import AbstractSet, Any, Dict, List
 
 from sqlalchemy.orm import Session
 
@@ -28,6 +28,7 @@ def sync_sdk_metrics(
     organization_id: str,
     user_id: str,
     project_id: str,
+    still_served: AbstractSet[str] = frozenset(),
 ) -> Dict[str, Any]:
     """
     Sync SDK metrics - create/update/mark inactive as needed.
@@ -42,6 +43,7 @@ def sync_sdk_metrics(
         organization_id: Organization ID
         user_id: User ID
         project_id: The connector's project
+        still_served: Metrics another connected app in the project serves; they stay active
 
     Returns:
         Dict with sync statistics
@@ -107,7 +109,7 @@ def sync_sdk_metrics(
     _mark_inactive_metrics(
         db,
         existing_by_name,
-        registered_names,
+        registered_names | set(still_served),
         organization_id,
         user_id,
         stats,

@@ -8,7 +8,7 @@ from collections import OrderedDict
 from typing import Any, Dict, List, Optional
 
 from fastapi import WebSocket
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 from sqlalchemy.orm import Session
 from tenacity import (
     AsyncRetrying,
@@ -21,6 +21,7 @@ from rhesis.backend.app.models.enums import EndpointEnvironment
 from rhesis.backend.app.services.connector.calls import CallTrackingMixin
 from rhesis.backend.app.services.connector.handler import message_handler
 from rhesis.backend.app.services.connector.pending import (
+    EXECUTE_METRIC,
     METRIC,
     TEST,
     PendingCall,
@@ -29,10 +30,15 @@ from rhesis.backend.app.services.connector.pending import (
 )
 from rhesis.backend.app.services.connector.redis_client import redis_manager
 from rhesis.backend.app.services.connector.routes import (
+    REDIS_ROUTE_PREFIX,
+    ROUTE_HEARTBEAT_SECONDS,
+    ROUTE_TTL_SECONDS,
     RouteKind,
     RouteTable,
+    metric_route_key,
     name_route,
     name_route_prefix,
+    parse_route,
     project_route,
     redis_route_key,
     routes_for,
@@ -58,7 +64,7 @@ logger = logging.getLogger(__name__)
 # well inside that. Jitter only ever SHORTENS the wait (never lengthens it), which
 # de-synchronises the per-connection loops without risking key expiry: the slowest
 # possible tick stays at the full interval.
-_HEARTBEAT_INTERVAL = 10
+_HEARTBEAT_INTERVAL = ROUTE_HEARTBEAT_SECONDS
 _HEARTBEAT_JITTER = 0.3
 
 _EXECUTE_TEST_EXTRA_KEYS = frozenset(
@@ -321,9 +327,12 @@ class ConnectionManager(CallTrackingMixin):
         for route in routes:
             key = redis_route_key(route)
             if self._serving_connection(route):
-                await refresh_if_ours(client, key, self.worker_id, 30)
-            else:
-                await compare_and_delete(client, key, self.worker_id)
+                await refresh_if_ours(client, key, self.worker_id, ROUTE_TTL_SECONDS)
+                continue
+            await compare_and_delete(client, key, self.worker_id)
+            # A re-register may have taken the route while the delete was in flight.
+            if self._serving_connection(route):
+                await refresh_if_ours(client, key, self.worker_id, ROUTE_TTL_SECONDS)
 
     async def _cleanup_redis_for_connection(
         self, connection_id: str, routes: set, metric_keys: set
@@ -339,12 +348,12 @@ class ConnectionManager(CallTrackingMixin):
             await client.delete(f"ws:conn:{connection_id}")
             await self._release_redis_routes(routes)
             for org_id, metric_name in metric_keys:
-                key = f"ws:metric:{org_id}:{metric_name}"
+                key = metric_route_key(org_id, metric_name)
                 if not await compare_and_delete(client, key, connection_id):
                     continue
                 heir = self._local_metric_connection(org_id, metric_name)
                 if heir:
-                    await refresh_if_ours(client, key, heir, 30)
+                    await refresh_if_ours(client, key, heir, ROUTE_TTL_SECONDS)
             logger.debug(
                 f"Cleaned Redis for connection {connection_id} "
                 f"({len(routes)} route(s), {len(metric_keys)} metric key(s))"
@@ -409,9 +418,13 @@ class ConnectionManager(CallTrackingMixin):
         client = redis_manager.client
         for route in self._routes.routes_of(connection_id):
             if self._routes.owner(route) == connection_id:
-                await refresh_if_ours(client, redis_route_key(route), self.worker_id, 30)
+                await refresh_if_ours(
+                    client, redis_route_key(route), self.worker_id, ROUTE_TTL_SECONDS
+                )
         for org_id, metric_name in self._connection_metric_keys.get(connection_id, set()):
-            await refresh_if_ours(client, f"ws:metric:{org_id}:{metric_name}", connection_id, 30)
+            await refresh_if_ours(
+                client, metric_route_key(org_id, metric_name), connection_id, ROUTE_TTL_SECONDS
+            )
 
     async def _register_routes(
         self,
@@ -456,7 +469,9 @@ class ConnectionManager(CallTrackingMixin):
             return
         try:
             for route in wanted:
-                await redis_manager.client.setex(redis_route_key(route), 30, self.worker_id)
+                await redis_manager.client.setex(
+                    redis_route_key(route), ROUTE_TTL_SECONDS, self.worker_id
+                )
             await self._release_redis_routes(dropped)
         except Exception as e:
             logger.error(f"Failed to set Redis routing for {project_key}: {e}")
@@ -525,8 +540,8 @@ class ConnectionManager(CallTrackingMixin):
         try:
             for org_id, metric_name in tracked:
                 await redis_manager.client.setex(
-                    f"ws:metric:{org_id}:{metric_name}",
-                    30,
+                    metric_route_key(org_id, metric_name),
+                    ROUTE_TTL_SECONDS,
                     connection_id,
                 )
             logger.info(
@@ -562,7 +577,8 @@ class ConnectionManager(CallTrackingMixin):
             True if message sent successfully, False otherwise.
         """
         key = self.get_connection_key(project_id, environment)
-        conn_id = self._serving_connection(name_route(key, RouteKind.FUNCTION, function_name))
+        route = name_route(key, RouteKind.FUNCTION, function_name)
+        conn_id = self._serving_connection(route)
         if not conn_id:
             logger.debug(f"No local connection serves {function_name} in {key}")
             return False
@@ -577,7 +593,7 @@ class ConnectionManager(CallTrackingMixin):
 
         # Bind before sending so a fast test_result reply can never slip
         # through before the scope check has the call recorded.
-        self._register_call(TEST, test_run_id, conn_id, timeout, project_key=key)
+        self._register_call(TEST, test_run_id, conn_id, timeout, project_key=key, route=route)
         try:
             await websocket.send_json(message.model_dump())
             logger.info(f"Sent test request to {key}: {function_name}")
@@ -928,31 +944,57 @@ class ConnectionManager(CallTrackingMixin):
             label="metrics",
         )
 
-    async def environment_status(
-        self, project_id: str, environment: str
-    ) -> EnvironmentConnectionStatus:
-        """Whether an SDK is connected in project:env, and the functions served there.
+    async def live_routes(self, project_id: str) -> set:
+        """The project's routes some connection serves, on this replica or another one."""
+        prefix = f"{project_id}:"
+        routes = {r for r in self._routes.routes_under(prefix) if self._serving_connection(r)}
+        if redis_manager.is_available:
+            try:
+                match = f"{redis_route_key(prefix)}*"
+                async for key in redis_manager.client.scan_iter(match=match, count=100):
+                    routes.add(key[len(REDIS_ROUTE_PREFIX) :])
+            except Exception as e:
+                logger.warning(f"Failed to read routes of project {project_id} from Redis: {e}")
+        return routes
+
+    async def served_names(self, project_id: str, environment: str) -> tuple:
+        """Function names served in project:env, and metric names served in the project."""
+        functions, metrics = set(), set()
+        for route in await self.live_routes(project_id):
+            parsed = parse_route(project_id, route)
+            if parsed is None or parsed.name is None:
+                continue
+            if parsed.kind == RouteKind.METRIC:
+                metrics.add(parsed.name)
+            elif parsed.environment == environment.lower():
+                functions.add(parsed.name)
+        return functions, metrics
+
+    async def environment_statuses(
+        self, project_id: str, environments: List[str]
+    ) -> List[EnvironmentConnectionStatus]:
+        """Whether an SDK is connected in each environment, and the functions served there.
 
         Reads Redis, so connections on every replica count.
         """
-        key = self.get_connection_key(project_id, environment)
-        prefix = name_route_prefix(key, RouteKind.FUNCTION)
-        functions = set(self._routes.names(prefix))
-        connected = self._serving_connection(key) is not None
-        if redis_manager.is_available:
-            try:
-                client = redis_manager.client
-                connected = connected or bool(await client.exists(redis_route_key(key)))
-                remote_prefix = redis_route_key(prefix)
-                async for redis_key in client.scan_iter(match=f"{remote_prefix}*", count=100):
-                    functions.add(redis_key[len(remote_prefix) :])
-            except Exception as e:
-                logger.warning(f"Failed to read connector status for {key} from Redis: {e}")
-        return EnvironmentConnectionStatus(
-            environment=environment,
-            connected=connected,
-            functions=sorted(functions),
-        )
+        connected: set = set()
+        functions: Dict[str, set] = {}
+        for route in await self.live_routes(project_id):
+            parsed = parse_route(project_id, route)
+            if parsed is None:
+                continue
+            if parsed.kind is None:
+                connected.add(parsed.environment)
+            elif parsed.kind == RouteKind.FUNCTION:
+                functions.setdefault(parsed.environment, set()).add(parsed.name)
+        return [
+            EnvironmentConnectionStatus(
+                environment=env,
+                connected=env in connected,
+                functions=sorted(functions.get(env, set())),
+            )
+            for env in environments
+        ]
 
     async def is_connected(self, project_id: str, environment: str) -> bool:
         """Check if a project:environment has an active connection.
@@ -1012,10 +1054,17 @@ class ConnectionManager(CallTrackingMixin):
 
         try:
             registration = RegisterMessage(**message)
-            functions, metrics = registration.functions, registration.metrics
-        except Exception as e:
-            logger.error(f"Error handling registration: {e}")
-            functions, metrics = [], []
+        except ValidationError as e:
+            # Keep what the connection registered before; a bad frame changes nothing.
+            logger.error(f"Invalid register message on connection {connection_id}: {e}")
+            return {
+                "type": "registered",
+                "status": "error",
+                "error": "Invalid register message",
+                "project_id": project_id,
+                "environment": environment,
+            }
+        functions, metrics = registration.functions, registration.metrics
 
         with resolve_session(db, db_factory) as session:
             await self._authorize_registration(
@@ -1032,6 +1081,8 @@ class ConnectionManager(CallTrackingMixin):
                 organization_id=organization_id,
                 metrics=metrics,
             )
+            # Other apps in the project keep their endpoints and metrics active.
+            served_functions, served_metrics = await self.served_names(project_id, environment)
             response = await message_handler.handle_register_message(
                 project_id=project_id,
                 environment=environment,
@@ -1039,6 +1090,8 @@ class ConnectionManager(CallTrackingMixin):
                 db=session,
                 organization_id=organization_id,
                 user_id=user_id,
+                served_functions=served_functions,
+                served_metrics=served_metrics,
             )
         response["project_id"] = project_id
         response["environment"] = environment
@@ -1356,9 +1409,9 @@ class ConnectionManager(CallTrackingMixin):
         project_id = request.get("project_id")
         environment = request.get("environment")
         key = self.get_connection_key(project_id, environment)
-        is_metric = request_type == "execute_metric"
-        kind = RouteKind.METRIC if is_metric else RouteKind.FUNCTION
-        routed_conn_id = self._serving_connection(name_route(key, kind, name))
+        is_metric = request_type == EXECUTE_METRIC
+        route = name_route(key, RouteKind.METRIC if is_metric else RouteKind.FUNCTION, name)
+        routed_conn_id = self._serving_connection(route)
 
         if not routed_conn_id:
             logger.error(f"Worker routing mismatch: RPC for {name} in {key} but no connection.")
@@ -1377,13 +1430,19 @@ class ConnectionManager(CallTrackingMixin):
                 request.get("timeout"),
                 project_key=key,
                 metric_name=name,
+                route=route,
             )
             await self._forward_metric_to_sdk(request_id, routed_conn_id, websocket, name, inputs)
         else:
             # Bind before forwarding so the result validator can check the
             # connection even if the reply arrives before _forward_to_sdk returns.
             self._register_call(
-                TEST, request_id, routed_conn_id, request.get("timeout"), project_key=key
+                TEST,
+                request_id,
+                routed_conn_id,
+                request.get("timeout"),
+                project_key=key,
+                route=route,
             )
             extras = _extract_execute_test_message_extras(request)
             await self._forward_to_sdk(

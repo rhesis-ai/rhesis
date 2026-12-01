@@ -2,16 +2,19 @@
 
 import asyncio
 import logging
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 
+from rhesis.backend.app.services.connector import rpc_client as rpc_module
 from rhesis.backend.app.services.connector.manager import ConnectionManager
+from rhesis.backend.app.services.connector.pending import TEST
 from rhesis.backend.app.services.connector.routes import (
     RouteKind,
     name_route,
     redis_route_key,
 )
+from rhesis.backend.app.services.connector.rpc_client import SDKRpcClient
 from rhesis.backend.app.services.connector.schemas import (
     FunctionMetadata,
     MetricMetadata,
@@ -288,10 +291,132 @@ async def test_status_reads_functions_on_every_replica(redis):
     await _connect(there, "research", ["research_chat"])
     await _connect(here, "travel", ["travel_chat"])
 
-    status = await here.environment_status(PROJECT, ENV)
-    assert status.connected is True
-    assert status.functions == ["research_chat", "travel_chat"]
+    production, development = await here.environment_statuses(PROJECT, [ENV, "development"])
 
-    empty = await here.environment_status(PROJECT, "development")
-    assert empty.connected is False
-    assert empty.functions == []
+    assert production.connected is True
+    assert production.functions == ["research_chat", "travel_chat"]
+    assert development.connected is False
+    assert development.functions == []
+
+
+@pytest.mark.asyncio
+async def test_served_names_cover_every_replica(redis):
+    here = ConnectionManager()
+    there = ConnectionManager()
+    await _connect(there, "research", ["research_chat"], metrics=["tone"])
+    await _connect(here, "travel", ["travel_chat"])
+
+    functions, metrics = await here.served_names(PROJECT, ENV)
+
+    assert functions == {"research_chat", "travel_chat"}
+    assert metrics == {"tone"}
+    assert await here.served_names(PROJECT, "development") == (set(), {"tone"})
+
+
+@pytest.mark.asyncio
+async def test_a_bad_register_frame_keeps_the_routes():
+    manager = ConnectionManager()
+    await _connect(manager, "travel", ["travel_chat"])
+    manager._contexts["travel"] = WebSocketConnectionContext(
+        connection_id="travel", user_id="user-1", organization_id="org-1", token_project_id=PROJECT
+    )
+
+    response = await manager._handle_register_message(
+        "travel", {"type": "register", "environment": ENV, "functions": "nope"}
+    )
+
+    assert response["status"] == "error"
+    assert manager.has_local_route(PROJECT, ENV, "travel_chat")
+
+
+@pytest.mark.asyncio
+async def test_register_passes_what_other_apps_serve_to_the_sync(redis):
+    manager = ConnectionManager()
+    await _connect(manager, "travel", ["travel_chat"], metrics=["tone"])
+    manager._connections["research"] = AsyncMock()
+    manager._contexts["research"] = WebSocketConnectionContext(
+        connection_id="research",
+        user_id="user-1",
+        organization_id="org-1",
+        token_project_id=PROJECT,
+    )
+    message = {
+        "type": "register",
+        "environment": ENV,
+        "sdk_version": "1.0.0",
+        "functions": [{"name": "research_chat", "parameters": {}, "return_type": "str"}],
+    }
+
+    with (
+        patch.object(manager, "_authorize_registration", AsyncMock()),
+        patch("rhesis.backend.app.services.connector.manager.message_handler") as handler,
+    ):
+        handler.handle_register_message = AsyncMock(return_value={"type": "registered"})
+        await manager._handle_register_message("research", message, db=Mock())
+
+    kwargs = handler.handle_register_message.await_args.kwargs
+    assert kwargs["served_functions"] == {"travel_chat", "research_chat"}
+    assert kwargs["served_metrics"] == {"tone"}
+
+
+@pytest.mark.asyncio
+async def test_released_route_is_reclaimed_after_a_racing_register(redis):
+    manager = ConnectionManager()
+    await _connect(manager, "old", ["chat"])
+
+    async def delete_then_reregister(script, numkeys, key, value, *ttl):
+        result = await FakeRedis.eval(redis, script, numkeys, key, value, *ttl)
+        if not ttl and key == _fn_key("chat"):
+            await _connect(manager, "new", ["chat"])
+        return result
+
+    redis.eval = delete_then_reregister
+    manager._routes.remove_connection("old")
+    await manager._release_redis_routes({name_route(KEY, RouteKind.FUNCTION, "chat")})
+
+    assert redis.values[_fn_key("chat")] == manager.worker_id
+
+
+# --- A call waits on its own function's route ---
+
+
+@pytest.mark.asyncio
+async def test_call_scope_is_its_function_route_not_the_project():
+    manager = ConnectionManager()
+    await _connect(manager, "travel", ["travel_chat"])
+    await _connect(manager, "probe", ["probe_fn"])
+    assert await _invoke(manager, "probe_fn", "run-1")
+    call = manager._pending[TEST]["run-1"]
+
+    manager.disconnect_by_connection_id("probe")
+
+    assert call.scope_liveness_key() == _fn_key("probe_fn")
+    assert not await manager._call_reachable(call)
+
+
+@pytest.mark.asyncio
+async def test_rpc_dispatch_waits_for_a_replica_to_claim_the_route(redis):
+    client = SDKRpcClient()
+    client._redis = redis
+    redis.values[redis_route_key(KEY)] = "replica-b"  # a connection is still up
+    claims = iter([None, None, "replica-b"])
+    real_get = redis.get
+
+    async def get(key):
+        if key == _fn_key("chat"):
+            return next(claims, "replica-b")
+        return await real_get(key)
+
+    redis.get = get
+    with patch.object(rpc_module, "_CLAIM_POLL_SECONDS", 0):
+        worker = await client._route_worker(_fn_key("chat"), redis_route_key(KEY))
+
+    assert worker == "replica-b"
+
+
+@pytest.mark.asyncio
+async def test_rpc_dispatch_does_not_wait_when_nothing_is_connected(redis):
+    client = SDKRpcClient()
+    client._redis = redis
+
+    assert await client._route_worker(_fn_key("chat"), redis_route_key(KEY)) is None

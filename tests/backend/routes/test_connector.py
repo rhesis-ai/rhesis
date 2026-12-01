@@ -89,7 +89,7 @@ class TestConnectorWebSocket:
             mock_mgr.handle_message = AsyncMock(return_value={"type": "ack", "status": "ok"})
             mock_mgr.is_connected = AsyncMock(return_value=True)
             mock_mgr.send_test_request = AsyncMock(return_value=True)
-            mock_mgr.environment_status = AsyncMock()
+            mock_mgr.environment_statuses = AsyncMock()
             yield mock_mgr
 
     @pytest.fixture
@@ -287,10 +287,12 @@ class TestConnectorHTTPEndpoints:
             patch("rhesis.backend.app.routers.connector.connection_manager") as mock_mgr,
             patch(_MEMBERSHIP_GUARD),
         ):
-            mock_mgr.environment_status = AsyncMock(
-                return_value=EnvironmentConnectionStatus(
-                    environment="production", connected=True, functions=["test_func"]
-                )
+            mock_mgr.environment_statuses = AsyncMock(
+                return_value=[
+                    EnvironmentConnectionStatus(
+                        environment="production", connected=True, functions=["test_func"]
+                    )
+                ]
             )
 
             response = authenticated_client.get(
@@ -304,25 +306,30 @@ class TestConnectorHTTPEndpoints:
             assert data["environments"] == [
                 {"environment": "production", "connected": True, "functions": ["test_func"]}
             ]
-            mock_mgr.environment_status.assert_awaited_once_with(_STATUS_PROJECT_ID, "production")
+            mock_mgr.environment_statuses.assert_awaited_once_with(
+                _STATUS_PROJECT_ID, ["production"]
+            )
 
     def test_get_status_every_environment(self, authenticated_client: TestClient):
         """Without an environment, every environment is reported."""
         from rhesis.backend.app.models.enums import EndpointEnvironment
         from rhesis.backend.app.services.connector.schemas import EnvironmentConnectionStatus
 
-        async def status_of(project_id, environment):
-            return EnvironmentConnectionStatus(
-                environment=environment,
-                connected=environment == "production",
-                functions=["chat"] if environment == "production" else [],
-            )
+        async def status_of(project_id, environments):
+            return [
+                EnvironmentConnectionStatus(
+                    environment=env,
+                    connected=env == "production",
+                    functions=["chat"] if env == "production" else [],
+                )
+                for env in environments
+            ]
 
         with (
             patch("rhesis.backend.app.routers.connector.connection_manager") as mock_mgr,
             patch(_MEMBERSHIP_GUARD),
         ):
-            mock_mgr.environment_status = AsyncMock(side_effect=status_of)
+            mock_mgr.environment_statuses = AsyncMock(side_effect=status_of)
 
             response = authenticated_client.get(f"/connector/status/{_STATUS_PROJECT_ID}")
 
@@ -573,8 +580,8 @@ class TestConnectorIntegration:
         ):
             # Initially not connected
             mock_mgr.has_local_route = Mock(return_value=False)
-            mock_mgr.environment_status = AsyncMock(
-                return_value=EnvironmentConnectionStatus(environment=environment, connected=False)
+            mock_mgr.environment_statuses = AsyncMock(
+                return_value=[EnvironmentConnectionStatus(environment=environment, connected=False)]
             )
 
             # Check initial status
@@ -598,8 +605,8 @@ class TestConnectorIntegration:
 
             # Simulate connection
             mock_mgr.has_local_route = Mock(return_value=True)
-            mock_mgr.environment_status = AsyncMock(
-                return_value=EnvironmentConnectionStatus(environment=environment, connected=True)
+            mock_mgr.environment_statuses = AsyncMock(
+                return_value=[EnvironmentConnectionStatus(environment=environment, connected=True)]
             )
             mock_mgr.send_test_request = AsyncMock(return_value=True)
 

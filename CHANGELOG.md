@@ -32,6 +32,8 @@ This is the main changelog for the entire Rhesis repository. For detailed compon
 
 ### Changed
 
+- **Breaking:** `GET /connector/status/{project_id}` returns `{project_id, connected, environments: [{environment, connected, functions}]}`, for every environment unless `environment` is given, and counts connections on every backend replica.
+- During a rolling upgrade, SDK calls can fail with "SDK not connected" until each SDK app reconnects to an upgraded backend pod.
 - **Breaking:** a `matches` pattern, in a rule or a target condition, must mean the same in Python and Postgres and can't take exponential time. A pattern using `\d`, `\w`, `\s`, `\b`, `\A`, `\Z`, named groups, lookbehind, inline flags such as `(?i)`, possessive quantifiers or a nested repeat such as `(a+)+` is refused, with the portable form where there is one. An existing rule with such a pattern still runs, and is refused on its next save until the pattern is rewritten.
 - **Breaking:** `GET /metrics/targets` returns `{"targets": [...], "operators": [...], "special_fields": [...], "readers": [...], "event_prefix": ...}` instead of a list of targets.
 - Upgrade rhesis-sdk together with the platform: older SDKs can't read targets that use `where`, `read` or `on: span`.
@@ -45,7 +47,7 @@ This is the main changelog for the entire Rhesis repository. For detailed compon
 
 ### Fixed
 
-- Several SDK apps, or replicas of one, connected in the same project and environment no longer take each other's calls. Each function goes to the connection that registered it, and a replica takes over when another disconnects.
+- Several SDK apps, or replicas of one, connected in the same project and environment no longer take each other's calls or mark each other's endpoints and metrics inactive. Each function goes to the newest connection that registered it, and to the next connection serving it when that one disconnects.
 - Starting runs from the run drawer, and creating or editing a schedule, with custom metrics no longer fails with a server error. The server still read the metric scope that targets replaced.
 - SDK connectors in different projects no longer mark each other's `@metric` metrics inactive. SDK metrics stored without a project move into their project where it can be told.
 - Reviewers' verdicts on production traces now survive re-evaluation. A metric a reviewer overrode, or a verdict set on the whole trace, stays on top when the trace is judged again, and annotating one metric or turn no longer replaces a verdict on the whole trace. The trace's verdict also counts both the turn and the conversation results when they finish at the same time.

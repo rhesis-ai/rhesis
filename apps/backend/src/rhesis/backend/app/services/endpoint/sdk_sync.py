@@ -2,7 +2,7 @@
 
 import logging
 from datetime import datetime, timezone
-from typing import Any, Dict
+from typing import AbstractSet, Any, Dict
 
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
@@ -122,12 +122,15 @@ async def sync_sdk_endpoints(
     functions_data: list,
     organization_id: str,
     user_id: str,
+    still_served: AbstractSet[str] = frozenset(),
 ) -> Dict[str, Any]:
     """
     Sync SDK endpoints - create/update/mark inactive as needed.
 
     Creates one endpoint per function registered by the SDK.
-    Includes auto-mapping generation and validation.
+    Includes auto-mapping generation and validation. An endpoint whose function
+    this SDK did not register stays active while *still_served* names it: another
+    app connected to the project and environment serves it.
 
     Args:
         db: Database session
@@ -298,7 +301,7 @@ async def sync_sdk_endpoints(
     logger.info("Checking for removed functions to mark inactive...")
 
     for function_name, endpoint in existing_by_function.items():
-        if function_name not in registered_functions:
+        if function_name not in registered_functions and function_name not in still_served:
             logger.info(
                 f"Function '{function_name}' no longer registered, "
                 f"marking endpoint {endpoint.id} as inactive"
