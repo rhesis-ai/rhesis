@@ -53,6 +53,25 @@ Pass `tests_tagged` to run only the tests carrying any of the given tag names:
 
 A set with no test carrying any of the tags is refused with an error that names them.
 
+### Several Test Sets at Once
+
+`TestSets.execute_group()` runs several test sets, or every set carrying a tag, as one group: one
+test run per set (and per experiment, when given), all sharing a `batch_id`. Every set and the
+quota are checked first, so either every run starts or none does.
+
+<CodeBlock filename="execute_group.py" language="python">
+{`from rhesis.sdk.entities import TestRuns, TestSets
+
+group = TestSets.execute_group(endpoint, tag="nightly", tests_tagged=["smoke"])
+
+# Or pick the sets, each run once per experiment's latest version
+group = TestSets.execute_group(endpoint, test_sets=[safety, billing], experiments=[exp])
+
+# Each run with its results so far, and the group's totals
+status = TestRuns.get_group(group["batch_id"])
+print(status["status"], status["totals"]["passed"], status["totals"]["failed"])`}
+</CodeBlock>
+
 ### Experiment Parameters
 
 Pass an `Experiment` object to execute with its parameter values. You can also provide inline

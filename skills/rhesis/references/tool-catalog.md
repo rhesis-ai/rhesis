@@ -571,7 +571,18 @@ before any run starts, so a refusal starts nothing. At most 50 runs per group.
 - `experiments` — `[{experiment_id, version}]`; omit to run each set once
 - `run_settings` — same options as `execute_test_set`, including `tests_tagged`
 
-The response lists `members` with `test_set_name`, `test_run_id` and `test_run_name`.
+The response lists `members` with `test_set_name`, `test_run_id` and `test_run_name`. Follow up
+with `get_test_run_group`.
+
+### `get_test_run_group`
+One group by its `batch_id`: each run with its test set, status and results so far, the group's
+`status` (Queued or Progress until every run ends) and `totals`. `totals.passed` and
+`totals.failed` are results so far; `totals.total_tests` is what will run. `previous_batch_id` is
+the group before it from the same tag or schedule: compare the two set by set.
+
+### `list_test_run_groups`
+Groups newest first, with status, run count and totals so far. Filter with `test_set_tag` or
+`schedule_id`.
 
 ---
 
@@ -586,7 +597,9 @@ the person who created the schedule. Describe timing with the `repeats` text the
 Create a schedule. Asks for confirmation.
 
 **Key parameters:**
-- `test_set_id` — the test set; or `test_set_ids` to create one schedule per set
+- `test_set_id` — the test set; or `test_set_ids` to create one schedule per set; or
+  `test_set_tag` for one schedule whose every run time starts a group with each set carrying the
+  tag at that time
 - `endpoint_id` (required) — the endpoint each run calls
 - `schedule` (required) — `{name, cron | run_at, timezone, ends_at, max_runs, notify}`
   - `cron`: 5 fields in `timezone`, e.g. `0 9 * * 1-5` for weekdays at 09:00
@@ -604,8 +617,8 @@ List schedules with `status` (Scheduled, Paused, Finished), `repeats`, `next_run
 `paused_reason` and `last_run`. Filter with `test_set_id` or `status`.
 
 ### `get_test_run_schedule`
-One schedule with its next five runs, its recent runs (name, status, pass rate, cost) and usage so
-far (`run_count`, `total_cost_usd`, `total_tokens`, `expected_month_usd`).
+One schedule with its next five runs, its recent runs (name, status, pass rate, cost; for a tag
+schedule one row per group, with `batch_id`) and usage so far (`run_count`, `total_cost_usd`, `total_tokens`, `expected_month_usd`).
 
 ### `update_test_run_schedule`
 Change a schedule from now on. Only the fields sent change; runs that already happened keep their
@@ -624,7 +637,8 @@ Skip only the next run.
 
 ### `run_test_run_schedule_now`
 Start one run now, as the caller, without changing the planned times. Follow up like
-`execute_test_set`.
+`execute_test_set`; for a tag schedule the response has a `batch_id`, so follow up with
+`get_test_run_group`.
 
 ### `delete_test_run_schedule`
 Stop and remove a schedule. Its past runs are kept. Asks for confirmation.

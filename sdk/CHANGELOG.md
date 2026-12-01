@@ -101,6 +101,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `TestSet.execute()` takes `tests_tagged`, a list of tag names. Only the set's tests carrying any of them run.
 - Enabled test run scheduling capabilities for the Architect agent.
+- `TestSets.execute_group()` runs several test sets, or every set carrying a tag, as one group of runs sharing a `batch_id`. `TestRuns.get_group()` reads a group's runs and totals.
 
 ### Changed
 
