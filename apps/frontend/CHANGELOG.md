@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Trace context and usage on REST endpoints**: a REST or WebSocket endpoint's details have a "Send trace context" switch, so the service's own spans can join its traces, and the response mapping offers a `usage` row for token counts. Both are what the endpoint report's hints ask for when a target isn't possible.
 - **Group Page**: Runs started together have a page with a summary, each run's results, the shared settings, and a comparison with an earlier group of the same tag or schedule, set by set. Starting a group from the run drawer opens it; the runs list and each run's page link to it.
 - **Sets With Nothing to Run Are Left Out**: A test set carrying the tag that has no tests, or none carrying the tags picked in Only tests tagged, is left out of the group instead of refusing it. The run drawer names those sets before the run starts and the group's page names them afterwards. The group is refused only when no set has anything to run.
 - **Schedule Sets With a Tag**: With Sets with a tag, the When section can create one schedule for the tag, which runs the sets carrying it at each run time. Schedule pages list its groups and show the tag.

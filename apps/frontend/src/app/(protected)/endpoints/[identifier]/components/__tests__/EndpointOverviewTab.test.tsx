@@ -1,6 +1,7 @@
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
+import { axe } from 'jest-axe';
 import type { Endpoint } from '@/utils/api-client/interfaces/endpoint';
 import EndpointOverviewTab from '../EndpointOverviewTab';
 
@@ -21,7 +22,7 @@ jest.mock('@/contexts/FeaturesContext', () => ({
 }));
 
 const mockSaveFields = jest.fn();
-const endpoint = {
+const sdkEndpoint = {
   id: 'ep-1',
   name: 'Slow agent',
   connection_type: 'SDK',
@@ -30,10 +31,11 @@ const endpoint = {
   response_format: 'json',
   timeout_seconds: 120,
 } as Endpoint;
+let mockEndpoint = sdkEndpoint;
 
 jest.mock('../EndpointDetailContext', () => ({
   useEndpointDetailContext: () => ({
-    endpoint,
+    endpoint: mockEndpoint,
     projects: {},
     saveFields: mockSaveFields,
   }),
@@ -48,7 +50,10 @@ function editTimeout(value: string) {
 }
 
 describe('EndpointOverviewTab timeout', () => {
-  beforeEach(() => mockSaveFields.mockReset());
+  beforeEach(() => {
+    mockSaveFields.mockReset();
+    mockEndpoint = sdkEndpoint;
+  });
 
   it('shows the server ceiling and does not save a value above it', async () => {
     editTimeout('601');
@@ -80,5 +85,69 @@ describe('EndpointOverviewTab timeout', () => {
         expect.objectContaining({ timeout_seconds: null })
       )
     );
+  });
+});
+
+describe('EndpointOverviewTab trace context', () => {
+  beforeEach(() => {
+    mockSaveFields.mockReset();
+    mockEndpoint = {
+      ...sdkEndpoint,
+      connection_type: 'REST',
+      endpoint_metadata: {
+        propagate_trace_context: false,
+        timeout_seconds: 120,
+      },
+    } as Endpoint;
+  });
+
+  it('shows whether a REST endpoint sends trace context', async () => {
+    const { container } = render(<EndpointOverviewTab />);
+
+    expect(screen.getByText('Trace context')).toBeInTheDocument();
+    expect(screen.getByText('Not sent')).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('turns it on without resending the timeout', async () => {
+    const { container } = render(<EndpointOverviewTab />);
+    fireEvent.click(screen.getAllByRole('button', { name: /edit/i })[0]);
+    expect(await axe(container)).toHaveNoViolations();
+
+    fireEvent.click(screen.getByLabelText('Send trace context'));
+    fireEvent.click(screen.getByRole('button', { name: /save/i }));
+
+    await waitFor(() =>
+      expect(mockSaveFields).toHaveBeenCalledWith(
+        expect.objectContaining({
+          endpoint_metadata: { propagate_trace_context: true },
+        })
+      )
+    );
+  });
+
+  it('offers the switch on a WebSocket endpoint too', () => {
+    mockEndpoint = { ...sdkEndpoint, connection_type: 'WebSocket' } as Endpoint;
+    render(<EndpointOverviewTab />);
+
+    expect(screen.getByText('Sent')).toBeInTheDocument();
+  });
+
+  it('says not sent while tracing is off', () => {
+    mockEndpoint = {
+      ...sdkEndpoint,
+      connection_type: 'REST',
+      disable_tracing: true,
+    } as Endpoint;
+    render(<EndpointOverviewTab />);
+
+    expect(screen.getByText('Not sent')).toBeInTheDocument();
+  });
+
+  it('has no toggle for an SDK endpoint', () => {
+    mockEndpoint = sdkEndpoint;
+    render(<EndpointOverviewTab />);
+
+    expect(screen.queryByText('Trace context')).not.toBeInTheDocument();
   });
 });
