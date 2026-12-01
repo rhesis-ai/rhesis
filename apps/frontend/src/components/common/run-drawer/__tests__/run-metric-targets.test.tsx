@@ -4,7 +4,8 @@ import '@testing-library/jest-dom';
 import { axe } from 'jest-axe';
 import type { UUID } from 'crypto';
 import { MetricsField } from '../ScoringFields';
-import { requestMetric } from '../run-drawer-format';
+import { requestMetric, unjudgeableNotes } from '../run-drawer-format';
+import type { EndpointReport } from '@/utils/api-client/interfaces/endpoint';
 import { METRIC_MODE, type SelectedMetric } from '../run-drawer-types';
 import type { MetricTarget } from '@/utils/api-client/interfaces/metric';
 
@@ -179,5 +180,58 @@ describe('requestMetric', () => {
       id: 'm-1',
       name: 'Answer Relevancy',
     });
+  });
+});
+
+describe('metrics the endpoint cannot judge', () => {
+  const report = {
+    targets: [
+      {
+        on: 'tool_call',
+        availability: 'not_possible',
+        traces: 0,
+        hint: 'Map tool_calls in the response mapping, or turn on tracing.',
+      },
+      { on: 'turn', availability: 'seen', traces: 4 },
+    ],
+  } as unknown as EndpointReport;
+  const refundPolicy: SelectedMetric = {
+    id: 'm-2' as UUID,
+    name: 'Refund policy',
+    savedTarget: 'tool_call',
+  };
+
+  it('names the metric, the endpoint and the fix', () => {
+    expect(
+      unjudgeableNotes([RELEVANCE, refundPolicy], report, 'Support REST')
+    ).toEqual({
+      'm-2':
+        "Refund policy can't be judged on Support REST. Map tool_calls in the response mapping, or turn on tracing.",
+    });
+  });
+
+  it('reads a run target over the saved one', () => {
+    const asTurn = { ...refundPolicy, target: { on: 'turn' } as MetricTarget };
+    expect(unjudgeableNotes([asTurn], report, 'Support REST')).toEqual({});
+  });
+
+  it('says it under the metric', async () => {
+    const { container } = render(
+      <MetricsField
+        metricMode={METRIC_MODE.CUSTOM}
+        onMetricModeChange={jest.fn()}
+        testSetMetricCount={0}
+        selectedMetrics={[refundPolicy]}
+        onAddMetric={jest.fn()}
+        onRemoveMetric={jest.fn()}
+        unjudgeable={{
+          'm-2': "Refund policy can't be judged on Support REST.",
+        }}
+      />
+    );
+    expect(
+      screen.getByText("Refund policy can't be judged on Support REST.")
+    ).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
   });
 });
