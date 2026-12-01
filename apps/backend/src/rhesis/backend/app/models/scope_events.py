@@ -77,6 +77,7 @@ import logging
 import os
 import threading
 from collections import OrderedDict
+from enum import Enum
 
 from sqlalchemy import and_, event, or_
 from sqlalchemy.orm import Mapper, Session, with_loader_criteria
@@ -101,6 +102,17 @@ PROJECT_FILTER_EXEMPT_TABLES = frozenset({"project_membership"})
 
 # Tables whose organization_id IS NULL rows are shared by every org (built-in roles).
 SHARED_ROW_TABLES = frozenset({"role"})
+
+
+class TenantKind(str, Enum):
+    """Which tenant criteria a mapped class gets."""
+
+    PROJECT = "project"
+    #: A NOT NULL project_id, which can't hold org-level rows.
+    PROJECT_REQUIRED = "project_required"
+    SHARED = "shared"
+    ORG = "org"
+
 
 # (model_cls, criteria kind) pairs; None until the first statement or after a new mapping.
 _tenant_classes = None
@@ -163,7 +175,7 @@ def _build_tenant_classes():
     """
     Enumerate mapped classes needing the org/project WHERE predicate.
 
-    Returns a list of (model_cls, kind) tuples, kind being "project", "shared" or "org".
+    Returns a list of (model_cls, TenantKind) tuples.
     """
     from rhesis.backend.app.models.base import Base
     from rhesis.backend.app.utils.query_utils import has_organization_id, has_project_id
@@ -177,13 +189,20 @@ def _build_tenant_classes():
         if not has_organization_id(model_cls):
             continue
         if has_project_id(model_cls) and tablename not in PROJECT_FILTER_EXEMPT_TABLES:
-            kind = "project"
+            nullable = _project_id_nullable(model_cls)
+            kind = TenantKind.PROJECT if nullable else TenantKind.PROJECT_REQUIRED
         elif tablename in SHARED_ROW_TABLES:
-            kind = "shared"
+            kind = TenantKind.SHARED
         else:
-            kind = "org"
+            kind = TenantKind.ORG
         tenant_classes.append((model_cls, kind))
     return tenant_classes
+
+
+def _project_id_nullable(model_cls) -> bool:
+    """Whether ``model_cls`` can hold org-level rows (``project_id IS NULL``)."""
+    column = model_cls.__table__.columns.get("project_id")
+    return column is None or column.nullable
 
 
 def _invalidate_tenant_classes(*_args):
@@ -217,7 +236,7 @@ def tenant_classes():
 # cache keys on the closure's code object plus its captured values; a closure that
 # branches on a mutable value's *shape* at call time (e.g. "if scope.project_id")
 # risks serving a stale cached WHERE shape from an earlier call with a different
-# branch. Picking one of these three fixed-shape functions in auto_filter, instead
+# branch. Picking one of these fixed-shape functions in auto_filter, instead
 # of branching inside a single shared closure, avoids that trap.
 # ----------------------------------------------------------------------------
 
@@ -246,6 +265,16 @@ def _org_and_active_project_criteria(organization_id, project_id):
     return _criteria
 
 
+def _org_and_project_criteria(organization_id, project_id):
+    # No "OR project_id IS NULL" arm. Postgres keeps it as a BitmapOr even on a NOT NULL
+    # column and underestimates the project's rows, then ANDs that bitmap into every
+    # per-trace lookup.
+    def _criteria(cls):
+        return and_(cls.organization_id == organization_id, cls.project_id == project_id)
+
+    return _criteria
+
+
 def _org_and_null_project_criteria(organization_id):
     def _criteria(cls):
         return and_(
@@ -261,14 +290,18 @@ def _build_tenant_options(organization_id, project_id) -> tuple:
     # org-less system/bootstrap sessions are never project-filtered.
     #   - project set   -> rows in that project plus org-level (NULL) rows
     #   - project unset -> org-level (NULL) rows only
+    # A NOT NULL project_id (PROJECT_REQUIRED) has no org-level rows to add.
     if project_id:
         project_criteria = _org_and_active_project_criteria(organization_id, project_id)
+        required_criteria = _org_and_project_criteria(organization_id, project_id)
     else:
         project_criteria = _org_and_null_project_criteria(organization_id)
+        required_criteria = project_criteria
     criteria_by_kind = {
-        "project": project_criteria,
-        "org": _org_only_criteria(organization_id),
-        "shared": _org_or_shared_criteria(organization_id),
+        TenantKind.PROJECT: project_criteria,
+        TenantKind.PROJECT_REQUIRED: required_criteria,
+        TenantKind.ORG: _org_only_criteria(organization_id),
+        TenantKind.SHARED: _org_or_shared_criteria(organization_id),
     }
     return tuple(
         with_loader_criteria(model_cls, criteria_by_kind[kind], include_aliases=True)
