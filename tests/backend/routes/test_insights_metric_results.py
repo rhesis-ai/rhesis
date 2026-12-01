@@ -1,0 +1,219 @@
+"""Insights over metric_result: the metric entity by source and target, not applicable kept
+out of count, and metric_unit by span name and agent."""
+
+from datetime import datetime, timezone
+from uuid import uuid4
+
+import pytest
+from fastapi import status
+
+from rhesis.backend.app import models
+from rhesis.backend.app.crud.metric_result import SubjectKey
+from rhesis.backend.app.scope import RequestScope
+from rhesis.backend.app.services.metric_results import Subject, store_metric_results
+
+WHEN = datetime(2026, 10, 1, 12, tzinfo=timezone.utc)
+
+
+def _unit(name, agent, passed, *, kind="tool.invoke", **extra):
+    return {
+        "span_id": uuid4().hex[:16],
+        "name": name,
+        "kind": kind,
+        "agent": agent,
+        "score": 1.0 if passed else 0.0,
+        "is_successful": passed,
+        **extra,
+    }
+
+
+TOOL_METRIC = {
+    "is_successful": False,
+    "target": "tool_call",
+    "spans": [
+        _unit("issue_refund", "billing", False),
+        _unit("issue_refund", "billing", False),
+        _unit("issue_refund", "billing", True),
+        _unit("lookup", "support", True),
+        {**_unit("lookup", "support", None), "not_applicable": True},
+    ],
+}
+
+
+@pytest.fixture
+def results(test_db, test_organization, db_user, db_project, db_status, db_endpoint):
+    """One test result and one production turn, in the client's project."""
+    org = test_organization.id
+    config = models.TestConfiguration(
+        organization_id=org, user_id=db_user.id, endpoint_id=db_endpoint.id
+    )
+    test_db.add(config)
+    test_db.flush()
+    run = models.TestRun(
+        name="Run", organization_id=org, user_id=db_user.id, test_configuration_id=config.id
+    )
+    test = models.Test(organization_id=org, user_id=db_user.id, status_id=db_status.id)
+    test_db.add_all([run, test])
+    test_db.flush()
+    result = models.TestResult(
+        test_id=test.id,
+        test_run_id=run.id,
+        test_configuration_id=config.id,
+        organization_id=org,
+        project_id=db_project.id,
+        user_id=db_user.id,
+    )
+    test_db.add(result)
+    test_db.flush()
+
+    def subject(key, **values):
+        return Subject(
+            key=key, organization_id=org, project_id=db_project.id, occurred_at=WHEN, **values
+        )
+
+    store_metric_results(
+        test_db,
+        subject(SubjectKey.for_test_result(result.id), test_run_id=run.id),
+        {
+            "Refunds": TOOL_METRIC,
+            "Retrieval": {"is_successful": None, "not_applicable": True, "target": "retrieval"},
+            "Fluency": {"is_successful": True, "score": 0.8, "target": "turn"},
+        },
+        {},
+    )
+    trace_id = uuid4().hex
+    store_metric_results(
+        test_db,
+        subject(
+            SubjectKey.for_trace(db_project.id, trace_id, "1" * 16),
+            trace_id=trace_id,
+            environment="production",
+        ),
+        {
+            "Refunds": {
+                **TOOL_METRIC,
+                "spans": [_unit("issue_refund", "billing", False)],
+            },
+            "Fluency": {"is_successful": False, "score": 0.2, "target": "turn"},
+        },
+        {},
+    )
+    test_db.commit()
+    previous = test_db.info.get("_scope")
+    test_db.info["_scope"] = RequestScope(
+        organization_id=str(org), user_id=str(db_user.id), project_id=str(db_project.id)
+    )
+    yield {"test_id": str(test.id), "run_id": str(run.id)}
+    if previous is None:
+        test_db.info.pop("_scope", None)
+    else:
+        test_db.info["_scope"] = previous
+
+
+def _rows(client, entity, group_by, measures, **params):
+    response = client.get(
+        "/insights/",
+        params={"entity": entity, "group_by": group_by, "measures": measures, **params},
+    )
+    assert response.status_code == status.HTTP_200_OK, response.text
+    return response.json()["rows"]
+
+
+def _key(row, *names):
+    return tuple(row[name] for name in names)
+
+
+@pytest.mark.unit
+class TestMetricEntity:
+    def test_not_applicable_is_counted_apart(self, authenticated_client, results):
+        rows = _rows(
+            authenticated_client,
+            "metric",
+            ["metric"],
+            ["count", "not_applicable", "passed", "failed"],
+            sources=["test"],
+        )
+
+        by = {row["metric"]: _key(row, "count", "not_applicable", "passed") for row in rows}
+        assert by == {"Fluency": (1, 0, 1), "Refunds": (1, 0, 0), "Retrieval": (0, 1, 0)}
+
+    def test_production_and_tests_side_by_side(self, authenticated_client, results):
+        rows = _rows(
+            authenticated_client,
+            "metric",
+            ["source", "target"],
+            ["count", "pass_rate"],
+            metric_names=["Fluency"],
+        )
+
+        assert {_key(r, "source", "target"): r["pass_rate"] for r in rows} == {
+            ("test", "turn"): 100.0,
+            ("trace", "turn"): 0.0,
+        }
+
+    def test_ids_come_from_test_rows_only(self, authenticated_client, results):
+        response = authenticated_client.get(
+            "/insights/ids", params={"entity": "metric", "outcome": "fail"}
+        )
+
+        assert response.json()["ids"] == [results["test_id"]]
+
+
+@pytest.mark.unit
+class TestMetricUnitEntity:
+    def test_a_tool_call_metric_by_tool_name(self, authenticated_client, results):
+        rows = _rows(
+            authenticated_client,
+            "metric_unit",
+            ["span_name"],
+            ["count", "passed", "failed", "not_applicable", "pass_rate"],
+            metric_names=["Refunds"],
+        )
+
+        by = {
+            row["span_name"]: _key(row, "count", "failed", "not_applicable", "pass_rate")
+            for row in rows
+        }
+        assert by == {"issue_refund": (4, 3, 0, 25.0), "lookup": (1, 0, 1, 100.0)}
+
+    def test_by_agent_in_production_only(self, authenticated_client, results):
+        rows = _rows(
+            authenticated_client,
+            "metric_unit",
+            ["agent", "span_kind"],
+            ["count", "failed"],
+            sources=["trace"],
+        )
+
+        assert [_key(r, "agent", "span_kind", "count", "failed") for r in rows] == [
+            ("billing", "tool.invoke", 1, 1)
+        ]
+
+    def test_by_test_run_with_its_endpoint(self, authenticated_client, results):
+        rows = _rows(
+            authenticated_client,
+            "metric_unit",
+            ["test_run", "endpoint"],
+            ["count"],
+            sources=["test"],
+        )
+
+        (row,) = rows
+        assert (row["test_run_id"], row["count"]) == (results["run_id"], 4)
+        assert row["endpoint_id"] is not None
+
+    def test_failing_test_ids(self, authenticated_client, results):
+        response = authenticated_client.get(
+            "/insights/ids",
+            params={"entity": "metric_unit", "outcome": "fail", "span_names": ["issue_refund"]},
+        )
+
+        assert response.json()["ids"] == [results["test_id"]]
+
+    def test_a_test_only_dimension_is_refused(self, authenticated_client, results):
+        response = authenticated_client.get(
+            "/insights/",
+            params={"entity": "metric_unit", "measures": "count", "group_by": "requirement"},
+        )
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST

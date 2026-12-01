@@ -13,6 +13,7 @@ must not join B's test into A's row. Checked twice:
 import json
 import uuid
 from contextlib import contextmanager
+from datetime import datetime, timezone
 
 import pytest
 from sqlalchemy import text
@@ -36,7 +37,7 @@ def _org_with_status(db, label: str) -> tuple[uuid.UUID, uuid.UUID]:
 
 def _result(db, org_id, status_id, test_id) -> uuid.UUID:
     metrics = {"metrics": {"Accuracy": {"is_successful": True, "score": 1.0}}}
-    return _insert(
+    result_id = _insert(
         db,
         "test_result",
         organization_id=org_id,
@@ -46,6 +47,20 @@ def _result(db, org_id, status_id, test_id) -> uuid.UUID:
         verdict="pass",
         test_metrics=json.dumps(metrics),
     )
+    # v_metric_stats reads the stored rows, as a run writes them next to test_metrics.
+    _insert(
+        db,
+        "metric_result",
+        organization_id=org_id,
+        source="test",
+        level="metric",
+        metric_name="Accuracy",
+        test_result_id=result_id,
+        is_successful=True,
+        score=1.0,
+        occurred_at=datetime.now(timezone.utc),
+    )
+    return result_id
 
 
 @pytest.fixture
@@ -56,10 +71,16 @@ def cross_org_rows(admin_test_db):
     org_b, status_b = _org_with_status(db, "b")
     topic_b = _insert(db, "topic", name="org-b-private-topic", organization_id=org_b)
     test_b = _insert(db, "test", organization_id=org_b, topic_id=topic_b)
-    _result(db, org_b, status_b, test_b)
+    own_result = _result(db, org_b, status_b, test_b)
     foreign_result = _result(db, org_a, status_a, test_b)
     db.flush()
-    return {"org_a": org_a, "org_b": org_b, "test_b": test_b, "foreign_result": foreign_result}
+    return {
+        "org_a": org_a,
+        "org_b": org_b,
+        "test_b": test_b,
+        "foreign_result": foreign_result,
+        "own_result": own_result,
+    }
 
 
 @contextmanager
@@ -115,5 +136,7 @@ class TestStatsViewIsolation:
         """A's result must not pick up B's test (and its topic name) through the join."""
         foreign = cross_org_rows["foreign_result"]
         assert _rows_for_result(admin_test_db, view, foreign) == 0
+        # B's own result is there, so the zero above is the join refusing A's, not no rows.
+        assert _rows_for_result(admin_test_db, view, cross_org_rows["own_result"]) == 1
         with _as_app_role(admin_test_db, cross_org_rows["org_a"]):
             assert _rows_for_result(admin_test_db, view, foreign) == 0

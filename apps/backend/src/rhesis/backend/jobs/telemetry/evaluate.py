@@ -23,6 +23,7 @@ from rhesis.backend.app.crud.telemetry import (
 )
 from rhesis.backend.app.database import SessionLocal, bind_scope_to_session
 from rhesis.backend.app.quota.enforcement import QuotaExceededError
+from rhesis.backend.app.services.metric_results import store_trace_rows
 from rhesis.backend.app.services.telemetry.evaluation_context import (
     CONVERSATION_PHASE,
     TRACE_PHASE,
@@ -316,6 +317,8 @@ def evaluate_turn_trace_metrics(
 
         status_id, execution, verdict = _derive_outcome(db, organization_id, turn_metrics)
 
+        # Committed together with the span's turn_metrics below.
+        store_trace_rows(db, root_span, root_span.span_id, turn_metrics["metrics"], metric_configs)
         update_trace_turn_metrics(
             db=db,
             span_id=str(root_span.id),
@@ -415,6 +418,7 @@ def evaluate_conversation_trace_metrics(
             conversation_metrics,
         )
 
+        store_trace_rows(db, first_span, None, conversation_metrics["metrics"], metric_configs)
         update_trace_conversation_metrics(
             db=db,
             trace_id=trace_id,

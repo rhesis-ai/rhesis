@@ -73,6 +73,7 @@ export default function TraceAnnotationsTab({
   const last = selectedSpan.last_annotation;
   const hasConflict =
     !!automatedStatus &&
+    automatedStatus.status !== 'Inconclusive' &&
     !!last?.status?.name &&
     selectedSpan.matches_annotation === false &&
     isPassedStatusName(last.status.name) !== automatedStatus.passed;

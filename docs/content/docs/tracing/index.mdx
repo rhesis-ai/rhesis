@@ -45,6 +45,8 @@ In this example:
 - The **root span** (`function.chat`) is the entry point
 - **Child spans** show each nested operation with timing
 
+When metrics judged a trace, the span tree and the sequence view show a verdict badge on each span a metric judged on its own, such as each tool call a tool-call metric checked, or a turn's root span for the metrics run on that turn. See [Trace Metrics](/docs/metrics/trace-metrics#trace-drawer) for what the badges mean and where the results are listed.
+
 ## Traces Dashboard
 
 View all traces from your application in the Rhesis dashboard. Each row shows the operation, its input, the linked endpoint, when it started, duration, span count, tokens, cost, model, evaluation status and environment. **Input tokens**, **Output tokens**, **Input cost** and **Output cost** are hidden by default; turn them on from the column menu. Every column except Input, Endpoint and Evaluation sorts, including tokens, cost and model.

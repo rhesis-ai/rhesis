@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, ClassVar, Dict, List, NoReturn, Optional, Union
 
+from pydantic import Field
+
 from rhesis.sdk.clients import APIClient, Endpoints, Methods
 
 if TYPE_CHECKING:
@@ -10,6 +12,7 @@ if TYPE_CHECKING:
     from rhesis.sdk.entities.trace import Trace
 from rhesis.sdk.entities.base_collection import BaseCollection
 from rhesis.sdk.entities.base_entity import BaseEntity
+from rhesis.sdk.entities.metric_result import StoredMetricResults, StoredMetricResultsField
 from rhesis.sdk.entities.status import Status
 
 ENDPOINT = Endpoints.TEST_RESULTS
@@ -36,6 +39,13 @@ class TestResult(BaseEntity):
     last_annotation: Optional[Dict[str, Any]] = None
     matches_annotation: Optional[bool] = None
     annotation_summary: Optional[Dict[str, Any]] = None
+    # The trace of the result's first root span, and its stored results: one row per
+    # metric, and one per span or turn a per-span or per-turn metric judged. Read routes
+    # only.
+    trace_id: Optional[str] = None
+    # The project the result's trace is stored in, which reading that trace needs.
+    project_id: Optional[str] = None
+    metric_results: StoredMetricResultsField = Field(default_factory=StoredMetricResults)
     id: Optional[str] = None
 
     def get_files(self) -> List["File"]:

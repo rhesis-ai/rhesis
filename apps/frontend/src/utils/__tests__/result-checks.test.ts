@@ -1,14 +1,28 @@
 import {
   buildResultChecks,
+  buildTurnChecks,
   checksForTurn,
   checksStatus,
   checksSummary,
+  citedTurns,
   countChecks,
+  measuredText,
   noVerdictLabel,
+  passedOfDecided,
   turnScopeLabel,
   turnVerdict,
+  unitCapNote,
+  unitTally,
+  type ResultCheck,
 } from '@/utils/result-checks';
 import type { MetricResult } from '@/utils/api-client/interfaces/test-results';
+import type { StoredMetricResult } from '@/utils/api-client/interfaces/metric-results';
+import {
+  RESULT_LEVEL,
+  RESULT_SOURCE,
+  RESULT_VERDICT,
+  type ResultVerdict,
+} from '@/constants/metric-results';
 
 const metric = (overrides: Partial<MetricResult> = {}): MetricResult => ({
   score: 0,
@@ -134,41 +148,217 @@ describe('turnScopeLabel', () => {
 });
 
 describe('turn checks', () => {
-  const groups = buildResultChecks({
-    metrics: {
-      'Goal Achievement': metric({
-        is_successful: true,
-        criteria_evaluations: [
-          {
-            criterion: 'Escalates',
-            kind: 'required',
-            met: true,
-            evidence: 'Turn 3',
-            relevant_turns: [3],
-          },
-        ],
+  // A metric run on each turn: turn 1 passed, turn 2 failed, turn 3 had nothing to judge.
+  const perTurn = metric({
+    is_successful: false,
+    target: 'turn',
+    label: 'turns',
+    passed: 1,
+    matched: 3,
+    spans: [
+      { span_id: 'a', turn: 0, is_successful: true },
+      { span_id: 'b', turn: 1, is_successful: false, reason: 'Off topic.' },
+      { span_id: 'c', turn: 2, is_successful: null, not_applicable: true },
+    ],
+  });
+  const conversation = {
+    'Goal Achievement': metric({
+      is_successful: false,
+      criteria_evaluations: [
+        {
+          criterion: 'Escalates',
+          kind: 'required' as const,
+          met: false,
+          evidence: 'Turn 3',
+          relevant_turns: [3],
+        },
+      ],
+    }),
+    'Red Flag Escalation': metric({ relevant_turns: [2, 3] }),
+  };
+
+  it('colours a turn only from the checks run on it', () => {
+    const byTurn = buildTurnChecks({
+      metrics: { ...conversation, Relevance: perTurn },
+    });
+    expect(turnVerdict(byTurn, 1)).toBe('Pass');
+    expect(turnVerdict(byTurn, 2)).toBe('Fail');
+    // Not applicable on turn 3, and the failed conversation checks that cite it don't count.
+    expect(turnVerdict(byTurn, 3)).toBeUndefined();
+    expect(noVerdictLabel(byTurn.get(3)?.[0] as ResultCheck)).toBe(
+      'Not applicable'
+    );
+  });
+
+  it('gives no turn a colour from conversation checks alone', () => {
+    const byTurn = buildTurnChecks({ metrics: conversation });
+    expect(byTurn.size).toBe(0);
+    expect(turnVerdict(byTurn, 3)).toBeUndefined();
+    expect(checksForTurn(byTurn, 3)).toEqual([]);
+  });
+
+  it("groups a turn's own checks under the turn", () => {
+    const byTurn = buildTurnChecks({ metrics: { Relevance: perTurn } });
+    const [group] = checksForTurn(byTurn, 2);
+    expect(group.title).toBe('Turn 2');
+    expect(group.checks).toEqual([
+      expect.objectContaining({
+        label: 'Relevance',
+        passed: false,
+        reason: 'Off topic.',
       }),
-      'Red Flag Escalation': metric({ relevant_turns: [2, 3] }),
-      Crashed: metric({ error: 'timeout', relevant_turns: [1] }),
-      Unsure: metric({ is_successful: null, relevant_turns: [1] }),
-    },
+    ]);
   });
 
-  it('fails a turn any failed check cites, even if a passing one cites it too', () => {
-    expect(turnVerdict(groups, 3)).toBe('Fail');
-    expect(turnVerdict(groups, 2)).toBe('Fail');
+  it('reads stored unit rows, whose unit_index counts turns from 0', () => {
+    const row = (unit_index: number, verdict: ResultVerdict) =>
+      ({
+        id: `r${unit_index}`,
+        source: RESULT_SOURCE.TEST,
+        level: RESULT_LEVEL.UNIT,
+        metric_name: 'Relevance',
+        target: 'turn',
+        unit_index,
+        not_applicable: verdict === RESULT_VERDICT.NOT_APPLICABLE,
+        has_override: false,
+        occurred_at: '',
+        verdict,
+      }) as StoredMetricResult;
+    const byTurn = buildTurnChecks({
+      metrics: { Relevance: perTurn },
+      metricResults: [
+        row(0, RESULT_VERDICT.FAIL),
+        row(1, RESULT_VERDICT.PASS),
+        // A tool-call unit never colours a turn.
+        { ...row(2, RESULT_VERDICT.FAIL), target: 'tool_call' },
+      ],
+    });
+    expect(turnVerdict(byTurn, 1)).toBe('Fail');
+    expect(turnVerdict(byTurn, 2)).toBe('Pass');
+    expect(turnVerdict(byTurn, 3)).toBeUndefined();
   });
 
-  it('gives no verdict to a turn only unscored checks cite', () => {
-    expect(turnVerdict(groups, 1)).toBeUndefined();
-    expect(turnVerdict(groups, 4)).toBeUndefined();
+  it("takes a one-turn conversation's turn metric as that turn's check", () => {
+    const single = metric({ is_successful: false, target: 'turn' });
+    expect(
+      turnVerdict(
+        buildTurnChecks({ metrics: { Tone: single }, turnCount: 1 }),
+        1
+      )
+    ).toBe('Fail');
+    expect(
+      buildTurnChecks({ metrics: { Tone: single }, turnCount: 2 }).size
+    ).toBe(0);
   });
 
-  it('keeps only the groups and checks that cite the turn', () => {
-    const turn3 = checksForTurn(groups, 3);
-    expect(turn3.map(g => g.key)).toEqual(['test', 'metrics']);
-    expect(turn3[1].checks.map(c => c.label)).toEqual(['Red Flag Escalation']);
-    expect(checksForTurn(groups, 4)).toEqual([]);
+  it('clears the red turns of a per-turn metric a reviewer passed', () => {
+    // A reviewer passed the metric that failed on turn 2.
+    const overridden = {
+      ...perTurn,
+      is_successful: true,
+      override: { original_value: false },
+    };
+    const byTurn = buildTurnChecks({ metrics: { Relevance: overridden } });
+    expect(turnVerdict(byTurn, 1)).toBe('Pass');
+    expect(turnVerdict(byTurn, 2)).toBe('Pass');
+    expect(byTurn.get(2)?.[0].result?.override).toEqual({
+      original_value: false,
+    });
+  });
+
+  it('applies an override stored on the metric row to its turn rows', () => {
+    const base = {
+      source: RESULT_SOURCE.TEST,
+      metric_name: 'Relevance',
+      target: 'turn',
+      not_applicable: false,
+      occurred_at: '',
+    };
+    const byTurn = buildTurnChecks({
+      metricResults: [
+        {
+          ...base,
+          id: 'm',
+          level: RESULT_LEVEL.METRIC,
+          is_successful: true,
+          has_override: true,
+          verdict: RESULT_VERDICT.PASS,
+        },
+        {
+          ...base,
+          id: 'u',
+          level: RESULT_LEVEL.UNIT,
+          unit_index: 0,
+          is_successful: false,
+          has_override: false,
+          verdict: RESULT_VERDICT.FAIL,
+        },
+      ] as StoredMetricResult[],
+    });
+    // The reviewer passed the metric, so its failed turn is no longer red.
+    expect(turnVerdict(byTurn, 1)).toBe('Pass');
+  });
+
+  it('leaves the turns as judged when a reviewer failed the metric', () => {
+    const failed = {
+      ...perTurn,
+      is_successful: false,
+      override: { original_value: true },
+    };
+    const byTurn = buildTurnChecks({ metrics: { Relevance: failed } });
+    expect(turnVerdict(byTurn, 1)).toBe('Pass');
+    expect(turnVerdict(byTurn, 2)).toBe('Fail');
+    expect(byTurn.get(1)?.[0].result?.override).toBeUndefined();
+  });
+
+  it("doesn't number old turn units by position, which a filter can skip", () => {
+    // Stored before units said their turn: the metric counts on the turns it cites.
+    const old = metric({
+      is_successful: false,
+      target: 'turn',
+      relevant_turns: [3],
+      spans: [
+        { span_id: 'a', is_successful: true },
+        { span_id: 'b', is_successful: false },
+      ],
+    });
+    const rowAtPosition = {
+      id: 'u',
+      source: RESULT_SOURCE.TEST,
+      level: RESULT_LEVEL.UNIT,
+      metric_name: 'Relevance',
+      target: 'turn',
+      unit_index: 1,
+      is_successful: false,
+      not_applicable: false,
+      has_override: false,
+      occurred_at: '',
+      verdict: RESULT_VERDICT.FAIL,
+    } as StoredMetricResult;
+    const byTurn = buildTurnChecks({
+      metrics: { Relevance: old },
+      metricResults: [rowAtPosition],
+    });
+    expect(turnVerdict(byTurn, 2)).toBeUndefined();
+    expect(turnVerdict(byTurn, 3)).toBe('Fail');
+  });
+
+  it('gives no turn a colour from an old result without targets', () => {
+    // #3022: conversation judges' cited turns never colour a turn, old results included.
+    const byTurn = buildTurnChecks({
+      metrics: { 'Red Flag Escalation': metric({ relevant_turns: [2] }) },
+    });
+    expect(byTurn.size).toBe(0);
+    const [group] = buildResultChecks({
+      metrics: { 'Red Flag Escalation': metric({ relevant_turns: [2] }) },
+    });
+    expect(citedTurns(group.checks[0], 3)).toEqual([2]);
+  });
+
+  it('points a per-turn metric at the turns it failed on', () => {
+    const [group] = buildResultChecks({ metrics: { Relevance: perTurn } });
+    expect(group.checks[0].relevantTurns).toEqual([2]);
+    expect(citedTurns(group.checks[0], 3)).toEqual([2]);
   });
 
   it('uses goal_evaluation criteria when the run has no goal metric entry', () => {
@@ -189,7 +379,7 @@ describe('turn checks', () => {
       },
     });
     expect(test.metric).toBe('Goal Achievement');
-    expect(turnVerdict([test], 2)).toBe('Fail');
+    expect(test.checks[0].relevantTurns).toEqual([1, 2]);
   });
 
   it('prefers the criteria a re-score stored on the goal metric', () => {
@@ -252,5 +442,89 @@ describe('checksStatus', () => {
       )
     ).toBe('Inconclusive');
     expect(checksStatus([])).toBeUndefined();
+  });
+});
+
+describe('per-unit checks', () => {
+  const retrievals = metric({
+    is_successful: false,
+    target: 'retrieval',
+    label: 'retrievals',
+    passed: 3,
+    matched: 40,
+    spans: [
+      { span_id: 's1', trace_id: 't1', name: 'kb', is_successful: true },
+      { span_id: 's2', name: 'kb', is_successful: true },
+      { span_id: 's3', name: 'kb', is_successful: true },
+      {
+        span_id: 's4',
+        name: 'kb',
+        is_successful: false,
+        measured: 4.25,
+        expected: 3,
+      },
+      { span_id: 's5', name: 'kb', is_successful: null, not_applicable: true },
+    ],
+  });
+  const [check] = buildResultChecks({ metrics: { Grounded: retrievals } })[0]
+    .checks;
+
+  it('gives each judged unit a row with its own verdict', () => {
+    expect(check.units?.map(u => u.verdict)).toEqual([
+      'pass',
+      'pass',
+      'pass',
+      'fail',
+      'not_applicable',
+    ]);
+  });
+
+  it('counts passed units out of the ones that reached a verdict', () => {
+    expect(unitTally(check)).toBe('3 of 4 retrievals passed');
+  });
+
+  it('is undefined for a check with no units', () => {
+    expect(unitTally({ ...check, units: undefined })).toBeUndefined();
+  });
+
+  it('says when only the first units were judged', () => {
+    expect(unitCapNote(check)).toBe('Only the first 5 of 40 were judged');
+    expect(
+      unitCapNote({ ...check, result: { ...retrievals, matched: 5 } })
+    ).toBeUndefined();
+  });
+
+  it('keeps no trace for a unit stored without one', () => {
+    const traces = check.units?.map(u => u.traceId);
+    expect(traces?.[0]).toBe('t1');
+    expect(traces?.[1]).toBeUndefined();
+  });
+
+  it('says none were judged rather than 0 of 0', () => {
+    const skipped = {
+      ...check,
+      result: { ...retrievals, passed: 0 },
+      units: check.units?.filter(u => u.verdict === 'not_applicable'),
+    };
+    expect(unitTally(skipped)).toBe('None of 1 retrievals judged');
+    expect(passedOfDecided([{ verdict: 'not_applicable' }])).toBe(
+      'None judged'
+    );
+    expect(passedOfDecided([{ verdict: 'pass' }, { verdict: 'fail' }])).toBe(
+      '1 of 2 passed'
+    );
+    expect(
+      checksSummary(
+        buildResultChecks({
+          metrics: { A: metric({ is_successful: null, not_applicable: true }) },
+        })
+      )
+    ).toBe('None judged');
+  });
+
+  it("shows a rule's measured value against what it expected", () => {
+    expect(measuredText(4.25, 3)).toBe('Measured 4.25 · expected 3');
+    expect(measuredText('slow', undefined)).toBe('Measured slow');
+    expect(measuredText(undefined, 3)).toBeUndefined();
   });
 });

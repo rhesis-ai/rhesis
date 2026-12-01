@@ -311,6 +311,65 @@ class SpanType:
     MAX_LENGTH = 64
 
 
+class MetricResultSource(str, Enum):
+    """Where a stored metric result came from: a test run, or production traces."""
+
+    TEST = "test"
+    TRACE = "trace"
+
+
+class MetricResultLevel(str, Enum):
+    """A stored metric result is a metric's combined verdict, or one unit it judged."""
+
+    METRIC = "metric"
+    UNIT = "unit"
+
+
+class ResultVerdict(str, Enum):
+    """A stored result's verdict, and a span's worst one for the trace view's badges."""
+
+    PASS = "pass"
+    FAIL = "fail"
+    NOT_APPLICABLE = "not_applicable"
+    INCONCLUSIVE = "inconclusive"
+
+
+#: Worse verdicts rank higher; a span's badge shows its worst.
+RESULT_VERDICT_RANK = {
+    ResultVerdict.NOT_APPLICABLE: 0,
+    ResultVerdict.PASS: 1,
+    ResultVerdict.INCONCLUSIVE: 2,
+    ResultVerdict.FAIL: 3,
+}
+
+
+class MetricEntryKey(str, Enum):
+    """Keys of one stored metric entry (in ``test_metrics`` or ``trace_metrics``) and of each
+    judged unit's row in its ``spans``. The SDK writes them as ``ResultKey``; stored JSON from
+    any SDK version is read by these names, so the backend keeps its own list."""
+
+    IS_SUCCESSFUL = "is_successful"
+    NOT_APPLICABLE = "not_applicable"
+    REASON = "reason"
+    TARGET = "target"
+    SPANS = "spans"
+    SPAN_ID = "span_id"
+    TRACE_ID = "trace_id"
+    NAME = "name"
+    KIND = "kind"
+    AGENT = "agent"
+    TURN = "turn"
+    SCORE = "score"
+    MEASURED = "measured"
+    EXPECTED = "expected"
+    METRIC_ID = "metric_id"
+    """The id of the metric that produced the entry, stamped by the evaluator."""
+
+
+#: Stored metric reasons are cut to this many characters.
+METRIC_RESULT_REASON_LIMIT = 4000
+
+
 # Keys inside Trace.enriched_data (JSONB) populated by the enrichment service.
 class EnrichedDataKeys:
     """Top-level and nested keys in Trace.enriched_data."""

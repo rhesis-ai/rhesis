@@ -139,6 +139,19 @@ export const insightsTestRunIdsKeys = {
   }) => [...insightsTestRunIdsKeys.all(), filters] as const,
 };
 
+export const insightsSpanKeys = {
+  all: () => ['insights-by-span'] as const,
+  scope: (scope: {
+    endpointId: string;
+    timeRange: string;
+    testRunIds: readonly string[];
+    source: string;
+    /** Absent for the metric list, which every breakdown shares. */
+    groupBy?: string;
+    metric: string | null;
+  }) => [...insightsSpanKeys.all(), scope] as const,
+};
+
 export const insightsFailedTestIdsKeys = {
   all: () => ['insights-failed-test-ids'] as const,
   scope: (filters: {

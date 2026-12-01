@@ -1956,6 +1956,59 @@ def update_trace_conversation_metrics(
     return len(ids)
 
 
+def span_row_ids(
+    db: Session,
+    organization_id: Any,
+    project_id: Any,
+    trace_id: str,
+    span_ids: Iterable[str],
+) -> Dict[str, UUID]:
+    """The row id of each of ``span_ids`` stored in ``trace_id`` in that org and project;
+    missing spans are left out. A trace id is unique only within a project, so the same
+    trace stored elsewhere never resolves."""
+    wanted = sorted({span_id for span_id in span_ids if span_id})
+    if not trace_id or not wanted or project_id is None:
+        return {}
+    rows = db.execute(
+        select(models.Trace.id, models.Trace.span_id).where(
+            models.Trace.organization_id == organization_id,
+            models.Trace.project_id == project_id,
+            models.Trace.trace_id == trace_id,
+            models.Trace.span_id.in_(wanted),
+        )
+    ).all()
+    return {span_id: row_id for row_id, span_id in rows}
+
+
+def first_trace_id_of_test_result(db: Session, test_result_id: UUID) -> Optional[str]:
+    """The trace a test result's first root span belongs to, if its spans are stored."""
+    return db.execute(
+        select(models.Trace.trace_id)
+        .where(
+            models.Trace.test_result_id == test_result_id,
+            models.Trace.parent_span_id.is_(None),
+        )
+        .order_by(models.Trace.start_time)
+        .limit(1)
+    ).scalar_one_or_none()
+
+
+def trace_ids_of_test_results(db: Session, test_result_ids: List[UUID]) -> Dict[UUID, str]:
+    """Each test result's trace: the one its first root span belongs to."""
+    if not test_result_ids:
+        return {}
+    rows = db.execute(
+        select(models.Trace.test_result_id, models.Trace.trace_id)
+        .where(
+            models.Trace.test_result_id.in_(test_result_ids),
+            models.Trace.parent_span_id.is_(None),
+        )
+        .distinct(models.Trace.test_result_id)
+        .order_by(models.Trace.test_result_id, models.Trace.start_time)
+    ).all()
+    return {test_result_id: trace_id for test_result_id, trace_id in rows}
+
+
 def get_trace_metrics_aggregated(
     db: Session,
     organization_id: str,

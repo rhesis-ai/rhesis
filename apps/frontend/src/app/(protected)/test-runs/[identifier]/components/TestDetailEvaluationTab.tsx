@@ -45,7 +45,9 @@ import {
   buildResultChecks,
   checksSummary,
   type ResultCheckGroup,
+  type UnitCheck,
 } from '@/utils/result-checks';
+import TraceDrawer from '@/app/(protected)/traces/components/TraceDrawer';
 
 interface TestDetailEvaluationTabProps {
   test: TestResultDetail;
@@ -54,6 +56,14 @@ interface TestDetailEvaluationTabProps {
   onAnnotateMetric?: (metricName: string) => void;
   /** Only a single-turn result's prompt carries an expected response. */
   expectedResponse?: string;
+  /** The run's project; with it, each judged span opens in the trace drawer. */
+  projectId?: string;
+}
+
+/** A judged span to open in the trace drawer. */
+interface OpenSpan {
+  traceId: string;
+  spanId: string;
 }
 
 const annotationVerdict = (entry?: AnnotationSummaryEntry) =>
@@ -174,6 +184,7 @@ interface CheckGroupCardProps {
   turnCount?: number;
   annotations: Map<string, AnnotationSummaryEntry>;
   onAnnotateMetric?: (metricName: string) => void;
+  onOpenUnit?: (unit: UnitCheck) => void;
 }
 
 /** What a group's checks were read from: the test's goal and restrictions, or the requirement. */
@@ -272,6 +283,7 @@ function CheckGroupCard({
   turnCount,
   annotations,
   onAnnotateMetric,
+  onOpenUnit,
 }: CheckGroupCardProps) {
   const groupMetric = group.metric
     ? test.test_metrics?.metrics?.[group.metric]
@@ -284,6 +296,7 @@ function CheckGroupCard({
       group={group}
       turnCount={turnCount}
       intro={groupIntro(group, test)}
+      onOpenUnit={onOpenUnit}
       headerActions={
         group.metric && (
           <MetricActions
@@ -324,7 +337,17 @@ export default function TestDetailEvaluationTab({
   metricsSource,
   onAnnotateMetric,
   expectedResponse,
+  projectId,
 }: TestDetailEvaluationTabProps) {
+  const [openSpan, setOpenSpan] = useState<OpenSpan | null>(null);
+  const handleOpenUnit = projectId
+    ? (unit: UnitCheck) => {
+        if (unit.traceId && unit.spanId) {
+          setOpenSpan({ traceId: unit.traceId, spanId: unit.spanId });
+        }
+      }
+    : undefined;
+
   const groups = useMemo(
     () =>
       buildResultChecks({
@@ -450,8 +473,18 @@ export default function TestDetailEvaluationTab({
             turnCount={turnCount}
             annotations={metricAnnotations}
             onAnnotateMetric={onAnnotateMetric}
+            onOpenUnit={handleOpenUnit}
           />
         ))
+      )}
+      {projectId && (
+        <TraceDrawer
+          open={openSpan !== null}
+          onClose={() => setOpenSpan(null)}
+          traceId={openSpan?.traceId ?? null}
+          projectId={projectId}
+          initialSpanId={openSpan?.spanId}
+        />
       )}
     </Box>
   );

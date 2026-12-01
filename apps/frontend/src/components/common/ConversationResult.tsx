@@ -10,6 +10,7 @@ import { STATUS_LABEL, type TestResultStatus } from '@/constants/outcomes';
 import { BORDER_RADIUS, ELEVATION } from '@/styles/theme-constants';
 import {
   checksSummary,
+  citedTurns,
   noVerdictLabel,
   turnScopeLabel,
   type ResultCheck,
@@ -21,6 +22,10 @@ interface ConversationResultProps {
   /** Omitted when nothing was scored, rather than claiming a pass. */
   status?: TestResultStatus;
   turnCount: number;
+  /** Takes the reader to a turn a check cites; with it, cited turns become links. */
+  onTurnLink?: (turn: number) => void;
+  /** The turns shown above; only these get links. */
+  renderedTurns?: number[];
   onShowEvaluation?: () => void;
   /** Whether a person has already annotated the result. */
   reviewed: boolean;
@@ -37,13 +42,29 @@ interface ConversationResultProps {
 function CheckLine({
   check,
   turnCount,
+  onTurnLink,
+  renderedTurns,
 }: {
   check: ResultCheck;
   turnCount: number;
+  onTurnLink?: (turn: number) => void;
+  renderedTurns?: number[];
 }) {
   const theme = useTheme();
   const failed = check.passed === false;
   const iconSx = { fontSize: theme.spacing(2.25), flexShrink: 0 };
+  // A cited turn that isn't shown (e.g. an analysis-only turn) has nothing to go to.
+  const links = onTurnLink
+    ? citedTurns(
+        {
+          ...check,
+          relevantTurns: check.relevantTurns.filter(
+            turn => !renderedTurns || renderedTurns.includes(turn)
+          ),
+        },
+        renderedTurns?.length ?? turnCount
+      )
+    : [];
   const turns =
     turnScopeLabel(check.relevantTurns, turnCount) ??
     (check.relevantTurns.length > 0 ? 'All turns' : undefined);
@@ -77,14 +98,33 @@ function CheckLine({
       >
         {check.label}
       </Typography>
-      {turns && (
-        <Typography
-          variant="caption"
-          color={failed ? 'error.main' : 'text.secondary'}
-          sx={{ whiteSpace: 'nowrap' }}
-        >
-          {turns}
-        </Typography>
+      {links.length > 0 && onTurnLink ? (
+        <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+          {links.map(turn => (
+            <Link
+              key={turn}
+              component="button"
+              type="button"
+              variant="caption"
+              underline="hover"
+              onClick={() => onTurnLink(turn)}
+              aria-label={`See turn ${turn} for ${check.label}`}
+              sx={{ whiteSpace: 'nowrap' }}
+            >
+              {`See turn ${turn}`}
+            </Link>
+          ))}
+        </Box>
+      ) : (
+        turns && (
+          <Typography
+            variant="caption"
+            color={failed ? 'error.main' : 'text.secondary'}
+            sx={{ whiteSpace: 'nowrap' }}
+          >
+            {turns}
+          </Typography>
+        )
       )}
     </Box>
   );
@@ -175,6 +215,8 @@ export default function ConversationResult({
   groups,
   status,
   turnCount,
+  onTurnLink,
+  renderedTurns,
   onShowEvaluation,
   reviewed,
   reviewMatches,
@@ -307,6 +349,8 @@ export default function ConversationResult({
                   key={check.key}
                   check={check}
                   turnCount={turnCount}
+                  onTurnLink={onTurnLink}
+                  renderedTurns={renderedTurns}
                 />
               ))}
             </Box>

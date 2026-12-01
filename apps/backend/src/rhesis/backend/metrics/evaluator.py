@@ -4,6 +4,7 @@ from typing import Any, Dict, List, Optional, Union
 
 from sqlalchemy.orm import Session
 
+from rhesis.backend.app.constants import MetricEntryKey
 from rhesis.backend.app.models.metric import Metric as MetricModel
 from rhesis.backend.metrics.applicability import applicable, not_applicable_results
 from rhesis.backend.metrics.inputs import EvaluationInputs, ResponseTrace
@@ -174,7 +175,7 @@ class MetricEvaluator:
         # Step 4: merge invalid metric results
         results.update(invalid_metric_results)
 
-        return _with_not_applicable(results, not_applicable)
+        return _with_metric_ids(_with_not_applicable(results, not_applicable), metric_configs)
 
     async def a_evaluate(
         self,
@@ -226,7 +227,21 @@ class MetricEvaluator:
             results.update(br)
 
         results.update(invalid_metric_results)
-        return _with_not_applicable(results, not_applicable)
+        return _with_metric_ids(_with_not_applicable(results, not_applicable), metric_configs)
+
+
+def _with_metric_ids(results: Dict[str, Any], configs: List[MetricConfig]) -> Dict[str, Any]:
+    """Stamp each result with the id of the metric that produced it, so the stored rows
+    name their metric without a lookup by name. A name two metrics in this evaluation share
+    gets none: which one a result came from is not known."""
+    ids: Dict[str, Any] = {}
+    for config in configs:
+        ids[config.name] = None if config.name in ids else getattr(config, "id", None)
+    for name, metric_id in ids.items():
+        result = results.get(name)
+        if metric_id and isinstance(result, dict):
+            result.setdefault(MetricEntryKey.METRIC_ID.value, str(metric_id))
+    return results
 
 
 def _split_applicable(

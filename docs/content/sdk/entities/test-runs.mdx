@@ -72,6 +72,8 @@ A `TestResult` contains the output and evaluation for a single test execution.
 | `status` | `Status` | Status object with name/description |
 | `test_output` | `dict` | Endpoint response data |
 | `test_metrics` | `dict` | Evaluation metric scores |
+| `trace_id` | `str` | The trace of the result's first root span, for links to it |
+| `metric_results` | `StoredMetricResults` | One row per metric, and one per span or turn a per-span or per-turn metric judged. Filled by `TestResults.pull()`; a listing leaves it empty. See [Metric results](/sdk/entities/traces#metric-results) |
 | `last_annotation` | `dict` | The newest human verdict on the result, if any |
 | `annotation_summary` | `dict` | One entry per annotated target. Full rows come from [`get_annotations()`](/sdk/entities/annotations) |
 | `test_configuration_id` | `str` | Test configuration used |

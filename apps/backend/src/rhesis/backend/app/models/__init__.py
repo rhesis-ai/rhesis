@@ -15,6 +15,7 @@ from .file import File
 from .guid import GUID
 from .job import Job
 from .metric import Metric, behavior_metric_association, requirement_metric_association
+from .metric_result import MetricResult
 from .mixins import ProjectMixin, TagsMixin
 from .model import Model
 from .notification import Notification
@@ -36,7 +37,12 @@ from .requirement import Requirement, requirement_source_association
 from .source import Source
 
 # Import stats view models
-from .stats_views import MetricStatsView, TestResultStatsView, TestRunStatsView
+from .stats_views import (
+    MetricStatsView,
+    MetricUnitStatsView,
+    TestResultStatsView,
+    TestRunStatsView,
+)
 
 # Import models without dependencies first
 from .status import Status
@@ -78,6 +84,7 @@ __all__ = [
     "File",
     "GUID",
     "Job",
+    "MetricResult",
     "Metric",
     "Model",
     "Notification",
@@ -120,6 +127,7 @@ __all__ = [
     "TestRunStatsView",
     "TestResultStatsView",
     "MetricStatsView",
+    "MetricUnitStatsView",
     "Usage",
 ]
 

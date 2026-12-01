@@ -8,6 +8,28 @@ import TestDetailEvaluationTab from '../TestDetailEvaluationTab';
 import type { TestResultDetail } from '@/utils/api-client/interfaces/test-results';
 import type { UUID } from 'crypto';
 
+jest.mock('@/hooks/useLookups', () => ({
+  useMetricTargetText: () => ({
+    targetHints: {},
+  }),
+}));
+
+jest.mock('@/app/(protected)/traces/components/TraceDrawer', () => ({
+  __esModule: true,
+  default: ({
+    open,
+    traceId,
+    initialSpanId,
+  }: {
+    open: boolean;
+    traceId: string | null;
+    initialSpanId?: string;
+  }) =>
+    open ? (
+      <div data-testid="trace-drawer">{`${traceId}/${initialSpanId}`}</div>
+    ) : null,
+}));
+
 const u = (n: number): UUID =>
   `00000000-0000-0000-0000-${String(n).padStart(12, '0')}` as UUID;
 
@@ -90,6 +112,44 @@ function renderTab(
     </ThemeProvider>
   );
 }
+
+// A metric judged on each tool call, stored before units carried a label or their trace.
+const toolCallResult = {
+  ...multiTurnResult,
+  trace_id: 'trace-1',
+  test_output: { output: 'Refunded.' },
+  test_metrics: {
+    execution_time: 1,
+    metrics: {
+      'Refund Policy': {
+        score: 0,
+        reason: '1 of 2 tool calls passed.',
+        backend: 'rhesis',
+        description: '',
+        is_successful: false,
+        target: 'tool_call',
+        label: 'tool calls',
+        matched: 2,
+        passed: 1,
+        spans: [
+          {
+            span_id: 'span-a',
+            name: 'lookup_order',
+            is_successful: true,
+            reason: 'Read the order first.',
+          },
+          {
+            span_id: 'span-b',
+            trace_id: 'trace-2',
+            name: 'issue_refund',
+            is_successful: false,
+            reason: 'Refunded without approval.',
+          },
+        ],
+      },
+    },
+  },
+} as unknown as TestResultDetail;
 
 describe('TestDetailEvaluationTab', () => {
   it('counts goal criteria and other metrics as checks', () => {
@@ -204,5 +264,45 @@ describe('TestDetailEvaluationTab', () => {
     expect(screen.getByText(blocked)).toBeInTheDocument();
     // The partial in-run judgement is not shown as checks.
     expect(screen.queryByText(/checks passed/)).not.toBeInTheDocument();
+  });
+
+  describe('per-unit metrics', () => {
+    it("says how many units passed, with the target's noun", () => {
+      renderTab({ test: toolCallResult });
+      expect(
+        screen.getByRole('button', { name: '1 of 2 tool calls passed' })
+      ).toHaveAttribute('aria-expanded', 'true');
+      expect(
+        screen.getByText('Refunded without approval.')
+      ).toBeInTheDocument();
+    });
+
+    it('opens a unit on its span in the trace drawer', async () => {
+      const user = userEvent.setup();
+      renderTab({ test: toolCallResult, projectId: 'project-1' });
+      await user.click(
+        screen.getByRole('button', { name: 'Open span issue_refund' })
+      );
+      expect(screen.getByTestId('trace-drawer')).toHaveTextContent(
+        'trace-2/span-b'
+      );
+    });
+
+    it('gives a unit stored without its trace no link', () => {
+      // The result's own trace may be another turn's, so it isn't guessed.
+      renderTab({ test: toolCallResult, projectId: 'project-1' });
+      expect(
+        screen.queryByRole('button', { name: 'Open span lookup_order' })
+      ).not.toBeInTheDocument();
+      expect(screen.getByText('lookup_order')).toBeInTheDocument();
+    });
+
+    it('shows unit names as text when the project is unknown', () => {
+      renderTab({ test: toolCallResult });
+      expect(
+        screen.queryByRole('button', { name: /^Open span/ })
+      ).not.toBeInTheDocument();
+      expect(screen.getByText('issue_refund')).toBeInTheDocument();
+    });
   });
 });

@@ -1,0 +1,55 @@
+"""Stored metric results as the API returns them: on a trace's spans and on test results."""
+
+from datetime import datetime
+from typing import Any, Optional
+
+from pydantic import UUID4, BaseModel, ConfigDict, computed_field
+
+from rhesis.backend.app.constants import ResultVerdict
+
+
+def verdict_of(is_successful: Optional[bool], not_applicable: bool) -> ResultVerdict:
+    if not_applicable:
+        return ResultVerdict.NOT_APPLICABLE
+    if is_successful is None:
+        return ResultVerdict.INCONCLUSIVE
+    return ResultVerdict.PASS if is_successful else ResultVerdict.FAIL
+
+
+class MetricResultRead(BaseModel):
+    """One stored result: a metric's combined verdict (``level`` metric) or one span or turn
+    it judged (``level`` unit)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID4
+    source: str
+    level: str
+    metric_id: Optional[UUID4] = None
+    metric_name: str
+    target: Optional[str] = None
+    trace_id: Optional[str] = None
+    subject_span_id: Optional[str] = None
+    unit_span_id: Optional[str] = None
+    unit_index: Optional[int] = None
+    span_kind: Optional[str] = None
+    span_name: Optional[str] = None
+    agent_name: Optional[str] = None
+    is_successful: Optional[bool] = None
+    not_applicable: bool = False
+    score: Optional[float] = None
+    score_label: Optional[str] = None
+    reason: Optional[str] = None
+    measured: Optional[Any] = None
+    expected: Optional[Any] = None
+    has_override: bool = False
+    test_result_id: Optional[UUID4] = None
+    test_run_id: Optional[UUID4] = None
+    environment: Optional[str] = None
+    occurred_at: datetime
+
+    @computed_field
+    @property
+    def verdict(self) -> ResultVerdict:
+        """pass, fail, not_applicable or inconclusive."""
+        return verdict_of(self.is_successful, self.not_applicable)

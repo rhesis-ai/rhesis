@@ -89,4 +89,18 @@ describe('TraceAnnotationsTab', () => {
     expect(screen.getByTestId('automated')).toHaveTextContent('Failed 0/1');
     expect(screen.getByTestId('conflict')).toHaveTextContent('true');
   });
+
+  it('shows an inconclusive result without a count, and never as a conflict', () => {
+    renderTab({
+      trace_metrics: {
+        turn_metrics: { metrics: { Tone: { is_successful: null } } },
+      },
+      ...passedAnnotation,
+    } as unknown as Partial<SpanNode>);
+
+    expect(screen.getByTestId('automated')).toHaveTextContent(
+      'Inconclusive undefined'
+    );
+    expect(screen.getByTestId('conflict')).toHaveTextContent('false');
+  });
 });

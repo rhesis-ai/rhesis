@@ -2,7 +2,7 @@ import { CodeBlock } from '@/components/CodeBlock'
 
 # Insights
 
-`Insights` runs aggregation queries against the test results, metrics, test runs, tests, and traces of the client's project (see [Project ID Resolution](/sdk/client#project-id-resolution)). Without a project, only rows that belong to no project are counted.
+`Insights` runs aggregation queries against the test results, metric results, judged spans, test runs, tests, and traces of the client's project (see [Project ID Resolution](/sdk/client#project-id-resolution)). Without a project, only rows that belong to no project are counted.
 
 <CodeBlock filename="insights.py" language="python">
 {`from rhesis.sdk.entities import Insights
@@ -37,6 +37,15 @@ trend = Insights(
     time_grain="week",
 ).get()
 
+# Failing tool calls by tool name, across tests and production
+by_tool = Insights(
+    entity="metric_unit",
+    group_by=["span_name"],
+    measures=["count", "failed", "not_applicable", "pass_rate"],
+    filters={"targets": ["tool_call"]},
+    order_by=["-failed"],
+).get()
+
 # Distinct test IDs (not test_result IDs) matching a filter, e.g. for drill-down from a chart
 failed_ids = Insights(entity="test_result", filters={"test_run_ids": ["your-run-id"]}).ids(outcome="fail").ids`}
 </CodeBlock>
@@ -46,7 +55,8 @@ failed_ids = Insights(entity="test_result", filters={"test_run_ids": ["your-run-
 | Entity | One row per | group_by | measures |
 |--------|-------------|----------|----------|
 | `test_result` | test execution | `requirement`, `impact`, `requirement_parent`, `category`, `topic`, `test_run`, `test_set`, `endpoint`, `executor`, `status`, `priority`, `period` | `count`, `passed`, `failed`, `error_count`, `pending_count`, `pass_rate` |
-| `metric` | (test result, metric) | `metric`, `requirement`, `impact`, `requirement_parent`, `category`, `topic`, `test_run`, `test_set`, `endpoint`, `period` | `count`, `passed`, `failed`, `pass_rate`, `avg_score`, `min_score`, `max_score`, `automated_passed`, `automated_failed`, `human_annotation_count` |
+| `metric` | metric result, from a test result or a production turn or conversation | `metric`, `requirement`, `impact`, `requirement_parent`, `category`, `topic`, `test_run`, `test_set`, `endpoint`, `source`, `target`, `period` | `count`, `not_applicable`, `passed`, `failed`, `pass_rate`, `avg_score`, `min_score`, `max_score`, `automated_passed`, `automated_failed`, `human_annotation_count` |
+| `metric_unit` | span or turn a per-span or per-turn metric judged | `metric`, `target`, `span_kind`, `span_name`, `agent`, `source`, `test_run`, `test_set`, `endpoint`, `environment`, `period` | `count`, `passed`, `failed`, `not_applicable`, `pass_rate`, `avg_score`, `min_score`, `max_score` |
 | `test_run` | run | `test_set`, `endpoint`, `executor`, `status`, `period` | `count`, `completed`, `failed`, `completion_rate`, `avg_duration_ms`, `p50_duration_ms`, `p95_duration_ms`, `max_duration_ms` |
 | `test` | test, including tests that never ran | `requirement`, `impact`, `requirement_parent`, `category`, `topic`, `priority`, `is_unrun`, `period` | `count`, `unrun_count`, `run_count`, `passed`, `failed`, `error_count`, `pass_rate` |
 | `trace` | trace (one request to your application) | `environment`, `operation`, `test_run`, `endpoint`, `has_error`, `period` | `count`, `error_count`, `error_rate`, `avg_duration_ms`, `p50_duration_ms`, `p95_duration_ms`, `p99_duration_ms`, `tokens`, `input_tokens`, `output_tokens`, `cost_usd`, `avg_cost_usd` |
@@ -55,7 +65,9 @@ failed_ids = Insights(entity="test_result", filters={"test_run_ids": ["your-run-
 
 **Rows.** Grouping by a dimension backed by an entity (`requirement`, `impact`, `requirement_parent`, `category`, `topic`, `test_run`, `test_set`, `endpoint`, `executor`, `status`) groups by its ID and returns both the name and `<dimension>_id`, so two requirements that share a name stay separate. `impact` and `requirement_parent` come from the test's requirement; a requirement with no impact or no parent lands in a row where both keys are `null`, so it still counts. `period` is the start date of a time bucket in UTC; set its size with `time_grain`: `day`, `week`, `month` (the default), `quarter` or `year`.
 
-**Measures.** `pass_rate` is `passed / (passed + failed) × 100`: errored and pending results are left out. The score measures on `metric` average only numeric scores, so a metric with text scores returns `null`. On `test_run`, `completed`, `failed` and `completion_rate` come from the run's own status, and durations are in milliseconds from the run's start to its finish; runs that never started or are still running have no duration and are left out. On `trace`, durations are the root span's in milliseconds, `tokens` counts LLM calls only, and cost is in USD, matching the traces list; `operation` is the root span's name, and only traces from test runs have a `test_run` and `endpoint`. For the pass rate of what a run tested, use `test_result` grouped by `test_run`.
+**Measures.** `pass_rate` is `passed / (passed + failed) × 100`: errored and pending results are left out. On `metric` and `metric_unit`, `count` leaves out results that were not applicable (nothing to judge, such as a tool-call metric on a response with no tool calls); `not_applicable` counts those. The score measures on `metric` and `metric_unit` average only numeric scores, so a metric with text scores returns `null`. On `test_run`, `completed`, `failed` and `completion_rate` come from the run's own status, and durations are in milliseconds from the run's start to its finish; runs that never started or are still running have no duration and are left out. On `trace`, durations are the root span's in milliseconds, `tokens` counts LLM calls only, and cost is in USD, matching the traces list; `operation` is the root span's name, and only traces from test runs have a `test_run` and `endpoint`. For the pass rate of what a run tested, use `test_result` grouped by `test_run`.
+
+**Sources and spans.** `metric` and `metric_unit` hold results from test runs (`source` `test`) and from production traces (`source` `trace`); production rows have no requirement, topic, test run or endpoint. `metric_unit` has one row per unit a per-span or per-turn metric judged, at most 25 per metric per result. `span_name` is the tool, agent or model name, and `agent` the innermost agent the span ran inside. A metric judged once, on the conversation or the whole run, has no units.
 
 **Sorting and limits.** `order_by` takes dimensions or measures from the same query, with a `-` prefix for descending (`["-pass_rate"]`). `limit` caps the rows at 1–1000. `min_count` drops groups with fewer rows than the given number, which keeps a topic with one passing test from topping a ranking.
 
@@ -64,7 +76,8 @@ Filters narrow which rows are aggregated, and which keys are valid depends on th
 | Entity | filters |
 |--------|---------|
 | `test_result` | `requirement_ids`, `impact_ids`, `requirement_parent_ids`, `category_ids`, `topic_ids`, `test_run_ids`, `test_set_ids`, `endpoint_ids`, `executor_ids`, `status_ids`, `test_ids`, `test_type_ids`, `user_ids`, `assignee_ids`, `owner_ids`, `prompt_ids`, `tags` |
-| `metric` | `metric_names`, `requirement_ids`, `impact_ids`, `requirement_parent_ids`, `category_ids`, `topic_ids`, `test_run_ids`, `test_set_ids`, `endpoint_ids`, `test_ids` |
+| `metric` | `metric_names`, `requirement_ids`, `impact_ids`, `requirement_parent_ids`, `category_ids`, `topic_ids`, `test_run_ids`, `test_set_ids`, `endpoint_ids`, `test_ids`, `sources`, `targets`, `environments` |
+| `metric_unit` | `metric_names`, `targets`, `span_kinds`, `span_names`, `agents`, `sources`, `test_run_ids`, `test_set_ids`, `endpoint_ids`, `environments` |
 | `test_run` | `test_run_ids`, `test_set_ids`, `endpoint_ids`, `executor_ids`, `status_ids` |
 | `test` | `requirement_ids`, `impact_ids`, `requirement_parent_ids`, `category_ids`, `topic_ids`, `status_ids`, `test_ids`, `test_type_ids`, `user_ids`, `assignee_ids`, `owner_ids`, `prompt_ids`, `test_set_ids`, `tags` |
 | `trace` | `test_run_ids`, `endpoint_ids`, `environments` |
@@ -72,3 +85,19 @@ Filters narrow which rows are aggregated, and which keys are valid depends on th
 `test_set_ids` on `test_result` and `metric` matches results from runs of that test set; on `test` it matches tests that belong to the set. `impact_ids` takes `RequirementImpact` type lookup IDs; `requirement_parent_ids` matches tests whose requirement sits under one of those parents.
 
 `months`, `start_date`, and `end_date` bound the date range and apply to every entity.
+
+## Results of one trace or test result
+
+`Insights` counts results across many runs. For the results of one trace or one test result, read `metric_results`, a `StoredMetricResults` list of `StoredMetricResult` rows with the API's field names. It holds one row per metric, and one per span or turn a per-span or per-turn metric judged. `failing()` keeps the failures, leaving out not applicable and inconclusive rows, and `by_span()` groups the per-span rows by the span they judged.
+
+<CodeBlock filename="span_results.py" language="python">
+{`from rhesis.sdk.entities import Traces
+
+trace = Traces.pull(trace_id="your-trace-id", project_id="your-project-id")
+
+for span_id, rows in trace.metric_results.failing().by_span().items():
+    for row in rows:
+        print(f"{row.span_name} ({row.agent_name}): {row.metric_name} failed, {row.reason}")`}
+</CodeBlock>
+
+`TestResult.metric_results` reads the same rows for a test result, and `TestResult.trace_id` names its trace. See [Metric results](/sdk/entities/traces#metric-results) for what a trace returns.

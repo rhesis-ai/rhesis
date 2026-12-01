@@ -31,6 +31,7 @@ TRACE_ID = "trace-uuid-1"
 PROJECT_ID = "project-uuid-1"
 ORG_ID = "org-uuid-1"
 SPAN_DB_ID = "span-db-id-1"
+STORE_ROWS = "rhesis.backend.jobs.telemetry.evaluate.store_trace_rows"
 
 
 def _mock_project(trace_metrics_config: dict | None = None) -> MagicMock:
@@ -201,6 +202,7 @@ class TestEvaluateTurnTraceMetrics:
             ) as mock_load,
             patch("rhesis.backend.jobs.telemetry.evaluate.update_trace_turn_metrics") as mock_turn,
             patch("rhesis.backend.jobs.telemetry.evaluate.update_trace_conversation_metrics"),
+            patch(STORE_ROWS) as mock_rows,
             patch(
                 "rhesis.backend.metrics.evaluator.MetricEvaluator",
             ) as mock_eval_cls,
@@ -220,6 +222,10 @@ class TestEvaluateTurnTraceMetrics:
         assert utm["span_id"] == str(root.id)
         assert "metrics" in utm["turn_metrics"]
         assert utm["turn_metrics"]["metrics"] == eval_results
+        # The rows are keyed by the turn's root span and written before the commit.
+        rows_db, anchor, subject_span_id, metrics, configs = mock_rows.call_args.args
+        assert (rows_db, anchor, subject_span_id) == (db, root, root.span_id)
+        assert metrics == eval_results and [c.id for c in configs] == [mock_metric.id]
         db.close.assert_called_once()
 
     def _run_turn(self):
@@ -751,6 +757,7 @@ class TestEvaluateConversationTraceMetrics:
             patch(
                 "rhesis.backend.jobs.telemetry.evaluate.update_trace_conversation_metrics"
             ) as mock_conv,
+            patch(STORE_ROWS) as mock_rows,
             patch(
                 "rhesis.backend.metrics.evaluator.MetricEvaluator",
             ) as mock_eval_cls,
@@ -772,6 +779,9 @@ class TestEvaluateConversationTraceMetrics:
         ucm = mock_conv.call_args.kwargs
         assert ucm["trace_id"] == TRACE_ID
         assert ucm["conversation_metrics"]["metrics"] == eval_results
+        # Conversation rows hang off the first root and have no subject span.
+        _, anchor, subject_span_id, metrics, _ = mock_rows.call_args.args
+        assert (anchor, subject_span_id, metrics) == (span1, None, eval_results)
         metrics, trace = mock_eval_cls.return_value.evaluate.call_args.args
         # Plain configs, built before the commit so no lazy load reopens a transaction.
         assert [m.id for m in metrics] == [mock_metric.id]

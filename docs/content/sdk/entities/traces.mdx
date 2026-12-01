@@ -41,8 +41,32 @@ They are not interchangeable, and confusing them is the one thing that silently 
 | `verdict`, `last_annotation`, `matches_annotation` | | The human verdict, where someone left one |
 | `test_run_id`, `test_result_id`, `test_id`, `endpoint_id` | `str` | What produced the trace |
 | `root_spans` | `list[Span]` | The span tree. Populated by the detail call |
+| `span_verdicts` | `dict[str, str]` | The worst verdict of the results that judged each span, by span id: `fail`, `inconclusive`, `pass` or `not_applicable`. Detail only |
+| `trace_results` | `StoredMetricResults` | Stored results about the whole trace rather than one span. Detail only. See [Metric results](#metric-results) |
+| `metric_results` | `StoredMetricResults` | `trace_results`, then every span's `metric_results`. Detail only |
 
-A `Span` carries `id` (its row id), `span_id` (the OpenTelemetry hex), `span_name`, `span_kind`, `start_time`, `end_time`, `duration_ms`, `status_code`, `status_message`, `model_name`, `cost_usd`, `attributes`, `events`, `trace_metrics` and `children`.
+A `Span` carries `id` (its row id), `span_id` (the OpenTelemetry hex), `span_name`, `span_kind`, `start_time`, `end_time`, `duration_ms`, `status_code`, `status_message`, `model_name`, `cost_usd`, `attributes`, `events`, `trace_metrics`, `metric_results` and `children`.
+
+## Metric results
+
+The platform stores one row per metric it ran on a test result, a production turn or a conversation, which holds the metric's combined verdict. A per-span or per-turn metric also gets one row per span or turn it judged. The SDK reads them as `StoredMetricResult` objects in a `StoredMetricResults` list.
+
+- `span.metric_results` holds only the results that judged that span: a per-span metric's unit on it, and on a turn's root span the metrics that judged the turn.
+- `trace.trace_results` holds the results about the whole trace: a conversation's results, the test result's own results and the combined verdicts of per-span metrics.
+- `trace.metric_results` is `trace_results` followed by every span's `metric_results`.
+
+For a trace from a test run, these hold only the newest live test result's rows for each metric, so a re-scored run replaces the run it re-scored. Production rows are all included. The trace detail returns at most 2,000 rows.
+
+A row carries the API's field names, such as `metric_name`, `level` (`metric` or `unit`), `source` (`test` or `trace`), `unit_span_id`, `unit_index`, `span_kind`, `span_name`, `agent_name`, `is_successful`, `not_applicable`, `score`, `reason`, `measured` and `expected`. Its `verdict` is `pass`, `fail`, `not_applicable` or `inconclusive`, and `turn` is a turn unit's turn, 0 for the first. `failing()` keeps the rows that failed, leaving out not applicable and inconclusive ones. `units()` keeps the unit rows, and `by_span()` groups them by `unit_span_id`, leaving out units whose span has no id, such as a tool call reported in a response. A platform that doesn't return the rows gives empty lists.
+
+<CodeBlock filename="trace_results.py" language="python">
+{`trace = Traces.pull(trace_id, project_id=project.id)
+
+for span_id, rows in trace.metric_results.failing().by_span().items():
+    print(span_id, [(row.span_name, row.metric_name, row.reason) for row in rows])`}
+</CodeBlock>
+
+To count results by span across many traces or runs, use `Insights(entity="metric_unit")`; see [Insights](/sdk/insights).
 
 ### Unpriced is not free
 

@@ -618,14 +618,15 @@ Stop and remove a schedule. Its past runs are kept. Asks for confirmation.
 ## Analytics
 
 ### `get_insights`
-One aggregation query over test results, metrics, test runs or tests. This is the analytics tool — pass rates, requirement and metric breakdowns, run comparisons and run volume all come from here, by choosing an `entity` rather than a different tool.
+One aggregation query over test results, metric results, judged spans, test runs, tests or traces. This is the analytics tool — pass rates, requirement and metric breakdowns, run comparisons and run volume all come from here, by choosing an `entity` rather than a different tool.
 
 Always pass `entity` and `measures`. `group_by` is optional; omit it for a single overall row, which is the cheapest way to get totals. `describe_insights` returns the full, current list of each entity's dimensions, measures and filters.
 
 | `entity` | One row per | `group_by` | `measures` |
 |---|---|---|---|
 | `test_result` | test execution | `requirement`, `category`, `topic`, `test_run`, `test_set`, `endpoint`, `executor`, `status`, `priority`, `period` | `count`, `passed`, `failed`, `error_count`, `pending_count`, `pass_rate` |
-| `metric` | (result, metric) | `metric`, `requirement`, `category`, `topic`, `test_run`, `test_set`, `endpoint`, `period` | `count`, `passed`, `failed`, `pass_rate`, `avg_score`, `min_score`, `max_score`, `automated_passed`, `automated_failed`, `human_annotation_count` |
+| `metric` | metric result, from a test result or a production turn or conversation | `metric`, `requirement`, `category`, `topic`, `test_run`, `test_set`, `endpoint`, `source`, `target`, `period` | `count`, `not_applicable`, `passed`, `failed`, `pass_rate`, `avg_score`, `min_score`, `max_score`, `automated_passed`, `automated_failed`, `human_annotation_count` |
+| `metric_unit` | span or turn a per-span or per-turn metric judged | `metric`, `target`, `span_kind`, `span_name`, `agent`, `source`, `test_run`, `test_set`, `endpoint`, `environment`, `period` | `count`, `passed`, `failed`, `not_applicable`, `pass_rate`, `avg_score`, `min_score`, `max_score` |
 | `test_run` | run | `test_set`, `endpoint`, `executor`, `status`, `period` | `count`, `completed`, `failed`, `completion_rate` |
 | `test` | test, including never-run ones | `requirement`, `category`, `topic`, `priority`, `is_unrun`, `period` | `count`, `unrun_count`, `run_count`, `passed`, `failed`, `error_count`, `pass_rate` |
 | `trace` | trace (one request to your application) | `environment`, `operation`, `test_run`, `endpoint`, `has_error`, `period` | `count`, `error_count`, `error_rate`, `avg_duration_ms`, `p50_duration_ms`, `p95_duration_ms`, `p99_duration_ms`, `tokens`, `input_tokens`, `output_tokens`, `cost_usd`, `avg_cost_usd` |
@@ -645,8 +646,11 @@ Grouping by an entity-backed dimension (`requirement`, `topic`, `test_run`, `end
 - Tests that never ran → `test` with `measures=[count,unrun_count]`
 - Latency, tokens and cost broken down → `trace`. Durations are the root span's, in milliseconds; tokens count LLM calls only; cost is in USD. Only test-run traces have a `test_run` and `endpoint`
 - Where people overrode the automation → `metric`, whose measures include `human_annotation_count`
+- Production versus tests → `metric` grouped by `source` (`test` or `trace`); production rows have no requirement, topic, run, test set or endpoint
+- Which spans fail → `metric_unit` grouped by `span_name` (the tool, agent or model name) and `agent`, with `metric_names` for one metric, `test_run_ids` (or a date window) for the run or period, and `sources=[trace]` for production only. Open one failing trace with `get_trace` only when the user asked why or the breakdown leaves the step unclear
+- Not applicable (nothing to judge, such as a tool-call metric on a response with no tool calls) is left out of `count`; the `not_applicable` measure counts it. Report it apart from failures, never as one
 
-**Filters:** `test_run_ids`, `test_set_ids`, `requirement_ids`, `impact_ids`, `requirement_parent_ids`, `category_ids`, `topic_ids`, `endpoint_ids`, `executor_ids`, `status_ids`, `metric_names` (metric only), `environments` (trace only), `tags`, `months` (default 6), `start_date`, `end_date`. Which ones apply depends on the entity; `describe_insights` lists them.
+**Filters:** `test_run_ids`, `test_set_ids`, `requirement_ids`, `impact_ids`, `requirement_parent_ids`, `category_ids`, `topic_ids`, `endpoint_ids`, `executor_ids`, `status_ids`, `metric_names` (metric and metric_unit), `environments` (trace, metric, metric_unit), `sources` and `targets` (metric, metric_unit), `span_kinds`, `span_names` and `agents` (metric_unit only), `tags`, `months` (default 6), `start_date`, `end_date`. Which ones apply depends on the entity; `describe_insights` lists them.
 
 ### `describe_insights`
 List what `get_insights` accepts: each entity's dimensions (and whether each returns an id), measures (and whether each is a count, a rate or a score), and filters, with a line on what each means. No parameters.
@@ -831,6 +835,8 @@ The span whose `status_code` is `"ERROR"`, or whose `duration_ms` dominates the 
 **Key parameters:**
 - `trace_id` (required) — the 32-char hex, from a `list_traces` row or `context.trace_id`
 - `project_id` (**required**) — unusual for this API, where scope is normally implicit. Take it from the `list_traces` row or `context.project_id`; never ask the user for it.
+
+**Metric verdicts per span.** Each span carries `metric_results`, the stored results that judged it. On a judged tool call, retrieval or other span that is a per-span metric's verdict on it, and on a turn's root span the results of metrics that judged the turn. Each has a `verdict` (`pass`, `fail`, `not_applicable`, `inconclusive`), score, reason and a rule's `measured` and `expected` values. `span_verdicts` maps each judged `span_id` to the worst verdict of the results that judged it. Results about the whole trace (a conversation's, a test result's own, a per-span metric's combined verdict) are in `trace_results` and colour no span.
 
 **The row id lives here.** `root_spans[0].id` is what annotates the trace as a whole, and each span carries its own `id` so you can judge one operation instead.
 

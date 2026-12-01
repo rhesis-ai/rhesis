@@ -682,6 +682,7 @@ export default function TraceExplorer({
                     selectedSpan={selectedSpan}
                     onSpanSelect={handleSpanSelect}
                     isConversationTrace={isConversationTrace}
+                    spanVerdicts={trace.span_verdicts}
                   />
                 )}
                 {activeViewKey === 'sequence' && (
@@ -692,6 +693,7 @@ export default function TraceExplorer({
                     isConversationTrace={isConversationTrace}
                     rootSpans={trace.root_spans}
                     activeTurn={selectedRootIndex}
+                    spanVerdicts={trace.span_verdicts}
                   />
                 )}
                 {activeViewKey === 'graph' && (
@@ -759,6 +761,7 @@ export default function TraceExplorer({
               mentionableTurns={mentionableTurns}
               traceMetricsStatus={traceMetricsStatus}
               selectedTurnNumber={selectedTurnNumber}
+              onSpanSelect={handleSpanSelect}
             />
           </Box>
         </Box>

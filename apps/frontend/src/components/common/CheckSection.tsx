@@ -10,7 +10,9 @@ import {
   noVerdictLabel,
   turnScopeLabel,
   type ResultCheck,
+  type UnitCheck,
 } from '@/utils/result-checks';
+import CheckUnits from '@/components/common/CheckUnits';
 
 const overlineSx = (theme: Theme) => ({
   fontWeight: 600,
@@ -53,10 +55,14 @@ function CheckRow({
   check,
   turnCount,
   actions,
+  onOpenUnit,
+  canOpenUnit,
 }: {
   check: ResultCheck;
   turnCount?: number;
   actions?: React.ReactNode;
+  onOpenUnit?: (unit: UnitCheck) => void;
+  canOpenUnit?: (unit: UnitCheck) => boolean;
 }) {
   const scope = turnCount
     ? turnScopeLabel(check.relevantTurns, turnCount)
@@ -135,6 +141,11 @@ function CheckRow({
             </Typography>
           </Collapse>
         )}
+        <CheckUnits
+          check={check}
+          onOpenUnit={onOpenUnit}
+          canOpenUnit={canOpenUnit}
+        />
       </Box>
     </Box>
   );
@@ -175,6 +186,10 @@ interface CheckSectionProps {
   headerActions?: React.ReactNode;
   rowActions?: (check: ResultCheck) => React.ReactNode;
   footer?: React.ReactNode;
+  /** Opens the trace on a judged unit's span. */
+  onOpenUnit?: (unit: UnitCheck) => void;
+  /** Which units can be opened; by default those that carry their span and trace. */
+  canOpenUnit?: (unit: UnitCheck) => boolean;
 }
 
 /**
@@ -190,6 +205,8 @@ export default function CheckSection({
   headerActions,
   rowActions,
   footer,
+  onOpenUnit,
+  canOpenUnit,
 }: CheckSectionProps) {
   const { passed, total } = countChecks(checks);
   // A group that fully passed folds to its header line; one with a failure starts open.
@@ -207,6 +224,8 @@ export default function CheckSection({
         check={check}
         turnCount={turnCount}
         actions={rowActions?.(check)}
+        onOpenUnit={onOpenUnit}
+        canOpenUnit={canOpenUnit}
       />
     ));
 

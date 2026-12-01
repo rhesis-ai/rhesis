@@ -231,6 +231,7 @@ export default function TestDetailConversationTab({
           conversationSummary={singleTurnSummary}
           goalEvaluation={test.test_output?.goal_evaluation}
           metrics={test.test_metrics?.metrics}
+          metricResults={test.metric_results}
           project={project}
           projectName={projectName}
           onConfirmAutomatedAnnotation={onConfirmAutomatedAnnotation}
@@ -294,6 +295,7 @@ export default function TestDetailConversationTab({
         conversationSummary={conversationSummary}
         goalEvaluation={test.test_output?.goal_evaluation}
         metrics={test.test_metrics?.metrics}
+        metricResults={test.metric_results}
         project={project}
         projectName={projectName}
         onResponseClick={

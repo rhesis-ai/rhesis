@@ -68,6 +68,10 @@ For multi-turn tests, the **Conversation** tab supports trace-driven debugging:
 - Click assistant responses to open the trace drawer
 - Navigate turn-by-turn while keeping test result context visible
 
+A turn's pass or fail colour comes only from the metrics run on that turn, such as a metric whose [target](/docs/metrics/targets) is each turn. A reviewer's verdict on a turn still wins. Conversation metrics and goal criteria decide the result of the whole conversation and don't colour turns. In the summary at the end of the conversation, each of them links to the turns it cites with "See turn N", which moves you to that turn.
+
+On the **Evaluation** tab, a metric that judged several spans or turns reads, for example, "3 of 4 tool calls passed". Open it to see one row per span or turn, with its verdict, score or measured value, and reason. Each span's name opens the trace on that span. When the target matched more than the 25 spans a metric judges, the list says "Only the first 25 of 40 were judged".
+
 <ThemeAwareImage
   lightSrc="/screenshots/rhesis-ai-test-results-conversation.webp"
   darkSrc="/screenshots/rhesis-ai-test-results-conversation-dark.webp"

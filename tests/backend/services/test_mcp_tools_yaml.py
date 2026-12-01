@@ -847,10 +847,46 @@ class TestTraceTools:
         assert "events" not in TraceSummary.model_fields
         assert "span_count" in TraceSummary.model_fields
 
-    def test_get_trace_metrics_says_get_insights_does_not_cover_traces(self):
-        """Otherwise the obvious guess is that get_insights already does this."""
+    def test_get_trace_metrics_points_at_insights_for_breakdowns(self):
+        """Breakdowns by dimension, and metric verdicts on traces, are get_insights'."""
         description = self._cfg("get_trace_metrics")["description"]
         assert "get_insights" in description
+        assert "entity=metric_unit" in description
+
+    def test_get_trace_names_the_per_span_results(self):
+        description = self._cfg("get_trace")["description"]
+        assert "metric_results" in description
+        assert "span_verdicts" in description
+        # Whole-trace results colour no span (#3022), and the rows carry expected too.
+        assert "trace_results" in description and "colour no span" in description
+        assert "measured and expected" in description
+
+    def test_get_test_result_leads_to_its_trace_and_rows(self):
+        description = self._cfg("get_test_result")["description"]
+        assert "trace_id and project_id" in description
+        assert "get_trace needs both" in description
+        assert "metric_results" in description
+
+    def test_metric_unit_is_scoped_and_production_rows_say_what_they_lack(self):
+        description = self._cfg("get_insights")["description"]
+        assert "test_run_ids (or a date window)" in description
+        assert "test_run, test_set or endpoint" in description
+
+    def test_get_insights_describes_metric_unit_and_source(self):
+        from rhesis.backend.app.services.insights.registry import REGISTRY
+
+        tool = self._cfg("get_insights")
+        description = tool["description"]
+        assert 'entity="metric_unit"' in description
+        assert "Tool-call metrics by tool name" in description
+        assert "A retrieval metric by agent, production only" in description
+        assert "group_by=[metric,source]" in description
+        # Every entity the registry has is named, and every metric_unit filter has a
+        # description an MCP client reads.
+        for entity in REGISTRY:
+            assert f'"{entity}"' in tool["parameters"]["entity"]["description"], entity
+        for name in REGISTRY["metric_unit"].filters:
+            assert name in tool["parameters"], name
 
     def test_get_trace_metrics_flags_unpriced_traces(self):
         """Reporting a partial cost as the total is the failure mode here."""

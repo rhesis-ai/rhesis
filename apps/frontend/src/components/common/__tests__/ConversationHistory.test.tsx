@@ -230,73 +230,156 @@ describe('ConversationHistory', () => {
       },
     });
 
-    it('fails cited turns and shows no status on uncited ones', () => {
+    // A metric run on each turn: turn 1 passed, turn 2 failed.
+    const perTurn = {
+      Relevance: {
+        score: 0.5,
+        reason: '1 of 2 turns passed.',
+        backend: 'rhesis',
+        description: '',
+        is_successful: false,
+        target: 'turn',
+        label: 'turns',
+        passed: 1,
+        matched: 2,
+        spans: [
+          { span_id: 'a', turn: 0, is_successful: true, reason: 'On topic.' },
+          { span_id: 'b', turn: 1, is_successful: false, reason: 'Off topic.' },
+        ],
+      },
+    };
+
+    it('never colours a turn from conversation checks or goal criteria', () => {
       renderConversation({
         conversationSummary: [makeTurn(1), makeTurn(2), makeTurn(3)],
         goalEvaluation: goalEvaluation(false, [1, 2]),
+        metrics: redFlag(false, [2]),
       });
-      expect(turnStatuses()).toEqual(['Fail', 'Fail']);
+      expect(turnStatuses()).toEqual([]);
     });
 
-    it('shows Error on an uncited turn whose endpoint call failed', () => {
+    it('colours each turn from the checks run on that turn', () => {
+      renderConversation({
+        conversationSummary: [makeTurn(1), makeTurn(2), makeTurn(3)],
+        goalEvaluation: goalEvaluation(false, [1]),
+        metrics: perTurn,
+      });
+      // Turn 3 was not judged, so it shows nothing.
+      expect(turnStatuses()).toEqual(['Pass', 'Fail']);
+    });
+
+    it("colours turns from the result's stored rows when it has them", () => {
+      renderConversation({
+        conversationSummary: [makeTurn(1), makeTurn(2), makeTurn(3)],
+        metrics: perTurn,
+        metricResults: [
+          {
+            id: 'r1',
+            source: 'test',
+            level: 'unit',
+            metric_name: 'Relevance',
+            target: 'turn',
+            unit_index: 2,
+            is_successful: false,
+            not_applicable: false,
+            has_override: false,
+            occurred_at: '',
+            verdict: 'fail',
+          },
+        ],
+      });
+      expect(turnStatuses()).toEqual(['Fail']);
+    });
+
+    it('shows Error on an unjudged turn whose endpoint call failed', () => {
       renderConversation({
         conversationSummary: [{ ...makeTurn(1), success: false }],
       });
       expect(turnStatuses()).toEqual(['Error']);
     });
 
-    it('a failed metric fails a turn a passed criterion also cites', () => {
+    it('links a conversation check to the turns it cites', async () => {
+      const user = userEvent.setup();
       renderConversation({
         conversationSummary: [makeTurn(1), makeTurn(2), makeTurn(3)],
-        goalEvaluation: goalEvaluation(true, [1, 2]),
         metrics: redFlag(false, [2]),
       });
-      // Goal criterion cites [1,2] out of 3 turns → stays per-turn.
-      // Turn 1: Pass (only the passing goal criterion), Turn 2: Fail (criterion + failed metric).
-      expect(turnStatuses()).toEqual(['Pass', 'Fail']);
+      await user.click(
+        screen.getByRole('button', {
+          name: 'See turn 2 for Red Flag Escalation',
+        })
+      );
+      expect(screen.getByRole('heading', { name: 'Turn 2' })).toHaveFocus();
     });
 
-    it('shows a failure that cites every turn on every turn', () => {
+    it('links only to cited turns that are shown', () => {
+      // Turn 2 was analysis only, so it isn't rendered and has no heading to go to.
+      renderConversation({
+        conversationSummary: [
+          makeTurn(1),
+          { ...makeTurn(2), penelope_message: '', target_response: '' },
+          makeTurn(3),
+        ],
+        metrics: redFlag(false, [2, 3]),
+      });
+      expect(
+        screen.getByRole('button', {
+          name: 'See turn 3 for Red Flag Escalation',
+        })
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: /See turn 2/ })
+      ).not.toBeInTheDocument();
+    });
+
+    it('clears red turns when a reviewer passed their per-turn metric', () => {
       renderConversation({
         conversationSummary: [makeTurn(1), makeTurn(2)],
-        goalEvaluation: goalEvaluation(true, [1]),
-        metrics: redFlag(false, [1, 2]),
+        metrics: {
+          Relevance: {
+            ...perTurn.Relevance,
+            is_successful: true,
+            override: { original_value: false },
+          },
+        },
       });
-      // The passing criterion only cites turn 1, but the failed metric cites both.
-      expect(turnStatuses()).toEqual(['Fail', 'Fail']);
-      expect(screen.queryByText('Evaluated')).not.toBeInTheDocument();
+      expect(turnStatuses()).toEqual(['Pass', 'Pass']);
     });
 
-    it("lists a turn's checks in the same cards as the Evaluation tab", async () => {
+    it("doesn't paint passing turns red when a reviewer failed the metric", () => {
+      renderConversation({
+        conversationSummary: [makeTurn(1), makeTurn(2)],
+        metrics: {
+          Relevance: {
+            ...perTurn.Relevance,
+            is_successful: false,
+            override: { original_value: true },
+          },
+        },
+      });
+      expect(turnStatuses()).toEqual(['Pass', 'Fail']);
+      // The override shows on the conversation's summary instead.
+      expect(screen.getByTestId('result-summary')).toHaveTextContent('Fail');
+    });
+
+    it("lists a turn's own checks under the turn", async () => {
       const user = userEvent.setup();
       renderConversation({
         conversationSummary: [makeTurn(1), makeTurn(2)],
-        goalEvaluation: goalEvaluation(false, [1]),
-        metrics: redFlag(true, [1, 2]),
-        requirementName: 'Escalates Red Flags',
-        metricsSource: 'requirement',
+        goalEvaluation: goalEvaluation(false, [2]),
+        metrics: perTurn,
       });
-      const [toggle] = screen.getAllByRole('button', { name: /^findings/i });
-      // Turn 1: the criterion failed, the metric passed.
+      const [, toggle] = screen.getAllByRole('button', { name: /^findings/i });
       expect(toggle).toHaveTextContent('Findings · 1 failed');
-      expect(toggle).toHaveAttribute('aria-expanded', 'false');
       await user.click(toggle);
-      expect(toggle).toHaveAttribute('aria-expanded', 'true');
-      expect(
-        screen.getByRole('heading', { name: 'This test' })
-      ).toBeInTheDocument();
-      expect(screen.getByText('Must do')).toBeInTheDocument();
-      expect(
-        screen.getByRole('heading', {
-          name: 'Requirement: Escalates Red Flags',
-        })
-      ).toBeInTheDocument();
-      // The turn is already chosen, so checks carry no turn tags here.
       const card = screen
-        .getByRole('heading', { name: 'This test' })
+        .getByText('Off topic.')
         .closest('.MuiPaper-root') as HTMLElement;
-      expect(within(card).queryByText(/^Turns? \d/)).not.toBeInTheDocument();
-      expect(screen.queryByText('Met')).not.toBeInTheDocument();
+      expect(within(card).getByText('Relevance')).toBeInTheDocument();
+      // The goal criterion decides the conversation, not this turn.
+      expect(
+        within(card).queryByText('Recommend immediate medical consultation')
+      ).not.toBeInTheDocument();
     });
 
     it('sums up the checks after the conversation, not above it', () => {
@@ -382,18 +465,18 @@ describe('ConversationHistory', () => {
       const user = userEvent.setup();
       const onAnnotateTurn = jest.fn();
       renderConversation({
-        conversationSummary: [makeTurn(1), makeTurn(2)],
+        conversationSummary: [makeTurn(1), makeTurn(2), makeTurn(3)],
         onAnnotateTurn,
-        goalEvaluation: goalEvaluation(false, [1]),
+        metrics: perTurn,
       });
 
-      const [cited, uncited] = screen.getAllByRole('button', {
+      const buttons = screen.getAllByRole('button', {
         name: /annotate this turn/i,
       });
-      await user.click(cited);
-      await user.click(uncited);
-      expect(onAnnotateTurn).toHaveBeenNthCalledWith(1, 1, false);
-      expect(onAnnotateTurn).toHaveBeenNthCalledWith(2, 2, undefined);
+      for (const button of buttons) await user.click(button);
+      expect(onAnnotateTurn).toHaveBeenNthCalledWith(1, 1, true);
+      expect(onAnnotateTurn).toHaveBeenNthCalledWith(2, 2, false);
+      expect(onAnnotateTurn).toHaveBeenNthCalledWith(3, 3, undefined);
     });
   });
 

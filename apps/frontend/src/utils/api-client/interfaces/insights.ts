@@ -4,7 +4,9 @@ export type InsightsEntity =
   | 'metric'
   | 'test_run'
   | 'test'
-  | 'trace';
+  | 'trace'
+  /** One row per span or turn a per-unit metric judged, from tests and production. */
+  | 'metric_unit';
 
 /** One named sub-query in a POST /insights/query request. */
 export interface InsightsQuery {

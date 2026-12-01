@@ -11,6 +11,7 @@ confirm that no longer happens.
 
 from rhesis.backend.app import models
 from rhesis.backend.app.models.stats_views import MetricStatsView
+from tests.backend.fixtures.metric_results import write_pending_metric_rows
 
 
 def _rows_by_metric(test_db, test_result_id):
@@ -59,6 +60,7 @@ class TestMetricStatsView:
         )
         test_db.add(result)
         test_db.flush()
+        write_pending_metric_rows(test_db)
 
         by_metric = _rows_by_metric(test_db, result.id)
 
@@ -103,6 +105,7 @@ class TestMetricStatsView:
         )
         test_db.add(result)
         test_db.flush()
+        write_pending_metric_rows(test_db)
 
         row = _rows_by_metric(test_db, result.id)["Faithfulness"]
 

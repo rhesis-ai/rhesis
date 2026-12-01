@@ -54,7 +54,10 @@ router = RhesisRouter(prefix="/recycle", tags=["recycle"], resource="recycle")
 # the retention sweep hard-deletes them rather than soft-deleting precisely so
 # they do not accumulate invisibly.
 # report_result rows are the frozen record behind a report's snapshot hash; never deleted.
-RECYCLE_EXCLUDED_TABLES = frozenset({"usage", "job", "activity_log", "report_result"})
+# metric_result rows are deleted and restored only with their test result or span.
+RECYCLE_EXCLUDED_TABLES = frozenset(
+    {"usage", "job", "activity_log", "report_result", "metric_result"}
+)
 
 
 # Restoring a row of these models brings it back into a stock limit.

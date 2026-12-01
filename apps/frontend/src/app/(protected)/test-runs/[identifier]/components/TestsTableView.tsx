@@ -78,6 +78,8 @@ interface TestsTableViewProps {
   initialDetailTab?: string;
   testSetType?: string;
   project?: { icon?: string; useCase?: string; name?: string };
+  /** The run's project; with it, a judged unit opens on its span in the trace drawer. */
+  projectId?: string;
   projectName?: string;
   metricsSource?: string;
   /** When true, grid renders inside a parent card without its own Paper shell */
@@ -98,6 +100,7 @@ export default function TestsTableView({
   initialDetailTab,
   testSetType,
   project,
+  projectId,
   projectName,
   metricsSource,
   embedded = false,
@@ -774,6 +777,7 @@ export default function TestsTableView({
         initialTab={initialTab}
         testSetType={testSetType}
         project={project}
+        projectId={projectId}
         projectName={projectName}
         metricsSource={metricsSource}
       />

@@ -64,7 +64,13 @@ CASCADE_RELATIONSHIPS: Dict[Type, List[CascadeRelationship]] = {
             cascade_delete=True,
             cascade_restore=True,
             description="Test results belong to a test run and should cascade with it",
-        )
+        ),
+        # Cascades run one level deep, so the run's stored results are named here too.
+        CascadeRelationship(
+            child_model=models.MetricResult,
+            foreign_key="test_run_id",
+            description="Metric result rows of a run's test results go with the run",
+        ),
     ],
     # Test cascades to File (input files)
     models.Test: [
@@ -95,6 +101,11 @@ CASCADE_RELATIONSHIPS: Dict[Type, List[CascadeRelationship]] = {
             extra_filters={"entity_type": "TestResult"},
             description="Annotations judge a test result and go with it",
         ),
+        CascadeRelationship(
+            child_model=models.MetricResult,
+            foreign_key="test_result_id",
+            description="Metric result rows are a test result's results and go with it",
+        ),
     ],
     # Trace cascades to the annotations left on it.
     models.Trace: [
@@ -103,6 +114,11 @@ CASCADE_RELATIONSHIPS: Dict[Type, List[CascadeRelationship]] = {
             foreign_key="entity_id",
             extra_filters={"entity_type": "Trace"},
             description="Annotations judge a trace and go with it",
+        ),
+        CascadeRelationship(
+            child_model=models.MetricResult,
+            foreign_key="span_row_id",
+            description="Metric result rows hang off the span they judged",
         ),
     ],
     # Metric cascades to its tuning test set and that set's test cases.

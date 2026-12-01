@@ -16,6 +16,8 @@ from sqlalchemy.orm import Session
 from rhesis.backend.app import models
 from rhesis.backend.app.utils.crud_utils import get_or_create_status
 
+_SAVEPOINT_WORDS = ("SAVEPOINT", "RELEASE")
+
 
 def _mock_annotation(*, target_type, target_reference=None, user_id=None, annotation_id=None):
     ann = type(
@@ -96,7 +98,9 @@ class TestCreateTestResultRecordOutcome:
         return row
 
     def test_saving_reads_nothing_back(self, outcome_writer_setup):
-        """Once the status is cached, a result costs its INSERT and the span link UPDATE."""
+        """Once the status is cached, a result costs its INSERT, the span link UPDATE, and
+        writing its metric_result rows: its trace and the replace. The metric ids come
+        stamped on the results, so none is looked up by name."""
         from sqlalchemy import event
 
         from rhesis.backend.jobs.execution.executors.results import create_test_result_record
@@ -107,7 +111,9 @@ class TestCreateTestResultRecordOutcome:
 
         def record(conn, cursor, statement, *args):
             if "set_config" not in statement:
-                statements.append(" ".join(statement.split()[:3]))
+                # A savepoint's name changes from run to run; its kind is what matters.
+                words = statement.split()
+                statements.append(words[0] if words[0] in _SAVEPOINT_WORDS else " ".join(words[:3]))
 
         engine = setup["db"].get_bind()
         event.listen(engine, "before_cursor_execute", record)
@@ -127,7 +133,16 @@ class TestCreateTestResultRecordOutcome:
         finally:
             event.remove(engine, "before_cursor_execute", record)
 
-        assert statements == ["INSERT INTO test_result", "UPDATE trace SET"], statements
+        assert statements == [
+            "INSERT INTO test_result",
+            "UPDATE trace SET",
+            "SELECT trace.trace_id FROM",
+            # The job writes its rows in a savepoint, so a failed write keeps the result.
+            "SAVEPOINT",
+            "DELETE FROM metric_result",
+            "INSERT INTO metric_result",
+            "RELEASE",
+        ], statements
 
     def test_all_metrics_passed(self, outcome_writer_setup):
         row = self._create(outcome_writer_setup, {"Accuracy": {"is_successful": True}})

@@ -37,6 +37,14 @@ from rhesis.backend.app.database import _TENANT_VARS_KEY
 TEST_GUC_KEY = "_test_gucs"
 
 
+#: The ``_TENANT_VARS_KEY`` entry that holds each tenant GUC.
+_INFO_KEYS = {
+    "app.current_organization": "org_id",
+    "app.current_project": "project_id",
+    "app.current_user": "user_id",
+}
+
+
 def scope_to_org(db: Session, organization_id: Optional[Any]) -> None:
     """Scope this session, and later HTTP requests, to one organization.
 
@@ -109,3 +117,7 @@ def _apply_session(db: Session, guc: str, value: Optional[Any]) -> None:
     # cannot take one. is_local=false keeps it for the connection, like SET.
     value = "" if value is None else str(value)
     db.execute(text("SELECT set_config(:guc, :value, false)"), {"guc": guc, "value": value})
+    # A session that re-applies its scope at each transaction start (real_commit_test_db)
+    # must re-apply this one, or the next transaction goes back to the old scope.
+    if _TENANT_VARS_KEY in db.info:
+        db.info[_TENANT_VARS_KEY][_INFO_KEYS[guc]] = value

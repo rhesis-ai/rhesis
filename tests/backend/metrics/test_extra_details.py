@@ -26,3 +26,9 @@ def test_keeps_which_backend_scored_toxicity():
 
 def test_returns_none_when_nothing_is_worth_keeping():
     assert _extract_extra_details({"prompt": "rendered judge prompt"}) is None
+
+
+def test_keeps_the_unit_label_and_an_inconclusive_flag():
+    details = {"label": "retrievals", "inconclusive": True, "is_successful": None}
+
+    assert _extract_extra_details(details) == {"label": "retrievals", "inconclusive": True}

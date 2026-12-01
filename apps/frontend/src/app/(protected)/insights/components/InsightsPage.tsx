@@ -15,6 +15,7 @@ import PageLoadingState from '@/components/common/PageLoadingState';
 import { PageLayout } from '@/components/layout/PageLayout';
 import TestResultsFilters from './TestResultsFilters';
 import RequirementInsightsView from './RequirementInsightsView';
+import SpanInsightsView from './SpanInsightsView';
 import InsightsFailedTestsFab from './InsightsFailedTestsFab';
 import InsightsSummarizeFab from './InsightsSummarizeFab';
 import { FabGroup } from '@/components/common/Fab';
@@ -401,6 +402,11 @@ export default function InsightsPage({
               columnRows={columnRows}
               expandedRows={expandedRows}
               onRowToggle={handleRowToggle}
+            />
+
+            <SpanInsightsView
+              filters={filters}
+              enabled={!skeleton && canRead && !!filters.endpointId}
             />
           </>
         )}

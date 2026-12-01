@@ -496,6 +496,7 @@ def real_commit_test_db(test_org_id, authenticated_user_id, monkeypatch):
     existing shared session-auth org.
     """
     from rhesis.backend.app.database import (
+        _TENANT_VARS_KEY,
         _current_tenant_organization_id,
         _current_tenant_user_id,
         clear_tenant_context,
@@ -504,6 +505,15 @@ def real_commit_test_db(test_org_id, authenticated_user_id, monkeypatch):
     db = TestingSessionLocal()
     db.info["_owned_org_ids"] = []
     db.info["_owned_user_ids"] = []
+    # The SETs below hold only on the connection they ran on. After a commit the
+    # session may take another pooled connection, still carrying the org another
+    # real-commit test left on it; re-applying these at every transaction start
+    # keeps this session on its own tenant whatever connection it gets.
+    db.info[_TENANT_VARS_KEY] = {
+        "org_id": test_org_id or "",
+        "user_id": authenticated_user_id or "",
+        "project_id": "",
+    }
 
     try:
         if test_org_id:

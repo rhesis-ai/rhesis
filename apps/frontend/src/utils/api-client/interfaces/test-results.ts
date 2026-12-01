@@ -5,6 +5,7 @@ import { Tag } from './tag';
 import { FileResponse } from './file';
 import type { WithPermittedActions } from '@/types/affordances';
 import type { Execution, Verdict } from '@/constants/outcomes';
+import type { StoredMetricResult } from './metric-results';
 
 // Override marker added by backend when a human annotation changes a metric or turn value
 export interface OverrideMarker {
@@ -29,6 +30,43 @@ export interface MetricResult {
   criteria_evaluations?: CriterionEvaluation[];
   /** Set when the metric's target matched nothing in the trace; `reason` says why. */
   not_applicable?: boolean;
+  /** Set when the metric ran but could not reach a verdict. */
+  inconclusive?: boolean;
+  /** The target's `on`: `turn`, `conversation`, `tool_call`, ... */
+  target?: string;
+  /** Per-unit targets: how many units the target matched, judged or not. */
+  matched?: number;
+  /** Per-unit targets: how many judged units passed. */
+  passed?: number;
+  /** Per-unit targets: the plural noun of the units ("retrievals"). */
+  label?: string;
+  /** Per-unit targets: one row per judged unit, at most 25. */
+  spans?: UnitResult[];
+  /** A rule's measured value. */
+  measured?: unknown;
+  /** What a rule compared the measured value with. */
+  expected?: unknown;
+}
+
+/** One span or turn a per-unit metric judged, as stored in the metric's `spans`. */
+export interface UnitResult {
+  span_id: string;
+  /** Absent on rows stored before units carried their trace. */
+  trace_id?: string;
+  /** The tool, agent or model name, else the span name. */
+  name?: string;
+  kind?: string;
+  /** The innermost agent the unit runs inside. */
+  agent?: string;
+  /** Turn units: 0 for the first turn. */
+  turn?: number;
+  score?: number | string | null;
+  /** null when not applicable or inconclusive. */
+  is_successful: boolean | null;
+  reason?: string | null;
+  not_applicable?: boolean;
+  measured?: unknown;
+  expected?: unknown;
 }
 
 export interface TestMetrics {
@@ -222,6 +260,8 @@ export type TestResultUpdate = Partial<TestResultBase>;
 
 export interface TestResult extends TestResultBase, WithPermittedActions {
   id: UUID;
+  /** The result's project, which its traces belong to. */
+  project_id?: string | null;
   created_at: string;
   updated_at: string;
   /** Newest entity-level annotation, embedded so grids stay synchronous. */
@@ -241,6 +281,13 @@ export interface TestResultDetail extends TestResult {
     comments: number;
     tasks: number;
   };
+  /** The trace of the result's first root span. */
+  trace_id?: string | null;
+  /**
+   * Stored rows: one per metric, plus one per judged span or turn. Always on a single
+   * result's read; a list has them only with `include_metric_results=true`.
+   */
+  metric_results?: StoredMetricResult[];
 }
 
 // Shared pass/fail counts used by Insights UI and test-run summary cards.

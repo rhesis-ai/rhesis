@@ -1,5 +1,6 @@
 'use client';
 
+import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   statusKeys,
@@ -255,6 +256,26 @@ export function usePriorities(enabled = true) {
     enabled: enabled && isAuthenticated,
     staleTime: STALE_TIME,
   });
+}
+
+/**
+ * Text from the target registry by target `on`: each target's description, shown on a
+ * not applicable result as the hint to what it looks for.
+ */
+export function useMetricTargetText(): {
+  targetHints: Record<string, string>;
+} {
+  const { data: targets } = useMetricTargets();
+  return useMemo(
+    () => ({
+      targetHints: Object.fromEntries(
+        (targets ?? []).flatMap(t =>
+          t.description ? [[t.on, t.description]] : []
+        )
+      ),
+    }),
+    [targets]
+  );
 }
 
 /**

@@ -3,8 +3,10 @@ import {
   reconstructConversationFromSpans,
   conversationRootSpans,
   traceMetricsFromSpans,
+  turnChecksFromSpans,
   turnToMessages,
 } from '@/utils/conversation-from-spans';
+import { turnVerdict } from '@/utils/result-checks';
 import type { SpanNode } from '@/utils/api-client/interfaces/telemetry';
 
 const span = (overrides: Partial<SpanNode>): SpanNode =>
@@ -20,16 +22,17 @@ const span = (overrides: Partial<SpanNode>): SpanNode =>
   }) as unknown as SpanNode;
 
 describe('conversation from spans', () => {
-  const failedMetric = {
-    turn_metrics: { metrics: { Tone: { is_successful: false } } },
-    conversation_metrics: {
-      metrics: { 'Red Flag Escalation': { is_successful: false } },
-    },
-  };
+  const traceMetrics = (tone: boolean | null, redFlag = false) =>
+    ({
+      turn_metrics: { metrics: { Tone: { is_successful: tone } } },
+      conversation_metrics: {
+        metrics: { 'Red Flag Escalation': { is_successful: redFlag } },
+      },
+    }) as unknown as SpanNode['trace_metrics'];
 
   it('marks a turn unsuccessful only when its own call failed', () => {
     const turns = reconstructConversationFromSpans([
-      span({ trace_metrics: failedMetric } as Partial<SpanNode>),
+      span({ trace_metrics: traceMetrics(false) }),
       span({ status_code: 'ERROR' }),
     ]);
     expect(turns.map(t => t.success)).toEqual([true, false]);
@@ -37,9 +40,42 @@ describe('conversation from spans', () => {
 
   it('returns turn and conversation metrics together', () => {
     const metrics = traceMetricsFromSpans([
-      span({ trace_metrics: failedMetric } as Partial<SpanNode>),
+      span({ trace_metrics: traceMetrics(false) }),
     ]);
     expect(Object.keys(metrics)).toEqual(['Tone', 'Red Flag Escalation']);
+  });
+
+  it("reads every turn's metrics, not only the first root's", () => {
+    const metrics = traceMetricsFromSpans([
+      span({ span_id: 't1', trace_metrics: traceMetrics(true) }),
+      span({ span_id: 't2', trace_metrics: traceMetrics(null) }),
+      span({ span_id: 't3', trace_metrics: traceMetrics(false) }),
+    ]);
+    // A failure on a later turn is not hidden by the first turn's pass.
+    expect(metrics.Tone.is_successful).toBe(false);
+    expect(metrics.Tone.relevant_turns).toEqual([3]);
+  });
+
+  it('keeps an inconclusive turn over passing ones', () => {
+    const metrics = traceMetricsFromSpans([
+      span({ span_id: 't1', trace_metrics: traceMetrics(true) }),
+      span({ span_id: 't2', trace_metrics: traceMetrics(null) }),
+    ]);
+    expect(metrics.Tone.is_successful).toBeNull();
+    expect(metrics.Tone.relevant_turns).toBeUndefined();
+  });
+
+  it("colours each production turn from that turn's own metrics", () => {
+    const byTurn = turnChecksFromSpans([
+      span({ span_id: 't1', trace_metrics: traceMetrics(true, false) }),
+      span({ span_id: 't2', trace_metrics: traceMetrics(false, false) }),
+      span({ span_id: 't3' }),
+    ]);
+    expect(turnVerdict(byTurn, 1)).toBe('Pass');
+    expect(turnVerdict(byTurn, 2)).toBe('Fail');
+    // No metric ran on turn 3; the failed conversation metric doesn't colour it.
+    expect(turnVerdict(byTurn, 3)).toBeUndefined();
+    expect(byTurn.get(1)?.map(c => c.label)).toEqual(['Tone']);
   });
 });
 

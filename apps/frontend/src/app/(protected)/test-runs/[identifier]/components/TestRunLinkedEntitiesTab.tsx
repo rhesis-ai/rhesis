@@ -44,6 +44,7 @@ interface TestRunLinkedEntitiesTabProps {
   initialDetailTab?: string;
   testSetType?: string;
   project?: { icon?: string; useCase?: string; name?: string };
+  projectId?: string;
   projectName?: string;
   metricsSource?: string;
   hasInconclusive?: boolean;
@@ -75,6 +76,7 @@ export default function TestRunLinkedEntitiesTab({
   initialDetailTab,
   testSetType,
   project,
+  projectId,
   projectName,
   metricsSource,
   hasInconclusive = false,
@@ -131,6 +133,7 @@ export default function TestRunLinkedEntitiesTab({
         initialDetailTab={initialDetailTab}
         testSetType={testSetType}
         project={project}
+        projectId={projectId}
         projectName={projectName}
         metricsSource={metricsSource}
         embedded

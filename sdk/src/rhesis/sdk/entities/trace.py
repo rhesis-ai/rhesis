@@ -16,11 +16,16 @@ from typing import (
     Union,
 )
 
-from pydantic import BaseModel, Field, PrivateAttr, model_validator
+from pydantic import AliasChoices, BaseModel, Field, PrivateAttr, model_validator
 
 from rhesis.sdk.clients import APIClient, Endpoints, Methods
 from rhesis.sdk.entities.base_collection import BaseCollection
 from rhesis.sdk.entities.base_entity import BaseEntity, handle_http_errors
+from rhesis.sdk.entities.metric_result import (
+    SpanVerdicts,
+    StoredMetricResults,
+    StoredMetricResultsField,
+)
 from rhesis.sdk.entities.project import Project
 from rhesis.sdk.entities.prompt import Prompt
 from rhesis.sdk.entities.test import Test, TestConfiguration
@@ -265,6 +270,9 @@ class Span(BaseModel):
     trace_metrics: Optional[Dict[str, Any]] = None
     execution: Optional[str] = None
     verdict: Optional[str] = None
+    # The stored results about this span: per-span metrics' verdicts on it, and on a root
+    # span its turn's and the conversation's results.
+    metric_results: StoredMetricResultsField = Field(default_factory=StoredMetricResults)
     # Read-only projections of the annotations on this span, embedded by the
     # backend so a caller can see the verdict without a second request.
     last_annotation: Optional[Dict[str, Any]] = None
@@ -457,10 +465,22 @@ class Trace(BaseEntity):
     # Detail only. Empty on a trace that came from a listing, which is why
     # anything reading them goes through _ensure_detail() first.
     root_spans: List[Span] = Field(default_factory=list)
+    # Detail only, read through the span_verdicts and trace_results properties, which load
+    # the detail like metric_results does.
+    stored_span_verdicts: SpanVerdicts = Field(
+        default_factory=dict, validation_alias=AliasChoices("span_verdicts", "stored_span_verdicts")
+    )
+    stored_trace_results: StoredMetricResultsField = Field(
+        default_factory=StoredMetricResults,
+        validation_alias=AliasChoices("trace_results", "stored_trace_results"),
+    )
 
     # Set once the detail route has answered, so a trace that genuinely has no
     # spans is not fetched again on every call that reads them.
     _detail_loaded: bool = PrivateAttr(default=False)
+    # Built in memory from a response or a conversation: its ids are made up, and name
+    # nothing stored.
+    _built_in_memory: bool = PrivateAttr(default=False)
 
     @model_validator(mode="before")
     @classmethod
@@ -532,6 +552,33 @@ class Trace(BaseEntity):
         for name in fresh.model_fields_set:
             setattr(self, name, getattr(fresh, name))
         self._detail_loaded = True
+
+    @property
+    def span_verdicts(self) -> SpanVerdicts:
+        """The worst verdict of the stored results that judged each span, by span id."""
+        self._ensure_detail()
+        return self.stored_span_verdicts
+
+    @property
+    def trace_results(self) -> StoredMetricResults:
+        """Stored results about the whole trace rather than one span: a conversation's, a
+        test result's own, and per-span metrics' combined verdicts."""
+        self._ensure_detail()
+        return self.stored_trace_results
+
+    @property
+    def metric_results(self) -> StoredMetricResults:
+        """Every stored result about this trace: those about the whole trace, then each
+        span's, read with the span tree. Empty for a trace no metric judged, and from a
+        platform that does not return them."""
+        self._ensure_detail()
+        rows = StoredMetricResults(self.stored_trace_results)
+        stack = list(self.root_spans)
+        while stack:
+            span = stack.pop(0)
+            rows.extend(span.metric_results)
+            stack[:0] = span.children
+        return rows
 
     def pull(self) -> "Trace":
         """Re-read this trace, including its full span tree."""

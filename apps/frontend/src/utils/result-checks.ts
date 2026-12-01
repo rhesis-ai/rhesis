@@ -2,7 +2,16 @@ import type {
   CriterionEvaluation,
   GoalEvaluation,
   MetricResult,
+  UnitResult,
 } from '@/utils/api-client/interfaces/test-results';
+import type { StoredMetricResult } from '@/utils/api-client/interfaces/metric-results';
+import {
+  RESULT_LEVEL,
+  RESULT_VERDICT,
+  resultVerdictOf,
+  type ResultVerdict,
+} from '@/constants/metric-results';
+import { METRIC_TARGET } from '@/utils/metric-targets';
 import {
   MetricsSource,
   getMetricsSourceLabel,
@@ -26,6 +35,26 @@ export interface ResultCheck {
   /** The metric that produced the check, which is what annotations target. */
   metric: string;
   result?: MetricResult;
+  /** Per-unit metrics: one row per span or turn the metric judged. */
+  units?: UnitCheck[];
+}
+
+/** One span or turn a per-unit metric judged. */
+export interface UnitCheck {
+  key: string;
+  name: string;
+  verdict: ResultVerdict;
+  score?: number | string | null;
+  reason?: string | null;
+  measured?: unknown;
+  expected?: unknown;
+  spanId?: string;
+  /** Absent on rows stored before units carried their trace. */
+  traceId?: string;
+  kind?: string;
+  agent?: string;
+  /** Turn units: the turn number, 1 for the first. */
+  turn?: number;
 }
 
 /** A check whose metric had nothing to judge, such as a rule reading a value the trace lacks. */
@@ -86,16 +115,122 @@ function goalChecks(
     );
 }
 
+/** A stored unit row as a check row. Turns are numbered from 1, as the conversation shows them. */
+export function unitCheck(unit: UnitResult, index: number): UnitCheck {
+  const turn = typeof unit.turn === 'number' ? unit.turn + 1 : undefined;
+  return {
+    key: `${unit.span_id ?? ''}-${index}`,
+    name: unit.name || (turn ? `Turn ${turn}` : unit.span_id),
+    verdict: resultVerdictOf(unit.is_successful, unit.not_applicable),
+    score: unit.score,
+    reason: unit.reason,
+    measured: unit.measured,
+    expected: unit.expected,
+    spanId: unit.span_id,
+    traceId: unit.trace_id,
+    kind: unit.kind,
+    agent: unit.agent,
+    turn,
+  };
+}
+
+function unitsOf(result: MetricResult): UnitCheck[] | undefined {
+  return result.spans?.length ? result.spans.map(unitCheck) : undefined;
+}
+
+/** A per-turn metric's failed turns, so it points at them like a judge's relevant_turns. */
+function failedTurns(units: UnitCheck[] | undefined): number[] {
+  return (units ?? [])
+    .filter(u => u.verdict === RESULT_VERDICT.FAIL && u.turn !== undefined)
+    .map(u => u.turn as number);
+}
+
 function metricCheck(name: string, result: MetricResult): ResultCheck {
+  const units = unitsOf(result);
   return {
     key: name,
     label: name,
     passed: verdictOf(result),
     reason: result.error || result.reason,
-    relevantTurns: result.relevant_turns ?? [],
+    relevantTurns: result.relevant_turns ?? failedTurns(units),
     metric: name,
     result,
+    units,
   };
+}
+
+/** A metric's results map as one check row each, in stored order. */
+export function metricChecks(
+  metrics: Record<string, MetricResult> | undefined
+): ResultCheck[] {
+  return Object.entries(metrics ?? {}).map(([name, result]) =>
+    metricCheck(name, result)
+  );
+}
+
+/**
+ * "3 of 4 retrievals passed" for a per-unit check, from its stored `passed` and the units
+ * that reached a verdict. Undefined for a check with no units.
+ */
+export function unitTally(check: ResultCheck): string | undefined {
+  const units = check.units;
+  if (!units?.length) return undefined;
+  const decided = units.filter(
+    u => u.verdict === RESULT_VERDICT.PASS || u.verdict === RESULT_VERDICT.FAIL
+  ).length;
+  const passed =
+    check.result?.passed ??
+    units.filter(u => u.verdict === RESULT_VERDICT.PASS).length;
+  const label = check.result?.label || 'units';
+  if (decided === 0) return `None of ${units.length} ${label} judged`;
+  return `${passed} of ${decided} ${label} passed`;
+}
+
+/** "3 of 4 passed" over stored rows, or "None judged" when none reached a verdict. */
+export function passedOfDecided(rows: { verdict: string }[]): string {
+  const passed = rows.filter(r => r.verdict === RESULT_VERDICT.PASS).length;
+  const decided =
+    passed + rows.filter(r => r.verdict === RESULT_VERDICT.FAIL).length;
+  return decided === 0 ? 'None judged' : `${passed} of ${decided} passed`;
+}
+
+function formatValue(value: unknown): string {
+  if (typeof value === 'number') {
+    return Number.isInteger(value) ? String(value) : value.toFixed(2);
+  }
+  if (typeof value === 'string') return value;
+  return JSON.stringify(value);
+}
+
+/** "Measured 4.2 · expected 5" for a rule's result; undefined when it measured nothing. */
+export function measuredText(
+  measured: unknown,
+  expected: unknown
+): string | undefined {
+  if (measured === undefined || measured === null) return undefined;
+  const parts = [`Measured ${formatValue(measured)}`];
+  if (expected !== undefined && expected !== null) {
+    parts.push(`expected ${formatValue(expected)}`);
+  }
+  return parts.join(' · ');
+}
+
+/** A unit's or row's score as text, numbers to two places. */
+export function scoreValueText(
+  score: number | string | null | undefined
+): string | undefined {
+  if (typeof score === 'number') return score.toFixed(2);
+  return score || undefined;
+}
+
+/** "Only the first 25 of 40 were judged", when the target matched more units than it judged. */
+export function unitCapNote(check: ResultCheck): string | undefined {
+  const judged = check.units?.length ?? 0;
+  const matched = check.result?.matched;
+  if (!judged || typeof matched !== 'number' || matched <= judged) {
+    return undefined;
+  }
+  return `Only the first ${judged} of ${matched} were judged`;
 }
 
 function metricsGroupTitle(
@@ -177,6 +312,7 @@ export function checksStatus(
 
 export function checksSummary(groups: ResultCheckGroup[]): string {
   const { passed, total } = countChecks(groups.flatMap(g => g.checks));
+  if (total === 0) return 'None judged';
   return `${passed} of ${total} ${total === 1 ? 'check' : 'checks'} passed`;
 }
 
@@ -198,30 +334,217 @@ export function turnScopeLabel(
     : `Turns ${unique.join(', ')}`;
 }
 
-/** The groups narrowed to the checks that cite a turn; empty groups are dropped. */
-export function checksForTurn(
-  groups: ResultCheckGroup[],
-  turn: number
-): ResultCheckGroup[] {
-  return groups
-    .map(g => ({
-      ...g,
-      checks: g.checks.filter(c => c.relevantTurns.includes(turn)),
-    }))
-    .filter(g => g.checks.length > 0);
+/** The turns a check cites, in order, for its "See turn N" links. */
+export function citedTurns(check: ResultCheck, turnCount?: number): number[] {
+  const unique = [...new Set(check.relevantTurns)].sort((a, b) => a - b);
+  if (turnCount && turnCount > 1 && unique.length >= turnCount) return [];
+  return unique;
+}
+
+/** Per-turn checks by turn number (1 for the first), the only checks that colour a turn. */
+export type TurnChecks = Map<number, ResultCheck[]>;
+
+function addTurnCheck(byTurn: TurnChecks, turn: number, check: ResultCheck) {
+  byTurn.set(turn, [...(byTurn.get(turn) ?? []), check]);
+}
+
+function unitTurnCheck(
+  metric: string,
+  turn: number,
+  verdict: ResultVerdict,
+  reason: string | null | undefined
+): ResultCheck {
+  return {
+    key: `${metric}-turn-${turn}`,
+    label: metric,
+    passed:
+      verdict === RESULT_VERDICT.PASS
+        ? true
+        : verdict === RESULT_VERDICT.FAIL
+          ? false
+          : null,
+    reason: reason ?? '',
+    relevantTurns: [turn],
+    metric,
+    // Keeps "Not applicable" apart from "Not scored" on the turn's row.
+    result:
+      verdict === RESULT_VERDICT.NOT_APPLICABLE
+        ? ({ not_applicable: true } as MetricResult)
+        : undefined,
+  };
+}
+
+/** Turn unit rows of `turn` metrics, by metric name. */
+function turnRowsByMetric(
+  rows: StoredMetricResult[]
+): Map<string, StoredMetricResult[]> {
+  const byMetric = new Map<string, StoredMetricResult[]>();
+  for (const row of rows) {
+    if (
+      row.level !== RESULT_LEVEL.UNIT ||
+      row.target !== METRIC_TARGET.TURN ||
+      typeof row.unit_index !== 'number'
+    ) {
+      continue;
+    }
+    byMetric.set(row.metric_name, [
+      ...(byMetric.get(row.metric_name) ?? []),
+      row,
+    ]);
+  }
+  return byMetric;
 }
 
 /**
- * Failed if any check citing the turn failed, passed if only passing ones cite it. A check
- * that cites every turn counts on each of them, so a failure is never hidden from the turns.
+ * Metrics a reviewer overrode as a whole, with the verdict they set: from the results map's
+ * override markers, else from the stored metric rows.
+ */
+function overriddenMetrics(
+  metrics: Record<string, MetricResult> | undefined,
+  rows: StoredMetricResult[]
+): Map<string, boolean> {
+  const overridden = new Map<string, boolean>();
+  for (const row of rows) {
+    if (
+      row.level === RESULT_LEVEL.METRIC &&
+      row.has_override &&
+      typeof row.is_successful === 'boolean'
+    ) {
+      overridden.set(row.metric_name, row.is_successful);
+    }
+  }
+  for (const [name, result] of Object.entries(metrics ?? {})) {
+    if (result?.override && typeof result.is_successful === 'boolean') {
+      overridden.set(name, result.is_successful);
+    }
+  }
+  return overridden;
+}
+
+/** Whether a turn metric's stored units say which turn each judged. */
+function unitsKnowTheirTurn(result: MetricResult): boolean {
+  return (result.spans ?? []).every(unit => typeof unit.turn === 'number');
+}
+
+/**
+ * One turn metric's checks, by turn. Units that don't say which turn they judged (stored
+ * before units carried it) aren't numbered by position, since a `where` filter can skip
+ * turns: the metric then counts on the turns it cites, as results did before.
+ */
+function metricTurnChecks(
+  name: string,
+  result: MetricResult | undefined,
+  rows: StoredMetricResult[],
+  turnCount?: number
+): [number, ResultCheck][] {
+  if (result && !unitsKnowTheirTurn(result)) {
+    const check = metricCheck(name, result);
+    return (result.relevant_turns ?? []).map(turn => [turn, check]);
+  }
+  if (rows.length > 0) {
+    return rows.map(row => {
+      const turn = (row.unit_index as number) + 1;
+      return [turn, unitTurnCheck(name, turn, row.verdict, row.reason)];
+    });
+  }
+  if (!result) return [];
+  if (!result.spans?.length) {
+    // A one-turn conversation stores a turn metric's own result, with no units.
+    return turnCount === 1 ? [[1, metricCheck(name, result)]] : [];
+  }
+  return result.spans.map(unit => {
+    const turn = (unit.turn as number) + 1;
+    return [
+      turn,
+      unitTurnCheck(
+        name,
+        turn,
+        resultVerdictOf(unit.is_successful, unit.not_applicable),
+        unit.reason
+      ),
+    ];
+  });
+}
+
+/**
+ * A turn check under a reviewer's verdict on its whole metric. A pass clears the turns the
+ * metric failed; a fail leaves every turn as it was judged, so only the turns that really
+ * failed are red and the conversation's summary carries the override.
+ */
+function withOverride(check: ResultCheck, passed: boolean): ResultCheck {
+  if (!passed || check.passed !== false) return check;
+  return {
+    ...check,
+    passed: true,
+    result: {
+      ...check.result,
+      override: { original_value: false },
+    } as MetricResult,
+  };
+}
+
+/**
+ * A conversation's per-turn checks, by turn: each judged turn of a `turn` metric, from the
+ * stored rows when there are any, else from the results map. A metric a reviewer passed as
+ * a whole no longer fails any turn.
+ */
+export function buildTurnChecks({
+  metrics,
+  metricResults,
+  turnCount,
+}: {
+  metrics?: Record<string, MetricResult>;
+  metricResults?: StoredMetricResult[];
+  turnCount?: number;
+}): TurnChecks {
+  const rows = metricResults ?? [];
+  const rowsByMetric = turnRowsByMetric(rows);
+  const names = new Set([
+    ...rowsByMetric.keys(),
+    ...Object.entries(metrics ?? {})
+      .filter(([, result]) => result?.target === METRIC_TARGET.TURN)
+      .map(([name]) => name),
+  ]);
+  const overridden = overriddenMetrics(metrics, rows);
+  const byTurn: TurnChecks = new Map();
+  for (const name of names) {
+    const override = overridden.get(name);
+    for (const [turn, check] of metricTurnChecks(
+      name,
+      metrics?.[name],
+      rowsByMetric.get(name) ?? [],
+      turnCount
+    )) {
+      addTurnCheck(
+        byTurn,
+        turn,
+        override === undefined ? check : withOverride(check, override)
+      );
+    }
+  }
+  return byTurn;
+}
+
+/** A turn's checks as one group, for the turn's findings; empty when nothing judged it. */
+export function checksForTurn(
+  byTurn: TurnChecks,
+  turn: number
+): ResultCheckGroup[] {
+  const checks = byTurn.get(turn) ?? [];
+  return checks.length > 0
+    ? [{ key: 'metrics', title: `Turn ${turn}`, checks }]
+    : [];
+}
+
+/**
+ * A turn's colour, from the checks about that turn only. Conversation checks and goal
+ * criteria decide the conversation and never colour a turn (#3022).
  */
 export function turnVerdict(
-  groups: ResultCheckGroup[],
+  byTurn: TurnChecks,
   turn: number
 ): 'Pass' | 'Fail' | undefined {
-  const { passed, total } = countChecks(
-    checksForTurn(groups, turn).flatMap(g => g.checks)
-  );
+  const { passed, total } = countChecks(byTurn.get(turn) ?? []);
   if (total === 0) return undefined;
   return passed < total ? 'Fail' : 'Pass';
 }

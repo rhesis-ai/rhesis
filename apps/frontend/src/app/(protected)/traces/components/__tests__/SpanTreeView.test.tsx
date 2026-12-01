@@ -110,3 +110,48 @@ describe('SpanTreeView conversation turns', () => {
     expect(getComputedStyle(bar).width).toBe('50%');
   });
 });
+
+describe('SpanTreeView verdict badges', () => {
+  it("names each judged span's worst verdict, not by colour alone", () => {
+    const passed = span({ span_id: 'tool', span_name: 'tool.call' });
+    const skipped = span({ span_id: 'kb', span_name: 'retrieval' });
+    const root = span({ children: [passed, skipped] });
+
+    render(
+      <SpanTreeView
+        spans={[root]}
+        selectedSpan={null}
+        onSpanSelect={jest.fn()}
+        spanVerdicts={{ root: 'fail', tool: 'pass', kb: 'not_applicable' }}
+      />
+    );
+
+    expect(
+      screen.getByRole('img', { name: 'Evaluation: Failed' })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('img', { name: 'Evaluation: Passed' })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('img', { name: 'Evaluation: Not applicable' })
+    ).toBeInTheDocument();
+    // The badge is part of the span's button, so its name reaches keyboard users.
+    expect(
+      screen
+        .getAllByRole('button')
+        .find(b => b.textContent?.includes('tool.call'))
+    ).toHaveAccessibleName(expect.stringContaining('Evaluation: Passed'));
+  });
+
+  it('shows no badge on a span nothing judged', () => {
+    render(
+      <SpanTreeView
+        spans={[span({})]}
+        selectedSpan={null}
+        onSpanSelect={jest.fn()}
+        spanVerdicts={{}}
+      />
+    );
+    expect(screen.queryByRole('img')).not.toBeInTheDocument();
+  });
+});

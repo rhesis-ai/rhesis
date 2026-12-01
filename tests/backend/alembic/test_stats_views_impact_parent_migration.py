@@ -2,7 +2,7 @@
 
 Runs inside the ``admin_test_db`` transaction, so every DDL rolls back at
 teardown. Downgrade must restore exactly what c47fd570587b created, and
-upgrade must restore the head definitions.
+upgrade must restore its own definitions, the head before 80adc3d3a157.
 """
 
 import importlib.util
@@ -34,13 +34,17 @@ def _load(filename: str):
 
 _migration = _load("f1a7c3e9d2b5_stats_views_impact_and_parent.py")
 _previous = _load("c47fd570587b_stats_views_security_invoker.py")
+# Redefines v_metric_stats after this migration; stepped back so this one is the latest.
+_metric_result = _load("80adc3d3a157_metric_stats_from_metric_result.py")
 
 
 @pytest.fixture
 def conn(admin_test_db):
     connection = admin_test_db.connection()
     with Operations.context(MigrationContext.configure(connection)):
+        _metric_result.downgrade()
         yield connection
+        _metric_result.upgrade()
 
 
 def _grants(conn) -> dict:

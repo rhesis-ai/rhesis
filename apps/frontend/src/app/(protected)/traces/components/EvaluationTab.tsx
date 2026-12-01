@@ -35,15 +35,19 @@ import type { TestResultStatus } from '@/constants/outcomes';
 import {
   buildResultChecks,
   checksSummary,
+  metricChecks,
   type ResultCheck,
   type ResultCheckGroup,
+  type UnitCheck,
 } from '@/utils/result-checks';
+import { useMetricTargetText } from '@/hooks/useLookups';
 import {
   getEffectiveTestResultStatus,
   isPassedStatusName,
 } from '@/utils/test-result-status';
 import CheckSection, { SectionText } from '@/components/common/CheckSection';
 import EvaluationVerdict from './EvaluationVerdict';
+import SpanMetricResults, { spanResultGroups } from './SpanMetricResults';
 import TraceAnnotationsTab from './TraceAnnotationsTab';
 import { automatedVerdictFor } from './trace-verdict';
 import { useTraceTestResult } from './useTraceTestResult';
@@ -60,25 +64,26 @@ interface EvaluationTabProps {
   onTraceUpdated: () => void;
   mentionableMetrics: MentionOption[];
   mentionableTurns: MentionOption[];
+  /** Selects another span of this trace: one a unit row or a heading points at. */
+  onSpanSelect?: (span: SpanNode) => void;
 }
 
-interface MetricSection {
-  metrics?: Record<string, MetricResult>;
+/** A span of the trace by its id, or undefined when the trace doesn't hold it. */
+function findSpan(roots: SpanNode[], spanId: string): SpanNode | undefined {
+  for (const span of roots) {
+    if (span.span_id === spanId) return span;
+    const found = findSpan(span.children ?? [], spanId);
+    if (found) return found;
+  }
+  return undefined;
 }
 
 /** A span's own metrics as check rows, so they read like the test's. */
-function metricChecks(metrics: Record<string, MetricResult>): ResultCheck[] {
-  return Object.entries(metrics).map(([name, result]) => ({
-    key: name,
-    label: name,
-    passed:
-      !result.error && typeof result.is_successful === 'boolean'
-        ? result.is_successful
-        : null,
-    reason: result.reason ?? '',
+function spanChecks(metrics: Record<string, MetricResult>): ResultCheck[] {
+  return metricChecks(metrics).map(check => ({
+    ...check,
+    reason: check.reason ?? '',
     relevantTurns: [],
-    metric: name,
-    result,
   }));
 }
 
@@ -189,8 +194,22 @@ export default function EvaluationTab({
   onTraceUpdated,
   mentionableMetrics,
   mentionableTurns,
+  onSpanSelect,
 }: EvaluationTabProps) {
   const { testResult, loading, error, deleted } = useTraceTestResult(trace);
+  const { targetHints } = useMetricTargetText();
+  // A unit opens in place when its span is in this trace; units of other traces (another
+  // turn's) and units stored without a trace get no link.
+  const unitSpan = (unit: UnitCheck) =>
+    unit.traceId === trace.trace_id && unit.spanId
+      ? findSpan(trace.root_spans, unit.spanId)
+      : undefined;
+  const openUnit = onSpanSelect
+    ? (unit: UnitCheck) => {
+        const target = unitSpan(unit);
+        if (target) onSpanSelect(target);
+      }
+    : undefined;
 
   const testGroups = useMemo(
     () =>
@@ -212,13 +231,12 @@ export default function EvaluationTab({
     return turns.length || undefined;
   }, [testResult]);
 
-  const traceMetrics = span.trace_metrics as
-    | Record<string, MetricSection | undefined>
-    | undefined;
-  const turnChecks = metricChecks(traceMetrics?.turn_metrics?.metrics ?? {});
+  const traceMetrics = span.trace_metrics;
+  const turnChecks = spanChecks(traceMetrics?.turn_metrics?.metrics ?? {});
   const conversationChecks = isConversationTrace
-    ? metricChecks(traceMetrics?.conversation_metrics?.metrics ?? {})
+    ? spanChecks(traceMetrics?.conversation_metrics?.metrics ?? {})
     : [];
+  const hasUnitResults = spanResultGroups(span).length > 0;
 
   const testAnnotations = useMemo(
     () => metricAnnotationsOf(testResult?.annotation_summary),
@@ -232,11 +250,7 @@ export default function EvaluationTab({
   const spanVerdict = automatedVerdictFor(span);
   const status: TestResultStatus | null = testResult
     ? getEffectiveTestResultStatus(testResult)
-    : spanVerdict
-      ? spanVerdict.passed
-        ? 'Pass'
-        : 'Fail'
-      : null;
+    : (spanVerdict?.status ?? null);
   const allChecks: ResultCheckGroup[] = [
     ...testGroups,
     {
@@ -338,6 +352,8 @@ export default function EvaluationTab({
             }
             checks={group.checks}
             turnCount={turnCount}
+            onOpenUnit={openUnit}
+            canOpenUnit={unit => !!unitSpan(unit)}
             intro={groupIntro(group, testResult)}
             headerActions={
               group.metric && (
@@ -392,7 +408,13 @@ export default function EvaluationTab({
         />
       )}
 
-      {!loading && !hasChecks && (
+      <SpanMetricResults
+        span={span}
+        targetHints={targetHints}
+        onSelectSpan={onSpanSelect}
+      />
+
+      {!loading && !hasChecks && !hasUnitResults && (
         <Typography variant="body2" color="text.secondary">
           No checks were recorded for this span.
         </Typography>

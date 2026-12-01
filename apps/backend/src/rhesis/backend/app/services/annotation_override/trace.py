@@ -13,6 +13,7 @@ from sqlalchemy.orm.attributes import flag_modified
 
 from rhesis.backend.app import models
 from rhesis.backend.app.constants import AnnotationTarget
+from rhesis.backend.app.crud.metric_result import SubjectKey
 from rhesis.backend.app.outcomes import (
     Execution,
     Verdict,
@@ -25,6 +26,7 @@ from rhesis.backend.app.services.annotation_override.common import (
     is_passed_status,
     parse_turn_number,
 )
+from rhesis.backend.app.services.metric_results import mirror_override, owning_session
 
 
 def _apply_outcome(
@@ -140,8 +142,19 @@ def _apply_metric_override(
             if stashed_error is not None:
                 override_data["original_error"] = stashed_error
             metric["override"] = override_data
+        _mirror(db_trace, section, metric_name, metric)
 
     flag_modified(db_trace, "trace_metrics")
+
+
+def _mirror(db_trace: models.Trace, section: str, metric_name: str, metric: Dict) -> None:
+    db = owning_session(db_trace)
+    if db is None:
+        return
+    # Turn results are keyed by the turn's root span, conversation results by the trace.
+    subject_span_id = db_trace.span_id if section == "turn_metrics" else None
+    key = SubjectKey.for_trace(db_trace.project_id, db_trace.trace_id, subject_span_id)
+    mirror_override(db, key, metric_name, metric)
 
 
 def _apply_turn_override(
@@ -272,6 +285,7 @@ def _revert_metric_override(
             metric.pop("override", None)
             if original_error is not None:
                 metric["error"] = original_error
+        _mirror(db_trace, section, metric_name, metric)
 
     flag_modified(db_trace, "trace_metrics")
 
