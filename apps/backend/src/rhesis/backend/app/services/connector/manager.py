@@ -28,8 +28,17 @@ from rhesis.backend.app.services.connector.pending import (
     refresh_if_ours,
 )
 from rhesis.backend.app.services.connector.redis_client import redis_manager
+from rhesis.backend.app.services.connector.routes import (
+    RouteKind,
+    RouteTable,
+    name_route,
+    name_route_prefix,
+    project_route,
+    redis_route_key,
+    routes_for,
+)
 from rhesis.backend.app.services.connector.schemas import (
-    ConnectionStatus,
+    EnvironmentConnectionStatus,
     ExecuteMetricMessage,
     ExecuteTestMessage,
     FunctionMetadata,
@@ -135,17 +144,12 @@ class ConnectionManager(CallTrackingMixin):
         self._connections: Dict[str, WebSocket] = {}
         self._contexts: Dict[str, WebSocketConnectionContext] = {}
 
-        # --- Routing layer (project:env keyed) ---
-        # Maps project:env -> connection_id for dispatch
-        self._project_routing: Dict[str, str] = {}
-        # Reverse: connection_id -> set of project:env keys
+        # --- Routing layer ---
+        # project:env, and each function and metric in it -> the connections
+        # serving it (see routes.py)
+        self._routes = RouteTable()
+        # connection_id -> the project:env keys it registered for
         self._connection_projects: Dict[str, set] = {}
-
-        # Store function registries: {project_id:environment: [FunctionMetadata]}
-        self._registries: Dict[str, List[FunctionMetadata]] = {}
-
-        # Store metric registries: {project_id:environment: [MetricMetadata]}
-        self._metric_registries: Dict[str, List[MetricMetadata]] = {}
 
         # Org-scoped metric routing: connection_id -> set of (org_id, metric_name).
         # Mirrors what is written under ``ws:metric:{org}:{name}`` in Redis so
@@ -188,10 +192,12 @@ class ConnectionManager(CallTrackingMixin):
         Returns:
             Connection key string (with environment normalized to lowercase)
         """
-        # Normalize environment to lowercase for consistent key generation
-        # This ensures keys match regardless of the casing used in headers or database
-        environment = environment.lower()
-        return f"{project_id}:{environment}"
+        return project_route(project_id, environment)
+
+    def _serving_connection(self, route: str) -> Optional[str]:
+        """The local connection that gets calls for *route*, if one is up."""
+        conn_id = self._routes.owner(route)
+        return conn_id if conn_id in self._connections else None
 
     def _track_background_task(self, coro) -> asyncio.Task:
         """
@@ -275,13 +281,11 @@ class ConnectionManager(CallTrackingMixin):
     def disconnect_by_connection_id(self, connection_id: str) -> None:
         """Disconnect and clean up all state for a connection.
 
-        Cancels the heartbeat, removes the connection-level Redis key,
-        and cleans up every project:environment routing entry that was
-        registered through it. Calls in flight on it keep waiting for a
-        connection of the same scope (see ``CallTrackingMixin``).
-
-        A route is only removed while it still points at this connection: a
-        reconnected SDK may already have registered the same project:env.
+        Cancels the heartbeat, removes the connection-level Redis key, and
+        drops this connection from every route it served. Another connection
+        serving the same function (a replica, or a reconnected SDK) takes over.
+        Calls in flight on it keep waiting for a connection of the same scope
+        (see ``CallTrackingMixin``).
         """
         logger.info(f"Disconnected: connection_id={connection_id}")
 
@@ -294,56 +298,66 @@ class ConnectionManager(CallTrackingMixin):
         self._contexts.pop(connection_id, None)
         self._ack_connections.discard(connection_id)
 
-        project_keys = {
-            pk
-            for pk in self._connection_projects.pop(connection_id, set())
-            if self._project_routing.get(pk) == connection_id
-        }
-        for pk in project_keys:
-            self._cleanup_project_routing(pk)
+        self._connection_projects.pop(connection_id, None)
+        released = self._routes.remove_connection(connection_id)
         metric_keys = self._connection_metric_keys.pop(connection_id, set())
 
         if redis_manager.is_available:
             try:
                 self._track_background_task(
-                    self._cleanup_redis_for_connection(connection_id, project_keys, metric_keys)
+                    self._cleanup_redis_for_connection(connection_id, released, metric_keys)
                 )
             except Exception as e:
                 logger.warning(f"Failed to schedule Redis cleanup for {connection_id}: {e}")
 
-    def _cleanup_project_routing(self, project_env_key: str) -> None:
-        """Remove project:env routing and associated registries.
+    async def _release_redis_routes(self, routes: set) -> None:
+        """Mirror routes a connection stopped serving into Redis.
 
-        Args:
-            project_env_key: The ``project_id:environment`` key.
+        A route another local connection still serves stays ours. Otherwise its
+        key is deleted while it still names this replica; a replica with another
+        connection for it claims it on its next heartbeat.
         """
-        self._project_routing.pop(project_env_key, None)
-        self._registries.pop(project_env_key, None)
-        self._metric_registries.pop(project_env_key, None)
+        client = redis_manager.client
+        for route in routes:
+            key = redis_route_key(route)
+            if self._serving_connection(route):
+                await refresh_if_ours(client, key, self.worker_id, 30)
+            else:
+                await compare_and_delete(client, key, self.worker_id)
 
     async def _cleanup_redis_for_connection(
-        self, connection_id: str, project_keys: set, metric_keys: set
+        self, connection_id: str, routes: set, metric_keys: set
     ) -> None:
         """Remove the Redis keys of a disconnected connection.
 
-        Deletes the connection-level key, and the project and org-scoped metric
-        routing keys that still point here: another replica (or connection) may
-        have taken a route over since.
+        Deletes the connection-level key, releases its routes, and hands each
+        org-scoped metric key that still points here to another local connection
+        with that metric, if there is one.
         """
+        client = redis_manager.client
         try:
-            await redis_manager.client.delete(f"ws:conn:{connection_id}")
-            for pk in project_keys:
-                await compare_and_delete(redis_manager.client, f"ws:routing:{pk}", self.worker_id)
+            await client.delete(f"ws:conn:{connection_id}")
+            await self._release_redis_routes(routes)
             for org_id, metric_name in metric_keys:
-                await compare_and_delete(
-                    redis_manager.client, f"ws:metric:{org_id}:{metric_name}", connection_id
-                )
+                key = f"ws:metric:{org_id}:{metric_name}"
+                if not await compare_and_delete(client, key, connection_id):
+                    continue
+                heir = self._local_metric_connection(org_id, metric_name)
+                if heir:
+                    await refresh_if_ours(client, key, heir, 30)
             logger.debug(
                 f"Cleaned Redis for connection {connection_id} "
-                f"({len(project_keys)} project key(s), {len(metric_keys)} metric key(s))"
+                f"({len(routes)} route(s), {len(metric_keys)} metric key(s))"
             )
         except Exception as e:
             logger.warning(f"Failed to clean Redis for {connection_id}: {e}")
+
+    def _local_metric_connection(self, org_id: str, metric_name: str) -> Optional[str]:
+        """A live local connection that registered *metric_name* for *org_id*."""
+        for conn_id, keys in self._connection_metric_keys.items():
+            if (org_id, metric_name) in keys and conn_id in self._connections:
+                return conn_id
+        return None
 
     async def _heartbeat_loop(self, connection_id: str) -> None:
         """Refresh Redis keys for a connection and its project routes.
@@ -388,45 +402,87 @@ class ConnectionManager(CallTrackingMixin):
     async def _refresh_routes(self, connection_id: str) -> None:
         """Refresh the routing keys this connection still owns.
 
-        After a reconnect the old socket can linger until its teardown; refreshing
-        its routes unconditionally would point them back at it.
+        Only routes this connection is the newest local server of: after a
+        reconnect the old socket can linger until its teardown. A missing key is
+        claimed, which is how a replica takes over a route another one released.
         """
         client = redis_manager.client
-        for pk in self._connection_projects.get(connection_id, set()):
-            if self._project_routing.get(pk) == connection_id:
-                await refresh_if_ours(client, f"ws:routing:{pk}", self.worker_id, 30)
+        for route in self._routes.routes_of(connection_id):
+            if self._routes.owner(route) == connection_id:
+                await refresh_if_ours(client, redis_route_key(route), self.worker_id, 30)
         for org_id, metric_name in self._connection_metric_keys.get(connection_id, set()):
             await refresh_if_ours(client, f"ws:metric:{org_id}:{metric_name}", connection_id, 30)
 
-    def register_functions(
-        self, project_id: str, environment: str, functions: List[FunctionMetadata]
+    async def _register_routes(
+        self,
+        connection_id: str,
+        project_key: str,
+        functions: List[FunctionMetadata],
+        metrics: List[MetricMetadata],
     ) -> None:
-        """
-        Register functions for a project.
+        """Route the project and each registered function and metric to this connection.
 
-        Args:
-            project_id: Project identifier
-            environment: Environment name
-            functions: List of function metadata
+        The newest registration of a name gets its calls. Other connections keep
+        their routes and take a name back when this one leaves. A register frame
+        replaces what this connection registered before in the project.
         """
-        key = self.get_connection_key(project_id, environment)
-        self._registries[key] = functions
-        logger.info(f"Registered {len(functions)} function(s) for {key}")
+        function_names = {f.name for f in functions}
+        other_routes = {project_key} | routes_for(
+            project_key, RouteKind.METRIC, {m.name for m in metrics}
+        )
+        wanted = other_routes | routes_for(project_key, RouteKind.FUNCTION, function_names)
+        dropped = {
+            route
+            for route in self._routes.routes_of(connection_id)
+            if (route == project_key or route.startswith(f"{project_key}:")) and route not in wanted
+        }
+        for route in dropped:
+            self._routes.discard(route, connection_id)
 
-    def register_metrics(
-        self, project_id: str, environment: str, metrics: List[MetricMetadata]
+        for route in other_routes:
+            self._routes.add(route, connection_id)
+        for name in sorted(function_names):
+            route = name_route(project_key, RouteKind.FUNCTION, name)
+            previous = self._routes.add(route, connection_id)
+            if previous in self._connections:
+                self._warn_if_other_app(project_key, name, previous, connection_id, function_names)
+        self._connection_projects.setdefault(connection_id, set()).add(project_key)
+        logger.info(
+            f"Registered {len(functions)} function(s) and {len(metrics)} metric(s) "
+            f"for {project_key} on connection {connection_id}"
+        )
+
+        if not redis_manager.is_available:
+            return
+        try:
+            for route in wanted:
+                await redis_manager.client.setex(redis_route_key(route), 30, self.worker_id)
+            await self._release_redis_routes(dropped)
+        except Exception as e:
+            logger.error(f"Failed to set Redis routing for {project_key}: {e}")
+
+    def _warn_if_other_app(
+        self,
+        project_key: str,
+        name: str,
+        previous: str,
+        connection_id: str,
+        function_names: set,
     ) -> None:
-        """
-        Register metrics for a project.
+        """Warn when a function name moves to a connection that registers other functions.
 
-        Args:
-            project_id: Project identifier
-            environment: Environment name
-            metrics: List of metric metadata
+        Replicas of one app register the same functions, so only a different set
+        means two apps share the name.
         """
-        key = self.get_connection_key(project_id, environment)
-        self._metric_registries[key] = metrics
-        logger.info(f"Registered {len(metrics)} metric(s) for {key}")
+        prefix = name_route_prefix(project_key, RouteKind.FUNCTION)
+        if self._routes.names_of(previous, prefix) == function_names:
+            return
+        logger.warning(
+            f"Function '{name}' in {project_key} is now served by connection "
+            f"{connection_id}. Connection {previous} registers it too, alongside other "
+            f"functions, and serves it again if {connection_id} disconnects. "
+            f"Give each app's functions their own names."
+        )
 
     async def _register_metric_routing(
         self,
@@ -480,23 +536,12 @@ class ConnectionManager(CallTrackingMixin):
         except Exception as e:
             logger.warning(f"Failed to set ws:metric:* keys for connection {connection_id}: {e}")
 
-    def has_local_route(self, project_id: str, environment: str) -> bool:
-        """Check whether this instance has a local route for a project:env."""
+    def has_local_route(self, project_id: str, environment: str, function_name: str) -> bool:
+        """Whether a connection on this instance serves *function_name* in project:env."""
         key = self.get_connection_key(project_id, environment)
-        conn_id = self._project_routing.get(key)
-        return conn_id is not None and conn_id in self._connections
-
-    def _resolve_websocket(self, project_id: str, environment: str) -> Optional[WebSocket]:
-        """Resolve the WebSocket for a project:env via the routing table.
-
-        Returns None if no local connection is registered for this
-        project:environment.
-        """
-        key = self.get_connection_key(project_id, environment)
-        conn_id = self._project_routing.get(key)
-        if not conn_id:
-            return None
-        return self._connections.get(conn_id)
+        return (
+            self._serving_connection(name_route(key, RouteKind.FUNCTION, function_name)) is not None
+        )
 
     async def send_test_request(
         self,
@@ -508,7 +553,7 @@ class ConnectionManager(CallTrackingMixin):
         execute_extras: Dict[str, Any] | None = None,
         timeout: Optional[float] = None,
     ) -> bool:
-        """Send test execution request to SDK via project:env routing.
+        """Send test execution request to the connection serving *function_name*.
 
         Records the dispatching connection and its scope so that a matching
         test_result is only accepted from a connection of that scope.
@@ -517,15 +562,11 @@ class ConnectionManager(CallTrackingMixin):
             True if message sent successfully, False otherwise.
         """
         key = self.get_connection_key(project_id, environment)
-        conn_id = self._project_routing.get(key)
+        conn_id = self._serving_connection(name_route(key, RouteKind.FUNCTION, function_name))
         if not conn_id:
-            logger.debug(f"No local WebSocket for {key} - may be on another instance")
+            logger.debug(f"No local connection serves {function_name} in {key}")
             return False
-
-        websocket = self._connections.get(conn_id)
-        if not websocket:
-            logger.debug(f"Connection {conn_id} resolved but no WebSocket for {key}")
-            return False
+        websocket = self._connections[conn_id]
 
         message = ExecuteTestMessage(
             test_run_id=test_run_id,
@@ -887,17 +928,30 @@ class ConnectionManager(CallTrackingMixin):
             label="metrics",
         )
 
-    def get_connection_status(self, project_id: str, environment: str) -> ConnectionStatus:
-        """Get connection status for a project:environment."""
-        key = self.get_connection_key(project_id, environment)
-        connected = key in self._project_routing
-        functions = self._registries.get(key, [])
+    async def environment_status(
+        self, project_id: str, environment: str
+    ) -> EnvironmentConnectionStatus:
+        """Whether an SDK is connected in project:env, and the functions served there.
 
-        return ConnectionStatus(
-            project_id=project_id,
+        Reads Redis, so connections on every replica count.
+        """
+        key = self.get_connection_key(project_id, environment)
+        prefix = name_route_prefix(key, RouteKind.FUNCTION)
+        functions = set(self._routes.names(prefix))
+        connected = self._serving_connection(key) is not None
+        if redis_manager.is_available:
+            try:
+                client = redis_manager.client
+                connected = connected or bool(await client.exists(redis_route_key(key)))
+                remote_prefix = redis_route_key(prefix)
+                async for redis_key in client.scan_iter(match=f"{remote_prefix}*", count=100):
+                    functions.add(redis_key[len(remote_prefix) :])
+            except Exception as e:
+                logger.warning(f"Failed to read connector status for {key} from Redis: {e}")
+        return EnvironmentConnectionStatus(
             environment=environment,
             connected=connected,
-            functions=functions,
+            functions=sorted(functions),
         )
 
     async def is_connected(self, project_id: str, environment: str) -> bool:
@@ -908,7 +962,7 @@ class ConnectionManager(CallTrackingMixin):
         """
         key = self.get_connection_key(project_id, environment)
 
-        if key in self._project_routing:
+        if self._serving_connection(key):
             return True
 
         if redis_manager.is_available:
@@ -919,25 +973,6 @@ class ConnectionManager(CallTrackingMixin):
                 logger.warning(f"Failed to check Redis for routing {key}: {e}")
 
         return False
-
-    async def handle_registration(
-        self, project_id: str, environment: str, message: Dict[str, Any]
-    ) -> None:
-        """
-        Handle registration message from SDK - update local registries.
-
-        Args:
-            project_id: Project identifier
-            environment: Environment name
-            message: Registration message
-        """
-        try:
-            reg_msg = RegisterMessage(**message)
-            self.register_functions(project_id, environment, reg_msg.functions)
-            if reg_msg.metrics:
-                self.register_metrics(project_id, environment, reg_msg.metrics)
-        except Exception as e:
-            logger.error(f"Error handling registration: {e}")
 
     def _resolve_project_for_connection(self, connection_id: str) -> tuple:
         """Return (project_id, environment) for a registered connection.
@@ -975,20 +1010,27 @@ class ConnectionManager(CallTrackingMixin):
         project_id, environment = _register_scope(context, message)
         message = {**message, "project_id": project_id, "environment": environment}
 
+        try:
+            registration = RegisterMessage(**message)
+            functions, metrics = registration.functions, registration.metrics
+        except Exception as e:
+            logger.error(f"Error handling registration: {e}")
+            functions, metrics = [], []
+
         with resolve_session(db, db_factory) as session:
-            await self._authorize_and_register(
-                connection_id=connection_id,
-                project_id=project_id,
-                environment=environment,
-                db=session,
+            await self._authorize_registration(
+                connection_id=connection_id, project_id=project_id, db=session
             )
-            await self.handle_registration(project_id, environment, message)
+            await self._register_routes(
+                connection_id,
+                self.get_connection_key(project_id, environment),
+                functions,
+                metrics,
+            )
             await self._register_metric_routing(
                 connection_id=connection_id,
                 organization_id=organization_id,
-                metrics=self._metric_registries.get(
-                    self.get_connection_key(project_id, environment), []
-                ),
+                metrics=metrics,
             )
             response = await message_handler.handle_register_message(
                 project_id=project_id,
@@ -1094,19 +1136,17 @@ class ConnectionManager(CallTrackingMixin):
             logger.warning(f"Unknown message type: {message_type}")
             return None
 
-    async def _authorize_and_register(
+    async def _authorize_registration(
         self,
         connection_id: str,
         project_id: str,
-        environment: str,
         db: Optional[Session] = None,
     ) -> None:
-        """Authorize the project and add routing for this connection.
+        """Authorize this connection to register for the project.
 
         The key's owner needs the same project access the REST API asks of a
         project-scoped key (membership, or org-wide access), plus
-        :data:`REGISTER_PERMISSION`. On success, populates the routing table and
-        sets up Redis keys.
+        :data:`REGISTER_PERMISSION`.
 
         Raises:
             RegistrationRejected: The project is missing or not accessible.
@@ -1174,19 +1214,6 @@ class ConnectionManager(CallTrackingMixin):
         logger.info(
             f"Project authorized: {project.name} ({project_id}) for connection {connection_id}"
         )
-
-        # Populate routing table
-        key = self.get_connection_key(project_id, environment)
-        self._project_routing[key] = connection_id
-        self._connection_projects.setdefault(connection_id, set()).add(key)
-
-        # Set the project routing key in Redis; the per-connection
-        # heartbeat (started in connect()) will keep it alive.
-        if redis_manager.is_available:
-            try:
-                await redis_manager.client.setex(f"ws:routing:{key}", 30, self.worker_id)
-            except Exception as e:
-                logger.error(f"Failed to set Redis routing for {key}: {e}")
 
     async def _listen_for_rpc_requests(self) -> None:
         """
@@ -1325,22 +1352,24 @@ class ConnectionManager(CallTrackingMixin):
             await self._forward_metric_to_sdk(request_id, conn_id, websocket, name, inputs)
             return
 
-        # Project-scoped dispatch (resolves connection locally)
+        # Project-scoped dispatch to the local connection serving the name
         project_id = request.get("project_id")
         environment = request.get("environment")
         key = self.get_connection_key(project_id, environment)
-        routed_conn_id = self._project_routing.get(key)
+        is_metric = request_type == "execute_metric"
+        kind = RouteKind.METRIC if is_metric else RouteKind.FUNCTION
+        routed_conn_id = self._serving_connection(name_route(key, kind, name))
 
-        if not routed_conn_id or routed_conn_id not in self._connections:
-            logger.error(f"Worker routing mismatch: RPC for {key} but connection not found.")
+        if not routed_conn_id:
+            logger.error(f"Worker routing mismatch: RPC for {name} in {key} but no connection.")
             await self._publish_error_response(
-                request_id, key, f"Worker routing mismatch for {key}"
+                request_id, key, f"Worker routing mismatch for {name} in {key}"
             )
             return
 
         websocket = self._connections[routed_conn_id]
 
-        if request_type == "execute_metric":
+        if is_metric:
             self._register_call(
                 METRIC,
                 request_id,
@@ -1349,7 +1378,7 @@ class ConnectionManager(CallTrackingMixin):
                 project_key=key,
                 metric_name=name,
             )
-            await self._forward_metric_to_sdk(request_id, key, websocket, name, inputs)
+            await self._forward_metric_to_sdk(request_id, routed_conn_id, websocket, name, inputs)
         else:
             # Bind before forwarding so the result validator can check the
             # connection even if the reply arrives before _forward_to_sdk returns.
@@ -1358,13 +1387,13 @@ class ConnectionManager(CallTrackingMixin):
             )
             extras = _extract_execute_test_message_extras(request)
             await self._forward_to_sdk(
-                request_id, key, websocket, name, inputs, execute_extras=extras
+                request_id, routed_conn_id, websocket, name, inputs, execute_extras=extras
             )
 
     async def _forward_to_sdk(
         self,
         request_id: str,
-        project_env_key: str,
+        connection_id: str,
         websocket: WebSocket,
         function_name: str,
         inputs: Dict[str, Any],
@@ -1379,7 +1408,7 @@ class ConnectionManager(CallTrackingMixin):
         )
         await self._forward_message_to_sdk(
             request_id=request_id,
-            key=project_env_key,
+            connection_id=connection_id,
             websocket=websocket,
             message=message,
             call_name=function_name,
@@ -1389,7 +1418,7 @@ class ConnectionManager(CallTrackingMixin):
     async def _forward_metric_to_sdk(
         self,
         request_id: str,
-        project_env_key: str,
+        connection_id: str,
         websocket: WebSocket,
         metric_name: str,
         inputs: Dict[str, Any],
@@ -1402,7 +1431,7 @@ class ConnectionManager(CallTrackingMixin):
         )
         await self._forward_message_to_sdk(
             request_id=request_id,
-            key=project_env_key,
+            connection_id=connection_id,
             websocket=websocket,
             message=message,
             call_name=metric_name,
@@ -1412,7 +1441,7 @@ class ConnectionManager(CallTrackingMixin):
     async def _forward_message_to_sdk(
         self,
         request_id: str,
-        key: str,
+        connection_id: str,
         websocket: WebSocket,
         message: BaseModel,
         call_name: str,
@@ -1432,34 +1461,29 @@ class ConnectionManager(CallTrackingMixin):
         except Exception as e:
             self._release_pending(METRIC if is_metric else TEST, request_id)
             logger.error(f"Error forwarding {request_prefix}RPC request {request_id}: {e}")
-            await self._cleanup_stale_routing(key)
+            await self._drop_stale_connection(connection_id)
             await self._publish_error_response(
                 request_id,
-                key,
+                connection_id,
                 f"{failure_details}: {e}",
             )
 
-    async def _cleanup_stale_routing(self, project_env_key: str) -> None:
-        """Remove stale project routing and associated Redis keys.
+    async def _drop_stale_connection(self, connection_id: str) -> None:
+        """Stop routing to a connection whose send failed; it is broken.
 
-        Called when a send fails, indicating the underlying connection
-        is broken.
+        Its routes fall to the next connection serving them. It also leaves its
+        project scope, so neither its heartbeat nor its teardown touches them again.
         """
-        logger.warning(f"Removing stale routing: {project_env_key}")
-
-        # Unbind it from its connection too, so neither that connection's heartbeat
-        # nor its teardown touches the key again.
-        stale_conn = self._project_routing.get(project_env_key)
-        self._connection_projects.get(stale_conn, set()).discard(project_env_key)
-        self._cleanup_project_routing(project_env_key)
+        logger.warning(f"Removing stale routing for connection {connection_id}")
+        if connection_id in self._connection_projects:
+            self._connection_projects[connection_id] = set()
+        released = self._routes.remove_connection(connection_id)
 
         if redis_manager.is_available:
             try:
-                await compare_and_delete(
-                    redis_manager.client, f"ws:routing:{project_env_key}", self.worker_id
-                )
+                await self._release_redis_routes(released)
             except Exception as e:
-                logger.warning(f"Failed to remove stale routing key: {e}")
+                logger.warning(f"Failed to release stale routing keys: {e}")
 
 
 # Global connection manager instance

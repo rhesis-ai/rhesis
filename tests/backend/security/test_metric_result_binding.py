@@ -6,6 +6,7 @@ import pytest
 
 from rhesis.backend.app.services.connector.manager import ConnectionManager
 from rhesis.backend.app.services.connector.pending import PendingCall
+from rhesis.backend.app.services.connector.routes import RouteKind, name_route
 from rhesis.backend.app.services.connector.schemas import WebSocketConnectionContext
 
 
@@ -77,7 +78,7 @@ class TestMetricResultBinding:
     @pytest.mark.asyncio
     async def test_project_routed_rpc_metric_accepts_only_its_connection(self, manager):
         key = manager.get_connection_key("project-1", "dev")
-        manager._project_routing[key] = "conn-a"
+        manager._routes.add(name_route(key, RouteKind.METRIC, "m"), "conn-a")
         with (
             patch.object(manager, "_resolve_metric_result") as resolve,
             patch.object(manager, "_publish_error_response", AsyncMock()),

@@ -158,10 +158,17 @@ class ResultAckMessage(BaseModel):
     metric_run_id: Optional[str] = None
 
 
-class ConnectionStatus(BaseModel):
-    """Connection status for a project."""
+class EnvironmentConnectionStatus(BaseModel):
+    """Whether an SDK is connected in one environment, and the functions it serves."""
 
-    project_id: str
     environment: str
     connected: bool
-    functions: List[FunctionMetadata] = Field(default_factory=list)
+    functions: List[str] = Field(default_factory=list)
+
+
+class ConnectionStatus(BaseModel):
+    """Connection status for a project, per environment."""
+
+    project_id: str
+    connected: bool
+    environments: List[EnvironmentConnectionStatus]

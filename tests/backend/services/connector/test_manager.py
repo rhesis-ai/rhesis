@@ -24,11 +24,19 @@ from rhesis.backend.app.services.connector.manager import (
     RegistrationRejected,
 )
 from rhesis.backend.app.services.connector.pending import PendingCall
+from rhesis.backend.app.services.connector.routes import RouteKind, name_route
 from rhesis.backend.app.services.connector.schemas import (
-    ConnectionStatus,
+    EnvironmentConnectionStatus,
     FunctionMetadata,
     WebSocketConnectionContext,
 )
+
+KEY = "project-123:development"
+FUNC_ROUTE = name_route(KEY, RouteKind.FUNCTION, "test_func")
+
+
+def _function(name):
+    return FunctionMetadata(name=name, parameters={}, return_type="string")
 
 
 def _call(run_id, connection_id):
@@ -91,37 +99,30 @@ class TestConnectionManager:
         manager._connections[conn_id] = mock_websocket
         manager._contexts[conn_id] = connection_context
         manager._connection_projects[conn_id] = {key}
-        manager._project_routing[key] = conn_id
-        manager._registries[key] = []
+        manager._routes.add(key, conn_id)
+        manager._routes.add(FUNC_ROUTE, conn_id)
 
         manager.disconnect_by_connection_id(conn_id)
 
         assert conn_id not in manager._connections
         assert conn_id not in manager._contexts
         assert conn_id not in manager._connection_projects
-        assert key not in manager._project_routing
-        assert key not in manager._registries
+        assert manager._routes.owner(key) is None
+        assert manager._routes.owner(FUNC_ROUTE) is None
 
     def test_disconnect_nonexistent(self, manager: ConnectionManager):
         """Test disconnecting a non-existent connection"""
         manager.disconnect_by_connection_id("nonexistent-conn")
 
-    def test_register_functions(self, manager: ConnectionManager):
-        """Test function registration"""
-        functions = [
-            FunctionMetadata(
-                name="test_func",
-                parameters={"param1": {"type": "string"}},
-                return_type="string",
-                metadata={},
-            )
-        ]
+    @pytest.mark.asyncio
+    async def test_register_routes(self, manager: ConnectionManager, mock_websocket):
+        """Registering routes the project and each function to the connection."""
+        manager._connections["conn-1"] = mock_websocket
+        await manager._register_routes("conn-1", KEY, [_function("test_func")], [])
 
-        manager.register_functions("project-123", "development", functions)
-
-        key = manager.get_connection_key("project-123", "development")
-        assert key in manager._registries
-        assert manager._registries[key] == functions
+        assert manager._routes.owner(KEY) == "conn-1"
+        assert manager._routes.owner(FUNC_ROUTE) == "conn-1"
+        assert manager._connection_projects["conn-1"] == {KEY}
 
     @pytest.mark.asyncio
     async def test_send_test_request_success(self, manager: ConnectionManager, mock_websocket):
@@ -129,7 +130,8 @@ class TestConnectionManager:
         conn_id = "conn-test-123"
         key = manager.get_connection_key("project-123", "development")
         manager._connections[conn_id] = mock_websocket
-        manager._project_routing[key] = conn_id
+        manager._routes.add(key, conn_id)
+        manager._routes.add(FUNC_ROUTE, conn_id)
 
         result = await manager.send_test_request(
             project_id="project-123",
@@ -167,7 +169,8 @@ class TestConnectionManager:
         conn_id = "conn-test-123"
         key = manager.get_connection_key("project-123", "development")
         manager._connections[conn_id] = mock_websocket
-        manager._project_routing[key] = conn_id
+        manager._routes.add(key, conn_id)
+        manager._routes.add(FUNC_ROUTE, conn_id)
 
         result = await manager.send_test_request(
             project_id="project-123",
@@ -179,47 +182,31 @@ class TestConnectionManager:
 
         assert result is False
 
-    def test_get_connection_status_connected(self, manager: ConnectionManager, mock_websocket):
-        """Test getting status for connected project"""
-        conn_id = "conn-test-123"
-        key = manager.get_connection_key("project-123", "development")
-        manager._connections[conn_id] = mock_websocket
-        manager._project_routing[key] = conn_id
-        functions = [
-            FunctionMetadata(
-                name="test_func",
-                parameters={"param1": {"type": "string"}},
-                return_type="string",
-                metadata={},
-            )
-        ]
-        manager._registries[key] = functions
+    @pytest.mark.asyncio
+    async def test_environment_status_connected(self, manager: ConnectionManager, mock_websocket):
+        """Status names the environment and the functions served there."""
+        manager._connections["conn-test-123"] = mock_websocket
+        await manager._register_routes("conn-test-123", KEY, [_function("test_func")], [])
 
-        status = manager.get_connection_status("project-123", "development")
+        status = await manager.environment_status("project-123", "development")
 
-        assert isinstance(status, ConnectionStatus)
-        assert status.project_id == "project-123"
-        assert status.environment == "development"
-        assert status.connected is True
-        assert len(status.functions) == 1
-        assert status.functions[0].name == "test_func"
+        assert status == EnvironmentConnectionStatus(
+            environment="development", connected=True, functions=["test_func"]
+        )
 
-    def test_get_connection_status_not_connected(self, manager: ConnectionManager):
-        """Test getting status for disconnected project"""
-        status = manager.get_connection_status("nonexistent", "development")
+    @pytest.mark.asyncio
+    async def test_environment_status_not_connected(self, manager: ConnectionManager):
+        status = await manager.environment_status("nonexistent", "development")
 
-        assert isinstance(status, ConnectionStatus)
-        assert status.project_id == "nonexistent"
-        assert status.environment == "development"
         assert status.connected is False
-        assert len(status.functions) == 0
+        assert status.functions == []
 
     @pytest.mark.asyncio
     async def test_is_connected_true(self, manager: ConnectionManager, mock_websocket):
         """Test is_connected returns True for connected project"""
         conn_id = "conn-test-123"
         key = manager.get_connection_key("project-123", "development")
-        manager._project_routing[key] = conn_id
+        manager._routes.add(key, conn_id)
         manager._connections[conn_id] = mock_websocket
 
         assert await manager.is_connected("project-123", "development") is True
@@ -228,27 +215,6 @@ class TestConnectionManager:
     async def test_is_connected_false(self, manager: ConnectionManager):
         """Test is_connected returns False for non-connected project"""
         assert await manager.is_connected("nonexistent", "development") is False
-
-    @pytest.mark.asyncio
-    async def test_handle_registration(self, manager: ConnectionManager, sample_register_message):
-        """Test registration message handling"""
-        await manager.handle_registration("project-123", "development", sample_register_message)
-
-        key = manager.get_connection_key("project-123", "development")
-        assert key in manager._registries
-        assert len(manager._registries[key]) == 2
-        assert manager._registries[key][0].name == "get_weather"
-        assert manager._registries[key][1].name == "calculate_sum"
-
-    @pytest.mark.asyncio
-    async def test_handle_registration_invalid(self, manager: ConnectionManager):
-        """Test registration with invalid message"""
-        invalid_message = {"type": "register", "invalid": "data"}
-
-        await manager.handle_registration("project-123", "development", invalid_message)
-
-        key = manager.get_connection_key("project-123", "development")
-        assert key not in manager._registries
 
     @pytest.mark.asyncio
     async def test_handle_message_register(
@@ -274,7 +240,7 @@ class TestConnectionManager:
 
         with (
             patch("rhesis.backend.app.services.connector.manager.message_handler") as mock_handler,
-            patch.object(manager, "_authorize_and_register", new_callable=AsyncMock),
+            patch.object(manager, "_authorize_registration", new_callable=AsyncMock),
         ):
             mock_handler.handle_register_message = AsyncMock(
                 return_value={"type": "registered", "status": "success"}
@@ -296,7 +262,10 @@ class TestConnectionManager:
                 project_context["project_id"],
                 project_context["environment"],
             )
-            assert key in manager._registries
+            assert manager._routes.owner(key) == conn_id
+            assert manager._routes.owner(name_route(key, RouteKind.FUNCTION, "get_weather")) == (
+                conn_id
+            )
 
     def _register_context(self, manager, token_project_id):
         context = WebSocketConnectionContext(
@@ -312,7 +281,7 @@ class TestConnectionManager:
     async def _register(self, manager, context, message):
         with (
             patch("rhesis.backend.app.services.connector.manager.message_handler") as handler,
-            patch.object(manager, "_authorize_and_register", new_callable=AsyncMock) as authz,
+            patch.object(manager, "_authorize_registration", new_callable=AsyncMock) as authz,
         ):
             handler.handle_register_message = AsyncMock(
                 return_value={"type": "registered", "status": "success"}
@@ -342,7 +311,7 @@ class TestConnectionManager:
         assert response["environment"] == "development"
         assert authz.await_args.kwargs["project_id"] == project_id
         assert handler.handle_register_message.await_args.kwargs["project_id"] == project_id
-        assert manager.get_connection_key(project_id, "development") in manager._registries
+        assert manager._routes.owner(manager.get_connection_key(project_id, "development"))
 
     @pytest.mark.asyncio
     async def test_register_without_a_token_project_is_rejected(
@@ -352,7 +321,7 @@ class TestConnectionManager:
 
         with pytest.raises(RegistrationRejected, match=NO_PROJECT_REASON):
             await self._register(manager, context, sample_register_message)
-        assert manager._project_routing == {}
+        assert manager._routes.routes_of(context.connection_id) == set()
 
     @pytest.mark.asyncio
     async def test_register_for_another_project_is_rejected(
@@ -363,7 +332,7 @@ class TestConnectionManager:
 
         with pytest.raises(RegistrationRejected, match=PROJECT_MISMATCH_REASON):
             await self._register(manager, context, message)
-        assert manager._registries == {}
+        assert manager._routes.routes_of(context.connection_id) == set()
 
     @pytest.mark.asyncio
     async def test_register_with_an_unknown_environment_is_rejected(
@@ -482,7 +451,7 @@ class TestConnectionManager:
             )
 
         assert manager._connection_projects.get(conn_id, set()) == set()
-        assert manager._project_routing == {}
+        assert manager._routes.routes_of(conn_id) == set()
 
     @pytest.mark.asyncio
     async def test_handle_message_hot_path_opens_no_session(
@@ -577,8 +546,8 @@ class TestConnectionManager:
 
         key_dev = manager.get_connection_key("project-123", "development")
         key_prod = manager.get_connection_key("project-123", "production")
-        manager._project_routing[key_dev] = conn_id_dev
-        manager._project_routing[key_prod] = conn_id_prod
+        manager._routes.add(key_dev, conn_id_dev)
+        manager._routes.add(key_prod, conn_id_prod)
 
         assert await manager.is_connected("project-123", "development")
         assert await manager.is_connected("project-123", "production")

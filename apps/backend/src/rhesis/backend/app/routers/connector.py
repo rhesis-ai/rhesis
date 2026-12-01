@@ -8,7 +8,7 @@ import time
 import uuid
 from datetime import datetime, timezone
 from functools import partial
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 from fastapi import Depends, HTTPException, WebSocket, WebSocketDisconnect
 from sqlalchemy.orm import Session
@@ -21,6 +21,7 @@ from rhesis.backend.app.dependencies import (
     per_user_rate_limit,
 )
 from rhesis.backend.app.error_handlers import PublicHTTPException
+from rhesis.backend.app.models.enums import EndpointEnvironment
 from rhesis.backend.app.models.project import Project
 from rhesis.backend.app.models.project_membership import ProjectMembership
 from rhesis.backend.app.models.user import User
@@ -337,7 +338,9 @@ async def trigger_test(
     # Check for a LOCAL connection only — send_test_request() cannot route to
     # remote instances.  is_connected() is Redis-aware and would return True for
     # a project connected to a different backend pod, leading to a misleading 500.
-    if not connection_manager.has_local_route(request.project_id, request.environment):
+    if not connection_manager.has_local_route(
+        request.project_id, request.environment, request.function_name
+    ):
         raise HTTPException(
             status_code=404,
             detail=f"Project {request.project_id} ({request.environment}) not connected",
@@ -368,23 +371,23 @@ async def trigger_test(
 
 
 @router.get("/status/{project_id}", response_model=ConnectionStatusResponse)
-def get_status(
+async def get_status(
     project_id: str,
-    environment: str = "development",
+    environment: Optional[EndpointEnvironment] = None,
     current_user: User = Depends(require_current_user_or_token),
 ):
     """
-    Get connection status for a project.
+    Get connection status for a project, across every backend replica.
 
     The caller must be authenticated and a member of the requested project.
 
     Args:
         project_id: Project identifier
-        environment: Environment name
+        environment: Report only this environment; every environment when omitted
         current_user: Authenticated user (from Bearer token / API key)
 
     Returns:
-        Connection status
+        Connection status per environment
     """
     organization_id = str(current_user.organization_id)
     user_id = str(current_user.id)
@@ -392,8 +395,15 @@ def get_status(
     with get_db_with_tenant_variables(organization_id, user_id, "") as db:
         _assert_project_membership(db, project_id, current_user)
 
-    status = connection_manager.get_connection_status(project_id, environment)
-    return status
+    environments = [environment] if environment else list(EndpointEnvironment)
+    statuses = [
+        await connection_manager.environment_status(project_id, env.value) for env in environments
+    ]
+    return ConnectionStatusResponse(
+        project_id=project_id,
+        connected=any(s.connected for s in statuses),
+        environments=statuses,
+    )
 
 
 @router.post("/trace", response_model=TraceResponse)

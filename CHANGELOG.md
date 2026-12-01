@@ -45,6 +45,7 @@ This is the main changelog for the entire Rhesis repository. For detailed compon
 
 ### Fixed
 
+- Several SDK apps, or replicas of one, connected in the same project and environment no longer take each other's calls. Each function goes to the connection that registered it, and a replica takes over when another disconnects.
 - Starting runs from the run drawer, and creating or editing a schedule, with custom metrics no longer fails with a server error. The server still read the metric scope that targets replaced.
 - SDK connectors in different projects no longer mark each other's `@metric` metrics inactive. SDK metrics stored without a project move into their project where it can be told.
 - Reviewers' verdicts on production traces now survive re-evaluation. A metric a reviewer overrode, or a verdict set on the whole trace, stays on top when the trace is judged again, and annotating one metric or turn no longer replaces a verdict on the whole trace. The trace's verdict also counts both the turn and the conversation results when they finish at the same time.

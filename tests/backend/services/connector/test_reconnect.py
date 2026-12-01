@@ -10,11 +10,13 @@ from rhesis.backend.app.services.connector import calls as calls_module
 from rhesis.backend.app.services.connector import pending as pending_calls
 from rhesis.backend.app.services.connector.manager import ConnectionManager
 from rhesis.backend.app.services.connector.pending import METRIC, TEST
+from rhesis.backend.app.services.connector.routes import RouteKind, name_route
 from rhesis.backend.app.services.connector.rpc_client import SDKRpcClient
 from rhesis.backend.app.services.connector.schemas import WebSocketConnectionContext
 
 ORG = "org-1"
 PROJECT_KEY = "project-1:development"
+FN_ROUTE = name_route(PROJECT_KEY, RouteKind.FUNCTION, "fn")
 
 
 class FakeRedis:
@@ -109,9 +111,10 @@ def _connect(
         redis.values[f"ws:conn:{conn_id}"] = manager.worker_id
     if register:
         manager._connection_projects[conn_id] = {project_key}
-        manager._project_routing[project_key] = conn_id
-        if redis is not None:
-            redis.values[f"ws:routing:{project_key}"] = manager.worker_id
+        for route in (project_key, name_route(project_key, RouteKind.FUNCTION, "fn")):
+            manager._routes.add(route, conn_id)
+            if redis is not None:
+                redis.values[f"ws:routing:{route}"] = manager.worker_id
     else:
         manager._connection_projects[conn_id] = set()
 
@@ -367,7 +370,7 @@ async def test_call_record_ttl_follows_the_call_timeout(redis):
 async def test_rpc_request_carries_its_timeout():
     client = SDKRpcClient()
     client._redis = FakeRedis()
-    client._redis.values["ws:routing:project-1:development"] = "worker-a"
+    client._redis.values[f"ws:routing:{FN_ROUTE}"] = "worker-a"
     pubsub = Mock(
         subscribe=AsyncMock(),
         unsubscribe=AsyncMock(),
@@ -414,7 +417,8 @@ async def test_old_socket_teardown_keeps_the_new_connections_route(redis):
 
     await _drop(manager, "conn-a")
 
-    assert manager._project_routing[PROJECT_KEY] == "conn-b"
+    assert manager._routes.owner(PROJECT_KEY) == "conn-b"
+    assert manager._routes.owner(FN_ROUTE) == "conn-b"
     assert f"ws:routing:{PROJECT_KEY}" in redis.values
 
 
@@ -631,9 +635,10 @@ async def test_stale_route_is_no_longer_refreshed_or_torn_down(redis):
     manager = ConnectionManager()
     _connect(manager, "conn-a", redis=redis)
 
-    await manager._cleanup_stale_routing(PROJECT_KEY)
+    await manager._drop_stale_connection("conn-a")
     await manager._refresh_routes("conn-a")
     assert f"ws:routing:{PROJECT_KEY}" not in redis.values
+    assert f"ws:routing:{FN_ROUTE}" not in redis.values
 
     redis.values[f"ws:routing:{PROJECT_KEY}"] = "other-replica"
     await _drop(manager, "conn-a")

@@ -54,9 +54,7 @@ def _register(db, org_id, project_id, user_id, principal) -> bool:
     with _ee_provider_active():
         try:
             asyncio.run(
-                manager._authorize_and_register(
-                    context.connection_id, str(project_id), "development", db=db
-                )
+                manager._authorize_registration(context.connection_id, str(project_id), db=db)
             )
         except RegistrationRejected:
             return False

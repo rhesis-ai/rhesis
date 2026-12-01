@@ -20,6 +20,12 @@ from rhesis.backend.app.services.connector.pending import (
     connection_lost_result,
     reachable_via_redis,
 )
+from rhesis.backend.app.services.connector.routes import (
+    RouteKind,
+    name_route,
+    project_route,
+    redis_route_key,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -31,7 +37,7 @@ METRIC_ROUTE_NO_CONNECTOR = "no_connector"
 
 def project_route_key(project_id: str, environment: str) -> str:
     """Redis key that exists while an SDK is connected for this project and environment."""
-    return f"ws:routing:{project_id}:{environment.lower()}"
+    return redis_route_key(project_route(project_id, environment))
 
 
 def metric_route_key(organization_id: str, metric_name: str) -> str:
@@ -218,8 +224,8 @@ class SDKRpcClient:
             - {"error": "send_failed", "details": str}
         """
         environment = environment.lower()
-        connection_id = f"{project_id}:{environment}"
-        routing_key = f"ws:routing:{connection_id}"
+        project_key = project_route(project_id, environment)
+        routing_key = redis_route_key(name_route(project_key, RouteKind.FUNCTION, function_name))
         request = {
             "request_id": test_run_id,
             "project_id": project_id,
@@ -236,7 +242,7 @@ class SDKRpcClient:
             request=request,
             run_id=test_run_id,
             timeout=timeout,
-            disconnected_details=f"No connection for {connection_id}",
+            disconnected_details=f"No connection serves {function_name} in {project_key}",
             dispatch_log_context=dispatch_context,
             kind=TEST,
         )
@@ -257,7 +263,8 @@ class SDKRpcClient:
         The receiving worker resolves the target WebSocket locally.
         """
         environment = environment.lower()
-        routing_key = project_route_key(project_id, environment)
+        project_key = project_route(project_id, environment)
+        routing_key = redis_route_key(name_route(project_key, RouteKind.METRIC, metric_name))
         request = {
             "request_id": metric_run_id,
             "request_type": "execute_metric",
@@ -273,7 +280,7 @@ class SDKRpcClient:
             request=request,
             run_id=metric_run_id,
             timeout=timeout,
-            disconnected_details=f"No connection for {project_id}:{environment}",
+            disconnected_details=f"No connection serves metric {metric_name} in {project_key}",
             kind=METRIC,
         )
 
