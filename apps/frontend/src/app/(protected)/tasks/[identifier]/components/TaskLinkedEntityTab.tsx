@@ -9,6 +9,7 @@ import { SectionCard } from '@/components/common/SectionCard';
 import SectionEmptyState from '@/components/common/SectionEmptyState';
 import ViewField from '@/components/common/ViewField';
 import { Task } from '@/types/tasks';
+import { SECTION_SPACING } from '@/styles/theme-constants';
 import {
   buildLinkedEntityUrl,
   getEntityDisplayName,
@@ -55,7 +56,8 @@ export default function TaskLinkedEntityTab({
           sx={{
             display: 'grid',
             gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
-            gap: '30px',
+            rowGap: SECTION_SPACING.betweenFields,
+            columnGap: SECTION_SPACING.betweenColumns,
           }}
         >
           <ViewField label="Entity type" value={entityLabel} />

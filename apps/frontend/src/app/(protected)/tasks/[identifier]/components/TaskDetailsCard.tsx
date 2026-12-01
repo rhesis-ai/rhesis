@@ -170,7 +170,7 @@ export default function TaskDetailsCard({
       {({ draft, setDraft, isEditing }) => (
         <Grid
           container
-          columnSpacing={isEditing ? 2 : '30px'}
+          columnSpacing={SECTION_SPACING.betweenColumns}
           rowSpacing={SECTION_SPACING.betweenFields}
         >
           <Grid size={12}>

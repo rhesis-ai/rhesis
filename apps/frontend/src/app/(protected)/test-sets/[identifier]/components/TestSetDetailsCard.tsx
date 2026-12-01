@@ -69,12 +69,18 @@ export default function TestSetDetailsCard({
       onSave={handleSave}
     >
       {({ draft, setDraft, isEditing }) => (
-        <Box sx={{ display: 'flex', flexDirection: 'column', gap: '50px' }}>
+        <Box
+          sx={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: SECTION_SPACING.betweenFields,
+          }}
+        >
           {/* ── Name & Description ────────────────────────────────────────── */}
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
             <Grid
               container
-              columnSpacing={isEditing ? 2 : '30px'}
+              columnSpacing={SECTION_SPACING.betweenColumns}
               rowSpacing={SECTION_SPACING.betweenFields}
             >
               <Grid size={12}>
