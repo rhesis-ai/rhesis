@@ -440,7 +440,7 @@ describe('RunDrawer sections', () => {
     );
   });
 
-  it('runs every test set carrying a tag, now', async () => {
+  it('runs every test set carrying a tag', async () => {
     const client = new QueryClient();
     render(
       <QueryClientProvider client={client}>
@@ -448,9 +448,7 @@ describe('RunDrawer sections', () => {
       </QueryClientProvider>
     );
 
-    expect(screen.getByRole('button', { name: 'When' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Sets with a tag' }));
-    expect(screen.queryByRole('button', { name: 'When' })).toBeNull();
 
     fireEvent.mouseDown(await screen.findByLabelText(/Test set tag/));
     fireEvent.click(await screen.findByRole('option', { name: 'nightly' }));
@@ -463,6 +461,12 @@ describe('RunDrawer sections', () => {
     expect(
       within(whatToRun).getByText('Sets tagged nightly · 2 test sets')
     ).toBeInTheDocument();
+
+    // One schedule for the tag, not one per set it matches today.
+    fireEvent.click(screen.getByRole('button', { name: 'Repeat' }));
+    expect(screen.getByTestId('footer-summary')).toHaveTextContent(
+      'Creates 1 schedule for the tag'
+    );
   });
 
   it('names the one test set picked in the list', async () => {

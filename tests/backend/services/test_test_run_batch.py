@@ -85,7 +85,7 @@ def user(org_sets):
     return member
 
 
-def _prepared(db, config, user):
+def _prepared(db, config, user, **_):
     run = MagicMock()
     run.id = uuid.uuid4()
     run.name = f"run-{config.id.hex[:6]}"
@@ -153,7 +153,7 @@ def test_a_member_refused_while_preparing_starts_nothing(
 ):
     calls = []
 
-    def refuse_second(db, config, member):
+    def refuse_second(db, config, member, **_):
         calls.append(config.id)
         if len(calls) == 2:
             raise ValueError("Experiment version not found")
@@ -349,3 +349,11 @@ def test_route_starts_a_group_with_custom_metrics(
         [metric],
         [metric],
     ]
+
+
+def test_routes_read_groups(authenticated_client):
+    missing = authenticated_client.get(f"/test_runs/batches/{uuid.uuid4()}")
+    assert missing.status_code == 404, missing.text
+    listed = authenticated_client.get("/test_runs/batches", params={"test_set_tag": "nightly"})
+    assert listed.status_code == 200, listed.text
+    assert listed.json() == []
