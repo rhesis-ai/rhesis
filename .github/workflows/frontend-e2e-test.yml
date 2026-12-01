@@ -65,6 +65,66 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
+      # Postgres and redis come from mirror.gcr.io, whose anonymous quota is
+      # per-IP and shared with every other runner on it. Three shards pulling
+      # at once spent it and the run died at `docker compose up` with
+      # "toomanyrequests: Quota exceeded for artifactregistry.googleapis.com".
+      # Pull them once here instead, and hand them to the shards like the
+      # backend image. Compose's default pull policy is "missing", so a shard
+      # that already has the tag loaded never reaches the network.
+      # One image per line, read back as an array, so a tag with surprising
+      # whitespace can't turn into two arguments.
+      - name: Resolve the stack's base images
+        id: base
+        run: |
+          grep -oE '^[[:space:]]*image:[[:space:]]*mirror\.gcr\.io/[^[:space:]]+' \
+            tests/docker-compose.frontend.yml | awk '{print $2}' | sort -u > base-images.txt
+          if [ ! -s base-images.txt ]; then
+            echo "No mirror.gcr.io images in tests/docker-compose.frontend.yml" >&2
+            exit 1
+          fi
+          cat base-images.txt
+
+      # Actions evicts a cache only when nothing has read it for 7 days, so a key
+      # this busy would never expire on its own and :pg16 would stay pinned to
+      # whatever it meant the first time. The ISO week in the key refreshes it
+      # once a week; the compose hash refreshes it the moment a tag changes.
+      - name: Week the image cache is keyed to
+        id: week
+        run: echo "stamp=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache base images
+        id: base-cache
+        uses: actions/cache@v5
+        with:
+          path: apps/frontend/frontend-e2e-base-images.tar.zst
+          key: >-
+            e2e-base-images-${{ steps.week.outputs.stamp }}-${{
+            hashFiles('tests/docker-compose.frontend.yml') }}
+
+      - name: Pull and save base images
+        if: steps.base-cache.outputs.cache-hit != 'true'
+        run: |
+          images=()
+          while IFS= read -r image; do
+            [ -n "$image" ] && images+=("$image")
+          done < base-images.txt
+          for image in "${images[@]}"; do
+            docker pull "$image"
+          done
+          docker save "${images[@]}" \
+            | zstd -T0 -3 -q -o apps/frontend/frontend-e2e-base-images.tar.zst
+          ls -lh apps/frontend/frontend-e2e-base-images.tar.zst
+
+      - name: Upload base images
+        uses: actions/upload-artifact@v7
+        with:
+          name: frontend-e2e-base-images
+          path: apps/frontend/frontend-e2e-base-images.tar.zst
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
   e2e:
     needs: prepare-docker
     runs-on: ubuntu-24.04
@@ -145,6 +205,18 @@ jobs:
         run: |
           zstd -dc frontend-e2e-backend-image.tar.zst | docker load
           docker images rhesis-frontend-e2e-backend:ci
+        working-directory: apps/frontend
+
+      - name: Download base images
+        uses: actions/download-artifact@v8
+        with:
+          name: frontend-e2e-base-images
+          path: apps/frontend
+
+      # With both tags present, `docker compose up` pulls nothing.
+      - name: Load base images
+        run: |
+          zstd -dc frontend-e2e-base-images.tar.zst | docker load
         working-directory: apps/frontend
 
       - name: Run E2E tests (shard ${{ matrix.shard }}/3)
