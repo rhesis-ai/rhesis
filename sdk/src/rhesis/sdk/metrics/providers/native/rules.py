@@ -547,7 +547,8 @@ def _label(field: str) -> str:
 def _shown(value: Any) -> str:
     number = _number(value) if not isinstance(value, str) else None
     if number is not None:
-        return f"{number:,.0f}" if number.is_integer() else f"{number:,.4g}"
+        # ``g`` switches to exponent form from 10,000 up; large numbers read as whole ones.
+        return f"{number:,.0f}" if number.is_integer() or abs(number) >= 1000 else f"{number:,.4g}"
     text = _text(value)
     return repr(text if len(text) <= 80 else text[:77] + "...")
 

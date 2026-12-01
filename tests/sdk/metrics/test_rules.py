@@ -128,6 +128,15 @@ def test_duration_passes_and_fails_with_the_measured_value():
     assert verdict(slow) is False and slow.score == 0.0
 
 
+def test_large_fractional_values_read_as_whole_numbers():
+    rule = FieldRule(field="duration_ms", op="<=", value=3000)
+
+    result = judged(rule, trace(turn(ms=25400.6)))
+
+    assert "25,401" in result.details["reason"]
+    assert "e+" not in result.details["reason"]
+
+
 def test_unknown_timing_is_not_applicable():
     rule = FieldRule(field="duration_ms", op="<=", value=5000)
 
