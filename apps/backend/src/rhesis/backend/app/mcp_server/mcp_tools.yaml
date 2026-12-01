@@ -1530,8 +1530,8 @@ tools:
       persisted automatically. Use this when you know WHAT to measure
       but don't want to fill every field manually. Returns the created
       metric object, with warnings about its target. It may propose any
-      target, including a single step such as each tool call; pass
-      endpoint_id so the target is one that endpoint reports.
+      target, including a single step such as each issue_refund tool call;
+      pass endpoint_id so it picks from what that endpoint reports.
     parameters:
       prompt:
         description: >
@@ -1541,10 +1541,11 @@ tools:
       endpoint_id:
         description: >
           UUID of the endpoint the metric is for. The generator then sees
-          what the endpoint reports and proposes a target it can give, such
-          as {"on": "tool_call", "name": "issue_refund"}. A proposed target
-          the endpoint rules out falls back to the default, and the
-          response's warnings say why.
+          what the endpoint reports and proposes a target from it, such as
+          {"on": "tool_call", "name": "issue_refund"}. When the step the
+          description needs is one the endpoint can't report, no metric is
+          created and the error says what to map: tell the user that, rather
+          than creating a judge of the turn instead.
       project_id:
         description: >
           Omit. The project scope is taken from the request, not from

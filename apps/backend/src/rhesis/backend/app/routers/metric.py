@@ -201,7 +201,8 @@ def generate_metric(
     An LLM produces all required metric fields (name, evaluation_prompt,
     score_type, thresholds, etc.) from the description. The resulting
     metric is persisted and returned. With ``endpoint_id``, the proposed target is one the
-    endpoint reports; one its settings rule out falls back to the default, with a warning.
+    endpoint reports; for one its settings rule out, no metric is created and the 422 says
+    what to map.
     """
     from rhesis.backend.app.constants import MetricType
     from rhesis.sdk.metrics.synthesizer import GeneratedMetricRejected, MetricSynthesizer
@@ -243,6 +244,8 @@ def generate_metric(
     except GeneratedMetricRejected as e:
         # The model broke the save rules twice; asking again may well work.
         raise HTTPException(status_code=422, detail=f"{_REJECTED} {e}") from e
+    except TargetNotPossible as e:
+        raise HTTPException(status_code=422, detail=f"No metric was created. {e}") from e
     except ValidationError as e:
         # The generated fields did not fit MetricCreate. That is our prompt or
         # our schema, not the caller's request, so it gets a 500 and a traceback.

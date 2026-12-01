@@ -259,7 +259,7 @@ class TestGenerateMetricForAnEndpoint:
         tool_call = next(entry for entry in report["targets"] if entry["on"] == "tool_call")
         assert tool_call["availability"] == "seen"
 
-    def test_falls_back_when_the_endpoint_rules_the_target_out(
+    def test_answers_with_what_to_map_when_the_endpoint_rules_the_target_out(
         self, authenticated_client, db_project
     ):
         endpoint = _create(
@@ -268,19 +268,22 @@ class TestGenerateMetricForAnEndpoint:
             name="Support API",
             endpoint_metadata={"propagate_trace_context": False},
         )
+        generated = {**_GENERATED, "name": f"Retrieval Relevance {uuid.uuid4()}"}
 
-        with patch(self.GENERATE, return_value={**_GENERATED, "target": {"on": "retrieval"}}):
+        with patch(self.GENERATE, return_value={**generated, "target": {"on": "retrieval"}}):
             response = authenticated_client.post(
                 METRICS.generate,
                 json={"prompt": "documents are relevant", "endpoint_id": endpoint["id"]},
             )
 
-        assert response.status_code == status.HTTP_200_OK, response.text
-        body = response.json()
-        assert body["config"]["target"] == {"on": "turn"}
-        [warning] = body["warnings"]
-        assert warning.startswith("The proposed target wasn't used. Each retrieval can't be")
-        assert warning.endswith("The metric judges its default target instead.")
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY, response.text
+        detail = response.json()["detail"]
+        assert detail.startswith("No metric was created. Each retrieval can't be judged on")
+        assert "map context in the response mapping" in detail
+        saved = authenticated_client.get(
+            METRICS.list, params={"$filter": f"name eq '{generated['name']}'"}
+        )
+        assert saved.json() == []
 
     def test_a_warning_names_the_target_by_its_value(self, authenticated_client):
         from rhesis.backend.app.services.metric_generation import build_generated_metric

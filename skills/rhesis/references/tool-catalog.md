@@ -364,7 +364,7 @@ An LLM produces all required fields and the metric is persisted automatically. U
 
 **Key parameters:**
 - `prompt` (required) — e.g., `"measure whether responses are factually accurate, on a 1-5 numeric scale"`
-- `endpoint_id` (optional) is the endpoint the metric is for. The proposed target is then one that endpoint reports, such as each `issue_refund` tool call; one it can't give falls back to the default, and `warnings` says why
+- `endpoint_id` (optional) is the endpoint the metric is for. The proposed target is then picked from what that endpoint reports, such as each `issue_refund` tool call. When the step the description needs is one the endpoint can't report, no metric is created and the error says what to map; pass that on rather than creating a judge of the turn instead
 
 ---
 
