@@ -15,6 +15,7 @@ import { rescoreScope } from './rescore-scope';
 import { useCan } from '@/components/common/Can';
 import { Capability } from '@/constants/capabilities';
 import { useList } from '@/hooks/useList';
+import { useDebouncedSearch } from '@/hooks/useDebouncedSearch';
 import { tracesList } from './list';
 import { spansList, spansListFilters } from './spans-list';
 import type {
@@ -122,6 +123,8 @@ export default function TracesClient({
   );
 
   const [searchQuery, setSearchQuery] = useState('');
+  // What the lists and rollups search for; the box shows searchQuery as typed.
+  const searchTerm = useDebouncedSearch(searchQuery);
   const [drawerFilters, setDrawerFilters] = useState<TraceDrawerFilters>(() =>
     initialDrawerFilters(fixedTestRunId, initialFilters, initialProjectId)
   );
@@ -171,7 +174,7 @@ export default function TracesClient({
 
   const traceFilters = useMemo(
     () => ({
-      search: searchQuery,
+      search: searchTerm,
       projectId: drawerFilters.projectId ?? '',
       endpointId: drawerFilters.endpointId ?? '',
       environment: drawerFilters.environment ?? '',
@@ -187,11 +190,11 @@ export default function TracesClient({
       testId: drawerFilters.testId ?? '',
       traceType: drawerFilters.traceType ?? '',
     }),
-    [searchQuery, drawerFilters]
+    [searchTerm, drawerFilters]
   );
   const spanFilters = useMemo(
-    () => spansListFilters(drawerFilters, searchQuery),
-    [searchQuery, drawerFilters]
+    () => spansListFilters(drawerFilters, searchTerm),
+    [searchTerm, drawerFilters]
   );
 
   const listEnabled = !skeleton && !projectLoading && !!scopedProjectId;
@@ -255,7 +258,7 @@ export default function TracesClient({
   );
 
   useEffect(() => {
-    const unfiltered = !searchQuery.trim() && !hasActiveDrawerFilters;
+    const unfiltered = !searchTerm.trim() && !hasActiveDrawerFilters;
     onUnfilteredEmpty?.(
       !listLoading && !!scopedProjectId && totalCount === 0 && unfiltered
     );
@@ -263,7 +266,7 @@ export default function TracesClient({
     listLoading,
     scopedProjectId,
     totalCount,
-    searchQuery,
+    searchTerm,
     hasActiveDrawerFilters,
     onUnfilteredEmpty,
   ]);
@@ -377,7 +380,7 @@ export default function TracesClient({
         drawerFilters.target
       : drawerFilters.endpointId || drawerFilters.traceMetricsStatus;
   const hasUnsupportedRollupFilters = Boolean(
-    searchQuery.trim() ||
+    searchTerm.trim() ||
     viewOnlyFilters ||
     drawerFilters.traceType ||
     drawerFilters.traceSource ||
@@ -399,9 +402,9 @@ export default function TracesClient({
         scopedProjectId ?? '',
         drawerFilters,
         rollupTimeParams,
-        searchQuery
+        searchTerm
       ),
-    [scopedProjectId, drawerFilters, rollupTimeParams, searchQuery]
+    [scopedProjectId, drawerFilters, rollupTimeParams, searchTerm]
   );
 
   return (
