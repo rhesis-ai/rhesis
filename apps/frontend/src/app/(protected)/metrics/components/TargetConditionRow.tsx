@@ -80,8 +80,11 @@ export default function TargetConditionRow({
         ? condition.value.length === 0
         : !condition.value.trim());
     if (valueType === VALUE_TYPE.LIST) {
+      // Each value input is keyed by its type: one Autocomplete reused for the
+      // other would keep the list's undefined inputValue and crash.
       return (
         <Autocomplete
+          key={VALUE_TYPE.LIST}
           multiple
           freeSolo
           size="small"
@@ -103,6 +106,7 @@ export default function TargetConditionRow({
     if (valueType === VALUE_TYPE.TEXT) {
       return (
         <Autocomplete
+          key={VALUE_TYPE.TEXT}
           freeSolo
           size="small"
           options={suggestions}
@@ -122,6 +126,7 @@ export default function TargetConditionRow({
     const isNumber = valueType === VALUE_TYPE.NUMBER;
     return (
       <TextField
+        key={valueType}
         size="small"
         fullWidth
         label={isNumber ? 'Number' : 'Pattern'}

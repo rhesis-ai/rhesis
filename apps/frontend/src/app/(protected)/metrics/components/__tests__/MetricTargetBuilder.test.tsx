@@ -664,4 +664,24 @@ describe('MetricTargetBuilder conditions', () => {
       .map(o => o.textContent);
     expect(options).toEqual(['gold']);
   });
+
+  it('switches a filled row from "is" to "is any of" and back without breaking', () => {
+    render(
+      <Harness
+        initial={{
+          on: 'tool_call',
+          where: [{ field: 'ai.tool.name', op: '==', value: 'issue_refund' }],
+        }}
+      />
+    );
+
+    fireEvent.mouseDown(within(row()).getByLabelText('Operator'));
+    fireEvent.click(screen.getByRole('option', { name: 'is any of' }));
+    expect(within(row()).getByLabelText('Values')).toBeInTheDocument();
+    expect(within(row()).getByText('issue_refund')).toBeInTheDocument();
+
+    fireEvent.mouseDown(within(row()).getByLabelText('Operator'));
+    fireEvent.click(screen.getByRole('option', { name: 'is' }));
+    expect(within(row()).getByLabelText('Value')).toHaveValue('issue_refund');
+  });
 });
