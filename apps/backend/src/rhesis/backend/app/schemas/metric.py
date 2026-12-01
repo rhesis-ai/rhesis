@@ -505,31 +505,44 @@ class TargetPreviewRequest(BaseModel):
 #: Output tokens counted per model call, and per call that also cites spans or turns.
 ESTIMATED_OUTPUT_TOKENS = 300
 ESTIMATED_OUTPUT_TOKENS_WITH_CITATIONS = 400
-#: Units whose prompt the estimate renders and counts.
-ESTIMATE_RENDERED_UNITS = 5
+#: Judged units the estimate runs the metric on, to see which send a prompt.
+ESTIMATE_SAMPLED_UNITS = 50
+#: Prompts whose tokens the estimate counts.
+ESTIMATE_COUNTED_PROMPTS = 5
 
 
 class TargetEstimate(BaseModel):
     """What judging the previewed traces with a metric would take, worked out from them. An
-    estimate: real prompts vary with each unit's text."""
+    estimate, since real prompts vary with each unit's text."""
 
     judged_units_per_trace: float
-    """Units judged per trace read, each trace capped at ``MAX_JUDGED_SPANS``; a trace the
-    target picks nothing in counts 0."""
+    """Units evaluation judges per trace read: at most ``MAX_JUDGED_SPANS`` under each root
+    span (each turn of a conversation), and 0 for a trace the target picks nothing in."""
     model_calls_per_unit: Optional[int] = None
     """None when the metric's class can't be estimated (a framework or code metric)."""
     model_calls_per_trace: Optional[float] = None
+    """Judged units per trace times the calls per unit, counting only the share of sampled
+    units that send a prompt."""
     input_tokens_per_call: Optional[int] = None
-    """The metric's real prompt, rendered for a few units and counted. None without a call,
-    or when no prompt could be rendered."""
+    """The metric's real prompt, rendered for a few units and counted. None when no unit
+    sent one."""
     output_tokens_per_call: Optional[int] = None
     model: Optional[str] = None
-    """The ``provider/model`` the metric is judged with."""
+    """The ``provider/model`` the metric is judged with in production."""
     cost_usd_per_trace: Optional[float] = None
-    """None when the model has no listed price, or the class can't be estimated."""
+    """0 with no model call to make. None when the model has no listed price, when no
+    prompt could be rendered, or when the class can't be estimated."""
     cost_usd_per_1000_traces: Optional[float] = None
     capped_traces: int = 0
-    """Traces with more units than are judged, so only the first ones count."""
+    """Traces where a root span holds more units than are judged, so only its first count."""
+    sampled_units: int = 0
+    """Judged units the metric was run on to see which send a prompt."""
+    not_applicable_units: int = 0
+    """Sampled units the metric judged without a prompt, such as a turn with no steps for
+    the Trajectory Judge. They count no call."""
+    failed_units: int = 0
+    """Sampled units whose prompt couldn't be rendered. They count as calls, priced like
+    the others, or leave the cost null when no unit rendered."""
 
 
 class TargetPreviewSample(BaseModel):

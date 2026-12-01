@@ -95,7 +95,20 @@ def project_metric_configs(
     return _metric_configs.get_or_load(key, load)
 
 
-def project_judge_models(db: Session, organization_id: str, project_id: str, trace_id: str):
+def project_judge_principal(db: Session, project_id: str) -> Any:
+    """The user whose models judge the project's traces: its owner, else its creator; None
+    when the project has neither."""
+    from rhesis.backend.app.models.user import User
+
+    project = find_project(db, project_id)
+    # By id, not the relationships, which request sessions refuse to lazy-load.
+    user_id = (project.owner_id or project.user_id) if project else None
+    return db.get(User, user_id) if user_id else None
+
+
+def project_judge_models(
+    db: Session, organization_id: str, project_id: str, trace_id: Optional[str] = None
+):
     """The project's ``(evaluation model, text model)``, or ``(None, None)`` if unresolvable.
 
     Resolving them reads the project, its owner, the model row and decrypts the key.
@@ -113,8 +126,7 @@ def project_judge_models(db: Session, organization_id: str, project_id: str, tra
     # Cached across threads: these are SDK model objects, not ORM rows; nothing in them
     # is bound to a session.
     def load():
-        project = find_project(db, project_id)
-        project_user = (project.owner or project.user) if project else None
+        project_user = project_judge_principal(db, project_id)
         if project_user:
             default_model = resolve_model(db, project_user, "evaluation")
             return default_model, text_model_for(db, project_user, default_model)
@@ -129,7 +141,10 @@ def project_judge_models(db: Session, organization_id: str, project_id: str, tra
         raise  # The caller marks the trace skipped.
     except Exception as e:
         # Not cached (the loader raised), so the next trace tries again.
-        logger.warning(f"Failed to get default evaluation model for trace {trace_id}: {e}")
+        logger.warning(
+            f"Failed to get default evaluation model for project {project_id} "
+            f"(trace {trace_id}): {e}"
+        )
         return None, None
 
 

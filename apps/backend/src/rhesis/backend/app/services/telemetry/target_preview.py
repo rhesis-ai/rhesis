@@ -6,18 +6,18 @@ so the preview counts exactly the units a metric would be run on.
 
 import time
 from collections import defaultdict
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence
 
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.crud.telemetry import load_trace_spans, recent_trace_ids
-from rhesis.backend.app.schemas.metric import (
-    ESTIMATE_RENDERED_UNITS,
-    TargetPreview,
-    TargetPreviewSample,
-)
+from rhesis.backend.app.schemas.metric import TargetPreview, TargetPreviewSample
 from rhesis.backend.app.services.telemetry.evaluation_trace import stored_trace
-from rhesis.backend.app.services.telemetry.target_estimate import EstimatedMetric, estimate
+from rhesis.backend.app.services.telemetry.target_estimate import (
+    EstimatedMetric,
+    estimate,
+    judged_units,
+)
 from rhesis.sdk.entities.trace import Span, Trace
 from rhesis.sdk.metrics.arguments import judged_input_output
 from rhesis.sdk.metrics.conditions import span_status, text
@@ -94,8 +94,8 @@ def preview_target(
     rows = _rows_by_trace(load_trace_spans(db, trace_ids, project_id))
     matching_traces = units = read = 0
     samples: List[TargetPreviewSample] = []
-    unit_counts: List[int] = []
-    rendered: List[Tuple[Trace, Unit]] = []
+    judged: List[List[Unit]] = []
+    capped_traces = 0
     deadline = time.monotonic() + PREVIEW_TIME_BUDGET_S
     for trace_id in trace_ids:
         # Checked between traces: one trace is always read whole.
@@ -104,13 +104,15 @@ def preview_target(
         read += 1
         trace = stored_trace(trace_id, project_id, rows.get(trace_id, ()))
         picked = _units(target, trace)
-        unit_counts.append(len(picked))
+        if metric is not None:
+            kept, capped = judged_units(trace, target, picked)
+            judged.append(kept)
+            capped_traces += capped
         if not picked:
             continue
         matching_traces += 1
         units += len(picked)
         samples += [_sample(trace, unit) for unit in picked[: PREVIEW_SAMPLES - len(samples)]]
-        rendered += [(trace, unit) for unit in picked[: ESTIMATE_RENDERED_UNITS - len(rendered)]]
     return TargetPreview(
         traces=read,
         partial=read < len(trace_ids),
@@ -120,5 +122,5 @@ def preview_target(
         samples=samples,
         target_summary=target.describe(),
         target_summary_short=target.describe(short=True),
-        estimate=estimate(metric, target, unit_counts, rendered) if metric else None,
+        estimate=estimate(metric, target, judged, capped_traces) if metric else None,
     )

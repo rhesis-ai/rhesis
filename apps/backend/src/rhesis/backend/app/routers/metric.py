@@ -1,6 +1,6 @@
 import json
 import logging
-from typing import Any, List, Optional
+from typing import Any, List, Optional, Tuple
 from uuid import UUID
 
 from fastapi import Depends, HTTPException, Query, Request, Response
@@ -10,7 +10,8 @@ from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models, schemas
 from rhesis.backend.app.auth.capabilities import Permission, capability
-from rhesis.backend.app.auth.rbac import project_id_from_scope
+from rhesis.backend.app.auth.principal import resolve_principal_from_request
+from rhesis.backend.app.auth.rbac import authorize, denial, project_id_from_scope
 from rhesis.backend.app.auth.user_utils import require_current_user_or_token
 from rhesis.backend.app.config.settings import get_model_settings
 from rhesis.backend.app.constants import MetricBackendType, MetricConfigKey
@@ -456,31 +457,81 @@ def preview_metric_target(
     how many traces it applies to, how many units a metric would run on, and a few of them.
     With ``metric_id`` or a draft ``metric``, also an estimate of the model calls, tokens and
     cost of judging those traces with it; without a ``target``, a saved metric's own target
-    is previewed. It reads traces and changes nothing, so it needs only read access to them."""
+    is previewed. It reads traces and changes nothing, so it needs only read access to them,
+    and to metrics when it names a saved one."""
     try:
-        from rhesis.backend.app.services.telemetry.target_estimate import metric_to_estimate
+        from rhesis.backend.app.services.telemetry import target_estimate
         from rhesis.backend.app.services.telemetry.target_preview import preview_target
     except ImportError as e:  # a core install, which runs no metric
         raise HTTPException(status_code=501, detail="Targets need the metrics SDK") from e
 
     organization_id, user_id = tenant_context
+    # Access first, so a project the caller can't see says nothing about a metric id.
+    project_id = assert_project_access(request, current_user, str(body.project_id), db=db)
+    with temporary_project_scope(db, organization_id, user_id, project_id):
+        subject, target = _preview_subject(body, request, current_user, db, organization_id)
+        metric = (
+            target_estimate.estimated_metric(db, current_user, organization_id, project_id, subject)
+            if subject is not None
+            else None
+        )
+        return preview_target(db, project_id, target, body.traces, metric)
+
+
+def _preview_subject(
+    body: schemas.TargetPreviewRequest,
+    request: Request,
+    current_user: User,
+    db: Session,
+    organization_id: str,
+) -> Tuple[Any, Any]:
+    """The metric a preview estimates (None without one) and the target to preview: the one
+    sent, else the saved metric's own. 403 without ``metric:read`` for a saved metric, 404
+    for one the caller can't see, 422 for a target the metric can't take."""
+    from rhesis.backend.app.services.telemetry import target_estimate
+
+    if body.metric_id is not None:
+        _require_metric_read(request, current_user, str(body.project_id), db)
     try:
-        metric, stored_target = metric_to_estimate(
+        subject = target_estimate.load_subject(
             db, current_user, organization_id, body.metric_id, body.metric
         )
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
-    target = _preview_target(body.target if body.target is not None else stored_target)
+    stored = subject.target if subject else None
+    target = _preview_target(body.target if body.target is not None else stored)
+    if subject is not None:
+        try:
+            target_estimate.check_subject_target(subject, target)
+        except ValueError as e:
+            raise HTTPException(status_code=422, detail=str(e)) from e
+    return subject, target
 
-    project_id = assert_project_access(request, current_user, str(body.project_id), db=db)
-    with temporary_project_scope(db, organization_id, user_id, project_id):
-        return preview_target(db, project_id, target, body.traces, metric)
+
+def _require_metric_read(request: Request, current_user: User, project_id: str, db: Session):
+    """403, audited, unless the caller may read metrics: an estimate of a saved metric shows
+    its target, model and prompt size."""
+    principal = resolve_principal_from_request(current_user, request)
+    permission = Permission.Metric.READ
+    if not authorize(principal, permission, project_id=UUID(project_id), db=db):
+        raise denial(
+            permission,
+            request,
+            current_user,
+            f"Missing permission {permission}",
+            project_id=UUID(project_id),
+            headers={"X-Accepted-Permissions": str(permission)},
+        )
 
 
-def _preview_target(value: Any) -> Any:
-    """The SDK ``Target`` to preview; 422 naming what is wrong with it."""
+_NO_TARGET = "The metric has no target; send one"
+_NULL_TARGET = "Invalid target: null; send a target or a preset's name"
+
+
+def _preview_target(value: Any, missing: str = _NO_TARGET) -> Any:
+    """The SDK ``Target`` to preview; 422 naming what is wrong with it, or ``missing``."""
     if value is None:
-        raise HTTPException(status_code=422, detail="The metric has no target; send one")
+        raise HTTPException(status_code=422, detail=missing)
     try:
         return read_target(value)
     except ValueError as e:
@@ -517,7 +568,7 @@ def read_target_availability(
         from rhesis.backend.app.services.target_availability import project_target_availability
     except ImportError as e:  # a core install, which runs no metric
         raise HTTPException(status_code=501, detail="Targets need the metrics SDK") from e
-    parsed = _preview_target(_target_json(target))
+    parsed = _preview_target(_target_json(target), missing=_NULL_TARGET)
     organization_id, user_id = tenant_context
     project = assert_project_access(request, current_user, str(project_id), db=db)
     with temporary_project_scope(db, organization_id, user_id, project):
