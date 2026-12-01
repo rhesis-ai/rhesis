@@ -225,10 +225,12 @@ For multi-turn test sets, select the model that drives the [Penelope](/docs/test
 
 ### Preflight Checks
 
-**Run Preflight Checks** is on by default. Before execution, the run drawer validates the selected endpoint, models, test
-sets, and metrics through `POST /preflight-checks`. Results stream back to the
-drawer while checks run, so you can retry, continue, or adjust configuration
-before starting the test run.
+**Run Preflight Checks** is on by default. Starting a run replaces the drawer's form with the
+checks, which report through `POST /preflight-checks` as each one finishes.
+
+If every check passes, the run starts by itself. A warning offers **Execute Anyway**, a failure
+**Run Checks Again**, and **Back** returns to the filled-in form. Several test sets get a row each,
+expandable to that set's checks.
 
 | Check | When it runs | What it validates |
 | --- | --- | --- |
