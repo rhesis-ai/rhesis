@@ -396,6 +396,8 @@ export default function TargetPreviewPanel({
           size="small"
           fullWidth
           label="Traces from"
+          // Held while the busiest endpoint for the target is worked out.
+          disabled={endpointId === undefined}
           value={endpointId === undefined ? '' : (endpointId ?? ALL_ENDPOINTS)}
           onChange={e =>
             onEndpointChange(

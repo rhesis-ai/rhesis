@@ -99,6 +99,8 @@ def _trace_ids(
     """The ids of the latest ``traces`` traces of the project, or of one of its endpoints."""
     if endpoint_id is None:
         return recent_trace_ids(db, project_id, traces)
+    if organization_id is None:
+        raise ValueError("Reading an endpoint's traces needs its organization")
     since = datetime.now(timezone.utc) - timedelta(days=RECENT_TRACE_DAYS)
     return newest_endpoint_trace_ids(
         db, UUID(str(organization_id)), UUID(str(project_id)), endpoint_id, since, traces

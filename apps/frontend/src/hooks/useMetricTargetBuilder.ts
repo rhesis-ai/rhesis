@@ -105,7 +105,7 @@ export function useMetricTargetPreview(
             project_id: projectId ?? '',
             target: JSON.parse(sentTarget) as MetricTarget,
             traces: TARGET_PREVIEW_TRACES,
-            ...(endpointId ? { endpoint_id: endpointId } : {}),
+            ...(endpointId !== null ? { endpoint_id: endpointId } : {}),
             ...(sentSubject
               ? (JSON.parse(sentSubject) as MetricEstimateSubject)
               : {}),
