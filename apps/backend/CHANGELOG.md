@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **SDK metrics sync per project**: a connector's metric sync compares only its own project's SDK metrics, so connectors in different projects no longer mark each other's metrics inactive. A migration moves each SDK metric stored without a project into the only project its test sets and requirements sit in, or else into the organization's only project; one whose project can't be told, or whose project already has an SDK metric of that name, stays organization-level.
 - **Users without `is_active`**: a user created through `POST /users` without `is_active`, or inserted with SQL, was stored with `NULL`, which some checks read as inactive: its WebSocket and SDK connector connections were closed within 30 seconds. The column now defaults to `true` in the database and is `NOT NULL`, and existing `NULL` rows are set to `true`.
 - **Job errors keep their type**: a quota, job-limit, model-setup, hosted-model or missing-item error raised inside a background job used to reach the job result as `UnpickleableExceptionWrapper`, without its message or type. It now arrives as itself.
 - **Evaluations read the whole trace**: an evaluation that reads a trace waits, up to 15 seconds, for that trace's spans still queued for storage. A test run scored an SDK endpoint's trace before its spans were stored, and judged part of it, or a bare response.
