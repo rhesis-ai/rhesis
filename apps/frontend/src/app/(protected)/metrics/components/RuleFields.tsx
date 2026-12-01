@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import Autocomplete from '@mui/material/Autocomplete';
 import Box from '@mui/material/Box';
 import Chip from '@mui/material/Chip';
 import FormControl from '@mui/material/FormControl';
@@ -12,6 +13,10 @@ import Switch from '@mui/material/Switch';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import type { MetricTargetChoice } from '@/utils/api-client/interfaces/metric';
+import { useActiveProject } from '@/contexts/ActiveProjectContext';
+import { useSpanAttributeCatalogue } from '@/hooks/useMetricTargetBuilder';
+import { readActiveProjectId } from '@/utils/active-project';
+import { readKeySuggestions } from '@/utils/metric-target-draft';
 import {
   ARGUMENT_MATCH_LABELS,
   ATTRIBUTE_FIELD,
@@ -40,6 +45,46 @@ interface RuleFieldsProps {
   showErrors?: boolean;
   /** Whether the rule's form can still change; it can't once the metric exists. */
   allowClassChoice?: boolean;
+}
+
+/** A span attribute key: the keys the project's recent spans carry, or any typed. */
+function AttributeKeyField({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (key: string) => void;
+}) {
+  const { activeProject } = useActiveProject();
+  const projectId = activeProject?.id
+    ? String(activeProject.id)
+    : readActiveProjectId();
+  const { data: catalogue } = useSpanAttributeCatalogue(projectId);
+  const keys = React.useMemo(
+    () => readKeySuggestions(catalogue, null),
+    [catalogue]
+  );
+  return (
+    <Autocomplete
+      freeSolo
+      options={keys}
+      inputValue={value}
+      onInputChange={(_e, text) => onChange(text)}
+      sx={{ mb: 3 }}
+      renderInput={params => (
+        <TextField
+          {...params}
+          fullWidth
+          label="Attribute key"
+          placeholder="rhesis.reported.metadata.confidence"
+          helperText="The span attribute to read, as the trace view shows it"
+          sx={{
+            '& input': { fontFamily: theme => theme.typography.fontFamilyCode },
+          }}
+        />
+      )}
+    />
+  );
 }
 
 /** The settings of a rule: what it reads, how it compares, and with what. */
@@ -141,14 +186,9 @@ export default function RuleFields({
           </Box>
 
           {draft.field === ATTRIBUTE_FIELD && (
-            <TextField
-              fullWidth
-              label="Attribute key"
-              placeholder="rhesis.reported.metadata.confidence"
+            <AttributeKeyField
               value={draft.attributeKey}
-              onChange={e => set({ attributeKey: e.target.value })}
-              helperText="The span attribute to read, as the trace view shows it"
-              sx={{ mb: 3 }}
+              onChange={attributeKey => set({ attributeKey })}
             />
           )}
 
