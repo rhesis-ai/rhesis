@@ -29,8 +29,6 @@ import {
   SectionEditButton,
   SectionSaveCancelActions,
 } from '@/components/common/SectionCardActions';
-import EditableSectionCard from '@/components/common/EditableSection';
-import TagsField from '@/components/common/TagsField';
 import { PageLayout } from '@/components/layout/PageLayout';
 import DetailEntityMissingState from '@/components/common/DetailEntityMissingState';
 import { useRouter } from 'next/navigation';
@@ -46,7 +44,7 @@ import {
 import { Model } from '@/utils/api-client/interfaces/model';
 import { useNotifications } from '@/components/common/NotificationContext';
 import { EntityType } from '@/utils/api-client/interfaces/tag';
-import { TagsClient } from '@/utils/api-client/tags-client';
+import EntityTagsCard from '@/components/common/EntityTagsCard';
 import { UUID } from 'crypto';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { detailPageTitle } from '@/utils/document-title';
@@ -197,7 +195,7 @@ export function MetricDetailView({
   refreshKey = 0,
 }: MetricDetailViewProps) {
   const a11yId = React.useId();
-  const { data: session, status } = useSession();
+  const { status } = useSession();
   const theme = useTheme();
   const router = useRouter();
   const canEditMetric = useCan(Capability.Metric.UPDATE);
@@ -509,53 +507,6 @@ export function MetricDetailView({
     []
   );
 
-  const tagNames = React.useMemo(
-    () => metric?.tags?.map(tag => tag.name) || [],
-    [metric?.tags]
-  );
-
-  const handleTagsSave = React.useCallback(
-    async (draft: { tagNames: string[] }) => {
-      if (!metric || !isAuthenticated(status)) return;
-      const tagsClient = new TagsClient();
-      const currentTagObjects = metric.tags || [];
-      const currentTagMap = new Map(
-        currentTagObjects.map(tag => [tag.name, tag])
-      );
-      const toRemove = tagNames.filter(n => !draft.tagNames.includes(n));
-      const toAdd = draft.tagNames.filter(n => !tagNames.includes(n));
-
-      for (const name of toRemove) {
-        const tag = currentTagMap.get(name);
-        if (tag) {
-          await tagsClient.removeTagFromEntity(
-            EntityType.METRIC,
-            metric.id,
-            tag.id
-          );
-        }
-      }
-      for (const name of toAdd) {
-        await tagsClient.assignTagToEntity(EntityType.METRIC, metric.id, {
-          name,
-          organization_id: metric.organization_id,
-          user_id: session?.user?.id as UUID | undefined,
-        });
-      }
-
-      const clientFactory = new ApiClientFactory();
-      const updatedMetric = await clientFactory
-        .getMetricsClient()
-        .getMetric(metric.id);
-      setMetric(updatedMetric as MetricDetail);
-      notifications.show('Tags updated', {
-        severity: 'success',
-        autoHideDuration: 4000,
-      });
-    },
-    [metric, session, tagNames, notifications, status]
-  );
-
   const handleTargetSaved = React.useCallback(
     (updated: MetricDetail) => {
       setMetric(updated);
@@ -759,6 +710,12 @@ export function MetricDetailView({
   }, []);
 
   const [isDuplicating, setIsDuplicating] = React.useState(false);
+  // Tags are saved in place without refetching the metric, so `metric.tags`
+  // can be stale; a duplicate takes the names the card last showed.
+  const [editedTagNames, setEditedTagNames] = React.useState<string[] | null>(
+    null
+  );
+  React.useEffect(() => setEditedTagNames(null), [metric?.id]);
 
   const handleDuplicate = React.useCallback(async () => {
     if (!isAuthenticated(status) || !metric) return;
@@ -771,7 +728,7 @@ export function MetricDetailView({
       const created = await metricsClient.createMetric({
         name: generateCopyName(metric.name),
         description: metric.description || undefined,
-        tags: metric.tags?.map(t => t.name) || [],
+        tags: editedTagNames ?? metric.tags?.map(t => t.name) ?? [],
         evaluation_prompt: metric.evaluation_prompt || '',
         evaluation_steps: metric.evaluation_steps || undefined,
         evaluation_examples: metric.evaluation_examples || undefined,
@@ -807,7 +764,7 @@ export function MetricDetailView({
     } finally {
       setIsDuplicating(false);
     }
-  }, [metric, notifications, router, status]);
+  }, [metric, editedTagNames, notifications, router, status]);
 
   if (loading) {
     if (mode === 'embedded') {
@@ -1586,26 +1543,12 @@ export function MetricDetailView({
           />
 
           {/* Tags Section */}
-          <EditableSectionCard
-            editable={canEditMetric}
-            title="Tags"
-            initialValue={{ tagNames }}
-            onSave={handleTagsSave}
-            isDirty={(draft, initial) =>
-              JSON.stringify(draft.tagNames.slice().sort()) !==
-              JSON.stringify(initial.tagNames.slice().sort())
-            }
-          >
-            {({ draft, setDraft, isEditing: isTagsEditing }) => (
-              <TagsField
-                tagNames={draft.tagNames}
-                isEditing={isTagsEditing}
-                onChange={names => setDraft(d => ({ ...d, tagNames: names }))}
-                helperText="These tags help categorize and find this metric"
-                emptyLabel="No tags"
-              />
-            )}
-          </EditableSectionCard>
+          <EntityTagsCard
+            entityType={EntityType.METRIC}
+            entity={metric}
+            disabled={!canEditMetric}
+            onChange={setEditedTagNames}
+          />
         </Stack>
       </Box>
     </Stack>

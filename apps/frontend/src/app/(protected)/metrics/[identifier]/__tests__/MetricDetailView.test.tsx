@@ -425,12 +425,13 @@ describe('MetricDetailView — framework metrics', () => {
 
   it('offers no way to edit its definition or duplicate it', async () => {
     await renderAndViewMetric();
-    // Tags and the target stay editable: they say how the organization files
-    // and applies the metric, not what it is.
-    expect(screen.getAllByRole('button', { name: /^edit$/i })).toHaveLength(2);
+    // The target stays editable: it says where the metric is applied, not
+    // what it is. Tags are edited in place, with no Edit button.
+    expect(screen.getAllByRole('button', { name: /^edit$/i })).toHaveLength(1);
     expect(
       within(targetCard()).getByRole('button', { name: /^edit$/i })
     ).toBeInTheDocument();
+    expect(screen.getByLabelText('Tags')).toBeEnabled();
     expect(
       screen.queryByRole('button', { name: /duplicate metric/i })
     ).not.toBeInTheDocument();
