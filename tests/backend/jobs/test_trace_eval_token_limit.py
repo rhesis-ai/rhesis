@@ -48,6 +48,8 @@ def _span(status_id=None, conversation_id=None):
     span.trace_metrics_status_id = status_id
     span.attributes = {CONVERSATION_INPUT_KEY: "hello"}
     span.conversation_id = conversation_id
+    span.test_run_id = None
+    span.test_result_id = None
     return span
 
 

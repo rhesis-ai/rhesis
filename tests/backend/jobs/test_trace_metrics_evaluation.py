@@ -62,6 +62,8 @@ def _mock_root_span(
     }
     span.trace_metrics = trace_metrics or {}
     span.trace_metrics_processed_at = trace_metrics_processed_at
+    span.test_run_id = None
+    span.test_result_id = None
     return span
 
 
@@ -840,6 +842,23 @@ class TestEvaluateConversationTraceMetrics:
         assert [c["name"] for c in messages[1]["tool_calls"]] == ["lookup"]
         assert not messages[3].get("tool_calls")
         db.close.assert_called_once()
+
+    def test_a_test_runs_conversation_is_left_to_the_run(self):
+        project = _mock_project()
+        root = _mock_root_span(span_db_id="s1")
+        root.test_run_id = "run-1"
+        db = _db_mock_conversation(project, [root], None)
+
+        with (
+            patch("rhesis.backend.jobs.telemetry.evaluate.SessionLocal", return_value=db),
+            patch("rhesis.backend.jobs.telemetry.evaluate.bind_scope_to_session"),
+            patch(LOAD_METRICS, return_value=[_mock_metric_model("multi")]),
+            patch("rhesis.backend.jobs.telemetry.evaluate.load_evaluation_trace") as load,
+        ):
+            out = evaluate_conversation_trace_metrics.run(TRACE_ID, PROJECT_ID, ORG_ID)
+
+        assert out["status"] == "test_run"
+        load.assert_not_called()
 
     def test_no_multi_turn_metrics(self):
         project = _mock_project()

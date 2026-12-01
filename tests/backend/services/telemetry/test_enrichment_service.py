@@ -30,6 +30,8 @@ def _spans(specs):
         span.id = db_id
         span.parent_span_id = parent
         span.attributes = {}
+        span.test_run_id = None
+        span.test_result_id = None
         spans.append(span)
     return spans
 
@@ -81,6 +83,15 @@ class TestDispatchForSpans:
             assert service.dispatch_for_spans(stored, "p1", "o1") == (2, 0)
 
         assert {c.kwargs["root_span_id"] for c in enqueue.call_args_list} == {"root-1", "root-2"}
+
+    @pytest.mark.parametrize("link", ["test_run_id", "test_result_id"])
+    def test_a_test_runs_turns_are_left_to_the_run(self, service, config, link):
+        stored = _spans([("T1", "root-1", None), ("T2", "root-2", None)])
+        setattr(stored[0], link, "run-or-result")
+        with patch.object(service, "enqueue_evaluation", return_value=True) as enqueue:
+            assert service.dispatch_for_spans(stored, "p1", "o1") == (1, 0)
+
+        assert [c.kwargs["root_span_id"] for c in enqueue.call_args_list] == ["root-2"]
 
     def test_child_only_batches_queue_nothing(self, service, config):
         # Their trace was enriched when they were stored; there is no turn to evaluate.

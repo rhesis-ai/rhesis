@@ -676,6 +676,76 @@ class TestTraceListEndpoint:
         assert trace_id_2a in all_trace_ids
         assert trace_id_2b in all_trace_ids
 
+    def test_production_traces_belong_to_the_endpoint_their_root_names(
+        self,
+        authenticated_client: TestClient,
+        test_db,
+        db_project,
+        authenticated_user_id,
+        test_organization,
+    ):
+        """A root span carrying ``endpoint.id`` (an ``@endpoint`` call) is the endpoint's
+        trace: the filter finds it, and the row and the detail name the endpoint."""
+        from datetime import timezone
+        from uuid import uuid4
+
+        from rhesis.backend.app import models
+        from rhesis.backend.app.constants import ENDPOINT_ID_SPAN_ATTRIBUTE
+        from rhesis.backend.app.schemas.telemetry import OTELSpanCreate, SpanKind, StatusCode
+
+        endpoints = []
+        for name in ("Travel agent", "Other agent"):
+            endpoint = models.Endpoint(
+                name=name,
+                connection_type="SDK",
+                environment="production",
+                project_id=db_project.id,
+                organization_id=test_organization.id,
+                user_id=authenticated_user_id,
+            )
+            test_db.add(endpoint)
+            endpoints.append(endpoint)
+        test_db.commit()
+        travel = endpoints[0]
+
+        trace_ids = {}
+        for endpoint in endpoints:
+            trace_id = uuid4().hex
+            trace_ids[endpoint.name] = trace_id
+            span = OTELSpanCreate(
+                trace_id=trace_id,
+                span_id=uuid4().hex[:16],
+                project_id=str(db_project.id),
+                environment="production",
+                span_name="function.chat",
+                span_kind=SpanKind.INTERNAL,
+                start_time=datetime.now(timezone.utc),
+                end_time=datetime.now(timezone.utc),
+                status_code=StatusCode.OK,
+                attributes={ENDPOINT_ID_SPAN_ATTRIBUTE: str(endpoint.id)},
+            )
+            create_trace_spans(test_db, [span], str(test_organization.id))
+        test_db.commit()
+
+        response = authenticated_client.get(
+            f"/telemetry/traces?project_id={db_project.id}&endpoint_id={travel.id}"
+        )
+        assert response.status_code == status.HTTP_200_OK
+        rows = response.json()["traces"]
+        assert [row["trace_id"] for row in rows] == [trace_ids["Travel agent"]]
+        assert rows[0]["endpoint_id"] == str(travel.id)
+        assert rows[0]["endpoint_name"] == "Travel agent"
+
+        listed = authenticated_client.get(f"/telemetry/traces?project_id={db_project.id}")
+        names = {row["trace_id"]: row["endpoint_name"] for row in listed.json()["traces"]}
+        assert names[trace_ids["Other agent"]] == "Other agent"
+
+        detail = authenticated_client.get(
+            f"/telemetry/traces/{trace_ids['Travel agent']}?project_id={db_project.id}"
+        )
+        assert detail.status_code == status.HTTP_200_OK
+        assert detail.json()["endpoint"]["name"] == "Travel agent"
+
 
 @pytest.mark.integration
 class TestTraceDetailEndpoint:

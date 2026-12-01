@@ -25,7 +25,11 @@ from rhesis.backend.app.services.telemetry.enrichment.core import span_cost_usd
 from rhesis.backend.app.services.telemetry.ingest_pending import wait_until_stored
 from rhesis.backend.app.services.telemetry.span_types import classify_span_type
 from rhesis.sdk.entities.trace import FROM_CONVERSATION, TRACE_SOURCE_ATTRIBUTE, Span, Trace
-from rhesis.sdk.telemetry.reported_spans import reported_attributes, reported_spans
+from rhesis.sdk.telemetry.reported_spans import (
+    UNSTORED_ATTRIBUTE,
+    reported_attributes,
+    reported_spans,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -257,6 +261,7 @@ def with_live_values(
     )
     for node in _from_otel(reported_spans(reported, parent)):
         node.pop("parent_span_id")
+        node["attributes"][UNSTORED_ATTRIBUTE] = True
         root.children.append(Span.model_validate(node))
     return trace
 

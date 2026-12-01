@@ -4,7 +4,7 @@ import json
 import logging
 from contextlib import contextmanager
 from datetime import datetime
-from typing import Any, Callable, Dict, Iterator, List, Optional, TypeVar
+from typing import Any, Callable, Iterator, List, Optional, TypeVar
 from uuid import UUID
 
 from fastapi import Depends, HTTPException, Query, Request, status
@@ -12,14 +12,13 @@ from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
-from rhesis.backend.app import models, schemas
+from rhesis.backend.app import schemas
 from rhesis.backend.app.auth.capabilities import Permission, capability
 from rhesis.backend.app.auth.principal import resolve_principal_from_request
 from rhesis.backend.app.auth.quota_gates import require_backstop
 from rhesis.backend.app.auth.rbac import authorize, denial
 from rhesis.backend.app.auth.user_utils import require_current_user_or_token
 from rhesis.backend.app.constants import (
-    AISpanAttributes,
     EnrichedDataKeys,
     EntityType,
     SpanType,
@@ -62,7 +61,6 @@ from rhesis.backend.app.schemas.telemetry import (
     TraceRescoreRequest,
     TraceRescoreResponse,
     TraceSource,
-    TraceSummary,
     TraceToolCalls,
     TraceType,
 )
@@ -83,8 +81,12 @@ from rhesis.backend.app.services.telemetry.span_attributes import get_attribute_
 from rhesis.backend.app.services.telemetry.span_list import get_span_facets, list_spans
 from rhesis.backend.app.services.telemetry.token_totals import (
     trace_cost_usd,
-    trace_summary_usage,
     trace_token_totals,
+)
+from rhesis.backend.app.services.telemetry.trace_summary import (
+    first_root_outcome,
+    named_endpoint,
+    trace_summaries,
 )
 from rhesis.backend.app.services.telemetry.trace_tool_calls import trace_tool_calls
 from rhesis.backend.app.utils.rate_limit import EXECUTION_RATE_LIMIT, hit_post_parse_limit, limiter
@@ -108,21 +110,6 @@ def _parse_sdk_batch(body: bytes) -> OTELTraceBatch:
         return OTELTraceBatch.model_validate_json(body)
     except ValidationError as exc:
         raise RequestValidationError(exc.errors(include_url=False, include_context=False))
-
-
-def _first_root_outcome(first_root: Optional[models.Trace]) -> Dict[str, Any]:
-    """A trace's verdict and annotation fields, read from its first root. A trace with no
-    root span has none, so the response defaults stand."""
-    if first_root is None:
-        return {}
-    status_row = first_root.trace_metrics_status
-    return {
-        "trace_metrics_status": status_row.name if status_row else None,
-        "execution": first_root.execution,
-        "verdict": first_root.verdict,
-        "last_annotation": first_root.last_annotation,
-        "matches_annotation": first_root.matches_annotation,
-    }
 
 
 # SDK span export; metered by the tracing quota instead of the default limit.
@@ -372,63 +359,7 @@ def list_traces(
 
         total = rows[0].total if rows else 0
 
-        summaries = []
-        for row in rows:
-            trace = row.trace
-            has_errors = trace.status_code == StatusCode.ERROR.value
-            usage = trace_summary_usage(trace.enriched_data, row.llm_tokens)
-
-            # Get endpoint information from eagerly loaded relationships
-            trace_endpoint_id = None
-            trace_endpoint_name = None
-            if (
-                trace.test_result
-                and trace.test_result.test_configuration
-                and trace.test_result.test_configuration.endpoint
-            ):
-                endpoint = trace.test_result.test_configuration.endpoint
-                trace_endpoint_id = str(endpoint.id)
-                trace_endpoint_name = endpoint.name
-
-            # Outcome and annotations come from the first root: a conversation lists its
-            # latest turn (and every span when root_spans_only is off), but its verdict
-            # and human annotations live on the first root.
-            first_root = row.first_root
-            has_annotations = bool(first_root and first_root.annotations)
-
-            conversation_input = None
-            if isinstance(trace.attributes, dict):
-                raw_input = trace.attributes.get("rhesis.conversation.input")
-                if raw_input is not None:
-                    conversation_input = str(raw_input)
-
-            agent_name = (trace.attributes or {}).get(AISpanAttributes.AGENT_NAME)
-
-            summary = TraceSummary(
-                trace_id=trace.trace_id,
-                project_id=str(trace.project_id),
-                environment=trace.environment,
-                conversation_id=trace.conversation_id,
-                conversation_input=conversation_input,
-                start_time=trace.start_time,
-                duration_ms=trace.duration_ms or 0.0,
-                span_count=row.span_count,
-                root_operation=trace.span_name,
-                agent_name=str(agent_name) if agent_name else None,
-                status_code=trace.status_code,
-                test_run_id=str(trace.test_run_id) if trace.test_run_id else None,
-                test_result_id=str(trace.test_result_id) if trace.test_result_id else None,
-                test_id=str(trace.test_id) if trace.test_id else None,
-                endpoint_id=trace_endpoint_id,
-                endpoint_name=trace_endpoint_name,
-                **usage,
-                has_errors=has_errors,
-                **_first_root_outcome(first_root),
-                has_annotations=has_annotations,
-                tags_count=row.tags_count,
-                comments_count=row.comments_count,
-            )
-            summaries.append(summary)
+        summaries = trace_summaries(db, rows)
 
         logger.info(
             f"Listed {len(rows)} traces for project {project_id} (total: {total}, offset: {offset})"
@@ -1016,6 +947,8 @@ def _trace_detail(
             endpoint_obj = Endpoint.model_validate(
                 first_span.test_result.test_configuration.endpoint
             )
+        elif (named := named_endpoint(db, first_root)) is not None:
+            endpoint_obj = Endpoint.model_validate(named)
 
         # Test run (if from test execution)
         test_run_obj = None
@@ -1061,7 +994,7 @@ def _trace_detail(
             span_verdicts=stored.span_verdicts,
             span_citations=stored.span_citations,
             trace_results=stored.trace_results,
-            **_first_root_outcome(first_root),
+            **first_root_outcome(first_root),
             annotation_summary=first_root.annotation_summary if first_root else None,
             project=project_obj,
             endpoint=endpoint_obj,

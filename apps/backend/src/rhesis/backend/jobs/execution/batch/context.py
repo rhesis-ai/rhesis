@@ -24,6 +24,7 @@ from rhesis.backend.app.models.test import Test
 from rhesis.backend.app.models.test_configuration import TestConfiguration
 from rhesis.backend.app.models.test_run import TestRun
 from rhesis.backend.app.models.test_set import TestSet
+from rhesis.backend.app.services.endpoint_report import unreported_targets
 from rhesis.backend.app.services.run_models import resolve_run_models
 from rhesis.backend.jobs.execution.shared import PER_TEST_TIMEOUT_ERROR
 from rhesis.backend.metrics.applicability import needs_model
@@ -239,6 +240,9 @@ class ExecutionContext:
     per_test_timeout_source: str = PER_TEST_TIMEOUT_DEFAULT
     endpoint_timeout: Optional[float] = None
     connector_metric_sender: Any = None
+    # The targets the endpoint's settings rule out, with their hints; see
+    # endpoint_report.unreported_targets.
+    unreported_targets: Dict[str, str] = field(default_factory=dict)
     reference_test_run_id: Optional[str] = None
     # A re-score's stored test_output per test, replayed instead of calling the endpoint.
     stored_outputs: Optional[Dict[str, Dict[str, Any]]] = None
@@ -584,6 +588,8 @@ def prefetch_execution_context(
         attrs, str(test_config.id), effective_endpoint_timeout(endpoint)
     )
 
+    unreported = unreported_targets(endpoint)
+
     # Expunge models for safe cross-context use
     session.expunge(endpoint)
     session.expunge(test_config)
@@ -613,6 +619,7 @@ def prefetch_execution_context(
         tests_with_files=tests_with_files,
         existing_result_ids=existing_result_ids,
         connector_metric_sender=connector_metric_sender,
+        unreported_targets=unreported,
         reference_test_run_id=reference_test_run_id,
         stored_outputs=stored_outputs,
         trace_id=trace_id,

@@ -79,6 +79,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An `@endpoint` function called directly by the application, not through Rhesis, records the turn's input and output (`rhesis.conversation.input` and `rhesis.conversation.output`) on its root span, read through its `request_mapping` and `response_mapping`. Production traces from such calls had neither, so trace metrics never judged them.
 - Each direct call of a traced function starts a trace of its own. The tracer kept the first call's trace id, so later calls in the same thread were treated as nested: they got no conversation id and kept a reference to every result.
 - `@observe.retrieval` records the query (an `ai.retrieval.query` event), so a retrieval span has an input and metrics on each retrieval can judge it.
+- Citations of a reported span (a tool call from the response mapping, stored with the trace) keep its span id, so the trace view marks the span as cited and the drawer links to it. Only spans added in memory, whose ids name nothing stored, drop it.
+- Rule reasons print large values as whole numbers with separators (`25,401`), not in exponent form (`2.54e+04`).
 
 ## [0.23.1] - 2026-11-28
 

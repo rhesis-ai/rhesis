@@ -89,8 +89,13 @@ class EnrichmentService(AsyncService[None]):
         One task per root span, keyed by its primary key, so each turn of a
         conversation is evaluated on its own. Nothing is queued for a project
         without trace metrics: that task would only have found nothing to do.
+        A test run's turns are left out: the run judges them with its own metrics.
         """
-        root_spans = [s for s in stored_spans if s.parent_span_id is None]
+        root_spans = [
+            s
+            for s in stored_spans
+            if s.parent_span_id is None and s.test_run_id is None and s.test_result_id is None
+        ]
         if not root_spans:
             return 0, 0
         config = project_trace_metrics_config(self.db, organization_id, project_id)

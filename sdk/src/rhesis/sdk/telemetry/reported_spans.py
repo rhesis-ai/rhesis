@@ -23,6 +23,9 @@ from rhesis.telemetry.schemas import OTELSpan, SpanEvent
 
 SOURCE_ATTRIBUTE = "rhesis.span.source"
 REPORTED = "reported"
+# Marks a span added to a stored trace in memory: its made-up id names nothing stored. An
+# attribute, not a private field, so it survives the JSON a connector metric receives.
+UNSTORED_ATTRIBUTE = "rhesis.span.unstored"
 
 REPORTED_ATTRIBUTE_PREFIX = "rhesis.reported."
 REPORTED_METADATA_PREFIX = "rhesis.reported.metadata."
