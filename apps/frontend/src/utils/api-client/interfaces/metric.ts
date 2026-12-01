@@ -141,14 +141,17 @@ export type MetricEstimateSubject =
   | { metric_id: string; metric?: never }
   | { metric: MetricDraft; metric_id?: never };
 
-/** Body of `POST /metrics/targets/preview`. */
-export interface MetricTargetPreviewRequest {
+/**
+ * Body of `POST /metrics/targets/preview`. `target` may be left out only with
+ * `metric_id`, which then previews the saved metric's own target.
+ */
+export type MetricTargetPreviewRequest = {
   project_id: string;
-  target: MetricTarget;
   traces?: number;
-  metric_id?: string;
-  metric?: MetricDraft;
-}
+} & (
+  | { target: MetricTarget; metric_id?: string; metric?: MetricDraft }
+  | { target?: MetricTarget; metric_id: string; metric?: never }
+);
 
 /**
  * What judging the previewed traces with a metric would take. Nulls mean it
