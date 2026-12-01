@@ -40,7 +40,14 @@ interface EndpointDetailsDraft {
   environment: string;
   timeout_seconds: string;
   disable_tracing: boolean;
+  propagate_trace_context: boolean;
 }
+
+// Only REST and WebSocket calls carry trace context in a header.
+const HEADER_TRACED_CONNECTIONS: ReadonlyArray<Endpoint['connection_type']> = [
+  'REST',
+  'WEBSOCKET',
+];
 
 function detailsFromEndpoint(endpoint: {
   name: string;
@@ -48,6 +55,7 @@ function detailsFromEndpoint(endpoint: {
   environment: string;
   timeout_seconds?: number | null;
   disable_tracing?: boolean;
+  endpoint_metadata?: Endpoint['endpoint_metadata'];
 }): EndpointDetailsDraft {
   return {
     name: endpoint.name,
@@ -57,6 +65,8 @@ function detailsFromEndpoint(endpoint: {
       ? String(endpoint.timeout_seconds)
       : '',
     disable_tracing: endpoint.disable_tracing ?? false,
+    propagate_trace_context:
+      endpoint.endpoint_metadata?.propagate_trace_context !== false,
   };
 }
 
@@ -69,6 +79,10 @@ export default function EndpointOverviewTab() {
   const detailsInitial = useMemo(
     () => detailsFromEndpoint(endpoint),
     [endpoint]
+  );
+
+  const sendsTraceContext = HEADER_TRACED_CONNECTIONS.includes(
+    endpoint.connection_type
   );
 
   const projectName = endpoint.project_id
@@ -96,6 +110,12 @@ export default function EndpointOverviewTab() {
               parseTimeoutSeconds(draft.timeout_seconds, maxTimeoutSeconds) ??
               null,
             disable_tracing: draft.disable_tracing,
+            ...(sendsTraceContext && {
+              endpoint_metadata: {
+                ...endpoint.endpoint_metadata,
+                propagate_trace_context: draft.propagate_trace_context,
+              },
+            }),
           });
         }}
       >
@@ -254,6 +274,44 @@ export default function EndpointOverviewTab() {
                 </ViewField>
               )}
             </Grid>
+            {sendsTraceContext && (
+              <Grid size={{ xs: 12, md: 6 }}>
+                {isEditing ? (
+                  <Box>
+                    <FormControlLabel
+                      control={
+                        <Switch
+                          checked={draft.propagate_trace_context}
+                          onChange={e =>
+                            setDraft(prev => ({
+                              ...prev,
+                              propagate_trace_context: e.target.checked,
+                            }))
+                          }
+                        />
+                      }
+                      label="Send trace context"
+                    />
+                    <FormHelperText>
+                      Adds a traceparent header to each call, so the
+                      service&apos;s own spans join its Rhesis traces
+                    </FormHelperText>
+                  </Box>
+                ) : (
+                  <ViewField label="Trace context">
+                    <GridBadge
+                      size="detail"
+                      label={
+                        endpoint.endpoint_metadata?.propagate_trace_context ===
+                        false
+                          ? 'Not sent'
+                          : 'Sent'
+                      }
+                    />
+                  </ViewField>
+                )}
+              </Grid>
+            )}
 
             <Grid size={{ xs: 12, sm: 6, md: 4 }}>
               <ViewField label="Connection type">
