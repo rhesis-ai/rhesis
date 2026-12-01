@@ -798,10 +798,11 @@ def _trace_of_endpoint(conversation_spans: Any, project_id: str, endpoint_id: An
 
 def _endpoint_trace_ids(root_filters: list, endpoint_id: UUID) -> Any:
     """The traces of an endpoint: those whose root span names it (production calls through
-    ``@endpoint``, or calls the platform made), and those of test runs against it.
+    ``@endpoint``, or calls the platform made), and those of tests run against it, found
+    through their run or, when only that is linked, their result.
 
-    Two arms joined by UNION, so each uses its own index: the GIN index on ``attributes``,
-    and ``idx_trace_test_run``. An OR of the two scans every root span instead."""
+    Arms joined by UNION, so each uses its own index: the GIN index on ``attributes``,
+    ``idx_trace_test_run`` and ``idx_trace_test_result``. An OR scans every root span."""
     trace = models.Trace
     named = select(trace.trace_id).where(
         *root_filters, trace.attributes.contains({ENDPOINT_ID_SPAN_ATTRIBUTE: str(endpoint_id)})
@@ -815,7 +816,16 @@ def _endpoint_trace_ids(root_filters: list, endpoint_id: UUID) -> Any:
         )
         .where(*root_filters, models.TestConfiguration.endpoint_id == endpoint_id)
     )
-    return union(named, tested)
+    resulted = (
+        select(trace.trace_id)
+        .join(models.TestResult, trace.test_result_id == models.TestResult.id)
+        .join(
+            models.TestConfiguration,
+            models.TestResult.test_configuration_id == models.TestConfiguration.id,
+        )
+        .where(*root_filters, models.TestConfiguration.endpoint_id == endpoint_id)
+    )
+    return union(named, tested, resulted)
 
 
 def get_trace_id_for_conversation(
