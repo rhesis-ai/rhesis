@@ -2,7 +2,7 @@
 
 import uuid
 from datetime import datetime
-from typing import Any, List, Optional
+from typing import Any, Dict, List, Optional, Sequence
 
 from sqlalchemy import DateTime, String, cast, distinct, func, or_
 from sqlalchemy.orm import Session, joinedload
@@ -154,6 +154,29 @@ def _scheduled_configurations(db: Session):
             models.TestConfiguration.deleted_at.is_(None),
         )
     )
+
+
+def schedule_names(db: Session, config_ids: Sequence[uuid.UUID]) -> Dict[str, Optional[str]]:
+    """Each schedule's name by configuration id, for naming the schedule a group came from.
+
+    Only the two columns the name needs, where get_schedule eager-loads four relations.
+    A configuration that is gone is simply absent: its groups outlive it.
+    """
+    if not config_ids:
+        return {}
+    rows = (
+        db.query(models.TestConfiguration.id, models.TestConfiguration.attributes)
+        .filter(
+            models.TestConfiguration.id.in_(list(config_ids)),
+            models.TestConfiguration.attributes.has_key("schedule"),
+            models.TestConfiguration.deleted_at.is_(None),
+        )
+        .all()
+    )
+    return {
+        str(config_id): ((attributes or {}).get("schedule") or {}).get("name")
+        for config_id, attributes in rows
+    }
 
 
 def set_schedule(
