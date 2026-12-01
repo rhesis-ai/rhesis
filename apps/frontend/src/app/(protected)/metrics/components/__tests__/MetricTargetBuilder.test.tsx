@@ -104,20 +104,30 @@ let mockAvailabilityResult: {
   isFetching: boolean;
   error: Error | null;
 } = { data: undefined, pending: false, isFetching: false, error: null };
+let mockEstimateResult: {
+  data?: MetricTargetPreview;
+  pending: boolean;
+  isFetching: boolean;
+  error: Error | null;
+} = { data: undefined, pending: false, isFetching: false, error: null };
 const mockPreviewArgs = jest.fn();
+const mockEstimateArgs = jest.fn();
 jest.mock('@/hooks/useMetricTargetBuilder', () => ({
   TARGET_PREVIEW_TRACES: 50,
   TARGET_AVAILABILITY_DAYS: 7,
   useTargetAvailability: () => mockAvailabilityResult,
   useSpanAttributeCatalogue: () => ({ data: mockCatalogue }),
-  useMetricTargetPreview: (
+  useMetricTargetPreview: (projectId: string, target: unknown) => {
+    mockPreviewArgs(projectId, target);
+    return mockPreviewResult;
+  },
+  useMetricTargetEstimate: (
     projectId: string,
     target: unknown,
-    subject: unknown = null
+    subject: unknown
   ) => {
-    // Recorded only when sent, so the target-only calls read as before.
-    mockPreviewArgs(projectId, target, ...(subject ? [subject] : []));
-    return mockPreviewResult;
+    mockEstimateArgs(projectId, target, subject);
+    return mockEstimateResult;
   },
 }));
 
@@ -525,17 +535,29 @@ describe('MetricTargetBuilder estimate and endpoints', () => {
     cost_usd_per_trace: 0.0021,
     cost_usd_per_1000_traces: 2.1,
     capped_traces: 0,
+    sampled_units: 5,
+    not_applicable_units: 0,
+    failed_units: 0,
   };
 
-  it('sends the metric to estimate and shows the estimate by the preview', () => {
-    settled({ ...PREVIEW, estimate: ESTIMATE });
+  it('asks for the estimate apart from the preview, and shows it below', () => {
+    mockEstimateResult = {
+      data: { ...PREVIEW, estimate: ESTIMATE },
+      pending: false,
+      isFetching: false,
+      error: null,
+    };
     render(
       <Harness
         initial={{ on: 'tool_call' }}
         estimateFor={{ metric_id: 'metric-1' }}
       />
     );
-    expect(mockPreviewArgs).toHaveBeenLastCalledWith(
+    // The match preview keys on the target alone, so criteria edits don't re-run it.
+    expect(mockPreviewArgs).toHaveBeenLastCalledWith('project-1', {
+      on: 'tool_call',
+    });
+    expect(mockEstimateArgs).toHaveBeenLastCalledWith(
       'project-1',
       { on: 'tool_call' },
       { metric_id: 'metric-1' }

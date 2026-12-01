@@ -4,7 +4,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   TARGET_PREVIEW_DEBOUNCE_MS,
   TARGET_AVAILABILITY_DAYS,
+  TARGET_ESTIMATE_DEBOUNCE_MS,
   TARGET_PREVIEW_TRACES,
+  useMetricTargetEstimate,
   useMetricTargetPreview,
   useTargetAvailability,
 } from '../useMetricTargetBuilder';
@@ -87,11 +89,13 @@ describe('useMetricTargetPreview', () => {
     });
     expect(mockPreview).not.toHaveBeenCalled();
   });
+});
 
-  it('sends the metric to estimate with the target', async () => {
+describe('useMetricTargetEstimate', () => {
+  it('sends the metric with the target, in a request of its own', async () => {
     renderHook(
       () =>
-        useMetricTargetPreview(
+        useMetricTargetEstimate(
           'project-1',
           { on: 'tool_call' },
           { metric_id: 'metric-1' }
@@ -106,6 +110,43 @@ describe('useMetricTargetPreview', () => {
       traces: TARGET_PREVIEW_TRACES,
       metric_id: 'metric-1',
     });
+  });
+
+  it('waits longer than the preview while the criteria are typed', async () => {
+    type Props = { prompt: string };
+    const { rerender } = renderHook(
+      ({ prompt }: Props) =>
+        useMetricTargetEstimate(
+          'project-1',
+          { on: 'turn' },
+          { metric: { evaluation_prompt: prompt } }
+        ),
+      { wrapper, initialProps: { prompt: 'a' } }
+    );
+    await waitFor(() => expect(mockPreview).toHaveBeenCalledTimes(1));
+
+    rerender({ prompt: 'ab' });
+    act(() => {
+      jest.advanceTimersByTime(TARGET_PREVIEW_DEBOUNCE_MS);
+    });
+    expect(mockPreview).toHaveBeenCalledTimes(1);
+    act(() => {
+      jest.advanceTimersByTime(
+        TARGET_ESTIMATE_DEBOUNCE_MS - TARGET_PREVIEW_DEBOUNCE_MS
+      );
+    });
+    await waitFor(() => expect(mockPreview).toHaveBeenCalledTimes(2));
+  });
+
+  it('asks nothing without a metric', () => {
+    renderHook(
+      () => useMetricTargetEstimate('project-1', { on: 'turn' }, null),
+      { wrapper }
+    );
+    act(() => {
+      jest.advanceTimersByTime(TARGET_ESTIMATE_DEBOUNCE_MS * 2);
+    });
+    expect(mockPreview).not.toHaveBeenCalled();
   });
 });
 

@@ -16,6 +16,8 @@ import { REPORT_DAYS } from '@/constants/endpoint-report';
 
 /** How long the builder waits after the last edit before it previews. */
 export const TARGET_PREVIEW_DEBOUNCE_MS = 600;
+/** Longer for the estimate, which follows the metric's criteria as they are typed. */
+export const TARGET_ESTIMATE_DEBOUNCE_MS = 1200;
 /** The latest traces a preview reads. */
 export const TARGET_PREVIEW_TRACES = 50;
 /** Days of spans the attribute catalogue reads. */
@@ -53,37 +55,67 @@ export function useDebouncedValue<T>(value: T, delay: number): T {
 
 /**
  * What *target* picks in the project's latest traces, re-read a moment after
- * the last edit. Null *target* (an incomplete draft) previews nothing. With
- * *subject* (a saved metric or a draft), the preview also estimates what
- * judging those traces with it would cost.
+ * the last edit. Null *target* (an incomplete draft) previews nothing.
  */
 export function useMetricTargetPreview(
   projectId: string | null,
-  target: MetricTarget | null,
-  subject: MetricEstimateSubject | null = null
+  target: MetricTarget | null
 ) {
   const isAuthenticated = useIsAuthenticated();
-  const key = target ? JSON.stringify([target, subject]) : '';
+  const key = target ? JSON.stringify(target) : '';
   const debouncedKey = useDebouncedValue(key, TARGET_PREVIEW_DEBOUNCE_MS);
   const query = useQuery<MetricTargetPreview, Error>({
     queryKey: metricTargetKeys.preview(projectId ?? '', debouncedKey),
+    queryFn: ({ signal }) =>
+      new ApiClientFactory().getMetricsClient().previewMetricTarget(
+        {
+          project_id: projectId ?? '',
+          target: JSON.parse(debouncedKey) as MetricTarget,
+          traces: TARGET_PREVIEW_TRACES,
+        },
+        signal
+      ),
+    enabled: isAuthenticated && !!projectId && !!debouncedKey,
+    // Keep the last counts on screen while the next edit's preview loads.
+    placeholderData: keepPreviousData,
+    retry: false,
+    staleTime: 30_000,
+  });
+  return { ...query, pending: key !== debouncedKey };
+}
+
+/**
+ * What judging *target*'s units in the project's latest traces with
+ * *subject* (a saved metric or a draft) would cost. A request of its own, so
+ * typing the metric's criteria re-reads only the estimate, never the match
+ * preview, and only once the typing pauses for longer.
+ */
+export function useMetricTargetEstimate(
+  projectId: string | null,
+  target: MetricTarget | null,
+  subject: MetricEstimateSubject | null
+) {
+  const isAuthenticated = useIsAuthenticated();
+  const key = target && subject ? JSON.stringify([target, subject]) : '';
+  const debouncedKey = useDebouncedValue(key, TARGET_ESTIMATE_DEBOUNCE_MS);
+  const query = useQuery<MetricTargetPreview, Error>({
+    queryKey: metricTargetKeys.estimate(projectId ?? '', debouncedKey),
     queryFn: ({ signal }) => {
       const [sentTarget, sentSubject] = JSON.parse(debouncedKey) as [
         MetricTarget,
-        MetricEstimateSubject | null,
+        MetricEstimateSubject,
       ];
       return new ApiClientFactory().getMetricsClient().previewMetricTarget(
         {
           project_id: projectId ?? '',
           target: sentTarget,
           traces: TARGET_PREVIEW_TRACES,
-          ...(sentSubject ?? {}),
+          ...sentSubject,
         },
         signal
       );
     },
     enabled: isAuthenticated && !!projectId && !!debouncedKey,
-    // Keep the last counts on screen while the next edit's preview loads.
     placeholderData: keepPreviousData,
     retry: false,
     staleTime: 30_000,

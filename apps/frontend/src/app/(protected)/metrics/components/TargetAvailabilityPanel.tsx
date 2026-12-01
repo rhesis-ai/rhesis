@@ -20,6 +20,8 @@ import type {
   EndpointTargetAvailability,
   TargetAvailabilityReport,
 } from '@/utils/api-client/interfaces/metric';
+import { useAnnounce } from '@/components/common/LiveAnnouncer';
+import VisuallyHidden from '@/components/common/VisuallyHidden';
 import { getApiErrorMessage } from '@/utils/error-utils';
 import { BORDER_RADIUS } from '@/styles/theme-constants';
 
@@ -62,14 +64,30 @@ function plural(value: number, one: string, many: string): string {
 
 /** The status in words; the icon and colour only repeat it. */
 export function availabilityText(entry: EndpointTargetAvailability): string {
-  if (entry.availability === TARGET_AVAILABILITY.SEEN) {
-    return `Seen in ${entry.traces} of ${plural(entry.recent_traces, 'recent trace', 'recent traces')}`;
-  }
   if (entry.availability === TARGET_AVAILABILITY.NOT_POSSIBLE) {
     return "Can't report it with its current settings";
   }
-  if (entry.recent_traces === 0) return 'Not seen yet: no recent traces';
+  if (entry.recent_traces === null) {
+    return 'Its settings allow it. Its traces took too long to check';
+  }
+  if (entry.availability === TARGET_AVAILABILITY.SEEN) {
+    return `Seen in ${entry.traces} of ${plural(entry.recent_traces, 'recent trace', 'recent traces')}`;
+  }
+  if (entry.recent_traces === 0) return 'No recent traces yet';
   return `Not seen in its ${plural(entry.recent_traces, 'recent trace', 'recent traces')}`;
+}
+
+/** What screen readers hear once the list settles. */
+export function availabilityAnnouncement(
+  report: TargetAvailabilityReport
+): string {
+  if (report.partial) {
+    return "Reading the endpoints' traces took too long, so only their settings were checked.";
+  }
+  const seen = report.endpoints.filter(
+    entry => entry.availability === TARGET_AVAILABILITY.SEEN
+  ).length;
+  return `Reported by ${seen} of ${plural(report.endpoints.length, 'endpoint', 'endpoints')}.`;
 }
 
 function EndpointRow({ entry }: { entry: EndpointTargetAvailability }) {
@@ -129,6 +147,21 @@ export default function TargetAvailabilityPanel({
   days,
 }: TargetAvailabilityPanelProps) {
   const headingId = React.useId();
+  const announce = useAnnounce();
+  const announced = React.useRef<string | null>(null);
+
+  // Polite, once per settled list, as the preview announces its counts.
+  React.useEffect(() => {
+    if (stale) {
+      announced.current = null;
+      return;
+    }
+    if (!report) return;
+    const message = availabilityAnnouncement(report);
+    if (message === announced.current) return;
+    announced.current = message;
+    announce(message);
+  }, [report, stale, announce]);
 
   const content = () => {
     if (noProject) {
@@ -154,9 +187,14 @@ export default function TargetAvailabilityPanel({
     }
     if (!report) {
       return (
-        <Box aria-hidden>
-          <Skeleton variant="text" />
-          <Skeleton variant="text" />
+        <Box role="status">
+          <VisuallyHidden component="span">
+            Checking the endpoints
+          </VisuallyHidden>
+          <Box aria-hidden>
+            <Skeleton variant="text" />
+            <Skeleton variant="text" />
+          </Box>
         </Box>
       );
     }

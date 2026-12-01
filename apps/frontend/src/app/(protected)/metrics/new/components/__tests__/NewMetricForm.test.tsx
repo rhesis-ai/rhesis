@@ -91,6 +91,7 @@ jest.mock('@/hooks/useMetricTargetBuilder', () => ({
   TARGET_PREVIEW_TRACES: 50,
   TARGET_AVAILABILITY_DAYS: 7,
   useTargetAvailability: () => mockAvailabilityResult,
+  useMetricTargetEstimate: () => mockAvailabilityResult,
   useSpanAttributeCatalogue: () => ({ data: undefined }),
   useMetricTargetPreview: () => ({
     data: undefined,

@@ -11,6 +11,13 @@ import type {
   TargetAvailabilityReport,
 } from '@/utils/api-client/interfaces/metric';
 
+const mockAnnounce = jest.fn();
+jest.mock('@/components/common/LiveAnnouncer', () => ({
+  useAnnounce: () => mockAnnounce,
+}));
+
+beforeEach(() => mockAnnounce.mockClear());
+
 const SEEN: EndpointTargetAvailability = {
   endpoint_id: 'ep-1',
   name: 'Support API',
@@ -79,7 +86,8 @@ describe('TargetAvailabilityPanel', () => {
     expect(items[1]).toHaveTextContent(
       "Bare RESTCan't report it with its current settingsMap tool_calls"
     );
-    expect(items[2]).toHaveTextContent('QuietNot seen yet: no recent traces');
+    expect(items[2]).toHaveTextContent('QuietNo recent traces yet');
+    expect(mockAnnounce).toHaveBeenCalledWith('Reported by 1 of 3 endpoints.');
     expect(
       within(items[0]).getByRole('link', { name: 'Support API' })
     ).toHaveAttribute('href', '/endpoints/ep-1');
@@ -88,14 +96,28 @@ describe('TargetAvailabilityPanel', () => {
   });
 
   it('says when reading the traces ran out of time, and when more endpoints exist', async () => {
+    const unread = { ...NOT_SEEN, recent_traces: null, hint: null };
     const { container } = renderPanel({
-      report: report({ partial: true, more_endpoints: true }),
+      report: report({
+        partial: true,
+        more_endpoints: true,
+        endpoints: [NOT_POSSIBLE, unread],
+      }),
     });
 
     expect(screen.getByTestId('target-availability-partial')).toHaveTextContent(
       "only what each endpoint's settings allow"
     );
-    expect(panel()).toHaveTextContent('Showing the first 3 endpoints by name.');
+    // Its traces weren't read: the row doesn't claim it has none.
+    const items = within(panel()).getAllByRole('listitem');
+    expect(items[1]).toHaveTextContent(
+      'QuietIts settings allow it. Its traces took too long to check'
+    );
+    expect(items[1]).not.toHaveTextContent('No recent traces');
+    expect(mockAnnounce).toHaveBeenCalledWith(
+      "Reading the endpoints' traces took too long, so only their settings were checked."
+    );
+    expect(panel()).toHaveTextContent('Showing the first 2 endpoints by name.');
     expect(await axe(container)).toHaveNoViolations();
   });
 
@@ -122,6 +144,9 @@ describe('TargetAvailabilityPanel', () => {
       stale: true,
     });
     expect(panel()).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Checking the endpoints'
+    );
     expect(await axe(container)).toHaveNoViolations();
 
     rerender(

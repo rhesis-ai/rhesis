@@ -165,8 +165,14 @@ export interface MetricTargetEstimate {
   model: string | null;
   cost_usd_per_trace: number | null;
   cost_usd_per_1000_traces: number | null;
-  /** Traces with more units than are judged. */
+  /** Traces where one root span (one turn) holds more units than are judged. */
   capped_traces: number;
+  /** Judged units the metric was run on to see which send a prompt. */
+  sampled_units: number;
+  /** Sampled units it judged without a prompt; they count no call. */
+  not_applicable_units: number;
+  /** Sampled units whose prompt couldn't be rendered; counted as calls. */
+  failed_units: number;
 }
 
 /** One unit a previewed target picked, its input and output cut short. */
@@ -203,8 +209,8 @@ export interface EndpointTargetAvailability {
   availability: TargetAvailability;
   /** Recent traces holding what the target picks. */
   traces: number;
-  /** Recent traces read. */
-  recent_traces: number;
+  /** Recent traces read; null when reading them ran out of time. */
+  recent_traces: number | null;
   /** How to get what the target picks, when it isn't seen or can't be. */
   hint?: string | null;
 }

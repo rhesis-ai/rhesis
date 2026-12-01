@@ -14,6 +14,7 @@ import { useMetricTargetOptions } from '@/hooks/useLookups';
 import {
   TARGET_AVAILABILITY_DAYS,
   TARGET_PREVIEW_TRACES,
+  useMetricTargetEstimate,
   useMetricTargetPreview,
   useSpanAttributeCatalogue,
   useTargetAvailability,
@@ -222,12 +223,13 @@ export default function MetricTargetBuilder({
   const shareError = shareProblem(draft);
   const matchesSaved =
     !!savedTarget && targetKey(target) === targetKey(savedTarget);
-  const preview = useMetricTargetPreview(
+  const preview = useMetricTargetPreview(projectId, problem ? null : target);
+  const previewStale = preview.pending || preview.isFetching;
+  const estimate = useMetricTargetEstimate(
     projectId,
     problem ? null : target,
     estimateFor ?? null
   );
-  const previewStale = preview.pending || preview.isFetching;
   const availability = useTargetAvailability(
     projectId,
     problem ? null : target
@@ -538,11 +540,12 @@ export default function MetricTargetBuilder({
           traces={TARGET_PREVIEW_TRACES}
           unitNoun={unit}
         />
-        {estimateFor && projectId && !preview.error && (
+        {estimateFor && projectId && (
           <TargetEstimatePanel
-            estimate={preview.data?.estimate}
-            stale={previewStale}
-            traces={preview.data?.traces}
+            estimate={estimate.data?.estimate}
+            stale={estimate.pending || estimate.isFetching}
+            traces={estimate.data?.traces}
+            error={problem ? null : estimate.error}
             blocked={previewBlocked}
           />
         )}
