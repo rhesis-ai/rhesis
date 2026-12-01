@@ -64,7 +64,7 @@ export default function TargetFilterChip({
   const noteId = React.useId();
   const isAuthenticated = useIsAuthenticated();
   const { data: choices } = useMetricTargets();
-  const { data: metric } = useQuery<MetricDetail>({
+  const { data: metric, isPending: metricPending } = useQuery<MetricDetail>({
     queryKey: metricKeys.detail(metricId ?? ''),
     queryFn: () =>
       new ApiClientFactory().getMetricsClient().getMetric(metricId as UUID),
@@ -76,6 +76,9 @@ export default function TargetFilterChip({
   const metricTarget = metric ? getMetricTarget(metric) : null;
 
   if (!target) return null;
+  // Opened from a metric: wait for it, or the chip flashes the preset's label
+  // without "· from <metric>" first.
+  if (metricId && metricPending) return null;
 
   // The metric's words only describe the filter while its target is the one applied.
   const sameTarget =
