@@ -68,6 +68,11 @@ test.describe('Test Runs — re-scoring @crud', () => {
   });
 
   test('submitting re-run creates a new test run entry', async ({ page }) => {
+    // Newest first, so the run just seeded leads the list until this submit
+    // puts its own in front of it.
+    const firstRow = page.locator('[role="row"]').nth(1);
+    await expect(firstRow).toContainText(runName);
+
     const drawer = await openRerunDrawer(page);
 
     // Left on fresh outputs. The seeded run has results for two tests while its
@@ -82,17 +87,13 @@ test.describe('Test Runs — re-scoring @crud', () => {
     await drawer.getByRole('button', { name: /re.?run tests/i }).click();
     await expect(drawer).toBeHidden({ timeout: 20_000 });
 
-    // Seeded runs are Completed and nothing executes here, so a Queued row is
-    // the one this submit created. Counting rows instead would be read through
-    // a virtualised grid, where another row need not mean another DOM node.
+    // The submitted run now leads the list, and it is Queued because nothing
+    // executes here. Both assertions are about the first row, so a Queued run
+    // another spec left in the shard cannot stand in for this one.
     const runsPage = new TestRunsPage(page);
     await runsPage.goto();
     await runsPage.expectLoaded();
-    await expect(
-      page
-        .locator('[role="row"]')
-        .filter({ hasText: /queued/i })
-        .first()
-    ).toBeVisible({ timeout: 15_000 });
+    await expect(firstRow).not.toContainText(runName, { timeout: 15_000 });
+    await expect(firstRow).toContainText(/queued/i);
   });
 });
