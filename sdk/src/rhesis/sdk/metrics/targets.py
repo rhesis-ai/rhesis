@@ -341,10 +341,12 @@ def _problem(error: Exception) -> str:
     """What a condition's validation found, without pydantic's "Value error, " framing."""
     if not isinstance(error, ValidationError):
         return str(error)
-    return "; ".join(
-        str(err["ctx"]["error"]) if "error" in err.get("ctx", {}) else err["msg"]
-        for err in error.errors()
-    )
+    problems = []
+    for err in error.errors():
+        what = str(err["ctx"]["error"]) if "error" in err.get("ctx", {}) else err["msg"]
+        where = ".".join(str(loc) for loc in err["loc"])
+        problems.append(f"{where}: {what}" if where else what)
+    return "; ".join(problems)
 
 
 def _normalised_where(where: Any) -> Any:
