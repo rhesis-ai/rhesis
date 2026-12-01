@@ -24,6 +24,8 @@ from typing import Any, Final
 from agent_framework import Content, Message
 from agent_framework.openai import OpenAIChatCompletionClient
 from agent_framework_openai._chat_completion_client import OpenAIChatCompletionOptions
+from openai.types.chat.chat_completion import Choice
+from openai.types.chat.chat_completion_chunk import Choice as ChunkChoice
 
 logger = logging.getLogger(__name__)
 
@@ -129,12 +131,46 @@ def ensure_user_turns(messages: Sequence[Message]) -> list[Message]:
     return padded
 
 
+# Where Gemini's OpenAI-compatible API puts a tool call's thought signature.
+EXTRA_CONTENT: Final[str] = "extra_content"
+# Gemini's documented stand-in for a call it never signed, such as one a handoff replays.
+SKIP_THOUGHT_SIGNATURE: Final[str] = "skip_thought_signature_validator"
+
+
+def _tool_call_extra(tool_call: Any) -> dict[str, Any] | None:
+    extra = (getattr(tool_call, "model_extra", None) or {}).get(EXTRA_CONTENT)
+    return extra if isinstance(extra, dict) else None
+
+
 class GeminiChatCompletionClient(OpenAIChatCompletionClient[OpenAIChatCompletionOptions[None]]):
     """Gemini-compatible client: sanitises the message list on every call.
 
     Done at the client rather than as middleware so it holds for every path into the
     model, including the ones MAF drives internally during a handoff.
+
+    It also carries Gemini 3's thought signatures. Gemini returns one on each tool call
+    and rejects a request whose replayed tool calls lack it ("Function call is missing
+    a thought_signature"). MAF drops unknown tool-call fields, so the signature is kept
+    on the call's ``additional_properties`` and sent back with it.
     """
+
+    def _parse_tool_calls_from_openai(self, choice: Choice | ChunkChoice) -> list[Content]:
+        contents = super()._parse_tool_calls_from_openai(choice)
+        message = choice.message if isinstance(choice, Choice) else choice.delta
+        # The parent keeps every tool call with a function, in order.
+        tool_calls = [t for t in (message.tool_calls or []) if getattr(t, "function", None)]
+        for content, tool_call in zip(contents, tool_calls):
+            if extra := _tool_call_extra(tool_call):
+                content.additional_properties[EXTRA_CONTENT] = extra
+        return contents
+
+    def _prepare_content_for_openai(self, content: Content) -> dict[str, Any]:
+        prepared = super()._prepare_content_for_openai(content)
+        if content.type == "function_call":
+            prepared[EXTRA_CONTENT] = content.additional_properties.get(EXTRA_CONTENT) or {
+                "google": {"thought_signature": SKIP_THOUGHT_SIGNATURE}
+            }
+        return prepared
 
     def _inner_get_response(  # type: ignore[override]
         self,
