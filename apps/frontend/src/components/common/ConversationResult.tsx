@@ -37,6 +37,8 @@ interface ConversationResultProps {
   isConfirming?: boolean;
   onUndo?: () => void;
   isUndoing?: boolean;
+  /** A single-turn test: one exchange, not a conversation that ended. */
+  singleExchange?: boolean;
 }
 
 function CheckLine({
@@ -226,6 +228,7 @@ export default function ConversationResult({
   isConfirming = false,
   onUndo,
   isUndoing = false,
+  singleExchange = false,
 }: ConversationResultProps) {
   const checks = groups.flatMap(g => g.checks);
   // A reviewed pass needs no more attention, so it starts as one line.
@@ -241,20 +244,28 @@ export default function ConversationResult({
 
   return (
     <Box sx={{ mt: 3, display: 'flex', flexDirection: 'column', gap: 3 }}>
-      <Box
-        sx={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 1.5,
-          color: 'text.secondary',
-        }}
-      >
-        <Box aria-hidden sx={{ flex: 1, height: '1px', bgcolor: 'divider' }} />
-        <Typography variant="body2" color="text.secondary">
-          {`Conversation ended after ${turnCount} ${turnCount === 1 ? 'turn' : 'turns'}`}
-        </Typography>
-        <Box aria-hidden sx={{ flex: 1, height: '1px', bgcolor: 'divider' }} />
-      </Box>
+      {!singleExchange && (
+        <Box
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 1.5,
+            color: 'text.secondary',
+          }}
+        >
+          <Box
+            aria-hidden
+            sx={{ flex: 1, height: '1px', bgcolor: 'divider' }}
+          />
+          <Typography variant="body2" color="text.secondary">
+            {`Conversation ended after ${turnCount} ${turnCount === 1 ? 'turn' : 'turns'}`}
+          </Typography>
+          <Box
+            aria-hidden
+            sx={{ flex: 1, height: '1px', bgcolor: 'divider' }}
+          />
+        </Box>
+      )}
 
       {hasCard && (
         <Paper

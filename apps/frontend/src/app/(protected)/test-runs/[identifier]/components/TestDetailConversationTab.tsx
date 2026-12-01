@@ -228,6 +228,7 @@ export default function TestDetailConversationTab({
       >
         <ConversationHistory
           disableGutters
+          singleExchange
           conversationSummary={singleTurnSummary}
           goalEvaluation={test.test_output?.goal_evaluation}
           metrics={test.test_metrics?.metrics}

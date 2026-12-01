@@ -179,6 +179,8 @@ interface ConversationHistoryProps {
   disableGutters?: boolean;
   /** Highlights this turn, e.g. the one whose span is open beside the conversation. */
   selectedTurn?: number | null;
+  /** A single-turn test: its one exchange is shown without turn numbers. */
+  singleExchange?: boolean;
   /** Required when turns carry penelope_files for authenticated downloads. */
 }
 
@@ -223,6 +225,7 @@ export default function ConversationHistory({
   density = 'comfortable',
   disableGutters = false,
   selectedTurn = null,
+  singleExchange = false,
 }: ConversationHistoryProps) {
   const theme = useTheme();
   const compact = density === 'compact';
@@ -482,7 +485,7 @@ export default function ConversationHistory({
                         : 'text.secondary',
                   }}
                 >
-                  {`Turn ${turn.turn}`}
+                  {singleExchange ? 'Exchange' : `Turn ${turn.turn}`}
                 </Typography>
               </Tooltip>
 
@@ -634,6 +637,7 @@ export default function ConversationHistory({
                     display: 'inline-block',
                     userSelect: 'none',
                   }}
+                  role="img"
                   aria-label="Penelope"
                 >
                   {PENELOPE_ICON}
@@ -891,7 +895,9 @@ export default function ConversationHistory({
                 </Collapse>
               </Paper>
               <Tooltip title={displayProjectName} placement="right">
+                {/* The tooltip names it, so it is an image with that name. */}
                 <Box
+                  role="img"
                   sx={{
                     fontSize: theme.spacing(2.5),
                     color: theme.palette.warning.main,
@@ -914,6 +920,7 @@ export default function ConversationHistory({
         turnCount={actualConversationTurns.length}
         onTurnLink={goToTurn}
         renderedTurns={renderedTurns}
+        singleExchange={singleExchange}
         onShowEvaluation={onShowEvaluation}
         reviewed={hasExistingAnnotation}
         reviewMatches={annotationMatchesAutomated}
