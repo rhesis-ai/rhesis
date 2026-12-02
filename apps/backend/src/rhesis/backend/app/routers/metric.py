@@ -43,6 +43,7 @@ from rhesis.backend.app.services.endpoint_report import (
 )
 from rhesis.backend.app.services.metric_generation import build_generated_metric
 from rhesis.backend.app.services.metric_tuning import attach_tuning_case_counts
+from rhesis.backend.app.services.telemetry.preview_slots import PreviewBusy, preview_slot
 from rhesis.backend.app.services.telemetry.span_attributes import target_key_warnings
 from rhesis.backend.app.utils.database_exceptions import handle_database_exceptions
 from rhesis.backend.app.utils.decorators import with_count_header
@@ -463,14 +464,36 @@ def preview_metric_target(
     is previewed. It reads traces and changes nothing, so it needs only read access to them,
     and to metrics when it names a saved one."""
     try:
-        from rhesis.backend.app.services.telemetry import target_estimate
-        from rhesis.backend.app.services.telemetry.target_preview import preview_target
+        from rhesis.backend.app.services.telemetry import target_estimate, target_preview  # noqa: F401
     except ImportError as e:  # a core install, which runs no metric
         raise HTTPException(status_code=501, detail="Targets need the metrics SDK") from e
 
     organization_id, user_id = tenant_context
     # Access first, so a project the caller can't see says nothing about a metric id.
     project_id = assert_project_access(request, current_user, str(body.project_id), db=db)
+    try:
+        with preview_slot(str(current_user.id)):
+            return _preview(body, request, current_user, db, organization_id, user_id, project_id)
+    except PreviewBusy:
+        raise HTTPException(
+            status_code=429,
+            detail="Too many previews at once; try again in a moment",
+            headers={"Retry-After": "1"},
+        ) from None
+
+
+def _preview(
+    body: schemas.TargetPreviewRequest,
+    request: Request,
+    current_user: User,
+    db: Session,
+    organization_id: str,
+    user_id: str,
+    project_id: str,
+) -> schemas.TargetPreview:
+    from rhesis.backend.app.services.telemetry import target_estimate
+    from rhesis.backend.app.services.telemetry.target_preview import preview_target
+
     with temporary_project_scope(db, organization_id, user_id, project_id):
         subject, target = _preview_subject(body, request, current_user, db, organization_id)
         metric = (

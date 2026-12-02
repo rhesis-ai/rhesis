@@ -345,6 +345,16 @@ class TestWhichTracesCount:
 
         assert _report(test_db, endpoint).traces == 0
 
+    def test_an_orphan_invocation_counts_as_a_root(self, test_db, test_org_id, endpoint):
+        # Its parent (a caller's span) was never sent: the span tree, and the project
+        # preview, treat it as a root, so the endpoint's traces do too.
+        project = str(endpoint.project_id)
+        orphan = _invocation(uuid.uuid4().hex, project, endpoint.id)
+        orphan.parent_span_id = uuid.uuid4().hex[:16]
+        _store(test_db, test_org_id, [orphan])
+
+        assert _report(test_db, endpoint).traces == 1
+
     def test_another_endpoints_traces_are_not_counted(self, test_db, test_org_id, endpoint):
         project = str(endpoint.project_id)
         _store(test_db, test_org_id, [_invocation(uuid.uuid4().hex, project, uuid.uuid4())])

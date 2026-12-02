@@ -208,6 +208,8 @@ class TestFilterAgreesWithTheRow:
 
         assert trace_id not in filtered(test_db, test_org_id, project_id, ["openai"])
         assert trace_id in filtered(test_db, test_org_id, project_id, ["gemini"])
+        # Nor does the checklist offer the stamped provider, which would select nothing.
+        assert list_trace_providers(test_db, test_org_id, project_id) == ["gemini"]
 
 
 @pytest.mark.integration
@@ -264,29 +266,23 @@ class TestScopeIsCollapsedPerTrace:
         return trace_id
 
     def test_a_pair_is_returned_once_however_many_spans(self, test_db, db_project, test_org_id):
-        from rhesis.backend.app.crud.telemetry import _provider_scope
-        from rhesis.backend.app.crud.usage_sql import distinct_breakdown_pairs
-
-        project_id = str(db_project.id)
-        self._trace_with_spans(test_db, project_id, test_org_id, span_count=12)
-
-        scope = _provider_scope(test_db, uuid.UUID(test_org_id), project_id)
-        pairs = distinct_breakdown_pairs(test_db, scope)
-
-        assert len(pairs) == 1
-        assert pairs[0].model_name == "gpt-4"
-
-    def test_the_scope_holds_one_row_per_trace(self, test_db, db_project, test_org_id):
-        from rhesis.backend.app.crud.telemetry import _provider_scope
+        from rhesis.backend.app.crud.telemetry import _model_provider_pairs
 
         project_id = str(db_project.id)
         self._trace_with_spans(test_db, project_id, test_org_id, span_count=12)
         self._trace_with_spans(test_db, project_id, test_org_id, span_count=5)
 
-        scope = _provider_scope(test_db, uuid.UUID(test_org_id), project_id)
-        rows = test_db.query(scope).all()
+        pairs = _model_provider_pairs(test_db, uuid.UUID(test_org_id), project_id)
 
-        assert len(rows) == 2, "17 span rows across 2 traces should collapse to 2"
+        assert [(p.model_name, p.recorded) for p in pairs] == [("gpt-4", None)]
+
+    def test_only_enriched_roots_are_read(self, test_db, db_project, test_org_id):
+        from rhesis.backend.app.crud.telemetry import _model_provider_pairs
+
+        project_id = str(db_project.id)
+        traced(test_db, project_id, test_org_id, model="gpt-4")  # not enriched yet
+
+        assert _model_provider_pairs(test_db, uuid.UUID(test_org_id), project_id) == []
 
     def test_a_span_ingested_after_enrichment_does_not_hide_the_model(
         self, test_db, db_project, test_org_id

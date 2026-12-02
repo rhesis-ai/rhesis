@@ -24,10 +24,11 @@ Coverage:
 import os
 import uuid
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from unittest.mock import patch
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
@@ -584,6 +585,67 @@ class TestProjectFailClosed:
         assert in_a.id in ids
         assert in_b.id not in ids
 
+    def test_not_null_project_tables_get_the_strict_criteria(self):
+        """Only a NOT NULL project_id drops the "OR project_id IS NULL" arm."""
+        from rhesis.backend.app.models.scope_events import TenantKind, tenant_classes
+
+        kinds = {cls.__tablename__: kind for cls, kind in tenant_classes()}
+        assert kinds["trace"] == TenantKind.PROJECT_REQUIRED
+        assert kinds["requirement"] == TenantKind.PROJECT
+        assert kinds["metric"] == TenantKind.PROJECT
+        for cls, kind in tenant_classes():
+            if kind == TenantKind.PROJECT_REQUIRED:
+                assert not cls.__table__.c.project_id.nullable, cls.__tablename__
+
+    def test_trace_query_has_no_null_project_arm(self):
+        from rhesis.backend.app.models.scope_events import _build_tenant_options
+
+        options = _build_tenant_options(str(uuid.uuid4()), str(uuid.uuid4()))
+        trace_sql = str(select(models.Trace).options(*options))
+        metric_sql = str(select(models.Metric).options(*options))
+
+        assert "trace.project_id IS NULL" not in trace_sql
+        assert "trace.project_id = " in trace_sql
+        assert "metric.project_id IS NULL" in metric_sql
+
+    def test_active_project_hides_other_projects_traces(
+        self, test_db: Session, test_org_id, bound_scope
+    ):
+        """The strict criteria still keeps one project's spans out of another's reads."""
+        project_a = self._make_project(test_db, test_org_id)
+        project_b = self._make_project(test_db, test_org_id)
+        trace_id = uuid.uuid4().hex
+        spans = {}
+        for project_id in (project_a, project_b):
+            with _rls_project(test_db, project_id):
+                span = models.Trace(
+                    trace_id=trace_id,
+                    span_id=uuid.uuid4().hex[:16],
+                    project_id=project_id,
+                    organization_id=test_org_id,
+                    environment="development",
+                    span_name="root",
+                    span_kind="INTERNAL",
+                    start_time=datetime.now(timezone.utc),
+                    end_time=datetime.now(timezone.utc),
+                    duration_ms=1.0,
+                    status_code="OK",
+                )
+                test_db.add(span)
+                test_db.flush()
+                spans[project_id] = span.id
+
+        with _rls_project(test_db, project_a):
+            with bound_scope(organization_id=test_org_id, project_id=project_a):
+                ids = {
+                    row.id
+                    for row in test_db.query(models.Trace.id).filter(
+                        models.Trace.trace_id == trace_id
+                    )
+                }
+        assert ids == {spans[project_a]}
+        test_db.rollback()
+
     def test_project_membership_is_not_project_filtered(
         self, test_db: Session, test_org_id, bound_scope
     ):
@@ -686,7 +748,9 @@ class TestBulkInsertGap:
                 # If flush succeeded, auto-stamp did NOT fire
                 # (organization_id still None in the bulk mapping payload)
                 result = (
-                    test_db.query(models.Requirement).filter(models.Requirement.id == data["id"]).first()
+                    test_db.query(models.Requirement)
+                    .filter(models.Requirement.id == data["id"])
+                    .first()
                 )
                 assert result is None or result.organization_id is None
             except Exception:

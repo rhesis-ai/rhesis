@@ -35,8 +35,10 @@ from rhesis.backend.app.constants import (
     AISpanAttributes,
 )
 from rhesis.backend.app.crud.span_sql import (
+    indexed_attribute_text,
     span_breakdown_entry,
     span_cost_expr,
+    span_is_root_expr,
     span_name_field_expr,
     span_token_columns,
 )
@@ -89,13 +91,15 @@ def _scope(organization_id: UUID, project_id: UUID) -> list:
 
 
 def _names_endpoint(endpoint: Any) -> Any:
-    """A root span names ``endpoint`` (an id, or a column of ids) in its attributes, as a
-    containment the GIN index on ``attributes`` serves."""
-    trace = models.Trace
+    """A root span names ``endpoint`` (an id, or a column of ids) in its attributes.
+
+    Compared as text, which ``ix_trace_endpoint_id`` serves. Under row-level security the
+    planner can't use the GIN index for ``@>`` (not leakproof), so a containment read
+    every root span of the project."""
+    endpoint_id = indexed_attribute_text(models.Trace.attributes, ENDPOINT_ID_SPAN_ATTRIBUTE)
     if isinstance(endpoint, UUID):
-        return trace.attributes.contains({ENDPOINT_ID_SPAN_ATTRIBUTE: str(endpoint)})
-    named = func.jsonb_build_object(literal(ENDPOINT_ID_SPAN_ATTRIBUTE, Text), cast(endpoint, Text))
-    return trace.attributes.op("@>")(named)
+        return endpoint_id == str(endpoint)
+    return endpoint_id == cast(endpoint, Text)
 
 
 def newest_endpoint_traces(
@@ -116,7 +120,9 @@ def newest_endpoint_traces(
     trace = models.Trace
     roots = [
         *_scope(organization_id, project_id),
-        trace.parent_span_id.is_(None),
+        # Roots as the span tree has them, as the project preview reads them: a span whose
+        # parent isn't stored counts.
+        span_is_root_expr(trace),
         trace.start_time >= since,
     ]
     invoked = select(trace.trace_id, trace.start_time).where(*roots, _names_endpoint(endpoint))

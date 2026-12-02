@@ -84,6 +84,24 @@ class TestAttributeCatalogue:
         assert tier["top_values"] == [{"value": "gold", "count": 2, "truncated": False}]
         assert attribute(data, TOOL, "app.retries")["type"] == "mixed"
 
+    def test_a_repeat_read_is_served_from_the_cache(
+        self, authenticated_client: TestClient, db_project
+    ):
+        project_id = str(db_project.id)
+        ingest(authenticated_client, project_id, [tool_span(project_id, "lookup")])
+        catalogue(authenticated_client, project_id)
+        ingest(
+            authenticated_client, project_id, [tool_span(project_id, "lookup", **{"app.new": 1})]
+        )
+
+        cached = catalogue(authenticated_client, project_id)
+        span_attributes._catalogues.clear()
+        fresh = catalogue(authenticated_client, project_id)
+
+        assert cached["sampled_spans"] == 1
+        assert fresh["sampled_spans"] == 2
+        assert attribute(fresh, TOOL, "app.new")["coverage"] == 0.5
+
     def test_top_values_are_capped_and_cut(
         self, authenticated_client: TestClient, db_project, monkeypatch
     ):
