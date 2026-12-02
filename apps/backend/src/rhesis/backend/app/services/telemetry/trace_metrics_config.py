@@ -76,7 +76,8 @@ def conversation_quiet_seconds(project: models.Project) -> int:
     try:
         seconds = int(raw)
     except (TypeError, ValueError):
-        return DEFAULT_CONVERSATION_DEBOUNCE_SECONDS
+        seconds = DEFAULT_CONVERSATION_DEBOUNCE_SECONDS
+    # The default is held to the range too: a longer countdown is redelivered while it waits.
     low, high = CONVERSATION_QUIET_SECONDS_RANGE
     return min(max(seconds, low), high)
 
