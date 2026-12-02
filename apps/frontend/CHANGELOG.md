@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Run Status Without Polling**: A running test run's page read the run every 3 seconds until it finished. With live updates on, it reads the run when it starts and when its last test is in, and polls every 30 seconds only as a fallback.
 - **Preview After a Target Change**: Changing a target made the preview wait for Reported by to pick the endpoint again. It now keeps reading the endpoint picked last and reads again only if the pick changes.
 - **Spans Named By What They Did**: The Spans view's Name column read `ai.tool.invoke` for every tool call. It now shows the tool, agent or model the span names, such as `issue_refund`, with the span name in its tooltip.
 - **Target Warnings After a Reload**: A metric page opened directly, or reloaded, dropped the Target card's "No recent span carries ..." warning. The page now loads the metric with its warnings.

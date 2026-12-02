@@ -174,12 +174,19 @@ export function WebSocketProvider({ children }: WebSocketProviderProps) {
     []
   );
 
+  // Several hooks can watch one channel (a run's grid and its status); the
+  // channel is left only when the last of them lets go.
+  const channelUsers = useRef(new Map<string, number>());
+
   const subscribeToChannel = useCallback(
     (channel: string, projectId?: string | null): void => {
       if (!clientRef.current) {
         console.warn('WebSocket client not initialized');
         return;
       }
+      const users = channelUsers.current;
+      users.set(channel, (users.get(channel) ?? 0) + 1);
+      // Sent every time: after a reconnect the server has forgotten it.
       clientRef.current.subscribeToChannel(channel, projectId);
     },
     []
@@ -190,6 +197,13 @@ export function WebSocketProvider({ children }: WebSocketProviderProps) {
       console.warn('WebSocket client not initialized');
       return;
     }
+    const users = channelUsers.current;
+    const left = (users.get(channel) ?? 1) - 1;
+    if (left > 0) {
+      users.set(channel, left);
+      return;
+    }
+    users.delete(channel);
     clientRef.current.unsubscribeFromChannel(channel);
   }, []);
 

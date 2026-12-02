@@ -65,6 +65,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The last progress tick follows the run's status**: a test run's final `test_run.progressed` event is sent after its terminal status is committed, so a client that reads the run on it sees it finished.
 - **Faster previews and ingest on large traces**: the target preview and span ingest no longer read every span's copy of the trace's enrichment data. A tool-call preview on the travel agent's endpoint went from 2 to 3 s to about 0.3 to 0.6 s.
 - **Large traces open faster**: `GET /telemetry/traces/{trace_id}` and `GET /telemetry/traces/{trace_id}/tool_calls` read the trace's enrichment data from one span instead of every span. On a 1,639-span trace they went from 1.0 to 1.5 s to about 0.15 s, and from 0.9 s to 0.07 s.
 - **Span names in the spans list**: each row of `GET /telemetry/spans` carries `name`, the tool, agent or model the span names (`ai.tool.name`, `ai.agent.name` or `ai.model.name`), or null.

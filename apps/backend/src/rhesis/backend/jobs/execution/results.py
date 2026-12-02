@@ -19,13 +19,14 @@ from rhesis.backend.notifications.email.template_service import EmailTemplate
 logger = logging.getLogger(__name__)
 
 
-def _emit_terminal_tick(task, test_run, org_id, user_id, project_id, total: int) -> None:
-    """Publish one last grid tick after the run's terminal status is written.
+def _emit_terminal_tick(task, test_run_id: UUID, org_id, user_id, project_id, total: int) -> None:
+    """Publish one last grid tick after the run's terminal status is committed.
 
     Every other tick comes from an in-flight phase transition, and the last
     of those fires before this task runs -- so without this the final
     coalesced publish still reports the run as in Progress, and a client
-    that stops refetching on ``is_terminal`` never learns the run finished.
+    that stops refetching on ``is_terminal`` never learns the run finished. Sent
+    before the commit, a client reading the run on it still found it running.
     """
     try:
         from rhesis.backend.events import emit
@@ -43,7 +44,7 @@ def _emit_terminal_tick(task, test_run, org_id, user_id, project_id, total: int)
                 span_id=span_id,
                 celery_task_id=getattr(task.request, "id", None),
                 entity_type="test_run",
-                entity_id=test_run.id,
+                entity_id=test_run_id,
                 source="collect_results",
                 completed=total,
                 total=total,
@@ -140,7 +141,6 @@ def collect_results(self, *args, **kwargs) -> Dict[str, Any]:
             # to 20 persisted results.
             if total > 0:
                 self.set_progress(total, total)
-            _emit_terminal_tick(self, test_run, org_id, user_id, project_id, total)
             self.log_with_context("info", f"Test run update completed for: {test_run_id}")
 
             # A scheduled run updates its schedule, and its notify setting decides
@@ -153,7 +153,9 @@ def collect_results(self, *args, **kwargs) -> Dict[str, Any]:
             if outcome:
                 summary_data.update(outcome)
 
-            return summary_data
+        # After the session commits the terminal status, so a read on this tick sees it.
+        _emit_terminal_tick(self, UUID(test_run_id), org_id, user_id, project_id, total)
+        return summary_data
 
     except Exception as e:
         self.log_with_context(
