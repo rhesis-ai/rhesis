@@ -368,11 +368,10 @@ export default function TracesTable({
           const hasAnnotation = row.has_annotations;
           const lastAnnotation = row.last_annotation;
 
-          if (row.conversation_quiet_until) {
-            return (
-              <ConversationQuietBadge until={row.conversation_quiet_until} />
-            );
-          }
+          const quiet = row.conversation_quiet_until ? (
+            <ConversationQuietBadge until={row.conversation_quiet_until} />
+          ) : null;
+          if (!evalStatus && quiet) return quiet;
           if (!evalStatus) {
             return (
               <Typography
@@ -393,6 +392,7 @@ export default function TracesTable({
           return (
             <Stack direction="row" spacing={0.5} alignItems="center">
               <GridBadge label={evalStatus} />
+              {quiet}
               {hasAnnotation && (
                 <Tooltip
                   title={

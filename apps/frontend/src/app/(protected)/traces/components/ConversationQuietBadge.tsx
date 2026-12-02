@@ -19,6 +19,7 @@ export default function ConversationQuietBadge({ until }: { until: string }) {
       : 'any moment';
   return (
     <Tooltip
+      describeChild
       title={`Conversation metrics run ${when}, once the conversation has been quiet for the project's quiet period, or as soon as the app marks its last turn.`}
     >
       <Stack
@@ -26,6 +27,7 @@ export default function ConversationQuietBadge({ until }: { until: string }) {
         spacing={0.5}
         alignItems="center"
         data-testid="conversation-quiet"
+        tabIndex={0}
       >
         <HourglassEmptyIcon fontSize="small" color="action" aria-hidden />
         <Typography variant="body2" color="text.secondary">
