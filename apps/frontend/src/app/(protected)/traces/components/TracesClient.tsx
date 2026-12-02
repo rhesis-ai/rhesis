@@ -415,6 +415,7 @@ export default function TracesClient({
         projectId={rollupProjectId}
         testRunId={rollupTestRunId}
         environment={drawerFilters.environment ?? undefined}
+        timeRange={drawerFilters.timeRange}
         startTimeAfter={rollupTimeParams.start_time_after}
         startTimeBefore={rollupTimeParams.start_time_before}
         hasUnsupportedFilters={hasUnsupportedRollupFilters}

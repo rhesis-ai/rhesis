@@ -1,6 +1,8 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { traceKeys } from '@/constants/query-keys';
 import { Box, Grid, Link, Typography } from '@mui/material';
 import KpiCard from '../../test-runs/[identifier]/components/summary/KpiCard';
 import CostTooltip from '../../test-runs/[identifier]/components/summary/CostTooltip';
@@ -27,11 +29,17 @@ import {
   PRICING_IN_PROGRESS,
 } from '@/utils/trace-utils';
 
+const TRACE_METRICS_STALE_MS = 60_000;
+/** The time range whose timestamps the user typed, so they key the cache. */
+const CUSTOM_TIME_RANGE = 'custom';
+
 interface TraceMetricsSummaryProps {
   projectId: string | null;
   /** Narrows the totals to one test run, for the Traces tab inside a run. */
   testRunId?: string;
   environment?: string;
+  /** The range's name ("7d"); a named range keys the cache, not its timestamps. */
+  timeRange?: string;
   startTimeAfter?: string;
   startTimeBefore?: string;
   /**
@@ -47,16 +55,14 @@ interface TraceMetricsSummaryProps {
 }
 
 /**
- * Project-level totals above the traces table.
- *
- * Fetched with useEffect rather than react-query: the traces page has no query
- * cache (useList/usePaginatedList are hand-rolled), so there would be no key to
- * invalidate. Mirrors how TraceDrawer fetches a single trace.
+ * Project-level totals above the traces table, cached per scope. A relative time range
+ * ("last 7 days") is keyed by its name, so its moving timestamps don't refetch it.
  */
 export default function TraceMetricsSummary({
   projectId,
   testRunId,
   environment,
+  timeRange,
   startTimeAfter,
   startTimeBefore,
   hasUnsupportedFilters = false,
@@ -64,73 +70,51 @@ export default function TraceMetricsSummary({
   costScope = 'project',
 }: TraceMetricsSummaryProps) {
   const skeleton = useSkeletonMode();
-  const [metrics, setMetrics] = useState<TraceMetricsResponse | null>(null);
-  // Until the scope's first answer the tiles keep their placeholders, so they
-  // neither vanish and come back nor show the previous scope's figures. A
-  // refresh of the same scope keeps the figures on screen.
-  const scopeKey = [
-    projectId,
-    testRunId,
-    environment,
-    startTimeAfter,
-    startTimeBefore,
-  ].join('|');
-  const [answeredFor, setAnsweredFor] = useState<string | null>(null);
-  const answered = answeredFor === scopeKey;
-
-  useEffect(() => {
-    if (skeleton) return;
-    const setAnswered = () => setAnsweredFor(scopeKey);
-    if (!projectId) {
-      setMetrics(null);
-      setAnswered();
-      return;
-    }
-
-    let cancelled = false;
-
-    const load = async () => {
+  const range =
+    timeRange && timeRange !== CUSTOM_TIME_RANGE
+      ? timeRange
+      : `${startTimeAfter ?? ''}..${startTimeBefore ?? ''}`;
+  const query = useQuery<TraceMetricsResponse | null>({
+    queryKey: traceKeys.metrics(
+      projectId ?? '',
+      testRunId ?? '',
+      environment ?? '',
+      range
+    ),
+    queryFn: async () => {
       try {
-        const client = new ApiClientFactory(
-          undefined,
-          projectId
-        ).getTelemetryClient();
-        const result = await client.getMetrics({
-          project_id: projectId,
-          ...(testRunId ? { test_run_id: testRunId } : {}),
-          ...(environment ? { environment } : {}),
-          ...(startTimeAfter ? { start_time_after: startTimeAfter } : {}),
-          ...(startTimeBefore ? { start_time_before: startTimeBefore } : {}),
-        });
-        if (!cancelled) {
-          setMetrics(result);
-          setAnswered();
-        }
+        return await new ApiClientFactory(undefined, projectId ?? undefined)
+          .getTelemetryClient()
+          .getMetrics({
+            project_id: projectId as string,
+            ...(testRunId ? { test_run_id: testRunId } : {}),
+            ...(environment ? { environment } : {}),
+            ...(startTimeAfter ? { start_time_after: startTimeAfter } : {}),
+            ...(startTimeBefore ? { start_time_before: startTimeBefore } : {}),
+          });
       } catch {
         // The tiles are supplementary; a failure here must not take the table
         // down with it, and the table surfaces its own errors.
-        if (!cancelled) {
-          setMetrics(null);
-          setAnswered();
-        }
+        return null;
       }
-    };
+    },
+    enabled: !skeleton && !!projectId,
+    // Totals move as traces arrive; within a minute a revisit reuses them.
+    staleTime: TRACE_METRICS_STALE_MS,
+  });
 
-    load();
+  // The refresh control re-reads the same scope, keeping its figures on screen.
+  const { refetch } = query;
+  const lastRefresh = useRef(refreshTrigger);
+  useEffect(() => {
+    if (lastRefresh.current === refreshTrigger) return;
+    lastRefresh.current = refreshTrigger;
+    if (projectId) void refetch();
+  }, [refreshTrigger, projectId, refetch]);
 
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    projectId,
-    testRunId,
-    environment,
-    startTimeAfter,
-    startTimeBefore,
-    refreshTrigger,
-    scopeKey,
-    skeleton,
-  ]);
+  const metrics = projectId ? (query.data ?? null) : null;
+  // Until the scope's first answer the tiles keep their placeholders.
+  const answered = !projectId || query.isFetched;
 
   if (skeleton || !answered) return <TraceMetricsSkeleton />;
 
