@@ -37,6 +37,20 @@ describe('getTestResultDisplayStatus', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
+  it('keeps an endpoint error an error, though no metric applied', () => {
+    const status = getTestResultDisplayStatus(
+      {
+        ...result({ 'Refund policy': { not_applicable: true } }),
+        execution: 'error',
+        verdict: null,
+      } as TestResultDetail,
+      false
+    );
+
+    expect(status.notApplicable).toBeUndefined();
+    expect(status.label).not.toBe('Not applicable');
+  });
+
   it('keeps the verdict when another metric applied', () => {
     const status = getTestResultDisplayStatus(
       result({

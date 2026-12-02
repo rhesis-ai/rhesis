@@ -191,7 +191,11 @@ export function getTestResultDisplayStatus(
   const originalPassed = passedMetrics === totalMetrics;
   const lastAnnotation = test.last_annotation;
 
-  if (totalMetrics === 0 && !lastAnnotation?.status?.name) {
+  if (
+    totalMetrics === 0 &&
+    !lastAnnotation?.status?.name &&
+    getEffectiveTestResultStatus(test) !== 'Error'
+  ) {
     return {
       passed: false,
       label: NOT_APPLICABLE_LABEL,

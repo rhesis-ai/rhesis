@@ -394,8 +394,13 @@ export default function TestsTableView({
               <Tooltip
                 title={getTestEvaluationSummary(params.row)}
                 enterDelay={500}
+                describeChild
               >
-                <Box component="span" sx={{ display: 'inline-flex' }}>
+                <Box
+                  component="span"
+                  tabIndex={0}
+                  sx={{ display: 'inline-flex' }}
+                >
                   {badge}
                 </Box>
               </Tooltip>
