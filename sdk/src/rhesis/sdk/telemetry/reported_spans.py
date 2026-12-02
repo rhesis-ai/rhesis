@@ -6,7 +6,9 @@ mapping onto that trace, and every field it can map has one place in it:
 - ``tool_calls``: one ``tool.invoke`` child span per call;
 - ``context``: one ``retrieval`` child span;
 - ``usage``: one ``llm.invoke`` child span holding the token counts, so trace totals count them;
-- ``metadata``: one attribute per key on the invocation span (``rhesis.reported.metadata.<key>``);
+- ``metadata``: one attribute per key on the invocation span (``rhesis.reported.metadata.<key>``),
+  and on each child span, so a target on tool calls can pick them by what the response says
+  about the turn ("only where the channel isn't internal");
 - any other mapped field: an attribute on the invocation span (``rhesis.reported.<name>``).
 
 Child spans carry ``rhesis.span.source = "reported"``. They come from the endpoint's own
@@ -141,11 +143,12 @@ def _child(parent: OTELSpan, index: int, name: str, attributes: Dict[str, Any], 
 
 def reported_spans(result: Optional[Dict[str, Any]], parent: OTELSpan) -> List[OTELSpan]:
     """Child spans for the tool calls, context and usage an endpoint's mapped response
-    reported."""
+    reported, each carrying the response's metadata."""
     if not isinstance(result, dict):
         return []
 
     spans: List[OTELSpan] = []
+    metadata = reported_attributes({"metadata": result.get("metadata")})
     tool_calls = result.get("tool_calls")
     for call in tool_calls if isinstance(tool_calls, list) else []:
         fields = _tool_call_fields(call)
@@ -155,6 +158,7 @@ def reported_spans(result: Optional[Dict[str, Any]], parent: OTELSpan) -> List[O
                 len(spans),
                 "ai.tool.invoke",
                 {
+                    **metadata,
                     AIAttributes.OPERATION_TYPE: AIAttributes.OPERATION_TOOL_INVOKE,
                     AIAttributes.TOOL_NAME: fields["name"],
                 },
@@ -180,7 +184,7 @@ def reported_spans(result: Optional[Dict[str, Any]], parent: OTELSpan) -> List[O
                 parent,
                 len(spans),
                 "ai.retrieval",
-                {AIAttributes.OPERATION_TYPE: AIAttributes.OPERATION_RETRIEVAL},
+                {**metadata, AIAttributes.OPERATION_TYPE: AIAttributes.OPERATION_RETRIEVAL},
                 [("ai.retrieval.results", "ai.completion.content", _text(context))],
             )
         )
@@ -192,7 +196,11 @@ def reported_spans(result: Optional[Dict[str, Any]], parent: OTELSpan) -> List[O
                 parent,
                 len(spans),
                 "ai.llm.invoke",
-                {AIAttributes.OPERATION_TYPE: AIAttributes.OPERATION_LLM_INVOKE, **tokens},
+                {
+                    **metadata,
+                    AIAttributes.OPERATION_TYPE: AIAttributes.OPERATION_LLM_INVOKE,
+                    **tokens,
+                },
                 [],
             )
         )

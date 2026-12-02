@@ -259,7 +259,7 @@ def with_live_values(
         start_time=start,
         end_time=root.end_time or start,
     )
-    for node in _from_otel(reported_spans(reported, parent)):
+    for node in _from_otel(reported_spans({**reported, "metadata": metadata}, parent)):
         node.pop("parent_span_id")
         node["attributes"][UNSTORED_ATTRIBUTE] = True
         root.children.append(Span.model_validate(node))
