@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Metric Target and Judge Sections**: The metric editor's Target is its own section. "What should this metric judge?" is a segmented control (Each turn, The whole conversation, A step inside your agent; More targets adds The whole run and Custom spans). A step asks its kind, Tool call first, then which one, from the names in your recent traces. A grey summary says what the target picks and its pass rule once; Refine in its corner holds the conditions, the agent, what the metric reads and the pass rule, and Check against recent traces opens the matches, the estimate and Reported by, which are read only then. Condition rows share one grid with the column headings said once. "The judge reads" and "Result explanation" move to a Judge section.
+- **Theme Contrast and Control Height**: The default primary, helper text and error colours pass WCAG AA on white, dark mode's filled primary uses dark text, and a selected toggle button uses a darker or lighter primary. Small text fields, selects, autocompletes and toggle buttons share one 40px height from the theme, which a screen can change with the `--rh-control-height` CSS variable, so small autocompletes are no longer 56px tall.
 - **Trace Totals Cached**: The totals above the traces table are cached per project, run, environment and time range for a minute, and a relative range such as the last 7 days is keyed by its name, so returning to the page doesn't read them again.
 - **A Batch Is Called a Batch**: The caption under a run's name reads "In batch:" rather than "In group:", and a run's banner says it is part of a batch with a View batch button, matching the Run batch button and the rest of the product.
 
