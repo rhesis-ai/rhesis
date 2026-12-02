@@ -123,7 +123,14 @@ export class TestRunsClient extends BaseApiClient {
   ): Promise<TestRunBatchSummary[]> {
     const query = new URLSearchParams();
     Object.entries(params).forEach(([key, value]) => {
-      if (value !== undefined && value !== null) query.set(key, String(value));
+      if (value === undefined || value === null) return;
+      // One entry per id: FastAPI reads a repeated name as a list, and a single
+      // comma-joined value as one malformed UUID.
+      if (Array.isArray(value)) {
+        value.forEach(item => query.append(key, String(item)));
+        return;
+      }
+      query.set(key, String(value));
     });
     const suffix = query.toString() ? `?${query}` : '';
     return this.fetch<TestRunBatchSummary[]>(

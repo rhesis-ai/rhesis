@@ -26,14 +26,20 @@ import BatchRunsTable from './BatchRunsTable';
 
 const NONE = '';
 
-/** Earlier batches worth comparing with: the same set tag, or the same schedule. A batch
- * started by hand from picked sets belongs to no such series, so it has nothing to compare. */
+/** Earlier batches worth comparing with. A tag or a schedule names the series
+ * outright; otherwise the sets it ran do, since the comparison pairs runs by
+ * test set either way. */
 function compareScope(
-  batch: TestRunBatchSummary
+  batch: TestRunBatchDetail
 ): TestRunBatchListParams | null {
   if (batch.test_set_tag) return { test_set_tag: batch.test_set_tag };
   if (batch.schedule) return { schedule_id: batch.schedule.id };
-  return null;
+  const testSetIds = [
+    ...new Set(
+      batch.runs.map(run => run.test_set?.id).filter((id): id is string => !!id)
+    ),
+  ];
+  return testSetIds.length > 0 ? { test_set_ids: testSetIds } : null;
 }
 
 const startedLabel = (batch: TestRunBatchSummary) =>
@@ -55,7 +61,8 @@ export default function BatchSummary({ batch }: { batch: TestRunBatchDetail }) {
     queryKey: testRunBatchKeys.earlier(
       scope?.test_set_tag ?? null,
       scope?.schedule_id ?? null,
-      batch.created_at
+      batch.created_at,
+      scope?.test_set_ids ?? null
     ),
     queryFn: () =>
       new ApiClientFactory().getTestRunsClient().listBatches({

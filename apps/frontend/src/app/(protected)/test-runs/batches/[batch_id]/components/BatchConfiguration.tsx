@@ -25,8 +25,14 @@ export default function BatchConfiguration({
   batch: TestRunBatchDetail;
 }) {
   const { settings } = batch;
-  const executionModel = useModelName(settings.execution_model_id);
-  const evaluationModel = useModelName(settings.evaluation_model_id);
+  const executionModel = useModelName(
+    settings.execution_model_id,
+    settings.default_execution_model
+  );
+  const evaluationModel = useModelName(
+    settings.evaluation_model_id,
+    settings.default_evaluation_model
+  );
   const source = settings.metrics_source;
 
   return (
