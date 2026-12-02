@@ -395,6 +395,18 @@ describe('RunDrawer sections', () => {
     }
   });
 
+  it('names the endpoint a re-run was handed, with nothing to wait for', async () => {
+    // Re-runs never pick an endpoint, so the effect that records the pick does
+    // not run for them. Reading its flag here once left the section folded on a
+    // blank summary for the whole life of the drawer.
+    renderRunDrawer();
+
+    const runAgainst = screen.getByRole('button', { name: /run against/i });
+    await act(async () => {});
+    expect(runAgainst).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByLabelText('Endpoint')).toHaveValue('My Endpoint');
+  });
+
   it('shows a folded section as one summary line', () => {
     renderExecuteDrawer();
 

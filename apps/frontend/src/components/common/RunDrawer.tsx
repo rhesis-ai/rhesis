@@ -258,6 +258,16 @@ const SCHEDULABLE_MODES = new Set<RunDrawerProps['mode']>([
   'createFromGrid',
 ]);
 
+/** Modes where the drawer works the endpoint out for itself, by filtering the
+ * list to the chosen project and taking the only one left. `runExperiment`
+ * filters to the experiment's project instead and `rerunTestRun` is handed its
+ * endpoint, so neither has a decision to wait for. */
+const ENDPOINT_PICKING_MODES = new Set<RunDrawerProps['mode']>([
+  'executeTestSet',
+  'newTestRun',
+  'createFromGrid',
+]);
+
 const METRIC_MODE_SUMMARY: Record<MetricMode, string> = {
   [METRIC_MODE.TEST_SET]: 'Test set metrics',
   [METRIC_MODE.REQUIREMENT]: 'Requirement metrics',
@@ -776,7 +786,7 @@ export default function RunDrawer(props: RunDrawerProps) {
   // -----------------------------------------------------------------------
 
   useEffect(() => {
-    if (mode === 'runExperiment' || mode === 'rerunTestRun') return;
+    if (!ENDPOINT_PICKING_MODES.has(mode)) return;
     // When a project is selected filter to its endpoints; otherwise show all
     const filtered = selectedProject
       ? endpoints.filter(e => e.project_id === selectedProject)
@@ -1571,11 +1581,15 @@ export default function RunDrawer(props: RunDrawerProps) {
     rerunConfig?.endpointName ??
     filteredEndpoints.find(e => e.id === selectedEndpoint)?.name;
   const experimentCount = resolveExperiments().length;
+  // Waiting is only for the modes that decide the endpoint themselves. In the
+  // other two the effect that records the decision never runs, so reading its
+  // flag there would hold the section shut and its summary blank for good.
   const endpointPending =
-    !open ||
-    endpointsLoading ||
-    endpointsFetching ||
-    endpointDecidedFor !== session;
+    ENDPOINT_PICKING_MODES.has(mode) &&
+    (!open ||
+      endpointsLoading ||
+      endpointsFetching ||
+      endpointDecidedFor !== session);
   const targetSummary = summaryOf(
     endpointPending ? '' : (endpointName ?? 'Choose an endpoint'),
     !scheduleMode &&
