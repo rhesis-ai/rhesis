@@ -415,6 +415,10 @@ export default function RunDrawer(props: RunDrawerProps) {
   const [preflightStarted, setPreflightStarted] = useState(false);
   const [preflightOutcome, setPreflightOutcome] =
     useState<PreflightOutcome | null>(null);
+  // Set when the request answers, whatever it answers with. Gating the view on
+  // the check list being non-empty would strand the drawer on the form if it
+  // ever came back with none.
+  const [preflightAnswered, setPreflightAnswered] = useState(false);
   const [preflightCorrelationId, setPreflightCorrelationId] = useState('');
   // Known before the checks come back, so the panel can lay itself out up front.
   const [preflightTestSetCount, setPreflightTestSetCount] = useState(1);
@@ -1052,6 +1056,7 @@ export default function RunDrawer(props: RunDrawerProps) {
   const resetPreflight = useCallback(() => {
     preflightSettledRef.current = null;
     setPreflightStarted(false);
+    setPreflightAnswered(false);
     setPreflightOutcome(null);
     setPreflightChecks([]);
   }, []);
@@ -1074,6 +1079,7 @@ export default function RunDrawer(props: RunDrawerProps) {
 
     preflightSettledRef.current = null;
     setPreflightChecks([]);
+    setPreflightAnswered(false);
     setPreflightOutcome(null);
     setPreflightStarted(true);
   };
@@ -1102,6 +1108,7 @@ export default function RunDrawer(props: RunDrawerProps) {
       });
 
       setPreflightChecks(response.checks);
+      setPreflightAnswered(true);
     } catch (err) {
       setError(getApiErrorMessage(err, 'Failed to start preflight checks'));
       setPreflightStarted(false);
@@ -1667,6 +1674,11 @@ export default function RunDrawer(props: RunDrawerProps) {
         : cfg.saveButtonText;
 
   const preflightRunning = preflightStarted && !preflightOutcome;
+  // The panel mounts with Run, because it is what subscribes and fires the
+  // request, but it only takes the drawer over once the request answers with
+  // the checks it will run. Showing it earlier meant guessing how many rows to
+  // hold space for, and being one out whenever a multi-turn set was in the run.
+  const showChecks = preflightStarted && preflightAnswered;
   const saveButtonText = scheduleMode
     ? baseSaveButtonText
     : preflightRunning
@@ -1688,8 +1700,8 @@ export default function RunDrawer(props: RunDrawerProps) {
     <BaseDrawer
       open={open}
       onClose={onClose}
-      title={preflightStarted ? 'Preflight checks' : title}
-      onBack={preflightStarted ? resetPreflight : undefined}
+      title={showChecks ? 'Preflight checks' : title}
+      onBack={showChecks ? resetPreflight : undefined}
       loading={endpointsLoading || executing}
       error={error ?? quotaExhaustedMessage}
       onSave={handleExecute}
@@ -1715,7 +1727,7 @@ export default function RunDrawer(props: RunDrawerProps) {
         <Box
           key={session}
           sx={{
-            display: preflightStarted ? 'none' : 'flex',
+            display: showChecks ? 'none' : 'flex',
             flexDirection: 'column',
             gap: 2,
           }}
@@ -1861,14 +1873,16 @@ export default function RunDrawer(props: RunDrawerProps) {
         </Box>
       )}
       {preflightStarted && (
-        <PreflightPanel
-          correlationId={preflightCorrelationId}
-          initialChecks={preflightChecks}
-          testSetCount={preflightTestSetCount}
-          outcome={preflightOutcome}
-          onStart={firePreflightPost}
-          onOutcome={handlePreflightOutcome}
-        />
+        <Box sx={{ display: showChecks ? 'block' : 'none' }}>
+          <PreflightPanel
+            correlationId={preflightCorrelationId}
+            initialChecks={preflightChecks}
+            testSetCount={preflightTestSetCount}
+            outcome={preflightOutcome}
+            onStart={firePreflightPost}
+            onOutcome={handlePreflightOutcome}
+          />
+        </Box>
       )}
       {cfg.experimentsEditable && effectiveProjectId && (
         <SelectExperimentsDrawer

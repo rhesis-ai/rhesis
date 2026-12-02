@@ -10,7 +10,6 @@ import React, {
 import { Box, LinearProgress, Typography } from '@mui/material';
 import { useWebSocket } from '@/hooks/useWebSocket';
 import { CheckList } from '@/components/common/preflight/CheckList';
-import { PreflightSkeleton } from '@/components/common/preflight/PreflightSkeleton';
 import { TestSetTable } from '@/components/common/preflight/TestSetTable';
 import {
   CheckState,
@@ -27,13 +26,6 @@ import {
   PreflightCompletePayload,
   WebSocketMessage,
 } from '@/utils/websocket/types';
-
-/**
- * Shared checks to hold space for before the request answers: the endpoint and the
- * evaluation model. The execution model joins them only when a multi-turn test set
- * is in the run, which is not known until the answer comes back.
- */
-const SKELETON_SHARED_ROWS = 2;
 
 interface PreflightPanelProps {
   correlationId: string;
@@ -155,32 +147,6 @@ export function PreflightPanel({
     onStartRef.current();
   }, [isConnected, correlationId]);
 
-  // Seed the rows the POST promised, so every check is listed before it reports.
-  useEffect(() => {
-    if (initialChecks.length === 0) return;
-    setChecks(prev => {
-      const next = new Map(prev);
-      for (const c of initialChecks) {
-        const key = c.composite_key || c.check_id;
-        if (next.has(key)) continue;
-        next.set(
-          key,
-          toCheckState({
-            check_id: c.check_id,
-            label: c.label,
-            status: c.applicable ? 'running' : 'skipped',
-            message: c.applicable ? undefined : 'Not applicable',
-            composite_key: key,
-            test_set_id: c.test_set_id,
-            test_set_name: c.test_set_name,
-            correlation_id: correlationId,
-          })
-        );
-      }
-      return next;
-    });
-  }, [initialChecks, correlationId]);
-
   const checkCount = initialChecks.length || checks.size;
   useEffect(() => {
     if (outcome) return;
@@ -198,7 +164,30 @@ export function PreflightPanel({
     return () => clearTimeout(timer);
   }, [outcome, checkCount, correlationId]);
 
-  const checkList = useMemo(() => Array.from(checks.values()), [checks]);
+  // The rows the request promised, overlaid with whatever has reported. Merged
+  // while rendering rather than seeded in an effect, which runs after the paint
+  // and would show the panel for a frame with no rows in it.
+  const checkList = useMemo(() => {
+    const merged = new Map<string, CheckState>();
+    for (const c of initialChecks) {
+      const key = c.composite_key || c.check_id;
+      merged.set(
+        key,
+        toCheckState({
+          check_id: c.check_id,
+          label: c.label,
+          status: c.applicable ? 'running' : 'skipped',
+          message: c.applicable ? undefined : 'Not applicable',
+          composite_key: key,
+          test_set_id: c.test_set_id,
+          test_set_name: c.test_set_name,
+          correlation_id: correlationId,
+        })
+      );
+    }
+    for (const [key, reported] of checks) merged.set(key, reported);
+    return Array.from(merged.values());
+  }, [initialChecks, checks, correlationId]);
 
   // Shared checks stay a list; per-test-set ones become table rows.
   const { sharedChecks, testSetGroups } = useMemo(() => {
@@ -321,40 +310,30 @@ export function PreflightPanel({
         aria-label="Preflight checks progress"
         sx={{ mb: 2, borderRadius: BORDER_RADIUS.pill }}
       />
-      {checkList.length === 0 ? (
-        <PreflightSkeleton
-          sharedRows={SKELETON_SHARED_ROWS}
-          testSetCount={testSetCount}
-          checksPerTestSet={PER_TEST_SET_CHECK_ORDER.length}
-        />
-      ) : (
-        <>
-          {/* Every check keeps a description line, pending or reported, so the
-              block below it does not move when one comes back. */}
-          <CheckList
-            checks={sharedChecks}
+      {/* Every check keeps a description line, pending or reported, so the
+          block below it does not move when one comes back. */}
+      <CheckList
+        checks={sharedChecks}
+        expanded={expanded}
+        onToggle={toggleExpanded}
+      />
+      {testSetGroups.length > 0 &&
+        (useTable ? (
+          <TestSetTable
+            groups={testSetGroups}
             expanded={expanded}
             onToggle={toggleExpanded}
           />
-          {testSetGroups.length > 0 &&
-            (useTable ? (
-              <TestSetTable
-                groups={testSetGroups}
-                expanded={expanded}
-                onToggle={toggleExpanded}
-              />
-            ) : (
-              testSetGroups.map(group => (
-                <CheckList
-                  key={group.id}
-                  checks={group.checks}
-                  expanded={expanded}
-                  onToggle={toggleExpanded}
-                />
-              ))
-            ))}
-        </>
-      )}
+        ) : (
+          testSetGroups.map(group => (
+            <CheckList
+              key={group.id}
+              checks={group.checks}
+              expanded={expanded}
+              onToggle={toggleExpanded}
+            />
+          ))
+        ))}
     </Box>
   );
 }
