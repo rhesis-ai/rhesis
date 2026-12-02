@@ -46,6 +46,7 @@ import {
   findStatusByCategory,
   getEffectiveTestResultStatus,
   getTestEvaluationDetails,
+  getTestEvaluationSummary,
 } from '@/utils/test-result-status';
 import {
   getEvaluationContent,
@@ -367,16 +368,19 @@ export default function TestsTableView({
             <GridBadge
               label={status.label}
               sx={{
-                bgcolor: status.hasExecutionError
-                  ? alpha(theme.palette.warning.main, 0.12)
-                  : status.passed
-                    ? alpha(theme.palette.success.main, 0.12)
-                    : alpha(theme.palette.error.main, 0.12),
-                color: status.hasExecutionError
-                  ? 'warning.dark'
-                  : status.passed
-                    ? 'success.dark'
-                    : 'error.dark',
+                // Not applicable keeps the plain grey badge: no verdict either way.
+                ...(!status.notApplicable && {
+                  bgcolor: status.hasExecutionError
+                    ? alpha(theme.palette.warning.main, 0.12)
+                    : status.passed
+                      ? alpha(theme.palette.success.main, 0.12)
+                      : alpha(theme.palette.error.main, 0.12),
+                  color: status.hasExecutionError
+                    ? 'warning.dark'
+                    : status.passed
+                      ? 'success.dark'
+                      : 'error.dark',
+                }),
                 // Orange only when a person overturned the verdict; confirming
                 // it leaves the chip as scored.
                 ...(status.hasConflict && {
@@ -385,6 +389,18 @@ export default function TestsTableView({
               }}
             />
           );
+          if (status.notApplicable) {
+            return (
+              <Tooltip
+                title={getTestEvaluationSummary(params.row)}
+                enterDelay={500}
+              >
+                <Box component="span" sx={{ display: 'inline-flex' }}>
+                  {badge}
+                </Box>
+              </Tooltip>
+            );
+          }
           if (status.hasExecutionError) {
             const tooltip = getExecutionErrorTooltip(
               params.row,

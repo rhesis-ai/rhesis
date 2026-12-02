@@ -12,6 +12,8 @@ import { applicableMetrics } from '@/constants/outcomes';
 import { getEndpointFailure } from '@/utils/endpoint-failure';
 import { getLatestPartAnnotationForResult } from './result-annotations';
 
+export const NOT_APPLICABLE_LABEL = 'Not applicable';
+
 export type TestResultDisplayStatus = {
   passed: boolean;
   label: string;
@@ -20,6 +22,8 @@ export type TestResultDisplayStatus = {
   hasConflict: boolean;
   automatedPassed?: boolean;
   hasExecutionError: boolean;
+  /** Every metric was not applicable: no verdict to show, and nothing failed. */
+  notApplicable?: boolean;
   errorReason?: string;
   annotationData?: {
     annotator: string;
@@ -186,6 +190,18 @@ export function getTestResultDisplayStatus(
 
   const originalPassed = passedMetrics === totalMetrics;
   const lastAnnotation = test.last_annotation;
+
+  if (totalMetrics === 0 && !lastAnnotation?.status?.name) {
+    return {
+      passed: false,
+      label: NOT_APPLICABLE_LABEL,
+      count: '0/0',
+      isOverruled: false,
+      hasConflict: false,
+      hasExecutionError: false,
+      notApplicable: true,
+    };
+  }
 
   if (lastAnnotation && lastAnnotation.status?.name) {
     const annotationPassed = isPassedStatusName(lastAnnotation.status.name);
