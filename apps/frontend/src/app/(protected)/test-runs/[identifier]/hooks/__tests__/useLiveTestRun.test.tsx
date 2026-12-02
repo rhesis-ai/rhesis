@@ -116,11 +116,16 @@ describe('useLiveTestRun', () => {
       <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
     );
     mockGetTestRun.mockResolvedValue(
-      makeTestRun({ status: { name: 'Completed' }, project_id: 'p-1' })
+      makeTestRun({
+        status: {
+          id: '00000000-0000-0000-0000-000000000002',
+          name: 'Completed',
+        },
+        project_id: 'p-1',
+      })
     );
     const { result } = renderHook(
-      () =>
-        useLiveTestRun('run-1', makeTestRun({ project_id: 'p-1' })),
+      () => useLiveTestRun('run-1', makeTestRun({ project_id: 'p-1' })),
       { wrapper }
     );
     const tick = (completed: number) =>
