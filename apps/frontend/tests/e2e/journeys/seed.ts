@@ -83,8 +83,10 @@ export async function makeTestSet(
   );
   for (const t of tests) {
     const match = inSet.find(x => x.prompt?.content === t.prompt);
-    expect(match, `seeded test not found: ${t.prompt}`).toBeTruthy();
-    for (const tag of t.tags) await tagEntity(page, 'Test', match!.id, tag);
+    // A throw rather than an expect, so the type narrows and the tagging below
+    // needs no non-null assertion.
+    if (!match) throw new Error(`seeded test not found: ${t.prompt}`);
+    for (const tag of t.tags) await tagEntity(page, 'Test', match.id, tag);
   }
   return set;
 }

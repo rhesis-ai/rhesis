@@ -22,7 +22,10 @@ export default defineConfig({
   retries: 0,
   timeout: 180_000,
   outputDir: `${OUT}/takes`,
-  reporter: [['list'], ['html', { outputFolder: `${OUT}/report`, open: 'never' }]],
+  reporter: [
+    ['list'],
+    ['html', { outputFolder: `${OUT}/report`, open: 'never' }],
+  ],
 
   use: {
     baseURL: 'http://localhost:3000',
