@@ -3,6 +3,7 @@
 import type React from 'react';
 import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
+import Tooltip from '@mui/material/Tooltip';
 import ScheduleIcon from '@mui/icons-material/Schedule';
 import WorkspacesIcon from '@mui/icons-material/WorkspacesOutlined';
 import Link from 'next/link';
@@ -64,76 +65,74 @@ export default function RunNameCell({
 }) {
   if (batch) {
     return (
-      <Caption
+      <WithOrigin
         name={name}
         icon={<WorkspacesIcon sx={{ fontSize: 'inherit' }} />}
-        prefix="In batch:"
         title={`In batch: ${batch.label}`}
         href={batchHref(batch.batchId)}
-        label={batch.label}
       />
     );
   }
   if (!schedule) return <>{name}</>;
   return (
-    <Caption
+    <WithOrigin
       name={name}
       icon={<ScheduleIcon sx={{ fontSize: 'inherit' }} />}
-      prefix="From schedule:"
       title={`From schedule: ${schedule.name}`}
       href={scheduleLink(schedule.id)}
-      label={schedule.name}
     />
   );
 }
 
-/** The run's name, with a linked line under it saying where it came from. */
-function Caption({
+/** The run's name, with a small mark after it for where the run came from.
+ *
+ * On one line: a second line of caption text pushed every row taller and, at the
+ * widths this column actually gets, truncated to the half that says nothing
+ * ("In batch: Set…"). The mark is enough to pick batch runs out of the list, and
+ * carries the full wording in its tooltip and its accessible name.
+ */
+function WithOrigin({
   name,
   icon,
-  prefix,
   title,
   href,
-  label,
 }: {
   name: string;
   icon: React.ReactNode;
-  prefix: string;
   title: string;
   href: string;
-  label: string;
 }) {
   return (
     <Box
       sx={{
         display: 'flex',
-        flexDirection: 'column',
-        justifyContent: 'center',
+        alignItems: 'center',
+        gap: 0.5,
         height: '100%',
-        lineHeight: 1.3,
+        minWidth: 0,
       }}
     >
       <Typography variant="body2" noWrap>
         {name}
       </Typography>
-      <Typography
-        variant="caption"
-        color="text.secondary"
-        noWrap
-        title={title}
-        sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}
-      >
-        {icon}
-        {prefix}{' '}
+      <Tooltip title={title}>
         <Box
           component={Link}
           href={href}
+          aria-label={title}
           onClick={event => event.stopPropagation()}
-          sx={{ color: 'inherit' }}
+          sx={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            color: 'text.secondary',
+            fontSize: theme => theme.typography.body2.fontSize,
+            flexShrink: 0,
+            '&:hover': { color: 'primary.main' },
+          }}
         >
-          {label}
+          {icon}
         </Box>
-      </Typography>
+      </Tooltip>
     </Box>
   );
 }
