@@ -98,6 +98,13 @@ mapping). A judge of what the reply says is no stand-in, because it can't see wh
 issued; create one only if the user asks for it after hearing that. See
 `references/metric-targets.md`.
 
+**Output-only endpoints.** An endpoint whose report marks `tool_call` `not_possible` shows only its
+reply. "Refunds follow our policy" on such an endpoint gets no metric at all: not a turn judge, not
+a conversation judge, not a run judge, even when it looks like "the only viable option". Answer
+with the mapping advice and stop. Reusing an existing turn or conversation metric for it is the same
+stand-in. `create_metric` and `generate_metric` with `endpoint_id` refuse such a metric with a 422
+that carries the advice; pass that advice on rather than retrying with another target.
+
 ## Output conventions
 
 - **Plans:** requirements, metrics (with their targets), mappings, test sets, coverage matrix, assumptions — see `use-case-bracketfeld.md` for spec depth

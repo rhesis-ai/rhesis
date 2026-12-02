@@ -641,3 +641,59 @@ def test_a_step_the_endpoint_rules_out_is_still_the_one_to_propose():
     prompt = mock_model.generate.call_args.args[0]
     assert "**tool_call**: not_possible" in prompt
     assert 'marked "not_possible", still choose it' in " ".join(prompt.split())
+
+
+@pytest.mark.parametrize("fallback", ["turn", "conversation", "run"])
+def test_a_step_the_endpoint_cant_report_replaces_a_coarser_target(fallback):
+    """F01: the model judged "refunds follow our policy" on the conversation of an
+    output-only endpoint. A refund is a tool call, so the step is proposed instead and the
+    platform answers with what to map."""
+    mock_model = Mock(spec=BaseLLM)
+    mock_model.generate.return_value = {
+        **_NUMERIC_RESPONSE,
+        "target": {"on": fallback},
+        "steps": ["tool_call"],
+    }
+
+    result = MetricSynthesizer(model=mock_model).generate(
+        "refunds follow policy", report=_report(turn="seen", tool_call="not_possible")
+    )
+
+    assert result["target"] == {"on": "tool_call"}
+    assert "steps" not in result
+
+
+def test_a_step_the_endpoint_reports_keeps_the_chosen_target():
+    mock_model = Mock(spec=BaseLLM)
+    mock_model.generate.return_value = {
+        **_NUMERIC_RESPONSE,
+        "target": {"on": "turn"},
+        "steps": ["tool_call"],
+    }
+
+    result = MetricSynthesizer(model=mock_model).generate(
+        "refunds follow policy", report=_report(turn="seen", tool_call="seen")
+    )
+
+    assert result["target"] == {"on": "turn", "name": None}
+
+
+def test_without_a_report_the_steps_change_nothing():
+    mock_model = Mock(spec=BaseLLM)
+    mock_model.generate.return_value = {
+        **_NUMERIC_RESPONSE,
+        "target": {"on": "turn"},
+        "steps": ["tool_call"],
+    }
+
+    result = MetricSynthesizer(model=mock_model).generate("refunds follow policy")
+
+    assert result["target"] == {"on": "turn", "name": None}
+    assert "steps" not in result
+
+
+def test_steps_keep_only_the_kinds_of_step():
+    metric = GeneratedMetric.model_validate(
+        {**_NUMERIC_RESPONSE, "steps": ["turn", "retrieval", "span", "tool_call"]}
+    )
+    assert [step.value for step in metric.steps] == ["retrieval", "tool_call"]

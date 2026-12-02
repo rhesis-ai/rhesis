@@ -8,7 +8,9 @@ from rhesis.backend.app.schemas.endpoint_report import EndpointReport
 from rhesis.backend.app.schemas.metric import MetricCreate
 from rhesis.backend.app.services.endpoint_report import (
     TargetNotPossible,
+    check_criteria_steps,
     check_target_on_endpoint,
+    steps_named,
 )
 
 _FALLBACK = "The metric judges its default target instead."
@@ -46,13 +48,19 @@ def build_generated_metric(
 ) -> Tuple[MetricCreate, List[str]]:
     """The metric to create from the synthesizer's fields, and warnings. A proposed target
     the metric can't take is dropped for the default. Raises ``TargetNotPossible``, whose
-    message says what to map, when the endpoint rules the target out: a metric judging
-    something else instead would look like it covers the request."""
+    message says what to map, when the endpoint rules the target out, or rules out a step
+    the criteria read under a coarser target: a metric judging something else instead
+    would look like it covers the request."""
     generated = dict(generated)
     target = _target_config(generated.pop("target", None))
     warnings: List[str] = []
-    if target and endpoint is not None and report is not None:
-        warnings = _checked_on_endpoint(target, endpoint, report)
+    if endpoint is not None and report is not None:
+        if target:
+            warnings = _checked_on_endpoint(target, endpoint, report)
+        criteria = steps_named(
+            generated.get("evaluation_prompt"), generated.get("evaluation_steps")
+        )
+        check_criteria_steps(endpoint, target, criteria, lambda: report)
     if target:
         try:
             return MetricCreate(**generated, config={"target": target}), warnings

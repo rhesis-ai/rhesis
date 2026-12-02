@@ -1397,7 +1397,10 @@ tools:
           endpoint's settings rule out is refused with a 422 that names the
           targets it can take and what to map; one it hasn't reported
           recently is saved and listed in the response's warnings, which
-          you pass on to the user.
+          you pass on to the user. A turn, conversation or run judge whose
+          criteria read tool calls or retrievals the endpoint can't report
+          is refused too: pass the advice on instead of trying another
+          target.
       name:
         description: "Metric name, unique within the organization (required, string)"
       project_id:

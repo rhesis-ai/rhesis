@@ -143,6 +143,11 @@ targets:
   Never add a name to turn, conversation or run.
 - **run**: Use only when the metric judges everything the endpoint did at
   once.
+
+Also list in steps every step the description is about, whatever target you
+chose: "refunds follow our policy" is about tool_call, because a refund is an
+action the agent takes. Leave steps empty only when the description is about
+the reply or the conversation alone.
 {% if report and report.targets %}
 
 ### What the endpoint reports
