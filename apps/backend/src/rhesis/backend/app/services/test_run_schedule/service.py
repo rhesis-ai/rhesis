@@ -186,7 +186,8 @@ def _settings_attributes(
     metrics = run_metric_entries(db, organization_id, settings.metrics)
     attributes: dict[str, Any] = {
         k: v
-        for k, v in (settings.execution_options or {"execution_mode": "Parallel"}).items()
+        # The schema fills the mode in, so there is no default to repeat here.
+        for k, v in (settings.execution_options or {}).items()
         if k != TESTS_TAGGED_KEY
     }
     if settings.tests_tagged:

@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **A Batch Is Called a Batch**: Runs started together were called a group in the MCP tools and a batch everywhere else. They are batches now. `execute_test_set_group` is `execute_test_set_batch`, `get_test_run_group` is `get_test_run_batch`, and `list_test_run_groups` is `list_test_run_batches`. The paths, fields and responses are unchanged, so only the tool names move.
 
+### Fixed
+
+- **The Execution Mode Is Written Down**: a run started without `execution_options` recorded no `execution_mode`, though the worker ran it in parallel like any other, so its configuration had nothing to report. A request that leaves the field out now records the mode it will run in. An unknown mode is refused by name, against the modes the worker knows.
+
 ### Added
 
 - **Steps an endpoint can't report**: every endpoint response, and so the MCP `list_endpoints` tool, carries `unreported_targets`, the per-span targets its settings rule out (such as `tool_call` on an endpoint that maps only its output), each with what to map.
