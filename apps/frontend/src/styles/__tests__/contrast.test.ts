@@ -152,7 +152,26 @@ describe('accessibility mode', () => {
       );
     }
     const light = getDesignTokens('light');
-    expect(light.palette.primary?.main).toBe('#0080AF');
-    expect(light.palette.greyscale.subtitle).toBe('#7f8a9b');
+    expect(light.palette.primary?.main).toBe('#0077A3');
+    expect(light.palette.greyscale.subtitle).toBe('#666f80');
+  });
+});
+
+describe('the default theme', () => {
+  it('passes AA for text without accessibility mode', () => {
+    const light = createTheme(getDesignTokens('light')).palette;
+    for (const text of [
+      light.primary.main,
+      light.error.main,
+      light.greyscale.subtitle,
+    ]) {
+      expect(getContrastRatio(text, '#FFFFFF')).toBeGreaterThanOrEqual(
+        TEXT_CONTRAST
+      );
+    }
+    const dark = createTheme(getDesignTokens('dark')).palette;
+    expect(
+      getContrastRatio(dark.primary.contrastText, dark.primary.main)
+    ).toBeGreaterThanOrEqual(TEXT_CONTRAST);
   });
 });

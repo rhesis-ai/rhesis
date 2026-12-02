@@ -8,7 +8,8 @@ export const GREYSCALE = {
     title: '#1a1c20',
     body: '#2a2e36',
     label: '#545a65',
-    subtitle: '#7f8a9b',
+    // #7f8a9b was 3.49:1 on white; this is 5.06:1 (4.64:1 on the grey hover fill).
+    subtitle: '#666f80',
     border: '#cdd2da',
     surface1: '#f7f8f9',
     surface2: '#eef0f3',

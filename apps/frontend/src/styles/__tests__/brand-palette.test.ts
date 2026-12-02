@@ -133,15 +133,14 @@ describe('deriveBrandSurfaces', () => {
 });
 
 describe('deriveBrandAccents', () => {
-  it('returns the Figma literals verbatim when no brand colour is set', () => {
-    // These are the exact strings the component overrides used before the
-    // brand hook existed, so the default theme is untouched.
+  it('returns the AA Rhesis primary when no brand colour is set', () => {
+    // #0080AF darkened just enough to pass AA as text on white.
     expect(deriveBrandAccents('light')).toEqual({
-      main: '#0080AF',
+      main: '#0077A3',
       mainHover: '#005F82',
       contrastText: '#FFFFFF',
-      onSurface: '#0080AF',
-      softHover: 'rgba(0, 128, 175, 0.04)',
+      onSurface: '#0077A3',
+      softHover: 'rgba(0, 119, 163, 0.04)',
     });
     expect(deriveBrandAccents('dark').onSurface).toBe('#33A6CB');
   });
@@ -219,7 +218,7 @@ describe('getDesignTokens brand integration', () => {
       expect(palette.primary).toEqual(
         mode === 'light'
           ? {
-              main: '#0080AF',
+              main: '#0077A3',
               light: '#33A6CB',
               dark: '#005F82',
               contrastText: '#FFFFFF',
@@ -228,7 +227,7 @@ describe('getDesignTokens brand integration', () => {
               main: '#33A6CB',
               light: '#66C2DC',
               dark: '#0080AF',
-              contrastText: '#FFFFFF',
+              contrastText: '#0D1117',
             }
       );
       expect(palette.secondary).toEqual(
@@ -276,7 +275,7 @@ describe('getDesignTokens brand integration', () => {
       secondary: PALE_BRAND,
     }).palette;
     expect(secondaryOnly.secondary.main).toBe(PALE_BRAND);
-    expect(secondaryOnly.primary.main).toBe('#0080AF');
+    expect(secondaryOnly.primary.main).toBe('#0077A3');
     expect(secondaryOnly.background.light1).toBe('#F2F9FD');
   });
 
