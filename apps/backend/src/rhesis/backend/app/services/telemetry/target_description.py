@@ -53,5 +53,6 @@ def describe_target(
         not_mapped=[phrase.model_dump() for phrase in described.not_mapped],
         traces=described.traces,
         problem=described.problem,
-        preview=preview_on(traces, target) if target is not None else None,
+        # The same traces the readings counted, so their numbers agree.
+        preview=preview_on(read, target) if target is not None else None,
     )
