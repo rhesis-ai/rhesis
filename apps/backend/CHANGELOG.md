@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Describe a target**: `POST /metrics/targets/describe` reads a target from a description with the caller's generation model, against the project's latest traces or one endpoint's. Every condition is checked against what those traces carry, and phrases it can't map come back in `not_mapped` with the reason. It returns the per-phrase readings and the preview, saves nothing, and needs permission to create or update metrics. The MCP server adds `describe_target`. A metric's `config.target_note` keeps the description as a note, never part of the target; a new target sent without a note drops the stored one.
+- **Reported metadata on reported spans**: an endpoint's reported child spans carry its `rhesis.reported.metadata.*` keys too, so a step target can filter by them.
 - **Endpoint names in MCP**: the `list_endpoints` description tells agents to match a name on its main words and to list without a filter before saying an endpoint doesn't exist.
 - **Faster trace totals**: `GET /telemetry/metrics` reads tokens, costs and models from the usage rows in one statement instead of two. Warm, it went from 240 to 180 ms on a 2,500-trace project and from 340 to 260 ms on a 5,200-trace one.
 - **Five fewer trace indexes**: a migration drops `idx_trace_test`, `idx_trace_test_result`, `ix_trace_environment`, `ix_trace_span_name` and `ix_trace_status_code`, which repeat another index's columns or its leading column, so every span write updates five fewer indexes. It drops them concurrently, without blocking writes.

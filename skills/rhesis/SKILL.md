@@ -98,6 +98,13 @@ mapping). A judge of what the reply says is no stand-in, because it can't see wh
 issued; create one only if the user asks for it after hearing that. See
 `references/metric-targets.md`.
 
+When the target needs conditions ("only for the billing agent", "except internal chats"), build it
+yourself: `list_trace_attributes` for the keys and values, then `preview_target`, then
+`create_metric` with that target. `describe_target` reads a target from words with the platform's
+model; use it for the user's exact wording when you can't read the catalogue yourself. Either
+way, tell the user each phrase that could not be mapped, and never add a condition on a key the
+traces don't carry.
+
 **Output-only endpoints.** An endpoint whose report marks `tool_call` `not_possible` shows only its
 reply. "Refunds follow our policy" on such an endpoint gets no metric at all: not a turn judge, not
 a conversation judge, not a run judge, even when it looks like "the only viable option". Answer
