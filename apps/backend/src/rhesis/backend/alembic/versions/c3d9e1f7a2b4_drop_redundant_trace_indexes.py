@@ -9,8 +9,8 @@ use, because another index on the same leading column serves every lookup they c
     ix_trace_span_name      (span_name)         leading column of idx_trace_span_name_time
     ix_trace_status_code    (status_code)       leading column of idx_trace_status_time
 
-None of the five had a scan in a recorded evidence run (49 journeys, cold and warm), and no
-query or hint names them. Together they are 11.8 MB on a 57k-span table.
+None of the five had a scan over a full run of the end-to-end journeys, and no query or hint
+names them. Together they are 11.8 MB on a 57k-span table.
 
 Indexes that had no scans there but no twin either are kept until production usage is
 checked; so are single-column indexes that did get scans, though a wider index covers them.
