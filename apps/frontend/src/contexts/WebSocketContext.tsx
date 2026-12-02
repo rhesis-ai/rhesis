@@ -180,12 +180,12 @@ export function WebSocketProvider({ children }: WebSocketProviderProps) {
 
   const subscribeToChannel = useCallback(
     (channel: string, projectId?: string | null): void => {
+      const users = channelUsers.current;
+      users.set(channel, (users.get(channel) ?? 0) + 1);
       if (!clientRef.current) {
         console.warn('WebSocket client not initialized');
         return;
       }
-      const users = channelUsers.current;
-      users.set(channel, (users.get(channel) ?? 0) + 1);
       // Sent every time: after a reconnect the server has forgotten it.
       clientRef.current.subscribeToChannel(channel, projectId);
     },
@@ -193,10 +193,6 @@ export function WebSocketProvider({ children }: WebSocketProviderProps) {
   );
 
   const unsubscribeFromChannel = useCallback((channel: string): void => {
-    if (!clientRef.current) {
-      console.warn('WebSocket client not initialized');
-      return;
-    }
     const users = channelUsers.current;
     const left = (users.get(channel) ?? 1) - 1;
     if (left > 0) {
@@ -204,6 +200,7 @@ export function WebSocketProvider({ children }: WebSocketProviderProps) {
       return;
     }
     users.delete(channel);
+    if (!clientRef.current) return;
     clientRef.current.unsubscribeFromChannel(channel);
   }, []);
 

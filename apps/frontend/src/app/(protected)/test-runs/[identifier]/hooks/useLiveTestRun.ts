@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { testRunKeys } from '@/constants/query-keys';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
@@ -41,6 +41,9 @@ export function useLiveTestRun(
   const queryClient = useQueryClient();
   const { isConnected, subscribe, subscribeToChannel, unsubscribeFromChannel } =
     useWebSocketContext();
+  const [subscriptionFailed, setSubscriptionFailed] = useState(false);
+  useEffect(() => setSubscriptionFailed(false), [testRunId]);
+  const liveUpdates = isConnected && !subscriptionFailed;
   const { data } = useQuery<TestRunDetail>({
     queryKey: testRunKeys.detail(testRunId),
     queryFn: () =>
@@ -55,29 +58,40 @@ export function useLiveTestRun(
       if (accessibilityMode) return false;
       const status = query.state.data?.status?.name?.toLowerCase() ?? '';
       if (isTerminalRunStatus(status)) return false;
-      return isConnected ? LIVE_SAFETY_POLL_MS : POLL_MS;
+      return liveUpdates ? LIVE_SAFETY_POLL_MS : POLL_MS;
     },
   });
 
   const status = data?.status?.name?.toLowerCase() ?? '';
+  // Read by the tick handler, so a status change doesn't resubscribe the channel.
+  const statusRef = useRef(status);
+  statusRef.current = status;
   const terminal = isTerminalRunStatus(status);
   const projectId = data?.project_id;
   useEffect(() => {
     if (accessibilityMode || terminal || !isConnected || !projectId) return;
     const channel = `test_run:${testRunId}`;
+    const refresh = () =>
+      void queryClient.invalidateQueries({
+        queryKey: testRunKeys.detail(testRunId),
+      });
     subscribeToChannel(channel, projectId);
     const unsubscribe = subscribe(
       EventType.TEST_RUN_PROGRESSED,
       (msg: WebSocketMessage) => {
         if (msg.channel !== channel) return;
-        if (!statusMayHaveMoved(status, msg.payload)) return;
-        void queryClient.invalidateQueries({
-          queryKey: testRunKeys.detail(testRunId),
-        });
+        if (statusMayHaveMoved(statusRef.current, msg.payload)) refresh();
+      }
+    );
+    const unsubscribeError = subscribe(
+      EventType.SUBSCRIPTION_ERROR,
+      (msg: WebSocketMessage) => {
+        if (msg.channel === channel) setSubscriptionFailed(true);
       }
     );
     return () => {
       unsubscribe();
+      unsubscribeError();
       unsubscribeFromChannel(channel);
     };
   }, [
@@ -85,13 +99,23 @@ export function useLiveTestRun(
     terminal,
     isConnected,
     projectId,
-    status,
     testRunId,
     subscribe,
     subscribeToChannel,
     unsubscribeFromChannel,
     queryClient,
   ]);
+
+  // Connected again: a tick may have been missed while the socket was down.
+  const wasConnected = useRef(isConnected);
+  useEffect(() => {
+    if (isConnected && !wasConnected.current && !accessibilityMode) {
+      void queryClient.invalidateQueries({
+        queryKey: testRunKeys.detail(testRunId),
+      });
+    }
+    wasConnected.current = isConnected;
+  }, [isConnected, accessibilityMode, testRunId, queryClient]);
 
   return data;
 }
