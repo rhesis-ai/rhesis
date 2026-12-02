@@ -17,6 +17,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
+from rhesis.backend.app.constants import DEFAULT_CONVERSATION_DEBOUNCE_SECONDS
 from rhesis.backend.app.crud.telemetry import NotFirstRootError
 from rhesis.backend.app.services.telemetry.trace_metrics_config import trace_metrics_config
 from rhesis.backend.jobs.telemetry.evaluate import (
@@ -342,7 +343,9 @@ class TestEvaluateTurnTraceMetrics:
 
         mock_load.assert_called_once()
         assert mock_load.call_args.kwargs["phase"] == "turn"
-        mock_schedule.assert_called_once_with(TRACE_ID, PROJECT_ID, ORG_ID)
+        mock_schedule.assert_called_once_with(
+            TRACE_ID, PROJECT_ID, ORG_ID, DEFAULT_CONVERSATION_DEBOUNCE_SECONDS
+        )
 
     def test_project_disabled(self):
         project = _mock_project({"enabled": False, "metric_ids": ["m1-id"]})
@@ -1044,7 +1047,7 @@ class TestScheduleDebounceSkipsWhenComplete:
                 "schedule_conversation_eval",
             ) as mock_schedule,
         ):
-            _schedule_debounced_conversation_eval(TRACE_ID, PROJECT_ID, ORG_ID)
+            _schedule_debounced_conversation_eval(MagicMock(), TRACE_ID, PROJECT_ID, ORG_ID)
 
         mock_complete.assert_called_once_with(TRACE_ID, PROJECT_ID, ORG_ID)
         mock_schedule.assert_not_called()
@@ -1060,11 +1063,39 @@ class TestScheduleDebounceSkipsWhenComplete:
                 "rhesis.backend.app.services.telemetry.trace_metrics_cache."
                 "schedule_conversation_eval",
             ) as mock_schedule,
+            patch(
+                "rhesis.backend.jobs.telemetry.evaluate.project_conversation_quiet_seconds",
+                return_value=120,
+            ),
         ):
-            _schedule_debounced_conversation_eval(TRACE_ID, PROJECT_ID, ORG_ID)
+            _schedule_debounced_conversation_eval(MagicMock(), TRACE_ID, PROJECT_ID, ORG_ID)
 
         mock_complete.assert_called_once_with(TRACE_ID, PROJECT_ID, ORG_ID)
-        mock_schedule.assert_called_once_with(TRACE_ID, PROJECT_ID, ORG_ID)
+        mock_schedule.assert_called_once_with(TRACE_ID, PROJECT_ID, ORG_ID, 120)
+
+    def test_an_ended_conversation_is_judged_now(self):
+        """The SDK's end_conversation marks the last turn; no quiet period is waited for."""
+        with (
+            patch(
+                "rhesis.backend.app.services.telemetry.trace_metrics_cache."
+                "is_conversation_complete",
+                return_value=False,
+            ),
+            patch(
+                "rhesis.backend.app.services.telemetry.trace_metrics_cache."
+                "schedule_conversation_eval",
+            ) as mock_schedule,
+            patch(
+                "rhesis.backend.app.services.telemetry.trace_metrics_cache."
+                "signal_conversation_complete",
+            ) as mock_complete_now,
+        ):
+            _schedule_debounced_conversation_eval(
+                MagicMock(), TRACE_ID, PROJECT_ID, ORG_ID, ended=True
+            )
+
+        mock_complete_now.assert_called_once_with(TRACE_ID, PROJECT_ID, ORG_ID)
+        mock_schedule.assert_not_called()
 
 
 @pytest.mark.unit

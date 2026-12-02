@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `end_conversation()` marks the conversation of the call in progress as over. Called while the endpoint answers the last turn, it sets `rhesis.conversation.ended` on the turn's root span, and the platform judges the conversation's metrics as soon as that turn is stored instead of after the quiet period.
 - `TestRunSchedules` schedules a test set, several, or every set carrying a tag, and pauses, resumes, runs or skips one. Scheduling was previously only reachable through the API.
 - `TestRunSchedules.update()` changes a schedule's name, times, timezone, end, run ceiling, notifications, endpoint or run settings, and `TestRunSchedules.delete()` stops and removes one. Only the fields passed change, and past runs keep what they ran with.
 - `TestRuns.list_batches()` lists batches of runs, newest first, narrowed by `test_set_tag` or `schedule_id`. Reading one batch was already possible with `TestRuns.get_batch()`; finding the batches to read was not.

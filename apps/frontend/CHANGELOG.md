@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Conversation Quiet Period**: A project's Trace metrics section sets how long a conversation must be quiet before its conversation metrics run, in minutes. Empty keeps the default of 5.
 - **Several Test Sets in the Run Drawer**: What to run offers Several test sets beside One test set and Sets with a tag, picking sets by hand so each becomes its own run. Sets carried over from the test sets list now arrive as chips that can be removed or added to, instead of a count that could not be changed, and the field says so when the selection is over the 50 runs a batch may start.
 - **Trace context and usage on REST endpoints**: a REST or WebSocket endpoint's details have a "Send trace context" switch, so the service's own spans can join its traces, and the response mapping offers a `usage` row for token counts. Both are what the endpoint report's hints ask for when a target isn't possible.
 - **Group Page**: Runs started together have a page with a summary, each run's results, the shared settings, and a comparison with an earlier group of the same tag or schedule, set by set. Starting a group from the run drawer opens it; the runs list and each run's page link to it.

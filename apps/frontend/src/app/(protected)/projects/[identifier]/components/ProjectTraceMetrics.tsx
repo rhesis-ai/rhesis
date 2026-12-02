@@ -35,6 +35,7 @@ import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import Link from 'next/link';
 import { useSession } from 'next-auth/react';
 import BaseDataGrid from '@/components/common/BaseDataGrid';
+import ConversationQuietSetting from './ConversationQuietSetting';
 import GridBadge from '@/components/common/GridBadge';
 import GridToolbar, {
   linkedDataGridRowSx,
@@ -397,6 +398,12 @@ export default forwardRef<ProjectTraceMetricsHandle, ProjectTraceMetricsProps>(
               />
             </Box>
           )}
+
+          <ConversationQuietSetting
+            project={project}
+            onProjectUpdate={onProjectUpdate}
+            disabled={!canUpdateProject}
+          />
 
           <SelectMetricsDialog
             open={metricsDialogOpen}

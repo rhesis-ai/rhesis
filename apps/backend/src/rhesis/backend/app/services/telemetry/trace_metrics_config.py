@@ -12,6 +12,11 @@ from typing import Any, Dict, Optional
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
+from rhesis.backend.app.constants import (
+    CONVERSATION_QUIET_SECONDS_RANGE,
+    DEFAULT_CONVERSATION_DEBOUNCE_SECONDS,
+    ProjectAttributeKey,
+)
 from rhesis.backend.app.crud.project import find_project
 from rhesis.backend.app.utils.ttl_cache import TTLCache
 
@@ -21,6 +26,7 @@ def context_ttl_seconds() -> float:
 
 
 _configs = TTLCache(context_ttl_seconds)
+_quiet_periods = TTLCache(context_ttl_seconds)
 
 
 def trace_metrics_config(project: models.Project) -> Dict[str, Any]:
@@ -34,7 +40,7 @@ def trace_metrics_config(project: models.Project) -> Dict[str, Any]:
     Returns defaults when attributes are absent or incomplete.
     """
     attrs = project.attributes or {}
-    raw = attrs.get("trace_metrics", {})
+    raw = attrs.get(ProjectAttributeKey.TRACE_METRICS.value, {})
     if isinstance(raw, list):
         return {"metric_ids": raw}
     if not isinstance(raw, dict):
@@ -60,3 +66,30 @@ def project_trace_metrics_config(
         return None if project is None else dict(trace_metrics_config(project))
 
     return _configs.get_or_load((str(organization_id), str(project_id)), load)
+
+
+def conversation_quiet_seconds(project: models.Project) -> int:
+    """How long a conversation must be quiet before its metrics run: the project's own
+    ``conversation_quiet_seconds`` within ``CONVERSATION_QUIET_SECONDS_RANGE``, else the
+    default."""
+    raw = (project.attributes or {}).get(ProjectAttributeKey.CONVERSATION_QUIET_SECONDS.value)
+    try:
+        seconds = int(raw)
+    except (TypeError, ValueError):
+        return DEFAULT_CONVERSATION_DEBOUNCE_SECONDS
+    low, high = CONVERSATION_QUIET_SECONDS_RANGE
+    return min(max(seconds, low), high)
+
+
+def project_conversation_quiet_seconds(db: Session, organization_id: str, project_id: str) -> int:
+    """``conversation_quiet_seconds`` of the project, cached like its trace-metrics config."""
+
+    def load() -> int:
+        project = find_project(db, project_id)
+        return (
+            DEFAULT_CONVERSATION_DEBOUNCE_SECONDS
+            if project is None
+            else (conversation_quiet_seconds(project))
+        )
+
+    return _quiet_periods.get_or_load((str(organization_id), str(project_id)), load)
