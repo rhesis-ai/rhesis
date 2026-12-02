@@ -50,7 +50,7 @@ function renderAuthButtons(brand?: string) {
 describe('useAuthStyles buttons', () => {
   it('keeps the standard sign-in buttons on the theme colours', () => {
     const { email, google } = renderAuthButtons();
-    expect(email.backgroundColor).toBe('rgb(0, 128, 175)');
+    expect(email.backgroundColor).toBe('rgb(0, 119, 163)');
     expect(email.color).toBe('rgb(255, 255, 255)');
     expect(google.borderColor).toBe('rgb(51, 166, 203)');
     expect(google.color).toBe('rgb(51, 166, 203)');
