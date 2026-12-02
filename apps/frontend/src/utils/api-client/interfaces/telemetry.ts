@@ -109,6 +109,8 @@ export interface TraceSummary {
   trace_metrics_status?: TraceMetricsStatus;
   execution: Execution;
   verdict: Verdict | null;
+  /** When the conversation's metrics run, while they wait for it to go quiet. */
+  conversation_quiet_until?: string | null;
 
   // Human annotations
   has_annotations?: boolean;

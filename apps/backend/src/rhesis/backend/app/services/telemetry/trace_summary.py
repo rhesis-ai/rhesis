@@ -12,6 +12,7 @@ from rhesis.backend.app.crud.endpoint import endpoint_by_id, endpoint_names_by_i
 from rhesis.backend.app.crud.telemetry import TraceRow
 from rhesis.backend.app.schemas.telemetry import StatusCode, TraceSummary
 from rhesis.backend.app.services.telemetry.token_totals import trace_summary_usage
+from rhesis.backend.app.services.telemetry.trace_metrics_cache import conversation_due_times
 
 _CONVERSATION_INPUT = ConversationContext.SpanAttributes.CONVERSATION_INPUT
 
@@ -117,4 +118,14 @@ def trace_summary(row: TraceRow, names: Dict[UUID, str]) -> TraceSummary:
 
 def trace_summaries(db: Session, rows: List[TraceRow]) -> List[TraceSummary]:
     names = endpoint_names(db, rows)
-    return [trace_summary(row, names) for row in rows]
+    summaries = [trace_summary(row, names) for row in rows]
+    waiting = conversation_due_times(
+        [
+            (str(row.trace.organization_id), summary.project_id, summary.trace_id)
+            for row, summary in zip(rows, summaries, strict=True)
+            if summary.conversation_id
+        ]
+    )
+    for summary in summaries:
+        summary.conversation_quiet_until = waiting.get(summary.trace_id)
+    return summaries

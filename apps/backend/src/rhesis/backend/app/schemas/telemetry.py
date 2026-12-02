@@ -172,6 +172,14 @@ class TraceSummary(BaseModel):
         description="pass | fail | inconclusive -- set only when execution == 'ok'",
     )
 
+    conversation_quiet_until: Optional[datetime] = Field(
+        default=None,
+        description=(
+            "When the conversation's metrics run, while they wait for it to go quiet; "
+            "null otherwise"
+        ),
+    )
+
     # Human annotations
     has_annotations: Optional[bool] = Field(
         default=False, description="Whether this trace has human annotations"

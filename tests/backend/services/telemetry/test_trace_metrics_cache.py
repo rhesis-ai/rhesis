@@ -7,6 +7,7 @@ import pytest
 from rhesis.backend.app.services.telemetry.trace_metrics_cache import (
     TraceMetricsDebounceCache,
     _cache,
+    conversation_due_times,
     initialize_cache,  # noqa: F401
     is_conversation_complete,
     schedule_conversation_eval,
@@ -203,3 +204,19 @@ class TestReconnect:
         )
         assert cache._memory == {}
         mock_redis.get.assert_called_once_with("tracemetrics:v2:complete:org-1:project-1:trace-1")
+
+
+@pytest.mark.unit
+class TestConversationDueTimes:
+    def test_a_scheduled_evaluation_says_when_it_runs_until_it_is_taken(self):
+        with patch(
+            "rhesis.backend.jobs.telemetry.evaluate.evaluate_conversation_trace_metrics"
+        ) as task:
+            task.apply_async.return_value = MagicMock(id="task-1")
+            schedule_conversation_eval("trace-1", "project-1", "org-1", debounce_seconds=120)
+
+        due = conversation_due_times([("org-1", "project-1", "trace-1"), ("org-1", "p", "t")])
+        assert list(due) == ["trace-1"]
+
+        _cache.pop_pending_eval("org-1", "project-1", "trace-1")
+        assert conversation_due_times([("org-1", "project-1", "trace-1")]) == {}

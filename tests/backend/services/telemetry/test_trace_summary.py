@@ -3,11 +3,12 @@
 import uuid
 from datetime import datetime, timezone
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
 
 from rhesis.backend.app.constants import ENDPOINT_ID_SPAN_ATTRIBUTE
-from rhesis.backend.app.services.telemetry.trace_summary import trace_summary
+from rhesis.backend.app.services.telemetry.trace_summary import trace_summaries, trace_summary
 
 
 def _span(conversation_id=None, attributes=None, test_result=None):
@@ -25,6 +26,7 @@ def _span(conversation_id=None, attributes=None, test_result=None):
         test_result_id=None,
         test_id=None,
         test_result=test_result,
+        organization_id=uuid.uuid4(),
         enriched_data=None,
         trace_metrics_status=None,
         execution="ok",
@@ -80,3 +82,29 @@ class TestTraceSummary:
         summary = trace_summary(_row(root, first_root=root), {})
 
         assert summary.endpoint_name == "Support REST"
+
+
+@pytest.mark.unit
+class TestWaitingForQuiet:
+    def test_a_conversation_waiting_to_go_quiet_says_until_when(self):
+        """P03: conversation metrics ran 5 minutes after the last turn, and the list showed
+        nothing in between."""
+        due = datetime(2026, 12, 3, 12, 5, tzinfo=timezone.utc)
+        waiting, single = _span(conversation_id="conv-1"), _span()
+        single.trace_id = "s" * 32
+
+        with (
+            patch(
+                "rhesis.backend.app.services.telemetry.trace_summary.endpoint_names",
+                return_value={},
+            ),
+            patch(
+                "rhesis.backend.app.services.telemetry.trace_summary.conversation_due_times",
+                return_value={waiting.trace_id: due},
+            ) as due_times,
+        ):
+            rows = trace_summaries(None, [_row(waiting), _row(single)])
+
+        [(asked_org, asked_project, asked_trace)] = due_times.call_args.args[0]
+        assert asked_trace == waiting.trace_id
+        assert [row.conversation_quiet_until for row in rows] == [due, None]
