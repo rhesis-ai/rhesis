@@ -19,7 +19,7 @@ Both directions run CONCURRENTLY, outside the migration transaction.
 
 Revision ID: c3d9e1f7a2b4
 Revises: f2a8c4e6b1d3
-Create Date: 2026-12-03
+Create Date: 2026-12-02
 """
 
 from typing import Sequence, Union

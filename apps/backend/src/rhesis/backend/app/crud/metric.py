@@ -491,6 +491,10 @@ def get_test_set_requirement_metrics(db: Session, test_set_id: UUID) -> List[mod
     )
     return (
         db.query(models.Metric)
+        .options(
+            include(models.Metric.metric_type),
+            include(models.Metric.backend_type),
+        )
         .join(
             models.requirement_metric_association,
             models.Metric.id == models.requirement_metric_association.c.metric_id,
