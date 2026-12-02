@@ -18,6 +18,19 @@ export function requestMetric(
 export const plural = (count: number, word: string) =>
   `${count} ${word}${count === 1 ? '' : 's'}`;
 
+/** What a batch will actually start, once the sets with nothing to run are left
+ * out. Sets and runs are different counts, and mixing them reads right at one
+ * experiment and wrong at two: three empty sets over two experiments leave no
+ * runs, not three. */
+export function runsAfterEmptySets(
+  setCount: number,
+  emptySetCount: number,
+  runsPerSet: number
+): { sets: number; runs: number } {
+  const sets = Math.max(setCount - emptySetCount, 0);
+  return { sets, runs: sets * runsPerSet };
+}
+
 /** Joins the parts of a section's one-line summary, skipping empty ones. */
 export const summaryOf = (...parts: (string | false | null | undefined)[]) =>
   parts.filter(Boolean).join(' · ');

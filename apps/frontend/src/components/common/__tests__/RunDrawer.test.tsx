@@ -443,7 +443,7 @@ describe('RunDrawer sections', () => {
     mockTestSetTestTags = [];
   });
 
-  it('offers only the tags every selected test set carries', async () => {
+  it('offers every tag any selected test set carries', async () => {
     mockGetTestSetTestTags.mockImplementation(id =>
       Promise.resolve(
         id === 'ts-1'
@@ -468,7 +468,51 @@ describe('RunDrawer sections', () => {
 
     fireEvent.mouseDown(await screen.findByLabelText('Only tests tagged'));
     const options = await screen.findAllByRole('option');
-    expect(options.map(o => o.textContent)).toEqual(['smoke6 tests']);
+    // "billing" is carried by ts-1 alone. It is still offered: picking it leaves
+    // ts-2 with nothing to run, and a set with nothing to run is left out of the
+    // batch and named first, rather than refusing the whole thing.
+    expect(options.map(o => o.textContent)).toEqual([
+      'billing2 tests',
+      'smoke6 tests',
+    ]);
+    mockGetTestSetTestTags.mockImplementation(() =>
+      Promise.resolve(mockTestSetTestTags)
+    );
+  });
+
+  it('holds Run when every chosen set would be left out', async () => {
+    mockGetTestSetTestTags.mockImplementation(() =>
+      Promise.resolve([{ name: 'billing', test_count: 2 }])
+    );
+    // No test matches, so every set's count comes back zero.
+    mockGetTestSetTests.mockImplementation(() =>
+      Promise.resolve({ data: [], pagination: { totalCount: 0 } })
+    );
+    const client = new QueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <RunDrawer
+          open
+          onClose={jest.fn()}
+          mode="createFromGrid"
+          data={{ selectedTestSetIds: ['ts-1', 'ts-2'] }}
+        />
+      </QueryClientProvider>
+    );
+
+    fireEvent.mouseDown(await screen.findByLabelText('Only tests tagged'));
+    fireEvent.click(await screen.findByRole('option', { name: /billing/ }));
+
+    await waitFor(() =>
+      expect(
+        screen.getByText(/test sets have nothing to run and will be left out/i)
+      ).toBeInTheDocument()
+    );
+    // The server refuses a batch with nothing to run, and the drawer already
+    // says so, so Run must not invite the attempt.
+    expect(
+      screen.getByRole('button', { name: /run test sets/i })
+    ).toBeDisabled();
     mockGetTestSetTestTags.mockImplementation(() =>
       Promise.resolve(mockTestSetTestTags)
     );

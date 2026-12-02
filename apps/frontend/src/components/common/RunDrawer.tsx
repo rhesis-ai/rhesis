@@ -61,6 +61,7 @@ import { anyTagFilter, idsFilter } from '@/utils/odata-filter';
 import {
   plural,
   requestMetric,
+  runsAfterEmptySets,
   summaryOf,
   unjudgeableNotes,
 } from '@/components/common/run-drawer/run-drawer-format';
@@ -966,8 +967,10 @@ export default function RunDrawer(props: RunDrawerProps) {
     }
   };
 
-  // The tags on the chosen sets' tests, for "Only tests tagged". With several sets, only
-  // tags every set carries: a set with no matching test would refuse its run.
+  // The tags on the chosen sets' tests, for "Only tests tagged". Every tag any
+  // chosen set carries: a set left with nothing to run is left out of the batch
+  // and named before it starts, so narrowing this to the tags they all share
+  // would hide choices the batch handles perfectly well.
   const testSetIdsKey = resolveTestSetIds().join(',');
   useEffect(() => {
     if (!open || !testSetIdsKey) {
@@ -982,14 +985,11 @@ export default function RunDrawer(props: RunDrawerProps) {
       .then(perSet => {
         if (!mounted) return;
         const counts = new Map<string, number>();
-        const sets = new Map<string, number>();
         perSet.flat().forEach(tag => {
           counts.set(tag.name, (counts.get(tag.name) ?? 0) + tag.test_count);
-          sets.set(tag.name, (sets.get(tag.name) ?? 0) + 1);
         });
         setTestTagOptions(
           [...counts]
-            .filter(([name]) => sets.get(name) === perSet.length)
             .map(([name, test_count]) => ({ name, test_count }))
             .sort((a, b) => a.name.localeCompare(b.name))
         );
@@ -1210,7 +1210,7 @@ export default function RunDrawer(props: RunDrawerProps) {
       const runCount = outcome.members.length;
       notifications.show(
         runCount > 1
-          ? `Queued ${runCount} test runs`
+          ? `Queued a batch of ${plural(runCount, 'test run')}`
           : 'Test execution queued successfully',
         { severity: 'success', autoHideDuration: 5000 }
       );
@@ -1381,8 +1381,7 @@ export default function RunDrawer(props: RunDrawerProps) {
   // the overage tolerance, and gating on `limit` would disable the button
   // for an org the backend would still happily accept -- erasing exactly the
   // grace band the tier grants.
-  const runCount =
-    resolveTestSetIds().length * Math.max(resolveExperiments().length, 1);
+  const runsPerSet = Math.max(resolveExperiments().length, 1);
   const runTestCount = useRunTestCount(
     resolveTestSetIds(),
     Math.max(resolveExperiments().length, 1),
@@ -1410,7 +1409,11 @@ export default function RunDrawer(props: RunDrawerProps) {
       );
     // eslint-disable-next-line react-hooks/exhaustive-deps -- resolveTestSetIds reads current state
   }, [runTestCount, taggedSets, selectedTestSets, testSetName]);
-  const runningSetCount = runCount - emptySetNames.length;
+  const { sets: runningSetCount, runs: runningRunCount } = runsAfterEmptySets(
+    resolveTestSetIds().length,
+    emptySetNames.length,
+    runsPerSet
+  );
 
   const canExecute = useMemo(() => {
     const endpointId = resolveEndpointId();
@@ -1418,6 +1421,17 @@ export default function RunDrawer(props: RunDrawerProps) {
     if (!endpointId || testSetIds.length === 0) return false;
     // The server refuses a larger batch; the field says so, so don't send it.
     if (testSetIds.length > MAX_BATCH_RUNS) return false;
+    // Every set left out is a batch the server refuses outright. The drawer has
+    // already named them, so don't offer a Run that cannot start anything. A
+    // schedule resolves its sets at each run time, so this can't be read now.
+    if (
+      !scheduleMode &&
+      runTestCount &&
+      testSetIds.length > 0 &&
+      runningSetCount === 0
+    ) {
+      return false;
+    }
     if (mode === 'runExperiment' && internalVersionHashes.size === 0)
       return false;
     if (executionQuota.exhausted) return false;
@@ -1432,6 +1446,10 @@ export default function RunDrawer(props: RunDrawerProps) {
     taggedSets,
     internalVersionHashes,
     executionQuota.exhausted,
+    scheduleMode,
+    runTestCount,
+    runningSetCount,
+    selectedTestSets,
   ]);
 
   const quotaExhaustedMessage = scheduleMode ? null : executionQuota.notice;
@@ -1523,9 +1541,9 @@ export default function RunDrawer(props: RunDrawerProps) {
         : resolveTestSetIds().length > 1
           ? `Creates ${plural(resolveTestSetIds().length, 'schedule')}`
           : 'Creates 1 schedule'
-    : runningSetCount > 0
+    : runningRunCount > 0
       ? summaryOf(
-          plural(runningSetCount, 'run'),
+          plural(runningRunCount, 'run'),
           runTestCount ? plural(runTestCount.total, 'test') : false
         )
       : null;

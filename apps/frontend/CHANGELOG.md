@@ -11,6 +11,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **A Batch Is Called a Batch**: The caption under a run's name reads "In batch:" rather than "In group:", and a run's banner says it is part of a batch with a View batch button, matching the Run batch button and the rest of the product.
 
+### Fixed
+
+- **A Batch With Nothing To Run**: The run drawer held the sets it would leave out but still offered Run, and the server refused the batch. Run is now held while every chosen set would be left out, the way it is held over the 50 runs a batch may start.
+- **Tags On Several Test Sets**: "Only tests tagged" offered only the tags every chosen set carried. A set with nothing to run is left out of the batch and named first, so every tag any chosen set carries is offered.
+- **One Test Set**: The test sets field read "1 test sets, so 1 test runs".
+- **Comparing Batches**: A tag's first batch showed a "Compare with" control whose only entry was "None". It appears once there is an earlier batch of that tag or schedule.
+- **The Batch Caption**: The runs list cut "In batch: Sets tagged nightly · 2 of 3" down to "In batch: Set…". The Name column has room for the caption it carries.
+
 ### Added
 
 - **Several Test Sets in the Run Drawer**: What to run offers Several test sets beside One test set and Sets with a tag, picking sets by hand so each becomes its own run. Sets carried over from the test sets list now arrive as chips that can be removed or added to, instead of a count that could not be changed, and the field says so when the selection is over the 50 runs a batch may start.

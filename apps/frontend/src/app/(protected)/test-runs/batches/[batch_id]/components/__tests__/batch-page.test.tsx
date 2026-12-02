@@ -5,7 +5,9 @@ import type {
   TestRunBatchSummary,
 } from '@/utils/api-client/interfaces/test-run-batch';
 import { pairRuns } from '@/utils/test-run-batch-compare';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import BatchKpis from '../BatchKpis';
+import BatchSummary from '../BatchSummary';
 import BatchRunsTab from '../BatchRunsTab';
 import BatchRunsTable from '../BatchRunsTable';
 
@@ -50,6 +52,51 @@ const summary = (
   trigger: 'manual',
   totals: totals(6, 2, { errors: 1, results: 9, total_tests: 12 }),
   ...overrides,
+});
+
+const mockListBatches = jest.fn();
+jest.mock('@/utils/api-client/client-factory', () => ({
+  ApiClientFactory: jest.fn().mockImplementation(() => ({
+    getTestRunsClient: () => ({
+      listBatches: mockListBatches,
+      getBatch: jest.fn().mockResolvedValue(null),
+    }),
+  })),
+}));
+
+describe('BatchSummary comparison', () => {
+  const detail = (overrides = {}) => ({
+    ...summary(),
+    runs: [run('r1', 's1', totals(3, 1))],
+    settings: { metrics: [], experiments: [] },
+    previous_batch_id: null,
+    ...overrides,
+  });
+
+  const show = (batch: ReturnType<typeof detail>) =>
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <BatchSummary batch={batch as never} />
+      </QueryClientProvider>
+    );
+
+  it('leaves out "Compare with" when the tag has no earlier batch', async () => {
+    mockListBatches.mockResolvedValue([]);
+    show(detail());
+
+    await screen.findByText(/runs in this batch/i);
+    // A control whose only entry is "None" is a control that does nothing.
+    expect(screen.queryByLabelText(/compare with/i)).not.toBeInTheDocument();
+  });
+
+  it('offers "Compare with" once an earlier batch exists', async () => {
+    mockListBatches.mockResolvedValue([
+      summary({ batch_id: 'b1', created_at: '2026-11-25T09:00:00Z' }),
+    ]);
+    show(detail());
+
+    expect(await screen.findByLabelText(/compare with/i)).toBeInTheDocument();
+  });
 });
 
 describe('BatchKpis', () => {

@@ -165,7 +165,10 @@ export default function TestRunsGrid({
         field: 'name',
         headerName: 'Name',
         flex: 1.8,
-        minWidth: 120,
+        // The cell carries a second line naming the batch or schedule a run came
+        // from. At 120 it truncated to "In batch: Set…", which is the one part
+        // of the caption that says nothing.
+        minWidth: 260,
         filterable: true,
         valueGetter: (_, row) => row.name || '',
         renderCell: params => (
