@@ -178,13 +178,14 @@ Define custom categories for classification:
 
 ### 3. Target
 
-Choose what the metric judges, such as **Each turn** or **The conversation**. A metric that judges
-the conversation never runs on single-turn tests. When you don't choose, the metric keeps its
-default. See [Metric Targets](/docs/metrics/targets).
+Choose what the metric judges, such as **Each turn** or **The whole conversation**. A metric that
+judges the conversation never runs on single-turn tests. When you don't choose, the metric keeps
+its default. See [Metric Targets](/docs/metrics/targets).
 
-### 4. Result Explanation
+### 4. Judge
 
-Provide instructions for how the LLM should explain its scoring rationale.
+Choose what [the judge reads](/docs/metrics/trace-judges), then write the **Result explanation**:
+instructions for how the LLM should explain its scoring rationale.
 
 ```text
 Example: "Explain which specific parts were accurate or inaccurate, citing evidence from the provided context."

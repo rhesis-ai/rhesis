@@ -6,9 +6,9 @@ A judge can read the trace of what the endpoint did, not only its input and outp
 
 ## Choosing what a judge reads
 
-On a judge's page, or when you create one, **The judge reads** has two choices:
+On a judge's page, or in the **Judge** section when you create one, **The judge reads** has two choices:
 
-- **The input and output.** The judge sees the request, the answer and any context, metadata and tool calls reported with them. This is the default.
+- **Input and output.** The judge sees the request, the answer and any context, metadata and tool calls reported with them. This is the default.
 - **The trace.** The judge sees the part of the trace its [target](/docs/metrics/targets) picks: the whole run, the conversation, one turn, or one span and everything under it.
 
 Reading the trace makes prompts longer, so each judged part costs more tokens. Numeric and categorical judges can read the trace. A categorical judge that uses a decision model reads the trace too, but can't cite spans. Conversational judges, such as Goal Achievement, read the conversation and can't.
