@@ -315,6 +315,32 @@ class ArchitectPlan(BaseModel):
             return [{"requirement": beh, "metrics": mnames} for beh, mnames in v.items()]
         return v
 
+    @model_validator(mode="before")
+    @classmethod
+    def _mappings_from_metrics(cls, data: Any) -> Any:
+        """A metric naming its requirement (``"requirement"`` or ``"requirements"``) is a
+        mapping. Models write the link there, and dropping it failed the coverage check
+        below on every retry."""
+        if not isinstance(data, dict) or not isinstance(data.get("metrics"), list):
+            return data
+        mappings = list(cls._coerce_mappings(data.get("requirement_metric_mappings")) or [])
+        known = {
+            (str(m.get("requirement", "")).lower(), str(name).lower())
+            for m in mappings
+            if isinstance(m, dict)
+            for name in m.get("metrics") or []
+        }
+        for metric in data["metrics"]:
+            if not isinstance(metric, dict) or not metric.get("name"):
+                continue
+            named = metric.get("requirements", metric.get("requirement")) or []
+            for requirement in [named] if isinstance(named, str) else named:
+                key = (str(requirement).lower(), str(metric["name"]).lower())
+                if key not in known:
+                    known.add(key)
+                    mappings.append({"requirement": requirement, "metrics": [metric["name"]]})
+        return {**data, "requirement_metric_mappings": mappings}
+
     @model_validator(mode="after")
     def _validate_metric_coverage(self) -> "ArchitectPlan":
         """Ensure every test-set requirement has a linked metric that can judge its tests."""
@@ -345,7 +371,9 @@ class ArchitectPlan(BaseModel):
                 if not linked_metrics:
                     errors.append(
                         f"Test set '{test_set.name}' ({test_set.test_type}): "
-                        f"requirement '{requirement}' has no requirement_metric_mappings entry"
+                        f"requirement '{requirement}' has no requirement_metric_mappings entry; "
+                        f'add {{"requirement": "{requirement}", "metrics": [...]}}, even '
+                        "when the link already exists"
                     )
                     continue
 

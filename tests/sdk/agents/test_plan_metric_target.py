@@ -331,6 +331,44 @@ class TestMetricCoverage:
                 requirement_metric_mappings=[],
             )
 
+    def test_a_metric_naming_its_requirement_is_a_mapping(self):
+        """F03: the Architect wrote the link on the metric and left the mappings out, so
+        every save_plan failed and the test set was never generated."""
+        plan = ArchitectPlan.model_validate(
+            {
+                "requirements": [{"name": "Refund Policy", "description": "d"}],
+                "metrics": [
+                    {
+                        "name": "Refund Judge",
+                        "requirement": "Refund Policy",
+                        "description": "d",
+                        "target": "tool_call",
+                    }
+                ],
+                "test_sets": [
+                    {
+                        "name": "Refund Tests",
+                        "description": "d",
+                        "test_type": "Single-Turn",
+                        "requirements": ["Refund Policy"],
+                    }
+                ],
+            }
+        )
+
+        [mapping] = plan.requirement_metric_mappings
+        assert (mapping.requirement, mapping.metrics) == ("Refund Policy", ["Refund Judge"])
+
+    def test_a_link_already_mapped_is_not_added_twice(self):
+        plan = ArchitectPlan.model_validate(
+            {
+                "metrics": [{"name": "Judge", "requirements": ["Policy"], "description": "d"}],
+                "requirement_metric_mappings": [{"requirement": "policy", "metrics": ["judge"]}],
+            }
+        )
+
+        assert len(plan.requirement_metric_mappings) == 1
+
     def test_to_markdown_shows_the_target(self):
         assert (
             "judges: The conversation"
