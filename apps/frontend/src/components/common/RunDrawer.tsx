@@ -1667,6 +1667,11 @@ export default function RunDrawer(props: RunDrawerProps) {
         : cfg.saveButtonText;
 
   const preflightRunning = preflightStarted && !preflightOutcome;
+  // The panel mounts with Run, because it is what subscribes and fires the
+  // request, but it only takes the drawer over once the request answers with
+  // the checks it will run. Showing it earlier meant guessing how many rows to
+  // hold space for, and being one out whenever a multi-turn set was in the run.
+  const showChecks = preflightStarted && preflightChecks.length > 0;
   const saveButtonText = scheduleMode
     ? baseSaveButtonText
     : preflightRunning
@@ -1688,8 +1693,8 @@ export default function RunDrawer(props: RunDrawerProps) {
     <BaseDrawer
       open={open}
       onClose={onClose}
-      title={preflightStarted ? 'Preflight checks' : title}
-      onBack={preflightStarted ? resetPreflight : undefined}
+      title={showChecks ? 'Preflight checks' : title}
+      onBack={showChecks ? resetPreflight : undefined}
       loading={endpointsLoading || executing}
       error={error ?? quotaExhaustedMessage}
       onSave={handleExecute}
@@ -1715,7 +1720,7 @@ export default function RunDrawer(props: RunDrawerProps) {
         <Box
           key={session}
           sx={{
-            display: preflightStarted ? 'none' : 'flex',
+            display: showChecks ? 'none' : 'flex',
             flexDirection: 'column',
             gap: 2,
           }}
@@ -1861,14 +1866,16 @@ export default function RunDrawer(props: RunDrawerProps) {
         </Box>
       )}
       {preflightStarted && (
-        <PreflightPanel
-          correlationId={preflightCorrelationId}
-          initialChecks={preflightChecks}
-          testSetCount={preflightTestSetCount}
-          outcome={preflightOutcome}
-          onStart={firePreflightPost}
-          onOutcome={handlePreflightOutcome}
-        />
+        <Box sx={{ display: showChecks ? 'block' : 'none' }}>
+          <PreflightPanel
+            correlationId={preflightCorrelationId}
+            initialChecks={preflightChecks}
+            testSetCount={preflightTestSetCount}
+            outcome={preflightOutcome}
+            onStart={firePreflightPost}
+            onOutcome={handlePreflightOutcome}
+          />
+        </Box>
       )}
       {cfg.experimentsEditable && effectiveProjectId && (
         <SelectExperimentsDrawer

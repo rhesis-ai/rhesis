@@ -699,6 +699,35 @@ describe('RunDrawer preflight', () => {
     ).toBeInTheDocument();
   });
 
+  it('keeps the form up until the request says which checks will run', async () => {
+    let release: (value: unknown) => void = () => {};
+    mockRunPreflightChecks.mockReturnValue(
+      new Promise(resolve => {
+        release = resolve;
+      })
+    );
+
+    renderRunDrawer();
+    fireEvent.click(screen.getByRole('button', { name: /re-run tests/i }));
+    await waitFor(() => expect(mockRunPreflightChecks).toHaveBeenCalled());
+
+    // In flight: the form is still there, so nothing has to guess how many
+    // check rows to hold space for.
+    expect(screen.getByText('What to run')).toBeVisible();
+    expect(screen.getByRole('heading')).not.toHaveTextContent(
+      'Preflight checks'
+    );
+
+    act(() => {
+      release({ correlation_id: sentCorrelationId(), checks: CHECKS });
+    });
+
+    await waitFor(() =>
+      expect(screen.getByRole('heading')).toHaveTextContent('Preflight checks')
+    );
+    expect(screen.getByText('What to run')).not.toBeVisible();
+  });
+
   it('holds the run while the checks are still going', async () => {
     await startChecks();
 
