@@ -194,7 +194,11 @@ def model_name_for(
     if model_id and user.organization_id:
         row = _load_model_row(db, str(model_id), str(user.organization_id))
         if row is not None:
-            return f"{row.provider_type.type_value}/{row.model_name}"
+            provider = row.provider_type.type_value
+            # A Rhesis-hosted model runs on, and is billed as, this deployment's default.
+            if _is_rhesis_system_model(provider, (row.key or "").strip() or None):
+                return _default_model(purpose)
+            return f"{provider}/{row.model_name}"
     return _default_model(purpose)
 
 
