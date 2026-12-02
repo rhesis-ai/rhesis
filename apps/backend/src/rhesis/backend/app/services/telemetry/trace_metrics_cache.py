@@ -73,6 +73,13 @@ class TraceMetricsDebounceCache(RedisBackedCache):
         self._delete(_key(_DUE_PREFIX, organization_id, project_id, trace_id))
         return self._getdel(_key(_PREFIX, organization_id, project_id, trace_id))
 
+    def clear_due(self, organization_id: str, project_id: str, trace_id: str) -> None:
+        """The scheduled evaluation ran: the conversation no longer waits."""
+        self._delete(
+            _key(_DUE_PREFIX, organization_id, project_id, trace_id),
+            _key(_PREFIX, organization_id, project_id, trace_id),
+        )
+
     def due_times(self, traces: List[Tuple[str, str, str]]) -> List[Optional[str]]:
         """When each (organization, project, trace) conversation eval is due, if pending."""
         return self._mget([_key(_DUE_PREFIX, *trace) for trace in traces])
@@ -213,7 +220,17 @@ def conversation_due_times(traces: List[Tuple[str, str, str]]) -> Dict[str, date
         logger.debug("[TRACE_METRICS] Could not read conversation due times", exc_info=True)
         return {}
     due: Dict[str, datetime] = {}
+    now = datetime.now(timezone.utc)
     for (_, _, trace_id), value in zip(traces, values, strict=True):
-        if value:
+        # A past time means the evaluation is running or its key outlived it.
+        if value and datetime.fromisoformat(value) > now:
             due[trace_id] = datetime.fromisoformat(value)
     return due
+
+
+def conversation_judged(trace_id: str, project_id: str, organization_id: str) -> None:
+    """Forget the scheduled evaluation of a conversation that is being judged now."""
+    try:
+        _get_cache().clear_due(organization_id, project_id, trace_id)
+    except Exception:
+        logger.debug("[TRACE_METRICS] Could not clear the due time", exc_info=True)

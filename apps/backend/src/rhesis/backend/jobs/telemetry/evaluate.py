@@ -37,6 +37,7 @@ from rhesis.backend.app.services.telemetry.evaluation_results import (
     rescore_match,
 )
 from rhesis.backend.app.services.telemetry.evaluation_trace import load_evaluation_trace
+from rhesis.backend.app.services.telemetry.trace_metrics_cache import conversation_judged
 from rhesis.backend.app.services.telemetry.trace_metrics_config import (
     evaluation_enabled,
     project_conversation_quiet_seconds,
@@ -178,6 +179,7 @@ def evaluate_turn_trace_metrics(
         metric_ids: Judge only these metrics, and keep the span's results of the others.
     """
     db: Session = SessionLocal()
+    conversation_judged(trace_id, project_id, organization_id)
 
     try:
         bind_scope_to_session(db, organization_id, "", project_id)

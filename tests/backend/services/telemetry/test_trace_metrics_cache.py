@@ -8,6 +8,7 @@ from rhesis.backend.app.services.telemetry.trace_metrics_cache import (
     TraceMetricsDebounceCache,
     _cache,
     conversation_due_times,
+    conversation_judged,
     initialize_cache,  # noqa: F401
     is_conversation_complete,
     schedule_conversation_eval,
@@ -219,4 +220,20 @@ class TestConversationDueTimes:
         assert list(due) == ["trace-1"]
 
         _cache.pop_pending_eval("org-1", "project-1", "trace-1")
+        assert conversation_due_times([("org-1", "project-1", "trace-1")]) == {}
+
+    def test_a_judged_conversation_no_longer_waits(self):
+        """The badge stayed up until the key expired, 10 minutes after the metrics ran."""
+        with patch(
+            "rhesis.backend.jobs.telemetry.evaluate.evaluate_conversation_trace_metrics"
+        ) as task:
+            task.apply_async.return_value = MagicMock(id="task-1")
+            schedule_conversation_eval("trace-1", "project-1", "org-1", debounce_seconds=120)
+
+        conversation_judged("trace-1", "project-1", "org-1")
+
+        assert conversation_due_times([("org-1", "project-1", "trace-1")]) == {}
+
+    def test_a_due_time_already_past_is_not_waiting(self):
+        _cache._set("tracemetrics:v2:due:org-1:project-1:trace-1", "2020-01-01T00:00:00+00:00")
         assert conversation_due_times([("org-1", "project-1", "trace-1")]) == {}
