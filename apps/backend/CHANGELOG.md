@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A test set's requirement metrics**: `GET /test_sets/{id}/metrics?source=requirements` lists the metrics of its tests' requirements, which a run without set metrics judges. `source` defaults to `test_set`, the set's own metrics.
 - **Conversations waiting to go quiet**: each row of `GET /telemetry/traces` and a test run's traces carries `conversation_quiet_until`, when the conversation's metrics run while they wait for it to go quiet, else null.
 - **Ending a conversation, and a quiet period per project**: a turn whose root span carries `rhesis.conversation.ended` (the SDK's `end_conversation()`) has its conversation metrics run straight away. Otherwise they run once the conversation has been quiet for the project's `conversation_quiet_seconds` attribute (10 s to one day), or `DEFAULT_CONVERSATION_DEBOUNCE_SECONDS` (300) when it sets none.
 - **Test runs by endpoint**: `GET /test_runs/` takes `endpoint_id`, and the MCP `list_test_runs` tool with it. `endpoint` is no longer listed as a key field the list can filter on.

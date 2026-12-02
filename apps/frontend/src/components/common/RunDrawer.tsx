@@ -1007,11 +1007,51 @@ export default function RunDrawer(props: RunDrawerProps) {
     return selectedEndpoint;
   };
 
-  // Chosen metrics the endpoint can't give anything to judge, said under each one. Only
-  // read once custom metrics are chosen; preflight checks the other metric sources.
+  // The requirement metrics a run of one test set judges, read when they are the source.
+  const singleTestSetId = executeTestSetId ?? rerunConfig?.testSetId ?? null;
+  const [requirementMetrics, setRequirementMetrics] = useState<TestSetMetric[]>(
+    []
+  );
+  useEffect(() => {
+    if (!open || metricMode !== METRIC_MODE.REQUIREMENT || !singleTestSetId) {
+      return;
+    }
+    let mounted = true;
+    apiFactory
+      .getTestSetsClient()
+      .getTestSetMetrics(singleTestSetId, 'requirements')
+      .then(metrics => mounted && setRequirementMetrics(metrics ?? []))
+      .catch(() => mounted && setRequirementMetrics([]));
+    return () => {
+      mounted = false;
+    };
+  }, [open, metricMode, singleTestSetId, apiFactory]);
+
+  // The metrics the run will judge, from whichever source is chosen.
+  const runMetrics = useMemo((): SelectedMetric[] => {
+    if (metricMode === METRIC_MODE.CUSTOM) return selectedMetrics;
+    const source =
+      metricMode === METRIC_MODE.TEST_SET
+        ? testSetMetrics
+        : singleTestSetId
+          ? requirementMetrics
+          : [];
+    return source.map(metric => ({
+      id: metric.id,
+      name: metric.name,
+      savedTarget: metric.config?.target?.on ?? null,
+    }));
+  }, [
+    metricMode,
+    selectedMetrics,
+    testSetMetrics,
+    requirementMetrics,
+    singleTestSetId,
+  ]);
+
+  // Metrics the endpoint can't give anything to judge, said under each one.
   const reportEndpointId = resolveEndpointId() ?? '';
-  const wantsReport =
-    open && metricMode === METRIC_MODE.CUSTOM && selectedMetrics.length > 0;
+  const wantsReport = open && runMetrics.length > 0;
   const { data: endpointReport } = useEndpointReport(
     reportEndpointId,
     undefined,
@@ -1021,12 +1061,12 @@ export default function RunDrawer(props: RunDrawerProps) {
     () =>
       wantsReport
         ? unjudgeableNotes(
-            selectedMetrics,
+            runMetrics,
             endpointReport,
             endpoints.find(e => e.id === reportEndpointId)?.name
           )
         : {},
-    [wantsReport, selectedMetrics, endpointReport, endpoints, reportEndpointId]
+    [wantsReport, runMetrics, endpointReport, endpoints, reportEndpointId]
   );
 
   const resolveExperiments = (): SelectedExperiment[] => {

@@ -170,6 +170,13 @@ DEFAULT_CONVERSATION_DEBOUNCE_SECONDS = int(
 CONVERSATION_QUIET_SECONDS_RANGE = (10, 86_400)
 
 
+class TestSetMetricSource(str, Enum):
+    """Which metrics ``GET /test_sets/{id}/metrics`` lists."""
+
+    TEST_SET = "test_set"
+    REQUIREMENTS = "requirements"
+
+
 class ProjectAttributeKey(str, Enum):
     """Keys of ``Project.attributes`` the backend reads."""
 

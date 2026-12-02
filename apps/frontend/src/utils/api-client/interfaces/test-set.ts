@@ -1,6 +1,7 @@
 import { UUID } from 'crypto';
 import { Status } from './status';
 import { Tag } from './tag';
+import type { MetricTarget } from './metric';
 
 // User interface for the nested user data
 export interface User {
@@ -29,7 +30,12 @@ export interface TestSetMetric {
   backend_type?: {
     type_value: string;
   };
+  /** The saved target, which a run's warnings read. */
+  config?: { target?: MetricTarget | null } | null;
 }
+
+/** Which metrics `getTestSetMetrics` lists: the set's own, or its tests' requirements'. */
+export type TestSetMetricSource = 'test_set' | 'requirements';
 
 export interface TestSet {
   id: UUID;

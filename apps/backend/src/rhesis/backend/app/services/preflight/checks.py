@@ -9,6 +9,7 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.constants import MappedField, MetricConfigKey
+from rhesis.backend.app.crud.metric import get_test_set_requirement_metrics
 from rhesis.backend.app.crud.requirement import (
     get_requirement_names,
     get_scorable_metrics_by_requirement,
@@ -16,7 +17,7 @@ from rhesis.backend.app.crud.requirement import (
 from rhesis.backend.app.crud.test_run import get_ordered_tests_for_test_set
 from rhesis.backend.app.models.endpoint import Endpoint
 from rhesis.backend.app.models.enums import EndpointConnectionType
-from rhesis.backend.app.models.metric import Metric, requirement_metric_association
+from rhesis.backend.app.models.metric import Metric
 from rhesis.backend.app.models.prompt import Prompt
 from rhesis.backend.app.models.test import Test
 from rhesis.backend.app.models.test_set import TestSet, test_test_set_association
@@ -256,31 +257,7 @@ def _resolve_check_metrics(
         test_set = get_item_detail(db, TestSet, test_set_id, organization_id=organization_id)
         return list(test_set.metrics) if test_set else []
 
-    requirement_ids = (
-        db.query(Test.requirement_id)
-        .join(
-            test_test_set_association,
-            Test.id == test_test_set_association.c.test_id,
-        )
-        .filter(test_test_set_association.c.test_set_id == test_set_id)
-        .filter(Test.requirement_id.isnot(None))
-        .distinct()
-        .all()
-    )
-    requirement_id_set = {b[0] for b in requirement_ids}
-    if not requirement_id_set:
-        return []
-
-    return (
-        db.query(Metric)
-        .join(
-            requirement_metric_association,
-            Metric.id == requirement_metric_association.c.metric_id,
-        )
-        .filter(requirement_metric_association.c.requirement_id.in_(requirement_id_set))
-        .distinct()
-        .all()
-    )
+    return get_test_set_requirement_metrics(db, test_set_id)
 
 
 def _fitting_metrics(metrics: List[Metric], is_multi_turn: bool) -> List[Metric]:
