@@ -18,6 +18,7 @@ import pytest
 import sqlalchemy as sa
 from rhesis.telemetry.attributes import AIAttributes
 from rhesis.telemetry.schemas import SpanKind, StatusCode
+from sqlalchemy import inspect
 
 from rhesis.backend.app import models
 from rhesis.backend.app.constants import REPORTED_SPAN_SOURCE, AISpanAttributes
@@ -279,6 +280,18 @@ class TestMatchesSdkWalk:
         assert {str(row.id) for row in rows if row.is_root} == {
             span.id for span in trace.root_spans
         }
+
+    def test_the_enrichment_blob_is_read_only_when_asked_for(
+        self, test_db, test_org_id, project_id, nested_trace
+    ):
+        """It is the same on every span; reading it for each span made large traces slow."""
+
+        trace_id, _ = nested_trace
+        rows = get_trace_by_id(test_db, trace_id, project_id, test_org_id)
+
+        assert all("enriched_data" in inspect(row).unloaded for row in rows)
+        _ = rows[0].enriched_data  # loads on access
+        assert "enriched_data" not in inspect(rows[0]).unloaded
 
 
 @pytest.mark.integration

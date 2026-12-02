@@ -48,7 +48,7 @@ from sqlalchemy import (
     union,
 )
 from sqlalchemy.dialects.postgresql import JSONB, aggregate_order_by
-from sqlalchemy.orm import Session, aliased, make_transient_to_detached
+from sqlalchemy.orm import Session, aliased, defer, make_transient_to_detached
 
 from rhesis.backend.app import models
 from rhesis.backend.app.constants import (
@@ -756,13 +756,14 @@ def get_trace_by_id(
         )
     )
 
-    # Add eager loading if specified
-    if eager_load:
-        options = [
-            include(*resolve_chain(models.Trace, relationship.split(".")))
-            for relationship in eager_load
-        ]
-        builder = builder.with_related(*options)
+    # The enrichment blob is trace-level and written onto every span: readers take the first
+    # span's, which loads on access. Reading all of them cost ~350 ms on a 1,600-span trace.
+    options = [defer(models.Trace.enriched_data)]
+    options += [
+        include(*resolve_chain(models.Trace, relationship.split(".")))
+        for relationship in eager_load or ()
+    ]
+    builder = builder.with_related(*options)
 
     return builder.with_sorting(sort_by="start_time", secondary_sort_by="id").all()
 

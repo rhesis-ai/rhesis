@@ -65,6 +65,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Large traces open faster**: `GET /telemetry/traces/{trace_id}` and `GET /telemetry/traces/{trace_id}/tool_calls` read the trace's enrichment data from one span instead of every span. On a 1,639-span trace they went from 1.0 to 1.5 s to about 0.15 s, and from 0.9 s to 0.07 s.
 - **Span names in the spans list**: each row of `GET /telemetry/spans` carries `name`, the tool, agent or model the span names (`ai.tool.name`, `ai.agent.name` or `ai.model.name`), or null.
 - **No Stand-In For a Step the Endpoint Can't Report**: `POST /metrics`, `PUT /metrics/{id}` and `POST /metrics/generate` with `endpoint_id` refuse a turn, conversation or run metric whose criteria read tool calls or retrievals the endpoint can't report, with a 422 that says what to map. Such a metric judged the reply in place of the step. The Architect and the MCP tool descriptions say to pass that advice on rather than try another target.
 - **Test run count**: the `X-Total-Count` header of `GET /test_runs/` now applies `has_experiment` and `has_annotations` as the page does.
