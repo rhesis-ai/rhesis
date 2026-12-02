@@ -74,11 +74,9 @@ class TraceMetricsDebounceCache(RedisBackedCache):
         return self._getdel(_key(_PREFIX, organization_id, project_id, trace_id))
 
     def clear_due(self, organization_id: str, project_id: str, trace_id: str) -> None:
-        """The scheduled evaluation ran: the conversation no longer waits."""
-        self._delete(
-            _key(_DUE_PREFIX, organization_id, project_id, trace_id),
-            _key(_PREFIX, organization_id, project_id, trace_id),
-        )
+        """The scheduled evaluation ran: the conversation no longer waits. The pending task id
+        stays, so a newer turn still revokes the task it replaces."""
+        self._delete(_key(_DUE_PREFIX, organization_id, project_id, trace_id))
 
     def due_times(self, traces: List[Tuple[str, str, str]]) -> List[Optional[str]]:
         """When each (organization, project, trace) conversation eval is due, if pending."""
@@ -223,8 +221,9 @@ def conversation_due_times(traces: List[Tuple[str, str, str]]) -> Dict[str, date
     now = datetime.now(timezone.utc)
     for (_, _, trace_id), value in zip(traces, values, strict=True):
         # A past time means the evaluation is running or its key outlived it.
-        if value and datetime.fromisoformat(value) > now:
-            due[trace_id] = datetime.fromisoformat(value)
+        when = datetime.fromisoformat(value) if value else None
+        if when and when > now:
+            due[trace_id] = when
     return due
 
 

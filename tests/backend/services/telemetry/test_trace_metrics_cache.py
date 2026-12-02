@@ -237,3 +237,11 @@ class TestConversationDueTimes:
     def test_a_due_time_already_past_is_not_waiting(self):
         _cache._set("tracemetrics:v2:due:org-1:project-1:trace-1", "2020-01-01T00:00:00+00:00")
         assert conversation_due_times([("org-1", "project-1", "trace-1")]) == {}
+
+    def test_a_newer_turn_still_revokes_the_task_it_replaces(self):
+        """Clearing the wait must not lose the pending task, or turns pile up evaluations."""
+        _cache.register_pending_eval("org-1", "project-1", "trace-1", "task-1")
+
+        conversation_judged("trace-1", "project-1", "org-1")
+
+        assert _cache.register_pending_eval("org-1", "project-1", "trace-1", "task-2") == "task-1"

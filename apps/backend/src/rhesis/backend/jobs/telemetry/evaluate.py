@@ -179,7 +179,6 @@ def evaluate_turn_trace_metrics(
         metric_ids: Judge only these metrics, and keep the span's results of the others.
     """
     db: Session = SessionLocal()
-    conversation_judged(trace_id, project_id, organization_id)
 
     try:
         bind_scope_to_session(db, organization_id, "", project_id)
@@ -316,6 +315,7 @@ def evaluate_conversation_trace_metrics(
         metric_ids: Judge only these metrics, and keep the trace's results of the others.
     """
     db: Session = SessionLocal()
+    conversation_judged(trace_id, project_id, organization_id)
 
     try:
         bind_scope_to_session(db, organization_id, "", project_id)
