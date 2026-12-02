@@ -27,6 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Preview After a Target Change**: Changing a target made the preview wait for Reported by to pick the endpoint again. It now keeps reading the endpoint picked last and reads again only if the pick changes.
 - **Spans Named By What They Did**: The Spans view's Name column read `ai.tool.invoke` for every tool call. It now shows the tool, agent or model the span names, such as `issue_refund`, with the span name in its tooltip.
 - **Target Warnings After a Reload**: A metric page opened directly, or reloaded, dropped the Target card's "No recent span carries ..." warning. The page now loads the metric with its warnings.
+- **Run Against On A Re-run**: the section waited for an endpoint to be worked out, which a re-run and an experiment run never do because they are handed one. It sat folded on a blank line for as long as the drawer was open. It opens with the endpoint it was given.
+- **Which Mode A Run Executed In**: a run, batch or schedule that did not name an execution mode read "Default", or nothing at all, though it had run in one. They name the mode, and say when it was the default rather than a choice.
 - **A Batch With Nothing To Run**: The run drawer held the sets it would leave out but still offered Run, and the server refused the batch. Run is now held while every chosen set would be left out, the way it is held over the 50 runs a batch may start.
 - **Tags On Several Test Sets**: "Only tests tagged" offered only the tags every chosen set carried. A set with nothing to run is left out of the batch and named first, so every tag any chosen set carries is offered.
 - **One Test Set**: The test sets field read "1 test sets, so 1 test runs".

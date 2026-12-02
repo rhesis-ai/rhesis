@@ -12,12 +12,10 @@ export const SCORING_TARGET = { FRESH: 'fresh', REUSE: 'reuse' } as const;
 export type ScoringTarget =
   (typeof SCORING_TARGET)[keyof typeof SCORING_TARGET];
 
-export const EXECUTION_MODE = {
-  PARALLEL: 'Parallel',
-  SEQUENTIAL: 'Sequential',
-} as const;
-export type ExecutionMode =
-  (typeof EXECUTION_MODE)[keyof typeof EXECUTION_MODE];
+// Defined with the other run constants, since the settings rows that read a
+// finished run's mode need the same names the drawer offers.
+export { EXECUTION_MODE } from '@/constants/test-runs';
+export type { ExecutionMode } from '@/constants/test-runs';
 
 /** When the run starts: now, once at a set time, or on a repeating schedule. */
 export const RUN_WHEN = { NOW: 'now', ONCE: 'once', REPEAT: 'repeat' } as const;
