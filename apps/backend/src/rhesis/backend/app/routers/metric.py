@@ -435,6 +435,8 @@ def read_metric_targets(current_user: User = Depends(require_current_user_or_tok
                 description=preset.description,
                 per_span=preset.span_kind is not None,
                 span_kind=preset.span_kind,
+                noun=preset.noun[0] or None,
+                noun_plural=preset.noun[1] or None,
             )
             for kind, preset in TARGETS.items()
         ],
