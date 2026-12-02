@@ -357,6 +357,28 @@ describe('RunDrawer sections', () => {
     }
   });
 
+  it('never opens Run against on its way to folding it', async () => {
+    mockEndpointsResult.data = [
+      { id: 'ep-1', name: 'visit_prep_chat', project_id: 'p-1' },
+    ];
+    try {
+      renderExecuteDrawer();
+
+      const runAgainst = screen.getByRole('button', { name: /run against/i });
+      // Before anything resolves. The endpoints arriving and one being picked
+      // are two moments, and the section used to open in the gap between them.
+      expect(runAgainst).toHaveAttribute('aria-expanded', 'false');
+      expect(within(runAgainst).queryByText(/choose an endpoint/i)).toBeNull();
+
+      await act(async () => {});
+
+      expect(runAgainst).toHaveAttribute('aria-expanded', 'false');
+      expect(within(runAgainst).getByText('visit_prep_chat')).toBeVisible();
+    } finally {
+      mockEndpointsResult.data = [];
+    }
+  });
+
   it('leaves the endpoint open to choose when there are several', async () => {
     mockEndpointsResult.data = [
       { id: 'ep-1', name: 'visit_prep_chat', project_id: 'p-1' },
@@ -407,14 +429,37 @@ describe('RunDrawer sections', () => {
     ).toBeInTheDocument();
   });
 
-  it('hides "Only tests tagged" when the tests carry no tags', async () => {
+  it('says so in place when the tests carry no tags', async () => {
     mockTestSetTestTags = [];
     renderExecuteDrawer();
 
     await waitFor(() => expect(mockGetTestSetTestTags).toHaveBeenCalled());
-    // No tags on the tests, so the fold is not offered at all.
-    expect(screen.queryByRole('button', { name: /tests to run/i })).toBeNull();
+    // The row is there whatever the tags turn out to be: appearing once they
+    // loaded moved everything under it.
+    const fold = screen.getByRole('button', { name: /tests to run/i });
+    expect(within(fold).getByText('All tests')).toBeInTheDocument();
+
+    fireEvent.click(fold);
     expect(screen.queryByLabelText('Tags on the tests')).toBeNull();
+    expect(
+      screen.getByText(/carry no tags, so every test runs/i)
+    ).toBeInTheDocument();
+  });
+
+  it('keeps the row in place while the tags are still loading', async () => {
+    mockTestSetTestTags = [{ name: 'smoke', test_count: 5 }];
+    renderExecuteDrawer();
+
+    // Before the request has resolved, so this is the frame that used to have
+    // no row at all and then gained one.
+    expect(
+      screen.getByRole('button', { name: /tests to run/i })
+    ).toBeInTheDocument();
+    await waitFor(() => expect(mockGetTestSetTestTags).toHaveBeenCalled());
+    expect(
+      screen.getByRole('button', { name: /tests to run/i })
+    ).toBeInTheDocument();
+    mockTestSetTestTags = [];
   });
 
   it('counts only the tagged tests once a tag is picked', async () => {

@@ -33,12 +33,17 @@ export default function RunDrawerSection({
   pending = false,
   children,
 }: Props) {
-  const [expanded, setExpanded] = useState(pending ? false : defaultExpanded);
+  // `collapse` counts at mount too. Starting from `defaultExpanded` alone meant
+  // a section whose field was already filled in opened for one frame and then
+  // folded itself, which is the flicker, not the fix for it.
+  const [expanded, setExpanded] = useState(
+    pending ? false : defaultExpanded && !collapse
+  );
   const contentId = React.useId();
 
   // Fold when `collapse` turns true; unfold again only if that fold was ours
   // (the user may have closed the section themselves).
-  const autoCollapsed = React.useRef(false);
+  const autoCollapsed = React.useRef(!pending && collapse);
   const settled = React.useRef(!pending);
   useEffect(() => {
     if (!settled.current) {

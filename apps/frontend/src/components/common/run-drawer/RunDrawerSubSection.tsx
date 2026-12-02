@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Box, ButtonBase, Collapse, Typography } from '@mui/material';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import { BORDER_RADIUS } from '@/styles/theme';
@@ -20,6 +20,17 @@ export default function RunDrawerSubSection({
 }) {
   const [expanded, setExpanded] = useState(defaultExpanded);
   const contentId = React.useId();
+
+  // The row is always on screen, so what it holds can arrive after it. Open the
+  // first time there turns out to be something set, and never again: after that
+  // it is the reader's to fold.
+  const opened = React.useRef(defaultExpanded);
+  useEffect(() => {
+    if (defaultExpanded && !opened.current) {
+      opened.current = true;
+      setExpanded(true);
+    }
+  }, [defaultExpanded]);
 
   return (
     <Box>

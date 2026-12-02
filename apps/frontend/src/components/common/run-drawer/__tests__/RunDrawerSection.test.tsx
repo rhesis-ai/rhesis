@@ -92,4 +92,14 @@ describe('RunDrawerSection pending', () => {
       screen.getByRole('button', { name: /run against/i })
     ).toHaveAttribute('aria-expanded', 'true');
   });
+
+  it('mounts folded when the fold is already called for', () => {
+    render(<Harness pending={false} collapse />);
+
+    // Not open-then-fold: the initial state has to read `collapse` too, or the
+    // section shows itself for a frame on its way to hiding.
+    expect(
+      screen.getByRole('button', { name: /run against/i })
+    ).toHaveAttribute('aria-expanded', 'false');
+  });
 });

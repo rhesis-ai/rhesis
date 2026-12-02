@@ -291,7 +291,14 @@ export default function RunDrawer(props: RunDrawerProps) {
   const asQuotaError = useQuotaErrorHandler();
 
   // ---- Endpoint ----
-  const { data: rawEndpoints, isLoading: endpointsLoading } = useEndpoints(
+  // `isFetching`, not `isLoading`: a query with something cached reports
+  // isLoading false while it refetches, and the list it hands over meanwhile is
+  // the old one. Deciding which endpoint to pick from that is deciding early.
+  const {
+    data: rawEndpoints,
+    isLoading: endpointsLoading,
+    isFetching: endpointsFetching,
+  } = useEndpoints(
     { sort_by: 'name', sort_order: 'asc', limit: 100 },
     open && (cfg.projectEditable || mode === 'runExperiment')
   );
@@ -316,6 +323,10 @@ export default function RunDrawer(props: RunDrawerProps) {
   const [selectedEndpoint, setSelectedEndpoint] = useState<UUID | null>(null);
   // The project has exactly one endpoint, so it was picked for the user.
   const [endpointAutoPicked, setEndpointAutoPicked] = useState(false);
+  // Which opening of the drawer the pick above was worked out for. The effect
+  // that does it also runs while the drawer is shut, so a plain flag is already
+  // true by the time it opens and says nothing about this opening.
+  const [endpointDecidedFor, setEndpointDecidedFor] = useState(-1);
 
   // ---- Test set (single-select for newTestRun / runExperiment) ----
   const [testSets, setTestSets] = useState<TestSet[]>([]);
@@ -778,8 +789,12 @@ export default function RunDrawer(props: RunDrawerProps) {
       prev && filtered.some(e => e.id === prev) ? prev : onlyEndpoint
     );
     setEndpointAutoPicked(onlyEndpoint !== null);
+    // Only once the list has actually been fetched. Disabled and in-flight
+    // queries both hand over nothing, and an empty list is a real answer only
+    // when it came from the server.
+    if (open && rawEndpoints !== undefined) setEndpointDecidedFor(session);
     // `open` re-runs this on every open, after the open reset cleared the endpoint.
-  }, [open, selectedProject, endpoints, mode]);
+  }, [open, selectedProject, endpoints, mode, rawEndpoints, session]);
 
   // Clear experiments on project switch (project-scoped)
   useEffect(() => {
@@ -1556,8 +1571,13 @@ export default function RunDrawer(props: RunDrawerProps) {
     rerunConfig?.endpointName ??
     filteredEndpoints.find(e => e.id === selectedEndpoint)?.name;
   const experimentCount = resolveExperiments().length;
+  const endpointPending =
+    !open ||
+    endpointsLoading ||
+    endpointsFetching ||
+    endpointDecidedFor !== session;
   const targetSummary = summaryOf(
-    endpointName ?? 'Choose an endpoint',
+    endpointPending ? '' : (endpointName ?? 'Choose an endpoint'),
     !scheduleMode &&
       experimentCount > 0 &&
       plural(experimentCount, 'experiment')
@@ -1789,16 +1809,20 @@ export default function RunDrawer(props: RunDrawerProps) {
         >
           <RunDrawerSection title="What to run" summary={testSetSummary}>
             {renderTestSetField()}
-            {(testTagOptions.length > 0 || testsTagged.length > 0) && (
-              <RunDrawerSubSection
-                title="Tests to run"
-                summary={
-                  testsTagged.length > 0
-                    ? `Tagged ${testsTagged.join(', ')}`
-                    : 'All tests'
-                }
-                defaultExpanded={testsTagged.length > 0}
-              >
+            {/* Always here, never only once its tags have loaded: appearing
+                after the sets were picked moved everything below it. With no
+                tags chosen the row reads "All tests", which is true before the
+                tags arrive and after. */}
+            <RunDrawerSubSection
+              title="Tests to run"
+              summary={
+                testsTagged.length > 0
+                  ? `Tagged ${testsTagged.join(', ')}`
+                  : 'All tests'
+              }
+              defaultExpanded={testsTagged.length > 0}
+            >
+              {testTagOptions.length > 0 || testsTagged.length > 0 ? (
                 <TestsTaggedField
                   tags={testTagOptions}
                   value={testsTagged}
@@ -1806,8 +1830,12 @@ export default function RunDrawer(props: RunDrawerProps) {
                   match={testsTaggedMatch}
                   onMatchChange={setTestsTaggedMatch}
                 />
-              </RunDrawerSubSection>
-            )}
+              ) : (
+                <Typography variant="body2" color="text.secondary">
+                  The tests in these sets carry no tags, so every test runs.
+                </Typography>
+              )}
+            </RunDrawerSubSection>
             {emptySetNames.length > 0 && (
               <Alert severity="info">
                 {emptySetNames.length === 1
@@ -1820,10 +1848,11 @@ export default function RunDrawer(props: RunDrawerProps) {
           <RunDrawerSection
             title="Run against"
             summary={targetSummary}
-            // Whether there is an endpoint to choose is not known until they
-            // load. Open meanwhile, the section showed its fields and then folded
-            // itself the moment the only endpoint turned up and got picked.
-            pending={endpointsLoading}
+            // Not until one is picked, or not. Waiting only for the list to
+            // load left a gap where the endpoints were in but nothing had been
+            // chosen from them, and the section used it to open and then fold
+            // itself again a frame later.
+            pending={endpointPending}
             collapse={endpointAutoPicked}
           >
             {renderEndpointField()}
