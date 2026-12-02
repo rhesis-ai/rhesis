@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Endpoint names in MCP**: the `list_endpoints` description tells agents to match a name on its main words and to list without a filter before saying an endpoint doesn't exist.
 - **Faster trace totals**: `GET /telemetry/metrics` reads tokens, costs and models from the usage rows in one statement instead of two. Warm, it went from 240 to 180 ms on a 2,500-trace project and from 340 to 260 ms on a 5,200-trace one.
 - **Five fewer trace indexes**: a migration drops `idx_trace_test`, `idx_trace_test_result`, `ix_trace_environment`, `ix_trace_span_name` and `ix_trace_status_code`, which repeat another index's columns or its leading column, so every span write updates five fewer indexes. It drops them concurrently, without blocking writes.
 - **A Batch Is Called a Batch**: Runs started together were called a group in the MCP tools and a batch everywhere else. They are batches now. `execute_test_set_group` is `execute_test_set_batch`, `get_test_run_group` is `get_test_run_batch`, and `list_test_run_groups` is `list_test_run_batches`. The paths, fields and responses are unchanged, so only the tool names move.
@@ -73,7 +74,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Rhesis-hosted models in the cost estimate**: a metric judged with a Rhesis-hosted model had no price in the target estimate. It is named and priced as the deployment's default model it runs on, from the litellm price list the hosted spend cap uses.
 - **The last progress tick follows the run's status**: a test run's final `test_run.progressed` event is sent after its terminal status is committed, so a client that reads the run on it sees it finished.
-- **Faster previews and ingest on large traces**: the target preview and span ingest no longer read every span's copy of the trace's enrichment data. A tool-call preview on the travel agent's endpoint went from 2 to 3 s to about 0.3 to 0.6 s.
+- **Faster previews and ingest on large traces**: the target preview and span ingest no longer read every span's copy of the trace's enrichment data. A tool-call preview on an endpoint with long conversation traces went from 2 to 3 s to about 0.3 to 0.6 s.
 - **Large traces open faster**: `GET /telemetry/traces/{trace_id}` and `GET /telemetry/traces/{trace_id}/tool_calls` read the trace's enrichment data from one span instead of every span. On a 1,639-span trace they went from 1.0 to 1.5 s to about 0.15 s, and from 0.9 s to 0.07 s.
 - **Span names in the spans list**: each row of `GET /telemetry/spans` carries `name`, the tool, agent or model the span names (`ai.tool.name`, `ai.agent.name` or `ai.model.name`), or null.
 - **No Stand-In For a Step the Endpoint Can't Report**: `POST /metrics`, `PUT /metrics/{id}` and `POST /metrics/generate` with `endpoint_id` refuse a turn, conversation or run metric whose criteria read tool calls or retrievals the endpoint can't report, with a 422 that says what to map. Such a metric judged the reply in place of the step. The Architect and the MCP tool descriptions say to pass that advice on rather than try another target.
