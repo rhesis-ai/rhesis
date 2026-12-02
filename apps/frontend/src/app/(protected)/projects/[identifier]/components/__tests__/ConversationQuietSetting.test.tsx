@@ -50,7 +50,7 @@ describe('ConversationQuietSetting', () => {
     fireEvent.change(field, { target: { value: '0' } });
     fireEvent.blur(field);
 
-    expect(screen.getByText('Between 1 and 1440 minutes.')).toBeInTheDocument();
+    expect(screen.getByText('Between 1 and 60 minutes.')).toBeInTheDocument();
     expect(onProjectUpdate).not.toHaveBeenCalled();
     expect(await axe(container)).toHaveNoViolations();
   });

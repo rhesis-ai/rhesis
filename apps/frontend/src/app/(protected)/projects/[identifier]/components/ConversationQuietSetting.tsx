@@ -7,7 +7,7 @@ import type { Project } from '@/utils/api-client/interfaces/project';
 /** The project attribute the backend reads the quiet period from, in seconds. */
 export const CONVERSATION_QUIET_SECONDS_KEY = 'conversation_quiet_seconds';
 const MIN_MINUTES = 1;
-const MAX_MINUTES = 1440;
+const MAX_MINUTES = 60;
 
 function storedMinutes(project: Project): string {
   const seconds = Number(project.attributes?.[CONVERSATION_QUIET_SECONDS_KEY]);

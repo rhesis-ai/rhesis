@@ -166,8 +166,9 @@ DEFAULT_PRIORITY = 1
 DEFAULT_CONVERSATION_DEBOUNCE_SECONDS = int(
     os.getenv("DEFAULT_CONVERSATION_DEBOUNCE_SECONDS", "300")
 )  # Seconds of quiet before conversation metrics run, unless the project sets its own
-#: The quiet period a project may set, in seconds.
-CONVERSATION_QUIET_SECONDS_RANGE = (10, 86_400)
+#: The quiet period a project may set, in seconds. Its countdown must stay well inside the
+#: broker's visibility timeout (2 h at least), or Redis redelivers the waiting task.
+CONVERSATION_QUIET_SECONDS_RANGE = (10, 3_600)
 
 
 class TestSetMetricSource(str, Enum):

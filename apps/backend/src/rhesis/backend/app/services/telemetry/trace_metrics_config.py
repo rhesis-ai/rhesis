@@ -86,10 +86,8 @@ def project_conversation_quiet_seconds(db: Session, organization_id: str, projec
 
     def load() -> int:
         project = find_project(db, project_id)
-        return (
-            DEFAULT_CONVERSATION_DEBOUNCE_SECONDS
-            if project is None
-            else (conversation_quiet_seconds(project))
-        )
+        if project is None:
+            return DEFAULT_CONVERSATION_DEBOUNCE_SECONDS
+        return conversation_quiet_seconds(project)
 
     return _quiet_periods.get_or_load((str(organization_id), str(project_id)), load)
