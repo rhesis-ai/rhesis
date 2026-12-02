@@ -26,7 +26,8 @@ export default async function MetricDetailPage({ params }: PageProps) {
 
   let metric: MetricDetail;
   try {
-    metric = await client.getMetric(identifier as UUID);
+    // With target warnings, as the client would have asked; the view skips its own fetch.
+    metric = await client.getMetric(identifier as UUID, true);
   } catch (error) {
     const errorView = entityErrorView(error);
     if (errorView) return errorView;
