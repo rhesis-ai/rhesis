@@ -473,7 +473,7 @@ describe('MetricDetailView — framework metrics', () => {
     });
     await act(async () => {
       fireEvent.click(
-        within(card).getByRole('radio', { name: 'The conversation' })
+        within(card).getByRole('button', { name: 'The whole conversation' })
       );
     });
     await act(async () => {
@@ -564,7 +564,7 @@ describe('MetricDetailView — target', () => {
       fireEvent.click(within(card).getByRole('button', { name: /^edit$/i }));
     });
     expect(
-      within(card).queryByRole('radio', { name: 'Custom spans' })
+      within(card).queryByRole('button', { name: 'More targets' })
     ).not.toBeInTheDocument();
   });
 
@@ -589,7 +589,16 @@ describe('MetricDetailView — target', () => {
     await act(async () => {
       fireEvent.click(within(card).getByRole('button', { name: /^edit$/i }));
     });
-    fireEvent.change(within(card).getByLabelText('Inside agent'), {
+    expect(
+      within(card).getByRole('button', { name: 'Retrieval' })
+    ).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(within(card).getByTestId('target-refine-toggle'));
+    fireEvent.click(
+      within(within(card).getByTestId('target-refine-within')).getAllByRole(
+        'button'
+      )[0]
+    );
+    fireEvent.change(within(card).getByLabelText('Agent'), {
       target: { value: 'kb_agent_v2' },
     });
     await act(async () => {
@@ -618,7 +627,12 @@ describe('MetricDetailView — target', () => {
     });
     await act(async () => {
       fireEvent.click(
-        within(card).getByRole('radio', { name: 'Custom spans' })
+        within(card).getByRole('button', { name: 'More targets' })
+      );
+    });
+    await act(async () => {
+      fireEvent.click(
+        within(card).getByRole('button', { name: 'Custom spans' })
       );
     });
     // Saving with the empty row names what is missing instead of sending it.
@@ -631,10 +645,10 @@ describe('MetricDetailView — target', () => {
     );
 
     const row = within(card).getByRole('group', { name: 'Condition 1' });
-    fireEvent.change(within(row).getByLabelText('Field'), {
+    fireEvent.change(within(row).getByLabelText('Condition 1 field'), {
       target: { value: 'app.tier' },
     });
-    fireEvent.change(within(row).getByLabelText('Value'), {
+    fireEvent.change(within(row).getByLabelText('Condition 1 value'), {
       target: { value: 'gold' },
     });
     await act(async () => {
@@ -683,19 +697,18 @@ describe('MetricDetailView — target', () => {
       fireEvent.click(within(card).getByRole('button', { name: /^edit$/i }));
     });
 
-    expect(
-      within(card).getByRole('radio', { name: 'Each tool call' })
-    ).toBeInTheDocument();
-    expect(
-      within(card).queryByRole('radio', { name: 'Each retrieval' })
-    ).not.toBeInTheDocument();
-
     await act(async () => {
       fireEvent.click(
-        within(card).getByRole('radio', { name: 'Each tool call' })
+        within(card).getByRole('button', { name: 'A step inside your agent' })
       );
     });
-    fireEvent.change(within(card).getByLabelText('Name'), {
+    expect(
+      within(card).getByRole('button', { name: 'Tool call' })
+    ).toHaveAttribute('aria-pressed', 'true');
+    expect(
+      within(card).queryByRole('button', { name: 'Retrieval' })
+    ).not.toBeInTheDocument();
+    fireEvent.change(within(card).getByLabelText('Which one?'), {
       target: { value: 'search' },
     });
     await act(async () => {

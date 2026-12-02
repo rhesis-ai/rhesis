@@ -620,3 +620,86 @@ export function readKeySuggestions(
   kinds.forEach(k => k.attributes.forEach(a => keys.add(a.key)));
   return [...keys].sort();
 }
+
+/** The attributes holding a span's own name, ahead of its span name: the SDK's `NAME_KEYS`. */
+export const SPAN_NAME_ATTRIBUTES = [
+  'ai.tool.name',
+  'ai.agent.name',
+  'ai.model.name',
+] as const;
+
+/** A name the recent spans of a kind carry, and on how many of the sampled ones. */
+export interface StepName {
+  name: string;
+  count: number;
+}
+
+/**
+ * The names the catalogue's recent spans of `spanKind` carry, most common
+ * first: the values of the first name attribute the kind holds. Empty when the
+ * kind has none, or no spans yet.
+ */
+export function stepNames(
+  catalogue: SpanAttributeCatalogue | undefined,
+  spanKind: string | null | undefined
+): StepName[] {
+  if (!catalogue || !spanKind) return [];
+  const attributes = catalogue.kinds[spanKind]?.attributes ?? [];
+  const named = SPAN_NAME_ATTRIBUTES.map(key =>
+    attributes.find(a => a.key === key)
+  ).find(a => a !== undefined && a.top_values.length > 0);
+  return (named?.top_values ?? [])
+    .filter(v => !v.truncated)
+    .map(v => ({ name: v.value, count: v.count }));
+}
+
+/** How a condition names an attribute explicitly: the SDK's `ATTRIBUTE_PREFIX`. */
+export const ATTRIBUTE_FIELD_PREFIX = 'attributes.';
+
+/**
+ * The attribute keys the draft's conditions read that no recent span carries,
+ * as the API's save warnings find them. Empty until the catalogue is known.
+ */
+export function unknownAttributeKeys(
+  draft: TargetDraft,
+  specialFields: Pick<SpecialFieldChoice, 'field'>[],
+  catalogue: SpanAttributeCatalogue | undefined
+): string[] {
+  if (!catalogue) return [];
+  const known = new Set(
+    Object.values(catalogue.kinds).flatMap(k => k.attributes.map(a => a.key))
+  );
+  const special = new Set(specialFields.map(f => f.field));
+  const keys = draft.conditions
+    .map(c => c.field.trim())
+    .filter(field => field && !special.has(field))
+    .map(field =>
+      field.startsWith(ATTRIBUTE_FIELD_PREFIX)
+        ? field.slice(ATTRIBUTE_FIELD_PREFIX.length)
+        : field
+    )
+    .filter(key => !known.has(key));
+  return [...new Set(keys)];
+}
+
+/** Parts of a draft Refine holds, each counted when not at its default. */
+export function refinedParts(
+  draft: TargetDraft,
+  {
+    perSpan,
+    custom,
+    operators,
+  }: {
+    perSpan: boolean;
+    custom: boolean;
+    operators: ConditionOperatorChoice[];
+  }
+): number {
+  const conditions =
+    !custom &&
+    draft.conditions.some(c => conditionFromDraft(c, operators) !== null);
+  const within = perSpan && !!draft.within.trim();
+  const reads = !!draft.readInput.trim() || !!draft.readOutput.trim();
+  const rule = draft.aggregate !== TARGET_AGGREGATE.ALL;
+  return [conditions, within, reads, rule].filter(Boolean).length;
+}

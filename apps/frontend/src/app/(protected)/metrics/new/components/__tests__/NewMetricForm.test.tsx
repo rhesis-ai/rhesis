@@ -120,6 +120,18 @@ function fillRequiredFields() {
   });
 }
 
+function chooseCustomSpansFromToolCalls(builder: HTMLElement) {
+  fireEvent.click(
+    within(builder).getByRole('button', { name: 'A step inside your agent' })
+  );
+  fireEvent.click(
+    within(builder).getByRole('button', { name: 'More targets' })
+  );
+  fireEvent.click(
+    within(builder).getByRole('button', { name: 'Custom spans' })
+  );
+}
+
 async function submit() {
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
@@ -140,8 +152,8 @@ describe('NewMetricForm target', () => {
   it('defaults to each turn', async () => {
     render(<NewMetricForm type="custom-prompt" initialModels={[]} />);
 
-    expect(screen.getByRole('radio', { name: 'Each turn' })).toHaveAttribute(
-      'aria-checked',
+    expect(screen.getByRole('button', { name: 'Each turn' })).toHaveAttribute(
+      'aria-pressed',
       'true'
     );
     fillRequiredFields();
@@ -154,15 +166,19 @@ describe('NewMetricForm target', () => {
     expect(payload).not.toHaveProperty('metric_scope');
   });
 
-  it('asks for a name only for per-span targets and sends it', async () => {
+  it('asks which one only for a step and sends its name', async () => {
     render(<NewMetricForm type="custom-prompt" initialModels={[]} />);
     const picker = screen.getByTestId('metric-target-builder');
 
-    expect(within(picker).queryByLabelText('Name')).not.toBeInTheDocument();
+    expect(
+      within(picker).queryByLabelText('Which one?')
+    ).not.toBeInTheDocument();
 
     fillRequiredFields();
-    fireEvent.click(screen.getByRole('radio', { name: 'Each tool call' }));
-    fireEvent.change(within(picker).getByLabelText('Name'), {
+    fireEvent.click(
+      screen.getByRole('button', { name: 'A step inside your agent' })
+    );
+    fireEvent.change(within(picker).getByLabelText('Which one?'), {
       target: { value: ' search ' },
     });
     const payload = await submit();
@@ -177,11 +193,15 @@ describe('NewMetricForm target', () => {
     render(<NewMetricForm type="custom-prompt" initialModels={[]} />);
     const picker = screen.getByTestId('metric-target-builder');
 
-    fireEvent.click(screen.getByRole('radio', { name: 'Each tool call' }));
-    fireEvent.change(within(picker).getByLabelText('Name'), {
+    fireEvent.click(
+      screen.getByRole('button', { name: 'A step inside your agent' })
+    );
+    fireEvent.change(within(picker).getByLabelText('Which one?'), {
       target: { value: 'search' },
     });
-    fireEvent.click(screen.getByRole('radio', { name: 'The conversation' }));
+    fireEvent.click(
+      screen.getByRole('button', { name: 'The whole conversation' })
+    );
     fillRequiredFields();
     const payload = await submit();
 
@@ -196,12 +216,7 @@ describe('NewMetricForm target', () => {
     const builder = screen.getByTestId('metric-target-builder');
 
     fillRequiredFields();
-    fireEvent.click(
-      within(builder).getByRole('radio', { name: 'Each tool call' })
-    );
-    fireEvent.click(
-      within(builder).getByRole('radio', { name: 'Custom spans' })
-    );
+    chooseCustomSpansFromToolCalls(builder);
     const payload = await submit();
 
     expect(payload.config).toEqual({
@@ -217,12 +232,7 @@ describe('NewMetricForm target', () => {
     render(<NewMetricForm type="custom-prompt" initialModels={[]} />);
     const builder = screen.getByTestId('metric-target-builder');
     fillRequiredFields();
-    fireEvent.click(
-      within(builder).getByRole('radio', { name: 'Each tool call' })
-    );
-    fireEvent.click(
-      within(builder).getByRole('radio', { name: 'Custom spans' })
-    );
+    chooseCustomSpansFromToolCalls(builder);
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     });
@@ -247,8 +257,7 @@ describe('NewMetricForm target', () => {
     );
     render(<NewMetricForm type="custom-prompt" initialModels={[]} />);
     fillRequiredFields();
-    fireEvent.click(screen.getByRole('radio', { name: 'Each tool call' }));
-    fireEvent.click(screen.getByRole('radio', { name: 'Custom spans' }));
+    chooseCustomSpansFromToolCalls(screen.getByTestId('metric-target-builder'));
     await submit();
 
     const row = await screen.findByRole('group', { name: 'Condition 1' });
@@ -296,10 +305,11 @@ describe('NewMetricForm judge input', () => {
   it('reads the input and output unless the trace is chosen', async () => {
     render(<NewMetricForm type="custom-prompt" initialModels={[]} />);
 
+    const judge = screen.getByTestId('judge-section');
     expect(
-      screen.getByRole('radio', { name: 'The input and output' })
-    ).toBeChecked();
-    fireEvent.click(screen.getByRole('radio', { name: 'The trace' }));
+      within(judge).getByRole('button', { name: 'Input and output' })
+    ).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(within(judge).getByRole('button', { name: 'The trace' }));
     expect(screen.getByText(/cites the ones its score rests on/)).toBeVisible();
     fillRequiredFields();
     const payload = await submit();
@@ -310,12 +320,28 @@ describe('NewMetricForm judge input', () => {
     });
   });
 
+  it('keeps the result explanation in the Judge section, named by its label', () => {
+    render(<NewMetricForm type="custom-prompt" initialModels={[]} />);
+
+    const judge = screen.getByTestId('judge-section');
+    fireEvent.change(
+      within(judge).getByRole('textbox', { name: 'Result explanation' }),
+      { target: { value: 'Name the policy rule it breaks.' } }
+    );
+    expect(
+      within(screen.getByTestId('target-section')).queryByRole('textbox', {
+        name: 'Result explanation',
+      })
+    ).not.toBeInTheDocument();
+  });
+
   it('offers no choice for a rule', () => {
     render(<NewMetricForm type="rule" initialModels={[]} />);
 
     expect(
-      screen.queryByRole('radiogroup', { name: 'The judge reads' })
+      screen.queryByRole('group', { name: 'The judge reads' })
     ).not.toBeInTheDocument();
+    expect(screen.queryByTestId('judge-section')).not.toBeInTheDocument();
   });
 });
 
@@ -388,22 +414,29 @@ describe('NewMetricForm rule', () => {
 
   it('limits a response rule to targets with an expected response', async () => {
     render(<NewMetricForm type="rule" initialModels={[]} />);
-    const targets = screen.getByRole('radiogroup', { name: 'Start from' });
+    const targets = () =>
+      screen.getByRole('group', { name: 'What should this metric judge?' });
     fireEvent.click(
-      within(targets).getByRole('radio', { name: 'Each tool call' })
+      within(targets()).getByRole('button', {
+        name: 'A step inside your agent',
+      })
     );
 
     fireEvent.click(screen.getByRole('radio', { name: 'Response rule' }));
 
     expect(
-      within(targets).queryByRole('radio', { name: 'Each tool call' })
+      within(targets()).queryByRole('button', {
+        name: 'A step inside your agent',
+      })
     ).not.toBeInTheDocument();
     expect(
-      within(targets).queryByRole('radio', { name: 'The conversation' })
+      within(targets()).queryByRole('button', {
+        name: 'The whole conversation',
+      })
     ).not.toBeInTheDocument();
     expect(
-      within(targets).getByRole('radio', { name: 'Each turn' })
-    ).toHaveAttribute('aria-checked', 'true');
+      within(targets()).getByRole('button', { name: 'Each turn' })
+    ).toHaveAttribute('aria-pressed', 'true');
 
     nameIt();
     const payload = await submit();

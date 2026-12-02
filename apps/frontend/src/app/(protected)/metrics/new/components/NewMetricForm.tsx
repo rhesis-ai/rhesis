@@ -63,11 +63,14 @@ import {
   type TargetApiError,
   targetApiError,
 } from '@/utils/error-utils';
-import MetricTargetBuilder from '../../components/MetricTargetBuilder';
-import TargetSummaryText from '../../components/TargetSummaryText';
-import JudgeInputField from '../../components/JudgeInputField';
+import MetricTargetBuilder, {
+  type TargetSummary,
+} from '@/app/(protected)/metrics/components/MetricTargetBuilder';
+import TargetSummaryText from '@/app/(protected)/metrics/components/TargetSummaryText';
+import JudgeInputField from '@/app/(protected)/metrics/components/JudgeInputField';
 import {
   JUDGE_INPUT,
+  JUDGE_INPUT_LABELS,
   type JudgeInputValue,
   withJudgeInput,
 } from '@/constants/judge-input';
@@ -192,7 +195,8 @@ export default function NewMetricForm({
   const [formData, setFormData] =
     React.useState<MetricFormData>(initialFormData);
   // The draft's summary as the preview words it, for the confirmation step.
-  const [targetSummary, setTargetSummary] = React.useState<string | null>(null);
+  const [targetSummary, setTargetSummary] =
+    React.useState<TargetSummary | null>(null);
   // The preview's refusal of the target blocks Next; a save's is shown on its row.
   const [targetRefusal, setTargetRefusal] =
     React.useState<TargetApiError | null>(null);
@@ -600,14 +604,11 @@ export default function NewMetricForm({
     </>
   );
 
-  const renderTargetPicker = () =>
+  const renderTargetSection = () =>
     targetChoices.length > 0 && (
-      <Box sx={{ mb: 3 }}>
-        <Typography variant="body1" sx={{ mb: 1, fontWeight: 'medium' }}>
+      <Box sx={{ mt: 5 }} data-testid="target-section">
+        <Typography variant="h6" sx={{ mb: 2, color: 'primary.main' }}>
           Target
-        </Typography>
-        <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-          Choose the part of the trace this metric looks at.
         </Typography>
         <MetricTargetBuilder
           choices={targetChoices}
@@ -622,18 +623,40 @@ export default function NewMetricForm({
           saveError={saveTargetError}
           onTargetErrorChange={setTargetRefusal}
         />
-        {!isRule && (
-          <Box sx={{ mt: 3 }}>
-            <JudgeInputField
-              value={formData.judge_input}
-              onChange={judge_input =>
-                setFormData(prev => ({ ...prev, judge_input }))
-              }
-            />
-          </Box>
-        )}
       </Box>
     );
+
+  const renderJudgeSection = () => (
+    <Box sx={{ mt: 5 }} data-testid="judge-section">
+      <Typography variant="h6" sx={{ mb: 2, color: 'primary.main' }}>
+        Judge
+      </Typography>
+      <JudgeInputField
+        value={formData.judge_input}
+        onChange={judge_input =>
+          setFormData(prev => ({ ...prev, judge_input }))
+        }
+      />
+      <Typography
+        id={`${a11yId}-explanation`}
+        variant="body1"
+        sx={{ mt: 3, mb: 1, fontWeight: 'medium' }}
+      >
+        Result explanation
+      </Typography>
+      <TextField
+        fullWidth
+        multiline
+        rows={3}
+        value={formData.explanation}
+        onChange={handleChange('explanation')}
+        helperText="Provide instructions on how to explain the reasoning behind the score. This helps users understand why a particular score was given."
+        slotProps={{
+          htmlInput: { 'aria-labelledby': `${a11yId}-explanation` },
+        }}
+      />
+    </Box>
+  );
 
   const renderRuleSection = () => (
     <Box>
@@ -654,7 +677,7 @@ export default function NewMetricForm({
           allowClassChoice
         />
       </Box>
-      {renderTargetPicker()}
+      {renderTargetSection()}
     </Box>
   );
 
@@ -1035,19 +1058,10 @@ export default function NewMetricForm({
             </Box>
           </>
         )}
-
-        {renderTargetPicker()}
-
-        <TextField
-          fullWidth
-          multiline
-          rows={3}
-          label="Result Explanation"
-          value={formData.explanation}
-          onChange={handleChange('explanation')}
-          helperText="Provide instructions on how to explain the reasoning behind the score. This helps users understand why a particular score was given."
-        />
       </Box>
+
+      {renderTargetSection()}
+      {renderJudgeSection()}
     </>
   );
 
@@ -1121,15 +1135,18 @@ export default function NewMetricForm({
       )
     : [];
 
-  const renderTargetConfirmation = () => (
+  // Under the rule a subtitle names it; a judge gives the target its own section.
+  const renderTargetConfirmation = (subtitle = true) => (
     <Box sx={{ mb: 3 }}>
-      <Typography
-        variant="subtitle2"
-        color="text.secondary"
-        sx={{ fontWeight: 'medium', mb: 1 }}
-      >
-        Target
-      </Typography>
+      {subtitle && (
+        <Typography
+          variant="subtitle2"
+          color="text.secondary"
+          sx={{ fontWeight: 'medium', mb: 1 }}
+        >
+          Target
+        </Typography>
+      )}
       <Chip
         label={formatMetricTarget(
           targetFromDraft(formData.target, allTargets, operators),
@@ -1140,7 +1157,8 @@ export default function NewMetricForm({
       />
       {targetSummary && (
         <Typography variant="body2" sx={{ mt: 1 }}>
-          Judges <TargetSummaryText summary={targetSummary} />.
+          Judges <TargetSummaryText summary={targetSummary.target} />.
+          {targetSummary.passRule && ` ${targetSummary.passRule}`}
         </Typography>
       )}
       {sentConditions.length > 0 && (
@@ -1451,16 +1469,36 @@ export default function NewMetricForm({
             </Box>
           </Box>
         )}
+      </Box>
 
-        {renderTargetConfirmation()}
+      <Box sx={{ mt: 5 }}>
+        <Typography variant="h6" sx={{ mb: 2, color: 'primary.main' }}>
+          Target
+        </Typography>
+        {renderTargetConfirmation(false)}
+      </Box>
 
+      <Box sx={{ mt: 5 }}>
+        <Typography variant="h6" sx={{ mb: 2, color: 'primary.main' }}>
+          Judge
+        </Typography>
+        <Box sx={{ mb: 3 }}>
+          <Typography
+            variant="subtitle2"
+            color="text.secondary"
+            sx={{ fontWeight: 'medium', mb: 1 }}
+          >
+            The judge reads
+          </Typography>
+          <Typography>{JUDGE_INPUT_LABELS[formData.judge_input]}</Typography>
+        </Box>
         <Box>
           <Typography
             variant="subtitle2"
             color="text.secondary"
             sx={{ fontWeight: 'medium', mb: 1 }}
           >
-            Result Explanation
+            Result explanation
           </Typography>
           <Box
             sx={{

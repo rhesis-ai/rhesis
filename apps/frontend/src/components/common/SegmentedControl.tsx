@@ -50,6 +50,8 @@ export default function SegmentedControl<T extends string>({
         if (next !== null) onChange(next);
       }}
       sx={{
+        // Never wider than its container: the segments wrap instead.
+        flexWrap: narrow ? undefined : 'wrap',
         '& .MuiToggleButton-root': {
           px: 1.75,
           gap: 1,
@@ -60,7 +62,12 @@ export default function SegmentedControl<T extends string>({
           whiteSpace: 'nowrap',
         },
         '& .MuiToggleButton-root:not(.Mui-selected)': { color: 'text.primary' },
-        '& .MuiToggleButton-root.Mui-selected': { bgcolor: 'action.selected' },
+        // An outline as well as the colours, so the chosen one never shows by colour alone.
+        '& .MuiToggleButton-root.Mui-selected': {
+          bgcolor: 'action.selected',
+          borderColor: 'primary.main',
+          zIndex: 1,
+        },
         '& .MuiSvgIcon-root': {
           fontSize: t => t.typography.h6.fontSize,
         },

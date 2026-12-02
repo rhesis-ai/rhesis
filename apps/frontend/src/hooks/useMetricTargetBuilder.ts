@@ -87,10 +87,12 @@ export function useMetricTargetPreview(
   const targetKey = target ? JSON.stringify(target) : '';
   const sentTarget = useDebouncedValue(targetKey, TARGET_PREVIEW_DEBOUNCE_MS);
   const subjectKey = subject ? JSON.stringify(subject) : '';
-  const sentSubject = useDebouncedValue(
+  const typedSubject = useDebouncedValue(
     subjectKey,
     TARGET_ESTIMATE_DEBOUNCE_MS
   );
+  // Only edits to a subject wait: one that comes or goes is sent at once.
+  const sentSubject = subjectKey ? typedSubject || subjectKey : '';
   const scope = JSON.stringify([sentTarget, endpointId]);
   const query = useQuery<ScopedPreview, Error>({
     queryKey: metricTargetKeys.preview(

@@ -72,6 +72,9 @@ export interface MetricTargetChoice {
   per_span: boolean;
   /** The span type a per-span target judges one by one, e.g. `tool.invoke`. */
   span_kind?: string | null;
+  /** One unit in words ("tool call"); null for a target judged once. */
+  noun?: string | null;
+  noun_plural?: string | null;
 }
 
 /** What a condition's operator compares with: `ValueType` in the SDK. */
@@ -205,9 +208,11 @@ export interface MetricTargetPreview {
   samples: MetricTargetPreviewSample[];
   /** The preview ran out of time: the counts cover only the `traces` it read. */
   partial?: boolean;
-  /** The draft target in words, as `Metric.target_summary` reads. */
+  /** The draft target in words, as `Metric.target_summary` reads, without the pass rule. */
   target_summary?: string | null;
   target_summary_short?: string | null;
+  /** The pass rule as a sentence: "At least 90% of tool calls must pass."; null when judged once. */
+  pass_rule_summary?: string | null;
   /** With a metric in the request, what judging these traces would take. */
   estimate?: MetricTargetEstimate | null;
 }
