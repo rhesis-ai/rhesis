@@ -358,11 +358,17 @@ def first_root_start_time(db: Session, trace_id: str) -> Optional[datetime]:
 def load_trace_spans(
     db: Session, trace_ids: Iterable[str], project_id: Optional[str] = None
 ) -> List[models.Trace]:
-    """Every stored span of *trace_ids* in the bound project (or *project_id*), oldest first."""
+    """Every stored span of *trace_ids* in the bound project (or *project_id*), oldest first.
+
+    The enrichment blob, the same on every span of a trace, loads only when read."""
     trace_ids = list(set(trace_ids))
     if not trace_ids:
         return []
-    query = db.query(models.Trace).filter(models.Trace.trace_id.in_(trace_ids))
+    query = (
+        db.query(models.Trace)
+        .options(defer(models.Trace.enriched_data))
+        .filter(models.Trace.trace_id.in_(trace_ids))
+    )
     if project_id is not None:
         query = query.filter(models.Trace.project_id == project_id)
     return query.order_by(models.Trace.start_time.asc()).all()
