@@ -60,7 +60,7 @@ describe('channel subscriptions', () => {
       </WebSocketProvider>
     );
     await waitFor(() => expect(context).toBeDefined());
-    const ws = context!;
+    const ws = context as NonNullable<typeof context>;
 
     ws.subscribeToChannel('test_run:run-1', 'project-a');
     ws.subscribeToChannel('test_run:run-1', 'project-a');

@@ -369,7 +369,9 @@ export default function TracesTable({
           const lastAnnotation = row.last_annotation;
 
           if (row.conversation_quiet_until) {
-            return <ConversationQuietBadge until={row.conversation_quiet_until} />;
+            return (
+              <ConversationQuietBadge until={row.conversation_quiet_until} />
+            );
           }
           if (!evalStatus) {
             return (
