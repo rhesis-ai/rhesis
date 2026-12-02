@@ -9,7 +9,10 @@ import { defineConfig, devices } from '@playwright/test';
  * Output lands in the gitignored playground, so the recordings survive the
  * harness being removed again.
  */
-const OUT = '../../playground/batch-journeys-v4';
+// Playwright clears `outputDir` for every run, so two different runs must never
+// share one. Set JOURNEY_OUT per run rather than reusing a folder that already
+// holds a recording you want to keep.
+const OUT = process.env.JOURNEY_OUT ?? '../../playground/journeys-latest';
 
 export default defineConfig({
   testDir: './tests/e2e',
