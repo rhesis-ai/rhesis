@@ -2267,8 +2267,8 @@ def get_trace_metrics_aggregated(
 
     base = db.query(T).filter(*filters).subquery()
 
-    # Tokens and costs come from the stored per-trace rows of the traces in scope, so
-    # the spans are only read for their narrow columns. A row covers its whole trace.
+    # Tokens, costs and models come from the stored per-trace rows of the traces in scope,
+    # in one statement, so the spans are only read for their narrow columns.
     TU = models.TraceUsage
     traces_in_scope = select(base.c.trace_id).distinct()
     token_cost_agg = (
@@ -2282,11 +2282,16 @@ def get_trace_metrics_aggregated(
             # COUNT skips NULLs, so this is how many traces carry a cost figure at all --
             # which is what separates a scope that cost nothing from one nobody has priced.
             func.count(TU.total_cost_usd).label("priced_traces"),
+            func.jsonb_agg(TU.models)
+            .filter(func.jsonb_array_length(TU.models) > 0)
+            .label("trace_models"),
         )
         .filter(TU.organization_id == UUID(organization_id), TU.trace_id.in_(traces_in_scope))
         .one()
     )
 
+    # Percentiles need the whole scope sorted, so the span-type counts are their own,
+    # cheaper statement: folded into one GROUPING SETS pass they cost more on 130k spans.
     agg = db.query(
         func.count(func.distinct(base.c.trace_id)).label("total_traces"),
         # Enrichment stamps processed_at on every span row of a trace it has finished,
@@ -2307,42 +2312,28 @@ def get_trace_metrics_aggregated(
             "p99_duration_ms"
         ),
     ).one()
-
-    total_spans = agg.total_spans or 0
-    error_count = agg.error_count or 0
-
     op_rows = (
-        db.query(
-            base.c.span_type.label("op_type"),
-            func.count(base.c.id).label("cnt"),
-        )
+        db.query(base.c.span_type.label("op_type"), func.count(base.c.id).label("total_spans"))
         .group_by(base.c.span_type)
         .all()
     )
 
-    # The (model, provider) pairs come from the traces' stored usage rows. The provider
-    # is finished in Python, not SQL: a span that stamped none needs the model-name
-    # lookup, which is a LiteLLM call. Ordered by model name because the rows arrive in
-    # no defined order, and an API that reshuffles its own list between identical calls
-    # makes the UI jump and the tests flaky. Providers follow that same order rather than
-    # being sorted on their own, so index 0 of each still names one model and the
-    # provider that served it.
-    stored_pairs = (
-        db.query(TU.models)
-        .filter(
-            TU.organization_id == UUID(organization_id),
-            TU.trace_id.in_(traces_in_scope),
-            func.jsonb_array_length(TU.models) > 0,
-        )
-        .all()
-    )
+    total_spans = agg.total_spans or 0
+    error_count = agg.error_count or 0
+
+    # The provider is finished in Python, not SQL: a span that stamped none needs the
+    # model-name lookup, which is a LiteLLM call. Ordered by model name because the rows
+    # arrive in no defined order, and an API that reshuffles its own list between
+    # identical calls makes the UI jump and the tests flaky. Providers follow that same
+    # order rather than being sorted on their own, so index 0 of each still names one
+    # model and the provider that served it.
     pairs = sorted(
         {
             (
                 model_name,
                 resolve_provider({AISpanAttributes.MODEL_PROVIDER: provider}, model_name),
             )
-            for (trace_models,) in stored_pairs
+            for trace_models in token_cost_agg.trace_models or []
             for model_name, provider in trace_models
         }
     )
@@ -2368,7 +2359,7 @@ def get_trace_metrics_aggregated(
         "p50_duration_ms": round(float(agg.p50_duration_ms or 0), 2),
         "p95_duration_ms": round(float(agg.p95_duration_ms or 0), 2),
         "p99_duration_ms": round(float(agg.p99_duration_ms or 0), 2),
-        "operation_breakdown": {row.op_type: row.cnt for row in op_rows},
+        "operation_breakdown": {row.op_type: row.total_spans for row in op_rows},
     }
 
 
