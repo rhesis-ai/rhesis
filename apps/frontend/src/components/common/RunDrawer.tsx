@@ -415,6 +415,10 @@ export default function RunDrawer(props: RunDrawerProps) {
   const [preflightStarted, setPreflightStarted] = useState(false);
   const [preflightOutcome, setPreflightOutcome] =
     useState<PreflightOutcome | null>(null);
+  // Set when the request answers, whatever it answers with. Gating the view on
+  // the check list being non-empty would strand the drawer on the form if it
+  // ever came back with none.
+  const [preflightAnswered, setPreflightAnswered] = useState(false);
   const [preflightCorrelationId, setPreflightCorrelationId] = useState('');
   // Known before the checks come back, so the panel can lay itself out up front.
   const [preflightTestSetCount, setPreflightTestSetCount] = useState(1);
@@ -1052,6 +1056,7 @@ export default function RunDrawer(props: RunDrawerProps) {
   const resetPreflight = useCallback(() => {
     preflightSettledRef.current = null;
     setPreflightStarted(false);
+    setPreflightAnswered(false);
     setPreflightOutcome(null);
     setPreflightChecks([]);
   }, []);
@@ -1074,6 +1079,7 @@ export default function RunDrawer(props: RunDrawerProps) {
 
     preflightSettledRef.current = null;
     setPreflightChecks([]);
+    setPreflightAnswered(false);
     setPreflightOutcome(null);
     setPreflightStarted(true);
   };
@@ -1102,6 +1108,7 @@ export default function RunDrawer(props: RunDrawerProps) {
       });
 
       setPreflightChecks(response.checks);
+      setPreflightAnswered(true);
     } catch (err) {
       setError(getApiErrorMessage(err, 'Failed to start preflight checks'));
       setPreflightStarted(false);
@@ -1671,7 +1678,7 @@ export default function RunDrawer(props: RunDrawerProps) {
   // request, but it only takes the drawer over once the request answers with
   // the checks it will run. Showing it earlier meant guessing how many rows to
   // hold space for, and being one out whenever a multi-turn set was in the run.
-  const showChecks = preflightStarted && preflightChecks.length > 0;
+  const showChecks = preflightStarted && preflightAnswered;
   const saveButtonText = scheduleMode
     ? baseSaveButtonText
     : preflightRunning

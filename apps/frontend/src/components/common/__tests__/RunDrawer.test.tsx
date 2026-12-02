@@ -728,6 +728,21 @@ describe('RunDrawer preflight', () => {
     expect(screen.getByText('What to run')).not.toBeVisible();
   });
 
+  it('takes the drawer over even if the request names no checks', async () => {
+    mockRunPreflightChecks.mockResolvedValue({
+      correlation_id: 'corr-empty',
+      checks: [],
+    });
+
+    renderRunDrawer();
+    fireEvent.click(screen.getByRole('button', { name: /re-run tests/i }));
+
+    // Gating on the list being non-empty would leave this stuck on the form.
+    await waitFor(() =>
+      expect(screen.getByRole('heading')).toHaveTextContent('Preflight checks')
+    );
+  });
+
   it('holds the run while the checks are still going', async () => {
     await startChecks();
 

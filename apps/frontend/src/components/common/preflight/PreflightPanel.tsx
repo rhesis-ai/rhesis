@@ -147,32 +147,6 @@ export function PreflightPanel({
     onStartRef.current();
   }, [isConnected, correlationId]);
 
-  // Seed the rows the POST promised, so every check is listed before it reports.
-  useEffect(() => {
-    if (initialChecks.length === 0) return;
-    setChecks(prev => {
-      const next = new Map(prev);
-      for (const c of initialChecks) {
-        const key = c.composite_key || c.check_id;
-        if (next.has(key)) continue;
-        next.set(
-          key,
-          toCheckState({
-            check_id: c.check_id,
-            label: c.label,
-            status: c.applicable ? 'running' : 'skipped',
-            message: c.applicable ? undefined : 'Not applicable',
-            composite_key: key,
-            test_set_id: c.test_set_id,
-            test_set_name: c.test_set_name,
-            correlation_id: correlationId,
-          })
-        );
-      }
-      return next;
-    });
-  }, [initialChecks, correlationId]);
-
   const checkCount = initialChecks.length || checks.size;
   useEffect(() => {
     if (outcome) return;
@@ -190,7 +164,30 @@ export function PreflightPanel({
     return () => clearTimeout(timer);
   }, [outcome, checkCount, correlationId]);
 
-  const checkList = useMemo(() => Array.from(checks.values()), [checks]);
+  // The rows the request promised, overlaid with whatever has reported. Merged
+  // while rendering rather than seeded in an effect, which runs after the paint
+  // and would show the panel for a frame with no rows in it.
+  const checkList = useMemo(() => {
+    const merged = new Map<string, CheckState>();
+    for (const c of initialChecks) {
+      const key = c.composite_key || c.check_id;
+      merged.set(
+        key,
+        toCheckState({
+          check_id: c.check_id,
+          label: c.label,
+          status: c.applicable ? 'running' : 'skipped',
+          message: c.applicable ? undefined : 'Not applicable',
+          composite_key: key,
+          test_set_id: c.test_set_id,
+          test_set_name: c.test_set_name,
+          correlation_id: correlationId,
+        })
+      );
+    }
+    for (const [key, reported] of checks) merged.set(key, reported);
+    return Array.from(merged.values());
+  }, [initialChecks, checks, correlationId]);
 
   // Shared checks stay a list; per-test-set ones become table rows.
   const { sharedChecks, testSetGroups } = useMemo(() => {
