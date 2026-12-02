@@ -111,12 +111,24 @@ const mockAvailabilityResult = {
   isFetching: false,
   error: null,
 };
+const mockDescribe = {
+  mutate: jest.fn(),
+  reset: jest.fn(),
+  isPending: false,
+  data: undefined as unknown,
+  error: null as Error | null,
+};
+const mockEndpoints: { id: string; name: string }[] = [];
+jest.mock('@/hooks/useEndpoints', () => ({
+  useEndpoints: () => ({ data: mockEndpoints }),
+}));
 jest.mock('@/hooks/useMetricTargetBuilder', () => ({
   TARGET_PREVIEW_TRACES: 50,
   TARGET_AVAILABILITY_DAYS: 7,
   useTargetAvailability: () => mockAvailabilityResult,
   useMetricTargetEstimate: () => mockAvailabilityResult,
   useSpanAttributeCatalogue: () => ({ data: undefined }),
+  useDescribeTarget: () => mockDescribe,
   useMetricTargetPreview: (...args: unknown[]) => mockPreview(...args),
 }));
 mockPreview.mockReturnValue({
@@ -711,6 +723,12 @@ describe('MetricDetailView — target', () => {
     fireEvent.change(within(card).getByLabelText('Which one?'), {
       target: { value: 'search' },
     });
+    fireEvent.keyDown(
+      within(card).getByRole('combobox', { name: 'Which one?' }),
+      {
+        key: 'Enter',
+      }
+    );
     await act(async () => {
       fireEvent.click(within(card).getByRole('button', { name: /save/i }));
     });

@@ -79,8 +79,10 @@ export interface ConditionDraft {
 
 export interface TargetDraft {
   on: string;
-  /** Per-span presets only. */
+  /** Per-span presets only: the first name "Which one?" holds. */
   name: string;
+  /** Its other names; with any, the target picks them with a `name in` condition. */
+  moreNames?: string[];
   /** Per-span presets and custom spans. */
   within: string;
   conditions: ConditionDraft[];
@@ -91,6 +93,8 @@ export interface TargetDraft {
   minSharePercent: string;
   /** The stored share, sent unrounded while the shown percent is untouched. */
   storedMinShare?: number;
+  /** The description the target was read from, kept as a note; never part of the target. */
+  note?: string;
 }
 
 let nextConditionId = 0;
@@ -127,24 +131,82 @@ function sharePercentText(share: number): string {
   return String(Math.round(share * 1000) / 10);
 }
 
+/** The names a draft's "Which one?" holds. */
+export function draftNames(draft: TargetDraft): string[] {
+  return [draft.name, ...(draft.moreNames ?? [])].filter(n => n.trim());
+}
+
+/** The draft's names set to `names`: the first as `name`, the rest beside it. */
+export function withNames(
+  names: string[]
+): Pick<TargetDraft, 'name' | 'moreNames'> {
+  const kept = names.map(n => n.trim()).filter(Boolean);
+  return { name: kept[0] ?? '', moreNames: kept.slice(1) };
+}
+
+const STEP_PRESETS: string[] = [
+  METRIC_TARGET.TOOL_CALL,
+  METRIC_TARGET.RETRIEVAL,
+  METRIC_TARGET.MODEL_CALL,
+  METRIC_TARGET.AGENT,
+  METRIC_TARGET.GUARDRAIL,
+];
+
+/** A step preset's `name in [...]` condition, which "Which one?" shows as its names. */
+function nameChoice(
+  target: MetricTarget | null | undefined
+): MetricTargetCondition | undefined {
+  if (!target || target.name || !STEP_PRESETS.includes(target.on))
+    return undefined;
+  return targetConditions(target).find(
+    c =>
+      c.field === SPECIAL_FIELD.NAME &&
+      c.op === NAME_IN_OP &&
+      Array.isArray(c.value) &&
+      c.value.length > 0 &&
+      c.value.every(v => typeof v === 'string')
+  );
+}
+
+/** The operator a preset's several names are stored with. */
+const NAME_IN_OP = 'in';
+
 /** The draft for a stored target, or for a new one judging `defaultOn`. */
 export function draftFromTarget(
   target: MetricTarget | null | undefined,
-  defaultOn: string
+  defaultOn: string,
+  note?: string | null
 ): TargetDraft {
   const share = target?.min_share;
+  const names = nameChoice(target);
   return {
     on: target?.on ?? defaultOn,
-    name: target?.name ?? '',
+    ...(names
+      ? withNames((names.value as string[]).map(String))
+      : { name: target?.name ?? '', moreNames: [] }),
     within: target?.within ?? '',
-    conditions: targetConditions(target).map(conditionDraft),
+    conditions: targetConditions(target)
+      .filter(c => c !== names)
+      .map(conditionDraft),
     readInput: target?.read?.input ?? '',
     readOutput: target?.read?.output ?? '',
     aggregate: target?.aggregate ?? TARGET_AGGREGATE.ALL,
     minSharePercent:
       share === undefined ? DEFAULT_MIN_SHARE_PERCENT : sharePercentText(share),
     storedMinShare: share,
+    note: note ?? '',
   };
+}
+
+/** The note to store with the target, when there is one; null when it was
+ *  cleared, so a stored note goes too. */
+export function targetNoteConfig(
+  draft: TargetDraft,
+  hadNote = false
+): { target_note?: string | null } {
+  const note = draft.note?.trim() ?? '';
+  if (note) return { target_note: note };
+  return hadNote ? { target_note: null } : {};
 }
 
 type ChoiceShape = Pick<MetricTargetChoice, 'on' | 'per_span' | 'span_kind'>;
@@ -257,14 +319,19 @@ export function targetFromDraft(
   const perSpan = isPerSpanTarget(draft.on, choices);
   if (!isPerUnitTarget(draft.on, choices)) return target;
 
-  const name = draft.name.trim();
-  if (perSpan && draft.on !== METRIC_TARGET.SPAN && name) target.name = name;
+  const names =
+    perSpan && draft.on !== METRIC_TARGET.SPAN ? draftNames(draft) : [];
+  if (names.length === 1) target.name = names[0];
   const within = draft.within.trim();
   if (perSpan && within) target.within = within;
 
   const where = draft.conditions
     .map(c => conditionFromDraft(c, operators))
     .filter((c): c is MetricTargetCondition => c !== null);
+  // Several names are one `name in` condition, as the SDK writes them.
+  if (names.length > 1) {
+    where.unshift({ field: SPECIAL_FIELD.NAME, op: NAME_IN_OP, value: names });
+  }
   if (where.length) target.where = where;
 
   const input = draft.readInput.trim();
@@ -410,7 +477,7 @@ export function switchTarget(
   const toLabel = to?.label ?? on;
   const removed: RemovedPart[] = [];
   let conditions = draft.conditions;
-  let name = draft.name;
+  let names = draftNames(draft);
   let within = draft.within;
 
   const drop = (keep: (c: ConditionDraft) => boolean, reason: string) => {
@@ -441,14 +508,15 @@ export function switchTarget(
         value: kind,
       });
     }
-    if (name.trim() && eq) {
+    const several = names.length > 1 && findOperator(NAME_IN_OP, operators);
+    if (names.length && eq) {
       added.push({
-        ...emptyCondition(eq),
+        ...emptyCondition(several ? NAME_IN_OP : eq),
         field: SPECIAL_FIELD.NAME,
-        value: name.trim(),
+        value: several ? names : names[0],
       });
     }
-    name = '';
+    names = [];
     conditions = [...added, ...conditions];
     if (conditions.length === 0) conditions = [emptyCondition(eq)];
   } else if (to?.span_kind) {
@@ -472,14 +540,14 @@ export function switchTarget(
   }
   const perSpan = isPerSpanTarget(on, registry);
   const sameKind = !!from?.span_kind && from.span_kind === to?.span_kind;
-  if (name.trim() && on !== METRIC_TARGET.SPAN && !sameKind) {
+  if (names.length && on !== METRIC_TARGET.SPAN && !sameKind) {
     removed.push({
-      part: `Name "${name.trim()}"`,
+      part: `${names.length > 1 ? 'Names' : 'Name'} "${names.join('", "')}"`,
       reason: perSpan
         ? `It named a ${from?.span_kind ?? 'span'} span, and ${toLabel} picks ${to?.span_kind} spans.`
         : `${toLabel} isn't judged span by span.`,
     });
-    name = '';
+    names = [];
   }
   if (within.trim() && !perSpan) {
     removed.push({
@@ -488,7 +556,10 @@ export function switchTarget(
     });
     within = '';
   }
-  return { draft: { ...draft, on, name, within, conditions }, removed };
+  return {
+    draft: { ...draft, on, ...withNames(names), within, conditions },
+    removed,
+  };
 }
 
 /* ------------------------------------------------------------------------ */

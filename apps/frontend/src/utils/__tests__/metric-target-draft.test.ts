@@ -24,6 +24,7 @@ import {
   refinedParts,
   stepNames,
   unknownAttributeKeys,
+  targetNoteConfig,
 } from '../metric-target-draft';
 
 // As GET /metrics/targets sends them.
@@ -666,5 +667,20 @@ describe('refinedParts', () => {
     expect(refinedParts(refined, options)).toBe(4);
     // Custom spans' conditions are the target, not a refinement.
     expect(refinedParts(refined, { ...options, custom: true })).toBe(3);
+  });
+});
+
+describe('targetNoteConfig', () => {
+  const draft = (note?: string) => ({ ...draftFromTarget(null, 'turn'), note });
+
+  it('sends the note when there is one', () => {
+    expect(targetNoteConfig(draft(' every refund '))).toEqual({
+      target_note: 'every refund',
+    });
+  });
+
+  it('sends nothing without one, and null to clear a stored one', () => {
+    expect(targetNoteConfig(draft(''))).toEqual({});
+    expect(targetNoteConfig(draft(''), true)).toEqual({ target_note: null });
   });
 });

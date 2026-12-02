@@ -61,6 +61,8 @@ export interface MetricTarget {
 /** `config` holds the target plus the metric class's own settings. A PUT replaces all of it. */
 export interface MetricConfig {
   target?: MetricTarget;
+  /** The description the target was read from, kept as a note; never part of the target. */
+  target_note?: string | null;
   [key: string]: unknown;
 }
 
@@ -215,6 +217,44 @@ export interface MetricTargetPreview {
   pass_rule_summary?: string | null;
   /** With a metric in the request, what judging these traces would take. */
   estimate?: MetricTargetEstimate | null;
+}
+
+/** `POST /metrics/targets/describe`: what to judge, in words. */
+export interface MetricTargetDescribeRequest {
+  project_id: string;
+  description: string;
+  /** Read only this endpoint's latest traces. */
+  endpoint_id?: string;
+  traces?: number;
+}
+
+/** How one phrase of a description was read. */
+export interface MetricTargetPhraseReading {
+  phrase: string;
+  /** The phrase as a target words it: "each tool call named `issue_refund`". */
+  reading: string;
+  matching_traces?: number | null;
+  /** What was left out of the phrase, such as a value no span carries. */
+  notes: string[];
+}
+
+/** A phrase that maps onto nothing the traces carry, and why. */
+export interface MetricTargetUnmappedPhrase {
+  phrase: string;
+  reason: string;
+}
+
+/** A target read from a description. */
+export interface MetricTargetDescription {
+  /** Null when nothing asked for can be judged; `problem` says why. */
+  target?: MetricTarget | null;
+  target_summary?: string | null;
+  readings: MetricTargetPhraseReading[];
+  not_mapped: MetricTargetUnmappedPhrase[];
+  /** The traces read. */
+  traces: number;
+  problem?: string | null;
+  preview?: MetricTargetPreview | null;
 }
 
 /** One of a project's endpoints, and whether it gives a target spans. */

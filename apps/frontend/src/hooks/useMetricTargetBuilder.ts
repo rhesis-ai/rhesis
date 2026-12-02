@@ -1,13 +1,15 @@
 'use client';
 
 import * as React from 'react';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
 import { metricTargetKeys, spanAttributeKeys } from '@/constants/query-keys';
 import { useIsAuthenticated } from '@/hooks/useIsAuthenticated';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import type {
   MetricEstimateSubject,
   MetricTarget,
+  MetricTargetDescribeRequest,
+  MetricTargetDescription,
   MetricTargetPreview,
   TargetAvailabilityReport,
 } from '@/utils/api-client/interfaces/metric';
@@ -166,4 +168,16 @@ export function useTargetAvailability(
     staleTime: 60_000,
   });
   return { ...query, pending: key !== debouncedKey };
+}
+
+/** Reads a target from a description, against the latest traces. */
+export function useDescribeTarget() {
+  return useMutation<
+    MetricTargetDescription,
+    Error,
+    MetricTargetDescribeRequest
+  >({
+    mutationFn: request =>
+      new ApiClientFactory().getMetricsClient().describeMetricTarget(request),
+  });
 }

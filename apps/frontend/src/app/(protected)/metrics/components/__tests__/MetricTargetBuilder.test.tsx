@@ -10,6 +10,7 @@ import type {
   MetricEstimateSubject,
   MetricTarget,
   MetricTargetChoice,
+  MetricTargetDescription,
   MetricTargetPreview,
   TargetAvailabilityReport,
 } from '@/utils/api-client/interfaces/metric';
@@ -80,7 +81,7 @@ jest.mock('@/hooks/useLookups', () => ({
   }),
 }));
 
-const mockCatalogue: SpanAttributeCatalogue = {
+let mockCatalogue: SpanAttributeCatalogue = {
   sampled_spans: 10,
   since: '2026-11-20T00:00:00Z',
   kinds: {
@@ -137,6 +138,17 @@ let mockAvailabilityResult: {
   isPlaceholderData?: boolean;
   error: Error | null;
 } = { data: undefined, pending: false, isFetching: false, error: null };
+const mockDescribe = {
+  mutate: jest.fn(),
+  reset: jest.fn(),
+  isPending: false,
+  data: undefined as unknown,
+  error: null as Error | null,
+};
+const mockEndpoints: { id: string; name: string }[] = [];
+jest.mock('@/hooks/useEndpoints', () => ({
+  useEndpoints: () => ({ data: mockEndpoints }),
+}));
 const mockPreviewArgs = jest.fn();
 const mockPreviewOptions = jest.fn();
 jest.mock('@/hooks/useMetricTargetBuilder', () => ({
@@ -144,6 +156,7 @@ jest.mock('@/hooks/useMetricTargetBuilder', () => ({
   TARGET_AVAILABILITY_DAYS: 7,
   useTargetAvailability: () => mockAvailabilityResult,
   useSpanAttributeCatalogue: () => ({ data: mockCatalogue }),
+  useDescribeTarget: () => mockDescribe,
   useMetricTargetPreview: (
     projectId: string,
     target: unknown,
@@ -271,6 +284,7 @@ describe('MetricTargetBuilder', () => {
       'Each turn',
       'The whole conversation',
       'A step inside your agent',
+      'Describe',
     ]);
     expect(segment('Each turn')).toHaveAttribute('aria-pressed', 'true');
   });
@@ -929,6 +943,10 @@ describe('MetricTargetBuilder switching targets', () => {
     fireEvent.change(screen.getByLabelText('Which one?'), {
       target: { value: 'issue_refund' },
     });
+
+    fireEvent.keyDown(screen.getByRole('combobox', { name: 'Which one?' }), {
+      key: 'Enter',
+    });
     expect(screen.queryByTestId('target-switch-note')).not.toBeInTheDocument();
   });
 
@@ -1088,6 +1106,606 @@ describe('MetricTargetBuilder preview per endpoint', () => {
     expect(
       screen.getByRole('option', { name: 'trip_coordinator' })
     ).toBeInTheDocument();
+  });
+});
+
+const DESCRIBED: MetricTargetDescription = {
+  target: {
+    on: 'tool_call',
+    within: 'billing_agent',
+    where: [
+      { field: 'name', op: 'in', value: ['issue_refund', 'cancel_order'] },
+      {
+        field: 'rhesis.reported.metadata.channel',
+        op: '!=',
+        value: 'internal',
+      },
+    ],
+  },
+  target_summary: 'each tool call named `issue_refund` or `cancel_order`',
+  readings: [
+    {
+      phrase: 'refund or cancellation',
+      reading: 'each tool call named `issue_refund` or `cancel_order`',
+      matching_traces: 27,
+      notes: [],
+    },
+    {
+      phrase: 'the billing agent',
+      reading: 'each tool call inside `billing_agent`',
+      matching_traces: 31,
+      notes: [],
+    },
+  ],
+  not_mapped: [
+    {
+      phrase: 'on weekends',
+      reason: 'No span records the day of the week',
+    },
+  ],
+  traces: 50,
+};
+
+const describeSegment = () =>
+  within(screen.getByTestId('target-choice')).getByRole('button', {
+    name: 'Describe',
+  });
+const openDescribe = () => fireEvent.click(describeSegment());
+const describeInput = () => screen.getByTestId('target-describe-input');
+const generate = () =>
+  fireEvent.click(screen.getByTestId('target-describe-generate'));
+
+describe('MetricTargetBuilder describe mode', () => {
+  beforeEach(() => {
+    mockDescribe.data = undefined;
+    mockDescribe.error = null;
+    mockDescribe.isPending = false;
+    mockDescribe.mutate.mockReset();
+    mockDescribe.mutate.mockImplementation(
+      (_request: unknown, options?: { onSuccess?: (r: unknown) => void }) => {
+        mockDescribe.data = DESCRIBED;
+        options?.onSuccess?.(DESCRIBED);
+      }
+    );
+  });
+
+  it('reads the description and fills the same controls, which stay editable', () => {
+    render(<Harness initial={null} />);
+    openDescribe();
+
+    fireEvent.change(describeInput(), {
+      target: { value: 'every refund or cancellation the billing agent makes' },
+    });
+    generate();
+
+    expect(mockDescribe.mutate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        description: 'every refund or cancellation the billing agent makes',
+        traces: 50,
+      }),
+      expect.anything()
+    );
+    // The step segment is pressed and Refine opens on the conditions and agent.
+    expect(segment(/Tool call/)).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('target-refine')).toBeInTheDocument();
+    expect(screen.getByTestId('target-refine-toggle')).toHaveTextContent(
+      'Refine · '
+    );
+    expect(
+      within(screen.getByTestId('target-refine-within')).getByText(
+        'billing_agent'
+      )
+    ).toBeInTheDocument();
+    expect(mockAnnounce).toHaveBeenCalledWith(
+      'Read 2 phrases, 1 phrase not in the target. The target is filled in.'
+    );
+  });
+
+  it('keeps the pass rule, which a description does not set', () => {
+    render(
+      <Harness
+        initial={{ on: 'tool_call', aggregate: 'share', min_share: 0.9 }}
+      />
+    );
+    openDescribe();
+    fireEvent.change(describeInput(), { target: { value: 'refunds' } });
+    generate();
+
+    openRow('target-refine-rule');
+    expect(
+      screen.getByRole('textbox', { name: 'Share that must pass, in percent' })
+    ).toHaveValue('90');
+  });
+
+  it('generates on Enter, and Shift+Enter starts a new line', () => {
+    render(<Harness initial={null} />);
+    openDescribe();
+    fireEvent.change(describeInput(), { target: { value: 'refunds' } });
+
+    fireEvent.keyDown(describeInput(), { key: 'Enter', shiftKey: true });
+    expect(mockDescribe.mutate).not.toHaveBeenCalled();
+    fireEvent.keyDown(describeInput(), { key: 'Enter' });
+    expect(mockDescribe.mutate).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads one endpoint when one is picked', () => {
+    mockEndpoints.push(
+      { id: 'e1', name: 'Support REST (full mapping)' },
+      { id: 'e2', name: 'Support REST (output only)' }
+    );
+    try {
+      render(<Harness initial={null} />);
+      openDescribe();
+      fireEvent.mouseDown(
+        within(screen.getByTestId('target-describe-endpoint')).getByRole(
+          'combobox'
+        )
+      );
+      fireEvent.click(
+        screen.getByRole('option', { name: 'Support REST (output only)' })
+      );
+      fireEvent.change(describeInput(), { target: { value: 'refunds' } });
+      generate();
+
+      expect(mockDescribe.mutate).toHaveBeenCalledWith(
+        expect.objectContaining({ endpoint_id: 'e2' }),
+        expect.anything()
+      );
+    } finally {
+      mockEndpoints.length = 0;
+    }
+  });
+
+  it('says so while it reads the traces', () => {
+    mockDescribe.isPending = true;
+    render(<Harness initial={null} />);
+    openDescribe();
+
+    expect(screen.getByTestId('target-describe-generate')).toHaveTextContent(
+      'Reading traces…'
+    );
+  });
+
+  it('refuses a target the metric cannot take, and keeps the draft', () => {
+    const conversation: MetricTargetDescription = {
+      ...DESCRIBED,
+      target: { on: 'conversation' },
+      not_mapped: [],
+    };
+    mockDescribe.mutate.mockImplementation(
+      (_request: unknown, options?: { onSuccess?: (r: unknown) => void }) => {
+        mockDescribe.data = conversation;
+        options?.onSuccess?.(conversation);
+      }
+    );
+    render(
+      <MetricTargetBuilder
+        choices={mockChoices.filter(c => c.on !== 'conversation')}
+        value={draftFromTarget(null, 'turn')}
+        onChange={jest.fn()}
+      />
+    );
+    openDescribe();
+    fireEvent.change(describeInput(), { target: { value: 'the chat' } });
+    generate();
+
+    expect(screen.getByTestId('target-describe-problem')).toHaveTextContent(
+      "which this metric can't judge"
+    );
+  });
+
+  it('says how each phrase was read and what it could not map', () => {
+    render(<Harness initial={null} />);
+    openDescribe();
+    fireEvent.change(describeInput(), { target: { value: 'refunds' } });
+    generate();
+    fireEvent.click(screen.getByTestId('target-describe-reading-toggle'));
+
+    const result = screen.getByRole('region', { name: 'How we read it' });
+    const readings = within(result).getAllByTestId('target-describe-reading');
+    expect(readings[0]).toHaveTextContent(
+      '“refund or cancellation” as each tool call named issue_refund or cancel_order, in 27 of the last 50 traces'
+    );
+    expect(
+      within(result).getByTestId('target-describe-not-mapped')
+    ).toHaveTextContent('“on weekends”: No span records the day of the week');
+  });
+
+  it('keeps the draft when nothing can be judged, and says why', () => {
+    const nothing: MetricTargetDescription = {
+      target: null,
+      readings: [],
+      not_mapped: [{ phrase: 'each refund', reason: 'No tool calls' }],
+      traces: 50,
+      problem: 'The last 50 traces hold no tool calls.',
+    };
+    mockDescribe.mutate.mockImplementation(
+      (_request: unknown, options?: { onSuccess?: (r: unknown) => void }) =>
+        options?.onSuccess?.(nothing)
+    );
+    mockDescribe.data = nothing;
+    render(<Harness initial={null} />);
+    openDescribe();
+    fireEvent.change(describeInput(), { target: { value: 'each refund' } });
+    generate();
+
+    expect(screen.getByTestId('target-describe-problem')).toHaveTextContent(
+      'hold no tool calls'
+    );
+    // Nothing was filled: Describe stays chosen, with its text.
+    expect(describeSegment()).toHaveAttribute('aria-pressed', 'true');
+    expect(describeInput()).toHaveValue('each refund');
+  });
+
+  it('shows the error when the description could not be read', () => {
+    mockDescribe.error = new Error('API error: 400 - The model failed');
+    render(<Harness initial={null} />);
+    openDescribe();
+
+    expect(screen.getByTestId('target-describe-error')).toHaveTextContent(
+      'The model failed'
+    );
+  });
+
+  it('says there is nothing to read without traces, and holds Generate', () => {
+    const before = mockCatalogue;
+    mockCatalogue = { kinds: {}, sampled_spans: 0, since: '2026-12-01' };
+    try {
+      render(<Harness initial={null} />);
+      openDescribe();
+
+      expect(screen.getByTestId('target-describe-empty')).toBeInTheDocument();
+      expect(screen.getByTestId('target-describe-generate')).toBeDisabled();
+      // The field stays editable, so a stored note can still be changed.
+      expect(describeInput()).toBeEnabled();
+    } finally {
+      mockCatalogue = before;
+    }
+  });
+
+  it('keeps the description as the note only once a target is read from it', () => {
+    const onChange = jest.fn();
+    render(
+      <MetricTargetBuilder
+        choices={mockChoices}
+        value={draftFromTarget(null, 'turn')}
+        onChange={onChange}
+      />
+    );
+    openDescribe();
+
+    fireEvent.change(describeInput(), { target: { value: 'each refusal' } });
+    expect(onChange).not.toHaveBeenCalled();
+    generate();
+    expect(onChange).toHaveBeenCalledWith(
+      expect.objectContaining({ note: 'each refusal', on: 'tool_call' })
+    );
+  });
+
+  it('offers Describe as the last choice, after More targets', () => {
+    render(<Harness initial={null} />);
+    fireEvent.click(screen.getByRole('button', { name: 'More targets' }));
+
+    const segments = within(screen.getByTestId('target-choice')).getAllByRole(
+      'button'
+    );
+    expect(segments[segments.length - 1]).toHaveTextContent('Describe');
+  });
+
+  it('swaps the target controls for the panel while Describe is chosen', () => {
+    render(<Harness initial={null} />);
+
+    expect(describeSegment()).toHaveAttribute('aria-pressed', 'false');
+    openDescribe();
+    expect(describeSegment()).toHaveAttribute('aria-pressed', 'true');
+    expect(describeInput()).toHaveFocus();
+    expect(screen.queryByTestId('target-summary')).not.toBeInTheDocument();
+    expect(mockAnnounce).toHaveBeenCalledWith(
+      'Describe what to judge, then press Generate.'
+    );
+
+    fireEvent.click(segment(/Each turn/));
+    expect(
+      screen.queryByTestId('target-describe-input')
+    ).not.toBeInTheDocument();
+    expect(screen.getByTestId('target-summary')).toBeInTheDocument();
+  });
+
+  it('keeps Describe chosen after Generate, with the target in one frame', () => {
+    render(<Harness initial={null} />);
+    openDescribe();
+    fireEvent.change(describeInput(), { target: { value: 'refunds' } });
+    generate();
+
+    expect(describeSegment()).toHaveAttribute('aria-pressed', 'true');
+    const frame = screen.getByRole('region', {
+      name: 'Built from your description',
+    });
+    expect(
+      within(frame).getByTestId('target-describe-frame-text')
+    ).toHaveTextContent('“refunds”');
+    expect(
+      within(within(frame).getByTestId('target-frame-judges')).getByRole(
+        'combobox'
+      )
+    ).toHaveTextContent('A step inside your agent');
+    expect(within(frame).getByTestId('target-summary')).toBeInTheDocument();
+    // Check against recent traces stays under the frame.
+    expect(
+      within(frame).queryByTestId('target-matches-toggle')
+    ).not.toBeInTheDocument();
+    expect(screen.getByTestId('target-matches-toggle')).toBeInTheDocument();
+
+    const toggle = screen.getByTestId('target-describe-reading-toggle');
+    expect(toggle).toHaveTextContent('Read as 2 phrases, 1 not mapped');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(
+      screen.getByRole('region', { name: 'How we read it' })
+    ).toBeInTheDocument();
+
+    // Back to the description, its text kept.
+    fireEvent.click(screen.getByTestId('target-describe-edit'));
+    expect(describeInput()).toHaveValue('refunds');
+    expect(describeSegment()).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('changes the target from Judges inside the frame and keeps Describe', () => {
+    render(<Harness initial={null} />);
+    openDescribe();
+    fireEvent.change(describeInput(), { target: { value: 'refunds' } });
+    generate();
+
+    fireEvent.mouseDown(
+      within(screen.getByTestId('target-frame-judges')).getByRole('combobox')
+    );
+    fireEvent.click(screen.getByRole('option', { name: 'Each turn' }));
+
+    expect(describeSegment()).toHaveAttribute('aria-pressed', 'true');
+    expect(
+      within(screen.getByTestId('target-frame-judges')).getByRole('combobox')
+    ).toHaveTextContent('Each turn');
+    expect(screen.queryByTestId('target-step-kind')).not.toBeInTheDocument();
+    expect(screen.getByTestId('target-describe-frame')).toBeInTheDocument();
+  });
+
+  it('reopens a target built from a description in its frame, and leaving drops the note', () => {
+    const onChange = jest.fn();
+    render(
+      <MetricTargetBuilder
+        choices={mockChoices}
+        value={draftFromTarget(
+          { on: 'tool_call', name: 'issue_refund' },
+          'turn',
+          'each refund'
+        )}
+        onChange={onChange}
+      />
+    );
+
+    expect(describeSegment()).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('target-describe-frame-text')).toHaveTextContent(
+      '“each refund”'
+    );
+    // A reopened metric has its note, not the reading.
+    expect(
+      screen.queryByTestId('target-describe-reading-toggle')
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(segment(/A step inside your agent/));
+    expect(onChange).toHaveBeenCalledWith(
+      expect.objectContaining({
+        on: 'tool_call',
+        name: 'issue_refund',
+        note: '',
+      })
+    );
+  });
+
+  it('puts a generated name in Which one?, not under Refine', () => {
+    const named: MetricTargetDescription = {
+      ...DESCRIBED,
+      target: {
+        on: 'tool_call',
+        name: 'issue_refund',
+        where: [
+          {
+            field: 'rhesis.reported.metadata.channel',
+            op: '==',
+            value: 'email',
+          },
+        ],
+      },
+    };
+    mockDescribe.mutate.mockImplementation(
+      (_request: unknown, options?: { onSuccess?: (r: unknown) => void }) => {
+        mockDescribe.data = named;
+        options?.onSuccess?.(named);
+      }
+    );
+    render(<Harness initial={null} />);
+    openDescribe();
+    fireEvent.change(describeInput(), { target: { value: 'refunds' } });
+    generate();
+
+    expect(segment(/Tool call/)).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('target-step-names')).toHaveTextContent(
+      'issue_refund'
+    );
+    expect(screen.getByTestId('target-refine-where')).toHaveTextContent(
+      '1 condition'
+    );
+  });
+
+  it('has no axe violations with Describe chosen, generating and with an error', async () => {
+    const { container } = render(<Harness initial={null} />);
+    expect(await axe(container)).toHaveNoViolations();
+    openDescribe();
+    expect(await axe(container)).toHaveNoViolations();
+    mockDescribe.error = new Error('API error: 400 - The model failed');
+    fireEvent.change(describeInput(), { target: { value: 'refunds' } });
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('has no axe violations while generating', async () => {
+    mockDescribe.isPending = true;
+    const { container } = render(<Harness initial={null} />);
+    openDescribe();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('has no axe violations in the frame: reading closed and open, Refine open, editing', async () => {
+    const { container } = render(<Harness initial={null} />);
+    openDescribe();
+    fireEvent.change(describeInput(), { target: { value: 'refunds' } });
+    generate();
+    expect(await axe(container)).toHaveNoViolations();
+    fireEvent.click(screen.getByTestId('target-describe-reading-toggle'));
+    expect(await axe(container)).toHaveNoViolations();
+    openRow('target-refine-where');
+    expect(await axe(container)).toHaveNoViolations();
+    fireEvent.click(screen.getByTestId('target-describe-edit'));
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('has no axe violations reopened in the frame', async () => {
+    const { container } = render(
+      <MetricTargetBuilder
+        choices={mockChoices}
+        value={draftFromTarget({ on: 'tool_call' }, 'turn', 'each refund')}
+        onChange={jest.fn()}
+      />
+    );
+    expect(await axe(container)).toHaveNoViolations();
+  });
+});
+
+const whichOne = () => screen.getByRole('combobox', { name: 'Which one?' });
+const addName = (name: string) => {
+  fireEvent.change(whichOne(), { target: { value: name } });
+  fireEvent.keyDown(whichOne(), { key: 'Enter' });
+};
+const lastTarget = () =>
+  mockPreviewArgs.mock.calls[mockPreviewArgs.mock.calls.length - 1][1];
+
+describe('MetricTargetBuilder Which one? with several names', () => {
+  it('keeps one name as the name', () => {
+    render(<Harness initial={{ on: 'tool_call' }} />);
+    addName('issue_refund');
+
+    expect(lastTarget()).toEqual({ on: 'tool_call', name: 'issue_refund' });
+  });
+
+  it('picks several names with one name condition', () => {
+    render(<Harness initial={{ on: 'tool_call' }} />);
+    addName('issue_refund');
+    addName('cancel_order');
+
+    expect(lastTarget()).toEqual({
+      on: 'tool_call',
+      where: [
+        { field: 'name', op: 'in', value: ['issue_refund', 'cancel_order'] },
+      ],
+    });
+    expect(screen.getByTestId('target-step-names')).toHaveTextContent(
+      'issue_refundcancel_order'
+    );
+  });
+
+  it('shows a saved name condition as the names, not under Refine', () => {
+    render(
+      <Harness
+        initial={{
+          on: 'tool_call',
+          where: [
+            {
+              field: 'name',
+              op: 'in',
+              value: ['issue_refund', 'cancel_order'],
+            },
+          ],
+        }}
+      />
+    );
+
+    expect(screen.getByTestId('target-step-names')).toHaveTextContent(
+      'issue_refundcancel_order'
+    );
+    expect(screen.getByTestId('target-refine-toggle')).toHaveTextContent(
+      /^Refine$/
+    );
+    expect(lastTarget()).toEqual({
+      on: 'tool_call',
+      where: [
+        { field: 'name', op: 'in', value: ['issue_refund', 'cancel_order'] },
+      ],
+    });
+  });
+
+  it('drops a name when its chip is removed', () => {
+    render(
+      <Harness
+        initial={{
+          on: 'tool_call',
+          where: [
+            {
+              field: 'name',
+              op: 'in',
+              value: ['issue_refund', 'cancel_order'],
+            },
+          ],
+        }}
+      />
+    );
+    const chip = within(screen.getByTestId('target-step'))
+      .getByText('cancel_order')
+      .closest('.MuiChip-root');
+    expect(chip).not.toBeNull();
+    if (chip)
+      fireEvent.click(within(chip as HTMLElement).getByTestId('CancelIcon'));
+
+    expect(lastTarget()).toEqual({ on: 'tool_call', name: 'issue_refund' });
+  });
+
+  it('fills both names from a reading, with no name row under Refine', () => {
+    mockDescribe.mutate.mockImplementation(
+      (_request: unknown, options?: { onSuccess?: (r: unknown) => void }) => {
+        mockDescribe.data = DESCRIBED;
+        options?.onSuccess?.(DESCRIBED);
+      }
+    );
+    render(<Harness initial={null} />);
+    openDescribe();
+    fireEvent.change(describeInput(), { target: { value: 'refunds' } });
+    generate();
+
+    expect(screen.getByTestId('target-step-names')).toHaveTextContent(
+      'issue_refundcancel_order'
+    );
+    const rows = screen.getAllByRole('group', { name: /^Condition \d+$/ });
+    expect(rows).toHaveLength(1);
+    expect(within(rows[0]).getByLabelText('Condition 1 field')).toHaveValue(
+      'rhesis.reported.metadata.channel'
+    );
+  });
+
+  it('has no axe violations with names as chips', async () => {
+    const { container } = render(
+      <Harness
+        initial={{
+          on: 'tool_call',
+          where: [
+            {
+              field: 'name',
+              op: 'in',
+              value: ['issue_refund', 'cancel_order'],
+            },
+          ],
+        }}
+      />
+    );
+    expect(await axe(container)).toHaveNoViolations();
   });
 });
 
