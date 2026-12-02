@@ -412,6 +412,7 @@ class TargetChoice(BaseModel):
     noun: Optional[str] = None
     """One unit in words ("tool call"); None for a target judged once."""
     noun_plural: Optional[str] = None
+    """Several units in words ("tool calls")."""
 
 
 class ConditionOperatorChoice(BaseModel):

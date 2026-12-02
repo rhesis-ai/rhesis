@@ -590,12 +590,20 @@ def test_describe(target, words, short):
             "each tool call named `issue_refund`",
             "At least one tool call must pass.",
         ),
+        (
+            Target.spans(kind=["tool.invoke", "retrieval"]),
+            "each span where `kind` is `tool.invoke` or `retrieval`",
+            "All spans must pass.",
+        ),
         (Target(on="conversation"), "the conversation", None),
         (Target(on="run"), "the whole run", None),
     ],
 )
 def test_the_pass_rule_said_on_its_own(target, words, rule):
     assert target.describe(pass_rule=False) == words
+    # An "all" rule is never added to the summary itself.
+    if target.aggregate.value == "all":
+        assert target.describe() == words
     assert target.describe(short=True, pass_rule=False) == words
     assert target.describe_pass_rule() == rule
 
