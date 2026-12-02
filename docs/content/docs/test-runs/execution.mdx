@@ -44,36 +44,54 @@ the click starts.
 
 ## What to run
 
-The test set to execute. It is fixed when you start from a test set's page. From **Test Runs ›
-New Test Run**, choose between **One test set**, **Several test sets** and **Sets with a tag**.
+The test sets to execute. They are fixed when you start from a test set's page. From **Test Runs ›
+New Test Run**, choose between **These test sets** and **Every set tagged…**. The difference is
+when the list is decided: a fixed list is settled when you press the button, a tag is read again
+each time the run happens.
 
-### Several test sets
+### These test sets
 
-Pick the sets by hand. Each becomes its own test run, and the runs share a batch. Selecting test
-sets in the list and running them from there opens the drawer with those sets already picked; they
-are chips, so you can drop one or add another before you start.
+Pick the sets by hand, one or several. Each becomes its own test run, and runs of more than one
+share a batch. Selecting test sets in the list and running them from there opens the drawer with
+those sets already picked; they are chips, so you can drop one or add another before you start.
 
 <ThemeAwareImage
   lightSrc="/screenshots/rhesis-ai-test-run-what-to-run.webp"
   darkSrc="/screenshots/rhesis-ai-test-run-what-to-run-dark.webp"
-  alt="What to run with Several test sets chosen and two test sets picked as chips"
+  alt="Run drawer with These test sets chosen, two sets picked as chips, and Tests to run folded to All tests"
 />
 
-### Sets with a tag
+### Every set tagged…
 
-From **Test Runs › New Test Run**, pick **Sets with a tag** and a tag to run every test set
-carrying it. The field lists the sets the tag covers. The tag is looked up when the batch starts,
+Pick a tag to run every test set carrying it. The field lists the sets the tag covers. The tag is looked up when the batch starts,
 so a set tagged later is included from then on. Every set is checked, and the quota for all of
 their tests, before any run starts, so a refusal starts nothing. A batch starts at most 50 runs.
 
 A set with no tests to run, because it is empty or because none of its tests carry the tags picked
-in **Only tests tagged**, is left out and the rest still run. The drawer names those sets before
+under **Tests to run**, is left out and the rest still run. The drawer names those sets before
 you start, and the batch's page names them afterwards. The batch is refused only when no set has
 anything to run, and the drawer holds **Run** rather than letting you try.
 
 These runs call the endpoint, so **Reuse Outputs** doesn't apply. Pick **Repeat** or **Once,
 later** in **When** to schedule the tag instead: see
 [Scheduling Test Runs](/docs/test-runs/scheduling#schedule-every-set-with-a-tag).
+
+### Tests to run
+
+Under the test sets, **Tests to run** folds away the choice of running only part of a set. It reads
+**All tests** until you pick tags, then names them. Open it and pick one or more of the tests' tags:
+these are tags on the tests themselves, not the tags on the test sets that **Every set tagged…**
+reads, and only the tags carried by tests in the sets you picked. The list shows how many of those
+tests carry each one. The row is always there, whatever the sets turn out to carry, and opens by
+itself when a run already has tags picked, so a re-run or a schedule never hides a filter.
+
+With a second tag, a **Match** control appears: **Any tag** runs the tests carrying any of them,
+**All tags** only the tests carrying every one. With several test sets, the field offers every tag
+any of them carries, and a set left with nothing to run is named and left out of the batch.
+
+A re-run starts with the same tags picked. **Reuse Outputs** needs an output in the earlier run for
+every test this run includes, so it is refused when this run picks tests outside that run's tags,
+or tests added since. The run's **Configuration** tab lists the tags under **Tests**.
 
 ### The batch page
 
@@ -89,25 +107,21 @@ on the run's own page.
 
 - **Summary** shows the pass rate over every result so far, how many runs are done and the cost,
   then one row per run. While runs are going, the page updates on its own.
-- **Compare with** picks an earlier batch of the same tag or schedule, by default the one just
-  before. Each set's row then shows the change in pass rate, and **Compare runs** opens the two
-  runs of that set side by side. It appears once there is an earlier batch to compare with.
+- **Compare with** picks an earlier batch, by default the one just before. A tag or a schedule
+  names the series; a batch of sets picked by hand is matched against earlier batches that ran
+  every one of the same sets. Each set's row then shows the change in pass rate, and **Compare
+  runs** opens the two runs of that set side by side. It appears once there is one to compare with.
 - **Runs** lists every run with its timing and results.
-- **Configuration** shows the settings every run shared.
+- **Configuration** shows the settings every run shared: the test sets, the tests, the endpoint,
+  the metrics, the models and the execution mode. A setting left as the default names what that
+  default is, so a model reads "Default · " and the model behind it. Runs started before the
+  execution mode was recorded read "Default · Parallel", which is the mode they ran in.
 
-### Only tests tagged
-
-To run part of a test set, pick one or more of its tests' tags in **Only tests tagged**. The list
-shows how many tests carry each one. Leave it empty to run every test. The field appears once the
-set's tests carry tags.
-
-With a second tag, a **Match** control appears: **Any tag** runs the tests carrying any of them,
-**All tags** only the tests carrying every one. With several test sets, the field offers every tag
-any of them carries, and a set left with nothing to run is named and left out of the batch.
-
-A re-run starts with the same tags picked. **Reuse Outputs** needs an output in the earlier run for
-every test this run includes, so it is refused when this run picks tests outside that run's tags,
-or tests added since. The run's **Configuration** tab lists the tags under **Tests**.
+<ThemeAwareImage
+  lightSrc="/screenshots/rhesis-ai-test-run-batch-configuration.webp"
+  darkSrc="/screenshots/rhesis-ai-test-run-batch-configuration-dark.webp"
+  alt="Configuration tab of a batch listing the test sets, tests, endpoint, metrics, models and execution mode"
+/>
 
 ## Run against
 

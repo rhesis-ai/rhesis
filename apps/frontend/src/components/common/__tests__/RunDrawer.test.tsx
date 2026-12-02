@@ -357,6 +357,28 @@ describe('RunDrawer sections', () => {
     }
   });
 
+  it('never opens Run against on its way to folding it', async () => {
+    mockEndpointsResult.data = [
+      { id: 'ep-1', name: 'visit_prep_chat', project_id: 'p-1' },
+    ];
+    try {
+      renderExecuteDrawer();
+
+      const runAgainst = screen.getByRole('button', { name: /run against/i });
+      // Before anything resolves. The endpoints arriving and one being picked
+      // are two moments, and the section used to open in the gap between them.
+      expect(runAgainst).toHaveAttribute('aria-expanded', 'false');
+      expect(within(runAgainst).queryByText(/choose an endpoint/i)).toBeNull();
+
+      await act(async () => {});
+
+      expect(runAgainst).toHaveAttribute('aria-expanded', 'false');
+      expect(within(runAgainst).getByText('visit_prep_chat')).toBeVisible();
+    } finally {
+      mockEndpointsResult.data = [];
+    }
+  });
+
   it('leaves the endpoint open to choose when there are several', async () => {
     mockEndpointsResult.data = [
       { id: 'ep-1', name: 'visit_prep_chat', project_id: 'p-1' },
@@ -371,6 +393,18 @@ describe('RunDrawer sections', () => {
     } finally {
       mockEndpointsResult.data = [];
     }
+  });
+
+  it('names the endpoint a re-run was handed, with nothing to wait for', async () => {
+    // Re-runs never pick an endpoint, so the effect that records the pick does
+    // not run for them. Reading its flag here once left the section folded on a
+    // blank summary for the whole life of the drawer.
+    renderRunDrawer();
+
+    const runAgainst = screen.getByRole('button', { name: /run against/i });
+    await act(async () => {});
+    expect(runAgainst).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByLabelText('Endpoint')).toHaveValue('My Endpoint');
   });
 
   it('shows a folded section as one summary line', () => {
@@ -407,12 +441,37 @@ describe('RunDrawer sections', () => {
     ).toBeInTheDocument();
   });
 
-  it('hides "Only tests tagged" when the tests carry no tags', async () => {
+  it('says so in place when the tests carry no tags', async () => {
     mockTestSetTestTags = [];
     renderExecuteDrawer();
 
     await waitFor(() => expect(mockGetTestSetTestTags).toHaveBeenCalled());
-    expect(screen.queryByLabelText('Only tests tagged')).toBeNull();
+    // The row is there whatever the tags turn out to be: appearing once they
+    // loaded moved everything under it.
+    const fold = screen.getByRole('button', { name: /tests to run/i });
+    expect(within(fold).getByText('All tests')).toBeInTheDocument();
+
+    fireEvent.click(fold);
+    expect(screen.queryByLabelText('Tags on the tests')).toBeNull();
+    expect(
+      screen.getByText(/carry no tags, so every test runs/i)
+    ).toBeInTheDocument();
+  });
+
+  it('keeps the row in place while the tags are still loading', async () => {
+    mockTestSetTestTags = [{ name: 'smoke', test_count: 5 }];
+    renderExecuteDrawer();
+
+    // Before the request has resolved, so this is the frame that used to have
+    // no row at all and then gained one.
+    expect(
+      screen.getByRole('button', { name: /tests to run/i })
+    ).toBeInTheDocument();
+    await waitFor(() => expect(mockGetTestSetTestTags).toHaveBeenCalled());
+    expect(
+      screen.getByRole('button', { name: /tests to run/i })
+    ).toBeInTheDocument();
+    mockTestSetTestTags = [];
   });
 
   it('counts only the tagged tests once a tag is picked', async () => {
@@ -422,7 +481,13 @@ describe('RunDrawer sections', () => {
     ];
     renderExecuteDrawer();
 
-    const field = await screen.findByLabelText('Only tests tagged');
+    // Running part of a set is a thing few runs do, so the field sits behind a
+    // fold under the test sets rather than in front of everyone.
+    const fold = await screen.findByRole('button', { name: /tests to run/i });
+    expect(fold).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(fold);
+
+    const field = await screen.findByLabelText('Tags on the tests');
     fireEvent.mouseDown(field);
     fireEvent.click(await screen.findByRole('option', { name: /smoke/ }));
 
@@ -435,11 +500,10 @@ describe('RunDrawer sections', () => {
       )
     );
     expect(screen.getByLabelText('Test Set')).toHaveValue('Safety checks');
-    const whatToRun = screen.getByRole('button', { name: /what to run/i });
-    fireEvent.click(whatToRun);
-    expect(
-      within(whatToRun).getByText('Safety checks · tests tagged smoke')
-    ).toBeInTheDocument();
+    // Folded again, the row says what the run is narrowed to. "Tests to run"
+    // and "Tagged smoke", not "run only some" beside "All tests".
+    fireEvent.click(fold);
+    expect(within(fold).getByText('Tagged smoke')).toBeInTheDocument();
     mockTestSetTestTags = [];
   });
 
@@ -466,7 +530,7 @@ describe('RunDrawer sections', () => {
       </QueryClientProvider>
     );
 
-    fireEvent.mouseDown(await screen.findByLabelText('Only tests tagged'));
+    fireEvent.mouseDown(await screen.findByLabelText('Tags on the tests'));
     const options = await screen.findAllByRole('option');
     // "billing" is carried by ts-1 alone. It is still offered: picking it leaves
     // ts-2 with nothing to run, and a set with nothing to run is left out of the
@@ -500,7 +564,7 @@ describe('RunDrawer sections', () => {
       </QueryClientProvider>
     );
 
-    fireEvent.mouseDown(await screen.findByLabelText('Only tests tagged'));
+    fireEvent.mouseDown(await screen.findByLabelText('Tags on the tests'));
     fireEvent.click(await screen.findByRole('option', { name: /billing/ }));
 
     await waitFor(() =>
@@ -578,7 +642,7 @@ describe('RunDrawer sections', () => {
       </QueryClientProvider>
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Sets with a tag' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Every set tagged…' }));
 
     fireEvent.mouseDown(await screen.findByLabelText(/Test set tag/));
     fireEvent.click(await screen.findByRole('option', { name: 'nightly' }));
@@ -599,7 +663,7 @@ describe('RunDrawer sections', () => {
     );
   });
 
-  it('offers several test sets as a third thing to run', async () => {
+  it('offers a fixed list of sets, or a tag re-read at each run', async () => {
     const client = new QueryClient();
     render(
       <QueryClientProvider client={client}>
@@ -607,20 +671,21 @@ describe('RunDrawer sections', () => {
       </QueryClientProvider>
     );
 
-    const several = await screen.findByRole('button', {
-      name: 'Several test sets',
-    });
-    // One set to start with, so nothing says anything about a batch yet.
+    // Two modes, not three: one set or several is how many you picked, not a
+    // different kind of thing to run.
     expect(
-      screen.queryByText(
-        'Each test set becomes its own test run, all started together.'
-      )
+      await screen.findByRole('button', { name: 'These test sets' })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Every set tagged…' })
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'One test set' })
     ).not.toBeInTheDocument();
 
-    fireEvent.click(several);
-
+    // A fixed list is the default, so the picker is already the one on screen.
     expect(
-      await screen.findByText(
+      screen.getByText(
         'Each test set becomes its own test run, all started together.'
       )
     ).toBeInTheDocument();

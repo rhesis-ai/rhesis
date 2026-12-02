@@ -50,6 +50,7 @@ import { useRunTestCount } from '@/hooks/useRunTestCount';
 import { Capability } from '@/constants/capabilities';
 import { useCan } from '@/components/common/Can';
 import RunDrawerSection from '@/components/common/run-drawer/RunDrawerSection';
+import RunDrawerSubSection from '@/components/common/run-drawer/RunDrawerSubSection';
 import TestsTaggedField from '@/components/common/run-drawer/TestsTaggedField';
 import {
   RunTargetToggle,
@@ -257,6 +258,16 @@ const SCHEDULABLE_MODES = new Set<RunDrawerProps['mode']>([
   'createFromGrid',
 ]);
 
+/** Modes where the drawer works the endpoint out for itself, by filtering the
+ * list to the chosen project and taking the only one left. `runExperiment`
+ * filters to the experiment's project instead and `rerunTestRun` is handed its
+ * endpoint, so neither has a decision to wait for. */
+const ENDPOINT_PICKING_MODES = new Set<RunDrawerProps['mode']>([
+  'executeTestSet',
+  'newTestRun',
+  'createFromGrid',
+]);
+
 const METRIC_MODE_SUMMARY: Record<MetricMode, string> = {
   [METRIC_MODE.TEST_SET]: 'Test set metrics',
   [METRIC_MODE.REQUIREMENT]: 'Requirement metrics',
@@ -290,7 +301,14 @@ export default function RunDrawer(props: RunDrawerProps) {
   const asQuotaError = useQuotaErrorHandler();
 
   // ---- Endpoint ----
-  const { data: rawEndpoints, isLoading: endpointsLoading } = useEndpoints(
+  // `isFetching`, not `isLoading`: a query with something cached reports
+  // isLoading false while it refetches, and the list it hands over meanwhile is
+  // the old one. Deciding which endpoint to pick from that is deciding early.
+  const {
+    data: rawEndpoints,
+    isLoading: endpointsLoading,
+    isFetching: endpointsFetching,
+  } = useEndpoints(
     { sort_by: 'name', sort_order: 'asc', limit: 100 },
     open && (cfg.projectEditable || mode === 'runExperiment')
   );
@@ -315,6 +333,10 @@ export default function RunDrawer(props: RunDrawerProps) {
   const [selectedEndpoint, setSelectedEndpoint] = useState<UUID | null>(null);
   // The project has exactly one endpoint, so it was picked for the user.
   const [endpointAutoPicked, setEndpointAutoPicked] = useState(false);
+  // Which opening of the drawer the pick above was worked out for. The effect
+  // that does it also runs while the drawer is shut, so a plain flag is already
+  // true by the time it opens and says nothing about this opening.
+  const [endpointDecidedFor, setEndpointDecidedFor] = useState(-1);
 
   // ---- Test set (single-select for newTestRun / runExperiment) ----
   const [testSets, setTestSets] = useState<TestSet[]>([]);
@@ -402,7 +424,7 @@ export default function RunDrawer(props: RunDrawerProps) {
   );
 
   // A new run can cover every test set carrying a tag, resolved again when it starts.
-  const [runTarget, setRunTarget] = useState<RunTarget>(RUN_TARGET.SET);
+  const [runTarget, setRunTarget] = useState<RunTarget>(RUN_TARGET.SETS);
   const [testSetTag, setTestSetTag] = useState<string | null>(null);
   const [setTagOptions, setSetTagOptions] = useState<string[]>([]);
   const [taggedSets, setTaggedSets] = useState<
@@ -470,7 +492,7 @@ export default function RunDrawer(props: RunDrawerProps) {
     setTestsTaggedMatch(TAG_MATCH.ANY);
     setTestTagOptions([]);
     setRunTarget(
-      editingTag || props.testSetTagSeed ? RUN_TARGET.TAG : RUN_TARGET.SET
+      editingTag || props.testSetTagSeed ? RUN_TARGET.TAG : RUN_TARGET.SETS
     );
     setTestSetTag(editingTag ?? props.testSetTagSeed ?? null);
     setTaggedSets(null);
@@ -764,7 +786,7 @@ export default function RunDrawer(props: RunDrawerProps) {
   // -----------------------------------------------------------------------
 
   useEffect(() => {
-    if (mode === 'runExperiment' || mode === 'rerunTestRun') return;
+    if (!ENDPOINT_PICKING_MODES.has(mode)) return;
     // When a project is selected filter to its endpoints; otherwise show all
     const filtered = selectedProject
       ? endpoints.filter(e => e.project_id === selectedProject)
@@ -777,8 +799,12 @@ export default function RunDrawer(props: RunDrawerProps) {
       prev && filtered.some(e => e.id === prev) ? prev : onlyEndpoint
     );
     setEndpointAutoPicked(onlyEndpoint !== null);
+    // Only once the list has actually been fetched. Disabled and in-flight
+    // queries both hand over nothing, and an empty list is a real answer only
+    // when it came from the server.
+    if (open && rawEndpoints !== undefined) setEndpointDecidedFor(session);
     // `open` re-runs this on every open, after the open reset cleared the endpoint.
-  }, [open, selectedProject, endpoints, mode]);
+  }, [open, selectedProject, endpoints, mode, rawEndpoints, session]);
 
   // Clear experiments on project switch (project-scoped)
   useEffect(() => {
@@ -890,7 +916,7 @@ export default function RunDrawer(props: RunDrawerProps) {
     Boolean(editingTag) ||
     (mode === 'newTestRun' && runTarget === RUN_TARGET.TAG);
 
-  /** Several sets picked by hand, each becoming its own run. */
+  /** Sets picked by hand, each becoming its own run. One or several. */
   const bySeveralSets =
     mode === 'createFromGrid' ||
     (mode === 'newTestRun' && runTarget === RUN_TARGET.SETS);
@@ -898,8 +924,6 @@ export default function RunDrawer(props: RunDrawerProps) {
   const handleRunTargetChange = (next: RunTarget) => {
     setRunTarget(next);
     setTestsTagged([]);
-    // Outputs belong to one set's run, so neither a tag nor several sets can reuse them.
-    if (next !== RUN_TARGET.SET) setScoringTarget(SCORING_TARGET.FRESH);
   };
 
   useEffect(() => {
@@ -958,8 +982,7 @@ export default function RunDrawer(props: RunDrawerProps) {
         return [props.data.testSetId];
       case 'newTestRun':
         if (byTag) return (taggedSets ?? []).map(set => set.id);
-        if (bySeveralSets) return selectedTestSets.map(set => String(set.id));
-        return selectedTestSet ? [selectedTestSet.id as string] : [];
+        return selectedTestSets.map(set => String(set.id));
       case 'runExperiment':
         return selectedTestSet ? [selectedTestSet.id as string] : [];
       case 'rerunTestRun':
@@ -969,7 +992,20 @@ export default function RunDrawer(props: RunDrawerProps) {
     }
   };
 
-  // The tags on the chosen sets' tests, for "Only tests tagged". Every tag any
+  // Outputs belong to one set's run, so the server refuses to reuse them unless
+  // exactly one set runs. Read from what will run, not from which control picked
+  // it: one set chosen under "These test sets" can reuse, a second one cannot.
+  const severalSetsWillRun = byTag || resolveTestSetIds().length > 1;
+  // Whether anything has been picked yet, so wording about "these sets" has
+  // something to point at.
+  const someSetChosen = byTag
+    ? Boolean(testSetTag)
+    : resolveTestSetIds().length > 0;
+  useEffect(() => {
+    if (severalSetsWillRun) setScoringTarget(SCORING_TARGET.FRESH);
+  }, [severalSetsWillRun]);
+
+  // The tags on the chosen sets' tests, for "Tags on the tests". Every tag any
   // chosen set carries: a set left with nothing to run is left out of the batch
   // and named before it starts, so narrowing this to the tags they all share
   // would hide choices the batch handles perfectly well.
@@ -1506,12 +1542,15 @@ export default function RunDrawer(props: RunDrawerProps) {
   // Effective test set type for multi-turn detection
   const effectiveTestSetType = useMemo(() => {
     if (testSetType) return testSetType;
-    if (mode === 'newTestRun' && selectedTestSet) {
-      return selectedTestSet.test_set_type?.type_value || null;
-    }
     if (mode === 'rerunTestRun') return rerunConfig?.testSetType ?? null;
+    // Read from the multi picker, which is what `newTestRun` fills in now. Only
+    // one set gives a type to go on: several may disagree, and which sets a tag
+    // matches is not known until the run starts.
+    if (selectedTestSets.length === 1) {
+      return selectedTestSets[0].test_set_type?.type_value || null;
+    }
     return null;
-  }, [testSetType, mode, selectedTestSet, rerunConfig]);
+  }, [testSetType, mode, selectedTestSets, rerunConfig]);
 
   // Single-turn test sets leave out conversation metrics in the picker.
   const metricTestType = effectiveTestSetType ?? undefined;
@@ -1550,8 +1589,17 @@ export default function RunDrawer(props: RunDrawerProps) {
     rerunConfig?.endpointName ??
     filteredEndpoints.find(e => e.id === selectedEndpoint)?.name;
   const experimentCount = resolveExperiments().length;
+  // Waiting is only for the modes that decide the endpoint themselves. In the
+  // other two the effect that records the decision never runs, so reading its
+  // flag there would hold the section shut and its summary blank for good.
+  const endpointPending =
+    ENDPOINT_PICKING_MODES.has(mode) &&
+    (!open ||
+      endpointsLoading ||
+      endpointsFetching ||
+      endpointDecidedFor !== session);
   const targetSummary = summaryOf(
-    endpointName ?? 'Choose an endpoint',
+    endpointPending ? '' : (endpointName ?? 'Choose an endpoint'),
     !scheduleMode &&
       experimentCount > 0 &&
       plural(experimentCount, 'experiment')
@@ -1610,9 +1658,7 @@ export default function RunDrawer(props: RunDrawerProps) {
       return (
         <>
           <RunTargetToggle value={runTarget} onChange={handleRunTargetChange} />
-          {bySeveralSets ? (
-            renderTestSetsField()
-          ) : byTag ? (
+          {byTag ? (
             <TestSetTagField
               tags={setTagOptions}
               value={testSetTag}
@@ -1624,14 +1670,7 @@ export default function RunDrawer(props: RunDrawerProps) {
               loading={Boolean(testSetTag) && taggedSets === null}
             />
           ) : (
-            <TestSetField
-              testSets={testSets}
-              value={selectedTestSet}
-              onChange={testSet => {
-                setSelectedTestSet(testSet);
-                setTestsTagged([]);
-              }}
-            />
+            renderTestSetsField()
           )}
         </>
       );
@@ -1702,8 +1741,12 @@ export default function RunDrawer(props: RunDrawerProps) {
         ? 'Re-score outputs from the latest test run'
         : 'No previous test run available';
 
+  // With more than one set there is no single type to read, and any of them may
+  // be multi-turn, so offer the field rather than hide it on a guess.
   const showExecutionModel =
-    effectiveTestSetType === 'Multi-Turn' || mode === 'createFromGrid';
+    effectiveTestSetType === 'Multi-Turn' ||
+    mode === 'createFromGrid' ||
+    severalSetsWillRun;
 
   // -----------------------------------------------------------------------
   // Title and save button
@@ -1792,15 +1835,35 @@ export default function RunDrawer(props: RunDrawerProps) {
         >
           <RunDrawerSection title="What to run" summary={testSetSummary}>
             {renderTestSetField()}
-            {(testTagOptions.length > 0 || testsTagged.length > 0) && (
-              <TestsTaggedField
-                tags={testTagOptions}
-                value={testsTagged}
-                onChange={setTestsTagged}
-                match={testsTaggedMatch}
-                onMatchChange={setTestsTaggedMatch}
-              />
-            )}
+            {/* Always here, never only once its tags have loaded: appearing
+                after the sets were picked moved everything below it. With no
+                tags chosen the row reads "All tests", which is true before the
+                tags arrive and after. */}
+            <RunDrawerSubSection
+              title="Tests to run"
+              summary={
+                testsTagged.length > 0
+                  ? `Tagged ${testsTagged.join(', ')}`
+                  : 'All tests'
+              }
+              defaultExpanded={testsTagged.length > 0}
+            >
+              {testTagOptions.length > 0 || testsTagged.length > 0 ? (
+                <TestsTaggedField
+                  tags={testTagOptions}
+                  value={testsTagged}
+                  onChange={setTestsTagged}
+                  match={testsTaggedMatch}
+                  onMatchChange={setTestsTaggedMatch}
+                />
+              ) : (
+                <Typography variant="body2" color="text.secondary">
+                  {someSetChosen
+                    ? 'The tests in these sets carry no tags, so every test runs.'
+                    : 'Pick a test set first. Any tags its tests carry show up here.'}
+                </Typography>
+              )}
+            </RunDrawerSubSection>
             {emptySetNames.length > 0 && (
               <Alert severity="info">
                 {emptySetNames.length === 1
@@ -1813,6 +1876,11 @@ export default function RunDrawer(props: RunDrawerProps) {
           <RunDrawerSection
             title="Run against"
             summary={targetSummary}
+            // Not until one is picked, or not. Waiting only for the list to
+            // load left a gap where the endpoints were in but nothing had been
+            // chosen from them, and the section used it to open and then fold
+            // itself again a frame later.
+            pending={endpointPending}
             collapse={endpointAutoPicked}
           >
             {renderEndpointField()}
@@ -1854,8 +1922,7 @@ export default function RunDrawer(props: RunDrawerProps) {
               // Only a re-run or the set's last run has outputs to reuse.
               reuseDisabled={
                 scheduleMode ||
-                byTag ||
-                bySeveralSets ||
+                severalSetsWillRun ||
                 (mode !== 'rerunTestRun' && !lastTestRun)
               }
               reusedRun={mode === 'executeTestSet' ? lastTestRun : null}
@@ -1885,6 +1952,8 @@ export default function RunDrawer(props: RunDrawerProps) {
           <RunDrawerSection
             title="More options"
             summary={optionsSummary}
+            // Nothing in here is part of describing the run, so it stays shut
+            // until someone goes looking.
             defaultExpanded={false}
           >
             <ExecutionModeField

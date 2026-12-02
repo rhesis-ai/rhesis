@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -14,7 +15,7 @@ from rhesis.backend.app.models.test import Test, test_test_set_association
 from rhesis.backend.app.models.test_configuration import TestConfiguration
 from rhesis.backend.app.models.test_set import TestSet
 from rhesis.backend.app.schemas.test_run_batch import TestRunBatchCreate
-from rhesis.backend.app.services.test_run_batch import start_batch
+from rhesis.backend.app.services.test_run_batch import get_batch, start_batch
 
 BATCH = "rhesis.backend.app.services.test_run_batch"
 
@@ -368,6 +369,71 @@ def test_route_starts_a_batch_with_custom_metrics(
         [metric],
         [metric],
     ]
+
+
+def _batch_of(
+    test_db, org_sets, db_user, db_status, db_endpoint, *names, batch_id=None, minutes_ago=0
+):
+    """Real test run rows for one batch over the named sets.
+
+    The ``submit`` fixture prepares runs as mocks, so a test that reads batches
+    back has to write the rows itself.
+    """
+    from rhesis.backend.app import models as m
+
+    batch_id = batch_id or str(uuid.uuid4())
+    for index, name in enumerate(names):
+        config = m.TestConfiguration(
+            organization_id=db_user.organization_id,
+            user_id=db_user.id,
+            endpoint_id=db_endpoint.id,
+            test_set_id=org_sets[name].id,
+        )
+        test_db.add(config)
+        test_db.flush()
+        run = m.TestRun(
+            name=f"{batch_id[:6]}-{name}",
+            user_id=db_user.id,
+            organization_id=db_user.organization_id,
+            status_id=db_status.id,
+            test_configuration_id=config.id,
+            attributes={"batch_id": batch_id, "batch_size": len(names), "batch_index": index},
+        )
+        # Batches are ordered by when their first run was created, and "the one
+        # before" is strictly earlier, so they need distinct times.
+        if minutes_ago:
+            run.created_at = datetime.now(timezone.utc) - timedelta(minutes=minutes_ago)
+        test_db.add(run)
+    test_db.flush()
+    return batch_id
+
+
+def test_batches_are_found_by_the_sets_they_ran(test_db, org_sets, db_user, db_status, db_endpoint):
+    """A hand-picked batch has no tag and no schedule, so the sets it ran name its series."""
+    from rhesis.backend.app.crud.test_run import list_batch_ids
+
+    alpha, beta = org_sets["alpha"], org_sets["beta"]
+    for _ in range(2):
+        _batch_of(test_db, org_sets, db_user, db_status, db_endpoint, "alpha", "beta")
+    _batch_of(test_db, org_sets, db_user, db_status, db_endpoint, "alpha")
+
+    assert len(list_batch_ids(test_db, test_set_ids=[alpha.id])) == 3
+    # Every one of them, not any: a batch over alpha alone is not comparable with
+    # one over alpha and beta, because beta would have nothing to sit beside.
+    assert len(list_batch_ids(test_db, test_set_ids=[alpha.id, beta.id])) == 2
+
+
+def test_a_hand_picked_batch_points_at_the_one_before_it(
+    test_db, org_sets, db_user, db_status, db_endpoint
+):
+    first = _batch_of(
+        test_db, org_sets, db_user, db_status, db_endpoint, "alpha", "beta", minutes_ago=30
+    )
+    second = _batch_of(test_db, org_sets, db_user, db_status, db_endpoint, "alpha", "beta")
+
+    read = get_batch(test_db, second, str(db_user.organization_id))
+    assert read is not None
+    assert read["previous_batch_id"] == first
 
 
 def test_routes_read_batches(authenticated_client):

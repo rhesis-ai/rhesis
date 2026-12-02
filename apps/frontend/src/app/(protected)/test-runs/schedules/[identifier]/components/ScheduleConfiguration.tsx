@@ -6,6 +6,7 @@ import EditIcon from '@mui/icons-material/Edit';
 import RunDrawer from '@/components/common/RunDrawer';
 import { can } from '@/components/common/Can';
 import { Capability } from '@/constants/capabilities';
+import { executionModeLabel } from '@/constants/test-runs';
 import { SectionCard } from '@/components/common/SectionCard';
 import SettingRow from '@/components/common/SettingRow';
 import { useModelName } from '@/hooks/useModelName';
@@ -84,7 +85,7 @@ export default function ScheduleConfiguration({
       </SettingRow>
       <SettingRow label="Execution mode">
         <Typography variant="body2">
-          {settings.execution_mode ?? 'Default'}
+          {executionModeLabel(settings.execution_mode)}
         </Typography>
       </SettingRow>
       {(schedule.test_set || schedule.test_set_tag) && (

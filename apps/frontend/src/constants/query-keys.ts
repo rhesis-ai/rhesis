@@ -23,8 +23,17 @@ export const testRunBatchKeys = {
   earlier: (
     testSetTag: string | null,
     scheduleId: string | null,
-    before: string
-  ) => ['test-run-batches', 'earlier', testSetTag, scheduleId, before] as const,
+    before: string,
+    testSetIds: string[] | null
+  ) =>
+    [
+      'test-run-batches',
+      'earlier',
+      testSetTag,
+      scheduleId,
+      before,
+      testSetIds,
+    ] as const,
 };
 export const scheduleKeys = {
   ...createEntityKeys('test-run-schedules'),

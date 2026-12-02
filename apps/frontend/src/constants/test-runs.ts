@@ -47,3 +47,23 @@ export const RUN_STATUS_ICON: Record<RunStatus, ComponentType> = {
 export function isTerminalRunStatus(status: string): boolean {
   return ['completed', 'partial', 'failed', 'cancelled'].includes(status);
 }
+
+export const EXECUTION_MODE = {
+  PARALLEL: 'Parallel',
+  SEQUENTIAL: 'Sequential',
+} as const;
+export type ExecutionMode =
+  (typeof EXECUTION_MODE)[keyof typeof EXECUTION_MODE];
+
+/** What the worker runs when a run names no mode of its own. */
+export const DEFAULT_EXECUTION_MODE = EXECUTION_MODE.PARALLEL;
+
+/** The mode a run executed in, for a settings row.
+ *
+ * Runs started before the mode was always recorded have none, and they still
+ * ran in one. Naming the default beats printing "Default", which is not a mode
+ * and leaves the reader to guess which one it stands for.
+ */
+export function executionModeLabel(mode: string | null | undefined): string {
+  return mode ? mode : `Default · ${DEFAULT_EXECUTION_MODE}`;
+}

@@ -12,12 +12,10 @@ export const SCORING_TARGET = { FRESH: 'fresh', REUSE: 'reuse' } as const;
 export type ScoringTarget =
   (typeof SCORING_TARGET)[keyof typeof SCORING_TARGET];
 
-export const EXECUTION_MODE = {
-  PARALLEL: 'Parallel',
-  SEQUENTIAL: 'Sequential',
-} as const;
-export type ExecutionMode =
-  (typeof EXECUTION_MODE)[keyof typeof EXECUTION_MODE];
+// Defined with the other run constants, since the settings rows that read a
+// finished run's mode need the same names the drawer offers.
+export { EXECUTION_MODE } from '@/constants/test-runs';
+export type { ExecutionMode } from '@/constants/test-runs';
 
 /** When the run starts: now, once at a set time, or on a repeating schedule. */
 export const RUN_WHEN = { NOW: 'now', ONCE: 'once', REPEAT: 'repeat' } as const;
@@ -34,7 +32,10 @@ export const TAG_MATCH = { ANY: 'any', ALL: 'all' } as const;
 export type TagMatch = (typeof TAG_MATCH)[keyof typeof TAG_MATCH];
 
 /** What a new run covers: one picked test set, or every set carrying a tag. */
-export const RUN_TARGET = { SET: 'set', SETS: 'sets', TAG: 'tag' } as const;
+/** `SETS`: a list fixed when you press the button. `TAG`: a rule, re-read at
+ * each run time, so a set tagged later joins. One or several sets is not a
+ * distinction worth a control: it is just how many you picked. */
+export const RUN_TARGET = { SETS: 'sets', TAG: 'tag' } as const;
 export type RunTarget = (typeof RUN_TARGET)[keyof typeof RUN_TARGET];
 
 export interface SelectedMetric {

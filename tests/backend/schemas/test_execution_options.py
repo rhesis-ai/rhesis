@@ -1,0 +1,56 @@
+"""What a run records about the mode it executed in.
+
+The worker falls back to Parallel when nothing is set, so a run with no mode on
+it still ran in one. These pin that the request always writes down which.
+"""
+
+from uuid import uuid4
+
+import pytest
+from pydantic import ValidationError
+
+from rhesis.backend.app.constants import ExecutionMode
+from rhesis.backend.app.schemas.test_run_batch import TestRunBatchCreate
+from rhesis.backend.app.schemas.test_set import TestSetExecutionRequest
+
+
+def test_omitted_execution_options_still_name_the_mode():
+    # The regression: the validator used to run only when the key was sent, so a
+    # request leaving it out recorded nothing and the Configuration tab read
+    # "Default" for a run that had gone parallel.
+    request = TestSetExecutionRequest()
+
+    assert request.execution_options == {"execution_mode": ExecutionMode.PARALLEL.value}
+
+
+def test_explicit_null_options_name_the_mode():
+    request = TestSetExecutionRequest(execution_options=None)
+
+    assert request.execution_options == {"execution_mode": ExecutionMode.PARALLEL.value}
+
+
+def test_options_without_a_mode_gain_one():
+    request = TestSetExecutionRequest(execution_options={"run_preflight_checks": False})
+
+    assert request.execution_options["execution_mode"] == ExecutionMode.PARALLEL.value
+    assert request.execution_options["run_preflight_checks"] is False
+
+
+@pytest.mark.parametrize("mode", [mode.value for mode in ExecutionMode])
+def test_a_named_mode_is_kept(mode):
+    request = TestSetExecutionRequest(execution_options={"execution_mode": mode})
+
+    assert request.execution_options["execution_mode"] == mode
+
+
+def test_an_unknown_mode_is_refused():
+    with pytest.raises(ValidationError, match="execution_mode must be one of"):
+        TestSetExecutionRequest(execution_options={"execution_mode": "Whenever"})
+
+
+def test_a_batch_started_with_no_settings_records_the_mode():
+    # A batch posted from the SDK or the API with nothing but its targets. The
+    # default run_settings has to be filled in the same way the drawer's are.
+    batch = TestRunBatchCreate(test_set_ids=[uuid4()], endpoint_id=uuid4())
+
+    assert batch.run_settings.execution_options == {"execution_mode": ExecutionMode.PARALLEL.value}

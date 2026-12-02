@@ -418,6 +418,7 @@ def list_batches(
     *,
     test_set_tag: str | None = None,
     schedule_id: uuid.UUID | None = None,
+    test_set_ids: Sequence[uuid.UUID] | None = None,
     before: datetime | None = None,
     limit: int = 20,
     offset: int = 0,
@@ -427,6 +428,7 @@ def list_batches(
         db,
         test_set_tag=test_set_tag,
         schedule_id=schedule_id,
+        test_set_ids=test_set_ids,
         before=before,
         limit=limit,
         offset=offset,
@@ -450,9 +452,32 @@ def _run_item(run: models.TestRun, stats: dict, usage: dict) -> Dict[str, Any]:
     }
 
 
-def _settings(run: models.TestRun) -> Dict[str, Any]:
+def _default_model_names(db: Session, run: models.TestRun) -> Dict[str, str | None]:
+    """What the deployment would build for a run that names no model of its own.
+
+    Read now rather than stored at run time: the names are for telling a reader
+    what "Default" points at, and the model a run actually called shows up in
+    its own usage once it has run.
+    """
+    from rhesis.backend.app.utils import user_model_utils
+
+    owner = run.user
+    if owner is None:
+        return {"execution": None, "evaluation": None}
+    names = {}
+    for purpose in ("execution", "evaluation"):
+        try:
+            names[purpose] = user_model_utils.model_name_for(db, owner, purpose)
+        except Exception:  # noqa: BLE001 - a name is never worth failing the page for
+            names[purpose] = None
+    return names
+
+
+def _settings(run: models.TestRun, defaults: Dict[str, str | None]) -> Dict[str, Any]:
     run_config = (run.attributes or {}).get("run_config") or {}
     return {
+        "default_execution_model": defaults.get("execution"),
+        "default_evaluation_model": defaults.get("evaluation"),
         "execution_mode": run_config.get("execution_mode"),
         "metrics_source": run_config.get("metrics_source"),
         "metrics": [
@@ -466,6 +491,16 @@ def _settings(run: models.TestRun) -> Dict[str, Any]:
     }
 
 
+def _batch_test_set_ids(runs: Sequence[models.TestRun]) -> List[uuid.UUID]:
+    """The test sets a batch ran, in no particular order and each once."""
+    found = {}
+    for run in runs:
+        config = run.test_configuration
+        if config is not None and config.test_set_id is not None:
+            found[config.test_set_id] = None
+    return list(found)
+
+
 def get_batch(db: Session, batch_id: str, organization_id: str) -> Dict[str, Any] | None:
     """A batch with each run's results so far, or ``None`` when no run carries the id."""
     runs = test_run_crud.get_batch_runs(db, [batch_id])
@@ -475,18 +510,23 @@ def get_batch(db: Session, batch_id: str, organization_id: str) -> Dict[str, Any
     summaries, by_batch, stats, usage = _summaries(db, [(batch_id, created_at)], organization_id)
     summary = summaries[0]
     attributes = runs[0].attributes or {}
-    previous = None
-    if summary["test_set_tag"] or attributes.get("schedule_id"):
-        earlier = test_run_crud.list_batch_ids(
-            db,
-            test_set_tag=summary["test_set_tag"],
-            schedule_id=attributes.get("schedule_id"),
-            before=created_at,
-            limit=1,
-        )
-        previous = earlier[0][0] if earlier else None
+    # A tag or a schedule names the series outright. Without one, the sets it ran
+    # do: the comparison pairs runs by test set either way, so an earlier batch
+    # over the same sets is just as comparable as one from the same tag.
+    scope: Dict[str, Any] = {
+        "test_set_tag": summary["test_set_tag"],
+        "schedule_id": attributes.get("schedule_id"),
+    }
+    if not any(scope.values()):
+        scope = {"test_set_ids": _batch_test_set_ids(runs)}
+    earlier = (
+        test_run_crud.list_batch_ids(db, before=created_at, limit=1, **scope)
+        if any(scope.values())
+        else []
+    )
+    previous = earlier[0][0] if earlier else None
     return summary | {
         "runs": [_run_item(run, stats, usage) for run in by_batch[batch_id]],
-        "settings": _settings(runs[0]),
+        "settings": _settings(runs[0], _default_model_names(db, runs[0])),
         "previous_batch_id": previous,
     }

@@ -14,6 +14,10 @@ interface Props {
   defaultExpanded?: boolean;
   /** Folds the section when this turns true, e.g. once its field is filled for the user. */
   collapse?: boolean;
+  /** Whether the section should be open is not known yet, because what decides it
+   * is still loading. Stays folded until it is, rather than opening on a guess and
+   * folding itself a moment later. */
+  pending?: boolean;
   children: React.ReactNode;
 }
 
@@ -26,15 +30,37 @@ export default function RunDrawerSection({
   summary,
   defaultExpanded = true,
   collapse = false,
+  pending = false,
   children,
 }: Props) {
-  const [expanded, setExpanded] = useState(defaultExpanded);
+  // `collapse` counts at mount too. Starting from `defaultExpanded` alone meant
+  // a section whose field was already filled in opened for one frame and then
+  // folded itself, which is the flicker, not the fix for it.
+  const [expanded, setExpanded] = useState(
+    pending ? false : defaultExpanded && !collapse
+  );
   const contentId = React.useId();
 
   // Fold when `collapse` turns true; unfold again only if that fold was ours
   // (the user may have closed the section themselves).
-  const autoCollapsed = React.useRef(false);
+  const autoCollapsed = React.useRef(!pending && collapse);
+  const settled = React.useRef(!pending);
+  // What `collapse` was last time this ran. The effect also wakes on `pending`
+  // and `defaultExpanded`, and without this a background refetch flipping
+  // `pending` would re-apply a fold the reader had already undone by hand.
+  const wasCollapse = React.useRef(collapse);
   useEffect(() => {
+    if (!settled.current) {
+      if (pending) return;
+      // First time the answer is known: take it without having shown the guess.
+      settled.current = true;
+      autoCollapsed.current = collapse;
+      wasCollapse.current = collapse;
+      setExpanded(defaultExpanded && !collapse);
+      return;
+    }
+    if (collapse === wasCollapse.current) return;
+    wasCollapse.current = collapse;
     if (collapse) {
       autoCollapsed.current = true;
       setExpanded(false);
@@ -42,7 +68,7 @@ export default function RunDrawerSection({
       autoCollapsed.current = false;
       setExpanded(true);
     }
-  }, [collapse]);
+  }, [collapse, pending, defaultExpanded]);
 
   return (
     <Box sx={{ borderBottom: 1, borderColor: 'divider', pb: 2 }}>

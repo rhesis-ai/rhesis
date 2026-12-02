@@ -7,6 +7,7 @@ import Link from 'next/link';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import FormSectionDivider from '@/components/common/FormSectionDivider';
 import ViewField from '@/components/common/ViewField';
+import { executionModeLabel } from '@/constants/test-runs';
 import { BORDER_RADIUS, ELEVATION } from '@/styles/theme';
 import {
   getMetricsSourceLabel,
@@ -93,7 +94,9 @@ export default function TestRunConfigurationTab({
   );
   const metricsSource = attrs?.metrics_source as string | undefined;
   const leftOut = testRun.attributes?.left_out_metrics ?? [];
-  const executionMode = attrs?.execution_mode as string | undefined;
+  const executionMode = executionModeLabel(
+    attrs?.execution_mode as string | undefined
+  );
   const scoringTarget =
     (attrs?.is_rescore as boolean | undefined) === true
       ? 'Reuse Outputs'
@@ -185,7 +188,7 @@ export default function TestRunConfigurationTab({
                 label="Tests"
                 value={
                   testsTagged.length > 0
-                    ? `Only tests tagged ${testsTagged.join(', ')}`
+                    ? `Only the tests tagged ${testsTagged.join(', ')}`
                     : 'All tests'
                 }
               />

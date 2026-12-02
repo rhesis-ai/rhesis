@@ -79,6 +79,9 @@ export interface TestRunBatchRun {
 }
 
 export interface TestRunBatchSettings {
+  /** What a run naming no model of its own is given, for saying what "Default" points at. */
+  default_execution_model: string | null;
+  default_evaluation_model: string | null;
   execution_mode: string | null;
   metrics_source: string | null;
   metrics: BatchRef[];
@@ -90,13 +93,15 @@ export interface TestRunBatchSettings {
 export interface TestRunBatchDetail extends TestRunBatchSummary {
   runs: TestRunBatchRun[];
   settings: TestRunBatchSettings;
-  /** The group before this one from the same tag or schedule. */
+  /** The batch before this one: from the same tag or schedule, else over the same test sets. */
   previous_batch_id: string | null;
 }
 
 export interface TestRunBatchListParams {
   test_set_tag?: string;
   schedule_id?: string;
+  /** Only batches that ran every one of these test sets. */
+  test_set_ids?: string[];
   /** Only groups started before this ISO time. */
   before?: string;
   skip?: number;

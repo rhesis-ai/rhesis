@@ -880,15 +880,27 @@ def list_batch_ids(
     *,
     test_set_tag: str | None = None,
     schedule_id: uuid.UUID | None = None,
+    test_set_ids: Sequence[uuid.UUID] | None = None,
     before: datetime | None = None,
     limit: int = 20,
     offset: int = 0,
 ) -> List[Tuple[str, datetime]]:
-    """Groups as (batch id, when its first run was created), newest first."""
+    """Batches as (batch id, when its first run was created), newest first.
+
+    ``test_set_ids`` keeps the batches that ran every one of them, which is what
+    makes two batches worth comparing: the comparison pairs runs by test set, so
+    a batch missing one has nothing to put beside it.
+    """
     started = func.min(models.TestRun.created_at)
     query = db.query(_batch_key().label("batch_id"), started.label("created_at")).filter(
         _batch_key().isnot(None), models.TestRun.deleted_at.is_(None)
     )
+    if test_set_ids:
+        wanted = list(dict.fromkeys(test_set_ids))
+        query = query.join(
+            models.TestConfiguration,
+            models.TestRun.test_configuration_id == models.TestConfiguration.id,
+        ).filter(models.TestConfiguration.test_set_id.in_(wanted))
     if test_set_tag is not None:
         query = query.filter(models.TestRun.attributes["batch_set_tag"].astext == test_set_tag)
     if schedule_id is not None:
@@ -897,6 +909,13 @@ def list_batch_ids(
     query = query.group_by(literal_column("batch_id"))
     if before is not None:
         query = query.having(started < before)
+    if test_set_ids:
+        # Every one of them, not any: a batch that ran two of the three would
+        # compare as though the third had simply not been judged yet.
+        query = query.having(
+            func.count(func.distinct(models.TestConfiguration.test_set_id))
+            == len(dict.fromkeys(test_set_ids))
+        )
     rows = query.order_by(started.desc()).offset(offset).limit(limit).all()
     return [(row.batch_id, row.created_at) for row in rows]
 

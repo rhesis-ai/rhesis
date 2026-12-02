@@ -4,7 +4,7 @@ from typing import Any, Dict, List, Optional, Union
 
 from pydantic import UUID4, BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from rhesis.backend.app.constants import TestSetType, TestType
+from rhesis.backend.app.constants import ExecutionMode, TestSetType, TestType
 from rhesis.backend.app.schemas.base import Base, BulkIds, ServerIdentity
 from rhesis.backend.app.schemas.references import StatusReference, TypeLookupReference
 from rhesis.backend.app.schemas.tag import Tag, TagRead
@@ -327,7 +327,12 @@ MAX_TESTS_TAGGED = 20
 class TestSetExecutionRequest(BaseModel):
     """Request model for test set execution with flexible execution options."""
 
-    execution_options: Optional[Dict[str, Any]] = None
+    # `validate_default` so an omitted field is filled in too. Without it the
+    # validator below only ran when a caller sent the key, and a request that
+    # left it out recorded no mode at all. The run still went parallel, and the
+    # Configuration tab, with nothing to read, said "Default" instead of naming
+    # the mode it ran in.
+    execution_options: Optional[Dict[str, Any]] = Field(default=None, validate_default=True)
     metrics: Optional[List[ExecutionMetric]] = None
     reference_test_run_id: Optional[UUID4] = None
     execution_model_id: Optional[UUID4] = None
@@ -363,17 +368,19 @@ class TestSetExecutionRequest(BaseModel):
     @field_validator("execution_options")
     @classmethod
     def validate_execution_options(cls, v):
+        default = ExecutionMode.PARALLEL.value
         if v is None:
-            return {"execution_mode": "Parallel"}
-
-        # Validate execution_mode if provided
-        if "execution_mode" in v and v["execution_mode"] not in ["Parallel", "Sequential"]:
-            raise ValueError('execution_mode must be either "Parallel" or "Sequential"')
-
-        # Set default execution_mode if not provided
-        if "execution_mode" not in v:
-            v["execution_mode"] = "Parallel"
-
+            return {"execution_mode": default}
+        if v.get("execution_mode") is None:
+            # Named, not left out, so what ran is on the record and readers do not
+            # have to know which mode the worker falls back to.
+            v["execution_mode"] = default
+            return v
+        try:
+            v["execution_mode"] = ExecutionMode(v["execution_mode"]).value
+        except ValueError:
+            allowed = ", ".join(f'"{mode.value}"' for mode in ExecutionMode)
+            raise ValueError(f"execution_mode must be one of {allowed}") from None
         return v
 
 
