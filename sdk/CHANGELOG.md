@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `Target.describe(pass_rule=False)` leaves the pass rule out, and `Target.describe_pass_rule()` says it as a sentence: "All turns must pass.", "At least 90% of tool calls must pass." It is None for the conversation and the whole run.
 - `end_conversation()` marks the conversation of the call in progress as over. Called while the endpoint answers the last turn, it sets `rhesis.conversation.ended` on the turn's root span, and the platform judges the conversation's metrics as soon as that turn is stored instead of after the quiet period.
 - `TestRunSchedules` schedules a test set, several, or every set carrying a tag, and pauses, resumes, runs or skips one. Scheduling was previously only reachable through the API.
 - `TestRunSchedules.update()` changes a schedule's name, times, timezone, end, run ceiling, notifications, endpoint or run settings, and `TestRunSchedules.delete()` stops and removes one. Only the fields passed change, and past runs keep what they ran with.

@@ -955,7 +955,7 @@ It reads at most 2000 recent spans per kind from the last `days` (7 by default).
 ---
 
 ### `preview_target`
-Try a metric target on a project's latest traces before saving it. Returns how many traces were read, how many it applies to, how many units a metric would run on, how many traces it picks nothing in, and a few samples. It changes nothing.
+Try a metric target on a project's latest traces before saving it. Returns how many traces were read, how many it applies to, how many units a metric would run on, how many traces it picks nothing in, and a few samples. `target_summary` says what it picks in words and `pass_rule_summary` how many units must pass ("At least 90% of tool calls must pass."); read both back to the user. It changes nothing.
 
 A target that picks nothing, or far more than expected, usually has a wrong key, value or operator. Check it against `list_trace_attributes` and try again.
 

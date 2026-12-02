@@ -576,6 +576,30 @@ def test_describe(target, words, short):
     assert target.describe(short=True) == short
 
 
+@pytest.mark.parametrize(
+    ("target", "words", "rule"),
+    [
+        (Target(on="turn"), "each turn", "All turns must pass."),
+        (
+            Target(on="turn", aggregate="share", min_share=0.9),
+            "each turn",
+            "At least 90% of turns must pass.",
+        ),
+        (
+            Target(on="tool_call", name="issue_refund", aggregate="any"),
+            "each tool call named `issue_refund`",
+            "At least one tool call must pass.",
+        ),
+        (Target(on="conversation"), "the conversation", None),
+        (Target(on="run"), "the whole run", None),
+    ],
+)
+def test_the_pass_rule_said_on_its_own(target, words, rule):
+    assert target.describe(pass_rule=False) == words
+    assert target.describe(short=True, pass_rule=False) == words
+    assert target.describe_pass_rule() == rule
+
+
 def test_a_target_matching_nothing_says_so_in_the_same_words():
     class Echo(BaseMetric):
         def __init__(self):

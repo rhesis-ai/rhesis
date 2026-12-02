@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Pass rule on its own in the target preview**: `POST /metrics/targets/preview` returns `target_summary` without the pass rule, and the rule as a sentence in `pass_rule_summary` ("At least 90% of tool calls must pass.", null for a target judged once), so the app says it once. The MCP `preview_target` description names both.
 - **Steps an endpoint can't report**: every endpoint response, and so the MCP `list_endpoints` tool, carries `unreported_targets`, the per-span targets its settings rule out (such as `tool_call` on an endpoint that maps only its output), each with what to map.
 - **A test set's requirement metrics**: `GET /test_sets/{id}/metrics?source=requirements` lists the metrics of its tests' requirements, which a run without set metrics judges. `source` defaults to `test_set`, the set's own metrics.
 - **Conversations waiting to go quiet**: each row of `GET /telemetry/traces` and a test run's traces carries `conversation_quiet_until`, when the conversation's metrics run while they wait for it to go quiet, else null.

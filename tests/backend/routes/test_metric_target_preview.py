@@ -24,7 +24,7 @@ from rhesis.backend.app.schemas.metric import (
 )
 from rhesis.backend.app.services.telemetry import target_preview
 from rhesis.sdk.metrics.conditions import ConditionOp, SpanStatus, SpecialField
-from rhesis.sdk.metrics.targets import Target, TargetKind
+from rhesis.sdk.metrics.targets import Aggregation, Target, TargetKind
 
 PREVIEW = "/metrics/targets/preview"
 TRACES = "/telemetry/traces"
@@ -207,6 +207,7 @@ class TestTargetPreview:
             "samples": [],
             "target_summary": "each retrieval",
             "target_summary_short": "each retrieval",
+            "pass_rule_summary": "All retrievals must pass.",
             "estimate": None,
         }
 
@@ -230,6 +231,29 @@ class TestTargetPreview:
         assert body["target_summary_short"] == described.describe(short=True)
         assert body["target_summary"].startswith("each tool call named `issue_refund`")
         assert body["target_summary_short"] != body["target_summary"]
+
+    def test_the_pass_rule_comes_apart_from_the_summary(self, authenticated_client, traces):
+        project_id, _ = traces
+        target = {
+            "on": TargetKind.TOOL_CALL,
+            "name": "issue_refund",
+            "aggregate": Aggregation.SHARE,
+            "min_share": 0.9,
+        }
+
+        body = _preview(authenticated_client, project_id, target).json()
+
+        assert body["target_summary"] == "each tool call named `issue_refund`"
+        assert body["target_summary_short"] == "each tool call named `issue_refund`"
+        assert body["pass_rule_summary"] == "At least 90% of tool calls must pass."
+
+    def test_a_target_judged_once_has_no_pass_rule(self, authenticated_client, traces):
+        project_id, _ = traces
+
+        body = _preview(authenticated_client, project_id, {"on": TargetKind.RUN}).json()
+
+        assert body["target_summary"] == "the whole run"
+        assert body["pass_rule_summary"] is None
 
     def test_samples_show_each_unit_with_its_input_and_output_cut_short(
         self, authenticated_client, traces
