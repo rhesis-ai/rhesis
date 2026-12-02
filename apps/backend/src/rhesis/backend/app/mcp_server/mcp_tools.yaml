@@ -1718,6 +1718,9 @@ tools:
       CHAIN: resolve by name here, then get_endpoint for full config
       (mappings, auth) or pass id to check_endpoint, explore_endpoint,
       execute_test_set. Use $select=name,id,url,description for browsing.
+      Match a name the user gives with contains(tolower(name), '...') on
+      its main words; when nothing matches, list without a filter before
+      saying the endpoint doesn't exist.
       Each endpoint carries capabilities, worked out from its settings:
       tracing and trace_context (whether its own spans can reach its
       traces), connection_type, mapped (the response mapping fields that
