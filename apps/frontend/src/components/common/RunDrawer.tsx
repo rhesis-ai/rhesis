@@ -61,6 +61,7 @@ import { anyTagFilter, idsFilter } from '@/utils/odata-filter';
 import {
   plural,
   requestMetric,
+  runsAfterEmptySets,
   summaryOf,
   unjudgeableNotes,
 } from '@/components/common/run-drawer/run-drawer-format';
@@ -1373,8 +1374,7 @@ export default function RunDrawer(props: RunDrawerProps) {
   // the overage tolerance, and gating on `limit` would disable the button
   // for an org the backend would still happily accept -- erasing exactly the
   // grace band the tier grants.
-  const runCount =
-    resolveTestSetIds().length * Math.max(resolveExperiments().length, 1);
+  const runsPerSet = Math.max(resolveExperiments().length, 1);
   const runTestCount = useRunTestCount(
     resolveTestSetIds(),
     Math.max(resolveExperiments().length, 1),
@@ -1402,7 +1402,11 @@ export default function RunDrawer(props: RunDrawerProps) {
       );
     // eslint-disable-next-line react-hooks/exhaustive-deps -- resolveTestSetIds reads current state
   }, [runTestCount, taggedSets, selectedTestSets, testSetName]);
-  const runningSetCount = runCount - emptySetNames.length;
+  const { sets: runningSetCount, runs: runningRunCount } = runsAfterEmptySets(
+    resolveTestSetIds().length,
+    emptySetNames.length,
+    runsPerSet
+  );
 
   const canExecute = useMemo(() => {
     const endpointId = resolveEndpointId();
@@ -1416,7 +1420,7 @@ export default function RunDrawer(props: RunDrawerProps) {
     if (
       !scheduleMode &&
       runTestCount &&
-      runCount > 0 &&
+      testSetIds.length > 0 &&
       runningSetCount === 0
     ) {
       return false;
@@ -1435,6 +1439,10 @@ export default function RunDrawer(props: RunDrawerProps) {
     taggedSets,
     internalVersionHashes,
     executionQuota.exhausted,
+    scheduleMode,
+    runTestCount,
+    runningSetCount,
+    selectedTestSets,
   ]);
 
   const quotaExhaustedMessage = scheduleMode ? null : executionQuota.notice;
@@ -1526,9 +1534,9 @@ export default function RunDrawer(props: RunDrawerProps) {
         : resolveTestSetIds().length > 1
           ? `Creates ${plural(resolveTestSetIds().length, 'schedule')}`
           : 'Creates 1 schedule'
-    : runningSetCount > 0
+    : runningRunCount > 0
       ? summaryOf(
-          plural(runningSetCount, 'run'),
+          plural(runningRunCount, 'run'),
           runTestCount ? plural(runTestCount.total, 'test') : false
         )
       : null;
