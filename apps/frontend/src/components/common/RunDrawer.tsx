@@ -996,6 +996,11 @@ export default function RunDrawer(props: RunDrawerProps) {
   // exactly one set runs. Read from what will run, not from which control picked
   // it: one set chosen under "These test sets" can reuse, a second one cannot.
   const severalSetsWillRun = byTag || resolveTestSetIds().length > 1;
+  // Whether anything has been picked yet, so wording about "these sets" has
+  // something to point at.
+  const someSetChosen = byTag
+    ? Boolean(testSetTag)
+    : resolveTestSetIds().length > 0;
   useEffect(() => {
     if (severalSetsWillRun) setScoringTarget(SCORING_TARGET.FRESH);
   }, [severalSetsWillRun]);
@@ -1537,12 +1542,15 @@ export default function RunDrawer(props: RunDrawerProps) {
   // Effective test set type for multi-turn detection
   const effectiveTestSetType = useMemo(() => {
     if (testSetType) return testSetType;
-    if (mode === 'newTestRun' && selectedTestSet) {
-      return selectedTestSet.test_set_type?.type_value || null;
-    }
     if (mode === 'rerunTestRun') return rerunConfig?.testSetType ?? null;
+    // Read from the multi picker, which is what `newTestRun` fills in now. Only
+    // one set gives a type to go on: several may disagree, and which sets a tag
+    // matches is not known until the run starts.
+    if (selectedTestSets.length === 1) {
+      return selectedTestSets[0].test_set_type?.type_value || null;
+    }
     return null;
-  }, [testSetType, mode, selectedTestSet, rerunConfig]);
+  }, [testSetType, mode, selectedTestSets, rerunConfig]);
 
   // Single-turn test sets leave out conversation metrics in the picker.
   const metricTestType = effectiveTestSetType ?? undefined;
@@ -1733,8 +1741,12 @@ export default function RunDrawer(props: RunDrawerProps) {
         ? 'Re-score outputs from the latest test run'
         : 'No previous test run available';
 
+  // With more than one set there is no single type to read, and any of them may
+  // be multi-turn, so offer the field rather than hide it on a guess.
   const showExecutionModel =
-    effectiveTestSetType === 'Multi-Turn' || mode === 'createFromGrid';
+    effectiveTestSetType === 'Multi-Turn' ||
+    mode === 'createFromGrid' ||
+    severalSetsWillRun;
 
   // -----------------------------------------------------------------------
   // Title and save button
@@ -1846,7 +1858,9 @@ export default function RunDrawer(props: RunDrawerProps) {
                 />
               ) : (
                 <Typography variant="body2" color="text.secondary">
-                  The tests in these sets carry no tags, so every test runs.
+                  {someSetChosen
+                    ? 'The tests in these sets carry no tags, so every test runs.'
+                    : 'Pick a test set first. Any tags its tests carry show up here.'}
                 </Typography>
               )}
             </RunDrawerSubSection>
@@ -1938,9 +1952,8 @@ export default function RunDrawer(props: RunDrawerProps) {
           <RunDrawerSection
             title="More options"
             summary={optionsSummary}
-            // Running part of a test set is a thing few runs do, so it lives
-            // here. Open when a filter is already set, so a re-run or a
-            // schedule never hides one behind a fold.
+            // Nothing in here is part of describing the run, so it stays shut
+            // until someone goes looking.
             defaultExpanded={false}
           >
             <ExecutionModeField
