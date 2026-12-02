@@ -41,7 +41,11 @@ from rhesis.backend.app.services.telemetry.evaluation_context import (
 from rhesis.backend.app.utils.database_exceptions import ItemDeletedException
 from rhesis.backend.app.utils.user_model_utils import model_name_for
 from rhesis.backend.metrics.applicability import metric_class, metric_target
-from rhesis.backend.metrics.metric_config import TARGET_KEY, metric_model_to_config
+from rhesis.backend.metrics.metric_config import (
+    NOT_SETTINGS,
+    TARGET_KEY,
+    metric_model_to_config,
+)
 from rhesis.sdk.entities.trace import Span, Trace
 from rhesis.sdk.metrics import Expectations, MetricConfig
 from rhesis.sdk.metrics.targets import (
@@ -173,7 +177,7 @@ def load_subject(
         # The model only names the price; the row never loads it.
         fields = draft.model_dump(mode="json", exclude={"backend_type", "config", "model_id"})
         fields["threshold_operator"] = fields["threshold_operator"] or DEFAULT_THRESHOLD_OPERATOR
-        config = {k: v for k, v in (draft.config or {}).items() if k != TARGET_KEY}
+        config = {k: v for k, v in (draft.config or {}).items() if k not in NOT_SETTINGS}
         row = models.Metric(name=DRAFT_METRIC_NAME, **fields, config=config or None)
         backend = draft.backend_type or MetricBackendType.RHESIS
         return EstimateSubject(row, backend, draft.model_id, None)

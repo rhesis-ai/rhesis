@@ -141,6 +141,41 @@ class TestStoredTargets:
         with pytest.raises(ValueError, match="where is for a target with several units"):
             check_metric_config(None, {"target": {"on": "run", "where": where}}, accepted=["trace"])
 
+    def test_the_description_a_target_was_read_from_is_kept_as_a_note(self):
+        config = {"target": {"on": "tool_call"}, "target_note": " every refund "}
+
+        stored = check_metric_config("ToolCallTrajectory", {**config, "target": "run"})
+        assert stored == {"target": {"on": "run"}, "target_note": "every refund"}
+
+        # An update without the note keeps it, unless it sends another target; null clears it.
+        row = MagicMock(class_name=None, ground_truth_required=False, evaluation_examples=None)
+        row.config = check_metric_config(None, config)
+        kept = check_updated_config(MetricUpdate(config={"judge_input": "trace"}), row)
+        assert kept["target_note"] == "every refund"
+        same = check_updated_config(MetricUpdate(config={"target": "tool_call"}), row)
+        assert same["target_note"] == "every refund"
+        moved = check_updated_config(MetricUpdate(config={"target": "turn"}), row)
+        assert "target_note" not in moved
+        cleared = MetricUpdate(config={"target": "tool_call", "target_note": None})
+        assert "target_note" not in check_updated_config(cleared, row)
+
+    def test_a_new_metric_stores_no_null_note(self):
+        metric = MetricCreate(
+            name="m",
+            evaluation_prompt="p",
+            score_type="numeric",
+            min_score=0,
+            max_score=1,
+            threshold=1,
+            config={"target": "turn", "target_note": None},
+        )
+
+        assert "target_note" not in metric.config
+
+    def test_a_note_is_text_of_bounded_length(self):
+        with pytest.raises(ValueError, match="target_note is text"):
+            check_metric_config(None, {"target": "turn", "target_note": "x" * 1001})
+
     def test_a_malformed_target_names_the_problem(self):
         with pytest.raises(ValueError, match="Invalid target: 'spans' is not a target; valid"):
             check_metric_config(None, {"target": {"on": "spans"}})

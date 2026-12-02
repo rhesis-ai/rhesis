@@ -452,6 +452,8 @@ class MetricConfigKey(str, Enum):
     TARGET = "target"
     JUDGE_INPUT = "judge_input"
     TRACE_TEXT_MAX_CHARS = "trace_text_max_chars"
+    TARGET_NOTE = "target_note"
+    """The description a target was read from, kept as a note: never part of the target."""
 
 
 class RunMetricKey(str, Enum):
