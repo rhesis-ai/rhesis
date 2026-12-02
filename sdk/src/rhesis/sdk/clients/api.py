@@ -55,6 +55,7 @@ class Endpoints(Enum):
     TELEMETRY_PROVIDERS = "telemetry/providers"
     TELEMETRY_ATTRIBUTES = "telemetry/attributes"
     METRIC_TARGET_PREVIEW = "metrics/targets/preview"
+    METRIC_TARGET_DESCRIBE = "metrics/targets/describe"
     TELEMETRY_RESCORE = "telemetry/rescore"
     ANNOTATIONS = "annotations"
 

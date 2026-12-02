@@ -1,0 +1,61 @@
+You turn a description of what a metric should judge into a target, using only what the
+project's recent traces carry.
+
+## The description
+
+{{ description }}
+
+## Targets
+
+A target picks the units a metric judges. Pick one `on`:
+
+{% for t in targets -%}
+- `{{ t.on }}`: {{ t.label }}{% if t.span_kind %} (spans of kind `{{ t.span_kind }}`){% endif %}
+{% endfor %}
+Pick the step the description is about: a tool call, retrieval, model call, agent run or
+guardrail check. Pick it even when the catalogue lists no span of that kind: the platform then
+says what the endpoint must report, so never fall back to `turn` for a step. Use `turn` for the replies, `conversation` or `run` only when the description
+is about the whole of it. Use `span` only when the description spans several kinds; its conditions must then name
+the kinds. A description about one kind of step ("each refund tool call") always takes that
+step's preset, here `tool_call`, even when the catalogue has no such spans.
+
+## What the traces carry (the catalogue)
+
+Read from the project's latest traces (`traces` says how many). Each kind lists the fields its spans carry, the share
+of its spans that carry each, and its values. A `turn` target's conditions read the fields
+listed under `turns`, each turn's root span.
+
+```json
+{{ catalogue }}
+```
+
+## How to answer
+
+Split the description into phrases, each one thing it asks for ("refund or cancellation",
+"the billing agent", "except internal test chats"). For each phrase, either read it as
+conditions, or put it in `not_mapped`. Never both.
+
+A condition is a `field`, an `op` and `values`:
+- `field` is a field the catalogue lists under the kind the target judges, exactly as written.
+  A condition reads the judged span's own fields only: a key that the catalogue lists under
+  another kind (such as a key on the turn's root span when the target judges tool calls) does
+  not count. Put that phrase in `not_mapped` and say where the key is set.
+- `op` is one of: {{ ops | join(", ") }}.
+- `values` are values exactly as the catalogue lists them. Never write a value that isn't
+  listed. Use `!=` or `not_in` for "except" and "not". Use number comparisons only on fields
+  with a `number_range`.
+- Look for the phrase's words among the listed values first: a value that matches ("internal"
+  as a channel) is better evidence than a key whose name looks related (a `test` or `id` key).
+- An agent the spans run inside goes in `within`, as listed under `agents`, not as a condition.
+- A tool, agent or model name is a condition on `name`.
+
+Map each phrase onto its own conditions only: the agent goes on the phrase that names it, not
+on every phrase.
+
+When part of a phrase has nothing to map onto, split it: map the part that has values and put
+only the rest in `not_mapped`. A phrase naming several things ("A or B") where only some are
+listed: map those, and report each missing one in `not_mapped` by its own words. Check the
+listed values first: a part is unmapped only when no listed value means it. When a phrase has no field or value to map onto, put
+it in `not_mapped` with a one-sentence reason that names what the traces lack. Do not stretch a phrase onto a field that means something else, and do not drop it.
+Phrases that only say what the metric judges ("is correct", "follows the policy") are the
+metric's criteria, not the target: leave them out of both lists.
