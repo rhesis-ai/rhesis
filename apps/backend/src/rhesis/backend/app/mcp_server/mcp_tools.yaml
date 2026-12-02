@@ -1724,6 +1724,11 @@ tools:
       put something in the trace: output, tool_calls, context, metadata,
       usage, conversation_id) and multi_turn (whether it can hold a
       conversation). What it has actually sent is in get_endpoint's report.
+      unreported_targets names each step the endpoint can't report, such
+      as tool_call on an endpoint that maps only its output, with what to
+      map. A metric about such a step (refunds are tool calls) gets no
+      stand-in on the turn, the conversation or the run, new or reused:
+      tell the user what to map instead.
 
   - name: get_endpoint
     label: Retrieving endpoint

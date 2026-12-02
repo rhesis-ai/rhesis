@@ -143,6 +143,15 @@ class TestMetricTargetsOnAnEndpoint:
         [warning] = response.json()["warnings"]
         assert warning.startswith("No tool calls named issue_refund were seen on Support API")
 
+    def test_an_endpoint_lists_the_steps_it_cant_report(self, authenticated_client, db_project):
+        """list_endpoints shows them to agents without a report read per endpoint."""
+        endpoint = self._bare(authenticated_client, db_project)
+
+        unreported = endpoint["unreported_targets"]
+
+        assert "map context in the response mapping" in unreported["retrieval"].lower()
+        assert "tool_call" not in unreported
+
     def test_create_refuses_a_turn_whose_criteria_read_what_cant_be_reported(
         self, authenticated_client, db_project
     ):

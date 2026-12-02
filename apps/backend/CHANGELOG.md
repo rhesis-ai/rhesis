@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Steps an endpoint can't report**: every endpoint response, and so the MCP `list_endpoints` tool, carries `unreported_targets`, the per-span targets its settings rule out (such as `tool_call` on an endpoint that maps only its output), each with what to map.
 - **A test set's requirement metrics**: `GET /test_sets/{id}/metrics?source=requirements` lists the metrics of its tests' requirements, which a run without set metrics judges. `source` defaults to `test_set`, the set's own metrics.
 - **Conversations waiting to go quiet**: each row of `GET /telemetry/traces` and a test run's traces carries `conversation_quiet_until`, when the conversation's metrics run while they wait for it to go quiet, else null.
 - **Ending a conversation, and a quiet period per project**: a turn whose root span carries `rhesis.conversation.ended` (the SDK's `end_conversation()`) has its conversation metrics run straight away. Otherwise they run once the conversation has been quiet for the project's `conversation_quiet_seconds` attribute (10 s to one day), or `DEFAULT_CONVERSATION_DEBOUNCE_SECONDS` (300) when it sets none.
