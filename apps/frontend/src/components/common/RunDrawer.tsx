@@ -899,8 +899,6 @@ export default function RunDrawer(props: RunDrawerProps) {
   const handleRunTargetChange = (next: RunTarget) => {
     setRunTarget(next);
     setTestsTagged([]);
-    // Outputs belong to one set's run, so a tag can never reuse them.
-    if (next === RUN_TARGET.TAG) setScoringTarget(SCORING_TARGET.FRESH);
   };
 
   useEffect(() => {
@@ -968,6 +966,14 @@ export default function RunDrawer(props: RunDrawerProps) {
         return selectedTestSets.map(set => String(set.id));
     }
   };
+
+  // Outputs belong to one set's run, so the server refuses to reuse them unless
+  // exactly one set runs. Read from what will run, not from which control picked
+  // it: one set chosen under "These test sets" can reuse, a second one cannot.
+  const severalSetsWillRun = byTag || resolveTestSetIds().length > 1;
+  useEffect(() => {
+    if (severalSetsWillRun) setScoringTarget(SCORING_TARGET.FRESH);
+  }, [severalSetsWillRun]);
 
   // The tags on the chosen sets' tests, for "Tags on the tests". Every tag any
   // chosen set carries: a set left with nothing to run is left out of the batch
@@ -1859,8 +1865,7 @@ export default function RunDrawer(props: RunDrawerProps) {
               // Only a re-run or the set's last run has outputs to reuse.
               reuseDisabled={
                 scheduleMode ||
-                byTag ||
-                bySeveralSets ||
+                severalSetsWillRun ||
                 (mode !== 'rerunTestRun' && !lastTestRun)
               }
               reusedRun={mode === 'executeTestSet' ? lastTestRun : null}
