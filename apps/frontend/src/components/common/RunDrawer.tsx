@@ -462,6 +462,8 @@ export default function RunDrawer(props: RunDrawerProps) {
     setError(undefined);
     setExecuting(false);
     setTestSetName(null);
+    setTestSetMetrics([]);
+    setRequirementMetrics([]);
     setReuseDropped(false);
     setTags([]);
     setTestsTagged([]);
@@ -1017,6 +1019,7 @@ export default function RunDrawer(props: RunDrawerProps) {
       return;
     }
     let mounted = true;
+    setRequirementMetrics([]);
     apiFactory
       .getTestSetsClient()
       .getTestSetMetrics(singleTestSetId, 'requirements')
@@ -1030,12 +1033,9 @@ export default function RunDrawer(props: RunDrawerProps) {
   // The metrics the run will judge, from whichever source is chosen.
   const runMetrics = useMemo((): SelectedMetric[] => {
     if (metricMode === METRIC_MODE.CUSTOM) return selectedMetrics;
+    if (!singleTestSetId) return [];
     const source =
-      metricMode === METRIC_MODE.TEST_SET
-        ? testSetMetrics
-        : singleTestSetId
-          ? requirementMetrics
-          : [];
+      metricMode === METRIC_MODE.TEST_SET ? testSetMetrics : requirementMetrics;
     return source.map(metric => ({
       id: metric.id,
       name: metric.name,
