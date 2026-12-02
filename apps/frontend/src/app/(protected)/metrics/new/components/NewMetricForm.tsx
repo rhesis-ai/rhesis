@@ -56,6 +56,7 @@ import {
   draftProblem,
   isPerUnitTarget,
   targetFromDraft,
+  targetNoteConfig,
   type TargetDraft,
 } from '@/utils/metric-target-draft';
 import {
@@ -432,7 +433,11 @@ export default function NewMetricForm({
             metric_type_id: typeLookups[0].id as UUID,
             backend_type_id: backendTypes[0].id as UUID,
             owner_id: session?.user?.id as UUID,
-            config: { ...ruleConfig(formData.rule), target },
+            config: {
+              ...ruleConfig(formData.rule),
+              target,
+              ...targetNoteConfig(formData.target),
+            },
           }
         : {
             name: formData.name,
@@ -477,7 +482,10 @@ export default function NewMetricForm({
               ? (formData.model_id as UUID)
               : undefined,
             owner_id: session?.user?.id as UUID,
-            config: withJudgeInput({ target }, formData.judge_input),
+            config: withJudgeInput(
+              { target, ...targetNoteConfig(formData.target) },
+              formData.judge_input
+            ),
           };
 
       // Create the metric

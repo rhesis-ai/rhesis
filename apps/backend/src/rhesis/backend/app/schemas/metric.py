@@ -204,9 +204,10 @@ def check_metric_config(
 
     class_name = class_name or default_judge_class(score_type)
     cls = builtin_metric_class(class_name)
-    settings = {k: v for k, v in (config or {}).items() if k != "target"}
+    settings = {k: v for k, v in (config or {}).items() if k not in _NOT_CLASS_SETTINGS}
     if hasattr(cls, "validate_config"):
         settings = cls.validate_config(settings)
+    settings.update(_target_note(config))
     supported, default = metric_targets(
         class_name, ground_truth_required=ground_truth_required, accepted=accepted
     )
@@ -216,6 +217,27 @@ def check_metric_config(
         return settings if config is not None else None
     target = check_target(cls, read_target(config["target"]), supported)
     return {**settings, "target": target.to_config()}
+
+
+#: Keys of ``metric.config`` that are no setting of the metric's class.
+_NOT_CLASS_SETTINGS = (MetricConfigKey.TARGET.value, MetricConfigKey.TARGET_NOTE.value)
+
+
+def _target_note(config: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """The note kept with the target, as text. One sent empty or null stays null, so an
+    update clears the stored note; ``check_updated_config`` then drops it."""
+    key = MetricConfigKey.TARGET_NOTE.value
+    if key not in (config or {}):
+        return {}
+    note = config[key]
+    if note is None or (isinstance(note, str) and not note.strip()):
+        return {key: None}
+    if not isinstance(note, str) or len(note) > TARGET_DESCRIPTION_MAX_LENGTH:
+        raise ValueError(
+            f"{MetricConfigKey.TARGET_NOTE.value} is text of at most "
+            f"{TARGET_DESCRIPTION_MAX_LENGTH} characters"
+        )
+    return {MetricConfigKey.TARGET_NOTE.value: note.strip()}
 
 
 def _target_problem(error: Dict[str, Any]) -> str:
@@ -270,7 +292,7 @@ def check_updated_config(update: "MetricUpdate", stored: Any) -> Optional[Dict[s
         return value if sent else getattr(stored, field, None)
 
     stored_config = getattr(stored, "config", None)
-    return check_metric_config(
+    checked = check_metric_config(
         current("class_name"),
         updated_config(update.config, stored_config if isinstance(stored_config, dict) else None),
         ground_truth_required=bool(current("ground_truth_required")),
@@ -278,6 +300,25 @@ def check_updated_config(update: "MetricUpdate", stored: Any) -> Optional[Dict[s
         default_target=update.config is not None,
         score_type=current("score_type"),
     )
+    _drop_cleared_note(checked)
+    _drop_stale_note(checked, update.config, stored_config)
+    return checked
+
+
+def _drop_cleared_note(config: Optional[Dict[str, Any]]) -> None:
+    if config and config.get(MetricConfigKey.TARGET_NOTE.value, "") is None:
+        del config[MetricConfigKey.TARGET_NOTE.value]
+
+
+def _drop_stale_note(
+    checked: Optional[Dict[str, Any]], sent: Optional[Dict[str, Any]], stored: Any
+) -> None:
+    """A new target sent without a note drops the stored note: it describes the old one."""
+    note, target = MetricConfigKey.TARGET_NOTE.value, MetricConfigKey.TARGET.value
+    if not checked or note not in checked or not sent or note in sent or target not in sent:
+        return
+    if not isinstance(stored, dict) or checked.get(target) != stored.get(target):
+        del checked[note]
 
 
 _SCORE_FIELDS = ("min_score", "max_score", "threshold", "categories", "passing_categories")
@@ -334,6 +375,9 @@ class _ChecksConfig:
         except (TypeError, OverflowError) as e:
             # Pydantic turns only a ValueError into a 422; anything else would be a 500.
             raise ValueError(str(e)) from None
+        if self.fills_default_target:
+            # A null note clears a stored one on update; a new metric has none to clear.
+            _drop_cleared_note(self.config)
         return self
 
 
@@ -596,6 +640,65 @@ class TargetPreview(BaseModel):
     target judged once."""
     estimate: Optional[TargetEstimate] = None
     """With a metric, what judging these traces with it would take; None without one."""
+
+
+#: The longest description a target is read from; the SDK's ``DESCRIPTION_MAX_LENGTH``.
+TARGET_DESCRIPTION_MAX_LENGTH = 1000
+
+
+class TargetDescribeRequest(BaseModel):
+    """Body of POST /metrics/targets/describe: what to judge, in words, read against a
+    project's latest traces."""
+
+    project_id: UUID4
+    description: str = Field(..., min_length=1, max_length=TARGET_DESCRIPTION_MAX_LENGTH)
+    endpoint_id: Optional[UUID4] = None
+    """Read only this endpoint's latest traces, as the preview does."""
+    traces: int = Field(default=PREVIEW_TRACES_DEFAULT, ge=1)
+
+    @field_validator("traces")
+    @classmethod
+    def _capped(cls, traces: int) -> int:
+        return min(traces, PREVIEW_TRACES_LIMIT)
+
+    @field_validator("description")
+    @classmethod
+    def _not_blank(cls, description: str) -> str:
+        if not description.strip():
+            raise ValueError("Describe what the metric should judge")
+        return description.strip()
+
+
+class TargetPhraseReading(BaseModel):
+    """How one phrase of the description was read, and in how many of the traces read."""
+
+    phrase: str
+    reading: str
+    """The phrase as a target words it: "each tool call named `issue_refund`"."""
+    matching_traces: Optional[int] = None
+    notes: List[str] = []
+    """What was left out of the phrase, such as a value no span carries."""
+
+
+class TargetUnmappedPhrase(BaseModel):
+    phrase: str
+    reason: str
+
+
+class TargetDescription(BaseModel):
+    """A target read from a description. Every condition names a key and values the traces
+    read carry; what can't be expressed so is in ``not_mapped``, never guessed."""
+
+    target: Optional[Dict[str, Any]] = None
+    """As a metric's ``config.target`` holds it; None when nothing asked for can be judged
+    in the traces read, and ``problem`` says why."""
+    target_summary: Optional[str] = None
+    readings: List[TargetPhraseReading] = []
+    not_mapped: List[TargetUnmappedPhrase] = []
+    traces: int = 0
+    """The traces read."""
+    problem: Optional[str] = None
+    preview: Optional[TargetPreview] = None
 
 
 class ModelReference(Base, ServerIdentity):

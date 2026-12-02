@@ -115,6 +115,18 @@ def test_reported_spans_are_marked():
     assert "[2] tool.invoke issue_refund  reported, no timing  ok" in rendered.text
 
 
+def test_a_reported_child_does_not_repeat_its_turns_metadata():
+    meta = {"rhesis.reported.metadata.channel": "email"}
+    source = {"rhesis.span.source": "reported"}
+    reported = span("x", "tool.invoke", "issue_refund", **source, **meta)
+    root = turn("r", "q", "a", children=[reported])
+    root["attributes"].update(meta)
+
+    rendered = render_trace(trace(root))
+
+    assert rendered.text.count("metadata: channel=email") == 1
+
+
 def test_a_model_call_shows_its_last_message():
     messages = [{"role": "system", "content": "Be brief."}] + [
         {"role": "user", "content": f"message {i}"} for i in range(5)

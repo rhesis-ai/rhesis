@@ -107,6 +107,22 @@ def _trace_ids(
     )
 
 
+def recent_traces(
+    db: Session,
+    project_id: str,
+    traces: int,
+    organization_id: Optional[str] = None,
+    endpoint_id: Optional[UUID] = None,
+) -> List[Optional[Trace]]:
+    """The project's ``traces`` latest traces, or with ``endpoint_id`` that endpoint's, built
+    as evaluation builds them: one query for their ids, one for all their spans. None for a
+    trace with no span rows. ``db`` must be scoped to the project, so RLS lets its rows
+    through."""
+    trace_ids = _trace_ids(db, project_id, traces, organization_id, endpoint_id)
+    rows = _rows_by_trace(load_trace_spans(db, trace_ids, project_id))
+    return [stored_trace(trace_id, project_id, rows.get(trace_id, ())) for trace_id in trace_ids]
+
+
 def preview_target(
     db: Session,
     project_id: str,
@@ -117,23 +133,26 @@ def preview_target(
     endpoint_id: Optional[UUID] = None,
 ) -> TargetPreview:
     """Match ``target`` on the project's ``traces`` latest traces, or with ``endpoint_id``
-    that endpoint's: one query for their ids, one for all their spans. ``db`` must be scoped
-    to the project, so RLS lets its rows through.
-    Past ``PREVIEW_TIME_BUDGET_S`` it stops and counts the traces read so far (``partial``).
-    With ``metric``, it also estimates what judging the traces read with it would take."""
-    trace_ids = _trace_ids(db, project_id, traces, organization_id, endpoint_id)
-    rows = _rows_by_trace(load_trace_spans(db, trace_ids, project_id))
+    that endpoint's. With ``metric``, it also estimates what judging them would take."""
+    read = recent_traces(db, project_id, traces, organization_id, endpoint_id)
+    return preview_on(read, target, metric)
+
+
+def preview_on(
+    traces: Sequence[Optional[Trace]], target: Target, metric: Optional[EstimatedMetric] = None
+) -> TargetPreview:
+    """Match ``target`` on ``traces``; a None trace counts as read and not applicable. Past
+    ``PREVIEW_TIME_BUDGET_S`` it stops and counts the traces read so far (``partial``)."""
     matching_traces = units = read = 0
     samples: List[TargetPreviewSample] = []
     judged: List[List[Unit]] = []
     capped_traces = 0
     deadline = time.monotonic() + PREVIEW_TIME_BUDGET_S
-    for trace_id in trace_ids:
+    for trace in traces:
         # Checked between traces: one trace is always read whole.
         if read and time.monotonic() > deadline:
             break
         read += 1
-        trace = stored_trace(trace_id, project_id, rows.get(trace_id, ()))
         picked = _units(target, trace)
         if metric is not None:
             kept, capped = judged_units(trace, target, picked)
@@ -146,7 +165,7 @@ def preview_target(
         samples += [_sample(trace, unit) for unit in picked[: PREVIEW_SAMPLES - len(samples)]]
     return TargetPreview(
         traces=read,
-        partial=read < len(trace_ids),
+        partial=read < len(traces),
         matching_traces=matching_traces,
         units=units,
         not_applicable_traces=read - matching_traces,

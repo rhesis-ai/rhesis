@@ -87,11 +87,23 @@ const mockAvailabilityResult = {
   isFetching: false,
   error: null,
 };
+const mockDescribe = {
+  mutate: jest.fn(),
+  reset: jest.fn(),
+  isPending: false,
+  data: undefined as unknown,
+  error: null as Error | null,
+};
+const mockEndpoints: { id: string; name: string }[] = [];
+jest.mock('@/hooks/useEndpoints', () => ({
+  useEndpoints: () => ({ data: mockEndpoints }),
+}));
 jest.mock('@/hooks/useMetricTargetBuilder', () => ({
   TARGET_PREVIEW_TRACES: 50,
   TARGET_AVAILABILITY_DAYS: 7,
   useTargetAvailability: () => mockAvailabilityResult,
   useSpanAttributeCatalogue: () => ({ data: undefined }),
+  useDescribeTarget: () => mockDescribe,
   useMetricTargetPreview: () => ({
     data: undefined,
     targetStale: false,
@@ -181,6 +193,12 @@ describe('NewMetricForm target', () => {
     fireEvent.change(within(picker).getByLabelText('Which one?'), {
       target: { value: ' search ' },
     });
+    fireEvent.keyDown(
+      within(picker).getByRole('combobox', { name: 'Which one?' }),
+      {
+        key: 'Enter',
+      }
+    );
     const payload = await submit();
 
     expect(payload.config).toEqual({
@@ -199,6 +217,12 @@ describe('NewMetricForm target', () => {
     fireEvent.change(within(picker).getByLabelText('Which one?'), {
       target: { value: 'search' },
     });
+    fireEvent.keyDown(
+      within(picker).getByRole('combobox', { name: 'Which one?' }),
+      {
+        key: 'Enter',
+      }
+    );
     fireEvent.click(
       screen.getByRole('button', { name: 'The whole conversation' })
     );

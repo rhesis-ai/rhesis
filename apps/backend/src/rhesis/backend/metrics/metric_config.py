@@ -3,6 +3,7 @@ import inspect
 import logging
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
+from rhesis.backend.app.constants import MetricConfigKey
 from rhesis.backend.app.models.metric import Metric as MetricModel
 from rhesis.backend.app.schemas.metric_types import ScoreType
 from rhesis.backend.metrics.inputs import EvaluationInputs
@@ -13,7 +14,9 @@ from rhesis.sdk.metrics.targets import a_evaluate_target, evaluate_target
 from rhesis.sdk.metrics.utils import backend_config_to_sdk_config
 
 #: Where ``metric.config`` keeps the metric's target, beside the metric's own settings.
-TARGET_KEY = "target"
+TARGET_KEY = MetricConfigKey.TARGET.value
+#: Keys of ``metric.config`` that are no setting of the metric: the target and its note.
+NOT_SETTINGS = (TARGET_KEY, MetricConfigKey.TARGET_NOTE.value)
 
 logger = logging.getLogger(__name__)
 
@@ -166,7 +169,7 @@ def metric_model_to_config(metric: MetricModel) -> MetricConfig:
     cfg.id = str(metric.id) if metric.id else None
     if isinstance(metric.config, dict) and metric.config:
         # The target says what the metric judges; the rest are its own settings.
-        settings = {k: v for k, v in metric.config.items() if k != TARGET_KEY}
+        settings = {k: v for k, v in metric.config.items() if k not in NOT_SETTINGS}
         cfg.target = metric.config.get(TARGET_KEY)
         if settings:
             cfg.parameters = {**(cfg.parameters or {}), **settings}

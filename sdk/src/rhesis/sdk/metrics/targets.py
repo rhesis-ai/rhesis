@@ -13,7 +13,18 @@ import inspect
 import json
 from dataclasses import dataclass
 from enum import Enum, StrEnum
-from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence, Tuple, Union
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    Awaitable,
+    Callable,
+    Dict,
+    List,
+    Optional,
+    Sequence,
+    Tuple,
+    Union,
+)
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
@@ -40,6 +51,9 @@ from rhesis.sdk.metrics.constants import THRESHOLD_OPERATOR_MAP
 from rhesis.sdk.metrics.expectations import Expectations
 from rhesis.telemetry.attributes import AIAttributes
 from rhesis.telemetry.constants import ConversationContext
+
+if TYPE_CHECKING:
+    from rhesis.sdk.metrics.target_description import TargetDescription
 
 #: At most this many spans are judged per metric; the rest are counted, not judged.
 MAX_JUDGED_SPANS = 25
@@ -559,6 +573,28 @@ class Target(BaseModel):
         return APIClient().send_request(
             endpoint=Endpoints.METRIC_TARGET_PREVIEW, method=Methods.POST, data=body
         )
+
+    @classmethod
+    def from_description(cls, project: Any, text: str, endpoint: Any = None) -> "TargetDescription":
+        """A target read from ``text`` on the platform, against what ``project``'s latest
+        traces carry (with ``endpoint``, that endpoint's): the same reading the editor's
+        "Describe what to judge" gives. Returns a ``TargetDescription``: the ``target`` (None
+        when nothing asked for can be judged, with the ``problem``), how each phrase was read
+        and in how many traces, the phrases it could not map and why, and the preview."""
+        from rhesis.sdk.clients import APIClient, Endpoints, Methods
+        from rhesis.sdk.metrics.target_description import TargetDescription
+
+        project_id = getattr(project, "id", project)
+        if not project_id:
+            raise ValueError("from_description needs a project with an id; pull or push it first")
+        body = {"project_id": str(project_id), "description": text}
+        endpoint_id = getattr(endpoint, "id", endpoint)
+        if endpoint_id:
+            body["endpoint_id"] = str(endpoint_id)
+        response = APIClient().send_request(
+            endpoint=Endpoints.METRIC_TARGET_DESCRIBE, method=Methods.POST, data=body
+        )
+        return TargetDescription.model_validate(response)
 
 
 # ---------------------------------------------------------------------------

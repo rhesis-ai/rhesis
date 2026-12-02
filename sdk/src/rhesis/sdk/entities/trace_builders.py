@@ -81,7 +81,9 @@ def _turn(
         attributes=attributes,
     )
     root = span_from_otel(invocation, timed=False)
-    reported = reported_spans({"tool_calls": tool_calls, "context": context}, invocation)
+    reported = reported_spans(
+        {"tool_calls": tool_calls, "context": context, "metadata": metadata}, invocation
+    )
     root.children = [span_from_otel(span, timed=False) for span in reported]
     return root
 

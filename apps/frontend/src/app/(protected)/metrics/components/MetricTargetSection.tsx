@@ -30,6 +30,7 @@ import {
   targetFromDraft,
   targetKey,
   type TargetDraft,
+  targetNoteConfig,
 } from '@/utils/metric-target-draft';
 import {
   formatMetricTarget,
@@ -82,11 +83,16 @@ export default function MetricTargetSection({
   );
   const stored = getMetricTarget(metric);
   const storedKey = targetKey(stored);
+  const storedNote =
+    typeof metric.config?.target_note === 'string'
+      ? metric.config.target_note
+      : '';
   // Keyed on what the target means, so the draft's row ids stay put between renders.
   const initialDraft = React.useMemo(
-    () => draftFromTarget(stored, choices[0]?.on ?? METRIC_TARGET.TURN),
+    () =>
+      draftFromTarget(stored, choices[0]?.on ?? METRIC_TARGET.TURN, storedNote),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- storedKey stands for stored
-    [storedKey, choices]
+    [storedKey, storedNote, choices]
   );
   // The stored target's unknown keys, as the API reads them now; dismissed per target.
   const warnings = metric.target_warnings ?? [];
@@ -121,6 +127,7 @@ export default function MetricTargetSection({
           config: {
             ...(metric.config ?? {}),
             target: targetFromDraft(draft, allTargets, operators ?? []),
+            ...targetNoteConfig(draft, !!storedNote),
           },
         });
         const updated = await metricsClient.getMetric(metric.id as UUID, true);
@@ -146,7 +153,15 @@ export default function MetricTargetSection({
         return false;
       }
     },
-    [allTargets, operators, metric, notifications, onSaved, targetRefusal]
+    [
+      allTargets,
+      operators,
+      metric,
+      notifications,
+      onSaved,
+      targetRefusal,
+      storedNote,
+    ]
   );
 
   const handleEditingChange = React.useCallback((editing: boolean) => {
@@ -210,6 +225,15 @@ export default function MetricTargetSection({
             Judges <TargetSummaryText summary={metric.target_summary} />.
           </Typography>
         )}
+        {storedNote && (
+          <Typography
+            variant="body2"
+            color="text.secondary"
+            data-testid="metric-target-note"
+          >
+            Described as “{storedNote}”
+          </Typography>
+        )}
         {warnings.length > 0 && dismissedFor !== storedKey && (
           <Alert
             severity="warning"
@@ -234,6 +258,7 @@ export default function MetricTargetSection({
       isDirty={(draft, initial) =>
         targetKey(targetFromDraft(draft, allTargets, operators ?? [])) !==
           targetKey(targetFromDraft(initial, allTargets, operators ?? [])) ||
+        (draft.note ?? '').trim() !== (initial.note ?? '').trim() ||
         draftProblem(draft, allTargets, operators ?? []) !== null
       }
     >

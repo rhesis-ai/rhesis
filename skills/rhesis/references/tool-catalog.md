@@ -967,6 +967,19 @@ With `metric_id` it also returns `estimate`, what judging those traces with the 
 
 ---
 
+### `describe_target`
+Read a metric target from words ("every refund or cancellation the billing agent makes, except internal test chats") against what a project's latest traces carry. The platform's model maps each phrase onto the attribute catalogue, and every condition is checked against it, so the target never names a key or value the traces lack. It saves nothing.
+
+Returns `target` (as `config.target` holds it, or null with `problem` saying why), `target_summary`, `readings` (each phrase, how it was read, `matching_traces` out of `traces`, and `notes` on values left out), `not_mapped` (each phrase it could not express, with the reason) and `preview`. Report every `not_mapped` phrase to the user.
+
+Build targets yourself with `list_trace_attributes` and `preview_target` when you read the catalogue anyway; use this when the user gives the target in words and wants the app's reading, or the catalogue is too big to read.
+
+**Key parameters:** `project_id` (required), `description` (required, at most 1000 characters), `endpoint_id` (read one endpoint's traces), `traces` (1 to 200, default 50)
+
+**CHAIN:** `describe_target` → report `readings` and `not_mapped` → `create_metric` or `update_metric` with the returned target.
+
+---
+
 ## Audit log
 
 Who changed what in Rhesis, when and from where. These tools are listed only when the

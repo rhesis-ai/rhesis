@@ -37,5 +37,3 @@ class RunStatus(str, Enum):
     PARTIAL = "Partial"
     FAILED = "Failed"
     CANCELLED = "Cancelled"
-
-

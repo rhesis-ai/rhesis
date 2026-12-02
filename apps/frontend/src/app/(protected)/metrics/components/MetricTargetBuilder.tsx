@@ -29,6 +29,7 @@ import type {
   MetricEstimateSubject,
   MetricTarget,
   MetricTargetChoice,
+  MetricTargetDescription,
   ReaderChoice,
   SpecialFieldChoice,
   TargetAvailabilityReport,
@@ -36,7 +37,9 @@ import type {
 import {
   conditionFromDraft,
   defaultOperator,
+  draftFromTarget,
   draftProblem,
+  withNames,
   emptyCondition,
   fieldOptions as buildFieldOptions,
   isPerSpanTarget,
@@ -55,6 +58,13 @@ import {
 } from '@/utils/metric-target-draft';
 import { METRIC_TARGET, targetSpanKind } from '@/utils/metric-targets';
 import { BORDER_RADIUS } from '@/styles/theme-constants';
+import TargetDescribeField, {
+  DescribeFrameHeader,
+} from '@/app/(protected)/metrics/components/TargetDescribeField';
+import {
+  PRIMARY_ON_GREY,
+  TARGET_BUTTON_SX,
+} from '@/app/(protected)/metrics/components/target-button-sx';
 import TargetChoiceField, {
   unitNoun,
 } from '@/app/(protected)/metrics/components/TargetChoiceField';
@@ -321,13 +331,30 @@ export default function MetricTargetBuilder({
   const announce = useAnnounce();
   const choiceRef = React.useRef<HTMLDivElement>(null);
   const choose = (on: string) => {
+    if (describing) {
+      // Leaving Describe: the target is an ordinary pick, and the note no longer holds.
+      setDescribing(false);
+      setEditing(false);
+      setReading(null);
+      if (on === draft.on) {
+        if (draft.note) onChange({ ...draft, note: '' });
+        return;
+      }
+      switchTo(on, { ...draft, note: '' });
+      return;
+    }
+    switchTo(on, draft);
+  };
+  /** Switch the target, keeping what still applies and saying what goes. */
+  const switchTo = (on: string, from: TargetDraft) => {
+    if (on === from.on) return;
     const { draft: next, removed } = switchTarget(
-      draft,
+      from,
       on,
       registry,
       operators
     );
-    setLastSwitch(removed.length ? { previous: draft, on, removed } : null);
+    setLastSwitch(removed.length ? { previous: from, on, removed } : null);
     if (removed.length) {
       announce(
         `Removed: ${removed.map(r => `${r.part}. ${r.reason}`).join(' ')}`
@@ -351,6 +378,68 @@ export default function MetricTargetBuilder({
   };
   const switchNote = lastSwitch?.on === draft.on ? lastSwitch : null;
 
+  /** Fill the controls from a reading's target; why not, for one this metric can't take. */
+  const fillFromDescription = (
+    result: MetricTargetDescription,
+    description: string
+  ): string | null => {
+    const described = result.target;
+    if (!described) return null;
+    const offered = choices.find(c => c.on === described.on);
+    if (!offered) {
+      const label =
+        registry.find(c => c.on === described.on)?.label ?? described.on;
+      return `The description reads as "${label}", which this metric can't judge. Describe what it should judge, or build the target below.`;
+    }
+    setLastSwitch(null);
+    const next = draftFromTarget(described, draft.on, description);
+    // The description says what to judge, not how many must pass: keep the pass rule.
+    const keepRule =
+      isPerUnitTarget(next.on, registry) && isPerUnitTarget(draft.on, registry);
+    onChange(
+      keepRule
+        ? {
+            ...next,
+            aggregate: draft.aggregate,
+            minSharePercent: draft.minSharePercent,
+            storedMinShare: draft.storedMinShare,
+          }
+        : next
+    );
+    const rows: RefineRowKey[] = [
+      ...(next.conditions.length ? [REFINE_ROW.WHERE] : []),
+      ...(next.within ? [REFINE_ROW.WITHIN] : []),
+    ];
+    if (rows.length) {
+      setRefineOpen(true);
+      setOpenRows(open => [...new Set([...open, ...rows])]);
+    }
+    setReading(result);
+    setEditing(false);
+    return null;
+  };
+
+  // Describe is the last choice. A target built from a description (a draft
+  // with a note, such as a saved metric's) opens with it chosen, in its frame.
+  const [describing, setDescribing] = React.useState(
+    () => !!draft.note?.trim()
+  );
+  const [describeText, setDescribeText] = React.useState(draft.note ?? '');
+  // The reading that built the target; a reopened metric has only its note.
+  const [reading, setReading] = React.useState<MetricTargetDescription | null>(
+    null
+  );
+  // Describe chosen with its field showing again ("Edit description").
+  const [editing, setEditing] = React.useState(false);
+  const framed = describing && !editing && !!draft.note?.trim();
+  const startDescribing = () => {
+    setDescribing(true);
+    announce('Describe what to judge, then press Generate.');
+  };
+  const editDescription = () => {
+    setEditing(true);
+    announce('Edit the description, then press Generate.');
+  };
   const [refineOpen, setRefineOpen] = React.useState(false);
   const [openRows, setOpenRows] = React.useState<RefineRowKey[]>([]);
   const toggleRow = (row: RefineRowKey) =>
@@ -458,6 +547,7 @@ export default function MetricTargetBuilder({
           ref={addButton}
           size="small"
           startIcon={<AddIcon />}
+          sx={TARGET_BUTTON_SX}
           onClick={() =>
             update({
               conditions: [
@@ -511,6 +601,261 @@ export default function MetricTargetBuilder({
     );
   };
 
+  const customBlock = (
+    <>
+      {isCustom && (
+        <Box data-testid="target-custom-conditions">
+          <Typography
+            id={`${a11yId}-custom`}
+            variant="body2"
+            sx={{ fontWeight: 'medium', mb: 1 }}
+          >
+            Judge each span where
+          </Typography>
+          {conditionsEditor({ labelledBy: `${a11yId}-custom` })}
+        </Box>
+      )}
+    </>
+  );
+  const warningBlock = (
+    <>
+      {keysWarning && (
+        <Alert severity="warning" data-testid="target-keys-warning">
+          <TargetSummaryText summary={keysWarning} />
+        </Alert>
+      )}
+    </>
+  );
+  const summaryBlock = (
+    <>
+      <Box
+        data-testid="target-summary"
+        sx={{
+          p: 2,
+          bgcolor: 'action.hover',
+          borderRadius: BORDER_RADIUS.sm,
+        }}
+      >
+        <Box
+          sx={{
+            display: 'flex',
+            // On a phone the button goes under the sentence, not beside it.
+            flexDirection: { xs: 'column', sm: 'row' },
+            alignItems: 'flex-start',
+            justifyContent: 'space-between',
+            gap: { xs: 1, sm: 2 },
+          }}
+        >
+          <Box sx={{ minWidth: 0 }}>{summaryContent()}</Box>
+          {perUnit && (
+            <Button
+              size="small"
+              startIcon={<TuneOutlinedIcon />}
+              endIcon={refineOpen ? <ExpandLessIcon /> : <ExpandMoreIcon />}
+              aria-expanded={refineOpen}
+              aria-controls={refineOpen ? `${a11yId}-refine` : undefined}
+              onClick={() => setRefineOpen(open => !open)}
+              data-testid="target-refine-toggle"
+              sx={{
+                ...TARGET_BUTTON_SX,
+                color: PRIMARY_ON_GREY,
+                flexShrink: 0,
+                mt: { sm: -0.5 },
+                mr: { sm: -1 },
+                ml: { xs: -0.5, sm: 0 },
+              }}
+            >
+              {refined ? `Refine · ${refined}` : 'Refine'}
+            </Button>
+          )}
+        </Box>
+      </Box>
+
+      {perUnit && (
+        <Collapse in={refineOpen} unmountOnExit>
+          <Box
+            id={`${a11yId}-refine`}
+            data-testid="target-refine"
+            sx={{
+              mt: 2,
+              border: 1,
+              borderColor: 'divider',
+              borderRadius: BORDER_RADIUS.sm,
+              overflow: 'hidden',
+            }}
+          >
+            {!isCustom && (
+              <RefineRow
+                label={`Only ${unit.many} where…`}
+                value={
+                  completeConditions
+                    ? plural(completeConditions, 'condition', 'conditions')
+                    : 'No conditions'
+                }
+                open={openRows.includes(REFINE_ROW.WHERE)}
+                onToggle={() => toggleRow(REFINE_ROW.WHERE)}
+                data-testid="target-refine-where"
+              >
+                {conditionsEditor({ label: `Only ${unit.many} where` })}
+              </RefineRow>
+            )}
+            {perSpan && (
+              <RefineRow
+                label="Inside agent"
+                value={
+                  draft.within.trim() ? (
+                    <TargetSummaryText summary={`\`${draft.within.trim()}\``} />
+                  ) : (
+                    'Any agent'
+                  )
+                }
+                open={openRows.includes(REFINE_ROW.WITHIN)}
+                onToggle={() => toggleRow(REFINE_ROW.WITHIN)}
+                data-testid="target-refine-within"
+              >
+                <AgentField
+                  value={draft.within}
+                  onChange={within => update({ within })}
+                  endpointId={matchesOpen ? (endpointId ?? null) : null}
+                  catalogueNames={agentNames}
+                />
+              </RefineRow>
+            )}
+            <RefineRow
+              label="What the metric reads"
+              value={
+                draft.readInput.trim() || draft.readOutput.trim()
+                  ? `${draft.readInput.trim() || 'its own input'} and ${draft.readOutput.trim() || 'its own output'}`
+                  : 'Its own input and output'
+              }
+              open={openRows.includes(REFINE_ROW.READ)}
+              onToggle={() => toggleRow(REFINE_ROW.READ)}
+              data-testid="target-refine-read"
+            >
+              <ReadFields
+                draft={draft}
+                onChange={update}
+                readers={readers}
+                keys={readKeys}
+                unitOne={unit.one}
+                eventPrefix={options?.event_prefix ?? undefined}
+              />
+            </RefineRow>
+            <RefineRow
+              label="Pass rule"
+              value={passRuleValue(draft)}
+              open={openRows.includes(REFINE_ROW.RULE)}
+              onToggle={() => toggleRow(REFINE_ROW.RULE)}
+              data-testid="target-refine-rule"
+            >
+              <PassRuleFields
+                draft={draft}
+                onChange={update}
+                unitMany={unit.many}
+                shareError={shareError}
+              />
+            </RefineRow>
+          </Box>
+        </Collapse>
+      )}
+    </>
+  );
+  const matchesBlock = (
+    <>
+      <Box
+        sx={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          gap: 1.5,
+          mt: 1.5,
+        }}
+      >
+        <Button
+          variant="outlined"
+          size="small"
+          startIcon={<ManageSearchIcon />}
+          endIcon={matchesOpen ? <ExpandLessIcon /> : undefined}
+          aria-expanded={matchesOpen}
+          aria-controls={matchesOpen ? `${a11yId}-matches` : undefined}
+          onClick={() => setMatchesOpen(open => !open)}
+          data-testid="target-matches-toggle"
+          sx={TARGET_BUTTON_SX}
+        >
+          {matchesOpen ? 'Hide recent traces' : 'Check against recent traces'}
+        </Button>
+        {!matchesOpen && (
+          <Typography variant="body2" color="text.secondary">
+            See what it picks in the last {TARGET_PREVIEW_TRACES} traces
+            {estimateFor ? ', and what judging them costs' : ''}.
+          </Typography>
+        )}
+      </Box>
+      <Collapse in={matchesOpen} unmountOnExit>
+        <Box
+          id={`${a11yId}-matches`}
+          data-testid="target-matches"
+          sx={{
+            display: 'grid',
+            gridTemplateColumns: {
+              xs: '1fr',
+              md: 'minmax(0, 3fr) minmax(0, 2fr)',
+            },
+            gap: 2,
+            mt: 2,
+            alignItems: 'start',
+          }}
+        >
+          <TargetPreviewPanel
+            preview={preview.data}
+            stale={preview.targetStale}
+            loading={preview.isLoading}
+            error={problem ? null : preview.error}
+            blocked={previewBlocked}
+            noProject={!projectId}
+            traces={TARGET_PREVIEW_TRACES}
+            unitNoun={unit}
+            endpoints={availability.data?.endpoints}
+            endpointId={endpointId}
+            endpointChosen={chosenEndpoint !== undefined}
+            onEndpointChange={setChosenEndpoint}
+          />
+          <Box
+            sx={{
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 2,
+              minWidth: 0,
+            }}
+          >
+            {estimateFor && projectId && (
+              <TargetEstimatePanel
+                // Another target's figures are never shown beside this one's preview.
+                estimate={
+                  preview.targetStale ? undefined : preview.data?.estimate
+                }
+                stale={preview.estimateStale}
+                traces={preview.data?.traces}
+                error={problem ? null : preview.error}
+                blocked={previewBlocked}
+              />
+            )}
+            <TargetAvailabilityPanel
+              report={availability.data}
+              stale={availability.pending || availability.isFetching}
+              error={problem ? null : availability.error}
+              blocked={previewBlocked}
+              noProject={!projectId}
+              days={TARGET_AVAILABILITY_DAYS}
+            />
+          </Box>
+        </Box>
+      </Collapse>
+    </>
+  );
+  // Changes inside the frame keep Describe chosen, and the note with it.
+  const chooseInFrame = (on: string) => switchTo(on, draft);
+
   return (
     <Box
       data-testid="metric-target-builder"
@@ -523,9 +868,68 @@ export default function MetricTargetBuilder({
         value={draft.on}
         onChoose={choose}
         name={draft.name}
-        onNameChange={name => update({ name })}
+        moreNames={draft.moreNames}
+        onNamesChange={names => update(withNames(names))}
         names={names}
+        describing={describing}
+        onDescribe={startDescribing}
+        frame={
+          framed
+            ? {
+                header: (
+                  <DescribeFrameHeader
+                    description={draft.note?.trim() ?? ''}
+                    result={reading}
+                    onEdit={editDescription}
+                  />
+                ),
+                body: (
+                  <>
+                    {customBlock}
+                    {warningBlock}
+                    <Box>{summaryBlock}</Box>
+                  </>
+                ),
+                onChoose: chooseInFrame,
+              }
+            : undefined
+        }
       >
+        {describing && !framed ? (
+          <Box
+            data-testid="target-describe-panel"
+            sx={{
+              mt: 1.5,
+              p: 2,
+              border: 1,
+              borderColor: 'divider',
+              borderRadius: BORDER_RADIUS.sm,
+            }}
+          >
+            <TargetDescribeField
+              projectId={projectId}
+              text={describeText}
+              onTextChange={setDescribeText}
+              onTarget={fillFromDescription}
+              noTraces={
+                catalogue !== undefined && catalogue.sampled_spans === 0
+              }
+              focusOnMount
+            />
+          </Box>
+        ) : (
+          !describing &&
+          draft.note?.trim() && (
+            <Typography
+              variant="body2"
+              color="text.secondary"
+              sx={{ mt: 1 }}
+              data-testid="target-describe-note"
+            >
+              Described as “{draft.note.trim()}”
+            </Typography>
+          )
+        )}
         {switchNote && (
           // Announced through the live announcer when it appears, so not a live region.
           <Alert
@@ -534,7 +938,12 @@ export default function MetricTargetBuilder({
             data-testid="target-switch-note"
             sx={{ mt: 1.5 }}
             action={
-              <Button color="inherit" size="small" onClick={undoSwitch}>
+              <Button
+                color="inherit"
+                size="small"
+                onClick={undoSwitch}
+                sx={TARGET_BUTTON_SX}
+              >
                 Undo
               </Button>
             }
@@ -553,242 +962,17 @@ export default function MetricTargetBuilder({
         )}
       </TargetChoiceField>
 
-      {isCustom && (
-        <Box data-testid="target-custom-conditions">
-          <Typography
-            id={`${a11yId}-custom`}
-            variant="body2"
-            sx={{ fontWeight: 'medium', mb: 1 }}
-          >
-            Judge each span where
-          </Typography>
-          {conditionsEditor({ labelledBy: `${a11yId}-custom` })}
-        </Box>
-      )}
-
-      {keysWarning && (
-        <Alert severity="warning" data-testid="target-keys-warning">
-          <TargetSummaryText summary={keysWarning} />
-        </Alert>
-      )}
-
-      <Box>
-        <Box
-          data-testid="target-summary"
-          sx={{ p: 2, bgcolor: 'action.hover', borderRadius: BORDER_RADIUS.sm }}
-        >
-          <Box
-            sx={{
-              display: 'flex',
-              // On a phone the button goes under the sentence, not beside it.
-              flexDirection: { xs: 'column', sm: 'row' },
-              alignItems: 'flex-start',
-              justifyContent: 'space-between',
-              gap: { xs: 1, sm: 2 },
-            }}
-          >
-            <Box sx={{ minWidth: 0 }}>{summaryContent()}</Box>
-            {perUnit && (
-              <Button
-                size="small"
-                startIcon={<TuneOutlinedIcon />}
-                endIcon={refineOpen ? <ExpandLessIcon /> : <ExpandMoreIcon />}
-                aria-expanded={refineOpen}
-                aria-controls={refineOpen ? `${a11yId}-refine` : undefined}
-                onClick={() => setRefineOpen(open => !open)}
-                data-testid="target-refine-toggle"
-                sx={{
-                  flexShrink: 0,
-                  mt: { sm: -0.5 },
-                  mr: { sm: -1 },
-                  ml: { xs: -0.5, sm: 0 },
-                }}
-              >
-                {refined ? `Refine · ${refined}` : 'Refine'}
-              </Button>
-            )}
+      {!describing && (
+        <>
+          {customBlock}
+          {warningBlock}
+          <Box>
+            {summaryBlock}
+            {matchesBlock}
           </Box>
-        </Box>
-
-        {perUnit && (
-          <Collapse in={refineOpen} unmountOnExit>
-            <Box
-              id={`${a11yId}-refine`}
-              data-testid="target-refine"
-              sx={{
-                mt: 2,
-                border: 1,
-                borderColor: 'divider',
-                borderRadius: BORDER_RADIUS.sm,
-                overflow: 'hidden',
-              }}
-            >
-              {!isCustom && (
-                <RefineRow
-                  label={`Only ${unit.many} where…`}
-                  value={
-                    completeConditions
-                      ? plural(completeConditions, 'condition', 'conditions')
-                      : 'No conditions'
-                  }
-                  open={openRows.includes(REFINE_ROW.WHERE)}
-                  onToggle={() => toggleRow(REFINE_ROW.WHERE)}
-                  data-testid="target-refine-where"
-                >
-                  {conditionsEditor({ label: `Only ${unit.many} where` })}
-                </RefineRow>
-              )}
-              {perSpan && (
-                <RefineRow
-                  label="Inside agent"
-                  value={
-                    draft.within.trim() ? (
-                      <TargetSummaryText
-                        summary={`\`${draft.within.trim()}\``}
-                      />
-                    ) : (
-                      'Any agent'
-                    )
-                  }
-                  open={openRows.includes(REFINE_ROW.WITHIN)}
-                  onToggle={() => toggleRow(REFINE_ROW.WITHIN)}
-                  data-testid="target-refine-within"
-                >
-                  <AgentField
-                    value={draft.within}
-                    onChange={within => update({ within })}
-                    endpointId={matchesOpen ? (endpointId ?? null) : null}
-                    catalogueNames={agentNames}
-                  />
-                </RefineRow>
-              )}
-              <RefineRow
-                label="What the metric reads"
-                value={
-                  draft.readInput.trim() || draft.readOutput.trim()
-                    ? `${draft.readInput.trim() || 'its own input'} and ${draft.readOutput.trim() || 'its own output'}`
-                    : 'Its own input and output'
-                }
-                open={openRows.includes(REFINE_ROW.READ)}
-                onToggle={() => toggleRow(REFINE_ROW.READ)}
-                data-testid="target-refine-read"
-              >
-                <ReadFields
-                  draft={draft}
-                  onChange={update}
-                  readers={readers}
-                  keys={readKeys}
-                  unitOne={unit.one}
-                  eventPrefix={options?.event_prefix ?? undefined}
-                />
-              </RefineRow>
-              <RefineRow
-                label="Pass rule"
-                value={passRuleValue(draft)}
-                open={openRows.includes(REFINE_ROW.RULE)}
-                onToggle={() => toggleRow(REFINE_ROW.RULE)}
-                data-testid="target-refine-rule"
-              >
-                <PassRuleFields
-                  draft={draft}
-                  onChange={update}
-                  unitMany={unit.many}
-                  shareError={shareError}
-                />
-              </RefineRow>
-            </Box>
-          </Collapse>
-        )}
-
-        <Box
-          sx={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            gap: 1.5,
-            mt: 1.5,
-          }}
-        >
-          <Button
-            variant="outlined"
-            size="small"
-            startIcon={<ManageSearchIcon />}
-            endIcon={matchesOpen ? <ExpandLessIcon /> : undefined}
-            aria-expanded={matchesOpen}
-            aria-controls={matchesOpen ? `${a11yId}-matches` : undefined}
-            onClick={() => setMatchesOpen(open => !open)}
-            data-testid="target-matches-toggle"
-          >
-            {matchesOpen ? 'Hide recent traces' : 'Check against recent traces'}
-          </Button>
-          {!matchesOpen && (
-            <Typography variant="body2" color="text.secondary">
-              See what it picks in the last {TARGET_PREVIEW_TRACES} traces
-              {estimateFor ? ', and what judging them costs' : ''}.
-            </Typography>
-          )}
-        </Box>
-        <Collapse in={matchesOpen} unmountOnExit>
-          <Box
-            id={`${a11yId}-matches`}
-            data-testid="target-matches"
-            sx={{
-              display: 'grid',
-              gridTemplateColumns: {
-                xs: '1fr',
-                md: 'minmax(0, 3fr) minmax(0, 2fr)',
-              },
-              gap: 2,
-              mt: 2,
-              alignItems: 'start',
-            }}
-          >
-            <TargetPreviewPanel
-              preview={preview.data}
-              stale={preview.targetStale}
-              loading={preview.isLoading}
-              error={problem ? null : preview.error}
-              blocked={previewBlocked}
-              noProject={!projectId}
-              traces={TARGET_PREVIEW_TRACES}
-              unitNoun={unit}
-              endpoints={availability.data?.endpoints}
-              endpointId={endpointId}
-              endpointChosen={chosenEndpoint !== undefined}
-              onEndpointChange={setChosenEndpoint}
-            />
-            <Box
-              sx={{
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 2,
-                minWidth: 0,
-              }}
-            >
-              {estimateFor && projectId && (
-                <TargetEstimatePanel
-                  // Another target's figures are never shown beside this one's preview.
-                  estimate={
-                    preview.targetStale ? undefined : preview.data?.estimate
-                  }
-                  stale={preview.estimateStale}
-                  traces={preview.data?.traces}
-                  error={problem ? null : preview.error}
-                  blocked={previewBlocked}
-                />
-              )}
-              <TargetAvailabilityPanel
-                report={availability.data}
-                stale={availability.pending || availability.isFetching}
-                error={problem ? null : availability.error}
-                blocked={previewBlocked}
-                noProject={!projectId}
-                days={TARGET_AVAILABILITY_DAYS}
-              />
-            </Box>
-          </Box>
-        </Collapse>
-      </Box>
+        </>
+      )}
+      {framed && matchesBlock}
     </Box>
   );
 }

@@ -3097,6 +3097,62 @@ tools:
           hold none of that endpoint's, and the preview then says nothing
           matches. Optional.
 
+  - name: describe_target
+    label: Reading a metric target from a description
+    method: POST
+    path: /metrics/targets/describe
+    read_only: true
+    description: >
+      Read a metric target from a description in words, such as "every refund
+      or cancellation the billing agent makes, except internal test chats",
+      against what a project's latest traces carry (with endpoint_id, one
+      endpoint's). The platform's generation model maps each phrase onto the
+      attribute catalogue of those traces, and every condition it writes is
+      checked against it, so the target never names a key or value no judged
+      span carries. It saves nothing and costs one model call, two when the
+      first answer is malformed.
+
+      Returns target (the same object a metric's config.target holds; null
+      when nothing asked for can be judged, with problem saying why and how
+      to report it), target_summary (the target in words), readings (each
+      phrase, how it was read, matching_traces out of traces read, and notes
+      on values left out), not_mapped (each phrase it could not express, with
+      the reason; it is never guessed) and preview (what the whole target
+      picks, as preview_target returns it). Tell the user the readings and
+      every not_mapped phrase word for word: a phrase left out changes what
+      the metric judges.
+
+      WHEN TO USE IT. You can build targets yourself from
+      list_trace_attributes and preview_target, and should when you are
+      already reading the catalogue: you see the same keys and values. Use
+      describe_target when the user gives the target in words and you want
+      the reading a person gets in the app's "Describe what to judge" field,
+      or when you are a small model or a script without room to read the
+      catalogue. Either way, pass the target on to create_metric or
+      update_metric unchanged; never add conditions on keys it reported as
+      not mapped.
+
+      ENTITY: Metric (target). CHAIN: describe_target -> (report readings
+      and not_mapped) -> create_metric or update_metric with the returned
+      target.
+    parameters:
+      project_id:
+        description: >
+          REQUIRED. UUID of the project whose traces to read. Take it from
+          list_projects or a list_traces row; never ask the user for it.
+      description:
+        description: >
+          REQUIRED. What the metric should judge, in the user's words, at
+          most 1000 characters. Only the part that picks what to judge: the
+          criteria ("follows the refund policy") belong in the metric.
+      endpoint_id:
+        description: >
+          UUID of the endpoint the metric is for (from list_endpoints), to
+          read only its latest traces. Send it when the project has several
+          endpoints. Optional.
+      traces:
+        description: "How many of the latest traces to read, 1 to 200. Defaults to 50."
+
   # ── Knowledge Sources ────────────────────────────────────
   - name: list_sources
     label: Listing knowledge sources

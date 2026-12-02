@@ -7,6 +7,8 @@ import {
   MetricQueryParams,
   MetricSaved,
   MetricTarget,
+  MetricTargetDescribeRequest,
+  MetricTargetDescription,
   MetricTargetOptions,
   MetricTargetPreview,
   MetricTargetPreviewRequest,
@@ -72,6 +74,17 @@ export class MetricsClient extends BaseApiClient {
   ): Promise<MetricTargetPreview> {
     return this.fetch<MetricTargetPreview>(
       `${API_ENDPOINTS.metrics}/targets/preview`,
+      { method: 'POST', body: JSON.stringify(request), signal }
+    );
+  }
+
+  /** A target read from a description, against the project's latest traces. */
+  async describeMetricTarget(
+    request: MetricTargetDescribeRequest,
+    signal?: AbortSignal
+  ): Promise<MetricTargetDescription> {
+    return this.fetch<MetricTargetDescription>(
+      `${API_ENDPOINTS.metrics}/targets/describe`,
       { method: 'POST', body: JSON.stringify(request), signal }
     );
   }

@@ -114,6 +114,14 @@ Each per-span preset is a short form of a span target. `{"on": "tool_call", "nam
 
 The response's `target_summary` is the target in words. Read it back to the user to confirm it says what they asked for. `list_spans` with `target` lists exactly the spans a target picks.
 
+### Building it yourself or using `describe_target`
+
+You are a model, so build the target yourself with the workflow above whenever you read the catalogue anyway: you see the same keys and values the platform would. Use **`describe_target`** when the user hands you the target in words and wants the reading a person gets from the app's "Describe what to judge" field, or when the catalogue is too large for you to read. It takes `project_id`, the `description` (only the part that picks what to judge, not the criteria) and, when the project has several endpoints, `endpoint_id`.
+
+It returns a `target` that names only keys and values the traces carry, `readings` (each phrase, how it was read and in how many traces) and `not_mapped` (each phrase it could not express, with the reason). Tell the user every `not_mapped` phrase word for word: the metric will not filter on it. Never add a condition for such a phrase yourself. When `target` is null, `problem` says what the endpoint must report; pass that on instead of saving a metric. Otherwise save the `target` unchanged with `create_metric`.
+
+A condition reads the judged span's own fields. A key set only on the turn's root span (such as REST `metadata` on older traces) does not filter tool calls; `describe_target` says so in `not_mapped`. An endpoint's reported tool calls and retrievals carry its `metadata` keys too, so on traces it sent after that, a tool-call target can filter by them.
+
 ### What the metric reads
 
 `read` sets what each unit hands the metric as `input` and `output`, when the kind's own (a tool call's arguments and result, a retrieval's query and documents) aren't what the criteria judge. Each side is an attribute key, `input`, `output`, `conversation.input`, `conversation.output`, or `event:<name>`, such as `event:ai.retrieval.query`. The conversation readers read the turn the unit belongs to. They take its root span's `rhesis.conversation.input` or `rhesis.conversation.output`, else that root span's own input or output. Use `{"input": "conversation.input"}` to judge a tool call against what the user asked in that turn. Leave a side out to keep the kind's own. `read` is refused on `conversation` and `run`.

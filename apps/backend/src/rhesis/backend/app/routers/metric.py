@@ -25,6 +25,7 @@ from rhesis.backend.app.dependencies import (
 )
 from rhesis.backend.app.error_handlers import internal_error
 from rhesis.backend.app.models.user import User
+from rhesis.backend.app.quota.enforcement import QuotaExceededError
 from rhesis.backend.app.routers.base import RhesisRouter
 from rhesis.backend.app.schemas.endpoint_report import TargetAvailabilityReport
 from rhesis.backend.app.schemas.metric import (
@@ -52,6 +53,7 @@ from rhesis.backend.app.utils.rate_limit import GENERATION_RATE_LIMIT
 from rhesis.backend.app.utils.user_model_utils import (
     check_metric_model_fits,
     resolve_default_hosted_model,
+    resolve_model,
 )
 from rhesis.sdk.models.base import BaseLLM
 
@@ -303,12 +305,13 @@ def _is_framework_metric(db_metric: models.Metric) -> bool:
 
 def _changes_only_target(update: schemas.MetricUpdate, db_metric: models.Metric) -> bool:
     """The target says where a metric is applied, not what it is, so a framework metric keeps it
-    editable, like its tags."""
+    editable, like its tags, and the note kept with it."""
     if update.config is None or update.model_fields_set - {"config"}:
         return False
+    target_keys = (MetricConfigKey.TARGET.value, MetricConfigKey.TARGET_NOTE.value)
 
     def settings(config: dict) -> dict:
-        return {key: value for key, value in config.items() if key != "target"}
+        return {key: value for key, value in config.items() if key not in target_keys}
 
     return settings(update.config) == settings(db_metric.config or {})
 
@@ -497,6 +500,80 @@ def preview_metric_target(
         ) from None
 
 
+_NOTHING_TO_READ = (
+    "There are no recent traces to read the description against. Send traces from the "
+    "endpoint, or build the target yourself."
+)
+_DESCRIPTION_REJECTED = (
+    "The generation model's reading did not fit, even after one retry. Try again:"
+)
+_DESCRIPTION_MODEL_UNREACHABLE = (
+    "The generation model could not be reached to read the description. Try again in a moment."
+)
+_DESCRIPTION_MODEL_FAILED = (
+    "Failed to read the description: the generation model could not be used. Check the model "
+    "configured for your organization."
+)
+
+
+@router.post(
+    "/targets/describe",
+    response_model=schemas.TargetDescription,
+    dependencies=[per_user_rate_limit(GENERATION_RATE_LIMIT)],
+    **capability(Permission.Telemetry.READ),
+)
+def describe_metric_target(
+    body: schemas.TargetDescribeRequest,
+    request: Request,
+    db: Session = Depends(get_tenant_db_session),
+    tenant_context=Depends(get_tenant_context),
+    current_user: User = Depends(require_current_user_or_token),
+):
+    """A target read from a description ("every refund the billing agent makes, except
+    internal test chats"), against what the project's latest traces carry (with
+    ``endpoint_id``, that endpoint's). The generation model sees the attribute catalogue of
+    those traces; every condition it writes is checked against it, and a phrase whose key or
+    value no judged span carries is returned in ``not_mapped`` with the reason, never kept.
+    Each phrase read says how many traces it finds, and the preview shows what the whole
+    target picks. Nothing is saved: the target goes into a metric like any other."""
+    try:
+        from rhesis.backend.app.services.telemetry.target_description import describe_target
+        from rhesis.sdk.metrics.target_description import DescriptionRejected, NoTracesToRead
+    except ImportError as e:  # a core install, which runs no metric
+        raise HTTPException(status_code=501, detail="Targets need the metrics SDK") from e
+
+    organization_id, user_id = tenant_context
+    project_id = assert_project_access(request, current_user, str(body.project_id), db=db)
+    # It spends the org's model tokens, so it takes someone who may write metrics.
+    _require_metric_write(request, current_user, project_id, db)
+    try:
+        model = resolve_model(db, current_user, "generation")
+        return describe_target(db, model, organization_id, user_id, project_id, body)
+    except NoTracesToRead as e:
+        raise HTTPException(status_code=422, detail=_NOTHING_TO_READ) from e
+    except DescriptionRejected as e:
+        raise HTTPException(status_code=422, detail=f"{_DESCRIPTION_REJECTED} {e}") from e
+    except ModelConfigurationError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    except (ValueError, RuntimeError) as e:
+        raise internal_error(
+            e,
+            context="describing a metric target",
+            status_code=400,
+            public_detail=_DESCRIPTION_MODEL_FAILED,
+        ) from e
+    except QuotaExceededError:
+        raise
+    except Exception as e:
+        # A provider that can't be reached, say: masked, and worth trying again.
+        raise internal_error(
+            e,
+            context="describing a metric target",
+            status_code=502,
+            public_detail=_DESCRIPTION_MODEL_UNREACHABLE,
+        ) from e
+
+
 def _preview(
     body: schemas.TargetPreviewRequest,
     request: Request,
@@ -549,6 +626,22 @@ def _preview_subject(
         except ValueError as e:
             raise HTTPException(status_code=422, detail=str(e)) from e
     return subject, target
+
+
+def _require_metric_write(request: Request, current_user: User, project_id: str, db: Session):
+    """403, audited, unless the caller may create or update metrics."""
+    principal = resolve_principal_from_request(current_user, request)
+    allowed = (Permission.Metric.CREATE, Permission.Metric.UPDATE)
+    if any(authorize(principal, p, project_id=UUID(project_id), db=db) for p in allowed):
+        return
+    raise denial(
+        Permission.Metric.CREATE,
+        request,
+        current_user,
+        f"Missing permission {Permission.Metric.CREATE}",
+        project_id=UUID(project_id),
+        headers={"X-Accepted-Permissions": ", ".join(str(p) for p in allowed)},
+    )
 
 
 def _require_metric_read(request: Request, current_user: User, project_id: str, db: Session):

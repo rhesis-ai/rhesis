@@ -116,6 +116,23 @@ def test_they_start_in_the_order_reported_so_storage_keeps_it():
     assert all(parent.start_time <= s.start_time <= s.end_time for s in spans)
 
 
+def test_child_spans_carry_the_responses_metadata():
+    """So a target on tool calls can pick them by what the response says about the turn."""
+    result = {
+        "tool_calls": [{"name": "issue_refund"}],
+        "context": "doc",
+        "metadata": {"channel": "internal", "confidence": 0.4, "skipped": None},
+    }
+
+    spans = [_as_sdk(s) for s in reported_spans(result, _invocation())]
+
+    assert [s.kind for s in spans] == ["tool.invoke", "retrieval"]
+    for span in spans:
+        assert span.attributes["rhesis.reported.metadata.channel"] == "internal"
+        assert span.attributes["rhesis.reported.metadata.confidence"] == 0.4
+        assert "rhesis.reported.metadata.skipped" not in span.attributes
+
+
 def test_a_response_that_reports_nothing_adds_nothing():
     assert reported_spans({"output": "Hi"}, _invocation()) == []
     assert reported_spans(None, _invocation()) == []

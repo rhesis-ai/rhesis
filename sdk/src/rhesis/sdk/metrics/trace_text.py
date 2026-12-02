@@ -259,6 +259,9 @@ def _header(numbered: NumberedSpan) -> str:
 
 
 def _metadata(span: Span) -> Optional[str]:
+    if _reported(span):
+        # A reported child repeats its turn's metadata, which the turn's own line shows.
+        return None
     reported = {
         key[len(REPORTED_METADATA_PREFIX) :]: value
         for key, value in span.attributes.items()

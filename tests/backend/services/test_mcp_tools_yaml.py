@@ -1434,7 +1434,12 @@ class TestScheduleTools:
 class TestSpanTargetTools:
     """An agent writes a span target from the catalogue, previews it, then saves it."""
 
-    TOOLS: ClassVar[list[str]] = ["list_trace_attributes", "preview_target", "list_spans"]
+    TOOLS: ClassVar[list[str]] = [
+        "list_trace_attributes",
+        "preview_target",
+        "describe_target",
+        "list_spans",
+    ]
 
     def _cfg(self, name):
         return {tc["name"]: tc for tc in load_tool_configs()}[name]
@@ -1481,6 +1486,19 @@ class TestSpanTargetTools:
         annotations = by_name["preview_target"].annotations
         assert annotations.readOnlyHint is True
         assert annotations.destructiveHint is False
+
+    def test_describe_takes_a_project_and_words_and_changes_nothing(self):
+        by_name, operations = self._built()
+        schema = by_name["describe_target"].inputSchema
+        assert {"project_id", "description", "endpoint_id"} <= set(schema["properties"])
+        assert {"project_id", "description"} <= set(schema["required"])
+        assert operations["describe_target"]["path"] == "/metrics/targets/describe"
+        assert by_name["describe_target"].annotations.readOnlyHint is True
+
+    def test_describe_says_when_to_build_a_target_instead(self):
+        description = self._cfg("describe_target")["description"]
+        assert "list_trace_attributes" in description
+        assert "not_mapped" in description
 
     def test_the_spans_list_takes_a_target(self):
         by_name, operations = self._built()

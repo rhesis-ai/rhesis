@@ -1,0 +1,90 @@
+---
+description: Write what a metric should judge in words, and get a target built from what your traces carry.
+keywords: [target, describe, natural language, attribute catalogue, conditions]
+---
+
+import { CodeBlock } from "@/components/CodeBlock";
+
+# Describing a Target
+
+Describing a target turns a sentence such as "every refund or cancellation the billing agent makes, except for internal test chats" into a [metric target](/docs/metrics/targets): the kind of step to judge, its conditions and the agent it runs inside. The result is an ordinary target, so you can change every part of it before you save the metric.
+
+The description is read against the project's latest 50 traces (or one endpoint's). A model sees the [attribute catalogue](/docs/metrics/targets#finding-keys-and-checking-a-target) of those traces: the span kinds, names, attribute keys and their values. Every condition it writes is then checked against the same traces. A phrase whose key or value no judged span carries is listed as not mapped, with the reason, and left out of the target. It is never guessed.
+
+## In the app
+
+In the metric's **Target** section, **Describe** is the last choice of **What should this metric judge?** (the magic wand). Choosing it swaps the target's own controls for **Describe what to judge**; choosing another target goes back. Type the description and press **Generate** (or Enter). When the project has several endpoints, **Traces from** picks whose traces to read.
+
+Generating keeps **Describe** chosen and shows what it built in one frame, headed **Built from your description** with the description. Inside the frame are the same controls you would set by hand: **Judges** (the target: Each turn, The whole conversation, A step inside your agent, and the More targets ones), the step kind, **Which one?** (the tool, agent or model names), the summary box and the **Refine** rows, which open on the conditions and the agent. Everything in it stays editable. **Check against recent traces** sits under the frame. In the frame's header, **Read as 3 phrases** opens how each phrase was read and how many of the traces it finds, and **Edit description** shows the description again with its text kept:
+
+- "refund or cancellation" as each tool call named `issue_refund` or `cancel_order`, in 27 of the last 50 traces
+- "the billing agent" as each tool call inside `billing_agent`, in 31 of the last 50 traces
+
+Phrases it could not map are listed with the reason, such as "No tool call in the last 50 traces carries `rhesis.reported.metadata.channel`". When nothing asked for can be judged, for example tool calls on an endpoint that maps only `output`, Describe stays chosen, no target is filled in, and it says what the endpoint must report instead.
+
+Saving stores the target like any other. The description is kept with it as a note (`config.target_note`): the metric's Target card shows it as "Described as …", and editing the metric opens with Describe chosen and the frame round the target. Choosing another target in **What should this metric judge?** leaves Describe: the target becomes an ordinary pick and the note goes. The note never changes what the metric judges.
+
+Generate is disabled while the project has no recent traces; pick the target yourself until traces arrive.
+
+## What a condition can read
+
+A condition reads the judged span's own fields. A key set on another kind of span, such as a key on the turn's root span when the target judges tool calls, can't filter them, and the reason says where the key is set. A REST or WebSocket endpoint's reported tool calls and retrievals carry its [mapped `metadata`](/docs/endpoints/response-mapping) keys, so a tool-call target can filter by them.
+
+Conditions take values the traces hold, with `==`, `!=`, `in` and `not_in`, number comparisons on number fields, and `exists`. Patterns (`matches`) and substrings (`contains`) are left to you in the builder.
+
+## API
+
+`POST /metrics/targets/describe` takes `{"project_id": …, "description": …}`, and optionally `endpoint_id` and `traces` (default 50, at most 200). The description is at most 1000 characters. It uses your organization's generation model, counts towards its model usage, and saves nothing.
+
+<CodeBlock filename="describe.json" language="json">
+{`{
+  "target": {
+    "on": "tool_call",
+    "within": "billing_agent",
+    "where": [
+      {"field": "name", "op": "in", "value": ["issue_refund", "cancel_order"]},
+      {"field": "rhesis.reported.metadata.channel", "op": "!=", "value": "internal"}
+    ]
+  },
+  "target_summary": "each tool call named \`issue_refund\` or \`cancel_order\` inside \`billing_agent\`, where \`rhesis.reported.metadata.channel\` is not \`internal\`",
+  "readings": [
+    {"phrase": "refund or cancellation", "reading": "each tool call named \`issue_refund\` or \`cancel_order\`",
+     "matching_traces": 27, "notes": []}
+  ],
+  "not_mapped": [],
+  "traces": 50,
+  "problem": null,
+  "preview": {"traces": 50, "matching_traces": 21, "units": 23, "not_applicable_traces": 29, "samples": []}
+}`}
+</CodeBlock>
+
+`target` is null when nothing can be judged, and `problem` says why. `notes` on a reading name values the model wrote that the traces don't hold, which were dropped. `preview` is what [`POST /metrics/targets/preview`](/docs/metrics/targets#finding-keys-and-checking-a-target) returns for the target on the same traces. With no recent traces it answers 422.
+
+## SDK and agents
+
+`Target.from_description(project, text)` calls the same endpoint and returns its answer, with `target` as a `Target`:
+
+<CodeBlock filename="describe.py" language="python">
+{`from rhesis.sdk.metrics import NumericJudge
+from rhesis.sdk.metrics.targets import Target
+
+described = Target.from_description(
+    project_id, "every refund the billing agent makes, except internal test chats"
+)
+for reading in described.readings:
+    print(reading.phrase, "->", reading.reading, reading.matching_traces)
+for phrase in described.not_mapped:
+    print("not mapped:", phrase.phrase, phrase.reason)
+
+if described.target is not None:
+    judge = NumericJudge(
+        name="refund_policy",
+        evaluation_prompt="The refund follows the refund policy.",
+        min_score=0,
+        max_score=1,
+        threshold=1,
+        target=described.target,
+    )`}
+</CodeBlock>
+
+Pass `endpoint=` to read one endpoint's traces. The MCP tool `describe_target` does the same for agents. An agent that reads the catalogue itself (`list_trace_attributes`, then `preview_target`) builds targets without it; the Architect does.

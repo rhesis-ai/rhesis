@@ -48,6 +48,14 @@ class TestTargetPreservation:
     def test_no_config_is_no_target(self):
         assert metric_model_to_config(_make_metric(config=None)).target is None
 
+    def test_the_target_note_is_no_setting_of_the_metric(self):
+        metric = _make_metric(config={"target": {"on": "tool_call"}, "target_note": "every refund"})
+
+        config = metric_model_to_config(metric)
+
+        assert config.target == {"on": "tool_call"}
+        assert "target_note" not in (config.parameters or {})
+
 
 class TestOtherFieldsPreservation:
     """Sanity-check that unrelated fields are still copied correctly."""
