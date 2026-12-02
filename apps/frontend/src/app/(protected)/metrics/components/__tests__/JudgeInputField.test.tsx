@@ -47,7 +47,7 @@ describe('JudgeInputSection', () => {
       <JudgeInputSection metric={metric({})} editable onSaved={jest.fn()} />
     );
 
-    expect(screen.getByText('The input and output')).toBeInTheDocument();
+    expect(screen.getByText('Input and output')).toBeInTheDocument();
   });
 
   it('saves the trace, keeping the target', async () => {
@@ -57,7 +57,7 @@ describe('JudgeInputSection', () => {
     );
 
     fireEvent.click(screen.getByRole('button', { name: /edit/i }));
-    fireEvent.click(screen.getByRole('radio', { name: 'The trace' }));
+    fireEvent.click(screen.getByRole('button', { name: 'The trace' }));
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /save/i }));
     });
@@ -80,9 +80,7 @@ describe('JudgeInputSection', () => {
     );
 
     fireEvent.click(screen.getByRole('button', { name: /edit/i }));
-    fireEvent.click(
-      screen.getByRole('radio', { name: 'The input and output' })
-    );
+    fireEvent.click(screen.getByRole('button', { name: 'Input and output' }));
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /save/i }));
     });

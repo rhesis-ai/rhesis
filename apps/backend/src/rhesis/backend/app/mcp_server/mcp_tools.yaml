@@ -3028,8 +3028,12 @@ tools:
       not_applicable_traces (traces where it picks nothing, which a metric
       reports as not applicable) and a few samples with their trace_id,
       span_id, name, kind, input, output, duration_ms, status and reported (a
-      span the response reported, whose duration is no measurement). When
-      partial is true it stopped early, and the counts cover only the traces
+      span the response reported, whose duration is no measurement), plus
+      target_summary (what it picks, in words) and pass_rule_summary (how
+      many units must pass, as a sentence; null for a target judged once).
+      Tell the user both, so they can confirm what it judges and how many
+      must pass.
+      When partial is true it stopped early, and the counts cover only the traces
       it read; say so when you report them. It changes nothing.
 
       With metric_id it also returns estimate, what judging those traces with

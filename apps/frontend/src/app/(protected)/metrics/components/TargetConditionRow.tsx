@@ -24,8 +24,52 @@ import {
   valueForOperator,
 } from '@/utils/metric-target-draft';
 
+/**
+ * One grid for every condition row and its headings, so the columns line up
+ * whatever is typed. The last column is the remove button's, kept even where
+ * there is none so a single field on the grid keeps the same widths. Below `md`
+ * a row stacks: the field, then the operator and value side by side.
+ */
+export const conditionGridColumns = (theme: Theme) => ({
+  xs: `minmax(0, 2fr) minmax(0, 3fr) ${theme.spacing(4)}`,
+  md: `minmax(0, 5fr) minmax(0, 3fr) minmax(0, 5fr) ${theme.spacing(4)}`,
+});
+
+/** Puts a lone field (such as "Which one?") in the grid's Field column. */
+export const FIELD_COLUMN_SX: SxProps<Theme> = [
+  {
+    display: 'grid',
+    columnGap: 1,
+    '& > *': { gridColumn: { xs: '1 / -1', md: '1 / 2' } },
+  },
+  theme => ({ gridTemplateColumns: conditionGridColumns(theme) }),
+];
+
+const codeInputSx: SxProps<Theme> = {
+  '& input': { fontFamily: theme => theme.typography.fontFamilyCode },
+};
+
+/** The column headings, said once above the rows instead of in every input. */
+export function ConditionGridHeader() {
+  return (
+    <Box
+      aria-hidden
+      sx={[
+        { display: { xs: 'none', md: 'grid' }, columnGap: 1 },
+        theme => ({ gridTemplateColumns: conditionGridColumns(theme) }),
+      ]}
+    >
+      {['Field', 'Operator', 'Value'].map(heading => (
+        <Typography key={heading} variant="caption" color="text.secondary">
+          {heading}
+        </Typography>
+      ))}
+    </Box>
+  );
+}
+
 interface TargetConditionRowProps {
-  /** 1-based, for the row's accessible name. */
+  /** 1-based, for the inputs' accessible names. */
   index: number;
   condition: ConditionDraft;
   operators: ConditionOperatorChoice[];
@@ -43,14 +87,11 @@ interface TargetConditionRowProps {
   apiError?: string | null;
 }
 
-const codeInputSx: SxProps<Theme> = {
-  '& input': { fontFamily: theme => theme.typography.fontFamilyCode },
-};
-
 /**
- * One condition: the field (special fields and the catalogue's attribute keys,
- * grouped by kind; any key can be typed), the operator, and a value input that
- * fits the operator, with the field's common values suggested.
+ * One condition on the shared grid: the field (special fields and the
+ * catalogue's attribute keys, grouped by kind; any key can be typed), the
+ * operator, and a value input that fits the operator. Each input is named for
+ * screen readers ("Condition 2 field"); the visible names are the headings.
  */
 export default function TargetConditionRow({
   index,
@@ -72,12 +113,20 @@ export default function TargetConditionRow({
   const isSpecial = specialFields.some(f => f.field === condition.field);
   const selectedField =
     fieldOptions.find(o => o.field === condition.field) ?? null;
+  const name = (part: string) => `Condition ${index} ${part}`;
+  const described = apiError ? { 'aria-describedby': errorId } : {};
 
   const setValue = (value: string | string[]) =>
     onChange({ ...condition, value });
 
   const valueInput = () => {
-    if (!operator?.takes_value) return null;
+    if (!operator?.takes_value) {
+      return (
+        <Typography variant="body2" color="text.secondary">
+          No value
+        </Typography>
+      );
+    }
     const missing =
       !!apiError ||
       (showErrors &&
@@ -93,16 +142,24 @@ export default function TargetConditionRow({
           multiple
           freeSolo
           size="small"
+          limitTags={2}
           options={suggestions}
           value={Array.isArray(condition.value) ? condition.value : []}
           onChange={(_e, values) => setValue(values.map(String))}
           renderInput={params => (
             <TextField
               {...params}
-              label="Values"
               placeholder="Type and press Enter"
               error={missing}
               sx={codeInputSx}
+              slotProps={{
+                htmlInput: {
+                  ...params.inputProps,
+                  'aria-label': name('values'),
+                  'aria-invalid': missing,
+                  ...described,
+                },
+              }}
             />
           )}
         />
@@ -120,9 +177,16 @@ export default function TargetConditionRow({
           renderInput={params => (
             <TextField
               {...params}
-              label="Value"
               error={missing}
               sx={codeInputSx}
+              slotProps={{
+                htmlInput: {
+                  ...params.inputProps,
+                  'aria-label': name('value'),
+                  'aria-invalid': missing,
+                  ...described,
+                },
+              }}
             />
           )}
         />
@@ -134,13 +198,16 @@ export default function TargetConditionRow({
         key={valueType}
         size="small"
         fullWidth
-        label={isNumber ? 'Number' : 'Pattern'}
         value={Array.isArray(condition.value) ? '' : condition.value}
         onChange={e => setValue(e.target.value)}
         error={missing}
         sx={codeInputSx}
         slotProps={{
-          htmlInput: isNumber ? { inputMode: 'decimal' } : undefined,
+          htmlInput: {
+            inputMode: isNumber ? 'decimal' : undefined,
+            'aria-label': name(isNumber ? 'number' : 'pattern'),
+            ...described,
+          },
         }}
       />
     );
@@ -150,19 +217,13 @@ export default function TargetConditionRow({
     <Box
       role="group"
       aria-label={`Condition ${index}`}
-      aria-describedby={apiError ? errorId : undefined}
       data-testid="target-condition-row"
-      sx={{
-        display: 'grid',
-        gridTemplateColumns: {
-          xs: '1fr auto',
-          md: 'minmax(0, 3fr) minmax(0, 2fr) minmax(0, 3fr) auto',
-        },
-        gap: 1,
-        alignItems: 'start',
-      }}
+      sx={[
+        { display: 'grid', columnGap: 1, rowGap: 1, alignItems: 'center' },
+        theme => ({ gridTemplateColumns: conditionGridColumns(theme) }),
+      ]}
     >
-      <Box sx={{ gridColumn: { xs: '1 / 2', md: 'auto' } }}>
+      <Box sx={{ gridColumn: { xs: '1 / 3', md: 'auto' }, minWidth: 0 }}>
         <Autocomplete<FieldOption, false, false, true>
           freeSolo
           size="small"
@@ -194,7 +255,9 @@ export default function TargetConditionRow({
           slotProps={{
             popper: {
               placement: 'bottom-start',
-              sx: { minWidth: theme => theme.spacing(60) },
+              sx: theme => ({
+                [theme.breakpoints.up('sm')]: { minWidth: theme.spacing(60) },
+              }),
             },
           }}
           renderOption={(props, option) => {
@@ -235,10 +298,16 @@ export default function TargetConditionRow({
           renderInput={params => (
             <TextField
               {...params}
-              label="Field"
               placeholder="Search attributes"
               error={showErrors && !condition.field.trim()}
               sx={isSpecial ? undefined : codeInputSx}
+              slotProps={{
+                htmlInput: {
+                  ...params.inputProps,
+                  'aria-label': name('field'),
+                  ...described,
+                },
+              }}
             />
           )}
         />
@@ -246,8 +315,6 @@ export default function TargetConditionRow({
       <TextField
         select
         size="small"
-        label="Operator"
-        id={`${id}-op`}
         value={operator ? condition.op : ''}
         error={showErrors && !operator}
         onChange={e => {
@@ -258,10 +325,12 @@ export default function TargetConditionRow({
             value: valueForOperator(condition.value, next),
           });
         }}
-        sx={{
-          gridRow: { xs: 2, md: 'auto' },
-          gridColumn: { xs: '1 / 2', md: 'auto' },
+        slotProps={{
+          select: {
+            inputProps: { 'aria-label': name('operator'), ...described },
+          },
         }}
+        sx={{ gridRow: { xs: 2, md: 'auto' }, minWidth: 0 }}
       >
         {operators.map(o => (
           <MenuItem key={o.op} value={o.op}>
@@ -271,8 +340,12 @@ export default function TargetConditionRow({
       </TextField>
       <Box
         sx={{
-          gridRow: { xs: 3, md: 'auto' },
-          gridColumn: { xs: '1 / 2', md: 'auto' },
+          gridRow: { xs: 2, md: 'auto' },
+          gridColumn: { xs: '2 / 4', md: 'auto' },
+          display: 'flex',
+          alignItems: 'center',
+          minWidth: 0,
+          '& > *': { flex: 1, minWidth: 0 },
         }}
       >
         {valueInput()}
@@ -283,9 +356,9 @@ export default function TargetConditionRow({
         onClick={onRemove}
         size="small"
         sx={{
-          mt: 0.5,
           gridRow: { xs: 1, md: 'auto' },
-          gridColumn: { xs: '2 / 3', md: 'auto' },
+          gridColumn: { xs: 3, md: 'auto' },
+          justifySelf: 'center',
         }}
       >
         <CloseIcon fontSize="small" />

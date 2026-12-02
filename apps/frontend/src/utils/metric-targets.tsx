@@ -21,6 +21,12 @@ import type {
 export const METRIC_TARGET = {
   TURN: 'turn',
   CONVERSATION: 'conversation',
+  RUN: 'run',
+  TOOL_CALL: 'tool_call',
+  RETRIEVAL: 'retrieval',
+  MODEL_CALL: 'model_call',
+  AGENT: 'agent',
+  GUARDRAIL: 'guardrail',
   SPAN: 'span',
 } as const satisfies Record<string, MetricTargetOn>;
 
@@ -31,6 +37,8 @@ export const SPAN_TARGET_CHOICE: MetricTargetChoice = {
   description:
     'Every span that meets the conditions below: its input and output as its kind reads them, unless you choose what to read.',
   per_span: true,
+  noun: 'span',
+  noun_plural: 'spans',
 };
 
 /**

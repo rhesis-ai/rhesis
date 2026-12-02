@@ -1,9 +1,11 @@
 import React from 'react';
 import { act, render, screen, fireEvent, within } from '@/test-utils';
 import '@testing-library/jest-dom';
+import { axe } from 'jest-axe';
 
 import MetricTargetBuilder from '../MetricTargetBuilder';
 import { draftFromTarget, type TargetDraft } from '@/utils/metric-target-draft';
+import { SPAN_TARGET_CHOICE } from '@/utils/metric-targets';
 import type {
   MetricEstimateSubject,
   MetricTarget,
@@ -19,6 +21,14 @@ const mockChoices: MetricTargetChoice[] = [
     label: 'Each turn',
     description: 'Each exchange.',
     per_span: false,
+    noun: 'turn',
+    noun_plural: 'turns',
+  },
+  {
+    on: 'conversation',
+    label: 'The conversation',
+    description: 'The whole conversation.',
+    per_span: false,
   },
   {
     on: 'run',
@@ -32,6 +42,17 @@ const mockChoices: MetricTargetChoice[] = [
     description: 'Every tool call.',
     per_span: true,
     span_kind: 'tool.invoke',
+    noun: 'tool call',
+    noun_plural: 'tool calls',
+  },
+  {
+    on: 'retrieval',
+    label: 'Each retrieval',
+    description: 'Every retrieval.',
+    per_span: true,
+    span_kind: 'retrieval',
+    noun: 'retrieval',
+    noun_plural: 'retrievals',
   },
 ];
 
@@ -75,6 +96,17 @@ const mockCatalogue: SpanAttributeCatalogue = {
             { value: 'a long cut valu…', count: 2, truncated: true },
           ],
           distinct: 3,
+          unique: false,
+        },
+        {
+          key: 'ai.tool.name',
+          coverage: 1,
+          type: 'string',
+          top_values: [
+            { value: 'issue_refund', count: 4, truncated: false },
+            { value: 'lookup_order', count: 3, truncated: false },
+          ],
+          distinct: 2,
           unique: false,
         },
         {
@@ -171,6 +203,7 @@ const PREVIEW: MetricTargetPreview = {
     },
   ],
   target_summary: 'each tool call named `issue_refund`',
+  pass_rule_summary: 'All tool calls must pass.',
 };
 
 function settled(data?: MetricTargetPreview) {
@@ -201,15 +234,7 @@ function Harness({
   );
   return (
     <MetricTargetBuilder
-      choices={[
-        ...mockChoices,
-        {
-          on: 'span',
-          label: 'Custom spans',
-          description: 'Spans by conditions.',
-          per_span: true,
-        },
-      ]}
+      choices={[...mockChoices, SPAN_TARGET_CHOICE]}
       value={draft}
       onChange={setDraft}
       savedTarget={saved}
@@ -224,18 +249,90 @@ beforeEach(() => {
   settled(PREVIEW);
 });
 
+const segment = (name: string | RegExp) => screen.getByRole('button', { name });
+const openRefine = () =>
+  fireEvent.click(screen.getByTestId('target-refine-toggle'));
+const openRow = (testId: string) =>
+  fireEvent.click(within(screen.getByTestId(testId)).getAllByRole('button')[0]);
+const openMatches = () =>
+  fireEvent.click(screen.getByTestId('target-matches-toggle'));
+
 describe('MetricTargetBuilder', () => {
-  it('offers the presets and custom spans as one radio group', () => {
+  it('asks what to judge with one segmented control, the step standing for every preset', () => {
     render(<Harness initial={{ on: 'turn' }} />);
-    const group = screen.getByRole('radiogroup', { name: 'Start from' });
+    const group = screen.getByRole('group', {
+      name: 'What should this metric judge?',
+    });
     expect(
       within(group)
-        .getAllByRole('radio')
-        .map(r => r.textContent)
-    ).toEqual(['Each turn', 'The whole run', 'Each tool call', 'Custom spans']);
+        .getAllByRole('button')
+        .map(b => b.textContent)
+    ).toEqual([
+      'Each turn',
+      'The whole conversation',
+      'A step inside your agent',
+    ]);
+    expect(segment('Each turn')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('adds the whole run and custom spans as segments under More targets', () => {
+    render(<Harness initial={{ on: 'turn' }} />);
+    const more = screen.getByRole('button', { name: 'More targets' });
+    expect(more).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(more);
+    expect(segment('The whole run')).toBeInTheDocument();
+    fireEvent.click(segment('Custom spans'));
+    expect(segment('Custom spans')).toHaveAttribute('aria-pressed', 'true');
+    // Chosen, an extra target can't fold away, so the button goes.
     expect(
-      within(group).getByRole('radio', { name: 'Each turn' })
-    ).toHaveAttribute('aria-checked', 'true');
+      screen.queryByRole('button', { name: /targets$/ })
+    ).not.toBeInTheDocument();
+  });
+
+  it('picks a step as a tool call first, then asks its kind and which one', () => {
+    render(<Harness initial={{ on: 'turn' }} />);
+    fireEvent.click(segment('A step inside your agent'));
+    const kinds = screen.getByRole('group', { name: 'Kind of step' });
+    expect(
+      within(kinds)
+        .getAllByRole('button')
+        .map(b => b.textContent)
+    ).toEqual(['Tool call', 'Retrieval']);
+    expect(
+      within(kinds).getByRole('button', { name: 'Tool call' })
+    ).toHaveAttribute('aria-pressed', 'true');
+    expect(mockPreviewArgs).toHaveBeenLastCalledWith('project-1', {
+      on: 'tool_call',
+    });
+
+    const which = screen.getByLabelText('Which one?');
+    expect(which).toHaveAttribute('placeholder', 'Any tool call');
+    fireEvent.mouseDown(which);
+    fireEvent.keyDown(which, { key: 'ArrowDown' });
+    expect(
+      within(screen.getByRole('listbox'))
+        .getAllByRole('option')
+        .map(o => o.textContent)
+    ).toEqual([
+      'issue_refund4 recent tool calls',
+      'lookup_order3 recent tool calls',
+    ]);
+    fireEvent.click(screen.getByRole('option', { name: /issue_refund/ }));
+    expect(mockPreviewArgs).toHaveBeenLastCalledWith('project-1', {
+      on: 'tool_call',
+      name: 'issue_refund',
+    });
+  });
+
+  it('says names come once traces with the kind arrive, when there are none', () => {
+    render(<Harness initial={{ on: 'retrieval' }} />);
+    expect(screen.getByLabelText('Which one?')).toHaveAttribute(
+      'placeholder',
+      'Any retrieval'
+    );
+    expect(
+      screen.getByText('Names appear here once traces with retrievals arrive.')
+    ).toBeInTheDocument();
   });
 
   it('shows the saved summary while the draft is the stored target', () => {
@@ -252,67 +349,107 @@ describe('MetricTargetBuilder', () => {
     );
   });
 
-  it("shows the preview's summary for an edited draft", () => {
+  it("states the preview's summary and its pass rule once", () => {
+    settled({
+      ...PREVIEW,
+      pass_rule_summary: 'At least 90% of tool calls must pass.',
+    });
     render(
       <Harness
-        initial={{ on: 'tool_call', name: 'issue_refund' }}
+        initial={{
+          on: 'tool_call',
+          name: 'issue_refund',
+          aggregate: 'share',
+          min_share: 0.9,
+        }}
         saved={{ on: 'turn' }}
         savedSummary="each turn"
       />
     );
     const summary = screen.getByTestId('target-summary');
     expect(summary).toHaveTextContent(
-      'Judges each tool call named issue_refund.'
+      'Judges each tool call named issue_refund. At least 90% of tool calls must pass.'
     );
+    expect(summary.textContent?.match(/must pass/g)).toHaveLength(1);
     expect(summary.querySelector('code')).toHaveTextContent('issue_refund');
+    expect(summary).toHaveTextContent(
+      'A trace where it picks nothing is not applicable.'
+    );
   });
 
   it('previews only a complete draft', () => {
     render(<Harness initial={{ on: 'turn' }} />);
-    fireEvent.click(screen.getByRole('radio', { name: 'Custom spans' }));
+    fireEvent.click(screen.getByRole('button', { name: 'More targets' }));
+    fireEvent.click(segment('Custom spans'));
     // The new empty condition row makes the draft incomplete.
     expect(mockPreviewArgs).toHaveBeenLastCalledWith('project-1', null);
+    openMatches();
     expect(screen.getByTestId('target-preview')).toHaveTextContent(
       'The preview runs once the target is complete.'
     );
   });
 
-  it('asks a per-span preset for a name and an agent, and custom spans only for an agent', () => {
+  it('keeps custom spans conditions open under the choice, outside Refine', () => {
     render(<Harness initial={{ on: 'tool_call' }} />);
-    expect(screen.getByLabelText('Name')).toBeInTheDocument();
-    expect(screen.getByLabelText('Inside agent')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('radio', { name: 'Custom spans' }));
-    expect(screen.queryByLabelText('Name')).not.toBeInTheDocument();
-    expect(screen.getByLabelText('Inside agent')).toBeInTheDocument();
-  });
-
-  it('starts custom spans from the preset kind it came from', () => {
-    render(<Harness initial={{ on: 'tool_call' }} />);
-    fireEvent.click(screen.getByRole('radio', { name: 'Custom spans' }));
+    expect(
+      screen.queryByTestId('target-custom-conditions')
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'More targets' }));
+    fireEvent.click(segment('Custom spans'));
+    const custom = screen.getByTestId('target-custom-conditions');
+    expect(within(custom).getAllByTestId('target-condition-row')).toHaveLength(
+      1
+    );
     expect(mockPreviewArgs).toHaveBeenLastCalledWith('project-1', {
       on: 'span',
       where: [{ field: 'kind', op: '==', value: 'tool.invoke' }],
     });
+    openRefine();
+    expect(screen.queryByTestId('target-refine-where')).not.toBeInTheDocument();
+    expect(screen.getByTestId('target-refine-within')).toBeInTheDocument();
   });
 
-  it('offers read and the pass rule only for targets with several units', () => {
-    const { unmount } = render(<Harness initial={{ on: 'run' }} />);
+  it('offers Refine only for targets with several units', () => {
+    const { unmount } = render(<Harness initial={{ on: 'conversation' }} />);
     expect(
-      screen.queryByLabelText('The metric reads as input')
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole('group', { name: 'Pass rule' })
+      screen.queryByTestId('target-refine-toggle')
     ).not.toBeInTheDocument();
     unmount();
 
-    render(<Harness initial={{ on: 'tool_call' }} />);
+    render(<Harness initial={{ on: 'turn' }} />);
+    openRefine();
+    expect(screen.getByTestId('target-refine-where')).toHaveTextContent(
+      'Only turns where…No conditions'
+    );
+    // Inside agent is for spans only.
     expect(
-      screen.getByLabelText('The metric reads as input')
-    ).toBeInTheDocument();
-    expect(screen.getByLabelText('And as output')).toBeInTheDocument();
-    expect(
-      screen.getByRole('group', { name: 'Pass rule' })
-    ).toBeInTheDocument();
+      screen.queryByTestId('target-refine-within')
+    ).not.toBeInTheDocument();
+    expect(screen.getByTestId('target-refine-read')).toHaveTextContent(
+      'Its own input and output'
+    );
+    expect(screen.getByTestId('target-refine-rule')).toHaveTextContent(
+      'All must pass'
+    );
+  });
+
+  it('counts the Refine rows not at their default, and keeps Refine closed', () => {
+    render(
+      <Harness
+        initial={{
+          on: 'tool_call',
+          name: 'issue_refund',
+          within: 'billing_agent',
+          where: [{ field: 'app.customer_tier', op: '==', value: 'gold' }],
+          aggregate: 'share',
+          min_share: 0.9,
+        }}
+      />
+    );
+    const toggle = screen.getByTestId('target-refine-toggle');
+    expect(toggle).toHaveTextContent('Refine · 3');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByTestId('target-refine')).not.toBeInTheDocument();
   });
 
   it('sends read and a share pass rule', () => {
@@ -321,10 +458,13 @@ describe('MetricTargetBuilder', () => {
         initial={{ on: 'tool_call', aggregate: 'share', min_share: 0.9 }}
       />
     );
+    openRefine();
+    openRow('target-refine-rule');
+    openRow('target-refine-read');
     expect(
       screen.getByLabelText('Share that must pass, in percent')
     ).toHaveValue('90');
-    fireEvent.change(screen.getByLabelText('The metric reads as input'), {
+    fireEvent.change(screen.getByLabelText('As input'), {
       target: { value: 'ai.tool.arguments' },
     });
     expect(mockPreviewArgs).toHaveBeenLastCalledWith('project-1', {
@@ -333,11 +473,16 @@ describe('MetricTargetBuilder', () => {
       aggregate: 'share',
       min_share: 0.9,
     });
+    expect(screen.getByTestId('target-refine-read')).toHaveTextContent(
+      'ai.tool.arguments and its own output'
+    );
   });
 
   it("offers the API's readers, then the kind's keys, for read", () => {
     render(<Harness initial={{ on: 'tool_call' }} />);
-    const input = screen.getByLabelText('The metric reads as input');
+    openRefine();
+    openRow('target-refine-read');
+    const input = screen.getByLabelText('As input');
     fireEvent.mouseDown(input);
     fireEvent.keyDown(input, { key: 'ArrowDown' });
 
@@ -348,6 +493,7 @@ describe('MetricTargetBuilder', () => {
       'inputIts own input',
       "conversation.outputThe turn's output",
       'ai.tool.call.id',
+      'ai.tool.name',
       'app.customer_tier',
     ]);
     expect(
@@ -355,17 +501,23 @@ describe('MetricTargetBuilder', () => {
     ).toBeInTheDocument();
   });
 
-  it('adds and removes condition rows by name', () => {
+  it('adds and removes condition rows by name, on one grid', () => {
     render(<Harness initial={{ on: 'tool_call' }} />);
+    openRefine();
+    openRow('target-refine-where');
     fireEvent.click(screen.getByRole('button', { name: 'Add condition' }));
     fireEvent.click(screen.getByRole('button', { name: 'Add condition' }));
     expect(screen.getAllByTestId('target-condition-row')).toHaveLength(2);
+    // The headings are said once, above the rows.
+    expect(screen.getAllByText('Operator')).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: 'Remove condition 1' }));
     expect(screen.getAllByTestId('target-condition-row')).toHaveLength(1);
   });
 
   it('moves focus to the next row, the previous row, then Add condition, after a removal', () => {
     render(<Harness initial={{ on: 'tool_call' }} />);
+    openRefine();
+    openRow('target-refine-where');
     const add = screen.getByRole('button', { name: 'Add condition' });
     fireEvent.click(add);
     fireEvent.click(add);
@@ -373,52 +525,27 @@ describe('MetricTargetBuilder', () => {
     const removeButtons = () =>
       screen.getAllByRole('button', { name: /^Remove condition/ });
 
-    // The middle row goes: the next row (now second) takes focus.
     const next = removeButtons()[2];
     fireEvent.click(removeButtons()[1]);
     expect(next).toHaveFocus();
 
-    // The last row goes: the previous one takes focus.
     const previous = removeButtons()[0];
     fireEvent.click(removeButtons()[1]);
     expect(previous).toHaveFocus();
 
-    // The only row goes: Add condition takes focus.
     fireEvent.click(removeButtons()[0]);
     expect(screen.getByRole('button', { name: 'Add condition' })).toHaveFocus();
   });
 
-  it('moves through the targets with the arrow keys, one tab stop for the group', () => {
-    render(<Harness initial={{ on: 'turn' }} />);
-    const radio = (name: string) => screen.getByRole('radio', { name });
-    expect(radio('Each turn')).toHaveAttribute('tabindex', '0');
-    expect(radio('The whole run')).toHaveAttribute('tabindex', '-1');
-
-    fireEvent.keyDown(radio('Each turn'), { key: 'ArrowRight' });
-    expect(radio('The whole run')).toHaveAttribute('aria-checked', 'true');
-    expect(radio('The whole run')).toHaveFocus();
-    expect(radio('The whole run')).toHaveAttribute('tabindex', '0');
-    expect(radio('Each turn')).toHaveAttribute('tabindex', '-1');
-
-    fireEvent.keyDown(radio('The whole run'), { key: 'End' });
-    expect(radio('Custom spans')).toHaveAttribute('aria-checked', 'true');
-    fireEvent.keyDown(radio('Custom spans'), { key: 'ArrowRight' });
-    expect(radio('Each turn')).toHaveAttribute('aria-checked', 'true');
-    fireEvent.keyDown(radio('Each turn'), { key: 'ArrowLeft' });
-    expect(radio('Custom spans')).toHaveFocus();
-  });
-
   it('can save after custom spans left an empty row and the whole run was chosen', () => {
     render(<Harness initial={{ on: 'turn' }} />);
-    fireEvent.click(screen.getByRole('radio', { name: 'Custom spans' }));
+    fireEvent.click(screen.getByRole('button', { name: 'More targets' }));
+    fireEvent.click(segment('Custom spans'));
     expect(screen.getAllByTestId('target-condition-row')).toHaveLength(1);
-    fireEvent.click(screen.getByRole('radio', { name: 'The whole run' }));
+    fireEvent.click(segment('The whole run'));
     expect(mockPreviewArgs).toHaveBeenLastCalledWith('project-1', {
       on: 'run',
     });
-    expect(screen.getByTestId('target-preview')).not.toHaveTextContent(
-      'once the target is complete'
-    );
   });
 
   it('marks only the share field when the share is wrong', () => {
@@ -432,12 +559,31 @@ describe('MetricTargetBuilder', () => {
         }}
       />
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Add condition' }));
+    openRefine();
+    openRow('target-refine-rule');
     const share = screen.getByLabelText('Share that must pass, in percent');
     expect(share).not.toHaveAttribute('aria-invalid', 'true');
     fireEvent.change(share, { target: { value: '0' } });
     expect(share).toHaveAttribute('aria-invalid', 'true');
-    expect(screen.getByText(/percentage above 0/)).toBeInTheDocument();
+    expect(
+      within(screen.getByTestId('target-refine-rule')).getByText(
+        /percentage above 0/
+      )
+    ).toBeInTheDocument();
+  });
+
+  it('warns inline about a key no recent span carries', () => {
+    render(
+      <Harness
+        initial={{
+          on: 'span',
+          where: [{ field: 'app.tier', op: '==', value: 'gold' }],
+        }}
+      />
+    );
+    expect(screen.getByTestId('target-keys-warning')).toHaveTextContent(
+      'No recent span carries app.tier.'
+    );
   });
 });
 
@@ -450,45 +596,56 @@ describe('MetricTargetBuilder without a project', () => {
     mockProjectId = null;
     settled(undefined);
     render(<Harness initial={{ on: 'tool_call', name: 'x' }} />);
-    expect(screen.getByTestId('target-preview')).toHaveTextContent(
-      'No project is selected, so there are no traces to preview.'
-    );
     expect(screen.getByTestId('target-summary')).toHaveTextContent(
       'The summary appears once the metric is saved.'
     );
-    expect(screen.getByTestId('target-summary')).not.toHaveTextContent(
-      'with the preview'
+    openMatches();
+    expect(screen.getByTestId('target-preview')).toHaveTextContent(
+      'No project is selected, so there are no traces to preview.'
     );
   });
 });
 
-describe('MetricTargetBuilder preview', () => {
+describe('MetricTargetBuilder matches', () => {
+  it('reads nothing for the matches until they are opened', () => {
+    render(
+      <Harness
+        initial={{ on: 'tool_call' }}
+        estimateFor={{ metric_id: 'metric-1' }}
+      />
+    );
+    expect(screen.queryByTestId('target-matches')).not.toBeInTheDocument();
+    expect(mockPreviewOptions).toHaveBeenLastCalledWith({
+      subject: null,
+      endpointId: null,
+      ready: true,
+    });
+    const toggle = screen.getByTestId('target-matches-toggle');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(toggle).toHaveTextContent('Hide recent traces');
+    expect(mockPreviewOptions).toHaveBeenLastCalledWith(
+      expect.objectContaining({ subject: { metric_id: 'metric-1' } })
+    );
+  });
+
   it('shows the counts and the samples, and announces them politely once', () => {
     const { rerender } = render(<Harness initial={{ on: 'tool_call' }} />);
+    openMatches();
     const panel = screen.getByTestId('target-preview');
-    expect(panel).toHaveTextContent('38spans in 27 traces');
+    expect(panel).toHaveTextContent('38tool calls in 27 traces');
     expect(panel).toHaveTextContent(
-      "23 traces have no matching span; they'll be skipped."
+      "23 traces have no matching tool call; they'll be skipped."
     );
     expect(
       within(panel).getByRole('list', { name: 'Examples' })
     ).toHaveTextContent('issue_refund');
     expect(mockAnnounce).toHaveBeenCalledWith(
-      "Preview: 38 spans in 27 traces. 23 traces have no matching span; they'll be skipped."
+      "Preview: 38 tool calls in 27 traces. 23 traces have no matching tool call; they'll be skipped."
     );
     rerender(<Harness initial={{ on: 'tool_call' }} />);
     expect(mockAnnounce).toHaveBeenCalledTimes(1);
-
-    // An edit that ends with the same counts is announced again.
-    mockPreviewResult = { ...mockPreviewResult, targetStale: true };
-    fireEvent.change(screen.getByLabelText('Inside agent'), {
-      target: { value: 'billing_agent' },
-    });
-    settled(PREVIEW);
-    fireEvent.change(screen.getByLabelText('Inside agent'), {
-      target: { value: 'billing_agent ' },
-    });
-    expect(mockAnnounce).toHaveBeenCalledTimes(2);
   });
 
   it('says when there are no traces yet', () => {
@@ -501,23 +658,9 @@ describe('MetricTargetBuilder preview', () => {
       samples: [],
     });
     render(<Harness initial={{ on: 'tool_call' }} />);
+    openMatches();
     expect(screen.getByTestId('target-preview-no-traces')).toHaveTextContent(
       'No traces yet'
-    );
-  });
-
-  it('says what the endpoint must report when nothing matches', () => {
-    settled({
-      ...PREVIEW,
-      matching_traces: 0,
-      units: 0,
-      not_applicable_traces: 50,
-      samples: [],
-    });
-    render(<Harness initial={{ on: 'tool_call', name: 'issue_refund' }} />);
-    expect(screen.getByTestId('target-preview-no-match')).toHaveTextContent(
-      'Nothing matches in the last 50 traces' +
-        'Every one would be not applicable. For this metric to run, the endpoint must report each tool call named issue_refund in its traces.'
     );
   });
 
@@ -528,6 +671,10 @@ describe('MetricTargetBuilder preview', () => {
       error: new Error('API error: 422 - Invalid target: bad pattern'),
     };
     render(<Harness initial={{ on: 'tool_call' }} />);
+    expect(screen.getByTestId('target-summary')).toHaveTextContent(
+      'bad pattern'
+    );
+    openMatches();
     expect(screen.getByTestId('target-preview-error')).toHaveTextContent(
       'Invalid target: bad pattern'
     );
@@ -550,7 +697,7 @@ describe('MetricTargetBuilder estimate and endpoints', () => {
     failed_units: 0,
   };
 
-  it('asks for the estimate with the preview, and shows it below', () => {
+  it('shows the estimate in the matches', () => {
     settled({ ...PREVIEW, estimate: ESTIMATE });
     render(
       <Harness
@@ -558,9 +705,7 @@ describe('MetricTargetBuilder estimate and endpoints', () => {
         estimateFor={{ metric_id: 'metric-1' }}
       />
     );
-    expect(mockPreviewOptions).toHaveBeenLastCalledWith(
-      expect.objectContaining({ subject: { metric_id: 'metric-1' } })
-    );
+    openMatches();
     const panel = screen.getByTestId('target-estimate');
     expect(panel).toHaveTextContent('2.6model calls per trace');
     expect(panel).toHaveTextContent('$2.10per 1,000 traces');
@@ -581,6 +726,7 @@ describe('MetricTargetBuilder estimate and endpoints', () => {
         estimateFor={{ metric_id: 'metric-1' }}
       />
     );
+    openMatches();
     const panel = screen.getByTestId('target-estimate');
     expect(panel).not.toHaveTextContent('$2.10');
     expect(panel).toHaveTextContent('Working out the estimate');
@@ -588,6 +734,7 @@ describe('MetricTargetBuilder estimate and endpoints', () => {
 
   it('shows no estimate without a metric', () => {
     render(<Harness initial={{ on: 'tool_call' }} />);
+    openMatches();
     expect(screen.queryByTestId('target-estimate')).not.toBeInTheDocument();
   });
 
@@ -612,6 +759,7 @@ describe('MetricTargetBuilder estimate and endpoints', () => {
       error: null,
     };
     render(<Harness initial={{ on: 'tool_call' }} />);
+    openMatches();
     expect(screen.getByTestId('target-availability')).toHaveTextContent(
       'Support APISeen in 30 of 42 recent traces'
     );
@@ -622,11 +770,16 @@ describe('MetricTargetBuilder conditions', () => {
   function row() {
     return screen.getByRole('group', { name: 'Condition 1' });
   }
+  function openWhere() {
+    openRefine();
+    openRow('target-refine-where');
+  }
 
   it('lists special fields and catalogue keys by kind, without unique keys', () => {
     render(<Harness initial={{ on: 'tool_call' }} />);
+    openWhere();
     fireEvent.click(screen.getByRole('button', { name: 'Add condition' }));
-    const field = within(row()).getByLabelText('Field');
+    const field = within(row()).getByLabelText('Condition 1 field');
     fireEvent.mouseDown(field);
     fireEvent.keyDown(field, { key: 'ArrowDown' });
 
@@ -641,9 +794,10 @@ describe('MetricTargetBuilder conditions', () => {
 
   it('takes operators from the API and fits the value input to them', () => {
     render(<Harness initial={{ on: 'tool_call' }} />);
+    openWhere();
     fireEvent.click(screen.getByRole('button', { name: 'Add condition' }));
 
-    fireEvent.mouseDown(within(row()).getByLabelText('Operator'));
+    fireEvent.mouseDown(within(row()).getByLabelText('Condition 1 operator'));
     const options = within(screen.getByRole('listbox'))
       .getAllByRole('option')
       .map(o => o.textContent);
@@ -655,13 +809,13 @@ describe('MetricTargetBuilder conditions', () => {
       'is set',
     ]);
     fireEvent.click(screen.getByRole('option', { name: 'is under' }));
-    expect(within(row()).getByLabelText('Number')).toBeInTheDocument();
-
-    fireEvent.mouseDown(within(row()).getByLabelText('Operator'));
-    fireEvent.click(screen.getByRole('option', { name: 'is set' }));
     expect(
-      within(row()).queryByLabelText(/Value|Number/)
-    ).not.toBeInTheDocument();
+      within(row()).getByLabelText('Condition 1 number')
+    ).toBeInTheDocument();
+
+    fireEvent.mouseDown(within(row()).getByLabelText('Condition 1 operator'));
+    fireEvent.click(screen.getByRole('option', { name: 'is set' }));
+    expect(within(row()).getByText('No value')).toBeInTheDocument();
   });
 
   it('suggests top values but never a truncated one', () => {
@@ -673,7 +827,8 @@ describe('MetricTargetBuilder conditions', () => {
         }}
       />
     );
-    const value = within(row()).getByLabelText('Value');
+    openWhere();
+    const value = within(row()).getByLabelText('Condition 1 value');
     fireEvent.change(value, { target: { value: '' } });
     fireEvent.mouseDown(value);
     fireEvent.keyDown(value, { key: 'ArrowDown' });
@@ -693,19 +848,24 @@ describe('MetricTargetBuilder conditions', () => {
         }}
       />
     );
+    openWhere();
 
-    fireEvent.mouseDown(within(row()).getByLabelText('Operator'));
+    fireEvent.mouseDown(within(row()).getByLabelText('Condition 1 operator'));
     fireEvent.click(screen.getByRole('option', { name: 'is any of' }));
-    expect(within(row()).getByLabelText('Values')).toBeInTheDocument();
+    expect(
+      within(row()).getByLabelText('Condition 1 values')
+    ).toBeInTheDocument();
     expect(within(row()).getByText('issue_refund')).toBeInTheDocument();
 
-    fireEvent.mouseDown(within(row()).getByLabelText('Operator'));
+    fireEvent.mouseDown(within(row()).getByLabelText('Condition 1 operator'));
     fireEvent.click(screen.getByRole('option', { name: 'is' }));
-    expect(within(row()).getByLabelText('Value')).toHaveValue('issue_refund');
+    expect(within(row()).getByLabelText('Condition 1 value')).toHaveValue(
+      'issue_refund'
+    );
   });
 });
 
-describe('MetricTargetBuilder start from', () => {
+describe('MetricTargetBuilder switching targets', () => {
   it('says what a switch removed and why, and undoes it', () => {
     render(
       <Harness
@@ -716,7 +876,8 @@ describe('MetricTargetBuilder start from', () => {
         }}
       />
     );
-    fireEvent.click(screen.getByRole('radio', { name: /The whole run/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'More targets' }));
+    fireEvent.click(segment('The whole run'));
 
     const note = screen.getByTestId('target-switch-note');
     expect(note).toHaveTextContent('Condition "app.customer_tier is gold"');
@@ -737,7 +898,7 @@ describe('MetricTargetBuilder start from', () => {
   it('announces the removal and returns focus to the chosen target on Undo', () => {
     jest.useFakeTimers();
     render(<Harness initial={{ on: 'tool_call', name: 'issue_refund' }} />);
-    fireEvent.click(screen.getByRole('radio', { name: /The whole run/ }));
+    fireEvent.click(segment('Each turn'));
     expect(mockAnnounce).toHaveBeenCalledWith(
       expect.stringContaining('Name "issue_refund"')
     );
@@ -746,7 +907,7 @@ describe('MetricTargetBuilder start from', () => {
     act(() => {
       jest.runOnlyPendingTimers();
     });
-    expect(screen.getByRole('radio', { name: /Each tool call/ })).toHaveFocus();
+    expect(segment('Tool call')).toHaveFocus();
     jest.useRealTimers();
   });
 
@@ -762,16 +923,16 @@ describe('MetricTargetBuilder start from', () => {
         }}
       />
     );
-    fireEvent.click(screen.getByRole('radio', { name: /Each tool call/ }));
+    fireEvent.click(segment('A step inside your agent'));
     expect(screen.getByTestId('target-switch-note')).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText('Name'), {
+    fireEvent.change(screen.getByLabelText('Which one?'), {
       target: { value: 'issue_refund' },
     });
     expect(screen.queryByTestId('target-switch-note')).not.toBeInTheDocument();
   });
 
-  it("marks the condition the API refused, with the API's words", () => {
+  it("marks the condition the API refused, with the API's words, and opens its row", () => {
     const onTargetErrorChange = jest.fn();
     mockPreviewResult = {
       ...mockPreviewResult,
@@ -805,7 +966,9 @@ describe('MetricTargetBuilder start from', () => {
     expect(within(row).getByTestId('target-condition-error')).toHaveTextContent(
       'The regular expression uses \\d; write [0-9] instead'
     );
-    expect(row).toHaveAccessibleDescription(
+    expect(
+      within(row).getByLabelText('Condition 1 pattern')
+    ).toHaveAccessibleDescription(
       'The regular expression uses \\d; write [0-9] instead'
     );
     expect(onTargetErrorChange).toHaveBeenLastCalledWith({
@@ -858,6 +1021,7 @@ describe('MetricTargetBuilder preview per endpoint', () => {
   it('reads the endpoint with the most matching traces, and lets another be chosen', () => {
     endpoints(41, 3);
     render(<Harness initial={{ on: 'tool_call' }} />);
+    openMatches();
 
     expect(mockPreviewOptions).toHaveBeenLastCalledWith(
       expect.objectContaining({ endpointId: 'travel', ready: true })
@@ -876,12 +1040,13 @@ describe('MetricTargetBuilder preview per endpoint', () => {
   it('reads the whole project when no endpoint holds a match', () => {
     endpoints(0, 0);
     render(<Harness initial={{ on: 'tool_call' }} />);
+    openMatches();
     expect(mockPreviewOptions).toHaveBeenLastCalledWith(
       expect.objectContaining({ endpointId: null, ready: true })
     );
   });
 
-  it('holds the preview until the endpoints are read', () => {
+  it('holds the opened preview until the endpoints are read', () => {
     mockAvailabilityResult = {
       data: undefined,
       pending: true,
@@ -889,6 +1054,7 @@ describe('MetricTargetBuilder preview per endpoint', () => {
       error: null,
     };
     render(<Harness initial={{ on: 'tool_call' }} />);
+    openMatches();
     expect(mockPreviewOptions).toHaveBeenLastCalledWith(
       expect.objectContaining({ ready: false })
     );
@@ -897,6 +1063,7 @@ describe('MetricTargetBuilder preview per endpoint', () => {
   it('keeps reading the last endpoint while a changed target is checked', () => {
     endpoints(41, 3);
     const { rerender } = render(<Harness initial={{ on: 'tool_call' }} />);
+    openMatches();
     mockAvailabilityResult = { ...mockAvailabilityResult, pending: true };
     rerender(<Harness initial={{ on: 'tool_call' }} />);
 
@@ -908,9 +1075,12 @@ describe('MetricTargetBuilder preview per endpoint', () => {
   it("offers the endpoint's agents for Inside agent once the list opens", () => {
     endpoints(41, 3);
     render(<Harness initial={{ on: 'tool_call' }} />);
+    openMatches();
+    openRefine();
+    openRow('target-refine-within');
     expect(mockEndpointReport).toHaveBeenLastCalledWith('travel', 7, false);
 
-    const field = screen.getByLabelText('Inside agent');
+    const field = screen.getByLabelText('Agent');
     fireEvent.mouseDown(field);
     fireEvent.keyDown(field, { key: 'ArrowDown' });
 
@@ -918,5 +1088,43 @@ describe('MetricTargetBuilder preview per endpoint', () => {
     expect(
       screen.getByRole('option', { name: 'trip_coordinator' })
     ).toBeInTheDocument();
+  });
+});
+
+describe('MetricTargetBuilder accessibility', () => {
+  it('has no axe violations with a step, Refine and its rows, and the matches open', async () => {
+    const { container } = render(
+      <Harness
+        initial={{
+          on: 'tool_call',
+          name: 'issue_refund',
+          within: 'billing_agent',
+          where: [{ field: 'app.customer_tier', op: '==', value: 'gold' }],
+          aggregate: 'share',
+          min_share: 0.9,
+        }}
+        estimateFor={{ metric_id: 'metric-1' }}
+      />
+    );
+    expect(await axe(container)).toHaveNoViolations();
+    openRefine();
+    openRow('target-refine-where');
+    openRow('target-refine-within');
+    openRow('target-refine-read');
+    openRow('target-refine-rule');
+    openMatches();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('has no axe violations for custom spans with a key warning', async () => {
+    const { container } = render(
+      <Harness
+        initial={{
+          on: 'span',
+          where: [{ field: 'app.tier', op: '==', value: 'gold' }],
+        }}
+      />
+    );
+    expect(await axe(container)).toHaveNoViolations();
   });
 });

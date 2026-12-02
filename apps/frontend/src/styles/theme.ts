@@ -15,10 +15,13 @@ import {
   FAB_SIZE,
   GRID_CARD_INSET,
   GRID_TOOLBAR_MIN_HEIGHT,
+  CONTROL_HEIGHT_SMALL,
+  CONTROL_HEIGHT_VAR,
   rem,
 } from './theme-constants';
 import {
   contrastTextFor,
+  RHESIS_PRIMARY_AA,
   deriveBrandAccents,
   deriveBrandPrimary,
   deriveBrandSecondary,
@@ -37,6 +40,8 @@ import {
 export {
   GREYSCALE,
   BORDER_RADIUS,
+  CONTROL_HEIGHT_SMALL,
+  CONTROL_HEIGHT_VAR,
   BACKDROP_COLORS,
   ELEVATION,
   FAB_GROUP_GAP,
@@ -51,6 +56,17 @@ const focusRingRoot = ({ theme }: { theme: Theme }) => ({
   '&.Mui-focusVisible': {
     outline: `2px solid ${theme.palette.primary.main}`,
     outlineOffset: 2,
+  },
+});
+
+// primary.main on the selected tint is about 3.7:1 in both modes; the darker
+// (light mode) or lighter (dark mode) shade passes AA.
+const selectedToggleRoot = ({ theme }: { theme: Theme }) => ({
+  '&.Mui-selected': {
+    color:
+      theme.palette.mode === 'light'
+        ? theme.palette.primary.dark
+        : theme.palette.primary.light,
   },
 });
 
@@ -143,6 +159,8 @@ const getDesignTokens = (mode: PaletteMode, brand: BrandColors = {}) => {
   const labelOn = (fill: string) =>
     a11y ? textOnFill(fill) : contrastTextFor(fill);
 
+  // Read through a CSS variable so a screen can set its own height locally.
+  const smallControlHeight = `var(${CONTROL_HEIGHT_VAR}, ${CONTROL_HEIGHT_SMALL}px)`;
   const baseGs = mode === 'light' ? GREYSCALE.light : GREYSCALE.dark;
   const gs = a11y
     ? {
@@ -191,7 +209,7 @@ const getDesignTokens = (mode: PaletteMode, brand: BrandColors = {}) => {
             // Light mode - Rhesis AI colors
             primary: paletteColor(
               brandPrimary ?? {
-                main: '#0080AF', // Figma primary blue
+                main: RHESIS_PRIMARY_AA, // Figma #0080AF, darkened to pass AA on white
                 light: '#33A6CB', // lighter tint
                 dark: '#005F82', // darker shade
                 contrastText: '#FFFFFF',
@@ -230,7 +248,8 @@ const getDesignTokens = (mode: PaletteMode, brand: BrandColors = {}) => {
               contrastText: '#FFFFFF',
             }),
             error: paletteColor({
-              main: '#de3355',
+              // #de3355 was 4.46:1 on white; this is 5.15:1.
+              main: '#d02848',
               contrastText: '#FFFFFF',
             }),
           }
@@ -241,7 +260,8 @@ const getDesignTokens = (mode: PaletteMode, brand: BrandColors = {}) => {
                 main: '#33A6CB', // slightly lighter for dark bg readability
                 light: '#66C2DC',
                 dark: '#0080AF',
-                contrastText: '#FFFFFF',
+                // White on #33A6CB is 2.82:1; dark text is 6.72:1.
+                contrastText: '#0D1117',
               }
             ),
             secondary: paletteColor(
@@ -834,9 +854,36 @@ const getDesignTokens = (mode: PaletteMode, brand: BrandColors = {}) => {
           // transform (translate(14px,16.5px)) is calibrated for ~56px, so in
           // the shorter Autocomplete box the label sits below visual centre.
           // Setting minHeight to match ensures the label is properly centred.
+          // Small ones take the shared control height instead, so they line up
+          // with small selects, text fields and toggle buttons.
           inputRoot: {
             minHeight: '56px',
+            '&.MuiInputBase-sizeSmall': {
+              minHeight: smallControlHeight,
+              paddingTop: 0,
+              paddingBottom: 0,
+            },
           },
+        },
+      },
+      MuiInputBase: {
+        styleOverrides: {
+          sizeSmall: {
+            '&:not(.MuiInputBase-multiline)': {
+              minHeight: smallControlHeight,
+            },
+          },
+        },
+      },
+      MuiToggleButton: {
+        styleOverrides: {
+          sizeSmall: { minHeight: smallControlHeight },
+          root: selectedToggleRoot,
+        },
+      },
+      MuiCssBaseline: {
+        styleOverrides: {
+          ':root': { [CONTROL_HEIGHT_VAR]: `${CONTROL_HEIGHT_SMALL}px` },
         },
       },
     },

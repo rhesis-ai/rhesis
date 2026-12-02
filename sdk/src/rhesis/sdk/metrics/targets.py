@@ -514,12 +514,22 @@ class Target(BaseModel):
             min_share=self.min_share,
         )
 
-    def describe(self, short: bool = False) -> str:
+    def describe(self, short: bool = False, pass_rule: bool = True) -> str:
         """What the target picks, in words: "each tool call named `issue_refund` inside
         `billing_agent`". ``short`` lists only the first condition beyond kind, name and
         agent, and counts the rest. A pass rule other than "all must pass" is added:
-        "each turn (at least 90% of turns must pass)"."""
-        return _phrase(self, plural=False, short=short) + _pass_rule(self)
+        "each turn (at least 90% of turns must pass)", unless ``pass_rule`` is False."""
+        phrase = _phrase(self, plural=False, short=short)
+        if not pass_rule or self.aggregate is Aggregation.ALL:
+            return phrase
+        rule = _pass_rule(self)
+        return f"{phrase} ({rule})" if rule else phrase
+
+    def describe_pass_rule(self) -> Optional[str]:
+        """The pass rule as a sentence: "All turns must pass.", "At least 90% of tool calls
+        must pass." None for a target judged once, which has no units to combine."""
+        rule = _pass_rule(self)
+        return f"{rule[0].upper()}{rule[1:]}." if rule else None
 
     @property
     def hint(self) -> str:
@@ -639,12 +649,15 @@ def _share(min_share: float) -> str:
 
 
 def _pass_rule(target: Target) -> str:
-    """How the units' verdicts make the metric's, when not every unit must pass."""
-    if target.on not in PER_UNIT or target.aggregate is Aggregation.ALL:
+    """How the units' verdicts make the metric's: "at least 90% of turns must pass".
+    Empty for a target judged once."""
+    if target.on not in PER_UNIT:
         return ""
+    if target.aggregate is Aggregation.ALL:
+        return f"all {_noun(target, plural=True)[0]} must pass"
     if target.aggregate is Aggregation.ANY:
-        return f" (at least one {_noun(target, plural=False)[0]} must pass)"
-    return f" (at least {_share(target.min_share)} of {_noun(target, plural=True)[0]} must pass)"
+        return f"at least one {_noun(target, plural=False)[0]} must pass"
+    return f"at least {_share(target.min_share)} of {_noun(target, plural=True)[0]} must pass"
 
 
 def _phrase(target: Target, plural: bool, short: bool, each: bool = True) -> str:

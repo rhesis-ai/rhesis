@@ -25,7 +25,12 @@ import {
 import { BACKGROUND_PAPER } from '@/styles/theme-background';
 
 /** The Rhesis primary. Also the reference point the factors below were fitted to. */
-const RHESIS_PRIMARY = '#0080AF';
+export const RHESIS_PRIMARY = '#0080AF';
+/**
+ * The Rhesis primary as the default theme uses it for text and fills: #0080AF is
+ * 4.46:1 on white, just under AA; this is 5.04:1, and white on it is 5.04:1.
+ */
+export const RHESIS_PRIMARY_AA = '#0077A3';
 
 /** Dark text for light brand colours — matches `text.secondary` in the theme. */
 const DARK_CONTRAST_TEXT = '#1A1A1A';
@@ -257,11 +262,11 @@ export function deriveBrandAccents(
 ): BrandAccents {
   if (!brandColor) {
     return {
-      main: RHESIS_PRIMARY,
+      main: RHESIS_PRIMARY_AA,
       mainHover: '#005F82',
-      contrastText: contrastTextFor(RHESIS_PRIMARY),
-      onSurface: mode === 'light' ? RHESIS_PRIMARY : '#33A6CB',
-      softHover: alpha(RHESIS_PRIMARY, 0.04),
+      contrastText: contrastTextFor(RHESIS_PRIMARY_AA),
+      onSurface: mode === 'light' ? RHESIS_PRIMARY_AA : '#33A6CB',
+      softHover: alpha(RHESIS_PRIMARY_AA, 0.04),
     };
   }
 

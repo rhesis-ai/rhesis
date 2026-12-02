@@ -21,6 +21,9 @@ import {
   valueForOperator,
   valueSuggestions,
   readKeySuggestions,
+  refinedParts,
+  stepNames,
+  unknownAttributeKeys,
 } from '../metric-target-draft';
 
 // As GET /metrics/targets sends them.
@@ -601,5 +604,67 @@ describe('values as stored (bug 9 and nits)', () => {
     };
     expect(shareProblem(draft)).toMatch(/percentage/);
     expect(shareProblem({ ...draft, minSharePercent: '90' })).toBeNull();
+  });
+});
+
+describe('stepNames', () => {
+  it("gives the kind's own names with their counts, most common first", () => {
+    expect(stepNames(CATALOGUE, 'tool.invoke')).toEqual([
+      { name: 'issue_refund', count: 120 },
+      { name: 'cancel_order', count: 40 },
+    ]);
+  });
+
+  it('gives none for a kind without a name attribute or spans', () => {
+    expect(stepNames(CATALOGUE, 'llm.invoke')).toEqual([]);
+    expect(stepNames(CATALOGUE, 'retrieval')).toEqual([]);
+    expect(stepNames(undefined, 'tool.invoke')).toEqual([]);
+  });
+});
+
+describe('unknownAttributeKeys', () => {
+  const draft = (fields: string[]): TargetDraft => ({
+    ...draftFromTarget({ on: 'span' }, 'turn'),
+    conditions: fields.map(field => ({ ...emptyCondition('=='), field })),
+  });
+
+  it('names the keys no recent span carries, once each', () => {
+    expect(
+      unknownAttributeKeys(
+        draft(['app.tier', 'app.note', 'kind', 'attributes.app.tier']),
+        SPECIAL_FIELDS,
+        CATALOGUE
+      )
+    ).toEqual(['app.tier']);
+  });
+
+  it('says nothing before the catalogue is known', () => {
+    expect(
+      unknownAttributeKeys(draft(['app.tier']), SPECIAL_FIELDS, undefined)
+    ).toEqual([]);
+  });
+});
+
+describe('refinedParts', () => {
+  it('counts the Refine rows not at their default', () => {
+    const base = draftFromTarget({ on: 'tool_call' }, 'turn');
+    const options = { perSpan: true, custom: false, operators: OPERATORS };
+    expect(refinedParts(base, options)).toBe(0);
+    const refined = draftFromTarget(
+      {
+        on: 'tool_call',
+        within: 'billing_agent',
+        where: [
+          { field: 'status', op: '==', value: 'ok' },
+          { field: 'duration_ms', op: '<', value: 500 },
+        ],
+        read: { input: 'ai.tool.arguments' },
+        aggregate: 'any',
+      },
+      'turn'
+    );
+    expect(refinedParts(refined, options)).toBe(4);
+    // Custom spans' conditions are the target, not a refinement.
+    expect(refinedParts(refined, { ...options, custom: true })).toBe(3);
   });
 });

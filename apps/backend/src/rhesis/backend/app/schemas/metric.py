@@ -409,6 +409,10 @@ class TargetChoice(BaseModel):
     per_span: bool
     span_kind: Optional[str] = None
     """The span type a per-span target judges one by one (``tool.invoke``, ``retrieval``…)."""
+    noun: Optional[str] = None
+    """One unit in words ("tool call"); None for a target judged once."""
+    noun_plural: Optional[str] = None
+    """Several units in words ("tool calls")."""
 
 
 class ConditionOperatorChoice(BaseModel):
@@ -584,8 +588,12 @@ class TargetPreview(BaseModel):
     """Traces where the target picks nothing, which a metric scores as not applicable."""
     samples: List[TargetPreviewSample] = []
     target_summary: Optional[str] = None
-    """The previewed target in words, as a saved metric's ``target_summary`` reads."""
+    """The previewed target in words, as a saved metric's ``target_summary`` reads but
+    without the pass rule, which ``pass_rule_summary`` says."""
     target_summary_short: Optional[str] = None
+    pass_rule_summary: Optional[str] = None
+    """The pass rule as a sentence ("At least 90% of tool calls must pass."); None for a
+    target judged once."""
     estimate: Optional[TargetEstimate] = None
     """With a metric, what judging these traces with it would take; None without one."""
 

@@ -82,7 +82,7 @@ refunds.describe()
 gold.describe(short=True)  # the short form counts conditions past the first`}
 </CodeBlock>
 
-`target.expand()` returns a preset written as the span target it stands for, which is how the platform matches it. `Target.coerce({"on": "tool_call", "name": "issue_refund"}).expand()` has a `kind` and a `name` condition. `target.describe()` returns the summary text the app shows, and `describe(short=True)` the card's short form.
+`target.expand()` returns a preset written as the span target it stands for, which is how the platform matches it. `Target.coerce({"on": "tool_call", "name": "issue_refund"}).expand()` has a `kind` and a `name` condition. `target.describe()` returns the summary text the app shows, and `describe(short=True)` the card's short form. `describe(pass_rule=False)` leaves the pass rule out, and `describe_pass_rule()` says it on its own: "At least 90% of tool calls must pass."
 
 `target.select(trace)` returns the units the target picks from a trace, with the same matching the platform uses. Each unit has the `span`, its `name`, the `input` and `output` the metric would read, and its own `trace`. Use it to check a target before you push the metric:
 
