@@ -1452,6 +1452,14 @@ def _span_clauses(db: Session, org_uuid, project_id: Optional[str], filters: Spa
     return clauses
 
 
+#: The attribute naming what a span did, in the order a span list shows it.
+_SPAN_NAME_KEYS = (
+    AISpanAttributes.TOOL_NAME,
+    AISpanAttributes.AGENT_NAME,
+    AISpanAttributes.MODEL_NAME,
+)
+
+
 def query_spans(
     db: Session,
     organization_id: str,
@@ -1511,6 +1519,7 @@ def query_spans(
             (trace.attributes[AISpanAttributes.SPAN_SOURCE].astext == REPORTED_SPAN_SOURCE).label(
                 "reported"
             ),
+            func.coalesce(*(trace.attributes[key].astext for key in _SPAN_NAME_KEYS)).label("name"),
         )
         .filter(trace.id.in_(ids))
         .all()

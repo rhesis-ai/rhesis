@@ -46,6 +46,7 @@ def _summary(row, context: TraceContext) -> SpanSummary:
         project_id=str(row.project_id),
         span_name=row.span_name,
         span_type=row.span_type,
+        name=row.name,
         trace_name=context.trace_name,
         start_time=row.start_time,
         duration_ms=row.duration_ms or 0.0,

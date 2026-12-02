@@ -65,6 +65,13 @@ describe('SpansTable', () => {
     expect(screen.getByText('function.visit_prep_chat')).toBeInTheDocument();
   });
 
+  it('names a tool call by its tool, not its span name', async () => {
+    renderTable([span({ name: 'issue_refund' })]);
+
+    expect(await screen.findByText('issue_refund')).toBeInTheDocument();
+    expect(screen.queryByText('ai.tool.invoke')).not.toBeInTheDocument();
+  });
+
   it('shows model, tokens and status for an LLM call', async () => {
     renderTable([
       span({

@@ -258,6 +258,8 @@ export interface SpanSummary {
   project_id: string;
   span_name: string;
   span_type: string;
+  /** The tool, agent or model the span names, if any. */
+  name?: string | null;
   /** Name of the trace's first root span. */
   trace_name?: string | null;
   start_time: string;

@@ -65,6 +65,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Span names in the spans list**: each row of `GET /telemetry/spans` carries `name`, the tool, agent or model the span names (`ai.tool.name`, `ai.agent.name` or `ai.model.name`), or null.
 - **No Stand-In For a Step the Endpoint Can't Report**: `POST /metrics`, `PUT /metrics/{id}` and `POST /metrics/generate` with `endpoint_id` refuse a turn, conversation or run metric whose criteria read tool calls or retrievals the endpoint can't report, with a 422 that says what to map. Such a metric judged the reply in place of the step. The Architect and the MCP tool descriptions say to pass that advice on rather than try another target.
 - **Test run count**: the `X-Total-Count` header of `GET /test_runs/` now applies `has_experiment` and `has_annotations` as the page does.
 - **Metric model and target errors**: `PUT /metrics/{id}` with `model_id: null` clears the metric's model, so it is judged with the default one again. `GET /metrics/{id}?target_warnings=true` returns `target_warnings` for attribute keys its target reads that no recent span carries, for callers who may read traces. A refused target names the condition at fault ("Invalid target: Condition 2: ...") without pydantic's "Value error," framing.

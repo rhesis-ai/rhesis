@@ -246,6 +246,9 @@ class SpanSummary(BaseModel):
     project_id: str
     span_name: str
     span_type: str
+    name: Optional[str] = Field(
+        default=None, description="The tool, agent or model the span names, if any"
+    )
     trace_name: Optional[str] = Field(
         default=None, description="Name of the trace's first root span"
     )

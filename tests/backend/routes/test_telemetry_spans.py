@@ -76,7 +76,9 @@ class TestListSpans:
         )
 
         assert response.status_code == status.HTTP_200_OK, response.text
-        assert [s["span_id"] for s in response.json()["spans"]] == [refund["span_id"]]
+        [row] = response.json()["spans"]
+        assert row["span_id"] == refund["span_id"]
+        assert row["name"] == "issue_refund"
 
     def test_target_param(self, authenticated_client: TestClient, db_project):
         project_id = str(db_project.id)
