@@ -20,7 +20,7 @@ export const JUDGE_INPUT_CLASSES: readonly string[] = [
 export const TRACE_ONLY_CLASSES: readonly string[] = ['TrajectoryJudge'];
 
 export const JUDGE_INPUT_LABELS: Record<JudgeInputValue, string> = {
-  [JUDGE_INPUT.INPUT_OUTPUT]: 'The input and output',
+  [JUDGE_INPUT.INPUT_OUTPUT]: 'Input and output',
   [JUDGE_INPUT.TRACE]: 'The trace',
 };
 
