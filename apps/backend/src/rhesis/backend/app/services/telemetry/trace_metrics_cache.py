@@ -11,7 +11,8 @@ so that any worker can look up and revoke a previously scheduled task.
 """
 
 import logging
-from typing import Optional
+from datetime import datetime, timedelta, timezone
+from typing import Dict, List, Optional, Tuple
 
 from rhesis.backend.app.constants import DEFAULT_CONVERSATION_DEBOUNCE_SECONDS
 from rhesis.backend.app.services.cache import RedisBackedCache
@@ -23,6 +24,9 @@ logger = logging.getLogger(__name__)
 # complete each other's evaluation. "v2" keeps them apart from older un-scoped keys.
 _PREFIX = "tracemetrics:v2:pending:"
 _COMPLETE_PREFIX = "tracemetrics:v2:complete:"
+_DUE_PREFIX = "tracemetrics:v2:due:"
+# Kept past the due time, so a key outlives any quiet period it times.
+_KEY_MARGIN_SECONDS = 600
 
 
 def _key(prefix: str, organization_id: str, project_id: str, trace_id: str) -> str:
@@ -40,22 +44,43 @@ class TraceMetricsDebounceCache(RedisBackedCache):
         )
 
     def register_pending_eval(
-        self, organization_id: str, project_id: str, trace_id: str, task_id: str
+        self,
+        organization_id: str,
+        project_id: str,
+        trace_id: str,
+        task_id: str,
+        due: Optional[datetime] = None,
     ) -> Optional[str]:
-        """Store the Celery task ID for a scheduled conversation eval.
+        """Store the Celery task ID for a scheduled conversation eval, and when it is due.
 
         Returns the previous task ID if one existed (caller should revoke it).
         """
         key = _key(_PREFIX, organization_id, project_id, trace_id)
+        ttl = self._ttl
+        if due is not None:
+            wait = (due - datetime.now(timezone.utc)).total_seconds()
+            ttl = max(ttl, int(wait) + _KEY_MARGIN_SECONDS)
+            due_key = _key(_DUE_PREFIX, organization_id, project_id, trace_id)
+            self._set(due_key, due.isoformat(), ttl=ttl)
         previous = self._getdel(key)
-        self._set(key, task_id)
+        self._set(key, task_id, ttl=ttl)
         return previous
 
     def pop_pending_eval(
         self, organization_id: str, project_id: str, trace_id: str
     ) -> Optional[str]:
         """Retrieve and delete the pending task ID for a trace."""
+        self._delete(_key(_DUE_PREFIX, organization_id, project_id, trace_id))
         return self._getdel(_key(_PREFIX, organization_id, project_id, trace_id))
+
+    def clear_due(self, organization_id: str, project_id: str, trace_id: str) -> None:
+        """The scheduled evaluation ran: the conversation no longer waits. The pending task id
+        stays, so a newer turn still revokes the task it replaces."""
+        self._delete(_key(_DUE_PREFIX, organization_id, project_id, trace_id))
+
+    def due_times(self, traces: List[Tuple[str, str, str]]) -> List[Optional[str]]:
+        """When each (organization, project, trace) conversation eval is due, if pending."""
+        return self._mget([_key(_DUE_PREFIX, *trace) for trace in traces])
 
     def mark_complete(self, organization_id: str, project_id: str, trace_id: str) -> None:
         """Mark a conversation as complete to prevent further debounce scheduling."""
@@ -115,8 +140,9 @@ def schedule_conversation_eval(
     )
 
     # Register and get previous task ID (if any)
+    due = datetime.now(timezone.utc) + timedelta(seconds=debounce_seconds)
     previous_task_id = _get_cache().register_pending_eval(
-        organization_id, project_id, trace_id, result.id
+        organization_id, project_id, trace_id, result.id, due
     )
     if previous_task_id:
         celery_app.control.revoke(previous_task_id)
@@ -179,3 +205,31 @@ def signal_conversation_complete(
 def is_conversation_complete(trace_id: str, project_id: str, organization_id: str) -> bool:
     """Check whether a conversation has been marked complete."""
     return _get_cache().is_complete(organization_id, project_id, trace_id)
+
+
+def conversation_due_times(traces: List[Tuple[str, str, str]]) -> Dict[str, datetime]:
+    """For each (organization, project, trace) whose conversation evaluation waits for the
+    conversation to go quiet, when it runs, by trace id. Empty when the cache can't say."""
+    if not traces:
+        return {}
+    try:
+        values = _get_cache().due_times(traces)
+    except Exception:
+        logger.debug("[TRACE_METRICS] Could not read conversation due times", exc_info=True)
+        return {}
+    due: Dict[str, datetime] = {}
+    now = datetime.now(timezone.utc)
+    for (_, _, trace_id), value in zip(traces, values, strict=True):
+        # A past time means the evaluation is running or its key outlived it.
+        when = datetime.fromisoformat(value) if value else None
+        if when and when > now:
+            due[trace_id] = when
+    return due
+
+
+def conversation_judged(trace_id: str, project_id: str, organization_id: str) -> None:
+    """Forget the scheduled evaluation of a conversation that is being judged now."""
+    try:
+        _get_cache().clear_due(organization_id, project_id, trace_id)
+    except Exception:
+        logger.debug("[TRACE_METRICS] Could not clear the due time", exc_info=True)

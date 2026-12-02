@@ -5,6 +5,7 @@ import json
 import logging
 import threading
 from collections.abc import Callable, Generator
+from contextvars import ContextVar
 from importlib.metadata import PackageNotFoundError, version
 from typing import Any, Optional
 
@@ -58,6 +59,24 @@ def _via_connector() -> bool:
     from rhesis.sdk.decorators.direct_call import via_connector
 
     return via_connector()
+
+
+#: The root span of the call in progress, which a turn's conversation attributes go on.
+_TURN_ROOT: ContextVar[Optional[trace.Span]] = ContextVar("rhesis_turn_root", default=None)
+
+
+def end_conversation() -> bool:
+    """Mark the conversation of the call in progress as over.
+
+    Call it from the endpoint function while it answers the last turn. The platform then
+    judges the conversation's metrics as soon as that turn is stored, instead of waiting
+    for the project's quiet period. Returns False outside a traced call.
+    """
+    span = _TURN_ROOT.get() or trace.get_current_span()
+    if not span.is_recording():
+        return False
+    span.set_attribute(ConvContextConstants.SpanAttributes.CONVERSATION_ENDED, True)
+    return True
 
 
 def _end_direct_root() -> None:
@@ -461,6 +480,7 @@ class Tracer:
         ) as span:
             # Set root trace_id if this is the root span
             is_root = get_root_trace_id() is None
+            turn_root = _TURN_ROOT.set(span) if is_root else None
             trace_id = None
             if is_root:
                 try:
@@ -535,6 +555,8 @@ class Tracer:
                 span.record_exception(e)
                 raise
             finally:
+                if turn_root is not None:
+                    _TURN_ROOT.reset(turn_root)
                 # A stream's spans are still being made while it is read.
                 if is_root and trace_id and not streaming:
                     _end_direct_root()
@@ -584,6 +606,7 @@ class Tracer:
         ) as span:
             # Set root trace_id if this is the root span
             is_root = get_root_trace_id() is None
+            turn_root = _TURN_ROOT.set(span) if is_root else None
             trace_id = None
             if is_root:
                 try:
@@ -649,6 +672,8 @@ class Tracer:
                 span.record_exception(e)
                 raise
             finally:
+                if turn_root is not None:
+                    _TURN_ROOT.reset(turn_root)
                 if is_root and trace_id:
                     _end_direct_root()
 

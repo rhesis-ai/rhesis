@@ -1,6 +1,7 @@
 import React from 'react';
 import { render, screen, fireEvent } from '@/test-utils';
 import '@testing-library/jest-dom';
+import { axe } from 'jest-axe';
 
 import TracesTable from '../TracesTable';
 import type { TraceSummary } from '@/utils/api-client/interfaces/telemetry';
@@ -112,5 +113,30 @@ describe('TracesTable agent column', () => {
 
     expect(await screen.findByText('Agent')).toBeInTheDocument();
     expect(screen.getByText('planner')).toBeInTheDocument();
+  });
+});
+
+describe('TracesTable conversation waiting to go quiet', () => {
+  const waiting: TraceSummary = {
+    trace_id: 'trace-2',
+    project_id: 'project-1',
+    environment: 'production',
+    conversation_id: 'conv-1',
+    start_time: '2026-11-23T10:00:00Z',
+    duration_ms: 120,
+    span_count: 4,
+    root_operation: 'function.chat',
+    execution: 'ok',
+    verdict: 'pass',
+    trace_metrics_status: 'Pass' as TraceSummary['trace_metrics_status'],
+    conversation_quiet_until: new Date(Date.now() + 4 * 60_000).toISOString(),
+  };
+
+  it('says the conversation metrics wait, and when they run', async () => {
+    renderTable({}, [waiting]);
+
+    const badge = await screen.findByTestId('conversation-quiet');
+    expect(badge).toHaveTextContent('Waiting for quiet · in 4 minutes');
+    expect(await axe(badge)).toHaveNoViolations();
   });
 });

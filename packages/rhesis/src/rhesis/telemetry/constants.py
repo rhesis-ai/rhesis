@@ -57,3 +57,5 @@ class ConversationContext:
         IS_TURN_ROOT = "rhesis.conversation.is_turn_root"
         CONVERSATION_INPUT = "rhesis.conversation.input"
         CONVERSATION_OUTPUT = "rhesis.conversation.output"
+        # True on the root span of a conversation's last turn: judge it without waiting.
+        CONVERSATION_ENDED = "rhesis.conversation.ended"

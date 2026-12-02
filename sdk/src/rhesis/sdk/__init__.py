@@ -18,6 +18,7 @@ from rhesis.sdk.decorators._state import (
 from rhesis.sdk.enums import ExecutionMode, TestType
 from rhesis.sdk.errors import RhesisAPIError
 from rhesis.sdk.parameters import Parameters
+from rhesis.sdk.telemetry.tracer import end_conversation
 
 __version__ = SDK_VERSION
 
@@ -34,6 +35,7 @@ __all__ = [
     "DisabledClient",
     "CONNECTOR_DISABLED",
     "endpoint",
+    "end_conversation",
     "collaborate",  # Backwards compatibility
     "metric",
     "observe",

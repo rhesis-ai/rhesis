@@ -165,7 +165,25 @@ DEFAULT_PRIORITY = 1
 
 DEFAULT_CONVERSATION_DEBOUNCE_SECONDS = int(
     os.getenv("DEFAULT_CONVERSATION_DEBOUNCE_SECONDS", "300")
-)  # Seconds to wait before evaluating conversation-level metrics
+)  # Seconds of quiet before conversation metrics run, unless the project sets its own
+#: The quiet period a project may set, in seconds. Its countdown must stay well inside the
+#: broker's visibility timeout (2 h at least), or Redis redelivers the waiting task.
+CONVERSATION_QUIET_SECONDS_RANGE = (60, 3_600)
+
+
+class TestSetMetricSource(str, Enum):
+    """Which metrics ``GET /test_sets/{id}/metrics`` lists."""
+
+    TEST_SET = "test_set"
+    REQUIREMENTS = "requirements"
+
+
+class ProjectAttributeKey(str, Enum):
+    """Keys of ``Project.attributes`` the backend reads."""
+
+    TRACE_METRICS = "trace_metrics"
+    CONVERSATION_QUIET_SECONDS = "conversation_quiet_seconds"
+
 
 # Legacy status-name vocabularies, kept only for the write-path bridges that
 # still have to accept a free-text status name (app/outcomes.py's

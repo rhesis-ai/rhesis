@@ -9,10 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Trace Totals Cached**: The totals above the traces table are cached per project, run, environment and time range for a minute, and a relative range such as the last 7 days is keyed by its name, so returning to the page doesn't read them again.
 - **A Batch Is Called a Batch**: The caption under a run's name reads "In batch:" rather than "In group:", and a run's banner says it is part of a batch with a View batch button, matching the Run batch button and the rest of the product.
 
 ### Fixed
 
+- **Run Warnings For Every Metric Source**: The run drawer warned that a metric can't be judged on the chosen endpoint only for custom metrics. It now warns for the test set's metrics and for its tests' requirement metrics too, naming each metric and the fix.
+- **Not Applicable in the Result Column**: A test whose every metric was not applicable showed a pass or fail chip in a run's results. It reads Not applicable, in grey, with the reason in its tooltip.
+- **Run Status Without Polling**: A running test run's page read the run every 3 seconds until it finished. With live updates on, it reads the run when it starts and when its last test is in, and polls every 30 seconds only as a fallback.
+- **Preview After a Target Change**: Changing a target made the preview wait for Reported by to pick the endpoint again. It now keeps reading the endpoint picked last and reads again only if the pick changes.
+- **Spans Named By What They Did**: The Spans view's Name column read `ai.tool.invoke` for every tool call. It now shows the tool, agent or model the span names, such as `issue_refund`, with the span name in its tooltip.
+- **Target Warnings After a Reload**: A metric page opened directly, or reloaded, dropped the Target card's "No recent span carries ..." warning. The page now loads the metric with its warnings.
 - **A Batch With Nothing To Run**: The run drawer held the sets it would leave out but still offered Run, and the server refused the batch. Run is now held while every chosen set would be left out, the way it is held over the 50 runs a batch may start.
 - **Tags On Several Test Sets**: "Only tests tagged" offered only the tags every chosen set carried. A set with nothing to run is left out of the batch and named first, so every tag any chosen set carries is offered.
 - **One Test Set**: The test sets field read "1 test sets, so 1 test runs".
@@ -21,6 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Waiting for Quiet**: A conversation whose metrics wait for it to go quiet reads "Waiting for quiet · in 4 minutes" in the traces list's Evaluation column, instead of showing nothing until they run.
+- **Conversation Quiet Period**: A project's Trace metrics section sets how long a conversation must be quiet before its conversation metrics run, in minutes. Empty keeps the deployment's default, 5 minutes unless changed.
 - **Several Test Sets in the Run Drawer**: What to run offers Several test sets beside One test set and Sets with a tag, picking sets by hand so each becomes its own run. Sets carried over from the test sets list now arrive as chips that can be removed or added to, instead of a count that could not be changed, and the field says so when the selection is over the 50 runs a batch may start.
 - **Trace context and usage on REST endpoints**: a REST or WebSocket endpoint's details have a "Send trace context" switch, so the service's own spans can join its traces, and the response mapping offers a `usage` row for token counts. Both are what the endpoint report's hints ask for when a target isn't possible.
 - **Group Page**: Runs started together have a page with a summary, each run's results, the shared settings, and a comparison with an earlier group of the same tag or schedule, set by set. Starting a group from the run drawer opens it; the runs list and each run's page link to it.

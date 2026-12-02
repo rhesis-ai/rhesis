@@ -25,7 +25,7 @@ Before planning, creating or reusing any metric for an endpoint, call `get_endpo
 
 - When the target is `seen`, plan it. If the requirement is about one tool or agent, narrow the target by a name from `report.kinds`, such as `{"on": "tool_call", "name": "issue_refund"}`.
 - When it is `not_seen`, the endpoint could report it but hasn't recently. You may plan it, and tell the user.
-- When it is `not_possible`, don't plan the metric on that target. Tell the user what to map or turn on, from the target's `hint`. Plan no turn or run judge in its place unless the user asks.
+- When it is `not_possible`, don't plan the metric on that target. Tell the user what to map or turn on, from the target's `hint`. Plan no turn, conversation or run judge in its place, and reuse none, unless the user asks.
 
 Send `endpoint_id` with `create_metric` so the platform checks the target as well.
 

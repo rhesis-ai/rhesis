@@ -12,7 +12,22 @@ Trace metrics evaluate at two levels depending on the type of trace.
 
 **Conversation evaluation** runs after a multi-turn conversation goes quiet (default: 5 minutes of inactivity). This is where you assess the conversation as a whole: whether the assistant stayed coherent, achieved the user's goal, and retained context across turns. It uses the project's metrics whose target is `conversation` or `run`, so a whole-run metric judges the finished conversation once instead of each turn. Only multi-turn traces get conversation evaluation.
 
-*Note: The inactivity timeout is centrally configurable in the backend via the `DEFAULT_CONVERSATION_DEBOUNCE_SECONDS` environment variable.*
+A project sets its own quiet period under **Trace metrics** on the project page ("Judge a conversation after it is quiet for"). Without one, the backend's `DEFAULT_CONVERSATION_DEBOUNCE_SECONDS` applies. While a conversation waits, the traces list reads "Waiting for quiet" in its Evaluation column, with when the metrics run.
+
+An app that knows a conversation is over can say so, and its conversation metrics run as soon as that turn is stored. Call `end_conversation()` from the endpoint function while it answers the last turn:
+
+```python
+from rhesis.sdk import endpoint, end_conversation
+
+@endpoint()
+def chat(message: str, conversation_id: str | None = None) -> str:
+    reply = agent.answer(message)
+    if agent.finished:
+        end_conversation()
+    return reply
+```
+
+It sets `rhesis.conversation.ended` on the turn's root span, so an app tracing with OpenTelemetry alone can set that attribute itself.
 
 ### The "First Turn" Edge Case
 

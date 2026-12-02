@@ -136,6 +136,17 @@ export function MetricsField({
         </Select>
       </FormControl>
 
+      {metricMode !== METRIC_MODE.CUSTOM &&
+        Object.keys(unjudgeable).length > 0 && (
+          <Stack spacing={1} data-testid="run-metric-warnings">
+            {Object.entries(unjudgeable).map(([id, note]) => (
+              <Alert key={id} severity="warning" role="status">
+                {note}
+              </Alert>
+            ))}
+          </Stack>
+        )}
+
       {metricMode === METRIC_MODE.CUSTOM && (
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
           <Alert severity="info">

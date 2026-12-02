@@ -13,6 +13,7 @@ import {
   GenerateTestsRequest,
   GenerateTestSetResponse,
   TestSetMetric,
+  TestSetMetricSource,
   LastTestRunSummary,
   TestSetTestTag,
 } from './interfaces/test-set';
@@ -351,9 +352,13 @@ export class TestSetsClient extends BaseApiClient {
    * @param testSetId - The test set identifier
    * @returns List of metrics associated with the test set (empty array if none)
    */
-  async getTestSetMetrics(testSetId: string): Promise<TestSetMetric[]> {
+  async getTestSetMetrics(
+    testSetId: string,
+    source: TestSetMetricSource = 'test_set'
+  ): Promise<TestSetMetric[]> {
+    const query = source === 'test_set' ? '' : `?source=${source}`;
     return this.fetch<TestSetMetric[]>(
-      `${API_ENDPOINTS.testSets}/${testSetId}/metrics`,
+      `${API_ENDPOINTS.testSets}/${testSetId}/metrics${query}`,
       {
         cache: 'no-store',
       }

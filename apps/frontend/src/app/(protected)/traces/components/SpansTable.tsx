@@ -38,10 +38,17 @@ function Dash() {
   );
 }
 
-function MonoText({ value }: { value: string | null | undefined }) {
+function MonoText({
+  value,
+  title,
+}: {
+  value: string | null | undefined;
+  /** The tooltip, when it should say more than the value. */
+  title?: string;
+}) {
   if (!value) return <Dash />;
   return (
-    <Tooltip title={value}>
+    <Tooltip title={title ?? value}>
       <Typography
         variant="body2"
         sx={{
@@ -125,7 +132,17 @@ export default function SpansTable({
         headerName: 'Name',
         flex: 2.4,
         minWidth: 140,
-        renderCell: params => <MonoText value={params.row.span_name} />,
+        // The tool, agent or model the span names; the span name says only its kind.
+        renderCell: params => (
+          <MonoText
+            value={params.row.name ?? params.row.span_name}
+            title={
+              params.row.name
+                ? `${params.row.name} (${params.row.span_name})`
+                : undefined
+            }
+          />
+        ),
       },
       {
         field: 'trace_name',

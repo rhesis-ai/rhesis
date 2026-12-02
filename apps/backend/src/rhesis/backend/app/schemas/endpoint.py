@@ -365,12 +365,18 @@ class Endpoint(Base, ServerIdentity):
 
     # What the endpoint can report, from the settings above.
     capabilities: Optional[EndpointCapabilities] = None
+    # Per-span targets (tool_call, retrieval...) the settings rule out, each with what to map.
+    unreported_targets: Dict[str, str] = {}
 
     @model_validator(mode="after")
     def _read_capabilities(self) -> "Endpoint":
-        from rhesis.backend.app.services.endpoint_report import endpoint_capabilities
+        from rhesis.backend.app.services.endpoint_report import (
+            endpoint_capabilities,
+            unreported_targets,
+        )
 
         self.capabilities = endpoint_capabilities(self)
+        self.unreported_targets = unreported_targets(self)
         return self
 
     @model_validator(mode="before")

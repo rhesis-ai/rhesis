@@ -37,8 +37,10 @@ from rhesis.backend.app.services.telemetry.evaluation_results import (
     rescore_match,
 )
 from rhesis.backend.app.services.telemetry.evaluation_trace import load_evaluation_trace
+from rhesis.backend.app.services.telemetry.trace_metrics_cache import conversation_judged
 from rhesis.backend.app.services.telemetry.trace_metrics_config import (
     evaluation_enabled,
+    project_conversation_quiet_seconds,
     project_trace_metrics_config,
 )
 from rhesis.backend.celery.core import app
@@ -47,11 +49,13 @@ from rhesis.backend.metrics.inputs import ResponseTrace, TraceLoader
 from rhesis.sdk.entities.trace import Trace
 from rhesis.sdk.metrics.arguments import judged_input_output
 from rhesis.sdk.metrics.trace_text import keep_root
+from rhesis.telemetry.constants import ConversationContext
 
 logger = logging.getLogger(__name__)
 
 CONVERSATION_INPUT_KEY = "rhesis.conversation.input"
 CONVERSATION_OUTPUT_KEY = "rhesis.conversation.output"
+CONVERSATION_ENDED_KEY = ConversationContext.SpanAttributes.CONVERSATION_ENDED
 
 
 def _should_evaluate(config: Optional[Dict[str, Any]]) -> bool:
@@ -201,6 +205,8 @@ def evaluate_turn_trace_metrics(
         has_conversation = bool(root_span.conversation_id)
         # A forced evaluation's caller judges the conversation itself.
         schedules_conversation = has_conversation and not force
+        # The app marked this turn the conversation's last (``end_conversation`` in the SDK).
+        conversation_ended = bool((root_span.attributes or {}).get(CONVERSATION_ENDED_KEY))
         metric_configs, invalid_metrics = project_metric_configs(
             db,
             organization_id,
@@ -213,7 +219,9 @@ def evaluate_turn_trace_metrics(
         if not (metric_configs or invalid_metrics):
             logger.info(f"No project trace metrics apply to trace {trace_id}")
             if schedules_conversation:
-                _schedule_debounced_conversation_eval(trace_id, project_id, organization_id)
+                _schedule_debounced_conversation_eval(
+                    db, trace_id, project_id, organization_id, conversation_ended
+                )
             return {"status": "no_metrics", "trace_id": trace_id}
 
         try:
@@ -222,7 +230,9 @@ def evaluate_turn_trace_metrics(
             logger.info(f"Skipping trace {trace_id} evaluation: {e}")
             mark_skipped_at_token_limit(db, organization_id, [root_span])
             if schedules_conversation:
-                _schedule_debounced_conversation_eval(trace_id, project_id, organization_id)
+                _schedule_debounced_conversation_eval(
+                    db, trace_id, project_id, organization_id, conversation_ended
+                )
             return {"status": "quota_exceeded", "trace_id": trace_id}
 
         # End the read transaction so the connection goes back to the pool for the trace
@@ -252,7 +262,9 @@ def evaluate_turn_trace_metrics(
         )
 
         if schedules_conversation:
-            _schedule_debounced_conversation_eval(trace_id, project_id, organization_id)
+            _schedule_debounced_conversation_eval(
+                db, trace_id, project_id, organization_id, conversation_ended
+            )
 
         return {
             "status": "success",
@@ -303,6 +315,7 @@ def evaluate_conversation_trace_metrics(
         metric_ids: Judge only these metrics, and keep the trace's results of the others.
     """
     db: Session = SessionLocal()
+    conversation_judged(trace_id, project_id, organization_id)
 
     try:
         bind_scope_to_session(db, organization_id, "", project_id)
@@ -390,11 +403,14 @@ def evaluate_conversation_trace_metrics(
 
 
 def _schedule_debounced_conversation_eval(
+    db: Session,
     trace_id: str,
     project_id: str,
     organization_id: str,
+    ended: bool = False,
 ) -> None:
-    """Schedule/reset the debounced conversation evaluation.
+    """Schedule/reset the conversation evaluation for after the project's quiet period,
+    or run it now when the app marked this turn the last (``ended``).
 
     Skips scheduling when the conversation has already been marked
     complete (e.g. by Penelope finishing a multi-turn test), since
@@ -404,6 +420,7 @@ def _schedule_debounced_conversation_eval(
         from rhesis.backend.app.services.telemetry.trace_metrics_cache import (
             is_conversation_complete,
             schedule_conversation_eval,
+            signal_conversation_complete,
         )
 
         if is_conversation_complete(trace_id, project_id, organization_id):
@@ -412,6 +429,11 @@ def _schedule_debounced_conversation_eval(
             )
             return
 
-        schedule_conversation_eval(trace_id, project_id, organization_id)
+        if ended:
+            signal_conversation_complete(trace_id, project_id, organization_id)
+            return
+
+        quiet = project_conversation_quiet_seconds(db, organization_id, project_id)
+        schedule_conversation_eval(trace_id, project_id, organization_id, quiet)
     except Exception as e:
         logger.warning(f"Failed to schedule conversation eval for trace {trace_id}: {e}")

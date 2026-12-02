@@ -5,11 +5,18 @@ from pathlib import Path
 from typing import Any, Dict, List, Literal, Optional, Union
 
 from jinja2 import Environment, FileSystemLoader
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
-from rhesis.sdk.entities.endpoint_report import EndpointReport
+from rhesis.sdk.entities.endpoint_report import EndpointReport, TargetAvailability
 from rhesis.sdk.metrics.base import ScoreType, ThresholdOperator
-from rhesis.sdk.metrics.targets import TARGETS, TargetKind
+from rhesis.sdk.metrics.targets import PER_SPAN, TARGETS, TargetKind
 from rhesis.sdk.models.base import BaseLLM
 from rhesis.sdk.models.factory import get_model
 
@@ -141,6 +148,23 @@ class GeneratedMetric(BaseModel):
             "name for a per-span target."
         ),
     )
+    steps: List[TargetKind] = Field(
+        default_factory=list,
+        description=(
+            "The steps of the endpoint's work the description is about, whatever the "
+            'target: "tool_call" for an action the agent takes (a refund, a booking, a '
+            'cancellation) or a tool\'s arguments or result, "retrieval" for the documents '
+            'it looked up, "model_call", "agent" or "guardrail" for those steps. Empty when '
+            "the description is only about the reply or the conversation."
+        ),
+    )
+
+    @field_validator("steps", mode="before")
+    @classmethod
+    def _only_steps(cls, steps: Any) -> List[str]:
+        # A hint: unknown values, "turn" or "span" say nothing about the step the criteria need.
+        kinds = {kind.value for kind in PER_SPAN if kind is not TargetKind.SPAN}
+        return [step for step in steps or [] if isinstance(step, str) and step in kinds]
 
     @model_validator(mode="after")
     def _score_fields_match_score_type(self) -> "GeneratedMetric":
@@ -183,6 +207,22 @@ class ImprovedMetric(GeneratedMetric):
 
 class GeneratedMetricRejected(Exception):
     """The model's metric broke the platform's rules twice; the message says which."""
+
+
+def _step_target(target: Any, steps: List[str], report: EndpointReport) -> Any:
+    """The target, or the step the description is about when the endpoint can't report it.
+
+    A model that sees a step marked not_possible tends to fall back to the turn or the
+    conversation, and the metric then judges something other than what was asked. Judging
+    the step instead lets the platform say what to map."""
+    on = target.get("on") if isinstance(target, dict) else None
+    if on in PER_SPAN:
+        return target
+    for step in steps:
+        entry = report.target(step)
+        if entry is not None and entry.availability is TargetAvailability.NOT_POSSIBLE:
+            return {"on": TargetKind(step).value}
+    return target
 
 
 def _rejection(error: ValidationError) -> str:
@@ -256,6 +296,9 @@ class MetricSynthesizer:
         )
 
         metric = self._generate_metric(rendered)
+        steps = metric.pop("steps", None) or []
+        if report is not None:
+            metric["target"] = _step_target(metric.get("target"), steps, report)
         if metric["score_type"] == ScoreType.NUMERIC and metric["threshold_operator"] is None:
             # The platform's default; sending None would store a metric without one.
             metric["threshold_operator"] = ThresholdOperator.GREATER_THAN_OR_EQUAL.value
@@ -320,6 +363,7 @@ class MetricSynthesizer:
         )
 
         metric = self._generate_metric(rendered, ImprovedMetric)
+        metric.pop("steps", None)
         if metric["threshold_operator"] is None:
             # Left out is not a change: a "<" metric must not turn into ">=" and invert.
             metric["threshold_operator"] = existing_metric.get("threshold_operator")

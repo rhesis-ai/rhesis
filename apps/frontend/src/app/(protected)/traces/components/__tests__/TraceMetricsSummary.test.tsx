@@ -108,6 +108,26 @@ describe('TraceMetricsSummary', () => {
     expect(document.querySelector('.MuiSkeleton-root')).not.toBeNull();
   });
 
+  it('reads a named range once, though its timestamps move', async () => {
+    getMetrics.mockResolvedValue(metrics());
+    const { rerender } = renderTiles({
+      timeRange: '7d',
+      startTimeAfter: '2026-11-26T10:00:00Z',
+    });
+    expect(await screen.findByText('226')).toBeInTheDocument();
+
+    rerender(
+      <TraceMetricsSummary
+        projectId="project-1"
+        timeRange="7d"
+        startTimeAfter="2026-11-26T10:00:05Z"
+      />
+    );
+
+    expect(screen.getByText('226')).toBeInTheDocument();
+    expect(getMetrics).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps the figures on screen during a refresh', async () => {
     getMetrics.mockResolvedValueOnce(metrics());
     const { rerender } = renderTiles({ refreshTrigger: 0 });
@@ -399,15 +419,9 @@ describe('TraceMetricsSummary', () => {
     );
     const { container } = renderTiles();
 
-    // Flush the fetch and the state update it triggers. Waiting only for the
-    // call would pass whether or not the tiles are suppressed, since nothing
-    // has re-rendered yet at that point.
-    await act(async () => {
-      await Promise.resolve();
-    });
-
     expect(getMetrics).toHaveBeenCalled();
-    expect(container).toBeEmptyDOMElement();
+    // The placeholders give way to nothing once the answer is in.
+    await waitFor(() => expect(container).toBeEmptyDOMElement());
   });
 
   it('warns that the totals ignore filters the endpoint cannot honor', async () => {

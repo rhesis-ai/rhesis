@@ -48,7 +48,7 @@ from sqlalchemy import (
     union,
 )
 from sqlalchemy.dialects.postgresql import JSONB, aggregate_order_by
-from sqlalchemy.orm import Session, aliased, make_transient_to_detached
+from sqlalchemy.orm import Session, aliased, defer, make_transient_to_detached
 
 from rhesis.backend.app import models
 from rhesis.backend.app.constants import (
@@ -358,11 +358,17 @@ def first_root_start_time(db: Session, trace_id: str) -> Optional[datetime]:
 def load_trace_spans(
     db: Session, trace_ids: Iterable[str], project_id: Optional[str] = None
 ) -> List[models.Trace]:
-    """Every stored span of *trace_ids* in the bound project (or *project_id*), oldest first."""
+    """Every stored span of *trace_ids* in the bound project (or *project_id*), oldest first.
+
+    The enrichment blob, the same on every span of a trace, loads only when read."""
     trace_ids = list(set(trace_ids))
     if not trace_ids:
         return []
-    query = db.query(models.Trace).filter(models.Trace.trace_id.in_(trace_ids))
+    query = (
+        db.query(models.Trace)
+        .options(defer(models.Trace.enriched_data))
+        .filter(models.Trace.trace_id.in_(trace_ids))
+    )
     if project_id is not None:
         query = query.filter(models.Trace.project_id == project_id)
     return query.order_by(models.Trace.start_time.asc()).all()
@@ -756,13 +762,14 @@ def get_trace_by_id(
         )
     )
 
-    # Add eager loading if specified
-    if eager_load:
-        options = [
-            include(*resolve_chain(models.Trace, relationship.split(".")))
-            for relationship in eager_load
-        ]
-        builder = builder.with_related(*options)
+    # The enrichment blob is trace-level and written onto every span: readers take the first
+    # span's, which loads on access. Reading all of them cost ~350 ms on a 1,600-span trace.
+    options = [defer(models.Trace.enriched_data)]
+    options += [
+        include(*resolve_chain(models.Trace, relationship.split(".")))
+        for relationship in eager_load or ()
+    ]
+    builder = builder.with_related(*options)
 
     return builder.with_sorting(sort_by="start_time", secondary_sort_by="id").all()
 
@@ -811,7 +818,7 @@ def _endpoint_trace_ids(root_filters: list, endpoint_id: UUID) -> Any:
     through their run or, when only that is linked, their result.
 
     Arms joined by UNION, so each uses its own index: ``ix_trace_endpoint_id`` (see
-    ``_names_endpoint``), ``idx_trace_test_run`` and ``idx_trace_test_result``. An OR scans
+    ``_names_endpoint``), ``idx_trace_test_run`` and ``ix_trace_test_result_id``. An OR scans
     every root span."""
     trace = models.Trace
     named = select(trace.trace_id).where(
@@ -1452,6 +1459,14 @@ def _span_clauses(db: Session, org_uuid, project_id: Optional[str], filters: Spa
     return clauses
 
 
+#: The attribute naming what a span did, in the order a span list shows it.
+_SPAN_NAME_KEYS = (
+    AISpanAttributes.TOOL_NAME,
+    AISpanAttributes.AGENT_NAME,
+    AISpanAttributes.MODEL_NAME,
+)
+
+
 def query_spans(
     db: Session,
     organization_id: str,
@@ -1511,6 +1526,7 @@ def query_spans(
             (trace.attributes[AISpanAttributes.SPAN_SOURCE].astext == REPORTED_SPAN_SOURCE).label(
                 "reported"
             ),
+            func.coalesce(*(trace.attributes[key].astext for key in _SPAN_NAME_KEYS)).label("name"),
         )
         .filter(trace.id.in_(ids))
         .all()
@@ -2251,8 +2267,8 @@ def get_trace_metrics_aggregated(
 
     base = db.query(T).filter(*filters).subquery()
 
-    # Tokens and costs come from the stored per-trace rows of the traces in scope, so
-    # the spans are only read for their narrow columns. A row covers its whole trace.
+    # Tokens, costs and models come from the stored per-trace rows of the traces in scope,
+    # in one statement, so the spans are only read for their narrow columns.
     TU = models.TraceUsage
     traces_in_scope = select(base.c.trace_id).distinct()
     token_cost_agg = (
@@ -2266,11 +2282,16 @@ def get_trace_metrics_aggregated(
             # COUNT skips NULLs, so this is how many traces carry a cost figure at all --
             # which is what separates a scope that cost nothing from one nobody has priced.
             func.count(TU.total_cost_usd).label("priced_traces"),
+            func.jsonb_agg(TU.models)
+            .filter(func.jsonb_array_length(TU.models) > 0)
+            .label("trace_models"),
         )
         .filter(TU.organization_id == UUID(organization_id), TU.trace_id.in_(traces_in_scope))
         .one()
     )
 
+    # Percentiles need the whole scope sorted, so the span-type counts are their own,
+    # cheaper statement: folded into one GROUPING SETS pass they cost more on 130k spans.
     agg = db.query(
         func.count(func.distinct(base.c.trace_id)).label("total_traces"),
         # Enrichment stamps processed_at on every span row of a trace it has finished,
@@ -2291,42 +2312,28 @@ def get_trace_metrics_aggregated(
             "p99_duration_ms"
         ),
     ).one()
-
-    total_spans = agg.total_spans or 0
-    error_count = agg.error_count or 0
-
     op_rows = (
-        db.query(
-            base.c.span_type.label("op_type"),
-            func.count(base.c.id).label("cnt"),
-        )
+        db.query(base.c.span_type.label("op_type"), func.count(base.c.id).label("total_spans"))
         .group_by(base.c.span_type)
         .all()
     )
 
-    # The (model, provider) pairs come from the traces' stored usage rows. The provider
-    # is finished in Python, not SQL: a span that stamped none needs the model-name
-    # lookup, which is a LiteLLM call. Ordered by model name because the rows arrive in
-    # no defined order, and an API that reshuffles its own list between identical calls
-    # makes the UI jump and the tests flaky. Providers follow that same order rather than
-    # being sorted on their own, so index 0 of each still names one model and the
-    # provider that served it.
-    stored_pairs = (
-        db.query(TU.models)
-        .filter(
-            TU.organization_id == UUID(organization_id),
-            TU.trace_id.in_(traces_in_scope),
-            func.jsonb_array_length(TU.models) > 0,
-        )
-        .all()
-    )
+    total_spans = agg.total_spans or 0
+    error_count = agg.error_count or 0
+
+    # The provider is finished in Python, not SQL: a span that stamped none needs the
+    # model-name lookup, which is a LiteLLM call. Ordered by model name because the rows
+    # arrive in no defined order, and an API that reshuffles its own list between
+    # identical calls makes the UI jump and the tests flaky. Providers follow that same
+    # order rather than being sorted on their own, so index 0 of each still names one
+    # model and the provider that served it.
     pairs = sorted(
         {
             (
                 model_name,
                 resolve_provider({AISpanAttributes.MODEL_PROVIDER: provider}, model_name),
             )
-            for (trace_models,) in stored_pairs
+            for trace_models in token_cost_agg.trace_models or []
             for model_name, provider in trace_models
         }
     )
@@ -2352,7 +2359,7 @@ def get_trace_metrics_aggregated(
         "p50_duration_ms": round(float(agg.p50_duration_ms or 0), 2),
         "p95_duration_ms": round(float(agg.p95_duration_ms or 0), 2),
         "p99_duration_ms": round(float(agg.p99_duration_ms or 0), 2),
-        "operation_breakdown": {row.op_type: row.cnt for row in op_rows},
+        "operation_breakdown": {row.op_type: row.total_spans for row in op_rows},
     }
 
 

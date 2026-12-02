@@ -7,7 +7,11 @@ from types import SimpleNamespace
 import pytest
 
 from rhesis.backend.app.schemas.endpoint_report import EndpointReport, KindReport, NameCount
-from rhesis.backend.app.services.endpoint_report import TargetNotPossible, with_targets
+from rhesis.backend.app.services.endpoint_report import (
+    TargetNotPossible,
+    steps_named,
+    with_targets,
+)
 from rhesis.backend.app.services.endpoint_report import endpoint_capabilities as capabilities_of
 from rhesis.backend.app.services.metric_generation import build_generated_metric
 
@@ -98,3 +102,79 @@ class TestTargetFromTheReport:
 
         assert metric.config["target"] == {"on": "turn"}
         assert warning.startswith("The generator proposed no target.")
+
+
+@pytest.mark.unit
+class TestCriteriaThatReadAStep:
+    _CRITERIA = {
+        **_GENERATED,
+        "evaluation_prompt": "Each issue_refund tool call's arguments follow the refund policy.",
+    }
+
+    # The conversation is refused on this endpoint anyway: it isn't multi-turn.
+    @pytest.mark.parametrize("fallback", ["turn", "run"])
+    def test_a_coarser_target_on_an_output_only_endpoint_creates_nothing(self, fallback):
+        """F02: a judge of the turn whose criteria read tool calls, on an endpoint that can't
+        report them, would judge the reply instead."""
+        endpoint = _endpoint({"output": "$.reply"})
+
+        with pytest.raises(TargetNotPossible) as raised:
+            build_generated_metric(
+                {**self._CRITERIA, "target": {"on": fallback}}, endpoint, _report(endpoint)
+            )
+
+        message = str(raised.value)
+        assert message.startswith("The criteria read tool calls, and Support REST can't")
+        assert "map tool_calls in the response mapping" in message
+
+    def test_the_same_criteria_are_fine_where_tool_calls_are_mapped(self):
+        endpoint = _endpoint({"output": "$.reply", "tool_calls": "$.tools"})
+
+        metric, _ = build_generated_metric(
+            {**self._CRITERIA, "target": {"on": "turn"}}, endpoint, _report(endpoint, "tool_call")
+        )
+
+        assert metric.config["target"] == {"on": "turn"}
+
+    def test_a_step_target_the_metric_cant_take_doesnt_fall_back_to_the_turn(self):
+        """The fallback to the default target is the stand-in this refuses."""
+        endpoint = _endpoint({"output": "$.reply"})
+        generated = {**self._CRITERIA, "target": {"on": "tool_call", "where": "nonsense"}}
+
+        with pytest.raises(TargetNotPossible):
+            build_generated_metric(generated, endpoint, _report(endpoint))
+
+    def test_an_unreadable_target_falls_back_with_a_warning(self):
+        endpoint = _endpoint({"output": "$.reply"})
+
+        metric, warnings = build_generated_metric(
+            {**_GENERATED, "target": {"on": "bogus"}}, endpoint, _report(endpoint)
+        )
+
+        assert metric.config["target"] == {"on": "turn"}
+        assert "doesn't fit this metric" in warnings[-1]
+
+    def test_criteria_about_the_reply_alone_keep_the_turn(self):
+        endpoint = _endpoint({"output": "$.reply"})
+
+        metric, _ = build_generated_metric(
+            {**_GENERATED, "target": {"on": "turn"}}, endpoint, _report(endpoint)
+        )
+
+        assert metric.config["target"] == {"on": "turn"}
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("text", "named"),
+    [
+        ("Check the tool call arguments.", ["tool_call"]),
+        ("Each tool_call must succeed.", ["tool_call"]),
+        ("The tool's result is quoted.", ["tool_call"]),
+        ("The retrieved documents are relevant.", ["retrieval"]),
+        ("The reply is polite and mentions the refund.", []),
+        ("Uses the right tools for the job.", []),
+    ],
+)
+def test_steps_named(text, named):
+    assert [step.value for step in steps_named(text)] == named

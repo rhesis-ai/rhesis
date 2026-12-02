@@ -101,14 +101,27 @@ def _supported(metric: Any) -> Optional[List[str]]:
     )
 
 
+def _criteria(metric: Any) -> List[Optional[str]]:
+    return [metric.evaluation_prompt, metric.evaluation_steps]
+
+
 def _endpoint_target_warnings(
-    db: Session, endpoint_id, tenant_context, config, supported: Optional[List[str]]
+    db: Session,
+    endpoint_id,
+    tenant_context,
+    config,
+    supported: Optional[List[str]],
+    criteria: List[Optional[str]],
 ) -> List[str]:
-    """422 for a target the endpoint can't give, 404 for an endpoint the caller can't see."""
+    """422 for a target the endpoint can't give, or one coarser than the step the criteria
+    read when the endpoint can't report that step; 404 for an endpoint the caller can't
+    see."""
     organization_id, user_id = tenant_context
     target = (config or {}).get(MetricConfigKey.TARGET.value)
     try:
-        return metric_target_warnings(db, endpoint_id, organization_id, user_id, target, supported)
+        return metric_target_warnings(
+            db, endpoint_id, organization_id, user_id, target, supported, criteria
+        )
     except TargetNotPossible as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
     except LookupError as e:
@@ -135,7 +148,7 @@ def create_metric(
     warnings = [
         *target_key_warnings(db, organization_id, project_id_from_scope(db), metric.config),
         *_endpoint_target_warnings(
-            db, endpoint_id, tenant_context, metric.config, _supported(metric)
+            db, endpoint_id, tenant_context, metric.config, _supported(metric), _criteria(metric)
         ),
     ]
 
@@ -749,7 +762,26 @@ def update_metric(
     config = metric.config if metric.config is not None else db_metric.config
     warnings = [
         *target_key_warnings(db, organization_id, db_metric.project_id, metric.config),
-        *_endpoint_target_warnings(db, endpoint_id, tenant_context, config, _supported(db_metric)),
+        *_endpoint_target_warnings(
+            db,
+            endpoint_id,
+            tenant_context,
+            config,
+            _supported(db_metric),
+            # Only an update to the criteria or the target is checked against them.
+            [
+                metric.evaluation_prompt
+                if metric.evaluation_prompt is not None
+                else db_metric.evaluation_prompt,
+                metric.evaluation_steps
+                if metric.evaluation_steps is not None
+                else db_metric.evaluation_steps,
+            ]
+            if metric.config is not None
+            or metric.evaluation_prompt is not None
+            or metric.evaluation_steps is not None
+            else [],
+        ),
     ]
 
     result = metric_crud.update_metric(

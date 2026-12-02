@@ -1397,7 +1397,10 @@ tools:
           endpoint's settings rule out is refused with a 422 that names the
           targets it can take and what to map; one it hasn't reported
           recently is saved and listed in the response's warnings, which
-          you pass on to the user.
+          you pass on to the user. A turn, conversation or run judge whose
+          criteria read tool calls or retrievals the endpoint can't report
+          is refused too: pass the advice on instead of trying another
+          target.
       name:
         description: "Metric name, unique within the organization (required, string)"
       project_id:
@@ -1715,12 +1718,20 @@ tools:
       CHAIN: resolve by name here, then get_endpoint for full config
       (mappings, auth) or pass id to check_endpoint, explore_endpoint,
       execute_test_set. Use $select=name,id,url,description for browsing.
+      Match a name the user gives with contains(tolower(name), '...') on
+      its main words; when nothing matches, list without a filter before
+      saying the endpoint doesn't exist.
       Each endpoint carries capabilities, worked out from its settings:
       tracing and trace_context (whether its own spans can reach its
       traces), connection_type, mapped (the response mapping fields that
       put something in the trace: output, tool_calls, context, metadata,
       usage, conversation_id) and multi_turn (whether it can hold a
       conversation). What it has actually sent is in get_endpoint's report.
+      unreported_targets names each step the endpoint can't report, such
+      as tool_call on an endpoint that maps only its output, with what to
+      map. A metric about such a step (refunds are tool calls) gets no
+      stand-in on the turn, the conversation or the run, new or reused:
+      tell the user what to map instead.
 
   - name: get_endpoint
     label: Retrieving endpoint

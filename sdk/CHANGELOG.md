@@ -15,10 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The Architect reads an endpoint's report once per conversation and decides metric reuse from `list_metrics`, which already carries each target, instead of reading every candidate. Planning took 2 to 4 more model calls per turn.
 - **A Batch Is Called a Batch**: `TestSets.execute_group()` is now `TestSets.execute_batch()`, `TestRuns.get_group()` is `TestRuns.get_batch()`, and `TestRuns.list_groups()` is `TestRuns.list_batches()`. Arguments and responses are unchanged. The platform calls these batches everywhere else, down to the `batch_id` they return.
 
 ### Added
 
+- `end_conversation()` marks the conversation of the call in progress as over. Called while the endpoint answers the last turn, it sets `rhesis.conversation.ended` on the turn's root span, and the platform judges the conversation's metrics as soon as that turn is stored instead of after the quiet period.
 - `TestRunSchedules` schedules a test set, several, or every set carrying a tag, and pauses, resumes, runs or skips one. Scheduling was previously only reachable through the API.
 - `TestRunSchedules.update()` changes a schedule's name, times, timezone, end, run ceiling, notifications, endpoint or run settings, and `TestRunSchedules.delete()` stops and removes one. Only the fields passed change, and past runs keep what they ran with.
 - `TestRuns.list_batches()` lists batches of runs, newest first, narrowed by `test_set_tag` or `schedule_id`. Reading one batch was already possible with `TestRuns.get_batch()`; finding the batches to read was not.
@@ -88,6 +90,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Generated metrics name the steps they read**: `MetricSynthesizer.generate()` asks the model which steps the description is about. With a report that marks one of them `not_possible`, the proposed target is that step, not the turn or the conversation, so the platform answers with what to map. The Architect's `save_plan` takes a metric's `requirement` as its mapping, which it used to drop and then refuse the plan on every retry.
 - `PlatformRefusedCall`, `PlatformThrottledCall` and the MCP errors now survive pickling, so they reach a Celery job result as themselves. Other exceptions that take more than a message can use `rhesis.errors.RebuiltFromInitArgs` for the same.
 - An `@endpoint` function called directly by the application, not through Rhesis, records the turn's input and output (`rhesis.conversation.input` and `rhesis.conversation.output`) on its root span, read through its `request_mapping` and `response_mapping`. Production traces from such calls had neither, so trace metrics never judged them.
 - Each direct call of a traced function starts a trace of its own. The tracer kept the first call's trace id, so later calls in the same thread were treated as nested: they got no conversation id and kept a reference to every result.

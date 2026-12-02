@@ -28,7 +28,7 @@ class TestTerminalTick:
         org_id = str(uuid4())
 
         with patch("rhesis.backend.events.emit") as mock_emit:
-            _emit_terminal_tick(self._task(), test_run, org_id, None, None, total=7)
+            _emit_terminal_tick(self._task(), test_run.id, org_id, None, None, total=7)
 
         mock_emit.assert_called_once()
         event = mock_emit.call_args.args[0]
@@ -48,12 +48,48 @@ class TestTerminalTick:
         org_id, user_id, project_id = str(uuid4()), str(uuid4()), str(uuid4())
 
         with patch("rhesis.backend.events.emit") as mock_emit:
-            _emit_terminal_tick(self._task(), test_run, org_id, user_id, project_id, total=1)
+            _emit_terminal_tick(self._task(), test_run.id, org_id, user_id, project_id, total=1)
 
         event = mock_emit.call_args.args[0]
         assert str(event.organization_id) == org_id
         assert str(event.user_id) == user_id
         assert str(event.project_id) == project_id
+
+    def test_the_tick_follows_the_commit_of_the_status(self):
+        """Sent inside the session, a client reading the run on it still found it running
+        and kept polling (R06 read the run 76 times)."""
+        from contextlib import contextmanager
+
+        from rhesis.backend.jobs.execution import results
+
+        order = []
+
+        @contextmanager
+        def session(*_args):
+            yield MagicMock()
+            order.append("commit")
+
+        processor = MagicMock()
+        processor.return_value.process_test_run_results.return_value = {"total_tests": 2}
+        run_id = str(uuid4())
+        with (
+            patch.object(results, "get_db_with_tenant_variables", session),
+            patch.object(results, "get_test_run", return_value=MagicMock()),
+            patch.object(results, "TestRunProcessor", processor),
+            patch.object(results, "record_run_outcome", return_value=None),
+            patch.object(
+                results, "_emit_terminal_tick", side_effect=lambda *a, **k: order.append("tick")
+            ),
+        ):
+            results.collect_results.push_request(
+                headers={"test_run_id": run_id, "organization_id": str(uuid4())}
+            )
+            try:
+                results.collect_results.run([])
+            finally:
+                results.collect_results.pop_request()
+
+        assert order == ["commit", "tick"]
 
     def test_emit_failure_does_not_propagate(self):
         """A dropped live-update push must never fail the results task that
@@ -63,4 +99,4 @@ class TestTerminalTick:
         test_run.id = uuid4()
 
         with patch("rhesis.backend.events.emit", side_effect=RuntimeError("redis down")):
-            _emit_terminal_tick(self._task(), test_run, str(uuid4()), None, None, total=1)
+            _emit_terminal_tick(self._task(), test_run.id, str(uuid4()), None, None, total=1)

@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
 from rhesis.backend.app.constants import TestType
+from rhesis.backend.app.crud.metric import get_test_set_requirement_metrics
 from rhesis.backend.app.schemas.preflight import PreflightCheckStatus
 from rhesis.backend.app.services.preflight.checks import _requirement_metric_coverage
 from rhesis.backend.app.utils.crud_utils import get_or_create_type_lookup
@@ -74,7 +75,20 @@ def coverage(test_db: Session, test_organization, db_user, db_status):
     def check():
         return _requirement_metric_coverage(test_db, test_set.id, str(org_id))
 
+    check.test_set_id = test_set.id
     return requirement, check
+
+
+@pytest.mark.integration
+def test_requirement_metrics_of_a_test_set(coverage, test_db):
+    """What the run drawer reads to warn under requirement metrics, as preflight judges them."""
+    requirement, check = coverage
+    requirement("Refunds", targets=["tool_call"])
+    requirement("Bare")
+
+    metrics = get_test_set_requirement_metrics(test_db, check.test_set_id)
+
+    assert [m.name for m in metrics] == ["Refunds metric"]
 
 
 @pytest.mark.integration

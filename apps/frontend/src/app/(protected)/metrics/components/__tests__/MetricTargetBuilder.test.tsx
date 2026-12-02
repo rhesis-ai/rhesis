@@ -894,6 +894,17 @@ describe('MetricTargetBuilder preview per endpoint', () => {
     );
   });
 
+  it('keeps reading the last endpoint while a changed target is checked', () => {
+    endpoints(41, 3);
+    const { rerender } = render(<Harness initial={{ on: 'tool_call' }} />);
+    mockAvailabilityResult = { ...mockAvailabilityResult, pending: true };
+    rerender(<Harness initial={{ on: 'tool_call' }} />);
+
+    expect(mockPreviewOptions).toHaveBeenLastCalledWith(
+      expect.objectContaining({ endpointId: 'travel', ready: true })
+    );
+  });
+
   it("offers the endpoint's agents for Inside agent once the list opens", () => {
     endpoints(41, 3);
     render(<Harness initial={{ on: 'tool_call' }} />);

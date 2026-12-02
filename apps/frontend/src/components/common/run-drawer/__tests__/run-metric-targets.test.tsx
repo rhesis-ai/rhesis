@@ -234,4 +234,27 @@ describe('metrics the endpoint cannot judge', () => {
     ).toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
   });
+
+  it.each([METRIC_MODE.TEST_SET, METRIC_MODE.REQUIREMENT])(
+    'says it for %s metrics too',
+    async mode => {
+      const { container } = render(
+        <MetricsField
+          metricMode={mode}
+          onMetricModeChange={jest.fn()}
+          testSetMetricCount={1}
+          selectedMetrics={[]}
+          onAddMetric={jest.fn()}
+          onRemoveMetric={jest.fn()}
+          unjudgeable={{
+            'm-2': "Refund policy can't be judged on Support REST.",
+          }}
+        />
+      );
+      expect(screen.getByTestId('run-metric-warnings')).toHaveTextContent(
+        "Refund policy can't be judged on Support REST."
+      );
+      expect(await axe(container)).toHaveNoViolations();
+    }
+  );
 });

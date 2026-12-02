@@ -573,6 +573,61 @@ def check_target_on_endpoint(
     return []
 
 
+def _step_patterns() -> dict[Any, re.Pattern]:
+    from rhesis.sdk.metrics.targets import TargetKind
+
+    # Only words a reply-level judge wouldn't use: a criterion naming them reads the step.
+    return {
+        TargetKind.TOOL_CALL: re.compile(
+            r"\btool[\s_-]?calls?\b|\btool(?:'s)? (?:arguments?|inputs?|outputs?|results?)\b",
+            re.IGNORECASE,
+        ),
+        TargetKind.RETRIEVAL: re.compile(r"\bretriev(?:al|als|ed|es?)\b", re.IGNORECASE),
+    }
+
+
+def steps_named(*texts: Optional[str]) -> list[Any]:
+    """The step kinds (``TargetKind``) the criteria texts plainly read, such as tool calls."""
+    text = "\n".join(t for t in texts if t)
+    return [kind for kind, pattern in _step_patterns().items() if pattern.search(text)]
+
+
+def check_criteria_steps(
+    endpoint: Any,
+    target_config: Any,
+    steps: Collection[Any],
+    load_report: Callable[[], EndpointReport],
+) -> None:
+    """Raises ``TargetNotPossible`` when a metric judging the turn, the conversation or the
+    run reads a step (``steps``) the endpoint can't report. Such a metric would judge the
+    reply in place of the step, and look like it covers the request."""
+    try:
+        from rhesis.sdk.metrics.targets import PER_SPAN, Target, TargetKind
+    except ImportError:
+        return
+    try:
+        target = Target.coerce(target_config) if target_config else Target(on=TargetKind.TURN)
+    except ValueError:  # unreadable here; saving it says why
+        return
+    if target.on in PER_SPAN:
+        return
+    capabilities = endpoint_capabilities(endpoint)
+    for step in steps:
+        step_target = Target(on=step)
+        if _not_possible_hint(capabilities, step_target) is None:
+            continue
+        entry = target_availability(capabilities, load_report(), step_target)
+        if entry.availability is not TargetAvailability.NOT_POSSIBLE:
+            continue
+        hint = entry.hint or ""
+        raise TargetNotPossible(
+            f"The criteria read {_plural(step_target)}, and {endpoint.name} can't report "
+            f"them: {_not_possible_reason(capabilities, step_target)}. Judged on "
+            f"{target.preset.label.lower()}, the metric would judge the reply instead. "
+            f"To judge {_plural(step_target)}, {hint[:1].lower()}{hint[1:]}"
+        )
+
+
 def metric_target_warnings(
     db: Session,
     endpoint_id: Optional[UUID],
@@ -580,15 +635,24 @@ def metric_target_warnings(
     user_id: str,
     target_config: Any,
     supported: Optional[Collection[str]] = None,
+    criteria: Collection[Optional[str]] = (),
 ) -> list[str]:
-    """``check_target_on_endpoint`` for a metric saved with an ``endpoint_id``; none without
-    one. Raises ``LookupError`` for an endpoint the caller can't see."""
+    """``check_target_on_endpoint`` and ``check_criteria_steps`` (over the ``criteria``
+    texts) for a metric saved with an ``endpoint_id``; none without one. Raises
+    ``LookupError`` for an endpoint the caller can't see."""
     if endpoint_id is None:
         return []
     endpoint = find_endpoint(db, endpoint_id, organization_id, user_id)
-    return check_target_on_endpoint(
-        endpoint, target_config, lambda: full_endpoint_report(db, endpoint), supported
-    )
+    reports: list[EndpointReport] = []
+
+    def load_report() -> EndpointReport:
+        if not reports:
+            reports.append(full_endpoint_report(db, endpoint))
+        return reports[0]
+
+    warnings = check_target_on_endpoint(endpoint, target_config, load_report, supported)
+    check_criteria_steps(endpoint, target_config, steps_named(*criteria), load_report)
+    return warnings
 
 
 def find_endpoint(db: Session, endpoint_id: UUID, organization_id: str, user_id: str) -> Any:

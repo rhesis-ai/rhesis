@@ -18,8 +18,10 @@ def _user(model_id=None):
     )
 
 
-def _row(provider, name):
-    return SimpleNamespace(provider_type=SimpleNamespace(type_value=provider), model_name=name)
+def _row(provider, name, key="sk-own"):
+    return SimpleNamespace(
+        provider_type=SimpleNamespace(type_value=provider), model_name=name, key=key
+    )
 
 
 @pytest.mark.unit
@@ -51,6 +53,27 @@ class TestModelNameFor:
         name = user_model_utils.model_name_for(None, _user(uuid.uuid4()), "evaluation", override)
 
         assert (name, seen) == ("rhesis/rhesis", [override])
+
+    def test_a_rhesis_hosted_model_is_named_as_the_default_it_runs_on(self, monkeypatch):
+        """It had no price in the estimate; the spend cap charges it as the default."""
+        monkeypatch.setattr(
+            user_model_utils, "_load_model_row", lambda *_a: _row("rhesis", "default", key=None)
+        )
+        monkeypatch.setattr(user_model_utils, "_default_model", lambda _p: "openai/gpt-4o-mini")
+
+        name = user_model_utils.model_name_for(None, _user(uuid.uuid4()), "evaluation")
+
+        assert name == "openai/gpt-4o-mini"
+        assert hosted_pricing.listed_cost_usd(name, 1000, 300) is not None
+
+    def test_a_rhesis_model_with_its_own_key_keeps_its_name(self, monkeypatch):
+        monkeypatch.setattr(
+            user_model_utils, "_load_model_row", lambda *_a: _row("rhesis", "default")
+        )
+
+        name = user_model_utils.model_name_for(None, _user(uuid.uuid4()), "evaluation")
+
+        assert name == "rhesis/default"
 
 
 @pytest.mark.unit

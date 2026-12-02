@@ -12,6 +12,7 @@ from rhesis.backend.app.auth.capabilities import Permission, capability
 from rhesis.backend.app.auth.feature_gates import require_embeddings_enabled
 from rhesis.backend.app.auth.quota_gates import require_job_capacity, require_quota
 from rhesis.backend.app.auth.user_utils import require_current_user_or_token
+from rhesis.backend.app.constants import TestSetMetricSource
 from rhesis.backend.app.crud import metric as metric_crud
 from rhesis.backend.app.crud import test_set as test_set_crud
 from rhesis.backend.app.dependencies import (
@@ -812,6 +813,13 @@ def disassociate_tests_from_test_set(
 @router.get("/{test_set_identifier}/metrics", response_model=list[schemas.Metric])
 def get_test_set_metrics(
     test_set_identifier: str,
+    source: TestSetMetricSource = Query(
+        TestSetMetricSource.TEST_SET,
+        description=(
+            "test_set: the metrics configured on the set. requirements: the metrics of its "
+            "tests' requirements, which a run without set metrics judges."
+        ),
+    ),
     db: Session = Depends(get_tenant_db_session),
     current_user: User = Depends(require_current_user_or_token),
 ):
@@ -835,6 +843,8 @@ def get_test_set_metrics(
     db_test_set = resolve_test_set_or_raise(
         test_set_identifier, db, str(current_user.organization_id)
     )
+    if source is TestSetMetricSource.REQUIREMENTS:
+        return metric_crud.get_test_set_requirement_metrics(db, db_test_set.id)
     return metric_crud.get_test_set_metrics(db, db_test_set.id, str(current_user.organization_id))
 
 

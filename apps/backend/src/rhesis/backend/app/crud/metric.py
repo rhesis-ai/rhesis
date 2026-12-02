@@ -476,6 +476,35 @@ def get_test_set_metrics(
     )
 
 
+def get_test_set_requirement_metrics(db: Session, test_set_id: UUID) -> List[models.Metric]:
+    """The metrics linked to the requirements of the test set's tests: what a run with
+    requirement metrics judges. ``db`` must be scoped to the organization."""
+    requirement_ids = (
+        db.query(models.Test.requirement_id)
+        .join(
+            models.test_test_set_association,
+            models.Test.id == models.test_test_set_association.c.test_id,
+        )
+        .filter(models.test_test_set_association.c.test_set_id == test_set_id)
+        .filter(models.Test.requirement_id.isnot(None))
+        .distinct()
+    )
+    return (
+        db.query(models.Metric)
+        .options(
+            include(models.Metric.metric_type),
+            include(models.Metric.backend_type),
+        )
+        .join(
+            models.requirement_metric_association,
+            models.Metric.id == models.requirement_metric_association.c.metric_id,
+        )
+        .filter(models.requirement_metric_association.c.requirement_id.in_(requirement_ids))
+        .distinct()
+        .all()
+    )
+
+
 def add_metric_to_test_set(
     db: Session, test_set_id: UUID, metric_id: UUID, user_id: UUID, organization_id: UUID
 ) -> bool:
