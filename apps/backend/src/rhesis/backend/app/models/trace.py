@@ -65,7 +65,7 @@ class Trace(
         GUID(), ForeignKey("project.id", ondelete="CASCADE"), nullable=False, index=True
     )
     organization_id = Column(GUID(), nullable=False, index=True)
-    environment = Column(String(50), nullable=False, index=True)
+    environment = Column(String(50), nullable=False)
     conversation_id = Column(String(255), nullable=True)
 
     # Test execution context (nullable - only set for test execution traces)
@@ -78,7 +78,7 @@ class Trace(
     test_id = Column(GUID(), ForeignKey("test.id", ondelete="SET NULL"), nullable=True, index=True)
 
     # Span metadata
-    span_name = Column(String(255), nullable=False, index=True)
+    span_name = Column(String(255), nullable=False)
     span_kind = Column(String(20), nullable=False)
     # Set at ingest by services/telemetry/span_types.py; never null, "span" when untyped.
     span_type = Column(String(SpanType.MAX_LENGTH), nullable=False, server_default=SpanType.SPAN)
@@ -94,7 +94,7 @@ class Trace(
     duration_ms = Column(Float, nullable=False)
 
     # Status
-    status_code = Column(String(20), nullable=False, index=True)
+    status_code = Column(String(20), nullable=False)
     status_message = Column(Text, nullable=True)
 
     # Flexible data storage
@@ -143,8 +143,6 @@ class Trace(
         Index("idx_trace_org_time", "organization_id", start_time.desc()),
         Index("idx_trace_org_created", "organization_id", "created_at"),
         Index("idx_trace_test_run", "test_run_id", start_time.desc()),
-        Index("idx_trace_test_result", "test_result_id"),
-        Index("idx_trace_test", "test_id"),
         Index("idx_trace_conversation", "conversation_id", start_time.desc()),
         Index(
             "idx_trace_unprocessed",

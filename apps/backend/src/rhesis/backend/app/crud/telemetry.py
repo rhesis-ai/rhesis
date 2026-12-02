@@ -818,7 +818,7 @@ def _endpoint_trace_ids(root_filters: list, endpoint_id: UUID) -> Any:
     through their run or, when only that is linked, their result.
 
     Arms joined by UNION, so each uses its own index: ``ix_trace_endpoint_id`` (see
-    ``_names_endpoint``), ``idx_trace_test_run`` and ``idx_trace_test_result``. An OR scans
+    ``_names_endpoint``), ``idx_trace_test_run`` and ``ix_trace_test_result_id``. An OR scans
     every root span."""
     trace = models.Trace
     named = select(trace.trace_id).where(
