@@ -315,12 +315,18 @@ export default function MetricTargetBuilder({
       !availability.pending &&
       !availability.isFetching &&
       !availability.isPlaceholderData);
-  const endpointId =
-    chosenEndpoint !== undefined
-      ? chosenEndpoint
-      : availabilitySettled
-        ? busiestEndpoint(availability.data)
-        : undefined;
+  // While a changed target's availability loads, the preview keeps reading the endpoint
+  // picked last instead of waiting for it; it reads again only if the pick changes.
+  const [lastPicked, setLastPicked] = React.useState<string | null | undefined>(
+    undefined
+  );
+  const picked = availabilitySettled
+    ? busiestEndpoint(availability.data)
+    : lastPicked;
+  React.useEffect(() => {
+    if (availabilitySettled) setLastPicked(picked);
+  }, [availabilitySettled, picked]);
+  const endpointId = chosenEndpoint !== undefined ? chosenEndpoint : picked;
   const preview = useMetricTargetPreview(projectId, asked, {
     subject: estimateFor ?? null,
     endpointId: endpointId ?? null,
