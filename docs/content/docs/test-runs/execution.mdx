@@ -68,7 +68,7 @@ so a set tagged later is included from then on. Every set is checked, and the qu
 their tests, before any run starts, so a refusal starts nothing. A batch starts at most 50 runs.
 
 A set with no tests to run, because it is empty or because none of its tests carry the tags picked
-in **Tags on the tests**, is left out and the rest still run. The drawer names those sets before
+under **More options**, is left out and the rest still run. The drawer names those sets before
 you start, and the batch's page names them afterwards. The batch is refused only when no set has
 anything to run, and the drawer holds **Run** rather than letting you try.
 
@@ -97,21 +97,6 @@ on the run's own page.
 - **Runs** lists every run with its timing and results.
 - **Configuration** shows the settings every run shared. A model left as the default names the
   model that default points at.
-
-### Tags on the tests
-
-To run part of a test set, pick one or more of its tests' tags in **Tags on the tests**. These are
-tags on the tests themselves, not the tags on the test sets that **Every set tagged…** reads. The
-list shows how many tests carry each one. Leave it empty to run every test. The field appears once
-the set's tests carry tags.
-
-With a second tag, a **Match** control appears: **Any tag** runs the tests carrying any of them,
-**All tags** only the tests carrying every one. With several test sets, the field offers every tag
-any of them carries, and a set left with nothing to run is named and left out of the batch.
-
-A re-run starts with the same tags picked. **Reuse Outputs** needs an output in the earlier run for
-every test this run includes, so it is refused when this run picks tests outside that run's tags,
-or tests added since. The run's **Configuration** tab lists the tags under **Tests**.
 
 ## Run against
 
@@ -233,6 +218,22 @@ to a tool or agent name, or by span attributes, can be set through the API, MCP 
 into a schedule; see [Scheduling Test Runs](/docs/test-runs/scheduling).
 
 ## More options
+
+### Tags on the tests
+
+To run part of a test set, pick one or more of its tests' tags. These are tags on the tests
+themselves, not the tags on the test sets that **Every set tagged…** reads. The list shows how many
+tests carry each one. Leave it empty to run every test. The field appears once the set's tests carry
+tags, and **More options** opens by itself when a run already has tags picked, so a re-run or a
+schedule never hides the filter behind a fold.
+
+With a second tag, a **Match** control appears: **Any tag** runs the tests carrying any of them,
+**All tags** only the tests carrying every one. With several test sets, the field offers every tag
+any of them carries, and a set left with nothing to run is named and left out of the batch.
+
+A re-run starts with the same tags picked. **Reuse Outputs** needs an output in the earlier run for
+every test this run includes, so it is refused when this run picks tests outside that run's tags,
+or tests added since. The run's **Configuration** tab lists the tags under **Tests**.
 
 ### Execution Mode
 

@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Trace Totals Cached**: The totals above the traces table are cached per project, run, environment and time range for a minute, and a relative range such as the last 7 days is keyed by its name, so returning to the page doesn't read them again.
 - **What To Run, By When Not By How Many**: One test set and Several test sets are one control, **These test sets**, beside **Every set tagged…**. One or several was never a different kind of thing to run; what differs is when the list is decided, which is now what the control says.
-- **Tags On The Tests**: "Only tests tagged" is **Tags on the tests**, so it is not read as the tags on the test sets that the other mode uses.
+- **Tags On The Tests**: "Only tests tagged" is **Tags on the tests**, under **More options**. Running part of a test set is a thing few runs do, and in What to run it put a second kind of tag in front of everyone who opened the drawer. The section says when a filter is set and opens by itself when a run arrives with one, and the sets a filter would leave out are still named where the sets are chosen.
 - **A Batch Run Says So On One Line**: the runs list marks a run that came from a batch or a schedule with a small linked icon after its name, in place of a second line that was cut to "In batch: Set…" at the widths the column gets.
 - **Comparing Batches Picked By Hand**: a batch with no tag and no schedule is compared against earlier batches that ran every one of the same test sets, instead of having nothing to compare with. The comparison pairs runs by test set either way.
 - **What Default Means**: a batch's Configuration names the model a default points at, rather than only "Default".

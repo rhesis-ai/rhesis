@@ -412,6 +412,7 @@ describe('RunDrawer sections', () => {
     renderExecuteDrawer();
 
     await waitFor(() => expect(mockGetTestSetTestTags).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole('button', { name: /more options/i }));
     expect(screen.queryByLabelText('Tags on the tests')).toBeNull();
   });
 
@@ -421,6 +422,11 @@ describe('RunDrawer sections', () => {
       { name: 'smoke', test_count: 5 },
     ];
     renderExecuteDrawer();
+
+    // Running part of a set is a thing few runs do, so the field sits in More
+    // options rather than in front of everyone who opens the drawer.
+    const moreOptions = screen.getByRole('button', { name: /more options/i });
+    fireEvent.click(moreOptions);
 
     const field = await screen.findByLabelText('Tags on the tests');
     fireEvent.mouseDown(field);
@@ -435,10 +441,10 @@ describe('RunDrawer sections', () => {
       )
     );
     expect(screen.getByLabelText('Test Set')).toHaveValue('Safety checks');
-    const whatToRun = screen.getByRole('button', { name: /what to run/i });
-    fireEvent.click(whatToRun);
+    // Folded again, the section still says the run is filtered.
+    fireEvent.click(moreOptions);
     expect(
-      within(whatToRun).getByText('Safety checks · tests tagged smoke')
+      within(moreOptions).getByText(/tests tagged smoke/)
     ).toBeInTheDocument();
     mockTestSetTestTags = [];
   });

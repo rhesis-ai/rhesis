@@ -1540,10 +1540,7 @@ export default function RunDrawer(props: RunDrawerProps) {
         selectedTestSet?.name ??
         testSetName ??
         (cfg.testSetMode === 'fixed' ? 'Loading…' : 'Choose a test set'));
-  const testSetSummary = summaryOf(
-    setNameSummary,
-    testsTagged.length > 0 && `tests tagged ${testsTagged.join(', ')}`
-  );
+  const testSetSummary = summaryOf(setNameSummary);
 
   const endpointName =
     rerunConfig?.endpointName ??
@@ -1567,6 +1564,7 @@ export default function RunDrawer(props: RunDrawerProps) {
   const whenSummary = RUN_WHEN_LABEL[when];
 
   const optionsSummary = summaryOf(
+    testsTagged.length > 0 && `tests tagged ${testsTagged.join(', ')}`,
     executionMode,
     preflightEnabled ? 'preflight on' : 'preflight off',
     !scheduleMode && tags.length > 0 && plural(tags.length, 'label')
@@ -1782,15 +1780,6 @@ export default function RunDrawer(props: RunDrawerProps) {
         >
           <RunDrawerSection title="What to run" summary={testSetSummary}>
             {renderTestSetField()}
-            {(testTagOptions.length > 0 || testsTagged.length > 0) && (
-              <TestsTaggedField
-                tags={testTagOptions}
-                value={testsTagged}
-                onChange={setTestsTagged}
-                match={testsTaggedMatch}
-                onMatchChange={setTestsTaggedMatch}
-              />
-            )}
             {emptySetNames.length > 0 && (
               <Alert severity="info">
                 {emptySetNames.length === 1
@@ -1875,8 +1864,20 @@ export default function RunDrawer(props: RunDrawerProps) {
           <RunDrawerSection
             title="More options"
             summary={optionsSummary}
-            defaultExpanded={false}
+            // Running part of a test set is a thing few runs do, so it lives
+            // here. Open when a filter is already set, so a re-run or a
+            // schedule never hides one behind a fold.
+            defaultExpanded={testsTagged.length > 0}
           >
+            {(testTagOptions.length > 0 || testsTagged.length > 0) && (
+              <TestsTaggedField
+                tags={testTagOptions}
+                value={testsTagged}
+                onChange={setTestsTagged}
+                match={testsTaggedMatch}
+                onMatchChange={setTestsTaggedMatch}
+              />
+            )}
             <ExecutionModeField
               value={executionMode}
               onChange={setExecutionMode}
