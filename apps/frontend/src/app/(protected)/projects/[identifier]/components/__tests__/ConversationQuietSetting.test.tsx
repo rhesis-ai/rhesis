@@ -4,6 +4,11 @@ import '@testing-library/jest-dom';
 import { axe } from 'jest-axe';
 
 import ConversationQuietSetting from '../ConversationQuietSetting';
+
+const mockShow = jest.fn();
+jest.mock('@/components/common/NotificationContext', () => ({
+  useNotifications: () => ({ show: mockShow }),
+}));
 import type { Project } from '@/utils/api-client/interfaces/project';
 
 const project = {
@@ -62,7 +67,7 @@ describe('ConversationQuietSetting', () => {
         project={
           {
             ...project,
-            attributes: { conversation_quiet_seconds: 600 },
+            attributes: { conversation_quiet_seconds: 86_400 },
           } as Project
         }
         onProjectUpdate={onProjectUpdate}
@@ -71,7 +76,8 @@ describe('ConversationQuietSetting', () => {
     const field = screen.getByLabelText(
       'Judge a conversation after it is quiet for'
     );
-    expect(field).toHaveValue(10);
+    // Shown as the backend clamps it.
+    expect(field).toHaveValue(60);
 
     fireEvent.change(field, { target: { value: '' } });
     fireEvent.blur(field);
