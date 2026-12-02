@@ -98,7 +98,7 @@ def start_test_run_batch(
     """Run several test sets, or every set carrying a tag, against one endpoint.
 
     One run per test set and experiment version, sharing a ``batch_id``. Every set is
-    checked, and the quota for the whole group, before any run starts.
+    checked, and the quota for the whole batch, before any run starts.
     """
     from rhesis.backend.app.services.test_run_batch import start_batch
 
@@ -112,16 +112,16 @@ def start_test_run_batch(
 
 @router.get("/batches", response_model=list[TestRunBatchSummary])
 def read_test_run_batches(
-    test_set_tag: str | None = Query(None, description="Only groups started for this set tag."),
-    schedule_id: UUID | None = Query(None, description="Only groups this schedule started."),
-    before: datetime | None = Query(None, description="Only groups started before this time."),
+    test_set_tag: str | None = Query(None, description="Only batches started for this set tag."),
+    schedule_id: UUID | None = Query(None, description="Only batches this schedule started."),
+    before: datetime | None = Query(None, description="Only batches started before this time."),
     skip: int = Query(0, ge=0),
     limit: int = Query(20, ge=1, le=100),
     db: Session = Depends(get_tenant_db_session),
     tenant_context=Depends(get_tenant_context),
     current_user: User = Depends(require_current_user_or_token),
 ):
-    """Groups of test runs, newest first, each with its results so far."""
+    """Batches of test runs, newest first, each with its results so far."""
     from rhesis.backend.app.services.test_run_batch import list_batches
 
     organization_id, _ = tenant_context
@@ -143,13 +143,13 @@ def read_test_run_batch(
     tenant_context=Depends(get_tenant_context),
     current_user: User = Depends(require_current_user_or_token),
 ):
-    """A group of test runs: each run with its results so far, and the group's totals."""
+    """A batch of test runs: each run with its results so far, and the batch's totals."""
     from rhesis.backend.app.services.test_run_batch import get_batch
 
     organization_id, _ = tenant_context
     batch = get_batch(db, str(batch_id), organization_id)
     if batch is None:
-        raise HTTPException(status_code=404, detail="Test run group not found")
+        raise HTTPException(status_code=404, detail="Test run batch not found")
     return batch
 
 

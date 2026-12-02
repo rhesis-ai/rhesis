@@ -31,7 +31,7 @@ import RunStatusChip from './RunStatusChip';
 interface Props {
   comparison: BatchComparison;
   totals: BatchTotals;
-  /** Set when comparing: the baseline group's name and totals. */
+  /** Set when comparing: the baseline batch's name and totals. */
   baseline?: { label: string; totals: BatchTotals } | null;
 }
 
@@ -71,8 +71,8 @@ function Muted({ children }: { children: React.ReactNode }) {
   );
 }
 
-/** One row per run in the group, with the change against the baseline group. */
-export default function GroupRunsTable({
+/** One row per run in the batch, with the change against the baseline batch. */
+export default function BatchRunsTable({
   comparison,
   totals,
   baseline,
@@ -89,7 +89,7 @@ export default function GroupRunsTable({
 
   return (
     <TableContainer>
-      <Table size="small" aria-label="Runs in this group">
+      <Table size="small" aria-label="Runs in this batch">
         <TableHead>
           <TableRow>
             <TableCell>Test set</TableCell>
@@ -125,7 +125,7 @@ export default function GroupRunsTable({
               {comparing && (
                 <TableCell>
                   {!baselineRun ? (
-                    <Muted>Not in the other group</Muted>
+                    <Muted>Not in the other batch</Muted>
                   ) : delta === null ? (
                     <Muted>—</Muted>
                   ) : (
@@ -167,7 +167,7 @@ export default function GroupRunsTable({
                   <Muted>—</Muted>
                 </TableCell>
                 <TableCell>
-                  <Muted>Not in this group</Muted>
+                  <Muted>Not in this batch</Muted>
                 </TableCell>
                 <TableCell />
               </TableRow>

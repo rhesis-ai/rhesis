@@ -171,8 +171,8 @@ def _settings_attributes(
     test_set_id: UUID | None,
     settings: TestSetExecutionRequest | None,
 ) -> dict[str, Any]:
-    """The run settings a schedule stores. With no test set (a group), each set is checked
-    when its group starts, and each set's own metrics apply unless metrics are given."""
+    """The run settings a schedule stores. With no test set (a batch), each set is checked
+    when its batch starts, and each set's own metrics apply unless metrics are given."""
     from rhesis.backend.app.schemas.test_set import MetricsSource
     from rhesis.backend.app.services.test_set import (
         TESTS_TAGGED_KEY,
@@ -301,28 +301,28 @@ def create_schedules_bulk(
         raise
 
 
-def _group_settings(
+def _batch_settings(
     db: Session,
     user: User,
     test_set_tag: str,
     endpoint_id: UUID,
     settings: TestSetExecutionRequest | None,
 ) -> dict[str, Any]:
-    """Check a group schedule's settings against the sets carrying the tag right now."""
+    """Check a batch schedule's settings against the sets carrying the tag right now."""
     from rhesis.backend.app.schemas.test_run_batch import MAX_BATCH_RUNS
     from rhesis.backend.app.services.test_run_batch import (
-        GROUP_SETTINGS_KEY,
-        GROUP_TAG_KEY,
-        group_request,
-        resolve_group_test_sets,
+        BATCH_SETTINGS_KEY,
+        BATCH_TAG_KEY,
+        batch_request,
+        resolve_batch_test_sets,
     )
 
     settings = settings or TestSetExecutionRequest()
     if settings.environment:
         raise ScheduleValidationError("A schedule for a set tag can't pin an environment.")
     try:
-        resolved = resolve_group_test_sets(
-            db, user, group_request(test_set_tag, endpoint_id, settings)
+        resolved = resolve_batch_test_sets(
+            db, user, batch_request(test_set_tag, endpoint_id, settings)
         )
     except ValueError as exc:
         raise ScheduleValidationError(str(exc)) from exc
@@ -332,12 +332,12 @@ def _group_settings(
             f"a schedule can run at most {MAX_BATCH_RUNS}."
         )
     return _settings_attributes(db, user.organization_id, None, settings) | {
-        GROUP_TAG_KEY: test_set_tag,
-        GROUP_SETTINGS_KEY: settings.model_dump(mode="json"),
+        BATCH_TAG_KEY: test_set_tag,
+        BATCH_SETTINGS_KEY: settings.model_dump(mode="json"),
     }
 
 
-def create_group_schedule(
+def create_batch_schedule(
     db: Session,
     user: User,
     *,
@@ -346,13 +346,13 @@ def create_group_schedule(
     spec: ScheduleSpecIn,
     run_settings: TestSetExecutionRequest | None = None,
 ) -> TestConfiguration:
-    """One schedule for every set carrying the tag. Each run time starts a group of runs,
+    """One schedule for every set carrying the tag. Each run time starts a batch of runs,
     one per set carrying the tag at that time."""
     from rhesis.backend.app.crud.test_configuration import get_test_configuration
     from rhesis.backend.app.services.test_set import _create_test_configuration
 
     _refuse_reuse(run_settings)
-    attributes = _group_settings(db, user, test_set_tag, endpoint_id, run_settings)
+    attributes = _batch_settings(db, user, test_set_tag, endpoint_id, run_settings)
     config_id = _create_test_configuration(
         db,
         endpoint_id,
@@ -382,14 +382,14 @@ def update_schedule(
     db: Session, config: TestConfiguration, update: ScheduleUpdate
 ) -> TestConfiguration:
     """Change the schedule from now on. Runs that already happened keep their settings."""
-    from rhesis.backend.app.services.test_run_batch import group_tag_of
+    from rhesis.backend.app.services.test_run_batch import batch_tag_of
 
-    if group_tag_of(config) and update.test_set_id is not None:
+    if batch_tag_of(config) and update.test_set_id is not None:
         raise ScheduleValidationError(
             "A schedule for a set tag can't move to one test set. Create a new schedule instead."
         )
     if (
-        not group_tag_of(config)
+        not batch_tag_of(config)
         and update.test_set_id is not None
         and update.test_set_id != config.test_set_id
     ):
@@ -423,16 +423,16 @@ def _apply_run_settings(db: Session, config: TestConfiguration, update: Schedule
 
 
 def _new_settings(db: Session, config: TestConfiguration, update: ScheduleUpdate) -> dict:
-    from rhesis.backend.app.services.test_run_batch import group_tag_of
+    from rhesis.backend.app.services.test_run_batch import batch_tag_of
 
-    tag = group_tag_of(config)
+    tag = batch_tag_of(config)
     if tag is None:
         return _settings_attributes(
             db, config.organization_id, config.test_set_id, update.run_settings
         )
     if config.user is None:
         raise ScheduleValidationError("This schedule has no owner. Take it over first.")
-    return _group_settings(
+    return _batch_settings(
         db,
         config.user,
         tag,
@@ -688,20 +688,20 @@ def delete_schedule(db: Session, config: TestConfiguration) -> TestConfiguration
 
 
 def run_now(db: Session, config: TestConfiguration, user: User) -> dict[str, Any]:
-    """Start a run (a group, for a set tag) as ``user`` now. The schedule's times don't change."""
-    from rhesis.backend.app.services.test_run_batch import group_tag_of, start_group_run
+    """Start a run (a batch, for a set tag) as ``user`` now. The schedule's times don't change."""
+    from rhesis.backend.app.services.test_run_batch import batch_tag_of, start_batch_run
 
     if has_in_flight_run(db, config.id, _now() - IN_FLIGHT_RUN_WINDOW, IN_FLIGHT_STATUSES):
         raise ScheduleConflict("A run of this schedule is still going. Wait for it to finish.")
-    if group_tag_of(config):
+    if batch_tag_of(config):
         try:
-            group = start_group_run(db, config, user, trigger="manual")
+            batch = start_batch_run(db, config, user, trigger="manual")
         except ValueError as exc:
             raise ScheduleValidationError(str(exc)) from exc
-        first = group["members"][0]
+        first = batch["members"][0]
         return {
             "test_run_id": str(first["test_run_id"]),
-            "batch_id": group["batch_id"],
+            "batch_id": batch["batch_id"],
             "status": "submitted",
         }
     task, test_run = execute_configuration(db, config, user, trigger="manual")

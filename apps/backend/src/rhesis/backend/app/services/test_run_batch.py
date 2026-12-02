@@ -1,6 +1,6 @@
-"""Start a group of test runs: one per test set and experiment version, sharing a batch id.
+"""Start a batch of test runs: one per test set and experiment version, sharing a batch id.
 
-The quota and job slots are checked for the whole group, and every run is created (its
+The quota and job slots are checked for the whole batch, and every run is created (its
 models checked, its experiment resolved) before any is queued, so a refusal starts nothing.
 """
 
@@ -42,20 +42,20 @@ from rhesis.backend.app.services.test_set import (
 logger = logging.getLogger(__name__)
 
 
-class GroupTargets(NamedTuple):
-    """What a group would run, and what it would leave out."""
+class BatchTargets(NamedTuple):
+    """What a batch would run, and what it would leave out."""
 
     test_sets: List[models.TestSet]
     #: (test set name, why it has nothing to run), in the order they were considered.
     skipped: List[Tuple[str, str]]
 
 
-def resolve_group_test_sets(
+def resolve_batch_test_sets(
     db: Session, user: models.User, request: TestRunBatchCreate
-) -> GroupTargets:
-    """The group's test sets, each checked the way a single run checks it.
+) -> BatchTargets:
+    """The batch's test sets, each checked the way a single run checks it.
 
-    A set with nothing to run is left out rather than refusing the whole group: a tag
+    A set with nothing to run is left out rather than refusing the whole batch: a tag
     collects sets that change on their own, and one of them going empty should not stop
     the rest. What was left out is reported so nobody has to infer it from a count.
     """
@@ -92,10 +92,10 @@ def resolve_group_test_sets(
         raise ValueError(" ".join(problems))
     if not test_sets:
         raise ValueError(
-            "No test set in this group has anything to run. "
+            "No test set in this batch has anything to run. "
             + " ".join(reason for _, reason in skipped)
         )
-    return GroupTargets(test_sets, skipped)
+    return BatchTargets(test_sets, skipped)
 
 
 def _batch_attributes(
@@ -131,17 +131,17 @@ def start_batch(
     scheduled_for: datetime | None = None,
     schedule_id: uuid.UUID | None = None,
 ) -> Dict[str, Any]:
-    """Start every run of the group, or none: every run is prepared before any is queued.
+    """Start every run of the batch, or none: every run is prepared before any is queued.
 
-    ``schedule_id`` marks the runs as started by that group schedule.
+    ``schedule_id`` marks the runs as started by that batch schedule.
     """
     settings = request.run_settings
-    test_sets, skipped = resolve_group_test_sets(db, user, request)
+    test_sets, skipped = resolve_batch_test_sets(db, user, request)
     experiments: List[Optional[BatchExperiment]] = list(request.experiments) or [None]
     size = len(test_sets) * len(experiments)
     if size > MAX_BATCH_RUNS:
         raise ValueError(
-            f"This group would start {size} runs; a group can start at most {MAX_BATCH_RUNS}."
+            f"This batch would start {size} runs; a batch can start at most {MAX_BATCH_RUNS}."
         )
 
     organization_id, user_id = str(user.organization_id), str(user.id)
@@ -154,12 +154,12 @@ def start_batch(
     enforce_test_execution_quota(db, organization_id, user_id, tests_per_round * len(experiments))
     enforce_job_capacity(db, organization_id, user_id, slots=size)
 
-    is_group = size > 1 or request.test_set_tag is not None
-    batch_id = str(uuid.uuid4()) if is_group else None
+    is_batch = size > 1 or request.test_set_tag is not None
+    batch_id = str(uuid.uuid4()) if is_batch else None
     metrics = run_metric_entries(db, organization_id, settings.metrics)
 
     prepared = []
-    # One SAVEPOINT for the whole group: a member refused for its models or its experiment
+    # One SAVEPOINT for the whole batch: a member refused for its models or its experiment
     # takes every configuration and run back with it.
     savepoint = db.begin_nested()
     try:
@@ -201,7 +201,7 @@ def start_batch(
     db.commit()
 
     _dispatch_all(db, user, prepared)
-    logger.info("Started group of %d runs (batch %s)", size, batch_id)
+    logger.info("Started batch of %d runs (batch %s)", size, batch_id)
     return {
         "batch_id": batch_id,
         "test_set_tag": request.test_set_tag,
@@ -239,25 +239,27 @@ def _dispatch_all(db: Session, user: models.User, prepared: list) -> None:
             raise
 
 
-# --- group schedules --------------------------------------------------------------------------
-# A group schedule is a configuration with no test set, carrying the set tag and the run
-# settings each fire starts its group with.
+# --- batch schedules --------------------------------------------------------------------------
+# A batch schedule is a configuration with no test set, carrying the set tag and the run
+# settings each fire starts its batch with.
 
-GROUP_TAG_KEY = "batch_set_tag"
-GROUP_SETTINGS_KEY = "group_run_settings"
+BATCH_TAG_KEY = "batch_set_tag"
+# The stored spelling stays "group_run_settings": every schedule already saved
+# carries that key, and renaming it here would leave their settings unread.
+BATCH_SETTINGS_KEY = "group_run_settings"
 
 
-def group_tag_of(config: models.TestConfiguration) -> str | None:
-    """The set tag of a group schedule's configuration, ``None`` for any other one."""
+def batch_tag_of(config: models.TestConfiguration) -> str | None:
+    """The set tag of a batch schedule's configuration, ``None`` for any other one."""
     if config.test_set_id is not None:
         return None
-    return (config.attributes or {}).get(GROUP_TAG_KEY)
+    return (config.attributes or {}).get(BATCH_TAG_KEY)
 
 
-def group_request(
+def batch_request(
     test_set_tag: str, endpoint_id: uuid.UUID, settings: TestSetExecutionRequest
 ) -> TestRunBatchCreate:
-    """The group a schedule's settings start. An experiment becomes the group's one experiment."""
+    """The batch a schedule's settings start. An experiment becomes the batch's one experiment."""
     experiments = (
         [BatchExperiment(experiment_id=settings.experiment_id, version=settings.version)]
         if settings.experiment_id
@@ -272,7 +274,7 @@ def group_request(
     )
 
 
-def start_group_run(
+def start_batch_run(
     db: Session,
     config: models.TestConfiguration,
     user: models.User,
@@ -280,27 +282,27 @@ def start_group_run(
     trigger: RunTrigger,
     scheduled_for: datetime | None = None,
 ) -> Dict[str, Any]:
-    """Start the group a group schedule runs, marked as the schedule's."""
+    """Start the batch a batch schedule runs, marked as the schedule's."""
     settings = TestSetExecutionRequest.model_validate(
-        (config.attributes or {}).get(GROUP_SETTINGS_KEY) or {}
+        (config.attributes or {}).get(BATCH_SETTINGS_KEY) or {}
     )
-    tag = group_tag_of(config)
+    tag = batch_tag_of(config)
     if tag is None:
         raise ValueError(f"Schedule {config.id} has no set tag to run.")
-    request = group_request(tag, config.endpoint_id, settings)
+    request = batch_request(tag, config.endpoint_id, settings)
     return start_batch(
         db, user, request, trigger=trigger, scheduled_for=scheduled_for, schedule_id=config.id
     )
 
 
-# --- reading a group --------------------------------------------------------------------------
+# --- reading a batch --------------------------------------------------------------------------
 
 RUNNING_STATUSES = {"Queued", "Progress"}
 PROBLEM_STATUSES = {"Failed", "Partial", "Cancelled"}
 
 
-def group_status(statuses: list[str | None]) -> str:
-    """One status for the group: running until every run ends, Failed only if all failed."""
+def batch_status(statuses: list[str | None]) -> str:
+    """One status for the batch: running until every run ends, Failed only if all failed."""
     if any(s in RUNNING_STATUSES or s is None for s in statuses):
         return "Progress" if any(s == "Progress" for s in statuses) else "Queued"
     if statuses and all(s == "Failed" for s in statuses):
@@ -328,7 +330,7 @@ def _named(obj) -> Dict[str, Any] | None:
 
 
 def _schedule_refs(db: Session, runs: Iterable[models.TestRun]) -> Dict[str, Dict[str, Any]]:
-    """The schedule behind each group, looked up once for the whole page rather than per group."""
+    """The schedule behind each batch, looked up once for the whole page rather than per batch."""
     from rhesis.backend.app.crud.test_configuration import schedule_names
 
     ids = set()
@@ -379,7 +381,7 @@ def _summaries(
                 "tests_tagged": (attributes.get("run_config") or {}).get("tests_tagged") or [],
                 "tests_tagged_match": (attributes.get("run_config") or {}).get("tests_tagged_match")
                 or "any",
-                "status": group_status(statuses),
+                "status": batch_status(statuses),
                 "run_count": len(members),
                 "runs_done": sum(1 for s in statuses if s and s not in RUNNING_STATUSES),
                 "endpoint": _named(endpoint),
@@ -395,7 +397,7 @@ def _summaries(
 def latest_batch_by_schedule(
     db: Session, organization_id: str, schedule_ids: Sequence[uuid.UUID]
 ) -> Dict[str, Dict[str, Any]]:
-    """Each schedule's newest group by schedule id, for a page of schedules at once."""
+    """Each schedule's newest batch by schedule id, for a page of schedules at once."""
     newest = test_run_crud.latest_batch_per_schedule(db, schedule_ids)
     if not newest:
         return {}
@@ -420,7 +422,7 @@ def list_batches(
     limit: int = 20,
     offset: int = 0,
 ) -> List[Dict[str, Any]]:
-    """Groups, newest first, each with its totals so far."""
+    """Batches, newest first, each with its totals so far."""
     rows = test_run_crud.list_batch_ids(
         db,
         test_set_tag=test_set_tag,
@@ -465,7 +467,7 @@ def _settings(run: models.TestRun) -> Dict[str, Any]:
 
 
 def get_batch(db: Session, batch_id: str, organization_id: str) -> Dict[str, Any] | None:
-    """A group with each run's results so far, or ``None`` when no run carries the id."""
+    """A batch with each run's results so far, or ``None`` when no run carries the id."""
     runs = test_run_crud.get_batch_runs(db, [batch_id])
     if not runs:
         return None

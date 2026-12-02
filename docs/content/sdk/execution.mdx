@@ -63,33 +63,33 @@ An empty list means the set's tests carry no tags, so the set can only run whole
 
 ### Several Test Sets at Once
 
-`TestSets.execute_group()` runs several test sets, or every set carrying a tag, as one group: one
+`TestSets.execute_batch()` runs several test sets, or every set carrying a tag, as one batch: one
 test run per set (and per experiment, when given), all sharing a `batch_id`. Every set and the
 quota are checked first, so either every run starts or none does.
 
 A set with nothing to run, because it is empty or because none of its tests carry `tests_tagged`,
 is left out and the rest still run. The response's `skipped` names those sets and why, so a run
-count below the number of sets carrying the tag has an explanation. Only a group with nothing
+count below the number of sets carrying the tag has an explanation. Only a batch with nothing
 left to run is refused.
 
-<CodeBlock filename="execute_group.py" language="python">
+<CodeBlock filename="execute_batch.py" language="python">
 {`from rhesis.sdk.entities import TestRuns, TestSets
 
-group = TestSets.execute_group(endpoint, tag="nightly", tests_tagged=["smoke"])
+batch = TestSets.execute_batch(endpoint, tag="nightly", tests_tagged=["smoke"])
 
 # Or pick the sets, each run once per experiment's latest version
-group = TestSets.execute_group(endpoint, test_sets=[safety, billing], experiments=[exp])
+batch = TestSets.execute_batch(endpoint, test_sets=[safety, billing], experiments=[exp])
 
 # Sets left out because they had nothing to run
-for left_out in group["skipped"]:
+for left_out in batch["skipped"]:
     print(left_out["test_set"], left_out["reason"])
 
-# Each run with its results so far, and the group's totals
-status = TestRuns.get_group(group["batch_id"])
+# Each run with its results so far, and the batch's totals
+status = TestRuns.get_batch(batch["batch_id"])
 print(status["status"], status["totals"]["passed"], status["totals"]["failed"])
 
-# The groups a tag has run, newest first, to compare one night against the last
-for earlier in TestRuns.list_groups(test_set_tag="nightly", limit=5):
+# The batches a tag has run, newest first, to compare one night against the last
+for earlier in TestRuns.list_batches(test_set_tag="nightly", limit=5):
     print(earlier["batch_id"], earlier["totals"]["passed"])`}
 </CodeBlock>
 
@@ -97,7 +97,7 @@ for earlier in TestRuns.list_groups(test_set_tag="nightly", limit=5):
 
 `TestRunSchedules.create()` schedules a test set, several (one schedule each), or every set
 carrying a tag, without running anything now. A tag schedule looks the tag up at each run time
-and starts a group with the sets carrying it then, so a set tagged later joins without the
+and starts a batch with the sets carrying it then, so a set tagged later joins without the
 schedule changing.
 
 Pass exactly one of `test_set`, `test_sets` or `tag`, and exactly one of `cron` (five fields,

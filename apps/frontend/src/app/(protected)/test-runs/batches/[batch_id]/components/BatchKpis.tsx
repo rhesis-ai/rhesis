@@ -9,7 +9,7 @@ import RateDelta from './RateDelta';
 
 interface Props {
   batch: TestRunBatchSummary;
-  /** The group compared with, and how to name it. */
+  /** The batch compared with, and how to name it. */
   baseline?: { batch: TestRunBatchSummary; label: string } | null;
 }
 

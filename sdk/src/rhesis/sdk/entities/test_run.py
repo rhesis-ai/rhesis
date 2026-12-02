@@ -123,15 +123,15 @@ class TestRuns(BaseCollection):
 
     @classmethod
     @handle_http_errors
-    def get_group(cls, batch_id: str) -> Optional[Dict[str, Any]]:
-        """A group of runs started together: each run with its results so far, and totals.
+    def get_batch(cls, batch_id: str) -> Optional[Dict[str, Any]]:
+        """A batch of runs started together: each run with its results so far, and totals.
 
-        ``skipped`` names the sets the group left out, each with ``test_set`` and ``reason``,
+        ``skipped`` names the sets the batch left out, each with ``test_set`` and ``reason``,
         so a run count below the number of sets carrying the tag has an explanation.
 
         Example:
-            >>> group = TestRuns.get_group(batch_id)
-            >>> group["status"], group["totals"]["passed"]
+            >>> batch = TestRuns.get_batch(batch_id)
+            >>> batch["status"], batch["totals"]["passed"]
         """
         return APIClient().send_request(
             endpoint=cls.endpoint, method=Methods.GET, url_params=f"batches/{batch_id}"
@@ -139,26 +139,26 @@ class TestRuns(BaseCollection):
 
     @classmethod
     @handle_http_errors
-    def list_groups(
+    def list_batches(
         cls,
         *,
         test_set_tag: Optional[str] = None,
         schedule_id: Optional[str] = None,
         limit: int = 20,
     ) -> List[Dict[str, Any]]:
-        """Groups of runs, newest first, each with its status, run count and totals so far.
+        """Batches of runs, newest first, each with its status, run count and totals so far.
 
-        Each row also carries ``skipped``, the sets that group left out. Narrowing by
-        ``test_set_tag`` or ``schedule_id`` is how you compare a nightly group against the
+        Each row also carries ``skipped``, the sets that batch left out. Narrowing by
+        ``test_set_tag`` or ``schedule_id`` is how you compare a nightly batch against the
         ones before it.
 
         Args:
-            test_set_tag: Only groups started for this set tag.
-            schedule_id: Only groups this schedule started.
-            limit: At most this many groups, 1 to 100.
+            test_set_tag: Only batches started for this set tag.
+            schedule_id: Only batches this schedule started.
+            limit: At most this many batches, 1 to 100.
 
         Example:
-            >>> runs = TestRuns.list_groups(test_set_tag="nightly", limit=5)
+            >>> runs = TestRuns.list_batches(test_set_tag="nightly", limit=5)
             >>> [(g["batch_id"], g["totals"]["passed"]) for g in runs]
         """
         params: Dict[str, Any] = {"limit": limit}

@@ -25,7 +25,7 @@ import { BATCH_CRUMBS, BATCH_TABS, batchTabIndex } from './components/tabs';
 const KPI_TITLES = ['Pass rate', 'Passed', 'Runs done', 'Cost'];
 const RUN_ROWS = ['row-1', 'row-2', 'row-3'];
 
-/** The group page with its numbers pending. */
+/** The batch page with its numbers pending. */
 export default function TestRunBatchLoading() {
   const activeTab = batchTabIndex(useSearchParams().get(BATCH_TAB_PARAM));
 
@@ -45,7 +45,7 @@ export default function TestRunBatchLoading() {
           tabs={[...BATCH_TABS]}
           activeIndex={activeTab}
           onChange={noop}
-          aria-label="Test run group sections"
+          aria-label="Test run batch sections"
         />
         <DetailTabPanel value={activeTab} index={activeTab} prefix="batch">
           {BATCH_TABS[activeTab].key === BATCH_TAB.SUMMARY ? (
@@ -59,7 +59,7 @@ export default function TestRunBatchLoading() {
                   ))}
                 </Grid>
               </Box>
-              <SectionCard title="Runs in this group">
+              <SectionCard title="Runs in this batch">
                 {RUN_ROWS.map(key => (
                   <Typography key={key} variant="body2" sx={{ py: 1 }}>
                     <TextPlaceholder>{PLACEHOLDER_TEXT.long}</TextPlaceholder>
