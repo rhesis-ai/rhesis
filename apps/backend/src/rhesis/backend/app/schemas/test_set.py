@@ -4,7 +4,7 @@ from typing import Any, Dict, List, Optional, Union
 
 from pydantic import UUID4, BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from rhesis.backend.app.constants import TestSetType, TestType
+from rhesis.backend.app.constants import ExecutionMode, TestSetType, TestType
 from rhesis.backend.app.schemas.base import Base, BulkIds, ServerIdentity
 from rhesis.backend.app.schemas.references import StatusReference, TypeLookupReference
 from rhesis.backend.app.schemas.tag import Tag, TagRead
@@ -368,9 +368,6 @@ class TestSetExecutionRequest(BaseModel):
     @field_validator("execution_options")
     @classmethod
     def validate_execution_options(cls, v):
-        # Local, because jobs imports app: at module level this would close the cycle.
-        from rhesis.backend.jobs.enums import ExecutionMode
-
         default = ExecutionMode.PARALLEL.value
         if v is None:
             return {"execution_mode": default}

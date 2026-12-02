@@ -9,9 +9,9 @@ from uuid import uuid4
 import pytest
 from pydantic import ValidationError
 
+from rhesis.backend.app.constants import ExecutionMode
 from rhesis.backend.app.schemas.test_run_batch import TestRunBatchCreate
 from rhesis.backend.app.schemas.test_set import TestSetExecutionRequest
-from rhesis.backend.jobs.enums import ExecutionMode
 
 
 def test_omitted_execution_options_still_name_the_mode():

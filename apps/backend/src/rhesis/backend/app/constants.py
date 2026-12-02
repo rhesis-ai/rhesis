@@ -201,6 +201,13 @@ TEST_RESULT_STATUS_PASSED = frozenset(
 TEST_RESULT_STATUS_FAILED = frozenset(["fail", "failed"])
 
 
+class ExecutionMode(str, Enum):
+    """How a test run's tests are executed. Re-exported from jobs.enums."""
+
+    SEQUENTIAL = "Sequential"
+    PARALLEL = "Parallel"
+
+
 class TestResultStatus(str, Enum):
     """Exact DB status names for test results (written to the status table).
 

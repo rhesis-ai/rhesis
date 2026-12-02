@@ -3,6 +3,7 @@
 from enum import Enum
 
 from rhesis.backend.app.constants import (
+    ExecutionMode,  # noqa: F401 — re-export
     TestResultStatus,
     TestType,  # noqa: F401 — re-export
 )
@@ -38,8 +39,3 @@ class RunStatus(str, Enum):
     CANCELLED = "Cancelled"
 
 
-class ExecutionMode(str, Enum):
-    """Enum for test execution modes."""
-
-    SEQUENTIAL = "Sequential"
-    PARALLEL = "Parallel"
