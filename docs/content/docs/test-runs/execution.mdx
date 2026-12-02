@@ -58,7 +58,7 @@ those sets already picked; they are chips, so you can drop one or add another be
 <ThemeAwareImage
   lightSrc="/screenshots/rhesis-ai-test-run-what-to-run.webp"
   darkSrc="/screenshots/rhesis-ai-test-run-what-to-run-dark.webp"
-  alt="What to run with These test sets chosen and two test sets picked as chips"
+  alt="Run drawer with These test sets chosen, two sets picked as chips, and Tests to run folded to All tests"
 />
 
 ### Every set tagged…
@@ -112,8 +112,16 @@ on the run's own page.
   every one of the same sets. Each set's row then shows the change in pass rate, and **Compare
   runs** opens the two runs of that set side by side. It appears once there is one to compare with.
 - **Runs** lists every run with its timing and results.
-- **Configuration** shows the settings every run shared. A model left as the default names the
-  model that default points at.
+- **Configuration** shows the settings every run shared: the test sets, the tests, the endpoint,
+  the metrics, the models and the execution mode. A setting left as the default names what that
+  default is, so a model reads "Default · " and the model behind it. Runs started before the
+  execution mode was recorded read "Default · Parallel", which is the mode they ran in.
+
+<ThemeAwareImage
+  lightSrc="/screenshots/rhesis-ai-test-run-batch-configuration.webp"
+  darkSrc="/screenshots/rhesis-ai-test-run-batch-configuration-dark.webp"
+  alt="Configuration tab of a batch listing the test sets, tests, endpoint, metrics, models and execution mode"
+/>
 
 ## Run against
 
