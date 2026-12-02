@@ -402,7 +402,7 @@ export default function RunDrawer(props: RunDrawerProps) {
   );
 
   // A new run can cover every test set carrying a tag, resolved again when it starts.
-  const [runTarget, setRunTarget] = useState<RunTarget>(RUN_TARGET.SET);
+  const [runTarget, setRunTarget] = useState<RunTarget>(RUN_TARGET.SETS);
   const [testSetTag, setTestSetTag] = useState<string | null>(null);
   const [setTagOptions, setSetTagOptions] = useState<string[]>([]);
   const [taggedSets, setTaggedSets] = useState<
@@ -470,7 +470,7 @@ export default function RunDrawer(props: RunDrawerProps) {
     setTestsTaggedMatch(TAG_MATCH.ANY);
     setTestTagOptions([]);
     setRunTarget(
-      editingTag || props.testSetTagSeed ? RUN_TARGET.TAG : RUN_TARGET.SET
+      editingTag || props.testSetTagSeed ? RUN_TARGET.TAG : RUN_TARGET.SETS
     );
     setTestSetTag(editingTag ?? props.testSetTagSeed ?? null);
     setTaggedSets(null);
@@ -890,7 +890,7 @@ export default function RunDrawer(props: RunDrawerProps) {
     Boolean(editingTag) ||
     (mode === 'newTestRun' && runTarget === RUN_TARGET.TAG);
 
-  /** Several sets picked by hand, each becoming its own run. */
+  /** Sets picked by hand, each becoming its own run. One or several. */
   const bySeveralSets =
     mode === 'createFromGrid' ||
     (mode === 'newTestRun' && runTarget === RUN_TARGET.SETS);
@@ -898,8 +898,8 @@ export default function RunDrawer(props: RunDrawerProps) {
   const handleRunTargetChange = (next: RunTarget) => {
     setRunTarget(next);
     setTestsTagged([]);
-    // Outputs belong to one set's run, so neither a tag nor several sets can reuse them.
-    if (next !== RUN_TARGET.SET) setScoringTarget(SCORING_TARGET.FRESH);
+    // Outputs belong to one set's run, so a tag can never reuse them.
+    if (next === RUN_TARGET.TAG) setScoringTarget(SCORING_TARGET.FRESH);
   };
 
   useEffect(() => {
@@ -958,8 +958,7 @@ export default function RunDrawer(props: RunDrawerProps) {
         return [props.data.testSetId];
       case 'newTestRun':
         if (byTag) return (taggedSets ?? []).map(set => set.id);
-        if (bySeveralSets) return selectedTestSets.map(set => String(set.id));
-        return selectedTestSet ? [selectedTestSet.id as string] : [];
+        return selectedTestSets.map(set => String(set.id));
       case 'runExperiment':
         return selectedTestSet ? [selectedTestSet.id as string] : [];
       case 'rerunTestRun':
@@ -969,7 +968,7 @@ export default function RunDrawer(props: RunDrawerProps) {
     }
   };
 
-  // The tags on the chosen sets' tests, for "Only tests tagged". Every tag any
+  // The tags on the chosen sets' tests, for "Tags on the tests". Every tag any
   // chosen set carries: a set left with nothing to run is left out of the batch
   // and named before it starts, so narrowing this to the tags they all share
   // would hide choices the batch handles perfectly well.
@@ -1610,9 +1609,7 @@ export default function RunDrawer(props: RunDrawerProps) {
       return (
         <>
           <RunTargetToggle value={runTarget} onChange={handleRunTargetChange} />
-          {bySeveralSets ? (
-            renderTestSetsField()
-          ) : byTag ? (
+          {byTag ? (
             <TestSetTagField
               tags={setTagOptions}
               value={testSetTag}
@@ -1624,14 +1621,7 @@ export default function RunDrawer(props: RunDrawerProps) {
               loading={Boolean(testSetTag) && taggedSets === null}
             />
           ) : (
-            <TestSetField
-              testSets={testSets}
-              value={selectedTestSet}
-              onChange={testSet => {
-                setSelectedTestSet(testSet);
-                setTestsTagged([]);
-              }}
-            />
+            renderTestSetsField()
           )}
         </>
       );

@@ -185,7 +185,7 @@ export default function TestRunConfigurationTab({
                 label="Tests"
                 value={
                   testsTagged.length > 0
-                    ? `Only tests tagged ${testsTagged.join(', ')}`
+                    ? `Only the tests tagged ${testsTagged.join(', ')}`
                     : 'All tests'
                 }
               />

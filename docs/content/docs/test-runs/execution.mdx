@@ -44,30 +44,31 @@ the click starts.
 
 ## What to run
 
-The test set to execute. It is fixed when you start from a test set's page. From **Test Runs ›
-New Test Run**, choose between **One test set**, **Several test sets** and **Sets with a tag**.
+The test sets to execute. They are fixed when you start from a test set's page. From **Test Runs ›
+New Test Run**, choose between **These test sets** and **Every set tagged…**. The difference is
+when the list is decided: a fixed list is settled when you press the button, a tag is read again
+each time the run happens.
 
-### Several test sets
+### These test sets
 
-Pick the sets by hand. Each becomes its own test run, and the runs share a batch. Selecting test
-sets in the list and running them from there opens the drawer with those sets already picked; they
-are chips, so you can drop one or add another before you start.
+Pick the sets by hand, one or several. Each becomes its own test run, and runs of more than one
+share a batch. Selecting test sets in the list and running them from there opens the drawer with
+those sets already picked; they are chips, so you can drop one or add another before you start.
 
 <ThemeAwareImage
   lightSrc="/screenshots/rhesis-ai-test-run-what-to-run.webp"
   darkSrc="/screenshots/rhesis-ai-test-run-what-to-run-dark.webp"
-  alt="What to run with Several test sets chosen and two test sets picked as chips"
+  alt="What to run with These test sets chosen and two test sets picked as chips"
 />
 
-### Sets with a tag
+### Every set tagged…
 
-From **Test Runs › New Test Run**, pick **Sets with a tag** and a tag to run every test set
-carrying it. The field lists the sets the tag covers. The tag is looked up when the batch starts,
+Pick a tag to run every test set carrying it. The field lists the sets the tag covers. The tag is looked up when the batch starts,
 so a set tagged later is included from then on. Every set is checked, and the quota for all of
 their tests, before any run starts, so a refusal starts nothing. A batch starts at most 50 runs.
 
 A set with no tests to run, because it is empty or because none of its tests carry the tags picked
-in **Only tests tagged**, is left out and the rest still run. The drawer names those sets before
+in **Tags on the tests**, is left out and the rest still run. The drawer names those sets before
 you start, and the batch's page names them afterwards. The batch is refused only when no set has
 anything to run, and the drawer holds **Run** rather than letting you try.
 
@@ -89,17 +90,20 @@ on the run's own page.
 
 - **Summary** shows the pass rate over every result so far, how many runs are done and the cost,
   then one row per run. While runs are going, the page updates on its own.
-- **Compare with** picks an earlier batch of the same tag or schedule, by default the one just
-  before. Each set's row then shows the change in pass rate, and **Compare runs** opens the two
-  runs of that set side by side. It appears once there is an earlier batch to compare with.
+- **Compare with** picks an earlier batch, by default the one just before. A tag or a schedule
+  names the series; a batch of sets picked by hand is matched against earlier batches that ran
+  every one of the same sets. Each set's row then shows the change in pass rate, and **Compare
+  runs** opens the two runs of that set side by side. It appears once there is one to compare with.
 - **Runs** lists every run with its timing and results.
-- **Configuration** shows the settings every run shared.
+- **Configuration** shows the settings every run shared. A model left as the default names the
+  model that default points at.
 
-### Only tests tagged
+### Tags on the tests
 
-To run part of a test set, pick one or more of its tests' tags in **Only tests tagged**. The list
-shows how many tests carry each one. Leave it empty to run every test. The field appears once the
-set's tests carry tags.
+To run part of a test set, pick one or more of its tests' tags in **Tags on the tests**. These are
+tags on the tests themselves, not the tags on the test sets that **Every set tagged…** reads. The
+list shows how many tests carry each one. Leave it empty to run every test. The field appears once
+the set's tests carry tags.
 
 With a second tag, a **Match** control appears: **Any tag** runs the tests carrying any of them,
 **All tags** only the tests carrying every one. With several test sets, the field offers every tag

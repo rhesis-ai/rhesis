@@ -68,11 +68,13 @@ export default function TestsTaggedField({
       renderInput={params => (
         <TextField
           {...params}
-          label="Only tests tagged"
+          // "Tags on the tests", not "tags": a test set carries tags of its own,
+          // and with a tag chosen above both are on screen at once.
+          label="Tags on the tests"
           placeholder={value.length === 0 ? 'All tests' : undefined}
           helperText={
             value.length === 0
-              ? 'Leave empty to run every test.'
+              ? 'Leave empty to run every test in these sets.'
               : match === TAG_MATCH.ALL
                 ? 'Runs the tests carrying every one of these tags.'
                 : 'Runs the tests carrying any of these tags.'

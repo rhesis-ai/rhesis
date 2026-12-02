@@ -34,7 +34,10 @@ export const TAG_MATCH = { ANY: 'any', ALL: 'all' } as const;
 export type TagMatch = (typeof TAG_MATCH)[keyof typeof TAG_MATCH];
 
 /** What a new run covers: one picked test set, or every set carrying a tag. */
-export const RUN_TARGET = { SET: 'set', SETS: 'sets', TAG: 'tag' } as const;
+/** `SETS`: a list fixed when you press the button. `TAG`: a rule, re-read at
+ * each run time, so a set tagged later joins. One or several sets is not a
+ * distinction worth a control: it is just how many you picked. */
+export const RUN_TARGET = { SETS: 'sets', TAG: 'tag' } as const;
 export type RunTarget = (typeof RUN_TARGET)[keyof typeof RUN_TARGET];
 
 export interface SelectedMetric {
