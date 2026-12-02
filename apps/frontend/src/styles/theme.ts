@@ -15,6 +15,8 @@ import {
   FAB_SIZE,
   GRID_CARD_INSET,
   GRID_TOOLBAR_MIN_HEIGHT,
+  CONTROL_HEIGHT_SMALL,
+  CONTROL_HEIGHT_VAR,
   rem,
 } from './theme-constants';
 import {
@@ -38,6 +40,8 @@ import {
 export {
   GREYSCALE,
   BORDER_RADIUS,
+  CONTROL_HEIGHT_SMALL,
+  CONTROL_HEIGHT_VAR,
   BACKDROP_COLORS,
   ELEVATION,
   FAB_GROUP_GAP,
@@ -155,6 +159,8 @@ const getDesignTokens = (mode: PaletteMode, brand: BrandColors = {}) => {
   const labelOn = (fill: string) =>
     a11y ? textOnFill(fill) : contrastTextFor(fill);
 
+  // Read through a CSS variable so a screen can set its own height locally.
+  const smallControlHeight = `var(${CONTROL_HEIGHT_VAR}, ${CONTROL_HEIGHT_SMALL}px)`;
   const baseGs = mode === 'light' ? GREYSCALE.light : GREYSCALE.dark;
   const gs = a11y
     ? {
@@ -848,14 +854,36 @@ const getDesignTokens = (mode: PaletteMode, brand: BrandColors = {}) => {
           // transform (translate(14px,16.5px)) is calibrated for ~56px, so in
           // the shorter Autocomplete box the label sits below visual centre.
           // Setting minHeight to match ensures the label is properly centred.
+          // Small ones take the shared control height instead, so they line up
+          // with small selects, text fields and toggle buttons.
           inputRoot: {
             minHeight: '56px',
+            '&.MuiInputBase-sizeSmall': {
+              minHeight: smallControlHeight,
+              paddingTop: 0,
+              paddingBottom: 0,
+            },
+          },
+        },
+      },
+      MuiInputBase: {
+        styleOverrides: {
+          sizeSmall: {
+            '&:not(.MuiInputBase-multiline)': {
+              minHeight: smallControlHeight,
+            },
           },
         },
       },
       MuiToggleButton: {
         styleOverrides: {
+          sizeSmall: { minHeight: smallControlHeight },
           root: selectedToggleRoot,
+        },
+      },
+      MuiCssBaseline: {
+        styleOverrides: {
+          ':root': { [CONTROL_HEIGHT_VAR]: `${CONTROL_HEIGHT_SMALL}px` },
         },
       },
     },

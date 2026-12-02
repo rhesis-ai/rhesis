@@ -3,6 +3,14 @@
  * Unlike theme.ts (which is 'use client'), this file has no client-side imports.
  */
 
+/**
+ * Height of a small form control (TextField, Select, Autocomplete, ToggleButton).
+ * The theme reads it through the CSS variable, so a screen can override it locally
+ * by setting `[CONTROL_HEIGHT_VAR]` on a container.
+ */
+export const CONTROL_HEIGHT_SMALL = 40;
+export const CONTROL_HEIGHT_VAR = '--rh-control-height';
+
 export const GREYSCALE = {
   light: {
     title: '#1a1c20',
