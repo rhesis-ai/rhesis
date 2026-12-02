@@ -11,7 +11,7 @@ import { useBulkActionsBridge } from '@/hooks/useBulkActionsBridge';
 import { useListAuthGate } from '@/hooks/useListAuthGate';
 import TestRunsGrid from './TestRunsGrid';
 import RunDrawer from '@/components/common/RunDrawer';
-import { useLandOnGroup } from '@/hooks/useLandOnGroup';
+import { useLandOnBatch } from '@/hooks/useLandOnBatch';
 import { testRunsList } from './list';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import type { TestRunDetail } from '@/utils/api-client/interfaces/test-run';
@@ -47,7 +47,7 @@ export default function TestRunsPageClient({
     useBulkActionsBridge();
   const canSchedule = useCan(Capability.TestRun.EXECUTE);
   const router = useRouter();
-  const landOnGroup = useLandOnGroup();
+  const landOnBatch = useLandOnBatch();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const tab: TestRunsTab =
@@ -209,7 +209,7 @@ export default function TestRunsPageClient({
       ) : (
         <RunDrawer
           mode="newTestRun"
-          onExecuted={landOnGroup}
+          onExecuted={landOnBatch}
           open={createDrawerOpen || scheduleSeed !== null}
           initialSchedule={scheduleSeed !== null}
           scheduleSeed={scheduleSeed?.form}

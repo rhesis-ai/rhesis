@@ -562,13 +562,13 @@ The response includes `test_run_id` and `task_id`. Poll `get_job_status` with `t
 - `tests_tagged` — tag names; only the set's tests carrying any of them run. Omit to run every
   test. `list_test_set_test_tags` shows which tags the set's tests carry.
 
-### `execute_test_set_group`
+### `execute_test_set_batch`
 Run several test sets against one endpoint at once: one run per set, and per experiment version
 when `experiments` is given. The runs share a `batch_id`. Every set and the quota are checked
-before any run starts, so a refusal starts nothing. At most 50 runs per group.
+before any run starts, so a refusal starts nothing. At most 50 runs per batch.
 
 A set with nothing to run, because it is empty or because none of its tests carry `tests_tagged`,
-is left out and the rest still run. The group is refused only when no set has anything to run.
+is left out and the rest still run. The batch is refused only when no set has anything to run.
 
 **Key parameters:**
 - `test_set_ids` — the sets; or `test_set_tag` to run every set carrying that tag
@@ -578,17 +578,17 @@ is left out and the rest still run. The group is refused only when no set has an
 
 The response lists `members` with `test_set_name`, `test_run_id` and `test_run_name`, and
 `skipped` with `test_set` and `reason` for the sets left out. **Report the skipped sets**: fewer
-runs than sets carrying the tag otherwise reads as a failure. Follow up with `get_test_run_group`.
+runs than sets carrying the tag otherwise reads as a failure. Follow up with `get_test_run_batch`.
 
-### `get_test_run_group`
-One group by its `batch_id`: each run with its test set, status and results so far, the group's
+### `get_test_run_batch`
+One batch by its `batch_id`: each run with its test set, status and results so far, the batch's
 `status` (Queued or Progress until every run ends) and `totals`. `totals.passed` and
 `totals.failed` are results so far; `totals.total_tests` is what will run. `skipped` names the
-sets the group left out and why. `previous_batch_id` is the group before it from the same tag or
+sets the batch left out and why. `previous_batch_id` is the batch before it from the same tag or
 schedule: compare the two set by set.
 
-### `list_test_run_groups`
-Groups newest first, with status, run count and totals so far. Filter with `test_set_tag` or
+### `list_test_run_batches`
+Batches newest first, with status, run count and totals so far. Filter with `test_set_tag` or
 `schedule_id`.
 
 ---
@@ -605,7 +605,7 @@ Create a schedule. Asks for confirmation.
 
 **Key parameters:**
 - `test_set_id` — the test set; or `test_set_ids` to create one schedule per set; or
-  `test_set_tag` for one schedule whose every run time starts a group with each set carrying the
+  `test_set_tag` for one schedule whose every run time starts a batch with each set carrying the
   tag at that time
 - `endpoint_id` (required) — the endpoint each run calls
 - `schedule` (required) — `{name, cron | run_at, timezone, ends_at, max_runs, notify}`
@@ -625,7 +625,7 @@ List schedules with `status` (Scheduled, Paused, Finished), `repeats`, `next_run
 
 ### `get_test_run_schedule`
 One schedule with its next five runs, its recent runs (name, status, pass rate, cost; for a tag
-schedule one row per group, with `batch_id`) and usage so far (`run_count`, `total_cost_usd`, `total_tokens`, `expected_month_usd`).
+schedule one row per batch, with `batch_id`) and usage so far (`run_count`, `total_cost_usd`, `total_tokens`, `expected_month_usd`).
 
 ### `update_test_run_schedule`
 Change a schedule from now on. Only the fields sent change; runs that already happened keep their
@@ -645,7 +645,7 @@ Skip only the next run.
 ### `run_test_run_schedule_now`
 Start one run now, as the caller, without changing the planned times. Follow up like
 `execute_test_set`; for a tag schedule the response has a `batch_id`, so follow up with
-`get_test_run_group`.
+`get_test_run_batch`.
 
 ### `delete_test_run_schedule`
 Stop and remove a schedule. Its past runs are kept. Asks for confirmation.

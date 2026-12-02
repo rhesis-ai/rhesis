@@ -35,7 +35,7 @@ from rhesis.backend.app.models.test_configuration import TestConfiguration
 from rhesis.backend.app.provenance import bind_job_provenance
 from rhesis.backend.app.quota.enforcement import QuotaExceededError
 from rhesis.backend.app.services.test_configuration_execution import execute_configuration
-from rhesis.backend.app.services.test_run_batch import group_tag_of, start_group_run
+from rhesis.backend.app.services.test_run_batch import batch_tag_of, start_batch_run
 from rhesis.backend.app.services.test_run_schedule import outcomes, timing
 from rhesis.backend.app.services.test_run_schedule.service import (
     CREATOR_ACCESS,
@@ -164,8 +164,8 @@ def _submit(
     config_id = config.id
     try:
         _check_targets(db, config)
-        if group_tag_of(config):
-            start_group_run(
+        if batch_tag_of(config):
+            start_batch_run(
                 db, config, creator, trigger="schedule", scheduled_for=occurrence.original
             )
         else:
@@ -206,9 +206,9 @@ def _check_targets(db: Session, config: TestConfiguration) -> None:
 
     if config.endpoint is None or config.endpoint.deleted_at is not None:
         raise TargetMissing("endpoint_missing")
-    tag = group_tag_of(config)
+    tag = batch_tag_of(config)
     if tag is not None:
-        _check_group_targets(db, config, tag)
+        _check_batch_targets(db, config, tag)
         return
     if config.test_set is None or config.test_set.deleted_at is not None:
         raise TargetMissing("test_set_missing")
@@ -218,7 +218,7 @@ def _check_targets(db: Session, config: TestConfiguration) -> None:
         raise TargetMissing("no_tagged_tests" if tests_tagged else "test_set_empty")
 
 
-def _check_group_targets(db: Session, config: TestConfiguration, tag: str) -> None:
+def _check_batch_targets(db: Session, config: TestConfiguration, tag: str) -> None:
     """The tag is looked up again at each run: no set carrying it, or a set with nothing to
     run, pauses the schedule the way a missing or empty test set does."""
     from rhesis.backend.app.crud.test_set import get_test_sets_tagged
@@ -232,13 +232,13 @@ def _check_group_targets(db: Session, config: TestConfiguration, tag: str) -> No
     test_sets = get_test_sets_tagged(db, tag)
     if not test_sets:
         raise TargetMissing("no_tagged_sets")
-    # A schedule runs one experiment, so its group is one run per set. Pausing beats erroring
-    # every run time: the tag has grown past what a group can start and won't shrink by itself.
+    # A schedule runs one experiment, so its batch is one run per set. Pausing beats erroring
+    # every run time: the tag has grown past what a batch can start and won't shrink by itself.
     if len(test_sets) > MAX_BATCH_RUNS:
         raise TargetMissing("too_many_sets")
     tests_tagged = tagged_test_filter(config.attributes)
     match = tagged_test_match(config.attributes)
-    # One set going empty is left out of the group, so only an empty group pauses.
+    # One set going empty is left out of the batch, so only an empty batch pauses.
     if all(count_test_set_tests(db, t.id, tests_tagged, match=match) == 0 for t in test_sets):
         raise TargetMissing("no_tagged_tests" if tests_tagged else "test_set_empty")
 

@@ -18,7 +18,7 @@ function Chips({ labels }: { labels: string[] }) {
   );
 }
 
-/** The settings every run in the group shared. */
+/** The settings every run in the batch shared. */
 export default function BatchConfiguration({
   batch,
 }: {
@@ -32,7 +32,7 @@ export default function BatchConfiguration({
   return (
     <SectionCard
       title="Run settings"
-      subtitle="Every run in this group used these settings."
+      subtitle="Every run in this batch used these settings."
     >
       <SettingRow label="Test sets">
         {batch.test_set_tag ? (

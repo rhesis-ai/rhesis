@@ -9,7 +9,7 @@ import {
 
 const isRunStatus = (key: string): key is RunStatus => key in RUN_STATUS_LABEL;
 
-/** A run's or a group's status, in the run page's colours and words. */
+/** A run's or a batch's status, in the run page's colours and words. */
 export default function RunStatusChip({ status }: { status: string | null }) {
   if (!status) {
     return (

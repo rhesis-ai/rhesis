@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **A Batch Is Called a Batch**: Runs started together were called a group in the MCP tools and a batch everywhere else. They are batches now. `execute_test_set_group` is `execute_test_set_batch`, `get_test_run_group` is `get_test_run_batch`, and `list_test_run_groups` is `list_test_run_batches`. The paths, fields and responses are unchanged, so only the tool names move.
+
 ### Added
 
 - **Test runs by endpoint**: `GET /test_runs/` takes `endpoint_id`, and the MCP `list_test_runs` tool with it. `endpoint` is no longer listed as a key field the list can filter on.

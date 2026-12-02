@@ -70,8 +70,8 @@ TOOL_REGISTRY: Dict[str, ToolEntry] = {
     "execute_test_set": ToolEntry(
         mode=AgentMode.EXECUTING,
     ),
-    # Running several sets, or every set carrying a tag, is the same step for one group.
-    "execute_test_set_group": ToolEntry(
+    # Running several sets, or every set carrying a tag, is the same step for one batch.
+    "execute_test_set_batch": ToolEntry(
         mode=AgentMode.EXECUTING,
     ),
     # Scheduling is running later: the same execution guidance applies.

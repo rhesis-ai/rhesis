@@ -20,7 +20,7 @@ import RunStatusChip from './RunStatusChip';
 const time = (iso: string | null) =>
   iso ? dayjs(iso).format(BATCH_TIME_FORMAT) : '—';
 
-/** Every run in the group, each linking to its own page. */
+/** Every run in the batch, each linking to its own page. */
 export default function BatchRunsTab({ runs }: { runs: TestRunBatchRun[] }) {
   return (
     <SectionCard>

@@ -62,10 +62,10 @@ def record_run_outcome(
     attributes = test_run.attributes or {}
     if attributes.get("trigger") != "schedule":
         return None
-    group_schedule_id = attributes.get("schedule_id")
+    batch_schedule_id = attributes.get("schedule_id")
     config = get_schedule(
         db,
-        UUID(group_schedule_id) if group_schedule_id else test_run.test_configuration_id,
+        UUID(batch_schedule_id) if batch_schedule_id else test_run.test_configuration_id,
         for_update=True,
     )
     if config is None:  # deleted since the run started
@@ -74,12 +74,12 @@ def record_run_outcome(
     status = attributes.get("status") or summary.get("execution_status")
     total = summary.get("total_tests") or 0
     passed = summary.get("tests_passed", 0)
-    if group_schedule_id and attributes.get("batch_id"):
-        group = _finished_group(db, attributes["batch_id"], schedule)
-        if group is None:
+    if batch_schedule_id and attributes.get("batch_id"):
+        batch = _finished_batch(db, attributes["batch_id"], schedule)
+        if batch is None:
             db.commit()  # releases the schedule's row lock
             return None
-        status, total, passed = group
+        status, total, passed = batch
         schedule["last_batch_id"] = attributes["batch_id"]
     pass_rate = (passed / total) if total else None
 
@@ -118,14 +118,14 @@ def record_run_outcome(
     }
 
 
-def _finished_group(db: Session, batch_id: str, schedule: dict) -> tuple[str, int, int] | None:
-    """The group's status, results and passes once its last run ended, else ``None``.
+def _finished_batch(db: Session, batch_id: str, schedule: dict) -> tuple[str, int, int] | None:
+    """The batch's status, results and passes once its last run ended, else ``None``.
 
     Called under the schedule's row lock, so of two runs ending together only the one that
-    takes the lock second sees the whole group, and ``last_batch_id`` stops a second count.
+    takes the lock second sees the whole batch, and ``last_batch_id`` stops a second count.
     """
     from rhesis.backend.app.crud.test_run import get_batch_runs
-    from rhesis.backend.app.services.test_run_batch import RUNNING_STATUSES, group_status
+    from rhesis.backend.app.services.test_run_batch import RUNNING_STATUSES, batch_status
     from rhesis.backend.jobs.execution.result_processor import get_test_statistics_for_runs
 
     if schedule.get("last_batch_id") == batch_id:
@@ -137,7 +137,7 @@ def _finished_group(db: Session, batch_id: str, schedule: dict) -> tuple[str, in
     stats = get_test_statistics_for_runs(db, [run.id for run in runs])
     total = sum(s["total"] for s in stats.values())
     passed = sum(s["passed"] for s in stats.values())
-    return group_status(statuses), total, passed
+    return batch_status(statuses), total, passed
 
 
 def _percent(rate: float | None) -> str:

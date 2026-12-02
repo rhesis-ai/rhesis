@@ -1,7 +1,7 @@
 """Schedules: run a test set later, once or over and over, without a run now.
 
 A schedule names one test set, several (one schedule each), or a set tag. A tag
-schedule looks the tag up at each run time and starts a group with the sets
+schedule looks the tag up at each run time and starts a batch with the sets
 carrying it then, so a set tagged later joins without the schedule changing.
 """
 
@@ -115,14 +115,14 @@ class TestRunSchedules(BaseCollection):
             test_set: One ``TestSet`` or its id.
             test_sets: Several, which become one schedule each.
             tag: Run every set carrying this tag, looked up at each run time, as one
-                group of runs. One schedule, however many sets carry the tag.
+                batch of runs. One schedule, however many sets carry the tag.
             name: Left empty, a set's schedule is named after the set and a tag's
                 after the tag.
             cron: Five fields, e.g. ``"0 9 * * 1-5"`` for weekdays at 09:00.
             run_at: A single moment, instead of ``cron``.
             timezone: IANA name the cron fields are read in, e.g. ``"Europe/Berlin"``.
             ends_at: Stop after this moment.
-            max_runs: Stop after this many runs. A group counts once.
+            max_runs: Stop after this many runs. A batch counts once.
             notify: ``"problems"`` (default), ``"always"`` or ``"never"``.
             run_settings: The options ``TestSet.execute`` takes, e.g.
                 ``{"tests_tagged": ["smoke"], "tests_tagged_match": "all"}``.

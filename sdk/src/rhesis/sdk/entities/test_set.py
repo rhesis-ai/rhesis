@@ -1658,7 +1658,7 @@ class TestSets(BaseCollection):
 
     @classmethod
     @handle_http_errors
-    def execute_group(
+    def execute_batch(
         cls,
         endpoint: Endpoint,
         *,
@@ -1672,20 +1672,20 @@ class TestSets(BaseCollection):
         tests_tagged: Optional[List[str]] = None,
         tests_tagged_match: Union[str, TagMatch] = TagMatch.ANY,
     ) -> Optional[Dict[str, Any]]:
-        """Run several test sets, or every set carrying a tag, as one group.
+        """Run several test sets, or every set carrying a tag, as one batch.
 
         Starts one test run per test set (and per experiment, when given), all sharing a
-        ``batch_id``. The server checks every set and the quota for the whole group first, so
+        ``batch_id``. The server checks every set and the quota for the whole batch first, so
         either every run starts or none does.
 
         A set with nothing to run, because it is empty or because none of its tests carry
         ``tests_tagged``, is left out and the rest still run; the response's ``skipped``
-        names those sets. Only a group with nothing left to run is refused.
+        names those sets. Only a batch with nothing left to run is refused.
 
         Args:
             endpoint: The endpoint every run calls.
             test_sets: ``TestSet`` objects or ids. Mutually exclusive with ``tag``.
-            tag: Run every test set carrying this tag, looked up when the group starts.
+            tag: Run every test set carrying this tag, looked up when the batch starts.
             experiments: ``Experiment`` objects (their latest version runs) or dicts with
                 ``"experiment_id"`` and optional ``"version"``. Each set runs once per entry.
             mode, metrics, execution_model_id, evaluation_model_id, tests_tagged,
@@ -1696,8 +1696,8 @@ class TestSets(BaseCollection):
             left out, each with ``test_set`` and ``reason``.
 
         Example:
-            >>> group = TestSets.execute_group(endpoint, tag="nightly")
-            >>> TestRuns.get_group(group["batch_id"])
+            >>> batch = TestSets.execute_batch(endpoint, tag="nightly")
+            >>> TestRuns.get_batch(batch["batch_id"])
         """
         if (test_sets is None) == (tag is None):
             raise ValueError("Pass 'test_sets' or 'tag', not both")

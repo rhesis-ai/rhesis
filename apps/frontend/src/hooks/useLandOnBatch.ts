@@ -4,8 +4,8 @@ import { useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { batchHref, type BatchRunOutcome } from '@/utils/test-run-batch';
 
-/** After the run drawer starts a group of runs, open the group's page. */
-export function useLandOnGroup() {
+/** After the run drawer starts a batch of runs, open the batch's page. */
+export function useLandOnBatch() {
   const router = useRouter();
   return useCallback(
     (outcome: BatchRunOutcome) => {

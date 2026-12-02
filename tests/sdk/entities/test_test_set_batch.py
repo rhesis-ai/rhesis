@@ -1,4 +1,4 @@
-"""Running several test sets, or every set carrying a tag, as one group."""
+"""Running several test sets, or every set carrying a tag, as one batch."""
 
 import os
 from unittest.mock import MagicMock, patch
@@ -25,7 +25,7 @@ def sent():
 
 
 def test_a_tag_starts_every_set_carrying_it(sent, endpoint):
-    result = TestSets.execute_group(endpoint, tag="nightly", tests_tagged=["smoke"])
+    result = TestSets.execute_batch(endpoint, tag="nightly", tests_tagged=["smoke"])
 
     assert result == {"batch_id": "b-1"}
     assert sent.call_args.kwargs["url"].endswith("/test_runs/batches")
@@ -38,7 +38,7 @@ def test_a_tag_starts_every_set_carrying_it(sent, endpoint):
 
 def test_sets_and_experiments_are_sent_by_id(sent, endpoint):
     experiment = MagicMock(id="exp-1", latest_version="v2")
-    TestSets.execute_group(
+    TestSets.execute_batch(
         endpoint,
         test_sets=[TestSet(id="ts-1", name="A"), "ts-2"],
         experiments=[experiment, {"experiment_id": "exp-2"}],
@@ -54,13 +54,13 @@ def test_sets_and_experiments_are_sent_by_id(sent, endpoint):
 
 def test_needs_exactly_one_target(endpoint):
     with pytest.raises(ValueError, match="not both"):
-        TestSets.execute_group(endpoint)
+        TestSets.execute_batch(endpoint)
     with pytest.raises(ValueError, match="not both"):
-        TestSets.execute_group(endpoint, test_sets=["ts-1"], tag="nightly")
+        TestSets.execute_batch(endpoint, test_sets=["ts-1"], tag="nightly")
 
 
 def test_reads_a_group(sent):
-    TestRuns.get_group("b-1")
+    TestRuns.get_batch("b-1")
 
     assert sent.call_args.kwargs["method"] == "GET"
     assert sent.call_args.kwargs["url"].endswith("/test_runs/batches/b-1")
@@ -73,7 +73,7 @@ def test_groups_are_listed_newest_first():
     ]
     with patch("requests.request") as request:
         request.return_value = MagicMock(json=MagicMock(return_value=rows))
-        listed = TestRuns.list_groups(test_set_tag="nightly", schedule_id="sch-1", limit=5)
+        listed = TestRuns.list_batches(test_set_tag="nightly", schedule_id="sch-1", limit=5)
 
     assert [g["batch_id"] for g in listed] == ["b-2", "b-1"]
     assert request.call_args.kwargs["url"].endswith("/test_runs/batches")
@@ -87,6 +87,6 @@ def test_groups_are_listed_newest_first():
 def test_listing_groups_sends_only_the_filters_given():
     with patch("requests.request") as request:
         request.return_value = MagicMock(json=MagicMock(return_value=[]))
-        assert TestRuns.list_groups() == []
+        assert TestRuns.list_batches() == []
 
     assert request.call_args.kwargs["params"] == {"limit": 20}

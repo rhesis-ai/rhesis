@@ -154,7 +154,7 @@ export default function BatchPageClient({ batchId, initialBatch }: Props) {
         tabs={tabs}
         activeIndex={tab}
         onChange={changeTab}
-        aria-label="Test run group sections"
+        aria-label="Test run batch sections"
       />
       <Box>
         {/* Kept mounted so the Compare with choice survives a tab switch. */}

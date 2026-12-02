@@ -483,7 +483,7 @@ export default function TestRunMainView({
   }, [queryClient]);
 
   // Jump straight to the new run in Detail view so execution is visible as
-  // it happens, or to the group page when several runs started. Falls back to
+  // it happens, or to the batch page when several runs started. Falls back to
   // the runs list if the run can't be loaded.
   const handleRerunExecuted = useCallback(
     (outcome: BatchRunOutcome) => {

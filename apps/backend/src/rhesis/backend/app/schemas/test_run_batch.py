@@ -1,4 +1,4 @@
-"""Requests and responses for starting a group of test runs at once."""
+"""Requests and responses for starting a batch of test runs at once."""
 
 from datetime import datetime
 from typing import List, Optional
@@ -7,12 +7,12 @@ from pydantic import UUID4, BaseModel, Field, model_validator
 
 from rhesis.backend.app.schemas.test_set import TestSetExecutionRequest
 
-#: The most runs one group can start: test sets times experiment versions.
+#: The most runs one batch can start: test sets times experiment versions.
 MAX_BATCH_RUNS = 50
 
 
 class BatchExperiment(BaseModel):
-    """An experiment version every test set in the group runs with."""
+    """An experiment version every test set in the batch runs with."""
 
     experiment_id: UUID4
     version: Optional[str] = None
@@ -25,7 +25,7 @@ class TestRunBatchCreate(BaseModel):
     test_set_tag: Optional[str] = Field(
         default=None,
         min_length=1,
-        description="Run every test set carrying this tag, looked up when the group starts.",
+        description="Run every test set carrying this tag, looked up when the batch starts.",
     )
     endpoint_id: UUID4
     experiments: List[BatchExperiment] = Field(
@@ -48,7 +48,7 @@ class TestRunBatchCreate(BaseModel):
 
 
 class SkippedTestSet(BaseModel):
-    """A test set the group left out because it had nothing to run."""
+    """A test set the batch left out because it had nothing to run."""
 
     test_set: str
     reason: str
@@ -65,16 +65,16 @@ class TestRunBatchMember(BaseModel):
 
 
 class TestRunBatchOut(BaseModel):
-    """``batch_id`` is empty when the group is a single run."""
+    """``batch_id`` is empty when the batch is a single run."""
 
     batch_id: Optional[str] = None
     test_set_tag: Optional[str] = None
     members: List[TestRunBatchMember]
-    #: Sets carrying the tag that had nothing to run, so the group left them out.
+    #: Sets carrying the tag that had nothing to run, so the batch left them out.
     skipped: List[SkippedTestSet] = Field(default_factory=list)
 
 
-# --- reading a group ---------------------------------------------------------------------------
+# --- reading a batch ---------------------------------------------------------------------------
 
 
 class NamedRef(BaseModel):
@@ -83,7 +83,7 @@ class NamedRef(BaseModel):
 
 
 class BatchTotals(BaseModel):
-    """Results so far, summed over the group's runs. ``total_tests`` is what will run."""
+    """Results so far, summed over the batch's runs. ``total_tests`` is what will run."""
 
     total_tests: int = 0
     results: int = 0
@@ -94,7 +94,7 @@ class BatchTotals(BaseModel):
 
 
 class TestRunBatchSummary(BaseModel):
-    """One group as a row: what it ran and how it went so far."""
+    """One batch as a row: what it ran and how it went so far."""
 
     batch_id: str
     created_at: datetime
@@ -107,9 +107,9 @@ class TestRunBatchSummary(BaseModel):
     runs_done: int
     endpoint: Optional[NamedRef] = None
     schedule: Optional[NamedRef] = None
-    #: "schedule" when a schedule started the group at its run time.
+    #: "schedule" when a schedule started the batch at its run time.
     trigger: str = "manual"
-    #: Sets carrying the tag that had nothing to run, so the group left them out.
+    #: Sets carrying the tag that had nothing to run, so the batch left them out.
     skipped: List[SkippedTestSet] = Field(default_factory=list)
     totals: BatchTotals
 
@@ -127,7 +127,7 @@ class TestRunBatchRun(BaseModel):
 
 
 class TestRunBatchSettings(BaseModel):
-    """What every run of the group shared, read from its first run."""
+    """What every run of the batch shared, read from its first run."""
 
     execution_mode: Optional[str] = None
     metrics_source: Optional[str] = None
@@ -140,5 +140,5 @@ class TestRunBatchSettings(BaseModel):
 class TestRunBatchDetail(TestRunBatchSummary):
     runs: List[TestRunBatchRun]
     settings: TestRunBatchSettings
-    #: The group before this one from the same tag or schedule, to compare against.
+    #: The batch before this one from the same tag or schedule, to compare against.
     previous_batch_id: Optional[str] = None

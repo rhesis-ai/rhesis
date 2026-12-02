@@ -353,7 +353,7 @@ tools:
           Optional. "any" (default) runs a test carrying any of
           tests_tagged; "all" runs only the tests carrying every one.
 
-  - name: execute_test_set_group
+  - name: execute_test_set_batch
     label: Running test sets
     method: POST
     path: /test_runs/batches
@@ -363,7 +363,7 @@ tools:
       test_set_ids, or test_set_tag to run every test set carrying that
       tag. ENTITY: TestSets + Endpoint → one TestRun per set (and per
       experiment version, when experiments are given), all sharing a
-      batch_id. Every set is checked, and the quota for the whole group,
+      batch_id. Every set is checked, and the quota for the whole batch,
       before any run starts, so a refusal starts nothing. run_settings
       takes the same options as execute_test_set (execution_options,
       metrics, execution_model_id, evaluation_model_id, tests_tagged,
@@ -371,9 +371,9 @@ tools:
       Response has batch_id, members (test_set_name, test_run_id,
       test_run_name) and skipped (test_set, reason) for sets left out
       because they had nothing to run. Report skipped sets to the user
-      rather than letting a smaller member list pass unexplained. A group
+      rather than letting a smaller member list pass unexplained. A batch
       starts at most 50 runs. CHAIN: then
-      get_test_run_group with the batch_id for the group's progress and
+      get_test_run_batch with the batch_id for the batch's progress and
       totals. NEVER: use for a single set — use execute_test_set.
     parameters:
       test_set_ids:
@@ -389,41 +389,41 @@ tools:
       run_settings:
         description: "Optional. Options shared by every run, as for execute_test_set."
 
-  - name: get_test_run_group
-    label: Checking test run group
+  - name: get_test_run_batch
+    label: Checking test run batch
     method: GET
     path: /test_runs/batches/{batch_id}
     description: >
-      Get a group of test runs started together (by execute_test_set_group
+      Get a batch of test runs started together (by execute_test_set_batch
       or a schedule for a set tag). ENTITY: batch_id → each run with its
-      test set, status and results so far, plus group totals and status
+      test set, status and results so far, plus batch totals and status
       (Queued or Progress until every run ends). totals.passed and
       totals.failed are results so far; totals.total_tests is what will
-      run. skipped lists sets the group left out (test_set, reason) because
+      run. skipped lists sets the batch left out (test_set, reason) because
       they had nothing to run; report them, because otherwise fewer runs
       than sets carrying the tag looks like something went wrong.
-      previous_batch_id is the group before it from the same tag or
+      previous_batch_id is the batch before it from the same tag or
       schedule, for comparing pass rates set by set.
     parameters:
       batch_id:
-        description: "REQUIRED. The group's batch_id."
+        description: "REQUIRED. The batch's batch_id."
 
-  - name: list_test_run_groups
-    label: Listing test run groups
+  - name: list_test_run_batches
+    label: Listing test run batches
     method: GET
     path: /test_runs/batches
     description: >
-      List groups of test runs, newest first, each with status, run count
-      and totals so far, plus skipped for the sets a group left out.
+      List batches of test runs, newest first, each with status, run count
+      and totals so far, plus skipped for the sets a batch left out.
       Filter by test_set_tag or schedule_id. CHAIN: then
-      get_test_run_group for one group's runs.
+      get_test_run_batch for one batch's runs.
     parameters:
       test_set_tag:
-        description: "Optional. Only groups started for this set tag."
+        description: "Optional. Only batches started for this set tag."
       schedule_id:
-        description: "Optional. Only groups this schedule started."
+        description: "Optional. Only batches this schedule started."
       limit:
-        description: "Optional. At most this many groups (default 20)."
+        description: "Optional. At most this many batches (default 20)."
 
   # ── Test Run Schedules ───────────────────────────────────
   - name: schedule_test_set
@@ -445,7 +445,7 @@ tools:
       To schedule several test sets the same way, send test_set_ids
       instead of test_set_id: one schedule each. To schedule every set
       carrying a tag, send test_set_tag: one schedule, and each run time
-      starts a group with the sets carrying the tag then. Response is a list; each
+      starts a batch with the sets carrying the tag then. Response is a list; each
       item has id, name, repeats (plain words) and next_run_at — tell the
       user the repeats text and the next run, never the cron expression.
       Runs execute as the person who created the schedule. NEVER: use

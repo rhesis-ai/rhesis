@@ -7,7 +7,7 @@ import type {
 import { pairRuns } from '@/utils/test-run-batch-compare';
 import BatchKpis from '../BatchKpis';
 import BatchRunsTab from '../BatchRunsTab';
-import GroupRunsTable from '../GroupRunsTable';
+import BatchRunsTable from '../BatchRunsTable';
 
 const totals = (
   passed: number,
@@ -63,7 +63,7 @@ describe('BatchKpis', () => {
     expect(screen.getByText('/ 3')).toBeInTheDocument();
   });
 
-  it('shows the change against the baseline group', () => {
+  it('shows the change against the baseline batch', () => {
     render(
       <BatchKpis
         batch={summary()}
@@ -78,11 +78,11 @@ describe('BatchKpis', () => {
   });
 });
 
-describe('GroupRunsTable', () => {
+describe('BatchRunsTable', () => {
   it('links each run to its page', () => {
     const runs = [run('r1', 'A', totals(1, 0))];
     render(
-      <GroupRunsTable comparison={pairRuns(runs, null)} totals={totals(1, 0)} />
+      <BatchRunsTable comparison={pairRuns(runs, null)} totals={totals(1, 0)} />
     );
     expect(screen.getByRole('link', { name: 'Set A' })).toHaveAttribute(
       'href',
@@ -97,7 +97,7 @@ describe('GroupRunsTable', () => {
       run('r0', 'B', totals(1, 0)),
     ];
     render(
-      <GroupRunsTable
+      <BatchRunsTable
         comparison={pairRuns(runs, baseline)}
         totals={totals(4, 1)}
         baseline={{ label: 'Monday', totals: totals(2, 1) }}
@@ -112,8 +112,8 @@ describe('GroupRunsTable', () => {
       'href',
       '/test-runs/r2/compare?baseline=r1'
     );
-    expect(screen.getByText('Not in the other group')).toBeInTheDocument();
-    expect(screen.getByText('Not in this group')).toBeInTheDocument();
+    expect(screen.getByText('Not in the other batch')).toBeInTheDocument();
+    expect(screen.getByText('Not in this batch')).toBeInTheDocument();
   });
 });
 

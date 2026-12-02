@@ -1,6 +1,6 @@
 /**
  * Starts one run per (test set × experiment version) through the server, which checks
- * every set and the quota for the whole group before any run starts. Runs of one group
+ * every set and the quota for the whole batch before any run starts. Runs of one batch
  * share a ``batch_id`` (``test_run.attributes.batch_*``), so they can be found as a unit.
  */
 
@@ -40,7 +40,7 @@ export interface BatchRunMember {
 }
 
 export interface BatchRunOutcome {
-  /** Empty when the group was a single run. */
+  /** Empty when the batch was a single run. */
   batch_id: string;
   members: BatchRunMember[];
 }
@@ -92,7 +92,7 @@ function toRunSettings(
   };
 }
 
-/** Starts the group. Errors propagate: the server starts nothing when it refuses. */
+/** Starts the batch. Errors propagate: the server starts nothing when it refuses. */
 export async function executeBatchedTestRuns({
   testRunsClient,
   testSetIds,
@@ -134,7 +134,7 @@ export async function executeBatchedTestRuns({
 
 /**
  * The one run an execute/re-run outcome started, for callers that redirect straight to
- * it. Null for a group of several runs (no single run to show) or when the run can't
+ * it. Null for a batch of several runs (no single run to show) or when the run can't
  * be loaded; callers keep their previous behaviour then.
  */
 export async function resolveSingleCreatedRun(
@@ -162,12 +162,12 @@ export function watchRunHref(testRunId: string): string {
   return `/test-runs/${testRunId}?density=detail`;
 }
 
-/** The page of a group of runs started together. */
+/** The page of a batch of runs started together. */
 export function batchHref(batchId: string): string {
   return `/test-runs/batches/${batchId}`;
 }
 
-/** A schedule's run, or for a set tag schedule the group one run time started. */
+/** A schedule's run, or for a set tag schedule the batch one run time started. */
 export function scheduleRunHref(run: {
   id: string;
   batch_id?: string | null;

@@ -102,7 +102,7 @@ export class TestRunsClient extends BaseApiClient {
   }
 
   // For backwards compatibility with components using the separate count endpoint
-  /** Start one run per test set and experiment version, checked as a group first. */
+  /** Start one run per test set and experiment version, checked as a batch first. */
   async startBatch(body: TestRunBatchCreate): Promise<TestRunBatch> {
     return this.fetch<TestRunBatch>(`${API_ENDPOINTS.testRuns}/batches`, {
       method: 'POST',
@@ -110,14 +110,14 @@ export class TestRunsClient extends BaseApiClient {
     });
   }
 
-  /** A group of runs with each run's results so far. */
+  /** A batch of runs with each run's results so far. */
   async getBatch(batchId: string): Promise<TestRunBatchDetail> {
     return this.fetch<TestRunBatchDetail>(
       `${API_ENDPOINTS.testRuns}/batches/${encodeURIComponent(batchId)}`
     );
   }
 
-  /** Groups, newest first. */
+  /** Batches, newest first. */
   async listBatches(
     params: TestRunBatchListParams = {}
   ): Promise<TestRunBatchSummary[]> {

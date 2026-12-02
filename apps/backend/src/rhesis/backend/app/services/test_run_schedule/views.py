@@ -20,7 +20,7 @@ from rhesis.backend.app.schemas.test_run_schedule import (
     OccurrencesOut,
     ScheduleSpecIn,
 )
-from rhesis.backend.app.services.test_run_batch import group_tag_of, list_batches
+from rhesis.backend.app.services.test_run_batch import batch_tag_of, list_batches
 from rhesis.backend.app.services.test_run_schedule import timing
 from rhesis.backend.app.services.test_run_schedule.service import (
     schedule_of,
@@ -76,8 +76,8 @@ def _run_summary(run: TestRun, stats: dict | None, usage: dict | None) -> dict[s
     }
 
 
-def _group_summary(batch: dict) -> dict[str, Any]:
-    """A group a set tag schedule started, shaped like a run."""
+def _batch_summary(batch: dict) -> dict[str, Any]:
+    """A batch a set tag schedule started, shaped like a run."""
     totals = batch["totals"]
     # Of the results that reached a verdict, as everywhere else the app shows a rate.
     judged = totals["passed"] + totals["failed"]
@@ -96,9 +96,9 @@ def _group_summary(batch: dict) -> dict[str, Any]:
     }
 
 
-def _recent_groups(db: Session, config: TestConfiguration, organization_id: str, limit, offset):
+def _recent_batches(db: Session, config: TestConfiguration, organization_id: str, limit, offset):
     batches = list_batches(db, organization_id, schedule_id=config.id, limit=limit, offset=offset)
-    return [_group_summary(batch) for batch in batches]
+    return [_batch_summary(batch) for batch in batches]
 
 
 def schedule_item(
@@ -125,7 +125,7 @@ def schedule_item(
         "paused_reason": schedule.get("paused_reason"),
         "last_skip": schedule.get("last_skip"),
         "test_set": _named(config.test_set),
-        "test_set_tag": group_tag_of(config),
+        "test_set_tag": batch_tag_of(config),
         "endpoint": _named(endpoint, connection_type=getattr(endpoint, "connection_type", None)),
         "owner": _owner(config),
         "user_id": config.user_id,
@@ -140,20 +140,20 @@ def list_items(
     from rhesis.backend.app.services.test_run_batch import latest_batch_by_schedule
 
     configs = list_schedules(db, test_set_id=test_set_id, status_names=status_names)
-    singles = [c for c in configs if not group_tag_of(c)]
+    singles = [c for c in configs if not batch_tag_of(c)]
     last_runs = {c.id: (recent_configuration_runs(db, c.id, limit=1) or [None])[0] for c in singles}
     runs = [r for r in last_runs.values() if r is not None]
     stats = _run_stats(db, runs, organization_id) if runs else {}
     # Both halves of the page are read in one go: the single sets' last runs above, the
-    # tag schedules' newest groups here, rather than a group pipeline per schedule.
-    groups = latest_batch_by_schedule(
-        db, organization_id, [c.id for c in configs if group_tag_of(c)]
+    # tag schedules' newest batches here, rather than a batch pipeline per schedule.
+    batches = latest_batch_by_schedule(
+        db, organization_id, [c.id for c in configs if batch_tag_of(c)]
     )
     items = []
     for config in configs:
-        if group_tag_of(config):
-            batch = groups.get(str(config.id))
-            summary = _group_summary(batch) if batch else None
+        if batch_tag_of(config):
+            batch = batches.get(str(config.id))
+            summary = _batch_summary(batch) if batch else None
         else:
             run = last_runs[config.id]
             summary = _run_summary(run, stats.get(str(run.id)), None) if run else None
@@ -174,7 +174,7 @@ def _usage(db: Session, config: TestConfiguration, organization_id: str) -> dict
         totals["total_cost_usd"] += float(usage.get("total_cost_usd") or 0)
     oldest = recent_configuration_runs(db, config.id, limit=1, offset=len(run_ids) - 1)
     first_run_at = oldest[0].created_at if oldest else None
-    # A set tag schedule starts a group per run time; its cost is per group.
+    # A set tag schedule starts a batch per run time; its cost is per batch.
     count = count_configuration_starts(db, config.id)
     return {
         "run_count": count,
@@ -217,8 +217,8 @@ def detail(
     db: Session, config: TestConfiguration, organization_id: str, runs_limit=10, runs_offset=0
 ) -> dict[str, Any]:
     """Everything the schedule page shows."""
-    if group_tag_of(config):
-        summaries = _recent_groups(db, config, organization_id, runs_limit, runs_offset)
+    if batch_tag_of(config):
+        summaries = _recent_batches(db, config, organization_id, runs_limit, runs_offset)
     else:
         runs = recent_configuration_runs(db, config.id, limit=runs_limit, offset=runs_offset)
         stats = _run_stats(db, runs, organization_id) if runs else {}

@@ -102,7 +102,7 @@ def create_test_run_schedule(
     with _schedule_errors("schedule test set"):
         if body.test_set_tag:
             configs = [
-                service.create_group_schedule(
+                service.create_batch_schedule(
                     db,
                     current_user,
                     test_set_tag=body.test_set_tag,

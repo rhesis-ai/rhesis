@@ -1,4 +1,4 @@
-"""Schedules for a set tag: each run time starts a group of runs, one per set carrying it."""
+"""Schedules for a set tag: each run time starts a batch of runs, one per set carrying it."""
 
 import contextlib
 import uuid
@@ -17,11 +17,11 @@ from rhesis.backend.app.database import bind_scope_to_session
 from rhesis.backend.app.schemas.test_run_schedule import ScheduleSpecIn
 from rhesis.backend.app.schemas.test_set import TestSetExecutionRequest
 from rhesis.backend.app.services.test_run_batch import (
-    GROUP_TAG_KEY,
+    BATCH_TAG_KEY,
     get_batch,
     latest_batch_by_schedule,
     list_batches,
-    start_group_run,
+    start_batch_run,
 )
 from rhesis.backend.app.services.test_run_schedule import dispatch, outcomes, service, views
 from rhesis.backend.app.services.test_run_schedule.errors import (
@@ -82,7 +82,7 @@ def tag(test_db, test_org_id, authenticated_user_id, make_test_set):
 @pytest.fixture
 def make(test_db, authenticated_user, schedule_endpoint, schedule_project, tag):
     def _make(due_minutes_ago=1, **kwargs):
-        config = service.create_group_schedule(
+        config = service.create_batch_schedule(
             test_db,
             authenticated_user,
             test_set_tag=kwargs.pop("test_set_tag", tag.name),
@@ -246,11 +246,11 @@ class TestFire:
 
     def test_a_schedule_with_no_tag_is_refused(self, test_db, make, authenticated_user):
         config = make()
-        config.attributes = {k: v for k, v in config.attributes.items() if k != GROUP_TAG_KEY}
+        config.attributes = {k: v for k, v in config.attributes.items() if k != BATCH_TAG_KEY}
         test_db.commit()
 
         with pytest.raises(ValueError, match="no set tag"):
-            start_group_run(test_db, config, authenticated_user, trigger="schedule")
+            start_batch_run(test_db, config, authenticated_user, trigger="schedule")
 
 
 class TestRunNow:
@@ -284,7 +284,7 @@ class TestOutcome:
         test_db.expire_all()
         recorded = service.schedule_of(service.load_schedule(test_db, config.id))
         assert recorded["last_batch_id"] == first.attributes["batch_id"]
-        # Partial, not Failed: one run of the group still completed.
+        # Partial, not Failed: one run of the batch still completed.
         assert recorded["failure_streak"] == 0
 
         assert outcomes.record_run_outcome(test_db, second, summary) is None
@@ -316,8 +316,8 @@ class TestReadGroups:
         assert [(r["batch_id"], r["run_count"]) for r in detail["recent_runs"]] == [(batch_id, 2)]
 
     def test_the_schedules_list_reads_every_group_in_one_pass(self, test_db, make, tag, launched):
-        """Each tag schedule's newest group is picked in one query for the whole page,
-        rather than running the group pipeline once per schedule."""
+        """Each tag schedule's newest batch is picked in one query for the whole page,
+        rather than running the batch pipeline once per schedule."""
         first, second = make(), make()
         _fire(first)
         _fire(second)

@@ -22,11 +22,11 @@ import {
   totalsRate,
 } from '@/utils/test-run-batch-compare';
 import BatchKpis from './BatchKpis';
-import GroupRunsTable from './GroupRunsTable';
+import BatchRunsTable from './BatchRunsTable';
 
 const NONE = '';
 
-/** Earlier groups worth comparing with: the same set tag, or the same schedule. A group
+/** Earlier batches worth comparing with: the same set tag, or the same schedule. A batch
  * started by hand from picked sets belongs to no such series, so it has nothing to compare. */
 function compareScope(
   batch: TestRunBatchSummary
@@ -44,7 +44,7 @@ function optionLabel(batch: TestRunBatchSummary) {
   return `${startedLabel(batch)} · ${rate === null ? 'no results' : formatRate(rate)}`;
 }
 
-/** The group's numbers and its runs, optionally against an earlier group. */
+/** The batch's numbers and its runs, optionally against an earlier batch. */
 export default function BatchSummary({ batch }: { batch: TestRunBatchDetail }) {
   const [baselineId, setBaselineId] = useState<string>(
     batch.previous_batch_id ?? NONE
@@ -76,7 +76,7 @@ export default function BatchSummary({ batch }: { batch: TestRunBatchDetail }) {
 
   const options = useMemo(() => {
     const list = [...(earlier.data ?? [])];
-    // The chosen group may be older than the list reaches.
+    // The chosen batch may be older than the list reaches.
     if (baseline && !list.some(o => o.batch_id === baseline.batch_id)) {
       list.push(baseline);
     }
@@ -108,7 +108,7 @@ export default function BatchSummary({ batch }: { batch: TestRunBatchDetail }) {
         baseline={baseline ? { batch: baseline, label: baselineLabel } : null}
       />
       <SectionCard
-        title="Runs in this group"
+        title="Runs in this batch"
         subtitle="Each test set ran once. Open a run to see its results, traces and annotations."
         actions={
           scope && (
@@ -132,10 +132,10 @@ export default function BatchSummary({ batch }: { batch: TestRunBatchDetail }) {
       >
         {baselineQuery.isError && baselineId !== NONE && (
           <Alert severity="warning" sx={{ mb: 2 }}>
-            Could not load the group to compare with.
+            Could not load the batch to compare with.
           </Alert>
         )}
-        <GroupRunsTable
+        <BatchRunsTable
           comparison={comparison}
           totals={batch.totals}
           baseline={

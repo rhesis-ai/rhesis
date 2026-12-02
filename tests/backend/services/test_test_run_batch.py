@@ -1,4 +1,4 @@
-"""Starting a group of test runs on the server: one per set and experiment, one batch id."""
+"""Starting a batch of test runs on the server: one per set and experiment, one batch id."""
 
 from __future__ import annotations
 
@@ -187,7 +187,7 @@ def test_a_refused_dispatch_fails_the_runs_not_queued_yet(
     assert mark.call_args.args[2] == "Failed"
 
 
-def test_the_group_needs_a_job_slot_per_run(test_db, org_sets, user, submit, db_endpoint):
+def test_the_batch_needs_a_job_slot_per_run(test_db, org_sets, user, submit, db_endpoint):
     from rhesis.backend.app.services.job_capacity import JobCapacityExceededError
 
     with (
@@ -203,7 +203,7 @@ def test_the_group_needs_a_job_slot_per_run(test_db, org_sets, user, submit, db_
     submit.prepare.assert_not_called()
 
 
-def test_a_tag_matching_one_set_is_still_a_group(test_db, org_sets, user, submit, db_endpoint):
+def test_a_tag_matching_one_set_is_still_a_batch(test_db, org_sets, user, submit, db_endpoint):
     gamma = org_sets["gamma"]
     tag = Tag(name="weekly", organization_id=gamma.organization_id, user_id=gamma.user_id)
     test_db.add(tag)
@@ -255,17 +255,17 @@ def test_a_set_without_the_tagged_tests_is_left_out_and_reported(
     assert result["skipped"] == [
         {"test_set": "beta", "reason": "No tests in beta carry the tags: smoke."}
     ]
-    # Every run of the group carries it, so the group's page can say so later.
+    # Every run of the batch carries it, so the batch's page can say so later.
     assert _configs(test_db, result)[0].attributes["batch_skipped"] == result["skipped"]
 
 
-def test_a_group_with_nothing_left_to_run_is_refused(test_db, org_sets, user, submit, db_endpoint):
+def test_a_batch_with_nothing_left_to_run_is_refused(test_db, org_sets, user, submit, db_endpoint):
     request = TestRunBatchCreate(
         test_set_tag="nightly",
         endpoint_id=db_endpoint.id,
         run_settings={"tests_tagged": ["nobody-has-this"]},
     )
-    with pytest.raises(ValueError, match="No test set in this group has anything to run"):
+    with pytest.raises(ValueError, match="No test set in this batch has anything to run"):
         start_batch(test_db, user, request)
     submit.assert_not_called()
 
@@ -337,7 +337,7 @@ def test_request_needs_one_target_and_no_reuse(body):
         TestRunBatchCreate(endpoint_id=uuid.uuid4(), **body)
 
 
-def test_route_starts_the_group(authenticated_client, org_sets, db_endpoint):
+def test_route_starts_the_batch(authenticated_client, org_sets, db_endpoint):
     with patch(
         "rhesis.backend.app.services.test_run_batch.start_batch",
         return_value={"batch_id": None, "test_set_tag": "nightly", "members": []},
@@ -350,7 +350,7 @@ def test_route_starts_the_group(authenticated_client, org_sets, db_endpoint):
     assert start.call_args.args[2].test_set_tag == "nightly"
 
 
-def test_route_starts_a_group_with_custom_metrics(
+def test_route_starts_a_batch_with_custom_metrics(
     authenticated_client, test_db, org_sets, submit, db_endpoint
 ):
     metric = {"id": str(uuid.uuid4()), "name": "Answer relevance"}
@@ -370,7 +370,7 @@ def test_route_starts_a_group_with_custom_metrics(
     ]
 
 
-def test_routes_read_groups(authenticated_client):
+def test_routes_read_batches(authenticated_client):
     missing = authenticated_client.get(f"/test_runs/batches/{uuid.uuid4()}")
     assert missing.status_code == 404, missing.text
     listed = authenticated_client.get("/test_runs/batches", params={"test_set_tag": "nightly"})

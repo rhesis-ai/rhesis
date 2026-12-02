@@ -18,7 +18,7 @@ import EntityGrid, {
 import GridBadge from '@/components/common/GridBadge';
 import RunDrawer from '@/components/common/RunDrawer';
 import RunTaggedSetsBanner from './RunTaggedSetsBanner';
-import { useLandOnGroup } from '@/hooks/useLandOnGroup';
+import { useLandOnBatch } from '@/hooks/useLandOnBatch';
 import EntityEmptyState from '@/components/common/EntityEmptyState';
 import { getEntityEmptyStateEnrichment } from '@/constants/entity-empty-state-env';
 import type { TestSet } from '@/utils/api-client/interfaces/test-set';
@@ -149,7 +149,7 @@ export default function TestSetsGrid({
   const [testRunDrawerOpen, setTestRunDrawerOpen] = useState(false);
   // Set while the batch drawer is open, so closing it doesn't depend on the filter.
   const [batchTag, setBatchTag] = useState<string | null>(null);
-  const landOnGroup = useLandOnGroup();
+  const landOnBatch = useLandOnBatch();
 
   const buildBulkActions = useCallback(
     (base: BulkDeleteActionsState): TestSetsBulkActionsState => ({
@@ -428,7 +428,7 @@ export default function TestSetsGrid({
               open={testRunDrawerOpen}
               onClose={() => setTestRunDrawerOpen(false)}
               data={{ selectedTestSetIds: ctx.selectedIds }}
-              onExecuted={landOnGroup}
+              onExecuted={landOnBatch}
               onSuccess={() => setTestRunDrawerOpen(false)}
             />
             {batchTag !== null && (
@@ -437,7 +437,7 @@ export default function TestSetsGrid({
                 open
                 testSetTagSeed={batchTag}
                 onClose={() => setBatchTag(null)}
-                onExecuted={landOnGroup}
+                onExecuted={landOnBatch}
                 onSuccess={() => setBatchTag(null)}
               />
             )}
