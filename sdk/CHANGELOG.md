@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The Architect reads an endpoint's report once per conversation and decides metric reuse from `list_metrics`, which already carries each target, instead of reading every candidate. Planning took 2 to 4 more model calls per turn.
 - **A Batch Is Called a Batch**: `TestSets.execute_group()` is now `TestSets.execute_batch()`, `TestRuns.get_group()` is `TestRuns.get_batch()`, and `TestRuns.list_groups()` is `TestRuns.list_batches()`. Arguments and responses are unchanged. The platform calls these batches everywhere else, down to the `batch_id` they return.
 
 ### Added
