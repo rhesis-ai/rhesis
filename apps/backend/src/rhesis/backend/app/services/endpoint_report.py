@@ -582,7 +582,7 @@ def _step_patterns() -> dict[Any, re.Pattern]:
             r"\btool[\s_-]?calls?\b|\btool(?:'s)? (?:arguments?|inputs?|outputs?|results?)\b",
             re.IGNORECASE,
         ),
-        TargetKind.RETRIEVAL: re.compile(r"\bretriev(?:al|als|ed)\b", re.IGNORECASE),
+        TargetKind.RETRIEVAL: re.compile(r"\bretriev(?:al|als|ed|es?)\b", re.IGNORECASE),
     }
 
 
