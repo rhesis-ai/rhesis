@@ -54,20 +54,25 @@ def build_generated_metric(
     generated = dict(generated)
     target = _target_config(generated.pop("target", None))
     warnings: List[str] = []
-    if endpoint is not None and report is not None:
-        if target:
-            warnings = _checked_on_endpoint(target, endpoint, report)
-        criteria = steps_named(
-            generated.get("evaluation_prompt"), generated.get("evaluation_steps")
-        )
-        check_criteria_steps(endpoint, target, criteria, lambda: report)
+    checking = endpoint is not None and report is not None
+    if target and checking:
+        warnings = _checked_on_endpoint(target, endpoint, report)
+    metric: Optional[MetricCreate] = None
     if target:
         try:
-            return MetricCreate(**generated, config={"target": target}), warnings
+            metric = MetricCreate(**generated, config={"target": target})
         except ValidationError:
             warnings.append(
                 f"The proposed target ({target.get('on')}) doesn't fit this metric. {_FALLBACK}"
             )
     else:
         warnings.append(f"The generator proposed no target. {_FALLBACK}")
-    return MetricCreate(**generated), warnings
+    if metric is None:
+        metric, target = MetricCreate(**generated), None
+    if checking:
+        # On the target saved: a fallback to the turn is the stand-in this refuses.
+        criteria = steps_named(
+            generated.get("evaluation_prompt"), generated.get("evaluation_steps")
+        )
+        check_criteria_steps(endpoint, target, criteria, lambda: report)
+    return metric, warnings

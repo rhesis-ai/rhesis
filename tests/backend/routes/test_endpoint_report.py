@@ -171,6 +171,25 @@ class TestMetricTargetsOnAnEndpoint:
         assert detail.startswith("The criteria read retrievals, and Support API can't report")
         assert "map context in the response mapping" in detail
 
+    def test_an_update_leaving_criteria_and_target_alone_is_not_refused(
+        self, authenticated_client, db_project
+    ):
+        endpoint = self._bare(authenticated_client, db_project)
+        metric = authenticated_client.post(
+            METRICS.create,
+            json={
+                **_metric({"on": "turn"}),
+                "evaluation_prompt": "The retrieved documents support the answer.",
+            },
+        ).json()
+
+        response = authenticated_client.put(
+            f"{METRICS.put(metric['id'])}?endpoint_id={endpoint['id']}",
+            json={"description": "Renamed."},
+        )
+
+        assert response.status_code == status.HTTP_200_OK, response.text
+
     def test_without_an_endpoint_nothing_is_checked(self, authenticated_client):
         response = authenticated_client.post(METRICS.create, json=_metric({"on": "retrieval"}))
         assert response.status_code == status.HTTP_200_OK

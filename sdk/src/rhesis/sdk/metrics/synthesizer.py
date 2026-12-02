@@ -159,11 +159,12 @@ class GeneratedMetric(BaseModel):
         ),
     )
 
-    @field_validator("steps")
+    @field_validator("steps", mode="before")
     @classmethod
-    def _only_steps(cls, steps: List[TargetKind]) -> List[TargetKind]:
-        # "turn" or "span" here says nothing about which step the criteria need.
-        return [step for step in steps if step in PER_SPAN and step is not TargetKind.SPAN]
+    def _only_steps(cls, steps: Any) -> List[str]:
+        # A hint: unknown values, "turn" or "span" say nothing about the step the criteria need.
+        kinds = {kind.value for kind in PER_SPAN if kind is not TargetKind.SPAN}
+        return [step for step in steps or [] if isinstance(step, str) and step in kinds]
 
     @model_validator(mode="after")
     def _score_fields_match_score_type(self) -> "GeneratedMetric":

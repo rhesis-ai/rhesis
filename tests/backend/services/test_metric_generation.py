@@ -136,6 +136,24 @@ class TestCriteriaThatReadAStep:
 
         assert metric.config["target"] == {"on": "turn"}
 
+    def test_a_step_target_the_metric_cant_take_doesnt_fall_back_to_the_turn(self):
+        """The fallback to the default target is the stand-in this refuses."""
+        endpoint = _endpoint({"output": "$.reply"})
+        generated = {**self._CRITERIA, "target": {"on": "tool_call", "where": "nonsense"}}
+
+        with pytest.raises(TargetNotPossible):
+            build_generated_metric(generated, endpoint, _report(endpoint))
+
+    def test_an_unreadable_target_falls_back_with_a_warning(self):
+        endpoint = _endpoint({"output": "$.reply"})
+
+        metric, warnings = build_generated_metric(
+            {**_GENERATED, "target": {"on": "bogus"}}, endpoint, _report(endpoint)
+        )
+
+        assert metric.config["target"] == {"on": "turn"}
+        assert "doesn't fit this metric" in warnings[-1]
+
     def test_criteria_about_the_reply_alone_keep_the_turn(self):
         endpoint = _endpoint({"output": "$.reply"})
 

@@ -768,10 +768,15 @@ def update_metric(
             tenant_context,
             config,
             _supported(db_metric),
+            # Only an update to the criteria or the target is checked against them.
             [
                 metric.evaluation_prompt or db_metric.evaluation_prompt,
                 metric.evaluation_steps or db_metric.evaluation_steps,
-            ],
+            ]
+            if metric.config is not None
+            or metric.evaluation_prompt is not None
+            or metric.evaluation_steps is not None
+            else [],
         ),
     ]
 

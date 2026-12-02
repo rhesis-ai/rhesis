@@ -605,7 +605,10 @@ def check_criteria_steps(
         from rhesis.sdk.metrics.targets import PER_SPAN, Target, TargetKind
     except ImportError:
         return
-    target = Target.coerce(target_config) if target_config else Target(on=TargetKind.TURN)
+    try:
+        target = Target.coerce(target_config) if target_config else Target(on=TargetKind.TURN)
+    except ValueError:  # unreadable here; saving it says why
+        return
     if target.on in PER_SPAN:
         return
     capabilities = endpoint_capabilities(endpoint)
