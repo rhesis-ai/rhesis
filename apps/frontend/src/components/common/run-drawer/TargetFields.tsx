@@ -12,6 +12,7 @@ import {
 import type { UUID } from 'crypto';
 import { drawerDisabledFieldSx } from '@/components/common/drawerFormFieldSx';
 import type { TestSet } from '@/utils/api-client/interfaces/test-set';
+import { plural } from './run-drawer-format';
 
 export interface EndpointOption {
   id: UUID;
@@ -132,7 +133,7 @@ export function TestSetsField({
       ? `A batch runs at most ${maxSets} test sets. Remove ${value.length - maxSets}.`
       : value.length === 0
         ? 'Each test set becomes its own test run, all started together.'
-        : `${value.length} test sets, so ${value.length} test runs.`;
+        : `${plural(value.length, 'test set')}, so ${plural(value.length, 'test run')}.`;
 
   return (
     <Autocomplete

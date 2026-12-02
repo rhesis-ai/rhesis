@@ -111,7 +111,10 @@ export default function BatchSummary({ batch }: { batch: TestRunBatchDetail }) {
         title="Runs in this batch"
         subtitle="Each test set ran once. Open a run to see its results, traces and annotations."
         actions={
-          scope && (
+          // A tag's first batch has nothing before it, so the control would
+          // open on "None" alone.
+          scope &&
+          (options.length > 0 || baselineId !== NONE) && (
             <TextField
               select
               size="small"
