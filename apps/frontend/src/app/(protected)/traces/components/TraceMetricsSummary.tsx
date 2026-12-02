@@ -3,6 +3,7 @@
 import { useEffect, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { traceKeys } from '@/constants/query-keys';
+import type { TraceTimeRange } from './trace-filter-params';
 import { Box, Grid, Link, Typography } from '@mui/material';
 import KpiCard from '../../test-runs/[identifier]/components/summary/KpiCard';
 import CostTooltip from '../../test-runs/[identifier]/components/summary/CostTooltip';
@@ -31,7 +32,7 @@ import {
 
 const TRACE_METRICS_STALE_MS = 60_000;
 /** The time range whose timestamps the user typed, so they key the cache. */
-const CUSTOM_TIME_RANGE = 'custom';
+const CUSTOM_TIME_RANGE: TraceTimeRange = 'custom';
 
 interface TraceMetricsSummaryProps {
   projectId: string | null;
@@ -39,7 +40,7 @@ interface TraceMetricsSummaryProps {
   testRunId?: string;
   environment?: string;
   /** The range's name ("7d"); a named range keys the cache, not its timestamps. */
-  timeRange?: string;
+  timeRange?: TraceTimeRange;
   startTimeAfter?: string;
   startTimeBefore?: string;
   /**
