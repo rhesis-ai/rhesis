@@ -50,6 +50,7 @@ import { useRunTestCount } from '@/hooks/useRunTestCount';
 import { Capability } from '@/constants/capabilities';
 import { useCan } from '@/components/common/Can';
 import RunDrawerSection from '@/components/common/run-drawer/RunDrawerSection';
+import RunDrawerSubSection from '@/components/common/run-drawer/RunDrawerSubSection';
 import TestsTaggedField from '@/components/common/run-drawer/TestsTaggedField';
 import {
   RunTargetToggle,
@@ -1540,7 +1541,10 @@ export default function RunDrawer(props: RunDrawerProps) {
         selectedTestSet?.name ??
         testSetName ??
         (cfg.testSetMode === 'fixed' ? 'Loading…' : 'Choose a test set'));
-  const testSetSummary = summaryOf(setNameSummary);
+  const testSetSummary = summaryOf(
+    setNameSummary,
+    testsTagged.length > 0 && `tests tagged ${testsTagged.join(', ')}`
+  );
 
   const endpointName =
     rerunConfig?.endpointName ??
@@ -1564,7 +1568,6 @@ export default function RunDrawer(props: RunDrawerProps) {
   const whenSummary = RUN_WHEN_LABEL[when];
 
   const optionsSummary = summaryOf(
-    testsTagged.length > 0 && `tests tagged ${testsTagged.join(', ')}`,
     executionMode,
     preflightEnabled ? 'preflight on' : 'preflight off',
     !scheduleMode && tags.length > 0 && plural(tags.length, 'label')
@@ -1780,6 +1783,25 @@ export default function RunDrawer(props: RunDrawerProps) {
         >
           <RunDrawerSection title="What to run" summary={testSetSummary}>
             {renderTestSetField()}
+            {(testTagOptions.length > 0 || testsTagged.length > 0) && (
+              <RunDrawerSubSection
+                title="Tests to run"
+                summary={
+                  testsTagged.length > 0
+                    ? `Tagged ${testsTagged.join(', ')}`
+                    : 'All tests'
+                }
+                defaultExpanded={testsTagged.length > 0}
+              >
+                <TestsTaggedField
+                  tags={testTagOptions}
+                  value={testsTagged}
+                  onChange={setTestsTagged}
+                  match={testsTaggedMatch}
+                  onMatchChange={setTestsTaggedMatch}
+                />
+              </RunDrawerSubSection>
+            )}
             {emptySetNames.length > 0 && (
               <Alert severity="info">
                 {emptySetNames.length === 1
@@ -1792,6 +1814,10 @@ export default function RunDrawer(props: RunDrawerProps) {
           <RunDrawerSection
             title="Run against"
             summary={targetSummary}
+            // Whether there is an endpoint to choose is not known until they
+            // load. Open meanwhile, the section showed its fields and then folded
+            // itself the moment the only endpoint turned up and got picked.
+            pending={endpointsLoading}
             collapse={endpointAutoPicked}
           >
             {renderEndpointField()}
@@ -1867,17 +1893,8 @@ export default function RunDrawer(props: RunDrawerProps) {
             // Running part of a test set is a thing few runs do, so it lives
             // here. Open when a filter is already set, so a re-run or a
             // schedule never hides one behind a fold.
-            defaultExpanded={testsTagged.length > 0}
+            defaultExpanded={false}
           >
-            {(testTagOptions.length > 0 || testsTagged.length > 0) && (
-              <TestsTaggedField
-                tags={testTagOptions}
-                value={testsTagged}
-                onChange={setTestsTagged}
-                match={testsTaggedMatch}
-                onMatchChange={setTestsTaggedMatch}
-              />
-            )}
             <ExecutionModeField
               value={executionMode}
               onChange={setExecutionMode}

@@ -14,6 +14,10 @@ interface Props {
   defaultExpanded?: boolean;
   /** Folds the section when this turns true, e.g. once its field is filled for the user. */
   collapse?: boolean;
+  /** Whether the section should be open is not known yet, because what decides it
+   * is still loading. Stays folded until it is, rather than opening on a guess and
+   * folding itself a moment later. */
+  pending?: boolean;
   children: React.ReactNode;
 }
 
@@ -26,15 +30,25 @@ export default function RunDrawerSection({
   summary,
   defaultExpanded = true,
   collapse = false,
+  pending = false,
   children,
 }: Props) {
-  const [expanded, setExpanded] = useState(defaultExpanded);
+  const [expanded, setExpanded] = useState(pending ? false : defaultExpanded);
   const contentId = React.useId();
 
   // Fold when `collapse` turns true; unfold again only if that fold was ours
   // (the user may have closed the section themselves).
   const autoCollapsed = React.useRef(false);
+  const settled = React.useRef(!pending);
   useEffect(() => {
+    if (!settled.current) {
+      if (pending) return;
+      // First time the answer is known: take it without having shown the guess.
+      settled.current = true;
+      autoCollapsed.current = collapse;
+      setExpanded(defaultExpanded && !collapse);
+      return;
+    }
     if (collapse) {
       autoCollapsed.current = true;
       setExpanded(false);
@@ -42,7 +56,7 @@ export default function RunDrawerSection({
       autoCollapsed.current = false;
       setExpanded(true);
     }
-  }, [collapse]);
+  }, [collapse, pending, defaultExpanded]);
 
   return (
     <Box sx={{ borderBottom: 1, borderColor: 'divider', pb: 2 }}>

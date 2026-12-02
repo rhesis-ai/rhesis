@@ -412,7 +412,8 @@ describe('RunDrawer sections', () => {
     renderExecuteDrawer();
 
     await waitFor(() => expect(mockGetTestSetTestTags).toHaveBeenCalled());
-    fireEvent.click(screen.getByRole('button', { name: /more options/i }));
+    // No tags on the tests, so the fold is not offered at all.
+    expect(screen.queryByRole('button', { name: /tests to run/i })).toBeNull();
     expect(screen.queryByLabelText('Tags on the tests')).toBeNull();
   });
 
@@ -423,10 +424,11 @@ describe('RunDrawer sections', () => {
     ];
     renderExecuteDrawer();
 
-    // Running part of a set is a thing few runs do, so the field sits in More
-    // options rather than in front of everyone who opens the drawer.
-    const moreOptions = screen.getByRole('button', { name: /more options/i });
-    fireEvent.click(moreOptions);
+    // Running part of a set is a thing few runs do, so the field sits behind a
+    // fold under the test sets rather than in front of everyone.
+    const fold = await screen.findByRole('button', { name: /tests to run/i });
+    expect(fold).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(fold);
 
     const field = await screen.findByLabelText('Tags on the tests');
     fireEvent.mouseDown(field);
@@ -441,11 +443,10 @@ describe('RunDrawer sections', () => {
       )
     );
     expect(screen.getByLabelText('Test Set')).toHaveValue('Safety checks');
-    // Folded again, the section still says the run is filtered.
-    fireEvent.click(moreOptions);
-    expect(
-      within(moreOptions).getByText(/tests tagged smoke/)
-    ).toBeInTheDocument();
+    // Folded again, the row says what the run is narrowed to. "Tests to run"
+    // and "Tagged smoke", not "run only some" beside "All tests".
+    fireEvent.click(fold);
+    expect(within(fold).getByText('Tagged smoke')).toBeInTheDocument();
     mockTestSetTestTags = [];
   });
 

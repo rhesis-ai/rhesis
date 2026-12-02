@@ -35,3 +35,61 @@ describe('RunDrawerSection collapse', () => {
     expect(toggle()).toHaveAttribute('aria-expanded', 'false');
   });
 });
+
+describe('RunDrawerSection pending', () => {
+  function Harness({
+    pending,
+    collapse,
+  }: {
+    pending: boolean;
+    collapse: boolean;
+  }) {
+    return (
+      <RunDrawerSection
+        title="Run against"
+        pending={pending}
+        collapse={collapse}
+      >
+        <div>fields</div>
+      </RunDrawerSection>
+    );
+  }
+
+  it('stays folded while what decides it is still loading', () => {
+    render(<Harness pending collapse={false} />);
+
+    // Open meanwhile, the section would show its fields and fold again the
+    // moment the only endpoint arrived and got picked.
+    expect(
+      screen.getByRole('button', { name: /run against/i })
+    ).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('opens once there turns out to be a choice', () => {
+    const { rerender } = render(<Harness pending collapse={false} />);
+    rerender(<Harness pending={false} collapse={false} />);
+
+    expect(
+      screen.getByRole('button', { name: /run against/i })
+    ).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('stays folded when the choice was made for the user', () => {
+    const { rerender } = render(<Harness pending collapse={false} />);
+    rerender(<Harness pending={false} collapse />);
+
+    expect(
+      screen.getByRole('button', { name: /run against/i })
+    ).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('opens later if the choice comes back', () => {
+    const { rerender } = render(<Harness pending collapse={false} />);
+    rerender(<Harness pending={false} collapse />);
+    rerender(<Harness pending={false} collapse={false} />);
+
+    expect(
+      screen.getByRole('button', { name: /run against/i })
+    ).toHaveAttribute('aria-expanded', 'true');
+  });
+});
