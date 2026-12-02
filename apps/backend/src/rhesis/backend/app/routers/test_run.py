@@ -114,6 +114,9 @@ def start_test_run_batch(
 def read_test_run_batches(
     test_set_tag: str | None = Query(None, description="Only batches started for this set tag."),
     schedule_id: UUID | None = Query(None, description="Only batches this schedule started."),
+    test_set_ids: list[UUID] | None = Query(
+        None, description="Only batches that ran every one of these test sets."
+    ),
     before: datetime | None = Query(None, description="Only batches started before this time."),
     skip: int = Query(0, ge=0),
     limit: int = Query(20, ge=1, le=100),
@@ -130,6 +133,7 @@ def read_test_run_batches(
         organization_id,
         test_set_tag=test_set_tag,
         schedule_id=schedule_id,
+        test_set_ids=test_set_ids,
         before=before,
         limit=limit,
         offset=skip,

@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Endpoint names in MCP**: the `list_endpoints` description tells agents to match a name on its main words and to list without a filter before saying an endpoint doesn't exist.
 - **Faster trace totals**: `GET /telemetry/metrics` reads tokens, costs and models from the usage rows in one statement instead of two. Warm, it went from 240 to 180 ms on a 2,500-trace project and from 340 to 260 ms on a 5,200-trace one.
 - **Five fewer trace indexes**: a migration drops `idx_trace_test`, `idx_trace_test_result`, `ix_trace_environment`, `ix_trace_span_name` and `ix_trace_status_code`, which repeat another index's columns or its leading column, so every span write updates five fewer indexes. It drops them concurrently, without blocking writes.
+- **Batches by the sets they ran**: `GET /test_runs/batches` takes `test_set_ids` and keeps the batches that ran every one of them, so a batch with no tag and no schedule can still find the ones before it. `GET /test_runs/batches/{batch_id}` falls back to that for `previous_batch_id`.
+- **What a default model is**: a batch's `settings` carry `default_execution_model` and `default_evaluation_model`, the models a run naming none of its own would be given.
+
 - **A Batch Is Called a Batch**: Runs started together were called a group in the MCP tools and a batch everywhere else. They are batches now. `execute_test_set_group` is `execute_test_set_batch`, `get_test_run_group` is `get_test_run_batch`, and `list_test_run_groups` is `list_test_run_batches`. The paths, fields and responses are unchanged, so only the tool names move.
 
 ### Added

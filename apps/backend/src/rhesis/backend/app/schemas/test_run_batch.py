@@ -129,6 +129,10 @@ class TestRunBatchRun(BaseModel):
 class TestRunBatchSettings(BaseModel):
     """What every run of the batch shared, read from its first run."""
 
+    #: What a run that names no model of its own would be given, so a reader can
+    #: see what "Default" points at. Null when it cannot be worked out.
+    default_execution_model: Optional[str] = None
+    default_evaluation_model: Optional[str] = None
     execution_mode: Optional[str] = None
     metrics_source: Optional[str] = None
     metrics: List[NamedRef] = Field(default_factory=list)
