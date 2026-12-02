@@ -55,6 +55,31 @@ describe('RunDrawerSection pending', () => {
     );
   }
 
+  it('does not re-fold a section the user opened when pending flips', async () => {
+    // A background refetch turns `pending` on and off again without the fold
+    // itself changing. The effect wakes on `pending` too, and used to re-apply
+    // the fold, shutting a section the reader had opened by hand.
+    const pane = (pending: boolean) => (
+      <RunDrawerSection
+        title="Endpoint"
+        summary="Only endpoint"
+        collapse
+        pending={pending}
+      >
+        <div>Picker</div>
+      </RunDrawerSection>
+    );
+    const { rerender } = render(pane(false));
+    expect(toggle()).toHaveAttribute('aria-expanded', 'false');
+
+    await userEvent.click(toggle());
+    expect(toggle()).toHaveAttribute('aria-expanded', 'true');
+
+    rerender(pane(true));
+    rerender(pane(false));
+    expect(toggle()).toHaveAttribute('aria-expanded', 'true');
+  });
+
   it('stays folded while what decides it is still loading', () => {
     render(<Harness pending collapse={false} />);
 

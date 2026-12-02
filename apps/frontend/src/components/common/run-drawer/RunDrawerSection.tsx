@@ -45,15 +45,22 @@ export default function RunDrawerSection({
   // (the user may have closed the section themselves).
   const autoCollapsed = React.useRef(!pending && collapse);
   const settled = React.useRef(!pending);
+  // What `collapse` was last time this ran. The effect also wakes on `pending`
+  // and `defaultExpanded`, and without this a background refetch flipping
+  // `pending` would re-apply a fold the reader had already undone by hand.
+  const wasCollapse = React.useRef(collapse);
   useEffect(() => {
     if (!settled.current) {
       if (pending) return;
       // First time the answer is known: take it without having shown the guess.
       settled.current = true;
       autoCollapsed.current = collapse;
+      wasCollapse.current = collapse;
       setExpanded(defaultExpanded && !collapse);
       return;
     }
+    if (collapse === wasCollapse.current) return;
+    wasCollapse.current = collapse;
     if (collapse) {
       autoCollapsed.current = true;
       setExpanded(false);
