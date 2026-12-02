@@ -1,7 +1,8 @@
 import { test, expect, type Page } from '@playwright/test';
 import { api, makeTestSet, tagEntity } from './seed';
 
-const SET_TAG = 'cleo-pre-release';
+// A tag any team might use. Never a real customer's name: this repo is public.
+const SET_TAG = 'pre-release';
 
 async function beat(page: Page, ms = 700) {
   await page.waitForTimeout(ms);
@@ -46,7 +47,8 @@ async function watchSection(page: Page, title: string) {
     const seen: string[] = (w.__seen[name] = []);
     const record = () => {
       for (const b of document.querySelectorAll('button[aria-expanded]')) {
-        if (!b.textContent?.toLowerCase().startsWith(name.toLowerCase())) continue;
+        if (!b.textContent?.toLowerCase().startsWith(name.toLowerCase()))
+          continue;
         const state = `${b.getAttribute('aria-expanded')} | ${b.textContent}`;
         if (seen[seen.length - 1] !== state) seen.push(state);
       }
@@ -65,9 +67,8 @@ async function watchSection(page: Page, title: string) {
 const sectionStates = (page: Page, title: string) =>
   page.evaluate(
     name =>
-      ((window as unknown as { __seen?: Record<string, string[]> }).__seen ?? {})[
-        name
-      ] ?? [],
+      ((window as unknown as { __seen?: Record<string, string[]> }).__seen ??
+        {})[name] ?? [],
     title
   );
 
@@ -99,9 +100,14 @@ test.describe('Batches', () => {
     await page.reload();
 
     await test.step('narrow the list to one tag', async () => {
-      await page.getByRole('button', { name: /filter/i }).first().click();
+      await page
+        .getByRole('button', { name: /filter/i })
+        .first()
+        .click();
       await beat(page);
-      const tagField = drawer(page).getByRole('combobox', { name: /tag/i }).first();
+      const tagField = drawer(page)
+        .getByRole('combobox', { name: /tag/i })
+        .first();
       await tagField.click();
       await tagField.fill(SET_TAG);
       await beat(page);
@@ -111,7 +117,9 @@ test.describe('Batches', () => {
     });
 
     await test.step('the list offers to run them as one batch', async () => {
-      await expect(page.getByText(/run every test set tagged/i)).toBeVisible({ timeout: 10_000 });
+      await expect(page.getByText(/run every test set tagged/i)).toBeVisible({
+        timeout: 10_000,
+      });
       await beat(page, 1200);
       // Watching starts before the drawer exists, so the very first state the
       // section is painted in is on the record too.
@@ -128,7 +136,9 @@ test.describe('Batches', () => {
       await expect(
         drawer(page).getByRole('button', { name: /run against/i })
       ).toHaveAttribute('aria-expanded', 'false');
-      await expect(drawer(page).getByText(/\d+ test sets:/i)).toBeVisible({ timeout: 10_000 });
+      await expect(drawer(page).getByText(/\d+ test sets:/i)).toBeVisible({
+        timeout: 10_000,
+      });
       await beat(page, 1500);
       // The section is folded in every state it was ever in, not just by the
       // time anyone looked. It used to open on an empty list and fold again.
@@ -148,14 +158,19 @@ test.describe('Batches', () => {
         .click();
       await page.waitForURL(/\/test-runs\/batches\//, { timeout: 30_000 });
       await beat(page, 2500);
-      await expect(page.getByText(/runs in this batch/i)).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByText(/runs in this batch/i)).toBeVisible({
+        timeout: 15_000,
+      });
       await beat(page, 2000);
     });
   });
 
   test('J2 what to run says when, not how many', async ({ page }) => {
     await page.goto('/test-runs');
-    await page.getByRole('button', { name: /^new test run$/i }).first().click();
+    await page
+      .getByRole('button', { name: /^new test run$/i })
+      .first()
+      .click();
     await expect(drawer(page)).toBeVisible({ timeout: 10_000 });
     await beat(page);
 
@@ -188,14 +203,20 @@ test.describe('Batches', () => {
     });
 
     await test.step('the tag mode says one schedule covers the tag', async () => {
-      await drawer(page).getByRole('button', { name: 'Every set tagged…' }).click();
+      await drawer(page)
+        .getByRole('button', { name: 'Every set tagged…' })
+        .click();
       await beat(page, 600);
-      const tagField = drawer(page).getByRole('combobox', { name: /test set tag/i });
+      const tagField = drawer(page).getByRole('combobox', {
+        name: /test set tag/i,
+      });
       await tagField.click();
       await beat(page, 400);
       await page.getByRole('option', { name: SET_TAG }).first().click();
       await beat(page, 800);
-      await drawer(page).getByRole('button', { name: /^repeat$/i }).click();
+      await drawer(page)
+        .getByRole('button', { name: /^repeat$/i })
+        .click();
       await expect(
         drawer(page).getByText(/creates 1 schedule for the tag/i)
       ).toBeVisible({ timeout: 10_000 });
@@ -208,8 +229,14 @@ test.describe('Batches', () => {
     await beat(page, 1000);
 
     await test.step('select rows, then run them', async () => {
-      await selectRows(page, ['Safety checks (seeded)', 'Billing rules (seeded)']);
-      await page.getByRole('button', { name: /^run test sets?$/i }).first().click();
+      await selectRows(page, [
+        'Safety checks (seeded)',
+        'Billing rules (seeded)',
+      ]);
+      await page
+        .getByRole('button', { name: /^run test sets?$/i })
+        .first()
+        .click();
       await expect(drawer(page)).toBeVisible({ timeout: 10_000 });
       await beat(page, 1200);
     });
@@ -230,13 +257,21 @@ test.describe('Batches', () => {
   test('J4 Tests to run, folded away until wanted', async ({ page }) => {
     await page.goto('/test-sets');
     await beat(page, 1000);
-    await selectRows(page, ['Safety checks (seeded)', 'Billing rules (seeded)']);
-    await page.getByRole('button', { name: /^run test sets?$/i }).first().click();
+    await selectRows(page, [
+      'Safety checks (seeded)',
+      'Billing rules (seeded)',
+    ]);
+    await page
+      .getByRole('button', { name: /^run test sets?$/i })
+      .first()
+      .click();
     await expect(drawer(page)).toBeVisible({ timeout: 10_000 });
 
     await test.step('folded, and reading All tests', async () => {
       const fold = drawer(page).getByRole('button', { name: /tests to run/i });
-      await expect(fold).toHaveAttribute('aria-expanded', 'false', { timeout: 10_000 });
+      await expect(fold).toHaveAttribute('aria-expanded', 'false', {
+        timeout: 10_000,
+      });
       await expect(fold).toContainText('All tests');
       await expect(
         drawer(page).getByRole('combobox', { name: /tags on the tests/i })
@@ -247,14 +282,21 @@ test.describe('Batches', () => {
     });
 
     await test.step('two tags, then all of them', async () => {
-      const tagged = drawer(page).getByRole('combobox', { name: /tags on the tests/i });
+      const tagged = drawer(page).getByRole('combobox', {
+        name: /tags on the tests/i,
+      });
       for (const tag of ['smoke', 'regression']) {
         await tagged.click();
         await beat(page, 500);
-        await page.getByRole('option', { name: new RegExp(`^${tag}`) }).first().click();
+        await page
+          .getByRole('option', { name: new RegExp(`^${tag}`) })
+          .first()
+          .click();
         await beat(page, 500);
       }
-      await drawer(page).getByRole('combobox', { name: /^match/i }).click();
+      await drawer(page)
+        .getByRole('combobox', { name: /^match/i })
+        .click();
       await beat(page, 500);
       await page.getByRole('option', { name: /all tags/i }).click();
       await beat(page, 1500);
@@ -276,10 +318,14 @@ test.describe('Batches', () => {
     });
   });
 
-  test('J5 a batch picked by hand compares with the one before', async ({ page }) => {
+  test('J5 a batch picked by hand compares with the one before', async ({
+    page,
+  }) => {
     await page.goto('/test-runs');
     const [safety, billing] = await seedSets(page);
-    const endpoint = (await api<{ id: string }[]>(page, 'get', '/endpoints/?limit=1'))[0];
+    const endpoint = (
+      await api<{ id: string }[]>(page, 'get', '/endpoints/?limit=1')
+    )[0];
 
     for (let i = 0; i < 2; i++) {
       await api(page, 'post', '/test_runs/batches', {
@@ -295,18 +341,28 @@ test.describe('Batches', () => {
     });
 
     await test.step('the newest batch found its predecessor', async () => {
-      const batches = await api<{ batch_id: string }[]>(page, 'get', '/test_runs/batches?limit=1');
+      const batches = await api<{ batch_id: string }[]>(
+        page,
+        'get',
+        '/test_runs/batches?limit=1'
+      );
       await page.goto(`/test-runs/batches/${batches[0].batch_id}`);
-      await expect(page.getByText(/runs in this batch/i)).toBeVisible({ timeout: 20_000 });
+      await expect(page.getByText(/runs in this batch/i)).toBeVisible({
+        timeout: 20_000,
+      });
       await beat(page, 1500);
-      await expect(page.getByLabel(/compare with/i)).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByLabel(/compare with/i)).toBeVisible({
+        timeout: 15_000,
+      });
       await beat(page, 2000);
     });
 
     await test.step('configuration names the model Default points at', async () => {
       await page.getByRole('tab', { name: /configuration/i }).click();
       await beat(page, 2000);
-      await expect(page.getByText(/^Default · /).first()).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByText(/^Default · /).first()).toBeVisible({
+        timeout: 15_000,
+      });
       await beat(page, 2000);
     });
   });
@@ -314,7 +370,9 @@ test.describe('Batches', () => {
   test('J6 a run says it is part of a batch', async ({ page }) => {
     await page.goto('/test-runs');
     await beat(page, 1500);
-    await expect(page.getByRole('row').filter({ hasText: /In batch:/ })).toHaveCount(0);
+    await expect(
+      page.getByRole('row').filter({ hasText: /In batch:/ })
+    ).toHaveCount(0);
     const marked = page.getByRole('link', { name: /In batch:/ }).first();
     await expect(marked).toBeVisible({ timeout: 15_000 });
     await beat(page, 1500);
@@ -345,7 +403,9 @@ test.describe('Batches', () => {
     });
 
     await test.step('Run against is open, with the endpoint in it', async () => {
-      const section = drawer(page).getByRole('button', { name: /run against/i });
+      const section = drawer(page).getByRole('button', {
+        name: /run against/i,
+      });
       await expect(section).toHaveAttribute('aria-expanded', 'true');
       const endpoint = drawer(page).getByRole('textbox', { name: 'Endpoint' });
       await expect(endpoint).toBeVisible();
