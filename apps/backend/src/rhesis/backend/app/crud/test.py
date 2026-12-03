@@ -356,16 +356,22 @@ def set_test_columns(db: Session, test: models.Test, columns: Dict[str, Any]) ->
     db.flush()
 
 
-def test_metric_name_taken(db: Session, name: str) -> bool:
-    """Whether a test in scope has its own metric called ``name``, ignoring case."""
+def test_metric_name_taken(
+    db: Session, name: str, organization_id: str, project_id: Optional[str]
+) -> bool:
+    """Whether a test in the org (and the project, when given) has its own metric called
+    ``name``, ignoring case."""
     metric = func.jsonb_array_elements(models.Test.metrics).table_valued("value").alias("m")
-    return db.query(
+    query = (
         select(models.Test.id)
         .select_from(models.Test)
         .join(metric, sa_true())
         .where(
+            models.Test.organization_id == organization_id,
             models.Test.deleted_at.is_(None),
             func.lower(metric.c.value.op("->>")("name")) == name.lower(),
         )
-        .exists()
-    ).scalar()
+    )
+    if project_id:
+        query = query.where(models.Test.project_id == project_id)
+    return db.query(query.exists()).scalar()

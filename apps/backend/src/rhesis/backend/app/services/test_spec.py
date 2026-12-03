@@ -248,11 +248,13 @@ def check_metric_names(
         )
 
 
-def check_project_metric_name(db: Session, name: Optional[str]) -> None:
+def check_project_metric_name(
+    db: Session, name: Optional[str], organization_id: str, project_id: Optional[str]
+) -> None:
     """The reverse of ``check_metric_names``: a project metric can't take a test metric's name."""
     from rhesis.backend.app.crud.test import test_metric_name_taken
 
-    if name and test_metric_name_taken(db, name):
+    if name and test_metric_name_taken(db, name, organization_id, project_id):
         raise SpecError(f"name: a test already has its own metric called '{name}'")
 
 

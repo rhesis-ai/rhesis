@@ -89,9 +89,11 @@ _ENDPOINT_ID = Query(
 )
 
 
-def _refuse_test_metric_name(db: Session, name: Optional[str]) -> None:
+def _refuse_test_metric_name(
+    db: Session, name: Optional[str], organization_id: str, project_id: Optional[str]
+) -> None:
     try:
-        check_project_metric_name(db, name)
+        check_project_metric_name(db, name, organization_id, project_id)
     except SpecError as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
 
@@ -154,7 +156,7 @@ def create_metric(
     organization_id, user_id = tenant_context
 
     _refuse_decision_model_on_metric(db, metric.model_id, organization_id, metric.score_type)
-    _refuse_test_metric_name(db, metric.name)
+    _refuse_test_metric_name(db, metric.name, organization_id, project_id_from_scope(db))
     # Checked before the write, which stamps the metric with the request's project.
     warnings = [
         *target_key_warnings(db, organization_id, project_id_from_scope(db), metric.config),
@@ -847,7 +849,7 @@ def update_metric(
     if _is_framework_metric(db_metric) and not _changes_only_target(metric, db_metric):
         raise HTTPException(status_code=403, detail=_FRAMEWORK_TARGET_ONLY)
     if metric.name and metric.name.lower() != (db_metric.name or "").lower():
-        _refuse_test_metric_name(db, metric.name)
+        _refuse_test_metric_name(db, metric.name, organization_id, db_metric.project_id)
 
     # An explicit null model_id puts the metric back on the default model.
     _refuse_decision_model_on_metric(
