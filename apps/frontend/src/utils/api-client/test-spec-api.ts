@@ -4,72 +4,16 @@
  */
 
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
-import { isMultiTurnConfig } from '@/utils/api-client/interfaces/multi-turn-test-config';
-import { readExpectedToolCalls } from '@/utils/api-client/interfaces/expected-tool-calls';
 import type { TestSpec } from '@/utils/api-client/interfaces/test-spec';
 import type { TestDetail } from '@/utils/api-client/interfaces/tests';
 import { cleanSpec } from '@/utils/test-spec';
 
-type SpecSource = Pick<
-  TestDetail,
-  | 'turns'
-  | 'simulation'
-  | 'expect'
-  | 'metrics'
-  | 'prompt'
-  | 'test_configuration'
-  | 'test_metadata'
->;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-// TODO(unified-tests): delete once the tests API returns `turns`; it reads the old fields.
-function legacySpec(test: SpecSource): TestSpec {
-  const config = test.test_configuration;
-  const toolCalls = readExpectedToolCalls(config);
-  if (isMultiTurnConfig(config)) {
-    const contract = test.test_metadata?.evaluation_contract;
-    return {
-      turns: [],
-      simulation: {
-        instructions: config.instructions ?? null,
-        scenario: config.scenario ?? null,
-        min_turns: config.min_turns ?? null,
-        max_turns: config.max_turns,
-      },
-      expect: {
-        goal: config.goal,
-        restrictions: config.restrictions ?? null,
-        tool_calls: toolCalls,
-        contract: isRecord(contract) ? contract : null,
-      },
-      metrics: [],
-    };
-  }
-  return {
-    turns: [
-      {
-        input: test.prompt?.content ?? '',
-        files: [],
-        expect: {
-          response: test.prompt?.expected_response ?? null,
-          tool_calls: toolCalls,
-        },
-      },
-    ],
-    simulation: null,
-    expect: {},
-    metrics: [],
-  };
-}
-
 /** The test's shape as the API returns it. */
-export function specOfTest(test: SpecSource): TestSpec {
-  if (!Array.isArray(test.turns)) return legacySpec(test);
+export function specOfTest(
+  test: Pick<TestDetail, 'turns' | 'simulation' | 'expect' | 'metrics'>
+): TestSpec {
   return {
-    turns: test.turns,
+    turns: test.turns ?? [],
     simulation: test.simulation ?? null,
     expect: test.expect ?? {},
     metrics: test.metrics ?? [],
