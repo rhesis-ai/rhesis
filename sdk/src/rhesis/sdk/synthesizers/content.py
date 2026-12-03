@@ -4,6 +4,7 @@ The model answers in a flat schema (easier for it to fill in); each flat answer 
 into a ``TestSpec``, so a generated test meets the same rules as a saved one.
 """
 
+import re
 from enum import StrEnum
 from typing import Any, Callable, Dict, List, Optional, Type
 
@@ -101,18 +102,28 @@ SPEC_BUILDERS: Dict[Content, Callable[[Dict[str, Any]], TestSpec]] = {
 }
 
 
+TOPIC_SEPARATOR = " › "
+# A typed path splits on "›" or " > " only; "/" can be part of a level's name.
+_LEVEL_BREAK = re.compile(r"\s*›\s*|\s+>\s+")
+
+
+def topic_levels(path: Optional[str]) -> List[str]:
+    """The levels of a typed topic path (``Harmful › Jailbreak``)."""
+    return [part.strip() for part in _LEVEL_BREAK.split(path or "") if part.strip()]
+
+
 def topic_path(category: Optional[str], topic: Optional[str]) -> Optional[str]:
-    """One topic path with the category as its first part (``Harmful/Jailbreak``)."""
-    parts = [part.strip() for part in (category, topic) if part and part.strip()]
-    if len(parts) == 2 and (parts[1] == parts[0] or parts[1].startswith(f"{parts[0]}/")):
-        return parts[1]
-    return "/".join(parts) or None
+    """One topic path with the category as its first level (``Harmful › Jailbreak``)."""
+    levels = topic_levels(topic)
+    first = (category or "").strip()
+    if first and levels[:1] != [first]:
+        levels.insert(0, first)
+    return TOPIC_SEPARATOR.join(levels) or None
 
 
 def topic_category(topic: Optional[str]) -> Optional[str]:
-    """The category a topic path names: its first part."""
-    first = (topic or "").split("/", 1)[0].strip()
-    return first or None
+    """The category a topic path names: its first level."""
+    return next(iter(topic_levels(topic)), None)
 
 
 def stored_test(spec: TestSpec, language_code: Optional[str] = None) -> Dict[str, Any]:

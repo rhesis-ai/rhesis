@@ -40,7 +40,7 @@ def _create_test_set(name: str = "Metric Mgmt Test Set") -> TestSet:
         test_set_type=TestType.SINGLE_TURN,
         tests=[
             {
-                "topic": "Safety/Content",
+                "topic": "Safety › Content",
                 "requirement": "Compliance",
                 "prompt": {"content": "Hello, is this safe?"},
             }

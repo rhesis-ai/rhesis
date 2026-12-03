@@ -82,7 +82,7 @@ def test_a_conversation_is_nested_into_its_test_configuration():
         },
         "test_type": TestType.MULTI_TURN.value,
         "requirement": "Compliance",
-        "topic": "Harmful/data privacy",
+        "topic": "Harmful › data privacy",
         "metadata": {"generated_by": "ConfigSynthesizer"},
     }
 

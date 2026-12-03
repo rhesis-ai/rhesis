@@ -64,7 +64,7 @@ class Test(BaseEntity):
     endpoint = ENDPOINT
     _write_only_fields: ClassVar[tuple[str, ...]] = ("files",)
 
-    # A path whose first part is the category, e.g. "Safety/Jailbreak"
+    # A path whose first level is the category, e.g. "Safety > Jailbreak"
     topic: Optional[str] = None
     requirement: Optional[str] = None
     prompt: Optional[Prompt] = None
@@ -219,7 +219,7 @@ class Test(BaseEntity):
 
     @property
     def category(self) -> Optional[str]:
-        """The topic path's first part."""
+        """The topic path's first level."""
         from rhesis.sdk.synthesizers.content import topic_category
 
         return topic_category(self.topic)
