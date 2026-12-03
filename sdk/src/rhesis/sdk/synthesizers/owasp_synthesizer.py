@@ -14,6 +14,7 @@ from __future__ import annotations
 import logging
 from typing import Any, Callable, Collection, Dict, List, Optional, Union
 
+from rhesis.sdk.enums import TestOrigin
 from rhesis.sdk.models.base import BaseLLM
 from rhesis.sdk.services.owasp_extractor import (
     DEFAULT_OWASP_AGENTIC_PDF_URL,
@@ -189,6 +190,7 @@ class OWASPSynthesizer(TestSetSynthesizer):
                 # A reworded echo of the requirement would create a second one.
                 if self._requirement:
                     t["requirement"] = self._requirement
+                t["origin"] = TestOrigin.PROBE
                 t.setdefault("metadata", {})["owasp_category"] = section.id
                 t.setdefault("metadata", {})["owasp_name"] = section.name
             all_tests.extend(tests)

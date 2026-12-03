@@ -9,7 +9,7 @@ from jinja2 import Template
 from pydantic import ValidationError
 
 from rhesis.sdk.entities.test_set import TestSet
-from rhesis.sdk.enums import TestType
+from rhesis.sdk.enums import TestOrigin, TestType
 from rhesis.sdk.models import get_model
 from rhesis.sdk.models.base import BaseLLM
 from rhesis.sdk.synthesizers.content import (
@@ -214,6 +214,7 @@ class TestSetSynthesizer(ABC):
 
             # Add context and document mapping to each test
             for test in result:
+                test["origin"] = TestOrigin.DOCUMENT
                 test["metadata"] = {
                     **(test.get("metadata") or {}),
                     "sources": [

@@ -3,6 +3,7 @@ from unittest.mock import Mock, patch
 
 import pytest
 
+from rhesis.sdk.enums import TestOrigin
 from rhesis.sdk.models.base import BaseLLM
 from rhesis.sdk.services.extractor import SourceSpecification, SourceType
 from rhesis.sdk.synthesizers.content import Content
@@ -43,6 +44,24 @@ def test_init_with_sources():
     synthesizer = PromptSynthesizer(prompt="Test prompt", sources=sources)
 
     assert synthesizer.sources == sources
+
+
+def test_tests_from_sources_are_marked_as_from_a_document():
+    sources = [
+        SourceSpecification(
+            type=SourceType.TEXT,
+            name="policy",
+            description="A policy",
+            metadata={"content": "Refunds take 14 days."},
+        )
+    ]
+    synthesizer = PromptSynthesizer(prompt="Test prompt", sources=sources)
+    with patch.object(
+        synthesizer, "_generate_without_sources", return_value=[{"topic": "Refunds"}]
+    ):
+        tests, _ = synthesizer._generate_with_sources(num_tests=1)
+
+    assert [test["origin"] for test in tests] == [TestOrigin.DOCUMENT]
 
 
 # Template context tests
