@@ -20,16 +20,6 @@ from rhesis.backend.app.services.test_run_launch import launch_runs, start_run
 
 logger = logging.getLogger(__name__)
 
-# Running again calls the endpoint, so a re-score's reference to the outputs it reused goes.
-_NOT_COPIED = frozenset(
-    (
-        *RESOLVED_PARAMETER_KEYS,
-        RunConfigKey.REFERENCE_TEST_RUN_ID.value,
-        RunConfigKey.IS_RESCORE.value,
-        RunConfigKey.RESCORE.value,
-    )
-)
-
 
 class NothingToRunAgain(ValueError):
     """The run has nothing the request asks to run again."""
@@ -68,7 +58,7 @@ def run_again_config(
 ) -> Optional[Dict[str, Any]]:
     """The new run's settings; None when only failures are asked for and there are none."""
     stored = run_config_of(test_run)
-    run_config = {k: v for k, v in stored.items() if k not in _NOT_COPIED}
+    run_config = {k: v for k, v in stored.items() if k not in RESOLVED_PARAMETER_KEYS}
     if stored.get(RunConfigKey.PARAMETER_EXPERIMENT_ID.value):
         run_config[RunConfigKey.PARAMETERS_REF.value] = _parameters_ref(stored, versions)
     if failures_only:
@@ -84,7 +74,21 @@ def run_again_config(
     return run_config
 
 
+def is_rescore(test_run: models.TestRun) -> bool:
+    run_config = run_config_of(test_run)
+    return bool(
+        run_config.get(RunConfigKey.IS_RESCORE.value)
+        or run_config.get(RunConfigKey.RESCORE.value)
+        or run_config.get(RunConfigKey.REFERENCE_TEST_RUN_ID.value)
+    )
+
+
 def _check_runnable(test_run: models.TestRun) -> None:
+    # TODO(3c): re-score the same saved traces instead, from run_config["rescore"].
+    if is_rescore(test_run):
+        raise NothingToRunAgain(
+            "This run is a re-score, which can't be run again yet. Re-score the run it scored."
+        )
     if not test_run.test_set_id or not test_run.endpoint_id:
         raise NothingToRunAgain("This run has no test set and endpoint to run again.")
     if any(

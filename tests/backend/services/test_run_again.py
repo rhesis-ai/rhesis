@@ -136,16 +136,6 @@ class TestSettings:
             is None
         )
 
-    def test_a_rescore_runs_again_against_the_endpoint(self, test_db, run):
-        run.run_config = {
-            "reference_test_run_id": str(uuid.uuid4()),
-            "is_rescore": True,
-            "rescore": {"source_run_id": str(uuid.uuid4())},
-            "x": 1,
-        }
-        config = run_again_config(test_db, run, failures_only=False, versions=ParameterVersions.RUN)
-        assert config == {"x": 1}
-
     def test_failures_only_without_failures_is_nothing(self, test_db, run):
         _results(test_db, run, [("ok", "pass")])
         assert (
@@ -170,6 +160,19 @@ class TestRunAgain:
         _, user, _ = owner
         run.test_set.deleted_at = datetime.now(timezone.utc)
         with pytest.raises(NothingToRunAgain, match="deleted"):
+            run_again(test_db, user, run)
+
+    @pytest.mark.parametrize(
+        "rescore",
+        [
+            {"reference_test_run_id": str(uuid.uuid4()), "is_rescore": True},
+            {"rescore": {"source_run_id": str(uuid.uuid4())}},
+        ],
+    )
+    def test_a_rescore_is_refused(self, test_db, owner, run, rescore):
+        _, user, _ = owner
+        run.run_config = rescore
+        with pytest.raises(NothingToRunAgain, match="re-score"):
             run_again(test_db, user, run)
 
     def test_a_run_without_its_endpoint_is_refused(self, test_db, owner, run):
