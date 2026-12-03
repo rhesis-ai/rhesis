@@ -230,6 +230,45 @@ describe('useTestRunLive', () => {
     await waitFor(() => expect(result.current.isTerminal).toBe(true));
   });
 
+  it('still polls as a backstop while the socket is up', async () => {
+    jest.useFakeTimers();
+    try {
+      const { result } = renderHook(() => useTestRunLive('run-1'), { wrapper });
+      await waitFor(() => expect(result.current.matrix).toBeDefined());
+
+      const afterMount = mockGetVerdictMatrix.mock.calls.length;
+      // No tick arrives. Without a backstop the grid would sit frozen for
+      // the whole run.
+      await act(async () => {
+        jest.advanceTimersByTime(21_000);
+      });
+
+      expect(mockGetVerdictMatrix.mock.calls.length).toBeGreaterThan(
+        afterMount
+      );
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('stops polling once the run is terminal', async () => {
+    mockGetVerdictMatrix.mockResolvedValue(makeMatrix({ is_terminal: true }));
+    jest.useFakeTimers();
+    try {
+      const { result } = renderHook(() => useTestRunLive('run-1'), { wrapper });
+      await waitFor(() => expect(result.current.isTerminal).toBe(true));
+
+      const afterMount = mockGetVerdictMatrix.mock.calls.length;
+      await act(async () => {
+        jest.advanceTimersByTime(60_000);
+      });
+
+      expect(mockGetVerdictMatrix.mock.calls.length).toBe(afterMount);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('sets subscriptionFailed on SUBSCRIPTION_ERROR', async () => {
     const { result } = renderHook(() => useTestRunLive('run-1'), { wrapper });
 
