@@ -115,7 +115,11 @@ def compose_target(preset_on: Optional[str], conditions: List[ProposedCondition]
     name becomes one of its conditions."""
     checked = [c for c in conditions if c.checked]
     by_part = {c.part: c for c in checked}
-    where = [{"field": c.field, "op": c.op, "value": c.value} for c in checked if c.part == "where"]
+    where = [
+        {"field": c.field, "op": c.op, "value": c.value}
+        for c in checked
+        if c.part == ProposedPart.WHERE
+    ]
     target: Dict[str, Any] = {}
     if ProposedPart.KIND in by_part and preset_on:
         target["on"] = preset_on
