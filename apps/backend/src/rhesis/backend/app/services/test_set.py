@@ -19,7 +19,6 @@ from rhesis.backend.app.constants import (
     REQUIREMENT_LIST_KEY,
     EntityType,
     TestResultStatus,
-    TestSetType,
 )
 from rhesis.backend.app.crud import test_set as test_set_crud
 from rhesis.backend.app.models import Prompt, TestSet
@@ -331,7 +330,7 @@ def bulk_create_test_set(
                 short_description=test_set_data.short_description,
                 status_id=test_set_status.id,
                 license_type_id=license_type.id,
-                    user_id=user_id,
+                user_id=user_id,
                 organization_id=organization_id,
                 owner_id=ensure_owner_id(raw_owner_id, user_id),
                 assignee_id=sanitize_uuid_field(raw_assignee_id),  # Sanitize assignee_id
