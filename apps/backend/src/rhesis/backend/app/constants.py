@@ -85,7 +85,7 @@ _TEST_TYPE_ALIASES = {
 }
 
 
-# TestSetType Enum - DB-level test set classification aligned with initial_data.json type_lookup
+# Which kind of tests a generation job writes; sets themselves have no type.
 class TestSetType(str, Enum):
     SINGLE_TURN = "Single-Turn"
     MULTI_TURN = "Multi-Turn"

@@ -553,16 +553,6 @@
             "description": "Source imported from tool integration (MCP or API)"
         },
         {
-            "type_name": "TestSetType",
-            "type_value": "Single-Turn",
-            "description": "Test set containing only single-turn tests"
-        },
-        {
-            "type_name": "TestSetType",
-            "type_value": "Multi-Turn",
-            "description": "Test set containing only multi-turn tests"
-        },
-        {
             "type_name": "ToolProviderType",
             "type_value": "notion",
             "description": "Notion integration"
