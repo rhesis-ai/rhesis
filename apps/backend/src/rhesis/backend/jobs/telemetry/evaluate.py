@@ -8,7 +8,6 @@ whole as its turn arrives. ``judged_in_phase`` holds the rule.
 """
 
 import logging
-import random
 import time
 from typing import Any, Dict, List, Optional
 
@@ -39,7 +38,8 @@ from rhesis.backend.app.services.telemetry.evaluation_trace import load_evaluati
 from rhesis.backend.app.services.telemetry.span_metrics import has_turn_results
 from rhesis.backend.app.services.telemetry.trace_metrics_cache import conversation_judged
 from rhesis.backend.app.services.telemetry.trace_metrics_config import (
-    evaluation_enabled,
+    evaluates,
+    produced_by_test_run,
     project_conversation_quiet_seconds,
     project_trace_metrics_config,
 )
@@ -56,18 +56,6 @@ logger = logging.getLogger(__name__)
 CONVERSATION_INPUT_KEY = "rhesis.conversation.input"
 CONVERSATION_OUTPUT_KEY = "rhesis.conversation.output"
 CONVERSATION_ENDED_KEY = ConversationContext.SpanAttributes.CONVERSATION_ENDED
-
-
-def _should_evaluate(config: Optional[Dict[str, Any]]) -> bool:
-    """Check if the project assigned trace metrics, has evaluation on, and passes sampling."""
-    if not evaluation_enabled(config):
-        return False
-
-    sampling_rate = config.get("sampling_rate", 1.0)
-    if sampling_rate < 1.0 and random.random() > sampling_rate:
-        return False
-
-    return True
 
 
 def _turn_root_span(db: Session, trace_id: str, root_span_id: Optional[str]):
@@ -92,10 +80,6 @@ def _conversation_root_spans(db: Session, trace_id: str) -> List[models.Trace]:
     )
 
 
-def _belongs_to_test_run(root_span: models.Trace) -> bool:
-    return root_span.test_run_id is not None or root_span.test_result_id is not None
-
-
 def _load_evaluation_config(
     db: Session, trace_id: str, organization_id: str, project_id: str, force: bool = False
 ) -> Optional[Dict[str, Any]]:
@@ -105,7 +89,7 @@ def _load_evaluation_config(
     if config is None:
         logger.warning(f"Project {project_id} not found for trace {trace_id}")
         return None
-    if not force and not _should_evaluate(config):
+    if not force and not evaluates(config, trace_id):
         return None
     return config
 
@@ -334,7 +318,7 @@ def evaluate_conversation_trace_metrics(
         if not root_spans:
             return {"status": "no_spans", "trace_id": trace_id}
         # A test run judges its conversations with its own metrics; a re-score may ask.
-        if not force and _belongs_to_test_run(root_spans[0]):
+        if not force and produced_by_test_run(root_spans[0]):
             return {"status": "test_run", "trace_id": trace_id}
 
         trace = load_evaluation_trace(trace_id, organization_id, project_id)

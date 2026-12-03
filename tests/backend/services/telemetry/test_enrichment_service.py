@@ -116,6 +116,29 @@ class TestDispatchForSpans:
 
         enqueue.assert_not_called()
 
+    def test_a_trace_outside_the_sample_is_not_queued(self, service):
+        stored = _spans([("T1", "root-1", None)])
+        with (
+            patch(
+                f"{MODULE}.project_trace_metrics_config",
+                return_value={**WITH_METRICS, "sampling_rate": 0},
+            ),
+            patch.object(service, "enqueue_evaluation") as enqueue,
+        ):
+            assert service.dispatch_for_spans(stored, "p1", "o1") == (0, 0)
+
+        enqueue.assert_not_called()
+
+    def test_only_the_roots_meeting_the_filter_are_queued(self, service, config):
+        stored = _spans([("T1", "root-1", None), ("T2", "root-2", None)])
+        with (
+            patch(f"{MODULE}.meeting_filter", side_effect=lambda db, cfg, roots: roots[1:]),
+            patch.object(service, "enqueue_evaluation", return_value=True) as enqueue,
+        ):
+            assert service.dispatch_for_spans(stored, "p1", "o1") == (1, 0)
+
+        assert [c.kwargs["root_span_id"] for c in enqueue.call_args_list] == ["root-2"]
+
     def test_counts_what_could_not_be_queued(self, service, config):
         stored = _spans([("T1", "root-1", None), ("T2", "root-2", None)])
         with patch.object(service, "enqueue_evaluation", side_effect=[True, False]):
