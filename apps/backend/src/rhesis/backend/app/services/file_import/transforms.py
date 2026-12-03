@@ -46,7 +46,7 @@ def normalize_row(row: Dict[str, Any]) -> Dict[str, Any]:
 
     Converts prompt_content/expected_response/language_code into a
     nested ``prompt`` dict if they aren't already nested, and folds a
-    category column into the topic path as its first part.
+    category column into the topic path as its first level.
     """
     result = dict(row)
     # A row's shape says what it is; a type column is ignored.

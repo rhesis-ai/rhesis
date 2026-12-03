@@ -16,6 +16,7 @@ from rhesis.backend.app.crud import test as test_crud
 from rhesis.backend.app.crud import test_set as test_set_crud
 from rhesis.backend.app.database import scope_project_id
 from rhesis.backend.app.models.test import test_test_set_association
+from rhesis.backend.app.models.topic import topic_levels, topic_name
 from rhesis.backend.app.models.user import User
 from rhesis.backend.app.services.test_spec import SpecError, resolve_spec_fields
 from rhesis.backend.app.utils.crud_utils import (
@@ -435,7 +436,7 @@ def resolve_test_entity_names(
     shape to its columns (see ``resolve_spec_fields``).
 
     - ``topic``, ``requirement`` → ``*_id`` via get-or-create, unless the ``*_id`` is
-      already set; a ``category`` sent apart becomes the topic path's first part
+      already set; a ``category`` sent apart becomes the topic path's first level
     - the first turn, or an old-shape ``prompt`` dict → ``prompt_id`` via :func:`create_prompt`
     - ``test_type`` (string) → ``test_type_id`` via get-or-create TypeLookup
 
@@ -451,9 +452,9 @@ def resolve_test_entity_names(
         and test_data.get("category")
         and not (test_data.get("topic") or test_data.get("topic_id"))
     ):
-        # An older client changing only the category swaps the stored path's first part.
-        stored = db.query(models.Topic.name).filter(models.Topic.id == existing.topic_id).scalar()
-        test_data["topic"] = stored.split("/", 1)[-1] if stored else None
+        # An older client changing only the category swaps the stored path's first level.
+        stored = db.query(models.Topic.levels).filter(models.Topic.id == existing.topic_id).scalar()
+        test_data["topic"] = stored[1:] if stored else None
     fold_category(test_data)
 
     entity_mapping = [
@@ -593,12 +594,14 @@ _LABELS = (
 
 
 def fold_category(test_data: Dict[str, Any]) -> None:
-    """Make a category sent apart (older clients) the first part of the topic path."""
-    category = test_data.pop("category", None)
-    if category:
-        from rhesis.sdk.synthesizers.content import topic_path
-
-        test_data["topic"] = topic_path(category, test_data.get("topic"))
+    """Give the topic path its stored name, with a category sent apart (older clients) as
+    its first level."""
+    levels = topic_levels(test_data.get("topic"))
+    category = (test_data.pop("category", None) or "").strip()
+    if category and levels[:1] != [category]:
+        levels.insert(0, category)
+    if "topic" in test_data or levels:
+        test_data["topic"] = topic_name(levels)
 
 
 def bulk_create_tests(
@@ -1057,12 +1060,12 @@ def _extract_single_turn_test(
         temperature=0.1,
     )
 
-    from rhesis.sdk.synthesizers.content import topic_path
-
+    labels = {"category": extraction["category"], "topic": extraction["topic"]}
+    fold_category(labels)
     return schemas.ConversationTestExtractionResponse(
         test_type="Single-Turn",
         requirement=extraction["requirement"],
-        topic=topic_path(extraction["category"], extraction["topic"]) or "",
+        topic=labels["topic"] or "",
         prompt_content=user_msg.content,
         expected_response=(assistant_msg.content if assistant_msg else None),
     )

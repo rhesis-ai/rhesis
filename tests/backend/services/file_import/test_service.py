@@ -335,7 +335,7 @@ class TestImportServiceParse:
         assert "preview" in result
         assert "test_type_warning" not in result
         session = ImportSessionStore.get_session(import_id)
-        assert session.parsed_rows[0]["topic"] == "Safety/Content"
+        assert session.parsed_rows[0]["topic"] == "Safety › Content"
         assert "test_type" not in session.parsed_rows[0]
 
     def test_parse_nonexistent_session(self):
@@ -530,7 +530,7 @@ class TestServiceDiskPersistence:
         session = ImportSessionStore.get_session(import_id)
         assert session is not None
         assert len(session.parsed_rows) == 1
-        assert session.parsed_rows[0]["topic"] == "Safety/Content"
+        assert session.parsed_rows[0]["topic"] == "Safety › Content"
 
     def test_parse_after_memory_clear(self):
         """analyze → clear memory → parse still works (disk reload)."""

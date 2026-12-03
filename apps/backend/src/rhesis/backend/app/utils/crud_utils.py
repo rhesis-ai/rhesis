@@ -18,6 +18,7 @@ from rhesis.backend.app.constants import EntityType
 
 # Removed unused imports - legacy tenant functions no longer needed
 from rhesis.backend.app.models import Model, Requirement, Status, Topic, TypeLookup
+from rhesis.backend.app.models.topic import topic_name
 from rhesis.backend.app.utils.database_exceptions import (
     ItemDeletedException,
     ItemNotFoundException,
@@ -1316,8 +1317,7 @@ def get_or_create_topic(
     commit: bool = True,
 ) -> Topic:
     """Get or create a topic with optional entity type, description, and status."""
-    # Prepare topic data - only include non-None values
-    topic_data = {"name": name}
+    topic_data = {"name": topic_name(name)}
 
     # Add description only if provided
     if description is not None:
