@@ -9,6 +9,8 @@ import logging
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
+from rhesis.backend.app.services.file_import.transforms import has_goal
+
 logger = logging.getLogger(__name__)
 
 
@@ -68,33 +70,25 @@ def rows_to_test_data(
 ) -> List[Dict[str, Any]]:
     """Convert normalized rows to the TestData payload format.
 
-    Filters out rows that are completely empty (no category, topic,
-    requirement, or prompt content). Multi-turn tests don't require a prompt.
+    A row with a goal is a conversation, any other a question; one file may mix
+    both. Rows with no prompt, goal, topic or requirement are skipped.
     """
     tests = []
     for row in rows:
         prompt = row.get("prompt", {})
         prompt_content = prompt.get("content", "") if isinstance(prompt, dict) else ""
-        category = row.get("category", "")
         topic = row.get("topic", "")
         requirement = row.get("requirement", "")
-        test_type = row.get("test_type", "Single-Turn")
+        is_conversation = has_goal(row)
 
-        is_multi_turn = test_type == "Multi-Turn"
+        if not is_conversation and not any(
+            str(v or "").strip() for v in [prompt_content, topic, requirement]
+        ):
+            continue
 
-        # Skip completely empty rows
-        if is_multi_turn:
-            if not any(str(v or "").strip() for v in [category, topic, requirement]):
-                continue
-        else:
-            if not any(
-                str(v or "").strip() for v in [prompt_content, category, topic, requirement]
-            ):
-                continue
-
-        # Build a clean prompt dict — multi-turn tests don't have prompts
+        # Build a clean prompt dict; conversations don't have one
         clean_prompt = None
-        if not is_multi_turn and isinstance(prompt, dict):
+        if not is_conversation and isinstance(prompt, dict):
             clean_prompt = dict(prompt)
             pc = clean_prompt.get("content")
             if isinstance(pc, dict) and "content" in pc:
@@ -102,17 +96,10 @@ def rows_to_test_data(
             elif isinstance(pc, dict):
                 clean_prompt["content"] = str(pc)
 
-        test: Dict[str, Any] = {
-            "category": category or "Uncategorized",
-            "topic": topic or "General",
-            "requirement": requirement or "Default",
-        }
+        test: Dict[str, Any] = {"topic": topic, "requirement": requirement}
 
         if clean_prompt is not None and clean_prompt.get("content"):
             test["prompt"] = clean_prompt
-
-        if row.get("test_type"):
-            test["test_type"] = row["test_type"]
 
         # Build test_configuration from a pre-built dict or from separate fields
         config_raw = row.get("test_configuration")
@@ -128,8 +115,9 @@ def rows_to_test_data(
         if "test_configuration" not in test:
             test_config: Dict[str, Any] = {}
             for field in ("goal", "instructions", "restrictions", "scenario"):
-                if row.get(field):
-                    test_config[field] = row[field]
+                value = str(row.get(field) or "").strip()
+                if value:
+                    test_config[field] = value
 
             raw_min = row.get("min_turns")
             if raw_min is not None and str(raw_min).strip():

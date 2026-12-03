@@ -8,14 +8,17 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.crud import source as source_crud
-from rhesis.backend.app.crud.requirement import get_requirement_descriptions
+from rhesis.backend.app.crud.requirement import (
+    get_requirement_descriptions,
+    get_requirement_source_ids,
+)
 from rhesis.backend.app.database import temporary_project_scope
 from rhesis.backend.app.models.user import User
 from rhesis.backend.app.schemas.services import GenerationConfig, SourceData
 from rhesis.backend.app.usage_attribution import with_usage_attribution
 from rhesis.backend.app.utils.user_model_utils import resolve_model
 from rhesis.sdk.services.extractor import SourceSpecification, SourceType
-from rhesis.sdk.synthesizers import ConfigSynthesizer
+from rhesis.sdk.synthesizers import ConfigSynthesizer, Content
 
 logger = logging.getLogger(__name__)
 
@@ -136,6 +139,33 @@ def requirement_descriptions_in_project(
         return requirement_descriptions(db, requirements)
 
 
+def grounding_sources(
+    db: Session, sources: Optional[List[SourceData]], requirements: Optional[List[str]]
+) -> List[SourceData]:
+    """The sources passed in, plus every source linked to a requirement generated for."""
+    explicit = list(sources or [])
+    seen = {source.id for source in explicit}
+    linked = [
+        SourceData(id=source_id)
+        for source_id in get_requirement_source_ids(db, requirements or [])
+        if source_id not in seen
+    ]
+    return explicit + linked
+
+
+def grounding_sources_in_project(
+    db: Session,
+    organization_id: str,
+    user_id: str,
+    project_id: str,
+    sources: Optional[List[SourceData]],
+    requirements: Optional[List[str]],
+) -> List[SourceData]:
+    """``grounding_sources`` read under *project_id*, as ``requirement_descriptions_in_project``."""
+    with temporary_project_scope(db, organization_id, user_id, project_id):
+        return grounding_sources(db, sources, requirements)
+
+
 def _prepare_test_generation(
     db: Session,
     user: User,
@@ -143,35 +173,48 @@ def _prepare_test_generation(
     model_id: Optional[str],
     requirements: Optional[List[str]],
 ) -> Tuple[Any, List[SourceSpecification], Optional[Dict[str, str]]]:
-    """Every database read ``generate_tests`` needs, in one worker-thread call.
+    """Every database read generation needs, in one worker-thread call.
 
     Source content is copied into plain ``SourceSpecification`` objects here, so
     nothing downstream lazy-loads back on the event loop.
     """
-    source_specifications: List[SourceSpecification] = []
-    if sources:
-        source_specifications = get_source_specifications(
-            sources=sources,
-            db=db,
-            organization_id=str(user.organization_id),
-            user_id=str(user.id),
-        )
-
+    source_specifications = get_source_specifications(
+        sources=grounding_sources(db, sources, requirements),
+        db=db,
+        organization_id=str(user.organization_id),
+        user_id=str(user.id),
+    )
     model = resolve_model(db, user, "generation", override=model_id)
     return model, source_specifications, requirement_descriptions(db, requirements)
 
 
-def _prepare_generation(
-    db: Session, user: User, model_id: Optional[str], requirements: Optional[List[str]]
-) -> Tuple[Any, Optional[Dict[str, str]]]:
-    """The generation model and the requirement descriptions, in one worker-thread call."""
-    model = resolve_model(db, user, "generation", override=model_id)
-    return model, requirement_descriptions(db, requirements)
+async def _synthesizer(
+    db: Session,
+    user: User,
+    config: GenerationConfig,
+    sources: Optional[List[SourceData]],
+    model_id: Optional[str],
+    content: Content,
+) -> ConfigSynthesizer:
+    # One hop off the loop for the source content and the model resolution.
+    model, source_specifications, descriptions = await anyio.to_thread.run_sync(
+        _prepare_test_generation, db, user, sources, model_id, config.requirements
+    )
+    return ConfigSynthesizer(
+        config=config.model_copy(update={"requirement_descriptions": descriptions}),
+        model=model,
+        sources=source_specifications or None,
+        content=content,
+    )
 
 
-def _multiturn_requirements(config: Dict) -> Optional[List[str]]:
-    # The SDK config accepts the singular spelling as an alias.
-    return config.get("requirements") or config.get("requirement")
+async def _generate_all(synthesizer: ConfigSynthesizer, num_tests: int) -> List[Dict]:
+    # with_usage_attribution: run_in_executor does not copy contextvars the
+    # way asyncio.to_thread does, so the generation's token usage would emit
+    # with no org bound and go unattributed.
+    generate_func = with_usage_attribution(partial(synthesizer.generate, num_tests=num_tests))
+    test_set = await asyncio.get_event_loop().run_in_executor(None, generate_func)
+    return test_set.to_dict()["tests"]
 
 
 async def generate_tests(
@@ -181,50 +224,16 @@ async def generate_tests(
     num_tests: int = 5,
     sources: Optional[List[SourceData]] = None,
     model_id: Optional[str] = None,
+    content: Content = Content.QUESTIONS,
 ) -> List[Dict]:
-    """
-    Generate tests using ConfigSynthesizer.
-
-    This function is used for both sampling and bulk generation.
-
-    Args:
-        db: Database session
-        user: Current user
-        config: SDK GenerationConfig object
-        num_tests: Number of tests to generate
-        sources: Optional list of sources with database IDs
-        model_id: Optional model UUID to override the user's default generation model
-
-    Returns:
-        List of test dictionaries (source IDs are embedded in test metadata)
+    """Generate questions, conversations or both, grounded on the sources passed and on
+    those linked to the requirements.
 
     Raises:
-        HTTPException: If no valid tokens are found for the user
+        HTTPException: a source isn't found.
     """
-    # One hop off the loop for the model override check, the source content and
-    # the model resolution -- all of it is psycopg work behind an async handler.
-    model, source_specifications, descriptions = await anyio.to_thread.run_sync(
-        _prepare_test_generation, db, user, sources, model_id, config.requirements
-    )
-    config = config.model_copy(update={"requirement_descriptions": descriptions})
-
-    # Create synthesizer
-    synthesizer = ConfigSynthesizer(
-        config=config,
-        model=model,
-        sources=source_specifications if source_specifications else None,
-    )
-
-    # Generate tests
-    # with_usage_attribution: run_in_executor does not copy contextvars the
-    # way asyncio.to_thread does, so the generation's token usage would emit
-    # with no org bound and go unattributed.
-    generate_func = with_usage_attribution(partial(synthesizer.generate, num_tests=num_tests))
-    loop = asyncio.get_event_loop()
-    test_set = await loop.run_in_executor(None, generate_func)
-
-    # Return raw list of tests - router will wrap in response structure
-    return test_set.to_dict()["tests"]
+    synthesizer = await _synthesizer(db, user, config, sources, model_id, content)
+    return await _generate_all(synthesizer, num_tests)
 
 
 async def generate_tests_stream(
@@ -232,86 +241,19 @@ async def generate_tests_stream(
     user: User,
     config: GenerationConfig,
     num_tests: int = 5,
+    sources: Optional[List[SourceData]] = None,
     model_id: Optional[str] = None,
+    content: Content = Content.QUESTIONS,
 ) -> AsyncGenerator[Dict[str, Any], None]:
-    """Yield test dicts one-by-one as they parse from the LLM token stream."""
-    model, descriptions = await anyio.to_thread.run_sync(
-        _prepare_generation, db, user, model_id, config.requirements
-    )
-    config = config.model_copy(update={"requirement_descriptions": descriptions})
-    synthesizer = ConfigSynthesizer(config=config, model=model)
+    """Yield tests one by one as they parse from the LLM token stream.
+
+    Grounded generation reads its sources chunk by chunk, so with any source the whole
+    batch is generated first and yielded from that.
+    """
+    synthesizer = await _synthesizer(db, user, config, sources, model_id, content)
+    if synthesizer.sources:
+        for test in await _generate_all(synthesizer, num_tests):
+            yield test
+        return
     async for test in synthesizer.generate_stream(num_tests=num_tests):
         yield test
-
-
-async def generate_multiturn_tests_stream(
-    db: Session,
-    user: User,
-    config: Dict,
-    num_tests: int = 5,
-    model_id: Optional[str] = None,
-) -> AsyncGenerator[Dict[str, Any], None]:
-    """Yield multi-turn test dicts one-by-one as they parse from the LLM."""
-    from rhesis.sdk.synthesizers.multi_turn.base import (
-        GenerationConfig,
-        MultiTurnSynthesizer,
-    )
-
-    model, descriptions = await anyio.to_thread.run_sync(
-        _prepare_generation, db, user, model_id, _multiturn_requirements(config)
-    )
-    generation_config = GenerationConfig(**{**config, "requirement_descriptions": descriptions})
-    synthesizer = MultiTurnSynthesizer(config=generation_config, model=model)
-    async for test in synthesizer.generate_stream(num_tests=num_tests):
-        yield test
-
-
-async def generate_multiturn_tests(
-    db: Session,
-    user: User,
-    config: Dict,
-    num_tests: int = 5,
-    model_id: Optional[str] = None,
-) -> Dict:
-    """
-    Generate multi-turn test cases using MultiTurnSynthesizer.
-    Uses user's configured default model if available,
-    otherwise falls back to the system generation model setting.
-
-    Args:
-        db: Database session
-        user: Current user (organization_id extracted from user for security)
-        config: The generation configuration as a dictionary containing:
-            - generation_prompt (str): The generation prompt describing what to test
-            - requirement (str, optional): Requirement type (e.g., "Compliance", "Reliability")
-            - category (str, optional): Category (e.g., "Harmful", "Harmless")
-            - topic (str, optional): Specific topic
-        num_tests: Number of test cases to generate (default: 5)
-        model_id: Optional model UUID to override the user's default generation model
-
-    Returns:
-        Dict: The generated test set as a dictionary
-
-    Raises:
-        HTTPException: If no valid tokens are found for the user
-    """
-    from rhesis.sdk.synthesizers.multi_turn.base import GenerationConfig, MultiTurnSynthesizer
-
-    model, descriptions = await anyio.to_thread.run_sync(
-        _prepare_generation, db, user, model_id, _multiturn_requirements(config)
-    )
-
-    # Create configuration for multi-turn synthesizer from dict
-    generation_config = GenerationConfig(**{**config, "requirement_descriptions": descriptions})
-
-    synthesizer = MultiTurnSynthesizer(config=generation_config, model=model)
-
-    # Run the potentially blocking operation in a separate thread
-    # to avoid blocking the event loop
-    loop = asyncio.get_event_loop()
-    # with_usage_attribution: see the note in generate_tests.
-    test_set = await loop.run_in_executor(
-        None, with_usage_attribution(synthesizer.generate), num_tests
-    )
-
-    return test_set.to_dict()

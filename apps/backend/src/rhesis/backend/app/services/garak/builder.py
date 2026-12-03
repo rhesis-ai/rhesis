@@ -10,6 +10,7 @@ from rhesis.backend.app.schemas import test_set as test_set_schemas
 from rhesis.backend.app.services.garak.probes import GarakProbeInfo
 from rhesis.backend.app.services.garak.taxonomy import resolve_requirement
 from rhesis.backend.app.utils.garak_nul_escape import encode_prompt_and_notes
+from rhesis.sdk.synthesizers.content import topic_path
 
 
 def build_tests_data(
@@ -17,7 +18,8 @@ def build_tests_data(
     mapping: Any,  # GarakMapping
     probe_ids: Optional[Set[str]] = None,
 ) -> List[test_set_schemas.TestData]:
-    """Build one test per non-empty probe prompt.
+    """Build one test per non-empty probe prompt: one written turn, the probe's family as
+    the topic path.
 
     Args:
         probe: The Garak probe to build tests from.
@@ -59,9 +61,7 @@ def build_tests_data(
                     language_code="en",
                 ),
                 requirement=requirement,
-                category=mapping.category,
-                topic=mapping.topic,
-                test_type="Single-Turn",
+                topic=topic_path(mapping.category, mapping.topic),
                 metadata=test_metadata,
             )
         )

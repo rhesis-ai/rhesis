@@ -371,7 +371,7 @@ class GarakSyncService:
         Add new prompts from a probe to the test set.
 
         Uses bulk_create_tests to ensure proper metadata is set
-        (test_type, status, category, requirement, topic, etc.).
+        (status, requirement, topic, etc.).
         """
         mapping = GarakTaxonomy.get_mapping(probe.module_name)
         tests_data = build_tests_data(probe, mapping, probe_ids=probe_ids_to_add)
@@ -389,7 +389,6 @@ class GarakSyncService:
             organization_id=organization_id,
             user_id=user_id,
             test_set_id=str(test_set.id),
-            test_type_value="Single-Turn",
             skip_prompt_dedup=True,
         )
 

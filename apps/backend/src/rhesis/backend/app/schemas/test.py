@@ -212,9 +212,8 @@ class TestExecuteRequest(BaseModel):
     Request schema for in-place test execution without worker/database persistence.
 
     Either provide test_id (to execute existing test) OR provide full test definition.
-    For new test definition, must provide:
-    - For single-turn: prompt + requirement + topic + category
-    - For multi-turn: test_configuration (with goal) + requirement + topic + category
+    For a new test definition, provide a prompt (single-turn) or a test_configuration
+    with a goal (multi-turn); requirement, topic and category are optional.
     """
 
     # Option 1: Use existing test
@@ -233,7 +232,7 @@ class TestExecuteRequest(BaseModel):
     # For multi-turn tests
     test_configuration: Optional[Dict[str, Any]] = None
 
-    # Required metadata if test_id not provided
+    # Labels of an inline test; the requirement picks the metrics it runs
     requirement: Optional[str] = None
     topic: Optional[str] = None
     category: Optional[str] = None
@@ -261,12 +260,6 @@ class TestExecuteRequest(BaseModel):
         # If test_id is provided, no need for other fields
         if self.test_id:
             return
-
-        # If test_id not provided, must have test definition
-        if not self.requirement or not self.topic or not self.category:
-            raise ValueError(
-                "When test_id is not provided, requirement, topic, and category are required"
-            )
 
         # Must have either prompt (single-turn) or test_configuration (multi-turn)
         if not self.prompt and not self.test_configuration:

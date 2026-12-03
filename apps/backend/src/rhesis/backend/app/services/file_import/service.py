@@ -10,13 +10,24 @@ from typing import Any, Dict, Optional
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.models.user import User
-
-from .builder import rows_to_test_data
-from .mapping import auto_map_columns, is_llm_available, llm_map_columns
-from .parsers import detect_format, extract_headers_and_sample, parse_file
-from .storage import MAX_ROWS_PER_IMPORT, ImportSessionStore
-from .transforms import apply_mapping, detect_test_type_mismatch, normalize_row
-from .validators import validate_rows
+from rhesis.backend.app.schemas.validators import resolve_test_type
+from rhesis.backend.app.services.file_import.builder import rows_to_test_data
+from rhesis.backend.app.services.file_import.mapping import (
+    auto_map_columns,
+    is_llm_available,
+    llm_map_columns,
+)
+from rhesis.backend.app.services.file_import.parsers import (
+    detect_format,
+    extract_headers_and_sample,
+    parse_file,
+)
+from rhesis.backend.app.services.file_import.storage import (
+    MAX_ROWS_PER_IMPORT,
+    ImportSessionStore,
+)
+from rhesis.backend.app.services.file_import.transforms import apply_mapping, normalize_row
+from rhesis.backend.app.services.file_import.validators import validate_rows
 
 logger = logging.getLogger(__name__)
 
@@ -100,7 +111,6 @@ class ImportService:
     def parse(
         import_id: str,
         mapping: Dict[str, str],
-        test_type: str = "Single-Turn",
         user_id: str = "",
     ) -> Dict[str, Any]:
         """Parse the full file with the confirmed column mapping.
@@ -108,8 +118,6 @@ class ImportService:
         Args:
             import_id: Session identifier from the analyze step.
             mapping: Confirmed column mapping {source_col: target_field}.
-            test_type: The test type for the entire import
-                       ("Single-Turn" or "Multi-Turn").
             user_id: Current user for ownership verification.
 
         Returns:
@@ -130,11 +138,10 @@ class ImportService:
             )
 
         mapped_rows = apply_mapping(raw_rows, mapping)
-        normalized = [normalize_row(row, default_test_type=test_type) for row in mapped_rows]
+        normalized = [normalize_row(row) for row in mapped_rows]
 
         row_errors, row_warnings, summary = validate_rows(normalized)
 
-        session.test_type = test_type
         session.parsed_rows = normalized
         session.row_errors = row_errors
         session.row_warnings = row_warnings
@@ -146,14 +153,10 @@ class ImportService:
             import_id, page=1, page_size=50, user_id=user_id
         )
 
-        detected_type, type_warning = detect_test_type_mismatch(mapped_rows, test_type)
-
         return {
             "total_rows": summary["total_rows"],
             "validation_summary": summary,
             "preview": preview,
-            "detected_test_type": detected_type,
-            "test_type_warning": type_warning,
         }
 
     # ── Step 3: Preview (paginated) ──────────────────────────────
@@ -190,7 +193,6 @@ class ImportService:
         Returns:
             The created TestSet ORM model.
         """
-        from rhesis.backend.app.constants import TestSetType
         from rhesis.backend.app.services.test_set import bulk_create_test_set
 
         session = ImportSessionStore.get_session(import_id, user_id=user_id)
@@ -216,28 +218,23 @@ class ImportService:
         if not tests_payload:
             raise ValueError("No valid tests to import after filtering.")
 
-        test_set_type = (
-            TestSetType.MULTI_TURN if session.test_type == "Multi-Turn" else TestSetType.SINGLE_TURN
-        )
-
+        # Bridge to typed sets: one kind keeps its type, a mix leaves the set untyped.
+        kinds = {resolve_test_type(test) for test in tests_payload}
         payload = {
             "name": name or f"Import: {session.filename}",
             "description": description,
             "short_description": short_description,
-            "test_set_type": test_set_type.value,
+            "test_set_type": kinds.pop() if len(kinds) == 1 else None,
             "tests": tests_payload,
         }
 
-        logger.info(
-            f"Confirming import {import_id}: {len(tests_payload)} tests ({session.test_type})"
-        )
+        logger.info(f"Confirming import {import_id}: {len(tests_payload)} tests")
 
         test_set = bulk_create_test_set(
             db=db,
             test_set_data=payload,
             organization_id=organization_id,
             user_id=user_id,
-            test_set_type=test_set_type,
         )
 
         ImportSessionStore.delete_session(import_id, user_id=user_id)

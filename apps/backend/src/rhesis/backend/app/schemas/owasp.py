@@ -7,7 +7,8 @@ from typing import List, Optional
 
 from pydantic import BaseModel, Field
 
-from rhesis.backend.app.constants import TestSetType
+from rhesis.backend.app.schemas.services import RefusesTestType
+from rhesis.sdk.synthesizers.content import Content
 
 
 class OwaspFramework(str, Enum):
@@ -36,7 +37,7 @@ class OwaspCategoriesResponse(BaseModel):
     categories: List[OwaspCategory] = Field(..., description="Risk categories found in the report")
 
 
-class OwaspGenerateRequest(BaseModel):
+class OwaspGenerateRequest(RefusesTestType):
     """
     Request schema for generating a test set from an OWASP Top 10 report.
 
@@ -83,9 +84,10 @@ class OwaspGenerateRequest(BaseModel):
         None,
         description="Optional model UUID to override the user's default generation model",
     )
-    test_type: TestSetType = Field(
-        TestSetType.SINGLE_TURN,
-        description="'Single-Turn' (default) or 'Multi-Turn' conversational attacks.",
+    content: Content = Field(
+        Content.QUESTIONS,
+        description="'questions' (default) for one-shot attacks, 'conversations' for attacks "
+        "over several turns, or 'both'.",
     )
 
 

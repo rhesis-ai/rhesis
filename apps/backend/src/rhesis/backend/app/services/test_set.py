@@ -27,6 +27,7 @@ from rhesis.backend.app.models.organization import Organization
 from rhesis.backend.app.quota import QuotaResource
 from rhesis.backend.app.quota.enforcement import enforce_quota
 from rhesis.backend.app.services.test import bulk_create_test_set_associations, bulk_create_tests
+from rhesis.sdk.synthesizers.content import Content
 
 if TYPE_CHECKING:
     from rhesis.backend.app.schemas.test_set import TagMatch
@@ -85,6 +86,15 @@ def keep_generated_descriptions(test_set: models.TestSet, generated: Any) -> Non
         test_set.short_description = generated.short_description
 
 
+def generated_set_type(content: Content) -> Optional[TestSetType]:
+    """Bridge to typed sets: the type a generated set gets, None when it mixes both kinds.
+    Delete with ``test_set.test_set_type_id``."""
+    return {
+        Content.QUESTIONS: TestSetType.SINGLE_TURN,
+        Content.CONVERSATIONS: TestSetType.MULTI_TURN,
+    }.get(content)
+
+
 def create_pending_test_set(
     db: Session,
     name: str,
@@ -93,7 +103,7 @@ def create_pending_test_set(
     project_id: str,
     task_id: str,
     requested_tests: int,
-    test_type: TestSetType = None,
+    content: Content = Content.QUESTIONS,
     description: Optional[str] = None,
 ) -> models.TestSet:
     """Create an empty TestSet row immediately, before background generation begins.
@@ -113,18 +123,13 @@ def create_pending_test_set(
         project_id: Project UUID string (required; the test set must belong to a project)
         task_id: Celery task ID for tracking
         requested_tests: How many tests were requested
-        test_type: Optional TestSetType; defaults to SINGLE_TURN
+        content: What the job generates; decides today's set type
         description: Optional description; when absent the job keeps the generated one
 
     Returns:
         Created TestSet model instance (not yet committed)
     """
     defaults = load_defaults()
-
-    resolved_type = (
-        test_type if test_type else TestSetType.from_string(defaults["test_set"]["test_set_type"])
-    )
-    test_set_type_value = TestSetType.get_value(resolved_type)
 
     test_set_status = get_or_create_status(
         db=db,
@@ -142,10 +147,11 @@ def create_pending_test_set(
         user_id=user_id,
     )
 
-    test_set_type_lookup = get_or_create_type_lookup(
+    set_type = generated_set_type(content)
+    test_set_type_lookup = set_type and get_or_create_type_lookup(
         db=db,
         type_name="TestSetType",
-        type_value=test_set_type_value,
+        type_value=set_type.value,
         organization_id=organization_id,
         user_id=user_id,
     )
@@ -157,7 +163,7 @@ def create_pending_test_set(
             description=description,
             status_id=test_set_status.id,
             license_type_id=license_type.id,
-            test_set_type_id=test_set_type_lookup.id,
+            test_set_type_id=test_set_type_lookup.id if test_set_type_lookup else None,
             user_id=user_id,
             organization_id=organization_id,
             project_id=project_id,
@@ -297,8 +303,7 @@ def bulk_create_test_set(
         test_set_data: Test set data (dict or schema)
         organization_id: Organization ID
         user_id: User ID
-        test_set_type: Test set type (TestSetType.SINGLE_TURN or TestSetType.MULTI_TURN).
-                      If not provided, defaults to TestSetType.SINGLE_TURN.
+        test_set_type: Test set type; else the payload's; with neither the set is untyped.
         skip_prompt_dedup: Passed through to ``bulk_create_tests`` — skip the
             duplicate-content SELECT when prompt content is always unique
             (e.g. bulk Garak imports).
@@ -336,13 +341,9 @@ def bulk_create_test_set(
             user_id=user_id,
         )
 
-        # Use provided test_set_type or fall back to default
-        if test_set_type:
-            test_set_type_value = TestSetType.get_value(test_set_type)
-        else:
-            test_set_type_value = defaults["test_set"]["test_set_type"]
-
-        test_set_type_lookup = get_or_create_type_lookup(
+        # Bridge to typed sets: no type given leaves the set untyped, so it can mix both kinds.
+        test_set_type_value = TestSetType.get_value(test_set_type or test_set_data.test_set_type)
+        test_set_type_lookup = test_set_type_value and get_or_create_type_lookup(
             db=db,
             type_name="TestSetType",
             type_value=test_set_type_value,
@@ -363,7 +364,7 @@ def bulk_create_test_set(
                 short_description=test_set_data.short_description,
                 status_id=test_set_status.id,
                 license_type_id=license_type.id,
-                test_set_type_id=test_set_type_lookup.id,
+                test_set_type_id=test_set_type_lookup.id if test_set_type_lookup else None,
                 user_id=user_id,
                 organization_id=organization_id,
                 owner_id=ensure_owner_id(raw_owner_id, user_id),

@@ -406,12 +406,12 @@ Generate a test set using the Rhesis synthesizer. An LLM creates diverse test pr
   - `categories` (optional list of strings)
   - `topics` (optional list of strings)
 - `num_tests` — integer, default 5, typical range 3–20
-- `test_type` — `"Single-Turn"` (default) or `"Multi-Turn"`. Take this from the plan's test set and pass it explicitly. Omitting it produces Single-Turn tests no matter what the test set is called.
-- `sources` — optional list of knowledge source objects to ground tests in real content. Each object must contain only the `id` field: `[{"id": "<source-uuid>"}]`. The backend fetches and injects source content automatically — do NOT fetch or pass content yourself. Use `list_sources` to discover available sources. Only works with Single-Turn; ignored for Multi-Turn.
+- `content` — `"questions"` (default), `"conversations"` or `"both"`. Questions are one message with an expected answer; conversations are a goal a simulated user works toward over several turns. Pass `"conversations"` for a plan test set of conversations: omitting it produces questions no matter what the test set is called.
+- `sources` — optional list of knowledge source objects to ground tests in real content. Each object must contain only the `id` field: `[{"id": "<source-uuid>"}]`. The backend fetches and injects source content automatically — do NOT fetch or pass content yourself. Use `list_sources` to discover available sources. Sources linked to a requested requirement are added automatically.
 
 `project_id` is resolved from the request scope — omit it.
 
-**Common mistakes:** Omitting `config.requirements` (rejected with "At least one requirement must be specified"), omitting `name`, omitting `test_type` for a Multi-Turn test set. If this call fails, fix the argument it names and call it again — do **not** fall back to `create_test_set_bulk`, which stores only the prompts you write by hand and produces a far smaller test set than the user asked for.
+**Common mistakes:** Omitting `config.requirements` (rejected with "At least one requirement must be specified"), omitting `name`, omitting `content` for a set of conversations. If this call fails, fix the argument it names and call it again — do **not** fall back to `create_test_set_bulk`, which stores only the prompts you write by hand and produces a far smaller test set than the user asked for.
 
 **Verify afterwards:** generation can return tests attributed to requirements you did not pass. After `await_task`, run `list_test_set_tests` and confirm each test's `requirement` is one of the names in `config.requirements`. `Compliance`, `Reliability`, and `Robustness` are the seeded org defaults — seeing them when you asked for something else means the attribution is wrong, not that the tests are fine.
 

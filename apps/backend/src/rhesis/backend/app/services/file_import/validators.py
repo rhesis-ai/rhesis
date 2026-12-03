@@ -6,10 +6,10 @@ producing per-row errors and warnings plus an aggregate summary.
 
 from typing import Any, Dict, List, Tuple
 
-VALID_TEST_TYPES = {"Single-Turn", "Multi-Turn"}
+from rhesis.backend.app.services.file_import.transforms import has_goal
 
 # Fields that must have a non-empty value
-REQUIRED_FIELDS = ["category", "topic", "requirement"]
+REQUIRED_FIELDS = ["topic", "requirement"]
 
 
 def validate_rows(
@@ -82,58 +82,16 @@ def _validate_single_row(
                 }
             )
 
-    # Check prompt content (required for single-turn only; not for multi-turn)
-    test_type = row.get("test_type")
-    if test_type != "Multi-Turn":
-        prompt = row.get("prompt")
-        if isinstance(prompt, dict):
-            content = prompt.get("content")
-        else:
-            content = row.get("prompt_content")
-
-        if not content or (isinstance(content, str) and not content.strip()):
-            errors.append(
-                {
-                    "type": "missing_required",
-                    "field": "prompt_content",
-                    "message": "Missing required field: prompt content",
-                }
-            )
-
-    # Validate test_type
-    test_type = row.get("test_type")
-    if test_type and test_type not in VALID_TEST_TYPES:
-        warnings.append(
+    # A question has prompt content; a conversation has a goal. One file may mix both.
+    prompt = row.get("prompt")
+    content = prompt.get("content") if isinstance(prompt, dict) else row.get("prompt_content")
+    if not str(content or "").strip() and not has_goal(row):
+        errors.append(
             {
-                "type": "invalid_value",
-                "field": "test_type",
-                "message": (
-                    f"Invalid test_type '{test_type}'. "
-                    f"Expected: {', '.join(VALID_TEST_TYPES)}. "
-                    "Defaulting to 'Single-Turn'."
-                ),
+                "type": "missing_required",
+                "field": "prompt_content",
+                "message": "Missing prompt content or goal: a row needs one of them",
             }
         )
-
-    # Multi-turn: requires goal via test_configuration (nested) OR goal (flat)
-    # Supports both nested and flat format like the SDK
-    if test_type == "Multi-Turn":
-        config = row.get("test_configuration")
-        goal_flat = row.get("goal")
-        goal_nested = config.get("goal") if isinstance(config, dict) and config else None
-        has_goal = bool(
-            (goal_flat and str(goal_flat).strip()) or (goal_nested and str(goal_nested).strip())
-        )
-        if not has_goal:
-            errors.append(
-                {
-                    "type": "missing_required",
-                    "field": "test_configuration.goal",
-                    "message": (
-                        "Multi-Turn tests require a goal "
-                        "(in test_configuration or as a separate column)"
-                    ),
-                }
-            )
 
     return errors, warnings

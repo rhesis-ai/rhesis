@@ -37,7 +37,10 @@ from rhesis.backend.app.schemas.embedding import (
     Scatter2DGraph,
 )
 from rhesis.backend.app.services.audit_events import record_audit_event
-from rhesis.backend.app.services.generation import requirement_descriptions_in_project
+from rhesis.backend.app.services.generation import (
+    grounding_sources_in_project,
+    requirement_descriptions_in_project,
+)
 from rhesis.backend.app.services.prompt import get_prompts_for_test_set, prompts_to_csv
 from rhesis.backend.app.services.run_metrics import run_metric_entries
 from rhesis.backend.app.services.test import (
@@ -130,7 +133,7 @@ def generate_test_set(
     _job_capacity: None = Depends(require_job_capacity),
 ):
     """
-    Generate test set using ConfigSynthesizer.
+    Generate a test set of questions, conversations or both (``content``).
 
     - Small requests (num_tests ≤ 10): Could run synchronously (currently all async)
     - Large requests (num_tests > 10): Run as background task
@@ -170,13 +173,6 @@ def generate_test_set(
                     ),
                 )
 
-            # Resolve TestSetType for the pending row
-            from rhesis.backend.app.constants import TestSetType as TestSetTypeEnum
-
-            resolved_type = request.test_type or TestSetTypeEnum.SINGLE_TURN
-            # The Celery task and its downstream synthesizers expect the plain string.
-            test_type = resolved_type.value
-
             # Pre-create a placeholder task_id so we can stamp the test set before launching
             import uuid as _uuid
 
@@ -191,7 +187,7 @@ def generate_test_set(
                 project_id=project_id,
                 task_id=placeholder_task_id,
                 requested_tests=request.num_tests,
-                test_type=resolved_type,
+                content=request.content,
                 description=request.description,
             )
             db.commit()
@@ -203,6 +199,14 @@ def generate_test_set(
                 str(current_user.organization_id),
                 str(current_user.id),
                 project_id,
+                request.config.requirements,
+            )
+            sources = grounding_sources_in_project(
+                db,
+                str(current_user.organization_id),
+                str(current_user.id),
+                project_id,
+                request.sources,
                 request.config.requirements,
             )
 
@@ -223,9 +227,9 @@ def generate_test_set(
                     },
                     num_tests=request.num_tests,
                     batch_size=request.batch_size,
-                    sources=[s.model_dump() for s in request.sources] if request.sources else None,
+                    sources=[s.model_dump(mode="json") for s in sources] or None,
                     name=name,
-                    test_type=test_type,
+                    content=request.content.value,
                     model_id=str(request.model_id) if request.model_id else None,
                     test_set_id=str(db_test_set.id),
                     quota_reservation=reservation.to_wire(),

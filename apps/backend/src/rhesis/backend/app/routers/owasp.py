@@ -121,7 +121,7 @@ def generate_test_set(
         batch_size=request.batch_size,
         name=request.name,
         model_id=request.model_id,
-        test_type=request.test_type.value,
+        content=request.content.value,
     )
 
     logger.info(

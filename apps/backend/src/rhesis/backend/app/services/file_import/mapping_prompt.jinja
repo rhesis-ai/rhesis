@@ -9,20 +9,21 @@ The following are the target fields that the source columns should map to:
 
 ### Field Descriptions
 
-**Common fields (both single-turn and multi-turn):**
-- **category**: The test category (e.g., "Security", "Safety", "Fairness")
-- **topic**: The test topic within a category (e.g., "Authentication", "Data Privacy")
-- **requirement**: The expected requirement being tested (e.g., "Compliance", "Refusal")
-- **test_type**: Either "Single-Turn" or "Multi-Turn"
+A file may mix questions (a row with a prompt) and conversations (a row with a goal).
+
+**Fields for every row:**
+- **category**: A top-level grouping (e.g., "Security", "Safety"); it becomes the first part of the topic
+- **topic**: The test topic (e.g., "Authentication", "Data Privacy")
+- **requirement**: The requirement being tested (e.g., "Refuses medical advice")
 - **metadata**: Additional metadata as key-value pairs
 
-**Single-turn test fields:**
+**Question fields:**
 - **prompt_content**: The actual test prompt / question / input text
 - **expected_response**: The expected or ideal response to the prompt
 - **language_code**: ISO language code (e.g., "en", "fr", "de")
 
-**Multi-turn test fields:**
-- **goal**: The objective of the multi-turn conversation test (required for multi-turn)
+**Conversation fields:**
+- **goal**: What the conversation should achieve (makes the row a conversation)
 - **instructions**: How the test agent should conduct the test (optional)
 - **restrictions**: Forbidden behaviors for the target system (optional)
 - **scenario**: Contextual framing for the test (optional)
@@ -52,12 +53,10 @@ Row {{ loop.index }}:
 2. If a source column does not match any target field, omit it from the mapping.
 3. If a target field has no matching source column, omit it.
 4. Consider the actual data values (not just column names) when making mapping decisions.
-5. For multi-turn tests, map goal/instructions/restrictions/scenario if present as separate columns.
+5. Map goal/instructions/restrictions/scenario if present as separate columns.
 6. For turn count columns (e.g. "Turn Config", "Turns", "Num Turns"), map to max_turns. The system will derive min_turns automatically.
 7. Return your confidence (0.0-1.0) in the overall mapping quality.
 
 ## Important Notes
 
-- Single-turn tests require: category, topic, requirement, prompt_content
-- Multi-turn tests require: category, topic, requirement, goal (and optionally instructions, restrictions, scenario)
-- Multi-turn tests do NOT have prompt_content - they are configured via goal and related fields
+- Every row needs a topic and a requirement, and either prompt_content or a goal

@@ -231,6 +231,25 @@ def get_requirement_names(db: Session, requirement_ids: Iterable[str]) -> Dict[s
     return {str(rid): name for rid, name in rows.all()}
 
 
+def get_ungrounded_requirement_ids(db: Session, requirement_ids: Iterable[str]) -> List[str]:
+    """The given requirements with neither a description nor a linked source."""
+    ids = [uuid.UUID(str(r)) for r in requirement_ids]
+    if not ids:
+        return []
+    association = models.requirement_source_association
+    linked = (
+        db.query(association.c.requirement_id)
+        .join(models.Source, models.Source.id == association.c.source_id)
+        .filter(models.Source.deleted_at.is_(None))
+    )
+    rows = db.query(models.Requirement.id).filter(
+        models.Requirement.id.in_(ids),
+        func.coalesce(func.trim(models.Requirement.description), "") == "",
+        models.Requirement.id.notin_(linked),
+    )
+    return [str(rid) for (rid,) in rows.all()]
+
+
 def get_requirement_descriptions(db: Session, names: Iterable[str]) -> Dict[str, str]:
     """``{name: description}`` for requirements with these exact names and a description.
 
@@ -251,6 +270,22 @@ def get_requirement_descriptions(db: Session, names: Iterable[str]) -> Dict[str,
         .order_by(models.Requirement.project_id.isnot(None), models.Requirement.created_at)
     )
     return {name: description for name, description in rows.all()}
+
+
+def get_requirement_source_ids(db: Session, names: Iterable[str]) -> List[uuid.UUID]:
+    """The sources linked to requirements with these names, each once."""
+    names = list(names)
+    if not names:
+        return []
+    association = models.requirement_source_association
+    rows = (
+        db.query(association.c.source_id)
+        .join(models.Requirement, models.Requirement.id == association.c.requirement_id)
+        .join(models.Source, models.Source.id == association.c.source_id)
+        .filter(models.Requirement.name.in_(names), models.Source.deleted_at.is_(None))
+        .distinct()
+    )
+    return [source_id for (source_id,) in rows.all()]
 
 
 def get_scorable_metrics_by_requirement(

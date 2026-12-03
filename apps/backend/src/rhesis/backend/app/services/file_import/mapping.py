@@ -22,9 +22,8 @@ TARGET_FIELDS = [
     "prompt_content",
     "expected_response",
     "language_code",
-    "test_type",
     "test_configuration",
-    # Multi-turn test configuration fields
+    # Conversation fields
     "goal",
     "instructions",
     "restrictions",
@@ -83,11 +82,6 @@ _ALIASES: Dict[str, List[str]] = {
         "language",
         "lang",
         "locale",
-    ],
-    "test_type": [
-        "test_type",
-        "type",
-        "turn_type",
     ],
     "test_configuration": [
         "test_configuration",
@@ -204,19 +198,10 @@ def auto_map_columns(
                 mapping[header] = "language_code"
                 matched_targets.add("language_code")
 
-    # Calculate confidence based on core fields matched
-    # For single-turn: category, topic, requirement, prompt_content
-    # For multi-turn: category, topic, requirement, goal
-    single_turn_core = {"category", "topic", "requirement", "prompt_content"}
-    multi_turn_core = {"category", "topic", "requirement", "goal"}
-
-    single_turn_matched = single_turn_core & matched_targets
-    multi_turn_matched = multi_turn_core & matched_targets
-
-    # Use the better of the two confidences (in case it's ambiguous which type)
-    single_confidence = len(single_turn_matched) / len(single_turn_core)
-    multi_confidence = len(multi_turn_matched) / len(multi_turn_core)
-    confidence = max(single_confidence, multi_confidence)
+    # Confidence from the core fields matched; a row's text is a prompt or a goal.
+    core = {"topic", "requirement"}
+    text_matched = bool({"prompt_content", "goal"} & matched_targets)
+    confidence = (len(core & matched_targets) + text_matched) / (len(core) + 1)
 
     unmatched_headers = [h for h in headers if h not in mapping]
     unmatched_targets = [t for t in TARGET_FIELDS if t not in matched_targets]
@@ -240,7 +225,7 @@ class ImportMappingOutput(BaseModel):
             "Map from source column name to target field name. "
             "Target fields: category, topic, requirement, "
             "prompt_content, expected_response, language_code, "
-            "test_type, test_configuration, goal, instructions, "
+            "test_configuration, goal, instructions, "
             "restrictions, scenario, min_turns, max_turns, metadata"
         )
     )

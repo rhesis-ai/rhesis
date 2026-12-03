@@ -11,7 +11,7 @@ Execute the approved plan exactly — no extra entities.
 5. Metrics — **(reuse)** skip; **(improve)** `improve_metric`; **(new)** `create_metric` with plan name, **`config: {"target": {"on": ...}}`** from the plan's target, `score_type`, `evaluation_prompt`, plus `description`, `evaluation_steps`, `reasoning`, `explanation` written to the depth in `metric-authoring.md`. Do NOT use `generate_metric`
 6. `add_requirement_to_metric` — all mappings before generation
 7. `assign_tag` — if planned (PRD path); `entity_type` `Requirement` or `Metric`
-8. `generate_test_set` — per set; `name` and `description` from the plan, `config.requirements`, `generation_prompt`, `test_type`, optional `sources` (Single-Turn only). **Read `test_type` from the plan** for each test set and pass it explicitly — Multi-Turn sets MUST send `test_type: "Multi-Turn"`. Prefer over `create_test_set_bulk` unless importing verbatim user prompts.
+8. `generate_test_set` — per set; `name` and `description` from the plan, `config.requirements`, `generation_prompt`, `content`, optional `sources`. **Read `test_type` from the plan** for each test set — Multi-Turn sets MUST send `content: "conversations"`. Prefer over `create_test_set_bulk` unless importing verbatim user prompts.
 9. **Wait for generation** — call `await_task` with the `task_id`(s) from the responses. Do NOT poll `get_job_status` manually; the system resumes when all tasks finish.
 10. `get_test_set` + `list_test_set_tests` spot-check generated prompts **and requirement
     attribution** — every test's `requirement` must be one the plan asked for. If tests came back
@@ -25,7 +25,7 @@ Execute the approved plan exactly — no extra entities.
 
 Multi-Turn and Single-Turn test sets produce structurally different tests. Two things go wrong here: a test set that says "Multi-Turn" but contains Single-Turn tests, and tests attributed to requirements nobody asked for. Verify both at step 10.
 
-- **`generate_test_set`**: pass `test_type: "Multi-Turn"`. The synthesizer generates goals and instructions instead of prompts. Omitting `test_type` or leaving the default produces Single-Turn tests regardless of the test set name.
+- **`generate_test_set`**: pass `content: "conversations"`. The synthesizer generates goals and instructions instead of prompts. Omitting `content` produces Single-Turn tests regardless of the test set name.
 - **`create_test_set_bulk`**: pass `test_set_type: "Multi-Turn"`. Each test in the `tests` array must use `test_configuration` (with `goal`, optional `instructions`, `restrictions`, `scenario`, `max_turns`) instead of `prompt`, and set `test_type: "Multi-Turn"` on each test object. The server types each test from its own content, so tests carrying a `prompt` land as Single-Turn even inside a Multi-Turn set. Do NOT send `prompt` and `test_configuration` on the same test.
 
 ## Naming

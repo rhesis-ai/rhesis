@@ -60,6 +60,8 @@ from rhesis.backend.app.services.metric_tuning.outcome import current_verdict, s
 from rhesis.backend.app.services.metric_tuning.payload import parse_payload
 from rhesis.backend.app.services.metric_tuning.test_sets import get_tuning_test_set
 from rhesis.backend.app.utils.user_model_utils import resolve_model
+from rhesis.backend.metrics.applicability import metric_target
+from rhesis.sdk.metrics.targets import TargetKind
 
 logger = logging.getLogger(__name__)
 
@@ -669,6 +671,7 @@ def improve_from_annotations(
     existing = _existing_fields(metric)
     prompt = _load_template().render(
         existing_metric=existing,
+        judges_conversation=metric_target(metric) == TargetKind.CONVERSATION,
         rejections=[rejection.model_dump() for rejection in rejections],
         run_rejections=[rejection.model_dump() for rejection in from_runs],
         run_rejections_omitted=runs_found - len(from_runs),

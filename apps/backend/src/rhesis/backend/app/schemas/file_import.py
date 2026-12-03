@@ -39,10 +39,6 @@ class ParseRequest(BaseModel):
             "Example: {'Question': 'prompt_content', 'Cat': 'category'}"
         )
     )
-    test_type: str = Field(
-        default="Single-Turn",
-        description=("The test type for the entire import. Must be 'Single-Turn' or 'Multi-Turn'."),
-    )
 
 
 class ValidationSummary(BaseModel):
@@ -80,8 +76,6 @@ class ParseResponse(BaseModel):
     total_rows: int
     validation_summary: ValidationSummary
     preview: PreviewPage
-    test_type_warning: Optional[str] = None
-    detected_test_type: Optional[str] = None
 
 
 # ── Confirm (Step 3) ─────────────────────────────────────────────

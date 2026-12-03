@@ -23,10 +23,10 @@ A per-span target (`tool_call`, `retrieval`, ...) that matches nothing in a test
 
 ## Test set `test_type` sets every generated test
 
-`generate_test_set` → `test_type`:
+`generate_test_set` → `content`:
 
-- **`Single-Turn`**: each test has a **prompt** (+ optional `expected_response`)
-- **`Multi-Turn`**: each test has **`test_configuration.goal`**; no prompt. Penelope drives the conversation.
+- **`Single-Turn`** (`content: "questions"`): each test has a **prompt** (+ optional `expected_response`)
+- **`Multi-Turn`** (`content: "conversations"`): each test has **`test_configuration.goal`**; no prompt. Penelope drives the conversation.
 
 **Implication:** requirements that only make sense across turns (context retention, multi-step refund thread) need:
 

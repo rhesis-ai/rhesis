@@ -13,7 +13,7 @@ import jinja2
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.config.settings import get_model_settings
-from rhesis.backend.app.constants import REQUIREMENT_LIST_KEY, TestSetType
+from rhesis.backend.app.constants import REQUIREMENT_LIST_KEY
 from rhesis.backend.app.crud import model as model_crud
 from rhesis.backend.app.crud import requirement as requirement_crud
 from rhesis.backend.app.crud.project import get_project
@@ -24,17 +24,14 @@ from rhesis.backend.app.schemas.services import (
     TestConfigItem,
     TestConfigResponse,
 )
-from rhesis.backend.app.services.generation import (
-    generate_multiturn_tests_stream,
-    generate_tests,
-    generate_tests_stream,
-)
+from rhesis.backend.app.services.generation import generate_tests_stream
 from rhesis.backend.app.services.streaming_utils import IncrementalConfigParser, ndjson
 from rhesis.backend.app.utils.model_errors import ModelConfigurationError, model_setup_message
 from rhesis.backend.app.utils.user_model_utils import (
     resolve_default_hosted_model,
     resolve_model,
 )
+from rhesis.sdk.synthesizers import Content
 from rhesis.sdk.synthesizers.config_synthesizer import (
     GenerationConfig as SDKGenerationConfig,
 )
@@ -199,7 +196,7 @@ async def test_generation_pipeline_stream(
     organization_id: str,
     project_id: Optional[str] = None,
     previous_messages: Optional[list] = None,
-    test_type: str = "Single-Turn",
+    content: Content = Content.QUESTIONS,
     num_tests: int = 5,
     sources: Optional[List[SourceData]] = None,
     model_id: Optional[str] = None,
@@ -214,16 +211,11 @@ async def test_generation_pipeline_stream(
       - ``{"type": "config_item", "category": str, "name": str,
              "description": str, "active": bool}``
       - ``{"type": "config_done", "total": int}``
-      - ``{"type": "test", "index": int, "test": dict, "test_type": str}``
+      - ``{"type": "test", "index": int, "test": dict}``
       - ``{"type": "tests_done", "total": int}``
       - ``{"type": "error", "phase": str, "message": str}``
       - ``{"type": "done"}``
     """
-    resolved_type = TestSetType.from_string(test_type)
-    if resolved_type is None:
-        resolved_type = TestSetType.SINGLE_TURN
-    test_type = resolved_type.value
-
     config_response: Optional[TestConfigResponse] = config
 
     if config_response is None:
@@ -266,102 +258,31 @@ async def test_generation_pipeline_stream(
     active_topics = [t.name for t in config_response.topics if t.active]
     active_categories = [c.name for c in config_response.categories if c.active]
 
-    if not active_requirements:
-        active_requirements = [b.name for b in config_response.requirements[:1]]
-
     test_index = 0
-    tests_generated = 0
 
+    sdk_config = SDKGenerationConfig(
+        generation_prompt=prompt or "general testing",
+        requirements=active_requirements,
+        categories=active_categories,
+        topics=active_topics,
+    )
     try:
-        if test_type == "Multi-Turn":
-            config_dict = {
-                "generation_prompt": prompt,
-                REQUIREMENT_LIST_KEY: active_requirements,
-                "categories": active_categories,
-                "topics": active_topics,
-            }
-            async for test in generate_multiturn_tests_stream(
-                db=db,
-                user=user,
-                config=config_dict,
-                num_tests=num_tests,
-                model_id=model_id,
-            ):
-                yield ndjson(
-                    {
-                        "type": "test",
-                        "index": test_index,
-                        "test": test,
-                        "test_type": "Multi-Turn",
-                    }
-                )
-                test_index += 1
-                tests_generated += 1
-                await anyio.sleep(0)
-        elif sources:
-            generation_prompt = (
-                f"Generate {num_tests} single interaction test cases for: "
-                f"{prompt or 'general testing'}"
-            )
-            sdk_config = SDKGenerationConfig(
-                generation_prompt=generation_prompt,
-                requirements=active_requirements,
-                categories=active_categories,
-                topics=active_topics,
-            )
-            tests = await generate_tests(
-                db=db,
-                user=user,
-                config=sdk_config,
-                num_tests=num_tests,
-                sources=sources,
-                model_id=model_id,
-            )
-            for test in tests:
-                yield ndjson(
-                    {
-                        "type": "test",
-                        "index": test_index,
-                        "test": test,
-                        "test_type": "Single-Turn",
-                    }
-                )
-                test_index += 1
-                tests_generated += 1
-                await anyio.sleep(0)
-        else:
-            generation_prompt = (
-                f"Generate {num_tests} single interaction test cases for: "
-                f"{prompt or 'general testing'}"
-            )
-            sdk_config = SDKGenerationConfig(
-                generation_prompt=generation_prompt,
-                requirements=active_requirements,
-                categories=active_categories,
-                topics=active_topics,
-            )
-            async for test in generate_tests_stream(
-                db=db,
-                user=user,
-                config=sdk_config,
-                num_tests=num_tests,
-                model_id=model_id,
-            ):
-                yield ndjson(
-                    {
-                        "type": "test",
-                        "index": test_index,
-                        "test": test,
-                        "test_type": "Single-Turn",
-                    }
-                )
-                test_index += 1
-                tests_generated += 1
-                await anyio.sleep(0)
+        async for test in generate_tests_stream(
+            db=db,
+            user=user,
+            config=sdk_config,
+            num_tests=num_tests,
+            sources=sources,
+            model_id=model_id,
+            content=content,
+        ):
+            yield ndjson({"type": "test", "index": test_index, "test": test})
+            test_index += 1
+            await anyio.sleep(0)
 
     except Exception as e:
         logger.error("Test generation failed at index %d: %s", test_index, e, exc_info=True)
         yield ndjson({"type": "error", "phase": "tests", "message": stream_error_message(e)})
 
-    yield ndjson({"type": "tests_done", "total": tests_generated})
+    yield ndjson({"type": "tests_done", "total": test_index})
     yield ndjson({"type": "done"})

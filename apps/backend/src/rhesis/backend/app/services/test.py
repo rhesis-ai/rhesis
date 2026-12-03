@@ -626,6 +626,13 @@ def create_prompt(
     )
 
 
+_LABELS = (
+    ("topic", models.Topic, EntityType.TOPIC),
+    ("requirement", models.Requirement, EntityType.REQUIREMENT),
+    ("category", models.Category, EntityType.CATEGORY),
+)
+
+
 def bulk_create_tests(
     db: Session,
     tests_data: List[Dict[str, Any] | schemas.TestData],
@@ -756,39 +763,24 @@ def bulk_create_tests(
                     skip_duplicate_check=skip_prompt_dedup,
                 )
 
-            # Create topic, requirement, and category (with caching for bulk operations)
-            topic = create_entity_with_status(
-                db=db,
-                model=models.Topic,
-                name=test_data_dict.pop("topic"),
-                defaults=defaults,
-                entity_type=EntityType.TOPIC,
-                organization_id=organization_id,
-                user_id=user_id,
-                cache=cache,
-            )
-
-            requirement = create_entity_with_status(
-                db=db,
-                model=models.Requirement,
-                name=test_data_dict.pop("requirement"),
-                defaults=defaults,
-                entity_type=EntityType.REQUIREMENT,
-                organization_id=organization_id,
-                user_id=user_id,
-                cache=cache,
-            )
-
-            category = create_entity_with_status(
-                db=db,
-                model=models.Category,
-                name=test_data_dict.pop("category"),
-                defaults=defaults,
-                entity_type=EntityType.CATEGORY,
-                organization_id=organization_id,
-                user_id=user_id,
-                cache=cache,
-            )
+            # Topic, requirement and category by name (cached); a blank name links none.
+            labels = {}
+            for field, model, entity_type in _LABELS:
+                name = (test_data_dict.pop(field, None) or "").strip()
+                labels[f"{field}_id"] = (
+                    create_entity_with_status(
+                        db=db,
+                        model=model,
+                        name=name,
+                        defaults=defaults,
+                        entity_type=entity_type,
+                        organization_id=organization_id,
+                        user_id=user_id,
+                        cache=cache,
+                    ).id
+                    if name
+                    else None
+                )
 
             # Create test with improved owner_id handling
             assignee_id = sanitize_uuid_field(test_data_dict.pop("assignee_id", None))
@@ -821,9 +813,7 @@ def bulk_create_tests(
             test_params = {
                 "prompt_id": prompt.id if prompt else None,  # None for multi-turn tests
                 "test_type_id": test_type.id,
-                "topic_id": topic.id,
-                "requirement_id": requirement.id,
-                "category_id": category.id,
+                **labels,
                 "status_id": test_status.id
                 if not test_data_dict.get("status")
                 else get_or_create_status(
@@ -1191,11 +1181,8 @@ def _extract_multi_turn_test(
     messages: List[schemas.ConversationMessage],
     user: User,
 ) -> schemas.ConversationTestExtractionResponse:
-    """Extract multi-turn test metadata using the MultiTurnSynthesizer."""
-    from rhesis.sdk.synthesizers.multi_turn.base import (
-        GenerationConfig,
-        MultiTurnSynthesizer,
-    )
+    """Extract a conversation test from a chat with the synthesizer's conversation mode."""
+    from rhesis.sdk.synthesizers import ConfigSynthesizer, Content, GenerationConfig
 
     if len(messages) < 2:
         raise ValueError(
@@ -1217,23 +1204,25 @@ def _extract_multi_turn_test(
         additional_context=conversation_text,
     )
 
-    synthesizer = MultiTurnSynthesizer(
-        config=config,
-        model=model,
-        batch_size=1,
-    )
+    synthesizer = ConfigSynthesizer(config=config, model=model, batch_size=1)
 
-    generated_tests = synthesizer._generate_batch()
+    generated_tests = synthesizer._generate_batch(
+        1, Content.CONVERSATIONS, **synthesizer._get_template_context()
+    )
 
     if not generated_tests:
         raise ValueError("Synthesizer failed to generate a test from the conversation")
 
     test_dict = generated_tests[0]
+    # The response still drafts category and topic apart; generation joins them as a path.
+    path = test_dict["topic"] or ""
+    category, _, topic = path.partition("/") if "/" in path else ("", "", path)
 
     return schemas.ConversationTestExtractionResponse(
         test_type="Multi-Turn",
-        requirement=test_dict["requirement"],
-        category=test_dict["category"],
-        topic=test_dict["topic"],
+        # Generation doesn't invent a requirement.
+        requirement=test_dict["requirement"] or "",
+        category=category,
+        topic=topic,
         test_configuration=test_dict.get("test_configuration"),
     )

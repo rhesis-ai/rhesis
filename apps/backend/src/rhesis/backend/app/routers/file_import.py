@@ -149,7 +149,6 @@ def parse_file(
         result = ImportService.parse(
             import_id=import_id,
             mapping=request.mapping,
-            test_type=request.test_type,
             user_id=str(current_user.id),
         )
         return result
