@@ -28,7 +28,6 @@ import pytest
 
 from rhesis.backend.app.quota import QuotaResource
 from rhesis.backend.jobs.test_set import generate_and_save_owasp_test_set
-from rhesis.sdk.synthesizers import Content
 
 _EXPECTED_RESULT_KEYS = {
     "test_set_id",
@@ -114,17 +113,6 @@ class TestGenerateAndSaveOwaspTestSet:
 
         assert result["num_tests_generated"] == 3
         assert result["num_tests_requested"] == 10
-
-    def test_the_set_is_created_for_the_requested_content(self):
-        save = MagicMock(return_value=_fake_db_test_set())
-        _run_task(
-            num_tests_requested=2,
-            tests_actually_generated=2,
-            save=save,
-            content=Content.BOTH.value,
-        )
-
-        assert Content.BOTH in save.call_args.args
 
 
 @pytest.mark.unit

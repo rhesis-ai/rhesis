@@ -27,7 +27,7 @@ class TestTestSetBulkKeepsFields:
     def test_parameters_and_metadata_are_stored(self, authenticated_client: TestClient):
         response = authenticated_client.post(
             "/test_sets/bulk",
-            json={"name": "Kept fields", "test_set_type": "Single-Turn", "tests": [_test("q1")]},
+            json={"name": "Kept fields", "tests": [_test("q1")]},
         )
         assert response.status_code == status.HTTP_200_OK
 

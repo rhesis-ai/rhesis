@@ -61,11 +61,6 @@ _TEST_RUN_RELATED_FIELDS = (
         models.Endpoint.project,
     ),
     include(models.TestRun.test_configuration, models.TestConfiguration.test_set),
-    include(
-        models.TestRun.test_configuration,
-        models.TestConfiguration.test_set,
-        models.TestSet.test_set_type,
-    ),
     # EndpointReference and ProjectReference both serialize `tags`, and both sit too
     # deep for get_item_detail's derived-field cascade, which only walks one hop from
     # TestRun. Without these the two collections lazy-load during serialization -- two
@@ -117,7 +112,7 @@ def get_test_run(
 # Relationships get_verdict_matrix actually reads off the run: status.name, and (only on the
 # legacy-run fallback path, for a run dispatched before the metric-plan snapshot shipped)
 # test_configuration.test_set_id. Neither needs get_test_run's full detail load (endpoint, its
-# project, test_set, test_set_type, plus every derived-field tag/comment/task selectin those
+# project, test_set, plus every derived-field tag/comment/task selectin those
 # pull in) -- this endpoint is polled every 3s while a run is live and refetched on every
 # WebSocket progress event, so the extra weight repeats often.
 _TEST_RUN_VERDICT_MATRIX_RELATED_FIELDS = (

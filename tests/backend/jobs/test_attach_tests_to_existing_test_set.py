@@ -133,7 +133,6 @@ class TestSaveToNewTestSet:
         from unittest.mock import patch
 
         from rhesis.backend.jobs import test_set as job
-        from rhesis.sdk.synthesizers import Content
 
         db = MagicMock()
 
@@ -150,7 +149,7 @@ class TestSaveToNewTestSet:
             try:
                 return (
                     job._save_to_new_test_set(
-                        task, _make_sdk_test_set(), "Name", Content.BOTH, 2, "o", "u", "p", {"k": 1}
+                        task, _make_sdk_test_set(), "Name", 2, "o", "u", "p", {"k": 1}
                     ),
                     pend,
                     db,
@@ -158,12 +157,11 @@ class TestSaveToNewTestSet:
             except RuntimeError:
                 return None, pend, db
 
-    def test_creates_a_row_for_the_content_and_attaches_to_it(self):
+    def test_creates_a_row_and_attaches_to_it(self):
         attached = []
         result, pend, _ = self._save(lambda *a: attached.append(a) or "saved")
 
         assert result == "saved"
-        assert pend.call_args.kwargs["content"].value == "both"
         assert attached[0][2] == "ts-1"
         assert attached[0][5] == {"k": 1}
 

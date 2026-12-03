@@ -6,7 +6,7 @@ instead of redefining an identical class per model.
 
 Only include a class here if its shape is genuinely identical across every
 consumer. Some models need a richer version of a reference (e.g. TestRun's
-TestSetReference nests test_set_type) -- those stay local to their own
+TestSetReference carries deleted_at) -- those stay local to their own
 schema module rather than being forced into a shared shape.
 """
 

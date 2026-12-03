@@ -14,7 +14,6 @@ from fastapi.testclient import TestClient
 def _payload(name: str, prompts: list[str]) -> dict:
     return {
         "name": name,
-        "test_set_type": "Single-Turn",
         "tests": [
             {
                 "prompt": {"content": content},
