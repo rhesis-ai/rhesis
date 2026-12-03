@@ -1,5 +1,5 @@
 import type { WithPermittedActions } from '@/types/affordances';
-import type { ExecutionMetric } from './test-configuration';
+import type { ExecutionMetric } from './run-config';
 import type {
   PausedReason,
   ScheduleNotify,

@@ -147,10 +147,8 @@ const makeTestRun = (
   id,
   name,
   status: { id: 's1', name: statusName },
-  test_configuration: {
-    test_set: { name: 'Set A', test_set_type: { type_value: 'evaluation' } },
-    endpoint: { project_id: null },
-  },
+  test_set: { name: 'Set A', test_set_type: { type_value: 'evaluation' } },
+  endpoint: { project_id: null },
   user: { id: 'u1', name: 'Alice', email: 'alice@example.com' },
   attributes: { total_tests: 10 },
   tags: [],

@@ -14,7 +14,7 @@ const SCOPED_FILTERS = {
 } as const;
 
 export function testSetRunsList(testSetId: string) {
-  const scopeFilter = `test_configuration/test_set/id eq '${escapeODataValue(testSetId)}'`;
+  const scopeFilter = `test_set_id eq '${escapeODataValue(testSetId)}'`;
 
   return defineList<TestRunDetail, typeof SCOPED_FILTERS>({
     title: 'Test Runs',

@@ -87,16 +87,12 @@ export async function seedCompletedTestRun(page: Page): Promise<string> {
   expect(endpoint, 'the Quick Start endpoint').toBeTruthy();
   if (!testSet || !endpoint) throw new Error('seed data missing');
 
-  const config = await postJson<Named>(page, '/test_configurations/', {
-    endpoint_id: endpoint.id,
-    test_set_id: testSet.id,
-  });
-
   const now = new Date().toISOString();
   const name = `e2e-seeded-run-${Date.now()}`;
   const run = await postJson<Named>(page, '/test_runs/', {
     name,
-    test_configuration_id: config.id,
+    endpoint_id: endpoint.id,
+    test_set_id: testSet.id,
     status_id: await statusId(page, 'Completed', 'TestRun'),
     attributes: { started_at: now, completed_at: now, total_tests: 2 },
   });
@@ -105,7 +101,6 @@ export async function seedCompletedTestRun(page: Page): Promise<string> {
   for (const [i, t] of tests.entries()) {
     const passed = outcomes[i];
     await postJson(page, '/test_results/', {
-      test_configuration_id: config.id,
       test_run_id: run.id,
       test_id: t.id,
       status_id: await statusId(page, passed ? 'Pass' : 'Fail', 'TestResult'),

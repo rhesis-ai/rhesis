@@ -25,7 +25,7 @@ export function useEndpointRuns(endpointId: string, enabled = true) {
       .getTestRuns({
         skip: 0,
         limit: PAGE_LIMIT,
-        filter: `test_configuration/endpoint_id eq '${endpointId}'`,
+        filter: `endpoint_id eq '${endpointId}'`,
       })
       .then(page => {
         if (cancelled) return;

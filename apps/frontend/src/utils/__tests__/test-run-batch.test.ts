@@ -13,7 +13,6 @@ const startedRun = (testRunId: string | null): TestRunBatchMember => ({
   test_set_name: 'Safety',
   experiment_id: null,
   version: null,
-  test_configuration_id: 'cfg-1',
   test_run_id: testRunId,
   test_run_name: null,
 });
@@ -102,7 +101,6 @@ describe('executeBatchedTestRuns', () => {
     test_set_name: 'Safety',
     experiment_id: null,
     version: null,
-    test_configuration_id: 'cfg-1',
     test_run_id: 'run-1',
     test_run_name: 'witty-otter',
     ...overrides,

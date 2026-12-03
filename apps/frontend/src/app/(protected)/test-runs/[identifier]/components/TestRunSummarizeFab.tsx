@@ -33,8 +33,8 @@ export default function TestRunSummarizeFab({
     setCreating(true);
     try {
       const testRunName = testRun.name || 'Test Run';
-      const endpointName = testRun.test_configuration?.endpoint?.name;
-      const testSetName = testRun.test_configuration?.test_set?.name;
+      const endpointName = testRun.endpoint?.name;
+      const testSetName = testRun.test_set?.name;
       const title = buildTestRunSummarizeSessionTitle({ testRunName });
       const initialMessage = buildTestRunSummarizePrompt({
         testRunId: String(testRun.id),

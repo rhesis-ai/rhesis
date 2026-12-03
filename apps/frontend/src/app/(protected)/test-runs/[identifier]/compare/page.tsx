@@ -83,7 +83,7 @@ export default async function TestRunComparePage({
     >
   );
 
-  const testSetId = testRun.test_configuration?.test_set?.id;
+  const testSetId = testRun.test_set?.id;
   let availableTestRuns: Array<{
     id: string;
     name?: string;
@@ -101,7 +101,7 @@ export default async function TestRunComparePage({
         skip: 0,
         sort_by: 'created_at',
         sort_order: 'desc',
-        filter: `test_configuration/test_set/id eq '${testSetId}'`,
+        filter: `test_set_id eq '${testSetId}'`,
       });
       availableTestRuns = response.data
         .filter(run => run.id !== identifier)
@@ -215,11 +215,9 @@ export default async function TestRunComparePage({
           prompts={promptsMap}
           requirements={requirements}
           initialBaselineId={initialBaselineId}
-          testSetType={
-            testRun.test_configuration?.test_set?.test_set_type?.type_value
-          }
-          project={testRun.test_configuration?.endpoint?.project}
-          projectName={testRun.test_configuration?.endpoint?.project?.name}
+          testSetType={testRun.test_set?.test_set_type?.type_value}
+          project={testRun.endpoint?.project}
+          projectName={testRun.endpoint?.project?.name}
         />
       </Box>
     </Box>

@@ -30,7 +30,7 @@ export default function ScheduleConfiguration({
   const source = settings.metrics_source;
   const [editing, setEditing] = useState(false);
   const editable =
-    can(schedule, Capability.TestRun.UPDATE) &&
+    can(schedule, Capability.TestRunSchedule.UPDATE) &&
     Boolean(schedule.test_set || schedule.test_set_tag);
 
   return (

@@ -18,7 +18,7 @@ import { METRIC_TARGET } from '@/utils/metric-targets';
 import {
   MetricsSource,
   getMetricsSourceLabel,
-} from '@/utils/api-client/interfaces/test-configuration';
+} from '@/utils/api-client/interfaces/run-config';
 import { isGoalMetricName } from '@/utils/test-result-status';
 import type { TestResultStatus } from '@/constants/outcomes';
 

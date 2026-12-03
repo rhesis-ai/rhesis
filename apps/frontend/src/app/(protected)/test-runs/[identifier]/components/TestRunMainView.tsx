@@ -82,7 +82,6 @@ interface TestRunMainViewProps {
     id: string;
     name?: string;
     created_at: string;
-    test_configuration_id?: string;
   };
   testRun: TestRunDetail;
   currentUserId: string;
@@ -419,14 +418,8 @@ export default function TestRunMainView({
     if (testSetExists === false) {
       return;
     }
-    if (!testRun.test_configuration_id) {
-      notifications.show('Cannot re-run: No test configuration found', {
-        severity: 'error',
-      });
-      return;
-    }
-    const testSet = testRun.test_configuration?.test_set;
-    const endpoint = testRun.test_configuration?.endpoint;
+    const testSet = testRun.test_set;
+    const endpoint = testRun.endpoint;
     if (!testSet?.id || !endpoint?.id) {
       notifications.show('Cannot re-run: Missing test set or endpoint data', {
         severity: 'error',
@@ -526,7 +519,7 @@ export default function TestRunMainView({
 
   const canExecute = useCan(Capability.TestSet.EXECUTE);
   const canRerun =
-    Boolean(testRun.test_configuration_id) &&
+    Boolean(testRun.test_set_id && testRun.endpoint_id) &&
     canExecute &&
     testSetExists !== false;
 
@@ -535,8 +528,8 @@ export default function TestRunMainView({
       ? 'The test set for this run no longer exists'
       : !canExecute
         ? 'You do not have permission to re-run tests'
-        : !testRun.test_configuration_id
-          ? 'Cannot re-run: No test configuration found'
+        : !testRun.test_set_id || !testRun.endpoint_id
+          ? 'Cannot re-run: Missing test set or endpoint'
           : 'Re-run test';
 
   const title = testRun.name?.trim() || `Test Run ${testRunId}`;
@@ -650,13 +643,11 @@ export default function TestRunMainView({
           currentUserPicture={currentUserPicture}
           initialSelectedTestId={initialSelectedTestId}
           initialDetailTab={initialDetailTab}
-          testSetType={
-            testRun.test_configuration?.test_set?.test_set_type?.type_value
-          }
-          project={testRun.test_configuration?.endpoint?.project}
+          testSetType={testRun.test_set?.test_set_type?.type_value}
+          project={testRun.endpoint?.project}
           projectId={testRun.project_id ?? undefined}
-          projectName={testRun.test_configuration?.endpoint?.project?.name}
-          metricsSource={testRun.test_configuration?.attributes?.metrics_source}
+          projectName={testRun.endpoint?.project?.name}
+          metricsSource={testRun.run_config?.metrics_source}
         />
       </TabPanel>
 
@@ -691,13 +682,11 @@ export default function TestRunMainView({
           currentUserName={currentUserName}
           currentUserPicture={currentUserPicture}
           initialTab={TEST_RESULT_DRAWER_TAB.annotations}
-          testSetType={
-            testRun.test_configuration?.test_set?.test_set_type?.type_value
-          }
-          project={testRun.test_configuration?.endpoint?.project}
+          testSetType={testRun.test_set?.test_set_type?.type_value}
+          project={testRun.endpoint?.project}
           projectId={testRun.project_id ?? undefined}
-          projectName={testRun.test_configuration?.endpoint?.project?.name}
-          metricsSource={testRun.test_configuration?.attributes?.metrics_source}
+          projectName={testRun.endpoint?.project?.name}
+          metricsSource={testRun.run_config?.metrics_source}
         />
       </TabPanel>
 
@@ -705,18 +694,16 @@ export default function TestRunMainView({
         open={isRerunDrawerOpen}
         onClose={() => setIsRerunDrawerOpen(false)}
         data={{
-          testSetId: testRun.test_configuration?.test_set?.id || '',
-          testSetName: testRun.test_configuration?.test_set?.name || 'Unknown',
-          testSetType:
-            testRun.test_configuration?.test_set?.test_set_type?.type_value,
-          endpointId: testRun.test_configuration?.endpoint?.id || '',
-          endpointName: testRun.test_configuration?.endpoint?.name || 'Unknown',
-          projectId: testRun.test_configuration?.endpoint?.project?.id,
-          projectName:
-            testRun.test_configuration?.endpoint?.project?.name || 'Unknown',
+          testSetId: testRun.test_set?.id || '',
+          testSetName: testRun.test_set?.name || 'Unknown',
+          testSetType: testRun.test_set?.test_set_type?.type_value,
+          endpointId: testRun.endpoint?.id || '',
+          endpointName: testRun.endpoint?.name || 'Unknown',
+          projectId: testRun.endpoint?.project?.id,
+          projectName: testRun.endpoint?.project?.name || 'Unknown',
           testRunId: testRun.id,
           originalAttributes: {
-            ...testRun.test_configuration?.attributes,
+            ...testRun.run_config,
             // The run's own record: a schedule's configuration may have changed since.
             tests_tagged: runTestsTagged(testRun),
           },

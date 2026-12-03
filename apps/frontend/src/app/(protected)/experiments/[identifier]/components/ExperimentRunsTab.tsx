@@ -125,11 +125,11 @@ export default function ExperimentRunsTab({
         flex: 1.2,
         sortable: false,
         valueGetter: (_, row: ExperimentResultsRunItem) =>
-          row.test_configuration?.test_set?.name ?? '',
+          row.test_set?.name ?? '',
         renderCell: (
           params: GridRenderCellParams<ExperimentResultsRunItem>
         ) => {
-          const testSet = params.row.test_configuration?.test_set;
+          const testSet = params.row.test_set;
           return (
             <Box sx={{ display: 'flex', alignItems: 'center', height: '100%' }}>
               <Typography variant="body2" color="text.secondary" noWrap>
@@ -243,7 +243,7 @@ export default function ExperimentRunsTab({
       r =>
         (r.name ?? '').toLowerCase().includes(q) ||
         r.id.toLowerCase().includes(q) ||
-        (r.test_configuration?.test_set?.name ?? '').toLowerCase().includes(q)
+        (r.test_set?.name ?? '').toLowerCase().includes(q)
     );
   }, [runs, searchQuery]);
 
@@ -415,12 +415,9 @@ function RunSummaryContent({
             <ViewField label="Version" value={shortVersion(version)} />
           </Grid>
         )}
-        {run.test_configuration?.test_set?.name && (
+        {run.test_set?.name && (
           <Grid size={12}>
-            <ViewField
-              label="Test Set"
-              value={run.test_configuration.test_set.name}
-            />
+            <ViewField label="Test Set" value={run.test_set.name} />
           </Grid>
         )}
         {run.created_at && (

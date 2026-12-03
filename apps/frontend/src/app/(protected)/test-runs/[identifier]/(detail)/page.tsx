@@ -94,7 +94,7 @@ export default async function TestRunPage({
     throw error;
   }
 
-  const testSet = testRun.test_configuration?.test_set;
+  const testSet = testRun.test_set;
   const testSetId = testSet?.id;
   // A soft-deleted test set still arrives on the run (the filter only applies to
   // a query's root model), so this costs nothing versus a second GET /test_sets.
@@ -128,7 +128,6 @@ export default async function TestRunPage({
             : null) ||
           testRun.created_at ||
           '',
-        test_configuration_id: testRun.test_configuration_id,
       }}
       testRun={testRun}
       currentUserId={session.user?.id || ''}

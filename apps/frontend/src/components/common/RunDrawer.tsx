@@ -114,7 +114,7 @@ import type {
   TestRunScheduleDetail,
   TestRunScheduleUpdate,
 } from '@/utils/api-client/interfaces/test-run-schedule';
-import type { ExecutionMetric } from '@/utils/api-client/interfaces/test-configuration';
+import type { ExecutionMetric } from '@/utils/api-client/interfaces/run-config';
 import type { MetricTarget } from '@/utils/api-client/interfaces/metric';
 import type { SelectedMetricChoice } from '@/components/common/SelectMetricsDialog';
 import { useQueryClient } from '@tanstack/react-query';
@@ -358,7 +358,7 @@ export default function RunDrawer(props: RunDrawerProps) {
 
   // ---- When: now, or a schedule ----
   const canSchedule =
-    useCan(Capability.TestRun.EXECUTE) && SCHEDULABLE_MODES.has(mode);
+    useCan(Capability.TestRunSchedule.CREATE) && SCHEDULABLE_MODES.has(mode);
   const [when, setWhen] = useState<RunWhen>(RUN_WHEN.NOW);
   const scheduleMode = when !== RUN_WHEN.NOW;
   const [scheduleForm, setScheduleForm] = useState<ScheduleForm>(() =>

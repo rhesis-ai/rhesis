@@ -100,26 +100,20 @@ describe('SchedulesListView', () => {
 });
 
 describe('scheduleOf', () => {
-  const run = (attributes: Record<string, unknown>, schedule?: unknown) =>
+  const run = (attributes: Record<string, unknown>, scheduleId?: string) =>
     ({
       attributes,
-      test_configuration: {
-        id: 'c1',
-        attributes: schedule ? { schedule } : {},
-      },
+      schedule_id: scheduleId ?? null,
     }) as unknown as TestRunDetail;
 
-  it('names the schedule of a scheduled run', () => {
-    expect(
-      scheduleOf(run({ trigger: 'schedule' }, { name: 'Nightly' }))
-    ).toEqual({
+  it('points a scheduled run at its schedule', () => {
+    expect(scheduleOf(run({ trigger: 'schedule' }, 'c1'))).toEqual({
       id: 'c1',
-      name: 'Nightly',
     });
   });
 
-  it('is empty for manual runs and deleted schedules', () => {
-    expect(scheduleOf(run({}, { name: 'Nightly' }))).toBeNull();
+  it('is empty for manual runs and runs whose schedule is gone', () => {
+    expect(scheduleOf(run({}, 'c1'))).toBeNull();
     expect(scheduleOf(run({ trigger: 'schedule' }))).toBeNull();
   });
 });

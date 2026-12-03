@@ -15,7 +15,6 @@ export interface TestRunBatchMember {
   test_set_name: string;
   experiment_id: string | null;
   version: string | null;
-  test_configuration_id: string;
   test_run_id: string | null;
   test_run_name: string | null;
 }

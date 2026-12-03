@@ -19,7 +19,7 @@ import dayjs from 'dayjs';
 import timezone from 'dayjs/plugin/timezone';
 import utc from 'dayjs/plugin/utc';
 import BaseDrawer from '@/components/common/BaseDrawer';
-import { can } from '@/components/common/Can';
+import { can, useCan } from '@/components/common/Can';
 import RunDrawerScheduleSection from '@/components/common/run-drawer/RunDrawerScheduleSection';
 import {
   formatRunTime,
@@ -122,7 +122,10 @@ export default function ScheduleEditDrawer({
   }, [openKey, initialForm]);
 
   const repeating = Boolean(schedule?.cron);
-  const editable = schedule ? can(schedule, Capability.TestRun.UPDATE) : false;
+  const editable = schedule
+    ? can(schedule, Capability.TestRunSchedule.UPDATE)
+    : false;
+  const canRun = useCan(Capability.TestRun.EXECUTE);
   const before = initialForm ? toScheduleSpec(initialForm) : null;
   const after = form ? toScheduleSpec(form) : null;
   const settingsChanged =
@@ -274,7 +277,7 @@ export default function ScheduleEditDrawer({
         saveDisabled={!dirty || Boolean(previewError) || blockedByBoth}
         error={blockedByBoth ? BOTH_CHANGED : error}
         onDelete={
-          schedule && can(schedule, Capability.TestRun.DELETE)
+          schedule && can(schedule, Capability.TestRunSchedule.DELETE)
             ? () => setAskDelete(true)
             : undefined
         }
@@ -316,7 +319,7 @@ export default function ScheduleEditDrawer({
               </Alert>
             )}
             <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-              {can(schedule, Capability.TestRun.EXECUTE) && (
+              {canRun && (
                 <Button
                   size="small"
                   variant="outlined"
@@ -345,17 +348,15 @@ export default function ScheduleEditDrawer({
                   Resume
                 </Button>
               )}
-              {editable &&
-                needsOwner &&
-                can(schedule, Capability.TestRun.EXECUTE) && (
-                  <Button
-                    size="small"
-                    variant="contained"
-                    onClick={() => onTakeOver(schedule)}
-                  >
-                    Take over
-                  </Button>
-                )}
+              {editable && needsOwner && canRun && (
+                <Button
+                  size="small"
+                  variant="contained"
+                  onClick={() => onTakeOver(schedule)}
+                >
+                  Take over
+                </Button>
+              )}
               <Button
                 size="small"
                 component={Link}

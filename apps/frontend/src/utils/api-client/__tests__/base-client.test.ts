@@ -281,7 +281,7 @@ describe('BaseApiClient', () => {
           | (Error & { status?: number; data?: ApiErrorData })
           | null = null;
         try {
-          await client.fetchPublic('/test_configurations/1/execute', {
+          await client.fetchPublic('/test_sets/1/execute/2', {
             method: 'POST',
           });
         } catch (e) {
@@ -307,7 +307,7 @@ describe('BaseApiClient', () => {
         );
 
         await expect(
-          client.fetchPublic('/test_configurations/1/execute', {
+          client.fetchPublic('/test_sets/1/execute/2', {
             method: 'POST',
           })
         ).rejects.toThrow(
@@ -331,7 +331,7 @@ describe('BaseApiClient', () => {
         );
 
         await expect(
-          client.fetchPublic('/test_configurations/1/execute', {
+          client.fetchPublic('/test_sets/1/execute/2', {
             method: 'POST',
           })
         ).rejects.toThrow();

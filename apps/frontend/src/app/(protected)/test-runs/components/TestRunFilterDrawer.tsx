@@ -30,9 +30,9 @@ export type RunKindFilter = 'all' | 'tests' | 'experiments';
 export type SourceFilter = 'all' | ScheduleTrigger;
 
 export interface TestRunFilters {
-  /** test_configuration/test_set/name contains */
+  /** test_set/name contains */
   testSet: string;
-  /** test_configuration/endpoint/name contains */
+  /** endpoint/name contains */
   endpoint: string;
   /** user/name contains (executor) */
   executor: string;

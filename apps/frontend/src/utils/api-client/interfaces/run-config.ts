@@ -1,6 +1,3 @@
-import { UUID } from 'crypto';
-import { TestSet } from './test-set';
-import { Endpoint } from './endpoint';
 import type { MetricTarget } from './metric';
 
 /**
@@ -30,7 +27,7 @@ export function getMetricsSourceLabel(source: MetricsSource | string): string {
 }
 
 /**
- * Execution metric stored in test configuration attributes
+ * Execution metric stored in a run's run_config
  */
 export interface ExecutionMetric {
   id: string;
@@ -39,38 +36,19 @@ export interface ExecutionMetric {
   target?: MetricTarget;
 }
 
-/**
- * Typed test configuration attributes
- */
-export interface TestConfigurationAttributes {
+/** The settings a run executed with, stored on the run as `run_config`. */
+export interface RunConfig {
   execution_mode?: 'Parallel' | 'Sequential';
   metrics?: ExecutionMetric[];
   metrics_source?: MetricsSource;
+  execution_model_id?: string;
+  evaluation_model_id?: string;
+  evaluation_model_name?: string;
+  tests_tagged?: string[];
+  tests_tagged_match?: string;
+  parameters_ref?: Record<string, string>;
+  reference_test_run_id?: string;
+  is_rescore?: boolean;
+  only_test_ids?: string[];
   [key: string]: unknown;
-}
-
-// Test Configuration interfaces
-export interface TestConfigurationBase {
-  endpoint_id: UUID;
-  test_set_id: UUID;
-  user_id: UUID;
-  attributes?: TestConfigurationAttributes;
-}
-
-export interface TestConfigurationCreate extends Omit<
-  TestConfigurationBase,
-  'user_id'
-> {
-  user_id?: UUID;
-}
-
-export type TestConfigurationUpdate = Partial<TestConfigurationBase>;
-
-export interface TestConfiguration extends TestConfigurationBase {
-  id: UUID;
-}
-
-export interface TestConfigurationDetail extends TestConfiguration {
-  endpoint?: Endpoint;
-  test_set?: TestSet;
 }

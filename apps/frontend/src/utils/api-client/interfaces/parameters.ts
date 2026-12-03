@@ -12,7 +12,7 @@
  */
 
 import { UUID } from 'crypto';
-import { TestConfigurationDetail } from './test-configuration';
+import type { TestSet } from './test-set';
 import type { WithPermittedActions } from '@/types/affordances';
 
 /** Closed set of supported parameter types. Mirrors the backend literal. */
@@ -290,7 +290,7 @@ export interface ExperimentResultsRunItem {
   name?: string;
   created_at?: string;
   attributes?: Record<string, unknown>;
-  test_configuration?: TestConfigurationDetail;
+  test_set?: TestSet;
   stats?: ExperimentRunStats;
 }
 

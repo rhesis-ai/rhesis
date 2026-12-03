@@ -29,8 +29,8 @@ const TEST_RUNS_FILTERS = {
     kind: 'search',
     columns: [
       'name',
-      'test_configuration/test_set/name',
-      'test_configuration/endpoint/name',
+      'test_set/name',
+      'endpoint/name',
       'user/name',
       'status/name',
     ],
@@ -39,13 +39,11 @@ const TEST_RUNS_FILTERS = {
   status: { kind: 'enum', column: 'status/name' },
   testSet: {
     kind: 'raw',
-    toOData: (value: string) =>
-      containsClause('test_configuration/test_set/name', value),
+    toOData: (value: string) => containsClause('test_set/name', value),
   },
   endpoint: {
     kind: 'raw',
-    toOData: (value: string) =>
-      containsClause('test_configuration/endpoint/name', value),
+    toOData: (value: string) => containsClause('endpoint/name', value),
   },
   executor: {
     kind: 'raw',

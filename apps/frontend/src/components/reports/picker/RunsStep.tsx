@@ -65,8 +65,7 @@ const COLUMNS: GridColDef[] = [
     headerName: 'Test set',
     flex: 2,
     sortable: false,
-    renderCell: (params: Params) =>
-      params.row.test_configuration?.test_set?.name ?? '—',
+    renderCell: (params: Params) => params.row.test_set?.name ?? '—',
   },
   EXPERIMENT_COLUMN,
   {

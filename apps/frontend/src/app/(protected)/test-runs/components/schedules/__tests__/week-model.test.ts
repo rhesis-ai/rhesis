@@ -33,10 +33,7 @@ const run = (scheduledFor: string, status: string) =>
     name: 'bright-otter',
     status: { name: status },
     attributes: { trigger: 'schedule', scheduled_for: scheduledFor },
-    test_configuration: {
-      id: 's1',
-      attributes: { schedule: { name: 'Daily' } },
-    },
+    schedule_id: 's1',
   }) as unknown as TestRunDetail;
 
 const kinds = (days: ReturnType<typeof buildWeek>, date: string) =>

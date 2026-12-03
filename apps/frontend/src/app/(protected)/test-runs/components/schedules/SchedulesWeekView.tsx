@@ -186,9 +186,7 @@ export default function SchedulesWeekView({
           o => !scheduleIds || scheduleIds.has(o.schedule_id)
         ),
         (runData?.data ?? []).filter(
-          r =>
-            !scheduleIds ||
-            scheduleIds.has(String(r.test_configuration?.id ?? ''))
+          r => !scheduleIds || scheduleIds.has(String(r.schedule_id ?? ''))
         ),
         schedules
       ),
