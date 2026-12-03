@@ -22,6 +22,13 @@ from rhesis.backend.app.services.telemetry.linking_service import TraceLinkingSe
 fake = Faker()
 
 
+@pytest.fixture(autouse=True)
+def _no_row_linking():
+    """These tests mock the session; giving stored rows their trace needs a real one."""
+    with patch("rhesis.backend.app.services.metric_results.link_test_result_rows"):
+        yield
+
+
 def _connector_attributes(span) -> dict:
     """What a connector app puts on a test span: the run and the test, nothing else."""
     return {

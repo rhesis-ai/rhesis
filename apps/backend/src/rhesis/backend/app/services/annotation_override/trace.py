@@ -24,6 +24,8 @@ from rhesis.backend.app.outcomes import (
 from rhesis.backend.app.services.annotation_override.common import (
     annotation_passed,
     is_passed_status,
+    override_entry,
+    revert_entry,
 )
 from rhesis.backend.app.services.metric_results import (
     ORIGINAL_VALUE_KEY,
@@ -79,28 +81,31 @@ def _clear_outcome(db_trace: models.Trace) -> None:
     db_trace.verdict = None
 
 
-def _stored(db_trace: models.Trace, ignore: Collection[str] = ()) -> Dict[str, Any]:
+def _stored(
+    db_trace: models.Trace,
+    ignore: Collection[str] = (),
+    annotations: Optional[Dict[Tuple, Any]] = None,
+) -> Dict[str, Any]:
     """The span's results and reviewers' turn verdicts, as ``trace_metrics`` reads."""
     db = owning_session(db_trace)
     if db is None:
         return {}
-    annotations = latest_verdict_annotations(db, db_trace, ignore)
+    if annotations is None:
+        annotations = latest_verdict_annotations(db, db_trace, ignore)
     return span_trace_metrics(db, db_trace, annotations=annotations)
 
 
-def has_metrics(db_trace: models.Trace) -> bool:
-    return bool(_get_all_trace_metric_values(_stored(db_trace)))
+def has_metrics(db_trace: models.Trace, ignore: Collection[str] = ()) -> bool:
+    return bool(_get_all_trace_metric_values(_stored(db_trace, ignore)))
 
 
 def _get_all_trace_metric_values(trace_metrics: Dict[str, Any]) -> Dict[str, Any]:
-    merged: Dict[str, Any] = {}
-    for section in TraceMetricsSection:
-        section_data = trace_metrics.get(section.value)
-        metrics = section_data.get("metrics") if isinstance(section_data, dict) else None
-        for name, m in (metrics if isinstance(metrics, dict) else {}).items():
-            if isinstance(m, dict):
-                merged[f"{section.value}.{name}"] = m
-    return merged
+    return {
+        f"{section.value}.{name}": metric
+        for section in TraceMetricsSection
+        for name, metric in section_metrics(trace_metrics, section).items()
+        if isinstance(metric, dict)
+    }
 
 
 def apply_override(
@@ -143,39 +148,8 @@ def _apply_metric_override(
         metric = metrics.get(metric_name)
         if metric is None:
             continue
-        _override_entry(metric, passed, annotation_id, user_id, now)
+        override_entry(metric, passed, annotation_id, user_id, now)
         _save(db_trace, section, metric_name, metric)
-
-
-def _override_entry(
-    metric: Dict[str, Any], passed: bool, annotation_id: str, user_id: str, now: str
-) -> None:
-    """Put a reviewer's verdict on one stored metric entry, over its automated one."""
-    current_val = metric.get("is_successful", False)
-    existing_override = metric.get("override")
-    original_val = existing_override["original_value"] if existing_override else current_val
-
-    if passed == original_val:
-        metric["is_successful"] = original_val
-        metric.pop("override", None)
-        original_error = (existing_override or {}).get("original_error")
-        if original_error is not None:
-            metric["error"] = original_error
-        return
-
-    metric["is_successful"] = passed
-    override_data = {
-        "original_value": original_val,
-        "annotation_id": annotation_id,
-        "overridden_by": user_id,
-        "overridden_at": now,
-    }
-    stashed_error = metric.pop("error", None)
-    if stashed_error is None and existing_override:
-        stashed_error = existing_override.get("original_error")
-    if stashed_error is not None:
-        override_data["original_error"] = stashed_error
-    metric["override"] = override_data
 
 
 def _save(
@@ -226,18 +200,7 @@ def _revert_metric_override(
         override = (metric or {}).get("override")
         if not override or override.get("annotation_id") != deleted_annotation_id:
             continue
-        original_val = override["original_value"]
-        original_error = override.get("original_error")
-        metric["is_successful"] = original_val
-        metric.pop("override", None)
-        if original_error is not None:
-            metric["error"] = original_error
-        if replacement:
-            overridden_at = datetime.now(timezone.utc).isoformat()
-            passed = annotation_passed(db, replacement)
-            _override_entry(
-                metric, passed, str(replacement.id), str(replacement.user_id), overridden_at
-            )
+        revert_entry(db, metric, replacement)
         _save(db_trace, section, metric_name, metric)
 
 
@@ -245,7 +208,7 @@ def _recalculate_if_evaluated(db_trace: models.Trace, ignore: Collection[str] = 
     """Recalculate after a turn or metric annotation, which on a trace without metrics
     has nothing to change -- and recalculating would wipe a human verdict on the trace.
     A live verdict on the whole trace stays on top of the recalculated one."""
-    if not _get_all_trace_metric_values(_stored(db_trace, ignore)):
+    if not has_metrics(db_trace, ignore):
         return
     recalculate_overall_status(db_trace, ignore)
     db = owning_session(db_trace)
@@ -289,14 +252,14 @@ def _reapply_metric_overrides(
 ) -> None:
     """Put reviewers' metric verdicts back on the results an evaluation just replaced, over
     the new automated values."""
-    metrics = section_metrics(_stored(db_trace), section)
+    metrics = section_metrics(_stored(db_trace, annotations=annotations), section)
     for (target_type, reference), annotation in annotations.items():
         metric = metrics.get(reference) if target_type == AnnotationTarget.METRIC else None
         if not isinstance(metric, dict):
             continue
         overridden_at = (annotation.updated_at or datetime.now(timezone.utc)).isoformat()
         passed = annotation_passed(db, annotation)
-        _override_entry(metric, passed, str(annotation.id), str(annotation.user_id), overridden_at)
+        override_entry(metric, passed, str(annotation.id), str(annotation.user_id), overridden_at)
         _save(db_trace, section, reference, metric)
 
 
@@ -315,10 +278,10 @@ def settle_after_evaluation(
     _reapply_metric_overrides(db, db_trace, section, annotations)
 
     # An evaluation that stored no metric is an error, as classify_metrics({}) says.
-    outcome = combined_outcome(_stored(db_trace)) or classify_metrics({})
-    _apply_outcome(db_trace, *outcome)
+    stored = _stored(db_trace, annotations=annotations)
+    _apply_outcome(db_trace, *(combined_outcome(stored) or classify_metrics({})))
 
-    _keep_trace_verdict(db, db_trace, annotations)
+    _keep_trace_verdict(db, db_trace, annotations, stored)
     db.flush()
 
 
@@ -330,7 +293,12 @@ def settle_after_removal(db: Session, db_trace: models.Trace) -> None:
     db.flush()
 
 
-def _keep_trace_verdict(db: Session, db_trace: models.Trace, annotations: Dict[Tuple, Any]) -> None:
+def _keep_trace_verdict(
+    db: Session,
+    db_trace: models.Trace,
+    annotations: Dict[Tuple, Any],
+    stored: Optional[Dict[str, Any]] = None,
+) -> None:
     """Put a live whole-trace verdict back over the one just set, and keep
     ``original_status_id`` on the automated verdict reviewers are compared with."""
     trace_verdict = next(
@@ -338,7 +306,7 @@ def _keep_trace_verdict(db: Session, db_trace: models.Trace, annotations: Dict[T
     )
     # Once snapshotted, it follows every recalculation, so it never goes stale.
     if trace_verdict is not None or db_trace.original_status_id is not None:
-        db_trace.original_status_id = _automated_status_id(db, db_trace)
+        db_trace.original_status_id = _automated_status_id(db, db_trace, stored)
     if trace_verdict is not None:
         _set_pass_fail_status(db_trace, annotation_passed(db, trace_verdict))
 
@@ -365,8 +333,10 @@ def automated_outcome(trace_metrics: Any) -> Optional[Tuple[Execution, Optional[
     return classify_metrics({name: _automated_entry(entry) for name, entry in metrics.items()})
 
 
-def _automated_status_id(db: Session, db_trace: models.Trace) -> Optional[str]:
-    outcome = automated_outcome(_stored(db_trace))
+def _automated_status_id(
+    db: Session, db_trace: models.Trace, stored: Optional[Dict[str, Any]] = None
+) -> Optional[str]:
+    outcome = automated_outcome(_stored(db_trace) if stored is None else stored)
     if outcome is None:
         return None
     name = outcome_to_test_result_status_name(outcome_of(*outcome))

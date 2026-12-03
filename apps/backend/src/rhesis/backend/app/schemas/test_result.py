@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Any, ClassVar, Dict, List, Optional, Union
 
-from pydantic import UUID4, ConfigDict, Field
+from pydantic import UUID4, ConfigDict, Field, field_validator
 
 from rhesis.backend.app.auth.capabilities import ResourceType
 from rhesis.backend.app.schemas.affordances import WithPermittedActions
@@ -12,6 +12,7 @@ from rhesis.backend.app.schemas.references import (
     RequirementReference,
 )
 from rhesis.backend.app.schemas.tag import TagRead
+from rhesis.sdk.spec import TestSpec
 
 
 # TestResult schemas
@@ -40,11 +41,20 @@ class TestResultBase(Base):
     organization_id: Optional[UUID4] = None
 
 
-class TestResultCreate(TestResultBase):
+class _SpecChecked(TestResultBase):
+    @field_validator("test_spec")
+    @classmethod
+    def _valid_spec(cls, value: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+        if value is None:
+            return None
+        return TestSpec.model_validate(value).model_dump(mode="json", exclude_none=True)
+
+
+class TestResultCreate(_SpecChecked):
     pass
 
 
-class TestResultUpdate(TestResultBase):
+class TestResultUpdate(_SpecChecked):
     pass
 
 

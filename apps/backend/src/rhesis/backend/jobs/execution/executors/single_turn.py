@@ -129,7 +129,6 @@ class SingleTurnTestExecutor(BaseTestExecutor):
                 test_id=test_id,
                 organization_id=organization_id,
                 user_id=user_id,
-                execution_time=execution_time,
                 metrics_results=metrics_results,
                 processed_result=processed_result,
             )

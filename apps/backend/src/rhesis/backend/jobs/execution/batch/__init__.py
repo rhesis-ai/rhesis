@@ -117,7 +117,6 @@ def _persist_error_record(ctx: "ExecutionContext", db, result: dict) -> None:
             error_output,
             {},
             [],
-            result.get("execution_time", 0),
             False,
             db=db,
         )

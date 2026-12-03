@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from rhesis.backend.app import models
 from rhesis.backend.app.constants import AnnotationTarget, EntityType, MetricResultLevel
 from rhesis.backend.app.constants import TraceMetricsSection as Section
-from rhesis.backend.app.crud.metric_result import SubjectKey, live_scoring
+from rhesis.backend.app.crud.metric_result import SubjectKey, live_scoring, metric_rows
 from rhesis.backend.app.outcomes import Execution, Verdict, classify_metrics
 from rhesis.backend.app.services.metric_results import METRICS_KEY, entries_of
 
@@ -24,17 +24,9 @@ TURN_OVERRIDES_KEY = "turn_overrides"
 def live_rows(db: Session, project_id: Any, trace_id: str) -> List[Any]:
     """Every live-scoring row of one trace."""
     table = models.MetricResult
-    statement = (
-        select(table)
-        .where(
-            *live_scoring(table),
-            table.project_id == project_id,
-            table.trace_id == trace_id,
-            table.deleted_at.is_(None),
-        )
-        .order_by(table.metric_name, table.level, table.unit_index)
+    return metric_rows(
+        db, *live_scoring(), table.project_id == project_id, table.trace_id == trace_id
     )
-    return list(db.execute(statement).scalars())
 
 
 def has_turn_results(db: Session, span: Any) -> bool:
@@ -74,20 +66,28 @@ def section_metrics(trace_metrics: Dict[str, Any], section: Section) -> Dict[str
     return metrics if isinstance(metrics, dict) else {}
 
 
+def _latest_by_span(
+    db: Session, spans: List[Any], ignore: Collection[str] = ()
+) -> Dict[Any, Dict[tuple, Any]]:
+    from rhesis.backend.app.crud.annotation import get_annotations_for_entities
+
+    rows = get_annotations_for_entities(db, EntityType.TRACE.value, [span.id for span in spans])
+    found: Dict[Any, Dict[tuple, Any]] = {}
+    for span in spans:
+        latest = found.setdefault(span.id, {})
+        for annotation in rows.get(span.id, []):
+            if annotation.status_id is None or str(annotation.id) in ignore:
+                continue
+            latest.setdefault((annotation.target_type, annotation.target_reference), annotation)
+    return found
+
+
 def latest_verdict_annotations(
     db: Session, span: Any, ignore: Collection[str] = ()
 ) -> Dict[tuple, Any]:
     """The newest live annotation with a verdict per ``(target_type, target_reference)`` on
     ``span``, leaving out ``ignore`` (an annotation being deleted)."""
-    from rhesis.backend.app.crud.annotation import get_annotations_for_entities
-
-    latest: Dict[tuple, Any] = {}
-    rows = get_annotations_for_entities(db, EntityType.TRACE.value, [span.id])
-    for annotation in rows.get(span.id, []):
-        if annotation.status_id is None or str(annotation.id) in ignore:
-            continue
-        latest.setdefault((annotation.target_type, annotation.target_reference), annotation)
-    return latest
+    return _latest_by_span(db, [span], ignore)[span.id]
 
 
 def turn_overrides(
@@ -150,7 +150,9 @@ def attach_span_trace_metrics(db: Session, spans: List[Any], roots: List[Any]) -
         return
     rows = live_rows(db, spans[0].project_id, spans[0].trace_id)
     by_span_id = {span.span_id: span for span in spans}
+    root_spans = [by_span_id[node.span_id] for node in roots if node.span_id in by_span_id]
+    annotations = _latest_by_span(db, root_spans)
     for node in roots:
         span = by_span_id.get(node.span_id)
         if span is not None:
-            node.trace_metrics = span_trace_metrics(db, span, rows) or None
+            node.trace_metrics = span_trace_metrics(db, span, rows, annotations[span.id]) or None

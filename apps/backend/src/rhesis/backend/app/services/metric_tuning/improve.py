@@ -42,7 +42,6 @@ from rhesis.backend.app import models
 from rhesis.backend.app.constants import AnnotationTarget, EntityType
 from rhesis.backend.app.crud import metric_tuning as crud_metric_tuning
 from rhesis.backend.app.crud.annotation import get_annotations_for_tests
-from rhesis.backend.app.crud.metric_result import results_for_test_results
 from rhesis.backend.app.schemas.metric import MetricUpdate
 from rhesis.backend.app.schemas.metric_tuning import (
     ImprovedMetricFields,
@@ -56,7 +55,7 @@ from rhesis.backend.app.services.annotation_override.common import (
     find_metric_key,
     normalize_metric_name,
 )
-from rhesis.backend.app.services.metric_results import entries_of
+from rhesis.backend.app.services.metric_results import entries_by_test_result
 from rhesis.backend.app.services.metric_tuning.judgement import decision_of
 from rhesis.backend.app.services.metric_tuning.outcome import current_verdict, standing_annotation
 from rhesis.backend.app.services.metric_tuning.payload import parse_payload
@@ -204,12 +203,6 @@ def _output_text(test_output: Any) -> str:
     return test_output if isinstance(test_output, str) else ""
 
 
-def _stored_metrics(db: Session, test_result_ids: List[Any]) -> Dict[Any, Dict[str, Any]]:
-    """Each result's stored metrics dict, read from its rows."""
-    rows = results_for_test_results(db, test_result_ids)
-    return {result_id: entries_of(own) for result_id, own in rows.items()}
-
-
 def _overriding_metric_entry(
     metrics: Optional[Dict[str, Any]], metric_name: str, annotation_id: str
 ) -> Optional[dict]:
@@ -310,7 +303,7 @@ def count_run_disagreements(db: Session, metric: models.Metric) -> int:
     if not annotations:
         return 0
 
-    stored = _stored_metrics(db, [a.entity_id for a in annotations])
+    stored = entries_by_test_result(db, [a.entity_id for a in annotations])
     metric_name = metric.name or ""
     return sum(
         1
@@ -360,7 +353,7 @@ def run_rejections(
         .all()
     }
 
-    stored = _stored_metrics(db, list(results))
+    stored = entries_by_test_result(db, list(results))
     found: List[Rejection] = []
     for annotation in named_this_metric:
         result = results.get(annotation.entity_id)

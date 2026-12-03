@@ -236,7 +236,6 @@ class TestTestRunRows:
             test_id=str(test.id),
             organization_id=str(test_organization.id),
             user_id=str(db_user.id),
-            execution_time=10.0,
             metrics_results={"Refunds": PER_SPAN},
             processed_result={"output": "hi", "status_code": 200},
         )
@@ -270,7 +269,6 @@ class TestTestRunRows:
             test_id=str(test.id),
             organization_id=str(test_organization.id),
             user_id=str(db_user.id),
-            execution_time=10.0,
             metrics_results={"Refunds": PER_SPAN},
             processed_result={"error": "boom", "status_code": 500},
         )
@@ -382,7 +380,6 @@ class TestMetricsSharingAName:
             test_id=str(template.test_id),
             organization_id=str(test_organization.id),
             user_id=str(db_user.id),
-            execution_time=10.0,
             metrics_results={name: {"is_successful": True, "metric_id": str(ran.id)}},
             processed_result={"output": "hi", "status_code": 200},
         )

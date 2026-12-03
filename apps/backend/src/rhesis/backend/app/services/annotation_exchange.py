@@ -16,7 +16,6 @@ from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
 from rhesis.backend.app.constants import AnnotationTarget, EntityType
-from rhesis.backend.app.crud.metric_result import results_for_test_results
 from rhesis.backend.app.crud.prompt import get_prompt_contents
 from rhesis.backend.app.crud.telemetry import get_root_spans_for_traces, get_spans_by_ids
 from rhesis.backend.app.crud.test import get_tests_with_prompts
@@ -25,7 +24,7 @@ from rhesis.backend.app.services.annotation_override.common import (
     find_metric_key,
     parse_turn_number,
 )
-from rhesis.backend.app.services.metric_results import entries_of
+from rhesis.backend.app.services.metric_results import entries_by_test_result
 
 CONVERSATION_INPUT = "rhesis.conversation.input"
 CONVERSATION_OUTPUT = "rhesis.conversation.output"
@@ -60,7 +59,7 @@ def annotated_turn(annotation: models.Annotation, metrics: Any) -> Optional[int]
     """The turn a multi-turn annotation is about, or None for the whole conversation.
 
     A metric annotation takes the first turn that metric's judge based its verdict on;
-    ``metrics`` is the result's stored metrics dict (``entries_of``).
+    ``metrics`` is the result's stored metrics dict (``entries_by_test_result``).
     """
     reference = annotation.target_reference or ""
     if annotation.target_type == AnnotationTarget.TURN.value:
@@ -98,13 +97,13 @@ def _test_result_exchanges(
         db,
         [r.prompt_id for r in results.values() if r.prompt_id and not (r.test and r.test.prompt)],
     )
-    rows = results_for_test_results(db, list(results))
+    stored = entries_by_test_result(db, list(results))
     exchanges = {}
     for annotation in annotations:
         result = results.get(annotation.entity_id)
         if result is None:
             continue
-        metrics = entries_of(rows.get(result.id, []))
+        metrics = stored.get(result.id, {})
         turn = conversation_turn(result.test_output, annotated_turn(annotation, metrics))
         if turn:
             exchanges[annotation.id] = turn

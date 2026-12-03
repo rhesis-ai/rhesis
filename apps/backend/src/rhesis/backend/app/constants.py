@@ -398,8 +398,8 @@ RESULT_VERDICT_RANK = {
 
 class MetricEntryKey(str, Enum):
     """Keys of one metric entry (as the API returns ``test_metrics`` and ``trace_metrics``) and
-    of each judged unit's row in its ``spans``. The SDK writes them as ``ResultKey``; stored JSON from
-    any SDK version is read by these names, so the backend keeps its own list."""
+    of each judged unit's row in its ``spans``. The SDK writes them as ``ResultKey``; JSON posted
+    by any SDK version is read by these names, so the backend keeps its own list."""
 
     IS_SUCCESSFUL = "is_successful"
     NOT_APPLICABLE = "not_applicable"

@@ -14,7 +14,6 @@ caller, so read them from a session with the request scope GUCs bound.
 from typing import ClassVar
 
 from sqlalchemy import Boolean, Column, DateTime, Float, Integer, String
-from sqlalchemy.dialects.postgresql import JSONB
 
 from rhesis.backend.app.models.audit_policy import NOT_AUDITED
 
@@ -202,7 +201,6 @@ class TestResultStatsView(Base):
     created_at = Column(DateTime(timezone=True))
     test_run_id = Column(GUID())
     test_id = Column(GUID())
-    test_metrics = Column(JSONB)
     status_name = Column(String)
     result = Column(String)
     result_status_id = Column(GUID())

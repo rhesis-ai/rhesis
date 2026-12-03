@@ -27,7 +27,9 @@ from rhesis.backend.app.services.annotation_override.common import (
     find_metric_key,
     is_passed_status,
     normalize_metric_name,
+    override_entry,
     parse_turn_number,
+    revert_entry,
 )
 from rhesis.backend.app.services.metric_results import (
     owning_session,
@@ -133,26 +135,7 @@ def _apply_metric_override(
         return
     metric = metrics[metric_key]
 
-    current_val = metric.get("is_successful", False)
-    existing_override = metric.get("override")
-    original_val = existing_override["original_value"] if existing_override else current_val
-
-    if passed == original_val:
-        metric["is_successful"] = original_val
-        metric.pop("override", None)
-    else:
-        metric["is_successful"] = passed
-        override_data = {
-            "original_value": original_val,
-            "annotation_id": annotation_id,
-            "overridden_by": user_id,
-            "overridden_at": now,
-        }
-        stashed_error = metric.pop("error", None)
-        if stashed_error is not None:
-            override_data["original_error"] = stashed_error
-        metric["override"] = override_data
-
+    override_entry(metric, passed, annotation_id, user_id, now)
     _save(db_test_result, metric_key, metric)
 
 
@@ -246,34 +229,7 @@ def _revert_metric_override(
     if not override or override.get("annotation_id") != deleted_annotation_id:
         return
 
-    original_val = override["original_value"]
-    original_error = override.get("original_error")
-
-    if replacement:
-        passed = annotation_passed(db, replacement)
-        if passed == original_val:
-            metric["is_successful"] = original_val
-            metric.pop("override", None)
-            if original_error is not None:
-                metric["error"] = original_error
-        else:
-            now = datetime.now(timezone.utc).isoformat()
-            metric["is_successful"] = passed
-            new_override = {
-                "original_value": original_val,
-                "annotation_id": str(replacement.id),
-                "overridden_by": str(replacement.user_id),
-                "overridden_at": now,
-            }
-            if original_error is not None:
-                new_override["original_error"] = original_error
-            metric["override"] = new_override
-    else:
-        metric["is_successful"] = original_val
-        metric.pop("override", None)
-        if original_error is not None:
-            metric["error"] = original_error
-
+    revert_entry(db, metric, replacement)
     _save(db_test_result, metric_key, metric)
 
 

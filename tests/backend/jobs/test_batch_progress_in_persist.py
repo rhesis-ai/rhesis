@@ -93,7 +93,7 @@ class TestPersistResultTicksInsideTheTransaction:
             ),
         ):
             mock_sessions.return_value.__enter__.return_value = session
-            persist_result(ctx, "t1", MagicMock(), {}, {}, [], 1.0, False)
+            persist_result(ctx, "t1", MagicMock(), {}, {}, [], False)
 
         assert order == ["result", ("tick", session, "task-1"), "commit"]
         # One session for the whole thing -- the point of the change.

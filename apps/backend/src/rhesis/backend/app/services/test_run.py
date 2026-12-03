@@ -12,7 +12,6 @@ from rhesis.backend.app.crud import prompt as prompt_crud
 from rhesis.backend.app.crud import test_result as test_result_crud
 from rhesis.backend.app.crud import test_run as test_run_crud
 from rhesis.backend.app.crud.metric import get_requirement_metrics
-from rhesis.backend.app.crud.metric_result import results_for_test_results
 from rhesis.backend.app.crud.test_run import get_test_run, get_test_run_requirements
 from rhesis.backend.app.outcomes import (
     GRID_RESULT,
@@ -21,7 +20,7 @@ from rhesis.backend.app.outcomes import (
     VERDICT_CHAR,
     Outcome,
 )
-from rhesis.backend.app.services.metric_results import entries_of
+from rhesis.backend.app.services.metric_results import entries_by_test_result
 from rhesis.backend.app.services.run_config import RunConfigKey
 from rhesis.backend.app.services.test_set import (
     enforce_test_run_quota,
@@ -121,8 +120,7 @@ def get_test_results_for_test_run(
         )
         requirement_map[requirement.id] = {"requirement": requirement, "metrics": metrics}
 
-    stored = results_for_test_results(db, [result.id for result in all_test_results])
-    metrics_by_result = {result_id: entries_of(rows) for result_id, rows in stored.items()}
+    metrics_by_result = entries_by_test_result(db, [result.id for result in all_test_results])
 
     # Process test results into CSV format
     csv_data = []

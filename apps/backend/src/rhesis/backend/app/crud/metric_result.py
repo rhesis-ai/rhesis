@@ -14,7 +14,7 @@ from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
-from rhesis.backend.app.constants import MetricEntryKey, MetricResultLevel
+from rhesis.backend.app.constants import MetricResultLevel
 from rhesis.backend.app.utils.crud_utils import bulk_delete, bulk_update
 
 
@@ -58,9 +58,9 @@ class SubjectKey:
         ]
 
 
-def live_scoring(table=None) -> List[Any]:
+def live_scoring() -> List[Any]:
     """Rows of live production scoring: no test result, no run."""
-    table = table or models.MetricResult
+    table = models.MetricResult
     return [table.test_result_id.is_(None), table.test_run_id.is_(None)]
 
 
@@ -79,24 +79,6 @@ class MetricMatch:
             table.metric_id.in_([uuid.UUID(str(i)) for i in self.ids]),
             and_(table.metric_id.is_(None), table.metric_name.in_([n for n in self.names if n])),
         )
-
-    def matches(self, name: str, entry: Any) -> bool:
-        """Whether a stored JSON entry ``name`` belongs to one of these metrics."""
-        metric_id = entry.get(MetricEntryKey.METRIC_ID.value) if isinstance(entry, dict) else None
-        return str(metric_id) in self.ids if metric_id else name in self.names
-
-
-def replace_metric_rows(
-    db: Session, key: SubjectKey, match: MetricMatch, rows: Sequence[Dict[str, Any]]
-) -> int:
-    """Replace the rows of the ``match`` metrics on ``key`` with ``rows``, leaving the rows of
-    other metrics, same-named ones included. Returns the number of rows written."""
-    bulk_delete(
-        db, models.MetricResult, [*key.criteria(), match.criteria()], synchronize_session=False
-    )
-    if rows:
-        db.execute(insert(models.MetricResult), list(rows))
-    return len(rows)
 
 
 def delete_trace_rows_of_metrics(
@@ -119,7 +101,7 @@ def delete_trace_rows_of_metrics(
         db,
         table,
         [
-            *live_scoring(table),
+            *live_scoring(),
             table.project_id == project_id,
             table.trace_id == trace_id,
             match.criteria(),
@@ -134,16 +116,19 @@ def replace_results(
     key: SubjectKey,
     metric_names: Optional[Iterable[str]],
     rows: Sequence[Dict[str, Any]],
+    match: Optional[MetricMatch] = None,
 ) -> int:
     """Replace the stored rows of ``metric_names`` on ``key`` with ``rows``, in the caller's
-    transaction; ``None`` replaces every row on ``key``. Every row carries its own
-    ``organization_id`` and ``project_id``: a Core insert skips the stamping listener.
-    Returns the number of rows written."""
+    transaction; ``None`` replaces every row on ``key``, or with ``match`` every row of those
+    metrics (same-named others kept). Every row carries its own ``organization_id`` and
+    ``project_id``: a Core insert skips the stamping listener. Returns the rows written."""
     names = None if metric_names is None else sorted(set(metric_names))
     if names != []:
         criteria = key.criteria()
         if names is not None:
             criteria.append(models.MetricResult.metric_name.in_(names))
+        if match is not None:
+            criteria.append(match.criteria())
         bulk_delete(db, models.MetricResult, criteria, synchronize_session=False)
     if rows:
         db.execute(insert(models.MetricResult), list(rows))
@@ -243,13 +228,13 @@ def results_for_test_results(
     return found
 
 
-def metric_rows(db: Session, key: SubjectKey) -> List[Any]:
-    """The live rows of one subject, combined rows and units, in a stable order."""
+def metric_rows(db: Session, *criteria: Any) -> List[Any]:
+    """The live rows matching ``criteria``, combined rows and units, in a stable order."""
     table = models.MetricResult
     return list(
         db.execute(
             select(table)
-            .where(*key.criteria(), table.deleted_at.is_(None))
+            .where(*criteria, table.deleted_at.is_(None))
             .order_by(table.metric_name, table.level, table.unit_index)
         ).scalars()
     )

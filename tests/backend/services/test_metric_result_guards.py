@@ -86,6 +86,19 @@ class TestNormalising:
         assert [(row["metric_name"], row["is_successful"]) for row in rows] == [("Tone", True)]
         assert "twice" in caplog.text
 
+    def test_same_named_metrics_keep_a_row_each(self):
+        metrics = {
+            "Tone": {"is_successful": True, "name": "Tone", "metric_id": str(uuid4())},
+            "Tone_1": {"is_successful": False, "name": "Tone", "metric_id": str(uuid4())},
+        }
+
+        rows = build_rows(_subject(), metrics, {}, {})
+
+        assert [(row["metric_name"], row["is_successful"]) for row in rows] == [
+            ("Tone", True),
+            ("Tone", False),
+        ]
+
     def test_a_stored_trace_wins_over_a_units_own(self):
         _, row = build_rows(
             _subject(trace_id="s" * 32), _units({"span_id": "a" * 16, "trace_id": "u" * 32}), {}, {}
@@ -182,6 +195,25 @@ class TestPostedMetricIds:
         )
 
         assert stored == named.id
+
+    def test_a_returned_result_posted_back_keeps_both_same_named_metrics(
+        self, test_db, result, db_user
+    ):
+        name = f"Twin {uuid4().hex[:6]}"
+        first = _metric(test_db, result.organization_id, db_user.id, name)
+        second = _metric(test_db, result.organization_id, db_user.id, name)
+        metrics = {
+            name: {"name": name, "is_successful": True, "metric_id": str(first.id)},
+            f"{name} (2)": {"name": name, "is_successful": False, "metric_id": str(second.id)},
+        }
+
+        sync_posted_test_result_rows(test_db, result, {"metrics": metrics})
+
+        stored = {
+            (r.metric_name, r.metric_id, r.is_successful)
+            for r in _rows(test_db, test_result_id=result.id)
+        }
+        assert stored == {(name, first.id, True), (name, second.id, False)}
 
     def test_an_unknown_or_malformed_id_is_dropped(self, test_db, result):
         for posted in (str(uuid4()), "not-a-uuid"):

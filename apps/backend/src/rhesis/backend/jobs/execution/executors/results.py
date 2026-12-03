@@ -27,8 +27,8 @@ from rhesis.backend.app.services.metric_results import (
     subject_entries,
     test_result_subject,
 )
+from rhesis.backend.app.services.result_spec import spec_of_test
 from rhesis.backend.app.services.test_result_status import test_result_status_id
-from rhesis.backend.app.services.test_spec import spec_of_test
 from rhesis.backend.app.utils.response_extractor import (
     has_endpoint_failure_in_result,
     is_unfinished_conversation,
@@ -241,7 +241,6 @@ def create_test_result_record(
     test_id: str,
     organization_id: Optional[str],
     user_id: Optional[str],
-    execution_time: float,
     metrics_results: Dict,
     processed_result: Dict,
 ) -> Optional[UUID]:
@@ -258,7 +257,6 @@ def create_test_result_record(
         test_id: UUID string of the test
         organization_id: UUID string of the organization (optional)
         user_id: UUID string of the user (optional)
-        execution_time: Execution time in milliseconds
         metrics_results: Dictionary of metric evaluation results, stored as metric_result rows
         processed_result: Processed endpoint response / Penelope trace
 

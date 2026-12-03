@@ -208,7 +208,7 @@ def test_a_failed_save_leaves_the_shared_session_usable(
     ctx.celery_task_id = None
 
     def save(test_id, db):
-        persist_result(ctx, test_id, test, {"output": "hi"}, {}, [], 1.0, False, db=db)
+        persist_result(ctx, test_id, test, {"output": "hi"}, {}, [], False, db=db)
 
     # test_db stands in for the writer's session; GUC re-application after a rollback
     # is covered in tests/backend/db/test_session_overhead.py.

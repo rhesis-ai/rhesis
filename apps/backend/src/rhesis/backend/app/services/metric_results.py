@@ -10,7 +10,6 @@ A write that still fails raises, in the caller's transaction, since nothing else
 verdicts.
 """
 
-import hashlib
 import json
 import logging
 import math
@@ -36,7 +35,6 @@ from rhesis.backend.app.crud.metric_result import (
     metric_ids_by_name,
     metric_names_by_id,
     metric_rows,
-    replace_metric_rows,
     replace_results,
     results_for_test_results,
     results_for_trace,
@@ -103,11 +101,6 @@ _UNIT_COLUMNS = frozenset(
 )
 
 
-def name_metric_id(name: str) -> UUID:
-    """The id the result key uses for a row with no metric id: ``RESULT_METRIC_KEY``."""
-    return UUID(hashlib.md5(f"metric:{name}".encode()).hexdigest())
-
-
 @dataclass(frozen=True)
 class Subject:
     """What one evaluation judged, and the facts every row about it shares."""
@@ -137,10 +130,6 @@ def _text(value: Any) -> Optional[str]:
     if value is None:
         return None
     return (value if isinstance(value, str) else str(value)).replace("\x00", "")
-
-
-def _reason(value: Any) -> Optional[str]:
-    return _text(value) if value else None
 
 
 def _verdict(value: Any) -> Optional[bool]:
@@ -200,7 +189,7 @@ def _verdict_values(entry: Mapping[str, Any]) -> Dict[str, Any]:
         "not_applicable": entry.get(MetricEntryKey.NOT_APPLICABLE) is True,
         "score": score,
         "score_label": label,
-        "reason": _reason(entry.get(MetricEntryKey.REASON)),
+        "reason": _text(entry.get(MetricEntryKey.REASON)) or None,
         "measured": _json(entry.get(MetricEntryKey.MEASURED)),
         "expected": _json(entry.get(MetricEntryKey.EXPECTED)),
         "relevant_spans": _relevant_spans(entry.get(MetricEntryKey.RELEVANT_SPANS)),
@@ -399,13 +388,16 @@ def _ids_by_name(db: Session, metrics: Mapping[str, Any]) -> Dict[str, Any]:
     names = metric_names_by_id(
         db, (entry.get(MetricEntryKey.METRIC_ID) for entry in entries.values())
     )
+    own = {key: row_name(key, entry) for key, entry in entries.items()}
     checked = {
-        name: entry.get(MetricEntryKey.METRIC_ID)
-        for name, entry in entries.items()
-        if names.get(str(entry.get(MetricEntryKey.METRIC_ID))) == name
+        key: entry.get(MetricEntryKey.METRIC_ID)
+        for key, entry in entries.items()
+        if names.get(str(entry.get(MetricEntryKey.METRIC_ID))) == own[key]
     }
-    unchecked = [name for name in entries if name not in checked]
-    return {**(metric_ids_by_name(db, unchecked) if unchecked else {}), **checked}
+    unchecked = {key: name for key, name in own.items() if key not in checked}
+    found = metric_ids_by_name(db, unchecked.values()) if unchecked else {}
+    by_key = {key: found[name] for key, name in unchecked.items() if name in found}
+    return {**by_key, **checked}
 
 
 def store_metric_results(
@@ -416,24 +408,25 @@ def store_metric_results(
     *,
     by_name: bool = False,
     replace_all: bool = False,
+    replaced: Optional[MetricMatch] = None,
 ) -> int:
     """Replace the rows of every metric in ``metrics`` on ``subject``, in the caller's
     transaction. A row's metric id is the one the evaluator stamped on its entry, else the
     one ``metric_ids`` gives for its name; ``by_name`` looks up the rest by name, for results
     that never passed through the evaluator. ``replace_all`` drops the subject's rows of
-    metrics no longer in ``metrics`` too. Returns the rows written."""
+    metrics no longer in ``metrics`` too; ``replaced`` (a re-score) drops those metrics'
+    rows. Returns the rows written."""
     metrics = metrics or {}
-    if not metrics and not replace_all:
+    if not metrics and not replace_all and replaced is None:
         return 0
     metric_ids = dict(metric_ids or {})
     if by_name:
         metric_ids = {**_ids_by_name(db, metrics), **metric_ids}
     span_rows = _resolve_span_rows(db, subject, metrics)
     rows = build_rows(subject, metrics, metric_ids, span_rows, trust_stamped=not by_name)
-    names = (
-        None if replace_all else {row_name(k, e) for k, e in metrics.items() if isinstance(e, dict)}
-    )
-    return replace_results(db, subject.key, names, rows)
+    whole = replace_all or replaced is not None
+    names = None if whole else {row_name(k, e) for k, e in stored_entries(metrics).items()}
+    return replace_results(db, subject.key, names, rows, replaced)
 
 
 def owning_session(obj: Any) -> Optional[Session]:
@@ -458,7 +451,7 @@ def _unit_entry(row: Any) -> Dict[str, Any]:
 
 
 def _entry(row: Any, units: List[Any]) -> Dict[str, Any]:
-    entry = {**_unit_entry(row), MetricEntryKey.TARGET.value: row.target}
+    entry = {**_unit_entry(row), "name": row.metric_name, MetricEntryKey.TARGET.value: row.target}
     entry.setdefault(MetricEntryKey.SCORE.value, None)
     if row.not_applicable:
         entry[MetricEntryKey.NOT_APPLICABLE.value] = True
@@ -495,9 +488,15 @@ def entries_of(rows: Iterable[Any]) -> Dict[str, Dict[str, Any]]:
     return entries
 
 
+def entries_by_test_result(db: Session, ids: Iterable[Any]) -> Dict[Any, Dict[str, Any]]:
+    """Each test result's stored results as the ``metrics`` dict, in one query."""
+    rows = results_for_test_results(db, list(ids))
+    return {result_id: entries_of(own) for result_id, own in rows.items()}
+
+
 def subject_entries(db: Session, key: SubjectKey) -> Dict[str, Dict[str, Any]]:
     """One subject's stored results as the ``metrics`` dict."""
-    return entries_of(metric_rows(db, key))
+    return entries_of(metric_rows(db, *key.criteria()))
 
 
 def save_override(db: Session, key: SubjectKey, metric_name: str, entry: Mapping[str, Any]) -> None:
@@ -505,7 +504,7 @@ def save_override(db: Session, key: SubjectKey, metric_name: str, entry: Mapping
     the verdict, the override record, and an error the override set aside. The entry's metric
     id finds the row, since a second metric of the same name is listed as "name (2)"."""
     metric_id = entry.get(MetricEntryKey.METRIC_ID)
-    for row in metric_rows(db, key):
+    for row in metric_rows(db, *key.criteria()):
         same = str(row.metric_id) == metric_id if metric_id else row.metric_name == metric_name
         if row.level != MetricResultLevel.METRIC.value or not same:
             continue
@@ -599,23 +598,9 @@ def store_trace_rows(
         span_row_id=anchor.id,
         environment=anchor.environment,
     )
-    if replaced is not None:
-        return _store_rows_of(db, subject, metrics, metric_ids_of(configs), replaced)
-    # A phase's evaluation overwrites the span's JSONB for it, so it replaces all its rows.
-    return store_metric_results(db, subject, metrics, metric_ids_of(configs), replace_all=True)
-
-
-def _store_rows_of(
-    db: Session,
-    subject: Subject,
-    metrics: Mapping[str, Any],
-    metric_ids: Mapping[str, Any],
-    replaced: MetricMatch,
-) -> int:
-    """Replace only the ``replaced`` metrics' rows of ``subject``."""
-    span_rows = _resolve_span_rows(db, subject, metrics)
-    rows = build_rows(subject, metrics, dict(metric_ids), span_rows, trust_stamped=True)
-    return replace_metric_rows(db, subject.key, replaced, rows)
+    return store_metric_results(
+        db, subject, metrics, metric_ids_of(configs), replace_all=True, replaced=replaced
+    )
 
 
 def _nodes(roots: Iterable[Any]) -> Iterator[Any]:
@@ -696,16 +681,16 @@ def attach_trace_results(
     return found
 
 
-def attach_test_result_rows(db: Session, results: List[Any], with_rows: bool = True) -> List[Any]:
-    """Give each test result its trace id, and with ``with_rows`` its stored rows and, built
-    from them, its ``test_metrics``, for test result responses: one query each for the page."""
+def attach_test_result_rows(db: Session, results: List[Any]) -> List[Any]:
+    """Give each test result its trace id, its stored rows and, built from them, its
+    ``test_metrics``, for test result responses: one query each for the page."""
     ids = [result.id for result in results if getattr(result, "id", None)]
-    rows = results_for_test_results(db, ids) if with_rows else {}
+    rows = results_for_test_results(db, ids)
     trace_ids = trace_ids_of_test_results(db, ids)
     for result in results:
         own = rows.get(result.id, [])
         result.metric_results = [MetricResultRead.model_validate(row) for row in own]
-        result.test_metrics = {METRICS_KEY: entries_of(own)} if with_rows else None
+        result.test_metrics = {METRICS_KEY: entries_of(own)}
         result.trace_id = trace_ids.get(result.id)
     return results
 

@@ -82,7 +82,6 @@ class TestCreateTestResultRecordOutcome:
             test_id=str(setup["test"].id),
             organization_id=setup["org_id"],
             user_id=setup["user_id"],
-            execution_time=100.0,
             metrics_results=metrics_results,
             processed_result=processed_result or {"output": "hi", "status_code": 200},
         )
@@ -120,7 +119,6 @@ class TestCreateTestResultRecordOutcome:
                 test_id=str(setup["test"].id),
                 organization_id=setup["org_id"],
                 user_id=setup["user_id"],
-                execution_time=100.0,
                 metrics_results={"Accuracy": {"is_successful": True}},
                 processed_result={"output": "hi", "status_code": 200},
             )
@@ -174,6 +172,19 @@ class TestCreateTestResultRecordOutcome:
         self._set_plan(outcome_writer_setup, applies={test_id: ["m"]})
         row = self._create(outcome_writer_setup, {})
         assert (row.execution, row.verdict) == ("error", None)
+
+    def test_a_plan_from_before_applies_is_still_read(self, outcome_writer_setup):
+        test_id = str(outcome_writer_setup["test"].id)
+        run = (
+            outcome_writer_setup["db"]
+            .query(models.TestRun)
+            .filter(models.TestRun.id == uuid.UUID(outcome_writer_setup["test_run_id"]))
+            .one()
+        )
+        run.attributes = {"metric_plan": {"test_order": [test_id], "cell_keys": {}}}
+        outcome_writer_setup["db"].commit()
+        row = self._create(outcome_writer_setup, {})
+        assert (row.execution, row.verdict) == ("ok", "inconclusive")
 
     def test_endpoint_failure_stays_error_even_with_no_metric_planned(self, outcome_writer_setup):
         self._set_plan(outcome_writer_setup, applies={})

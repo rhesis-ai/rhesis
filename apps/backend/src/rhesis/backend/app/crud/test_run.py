@@ -674,7 +674,8 @@ def test_has_planned_metrics(
         db.query(
             attributes.has_key("metric_plan"),
             plan["test_order"].contains([test_id]),
-            plan["applies"].has_key(test_id),
+            # A plan made before ``applies`` lists the same tests under ``cell_keys``.
+            func.coalesce(plan["applies"].has_key(test_id), plan["cell_keys"].has_key(test_id)),
         )
         .filter(models.TestRun.id == uuid.UUID(str(test_run_id)))
         .first()

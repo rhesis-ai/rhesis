@@ -7,7 +7,7 @@ hand builds them with ``result_with_metrics`` and writes them with ``write_metri
 
 from datetime import datetime, timezone
 
-from sqlalchemy import false, select
+from sqlalchemy import select
 from sqlalchemy.orm import object_session
 
 from rhesis.backend.app import models
@@ -61,15 +61,12 @@ def store_test_metrics(db, result, test_metrics) -> None:
 
 def _metric_ids(db, result, metrics) -> dict:
     test = db.get(models.Test, result.test_id) if result.test_id else None
-    on_requirement = (
-        models.Metric.id.in_(
-            select(models.requirement_metric_association.c.metric_id).where(
-                models.requirement_metric_association.c.requirement_id == test.requirement_id
-            )
+    order = [models.Metric.created_at.desc()]
+    if test is not None and test.requirement_id:
+        linked = select(models.requirement_metric_association.c.metric_id).where(
+            models.requirement_metric_association.c.requirement_id == test.requirement_id
         )
-        if test is not None and test.requirement_id
-        else false()
-    )
+        order.insert(0, models.Metric.id.in_(linked).desc())
     ids = {}
     for name in metrics or {}:
         metric = (
@@ -79,7 +76,7 @@ def _metric_ids(db, result, metrics) -> dict:
                 models.Metric.organization_id == result.organization_id,
                 models.Metric.deleted_at.is_(None),
             )
-            .order_by(on_requirement.desc(), models.Metric.created_at.desc())
+            .order_by(*order)
             .first()
         )
         if metric is not None:
