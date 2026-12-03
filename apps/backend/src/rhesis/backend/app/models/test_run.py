@@ -90,9 +90,7 @@ class TestRun(
 
     @property
     def experiment_summary(self):
-        """Hydrated experiment card for API responses (from run snapshot only)."""
-        from rhesis.backend.app.services.experiment import (
-            experiment_summary_dict_from_run_attributes,
-        )
+        """Experiment card for API responses, from the parameters the run resolved."""
+        from rhesis.backend.app.services.experiment import experiment_summary_dict
 
-        return experiment_summary_dict_from_run_attributes(self.attributes)
+        return experiment_summary_dict(self.run_config)

@@ -16,7 +16,7 @@ from rhesis.backend.app.crud import report as report_crud
 from rhesis.backend.app.models.report import REPORT_STATUS_DRAFT, REPORT_STATUS_PUBLISHED
 from rhesis.backend.app.outcomes import Execution, Verdict
 from rhesis.backend.app.services.audit_events import record_audit_event
-from rhesis.backend.app.services.experiment import experiment_summary_dict_from_run_attributes
+from rhesis.backend.app.services.experiment import experiment_summary_dict
 from rhesis.backend.app.services.report.comparison import compare
 from rhesis.backend.app.services.report.counting import (
     CountedResult,
@@ -222,7 +222,7 @@ def _run_rows(
 
 
 def _experiment(run: models.TestRun) -> Optional[Dict[str, Any]]:
-    summary = experiment_summary_dict_from_run_attributes(run.attributes)
+    summary = experiment_summary_dict(run.run_config)
     if not summary:
         return None
     return {"id": summary["id"], "name": summary["name"], "version": summary["version"]}

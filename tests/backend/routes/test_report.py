@@ -65,10 +65,11 @@ class _Builder:
 
     def run(self, endpoint=None, version=None, experiment=None) -> models.TestRun:
         attributes = {"version_info": version} if version else {}
+        run_config = {}
         if experiment:
-            # The parameter snapshot a run takes from its experiment.
+            # The parameters a run resolves from its experiment.
             name, parameter_version = experiment
-            attributes |= {
+            run_config = {
                 "parameter_experiment_id": str(uuid.uuid4()),
                 "parameter_experiment_name": name,
                 "parameter_version": parameter_version,
@@ -83,6 +84,7 @@ class _Builder:
                 status_id=self.status_id,
                 endpoint_id=(endpoint or self.endpoint).id,
                 attributes=attributes,
+                run_config=run_config,
                 created_at=datetime(2026, 11, 1, tzinfo=timezone.utc) + timedelta(hours=self._runs),
             )
         )

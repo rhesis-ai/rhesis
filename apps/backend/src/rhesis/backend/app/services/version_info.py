@@ -2,7 +2,7 @@
 
 Written once when a TestRun is created, then optionally overridden once at completion by
 a version the endpoint reported itself. Mirrors
-``services.experiment.apply_parameter_snapshot_to_run_attributes``: the worker and the UI
+``services.experiment.resolve_parameter_snapshot``: the worker and the UI
 read only the snapshot, never the live endpoint row, so editing an endpoint after a run
 cannot rewrite what that run claims to have tested.
 
@@ -99,7 +99,7 @@ def apply_reported_version_info(db: Session, *, test_run, attributes: Dict[str, 
 def version_info_from_run_attributes(
     attributes: Optional[Dict[str, Any]],
 ) -> Optional[Dict[str, Any]]:
-    """Read shape for API responses; mirrors ``experiment_summary_dict_from_run_attributes``."""
+    """Read shape for API responses; mirrors ``experiment_summary_dict``."""
     if not attributes:
         return None
     value = attributes.get(VERSION_INFO_KEY)

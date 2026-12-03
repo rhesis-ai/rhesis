@@ -96,7 +96,7 @@ def create_test_run(
 
     *metric_plan* is the plan from :func:`plan_run_for_user`.
     """
-    from rhesis.backend.app.services.experiment import apply_parameter_snapshot_to_run_attributes
+    from rhesis.backend.app.services.experiment import resolve_parameter_snapshot
     from rhesis.backend.app.services.run_config import run_config_of
     from rhesis.backend.app.services.test_set import count_run_tests
     from rhesis.backend.app.services.version_info import apply_version_snapshot_to_run_attributes
@@ -118,19 +118,18 @@ def create_test_run(
     apply_version_snapshot_to_run_attributes(
         session, endpoint_id=draft.endpoint_id, run_config=run_config, attributes=run_attributes
     )
-    snapshot = apply_parameter_snapshot_to_run_attributes(
+    snapshot = resolve_parameter_snapshot(
         session,
         endpoint_id=draft.endpoint_id,
         run_config=run_config,
-        attributes=run_attributes,
         organization_id=organization_id,
         user_id=str(draft.user_id or ""),
     )
     if metric_plan is not None:
-        snapshot.attributes["metric_plan"] = metric_plan
+        run_attributes["metric_plan"] = metric_plan
         # The plan isn't served; what it left out is, for the Configuration tab.
         if metric_plan.get("left_out"):
-            snapshot.attributes["left_out_metrics"] = metric_plan["left_out"]
+            run_attributes["left_out_metrics"] = metric_plan["left_out"]
 
     return test_run_crud.create_test_run(
         session,
@@ -141,8 +140,8 @@ def create_test_run(
             endpoint_id=draft.endpoint_id,
             test_set_id=draft.test_set_id,
             schedule_id=draft.schedule_id,
-            run_config=run_config,
-            attributes=snapshot.attributes,
+            run_config=snapshot.run_config,
+            attributes=run_attributes,
             experiment_id=snapshot.experiment_id,
         ),
         organization_id=organization_id,

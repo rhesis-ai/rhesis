@@ -1,10 +1,8 @@
 """Unit tests for experiment service helpers.
 
-Covers the shape and behaviour of
-:func:`rhesis.backend.app.services.experiment.apply_parameter_snapshot_to_run_attributes`
-after it was reshaped to also surface the resolved experiment UUID as a
-first-class field (so the caller can stamp the FK column on the new
-:class:`~rhesis.backend.app.models.test_run.TestRun.experiment_id`).
+:func:`rhesis.backend.app.services.experiment.resolve_parameter_snapshot` writes what a run's
+``parameters_ref`` resolves to into its run_config, and returns the experiment UUID for the
+run's ``experiment_id`` column.
 """
 
 from __future__ import annotations
@@ -14,65 +12,62 @@ from unittest.mock import MagicMock, patch
 
 from rhesis.backend.app.services.experiment import (
     ParameterSnapshot,
-    apply_parameter_snapshot_to_run_attributes,
-    experiment_summary_dict_from_run_attributes,
+    connector_execute_extras,
+    experiment_summary_dict,
+    resolve_parameter_snapshot,
 )
 
 
 class TestParameterSnapshotNoRef:
-    """``apply_parameter_snapshot_to_run_attributes`` when no ``parameters_ref``."""
+    """``resolve_parameter_snapshot`` when no ``parameters_ref``."""
 
     def test_no_parameters_ref_returns_passthrough(self):
-        """No ref means: leave attributes alone and emit ``experiment_id=None``."""
-        result = apply_parameter_snapshot_to_run_attributes(
+        """No ref means: leave run_config alone and emit ``experiment_id=None``."""
+        result = resolve_parameter_snapshot(
             db=MagicMock(),
             endpoint_id=uuid.uuid4(),
-            run_config={},
-            attributes={"total_tests": 5},
+            run_config={"execution_mode": "Parallel"},
             organization_id="org-1",
             user_id="user-1",
         )
 
         assert isinstance(result, ParameterSnapshot)
-        assert result.attributes == {"total_tests": 5}
+        assert result.run_config == {"execution_mode": "Parallel"}
         assert result.experiment_id is None
 
-    def test_empty_attributes_dict_returns_passthrough(self):
-        """Empty cfg attributes dict is treated the same as missing."""
-        result = apply_parameter_snapshot_to_run_attributes(
+    def test_a_copied_run_config_drops_what_it_resolved_before(self):
+        """A run started again resolves afresh; the old values don't linger."""
+        result = resolve_parameter_snapshot(
             db=MagicMock(),
             endpoint_id=uuid.uuid4(),
-            run_config={},
-            attributes={"total_tests": 0},
+            run_config={"parameters": {"model": "old"}, "parameter_version": "v0", "x": 1},
             organization_id="org-1",
             user_id="user-1",
         )
 
-        assert result.attributes == {"total_tests": 0}
-        assert result.experiment_id is None
+        assert result.run_config == {"x": 1}
 
     def test_non_dict_parameters_ref_returns_passthrough(self):
         """Defensive: a malformed ``parameters_ref`` short-circuits to passthrough."""
-        result = apply_parameter_snapshot_to_run_attributes(
+        result = resolve_parameter_snapshot(
             db=MagicMock(),
             endpoint_id=uuid.uuid4(),
-            run_config={"parameters_ref": "not-a-dict"},
-            attributes={"x": 1},
+            run_config={"parameters_ref": "not-a-dict", "x": 1},
             organization_id="org-1",
             user_id="user-1",
         )
 
         assert result.experiment_id is None
-        assert result.attributes == {"x": 1}
+        assert result.run_config == {"parameters_ref": "not-a-dict", "x": 1}
 
 
 class TestParameterSnapshotWithRef:
-    """``apply_parameter_snapshot_to_run_attributes`` when a ref resolves."""
+    """``resolve_parameter_snapshot`` when a ref resolves."""
 
     def test_resolves_experiment_id_and_merges_snapshot(self):
         """A populated ``parameters_ref`` produces ``ParameterSnapshot``
         with the experiment UUID on the FK side and the merged snapshot
-        keys in ``attributes``.
+        keys in ``run_config``.
         """
         exp_uuid = uuid.uuid4()
 
@@ -116,31 +111,30 @@ class TestParameterSnapshotWithRef:
                 return_value={"model": "gpt-4o"},
             ),
         ):
-            result = apply_parameter_snapshot_to_run_attributes(
+            result = resolve_parameter_snapshot(
                 db=db,
                 endpoint_id=uuid.uuid4(),
                 run_config=run_config,
-                attributes={"total_tests": 3},
                 organization_id="org-1",
                 user_id="user-1",
             )
 
         assert isinstance(result, ParameterSnapshot)
-        # FK side: real UUID, not a stringified copy of attributes.
         assert result.experiment_id == exp_uuid
-        # JSONB side: snapshot keys are present.
-        assert result.attributes["total_tests"] == 3
-        assert result.attributes["parameter_experiment_id"] == str(exp_uuid)
-        assert result.attributes["parameter_experiment_name"] == "Greenfield"
-        assert result.attributes["parameter_experiment_visibility"] == "shared"
-        assert result.attributes["parameter_version"] == "v_abc"
-        assert result.attributes["parameters"] == {"model": "gpt-4o"}
+        config = result.run_config
+        assert config["parameters_ref"] == run_config["parameters_ref"]
+        assert config["parameter_experiment_id"] == str(exp_uuid)
+        assert config["parameter_experiment_name"] == "Greenfield"
+        assert config["parameter_experiment_visibility"] == "shared"
+        assert config["parameter_version"] == "v_abc"
+        assert config["parameters"] == {"model": "gpt-4o"}
+        assert "parameter_source_environment" not in config
 
 
-class TestExperimentSummaryFromAttributes:
-    """The summary helper still reads from the immutable JSONB snapshot."""
+class TestExperimentSummary:
+    """The summary reads the parameters the run resolved, from its run_config."""
 
-    def test_summary_reads_from_attributes(self):
+    def test_summary_reads_from_run_config(self):
         exp_id = str(uuid.uuid4())
         attrs = {
             "parameter_experiment_id": exp_id,
@@ -149,7 +143,7 @@ class TestExperimentSummaryFromAttributes:
             "parameter_source_environment": "production",
             "parameter_experiment_visibility": "shared",
         }
-        summary = experiment_summary_dict_from_run_attributes(attrs)
+        summary = experiment_summary_dict(attrs)
         assert summary == {
             "id": exp_id,
             "name": "Greenfield",
@@ -159,21 +153,17 @@ class TestExperimentSummaryFromAttributes:
         }
 
     def test_summary_is_none_without_experiment_id(self):
-        assert experiment_summary_dict_from_run_attributes({"parameter_version": "v"}) is None
+        assert experiment_summary_dict({"parameter_version": "v"}) is None
 
-    def test_summary_is_none_for_empty_attributes(self):
-        assert experiment_summary_dict_from_run_attributes(None) is None
-        assert experiment_summary_dict_from_run_attributes({}) is None
+    def test_summary_is_none_for_empty_run_config(self):
+        assert experiment_summary_dict(None) is None
+        assert experiment_summary_dict({}) is None
 
 
-class TestConnectorExecuteExtrasFromRunAttributes:
-    """connector_execute_extras_from_run_attributes emits both wire names."""
+class TestConnectorExecuteExtras:
+    """connector_execute_extras emits both wire names."""
 
     def test_emits_both_parameters_and_experiment_parameters(self):
-        from rhesis.backend.app.services.experiment import (
-            connector_execute_extras_from_run_attributes,
-        )
-
         attrs = {
             "parameters": {"model": "gpt-4o"},
             "parameter_experiment_id": str(uuid.uuid4()),
@@ -181,14 +171,10 @@ class TestConnectorExecuteExtrasFromRunAttributes:
             "parameter_source": "environment",
             "parameter_source_environment": "production",
         }
-        extras = connector_execute_extras_from_run_attributes(attrs)
+        extras = connector_execute_extras(attrs)
         assert extras["experiment_parameters"] == {"model": "gpt-4o"}
         assert extras["parameters"] == {"model": "gpt-4o"}
 
     def test_returns_empty_when_no_experiment(self):
-        from rhesis.backend.app.services.experiment import (
-            connector_execute_extras_from_run_attributes,
-        )
-
-        assert connector_execute_extras_from_run_attributes({}) == {}
-        assert connector_execute_extras_from_run_attributes(None) == {}
+        assert connector_execute_extras({}) == {}
+        assert connector_execute_extras(None) == {}
