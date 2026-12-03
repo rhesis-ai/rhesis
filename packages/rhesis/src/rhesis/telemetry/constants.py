@@ -15,6 +15,8 @@ class TestExecutionContext:
         TEST_ID = "test_id"
         TEST_RESULT_ID = "test_result_id"
         TEST_CONFIGURATION_ID = "test_configuration_id"
+        TURN_INDEX = "turn_index"
+        TURN_SOURCE = "turn_source"
 
     # OpenTelemetry span attribute names
     class SpanAttributes:
@@ -24,6 +26,10 @@ class TestExecutionContext:
         TEST_ID = "rhesis.test.id"
         TEST_RESULT_ID = "rhesis.test.result_id"
         TEST_CONFIGURATION_ID = "rhesis.test.configuration_id"
+        # On each turn's root span: the turn's place in the test (0-based, continuing
+        # through simulated turns) and who wrote it (script, given or simulated).
+        TURN_INDEX = "rhesis.turn.index"
+        TURN_SOURCE = "rhesis.turn.source"
 
 
 class ConversationContext:
