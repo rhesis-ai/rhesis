@@ -2,6 +2,7 @@ import { UUID } from 'crypto';
 import { Prompt } from './prompt';
 import { Tag } from './tag';
 import { TestTypeValue } from '@/constants/test-types';
+import type { TestSpec } from './test-spec';
 
 // Priority level enum
 export type PriorityLevel = 'Low' | 'Medium' | 'High' | 'Urgent';
@@ -42,7 +43,7 @@ export interface Category {
 }
 
 // Test interfaces
-export interface TestBase {
+export interface TestBase extends Partial<TestSpec> {
   prompt_id?: UUID;
   test_type_id?: UUID;
   priority?: number;
