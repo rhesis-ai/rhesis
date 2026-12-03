@@ -6,6 +6,7 @@ import logging
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Set
 from uuid import UUID
 
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.constants import MappedField, MetricConfigKey
@@ -20,7 +21,6 @@ from rhesis.backend.app.crud.test_set import given_turn_counts
 from rhesis.backend.app.models.endpoint import Endpoint
 from rhesis.backend.app.models.enums import EndpointConnectionType
 from rhesis.backend.app.models.metric import Metric
-from rhesis.backend.app.models.prompt import Prompt
 from rhesis.backend.app.models.test import Test
 from rhesis.backend.app.models.test_set import TestSet, test_test_set_association
 from rhesis.backend.app.models.user import User
@@ -182,10 +182,10 @@ PROBE_WAIT_LIMIT = 60.0
 
 
 def _probe_interpretation(db: Session, user: User, model) -> tuple[bool, str]:
-    """Interpret a built-in test with the model multi-turn tests will be interpreted with.
+    """Interpret a built-in test with the model simulated tests will be interpreted with.
 
     Catches a model that answers but can't return a usable structured interpretation (too
-    small, no schema support) before every multi-turn test in the run errors on it.
+    small, no schema support) before every simulated test in the run errors on it.
     """
     from rhesis.backend.app.services.test_interpretation import (
         contract_usability,
@@ -264,10 +264,17 @@ def _resolve_check_metrics(
     return get_test_set_requirement_metrics(db, test_set_id)
 
 
-def _fitting_metrics(metrics: List[Metric], is_multi_turn: bool) -> List[Metric]:
-    """The metrics that can judge the test set's type of test; what each test expects is
-    checked when it runs."""
-    return [m for m in metrics if m.class_name and fits(m, conversation=is_multi_turn)]
+def _fitting_metrics(metrics: List[Metric], kinds: List[bool]) -> List[Metric]:
+    """The metrics that can judge some test of these kinds (True: a conversation); what
+    each test expects is checked when it runs."""
+    return [m for m in metrics if m.class_name and any(fits(m, conversation=k) for k in kinds)]
+
+
+def _test_kinds(db: Session, test_set_id: UUID) -> List[bool]:
+    """Which kinds of test the set holds: False for a single response, True for a
+    conversation. An empty set counts as single-response."""
+    kinds = {conversation for _, _, conversation in get_ordered_tests_for_test_set(db, test_set_id)}
+    return sorted(kinds) or [False]
 
 
 async def check_test_set_not_empty(
@@ -540,7 +547,7 @@ async def check_evaluation_model(
     publish: bool = True,
     probe_interpretation: bool = False,
 ) -> PreflightCheckResult:
-    """``probe_interpretation``: the run interprets multi-turn tests, so check the model can."""
+    """``probe_interpretation``: the run interprets simulated tests, so check the model can."""
     return await _check_purpose_model(
         db,
         user,
@@ -634,7 +641,7 @@ async def _verify_purpose_model(
         return _make_result(
             check_id,
             PreflightCheckStatus.FAILED,
-            f"{label} model can't interpret multi-turn tests",
+            f"{label} model can't interpret simulated tests",
             reason,
         )
     return _make_result(
@@ -862,13 +869,12 @@ def _metric_target_issues(db: Session, endpoint: Endpoint, metrics: List[Metric]
     return issues
 
 
-def _left_out_issues(
-    metrics: List[Metric], fitting: List[Metric], is_multi_turn: bool
-) -> list[str]:
-    """One line per metric the run will leave out because it can't judge this kind of test."""
+def _left_out_issues(metrics: List[Metric], fitting: List[Metric], kinds: List[bool]) -> list[str]:
+    """One line per metric the run will leave out because it can't judge any test in it."""
     kept = {id(m) for m in fitting}
     return [
-        f"{m.name or m.class_name} is left out. {misfit_reason(m, conversation=is_multi_turn)}"
+        f"{m.name or m.class_name} is left out. "
+        + " ".join(dict.fromkeys(misfit_reason(m, conversation=k) for k in kinds))
         for m in metrics
         if m.class_name and id(m) not in kept
     ]
@@ -883,13 +889,31 @@ def _issues_result(check_id: str, issues: list[str]) -> PreflightCheckResult:
     return _make_result(check_id, PreflightCheckStatus.WARNING, message, "\n".join(issues))
 
 
+def _ground_truth_counts(db: Session, test_set_id: UUID) -> tuple[int, int]:
+    """The set's single-response tests, and how many of them expect no response."""
+    expected = Test.turns[0]["expect"]["response"].astext
+    total, missing = (
+        db.query(
+            func.count(Test.id),
+            func.count(Test.id).filter(or_(expected.is_(None), expected == "")),
+        )
+        .join(test_test_set_association, Test.id == test_test_set_association.c.test_id)
+        .filter(
+            test_test_set_association.c.test_set_id == test_set_id,
+            Test.deleted_at.is_(None),
+            Test.is_conversation.is_(False),
+        )
+        .one()
+    )
+    return total, missing
+
+
 def _metric_compatibility_result(
     db: Session,
     endpoint: Endpoint,
     test_set_id: UUID,
     metric_mode: str,
     selected_metrics: Optional[list],
-    is_multi_turn: bool,
 ) -> PreflightCheckResult:
     """Compare the metrics' data requirements against the endpoint's mapping."""
     check_id = CHECK_METRIC_COMPATIBILITY
@@ -907,8 +931,9 @@ def _metric_compatibility_result(
             "No metrics to check compatibility for",
         )
 
-    fitting = _fitting_metrics(metrics, is_multi_turn)
-    left_out = _left_out_issues(metrics, fitting, is_multi_turn)
+    kinds = _test_kinds(db, test_set_id)
+    fitting = _fitting_metrics(metrics, kinds)
+    left_out = _left_out_issues(metrics, fitting, kinds)
     if not fitting:
         if left_out:
             return _issues_result(check_id, left_out)
@@ -920,27 +945,10 @@ def _metric_compatibility_result(
 
     capabilities = endpoint_capabilities(endpoint)
 
-    # Ground-truth coverage only applies to single-turn tests: multi-turn tests
-    # have prompt_id=NULL so the Prompt join would undercount. Skip the query
-    # entirely when no metric needs it.
-    needs_ground_truth = any(m.ground_truth_required for m in fitting)
-    if needs_ground_truth and not is_multi_turn:
-        total_tests = (
-            db.query(test_test_set_association.c.test_id)
-            .filter(test_test_set_association.c.test_set_id == test_set_id)
-            .count()
-        )
-        missing_ground_truth = (
-            db.query(Prompt.id)
-            .join(Test, Test.prompt_id == Prompt.id)
-            .join(
-                test_test_set_association,
-                Test.id == test_test_set_association.c.test_id,
-            )
-            .filter(test_test_set_association.c.test_set_id == test_set_id)
-            .filter((Prompt.expected_response.is_(None)) | (Prompt.expected_response == ""))
-            .count()
-        )
+    # Ground truth is a single response's expected response. Skip the query when no
+    # metric needs it.
+    if False in kinds and any(m.ground_truth_required for m in fitting):
+        total_tests, missing_ground_truth = _ground_truth_counts(db, test_set_id)
     else:
         total_tests = 0
         missing_ground_truth = 0
@@ -967,7 +975,6 @@ async def check_metric_compatibility(
     test_set_id: UUID,
     metric_mode: str,
     selected_metrics: Optional[list] = None,
-    is_multi_turn: bool = False,
     correlation_id: Optional[str] = None,
     publish: bool = True,
     test_set_name: Optional[str] = None,
@@ -994,7 +1001,6 @@ async def check_metric_compatibility(
             test_set_id,
             metric_mode,
             selected_metrics,
-            is_multi_turn,
         )
     except Exception as e:
         result = _make_result(
@@ -1015,7 +1021,6 @@ def _metric_functionality_metrics(
     test_set_id: UUID,
     metric_mode: str,
     selected_metrics: Optional[list],
-    is_multi_turn: bool,
     resolved_metrics: Optional[List[Metric]] = None,
 ):
     """Resolve the metrics to load-test, or the result that ends the check early.
@@ -1040,19 +1045,19 @@ def _metric_functionality_metrics(
             "No metrics found for this configuration",
         )
 
-    fitting = _fitting_metrics(metrics, is_multi_turn)
+    kinds = _test_kinds(db, test_set_id)
+    fitting = _fitting_metrics(metrics, kinds)
     if not fitting:
-        kind = "multi-turn" if is_multi_turn else "single-turn"
         has_class = [m for m in metrics if m.class_name]
         reason = (
-            "they all compare with an expected response, which a conversation has none of"
-            if is_multi_turn
-            else "they all judge the whole conversation"
+            "they all judge the whole conversation"
+            if kinds == [False]
+            else "they all compare with an expected response, which a conversation has none of"
         )
         return None, _make_result(
             check_id,
             PreflightCheckStatus.WARNING,
-            f"No metrics apply to {kind} tests",
+            "No metrics apply to the tests in this set",
             f"None of the {len(has_class)} resolved metric(s) can judge this test set: {reason}.",
         )
 
@@ -1065,7 +1070,6 @@ async def check_metric_functionality(
     test_set_id: UUID,
     metric_mode: str,
     selected_metrics: Optional[list] = None,
-    is_multi_turn: bool = False,
     evaluation_model_id: Optional[str] = None,
     correlation_id: Optional[str] = None,
     publish: bool = True,
@@ -1094,7 +1098,6 @@ async def check_metric_functionality(
             test_set_id,
             metric_mode,
             selected_metrics,
-            is_multi_turn,
             resolved_metrics,
         )
         if fitting is not None:
@@ -1165,7 +1168,7 @@ def _requirements_without_scorable_metrics(
     """Requirements with a test that none of their own metrics can score.
 
     Scope matters, not just presence: a requirement whose only metrics are
-    single-turn leaves its multi-turn tests just as unscored as one with no
+    single-response leaves its conversations just as unscored as one with no
     metrics at all.
     """
     metrics_by_requirement = get_scorable_metrics_by_requirement(db, scopes_by_requirement)
@@ -1173,8 +1176,8 @@ def _requirements_without_scorable_metrics(
         requirement_id
         for requirement_id, scopes in scopes_by_requirement.items()
         if not all(
-            _fitting_metrics(metrics_by_requirement.get(requirement_id, []), multi_turn)
-            for multi_turn in scopes
+            _fitting_metrics(metrics_by_requirement.get(requirement_id, []), [conversation])
+            for conversation in scopes
         )
     ]
 
@@ -1192,11 +1195,11 @@ def _requirement_metric_coverage(
     check_id = CHECK_REQUIREMENT_METRIC_COVERAGE
     scopes_by_requirement: Dict[str, Set[bool]] = {}
     without_requirement = 0
-    for _, requirement_id, is_multi_turn in get_ordered_tests_for_test_set(
+    for _, requirement_id, conversation in get_ordered_tests_for_test_set(
         db, test_set_id, organization_id
     ):
         if requirement_id:
-            scopes_by_requirement.setdefault(requirement_id, set()).add(is_multi_turn)
+            scopes_by_requirement.setdefault(requirement_id, set()).add(conversation)
         else:
             without_requirement += 1
 
@@ -1227,8 +1230,8 @@ def _requirement_metric_coverage(
             "metric can score",
             f"No metric fits the tests of: {_names(requirement_map, missing)}. These tests will "
             "still run but won't get a pass/fail verdict and will appear unscored in the run "
-            "summary. Add a metric of the right scope (single-turn or multi-turn) to score them."
-            + no_requirement,
+            "summary. Add a metric of the right scope (single response or conversation) "
+            "to score them." + no_requirement,
         )
 
     if without_requirement:

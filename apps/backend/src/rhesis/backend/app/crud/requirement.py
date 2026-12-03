@@ -177,8 +177,7 @@ def get_test_counts_by_requirement(
     if not ids:
         return {}
     Test = models.Test
-    # Grouped by label: the expression binds a literal, so repeating it wouldn't match.
-    is_conversation = Test.is_conversation.label("is_conversation")
+    is_conversation = Test.is_conversation
     query = (
         db.query(Test.requirement_id, is_conversation, func.count(Test.id))
         .filter(
@@ -195,9 +194,9 @@ def get_test_counts_by_requirement(
         query = query.filter(or_(Test.project_id == project_id, Test.project_id.is_(None)))
 
     counts = {str(rid): schemas.RequirementTestCounts() for rid in ids}
-    for requirement_id, multi_turn, count in query.all():
+    for requirement_id, conversation, count in query.all():
         entry = counts[str(requirement_id)]
-        if multi_turn:
+        if conversation:
             entry.multi_turn += count
         else:
             entry.single_turn += count

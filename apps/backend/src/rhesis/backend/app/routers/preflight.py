@@ -63,10 +63,10 @@ def _determine_applicable_checks(
 
     Args:
         scoring_target: "fresh" or "reuse"
-        test_sets: list of (test_set_id_str, test_set_name, is_multi_turn)
+        test_sets: list of (test_set_id_str, test_set_name, simulates)
     """
     checks = []
-    any_multi_turn = any(mt for _, _, mt in test_sets)
+    any_simulates = any(simulates for _, _, simulates in test_sets)
     multi = len(test_sets) > 1
 
     # --- Shared checks (no test_set_id) ---
@@ -91,7 +91,7 @@ def _determine_applicable_checks(
             applicable=scoring_target == "fresh",
         )
     )
-    if any_multi_turn:
+    if any_simulates:
         checks.append(
             PreflightCheckInfo(
                 check_id=CHECK_EXECUTION_MODEL,
@@ -131,7 +131,7 @@ def _load_user(db: Session, user_id: str):
 def _resolve_requested_test_sets_and_scope(
     db: Session, test_set_ids: list
 ) -> tuple[list[tuple[uuid.UUID, str, bool]], str]:
-    """Load the requested test sets as plain (id, name, multi-turn) tuples, plus the scope.
+    """Load the requested test sets as plain (id, name, simulates) tuples, plus the scope.
 
     Runs in a worker thread, so the ORM rows never reach the event loop: everything
     downstream -- including the background task's own session -- works from the tuples.
