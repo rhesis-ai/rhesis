@@ -21,13 +21,14 @@ export const REQUEST_VARIABLES: RequestVariableGroup[] = [
     description: 'Required. The test prompt sent to your endpoint.',
   },
   {
-    groupLabel: 'Multi-turn',
+    groupLabel: 'Conversations',
     chips: ['{{ messages }}', '{{ conversation_id }}'],
     description: (
       <>
         <strong>messages</strong>: full conversation history for stateless
-        endpoints. <strong>conversation_id</strong>: tracking ID for both
-        stateful and stateless endpoints.
+        endpoints, and what lets a test hand over given history.{' '}
+        <strong>conversation_id</strong>: tracking ID for both stateful and
+        stateless endpoints.
       </>
     ),
     docsUrl:
