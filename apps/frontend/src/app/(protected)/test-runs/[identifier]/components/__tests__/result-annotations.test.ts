@@ -55,7 +55,6 @@ function makeResult(
   const { metrics = {}, ...rest } = overrides;
   return {
     id: u(resultCounter),
-    test_configuration_id: u(11),
     created_at: '2026-01-01T00:00:00Z',
     updated_at: '2026-01-01T00:00:00Z',
     test_metrics: { metrics, execution_time: 1 },

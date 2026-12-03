@@ -572,7 +572,6 @@ async def _execute_single_test(
         test_execution_context = {
             "test_run_id": str(ctx.test_run.id),
             "test_id": test_id,
-            "test_configuration_id": str(ctx.test_config.id),
         }
 
         start_time = time.monotonic()

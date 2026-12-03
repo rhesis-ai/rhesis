@@ -5,26 +5,26 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from rhesis.backend.app.crud.test_configuration import (
-    count_configuration_starts,
-    count_schedule_runs,
-    list_configuration_run_ids,
-    list_schedules,
-    recent_configuration_runs,
-)
 from rhesis.backend.app.crud.test_run import empty_usage, get_usage_statistics_for_runs
-from rhesis.backend.app.models.test_configuration import TestConfiguration
+from rhesis.backend.app.crud.test_run_schedule import (
+    count_schedule_runs,
+    count_schedule_starts,
+    list_schedule_run_ids,
+    list_schedules,
+    recent_schedule_runs,
+)
 from rhesis.backend.app.models.test_run import TestRun
+from rhesis.backend.app.models.test_run_schedule import ScheduleStatus, TestRunSchedule
 from rhesis.backend.app.schemas.test_run_schedule import (
     OccurrenceOut,
     OccurrencesOut,
     ScheduleSpecIn,
 )
-from rhesis.backend.app.services.test_run_batch import batch_tag_of, list_batches
+from rhesis.backend.app.services.run_config import RunConfigKey
+from rhesis.backend.app.services.test_run_batch import list_batches
 from rhesis.backend.app.services.test_run_schedule import timing
 from rhesis.backend.app.services.test_run_schedule.service import (
     schedule_of,
-    status_of,
     timing_of,
 )
 
@@ -45,7 +45,7 @@ def _named(obj, **extra) -> dict | None:
     return {"id": obj.id, "name": getattr(obj, "name", None), **extra} if obj else None
 
 
-def _owner(config: TestConfiguration) -> dict | None:
+def _owner(config: TestRunSchedule) -> dict | None:
     user = config.user
     if user is None:
         return None
@@ -96,24 +96,25 @@ def _batch_summary(batch: dict) -> dict[str, Any]:
     }
 
 
-def _recent_batches(db: Session, config: TestConfiguration, organization_id: str, limit, offset):
+def _recent_batches(db: Session, config: TestRunSchedule, organization_id: str, limit, offset):
     batches = list_batches(db, organization_id, schedule_id=config.id, limit=limit, offset=offset)
     return [_batch_summary(batch) for batch in batches]
 
 
 def schedule_item(
-    config: TestConfiguration, last_run: dict | None = None, now: datetime | None = None
+    config: TestRunSchedule, last_run: dict | None = None, now: datetime | None = None
 ) -> dict[str, Any]:
     """A schedule as a list row. ``overdue`` is worked out here, never stored."""
     schedule = schedule_of(config)
     next_run_at = timing.parse_instant(schedule.get("next_run_at"))
-    status = status_of(config)
+    status = config.status
     endpoint = config.endpoint
     return {
         "id": config.id,
         "name": schedule.get("name") or "",
         "status": status,
-        "overdue": status == "Scheduled" and timing.is_overdue(next_run_at, now or _now()),
+        "overdue": status == ScheduleStatus.SCHEDULED
+        and timing.is_overdue(next_run_at, now or _now()),
         "repeats": timing.describe_schedule(timing_of(schedule)),
         "cron": schedule.get("cron"),
         "run_at": schedule.get("run_at"),
@@ -125,7 +126,7 @@ def schedule_item(
         "paused_reason": schedule.get("paused_reason"),
         "last_skip": schedule.get("last_skip"),
         "test_set": _named(config.test_set),
-        "test_set_tag": batch_tag_of(config),
+        "test_set_tag": config.test_set_tag,
         "endpoint": _named(endpoint, connection_type=getattr(endpoint, "connection_type", None)),
         "owner": _owner(config),
         "user_id": config.user_id,
@@ -139,19 +140,19 @@ def list_items(
 ) -> list[dict[str, Any]]:
     from rhesis.backend.app.services.test_run_batch import latest_batch_by_schedule
 
-    configs = list_schedules(db, test_set_id=test_set_id, status_names=status_names)
-    singles = [c for c in configs if not batch_tag_of(c)]
-    last_runs = {c.id: (recent_configuration_runs(db, c.id, limit=1) or [None])[0] for c in singles}
+    configs = list_schedules(db, test_set_id=test_set_id, statuses=status_names)
+    singles = [c for c in configs if not c.test_set_tag]
+    last_runs = {c.id: (recent_schedule_runs(db, c.id, limit=1) or [None])[0] for c in singles}
     runs = [r for r in last_runs.values() if r is not None]
     stats = _run_stats(db, runs, organization_id) if runs else {}
     # Both halves of the page are read in one go: the single sets' last runs above, the
     # tag schedules' newest batches here, rather than a batch pipeline per schedule.
     batches = latest_batch_by_schedule(
-        db, organization_id, [c.id for c in configs if batch_tag_of(c)]
+        db, organization_id, [c.id for c in configs if c.test_set_tag]
     )
     items = []
     for config in configs:
-        if batch_tag_of(config):
+        if config.test_set_tag:
             batch = batches.get(str(config.id))
             summary = _batch_summary(batch) if batch else None
         else:
@@ -161,9 +162,9 @@ def list_items(
     return items
 
 
-def _usage(db: Session, config: TestConfiguration, organization_id: str) -> dict[str, Any]:
-    """Totals over every run of the configuration, Run now included."""
-    run_ids = list_configuration_run_ids(db, config.id)
+def _usage(db: Session, config: TestRunSchedule, organization_id: str) -> dict[str, Any]:
+    """Totals over every run of the schedule, Run now included."""
+    run_ids = list_schedule_run_ids(db, config.id)
     if not run_ids:
         return {"run_count": 0}
     per_run = get_usage_statistics_for_runs(db, run_ids, organization_id=organization_id)
@@ -172,10 +173,10 @@ def _usage(db: Session, config: TestConfiguration, organization_id: str) -> dict
         for field in ("total_tokens", "total_input_tokens", "total_output_tokens"):
             totals[field] += usage.get(field) or 0
         totals["total_cost_usd"] += float(usage.get("total_cost_usd") or 0)
-    oldest = recent_configuration_runs(db, config.id, limit=1, offset=len(run_ids) - 1)
+    oldest = recent_schedule_runs(db, config.id, limit=1, offset=len(run_ids) - 1)
     first_run_at = oldest[0].created_at if oldest else None
     # A set tag schedule starts a batch per run time; its cost is per batch.
-    count = count_configuration_starts(db, config.id)
+    count = count_schedule_starts(db, config.id)
     return {
         "run_count": count,
         "first_run_at": first_run_at,
@@ -188,10 +189,10 @@ def _usage(db: Session, config: TestConfiguration, organization_id: str) -> dict
     }
 
 
-def _expected_month(config: TestConfiguration, avg_cost: float) -> float | None:
+def _expected_month(config: TestRunSchedule, avg_cost: float) -> float | None:
     """Average cost per run times the runs planned in the next 30 days."""
     schedule = schedule_of(config)
-    if status_of(config) != "Scheduled":
+    if config.status != ScheduleStatus.SCHEDULED:
         return None
     now = _now()
     planned = timing.occurrences(
@@ -200,27 +201,32 @@ def _expected_month(config: TestConfiguration, avg_cost: float) -> float | None:
     return round(avg_cost * len(planned), 2)
 
 
-def _run_settings(config: TestConfiguration) -> dict[str, Any]:
-    attributes = config.attributes or {}
+def _run_settings(config: TestRunSchedule) -> dict[str, Any]:
+    run_config = config.run_config or {}
     return {
-        "metrics_source": attributes.get("metrics_source"),
-        "metrics": attributes.get("metrics") or [],
-        "execution_model_id": attributes.get("execution_model_id"),
-        "evaluation_model_id": attributes.get("evaluation_model_id"),
-        "execution_mode": attributes.get("execution_mode"),
-        "tests_tagged": attributes.get("tests_tagged") or [],
-        "tests_tagged_match": attributes.get("tests_tagged_match") or "any",
+        key.value: run_config.get(key.value)
+        for key in (
+            RunConfigKey.METRICS_SOURCE,
+            RunConfigKey.EXECUTION_MODEL_ID,
+            RunConfigKey.EVALUATION_MODEL_ID,
+            RunConfigKey.EXECUTION_MODE,
+        )
+    } | {
+        RunConfigKey.METRICS.value: run_config.get(RunConfigKey.METRICS.value) or [],
+        RunConfigKey.TESTS_TAGGED.value: run_config.get(RunConfigKey.TESTS_TAGGED.value) or [],
+        RunConfigKey.TESTS_TAGGED_MATCH.value: run_config.get(RunConfigKey.TESTS_TAGGED_MATCH.value)
+        or "any",
     }
 
 
 def detail(
-    db: Session, config: TestConfiguration, organization_id: str, runs_limit=10, runs_offset=0
+    db: Session, config: TestRunSchedule, organization_id: str, runs_limit=10, runs_offset=0
 ) -> dict[str, Any]:
     """Everything the schedule page shows."""
-    if batch_tag_of(config):
+    if config.test_set_tag:
         summaries = _recent_batches(db, config, organization_id, runs_limit, runs_offset)
     else:
-        runs = recent_configuration_runs(db, config.id, limit=runs_limit, offset=runs_offset)
+        runs = recent_schedule_runs(db, config.id, limit=runs_limit, offset=runs_offset)
         stats = _run_stats(db, runs, organization_id) if runs else {}
         usage = (
             get_usage_statistics_for_runs(db, [r.id for r in runs], organization_id=organization_id)
@@ -239,8 +245,8 @@ def detail(
     }
 
 
-def upcoming(db: Session, config: TestConfiguration, count: int) -> list[timing.Occurrence]:
-    if status_of(config) != "Scheduled":
+def upcoming(db: Session, config: TestRunSchedule, count: int) -> list[timing.Occurrence]:
+    if config.status != ScheduleStatus.SCHEDULED:
         return []
     schedule = schedule_of(config)
     limit = count
@@ -261,7 +267,7 @@ def occurrence_window(db: Session, start: datetime, end: datetime) -> dict[str, 
     if end <= start or end - start > MAX_WINDOW:
         raise ValueError("Ask for a window of up to 42 days.")
     items, hourly = [], []
-    for config in list_schedules(db, status_names=["Scheduled"]):
+    for config in list_schedules(db, statuses=[ScheduleStatus.SCHEDULED]):
         schedule = schedule_of(config)
         schedule_timing = timing_of(schedule)
         if schedule_timing.cron and timing.min_gap(schedule_timing, sample=24) <= HOURLY:

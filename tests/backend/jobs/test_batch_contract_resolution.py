@@ -24,7 +24,6 @@ _RUN_MULTI_TURN = "rhesis.backend.jobs.execution.batch.invocation._run_multi_tur
 
 def _ctx(**overrides) -> ExecutionContext:
     defaults = dict(
-        test_config=MagicMock(),
         test_run=MagicMock(),
         test_set=MagicMock(),
         endpoint=MagicMock(),

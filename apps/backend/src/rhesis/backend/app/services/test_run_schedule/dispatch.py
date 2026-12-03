@@ -18,7 +18,7 @@ from rhesis.backend.app.auth.principal import resolve_principal
 from rhesis.backend.app.auth.rbac import authorize
 from rhesis.backend.app.crud.organization import list_organization_ids
 from rhesis.backend.app.crud.project import list_org_project_ids
-from rhesis.backend.app.crud.test_configuration import (
+from rhesis.backend.app.crud.test_run_schedule import (
     find_due_schedule_ids,
     get_schedule,
     has_in_flight_run,
@@ -31,21 +31,17 @@ from rhesis.backend.app.database import (
     get_db_with_tenant_variables,
     temporary_project_scope,
 )
-from rhesis.backend.app.models.test_configuration import TestConfiguration
+from rhesis.backend.app.models.test_run_schedule import ScheduleStatus, TestRunSchedule
 from rhesis.backend.app.provenance import bind_job_provenance
 from rhesis.backend.app.quota.enforcement import QuotaExceededError
-from rhesis.backend.app.services.test_configuration_execution import execute_configuration
-from rhesis.backend.app.services.test_run_batch import batch_tag_of, start_batch_run
+from rhesis.backend.app.services.test_run_batch import start_schedule_runs
 from rhesis.backend.app.services.test_run_schedule import outcomes, timing
 from rhesis.backend.app.services.test_run_schedule.service import (
     CREATOR_ACCESS,
     IN_FLIGHT_RUN_WINDOW,
     IN_FLIGHT_STATUSES,
-    PAUSED,
-    SCHEDULED,
     plan_next_run,
     schedule_of,
-    status_of,
 )
 from rhesis.backend.app.utils.model_errors import ModelConfigurationError, ModelNotConfiguredError
 
@@ -83,15 +79,20 @@ def all_organization_ids() -> list[str]:
 
 
 def due_in_org(organization_id: str, now: datetime) -> list[tuple[UUID, str | None]]:
-    """Due schedules in one organization, as (configuration id, project id)."""
+    """Due schedules in one organization, as (schedule id, project id)."""
     with get_db_with_tenant_variables(organization_id) as db:
         # With no project bound, project RLS shows only project-less rows; walk each project.
-        due = [(config_id, None) for config_id in find_due_schedule_ids(db, now, SCHEDULED, None)]
+        due = [
+            (config_id, None)
+            for config_id in find_due_schedule_ids(db, now, ScheduleStatus.SCHEDULED, None)
+        ]
         for project_id in list_org_project_ids(db, organization_id, include_deleted=False):
             with temporary_project_scope(db, organization_id, "", str(project_id)):
                 due += [
                     (config_id, str(project_id))
-                    for config_id in find_due_schedule_ids(db, now, SCHEDULED, project_id)
+                    for config_id in find_due_schedule_ids(
+                        db, now, ScheduleStatus.SCHEDULED, project_id
+                    )
                 ]
         return due
 
@@ -105,7 +106,7 @@ def fire_due_schedule(
         if not lock_schedule(db, config_id):
             return FireResult.RACE
         config = get_schedule(db, config_id)
-        if config is None or status_of(config) != SCHEDULED:
+        if config is None or config.status != ScheduleStatus.SCHEDULED:
             return FireResult.RACE
         schedule = schedule_of(config)
         next_run_at = timing.parse_instant(schedule.get("next_run_at"))
@@ -118,7 +119,7 @@ def fire_due_schedule(
 
 def _fire(
     db: Session,
-    config: TestConfiguration,
+    config: TestRunSchedule,
     schedule: dict,
     occurrence: timing.Occurrence,
     now: datetime,
@@ -147,7 +148,7 @@ def _fire(
 
 
 def _keep_after_skip(
-    db: Session, config: TestConfiguration, occurrence, reason: str, now: datetime
+    db: Session, config: TestRunSchedule, occurrence, reason: str, now: datetime
 ) -> None:
     """Record a run that didn't start, planned again as not counted toward ``max_runs``."""
     schedule = _record_skip(schedule_of(config), occurrence, reason)
@@ -158,20 +159,13 @@ def _keep_after_skip(
     set_schedule(db, config, schedule, state)
 
 
-def _submit(
-    db: Session, config: TestConfiguration, creator, occurrence, now: datetime
-) -> FireResult:
+def _submit(db: Session, config: TestRunSchedule, creator, occurrence, now: datetime) -> FireResult:
     config_id = config.id
     try:
         _check_targets(db, config)
-        if batch_tag_of(config):
-            start_batch_run(
-                db, config, creator, trigger="schedule", scheduled_for=occurrence.original
-            )
-        else:
-            execute_configuration(
-                db, config, creator, trigger="schedule", scheduled_for=occurrence.original
-            )
+        start_schedule_runs(
+            db, config, creator, trigger="schedule", scheduled_for=occurrence.original
+        )
         return FireResult.FIRED
     except QuotaExceededError:
         db.rollback()
@@ -197,7 +191,7 @@ def _submit(
         return FireResult.ERROR
 
 
-def _check_targets(db: Session, config: TestConfiguration) -> None:
+def _check_targets(db: Session, config: TestRunSchedule) -> None:
     from rhesis.backend.app.services.test_set import (
         count_test_set_tests,
         tagged_test_filter,
@@ -206,19 +200,18 @@ def _check_targets(db: Session, config: TestConfiguration) -> None:
 
     if config.endpoint is None or config.endpoint.deleted_at is not None:
         raise TargetMissing("endpoint_missing")
-    tag = batch_tag_of(config)
-    if tag is not None:
-        _check_batch_targets(db, config, tag)
+    if config.test_set_tag is not None:
+        _check_batch_targets(db, config, config.test_set_tag)
         return
     if config.test_set is None or config.test_set.deleted_at is not None:
         raise TargetMissing("test_set_missing")
-    tests_tagged = tagged_test_filter(config.attributes)
-    match = tagged_test_match(config.attributes)
+    tests_tagged = tagged_test_filter(config.run_config)
+    match = tagged_test_match(config.run_config)
     if count_test_set_tests(db, config.test_set_id, tests_tagged, match=match) == 0:
         raise TargetMissing("no_tagged_tests" if tests_tagged else "test_set_empty")
 
 
-def _check_batch_targets(db: Session, config: TestConfiguration, tag: str) -> None:
+def _check_batch_targets(db: Session, config: TestRunSchedule, tag: str) -> None:
     """The tag is looked up again at each run: no set carrying it, or a set with nothing to
     run, pauses the schedule the way a missing or empty test set does."""
     from rhesis.backend.app.crud.test_set import get_test_sets_tagged
@@ -236,14 +229,14 @@ def _check_batch_targets(db: Session, config: TestConfiguration, tag: str) -> No
     # every run time: the tag has grown past what a batch can start and won't shrink by itself.
     if len(test_sets) > MAX_BATCH_RUNS:
         raise TargetMissing("too_many_sets")
-    tests_tagged = tagged_test_filter(config.attributes)
-    match = tagged_test_match(config.attributes)
+    tests_tagged = tagged_test_filter(config.run_config)
+    match = tagged_test_match(config.run_config)
     # One set going empty is left out of the batch, so only an empty batch pauses.
     if all(count_test_set_tests(db, t.id, tests_tagged, match=match) == 0 for t in test_sets):
         raise TargetMissing("no_tagged_tests" if tests_tagged else "test_set_empty")
 
 
-def _creator_can_run(db: Session, creator, config: TestConfiguration) -> bool:
+def _creator_can_run(db: Session, creator, config: TestRunSchedule) -> bool:
     if creator is None or not creator.is_active:
         return False
     if str(creator.organization_id) != str(config.organization_id):
@@ -259,7 +252,7 @@ def _record_skip(schedule: dict, occurrence: timing.Occurrence, reason: str) -> 
 
 
 def _advance(
-    db: Session, config: TestConfiguration, schedule: dict, now: datetime, starting: int = 0
+    db: Session, config: TestRunSchedule, schedule: dict, now: datetime, starting: int = 0
 ) -> None:
     """Move past the run that was due: next time, or Finished when none is left.
 
@@ -277,7 +270,7 @@ def _skip_and_advance(db, config, schedule, occurrence, reason: str, now: dateti
     db.commit()
 
 
-def _pause(db: Session, config: TestConfiguration, reason: str) -> None:
+def _pause(db: Session, config: TestRunSchedule, reason: str) -> None:
     schedule = schedule_of(config)
     schedule["paused_reason"] = reason
-    set_schedule(db, config, schedule, PAUSED)
+    set_schedule(db, config, schedule, ScheduleStatus.PAUSED)

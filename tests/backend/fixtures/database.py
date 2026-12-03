@@ -362,7 +362,7 @@ _ORG_SCOPED_TABLES = [
     "comment",
     "test_result",
     "test_run",
-    "test_configuration",
+    "test_run_schedule",
     "test",
     "prompt",
     "test_set",

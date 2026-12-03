@@ -48,7 +48,7 @@ COSTLY_ROUTES = [
     ("POST", "/endpoints/{endpoint_id}/explore"),
     ("POST", "/test_sets/generate"),
     ("POST", "/test_sets/{test_set_identifier}/execute/{endpoint_id}"),
-    ("POST", "/test_configurations/{test_configuration_id}/execute"),
+    ("POST", "/test_run_schedules/{schedule_id}/run_now"),
     ("POST", "/tests/execute"),
     ("POST", "/garak/import"),
     ("POST", "/garak/sync/{test_set_id}"),

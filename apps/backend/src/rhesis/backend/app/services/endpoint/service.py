@@ -109,7 +109,7 @@ class EndpointService:
             if user_id:
                 enriched_input_data["user_id"] = user_id
             if test_execution_context:
-                for key in ("test_id", "test_run_id", "test_configuration_id"):
+                for key in ("test_id", "test_run_id"):
                     value = test_execution_context.get(key)
                     if value is not None:
                         enriched_input_data[key] = value

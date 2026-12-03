@@ -80,17 +80,22 @@ def _add_to_set(db, test, test_set, org_id, user_id):
     )
 
 
+def _plan_run(test_set, endpoint):
+    """An unsaved run of ``test_set`` on ``endpoint``, for build_metric_plan."""
+    return models.TestRun(
+        endpoint_id=endpoint.id,
+        test_set_id=test_set.id,
+        organization_id=test_set.organization_id,
+        user_id=test_set.user_id,
+        run_config={},
+    )
+
+
 @pytest.fixture
 def verdict_matrix_setup(test_db: Session, test_organization, db_user, db_endpoint, db_status):
     org_id = test_organization.id
     user_id = db_user.id
 
-    test_config = models.TestConfiguration(
-        endpoint_id=db_endpoint.id,
-        organization_id=org_id,
-        user_id=user_id,
-    )
-    test_db.add(test_config)
     test_db.flush()
 
     test_set = models.TestSet(
@@ -101,7 +106,7 @@ def verdict_matrix_setup(test_db: Session, test_organization, db_user, db_endpoi
     )
     test_db.add(test_set)
     test_db.flush()
-    test_config.test_set_id = test_set.id
+    plan_run = _plan_run(test_set, db_endpoint)
     test_db.flush()
 
     requirement = models.Requirement(
@@ -161,7 +166,8 @@ def verdict_matrix_setup(test_db: Session, test_organization, db_user, db_endpoi
         user_id=user_id,
         organization_id=org_id,
         status_id=db_status.id,
-        test_configuration_id=test_config.id,
+        endpoint_id=db_endpoint.id,
+        test_set_id=test_set.id,
         project_id=None,
     )
     test_db.add(test_run)
@@ -174,7 +180,6 @@ def verdict_matrix_setup(test_db: Session, test_organization, db_user, db_endpoi
     passed_metrics = {"Accuracy": {"is_successful": True, "score": 0.95}}
     passed_result = models.TestResult(
         test_run_id=test_run.id,
-        test_configuration_id=test_config.id,
         test_id=test_a.id,
         organization_id=org_id,
         user_id=user_id,
@@ -187,7 +192,7 @@ def verdict_matrix_setup(test_db: Session, test_organization, db_user, db_endpoi
     test_db.commit()
 
     return {
-        "test_config": test_config,
+        "plan_run": plan_run,
         "test_set": test_set,
         "test_run": test_run,
         "requirement": requirement,
@@ -209,10 +214,6 @@ def two_requirement_setup(test_db: Session, test_organization, db_user, db_endpo
     org_id = test_organization.id
     user_id = db_user.id
 
-    test_config = models.TestConfiguration(
-        endpoint_id=db_endpoint.id, organization_id=org_id, user_id=user_id
-    )
-    test_db.add(test_config)
     test_db.flush()
 
     test_set = models.TestSet(
@@ -223,7 +224,7 @@ def two_requirement_setup(test_db: Session, test_organization, db_user, db_endpo
     )
     test_db.add(test_set)
     test_db.flush()
-    test_config.test_set_id = test_set.id
+    plan_run = _plan_run(test_set, db_endpoint)
     test_db.flush()
 
     backend_type = get_or_create_type_lookup(
@@ -280,7 +281,8 @@ def two_requirement_setup(test_db: Session, test_organization, db_user, db_endpo
         user_id=user_id,
         organization_id=org_id,
         status_id=db_status.id,
-        test_configuration_id=test_config.id,
+        endpoint_id=db_endpoint.id,
+        test_set_id=test_set.id,
     )
     test_db.add(test_run)
     test_db.flush()
@@ -298,7 +300,6 @@ def two_requirement_setup(test_db: Session, test_organization, db_user, db_endpo
         test_db.add(
             models.TestResult(
                 test_run_id=test_run.id,
-                test_configuration_id=test_config.id,
                 test_id=groups[label]["test"].id,
                 organization_id=org_id,
                 user_id=user_id,
@@ -311,7 +312,7 @@ def two_requirement_setup(test_db: Session, test_organization, db_user, db_endpo
     test_db.commit()
 
     return {
-        "test_config": test_config,
+        "plan_run": plan_run,
         "test_set": test_set,
         "test_run": test_run,
         "requirement_a": groups["a"]["requirement"],
@@ -329,7 +330,7 @@ class TestBuildMetricPlan:
         setup = verdict_matrix_setup
         plan = build_metric_plan(
             test_db,
-            setup["test_config"],
+            setup["plan_run"],
             setup["test_set"],
             organization_id=setup["org_id"],
         )
@@ -368,7 +369,7 @@ class TestBuildMetricPlan:
 
         build_metric_plan(
             test_db,
-            setup["test_config"],
+            setup["plan_run"],
             setup["test_set"],
             organization_id=setup["org_id"],
         )
@@ -381,7 +382,7 @@ class TestGetVerdictMatrix:
         setup = verdict_matrix_setup
         plan = build_metric_plan(
             test_db,
-            setup["test_config"],
+            setup["plan_run"],
             setup["test_set"],
             organization_id=setup["org_id"],
         )
@@ -427,7 +428,7 @@ class TestGetVerdictMatrix:
     ):
         setup = verdict_matrix_setup
         plan = build_metric_plan(
-            test_db, setup["test_config"], setup["test_set"], organization_id=setup["org_id"]
+            test_db, setup["plan_run"], setup["test_set"], organization_id=setup["org_id"]
         )
         test_run = setup["test_run"]
         test_run.attributes = {"metric_plan": plan}
@@ -435,7 +436,6 @@ class TestGetVerdictMatrix:
         test_db.add(
             models.TestResult(
                 test_run_id=test_run.id,
-                test_configuration_id=setup["test_config"].id,
                 test_id=setup["test_b"].id,
                 organization_id=test_run.organization_id,
                 user_id=test_run.user_id,
@@ -456,7 +456,7 @@ class TestGetVerdictMatrix:
         setup = verdict_matrix_setup
         plan = build_metric_plan(
             test_db,
-            setup["test_config"],
+            setup["plan_run"],
             setup["test_set"],
             organization_id=setup["org_id"],
         )
@@ -504,7 +504,7 @@ class TestTwoRequirements:
         setup = two_requirement_setup
         plan = build_metric_plan(
             test_db,
-            setup["test_config"],
+            setup["plan_run"],
             setup["test_set"],
             organization_id=setup["org_id"],
         )
@@ -542,7 +542,7 @@ class TestTwoRequirements:
         # metric rows at all to carry them.
         setup = two_requirement_setup
         plan = build_metric_plan(
-            test_db, setup["test_config"], setup["test_set"], organization_id=setup["org_id"]
+            test_db, setup["plan_run"], setup["test_set"], organization_id=setup["org_id"]
         )
         test_run = setup["test_run"]
         test_run.attributes = {"metric_plan": plan}
@@ -571,7 +571,7 @@ class TestTwoRequirements:
         setup = two_requirement_setup
         plan = build_metric_plan(
             test_db,
-            setup["test_config"],
+            setup["plan_run"],
             setup["test_set"],
             organization_id=setup["org_id"],
         )
@@ -599,10 +599,6 @@ class TestSourceResolutionPerGroup:
         org_id = test_organization.id
         user_id = db_user.id
 
-        test_config = models.TestConfiguration(
-            endpoint_id=db_endpoint.id, organization_id=org_id, user_id=user_id
-        )
-        test_db.add(test_config)
         test_db.flush()
 
         test_set = models.TestSet(
@@ -613,7 +609,7 @@ class TestSourceResolutionPerGroup:
         )
         test_db.add(test_set)
         test_db.flush()
-        test_config.test_set_id = test_set.id
+        plan_run = _plan_run(test_set, db_endpoint)
         test_db.flush()
 
         requirement = models.Requirement(
@@ -646,7 +642,7 @@ class TestSourceResolutionPerGroup:
         write_pending_metric_rows(test_db)
         test_db.commit()
 
-        plan = build_metric_plan(test_db, test_config, test_set, organization_id=str(org_id))
+        plan = build_metric_plan(test_db, plan_run, test_set, organization_id=str(org_id))
 
         assert plan["test_order"][0] == str(unassigned.id)
 
@@ -673,10 +669,6 @@ class TestCustomMetricPoolsAcrossRequirements:
         org_id = test_organization.id
         user_id = db_user.id
 
-        test_config = models.TestConfiguration(
-            endpoint_id=db_endpoint.id, organization_id=org_id, user_id=user_id
-        )
-        test_db.add(test_config)
         test_db.flush()
 
         test_set = models.TestSet(
@@ -687,7 +679,7 @@ class TestCustomMetricPoolsAcrossRequirements:
         )
         test_db.add(test_set)
         test_db.flush()
-        test_config.test_set_id = test_set.id
+        plan_run = _plan_run(test_set, db_endpoint)
         test_db.flush()
 
         # Two requirements, neither with a requirement-level metric -- both
@@ -727,7 +719,8 @@ class TestCustomMetricPoolsAcrossRequirements:
             user_id=user_id,
             organization_id=org_id,
             status_id=db_status.id,
-            test_configuration_id=test_config.id,
+            endpoint_id=db_endpoint.id,
+            test_set_id=test_set.id,
         )
         test_db.add(test_run)
         test_db.flush()
@@ -743,7 +736,6 @@ class TestCustomMetricPoolsAcrossRequirements:
             test_db.add(
                 models.TestResult(
                     test_run_id=test_run.id,
-                    test_configuration_id=test_config.id,
                     test_id=test.id,
                     organization_id=org_id,
                     user_id=user_id,
@@ -755,7 +747,7 @@ class TestCustomMetricPoolsAcrossRequirements:
         write_pending_metric_rows(test_db)
         test_db.commit()
 
-        plan = build_metric_plan(test_db, test_config, test_set, organization_id=str(org_id))
+        plan = build_metric_plan(test_db, plan_run, test_set, organization_id=str(org_id))
 
         # One pooled group, not one duplicated per requirement.
         assert len(plan["requirements"]) == 1
@@ -799,10 +791,6 @@ class TestMetriclessRequirementKeepsItsOwnEntry:
         org_id = test_organization.id
         user_id = db_user.id
 
-        test_config = models.TestConfiguration(
-            endpoint_id=db_endpoint.id, organization_id=org_id, user_id=user_id
-        )
-        test_db.add(test_config)
         test_db.flush()
 
         test_set = models.TestSet(
@@ -813,7 +801,7 @@ class TestMetriclessRequirementKeepsItsOwnEntry:
         )
         test_db.add(test_set)
         test_db.flush()
-        test_config.test_set_id = test_set.id
+        plan_run = _plan_run(test_set, db_endpoint)
         test_db.flush()
 
         # One requirement with its own metric, one with none at all -- and
@@ -843,7 +831,7 @@ class TestMetriclessRequirementKeepsItsOwnEntry:
         write_pending_metric_rows(test_db)
         test_db.commit()
 
-        plan = build_metric_plan(test_db, test_config, test_set, organization_id=str(org_id))
+        plan = build_metric_plan(test_db, plan_run, test_set, organization_id=str(org_id))
 
         by_id = {g["id"]: g for g in plan["requirements"]}
 
@@ -875,10 +863,6 @@ class TestApplicabilityFilteredKeys:
         org_id = test_organization.id
         user_id = db_user.id
 
-        test_config = models.TestConfiguration(
-            endpoint_id=db_endpoint.id, organization_id=org_id, user_id=user_id
-        )
-        test_db.add(test_config)
         test_db.flush()
 
         test_set = models.TestSet(
@@ -889,7 +873,7 @@ class TestApplicabilityFilteredKeys:
         )
         test_db.add(test_set)
         test_db.flush()
-        test_config.test_set_id = test_set.id
+        plan_run = _plan_run(test_set, db_endpoint)
         test_db.flush()
 
         requirement = models.Requirement(
@@ -930,7 +914,7 @@ class TestApplicabilityFilteredKeys:
         write_pending_metric_rows(test_db)
         test_db.commit()
 
-        plan = build_metric_plan(test_db, test_config, test_set, organization_id=str(org_id))
+        plan = build_metric_plan(test_db, plan_run, test_set, organization_id=str(org_id))
 
         keys = {m["id"]: m["key"] for m in plan["requirements"][0]["metrics"]}
         assert keys[str(multi.id)] == "Accuracy"
@@ -947,7 +931,8 @@ class TestApplicabilityFilteredKeys:
             user_id=user_id,
             organization_id=org_id,
             status_id=db_status.id,
-            test_configuration_id=test_config.id,
+            endpoint_id=db_endpoint.id,
+            test_set_id=test_set.id,
             attributes={"metric_plan": plan},
         )
         test_db.add(test_run)
@@ -970,7 +955,7 @@ class TestDuplicateResults:
         setup = verdict_matrix_setup
         plan = build_metric_plan(
             test_db,
-            setup["test_config"],
+            setup["plan_run"],
             setup["test_set"],
             organization_id=setup["org_id"],
         )
@@ -988,7 +973,6 @@ class TestDuplicateResults:
         newer_metrics = {"Accuracy": {"is_successful": False}}
         newer = models.TestResult(
             test_run_id=test_run.id,
-            test_configuration_id=setup["test_config"].id,
             test_id=setup["test_a"].id,
             organization_id=uuid.UUID(setup["org_id"]),
             user_id=setup["test_a"].user_id,
@@ -1019,10 +1003,6 @@ class TestPassRateIsOverTests:
         org_id = test_organization.id
         user_id = db_user.id
 
-        test_config = models.TestConfiguration(
-            endpoint_id=db_endpoint.id, organization_id=org_id, user_id=user_id
-        )
-        test_db.add(test_config)
         test_db.flush()
 
         test_set = models.TestSet(
@@ -1033,7 +1013,7 @@ class TestPassRateIsOverTests:
         )
         test_db.add(test_set)
         test_db.flush()
-        test_config.test_set_id = test_set.id
+        plan_run = _plan_run(test_set, db_endpoint)
         test_db.flush()
 
         requirement = models.Requirement(name="Req Mixed", organization_id=org_id, user_id=user_id)
@@ -1051,7 +1031,7 @@ class TestPassRateIsOverTests:
         write_pending_metric_rows(test_db)
         test_db.commit()
 
-        plan = build_metric_plan(test_db, test_config, test_set, organization_id=str(org_id))
+        plan = build_metric_plan(test_db, plan_run, test_set, organization_id=str(org_id))
 
         fail_status = get_or_create_status(
             test_db, TestResultStatus.FAIL.value, "TestResult", organization_id=str(org_id)
@@ -1061,7 +1041,8 @@ class TestPassRateIsOverTests:
             user_id=user_id,
             organization_id=org_id,
             status_id=db_status.id,
-            test_configuration_id=test_config.id,
+            endpoint_id=db_endpoint.id,
+            test_set_id=test_set.id,
             attributes={"metric_plan": plan},
         )
         test_db.add(test_run)
@@ -1073,7 +1054,6 @@ class TestPassRateIsOverTests:
         test_db.add(
             models.TestResult(
                 test_run_id=test_run.id,
-                test_configuration_id=test_config.id,
                 test_id=test.id,
                 organization_id=org_id,
                 user_id=user_id,
@@ -1106,7 +1086,7 @@ class TestAnnotationsCount:
     def test_zero_when_no_result_has_an_annotation(self, test_db: Session, verdict_matrix_setup):
         setup = verdict_matrix_setup
         plan = build_metric_plan(
-            test_db, setup["test_config"], setup["test_set"], organization_id=setup["org_id"]
+            test_db, setup["plan_run"], setup["test_set"], organization_id=setup["org_id"]
         )
         test_run = setup["test_run"]
         test_run.attributes = {"metric_plan": plan}
@@ -1120,7 +1100,7 @@ class TestAnnotationsCount:
     def test_counts_a_test_with_an_annotation(self, test_db: Session, verdict_matrix_setup):
         setup = verdict_matrix_setup
         plan = build_metric_plan(
-            test_db, setup["test_config"], setup["test_set"], organization_id=setup["org_id"]
+            test_db, setup["plan_run"], setup["test_set"], organization_id=setup["org_id"]
         )
         test_run = setup["test_run"]
         test_run.attributes = {"metric_plan": plan}
@@ -1149,7 +1129,7 @@ class TestAnnotationsCount:
     def test_no_annotations_gives_zero(self, test_db: Session, verdict_matrix_setup):
         setup = verdict_matrix_setup
         plan = build_metric_plan(
-            test_db, setup["test_config"], setup["test_set"], organization_id=setup["org_id"]
+            test_db, setup["plan_run"], setup["test_set"], organization_id=setup["org_id"]
         )
         test_run = setup["test_run"]
         test_run.attributes = {"metric_plan": plan}
@@ -1202,7 +1182,7 @@ class TestGetTestOutcomesForRun:
         test_db: Session,
         test_organization,
         db_user,
-        db_test_configuration,
+        db_endpoint,
         db_test_run,
         db_status,
     ):
@@ -1233,7 +1213,6 @@ class TestGetTestOutcomesForRun:
             test_db.add(
                 models.TestResult(
                     test_run_id=db_test_run.id,
-                    test_configuration_id=db_test_configuration.id,
                     test_id=tests[label].id,
                     organization_id=org_id,
                     user_id=user_id,
@@ -1284,7 +1263,7 @@ class TestVerdictMatrixCaching:
     def test_completed_run_is_cached(self, test_db: Session, verdict_matrix_setup):
         setup = verdict_matrix_setup
         plan = build_metric_plan(
-            test_db, setup["test_config"], setup["test_set"], organization_id=setup["org_id"]
+            test_db, setup["plan_run"], setup["test_set"], organization_id=setup["org_id"]
         )
         test_run = setup["test_run"]
         test_run.attributes = {"metric_plan": plan}
@@ -1306,7 +1285,7 @@ class TestVerdictMatrixCaching:
         (add/update/delete annotation) is invisible until invalidate() runs."""
         setup = verdict_matrix_setup
         plan = build_metric_plan(
-            test_db, setup["test_config"], setup["test_set"], organization_id=setup["org_id"]
+            test_db, setup["plan_run"], setup["test_set"], organization_id=setup["org_id"]
         )
         test_run = setup["test_run"]
         test_run.attributes = {"metric_plan": plan}
@@ -1347,7 +1326,7 @@ class TestVerdictMatrixCaching:
         this asserts the cache is never populated for it, not just that reads bypass it."""
         setup = verdict_matrix_setup
         plan = build_metric_plan(
-            test_db, setup["test_config"], setup["test_set"], organization_id=setup["org_id"]
+            test_db, setup["plan_run"], setup["test_set"], organization_id=setup["org_id"]
         )
         test_run = setup["test_run"]
         test_run.attributes = {"metric_plan": plan}
@@ -1365,7 +1344,7 @@ class TestVerdictMatrixCaching:
     ):
         setup = verdict_matrix_setup
         plan = build_metric_plan(
-            test_db, setup["test_config"], setup["test_set"], organization_id=setup["org_id"]
+            test_db, setup["plan_run"], setup["test_set"], organization_id=setup["org_id"]
         )
         test_run = setup["test_run"]
         test_run.attributes = {"metric_plan": plan}
@@ -1384,7 +1363,7 @@ class TestVerdictMatrixCaching:
         grid -- it is discarded and recomputed, then overwritten."""
         setup = verdict_matrix_setup
         plan = build_metric_plan(
-            test_db, setup["test_config"], setup["test_set"], organization_id=setup["org_id"]
+            test_db, setup["plan_run"], setup["test_set"], organization_id=setup["org_id"]
         )
         test_run = setup["test_run"]
         test_run.attributes = {"metric_plan": plan}
@@ -1411,17 +1390,13 @@ class TestPenelopeGoalAchievement:
         org_id = test_organization.id
         user_id = db_user.id
 
-        test_config = models.TestConfiguration(
-            endpoint_id=db_endpoint.id, organization_id=org_id, user_id=user_id
-        )
-        test_db.add(test_config)
         test_db.flush()
         test_set = models.TestSet(
             name="Goal Test Set", user_id=user_id, organization_id=org_id, status_id=db_status.id
         )
         test_db.add(test_set)
         test_db.flush()
-        test_config.test_set_id = test_set.id
+        plan_run = _plan_run(test_set, db_endpoint)
 
         requirement = models.Requirement(
             name="Handle Booking", organization_id=org_id, user_id=user_id
@@ -1454,7 +1429,7 @@ class TestPenelopeGoalAchievement:
             "org_id": org_id,
             "user_id": user_id,
             "db_status": db_status,
-            "test_config": test_config,
+            "plan_run": plan_run,
             "test_set": test_set,
             "requirement": requirement,
             "multi_turn_test": multi_turn_test,
@@ -1467,7 +1442,9 @@ class TestPenelopeGoalAchievement:
             user_id=setup["user_id"],
             organization_id=setup["org_id"],
             status_id=setup["db_status"].id,
-            test_configuration_id=setup["test_config"].id,
+            endpoint_id=setup["plan_run"].endpoint_id,
+            test_set_id=setup["test_set"].id,
+            run_config=setup["plan_run"].run_config,
             attributes={"metric_plan": plan},
         )
         test_db.add(test_run)
@@ -1484,7 +1461,6 @@ class TestPenelopeGoalAchievement:
         test_db.add(
             models.TestResult(
                 test_run_id=test_run.id,
-                test_configuration_id=setup["test_config"].id,
                 test_id=setup["multi_turn_test"].id,
                 organization_id=setup["org_id"],
                 user_id=setup["user_id"],
@@ -1500,7 +1476,7 @@ class TestPenelopeGoalAchievement:
     def _plan(self, test_db, setup):
         return build_metric_plan(
             test_db,
-            setup["test_config"],
+            setup["plan_run"],
             setup["test_set"],
             organization_id=str(setup["org_id"]),
         )
@@ -1609,7 +1585,7 @@ class TestPenelopeGoalAchievement:
 
     def test_rescore_run_gets_the_builtin_row_too(self, test_db: Session, goal_setup):
         # A re-score scores the goal with Penelope's own judge, under the same key.
-        goal_setup["test_config"].attributes = {
+        goal_setup["plan_run"].run_config = {
             "reference_test_run_id": str(uuid.uuid4()),
             "is_rescore": True,
         }

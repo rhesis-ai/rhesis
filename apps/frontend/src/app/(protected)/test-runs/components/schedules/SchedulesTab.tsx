@@ -92,7 +92,7 @@ export default function SchedulesTab({
   onClearTestSet,
 }: Props) {
   const [view, setView] = useRememberedView();
-  const canCreate = useCan(Capability.TestRun.EXECUTE);
+  const canCreate = useCan(Capability.TestRunSchedule.CREATE);
   // As a route's loading view: the views draw their own placeholders, no data.
   const skeleton = useSkeletonMode();
   const schedules = useSchedules(!skeleton);

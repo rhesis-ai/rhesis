@@ -514,7 +514,7 @@ class TraceDetailResponse(BaseModel):
         description="Test result this trace belongs to (if from test execution)",
     )
     test: Optional[Test] = Field(
-        default=None, description="Test configuration for this trace (if from test execution)"
+        default=None, description="Test this trace ran (if from test execution)"
     )
 
 

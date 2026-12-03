@@ -95,14 +95,14 @@ The Enterprise Edition's OTLP route (`POST /telemetry/v1/traces`) does the same 
 <CodeBlock filename="Linking Service" language="python">
 {`class TraceLinkingService:
     def link_traces_for_test_result(
-        self, test_run_id, test_id, test_configuration_id, test_result_id, organization_id,
+        self, test_run_id, test_id, test_result_id, organization_id,
     ) -> int:
         """Called after test result creation (catches slow tests)."""
         return crud.update_traces_with_test_result_id(...)
 
     def link_traces_for_incoming_batch(self, spans, organization_id) -> int:
         """Called from ingest_spans (catches fast tests)."""
-        # Extracts test_run_id/test_id/test_configuration_id from the first
+        # Extracts test_run_id and test_id from the first
         # span's attributes, finds the matching TestResult, then links.`}
 </CodeBlock>
 

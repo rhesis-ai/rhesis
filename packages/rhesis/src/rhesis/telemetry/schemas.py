@@ -23,7 +23,6 @@ class TestExecutionContext(TypedDict, total=False):
 
     test_run_id: str  # UUID string
     test_id: str  # UUID string
-    test_configuration_id: str  # UUID string
     test_result_id: Optional[str]  # UUID string or None
 
 

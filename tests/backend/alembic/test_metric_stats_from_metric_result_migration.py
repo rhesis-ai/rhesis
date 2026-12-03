@@ -32,6 +32,8 @@ def _load(filename: str):
 
 _migration = _load("80adc3d3a157_metric_stats_from_metric_result.py")
 _backfill = _load("8cce560cced1_backfill_metric_result.py")
+# Moves the views off test_configuration; stepped back so the older view bodies resolve.
+_run_settings = _load("16aa4bacd2e3_run_owns_its_settings.py")
 
 # Every column v_metric_stats had before it read metric_result.
 _OLD_COLUMNS = (
@@ -47,7 +49,9 @@ _OLD_COLUMNS = (
 def conn(admin_test_db):
     connection = admin_test_db.connection()
     with Operations.context(MigrationContext.configure(connection)):
+        _run_settings.downgrade()
         yield connection
+        _run_settings.upgrade()
 
 
 def _insert(conn, table: str, **values) -> uuid.UUID:

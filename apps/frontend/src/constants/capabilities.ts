@@ -31,11 +31,13 @@ export const Capability = {
     UPDATE: 'test:update',
     DELETE: 'test:delete',
   },
-  TestConfiguration: {
-    READ: 'test_configuration:read',
-    CREATE: 'test_configuration:create',
-    UPDATE: 'test_configuration:update',
-    DELETE: 'test_configuration:delete',
+  TestRunSchedule: {
+    READ: 'test_run_schedule:read',
+    CREATE: 'test_run_schedule:create',
+    UPDATE: 'test_run_schedule:update',
+    DELETE: 'test_run_schedule:delete',
+    /** Role-editor only, like TestRun.DELETE_OWN: affordances collapse it to DELETE. */
+    DELETE_OWN: 'test_run_schedule:delete:own',
   },
   TestRun: {
     READ: 'test_run:read',
@@ -308,11 +310,12 @@ export const CAPABILITY_LABELS: Record<string, string> = {
   'test:create': 'Create tests',
   'test:update': 'Edit tests',
   'test:delete': 'Delete tests',
-  // Test configurations
-  'test_configuration:read': 'View test configurations',
-  'test_configuration:create': 'Create test configurations',
-  'test_configuration:update': 'Edit test configurations',
-  'test_configuration:delete': 'Delete test configurations',
+  // Test run schedules
+  'test_run_schedule:read': 'View test run schedules',
+  'test_run_schedule:create': 'Create test run schedules',
+  'test_run_schedule:update': 'Edit test run schedules',
+  'test_run_schedule:delete': 'Delete test run schedules',
+  'test_run_schedule:delete:own': 'Delete own test run schedules',
   // Test runs
   'test_run:read': 'View test runs',
   'test_run:create': 'Create test runs',

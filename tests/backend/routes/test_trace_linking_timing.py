@@ -36,7 +36,6 @@ class TestTraceLinkingTiming:
         trace_id: str,
         test_run_id: str,
         test_id: str,
-        test_configuration_id: str,
         project_id: str,
     ) -> OTELSpanCreate:
         """Create a test span with test execution context"""
@@ -56,7 +55,6 @@ class TestTraceLinkingTiming:
             attributes={
                 TestExecutionContext.SpanAttributes.TEST_RUN_ID: test_run_id,
                 TestExecutionContext.SpanAttributes.TEST_ID: test_id,
-                TestExecutionContext.SpanAttributes.TEST_CONFIGURATION_ID: test_configuration_id,
             },
         )
 
@@ -65,7 +63,6 @@ class TestTraceLinkingTiming:
         db: Session,
         test_run,
         test,
-        test_configuration,
         organization_id: str,
     ) -> models.TestResult:
         """Create a test result in the database"""
@@ -80,7 +77,6 @@ class TestTraceLinkingTiming:
 
         # Create test result
         test_result_data = schemas.TestResultCreate(
-            test_configuration_id=test_configuration.id,
             test_run_id=test_run.id,
             test_id=test.id,
             status_id=status.id,
@@ -95,7 +91,7 @@ class TestTraceLinkingTiming:
 
     @pytest.mark.asyncio
     async def test_batch_processor_delay_simulation(
-        self, test_db, test_organization, db_project, db_test, db_test_run, db_test_configuration
+        self, test_db, test_organization, db_project, db_test, db_test_run
     ):
         """
         Simulate BatchSpanProcessor 5-second delay.
@@ -114,7 +110,6 @@ class TestTraceLinkingTiming:
             db=test_db,
             test_run=db_test_run,
             test=db_test,
-            test_configuration=db_test_configuration,
             organization_id=str(test_organization.id),
         )
 
@@ -123,7 +118,6 @@ class TestTraceLinkingTiming:
         count1 = linking_service.link_traces_for_test_result(
             test_run_id=str(db_test_run.id),
             test_id=str(db_test.id),
-            test_configuration_id=str(db_test_configuration.id),
             test_result_id=str(test_result.id),
             organization_id=str(test_organization.id),
         )
@@ -139,7 +133,6 @@ class TestTraceLinkingTiming:
                 trace_id=trace_id,
                 test_run_id=str(db_test_run.id),
                 test_id=str(db_test.id),
-                test_configuration_id=str(db_test_configuration.id),
                 project_id=str(db_project.id),
             )
             for _ in range(3)
@@ -163,7 +156,7 @@ class TestTraceLinkingTiming:
 
     @pytest.mark.asyncio
     async def test_concurrent_span_arrival_and_result_creation(
-        self, test_db, test_organization, db_project, db_test, db_test_run, db_test_configuration
+        self, test_db, test_organization, db_project, db_test, db_test_run
     ):
         """
         Test concurrent span arrival and result creation.
@@ -182,7 +175,6 @@ class TestTraceLinkingTiming:
                 trace_id=trace_id,
                 test_run_id=str(db_test_run.id),
                 test_id=str(db_test.id),
-                test_configuration_id=str(db_test_configuration.id),
                 project_id=str(db_project.id),
             )
             for _ in range(2)
@@ -204,7 +196,6 @@ class TestTraceLinkingTiming:
             db=test_db,
             test_run=db_test_run,
             test=db_test,
-            test_configuration=db_test_configuration,
             organization_id=str(test_organization.id),
         )
 
@@ -212,7 +203,6 @@ class TestTraceLinkingTiming:
         count2 = linking_service.link_traces_for_test_result(
             test_run_id=str(db_test_run.id),
             test_id=str(db_test.id),
-            test_configuration_id=str(db_test_configuration.id),
             test_result_id=str(test_result.id),
             organization_id=str(test_organization.id),
         )
@@ -226,7 +216,6 @@ class TestTraceLinkingTiming:
                 trace_id=trace_id,
                 test_run_id=str(db_test_run.id),
                 test_id=str(db_test.id),
-                test_configuration_id=str(db_test_configuration.id),
                 project_id=str(db_project.id),
             )
             for _ in range(3)
@@ -253,7 +242,7 @@ class TestTraceLinkingTiming:
 
     @pytest.mark.asyncio
     async def test_end_to_end_with_enrichment(
-        self, test_db, test_organization, db_project, db_test, db_test_run, db_test_configuration
+        self, test_db, test_organization, db_project, db_test, db_test_run
     ):
         """
         Test complete flow: span storage (enriched on insert) → linking.
@@ -268,7 +257,6 @@ class TestTraceLinkingTiming:
             db=test_db,
             test_run=db_test_run,
             test=db_test,
-            test_configuration=db_test_configuration,
             organization_id=str(test_organization.id),
         )
 
@@ -278,7 +266,6 @@ class TestTraceLinkingTiming:
                 trace_id=trace_id,
                 test_run_id=str(db_test_run.id),
                 test_id=str(db_test.id),
-                test_configuration_id=str(db_test_configuration.id),
                 project_id=str(db_project.id),
             )
             for _ in range(5)
@@ -317,7 +304,7 @@ class TestTraceLinkingTiming:
             assert trace.processed_at is not None
 
     def test_idempotent_linking_multiple_batches(
-        self, test_db, test_organization, db_project, db_test, db_test_run, db_test_configuration
+        self, test_db, test_organization, db_project, db_test, db_test_run
     ):
         """
         Test that linking is idempotent across multiple batch arrivals.
@@ -335,7 +322,6 @@ class TestTraceLinkingTiming:
             db=test_db,
             test_run=db_test_run,
             test=db_test,
-            test_configuration=db_test_configuration,
             organization_id=str(test_organization.id),
         )
 
@@ -347,7 +333,6 @@ class TestTraceLinkingTiming:
                 trace_id=trace_id,
                 test_run_id=str(db_test_run.id),
                 test_id=str(db_test.id),
-                test_configuration_id=str(db_test_configuration.id),
                 project_id=str(db_project.id),
             )
             for _ in range(3)
@@ -367,7 +352,6 @@ class TestTraceLinkingTiming:
                 trace_id=trace_id,
                 test_run_id=str(db_test_run.id),
                 test_id=str(db_test.id),
-                test_configuration_id=str(db_test_configuration.id),
                 project_id=str(db_project.id),
             )
             for _ in range(2)

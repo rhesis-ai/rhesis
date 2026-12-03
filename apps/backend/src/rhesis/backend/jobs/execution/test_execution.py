@@ -36,7 +36,6 @@ logger = logging.getLogger(__name__)
 
 async def execute_test(
     db: Session,
-    test_config_id: str,
     test_run_id: str,
     test_id: str,
     endpoint_id: str,
@@ -59,7 +58,6 @@ async def execute_test(
 
     Args:
         db: Database session
-        test_config_id: UUID string of the test configuration
         test_run_id: UUID string of the test run
         test_id: UUID string of the test
         endpoint_id: UUID string of the endpoint
@@ -109,7 +107,6 @@ async def execute_test(
 
         result = await executor.execute(
             db=db,
-            test_config_id=test_config_id,
             test_run_id=test_run_id,
             test_id=test_id,
             endpoint_id=endpoint_id,

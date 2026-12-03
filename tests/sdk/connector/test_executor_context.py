@@ -20,7 +20,6 @@ def sample_test_context():
     return {
         TestContextConstants.Fields.TEST_RUN_ID: "550e8400-e29b-41d4-a716-446655440000",
         TestContextConstants.Fields.TEST_ID: "6ba7b810-9dad-11d1-80b4-00c04fd430c8",
-        TestContextConstants.Fields.TEST_CONFIGURATION_ID: "6ba7b814-9dad-11d1-80b4-00c04fd430c8",
         TestContextConstants.Fields.TEST_RESULT_ID: None,
     }
 

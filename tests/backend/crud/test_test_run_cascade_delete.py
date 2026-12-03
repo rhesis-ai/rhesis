@@ -18,9 +18,7 @@ from rhesis.backend.app.database import without_soft_delete_filter
 
 
 @pytest.fixture
-def db_test_run_with_results(
-    test_db: Session, db_test_run, db_test_configuration, db_user, test_organization, db_status
-):
+def db_test_run_with_results(test_db: Session, db_test_run, db_user, test_organization, db_status):
     """
     🧪 Create a test run with 5 test results
 
@@ -30,7 +28,6 @@ def db_test_run_with_results(
     for i in range(5):
         test_result = models.TestResult(
             test_run_id=db_test_run.id,
-            test_configuration_id=db_test_configuration.id,
             user_id=db_user.id,
             organization_id=test_organization.id,
             status_id=db_status.id,
@@ -46,16 +43,13 @@ def db_test_run_with_results(
 
 
 @pytest.fixture
-def db_test_run_large_batch(
-    test_db: Session, db_test_run, db_test_configuration, db_user, test_organization, db_status
-):
+def db_test_run_large_batch(test_db: Session, db_test_run, db_user, test_organization, db_status):
     """
     🧪 Create a test run with 150 test results (exceeds batch size of 100)
     """
     for i in range(150):
         test_result = models.TestResult(
             test_run_id=db_test_run.id,
-            test_configuration_id=db_test_configuration.id,
             user_id=db_user.id,
             organization_id=test_organization.id,
             status_id=db_status.id,

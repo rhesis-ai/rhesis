@@ -104,7 +104,6 @@ _INVOCATION_CONTEXT_FIELD_MAP: dict[str, str] = {
     "test_run_id": TestExecutionContext.SpanAttributes.TEST_RUN_ID,
     "test_id": TestExecutionContext.SpanAttributes.TEST_ID,
     "test_result_id": TestExecutionContext.SpanAttributes.TEST_RESULT_ID,
-    "test_configuration_id": TestExecutionContext.SpanAttributes.TEST_CONFIGURATION_ID,
 }
 
 

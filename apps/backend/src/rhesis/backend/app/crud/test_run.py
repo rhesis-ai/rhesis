@@ -1,7 +1,7 @@
 """CRUD operations for test runs.
 
 ``get_test_run`` and ``get_test_runs`` both push ``_defer_endpoint_last_token`` through
-``with_custom_filter``. The eager chain down to ``TestConfiguration.endpoint`` would
+``with_custom_filter``. The eager chain down to ``TestRun.endpoint`` would
 otherwise pull ``Endpoint.last_token`` -- a large encrypted OAuth token that no test run
 response ever returns -- into every row.
 
@@ -48,33 +48,20 @@ logger = logging.getLogger(__name__)
 
 
 # Relationships loaded for TestRun detail responses. Matches schemas.TestRunDetail.
-# assignee/owner/organization/experiment/project (TestRun's own top-level fields) are
-# unused, excluded; the nested test_configuration.endpoint.project chain below is a
-# separate, still-used field.
 _TEST_RUN_RELATED_FIELDS = (
     include(models.TestRun.status),
     include(models.TestRun.user),
-    include(models.TestRun.test_configuration, models.TestConfiguration.endpoint),
+    include(models.TestRun.endpoint),
+    include(models.TestRun.endpoint, models.Endpoint.project),
+    include(models.TestRun.test_set),
     include(
-        models.TestRun.test_configuration,
-        models.TestConfiguration.endpoint,
-        models.Endpoint.project,
+        models.TestRun.schedule,
+        cols=[models.TestRunSchedule.id, models.TestRunSchedule.timetable],
     ),
-    include(models.TestRun.test_configuration, models.TestConfiguration.test_set),
-    # EndpointReference and ProjectReference both serialize `tags`, and both sit too
-    # deep for get_item_detail's derived-field cascade, which only walks one hop from
-    # TestRun. Without these the two collections lazy-load during serialization -- two
-    # extra queries on every run detail response, and the first backend call the test
-    # run detail page makes.
+    # ProjectReference serializes `tags` two hops from TestRun, past get_item_detail's
+    # derived-field cascade (which covers the endpoint's tags), so it is loaded here.
     include(
-        models.TestRun.test_configuration,
-        models.TestConfiguration.endpoint,
-        models.Endpoint._tags_relationship,
-        models.TaggedItem.tag,
-    ),
-    include(
-        models.TestRun.test_configuration,
-        models.TestConfiguration.endpoint,
+        models.TestRun.endpoint,
         models.Endpoint.project,
         models.Project._tags_relationship,
         models.TaggedItem.tag,
@@ -84,11 +71,7 @@ _TEST_RUN_RELATED_FIELDS = (
 
 def _defer_endpoint_last_token(q):
     """Defer Endpoint.last_token — a large encrypted OAuth token never returned in responses."""
-    return q.options(
-        joinedload(models.TestRun.test_configuration)
-        .joinedload(models.TestConfiguration.endpoint)
-        .defer(models.Endpoint.last_token)
-    )
+    return q.options(joinedload(models.TestRun.endpoint).defer(models.Endpoint.last_token))
 
 
 def get_test_run(
@@ -109,18 +92,9 @@ def get_test_run(
     )
 
 
-# Relationships get_verdict_matrix actually reads off the run: status.name, and (only on the
-# legacy-run fallback path, for a run dispatched before the metric-plan snapshot shipped)
-# test_configuration.test_set_id. Neither needs get_test_run's full detail load (endpoint, its
-# project, test_set, plus every derived-field tag/comment/task selectin those
-# pull in) -- this endpoint is polled every 3s while a run is live and refetched on every
-# WebSocket progress event, so the extra weight repeats often.
+# The verdict matrix reads only status.name, and is polled every 3s while a run is live.
 _TEST_RUN_VERDICT_MATRIX_RELATED_FIELDS = (
     include(models.TestRun.status, cols=[models.Status.id, models.Status.name]),
-    include(
-        models.TestRun.test_configuration,
-        cols=[models.TestConfiguration.id, models.TestConfiguration.test_set_id],
-    ),
 )
 
 
@@ -156,16 +130,12 @@ def has_sibling_test_runs(
 ) -> bool:
     """Whether any other non-deleted TestRun exists on ``test_set_id`` besides
     ``exclude_run_id`` -- gates the Compare FAB. A single indexed EXISTS query
-    (``ix_test_configuration_test_set_id``, ``ix_test_run_test_configuration_id``)
-    in place of a full paginated TestRun list plus its per-run stats aggregation.
+    (``ix_test_run_test_set_id``) in place of a full paginated TestRun list plus its
+    per-run stats aggregation.
     """
     query = (
         db.query(models.TestRun.id)
-        .join(
-            models.TestConfiguration,
-            models.TestRun.test_configuration_id == models.TestConfiguration.id,
-        )
-        .filter(models.TestConfiguration.test_set_id == test_set_id)
+        .filter(models.TestRun.test_set_id == test_set_id)
         .filter(models.TestRun.id != exclude_run_id)
         .filter(models.TestRun.deleted_at.is_(None))
     )
@@ -223,16 +193,12 @@ def trigger_filter(trigger: str | None):
 
 
 def endpoint_filter(endpoint_id: uuid.UUID | None):
-    """Runs against one endpoint, which a run holds through its test configuration."""
+    """Runs against one endpoint."""
 
     def _filter(q):
         if endpoint_id is None:
             return q
-        return q.filter(
-            models.TestRun.test_configuration.has(
-                models.TestConfiguration.endpoint_id == endpoint_id
-            )
-        )
+        return q.filter(models.TestRun.endpoint_id == endpoint_id)
 
     return _filter
 
@@ -892,14 +858,11 @@ def list_batch_ids(
     )
     if test_set_ids:
         wanted = list(dict.fromkeys(test_set_ids))
-        query = query.join(
-            models.TestConfiguration,
-            models.TestRun.test_configuration_id == models.TestConfiguration.id,
-        ).filter(models.TestConfiguration.test_set_id.in_(wanted))
+        query = query.filter(models.TestRun.test_set_id.in_(wanted))
     if test_set_tag is not None:
         query = query.filter(models.TestRun.attributes["batch_set_tag"].astext == test_set_tag)
     if schedule_id is not None:
-        query = query.filter(models.TestRun.attributes["schedule_id"].astext == str(schedule_id))
+        query = query.filter(models.TestRun.schedule_id == schedule_id)
     # By the output name: each ``->>`` gets its own bound key, so Postgres won't match them.
     query = query.group_by(literal_column("batch_id"))
     if before is not None:
@@ -908,7 +871,7 @@ def list_batch_ids(
         # Every one of them, not any: a batch that ran two of the three would
         # compare as though the third had simply not been judged yet.
         query = query.having(
-            func.count(func.distinct(models.TestConfiguration.test_set_id))
+            func.count(func.distinct(models.TestRun.test_set_id))
             == len(dict.fromkeys(test_set_ids))
         )
     rows = query.order_by(started.desc()).offset(offset).limit(limit).all()
@@ -925,7 +888,7 @@ def latest_batch_per_schedule(
     """
     if not schedule_ids:
         return {}
-    schedule_key = models.TestRun.attributes["schedule_id"].astext
+    schedule_key = cast(models.TestRun.schedule_id, String)
     started = func.min(models.TestRun.created_at)
     # By the output names: each ``->>`` gets its own bound key, so Postgres won't match them.
     groups = (
@@ -959,12 +922,8 @@ def get_batch_runs(db: Session, batch_ids: Sequence[str]) -> List[models.TestRun
         db.query(models.TestRun)
         .options(
             joinedload(models.TestRun.status),
-            joinedload(models.TestRun.test_configuration)
-            .joinedload(models.TestConfiguration.test_set)
-            .load_only(models.TestSet.id, models.TestSet.name),
-            joinedload(models.TestRun.test_configuration)
-            .joinedload(models.TestConfiguration.endpoint)
-            .load_only(models.Endpoint.id, models.Endpoint.name),
+            joinedload(models.TestRun.test_set).load_only(models.TestSet.id, models.TestSet.name),
+            joinedload(models.TestRun.endpoint).load_only(models.Endpoint.id, models.Endpoint.name),
         )
         .filter(_batch_key().in_(list(batch_ids)), models.TestRun.deleted_at.is_(None))
         .order_by(

@@ -7,38 +7,10 @@ from typing import Any, Dict, Optional, Tuple
 
 from sqlalchemy.orm import Session
 
-from rhesis.backend.app.crud.test_run import get_test_runs
 from rhesis.backend.app.utils.uuid_utils import safe_uuid_convert
 from rhesis.backend.jobs.enums import RunStatus
 
 logger = logging.getLogger(__name__)
-
-
-def get_test_run_by_config(
-    db: Session, test_configuration_id: str, limit: int = 1
-) -> Optional[Any]:
-    """
-    Get the most recent test run for a test configuration.
-
-    Args:
-        db: Database session
-        test_configuration_id: Test configuration ID
-        limit: Maximum number of results to return
-
-    Returns:
-        Most recent test run or None if not found
-    """
-    try:
-        test_runs = get_test_runs(
-            db,
-            limit=limit,
-            filter=f"test_configuration_id eq {test_configuration_id}",
-            sort_by="created_at",
-            sort_order="desc",
-        )
-        return test_runs[0] if test_runs else None
-    except Exception:
-        return None
 
 
 def get_test_run_by_task_id(
@@ -59,27 +31,9 @@ def get_test_run_by_task_id(
         return None
 
 
-def create_task_result(
-    task_id: str, test_config_id: str, test_run_id: Optional[str] = None, **extra_data
-) -> Dict[str, Any]:
-    """
-    Create a standardized task result dictionary.
-
-    Args:
-        task_id: Task identifier
-        test_config_id: Test configuration ID
-        test_run_id: Test run ID (optional)
-        **extra_data: Additional data to include
-
-    Returns:
-        Standardized result dictionary
-    """
-    result = {"task_id": task_id, "test_configuration_id": test_config_id, **extra_data}
-
-    if test_run_id:
-        result["test_run_id"] = test_run_id
-
-    return result
+def create_task_result(task_id: str, test_run_id: str, **extra_data) -> Dict[str, Any]:
+    """The result a test run task returns."""
+    return {"task_id": task_id, "test_run_id": test_run_id, **extra_data}
 
 
 def update_test_run_with_error(
@@ -130,7 +84,7 @@ def validate_task_parameters(**params) -> Tuple[bool, Optional[str]]:
     Returns:
         Tuple of (is_valid, error_message)
     """
-    required_ids = ["test_configuration_id", "test_run_id", "test_id"]
+    required_ids = ["test_run_id", "test_id"]
 
     for param_name, param_value in params.items():
         if param_name in required_ids:

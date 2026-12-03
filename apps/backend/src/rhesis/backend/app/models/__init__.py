@@ -1,5 +1,7 @@
 # Import base classes first
 # Import remaining models
+from rhesis.backend.app.models.test_run_schedule import TestRunSchedule
+
 from .activity_log import ActivityLog
 from .annotation import Annotation
 from .architect import ArchitectMessage, ArchitectSession
@@ -50,7 +52,6 @@ from .subscription import Subscription, SubscriptionPlan
 from .tag import Tag, TaggedItem
 from .task import Task
 from .test import Test, test_test_set_association
-from .test_configuration import TestConfiguration
 from .test_result import TestResult
 from .test_run import TestRun
 from .test_set import TestSet, test_set_metric_association
@@ -91,7 +92,6 @@ __all__ = [
     "Notification",
     "PromptTemplate",
     "Prompt",
-    "TestConfiguration",
     "TestResult",
     "TestSet",
     "User",
@@ -101,6 +101,7 @@ __all__ = [
     "Source",
     "Topic",
     "TestRun",
+    "TestRunSchedule",
     "TypeLookup",
     "Tag",
     "TaggedItem",

@@ -15,7 +15,6 @@ def test_result_data():
     """Fixture for test result data with nested status."""
     return {
         "id": "result-123",
-        "test_configuration_id": "config-456",
         "test_run_id": "run-789",
         "prompt_id": "prompt-012",
         "test_id": "test-345",
@@ -52,7 +51,6 @@ def test_test_result_creates_with_nested_status(test_result_with_status):
 def test_test_result_without_status():
     """Test TestResult can be created without status object."""
     result = TestResult(
-        test_configuration_id="config-123",
         test_run_id="run-456",
         status_id="status-789",
         id="result-012",

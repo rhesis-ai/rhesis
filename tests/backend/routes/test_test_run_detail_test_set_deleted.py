@@ -1,6 +1,6 @@
-"""GET /test_runs/{id} exposes test_configuration.test_set.deleted_at.
+"""GET /test_runs/{id} exposes test_set.deleted_at.
 
-The eager-loaded `test_configuration -> test_set` join doesn't apply the
+The eager-loaded `test_set` join doesn't apply the
 soft-delete filter, so a soft-deleted test set still comes through with
 `deleted_at` set. The frontend reads this field directly to decide whether
 to enable the Re-run FAB, instead of firing a second `GET /test_sets/{id}`.
@@ -47,15 +47,6 @@ def _make_run_with_test_set(db: Session, org, user) -> tuple[models.TestRun, mod
     db.add(test_set)
     db.flush()
 
-    test_config = models.TestConfiguration(
-        endpoint_id=endpoint.id,
-        test_set_id=test_set.id,
-        organization_id=org.id,
-        user_id=user.id,
-    )
-    db.add(test_config)
-    db.flush()
-
     status = models.Status(name="Progress", organization_id=org.id, user_id=user.id)
     db.add(status)
     db.flush()
@@ -65,7 +56,8 @@ def _make_run_with_test_set(db: Session, org, user) -> tuple[models.TestRun, mod
         user_id=user.id,
         organization_id=org.id,
         status_id=status.id,
-        test_configuration_id=test_config.id,
+        endpoint_id=endpoint.id,
+        test_set_id=test_set.id,
     )
     db.add(test_run)
     db.commit()
@@ -84,7 +76,7 @@ class TestTestRunDetailExposesTestSetDeletion:
         response = client.get(f"/test_runs/{test_run.id}", headers=_auth(token))
 
         assert response.status_code == 200
-        assert response.json()["test_configuration"]["test_set"]["deleted_at"] is None
+        assert response.json()["test_set"]["deleted_at"] is None
 
     def test_deleted_at_is_set_once_the_test_set_is_soft_deleted(
         self, client: TestClient, test_db: Session
@@ -104,4 +96,4 @@ class TestTestRunDetailExposesTestSetDeletion:
         response = client.get(f"/test_runs/{test_run.id}", headers=_auth(token))
 
         assert response.status_code == 200
-        assert response.json()["test_configuration"]["test_set"]["deleted_at"] is not None
+        assert response.json()["test_set"]["deleted_at"] is not None

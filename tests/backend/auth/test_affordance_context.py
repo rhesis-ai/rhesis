@@ -105,7 +105,7 @@ class _TestResultSchema(WithPermittedActions):
 
     id: UUID = Field(default_factory=uuid.uuid4)
     user_id: Optional[UUID] = None
-    test_configuration_id: UUID = Field(default_factory=uuid.uuid4)
+    test_run_id: UUID = Field(default_factory=uuid.uuid4)
 
 
 class _TestRunSchema(WithPermittedActions):
@@ -116,7 +116,7 @@ class _TestRunSchema(WithPermittedActions):
 
     id: UUID = Field(default_factory=uuid.uuid4)
     user_id: Optional[UUID] = None
-    test_configuration_id: UUID = Field(default_factory=uuid.uuid4)
+    endpoint_id: UUID = Field(default_factory=uuid.uuid4)
 
 
 class _NoResourceTypeSchema(WithPermittedActions):

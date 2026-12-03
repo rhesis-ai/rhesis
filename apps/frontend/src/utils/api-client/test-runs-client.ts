@@ -21,7 +21,6 @@ import { joinUrl } from '@/utils/url';
 import type { ScheduleTrigger } from '@/constants/test-run-schedules';
 
 type TestRunsQueryParams = Partial<PaginationParams> & {
-  test_configuration_id?: string;
   filter?: string;
   has_experiment?: boolean;
   has_annotations?: boolean;
@@ -46,7 +45,6 @@ export class TestRunsClient extends BaseApiClient {
     params: TestRunsQueryParams = {}
   ): Promise<PaginatedResponse<TestRunDetail>> {
     const {
-      test_configuration_id,
       filter,
       has_experiment,
       has_annotations,
@@ -54,13 +52,6 @@ export class TestRunsClient extends BaseApiClient {
       select,
       ...paginationParams
     } = params;
-
-    // Build the OData filter
-    let finalFilter = filter;
-    if (test_configuration_id) {
-      const configFilter = `test_configuration/id eq '${test_configuration_id}'`;
-      finalFilter = filter ? `(${filter}) and (${configFilter})` : configFilter;
-    }
 
     // Prepare parameters for fetchPaginated
     const fetchParams: PaginationParams & {
@@ -74,8 +65,8 @@ export class TestRunsClient extends BaseApiClient {
       ...paginationParams,
     };
 
-    if (finalFilter) {
-      fetchParams.$filter = finalFilter;
+    if (filter) {
+      fetchParams.$filter = filter;
     }
 
     if (has_experiment !== undefined) {
@@ -190,17 +181,6 @@ export class TestRunsClient extends BaseApiClient {
       'test_run_ids',
       testRunIds
     );
-  }
-
-  async getTestRunsByTestConfiguration(
-    testConfigurationId: string,
-    params: Partial<PaginationParams> = {}
-  ): Promise<PaginatedResponse<TestRunDetail>> {
-    return this.getTestRuns({
-      ...DEFAULT_PAGINATION,
-      ...params,
-      test_configuration_id: testConfigurationId,
-    });
   }
 
   async getVerdictMatrix(

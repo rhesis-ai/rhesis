@@ -21,7 +21,6 @@ from rhesis.backend.jobs.execution.batch.runner import run_batch
 
 def _make_execution_context(**overrides) -> ExecutionContext:
     defaults = dict(
-        test_config=MagicMock(),
         test_run=MagicMock(),
         test_set=MagicMock(),
         endpoint=MagicMock(),

@@ -11,8 +11,7 @@ export function getRunExpectedTestCount(testRun: TestRunDetail): number | null {
   const fromRun = testRun.attributes?.total_tests;
   if (typeof fromRun === 'number' && fromRun > 0) return fromRun;
 
-  const fromTestSet =
-    testRun.test_configuration?.test_set?.attributes?.metadata?.total_tests;
+  const fromTestSet = testRun.test_set?.attributes?.metadata?.total_tests;
   if (typeof fromTestSet === 'number' && fromTestSet > 0) return fromTestSet;
 
   return null;

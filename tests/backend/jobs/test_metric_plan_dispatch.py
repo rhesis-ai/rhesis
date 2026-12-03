@@ -1,9 +1,9 @@
-"""create_test_run's metric-plan snapshot is best-effort and must not be
+"""The metric-plan snapshot taken before a run is created is best-effort and must not be
 able to take the dispatch down with it.
 
 The snapshot runs several queries on the caller's session. A DB error in any
 of them aborts the surrounding transaction, so swallowing the exception
-without rolling back would leave create_test_run's own INSERT to fail with
+without rolling back would leave create_test_run's INSERT to fail with
 InFailedSqlTransaction -- turning a skippable nicety into a 500 on every
 run dispatch.
 """
@@ -15,17 +15,11 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
-from rhesis.backend.jobs.execution.run import create_test_run
+from rhesis.backend.jobs.execution.run import create_test_run, draft_run, snapshot_metric_plan
 
 
 @pytest.fixture
 def dispatch_setup(test_db: Session, test_organization, db_user, db_endpoint, db_status):
-    test_config = models.TestConfiguration(
-        endpoint_id=db_endpoint.id,
-        organization_id=test_organization.id,
-        user_id=db_user.id,
-    )
-    test_db.add(test_config)
     test_db.flush()
 
     test_set = models.TestSet(
@@ -36,7 +30,6 @@ def dispatch_setup(test_db: Session, test_organization, db_user, db_endpoint, db
     )
     test_db.add(test_set)
     test_db.flush()
-    test_config.test_set_id = test_set.id
 
     test = models.Test(
         user_id=db_user.id, organization_id=test_organization.id, requirement_id=None
@@ -52,12 +45,24 @@ def dispatch_setup(test_db: Session, test_organization, db_user, db_endpoint, db
         )
     )
     test_db.commit()
-    return test_config
+    return draft_run(
+        organization_id=test_organization.id,
+        user_id=db_user.id,
+        endpoint_id=db_endpoint.id,
+        test_set=test_set,
+        run_config={},
+    )
+
+
+def _dispatch(test_db, draft):
+    """What prepare_run does: plan the run's metrics, then create it with the plan."""
+    plan = snapshot_metric_plan(test_db, draft, str(draft.user_id))
+    return create_test_run(test_db, draft, metric_plan=plan)
 
 
 class TestMetricPlanSnapshotIsBestEffort:
     def test_plan_is_stored_on_the_run(self, test_db: Session, dispatch_setup):
-        test_run = create_test_run(test_db, dispatch_setup)
+        test_run = _dispatch(test_db, dispatch_setup)
         test_db.commit()
 
         assert "metric_plan" in (test_run.attributes or {})
@@ -71,7 +76,7 @@ class TestMetricPlanSnapshotIsBestEffort:
             "rhesis.backend.jobs.execution.metric_plan._build_metric_plan",
             return_value={"test_order": [], "left_out": left_out},
         ):
-            test_run = create_test_run(test_db, dispatch_setup)
+            test_run = _dispatch(test_db, dispatch_setup)
             test_db.commit()
 
         assert test_run.attributes["left_out_metrics"] == left_out
@@ -96,7 +101,7 @@ class TestMetricPlanSnapshotIsBestEffort:
             "rhesis.backend.jobs.execution.metric_plan._build_metric_plan",
             side_effect=_boom,
         ):
-            test_run = create_test_run(test_db, dispatch_setup)
+            test_run = _dispatch(test_db, dispatch_setup)
             # The commit is the assertion: an aborted transaction raises here.
             test_db.commit()
 
@@ -110,7 +115,7 @@ class TestMetricPlanSnapshotIsBestEffort:
             "rhesis.backend.jobs.execution.metric_plan._build_metric_plan",
             side_effect=ValueError("planner bug"),
         ):
-            test_run = create_test_run(test_db, dispatch_setup)
+            test_run = _dispatch(test_db, dispatch_setup)
             test_db.commit()
 
         reloaded = test_db.query(models.TestRun).filter(models.TestRun.id == test_run.id).first()

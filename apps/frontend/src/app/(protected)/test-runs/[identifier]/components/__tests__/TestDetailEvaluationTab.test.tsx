@@ -47,7 +47,6 @@ const turn = (n: number) => ({
 // The red-flag example: every goal criterion failed, plus the requirement's metric.
 const multiTurnResult = {
   id: u(1),
-  test_configuration_id: u(2),
   execution: 'ok',
   verdict: 'fail',
   test: {

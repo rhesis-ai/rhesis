@@ -35,13 +35,13 @@ def annotated_tests_count(db, test_run_id) -> int:
     ).scalar()
 
 
-def make_run(db, name, test_configuration, user, status, org_id) -> TestRun:
+def make_run(db, name, endpoint, user, status, org_id) -> TestRun:
     run = TestRun(
         name=name,
         user_id=user.id,
         organization_id=uuid.UUID(str(org_id)),
         status_id=status.id,
-        test_configuration_id=test_configuration.id,
+        endpoint_id=endpoint.id,
         attributes={},
     )
     db.add(run)
@@ -49,9 +49,7 @@ def make_run(db, name, test_configuration, user, status, org_id) -> TestRun:
     return run
 
 
-def annotate_run(
-    db, run, test_configuration, user, organization, status, *, tests, annotations_per_test=1
-):
+def annotate_run(db, run, endpoint, user, organization, status, *, tests, annotations_per_test=1):
     """Give *run* one result per test, each carrying some annotations."""
     annotations = []
     for _ in range(tests):
@@ -61,7 +59,6 @@ def annotate_run(
         result = models.TestResult(
             id=uuid.uuid4(),
             test_run_id=run.id,
-            test_configuration_id=test_configuration.id,
             test_id=test.id,
             user_id=user.id,
             organization_id=organization.id,
@@ -193,7 +190,7 @@ class TestSortingRunsByAnnotationCount:
         test_db,
         db_test_run,
         db_test_run_running,
-        db_test_configuration,
+        db_endpoint,
         db_user,
         test_organization,
         db_status,
@@ -208,21 +205,15 @@ class TestSortingRunsByAnnotationCount:
         of them by luck.
         """
         lightly, heavily = db_test_run, db_test_run_running
-        none = make_run(
-            test_db, "never reviewed", db_test_configuration, db_user, db_status, test_org_id
-        )
+        none = make_run(test_db, "never reviewed", db_endpoint, db_user, db_status, test_org_id)
         now = datetime.now(timezone.utc)
         lightly.created_at = now
         heavily.created_at = now - timedelta(days=3)
         none.created_at = now - timedelta(days=7)
         test_db.flush()
 
-        annotate_run(
-            test_db, lightly, db_test_configuration, db_user, test_organization, db_status, tests=1
-        )
-        annotate_run(
-            test_db, heavily, db_test_configuration, db_user, test_organization, db_status, tests=3
-        )
+        annotate_run(test_db, lightly, db_endpoint, db_user, test_organization, db_status, tests=1)
+        annotate_run(test_db, heavily, db_endpoint, db_user, test_organization, db_status, tests=3)
         return str(none.id), str(lightly.id), str(heavily.id)
 
     def _relative(self, ordered, *ids):
@@ -313,7 +304,7 @@ class TestSortingRunsByAnnotationCount:
         test_db,
         test_org_id,
         db_test_run,
-        db_test_configuration,
+        db_endpoint,
         db_user,
         test_organization,
         db_status,
@@ -322,7 +313,7 @@ class TestSortingRunsByAnnotationCount:
         annotate_run(
             test_db,
             db_test_run,
-            db_test_configuration,
+            db_endpoint,
             db_user,
             test_organization,
             db_status,
@@ -357,7 +348,7 @@ class TestSortingRunsByAnnotationCount:
         test_db,
         test_org_id,
         db_test_run,
-        db_test_configuration,
+        db_endpoint,
         db_user,
         test_organization,
         db_status,
@@ -365,7 +356,7 @@ class TestSortingRunsByAnnotationCount:
         annotations = annotate_run(
             test_db,
             db_test_run,
-            db_test_configuration,
+            db_endpoint,
             db_user,
             test_organization,
             db_status,
@@ -383,7 +374,7 @@ class TestSortingRunsByAnnotationCount:
         test_db,
         test_org_id,
         db_test_run,
-        db_test_configuration,
+        db_endpoint,
         db_user,
         test_organization,
         db_status,
@@ -392,7 +383,7 @@ class TestSortingRunsByAnnotationCount:
         annotate_run(
             test_db,
             db_test_run,
-            db_test_configuration,
+            db_endpoint,
             db_user,
             test_organization,
             db_status,

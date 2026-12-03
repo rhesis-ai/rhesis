@@ -200,7 +200,7 @@ class TestFlowResourceQuotaGate:
         increment_usage(test_db, test_org_id, QuotaResource.TEST_EXECUTIONS, limit)
 
         response = authenticated_client.post(
-            "/test_configurations/00000000-0000-0000-0000-000000000001/execute"
+            "/test_run_schedules/00000000-0000-0000-0000-000000000001/run_now"
         )
 
         assert response.status_code == status.HTTP_402_PAYMENT_REQUIRED, response.text
@@ -218,14 +218,14 @@ class TestFlowResourceQuotaGate:
         clean_registry,
         _bypass_model_validation,
     ):
-        """The gate passes; the route itself returns 404 (no such test config)
+        """The gate passes; the route itself returns 404 (no such schedule)
         -- that's fine, we only care that the quota gate did not fire."""
         _install(
             QuotaPolicy(limits={QuotaResource.TEST_EXECUTIONS: 100}, overage=OveragePolicy.HARD)
         )
 
         response = authenticated_client.post(
-            "/test_configurations/00000000-0000-0000-0000-000000000001/execute"
+            "/test_run_schedules/00000000-0000-0000-0000-000000000001/run_now"
         )
 
         assert response.status_code != status.HTTP_402_PAYMENT_REQUIRED, response.text
@@ -745,8 +745,8 @@ class TestPipelineReservation:
 
 
 @pytest.fixture
-def three_test_configuration(test_db, test_organization, db_user, db_status, db_test_configuration):
-    """A test configuration whose test set holds three tests."""
+def three_test_target(test_db, test_organization, db_user, db_status, db_endpoint, db_test_run):
+    """A test set holding three tests, and ``db_test_run`` made a run of it."""
     from rhesis.backend.app.models.test import Test, test_test_set_association
     from rhesis.backend.app.models.test_set import TestSet
 
@@ -772,9 +772,10 @@ def three_test_configuration(test_db, test_organization, db_user, db_status, db_
                 user_id=db_user.id,
             )
         )
-    db_test_configuration.test_set_id = test_set.id
+    db_test_run.test_set_id = test_set.id
+    db_test_run.endpoint_id = db_endpoint.id
     test_db.commit()
-    return db_test_configuration
+    return test_set, db_endpoint
 
 
 class TestRunSizeQuotaGate:
@@ -794,13 +795,12 @@ class TestRunSizeQuotaGate:
         test_org_id,
         clean_registry,
         _bypass_model_validation,
-        three_test_configuration,
+        three_test_target,
     ):
+        test_set, endpoint = three_test_target
         self._install_hard_10_with_used(test_db, test_org_id, 8)
 
-        response = authenticated_client.post(
-            f"/test_configurations/{three_test_configuration.id}/execute"
-        )
+        response = authenticated_client.post(f"/test_sets/{test_set.id}/execute/{endpoint.id}")
 
         assert response.status_code == status.HTTP_402_PAYMENT_REQUIRED, response.text
         body = response.json()
@@ -814,12 +814,12 @@ class TestRunSizeQuotaGate:
         test_db,
         test_org_id,
         clean_registry,
-        three_test_configuration,
+        three_test_target,
         db_test_run,
     ):
         """Rescoring had no quota check at all, though its job records every test."""
-        # Rescore counts the run's own configuration; it must be the 3-test one.
-        assert db_test_run.test_configuration_id == three_test_configuration.id
+        # Rescore counts the run's own test set; it must be the 3-test one.
+        assert db_test_run.test_set_id == three_test_target[0].id
         self._install_hard_10_with_used(test_db, test_org_id, 8)
 
         response = authenticated_client.post(f"/test_runs/{db_test_run.id}/rescore")

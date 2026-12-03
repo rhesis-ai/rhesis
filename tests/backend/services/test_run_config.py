@@ -1,165 +1,177 @@
-"""Tests for the run configuration snapshot.
+"""Tests for a run's own settings, ``test_run.run_config``.
 
-The invariant under test: a finished run reports the options it actually executed with,
-and editing or re-executing its TestConfiguration afterwards cannot change that.
+The invariant under test: a run carries a copy of the settings it executes with, so a later
+change to the request or schedule it came from can't change what it reports or runs.
 """
 
 import uuid
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
 
 from rhesis.backend.app.services.run_config import (
-    RUN_CONFIG_KEY,
-    SNAPSHOT_KEYS,
+    RunConfigKey,
+    build_parameters_ref,
+    build_run_config,
+    only_test_ids,
     record_resolved_evaluation_model,
-    snapshot_run_config,
+    run_config_of,
 )
 
 
-def _config(attributes):
-    config = Mock()
-    config.attributes = attributes
-    return config
+class TestBuildRunConfig:
+    def test_empty_request_gives_empty_settings(self):
+        assert build_run_config() == {}
 
-
-class TestSnapshotRunConfig:
-    def test_copies_the_displayed_options(self):
-        attributes = {}
-        snapshot_run_config(
-            test_config=_config(
-                {
-                    "execution_mode": "Sequential",
-                    "is_rescore": True,
-                    "metrics_source": "requirement",
-                    "run_preflight_checks": False,
-                }
-            ),
-            attributes=attributes,
-        )
-
-        assert attributes[RUN_CONFIG_KEY] == {
-            "execution_mode": "Sequential",
-            "is_rescore": True,
-            "metrics_source": "requirement",
-            "run_preflight_checks": False,
-        }
-
-    def test_ignores_routing_and_bookkeeping_keys(self):
-        """The snapshot is an allowlist, not a copy of the whole attributes bag."""
-        attributes = {}
-        snapshot_run_config(
-            test_config=_config(
-                {
-                    "execution_mode": "Parallel",
-                    "parameters_ref": {"experiment_id": "x"},
-                    "batch_id": "b1",
-                    "reference_test_run_id": str(uuid.uuid4()),
-                }
-            ),
-            attributes=attributes,
-        )
-
-        assert attributes[RUN_CONFIG_KEY] == {"execution_mode": "Parallel"}
-
-    def test_preserves_false_and_empty_values(self):
+    def test_keeps_execution_options_including_false(self):
         """`run_preflight_checks: False` is the whole point; it must not be dropped."""
-        attributes = {}
-        snapshot_run_config(
-            test_config=_config({"run_preflight_checks": False, "metrics": []}),
-            attributes=attributes,
+        config = build_run_config(
+            execution_options={"execution_mode": "Sequential", "run_preflight_checks": False}
         )
 
-        assert attributes[RUN_CONFIG_KEY] == {
-            "run_preflight_checks": False,
-            "metrics": [],
+        assert config == {"execution_mode": "Sequential", "run_preflight_checks": False}
+
+    def test_tag_filter_comes_from_its_own_argument_not_the_options(self):
+        config = build_run_config(execution_options={"tests_tagged": ["stale"]})
+        assert RunConfigKey.TESTS_TAGGED.value not in config
+
+        config = build_run_config(tests_tagged=["smoke"], tests_tagged_match="all")
+        assert config == {"tests_tagged": ["smoke"], "tests_tagged_match": "all"}
+
+    def test_tag_match_takes_an_enum_value(self):
+        match = SimpleNamespace(value="any")
+        config = build_run_config(tests_tagged=("smoke",), tests_tagged_match=match)
+
+        assert config["tests_tagged_match"] == "any"
+
+    def test_tag_match_without_tags_is_left_out(self):
+        assert build_run_config(tests_tagged_match="all") == {}
+
+    def test_ids_are_stored_as_strings(self):
+        execution_model_id, evaluation_model_id = uuid.uuid4(), uuid.uuid4()
+        config = build_run_config(
+            execution_model_id=execution_model_id, evaluation_model_id=evaluation_model_id
+        )
+
+        assert config == {
+            "execution_model_id": str(execution_model_id),
+            "evaluation_model_id": str(evaluation_model_id),
         }
 
-    @pytest.mark.parametrize("config_attributes", [None, {}, {"unrelated": 1}])
-    def test_writes_nothing_when_there_is_nothing_to_record(self, config_attributes):
-        """No key means "fall back to the live join", which old runs rely on."""
-        attributes = {}
-        snapshot_run_config(test_config=_config(config_attributes), attributes=attributes)
-        assert attributes == {}
+    def test_reference_run_marks_a_rescore(self):
+        reference = uuid.uuid4()
+        config = build_run_config(reference_test_run_id=reference)
 
-    def test_preserves_existing_run_attributes(self):
-        attributes = {"total_tests": 7}
-        snapshot_run_config(
-            test_config=_config({"execution_mode": "Parallel"}), attributes=attributes
+        assert config == {"reference_test_run_id": str(reference), "is_rescore": True}
+
+    def test_metrics_source_and_parameters_ref(self):
+        metrics = [{"id": "m1", "name": "Metric"}]
+        config = build_run_config(
+            metrics=metrics,
+            metrics_source="test_set",
+            parameters_ref={"experiment_id": "e1"},
         )
-        assert attributes["total_tests"] == 7
 
-    def test_snapshot_is_detached_from_the_configuration(self):
-        """Editing the configuration afterwards must not reach through into the run."""
-        config_attributes = {"execution_mode": "Parallel"}
-        attributes = {}
-        snapshot_run_config(test_config=_config(config_attributes), attributes=attributes)
+        assert config == {
+            "metrics": metrics,
+            "metrics_source": "test_set",
+            "parameters_ref": {"experiment_id": "e1"},
+        }
 
-        config_attributes["execution_mode"] = "Sequential"
+    def test_options_are_copied_not_shared(self):
+        """Changing the request afterwards must not reach through into the run."""
+        options = {"execution_mode": "Parallel"}
+        config = build_run_config(execution_options=options)
 
-        assert attributes[RUN_CONFIG_KEY]["execution_mode"] == "Parallel"
+        options["execution_mode"] = "Sequential"
 
-    def test_evaluation_model_id_is_snapshotted(self):
-        assert "evaluation_model_id" in SNAPSHOT_KEYS
+        assert config["execution_mode"] == "Parallel"
+
+
+class TestBuildParametersRef:
+    def test_empty(self):
+        assert build_parameters_ref() == {}
+
+    def test_strips_version_and_drops_blank(self):
+        experiment_id = uuid.uuid4()
+        assert build_parameters_ref(experiment_id, " v2 ", "staging") == {
+            "experiment_id": str(experiment_id),
+            "version": "v2",
+            "environment": "staging",
+        }
+        assert build_parameters_ref(version="   ") == {}
+
+
+class TestReadingRunConfig:
+    @pytest.mark.parametrize("value", [None, "not a dict", []])
+    def test_run_config_of_falls_back_to_empty(self, value):
+        assert run_config_of(SimpleNamespace(run_config=value)) == {}
+
+    def test_only_test_ids(self):
+        ids = [uuid.uuid4(), uuid.uuid4()]
+        run = SimpleNamespace(run_config={"only_test_ids": [str(i) for i in ids]})
+
+        assert only_test_ids(run) == set(ids)
+
+    def test_only_test_ids_absent_means_every_test(self):
+        assert only_test_ids(SimpleNamespace(run_config={})) is None
+        assert only_test_ids(SimpleNamespace(run_config={"only_test_ids": []})) is None
 
 
 class TestRecordResolvedEvaluationModel:
-    def _run(self, attributes=None):
-        test_run = Mock()
-        test_run.id = uuid.uuid4()
-        test_run.organization_id = uuid.uuid4()
-        test_run.user_id = uuid.uuid4()
-        test_run.attributes = attributes
-        return test_run
+    def _run(self, run_config=None):
+        return SimpleNamespace(id=uuid.uuid4(), run_config=run_config)
 
-    def _patch_update(self, monkeypatch):
-        captured = {}
+    def test_writes_the_name_into_the_run_config(self):
+        session = Mock()
+        test_run = self._run({"execution_mode": "Parallel"})
 
-        def _fake_update(session, run_id, payload, **kwargs):
-            captured["attributes"] = payload.attributes
-            return Mock()
+        record_resolved_evaluation_model(session, test_run=test_run, model_name="gpt-4o")
 
-        monkeypatch.setattr("rhesis.backend.app.crud.test_run.update_test_run", _fake_update)
-        return captured
-
-    def test_writes_the_name_into_the_snapshot(self, monkeypatch):
-        captured = self._patch_update(monkeypatch)
-        test_run = self._run({RUN_CONFIG_KEY: {"execution_mode": "Parallel"}})
-
-        record_resolved_evaluation_model(Mock(), test_run=test_run, model_name="gpt-4o")
-
-        assert captured["attributes"][RUN_CONFIG_KEY] == {
+        assert test_run.run_config == {
             "execution_mode": "Parallel",
             "evaluation_model_name": "gpt-4o",
         }
+        session.commit.assert_called_once()
 
-    def test_creates_the_snapshot_when_the_run_has_none(self, monkeypatch):
-        captured = self._patch_update(monkeypatch)
-
-        record_resolved_evaluation_model(Mock(), test_run=self._run(), model_name="gpt-4o")
-
-        assert captured["attributes"][RUN_CONFIG_KEY] == {"evaluation_model_name": "gpt-4o"}
-
-    def test_no_name_is_a_no_op(self, monkeypatch):
-        captured = self._patch_update(monkeypatch)
-
-        record_resolved_evaluation_model(Mock(), test_run=self._run(), model_name=None)
-
-        assert captured == {}
-
-    def test_skips_the_write_when_the_name_is_unchanged(self, monkeypatch):
-        """Both execution paths may reach this; the second one should not write again."""
-        captured = self._patch_update(monkeypatch)
-        test_run = self._run({RUN_CONFIG_KEY: {"evaluation_model_name": "gpt-4o"}})
+    def test_creates_the_settings_when_the_run_has_none(self):
+        test_run = self._run()
 
         record_resolved_evaluation_model(Mock(), test_run=test_run, model_name="gpt-4o")
 
-        assert captured == {}
+        assert test_run.run_config == {"evaluation_model_name": "gpt-4o"}
 
-    def test_a_failure_does_not_stop_the_run(self, monkeypatch):
-        def _boom(*args, **kwargs):
-            raise RuntimeError("db down")
+    def test_reassigns_rather_than_mutating(self):
+        """A JSONB column only notices a new value, not an in-place change."""
+        original = {"execution_mode": "Parallel"}
+        test_run = self._run(original)
 
-        monkeypatch.setattr("rhesis.backend.app.crud.test_run.update_test_run", _boom)
+        record_resolved_evaluation_model(Mock(), test_run=test_run, model_name="gpt-4o")
 
-        record_resolved_evaluation_model(Mock(), test_run=self._run(), model_name="gpt-4o")
+        assert test_run.run_config is not original
+        assert original == {"execution_mode": "Parallel"}
+
+    def test_no_name_is_a_no_op(self):
+        session = Mock()
+        test_run = self._run({"execution_mode": "Parallel"})
+
+        record_resolved_evaluation_model(session, test_run=test_run, model_name=None)
+
+        assert test_run.run_config == {"execution_mode": "Parallel"}
+        session.commit.assert_not_called()
+
+    def test_skips_the_write_when_the_name_is_unchanged(self):
+        """Both execution paths may reach this; the second one should not write again."""
+        session = Mock()
+        test_run = self._run({"evaluation_model_name": "gpt-4o"})
+
+        record_resolved_evaluation_model(session, test_run=test_run, model_name="gpt-4o")
+
+        session.commit.assert_not_called()
+
+    def test_a_failure_does_not_stop_the_run(self):
+        session = Mock()
+        session.commit.side_effect = RuntimeError("db down")
+
+        record_resolved_evaluation_model(session, test_run=self._run(), model_name="gpt-4o")

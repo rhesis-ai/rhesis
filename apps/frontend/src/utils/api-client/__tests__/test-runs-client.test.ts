@@ -72,17 +72,17 @@ describe('TestRunsClient', () => {
       expect(headers['Authorization']).toBeUndefined();
     });
 
-    it('filters by test_configuration_id when provided', async () => {
+    it('sends filter as $filter', async () => {
       fetchMock.mockResolvedValue(
         makeFetchResponse([], 200, { 'x-total-count': '0' })
       );
 
-      await client.getTestRuns({ test_configuration_id: 'config-123' });
+      await client.getTestRuns({ filter: "test_set_id eq 'set-123'" });
 
       // $filter is URL-encoded as %24filter in query strings
       const calledUrl = fetchMock.mock.calls[0][0] as string;
       expect(calledUrl).toContain('%24filter');
-      expect(calledUrl).toContain('config-123');
+      expect(calledUrl).toContain('set-123');
     });
 
     it('sends select as $select', async () => {
@@ -94,21 +94,6 @@ describe('TestRunsClient', () => {
 
       const calledUrl = new URL(fetchMock.mock.calls[0][0] as string);
       expect(calledUrl.searchParams.get('$select')).toBe('id,name');
-    });
-
-    it('combines custom filter with test_configuration_id filter', async () => {
-      fetchMock.mockResolvedValue(
-        makeFetchResponse([], 200, { 'x-total-count': '0' })
-      );
-
-      await client.getTestRuns({
-        test_configuration_id: 'config-123',
-        filter: "status eq 'active'",
-      });
-
-      const calledUrl = fetchMock.mock.calls[0][0] as string;
-      expect(calledUrl).toContain('config-123');
-      expect(calledUrl).toContain('status');
     });
 
     it('respects custom pagination parameters', async () => {
@@ -159,8 +144,8 @@ describe('TestRunsClient', () => {
     it('sends POST request with test run data', async () => {
       const newRun = {
         name: 'Test Run 1',
-        test_configuration_id:
-          'config-1' as unknown as `${string}-${string}-${string}-${string}-${string}`,
+        test_set_id:
+          'set-1' as unknown as `${string}-${string}-${string}-${string}-${string}`,
       };
       const createdRun = {
         id: 'run-new',
@@ -211,19 +196,6 @@ describe('TestRunsClient', () => {
         expect.stringContaining('/test_runs/run-1'),
         expect.objectContaining({ method: 'DELETE' })
       );
-    });
-  });
-
-  describe('getTestRunsByTestConfiguration', () => {
-    it('delegates to getTestRuns with test_configuration_id filter', async () => {
-      fetchMock.mockResolvedValue(
-        makeFetchResponse([], 200, { 'x-total-count': '0' })
-      );
-
-      await client.getTestRunsByTestConfiguration('config-456');
-
-      const calledUrl = fetchMock.mock.calls[0][0] as string;
-      expect(calledUrl).toContain('config-456');
     });
   });
 

@@ -2,107 +2,30 @@
 Execution mode configuration utilities.
 
 This module provides helper functions for working with execution modes
-and test types in test configurations.
+and test types.
 """
 
 import logging
 
-from sqlalchemy.orm import Session
-
-from rhesis.backend.app import schemas
-from rhesis.backend.app.crud import test_configuration as test_configuration_crud
 from rhesis.backend.app.models.test import Test
-from rhesis.backend.app.models.test_configuration import TestConfiguration
-from rhesis.backend.app.utils.uuid_utils import safe_uuid_convert
+from rhesis.backend.app.models.test_run import TestRun
+from rhesis.backend.app.services.run_config import run_config_of
 from rhesis.backend.jobs.enums import ExecutionMode, TestType
 
 logger = logging.getLogger(__name__)
 
 
-def get_execution_mode(test_config: TestConfiguration) -> ExecutionMode:
-    """
-    Get the execution mode from test configuration attributes.
-    Defaults to Parallel if not specified.
-
-    Args:
-        test_config: TestConfiguration object
-
-    Returns:
-        ExecutionMode: The execution mode (Sequential or Parallel)
-    """
-    if not test_config.attributes:
-        return ExecutionMode.PARALLEL
-
-    execution_mode = test_config.attributes.get("execution_mode", ExecutionMode.PARALLEL)
-
-    # Ensure it's a valid ExecutionMode
-    if isinstance(execution_mode, str):
-        try:
-            return ExecutionMode(execution_mode)
-        except ValueError:
-            logger.warning(
-                f"Invalid execution_mode '{execution_mode}' in test config "
-                f"{test_config.id}, defaulting to Parallel"
-            )
-            return ExecutionMode.PARALLEL
-
-    return execution_mode if isinstance(execution_mode, ExecutionMode) else ExecutionMode.PARALLEL
-
-
-def set_execution_mode(
-    db: Session,
-    test_config_id: str,
-    execution_mode: ExecutionMode,
-    organization_id: str | None = None,
-    user_id: str | None = None,
-) -> bool:
-    """
-    Set the execution mode for a test configuration.
-
-    Args:
-        db: Database session
-        test_config_id: Test configuration UUID string
-        execution_mode: ExecutionMode enum value
-
-    Returns:
-        bool: True if successful, False otherwise
-    """
+def get_execution_mode(test_run: TestRun) -> ExecutionMode:
+    """The run's execution mode; Parallel when it names none or an unknown one."""
+    execution_mode = run_config_of(test_run).get("execution_mode", ExecutionMode.PARALLEL)
     try:
-        # Get test configuration
-        test_config_uuid = safe_uuid_convert(test_config_id)
-        if not test_config_uuid:
-            logger.error(f"Invalid test configuration ID: {test_config_id}")
-            return False
-
-        test_config = test_configuration_crud.get_test_configuration(
-            db, test_config_uuid, organization_id=organization_id, user_id=user_id
+        return ExecutionMode(execution_mode)
+    except ValueError:
+        logger.warning(
+            f"Invalid execution_mode '{execution_mode}' on test run {test_run.id}, "
+            "defaulting to Parallel"
         )
-        if not test_config:
-            logger.error(f"Test configuration not found: {test_config_id}")
-            return False
-
-        # Update attributes
-        current_attributes = test_config.attributes.copy() if test_config.attributes else {}
-        current_attributes["execution_mode"] = execution_mode.value
-
-        # Update the test configuration
-        update_data = {"attributes": current_attributes}
-        test_configuration_crud.update_test_configuration(
-            db,
-            test_config.id,
-            schemas.TestConfigurationUpdate(**update_data),
-            organization_id=organization_id,
-            user_id=user_id,
-        )
-
-        logger.info(
-            f"Set execution mode to {execution_mode.value} for test config {test_config_id}"
-        )
-        return True
-
-    except Exception as e:
-        logger.error(f"Failed to set execution mode: {str(e)}")
-        return False
+        return ExecutionMode.PARALLEL
 
 
 def get_mode_description(execution_mode: ExecutionMode) -> str:

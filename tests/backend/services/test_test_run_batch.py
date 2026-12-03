@@ -12,7 +12,6 @@ from pydantic import ValidationError
 from rhesis.backend.app.models.metric import Metric
 from rhesis.backend.app.models.tag import Tag, TaggedItem
 from rhesis.backend.app.models.test import Test, test_test_set_association
-from rhesis.backend.app.models.test_configuration import TestConfiguration
 from rhesis.backend.app.models.test_set import TestSet
 from rhesis.backend.app.schemas.test_run_batch import TestRunBatchCreate
 from rhesis.backend.app.services.test_run_batch import get_batch, start_batch
@@ -86,11 +85,11 @@ def user(org_sets):
     return member
 
 
-def _prepared(db, config, user, **_):
-    run = MagicMock()
-    run.id = uuid.uuid4()
-    run.name = f"run-{config.id.hex[:6]}"
-    return run, str(uuid.uuid4())
+def _prepared(db, user, **run):
+    test_run = MagicMock()
+    test_run.id = uuid.uuid4()
+    test_run.name = f"run-{run['test_set'].id.hex[:6]}"
+    return test_run, str(uuid.uuid4())
 
 
 @pytest.fixture
@@ -105,11 +104,9 @@ def submit():
         )
 
 
-def _configs(test_db, result):
-    return [
-        test_db.get(TestConfiguration, uuid.UUID(str(m["test_configuration_id"])))
-        for m in result["members"]
-    ]
+def _runs(submit):
+    """What each member run was prepared with, in order."""
+    return [c.kwargs for c in submit.prepare.call_args_list]
 
 
 def test_a_tag_runs_every_set_carrying_it(test_db, org_sets, user, submit, db_endpoint):
@@ -120,7 +117,7 @@ def test_a_tag_runs_every_set_carrying_it(test_db, org_sets, user, submit, db_en
     )
 
     assert [m["test_set_name"] for m in result["members"]] == ["alpha", "beta"]
-    attributes = [c.attributes for c in _configs(test_db, result)]
+    attributes = [r["attributes"] for r in _runs(submit)]
     assert {a["batch_id"] for a in attributes} == {result["batch_id"]}
     assert [a["batch_index"] for a in attributes] == [0, 1]
     assert all(a["batch_size"] == 2 and a["batch_set_tag"] == "nightly" for a in attributes)
@@ -144,9 +141,9 @@ def test_each_set_runs_once_per_experiment(test_db, org_sets, user, submit, db_e
         ("gamma", "v1"),
         ("gamma", "v2"),
     ]
-    configs = _configs(test_db, result)
-    assert [c.attributes["parameters_ref"]["version"] for c in configs] == ["v1", "v2"] * 2
-    assert all(len(c.attributes["batch_experiments"]) == 2 for c in configs)
+    runs = _runs(submit)
+    assert [r["run_config"]["parameters_ref"]["version"] for r in runs] == ["v1", "v2"] * 2
+    assert all(len(r["attributes"]["batch_experiments"]) == 2 for r in runs)
 
 
 def test_a_member_refused_while_preparing_starts_nothing(
@@ -154,11 +151,11 @@ def test_a_member_refused_while_preparing_starts_nothing(
 ):
     calls = []
 
-    def refuse_second(db, config, member, **_):
-        calls.append(config.id)
+    def refuse_second(db, user, **run):
+        calls.append(run["test_set"].id)
         if len(calls) == 2:
             raise ValueError("Experiment version not found")
-        return _prepared(db, config, member)
+        return _prepared(db, user, **run)
 
     submit.prepare.side_effect = refuse_second
     with pytest.raises(ValueError, match="version not found"):
@@ -167,8 +164,6 @@ def test_a_member_refused_while_preparing_starts_nothing(
         )
 
     submit.dispatch.assert_not_called()
-    left = test_db.query(TestConfiguration).filter(TestConfiguration.id.in_(calls)).count()
-    assert left == 0
 
 
 def test_a_refused_dispatch_fails_the_runs_not_queued_yet(
@@ -225,7 +220,7 @@ def test_a_tag_matching_one_set_is_still_a_batch(test_db, org_sets, user, submit
     )
 
     assert result["batch_id"]
-    assert _configs(test_db, result)[0].attributes["batch_set_tag"] == "weekly"
+    assert _runs(submit)[0]["attributes"]["batch_set_tag"] == "weekly"
 
 
 def test_one_set_is_not_a_batch(test_db, org_sets, user, submit, db_endpoint):
@@ -236,7 +231,7 @@ def test_one_set_is_not_a_batch(test_db, org_sets, user, submit, db_endpoint):
     )
 
     assert result["batch_id"] is None
-    assert "batch_id" not in _configs(test_db, result)[0].attributes
+    assert "batch_id" not in _runs(submit)[0]["attributes"]
 
 
 def test_a_set_without_the_tagged_tests_is_left_out_and_reported(
@@ -257,7 +252,7 @@ def test_a_set_without_the_tagged_tests_is_left_out_and_reported(
         {"test_set": "beta", "reason": "No tests in beta carry the tags: smoke."}
     ]
     # Every run of the batch carries it, so the batch's page can say so later.
-    assert _configs(test_db, result)[0].attributes["batch_skipped"] == result["skipped"]
+    assert _runs(submit)[0]["attributes"]["batch_skipped"] == result["skipped"]
 
 
 def test_a_batch_with_nothing_left_to_run_is_refused(test_db, org_sets, user, submit, db_endpoint):
@@ -306,7 +301,7 @@ def test_chosen_metrics_keep_their_run_target(test_db, org_sets, user, submit, d
     test_db.add(metric)
     test_db.commit()
 
-    result = start_batch(
+    start_batch(
         test_db,
         user,
         TestRunBatchCreate(
@@ -318,8 +313,8 @@ def test_chosen_metrics_keep_their_run_target(test_db, org_sets, user, submit, d
         ),
     )
 
-    [config] = _configs(test_db, result)
-    assert config.attributes["metrics"] == [
+    [run] = _runs(submit)
+    assert run["run_config"]["metrics"] == [
         {"id": str(metric.id), "name": "Relevance", "target": {"on": "retrieval"}}
     ]
 
@@ -365,7 +360,7 @@ def test_route_starts_a_batch_with_custom_metrics(
     )
 
     assert response.status_code == 200, response.text
-    assert [c.attributes["metrics"] for c in _configs(test_db, response.json())] == [
+    assert [r["run_config"]["metrics"] for r in _runs(submit)] == [
         [metric],
         [metric],
     ]
@@ -383,20 +378,14 @@ def _batch_of(
 
     batch_id = batch_id or str(uuid.uuid4())
     for index, name in enumerate(names):
-        config = m.TestConfiguration(
-            organization_id=db_user.organization_id,
-            user_id=db_user.id,
-            endpoint_id=db_endpoint.id,
-            test_set_id=org_sets[name].id,
-        )
-        test_db.add(config)
         test_db.flush()
         run = m.TestRun(
             name=f"{batch_id[:6]}-{name}",
             user_id=db_user.id,
             organization_id=db_user.organization_id,
             status_id=db_status.id,
-            test_configuration_id=config.id,
+            endpoint_id=db_endpoint.id,
+            test_set_id=org_sets[name].id,
             attributes={"batch_id": batch_id, "batch_size": len(names), "batch_index": index},
         )
         # Batches are ordered by when their first run was created, and "the one

@@ -8,7 +8,7 @@ Covers:
 - execute_tests_as_batch: batch execution for parallel mode
 - execute_tests_in_parallel: includes params in task kwargs (legacy)
 - execute_tests_sequentially: passes params to execute_test
-- execute_test_configuration: extracts reference_test_run_id from attributes
+- execute_test_run: reads reference_test_run_id from the run's run_config
 """
 
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -49,7 +49,6 @@ class TestExecuteTestWiring:
 
             await execute_test(
                 db=MagicMock(),
-                test_config_id="cfg-1",
                 test_run_id="run-1",
                 test_id="test-1",
                 endpoint_id="ep-1",
@@ -84,7 +83,6 @@ class TestExecuteTestWiring:
 
             await execute_test(
                 db=MagicMock(),
-                test_config_id="cfg-1",
                 test_run_id="run-1",
                 test_id="test-1",
                 endpoint_id="ep-1",
@@ -122,7 +120,6 @@ class TestExecuteTestWiring:
 
             await execute_test(
                 db=MagicMock(),
-                test_config_id="cfg-1",
                 test_run_id="run-1",
                 test_id="test-1",
                 endpoint_id="ep-1",
@@ -161,7 +158,6 @@ class TestExecuteTestWiring:
 
             await execute_test(
                 db=MagicMock(),
-                test_config_id="cfg-1",
                 test_run_id="run-1",
                 test_id="test-1",
                 endpoint_id="ep-1",
@@ -209,7 +205,6 @@ class TestOrchestrationPassthrough:
 
             execute_test_cases(
                 session=MagicMock(),
-                test_config=MagicMock(),
                 test_run=MagicMock(),
                 reference_test_run_id="ref-run-1",
                 trace_id="trace-1",
@@ -246,7 +241,6 @@ class TestOrchestrationPassthrough:
 
             execute_test_cases(
                 session=MagicMock(),
-                test_config=MagicMock(),
                 test_run=MagicMock(),
                 reference_test_run_id="ref-run-2",
             )
@@ -255,9 +249,9 @@ class TestOrchestrationPassthrough:
         assert call_kwargs["reference_test_run_id"] == "ref-run-2"
 
     def test_empty_test_set_raises_execution_error(self):
-        """execute_test_cases raises TestExecutionError when association count is zero."""
+        """execute_test_cases raises TestExecutionError when the set has no tests."""
         mock_test_set = MagicMock()
-        mock_test_set.id = "ts-empty"
+        mock_test_set.tests = []
 
         with (
             patch(
@@ -265,8 +259,8 @@ class TestOrchestrationPassthrough:
                 return_value=mock_test_set,
             ),
             patch(
-                "rhesis.backend.jobs.execution.orchestration.count_test_set_tests",
-                return_value=0,
+                "rhesis.backend.jobs.execution.orchestration.filter_tests_by_tags",
+                return_value=[],
             ),
         ):
             from rhesis.backend.jobs.execution.orchestration import (
@@ -275,57 +269,32 @@ class TestOrchestrationPassthrough:
             from rhesis.backend.jobs.execution.run import TestExecutionError
 
             with pytest.raises(TestExecutionError, match="Cannot execute test set with 0 tests"):
-                execute_test_cases(
-                    session=MagicMock(),
-                    test_config=MagicMock(test_set_id="ts-empty"),
-                    test_run=MagicMock(),
-                )
+                execute_test_cases(session=MagicMock(), test_run=MagicMock(run_config={}))
 
 
 # ============================================================================
-# test_configuration task attribute extraction tests
+# execute_test_run reads the re-score reference from the run's run_config
 # ============================================================================
 
 
-class TestTestConfigurationAttributeExtraction:
-    """Tests that execute_test_configuration extracts reference_test_run_id from attributes.
+class TestRunConfigReferenceExtraction:
+    """execute_test_run passes run_config_of(test_run)["reference_test_run_id"] on."""
 
-    These tests verify the attribute extraction logic in isolation, without
-    invoking the full Celery task machinery.
-    """
+    def test_extracts_reference_from_run_config(self):
+        from rhesis.backend.app.services.run_config import run_config_of
 
-    def test_extracts_reference_from_attributes(self):
-        """The orchestration receives reference_test_run_id from config attributes."""
-        # Test the attribute extraction logic directly
+        run = MagicMock(run_config={"reference_test_run_id": "ref-run-abc", "is_rescore": True})
 
-        mock_config = MagicMock()
-        mock_config.attributes = {
-            "reference_test_run_id": "ref-run-abc",
-            "is_rescore": True,
-        }
+        assert run_config_of(run).get("reference_test_run_id") == "ref-run-abc"
 
-        # Extract attributes the same way test_configuration.py does
-        config_attrs = mock_config.attributes or {}
-        reference_test_run_id = config_attrs.get("reference_test_run_id")
+    def test_no_reference_when_run_config_missing(self):
+        from rhesis.backend.app.services.run_config import run_config_of
 
-        assert reference_test_run_id == "ref-run-abc"
-
-    def test_no_reference_when_attributes_empty(self):
-        """When attributes is empty/None, reference_test_run_id is None."""
-        mock_config = MagicMock()
-        mock_config.attributes = None
-
-        config_attrs = mock_config.attributes or {}
-        reference_test_run_id = config_attrs.get("reference_test_run_id")
-
-        assert reference_test_run_id is None
+        assert run_config_of(MagicMock(run_config=None)).get("reference_test_run_id") is None
 
     def test_no_reference_when_key_missing(self):
-        """When attributes exists but has no reference_test_run_id, result is None."""
-        mock_config = MagicMock()
-        mock_config.attributes = {"execution_mode": "Parallel"}
+        from rhesis.backend.app.services.run_config import run_config_of
 
-        config_attrs = mock_config.attributes or {}
-        reference_test_run_id = config_attrs.get("reference_test_run_id")
+        run = MagicMock(run_config={"execution_mode": "Parallel"})
 
-        assert reference_test_run_id is None
+        assert run_config_of(run).get("reference_test_run_id") is None

@@ -42,7 +42,6 @@ Available in request body templates via Jinja2 syntax (`{{ variable }}`).
 | `params` | Deprecated alias for `experiment_parameters`. Existing templates using `{{ params.model }}` still work but will log a deprecation warning. |
 | `test_id` | Unique identifier of the test being executed. Only populated during test runs; renders as an empty string otherwise. Place it wherever your API expects it — see [Test Execution Context](/docs/endpoints/mapping-examples#test-execution-context) for examples. |
 | `test_run_id` | Unique identifier of the current test run. Only populated during test runs; renders as an empty string otherwise. |
-| `test_configuration_id` | Unique identifier of the test configuration driving the run. Only populated during test runs; renders as an empty string otherwise. |
 
 <Callout type="info">
   Provider-specific Jinja filters such as `to_anthropic`, `to_openai`, and `to_gemini` are documented in

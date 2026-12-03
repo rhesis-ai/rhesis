@@ -82,7 +82,6 @@ const makeResult = (
 ): TestResultDetail =>
   ({
     id: u(++counter),
-    test_configuration_id: u(99),
     created_at: '2024-01-01T00:00:00Z',
     updated_at: '2024-01-01T00:00:00Z',
     test_metrics: {

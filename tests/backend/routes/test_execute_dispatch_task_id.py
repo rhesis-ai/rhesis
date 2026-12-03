@@ -1,9 +1,8 @@
 """
-The execute endpoint must dispatch under the same Celery id it stores on the
-test run.
+Starting a run must dispatch under the same Celery id it stores on the test run.
 
 Cancelling a queued test run works by revoking the id held in
-``test_run.attributes["task_id"]``. If the route dispatches under a different
+``test_run.attributes["task_id"]``. If the run is dispatched under a different
 id, the revoke targets nothing and a queued run cannot be cancelled -- with no
 error anywhere, because both halves succeed on their own.
 
@@ -21,34 +20,22 @@ import pytest
 @pytest.mark.unit
 class TestExecuteDispatchTaskId:
     def test_dispatches_under_the_id_stored_on_the_test_run(self):
-        from rhesis.backend.app.routers.test_configuration import (
-            execute_test_configuration_endpoint,
-        )
+        from rhesis.backend.app.services.test_run_launch import start_run
 
-        test_configuration_id = uuid4()
-        organization_id, user_id = str(uuid4()), str(uuid4())
-
-        current_user = MagicMock()
-        current_user.id = user_id
+        user = MagicMock(id=str(uuid4()), organization_id=str(uuid4()))
 
         test_run = MagicMock()
         test_run.id = uuid4()
 
         captured = {}
-        configuration = MagicMock(organization_id=organization_id)
 
-        def fake_create_test_run(
-            db, config, task_info=None, current_user_id=None, metric_plan=None
-        ):
-            captured["stored_id"] = (task_info or {}).get("id")
+        def fake_create_test_run(db, draft, task_id=None, metric_plan=None, attributes=None):
+            captured["stored_id"] = task_id
             captured["metric_plan"] = metric_plan
             return test_run
 
         with (
-            patch(
-                "rhesis.backend.app.routers.test_configuration.test_configuration_crud.get_test_configuration",
-                return_value=configuration,
-            ),
+            patch("rhesis.backend.jobs.execution.run.draft_run", return_value=MagicMock()),
             patch(
                 "rhesis.backend.jobs.execution.run.create_test_run",
                 side_effect=fake_create_test_run,
@@ -62,12 +49,13 @@ class TestExecuteDispatchTaskId:
         ):
             mock_launch.return_value = MagicMock(id="ignored")
 
-            execute_test_configuration_endpoint(
-                test_configuration_id=test_configuration_id,
-                execution_request=None,
-                db=MagicMock(),
-                tenant_context=(organization_id, user_id),
-                current_user=current_user,
+            start_run(
+                MagicMock(),
+                user,
+                check_quota=False,
+                test_set=MagicMock(),
+                endpoint_id=uuid4(),
+                run_config={},
             )
 
         # The keyword matters: `task_id=` would be swallowed by **kwargs and

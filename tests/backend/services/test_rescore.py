@@ -20,6 +20,7 @@ from rhesis.backend.app.schemas.test_set import (
 # The model check, imported locally inside rescore_test_run. Covered against a real
 # database in tests/backend/routes/test_execute_model_needs.py.
 _PLAN_RUN = "rhesis.backend.jobs.execution.run.plan_run_for_user"
+_START_RUN = "rhesis.backend.app.services.test_run_launch.start_run"
 
 # ============================================================================
 # TestRunRescoreRequest schema tests
@@ -110,122 +111,96 @@ class TestRescoreTestRunService:
                     current_user=mock_user,
                 )
 
-    def test_raises_when_no_test_configuration(self):
-        """Raises ValueError when test run has no test configuration."""
-        mock_run = MagicMock()
-        mock_run.test_configuration = None
+    def test_raises_when_run_has_no_endpoint(self):
+        """A run whose endpoint or test set is gone can't be re-scored."""
+        mock_run = MagicMock(endpoint_id=None, test_set_id=uuid4())
 
-        with patch(
-            "rhesis.backend.app.services.test_run.get_test_run",
-            return_value=mock_run,
-        ):
-            from rhesis.backend.app.services.test_run import (
-                rescore_test_run,
-            )
+        with patch("rhesis.backend.app.services.test_run.get_test_run", return_value=mock_run):
+            from rhesis.backend.app.services.test_run import rescore_test_run
 
-            mock_user = MagicMock()
-            mock_user.organization_id = uuid4()
-            mock_user.id = uuid4()
-
-            with pytest.raises(ValueError, match="no test configuration"):
+            with pytest.raises(ValueError, match="no test set or endpoint"):
                 rescore_test_run(
                     db=MagicMock(),
                     reference_test_run_id=str(uuid4()),
-                    current_user=mock_user,
+                    current_user=MagicMock(organization_id=uuid4(), id=uuid4()),
                 )
 
-    def test_creates_new_config_and_submits_task(self):
-        """rescore_test_run creates a new TestConfiguration and launches a task."""
-        ref_run_id = str(uuid4())
-
-        mock_ref_run = MagicMock()
-        mock_ref_config = MagicMock()
-        mock_ref_config.endpoint_id = uuid4()
-        mock_ref_config.test_set_id = uuid4()
-        mock_ref_run.test_configuration = mock_ref_config
-
-        mock_new_config = MagicMock()
-        mock_new_config.id = uuid4()
-
-        mock_task_result = MagicMock()
-        mock_task_result.id = "celery-task-123"
-
-        mock_user = MagicMock()
-        mock_user.organization_id = uuid4()
-        mock_user.id = uuid4()
-
+    def _rescore(self, ref_run, **kwargs):
+        """Run rescore_test_run with the reference run and start_run mocked."""
+        new_run = MagicMock(id=uuid4())
         with (
+            patch("rhesis.backend.app.services.test_run.get_test_run", return_value=ref_run),
+            patch("rhesis.backend.app.services.test_run.enforce_test_run_quota"),
             patch(
-                "rhesis.backend.app.services.test_run.get_test_run",
-                return_value=mock_ref_run,
-            ),
-            patch(
-                "rhesis.backend.app.services.test_run.test_configuration_crud.create_test_configuration",
-                return_value=mock_new_config,
-            ) as mock_create_config,
-            # launch_job is imported locally inside rescore_test_run
-            patch(
-                "rhesis.backend.jobs.launch_job",
-                return_value=mock_task_result,
-            ) as mock_launcher,
-            patch(_PLAN_RUN) as mock_plan_run,
+                _START_RUN, return_value=(MagicMock(id="celery-task-123"), new_run)
+            ) as mock_start,
         ):
-            from rhesis.backend.app.services.test_run import (
-                rescore_test_run,
-            )
+            from rhesis.backend.app.services.test_run import rescore_test_run
 
             result = rescore_test_run(
                 db=MagicMock(),
-                reference_test_run_id=ref_run_id,
-                current_user=mock_user,
+                current_user=MagicMock(organization_id=uuid4(), id=uuid4()),
+                **kwargs,
             )
+        return result, mock_start, new_run
 
-        # Verify new config was created
-        mock_create_config.assert_called_once()
-        create_call = mock_create_config.call_args
-        config_obj = create_call.kwargs.get("test_configuration") or create_call[1].get(
-            "test_configuration"
+    def _ref_run(self, run_config=None):
+        return MagicMock(endpoint_id=uuid4(), test_set_id=uuid4(), run_config=run_config or {})
+
+    def test_starts_a_new_run_on_the_same_endpoint_and_set(self):
+        ref_run_id = str(uuid4())
+        ref_run = self._ref_run()
+
+        result, mock_start, new_run = self._rescore(ref_run, reference_test_run_id=ref_run_id)
+
+        kwargs = mock_start.call_args.kwargs
+        assert kwargs["endpoint_id"] == ref_run.endpoint_id
+        assert kwargs["test_set"] is ref_run.test_set
+        assert kwargs["run_config"]["reference_test_run_id"] == ref_run_id
+        assert kwargs["run_config"]["is_rescore"] is True
+        assert result == {
+            "status": "submitted",
+            "message": f"Re-scoring test run {ref_run_id} with new metrics",
+            "test_run_id": str(new_run.id),
+            "reference_test_run_id": ref_run_id,
+            "task_id": "celery-task-123",
+        }
+
+    def test_rescores_the_same_tests_the_reference_ran(self):
+        ref_run = self._ref_run({"tests_tagged": ["smoke"], "tests_tagged_match": "all"})
+
+        _, mock_start, _ = self._rescore(ref_run, reference_test_run_id=str(uuid4()))
+
+        run_config = mock_start.call_args.kwargs["run_config"]
+        assert run_config["tests_tagged"] == ["smoke"]
+        assert run_config["tests_tagged_match"] == "all"
+
+    def test_includes_metrics_override(self):
+        """When metrics are provided, they go into the new run's run_config."""
+        metrics = [{"id": str(uuid4()), "name": "custom_metric"}]
+
+        _, mock_start, _ = self._rescore(
+            self._ref_run(), reference_test_run_id=str(uuid4()), metrics=metrics
         )
-        assert config_obj.endpoint_id == mock_ref_config.endpoint_id
-        assert config_obj.test_set_id == mock_ref_config.test_set_id
 
-        # Verify attributes contain reference_test_run_id and is_rescore
-        attrs = config_obj.attributes
-        assert attrs["reference_test_run_id"] == ref_run_id
-        assert attrs["is_rescore"] is True
-
-        # The models the re-score needs are checked against the new config, before launch
-        assert mock_plan_run.call_args.args[1:] == (mock_new_config, mock_user)
-
-        # Verify task was launched
-        mock_launcher.assert_called_once()
-
-        # Verify result structure
-        assert result["status"] == "submitted"
-        assert result["reference_test_run_id"] == ref_run_id
-        assert result["task_id"] == "celery-task-123"
+        run_config = mock_start.call_args.kwargs["run_config"]
+        assert run_config["metrics"] == metrics
+        assert run_config["metrics_source"] == "execution_time"
 
     def test_does_not_launch_when_a_needed_model_cannot_be_built(self):
         from rhesis.backend.app.utils.model_errors import ModelNotConfiguredError
 
-        mock_ref_run = MagicMock()
-        mock_ref_run.test_configuration.endpoint_id = uuid4()
-        mock_ref_run.test_configuration.test_set_id = None
-        mock_user = MagicMock()
-        mock_user.organization_id = uuid4()
-        mock_user.id = uuid4()
-
+        ref_run = self._ref_run()
+        ref_run.test_set = None
         with (
-            patch("rhesis.backend.app.services.test_run.get_test_run", return_value=mock_ref_run),
-            patch(
-                "rhesis.backend.app.services.test_run.test_configuration_crud.create_test_configuration",
-                return_value=MagicMock(id=uuid4()),
-            ),
-            patch("rhesis.backend.jobs.launch_job") as mock_launcher,
+            patch("rhesis.backend.app.services.test_run.get_test_run", return_value=ref_run),
+            patch("rhesis.backend.app.services.test_run.enforce_test_run_quota"),
             patch(
                 _PLAN_RUN,
                 side_effect=ModelNotConfiguredError("evaluation", ValueError("no key")),
             ),
+            patch("rhesis.backend.jobs.execution.run.create_test_run") as mock_create,
+            patch("rhesis.backend.jobs.launch_job") as mock_launcher,
         ):
             from rhesis.backend.app.services.test_run import rescore_test_run
 
@@ -233,69 +208,11 @@ class TestRescoreTestRunService:
                 rescore_test_run(
                     db=MagicMock(),
                     reference_test_run_id=str(uuid4()),
-                    current_user=mock_user,
+                    current_user=MagicMock(organization_id=uuid4(), id=uuid4()),
                 )
 
+        mock_create.assert_not_called()
         mock_launcher.assert_not_called()
-
-    def test_includes_metrics_override(self):
-        """When metrics are provided, they are included in config attributes."""
-        ref_run_id = str(uuid4())
-        metric_id = str(uuid4())
-
-        mock_ref_run = MagicMock()
-        mock_ref_config = MagicMock()
-        mock_ref_config.endpoint_id = uuid4()
-        mock_ref_config.test_set_id = uuid4()
-        mock_ref_run.test_configuration = mock_ref_config
-
-        mock_new_config = MagicMock()
-        mock_new_config.id = uuid4()
-
-        mock_task_result = MagicMock()
-        mock_task_result.id = "task-456"
-
-        mock_user = MagicMock()
-        mock_user.organization_id = uuid4()
-        mock_user.id = uuid4()
-
-        metrics = [{"id": metric_id, "name": "custom_metric"}]
-
-        with (
-            patch(
-                "rhesis.backend.app.services.test_run.get_test_run",
-                return_value=mock_ref_run,
-            ),
-            patch(
-                "rhesis.backend.app.services.test_run.test_configuration_crud.create_test_configuration",
-                return_value=mock_new_config,
-            ) as mock_create_config,
-            # launch_job is imported locally inside rescore_test_run
-            patch(
-                "rhesis.backend.jobs.launch_job",
-                return_value=mock_task_result,
-            ),
-            patch(_PLAN_RUN),
-        ):
-            from rhesis.backend.app.services.test_run import (
-                rescore_test_run,
-            )
-
-            rescore_test_run(
-                db=MagicMock(),
-                reference_test_run_id=ref_run_id,
-                current_user=mock_user,
-                metrics=metrics,
-            )
-
-        create_call = mock_create_config.call_args
-        config_obj = create_call.kwargs.get("test_configuration") or create_call[1].get(
-            "test_configuration"
-        )
-        attrs = config_obj.attributes
-        assert "metrics" in attrs
-        assert attrs["metrics"] == metrics
-        assert attrs["metrics_source"] == "execution_time"
 
 
 # ============================================================================

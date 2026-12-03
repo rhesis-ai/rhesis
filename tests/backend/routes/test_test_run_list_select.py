@@ -67,7 +67,7 @@ def test_endpoint_id_lists_only_the_runs_against_that_endpoint(
     client: TestClient, test_db: Session
 ):
     test_run, token = _setup(test_db, "endpoint")
-    endpoint_id = str(test_run.test_configuration.endpoint_id)
+    endpoint_id = str(test_run.endpoint_id)
 
     mine = client.get(f"/test_runs/?endpoint_id={endpoint_id}", headers=_auth(token))
     other = client.get(f"/test_runs/?endpoint_id={uuid.uuid4()}", headers=_auth(token))
@@ -80,7 +80,7 @@ def test_endpoint_id_lists_only_the_runs_against_that_endpoint(
 
 def test_the_count_keeps_every_list_filter(client: TestClient, test_db: Session):
     test_run, token = _setup(test_db, "endpoint-experiment")
-    endpoint_id = str(test_run.test_configuration.endpoint_id)
+    endpoint_id = str(test_run.endpoint_id)
 
     response = client.get(
         f"/test_runs/?endpoint_id={endpoint_id}&has_experiment=true", headers=_auth(token)

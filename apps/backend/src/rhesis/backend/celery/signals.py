@@ -21,7 +21,7 @@ from rhesis.backend.logging import set_logger
 
 logger = logging.getLogger("celery.signals")
 
-_EXECUTE_TEST_CONFIGURATION_TASK = "rhesis.backend.jobs.execute_test_configuration"
+_EXECUTE_TEST_RUN_TASK = "rhesis.backend.jobs.execute_test_run"
 # Set in celeryd_init from the worker node name (e.g. main@host → MAIN).
 _worker_role: str | None = None
 
@@ -424,7 +424,7 @@ def handle_task_failure(
     **kw,
 ):
     task_name = getattr(sender, "name", str(sender))
-    if task_name == _EXECUTE_TEST_CONFIGURATION_TASK:
+    if task_name == _EXECUTE_TEST_RUN_TASK:
         logger.info(
             f"Task failure caught for {task_name} (ID: {task_id}). Setting TestRun to Failed."
         )
@@ -454,7 +454,7 @@ def handle_task_revoked(sender=None, request=None, **kw):
     if request:
         task_id = request.id
         task_name = request.task
-        if task_name == _EXECUTE_TEST_CONFIGURATION_TASK:
+        if task_name == _EXECUTE_TEST_RUN_TASK:
             logger.info(
                 f"Task revoked caught for {task_name} (ID: {task_id}). "
                 f"Setting TestRun to Cancelled."

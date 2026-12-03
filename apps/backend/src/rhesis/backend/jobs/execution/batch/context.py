@@ -21,7 +21,6 @@ from rhesis.backend.app.config.settings import (
 )
 from rhesis.backend.app.models.endpoint import Endpoint
 from rhesis.backend.app.models.test import Test
-from rhesis.backend.app.models.test_configuration import TestConfiguration
 from rhesis.backend.app.models.test_run import TestRun
 from rhesis.backend.app.models.test_set import TestSet
 from rhesis.backend.app.services.endpoint_report import unreported_targets
@@ -93,12 +92,12 @@ def per_test_timeout_for(endpoint_timeout: Optional[float]) -> int:
 
 def resolve_execution_options(
     attrs: Dict[str, Any],
-    config_id: str,
+    run_id: str,
     endpoint_timeout: Optional[float] = None,
 ) -> Dict[str, Any]:
     """Concurrency, timeout and retry options for a run, clamped to the server maxima.
 
-    The values come from the test configuration's attributes, which any caller can set,
+    The values come from the run's settings, which any caller can set,
     so each is bounded by JobLimitSettings and a clamp is logged rather than refused.
     The BATCH_CONCURRENCY and RECOVERY_ROUNDS env vars are operator overrides and win.
     Without an explicit per_test_timeout, it follows ``endpoint_timeout``.
@@ -115,13 +114,13 @@ def resolve_execution_options(
         except (TypeError, ValueError, OverflowError):
             value = float("nan")
         if value != value:  # NaN, or unparseable above
-            logger.warning(f"Ignoring execution option {key}={raw!r} on {config_id}")
+            logger.warning(f"Ignoring execution option {key}={raw!r} on {run_id}")
             value = default
         elif key in attrs:
             from_attrs.add(key)
         bounded = min(max(value, floor), getattr(limits, ceiling_field))
         if bounded != value:
-            logger.warning(f"Execution option {key}={value} clamped to {bounded} on {config_id}")
+            logger.warning(f"Execution option {key}={value} clamped to {bounded} on {run_id}")
         options[key] = bounded
     for key, env_var in (
         ("batch_concurrency", "BATCH_CONCURRENCY"),
@@ -139,7 +138,7 @@ def resolve_execution_options(
     options["endpoint_timeout"] = endpoint_timeout
     if endpoint_timeout and options["per_test_timeout"] < endpoint_timeout:
         logger.warning(
-            f"Per-test timeout {options['per_test_timeout']}s on {config_id} is shorter than "
+            f"Per-test timeout {options['per_test_timeout']}s on {run_id} is shorter than "
             f"the endpoint's timeout of {endpoint_timeout:g}s"
         )
     return options
@@ -205,7 +204,6 @@ def timeout_warnings(ctx: "ExecutionContext", test_count: int) -> List[str]:
 class ExecutionContext:
     """Pre-fetched shared data for all tests in a batch."""
 
-    test_config: TestConfiguration
     test_run: TestRun
     test_set: TestSet
     endpoint: Endpoint
@@ -389,7 +387,6 @@ def _prefetch_tests(
 
 def prefetch_execution_context(
     session: Session,
-    test_config: TestConfiguration,
     test_run: TestRun,
     tests: List[Test],
     reference_test_run_id: Optional[str] = None,
@@ -401,29 +398,29 @@ def prefetch_execution_context(
     from rhesis.backend.app.services.test_set import get_test_set
     from rhesis.backend.jobs.execution.executors.data import get_test_metrics
 
-    organization_id = str(test_config.organization_id) if test_config.organization_id else ""
-    user_id = str(test_config.user_id) if test_config.user_id else None
+    organization_id = str(test_run.organization_id) if test_run.organization_id else ""
+    user_id = str(test_run.user_id) if test_run.user_id else None
     # Carry the project so project filtering / stamping applies. Without it this
     # would wipe the project GUC set by BaseJob.get_db_session() and the batch
     # would lose access to its project-scoped rows under fail-closed RLS.
-    project_id = str(test_config.project_id) if test_config.project_id else ""
+    project_id = str(test_run.project_id) if test_run.project_id else ""
 
     bind_scope_to_session(session, organization_id, user_id or "", project_id)
 
     # get_test_set/get_endpoint raise ItemDeletedException for a soft-deleted
     # row; it's in BaseTask.dont_autoretry_for, so this fails the task
     # immediately instead of retrying against a row that will never come back.
-    test_set = get_test_set(session, str(test_config.test_set_id), organization_id)
+    test_set = get_test_set(session, str(test_run.test_set_id), organization_id)
 
     endpoint = endpoint_crud.get_endpoint(
         session,
-        test_config.endpoint_id,
+        test_run.endpoint_id,
         organization_id,
         user_id,
         project_id=project_id or None,
     )
     if not endpoint:
-        raise ValueError(f"Endpoint {test_config.endpoint_id} not found")
+        raise ValueError(f"Endpoint {test_run.endpoint_id} not found")
 
     # Prime auth token
     from rhesis.backend.app.services.invokers.auth.manager import AuthenticationManager
@@ -434,7 +431,7 @@ def prefetch_execution_context(
     except Exception as e:
         logger.warning(f"Failed to prime auth token: {e}")
 
-    attrs = test_config.attributes or {}
+    attrs = test_run.run_config or {}
 
     # Every test with what execution reads, in one query; the per-test checks below and
     # get_test_metrics use these instances instead of loading each test again.
@@ -446,7 +443,7 @@ def prefetch_execution_context(
     #
     # Metric resolution follows a 3-level priority (see executors/data.py):
     #   P1 execution-time, P2 test-set, P3 requirement.
-    # P1 and P2 come from shared config (test_configuration.attributes / test_set.metrics)
+    # P1 and P2 come from shared config (the run's run_config / test_set.metrics)
     # and resolve identically for every test, so a single resolution is correct — but
     # only when one of them actually wins. get_test_metrics() can fall through past a
     # *configured* P1/P2 to P3 if it resolves to zero valid metrics (missing/invalid IDs,
@@ -481,7 +478,7 @@ def prefetch_execution_context(
                 organization_id,
                 user_id,
                 test_set=test_set,
-                test_configuration=test_config,
+                test_run=test_run,
                 return_source=True,
             )
         else:
@@ -511,7 +508,7 @@ def prefetch_execution_context(
                         organization_id,
                         user_id,
                         test_set=test_set,
-                        test_configuration=test_config,
+                        test_run=test_run,
                     )
                     metrics_by_requirement_id[test.requirement_id] = metrics
                 models = prepare_metric_configs(metrics, tid)
@@ -525,7 +522,6 @@ def prefetch_execution_context(
 
     run_models = resolve_run_models(
         session,
-        test_config,
         test_run,
         replay=bool(reference_test_run_id),
         live_backends=[
@@ -554,7 +550,6 @@ def prefetch_execution_context(
             session.query(TestResult.test_id)
             .filter(
                 TestResult.test_run_id == test_run.id,
-                TestResult.test_configuration_id == test_config.id,
                 TestResult.deleted_at.is_(None),
             )
             .all()
@@ -585,14 +580,13 @@ def prefetch_execution_context(
         logger.warning(f"Failed to build connector metric sender: {e}")
 
     execution_options = resolve_execution_options(
-        attrs, str(test_config.id), effective_endpoint_timeout(endpoint)
+        attrs, str(test_run.id), effective_endpoint_timeout(endpoint)
     )
 
     unreported = unreported_targets(endpoint)
 
     # Expunge models for safe cross-context use
     session.expunge(endpoint)
-    session.expunge(test_config)
     session.expunge(test_run)
     session.expunge(test_set)
     for td in test_data.values():
@@ -602,7 +596,6 @@ def prefetch_execution_context(
             pass
 
     return ExecutionContext(
-        test_config=test_config,
         test_run=test_run,
         test_set=test_set,
         endpoint=endpoint,

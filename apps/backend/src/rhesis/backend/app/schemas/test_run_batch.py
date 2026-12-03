@@ -59,7 +59,6 @@ class TestRunBatchMember(BaseModel):
     test_set_name: str
     experiment_id: Optional[UUID4] = None
     version: Optional[str] = None
-    test_configuration_id: UUID4
     test_run_id: Optional[UUID4] = None
     test_run_name: Optional[str] = None
 

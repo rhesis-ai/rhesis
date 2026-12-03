@@ -245,7 +245,6 @@ class TestDatabaseIntegration:
         test_result = models.TestResult(
             test_id=db_test_with_prompt.id,
             test_run_id=None,
-            test_configuration_id=None,
             test_output={"result": "Test response", "execution_time": 0.5},
             test_metrics=metrics_results,  # This is the critical field
             status_id=status.id,
@@ -289,7 +288,6 @@ class TestDatabaseIntegration:
         test_result = models.TestResult(
             test_id=db_test_with_prompt.id,
             test_run_id=None,
-            test_configuration_id=None,
             test_output={"result": "Response", "execution_time": 0.3},
             test_metrics=metrics_results,
             status_id=status.id,
@@ -327,7 +325,6 @@ class TestDatabaseIntegration:
         test_result = models.TestResult(
             test_id=db_test_with_prompt.id,
             test_run_id=None,
-            test_configuration_id=None,
             test_output={"result": "Response", "execution_time": 0.2},
             test_metrics={},  # Empty metrics
             status_id=status.id,

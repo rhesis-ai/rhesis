@@ -184,7 +184,7 @@ export function resolveEndpointId(
 }
 
 export function buildEndpointRunFilter(endpointId: string): string {
-  return `test_configuration/endpoint_id eq '${endpointId}'`;
+  return `endpoint_id eq '${endpointId}'`;
 }
 
 /** The run fields Insights reads: ids for queries, name and date for the run picker. */

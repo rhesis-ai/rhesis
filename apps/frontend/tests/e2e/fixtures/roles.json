@@ -89,9 +89,9 @@
       },
       {
         "id": "b0000000-0000-0000-0000-000000000003",
-        "name": "test_configuration:read",
-        "display_name": "View test configurations",
-        "resource_type": "test_configuration",
+        "name": "test_run_schedule:read",
+        "display_name": "View test run schedules",
+        "resource_type": "test_run_schedule",
         "action": "read",
         "scope": "project",
         "is_retired": false

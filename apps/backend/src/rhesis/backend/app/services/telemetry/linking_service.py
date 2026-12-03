@@ -14,7 +14,6 @@ from typing import List, Optional
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
-from rhesis.backend.app.constants import TestExecutionContext
 from rhesis.backend.app.crud.telemetry import update_traces_with_test_result_id
 
 logger = logging.getLogger(__name__)
@@ -42,7 +41,6 @@ class TraceLinkingService:
         self,
         test_run_id: str,
         test_id: str,
-        test_configuration_id: str,
         test_result_id: str,
         organization_id: str,
     ) -> int:
@@ -54,7 +52,6 @@ class TraceLinkingService:
         Args:
             test_run_id: Test run UUID string
             test_id: Test UUID string
-            test_configuration_id: Test configuration UUID string
             test_result_id: Test result UUID string
             organization_id: Organization UUID string
 
@@ -69,7 +66,6 @@ class TraceLinkingService:
         return self._find_and_link(
             test_run_id=test_run_id,
             test_id=test_id,
-            test_configuration_id=test_configuration_id,
             test_result_id=test_result_id,
             organization_id=organization_id,
         )
@@ -108,29 +104,15 @@ class TraceLinkingService:
             logger.debug("[LINKING] Skipping non-test traces")
             return 0
 
-        # Extract test_configuration_id from attributes
-        test_configuration_id = first_span.attributes.get(
-            TestExecutionContext.SpanAttributes.TEST_CONFIGURATION_ID
-        )
-
-        if not test_configuration_id:
-            logger.warning(
-                f"[LINKING] Test trace missing test_configuration_id in attributes: "
-                f"test_run_id={test_run_id}, test_id={test_id}"
-            )
-            return 0
-
         logger.debug(
             f"[LINKING] Found test trace batch: "
-            f"test_run_id={test_run_id}, test_id={test_id}, "
-            f"test_configuration_id={test_configuration_id}, spans={len(spans)}"
+            f"test_run_id={test_run_id}, test_id={test_id}, spans={len(spans)}"
         )
 
         # Query for the test result
         test_result = self._find_test_result(
             test_run_id=str(test_run_id),
             test_id=str(test_id),
-            test_configuration_id=test_configuration_id,
             organization_id=organization_id,
         )
 
@@ -145,7 +127,6 @@ class TraceLinkingService:
         return self._find_and_link(
             test_run_id=str(test_run_id),
             test_id=str(test_id),
-            test_configuration_id=test_configuration_id,
             test_result_id=str(test_result.id),
             organization_id=organization_id,
         )
@@ -154,7 +135,6 @@ class TraceLinkingService:
         self,
         test_run_id: str,
         test_id: str,
-        test_configuration_id: str,
         organization_id: str,
     ) -> Optional[models.TestResult]:
         """Find test result by test execution context.
@@ -162,7 +142,6 @@ class TraceLinkingService:
         Args:
             test_run_id: Test run UUID string
             test_id: Test UUID string
-            test_configuration_id: Test configuration UUID string
             organization_id: Organization UUID string
 
         Returns:
@@ -173,7 +152,6 @@ class TraceLinkingService:
         try:
             test_run_uuid = UUID(test_run_id)
             test_id_uuid = UUID(test_id)
-            test_config_uuid = UUID(test_configuration_id)
             org_uuid = UUID(organization_id)
         except (ValueError, AttributeError) as e:
             logger.error(f"[LINKING] Invalid UUID in test context: {e}")
@@ -184,7 +162,6 @@ class TraceLinkingService:
             .filter(
                 models.TestResult.test_run_id == test_run_uuid,
                 models.TestResult.test_id == test_id_uuid,
-                models.TestResult.test_configuration_id == test_config_uuid,
                 models.TestResult.organization_id == org_uuid,
             )
             .first()
@@ -196,7 +173,6 @@ class TraceLinkingService:
         self,
         test_run_id: str,
         test_id: str,
-        test_configuration_id: str,
         test_result_id: str,
         organization_id: str,
     ) -> int:
@@ -208,7 +184,6 @@ class TraceLinkingService:
         Args:
             test_run_id: Test run UUID string
             test_id: Test UUID string
-            test_configuration_id: Test configuration UUID string
             test_result_id: Test result UUID string
             organization_id: Organization UUID string
 
@@ -219,7 +194,6 @@ class TraceLinkingService:
             db=self.db,
             test_run_id=test_run_id,
             test_id=test_id,
-            test_configuration_id=test_configuration_id,
             test_result_id=test_result_id,
             organization_id=organization_id,
         )

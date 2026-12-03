@@ -30,7 +30,6 @@ class BaseTestExecutor(ABC):
     async def execute(
         self,
         db: Session,
-        test_config_id: str,
         test_run_id: str,
         test_id: str,
         endpoint_id: str,
@@ -46,7 +45,6 @@ class BaseTestExecutor(ABC):
 
         Args:
             db: Database session
-            test_config_id: UUID string of the test configuration
             test_run_id: UUID string of the test run
             test_id: UUID string of the test
             endpoint_id: UUID string of the endpoint

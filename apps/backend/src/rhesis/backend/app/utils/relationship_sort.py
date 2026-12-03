@@ -9,7 +9,6 @@ from rhesis.backend.app.models.category import Category
 from rhesis.backend.app.models.endpoint import Endpoint
 from rhesis.backend.app.models.prompt import Prompt
 from rhesis.backend.app.models.requirement import Requirement
-from rhesis.backend.app.models.test_configuration import TestConfiguration
 from rhesis.backend.app.models.test_set import TestSet
 from rhesis.backend.app.models.topic import Topic
 from rhesis.backend.app.models.type_lookup import TypeLookup
@@ -22,14 +21,8 @@ _RELATIONSHIP_SORT_FIELDS = {
     "category.name": (((Category, "category_id"),), "name"),
     "test_type.type_value": (((TypeLookup, "test_type_id"),), "type_value"),
     "prompt.content": (((Prompt, "prompt_id"),), "content"),
-    "endpoint.name": (
-        ((TestConfiguration, "test_configuration_id"), (Endpoint, "endpoint_id")),
-        "name",
-    ),
-    "test_set.name": (
-        ((TestConfiguration, "test_configuration_id"), (TestSet, "test_set_id")),
-        "name",
-    ),
+    "endpoint.name": (((Endpoint, "endpoint_id"),), "name"),
+    "test_set.name": (((TestSet, "test_set_id"),), "name"),
 }
 VIRTUAL_RELATIONSHIP_SORT_FIELDS = frozenset(_RELATIONSHIP_SORT_FIELDS)
 

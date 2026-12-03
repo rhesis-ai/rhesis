@@ -11,7 +11,7 @@ from rhesis.backend.app.constants import ENDPOINT_ID_SPAN_ATTRIBUTE
 from rhesis.backend.app.services.telemetry.trace_summary import trace_summaries, trace_summary
 
 
-def _span(conversation_id=None, attributes=None, test_result=None):
+def _span(conversation_id=None, attributes=None, test_run=None):
     return SimpleNamespace(
         trace_id="t" * 32,
         project_id=uuid.uuid4(),
@@ -25,7 +25,8 @@ def _span(conversation_id=None, attributes=None, test_result=None):
         test_run_id=None,
         test_result_id=None,
         test_id=None,
-        test_result=test_result,
+        test_result=None,
+        test_run=test_run,
         organization_id=uuid.uuid4(),
         enriched_data=None,
         trace_metrics_status=None,
@@ -76,8 +77,8 @@ class TestTraceSummary:
 
     def test_a_test_traces_endpoint_is_the_one_it_ran_against(self):
         tested = SimpleNamespace(id=uuid.uuid4(), name="Support REST")
-        result = SimpleNamespace(test_configuration=SimpleNamespace(endpoint=tested))
-        root = _span(attributes={ENDPOINT_ID_SPAN_ATTRIBUTE: str(uuid.uuid4())}, test_result=result)
+        run = SimpleNamespace(endpoint=tested)
+        root = _span(attributes={ENDPOINT_ID_SPAN_ATTRIBUTE: str(uuid.uuid4())}, test_run=run)
 
         summary = trace_summary(_row(root, first_root=root), {})
 

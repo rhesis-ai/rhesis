@@ -7,8 +7,9 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from rhesis.backend.app import models
-from rhesis.backend.app.crud.test_configuration import set_schedule
+from rhesis.backend.app.crud.test_run_schedule import set_schedule
 from rhesis.backend.app.database import bind_scope_to_session
+from rhesis.backend.app.models.test_run_schedule import ScheduleStatus
 from rhesis.backend.app.quota.enforcement import QuotaExceededError
 from rhesis.backend.app.schemas.test_run_schedule import ScheduleSpecIn
 from rhesis.backend.app.services.test_run_schedule import dispatch, service, timing
@@ -55,7 +56,7 @@ def make(test_db, authenticated_user, schedule_test_set, schedule_endpoint):
         schedule = service.schedule_of(config) | {"next_run_at": due.isoformat()}
         if schedule.get("run_at"):
             schedule["run_at"] = due.isoformat()
-        set_schedule(test_db, config, schedule, service.SCHEDULED)
+        set_schedule(test_db, config, schedule, ScheduleStatus.SCHEDULED)
         test_db.commit()
         return config
 
@@ -77,11 +78,7 @@ def _reload(test_db, config):
 
 
 def _runs(test_db, config):
-    return (
-        test_db.query(models.TestRun)
-        .filter(models.TestRun.test_configuration_id == config.id)
-        .all()
-    )
+    return test_db.query(models.TestRun).filter(models.TestRun.schedule_id == config.id).all()
 
 
 class TestFire:
@@ -118,12 +115,12 @@ class TestFire:
         tomorrow = datetime.now(timezone.utc) + timedelta(days=1)
         config = make(ScheduleSpecIn(name="Once", run_at=tomorrow))
         assert _fire(config) == dispatch.FireResult.FIRED
-        assert service.status_of(_reload(test_db, config)) == service.FINISHED
+        assert _reload(test_db, config).status == ScheduleStatus.FINISHED
 
     def test_max_runs_counts_the_run_it_starts(self, test_db, make, launched):
         config = make(ScheduleSpecIn(name="Twice", cron="0 9 * * *", max_runs=1))
         assert _fire(config) == dispatch.FireResult.FIRED
-        assert service.status_of(_reload(test_db, config)) == service.FINISHED
+        assert _reload(test_db, config).status == ScheduleStatus.FINISHED
 
 
 class TestSkips:
@@ -151,7 +148,8 @@ class TestSkips:
             commit=False,
         )
         run = models.TestRun(
-            test_configuration_id=config.id,
+            schedule_id=config.id,
+            endpoint_id=config.endpoint_id,
             organization_id=config.organization_id,
             user_id=config.user_id,
             project_id=config.project_id,
@@ -177,14 +175,14 @@ class TestSkips:
         config = make()
         with (
             patch(
-                "rhesis.backend.app.services.test_set.enforce_test_run_quota",
+                "rhesis.backend.app.services.test_run_batch.enforce_test_execution_quota",
                 side_effect=QuotaExceededError(MagicMock()),
             ),
             patch(f"{_OUTCOMES}.notify") as notify,
         ):
             assert _fire(config) == dispatch.FireResult.QUOTA
         config = _reload(test_db, config)
-        assert service.status_of(config) == service.SCHEDULED
+        assert config.status == ScheduleStatus.SCHEDULED
         assert service.schedule_of(config)["last_skip"]["reason"] == "quota"
         assert service.schedule_of(config)["quota_skip_notified"] is True
         assert notify.call_count == 1
@@ -193,21 +191,21 @@ class TestSkips:
         config = make(ScheduleSpecIn(name="Once more", cron="0 9 * * *", max_runs=1))
         with (
             patch(
-                "rhesis.backend.app.services.test_set.enforce_test_run_quota",
+                "rhesis.backend.app.services.test_run_batch.enforce_test_execution_quota",
                 side_effect=QuotaExceededError(MagicMock()),
             ),
             patch(f"{_OUTCOMES}.notify"),
         ):
             assert _fire(config) == dispatch.FireResult.QUOTA
         config = _reload(test_db, config)
-        assert service.status_of(config) == service.SCHEDULED
+        assert config.status == ScheduleStatus.SCHEDULED
         assert service.schedule_of(config)["next_run_at"] is not None
 
 
 class TestPauses:
     def _assert_paused(self, test_db, config, reason):
         config = _reload(test_db, config)
-        assert service.status_of(config) == service.PAUSED
+        assert config.status == ScheduleStatus.PAUSED
         assert service.schedule_of(config)["paused_reason"] == reason
         assert _runs(test_db, config) == []
 

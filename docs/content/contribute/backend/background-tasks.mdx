@@ -14,18 +14,14 @@ Launch jobs with `launch_job`, which pulls `organization_id` and `user_id` off `
 so they don't have to be passed explicitly, then returns the Celery `AsyncResult`:
 
 <CodeBlock filename="route_handler.py" language="python">
-{`from rhesis.backend.jobs import launch_job, execute_test_configuration
+{`from rhesis.backend.jobs import launch_job, run_metric_tuning
 
-@router.post("/{test_configuration_id}/execute")
-def execute_test_configuration_endpoint(
-    test_configuration_id: UUID,
+@router.post("/{metric_id}/tuning/run")
+def start_tuning_run(
+    metric_id: UUID,
     current_user: schemas.User = Depends(require_current_user_or_token),
 ):
-    result = launch_job(
-        execute_test_configuration,
-        str(test_configuration_id),
-        current_user=current_user,
-    )
+    result = launch_job(run_metric_tuning, str(metric_id), current_user=current_user)
     return {"task_id": result.id}`}
 </CodeBlock>
 

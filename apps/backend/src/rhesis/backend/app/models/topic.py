@@ -22,6 +22,5 @@ class Topic(Base, ProjectMixin, OrganizationAndUserMixin):
     children = relationship("Topic", back_populates="parent")
     prompt_templates = relationship("PromptTemplate", back_populates="topic")
     prompts = relationship("Prompt", back_populates="topic")
-    test_configurations = relationship("TestConfiguration", back_populates="topic")
     entity_type = relationship("TypeLookup", back_populates="topics")
     tests = relationship("Test", back_populates="topic")

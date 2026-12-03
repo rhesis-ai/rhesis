@@ -836,7 +836,7 @@ def execute_initial_test_runs(db: Session, organization_id: str, user_id: str) -
                 print(f"Executing: {execution_label}")
 
                 # Bind the session to the endpoint's project so the project-scoped
-                # test_configuration / test_run rows created by
+                # test_run rows created by
                 # execute_test_set_on_endpoint satisfy the project_isolation RLS
                 # policy and are stamped to the right project.
                 try:
@@ -848,8 +848,6 @@ def execute_initial_test_runs(db: Session, organization_id: str, user_id: str) -
                             test_set_identifier=str(test_set.id),
                             endpoint_id=endpoint.id,
                             current_user=current_user,
-                            organization_id=organization_id,
-                            user_id=user_id,
                         )
 
                     result["submitted"] += 1
@@ -860,13 +858,13 @@ def execute_initial_test_runs(db: Session, organization_id: str, user_id: str) -
                         "endpoint_id": str(endpoint.id),
                         "endpoint_name": endpoint.name,
                         "task_id": execution_result.get("task_id"),
-                        "test_configuration_id": execution_result.get("test_configuration_id"),
+                        "test_run_id": execution_result.get("test_run_id"),
                     }
                     result["details"].append(detail)
 
                     print("  ✓ Submitted successfully")
                     print(f"    Task ID: {detail['task_id']}")
-                    print(f"    Test Configuration ID: {detail['test_configuration_id']}")
+                    print(f"    Test Run ID: {detail['test_run_id']}")
 
                 except Exception as e:
                     result["failed"] += 1

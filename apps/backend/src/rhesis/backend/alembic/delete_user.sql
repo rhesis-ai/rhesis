@@ -22,22 +22,16 @@
             RETURN;
         END IF;
 
-        -- Step 3: Delete test_results linked to test_configurations of these organizations
+        -- Step 3: Delete test_results of these organizations
         DELETE FROM test_result
-        WHERE test_configuration_id IN (
-            SELECT id FROM test_configuration
-            WHERE organization_id = ANY(org_ids)
-        );
+        WHERE organization_id = ANY(org_ids);
 
-        -- Step 4: Delete test_runs linked to test_configurations of these organizations
+        -- Step 4: Delete test_runs of these organizations
         DELETE FROM test_run
-        WHERE test_configuration_id IN (
-            SELECT id FROM test_configuration
-            WHERE organization_id = ANY(org_ids)
-        );
+        WHERE organization_id = ANY(org_ids);
 
-        -- Step 5: Delete test_configurations linked to test_sets of these organizations
-        DELETE FROM test_configuration
+        -- Step 5: Delete test_run_schedules of these organizations
+        DELETE FROM test_run_schedule
         WHERE organization_id = ANY(org_ids);
 
         -- Step 6: Delete test_test_set associations

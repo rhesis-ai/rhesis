@@ -60,7 +60,6 @@ class Prompt(
     test_sets = relationship(
         "TestSet", secondary=prompt_test_set_association, back_populates="prompts"
     )
-    test_configurations = relationship("TestConfiguration", back_populates="prompt")
     parent = relationship("Prompt", back_populates="children", remote_side="[Prompt.id]")
     children = relationship("Prompt", back_populates="parent")
     tests = relationship("Test", back_populates="prompt")

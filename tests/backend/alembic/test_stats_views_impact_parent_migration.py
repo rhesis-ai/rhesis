@@ -36,15 +36,19 @@ _migration = _load("f1a7c3e9d2b5_stats_views_impact_and_parent.py")
 _previous = _load("c47fd570587b_stats_views_security_invoker.py")
 # Redefines v_metric_stats after this migration; stepped back so this one is the latest.
 _metric_result = _load("80adc3d3a157_metric_stats_from_metric_result.py")
+# Moves the views off test_configuration; stepped back so the older view bodies resolve.
+_run_settings = _load("16aa4bacd2e3_run_owns_its_settings.py")
 
 
 @pytest.fixture
 def conn(admin_test_db):
     connection = admin_test_db.connection()
     with Operations.context(MigrationContext.configure(connection)):
+        _run_settings.downgrade()
         _metric_result.downgrade()
         yield connection
         _metric_result.upgrade()
+        _run_settings.upgrade()
 
 
 def _grants(conn) -> dict:

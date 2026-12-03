@@ -6,7 +6,8 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from rhesis.backend.app import models
-from rhesis.backend.app.crud.test_configuration import set_schedule
+from rhesis.backend.app.crud.test_run_schedule import set_schedule
+from rhesis.backend.app.models.test_run_schedule import ScheduleStatus
 from rhesis.backend.app.schemas.test_run_schedule import ScheduleSpecIn
 from rhesis.backend.app.services.notification.catalog import NOTIFICATION_CATALOG
 from rhesis.backend.app.services.test_run_schedule import outcomes, service
@@ -29,9 +30,7 @@ def config(test_db, authenticated_user, schedule_test_set, schedule_endpoint):
 
 
 def _run(config, status, trigger="schedule"):
-    return MagicMock(
-        test_configuration_id=config.id, attributes={"trigger": trigger, "status": status}
-    )
+    return MagicMock(schedule_id=config.id, attributes={"trigger": trigger, "status": status})
 
 
 def _summary(passed, total):
@@ -40,7 +39,7 @@ def _summary(passed, total):
 
 def _set(test_db, config, **changes):
     schedule = service.schedule_of(config) | changes
-    set_schedule(test_db, config, schedule, service.status_of(config))
+    set_schedule(test_db, config, schedule, config.status)
     test_db.commit()
 
 
@@ -86,7 +85,7 @@ class TestRecordRunOutcome:
         with patch(_NOTIFY) as notify:
             for _ in range(outcomes.FAILURE_STREAK_LIMIT):
                 outcomes.record_run_outcome(test_db, _run(config, "Failed"), _summary(0, 5))
-        assert service.status_of(config) == service.PAUSED
+        assert config.status == ScheduleStatus.PAUSED
         assert service.schedule_of(config)["paused_reason"] == "failure_streak"
         assert notify.call_count == 1
         assert "last 5 runs failed" in notify.call_args.kwargs["rendered"].title

@@ -159,7 +159,6 @@ class TestCrudOrganizationFiltering:
 
         # Create a prompt in org1 using fixture data
         from tests.backend.routes.fixtures.data_factories import (
-            EndpointDataFactory,
             PromptDataFactory,
         )
 
@@ -177,16 +176,7 @@ class TestCrudOrganizationFiltering:
         test_db.add(project)
         test_db.commit()
         test_db.refresh(project)
-        # endpoint is project-scoped and project_isolation is RESTRICTIVE, so a
-        # blank project GUC would block the insert below.
         scope_to_project(test_db, project.id)
-
-        # Create an endpoint first (required for test configuration)
-        endpoint_data = EndpointDataFactory.minimal_data()
-        endpoint_data["project_id"] = str(project.id)
-        endpoint = endpoint_crud.create_endpoint(
-            db=test_db, endpoint=endpoint_data, organization_id=str(org1_id), user_id=str(user1_id)
-        )
 
         # Create a test first (required for test result)
         test_obj = models.Test(
@@ -195,25 +185,12 @@ class TestCrudOrganizationFiltering:
         test_db.add(test_obj)
         test_db.commit()
 
-        # Create a test configuration first (required for test result)
-        test_config = models.TestConfiguration(
-            id=uuid.uuid4(),
-            endpoint_id=endpoint.id,
-            organization_id=org1_id,
-            user_id=user1_id,
-            prompt_id=prompt.id,  # Use the prompt we created earlier
-            attributes={"test_type": "security"},
-        )
-        test_db.add(test_config)
-        test_db.commit()
-
         # Create a test result in org1 using direct model creation
         test_result = models.TestResult(
             id=uuid.uuid4(),
             organization_id=org1_id,
             user_id=user1_id,
             test_id=test_obj.id,
-            test_configuration_id=test_config.id,  # Use real test configuration
             test_output="Security test result",
             test_metrics={"score": 0.8},
         )
@@ -279,7 +256,7 @@ class TestCrudOrganizationFiltering:
         # blank project GUC would block the insert below.
         scope_to_project(test_db, project.id)
 
-        # Create an endpoint first (required for test configuration)
+        # The run's endpoint
         endpoint_data = EndpointDataFactory.minimal_data()
         endpoint_data["project_id"] = str(project.id)
         endpoint = endpoint_crud.create_endpoint(
@@ -293,25 +270,13 @@ class TestCrudOrganizationFiltering:
         test_db.add(test_obj)
         test_db.commit()
 
-        # Create a test configuration first (required for test run)
-        test_config = models.TestConfiguration(
-            id=uuid.uuid4(),
-            endpoint_id=endpoint.id,
-            organization_id=org1_id,
-            user_id=user1_id,
-            prompt_id=prompt.id,  # Use the prompt we created earlier
-            attributes={"test_type": "security"},
-        )
-        test_db.add(test_config)
-        test_db.commit()
-
         # Create a test run in org1 using direct model creation
         test_run = models.TestRun(
             id=uuid.uuid4(),
             organization_id=org1_id,
             user_id=user1_id,
             name="Security test run",
-            test_configuration_id=test_config.id,  # Use real test configuration
+            endpoint_id=endpoint.id,
             attributes={"test_type": "security"},
         )
         test_db.add(test_run)

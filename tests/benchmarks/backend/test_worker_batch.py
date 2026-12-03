@@ -72,31 +72,25 @@ async def _setup_entities(token: str, n: int) -> tuple[str, str, str, str]:
         )
         assert test_set.status_code in (200, 201), test_set.text
         test_set_id = test_set.json().get("id") or test_set.json()["test_set"]["id"]
-        config = await client.post(
-            "/test_configurations/",
-            json={"endpoint_id": endpoint.json()["id"], "test_set_id": test_set_id},
-        )
-        assert config.status_code in (200, 201), config.text
-        return project_id, endpoint.json()["id"], test_set_id, config.json()["id"]
+        return project_id, endpoint.json()["id"], test_set_id
 
 
 def test_worker_batch(bench_auth, results):
+    from rhesis.backend.app.crud.test_run import get_test_run
+    from rhesis.backend.app.models.test_set import TestSet
     from rhesis.backend.jobs import tracking
     from rhesis.backend.jobs.enums import RunStatus
     from rhesis.backend.jobs.execution.batch import execute_tests_as_batch
-    from rhesis.backend.jobs.execution.config import get_test_configuration
-    from rhesis.backend.jobs.execution.run import create_test_run
-    from rhesis.backend.jobs.test_configuration import (
-        _make_on_test_phase,
+    from rhesis.backend.jobs.execution.run import (
+        create_test_run,
+        draft_run,
+        update_test_run_status,
     )
-    from rhesis.backend.jobs.test_configuration import (
-        execute_test_configuration as task,
-    )
+    from rhesis.backend.jobs.test_run import _make_on_test_phase
+    from rhesis.backend.jobs.test_run import execute_test_run as task
 
     org, user, token = bench_auth
-    project_id, _endpoint_id, _test_set_id, config_id = asyncio.run(
-        _setup_entities(token, BATCH_TESTS)
-    )
+    project_id, endpoint_id, test_set_id = asyncio.run(_setup_entities(token, BATCH_TESTS))
 
     celery_task_id = str(uuid.uuid4())
     with get_db_with_tenant_variables(org, user, project_id) as db:
@@ -108,15 +102,15 @@ def test_worker_batch(bench_auth, results):
             user_id=user,
             project_id=project_id,
         )
-        test_config = get_test_configuration(db, config_id, org)
-        test_run = create_test_run(
-            db,
-            test_config,
-            {"id": celery_task_id},
-            current_user_id=user,
-            initial_status=RunStatus.PROGRESS,
+        draft = draft_run(
+            organization_id=org,
+            user_id=user,
+            endpoint_id=endpoint_id,
+            test_set=db.get(TestSet, uuid.UUID(test_set_id)),
+            run_config={},
         )
-        test_run.attributes = {**(test_run.attributes or {}), "task_id": celery_task_id}
+        test_run = create_test_run(db, draft, task_id=celery_task_id)
+        update_test_run_status(db, test_run, RunStatus.PROGRESS.value)
         db.commit()
         test_run_id = str(test_run.id)
 
@@ -145,11 +139,8 @@ def test_worker_batch(bench_auth, results):
             patch("rhesis.backend.jobs.execution.shared.trigger_results_collection"),
             get_db_with_tenant_variables(org, user, project_id) as session,
         ):
-            test_config = get_test_configuration(session, config_id, org)
-            from rhesis.backend.app.crud.test_run import get_test_run
-
             test_run = get_test_run(session, uuid.UUID(test_run_id), organization_id=org)
-            tests = list(test_config.test_set.tests)
+            tests = list(test_run.test_set.tests)
             assert len(tests) == BATCH_TESTS
             on_test_phase = _make_on_test_phase(task, test_run, org, user, project_id, len(tests))
 
@@ -157,7 +148,6 @@ def test_worker_batch(bench_auth, results):
                 start = time.perf_counter()
                 result = execute_tests_as_batch(
                     session,
-                    test_config,
                     test_run,
                     tests,
                     on_progress=task.set_progress,

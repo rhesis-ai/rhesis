@@ -1,94 +1,116 @@
-"""Snapshot of the configuration a test run actually executed with.
+"""The settings a test run executes with, stored on the run as ``test_run.run_config``.
 
-The Configuration tab used to read ``test_run.test_configuration.attributes``, a live join.
-A ``TestConfiguration`` row is mutable (``PUT /test_configurations/{id}``) and re-executable
-(``POST /test_configurations/{id}/execute``, which rewrites ``attributes`` and commits), so
-editing or re-running one silently changed what every past run claimed to have executed.
-
-Copying the displayed keys onto the run at creation makes a finished run's record immutable,
-the same way ``services.version_info`` and ``services.experiment`` already do for their own
-snapshots. Runs created before this existed have no snapshot, so readers fall back to the
-live join and keep working.
+A run gets its own copy when it is created (from the request, a schedule, or the run it
+repeats) and the worker reads only that copy, so editing a schedule never changes a run
+already queued or finished.
 """
 
 import logging
-from typing import Any, Dict, Optional
+import uuid
+from enum import Enum
+from typing import Any, Dict, Optional, Sequence
 
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
 
-RUN_CONFIG_KEY = "run_config"
 
-#: The keys the test run Configuration tab renders. Deliberately an allowlist rather than a
-#: copy of the whole bag: ``attributes`` also carries routing and bookkeeping (parameters_ref,
-#: batch_*, reference_test_run_id) that is not part of what the user configured.
-SNAPSHOT_KEYS = (
-    "execution_mode",
-    "is_rescore",
-    "metrics",
-    "metrics_source",
-    "evaluation_model_id",
-    "execution_model_id",
-    "run_preflight_checks",
-    "tests_tagged",
-)
+class RunConfigKey(str, Enum):
+    EXECUTION_MODE = "execution_mode"
+    METRICS = "metrics"
+    METRICS_SOURCE = "metrics_source"
+    EXECUTION_MODEL_ID = "execution_model_id"
+    EVALUATION_MODEL_ID = "evaluation_model_id"
+    EVALUATION_MODEL_NAME = "evaluation_model_name"
+    TESTS_TAGGED = "tests_tagged"
+    TESTS_TAGGED_MATCH = "tests_tagged_match"
+    PARAMETERS_REF = "parameters_ref"
+    REFERENCE_TEST_RUN_ID = "reference_test_run_id"
+    IS_RESCORE = "is_rescore"
+    ONLY_TEST_IDS = "only_test_ids"
 
 
-def snapshot_run_config(*, test_config, attributes: Dict[str, Any]) -> Dict[str, Any]:
-    """Freeze the configured options onto a run being created.
+def build_parameters_ref(
+    experiment_id: Any = None, version: str | None = None, environment: str | None = None
+) -> dict[str, str]:
+    """The experiment, version and environment a run resolves its parameters from."""
+    parameters_ref = {}
+    if experiment_id is not None:
+        parameters_ref["experiment_id"] = str(experiment_id)
+    if version and str(version).strip():
+        parameters_ref["version"] = str(version).strip()
+    if environment is not None:
+        parameters_ref["environment"] = str(environment)
+    return parameters_ref
 
-    Mutates and returns ``attributes``. Writes nothing when the configuration is empty, so
-    readers can tell "no snapshot, fall back" from "snapshot with nothing in it".
-    """
-    cfg_attrs = test_config.attributes if isinstance(test_config.attributes, dict) else {}
-    snapshot = {key: cfg_attrs[key] for key in SNAPSHOT_KEYS if key in cfg_attrs}
-    if snapshot:
-        attributes[RUN_CONFIG_KEY] = snapshot
-    return attributes
+
+def build_run_config(
+    *,
+    execution_options: Optional[Dict[str, Any]] = None,
+    metrics: Optional[list] = None,
+    metrics_source: Optional[str] = None,
+    tests_tagged: Sequence[str] = (),
+    tests_tagged_match: Any = None,
+    execution_model_id: Any = None,
+    evaluation_model_id: Any = None,
+    parameters_ref: Optional[Dict[str, str]] = None,
+    reference_test_run_id: Any = None,
+) -> Dict[str, Any]:
+    """One run's settings. Keys whose value is empty are left out."""
+    config: Dict[str, Any] = {
+        k: v for k, v in (execution_options or {}).items() if k != RunConfigKey.TESTS_TAGGED
+    }
+    if tests_tagged:
+        config[RunConfigKey.TESTS_TAGGED.value] = list(tests_tagged)
+        if tests_tagged_match is not None:
+            config[RunConfigKey.TESTS_TAGGED_MATCH.value] = str(
+                getattr(tests_tagged_match, "value", tests_tagged_match)
+            )
+    if metrics:
+        config[RunConfigKey.METRICS.value] = metrics
+    if metrics_source:
+        config[RunConfigKey.METRICS_SOURCE.value] = metrics_source
+    if execution_model_id:
+        config[RunConfigKey.EXECUTION_MODEL_ID.value] = str(execution_model_id)
+    if evaluation_model_id:
+        config[RunConfigKey.EVALUATION_MODEL_ID.value] = str(evaluation_model_id)
+    if parameters_ref:
+        config[RunConfigKey.PARAMETERS_REF.value] = parameters_ref
+    if reference_test_run_id:
+        config[RunConfigKey.REFERENCE_TEST_RUN_ID.value] = str(reference_test_run_id)
+        config[RunConfigKey.IS_RESCORE.value] = True
+    return config
+
+
+def run_config_of(test_run) -> Dict[str, Any]:
+    return test_run.run_config if isinstance(test_run.run_config, dict) else {}
+
+
+def only_test_ids(test_run) -> Optional[set[uuid.UUID]]:
+    """The tests a "run again, failures only" run is limited to, ``None`` for every test."""
+    ids = run_config_of(test_run).get(RunConfigKey.ONLY_TEST_IDS.value)
+    return {uuid.UUID(str(i)) for i in ids} if ids else None
 
 
 def record_resolved_evaluation_model(
     session: Session, *, test_run, model_name: Optional[str]
 ) -> None:
-    """Record the evaluation model the run actually resolved, by name.
+    """Record the evaluation model the run actually resolved, by name, for its Configuration tab.
 
-    Only an ``evaluation_model_id`` was ever stored, so the tab had nothing to show but a raw
-    UUID, or "Default Model" when no override was set. The worker resolves a concrete model
-    either way; this writes that name back so the tab can name it.
-
-    Called once per run, right after resolution in each execution path, so there is no
-    read-modify-write race. Best-effort: a run must still execute if this fails.
+    Called once per run right after resolution. Best-effort: a run must still execute if
+    this fails.
     """
     if not model_name:
         return
-
-    from rhesis.backend.app import schemas
-    from rhesis.backend.app.crud.test_run import update_test_run
-
     try:
-        attributes = dict(test_run.attributes) if test_run.attributes else {}
-        run_config = dict(attributes.get(RUN_CONFIG_KEY) or {})
-        if run_config.get("evaluation_model_name") == model_name:
+        run_config = dict(run_config_of(test_run))
+        if run_config.get(RunConfigKey.EVALUATION_MODEL_NAME.value) == model_name:
             return
-        run_config["evaluation_model_name"] = model_name
-        attributes[RUN_CONFIG_KEY] = run_config
-
-        update_test_run(
-            session,
-            test_run.id,
-            schemas.TestRunUpdate(attributes=attributes),
-            organization_id=str(test_run.organization_id) if test_run.organization_id else None,
-            user_id=str(test_run.user_id) if test_run.user_id else None,
-        )
-        # Commits the caller's shared session, so anything else pending goes with it. Both
-        # call sites reach here right after update_test_run_start, which commits the same
-        # session the same way, so there is no wider transaction to cut short. Safe inside
-        # prefetch_execution_context only because the engine sets expire_on_commit=False
-        # (app/database.py): with expiry on, the endpoint that function expunges afterwards
-        # would come back detached.
+        run_config[RunConfigKey.EVALUATION_MODEL_NAME.value] = model_name
+        test_run.run_config = run_config
+        # Commits the caller's shared session; both call sites reach here right after
+        # update_test_run_start, which commits the same way (expire_on_commit is off).
         session.commit()
-        test_run.attributes = attributes
     except Exception:
         logger.warning(
             "Failed to record resolved evaluation model for test run %s",

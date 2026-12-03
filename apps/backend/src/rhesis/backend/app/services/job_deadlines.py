@@ -46,7 +46,7 @@ def job_time_limits() -> Dict[str, int]:
     """Seconds each job type with a time limit may run, keyed by job type."""
     limits = get_job_limit_settings()
     return {
-        "execute_test_configuration": limits.execution_time_limit,
+        "execute_test_run": limits.execution_time_limit,
         "endpoint.explore.run_exploration_task": limits.exploration_time_limit,
         "generate_and_save_test_set": limits.generation_time_limit,
         "generate_and_save_owasp_test_set": limits.generation_time_limit,

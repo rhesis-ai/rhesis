@@ -9,10 +9,7 @@ import FormSectionDivider from '@/components/common/FormSectionDivider';
 import ViewField from '@/components/common/ViewField';
 import { executionModeLabel } from '@/constants/test-runs';
 import { BORDER_RADIUS, ELEVATION } from '@/styles/theme';
-import {
-  getMetricsSourceLabel,
-  type ExecutionMetric,
-} from '@/utils/api-client/interfaces/test-configuration';
+import { getMetricsSourceLabel } from '@/utils/api-client/interfaces/run-config';
 import { TestRunDetail } from '@/utils/api-client/interfaces/test-run';
 import { JsonPreview } from '@/app/(protected)/endpoints/components/JsonPreview';
 import { testPreviewSx } from '@/app/(protected)/endpoints/components/endpoint-styles';
@@ -70,40 +67,22 @@ const fieldsSx = {
   width: '100%',
 } as const;
 
-/** Narrow to a plain object, so a non-object value falls through to the next source
- *  rather than winning the ?? and rendering an empty configuration. */
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
-}
-
 export default function TestRunConfigurationTab({
   testRun,
 }: TestRunConfigurationTabProps) {
-  const config = testRun.test_configuration;
-  // Prefer the snapshot frozen onto the run when it was created. A TestConfiguration row is
-  // mutable and re-executable, so reading it live let a later edit rewrite what this run
-  // claims it executed. Runs created before the snapshot existed have none, and fall back to
-  // the live join, which is exactly what they have always shown.
-  const attrs =
-    asRecord(testRun.attributes?.run_config) ?? asRecord(config?.attributes);
-  const execMetrics = (attrs?.metrics as ExecutionMetric[] | undefined) ?? [];
+  const attrs = testRun.run_config;
+  const execMetrics = attrs?.metrics ?? [];
   const { data: targetChoices } = useMetricTargets(
     execMetrics.some(m => m.target)
   );
-  const metricsSource = attrs?.metrics_source as string | undefined;
+  const metricsSource = attrs?.metrics_source;
   const leftOut = testRun.attributes?.left_out_metrics ?? [];
-  const executionMode = executionModeLabel(
-    attrs?.execution_mode as string | undefined
-  );
+  const executionMode = executionModeLabel(attrs?.execution_mode);
   const scoringTarget =
-    (attrs?.is_rescore as boolean | undefined) === true
-      ? 'Reuse Outputs'
-      : 'Fresh Outputs';
+    attrs?.is_rescore === true ? 'Reuse Outputs' : 'Fresh Outputs';
   const evaluationModel =
-    (attrs?.evaluation_model_name as string | undefined) ||
-    (attrs?.evaluation_model_id as string | undefined) ||
+    attrs?.evaluation_model_name ||
+    attrs?.evaluation_model_id ||
     'Default Model';
   const preflightEnabled =
     (attrs?.run_preflight_checks as boolean | undefined) ?? true;
@@ -111,7 +90,7 @@ export default function TestRunConfigurationTab({
   const preflightLabelId = React.useId();
   const leftOutLabelId = React.useId();
 
-  // Deliberately the run's own snapshot, not config.endpoint.version_info: the endpoint may
+  // Deliberately the run's own snapshot, not the endpoint's version_info: the endpoint may
   // have been edited since, and a finished run must keep reporting what it actually tested.
   const versionInfo = asVersionInfo(testRun.attributes?.version_info);
   const versionInfoSource = versionInfoSourceLabel(
@@ -129,10 +108,10 @@ export default function TestRunConfigurationTab({
             columnSpacing={SECTION_SPACING.betweenColumns}
           >
             <Grid size={{ xs: 12, sm: 6 }}>
-              {config?.test_set?.id ? (
+              {testRun.test_set?.id ? (
                 <ViewField label="Test Set">
                   <Link
-                    href={`/test-sets/${config.test_set.id}`}
+                    href={`/test-sets/${testRun.test_set.id}`}
                     target="_blank"
                     rel="noopener noreferrer"
                     style={{ textDecoration: 'none' }}
@@ -157,7 +136,7 @@ export default function TestRunConfigurationTab({
                           transition: 'color 0.2s',
                         }}
                       >
-                        {config.test_set.name || '—'}
+                        {testRun.test_set.name || '—'}
                       </Typography>
                       <OpenInNewIcon
                         sx={{ fontSize: rem(14), color: 'text.disabled' }}
@@ -166,13 +145,13 @@ export default function TestRunConfigurationTab({
                   </Link>
                 </ViewField>
               ) : (
-                <ViewField label="Test Set" value={config?.test_set?.name} />
+                <ViewField label="Test Set" value={testRun.test_set?.name} />
               )}
             </Grid>
             <Grid size={{ xs: 12, sm: 6 }}>
               <ViewField
                 label="Project"
-                value={config?.endpoint?.project?.name}
+                value={testRun.endpoint?.project?.name}
               />
             </Grid>
             {typeof testRun.attributes?.batch_set_tag === 'string' && (
@@ -194,10 +173,10 @@ export default function TestRunConfigurationTab({
               />
             </Grid>
             <Grid size={{ xs: 12 }}>
-              {config?.endpoint?.id ? (
+              {testRun.endpoint?.id ? (
                 <ViewField label="Endpoint">
                   <Link
-                    href={`/endpoints/${config.endpoint.id}`}
+                    href={`/endpoints/${testRun.endpoint.id}`}
                     target="_blank"
                     rel="noopener noreferrer"
                     style={{ textDecoration: 'none' }}
@@ -222,7 +201,7 @@ export default function TestRunConfigurationTab({
                           transition: 'color 0.2s',
                         }}
                       >
-                        {config.endpoint.name || '—'}
+                        {testRun.endpoint.name || '—'}
                       </Typography>
                       <OpenInNewIcon
                         sx={{ fontSize: rem(14), color: 'text.disabled' }}
@@ -231,7 +210,7 @@ export default function TestRunConfigurationTab({
                   </Link>
                 </ViewField>
               ) : (
-                <ViewField label="Endpoint" value={config?.endpoint?.name} />
+                <ViewField label="Endpoint" value={testRun.endpoint?.name} />
               )}
             </Grid>
           </Grid>

@@ -57,11 +57,7 @@ export const REQUEST_VARIABLES: RequestVariableGroup[] = [
   },
   {
     groupLabel: 'Execution context',
-    chips: [
-      '{{ test_id }}',
-      '{{ test_run_id }}',
-      '{{ test_configuration_id }}',
-    ],
+    chips: ['{{ test_id }}', '{{ test_run_id }}'],
     description:
       'Auto-filled on every test run — useful if your API logs or traces which test triggered the request.',
     docsUrl:
@@ -108,8 +104,4 @@ export const CREATE_REQUEST_VARIABLES = REQUEST_VARIABLES.filter(
 );
 
 /** Variables Rhesis fills in itself, so the Test step doesn't ask for them. */
-export const AUTO_FILLED_VARS = new Set([
-  'test_id',
-  'test_run_id',
-  'test_configuration_id',
-]);
+export const AUTO_FILLED_VARS = new Set(['test_id', 'test_run_id']);

@@ -178,24 +178,24 @@ export default function TestRunsGrid({
         ),
       },
       {
-        field: 'test_configuration.test_set.name',
+        field: 'test_set.name',
         headerName: 'Test Sets',
         flex: 1.6,
         minWidth: 100,
         filterable: true,
         valueGetter: (_, row) => {
-          const testSet = row.test_configuration?.test_set;
+          const testSet = row.test_set;
           return testSet?.name || '';
         },
       },
       {
-        field: 'test_configuration.endpoint.name',
+        field: 'endpoint.name',
         headerName: 'Endpoint',
         flex: 1.6,
         minWidth: 100,
         filterable: true,
         valueGetter: (_, row) => {
-          const endpoint = row.test_configuration?.endpoint;
+          const endpoint = row.endpoint;
           return endpoint?.name || '';
         },
       },
@@ -258,13 +258,10 @@ export default function TestRunsGrid({
         minWidth: 90,
         filterable: true,
         valueGetter: (_, row) => {
-          return (
-            row.test_configuration?.test_set?.test_set_type?.type_value || ''
-          );
+          return row.test_set?.test_set_type?.type_value || '';
         },
         renderCell: params => {
-          const testSetType =
-            params.row.test_configuration?.test_set?.test_set_type?.type_value;
+          const testSetType = params.row.test_set?.test_set_type?.type_value;
 
           if (!testSetType) return null;
 

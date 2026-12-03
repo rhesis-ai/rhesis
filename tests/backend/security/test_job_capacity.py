@@ -26,7 +26,7 @@ from rhesis.backend.jobs import launch_job
 from tests.backend.fixtures.rls import scope_to_project
 
 LIMIT = 3
-RUN = "execute_test_configuration"
+RUN = "execute_test_run"
 
 
 @pytest.fixture(autouse=True)
@@ -37,7 +37,7 @@ def job_cap(monkeypatch):
     settings.get_job_limit_settings.cache_clear()
 
 
-def _add_job(db, org_id, project_id=None, job_type="execute_test_configuration", **fields):
+def _add_job(db, org_id, project_id=None, job_type="execute_test_run", **fields):
     scope_to_project(db, project_id)
     job = Job(
         celery_task_id=str(uuid.uuid4()),
@@ -162,7 +162,7 @@ def _fake_task(name):
 
 def test_launch_job_refuses_a_heavy_job_past_the_cap(test_db, test_org_id, db_user):
     db_user.organization_id = uuid.UUID(str(test_org_id))
-    task = _fake_task("rhesis.backend.jobs.execute_test_configuration")
+    task = _fake_task("rhesis.backend.jobs.execute_test_run")
     for _ in range(LIMIT):
         launch_job(task, current_user=db_user, db=test_db)
 

@@ -176,7 +176,7 @@ class LastSkip(BaseModel):
 
 
 class TestRunScheduleOut(WithPermittedActions):
-    __resource_type__: ClassVar[str | None] = ResourceType.TEST_RUN
+    __resource_type__: ClassVar[str | None] = ResourceType.TEST_RUN_SCHEDULE
 
     id: UUID4
     name: str

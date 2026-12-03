@@ -433,7 +433,7 @@ class MetricConfigKey(str, Enum):
 
 
 class RunMetricKey(str, Enum):
-    """Keys of a run's chosen metrics (``test_configuration.attributes["metrics"]``)."""
+    """Keys of a run's chosen metrics (``test_run.run_config["metrics"]``)."""
 
     ID = "id"
     NAME = "name"
@@ -502,11 +502,9 @@ class TestExecutionContext:
         TEST_RUN_ID = "test_run_id"
         TEST_ID = "test_id"
         TEST_RESULT_ID = "test_result_id"
-        TEST_CONFIGURATION_ID = "test_configuration_id"
 
     # Span attribute names (OpenTelemetry semantic conventions)
     class SpanAttributes:
         TEST_RUN_ID = "rhesis.test.run_id"
         TEST_ID = "rhesis.test.id"
         TEST_RESULT_ID = "rhesis.test.result_id"
-        TEST_CONFIGURATION_ID = "rhesis.test.configuration_id"

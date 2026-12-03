@@ -134,19 +134,12 @@ def test_test_run_relationship_sort_validation(sort_by):
     [("endpoint.name", "endpoint", "endpoint_id"), ("test_set.name", "test_set", "test_set_id")],
 )
 @pytest.mark.parametrize("sort_order", ["asc", "desc"])
-def test_test_run_sort_joins_through_test_configuration(
-    test_db, sort_by, table, foreign_key, sort_order
-):
+def test_test_run_sort_joins_the_run_column(test_db, sort_by, table, foreign_key, sort_order):
     query = QueryBuilder(test_db, TestRun).with_sorting(sort_by, sort_order).build()
 
     compiled = str(query.statement.compile(compile_kwargs={"literal_binds": True})).lower()
     assert (
-        "left outer join test_configuration as test_configuration_1 "
-        "on test_configuration_1.id = test_run.test_configuration_id" in compiled
-    )
-    assert (
-        f"left outer join {table} as {table}_1 "
-        f"on {table}_1.id = test_configuration_1.{foreign_key}" in compiled
+        f"left outer join {table} as {table}_1 on {table}_1.id = test_run.{foreign_key}" in compiled
     )
     direction = " desc" if sort_order == "desc" else ""
     assert f"order by {table}_1.name{direction}, test_run.id" in compiled

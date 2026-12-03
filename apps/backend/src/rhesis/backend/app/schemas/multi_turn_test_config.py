@@ -1,7 +1,7 @@
 """
 Schema for multi-turn test configuration stored in test.test_configuration JSON field.
 
-This is separate from the TestConfiguration entity - this validates the JSON
+This is separate from a run's run_config - this validates the JSON
 stored in the test's test_configuration attribute for multi-turn tests.
 """
 

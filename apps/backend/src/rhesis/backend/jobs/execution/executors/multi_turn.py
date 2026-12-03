@@ -6,7 +6,7 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from rhesis.backend.app.models.test_configuration import TestConfiguration
+from rhesis.backend.app.models.test_run import TestRun
 from rhesis.backend.app.services.test_run_timing import TestPhase
 from rhesis.backend.app.utils.response_extractor import summarize_endpoint_failure
 from rhesis.backend.jobs.execution.executors.base import BaseTestExecutor
@@ -45,7 +45,6 @@ class MultiTurnTestExecutor(BaseTestExecutor):
     async def execute(
         self,
         db: Session,
-        test_config_id: str,
         test_run_id: str,
         test_id: str,
         endpoint_id: str,
@@ -61,7 +60,6 @@ class MultiTurnTestExecutor(BaseTestExecutor):
 
         Args:
             db: Database session
-            test_config_id: UUID string of the test configuration
             test_run_id: UUID string of the test run
             test_id: UUID string of the test
             endpoint_id: UUID string of the endpoint
@@ -88,7 +86,7 @@ class MultiTurnTestExecutor(BaseTestExecutor):
         try:
             # Check for existing result to avoid duplicates
             existing_result = check_existing_result(
-                db, test_config_id, test_run_id, test_id, organization_id, user_id
+                db, test_run_id, test_id, organization_id, user_id
             )
             if existing_result:
                 logger.info(f"[MultiTurnExecutor] Found existing result for test {test_id}")
@@ -97,24 +95,14 @@ class MultiTurnTestExecutor(BaseTestExecutor):
             # Retrieve test data - validation ensures goal exists in test_configuration
             test, _, _ = get_test_and_prompt(db, test_id, organization_id)
 
-            # Load test_configuration for metric override support
-            # Metric resolution priority: execution-time > test set > requirement
-            test_config = None
-            test_set = None
-            if test_config_id:
-                test_config = (
-                    db.query(TestConfiguration)
-                    .filter(TestConfiguration.id == UUID(test_config_id))
-                    .first()
-                )
-                if test_config:
-                    test_set = test_config.test_set
+            # The run's own metrics come first: execution-time > test set > requirement
+            test_run = db.get(TestRun, UUID(test_run_id))
+            test_set = test_run.test_set if test_run else None
 
             # Create test execution context for trace linking
             test_execution_context = {
                 "test_run_id": test_run_id,
                 "test_id": test_id,
-                "test_configuration_id": test_config_id,
             }
 
             # Run core execution (shared with in-place service)
@@ -129,7 +117,7 @@ class MultiTurnTestExecutor(BaseTestExecutor):
                 evaluation_model=evaluation_model,
                 test_execution_context=test_execution_context,
                 test_set=test_set,
-                test_configuration=test_config,
+                test_run=test_run,
                 output_provider=output_provider,
                 on_test_phase=on_test_phase,
             )
@@ -138,7 +126,6 @@ class MultiTurnTestExecutor(BaseTestExecutor):
             test_result_id = create_test_result_record(
                 db=db,
                 test=test,
-                test_config_id=test_config_id,
                 test_run_id=test_run_id,
                 test_id=test_id,
                 organization_id=organization_id,

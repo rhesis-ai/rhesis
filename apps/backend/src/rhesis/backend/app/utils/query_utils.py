@@ -48,7 +48,7 @@ def include(*path, cols: list | None = None):
     """Build one eager-load option for ``QueryBuilder.with_related``.
 
     ``path`` is one or more relationship attributes forming a chain (e.g.
-    ``Test.test_configuration, TestConfiguration.endpoint``). ``joinedload`` vs.
+    ``TestRun.endpoint, Endpoint.project``). ``joinedload`` vs.
     ``selectinload`` is picked per hop from that relationship's own cardinality,
     so a collection relationship can never regress into the cartesian-product
     blowup a plain JOIN would produce (see ``_MAX_EAGER_LOADS_WARN`` below).
@@ -60,8 +60,7 @@ def include(*path, cols: list | None = None):
     Example::
 
         include(Test.requirement, cols=[Requirement.id, Requirement.name])
-        include(Test.test_configuration, TestConfiguration.endpoint,
-                cols=[Endpoint.id, Endpoint.name])
+        include(TestRun.endpoint, Endpoint.project, cols=[Project.id, Project.name])
     """
     if cols is not None and not cols:
         raise ValueError(
@@ -118,8 +117,8 @@ class QueryBuilder:
     def with_related(self, *options) -> "QueryBuilder":
         """Eager-load each relationship option, built via ``include(...)`` (see
         module level) -- e.g. ``include(Test.requirement, cols=[Requirement.id,
-        Requirement.name])`` or a multi-hop chain: ``include(Test.test_configuration,
-        TestConfiguration.endpoint, cols=[Endpoint.id, Endpoint.name])``.
+        Requirement.name])`` or a multi-hop chain: ``include(TestRun.endpoint,
+        Endpoint.project, cols=[Project.id, Project.name])``.
 
         A pass-through onto the query's own ``.options()`` -- all of the
         strategy-picking and column-scoping happens in ``include()`` itself.

@@ -96,7 +96,7 @@ organization_id = organization_id or request_org_id`}
 
 ### Error: Test runs stuck in "IN_PROGRESS" status
 
-**Symptoms**: Test configurations start but never complete, remain in progress indefinitely
+**Symptoms**: Test runs start but never complete, remain in progress indefinitely
 
 **Cause**: Async batch execution did not finish or `collect_results` never ran (worker crash, revoke, broker outage, or time limit).
 

@@ -26,7 +26,6 @@ class TestExecutionContext(BaseModel):
             "example": {
                 "test_run_id": "550e8400-e29b-41d4-a716-446655440000",
                 "test_id": "6ba7b810-9dad-11d1-80b4-00c04fd430c8",
-                "test_configuration_id": "6ba7b814-9dad-11d1-80b4-00c04fd430c8",
                 "test_result_id": None,
             }
         }
@@ -34,7 +33,6 @@ class TestExecutionContext(BaseModel):
 
     test_run_id: UUID = Field(..., description="Test run identifier (UUID)")
     test_id: UUID = Field(..., description="Individual test identifier (UUID)")
-    test_configuration_id: UUID = Field(..., description="Test configuration identifier (UUID)")
     test_result_id: Optional[UUID] = Field(
         None, description="Test result ID (UUID, created after execution completes)"
     )

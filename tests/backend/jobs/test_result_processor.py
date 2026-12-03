@@ -16,10 +16,9 @@ from rhesis.backend.jobs.execution.result_processor import (
 )
 
 
-def _result(db, test_run, test_config, org_id, user_id, execution, verdict):
+def _result(db, test_run, org_id, user_id, execution, verdict):
     result = models.TestResult(
         test_run_id=test_run.id,
-        test_configuration_id=test_config.id,
         organization_id=org_id,
         user_id=user_id,
         execution=execution,
@@ -32,7 +31,7 @@ def _result(db, test_run, test_config, org_id, user_id, execution, verdict):
 @pytest.mark.unit
 class TestGetTestStatistics:
     def test_counts_pass_fail_error_by_execution_verdict(
-        self, test_db, test_organization, db_user, db_test_configuration, db_test_run
+        self, test_db, test_organization, db_user, db_endpoint, db_test_run
     ):
         org_id = test_organization.id
         user_id = db_user.id
@@ -46,9 +45,7 @@ class TestGetTestStatistics:
             # no separate "cancelled" return value.
             ("cancelled", None),
         ]:
-            _result(
-                test_db, db_test_run, db_test_configuration, org_id, user_id, execution, verdict
-            )
+            _result(test_db, db_test_run, org_id, user_id, execution, verdict)
         test_db.commit()
 
         total, passed, failed, errors = get_test_statistics(db_test_run, test_db)
@@ -59,7 +56,7 @@ class TestGetTestStatistics:
         assert errors == 2
 
     def test_inconclusive_and_not_run_count_toward_total_but_no_bucket(
-        self, test_db, test_organization, db_user, db_test_configuration, db_test_run
+        self, test_db, test_organization, db_user, db_endpoint, db_test_run
     ):
         """Bug this migration fixes: the old status-name classifier had no
         branch for "Inconclusive" and silently counted it as an execution
@@ -69,8 +66,8 @@ class TestGetTestStatistics:
         org_id = test_organization.id
         user_id = db_user.id
 
-        _result(test_db, db_test_run, db_test_configuration, org_id, user_id, "ok", "inconclusive")
-        _result(test_db, db_test_run, db_test_configuration, org_id, user_id, "not_run", None)
+        _result(test_db, db_test_run, org_id, user_id, "ok", "inconclusive")
+        _result(test_db, db_test_run, org_id, user_id, "not_run", None)
         test_db.commit()
 
         total, passed, failed, errors = get_test_statistics(db_test_run, test_db)
@@ -81,17 +78,15 @@ class TestGetTestStatistics:
         assert errors == 0
 
     def test_soft_deleted_results_are_not_counted(
-        self, test_db, test_organization, db_user, db_test_configuration, db_test_run
+        self, test_db, test_organization, db_user, db_endpoint, db_test_run
     ):
         """The total query must keep the soft-delete filter that the grouped one has."""
         from datetime import datetime, timezone
 
         org_id = test_organization.id
         user_id = db_user.id
-        _result(test_db, db_test_run, db_test_configuration, org_id, user_id, "ok", "pass")
-        deleted = _result(
-            test_db, db_test_run, db_test_configuration, org_id, user_id, "ok", "fail"
-        )
+        _result(test_db, db_test_run, org_id, user_id, "ok", "pass")
+        deleted = _result(test_db, db_test_run, org_id, user_id, "ok", "fail")
         deleted.deleted_at = datetime.now(timezone.utc)
         test_db.commit()
 
@@ -103,15 +98,13 @@ class TestGetTestStatistics:
 @pytest.mark.unit
 class TestGetTestStatisticsForRuns:
     def test_aggregates_per_run(
-        self, test_db, test_organization, db_user, db_test_configuration, db_test_run
+        self, test_db, test_organization, db_user, db_endpoint, db_test_run
     ):
         org_id = test_organization.id
         user_id = db_user.id
 
         for execution, verdict in [("ok", "pass"), ("ok", "fail"), ("error", None)]:
-            _result(
-                test_db, db_test_run, db_test_configuration, org_id, user_id, execution, verdict
-            )
+            _result(test_db, db_test_run, org_id, user_id, execution, verdict)
         test_db.commit()
 
         stats = get_test_statistics_for_runs(test_db, [db_test_run.id])
@@ -130,7 +123,7 @@ class TestGetTestStatisticsForRuns:
 def test_get_test_context_returns_endpoint_id_not_url():
     # The summary email links to the endpoint's frontend page, never its target URL.
     endpoint_id = uuid4()
-    config = SimpleNamespace(
+    test_run = SimpleNamespace(
         test_set=SimpleNamespace(name="Set"),
         endpoint=SimpleNamespace(
             id=endpoint_id,
@@ -140,4 +133,4 @@ def test_get_test_context_returns_endpoint_id_not_url():
         ),
     )
 
-    assert get_test_context(config) == ("Set", "Endpoint", str(endpoint_id), "Project")
+    assert get_test_context(test_run) == ("Set", "Endpoint", str(endpoint_id), "Project")

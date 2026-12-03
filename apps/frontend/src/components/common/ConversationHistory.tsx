@@ -41,7 +41,7 @@ import { isAuthenticated } from '@/hooks/useIsAuthenticated';
 import ResultCheckCard from '@/components/common/ResultCheckCard';
 import CheckSection from '@/components/common/CheckSection';
 import ConversationResult from '@/components/common/ConversationResult';
-import type { MetricsSource } from '@/utils/api-client/interfaces/test-configuration';
+import type { MetricsSource } from '@/utils/api-client/interfaces/run-config';
 import {
   buildResultChecks,
   buildTurnChecks,

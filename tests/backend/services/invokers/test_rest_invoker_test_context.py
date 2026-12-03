@@ -42,7 +42,6 @@ class TestRestInvokerTestContext:
             "test_run_id": str(uuid4()),
             "test_result_id": str(uuid4()),
             "test_id": str(uuid4()),
-            "test_configuration_id": str(uuid4()),
         }
 
         mock_response = _mock_httpx_response(json_data={"response": {"text": "Success"}})

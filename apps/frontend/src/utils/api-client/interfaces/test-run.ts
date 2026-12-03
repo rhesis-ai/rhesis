@@ -1,6 +1,8 @@
 import { UUID } from 'crypto';
 import { UserReference, Status } from './tests';
-import { TestConfigurationDetail } from './test-configuration';
+import type { RunConfig } from './run-config';
+import type { Endpoint } from './endpoint';
+import type { TestSet } from './test-set';
 import { Tag } from './tag';
 import type { WithPermittedActions } from '@/types/affordances';
 import type { VersionInfoSource } from '@/constants/version-info';
@@ -28,7 +30,10 @@ export interface LeftOutMetric {
 export interface TestRunBase {
   name?: string;
   attributes?: TestRunAttributes;
-  test_configuration_id?: UUID;
+  endpoint_id?: UUID;
+  test_set_id?: UUID;
+  schedule_id?: UUID | null;
+  run_config?: RunConfig;
   experiment_id?: UUID;
   tags?: Tag[];
 }
@@ -49,7 +54,10 @@ export interface TestRunDetail extends TestRun {
   project_id?: string | null;
   user?: UserReference;
   status?: Status;
-  test_configuration?: TestConfigurationDetail;
+  endpoint?: Endpoint;
+  test_set?: TestSet;
+  /** The schedule that started the run; still named after it is deleted. */
+  schedule?: { id: UUID; name?: string | null } | null;
   counts?: {
     comments: number;
     tasks: number;

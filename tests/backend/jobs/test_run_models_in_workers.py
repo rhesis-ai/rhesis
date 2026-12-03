@@ -57,21 +57,15 @@ def _expected(purposes):
     }
 
 
-def _config(replay):
-    config = MagicMock()
-    config.id = uuid4()
-    config.attributes = {"reference_test_run_id": "run-0"} if replay else {}
-    config.organization_id = uuid4()
-    config.user_id = uuid4()
-    config.project_id = None
-    config.test_set_id = uuid4()
-    config.endpoint_id = uuid4()
-    return config
-
-
-def _run(plan):
+def _run(plan, replay=False):
     run = MagicMock()
     run.id = uuid4()
+    run.run_config = {"reference_test_run_id": "run-0"} if replay else {}
+    run.organization_id = uuid4()
+    run.user_id = uuid4()
+    run.project_id = None
+    run.test_set_id = uuid4()
+    run.endpoint_id = uuid4()
     run.attributes = {"metric_plan": plan, "task_id": "task-1"}
     return run
 
@@ -83,7 +77,6 @@ class TestBatchPrefetchBuildsOnlyNeededModels:
         test = MagicMock()
         test.id = uuid4()
         test.requirement_id = None
-        config = _config(replay)
         endpoint = MagicMock()
         endpoint.project_id = None
 
@@ -109,8 +102,7 @@ class TestBatchPrefetchBuildsOnlyNeededModels:
         ):
             ctx = prefetch_execution_context(
                 MagicMock(),
-                config,
-                _run(plan),
+                _run(plan, replay),
                 [test],
                 reference_test_run_id="run-0" if replay else None,
             )
@@ -148,8 +140,7 @@ class TestSequentialBuildsOnlyNeededModels:
         ):
             execute_tests_sequentially(
                 MagicMock(),
-                _config(replay),
-                _run(plan),
+                _run(plan, replay),
                 [MagicMock(id="t1")],
                 reference_test_run_id="run-0" if replay else None,
             )
@@ -198,7 +189,7 @@ class TestMetricEditedAfterDispatch:
             patch(_GET_USER, return_value=MagicMock()),
             patch(_RECORD),
         ):
-            ctx = prefetch_execution_context(MagicMock(), _config(False), _run(SDK_ONLY), [test])
+            ctx = prefetch_execution_context(MagicMock(), _run(SDK_ONLY), [test])
 
         assert [c.args[2] for c in resolve.call_args_list] == ["evaluation"]
         assert ctx.evaluation_model == "evaluation-model"
@@ -230,9 +221,7 @@ class TestMetricEditedAfterDispatch:
             patch(_GET_USER, return_value=MagicMock()),
             patch(_RECORD),
         ):
-            execute_tests_sequentially(
-                MagicMock(), _config(False), _run(SDK_ONLY), [MagicMock(id="t1")]
-            )
+            execute_tests_sequentially(MagicMock(), _run(SDK_ONLY), [MagicMock(id="t1")])
 
         assert [c.args[2] for c in resolve.call_args_list] == ["evaluation"]
         assert passed["evaluation_model"] == "evaluation-model"
@@ -263,7 +252,7 @@ class TestMetricEditedAfterDispatch:
             patch(_GET_USER, return_value=MagicMock()),
             patch(_RECORD),
         ):
-            ctx = prefetch_execution_context(MagicMock(), _config(False), _run(SDK_ONLY), [test])
+            ctx = prefetch_execution_context(MagicMock(), _run(SDK_ONLY), [test])
 
         assert sorted(c.args[2] for c in resolve.call_args_list) == ["evaluation", "execution"]
         assert ctx.evaluation_model == "evaluation-model"
@@ -292,9 +281,7 @@ class TestMetricEditedAfterDispatch:
             patch(_GET_USER, return_value=MagicMock()),
             patch(_RECORD),
         ):
-            execute_tests_sequentially(
-                MagicMock(), _config(False), _run(SDK_ONLY), [MagicMock(id="t1")]
-            )
+            execute_tests_sequentially(MagicMock(), _run(SDK_ONLY), [MagicMock(id="t1")])
 
         assert sorted(c.args[2] for c in resolve.call_args_list) == ["evaluation", "execution"]
         assert passed["evaluation_model"] == "evaluation-model"
@@ -344,7 +331,6 @@ class TestMetricEditedAfterDispatch:
 async def test_a_batch_rescore_of_multi_turn_tests_starts_no_penelope():
     """A re-score has no execution model, and Penelope would build its own default."""
     ctx = ExecutionContext(
-        test_config=MagicMock(),
         test_run=MagicMock(),
         test_set=MagicMock(),
         endpoint=MagicMock(),

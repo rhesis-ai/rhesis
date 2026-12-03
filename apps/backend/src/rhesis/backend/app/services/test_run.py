@@ -9,7 +9,6 @@ from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models, schemas
 from rhesis.backend.app.crud import prompt as prompt_crud
-from rhesis.backend.app.crud import test_configuration as test_configuration_crud
 from rhesis.backend.app.crud import test_result as test_result_crud
 from rhesis.backend.app.crud import test_run as test_run_crud
 from rhesis.backend.app.crud.metric import get_requirement_metrics
@@ -21,10 +20,11 @@ from rhesis.backend.app.outcomes import (
     VERDICT_CHAR,
     Outcome,
 )
+from rhesis.backend.app.services.run_config import RunConfigKey
 from rhesis.backend.app.services.test_set import (
-    TESTS_TAGGED_KEY,
     enforce_test_run_quota,
     run_tests_tagged,
+    tagged_test_match,
 )
 from rhesis.backend.app.services.verdict_matrix_cache import get_verdict_matrix_cache
 from rhesis.backend.app.utils.csv_safety import neutralize_formula
@@ -257,78 +257,39 @@ def rescore_test_run(
     if not ref_run:
         raise ValueError(f"Test run {reference_test_run_id} not found")
 
-    ref_config = ref_run.test_configuration
-    if not ref_config:
-        raise ValueError(f"Test run {reference_test_run_id} has no test configuration")
+    if not ref_run.test_set_id or not ref_run.endpoint_id:
+        raise ValueError(f"Test run {reference_test_run_id} has no test set or endpoint")
     tests_tagged = run_tests_tagged(ref_run)
-    if ref_config.test_set_id:
-        enforce_test_run_quota(db, org_id, uid, ref_config.test_set_id, tests_tagged)
+    enforce_test_run_quota(db, org_id, uid, ref_run.test_set_id, tests_tagged)
 
-    # 2. Build attributes for the new test configuration
-    attributes = {
-        "reference_test_run_id": reference_test_run_id,
-        "is_rescore": True,
-        "execution_mode": "Parallel",
-    }
+    from rhesis.backend.app.schemas.test_set import MetricsSource
+    from rhesis.backend.app.services.run_config import build_run_config
+    from rhesis.backend.app.services.test_run_launch import start_run
+
     # Re-score the same tests the reference run ran.
-    if tests_tagged:
-        attributes[TESTS_TAGGED_KEY] = tests_tagged
-
-    if metrics:
-        attributes["metrics"] = metrics
-        from rhesis.backend.app.schemas.test_set import MetricsSource
-
-        attributes["metrics_source"] = MetricsSource.EXECUTION_TIME.value
-        logger.debug(f"Rescore using {len(metrics)} execution-time metrics")
-
-    if evaluation_model_id:
-        attributes["evaluation_model_id"] = str(evaluation_model_id)
-        logger.debug(f"Rescore evaluation model override: {evaluation_model_id}")
-
-    # 3. Create new TestConfiguration pointing to same endpoint/test_set, and check the
-    # models the re-score needs. A SAVEPOINT, so a refusal takes the configuration with it.
-    from rhesis.backend.jobs.execution.run import plan_run_for_user
-
-    new_config = schemas.TestConfigurationCreate(
-        endpoint_id=ref_config.endpoint_id,
-        test_set_id=ref_config.test_set_id,
-        user_id=current_user.id,
-        organization_id=current_user.organization_id,
-        attributes=attributes,
+    run_config = build_run_config(
+        execution_options={RunConfigKey.EXECUTION_MODE.value: "Parallel"},
+        metrics=metrics,
+        metrics_source=MetricsSource.EXECUTION_TIME.value if metrics else None,
+        tests_tagged=tests_tagged,
+        tests_tagged_match=tagged_test_match(ref_run.run_config),
+        evaluation_model_id=evaluation_model_id,
+        reference_test_run_id=reference_test_run_id,
     )
-    with db.begin_nested():
-        db_new_config = test_configuration_crud.create_test_configuration(
-            db=db,
-            test_configuration=new_config,
-            organization_id=org_id,
-            user_id=uid,
-        )
-        plan_run_for_user(db, db_new_config, current_user)
-    new_config_id = str(db_new_config.id)
-    logger.info(
-        f"Created rescore test configuration {new_config_id} "
-        f"for reference run {reference_test_run_id}"
+    result, test_run = start_run(
+        db,
+        current_user,
+        check_quota=False,
+        test_set=ref_run.test_set,
+        endpoint_id=ref_run.endpoint_id,
+        run_config=run_config,
     )
-
-    # 4. Submit for execution via the task launcher
-    from rhesis.backend.jobs import launch_job
-    from rhesis.backend.jobs.test_configuration import (
-        execute_test_configuration,
-    )
-
-    result = launch_job(
-        execute_test_configuration,
-        new_config_id,
-        current_user=current_user,
-        db=db,
-    )
-
     logger.info(f"Rescore submitted for reference run {reference_test_run_id}, task {result.id}")
 
     return {
         "status": "submitted",
         "message": (f"Re-scoring test run {reference_test_run_id} with new metrics"),
-        "test_configuration_id": new_config_id,
+        "test_run_id": str(test_run.id),
         "reference_test_run_id": reference_test_run_id,
         "task_id": result.id,
     }
@@ -361,8 +322,7 @@ def _fallback_plan_from_results(
     run just never shows an ``X``, which is a fine degradation for runs old
     enough to predate this feature.
     """
-    test_config = test_run.test_configuration
-    test_set_id = test_config.test_set_id if test_config else None
+    test_set_id = test_run.test_set_id
     ordered = (
         test_run_crud.get_ordered_tests_for_test_set(db, test_set_id, organization_id)
         if test_set_id

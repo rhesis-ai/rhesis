@@ -69,11 +69,11 @@ def three_test_set(test_db, test_organization, db_user, db_status) -> TestSet:
 
 
 def _add_run(
-    test_db, org_id, user_id, config, status_name, total_tests, created_at=None, project_id=None
+    test_db, org_id, user_id, endpoint, status_name, total_tests, created_at=None, project_id=None
 ):
     status = get_or_create_status(test_db, status_name, "TestRun", organization_id=str(org_id))
     run = TestRun(
-        test_configuration_id=config.id,
+        endpoint_id=endpoint.id,
         status_id=status.id,
         organization_id=org_id,
         user_id=user_id,
@@ -88,11 +88,11 @@ def _add_run(
 
 
 def test_a_queued_run_holds_back_its_tests(
-    test_db, test_org_id, db_user, db_test_configuration, three_test_set
+    test_db, test_org_id, db_user, db_endpoint, three_test_set
 ):
     """5 used + 4 queued leaves 1, so a 3-test run is refused."""
     increment_usage(test_db, test_org_id, QuotaResource.TEST_EXECUTIONS, 5)
-    _add_run(test_db, test_org_id, db_user.id, db_test_configuration, "Queued", 4)
+    _add_run(test_db, test_org_id, db_user.id, db_endpoint, "Queued", 4)
 
     with pytest.raises(QuotaExceededError) as exc_info:
         enforce_test_run_quota(test_db, test_org_id, str(db_user.id), three_test_set.id)
@@ -102,34 +102,34 @@ def test_a_queued_run_holds_back_its_tests(
 
 
 def test_a_running_run_holds_back_its_tests(
-    test_db, test_org_id, db_user, db_test_configuration, three_test_set
+    test_db, test_org_id, db_user, db_endpoint, three_test_set
 ):
     increment_usage(test_db, test_org_id, QuotaResource.TEST_EXECUTIONS, 5)
-    _add_run(test_db, test_org_id, db_user.id, db_test_configuration, "Progress", 4)
+    _add_run(test_db, test_org_id, db_user.id, db_endpoint, "Progress", 4)
 
     with pytest.raises(QuotaExceededError):
         enforce_test_run_quota(test_db, test_org_id, str(db_user.id), three_test_set.id)
 
 
 def test_finished_runs_hold_back_nothing(
-    test_db, test_org_id, db_user, db_test_configuration, three_test_set
+    test_db, test_org_id, db_user, db_endpoint, three_test_set
 ):
     """A finished run's tests are already in ``usage``; counting them again
     would charge twice."""
     increment_usage(test_db, test_org_id, QuotaResource.TEST_EXECUTIONS, 5)
-    _add_run(test_db, test_org_id, db_user.id, db_test_configuration, "Completed", 4)
+    _add_run(test_db, test_org_id, db_user.id, db_endpoint, "Completed", 4)
 
     enforce_test_run_quota(test_db, test_org_id, str(db_user.id), three_test_set.id)
 
 
 def test_a_run_stuck_past_the_window_holds_back_nothing(
-    test_db, test_org_id, db_user, db_test_configuration, three_test_set
+    test_db, test_org_id, db_user, db_endpoint, three_test_set
 ):
     """A crashed worker can leave a run in "Progress" forever; it must not
     block the org for the rest of the period."""
     increment_usage(test_db, test_org_id, QuotaResource.TEST_EXECUTIONS, 5)
     stale = datetime.now(timezone.utc) - IN_FLIGHT_RUN_WINDOW - timedelta(hours=1)
-    _add_run(test_db, test_org_id, db_user.id, db_test_configuration, "Progress", 4, stale)
+    _add_run(test_db, test_org_id, db_user.id, db_endpoint, "Progress", 4, stale)
 
     enforce_test_run_quota(test_db, test_org_id, str(db_user.id), three_test_set.id)
 
@@ -141,7 +141,7 @@ def test_runs_in_every_project_hold_back_their_tests(
     db_user,
     db_status,
     db_project,
-    db_test_configuration,
+    db_endpoint,
     three_test_set,
 ):
     """Quota is per org, but project RLS fails closed: a session scoped to one
@@ -157,17 +157,15 @@ def test_runs_in_every_project_hold_back_their_tests(
     test_db.flush()
     increment_usage(test_db, test_org_id, QuotaResource.TEST_EXECUTIONS, 3)
     scope_to_project(test_db, db_project.id)
-    _add_run(
-        test_db, test_org_id, db_user.id, db_test_configuration, "Queued", 2, None, db_project.id
-    )
+    _add_run(test_db, test_org_id, db_user.id, db_endpoint, "Queued", 2, None, db_project.id)
     scope_to_project(test_db, other.id)
-    _add_run(test_db, test_org_id, db_user.id, db_test_configuration, "Queued", 2, None, other.id)
+    _add_run(test_db, test_org_id, db_user.id, db_endpoint, "Queued", 2, None, other.id)
     scope_to_project(test_db, db_project.id)
 
     # 3 used + 2 + 2 in flight leaves 3: fits exactly. One more queued test would not.
     enforce_test_run_quota(test_db, test_org_id, str(db_user.id), three_test_set.id)
     scope_to_project(test_db, other.id)
-    _add_run(test_db, test_org_id, db_user.id, db_test_configuration, "Queued", 1, None, other.id)
+    _add_run(test_db, test_org_id, db_user.id, db_endpoint, "Queued", 1, None, other.id)
     scope_to_project(test_db, db_project.id)
 
     with pytest.raises(QuotaExceededError) as exc_info:

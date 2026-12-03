@@ -94,14 +94,13 @@ function as `db`:
 You do not pass `organization_id` and `user_id` as explicit parameters — the context system
 propagates them. Use `@with_tenant_context` when the task needs a database session:
 
-<CodeBlock language="python" filename="jobs/test_configuration.py" isTerminal={false}>
-{`@app.task(base=BaseJob, name="rhesis.backend.jobs.get_test_configuration")
+<CodeBlock language="python" filename="jobs/test_run_example.py" isTerminal={false}>
+{`@app.task(base=BaseJob, name="rhesis.backend.jobs.get_test_run_name")
 @with_tenant_context
-def get_test_configuration(test_configuration_id: str, db=None):
-    config_id = UUID(test_configuration_id)
-    test_config = crud.get_test_configuration(db, test_configuration_id=config_id)
-    return {"found": test_config is not None,
-            "id": str(test_config.id) if test_config else None}`}
+def get_test_run_name(test_run_id: str, db=None):
+    test_run = crud.get_test_run(db, test_run_id=UUID(test_run_id))
+    return {"found": test_run is not None,
+            "name": test_run.name if test_run else None}`}
 </CodeBlock>
 
 Without the decorator, open a session manually via `self.get_db_session()`, which already carries
@@ -117,19 +116,15 @@ def manual_db_example():
 
 Launch jobs from a route with `launch_job`:
 
-<CodeBlock language="python" filename="routers/test_configuration.py" isTerminal={false}>
-{`from rhesis.backend.jobs import launch_job, execute_test_configuration
+<CodeBlock language="python" filename="routers/metric_tuning.py" isTerminal={false}>
+{`from rhesis.backend.jobs import launch_job, run_metric_tuning
 
-@router.post("/{test_configuration_id}/execute")
-def execute_test_configuration_endpoint(
-    test_configuration_id: UUID,
+@router.post("/{metric_id}/tuning/run")
+def start_tuning_run(
+    metric_id: UUID,
     current_user: schemas.User = Depends(require_current_user_or_token),
 ):
-    result = launch_job(
-        execute_test_configuration,
-        str(test_configuration_id),
-        current_user=current_user,
-    )
+    result = launch_job(run_metric_tuning, str(metric_id), current_user=current_user)
     return {"task_id": result.id}`}
 </CodeBlock>
 

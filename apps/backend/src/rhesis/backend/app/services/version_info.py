@@ -41,7 +41,7 @@ def _clean(value: Any) -> Optional[Dict[str, Any]]:
 
 
 def apply_version_snapshot_to_run_attributes(
-    db: Session, *, test_config, attributes: Dict[str, Any]
+    db: Session, *, endpoint_id, run_config: Dict[str, Any], attributes: Dict[str, Any]
 ) -> Dict[str, Any]:
     """Record the endpoint's configured version on a run being created.
 
@@ -51,12 +51,10 @@ def apply_version_snapshot_to_run_attributes(
     from rhesis.backend.app.models.endpoint import Endpoint
     from rhesis.backend.app.models.test_run import TestRun
 
-    cfg_attrs = test_config.attributes if isinstance(test_config.attributes, dict) else {}
-
     # A rescore replays stored outputs without calling the endpoint, so the endpoint's
     # *current* version never produced them. Carry the reference run's record forward.
-    ref_run_id = cfg_attrs.get("reference_test_run_id")
-    if cfg_attrs.get("is_rescore") and ref_run_id:
+    ref_run_id = run_config.get("reference_test_run_id")
+    if run_config.get("is_rescore") and ref_run_id:
         try:
             ref = db.get(TestRun, uuid.UUID(str(ref_run_id)))
         except (ValueError, TypeError):
@@ -68,10 +66,10 @@ def apply_version_snapshot_to_run_attributes(
             attributes[VERSION_INFO_SOURCE_KEY] = SOURCE_RESCORE
         return attributes
 
-    if test_config.endpoint_id is None:
+    if endpoint_id is None:
         return attributes
 
-    endpoint = db.get(Endpoint, test_config.endpoint_id)
+    endpoint = db.get(Endpoint, endpoint_id)
     configured = _clean(endpoint.version_info) if endpoint is not None else None
     if configured is not None:
         attributes[VERSION_INFO_KEY] = configured

@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from rhesis.backend.app import models
+from rhesis.backend.app.models.test_run_schedule import ScheduleStatus
 from rhesis.backend.app.schemas.test_run_schedule import (
     OccurrenceEdit,
     ScheduleSpecIn,
@@ -51,7 +52,7 @@ def create(test_db, user, schedule_test_set, schedule_endpoint):
 
 
 def _schedule(config):
-    return config.attributes["schedule"]
+    return config.timetable
 
 
 def _next(config) -> datetime:
@@ -59,11 +60,7 @@ def _next(config) -> datetime:
 
 
 def _runs(test_db, config) -> int:
-    return (
-        test_db.query(models.TestRun)
-        .filter(models.TestRun.test_configuration_id == config.id)
-        .count()
-    )
+    return test_db.query(models.TestRun).filter(models.TestRun.schedule_id == config.id).count()
 
 
 def _add_run(test_db, config, status_name, created_at=None, trigger="schedule"):
@@ -71,7 +68,9 @@ def _add_run(test_db, config, status_name, created_at=None, trigger="schedule"):
         test_db, status_name, "TestRun", organization_id=str(config.organization_id), commit=False
     )
     run = models.TestRun(
-        test_configuration_id=config.id,
+        schedule_id=config.id,
+        endpoint_id=config.endpoint_id,
+        test_set_id=config.test_set_id,
         organization_id=config.organization_id,
         user_id=config.user_id,
         project_id=config.project_id,
@@ -87,17 +86,17 @@ def _add_run(test_db, config, status_name, created_at=None, trigger="schedule"):
 
 
 class TestCreate:
-    def test_creates_a_scheduled_configuration_and_no_run(self, test_db, create, user):
+    def test_creates_a_schedule_and_no_run(self, test_db, create, user):
         config = create()
 
-        assert service.status_of(config) == service.SCHEDULED
+        assert config.status == ScheduleStatus.SCHEDULED
         assert config.user_id == user.id
         schedule = _schedule(config)
         assert schedule["name"] == "Daily check"
         assert schedule["notify"] == "problems"
         assert _next(config) > datetime.now(timezone.utc)
         assert _next(config).hour == 9
-        assert config.attributes["metrics_source"] == "requirement"
+        assert config.run_config["metrics_source"] == "requirement"
         assert _runs(test_db, config) == 0
 
     def test_a_blank_name_takes_the_test_set_name(self, create):
@@ -112,7 +111,7 @@ class TestCreate:
     def test_stores_run_settings(self, create):
         settings = TestSetExecutionRequest(execution_options={"execution_mode": "Sequential"})
         config = create(run_settings=settings)
-        assert config.attributes["execution_mode"] == "Sequential"
+        assert config.run_config["execution_mode"] == "Sequential"
 
     def test_bulk_creates_one_schedule_per_set_named_after_it(
         self, test_db, user, make_test_set, schedule_endpoint
@@ -141,8 +140,8 @@ class TestCreate:
                 spec=_spec(),
             )
         assert (
-            test_db.query(models.TestConfiguration)
-            .filter(models.TestConfiguration.test_set_id == good.id)
+            test_db.query(models.TestRunSchedule)
+            .filter(models.TestRunSchedule.test_set_id == good.id)
             .count()
             == 0
         )
@@ -173,21 +172,21 @@ class TestUpdate:
         service.update_schedule(
             test_db, config, ScheduleUpdate(run_settings=TestSetExecutionRequest())
         )
-        assert config.attributes["execution_mode"] == "Parallel"
-        assert "schedule" in config.attributes
+        assert config.run_config["execution_mode"] == "Parallel"
+        assert config.timetable["name"] == "Daily check"
 
     def test_finished_schedule_with_a_new_date_is_scheduled_again(self, test_db, create):
         tomorrow = datetime.now(timezone.utc) + timedelta(days=1)
         config = create(_spec(cron=None, run_at=tomorrow))
         schedule = _schedule(config)
         schedule["run_at"] = timing.format_instant(tomorrow - timedelta(days=3))
-        from rhesis.backend.app.crud.test_configuration import set_schedule
+        from rhesis.backend.app.crud.test_run_schedule import set_schedule
 
-        set_schedule(test_db, config, schedule, service.FINISHED)
+        set_schedule(test_db, config, schedule, ScheduleStatus.FINISHED)
 
         later = tomorrow + timedelta(days=2)
         service.update_schedule(test_db, config, ScheduleUpdate(run_at=later))
-        assert service.status_of(config) == service.SCHEDULED
+        assert config.status == ScheduleStatus.SCHEDULED
         assert _next(config) == later
 
     def test_a_new_end_keeps_skipped_runs(self, test_db, create):
@@ -291,7 +290,7 @@ class TestOccurrences:
         service.delete_occurrence(test_db, config, second, "following")
         assert timing.parse_instant(_schedule(config)["ends_at"]) < second
         service.skip_next(test_db, config)
-        assert service.status_of(config) == service.FINISHED
+        assert config.status == ScheduleStatus.FINISHED
         assert _schedule(config)["next_run_at"] is None
 
     def test_skip_next(self, test_db, create):
@@ -360,11 +359,11 @@ class TestState:
     def test_pause_and_resume(self, test_db, create):
         config = create()
         service.pause(test_db, config)
-        assert service.status_of(config) == service.PAUSED
+        assert config.status == ScheduleStatus.PAUSED
         assert _schedule(config)["paused_reason"] == "user"
 
         service.resume(test_db, config)
-        assert service.status_of(config) == service.SCHEDULED
+        assert config.status == ScheduleStatus.SCHEDULED
         assert _schedule(config)["paused_reason"] is None
 
     def test_resume_is_refused_when_the_creator_lost_access(self, test_db, create):
@@ -373,11 +372,10 @@ class TestState:
         with pytest.raises(ScheduleValidationError, match="Take it over"):
             service.resume(test_db, config)
 
-    def test_delete_removes_the_schedule_and_keeps_the_configuration(self, test_db, create):
+    def test_delete_soft_deletes_the_schedule(self, test_db, create):
         config = create()
         service.delete_schedule(test_db, config)
-        assert "schedule" not in config.attributes
-        assert config.status_id is None
+        assert config.deleted_at is not None
         with pytest.raises(ScheduleNotFound):
             service.load_schedule(test_db, config.id)
 
@@ -413,7 +411,7 @@ class TestTakeOver:
             service.take_over(test_db, config, other_user)
         plan.assert_called_once()
         assert config.user_id == other_user.id
-        assert service.status_of(config) == service.SCHEDULED
+        assert config.status == ScheduleStatus.SCHEDULED
         assert _schedule(config)["paused_reason"] is None
 
     def test_refused_without_permission_to_run_tests(self, test_db, create, other_user, user):
@@ -432,7 +430,7 @@ class TestTakeOver:
         ):
             service.take_over(test_db, config, other_user)
         assert config.user_id == user.id
-        assert service.status_of(config) == service.PAUSED
+        assert config.status == ScheduleStatus.PAUSED
 
 
 class TestRunNow:
@@ -455,11 +453,31 @@ class TestRunNow:
         assert run.attributes["trigger"] == "manual"
         assert _next(config) == planned
 
+    def test_editing_the_schedule_leaves_a_run_in_flight_alone(self, test_db, create, user):
+        config = create(
+            run_settings=TestSetExecutionRequest(execution_options={"execution_mode": "Sequential"})
+        )
+        with (
+            patch(_PLAN, return_value=None),
+            patch("rhesis.backend.jobs.launch_job", return_value=MagicMock(id="task")),
+        ):
+            started = service.run_now(test_db, config, user)
+        service.update_schedule(
+            test_db, config, ScheduleUpdate(run_settings=TestSetExecutionRequest())
+        )
+        test_db.commit()
+
+        run = test_db.get(models.TestRun, uuid.UUID(started["test_run_id"]))
+        test_db.refresh(run)
+        assert run.schedule_id == config.id
+        assert run.run_config["execution_mode"] == "Sequential"
+        assert config.run_config["execution_mode"] == "Parallel"
+
     def test_max_runs_counts_only_scheduled_runs(self, test_db, create):
         config = create(_spec(max_runs=1))
         _add_run(test_db, config, "Completed", trigger="manual")
         service.update_schedule(test_db, config, ScheduleUpdate(name="Still going"))
-        assert service.status_of(config) == service.SCHEDULED
+        assert config.status == ScheduleStatus.SCHEDULED
         _add_run(test_db, config, "Completed")
         service.update_schedule(test_db, config, ScheduleUpdate(name="Done"))
-        assert service.status_of(config) == service.FINISHED
+        assert config.status == ScheduleStatus.FINISHED

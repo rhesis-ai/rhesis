@@ -57,7 +57,7 @@ class TestE2EFlow:
         return endpoint
 
     @pytest.fixture
-    def test_run(self, test_db, test_org_id, authenticated_user_id, test_config):
+    def test_run(self, test_db, test_org_id, authenticated_user_id, test_endpoint):
         """Create a test run."""
         from rhesis.backend.app import models
         from rhesis.backend.app.utils.crud_utils import get_or_create_status
@@ -72,7 +72,7 @@ class TestE2EFlow:
 
         test_run = models.TestRun(
             status_id=status.id,
-            test_configuration_id=test_config.id,
+            endpoint_id=test_endpoint.id,
             organization_id=test_org_id,
             user_id=authenticated_user_id,
         )
@@ -82,20 +82,7 @@ class TestE2EFlow:
         return test_run
 
     @pytest.fixture
-    def test_config(self, test_db, test_org_id, authenticated_user_id, test_endpoint):
-        """Create a test configuration."""
-        from rhesis.backend.app import models
-
-        test_config = models.TestConfiguration(
-            endpoint_id=test_endpoint.id, organization_id=test_org_id, user_id=authenticated_user_id
-        )
-        test_db.add(test_config)
-        test_db.commit()
-        test_db.refresh(test_config)
-        return test_config
-
-    @pytest.fixture
-    def full_test_setup(self, test_db, db_test_with_prompt, test_endpoint, test_run, test_config):
+    def full_test_setup(self, test_db, db_test_with_prompt, test_endpoint, test_run):
         """Complete test setup with all components."""
         return {
             "db": test_db,
@@ -105,8 +92,6 @@ class TestE2EFlow:
             "endpoint_id": str(test_endpoint.id),
             "test_run": test_run,
             "test_run_id": str(test_run.id),
-            "test_config": test_config,
-            "test_config_id": str(test_config.id),
             "organization_id": str(db_test_with_prompt.organization_id),
             "user_id": str(db_test_with_prompt.user_id),
         }
@@ -135,7 +120,6 @@ class TestE2EFlow:
 
         result = await execute_test(
             db=full_test_setup["db"],
-            test_config_id=full_test_setup["test_config_id"],
             test_run_id=full_test_setup["test_run_id"],
             test_id=full_test_setup["test_id"],
             endpoint_id=full_test_setup["endpoint_id"],
@@ -185,7 +169,6 @@ class TestE2EFlow:
 
         result = await execute_test(
             db=full_test_setup["db"],
-            test_config_id=full_test_setup["test_config_id"],
             test_run_id=full_test_setup["test_run_id"],
             test_id=full_test_setup["test_id"],
             endpoint_id=full_test_setup["endpoint_id"],
@@ -215,7 +198,6 @@ class TestE2EFlow:
         try:
             result = await execute_test(
                 db=full_test_setup["db"],
-                test_config_id=full_test_setup["test_config_id"],
                 test_run_id=full_test_setup["test_run_id"],
                 test_id=full_test_setup["test_id"],
                 endpoint_id=full_test_setup["endpoint_id"],
@@ -250,7 +232,6 @@ class TestE2EFlow:
         # Should handle gracefully and still store result
         result = await execute_test(
             db=full_test_setup["db"],
-            test_config_id=full_test_setup["test_config_id"],
             test_run_id=full_test_setup["test_run_id"],
             test_id=full_test_setup["test_id"],
             endpoint_id=full_test_setup["endpoint_id"],
@@ -271,7 +252,6 @@ class TestE2EFlow:
 
         result = await execute_test(
             db=full_test_setup["db"],
-            test_config_id=full_test_setup["test_config_id"],
             test_run_id=full_test_setup["test_run_id"],
             test_id=full_test_setup["test_id"],
             endpoint_id=full_test_setup["endpoint_id"],
@@ -306,7 +286,6 @@ class TestE2EFlow:
 
         result = await execute_test(
             db=full_test_setup["db"],
-            test_config_id=full_test_setup["test_config_id"],
             test_run_id=full_test_setup["test_run_id"],
             test_id=full_test_setup["test_id"],
             endpoint_id=full_test_setup["endpoint_id"],
@@ -345,7 +324,6 @@ class TestE2EFlow:
 
         result = await execute_test(
             db=full_test_setup["db"],
-            test_config_id=full_test_setup["test_config_id"],
             test_run_id=full_test_setup["test_run_id"],
             test_id=full_test_setup["test_id"],
             endpoint_id=full_test_setup["endpoint_id"],
@@ -370,7 +348,6 @@ class TestE2EFlow:
         authenticated_user_id,
         test_endpoint,
         test_run,
-        test_config,
         db_test_with_prompt,
     ):
         """
@@ -437,7 +414,6 @@ class TestE2EFlow:
         try:
             result = await execute_test(
                 db=test_db,
-                test_config_id=str(test_config.id),
                 test_run_id=str(test_run.id),
                 test_id=str(db_test_with_prompt.id),
                 endpoint_id=str(test_endpoint.id),

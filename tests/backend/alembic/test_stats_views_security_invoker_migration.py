@@ -39,15 +39,19 @@ _migration = _load("c47fd570587b_stats_views_security_invoker.py")
 _redesign = _load("b3e7c91d4a20_redesign_insights_stats_views.py")
 _duration = _load("e5a1c7d93b42_add_run_duration_to_test_run_stats.py")
 _impact = _load("f1a7c3e9d2b5_stats_views_impact_and_parent.py")
+# Moves the views off test_configuration; stepped back so the older view bodies resolve.
+_run_settings = _load("16aa4bacd2e3_run_owns_its_settings.py")
 
 
 @pytest.fixture
 def conn(admin_test_db):
     connection = admin_test_db.connection()
     with Operations.context(MigrationContext.configure(connection)):
+        _run_settings.downgrade()
         _impact.downgrade()
         yield connection
         _impact.upgrade()
+        _run_settings.upgrade()
 
 
 def _grants(conn) -> dict:

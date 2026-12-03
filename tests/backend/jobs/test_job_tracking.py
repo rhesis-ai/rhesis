@@ -39,7 +39,7 @@ class TestJobTypeDerivation:
 
     def test_user_visible_types_are_tracked(self):
         assert tracking.is_tracked("rhesis.backend.jobs.generate_and_save_test_set")
-        assert tracking.is_tracked("rhesis.backend.jobs.execute_test_configuration")
+        assert tracking.is_tracked("rhesis.backend.jobs.execute_test_run")
 
 
 class TestCreateJob:

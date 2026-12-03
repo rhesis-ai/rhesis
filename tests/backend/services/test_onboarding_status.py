@@ -79,16 +79,16 @@ def _add_test_result(
     db: Session, org_id: str, user_id: str, project_id, endpoint_id
 ) -> models.TestResult:
     with as_project(db, project_id):
-        config = models.TestConfiguration(
+        run = models.TestRun(
             endpoint_id=endpoint_id,
             organization_id=org_id,
             user_id=user_id,
             project_id=project_id,
         )
-        db.add(config)
+        db.add(run)
         db.flush()
         result = models.TestResult(
-            test_configuration_id=config.id,
+            test_run_id=run.id,
             organization_id=org_id,
             user_id=user_id,
             project_id=project_id,

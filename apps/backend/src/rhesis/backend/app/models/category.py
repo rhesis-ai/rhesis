@@ -27,6 +27,5 @@ class Category(
     attack_prompts = relationship(
         "Prompt", back_populates="attack_category", foreign_keys="[Prompt.attack_category_id]"
     )
-    test_configurations = relationship("TestConfiguration", back_populates="category")
     entity_type = relationship("TypeLookup", back_populates="categories")
     tests = relationship("Test", back_populates="category")

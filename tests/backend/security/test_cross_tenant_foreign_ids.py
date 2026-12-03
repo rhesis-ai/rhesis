@@ -308,10 +308,10 @@ class TestOrgWideCatalogForeignIds:
         self, authenticated_client, test_db, org_b, db_endpoint
     ):
         b_status, _, _ = _org_b_catalog(test_db, org_b)
-        before = test_db.query(models.TestConfiguration).count()
+        before = test_db.query(models.TestRun).count()
 
         response = authenticated_client.post(
-            "/test_configurations/",
+            "/test_runs/",
             json={"endpoint_id": str(db_endpoint.id), "status_id": str(b_status.id)},
         )
 
@@ -319,7 +319,7 @@ class TestOrgWideCatalogForeignIds:
         assert str(b_status.id) not in response.text
         # No row was written -- the check runs before the insert.
         test_db.expire_all()
-        assert test_db.query(models.TestConfiguration).count() == before
+        assert test_db.query(models.TestRun).count() == before
 
     def test_create_source_with_foreign_type_lookup_is_rejected(
         self, authenticated_client, test_db, org_b
@@ -391,9 +391,7 @@ class TestProjectScopedForeignIds:
                 url="https://example.com/cross-project",
             )
 
-        response = authenticated_client.post(
-            "/test_configurations/", json={"endpoint_id": str(endpoint.id)}
-        )
+        response = authenticated_client.post("/test_runs/", json={"endpoint_id": str(endpoint.id)})
 
         assert response.status_code == status.HTTP_200_OK, response.text
         assert response.json()["endpoint_id"] == str(endpoint.id)
@@ -403,14 +401,14 @@ class TestProjectScopedForeignIds:
     ):
         config = _create_row(
             test_db,
-            models.TestConfiguration,
+            models.TestRun,
             test_org_id,
             authenticated_user_id,
             endpoint_id=db_endpoint.id,
         )
 
         response = authenticated_client.put(
-            f"/test_configurations/{config.id}", json={"endpoint_id": str(uuid.uuid4())}
+            f"/test_runs/{config.id}", json={"endpoint_id": str(uuid.uuid4())}
         )
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST, response.text

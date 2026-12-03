@@ -20,7 +20,7 @@ import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline';
 import RateReviewIcon from '@mui/icons-material/RateReview';
 import { TestResultDetail } from '@/utils/api-client/interfaces/test-results';
-import type { MetricsSource } from '@/utils/api-client/interfaces/test-configuration';
+import type { MetricsSource } from '@/utils/api-client/interfaces/run-config';
 import StatusChip from '@/components/common/StatusChip';
 import AnnotationIndicator from '@/components/annotations/AnnotationIndicator';
 import { STATUS_LABEL } from '@/constants/outcomes';

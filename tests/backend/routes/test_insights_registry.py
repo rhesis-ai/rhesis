@@ -85,25 +85,18 @@ def dataset(
         ("Run B", endpoint_b, "Edge", "Failed", datetime(2026, 9, 15, 10, tzinfo=timezone.utc)),
     ]
     for name, endpoint, test_set, run_state, started in run_specs:
-        config = add(
-            models.TestConfiguration(
-                endpoint_id=endpoint.id,
-                test_set_id=test_sets[test_set].id,
-                organization_id=org_id,
-                user_id=user_id,
-            )
-        )
         run = add(
             models.TestRun(
                 name=name,
                 organization_id=org_id,
                 user_id=user_id,
                 status_id=run_status[run_state].id,
-                test_configuration_id=config.id,
+                endpoint_id=endpoint.id,
+                test_set_id=test_sets[test_set].id,
                 created_at=started,
             )
         )
-        runs[name] = (run, config, started)
+        runs[name] = (run, started)
 
     tests = []
     for i, (req, topic, category, verdict_a, verdict_b) in enumerate(TESTS):
@@ -120,13 +113,12 @@ def dataset(
         )
         tests.append(test)
         for run_name, verdict in (("Run A", verdict_a), ("Run B", verdict_b)):
-            run, config, started = runs[run_name]
+            run, started = runs[run_name]
             passed = verdict == "pass"
             add(
                 models.TestResult(
                     test_id=test.id,
                     test_run_id=run.id,
-                    test_configuration_id=config.id,
                     organization_id=org_id,
                     user_id=user_id,
                     status_id=db_status.id,
@@ -160,9 +152,9 @@ def dataset(
     test_db.commit()
 
     names = {str(o.id): label for label, o in requirements.items()}
-    names.update({str(run.id): n for n, (run, _, _) in runs.items()})
+    names.update({str(run.id): n for n, (run, _) in runs.items()})
     return {
-        "run_ids": [str(run.id) for run, _, _ in runs.values()],
+        "run_ids": [str(run.id) for run, _ in runs.values()],
         "test_ids": [str(t.id) for t in tests],
         "names": names,
         "impact_ids": {n: str(o.id) for n, o in impacts.items()},

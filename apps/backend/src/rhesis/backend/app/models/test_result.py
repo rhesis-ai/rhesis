@@ -70,7 +70,6 @@ class TestResult(
 
     _annotations_entity_type = AnnotationTarget.TEST_RESULT
 
-    test_configuration_id = Column(GUID(), ForeignKey("test_configuration.id"))
     test_run_id = Column(GUID(), ForeignKey("test_run.id"))
     prompt_id = Column(GUID(), ForeignKey("prompt.id"))
     test_id = Column(GUID(), ForeignKey("test.id"), index=True)
@@ -85,7 +84,6 @@ class TestResult(
     test_metrics = Column(JSONB)
     user_id = Column(GUID(), ForeignKey("user.id"))
     organization_id = Column(GUID(), ForeignKey("organization.id"), index=True)
-    test_configuration = relationship("TestConfiguration", back_populates="test_results")
     test_run = relationship("TestRun", back_populates="test_results")
     user = relationship("User", back_populates="test_results")
     status = relationship("Status", back_populates="test_results", foreign_keys=[status_id])

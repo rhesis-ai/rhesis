@@ -41,7 +41,8 @@ interface Props {
 }
 
 export default function SchedulePageClient({ scheduleId }: Props) {
-  const canRead = useCan(Capability.TestRun.READ);
+  const canRead = useCan(Capability.TestRunSchedule.READ);
+  const canRun = useCan(Capability.TestRun.EXECUTE);
   const actions = useScheduleActions();
   const [tab, setTab] = useState(0);
   const [page, setPage] = useState(0);
@@ -93,14 +94,14 @@ export default function SchedulePageClient({ scheduleId }: Props) {
     );
   }
 
-  const editable = can(schedule, Capability.TestRun.UPDATE);
+  const editable = can(schedule, Capability.TestRunSchedule.UPDATE);
   const paused = schedule.status === SCHEDULE_STATUS.PAUSED;
   const needsOwner =
     paused && schedule.paused_reason === PAUSED_REASON.CREATOR_ACCESS;
 
   const fabs = (
     <FabGroup>
-      {can(schedule, Capability.TestRun.EXECUTE) && (
+      {canRun && (
         <Fab
           icon={<PlayArrowIcon />}
           tooltip="Run now"

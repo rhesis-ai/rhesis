@@ -28,7 +28,7 @@ graph TD
     A[Code Push/PR] --> B[CI Pipeline Triggers]
     B --> C[Install Rhesis SDK]
     C --> D[Execute Test Set]
-    D --> E[Poll for Test Run]
+    D --> E[Check Test Run Status]
     E --> F{Test Run Complete?}
     F -->|No| E
     F -->|Yes| G[Retrieve Test Results]
@@ -166,23 +166,17 @@ Create `.github/scripts/run_rhesis_tests.py`. The script follows these key steps
 
 <CodeBlock filename="run_rhesis_tests.py" language="python">
 {`execution_response = test_set.execute(endpoint=endpoint)
-test_configuration_id = execution_response.get('test_configuration_id')`}
+test_run_id = execution_response.get('test_run_id')`}
 </CodeBlock>
 
-**Step 4: Poll for test run** - Wait for the test run to appear:
-
-<CodeBlock filename="run_rhesis_tests.py" language="python">
-{`test_run_id = poll_for_test_run(test_configuration_id)`}
-</CodeBlock>
-
-**Step 5: Wait for completion** - Monitor the test run until it finishes:
+**Step 4: Wait for completion** - Monitor the test run until it finishes:
 
 <CodeBlock filename="run_rhesis_tests.py" language="python">
 {`test_run = TestRun(id=test_run_id)
 wait_for_completion(test_run)`}
 </CodeBlock>
 
-**Step 6: Get results** - Retrieve and analyze test results:
+**Step 5: Get results** - Retrieve and analyze test results:
 
 <CodeBlock filename="run_rhesis_tests.py" language="python">
 {`summary = get_test_results(test_run_id)
@@ -190,7 +184,7 @@ print_summary(summary)
 save_results(summary)`}
 </CodeBlock>
 
-**Step 7: Check for failures** - Fail the pipeline if any tests failed:
+**Step 6: Check for failures** - Fail the pipeline if any tests failed:
 
 <CodeBlock filename="run_rhesis_tests.py" language="python">
 {`if summary["failed"] > 0:
@@ -201,7 +195,7 @@ else:
     sys.exit(0)`}
 </CodeBlock>
 
-The script includes helper functions for polling, waiting, and result analysis. Copy the complete implementation from [`examples/ci-cd/run_rhesis_tests.py`](https://github.com/rhesis-ai/rhesis/blob/main/examples/ci-cd/run_rhesis_tests.py) to your `.github/scripts/` directory.
+The script includes helper functions for waiting and result analysis. Copy the complete implementation from [`examples/ci-cd/run_rhesis_tests.py`](https://github.com/rhesis-ai/rhesis/blob/main/examples/ci-cd/run_rhesis_tests.py) to your `.github/scripts/` directory.
 
 ### Test Your Integration
 
@@ -229,10 +223,7 @@ git push origin your-branch`}
 Modify timeouts based on your test set size:
 
 <CodeBlock filename="run_rhesis_tests.py" language="python">
-{`# Poll for test run (default: 600s / 10 minutes)
-test_run_id = poll_for_test_run(test_configuration_id, timeout=900)
-
-# Wait for completion (default: 1800s / 30 minutes)
+{`# Wait for completion (default: 1800s / 30 minutes)
 wait_for_completion(test_run, timeout=3600)`}
 </CodeBlock>
 

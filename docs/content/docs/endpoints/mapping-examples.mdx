@@ -342,9 +342,8 @@ details.
 ## Test Execution Context
 
 Forward Rhesis test execution metadata to your target endpoint so it can store
-or log which test, test run, and test configuration triggered the request. The
-three variables `test_id`, `test_run_id`, and `test_configuration_id` are
-populated automatically during test runs. Outside of test execution (e.g., from
+or log which test and test run triggered the request. The two variables
+`test_id` and `test_run_id` are populated automatically during test runs. Outside of test execution (e.g., from
 the playground) they render as empty strings.
 
 These are standard template variables -- place them wherever your API expects
@@ -360,7 +359,6 @@ Group the identifiers under a dedicated key:
   "message": "{{ input }}",
   "tracking": {
     "test_id": "{{ test_id }}",
-    "test_configuration_id": "{{ test_configuration_id }}",
     "test_run_id": "{{ test_run_id }}"
   }
 }`}
@@ -374,8 +372,7 @@ Place them at the top level alongside other request fields:
   {`{
   "prompt": "{{ input }}",
   "test_id": "{{ test_id }}",
-  "test_run_id": "{{ test_run_id }}",
-  "test_configuration_id": "{{ test_configuration_id }}"
+  "test_run_id": "{{ test_run_id }}"
 }`}
 </CodeBlock>
 

@@ -6,6 +6,7 @@ once the run's metrics are resolved.
 """
 
 import uuid
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -75,53 +76,45 @@ def _test_set_with_metric(test_db, organization, user, db_status, backend, multi
     return test_set
 
 
+def _target(test_db, db_test_run, test_set, endpoint):
+    """The set and endpoint to execute, with ``db_test_run`` made a run of them to re-score."""
+    db_test_run.test_set_id = test_set.id
+    db_test_run.endpoint_id = endpoint.id
+    test_db.commit()
+    return SimpleNamespace(test_set_id=test_set.id, endpoint_id=endpoint.id)
+
+
 @pytest.fixture
-def sdk_only_configuration(test_db, test_organization, db_user, db_status, db_test_configuration):
+def sdk_only_target(test_db, test_organization, db_user, db_status, db_endpoint, db_test_run):
     test_set = _test_set_with_metric(test_db, test_organization, db_user, db_status, "sdk")
-    db_test_configuration.test_set_id = test_set.id
-    test_db.commit()
-    return db_test_configuration
+    return _target(test_db, db_test_run, test_set, db_endpoint)
 
 
 @pytest.fixture
-def llm_metric_configuration(test_db, test_organization, db_user, db_status, db_test_configuration):
+def llm_metric_target(test_db, test_organization, db_user, db_status, db_endpoint, db_test_run):
     test_set = _test_set_with_metric(test_db, test_organization, db_user, db_status, "rhesis")
-    db_test_configuration.test_set_id = test_set.id
-    test_db.commit()
-    return db_test_configuration
+    return _target(test_db, db_test_run, test_set, db_endpoint)
 
 
 @pytest.fixture
-def multi_turn_sdk_configuration(
-    test_db, test_organization, db_user, db_status, db_test_configuration
-):
+def multi_turn_sdk_target(test_db, test_organization, db_user, db_status, db_endpoint, db_test_run):
     test_set = _test_set_with_metric(
         test_db, test_organization, db_user, db_status, "sdk", multi_turn=True
     )
-    db_test_configuration.test_set_id = test_set.id
-    test_db.commit()
-    return db_test_configuration
+    return _target(test_db, db_test_run, test_set, db_endpoint)
 
 
-def _configuration_count(test_db, test_set_id):
-    return (
-        test_db.query(models.TestConfiguration)
-        .filter(models.TestConfiguration.test_set_id == test_set_id)
-        .count()
-    )
+def _run_count(test_db, test_set_id):
+    return test_db.query(models.TestRun).filter(models.TestRun.test_set_id == test_set_id).count()
 
 
-def _run_count(test_db, configuration):
-    return (
-        test_db.query(models.TestRun)
-        .filter(models.TestRun.test_configuration_id == configuration.id)
-        .count()
-    )
+def _execute(client, target):
+    return client.post(f"/test_sets/{target.test_set_id}/execute/{target.endpoint_id}")
 
 
-class TestExecuteTestConfiguration:
+class TestExecuteTestSet:
     def test_sdk_only_run_starts_without_an_evaluation_model(
-        self, authenticated_client: TestClient, test_db, sdk_only_configuration
+        self, authenticated_client: TestClient, test_db, sdk_only_target
     ):
         with (
             patch(_RESOLVE, side_effect=_OWN_MODEL_BROKEN) as resolve,
@@ -130,9 +123,7 @@ class TestExecuteTestConfiguration:
                 return_value=MagicMock(id="task-1"),
             ) as launch,
         ):
-            response = authenticated_client.post(
-                f"/test_configurations/{sdk_only_configuration.id}/execute"
-            )
+            response = _execute(authenticated_client, sdk_only_target)
 
         assert response.status_code == status.HTTP_200_OK, response.text
         assert response.json()["status"] == "submitted"
@@ -144,15 +135,14 @@ class TestExecuteTestConfiguration:
         assert run.attributes["metric_plan"]["has_multi_turn"] is False
 
     def test_llm_metric_is_refused_when_the_orgs_evaluation_model_is_broken(
-        self, authenticated_client: TestClient, test_db, llm_metric_configuration
+        self, authenticated_client: TestClient, test_db, llm_metric_target
     ):
+        before = _run_count(test_db, llm_metric_target.test_set_id)
         with (
             patch(_RESOLVE, side_effect=_OWN_MODEL_BROKEN),
             patch("rhesis.backend.jobs.launch_job") as launch,
         ):
-            response = authenticated_client.post(
-                f"/test_configurations/{llm_metric_configuration.id}/execute"
-            )
+            response = _execute(authenticated_client, llm_metric_target)
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST, response.text
         detail = response.json()["detail"]
@@ -160,19 +150,17 @@ class TestExecuteTestConfiguration:
         assert "api key" in detail["message"].lower()
         assert "deployment_hint" not in detail
         launch.assert_not_called()
-        assert _run_count(test_db, llm_metric_configuration) == 0
+        assert _run_count(test_db, llm_metric_target.test_set_id) == before
 
     def test_llm_metric_is_refused_when_the_deployment_default_cannot_be_built(
-        self, authenticated_client: TestClient, test_db, llm_metric_configuration
+        self, authenticated_client: TestClient, llm_metric_target
     ):
         """The #2681 split: the deployment's own default is a 500, with a hint."""
         with (
             patch(_RESOLVE, side_effect=ValueError("RHESIS_API_KEY is not set")),
             patch("rhesis.backend.jobs.launch_job") as launch,
         ):
-            response = authenticated_client.post(
-                f"/test_configurations/{llm_metric_configuration.id}/execute"
-            )
+            response = _execute(authenticated_client, llm_metric_target)
 
         assert response.status_code == status.HTTP_500_INTERNAL_SERVER_ERROR, response.text
         detail = response.json()["detail"]
@@ -182,7 +170,7 @@ class TestExecuteTestConfiguration:
         launch.assert_not_called()
 
     def test_llm_metric_only_asks_for_the_evaluation_model(
-        self, authenticated_client: TestClient, llm_metric_configuration
+        self, authenticated_client: TestClient, llm_metric_target
     ):
         """No multi-turn test, so a broken execution model is not this run's problem."""
         with (
@@ -192,15 +180,13 @@ class TestExecuteTestConfiguration:
                 return_value=MagicMock(id="task-1"),
             ),
         ):
-            response = authenticated_client.post(
-                f"/test_configurations/{llm_metric_configuration.id}/execute"
-            )
+            response = _execute(authenticated_client, llm_metric_target)
 
         assert response.status_code == status.HTTP_200_OK, response.text
         assert [c.args[2] for c in resolve.call_args_list] == ["evaluation"]
 
     def test_multi_turn_run_still_asks_for_both_models(
-        self, authenticated_client: TestClient, multi_turn_sdk_configuration
+        self, authenticated_client: TestClient, multi_turn_sdk_target
     ):
         """Even with SDK metrics only: Penelope runs the conversation and the goal is judged."""
         with (
@@ -210,15 +196,13 @@ class TestExecuteTestConfiguration:
                 return_value=MagicMock(id="task-1"),
             ),
         ):
-            response = authenticated_client.post(
-                f"/test_configurations/{multi_turn_sdk_configuration.id}/execute"
-            )
+            response = _execute(authenticated_client, multi_turn_sdk_target)
 
         assert response.status_code == status.HTTP_200_OK, response.text
         assert [c.args[2] for c in resolve.call_args_list] == ["evaluation", "execution"]
 
     def test_multi_turn_run_is_refused_when_the_execution_model_is_broken(
-        self, authenticated_client: TestClient, multi_turn_sdk_configuration
+        self, authenticated_client: TestClient, multi_turn_sdk_target
     ):
         def _resolve(_db, _user, purpose, override=None):
             if purpose == "execution":
@@ -229,46 +213,10 @@ class TestExecuteTestConfiguration:
             patch(_RESOLVE, side_effect=_resolve),
             patch("rhesis.backend.jobs.launch_job") as launch,
         ):
-            response = authenticated_client.post(
-                f"/test_configurations/{multi_turn_sdk_configuration.id}/execute"
-            )
+            response = _execute(authenticated_client, multi_turn_sdk_target)
 
         assert response.status_code == status.HTTP_500_INTERNAL_SERVER_ERROR, response.text
         assert "DEFAULT_EXECUTION_MODEL" in response.json()["detail"]["deployment_hint"]
-        launch.assert_not_called()
-
-
-class TestExecuteTestSet:
-    def test_sdk_only_run_starts_without_an_evaluation_model(
-        self, authenticated_client: TestClient, sdk_only_configuration
-    ):
-        with (
-            patch(_RESOLVE, side_effect=_OWN_MODEL_BROKEN) as resolve,
-            patch("rhesis.backend.jobs.launch_job", return_value=MagicMock(id="task-1")),
-        ):
-            response = authenticated_client.post(
-                f"/test_sets/{sdk_only_configuration.test_set_id}"
-                f"/execute/{sdk_only_configuration.endpoint_id}"
-            )
-
-        assert response.status_code == status.HTTP_200_OK, response.text
-        assert response.json()["status"] == "submitted"
-        resolve.assert_not_called()
-
-    def test_llm_metric_is_refused_when_the_evaluation_model_is_broken(
-        self, authenticated_client: TestClient, llm_metric_configuration
-    ):
-        with (
-            patch(_RESOLVE, side_effect=_OWN_MODEL_BROKEN),
-            patch("rhesis.backend.jobs.launch_job") as launch,
-        ):
-            response = authenticated_client.post(
-                f"/test_sets/{llm_metric_configuration.test_set_id}"
-                f"/execute/{llm_metric_configuration.endpoint_id}"
-            )
-
-        assert response.status_code == status.HTTP_400_BAD_REQUEST, response.text
-        assert response.json()["detail"]["error_code"] == MODEL_NOT_CONFIGURED
         launch.assert_not_called()
 
 
@@ -276,9 +224,9 @@ class TestRescore:
     """Re-score had no model check at all."""
 
     def test_llm_metric_is_refused_when_the_evaluation_model_is_broken(
-        self, authenticated_client: TestClient, llm_metric_configuration, db_test_run
+        self, authenticated_client: TestClient, llm_metric_target, db_test_run
     ):
-        assert db_test_run.test_configuration_id == llm_metric_configuration.id
+        assert db_test_run.test_set_id == llm_metric_target.test_set_id
 
         with (
             patch(_RESOLVE, side_effect=_OWN_MODEL_BROKEN),
@@ -293,7 +241,7 @@ class TestRescore:
         launch.assert_not_called()
 
     def test_deployment_default_that_cannot_be_built_is_a_500(
-        self, authenticated_client: TestClient, llm_metric_configuration, db_test_run
+        self, authenticated_client: TestClient, llm_metric_target, db_test_run
     ):
         with (
             patch(_RESOLVE, side_effect=ValueError("RHESIS_API_KEY is not set")),
@@ -306,7 +254,7 @@ class TestRescore:
         launch.assert_not_called()
 
     def test_checks_the_evaluation_model_the_rescore_names(
-        self, authenticated_client: TestClient, llm_metric_configuration, db_test_run
+        self, authenticated_client: TestClient, llm_metric_target, db_test_run
     ):
         model_id = str(uuid.uuid4())
         with (
@@ -323,7 +271,7 @@ class TestRescore:
         ]
 
     def test_multi_turn_rescore_asks_for_the_evaluation_model_only(
-        self, authenticated_client: TestClient, multi_turn_sdk_configuration, db_test_run
+        self, authenticated_client: TestClient, multi_turn_sdk_target, db_test_run
     ):
         """A re-score replays the stored conversation, so Penelope never starts."""
         with (
@@ -336,7 +284,7 @@ class TestRescore:
         assert [c.args[2] for c in resolve.call_args_list] == ["evaluation"]
 
     def test_sdk_only_rescore_starts_without_an_evaluation_model(
-        self, authenticated_client: TestClient, sdk_only_configuration, db_test_run
+        self, authenticated_client: TestClient, sdk_only_target, db_test_run
     ):
         with (
             patch(_RESOLVE, side_effect=_OWN_MODEL_BROKEN) as resolve,
@@ -539,31 +487,29 @@ class TestExecuteSingleMultiTurnTest:
         run.assert_not_called()
 
 
-class TestRefusedRunLeavesNoConfiguration:
-    """Execute and re-score create a test configuration before the models can be checked."""
+class TestRefusedRunLeavesNoRun:
+    """Execute and re-score resolve the run's metrics before the models can be checked."""
 
-    def test_refused_execute(
-        self, authenticated_client: TestClient, test_db, llm_metric_configuration
-    ):
-        test_set_id = llm_metric_configuration.test_set_id
-        before = _configuration_count(test_db, test_set_id)
+    def test_refused_execute(self, authenticated_client: TestClient, test_db, llm_metric_target):
+        test_set_id = llm_metric_target.test_set_id
+        before = _run_count(test_db, test_set_id)
 
         with (
             patch(_RESOLVE, side_effect=_OWN_MODEL_BROKEN),
             patch("rhesis.backend.jobs.launch_job"),
         ):
             response = authenticated_client.post(
-                f"/test_sets/{test_set_id}/execute/{llm_metric_configuration.endpoint_id}"
+                f"/test_sets/{test_set_id}/execute/{llm_metric_target.endpoint_id}"
             )
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST, response.text
-        assert _configuration_count(test_db, test_set_id) == before
+        assert _run_count(test_db, test_set_id) == before
 
     def test_refused_rescore(
-        self, authenticated_client: TestClient, test_db, llm_metric_configuration, db_test_run
+        self, authenticated_client: TestClient, test_db, llm_metric_target, db_test_run
     ):
-        test_set_id = llm_metric_configuration.test_set_id
-        before = _configuration_count(test_db, test_set_id)
+        test_set_id = llm_metric_target.test_set_id
+        before = _run_count(test_db, test_set_id)
 
         with (
             patch(_RESOLVE, side_effect=_OWN_MODEL_BROKEN),
@@ -572,39 +518,32 @@ class TestRefusedRunLeavesNoConfiguration:
             response = authenticated_client.post(f"/test_runs/{db_test_run.id}/rescore")
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST, response.text
-        assert _configuration_count(test_db, test_set_id) == before
+        assert _run_count(test_db, test_set_id) == before
 
     def test_accepted_execute_and_rescore_each_keep_theirs(
-        self, authenticated_client: TestClient, test_db, sdk_only_configuration, db_test_run
+        self, authenticated_client: TestClient, test_db, sdk_only_target, db_test_run
     ):
         """The counterpart, so the two tests above cannot pass by counting nothing."""
-        test_set_id = sdk_only_configuration.test_set_id
-        before = _configuration_count(test_db, test_set_id)
+        test_set_id = sdk_only_target.test_set_id
+        before = _run_count(test_db, test_set_id)
 
         with patch("rhesis.backend.jobs.launch_job", return_value=MagicMock(id="task-1")):
             executed = authenticated_client.post(
-                f"/test_sets/{test_set_id}/execute/{sdk_only_configuration.endpoint_id}"
+                f"/test_sets/{test_set_id}/execute/{sdk_only_target.endpoint_id}"
             )
             rescored = authenticated_client.post(f"/test_runs/{db_test_run.id}/rescore")
 
         assert executed.status_code == status.HTTP_200_OK, executed.text
         assert rescored.status_code == status.HTTP_200_OK, rescored.text
-        assert _configuration_count(test_db, test_set_id) == before + 2
+        assert _run_count(test_db, test_set_id) == before + 2
 
-    def test_a_failure_while_creating_the_configuration_closes_the_savepoint(self, test_db):
+    def test_a_failure_while_creating_the_target_closes_the_savepoint(self, test_db):
         """So a caller that carries on is not left inside it."""
         from rhesis.backend.app.services import test_set as test_set_service
 
         db = MagicMock()
         with (
-            patch("rhesis.backend.app.crud.test_set.resolve_test_set"),
-            patch("rhesis.backend.app.crud.endpoint.get_endpoint"),
-            patch.object(test_set_service, "_validate_user_access"),
-            patch.object(test_set_service, "_validate_test_set_not_empty"),
-            patch.object(test_set_service, "enforce_test_run_quota"),
-            patch.object(
-                test_set_service, "_create_test_configuration", side_effect=RuntimeError("boom")
-            ),
+            patch.object(test_set_service, "plan_test_set_run", side_effect=RuntimeError("boom")),
         ):
             with pytest.raises(RuntimeError):
                 test_set_service.execute_test_set_on_endpoint(
@@ -617,16 +556,14 @@ class TestRefusedRunLeavesNoConfiguration:
 
         db.begin_nested.return_value.rollback.assert_called_once()
 
-    def test_refused_execute_when_the_caller_carries_on(
-        self, test_db, db_user, llm_metric_configuration
-    ):
+    def test_refused_execute_when_the_caller_carries_on(self, test_db, db_user, llm_metric_target):
         """Onboarding catches the refusal and commits later, so a rollback of the
-        whole request cannot be what removes the configuration."""
+        whole request cannot be what removes the run."""
         from rhesis.backend.app.services.test_set import execute_test_set_on_endpoint
         from rhesis.backend.app.utils.model_errors import ModelNotConfiguredError
 
-        test_set_id = llm_metric_configuration.test_set_id
-        before = _configuration_count(test_db, test_set_id)
+        test_set_id = llm_metric_target.test_set_id
+        before = _run_count(test_db, test_set_id)
 
         with (
             patch(_RESOLVE, side_effect=_OWN_MODEL_BROKEN),
@@ -636,23 +573,21 @@ class TestRefusedRunLeavesNoConfiguration:
                 execute_test_set_on_endpoint(
                     db=test_db,
                     test_set_identifier=str(test_set_id),
-                    endpoint_id=llm_metric_configuration.endpoint_id,
+                    endpoint_id=llm_metric_target.endpoint_id,
                     current_user=db_user,
-                    organization_id=str(db_user.organization_id),
-                    user_id=str(db_user.id),
                 )
         test_db.commit()
 
-        assert _configuration_count(test_db, test_set_id) == before
+        assert _run_count(test_db, test_set_id) == before
 
     def test_refused_rescore_when_the_caller_carries_on(
-        self, test_db, db_user, llm_metric_configuration, db_test_run
+        self, test_db, db_user, llm_metric_target, db_test_run
     ):
         from rhesis.backend.app.services.test_run import rescore_test_run
         from rhesis.backend.app.utils.model_errors import ModelNotConfiguredError
 
-        test_set_id = llm_metric_configuration.test_set_id
-        before = _configuration_count(test_db, test_set_id)
+        test_set_id = llm_metric_target.test_set_id
+        before = _run_count(test_db, test_set_id)
 
         with (
             patch(_RESOLVE, side_effect=_OWN_MODEL_BROKEN),
@@ -664,4 +599,4 @@ class TestRefusedRunLeavesNoConfiguration:
                 )
         test_db.commit()
 
-        assert _configuration_count(test_db, test_set_id) == before
+        assert _run_count(test_db, test_set_id) == before

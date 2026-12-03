@@ -9,7 +9,6 @@ from rhesis.sdk.entities.endpoint import Endpoint
 from rhesis.sdk.entities.project import Project
 from rhesis.sdk.entities.prompt import Prompt
 from rhesis.sdk.entities.status import Status
-from rhesis.sdk.entities.test_configuration import TestConfiguration
 from rhesis.sdk.entities.test_run import TestRun
 from rhesis.sdk.entities.topic import Topic
 
@@ -560,12 +559,12 @@ def test_endpoint_update_with_new_auth_token(db_cleanup):
 
 
 # ============================================================================
-# TestRun Tests (requires Endpoint and TestConfiguration)
+# TestRun Tests (requires Endpoint)
 # ============================================================================
 
 
 def test_test_run(db_cleanup):
-    # Create endpoint first (required for test configuration)
+    # Create endpoint first
     endpoint = Endpoint(
         name="Test Endpoint for TestRun",
         description="Test Endpoint Description",
@@ -575,22 +574,16 @@ def test_test_run(db_cleanup):
     )
     endpoint.push()
 
-    # Create test configuration (required for test run)
-    test_config = TestConfiguration(
-        endpoint_id=endpoint.id,
-    )
-    test_config.push()
-
     # Create test run
     test_run = TestRun(
-        test_configuration_id=test_config.id,
+        endpoint_id=endpoint.id,
         name="Test Run",
     )
 
     result = test_run.push()
 
     assert result["id"] is not None
-    assert result["test_configuration_id"] == test_config.id
+    assert result["endpoint_id"] == endpoint.id
     assert result["name"] == "Test Run"
 
 
@@ -605,22 +598,16 @@ def test_test_run_push_pull(db_cleanup):
     )
     endpoint.push()
 
-    # Create test configuration
-    test_config = TestConfiguration(
-        endpoint_id=endpoint.id,
-    )
-    test_config.push()
-
     # Create test run
     test_run = TestRun(
-        test_configuration_id=test_config.id,
+        endpoint_id=endpoint.id,
         name="Test push pull test run",
     )
     test_run.push()
 
     pulled_test_run = test_run.pull()
 
-    assert pulled_test_run.test_configuration_id == test_config.id
+    assert pulled_test_run.endpoint_id == endpoint.id
     assert pulled_test_run.name == "Test push pull test run"
 
 
@@ -635,15 +622,9 @@ def test_test_run_delete(db_cleanup):
     )
     endpoint.push()
 
-    # Create test configuration
-    test_config = TestConfiguration(
-        endpoint_id=endpoint.id,
-    )
-    test_config.push()
-
     # Create test run
     test_run = TestRun(
-        test_configuration_id=test_config.id,
+        endpoint_id=endpoint.id,
         name="Test run to delete",
     )
 

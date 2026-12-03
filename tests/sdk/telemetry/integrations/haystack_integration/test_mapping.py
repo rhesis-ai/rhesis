@@ -140,14 +140,12 @@ class TestMapInvocationContext:
                 "test_run_id": "run-1",
                 "test_id": "test-1",
                 "test_result_id": "result-1",
-                "test_configuration_id": "config-1",
             }
         )
         assert attrs[ConversationContext.SpanAttributes.CONVERSATION_ID] == "sess-1"
         assert attrs[TestExecutionContext.SpanAttributes.TEST_RUN_ID] == "run-1"
         assert attrs[TestExecutionContext.SpanAttributes.TEST_ID] == "test-1"
         assert attrs[TestExecutionContext.SpanAttributes.TEST_RESULT_ID] == "result-1"
-        assert attrs[TestExecutionContext.SpanAttributes.TEST_CONFIGURATION_ID] == "config-1"
 
     def test_session_id_also_sets_session_and_turn_root(self):
         attrs = mapping.map_invocation_context({"session_id": "sess-1"})

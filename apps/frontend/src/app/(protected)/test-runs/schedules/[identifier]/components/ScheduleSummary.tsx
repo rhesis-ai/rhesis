@@ -19,7 +19,7 @@ import { scheduleRunHref, scheduleTargetLabel } from '@/utils/test-run-batch';
 import dayjs from 'dayjs';
 import { SectionCard } from '@/components/common/SectionCard';
 import ScheduleRow from './ScheduleRow';
-import { can } from '@/components/common/Can';
+import { can, useCan } from '@/components/common/Can';
 import { Capability } from '@/constants/capabilities';
 import {
   PAUSED_REASON,
@@ -74,6 +74,7 @@ function Notices({
   schedule: TestRunScheduleDetail;
   onTakeOver: () => void;
 }) {
+  const canRun = useCan(Capability.TestRun.EXECUTE);
   const notices: React.ReactNode[] = [];
   const zone = schedule.timezone;
   if (schedule.overdue && schedule.next_run_at) {
@@ -93,8 +94,8 @@ function Notices({
         key="paused"
         action={
           needsOwner &&
-          can(schedule, Capability.TestRun.UPDATE) &&
-          can(schedule, Capability.TestRun.EXECUTE) ? (
+          can(schedule, Capability.TestRunSchedule.UPDATE) &&
+          canRun ? (
             <Button color="inherit" size="small" onClick={onTakeOver}>
               Take over
             </Button>
@@ -216,7 +217,7 @@ export default function ScheduleSummary({
   const actions = useScheduleActions();
   const zone = schedule.timezone;
   const usage = schedule.usage;
-  const editable = can(schedule, Capability.TestRun.UPDATE);
+  const editable = can(schedule, Capability.TestRunSchedule.UPDATE);
   const next = schedule.next_run_at;
 
   return (

@@ -13,7 +13,7 @@ QUEUES: dict[str, tuple[str, list[str]]] = {
     "test-runs": (
         "Runs a test set against an endpoint. One long task per run; its tests fan out "
         "in-process, so one slot holds a whole run.",
-        [_J + "execute_test_configuration", _J + "execution.results.collect_results"],
+        [_J + "execute_test_run", _J + "execution.results.collect_results"],
     ),
     "long-jobs": (
         "Started by a user and runs for minutes, mostly waiting on LLM or endpoint calls.",

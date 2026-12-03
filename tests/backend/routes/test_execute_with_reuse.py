@@ -15,11 +15,14 @@ import pytest
 
 from rhesis.backend.app import models
 from rhesis.backend.app.services.test_set import (
-    _validate_reference_test_run,
     execute_test_set_on_endpoint,
     get_last_completed_test_run,
+    validate_reference_test_run,
 )
 from tests.backend.fixtures.rls import scope_to_project
+
+_DISPATCH = "rhesis.backend.app.services.test_run_launch.dispatch_run"
+_PLAN_MODELS = "rhesis.backend.jobs.execution.run.plan_run_for_user"
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -116,38 +119,20 @@ def db_endpoint(test_db, test_org_id, authenticated_user_id, db_project):
 
 
 @pytest.fixture
-def db_test_config(
+def db_test_run(
     test_db,
     test_org_id,
     authenticated_user_id,
     db_test_set,
     db_endpoint,
 ):
-    """Create a test configuration."""
-    config = models.TestConfiguration(
-        test_set_id=db_test_set.id,
-        endpoint_id=db_endpoint.id,
-        organization_id=test_org_id,
-        user_id=authenticated_user_id,
-    )
-    test_db.add(config)
-    test_db.flush()
-    return config
-
-
-@pytest.fixture
-def db_test_run(
-    test_db,
-    test_org_id,
-    authenticated_user_id,
-    db_test_config,
-):
     """Create a completed test run."""
     completed_status = _get_or_create_status(
         test_db, "Completed", test_org_id, authenticated_user_id
     )
     run = models.TestRun(
-        test_configuration_id=db_test_config.id,
+        test_set_id=db_test_set.id,
+        endpoint_id=db_endpoint.id,
         organization_id=test_org_id,
         user_id=authenticated_user_id,
         status_id=completed_status.id,
@@ -205,7 +190,7 @@ def db_reference_output(test_db, test_org_id, authenticated_user_id, db_test_set
 
 
 # ---------------------------------------------------------------------------
-# Tests: _validate_reference_test_run
+# Tests: validate_reference_test_run
 # ---------------------------------------------------------------------------
 
 
@@ -217,7 +202,6 @@ class TestValidateReferenceTestRun:
         test_db,
         db_test_set,
         db_test_run,
-        db_test_config,
         db_reference_output,
     ):
         """Validation passes when reference run exists and matches
@@ -228,7 +212,7 @@ class TestValidateReferenceTestRun:
         user.id = db_test_run.user_id
 
         # Should not raise
-        _validate_reference_test_run(test_db, db_test_run.id, db_test_set, user)
+        validate_reference_test_run(test_db, db_test_run.id, db_test_set, user)
 
     def test_reference_run_without_outputs(self, test_db, db_test_set, db_test_run):
         """A run holding no output for the set's tests can't be reused."""
@@ -237,7 +221,7 @@ class TestValidateReferenceTestRun:
         user.id = db_test_run.user_id
 
         with pytest.raises(ValueError, match="no output for 1 of this run's tests"):
-            _validate_reference_test_run(test_db, db_test_run.id, db_test_set, user)
+            validate_reference_test_run(test_db, db_test_run.id, db_test_set, user)
 
     def test_nonexistent_reference_run(self, test_db, db_test_set):
         """Validation raises ValueError for a non-existent run ID."""
@@ -246,7 +230,7 @@ class TestValidateReferenceTestRun:
         user.id = db_test_set.user_id
 
         with pytest.raises(ValueError, match="Reference test run not found"):
-            _validate_reference_test_run(test_db, uuid.uuid4(), db_test_set, user)
+            validate_reference_test_run(test_db, uuid.uuid4(), db_test_set, user)
 
     def test_reference_run_wrong_test_set(
         self,
@@ -272,7 +256,7 @@ class TestValidateReferenceTestRun:
         user.id = authenticated_user_id
 
         with pytest.raises(ValueError, match="different test set"):
-            _validate_reference_test_run(test_db, db_test_run.id, other_test_set, user)
+            validate_reference_test_run(test_db, db_test_run.id, other_test_set, user)
 
 
 # ---------------------------------------------------------------------------
@@ -397,10 +381,12 @@ class TestLastRunEndpoint:
 class TestExecuteWithReuse:
     """Tests for execute_test_set_on_endpoint with reference_test_run_id."""
 
-    @patch("rhesis.backend.app.services.test_set._submit_test_configuration_for_execution")
-    def test_execute_stores_reference_in_config(
+    @patch(_PLAN_MODELS, return_value={})
+    @patch(_DISPATCH)
+    def test_execute_stores_reference_in_run_config(
         self,
-        mock_submit,
+        mock_dispatch,
+        _mock_plan,
         test_db,
         test_org_id,
         authenticated_user_id,
@@ -410,11 +396,8 @@ class TestExecuteWithReuse:
         db_reference_output,
     ):
         """When reference_test_run_id is provided, it is stored in the
-        test configuration attributes along with is_rescore=True."""
-        # Mock the task launcher to return a fake result
-        mock_task_result = MagicMock()
-        mock_task_result.id = str(uuid.uuid4())
-        mock_submit.return_value = (mock_task_result, str(uuid.uuid4()), "witty-otter")
+        run's run_config along with is_rescore=True."""
+        mock_dispatch.return_value = MagicMock(id=str(uuid.uuid4()))
 
         # Build a mock user
         user = MagicMock()
@@ -426,29 +409,21 @@ class TestExecuteWithReuse:
             test_set_identifier=str(db_test_set.id),
             endpoint_id=db_endpoint.id,
             current_user=user,
-            organization_id=test_org_id,
-            user_id=authenticated_user_id,
             reference_test_run_id=db_test_run.id,
         )
 
         assert result["status"] == "submitted"
 
-        # Verify the test configuration was created with the reference
-        test_config_id = result["test_configuration_id"]
-        config = (
-            test_db.query(models.TestConfiguration)
-            .filter(models.TestConfiguration.id == uuid.UUID(test_config_id))
-            .first()
-        )
-        assert config is not None
-        assert config.attributes is not None
-        assert config.attributes.get("reference_test_run_id") == str(db_test_run.id)
-        assert config.attributes.get("is_rescore") is True
+        run = test_db.get(models.TestRun, uuid.UUID(result["test_run_id"]))
+        assert run.run_config.get("reference_test_run_id") == str(db_test_run.id)
+        assert run.run_config.get("is_rescore") is True
 
-    @patch("rhesis.backend.app.services.test_set._submit_test_configuration_for_execution")
+    @patch(_PLAN_MODELS, return_value={})
+    @patch(_DISPATCH)
     def test_execute_without_reference(
         self,
-        mock_submit,
+        mock_dispatch,
+        _mock_plan,
         test_db,
         test_org_id,
         authenticated_user_id,
@@ -457,9 +432,7 @@ class TestExecuteWithReuse:
     ):
         """Normal execution without reference_test_run_id does not set
         is_rescore."""
-        mock_task_result = MagicMock()
-        mock_task_result.id = str(uuid.uuid4())
-        mock_submit.return_value = (mock_task_result, str(uuid.uuid4()), "witty-otter")
+        mock_dispatch.return_value = MagicMock(id=str(uuid.uuid4()))
 
         user = MagicMock()
         user.id = uuid.UUID(authenticated_user_id)
@@ -470,23 +443,13 @@ class TestExecuteWithReuse:
             test_set_identifier=str(db_test_set.id),
             endpoint_id=db_endpoint.id,
             current_user=user,
-            organization_id=test_org_id,
-            user_id=authenticated_user_id,
         )
 
         assert result["status"] == "submitted"
 
-        test_config_id = result["test_configuration_id"]
-        config = (
-            test_db.query(models.TestConfiguration)
-            .filter(models.TestConfiguration.id == uuid.UUID(test_config_id))
-            .first()
-        )
-        assert config is not None
-        # No rescore attributes
-        attrs = config.attributes or {}
-        assert "reference_test_run_id" not in attrs
-        assert "is_rescore" not in attrs
+        run = test_db.get(models.TestRun, uuid.UUID(result["test_run_id"]))
+        assert "reference_test_run_id" not in run.run_config
+        assert "is_rescore" not in run.run_config
 
     def test_execute_with_invalid_reference_run(
         self,
@@ -508,7 +471,5 @@ class TestExecuteWithReuse:
                 test_set_identifier=str(db_test_set.id),
                 endpoint_id=db_endpoint.id,
                 current_user=user,
-                organization_id=test_org_id,
-                user_id=authenticated_user_id,
                 reference_test_run_id=uuid.uuid4(),
             )

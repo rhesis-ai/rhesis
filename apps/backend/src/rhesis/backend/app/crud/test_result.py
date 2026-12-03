@@ -245,11 +245,8 @@ def user_agent_test_result_exists(db: Session, organization_id: str) -> bool:
     current scope -- i.e. the user's own agent has been tested and there is data to review."""
     query = (
         db.query(models.TestResult.id)
-        .join(
-            models.TestConfiguration,
-            models.TestResult.test_configuration_id == models.TestConfiguration.id,
-        )
-        .join(models.Endpoint, models.TestConfiguration.endpoint_id == models.Endpoint.id)
+        .join(models.TestRun, models.TestResult.test_run_id == models.TestRun.id)
+        .join(models.Endpoint, models.TestRun.endpoint_id == models.Endpoint.id)
         .filter(
             models.TestResult.organization_id == organization_id,
             models.TestResult.deleted_at.is_(None),

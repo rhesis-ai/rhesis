@@ -27,12 +27,12 @@ from rhesis.backend.app.services.report.sections import (
 class _Builder:
     """Requirements, tests, runs and results for one endpoint."""
 
-    def __init__(self, db: Session, org_id, user_id, status_id, test_configuration):
+    def __init__(self, db: Session, org_id, user_id, status_id, endpoint):
         self.db = db
         self.org_id = org_id
         self.user_id = user_id
         self.status_id = status_id
-        self.config = test_configuration
+        self.endpoint = endpoint
         self._runs = 0
 
     def _add(self, obj):
@@ -62,7 +62,7 @@ class _Builder:
             )
         )
 
-    def run(self, config=None, version=None, experiment=None) -> models.TestRun:
+    def run(self, endpoint=None, version=None, experiment=None) -> models.TestRun:
         attributes = {"version_info": version} if version else {}
         if experiment:
             # The parameter snapshot a run takes from its experiment.
@@ -80,7 +80,7 @@ class _Builder:
                 organization_id=self.org_id,
                 user_id=self.user_id,
                 status_id=self.status_id,
-                test_configuration_id=(config or self.config).id,
+                endpoint_id=(endpoint or self.endpoint).id,
                 attributes=attributes,
                 created_at=datetime(2026, 11, 1, tzinfo=timezone.utc) + timedelta(hours=self._runs),
             )
@@ -93,7 +93,6 @@ class _Builder:
                 user_id=self.user_id,
                 test_run_id=run.id,
                 test_id=test.id,
-                test_configuration_id=run.test_configuration_id,
                 execution=execution,
                 verdict=verdict if execution == "ok" else None,
             )
@@ -116,10 +115,8 @@ class _Builder:
 
 
 @pytest.fixture
-def build(test_db, test_org_id, authenticated_user_id, db_status, db_test_configuration):
-    return _Builder(
-        test_db, test_org_id, authenticated_user_id, db_status.id, db_test_configuration
-    )
+def build(test_db, test_org_id, authenticated_user_id, db_status, db_endpoint):
+    return _Builder(test_db, test_org_id, authenticated_user_id, db_status.id, db_endpoint)
 
 
 def _create(client: TestClient, endpoint_id, runs=(), requirements=(), **body) -> dict:
@@ -253,7 +250,7 @@ class TestReportDraft:
         assert all("test_set" in r for r in metrics["runs"])
 
     def test_runs_of_another_endpoint_are_refused(
-        self, authenticated_client, build, test_db, db_endpoint, db_test_configuration
+        self, authenticated_client, build, test_db, db_endpoint
     ):
         other_endpoint = models.Endpoint(
             name=f"Other {uuid.uuid4().hex[:6]}",
@@ -265,14 +262,7 @@ class TestReportDraft:
         )
         test_db.add(other_endpoint)
         test_db.flush()
-        other_config = models.TestConfiguration(
-            endpoint_id=other_endpoint.id,
-            organization_id=db_test_configuration.organization_id,
-            user_id=db_test_configuration.user_id,
-        )
-        test_db.add(other_config)
-        test_db.flush()
-        run = build.run(config=other_config)
+        run = build.run(endpoint=other_endpoint)
         build.commit()
 
         response = authenticated_client.post(

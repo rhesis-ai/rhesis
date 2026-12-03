@@ -88,16 +88,16 @@ export function cardCaption(card: WeekCard, time: string): string {
 const RUNNING = new Set(['Queued', 'Progress']);
 const FAILED = new Set(['Failed', 'Partial']);
 
-function runCard(run: TestRunDetail): WeekCard | null {
+function runCard(
+  run: TestRunDetail,
+  names: Map<string, string>
+): WeekCard | null {
   const attributes = run.attributes ?? {};
   const scheduledFor =
     typeof attributes.scheduled_for === 'string'
       ? attributes.scheduled_for
       : null;
-  const schedule = run.test_configuration?.attributes?.schedule as
-    | { name?: string }
-    | undefined;
-  const scheduleId = run.test_configuration?.id;
+  const scheduleId = run.schedule_id ? String(run.schedule_id) : null;
   if (!scheduledFor || !scheduleId) return null;
   const status = run.status?.name ?? '';
   const kind = RUNNING.has(status)
@@ -108,8 +108,8 @@ function runCard(run: TestRunDetail): WeekCard | null {
   return {
     key: `run-${run.id}`,
     kind,
-    scheduleId: String(scheduleId),
-    name: schedule?.name ?? run.name ?? '',
+    scheduleId,
+    name: names.get(scheduleId) ?? run.name ?? '',
     at: scheduledFor,
     original: scheduledFor,
     runId: String(run.id),
@@ -136,8 +136,9 @@ export function buildWeek(
 ): WeekDay[] {
   const cards: WeekCard[] = [];
   const ran = new Set<string>();
+  const names = new Map(schedules.map(s => [String(s.id), s.name]));
   runs.forEach(run => {
-    const card = runCard(run);
+    const card = runCard(run, names);
     if (!card) return;
     cards.push(card);
     ran.add(`${card.scheduleId}|${dayjs(card.original).valueOf()}`);

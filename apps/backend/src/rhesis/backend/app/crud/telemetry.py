@@ -56,7 +56,6 @@ from rhesis.backend.app.constants import (
     REPORTED_SPAN_SOURCE,
     AISpanAttributes,
     EnrichedDataKeys,
-    TestExecutionContext,
     TraceMetricsSection,
 )
 from rhesis.backend.app.crud.span_sql import (
@@ -741,7 +740,7 @@ def get_trace_by_id(
         organization_id: Organization ID for multi-tenant security
         eager_load: Optional list of relationship names to eager load. Each
             entry may be a single name ("test_result") or a dotted chain
-            ("test_result.test_configuration.endpoint") to eager-load a
+            ("test_run.endpoint") to eager-load a
             nested relationship in the same query.
 
     Returns:
@@ -828,20 +827,13 @@ def _endpoint_trace_ids(root_filters: list, endpoint_id: UUID) -> Any:
     tested = (
         select(trace.trace_id)
         .join(models.TestRun, trace.test_run_id == models.TestRun.id)
-        .join(
-            models.TestConfiguration,
-            models.TestRun.test_configuration_id == models.TestConfiguration.id,
-        )
-        .where(*root_filters, models.TestConfiguration.endpoint_id == endpoint_id)
+        .where(*root_filters, models.TestRun.endpoint_id == endpoint_id)
     )
     resulted = (
         select(trace.trace_id)
         .join(models.TestResult, trace.test_result_id == models.TestResult.id)
-        .join(
-            models.TestConfiguration,
-            models.TestResult.test_configuration_id == models.TestConfiguration.id,
-        )
-        .where(*root_filters, models.TestConfiguration.endpoint_id == endpoint_id)
+        .join(models.TestRun, models.TestResult.test_run_id == models.TestRun.id)
+        .where(*root_filters, models.TestRun.endpoint_id == endpoint_id)
     )
     return union(named, tested, resulted)
 
@@ -1143,16 +1135,10 @@ def query_traces(
         )
         .filter(models.Trace.organization_id == org_uuid)
         .options(
-            # Scoped to what the loop below actually reads off this chain (existence
-            # down to endpoint.id/name) -- the full row would carry each trace's
-            # TestResult.test_output/test_metrics (the whole multi-turn
-            # conversation, for every row of every list request) just to report an
-            # endpoint name.
-            joinedload(models.Trace.test_result)
-            .load_only(models.TestResult.id, models.TestResult.test_configuration_id)
-            .joinedload(models.TestResult.test_configuration)
-            .load_only(models.TestConfiguration.id)
-            .joinedload(models.TestConfiguration.endpoint)
+            # Only the tested endpoint's id and name; the full run row isn't needed.
+            joinedload(models.Trace.test_run)
+            .load_only(models.TestRun.id, models.TestRun.endpoint_id)
+            .joinedload(models.TestRun.endpoint)
             .load_only(models.Endpoint.id, models.Endpoint.name),
             joinedload(models.Trace.trace_metrics_status),
             *_annotation_loads(),
@@ -1863,7 +1849,6 @@ def update_traces_with_test_result_id(
     db: Session,
     test_run_id: str,
     test_id: str,
-    test_configuration_id: str,
     test_result_id: str,
     organization_id: str,
 ) -> int:
@@ -1879,7 +1864,6 @@ def update_traces_with_test_result_id(
         db: Database session
         test_run_id: Test run UUID string
         test_id: Test UUID string
-        test_configuration_id: Test configuration UUID string
         test_result_id: Test result UUID string to set
         organization_id: Organization UUID string for multi-tenancy
 
@@ -1888,14 +1872,12 @@ def update_traces_with_test_result_id(
     """
     logger.debug(
         f"[TRACE_LINKING] Starting trace linking for test_result_id={test_result_id}, "
-        f"test_run_id={test_run_id}, test_id={test_id}, "
-        f"test_configuration_id={test_configuration_id}, organization_id={organization_id}"
+        f"test_run_id={test_run_id}, test_id={test_id}, organization_id={organization_id}"
     )
 
     # Convert string UUIDs to UUID objects
     test_run_uuid = uuid.UUID(test_run_id)
     test_id_uuid = uuid.UUID(test_id)
-    test_config_uuid = uuid.UUID(test_configuration_id)
     test_result_uuid = uuid.UUID(test_result_id)
     org_uuid = uuid.UUID(organization_id)
 
@@ -1907,11 +1889,6 @@ def update_traces_with_test_result_id(
                 models.Trace.test_run_id == test_run_uuid,
                 models.Trace.test_id == test_id_uuid,
                 models.Trace.organization_id == org_uuid,
-                # test_configuration_id is only stored in the span attributes
-                models.Trace.attributes[
-                    TestExecutionContext.SpanAttributes.TEST_CONFIGURATION_ID
-                ].astext
-                == str(test_config_uuid),
                 # Only update if test_result_id is NULL (idempotent)
                 models.Trace.test_result_id.is_(None),
             ],

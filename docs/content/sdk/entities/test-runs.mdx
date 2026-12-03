@@ -16,7 +16,10 @@ A `TestRun` represents a batch execution of tests. When you execute a test set a
 |----------|------|-------------|
 | `id` | `str` | Unique identifier |
 | `name` | `str` | Display name |
-| `test_configuration_id` | `str` | Associated test configuration |
+| `endpoint_id` | `str` | Endpoint the run executed against |
+| `test_set_id` | `str` | Test set the run executed |
+| `schedule_id` | `str` | Schedule that started the run, if any |
+| `run_config` | `dict` | The settings the run executed with: execution mode, metrics, models, tag filter |
 | `status` | `RunStatus` | Execution status: `Progress`, `Completed`, `Partial`, or `Failed` |
 | `user_id` | `str` | User who initiated the run |
 | `organization_id` | `str` | Organization ID |
@@ -76,7 +79,6 @@ A `TestResult` contains the output and evaluation for a single test execution.
 | `metric_results` | `StoredMetricResults` | One row per metric, and one per span or turn a per-span or per-turn metric judged. Filled by `TestResults.pull()`; a listing leaves it empty. See [Metric results](/sdk/entities/traces#metric-results) |
 | `last_annotation` | `dict` | The newest human verdict on the result, if any |
 | `annotation_summary` | `dict` | One entry per annotated target. Full rows come from [`get_annotations()`](/sdk/entities/annotations) |
-| `test_configuration_id` | `str` | Test configuration used |
 
 ### Fetching Test Results
 
@@ -116,53 +118,6 @@ if result.test_metrics:
 # Check status
 if result.status:
     print(f"Status: {result.status.name}")`}
-</CodeBlock>
-
-## TestConfiguration
-
-A `TestConfiguration` defines the settings for test execution, linking test sets to endpoints with specific parameters.
-
-### Properties
-
-| Property | Type | Description |
-|----------|------|-------------|
-| `id` | `str` | Unique identifier |
-| `endpoint_id` | `str` | Target endpoint (required) |
-| `test_set_id` | `str` | Test set to execute |
-| `category_id` | `str` | Filter by category |
-| `topic_id` | `str` | Filter by topic |
-| `prompt_id` | `str` | Specific prompt |
-| `status_id` | `str` | Configuration status |
-| `attributes` | `dict` | Custom settings |
-
-### Creating Test Configurations
-
-<CodeBlock filename="create_config.py" language="python">
-{`from rhesis.sdk.entities import TestConfiguration
-
-config = TestConfiguration(
-    endpoint_id="endpoint-123",
-    test_set_id="test-set-456",
-    attributes={
-        "timeout": 30,
-        "retry_count": 3,
-    }
-)
-
-config.push()
-print(f"Created configuration: {config.id}")`}
-</CodeBlock>
-
-### Getting Test Runs for a Configuration
-
-<CodeBlock filename="config_runs.py" language="python">
-{`from rhesis.sdk.entities import TestConfigurations
-
-config = TestConfigurations.pull(id="config-123")
-runs = config.get_test_runs()
-
-for run in runs:
-    print(f"Run: {run['id']} - Status: {run['status_id']}")`}
 </CodeBlock>
 
 For the full execution API — including execution modes, metric overrides, re-scoring, and test

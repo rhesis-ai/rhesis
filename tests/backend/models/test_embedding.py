@@ -202,7 +202,6 @@ class TestEmbeddingModelUnit:
 class TestSearchableTextUnit:
     """📝 Test to_searchable_text() implementations (without DB)"""
 
-
     def test_test_result_to_searchable_text(self):
         """Test TestResult.to_searchable_text() extracts relevant fields"""
         from rhesis.backend.app.models import Status, TestResult
@@ -213,8 +212,8 @@ class TestSearchableTextUnit:
             test_output={"response": "I don't know the answer to that."},
             test_metrics={
                 "metric_1": {"reason": "The model failed to answer the question."},
-                "metric_2": {"reasoning": "Hallucinated information."}
-            }
+                "metric_2": {"reasoning": "Hallucinated information."},
+            },
         )
 
         text = test_result.to_searchable_text()
@@ -240,7 +239,7 @@ class TestSearchableTextUnit:
                 "gen_ai.system.message": "You are a helpful assistant",  # Should be filtered
                 "gen_ai.completion": "Assistant response here",
                 "gen_ai.tool.calls": "weather_api",
-            }
+            },
         )
 
         text = trace.to_searchable_text()
@@ -704,7 +703,6 @@ class TestEmbeddableMixinEmbeddingListeners:
         test_result = models.TestResult(
             test_id=db_test_with_prompt.id,
             test_run_id=None,
-            test_configuration_id=None,
             test_output={"response": "hello"},
             status_id=status.id,
             organization_id=test_org_id,
@@ -721,8 +719,7 @@ class TestEmbeddableMixinEmbeddingListeners:
             if c.kwargs.get("entity_type") == "TestResult"
         ]
         assert not test_result_enqueues, (
-            "user_id=None TestResult should not enqueue embedding; got "
-            f"{test_result_enqueues!r}"
+            f"user_id=None TestResult should not enqueue embedding; got {test_result_enqueues!r}"
         )
 
     @patch("rhesis.backend.app.services.embedding.services.EmbeddingService")
@@ -749,7 +746,6 @@ class TestEmbeddableMixinEmbeddingListeners:
         test_result = models.TestResult(
             test_id=db_test_with_prompt.id,
             test_run_id=None,
-            test_configuration_id=None,
             test_output={"response": "before"},
             status_id=status.id,
             organization_id=test_org_id,

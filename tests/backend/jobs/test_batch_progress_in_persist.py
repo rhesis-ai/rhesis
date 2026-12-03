@@ -60,9 +60,7 @@ class TestBatchEntrySettlesProgressOnce:
             patch("rhesis.backend.jobs.execution.batch.run_on_thread_loop", return_value=results),
             patch("rhesis.backend.jobs.execution.shared.trigger_results_collection"),
         ):
-            execute_tests_as_batch(
-                MagicMock(), MagicMock(), test_run, tests, on_progress=on_progress
-            )
+            execute_tests_as_batch(MagicMock(), test_run, tests, on_progress=on_progress)
 
         assert on_progress.call_args_list == [call(3, 3)]
 
@@ -120,7 +118,7 @@ class TestTickJobProgressSql:
             organization_id=org.id,
             user_id=user.id,
             celery_task_id=celery_task_id,
-            job_type="execute_test_configuration",
+            job_type="execute_test_run",
             status="running",
         )
         test_db.add(job)

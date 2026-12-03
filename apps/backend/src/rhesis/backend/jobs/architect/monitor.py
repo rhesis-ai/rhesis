@@ -12,7 +12,7 @@ Redis keys (all with a 2-hour TTL unless noted):
 * ``arch:task:<id>``  — JSON with session context.  ``<id>`` can be a
   Celery task ID **or** a ``test_run_id``.  For test execution the
   agent registers the ``test_run_id`` because the parent Celery task
-  (``execute_test_configuration``) finishes before the chord callback
+  (``execute_test_run``) finishes before the chord callback
   (``collect_results``) which carries the actual results.
 * ``arch:count:<session_id>``  — integer countdown of remaining tasks
 * ``arch:result:<session_id>:<task_id>``  — individual task result
@@ -150,7 +150,7 @@ def _store_early_completion(
     keys.append(key)
 
     # Only store the test_run_id alt key for *final* execution results
-    # (same guard as _resolve_awaiting_key) — execute_test_configuration
+    # (same guard as _resolve_awaiting_key) — execute_test_run
     # also carries test_run_id but without execution_status/tests_passed,
     # and matching it would resume the architect with incomplete data.
     is_final = "execution_status" in retval or "tests_passed" in retval
@@ -275,7 +275,7 @@ def _resolve_awaiting_key(
        ``test_run_id`` and ``execution_status`` (set only by
        ``collect_results``), try ``arch:task:<test_run_id>``.
        This avoids a premature match when the parent
-       ``execute_test_configuration`` task finishes — that task
+       ``execute_test_run`` task finishes — that task
        also carries ``test_run_id`` but without ``execution_status``.
     """
     key = f"arch:task:{task_id}"

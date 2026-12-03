@@ -148,7 +148,7 @@ class TestTheRunReadsItsTarget:
             {"id": str(judge.id), "name": judge.name, "target": {"on": "retrieval"}},
             {"id": str(other.id), "name": other.name},
         ]
-        test_config = MagicMock(attributes={"metrics": entries}, project_id=None)
+        test_run = MagicMock(run_config={"metrics": entries}, project_id=None)
         test = MagicMock(id=uuid.uuid4(), project_id=None, requirement_id=None)
 
         loaded = {
@@ -158,7 +158,7 @@ class TestTheRunReadsItsTarget:
                 test_db,
                 str(test_organization.id),
                 str(db_user.id),
-                test_configuration=test_config,
+                test_run=test_run,
             )
         }
 

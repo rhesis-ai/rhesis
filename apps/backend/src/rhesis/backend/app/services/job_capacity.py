@@ -22,7 +22,7 @@ logger = logging.getLogger(__name__)
 # Job types (Celery task names minus "rhesis.backend.jobs.") that hold a worker for long.
 CAPPED_JOB_TYPES = frozenset(
     {
-        "execute_test_configuration",
+        "execute_test_run",
         "generate_and_save_test_set",
         "generate_and_save_owasp_test_set",
         "import_garak_probes",

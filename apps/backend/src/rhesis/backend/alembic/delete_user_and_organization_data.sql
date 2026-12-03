@@ -12,7 +12,7 @@ DECLARE
     org_ids UUID[];
     project_ids UUID[];
     endpoint_ids UUID[];
-    test_config_ids UUID[];
+    schedule_ids UUID[];
     test_ids UUID[];
     test_run_ids UUID[];
     test_set_ids UUID[];
@@ -21,7 +21,7 @@ DECLARE
     status_ref_tables TEXT[] := ARRAY[
         'requirement', 'category', 'endpoint', 'metric', 'model', 'prompt',
         'prompt_template', 'project', 'source', 'subscription',
-        'task', 'test', 'test_configuration', 'test_result', 'test_run',
+        'task', 'test', 'test_result', 'test_run',
         'test_set', 'topic'
     ];
 
@@ -89,8 +89,8 @@ BEGIN
        OR project_id = ANY(project_ids)
        OR user_id = target_user_id;
 
-    SELECT COALESCE(ARRAY_AGG(id), '{}') INTO test_config_ids
-    FROM test_configuration
+    SELECT COALESCE(ARRAY_AGG(id), '{}') INTO schedule_ids
+    FROM test_run_schedule
     WHERE endpoint_id = ANY(endpoint_ids)
        OR organization_id = ANY(org_ids)
        OR user_id = target_user_id;
@@ -110,7 +110,8 @@ BEGIN
 
     SELECT COALESCE(ARRAY_AGG(DISTINCT id), '{}') INTO test_run_ids
     FROM test_run
-    WHERE test_configuration_id = ANY(test_config_ids)
+    WHERE endpoint_id = ANY(endpoint_ids)
+       OR schedule_id = ANY(schedule_ids)
        OR organization_id = ANY(org_ids)
        OR user_id = target_user_id
        OR owner_id = target_user_id
@@ -124,9 +125,9 @@ BEGIN
        OR assignee_id = target_user_id;
 
     RAISE NOTICE 'Deleting data for user: %', target_email;
-    RAISE NOTICE 'Organizations: %, Projects: %, Endpoints: %, Test Configs: %',
+    RAISE NOTICE 'Organizations: %, Projects: %, Endpoints: %, Schedules: %',
         array_length(org_ids, 1), array_length(project_ids, 1),
-        array_length(endpoint_ids, 1), array_length(test_config_ids, 1);
+        array_length(endpoint_ids, 1), array_length(schedule_ids, 1);
     RAISE NOTICE 'Tests: %, Test Runs: %, Test Sets: %',
         array_length(test_ids, 1), array_length(test_run_ids, 1), array_length(test_set_ids, 1);
 
@@ -163,8 +164,7 @@ BEGIN
 
     -- Delete test_result
     DELETE FROM test_result
-    WHERE test_configuration_id = ANY(test_config_ids)
-       OR test_run_id = ANY(test_run_ids)
+    WHERE test_run_id = ANY(test_run_ids)
        OR test_id = ANY(test_ids)
        OR organization_id = ANY(org_ids)
        OR user_id = target_user_id;
@@ -172,8 +172,8 @@ BEGIN
     -- Delete test_run
     DELETE FROM test_run WHERE id = ANY(test_run_ids);
 
-    -- Delete test_configuration
-    DELETE FROM test_configuration WHERE id = ANY(test_config_ids);
+    -- Delete test_run_schedule
+    DELETE FROM test_run_schedule WHERE id = ANY(schedule_ids);
 
     -- Delete test_test_set
     DELETE FROM test_test_set

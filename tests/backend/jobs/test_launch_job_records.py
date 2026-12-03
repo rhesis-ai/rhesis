@@ -256,7 +256,7 @@ class TestSilentJobOnSuccessAdvancesJobRow:
         tracking.create_job(
             db,
             celery_task_id=celery_task_id,
-            task_name="rhesis.backend.jobs.execute_test_configuration",
+            task_name="rhesis.backend.jobs.execute_test_run",
             organization_id=str(org.id),
             user_id=str(user.id),
         )
@@ -266,7 +266,7 @@ class TestSilentJobOnSuccessAdvancesJobRow:
     def _silent_job(self, celery_task_id: str, org, user):
         from rhesis.backend.celery.core import app as celery_app
 
-        job = celery_app.tasks["rhesis.backend.jobs.execute_test_configuration"]
+        job = celery_app.tasks["rhesis.backend.jobs.execute_test_run"]
         job.push_request(
             id=celery_task_id,
             organization_id=str(org.id),

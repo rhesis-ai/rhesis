@@ -29,7 +29,7 @@ class TestBulkDeleteTestRunsEndpoint:
         test_organization,
         authenticated_user_id: str,
         db_status,
-        db_test_configuration,
+        db_endpoint,
         db_test_run,
     ):
         """One id owned by the caller, one owned by someone else (same org),
@@ -42,7 +42,7 @@ class TestBulkDeleteTestRunsEndpoint:
             user_id=authenticated_user_id,
             organization_id=test_organization.id,
             status_id=db_status.id,
-            test_configuration_id=db_test_configuration.id,
+            endpoint_id=db_endpoint.id,
         )
         test_db.add(owned_run)
         test_db.flush()
@@ -64,9 +64,7 @@ class TestBulkDeleteTestRunsEndpoint:
 
         test_db.expire_all()
         with without_soft_delete_filter():
-            still_present = (
-                test_db.query(TestRun).filter(TestRun.id == db_test_run.id).first()
-            )
+            still_present = test_db.query(TestRun).filter(TestRun.id == db_test_run.id).first()
         # Forbidden id must not be deleted, unlike not_found ids which never existed.
         assert still_present is not None
         assert still_present.deleted_at is None

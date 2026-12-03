@@ -51,7 +51,7 @@ export const JOB_TYPE_OPTIONS: { label: string; value: string }[] = [
     label: 'OWASP test set generation',
     value: 'generate_and_save_owasp_test_set',
   },
-  { label: 'Test execution', value: 'execute_test_configuration' },
+  { label: 'Test execution', value: 'execute_test_run' },
   { label: 'Execution summary', value: 'execution.results.collect_results' },
   { label: 'Document extraction', value: 'file.extract_text' },
   { label: 'Embedding generation', value: 'embedding.generate_embedding' },

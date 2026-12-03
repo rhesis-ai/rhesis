@@ -20,24 +20,19 @@ from rhesis.backend.app.crud.metric_result import (
 
 def make_test_result(db, organization_id, project_id, user_id, status_id, endpoint_id):
     """A test result in a run, in ``project_id``."""
-    config = models.TestConfiguration(
-        organization_id=organization_id, user_id=user_id, endpoint_id=endpoint_id
-    )
-    db.add(config)
     db.flush()
     run = models.TestRun(
         name="Run",
         user_id=user_id,
         organization_id=organization_id,
         status_id=status_id,
-        test_configuration_id=config.id,
+        endpoint_id=endpoint_id,
     )
     test = models.Test(user_id=user_id, organization_id=organization_id)
     db.add_all([run, test])
     db.flush()
     result = models.TestResult(
         test_run_id=run.id,
-        test_configuration_id=config.id,
         test_id=test.id,
         organization_id=organization_id,
         project_id=project_id,

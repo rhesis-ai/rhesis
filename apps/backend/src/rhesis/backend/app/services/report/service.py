@@ -229,8 +229,7 @@ def _experiment(run: models.TestRun) -> Optional[Dict[str, Any]]:
 
 
 def _test_set_name(run: models.TestRun) -> Optional[str]:
-    config = run.test_configuration
-    return config.test_set.name if config and config.test_set else None
+    return run.test_set.name if run.test_set else None
 
 
 def _versions_differ(run_rows: List[Dict[str, Any]]) -> bool:

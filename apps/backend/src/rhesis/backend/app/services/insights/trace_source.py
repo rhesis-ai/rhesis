@@ -54,7 +54,7 @@ def trace_stats(
         .subquery("trace_errors")
     )
     TU = models.TraceUsage
-    TR, TC, E = models.TestRun, models.TestConfiguration, models.Endpoint
+    TR, E = models.TestRun, models.Endpoint
     return (
         db.query(
             roots.c.trace_id,
@@ -68,7 +68,7 @@ def trace_stats(
             case((errors.c.has_error, 1), else_=0).label("error_flag"),
             roots.c.test_run_id,
             TR.name.label("test_run_name"),
-            TC.endpoint_id,
+            TR.endpoint_id,
             E.name.label("endpoint_name"),
             # A trace whose usage row could not be written counts as zero, not as absent.
             func.coalesce(TU.total_tokens, 0).label("tokens"),
@@ -85,7 +85,6 @@ def trace_stats(
             ),
         )
         .outerjoin(TR, TR.id == roots.c.test_run_id)
-        .outerjoin(TC, TC.id == TR.test_configuration_id)
-        .outerjoin(E, E.id == TC.endpoint_id)
+        .outerjoin(E, E.id == TR.endpoint_id)
         .subquery("trace_stats")
     )

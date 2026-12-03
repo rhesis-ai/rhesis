@@ -20,7 +20,7 @@ from rhesis.backend.jobs import (
     file,
     garak,
     metric_tuning,
-    test_configuration,
+    test_run,
     test_set,
     tracking,
     usage,
@@ -39,7 +39,7 @@ from rhesis.backend.jobs.embedding import (
 from rhesis.backend.jobs.enums import DEFAULT_METRIC_WORKERS
 from rhesis.backend.jobs.execution.results import collect_results
 from rhesis.backend.jobs.metric_tuning import run_metric_tuning
-from rhesis.backend.jobs.test_configuration import execute_test_configuration
+from rhesis.backend.jobs.test_run import execute_test_run
 from rhesis.backend.jobs.test_set import count_test_sets
 from rhesis.backend.jobs.usage import accrue_usage
 from rhesis.backend.notifications import email_service
@@ -68,7 +68,7 @@ __all__ = [
     "compute_test_set_graph_task",
     "compute_source_graph_task",
     "count_test_sets",
-    "execute_test_configuration",
+    "execute_test_run",
     "collect_results",
     "accrue_usage",
     "run_metric_tuning",

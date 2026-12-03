@@ -54,7 +54,6 @@ from .tag import router as tag_router
 from .task_management import router as task_management_router
 from .telemetry import router as telemetry_router
 from .test import router as test_router
-from .test_configuration import router as test_configuration_router
 from .test_result import router as test_result_router
 from .test_run import router as test_run_router
 from .test_run_schedule import router as test_run_schedule_router
@@ -79,7 +78,6 @@ __all__ = [
     "comment",
     "connector",
     "test_set",
-    "test_configuration",
     "test_run_schedule",
     "test_result",
     "status",
@@ -129,7 +127,6 @@ routers = sorted(
         connector_router,
         telemetry_router,
         test_set_router,
-        test_configuration_router,
         test_run_schedule_router,
         test_result_router,
         source_router,

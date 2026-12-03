@@ -555,32 +555,16 @@ class TestTraceListEndpoint:
         test_db.commit()
         test_db.refresh(test_entity)
 
-        # Create test configurations for each endpoint
-        test_config1 = models.TestConfiguration(
-            endpoint_id=endpoint1.id,
-            organization_id=test_organization.id,
-        )
-        test_db.add(test_config1)
-
-        test_config2 = models.TestConfiguration(
-            endpoint_id=endpoint2.id,
-            organization_id=test_organization.id,
-        )
-        test_db.add(test_config2)
-        test_db.commit()
-        test_db.refresh(test_config1)
-        test_db.refresh(test_config2)
-
-        # Create test runs for each configuration
+        # Create a test run for each endpoint
         test_run1 = models.TestRun(
-            test_configuration_id=test_config1.id,
+            endpoint_id=endpoint1.id,
             organization_id=test_organization.id,
             user_id=authenticated_user_id,
         )
         test_db.add(test_run1)
 
         test_run2 = models.TestRun(
-            test_configuration_id=test_config2.id,
+            endpoint_id=endpoint2.id,
             organization_id=test_organization.id,
             user_id=authenticated_user_id,
         )
@@ -589,11 +573,10 @@ class TestTraceListEndpoint:
         test_db.refresh(test_run1)
         test_db.refresh(test_run2)
 
-        # Create test results for each configuration
+        # Create a test result for each run
         test_result1 = models.TestResult(
             test_run_id=test_run1.id,
             test_id=test_entity.id,
-            test_configuration_id=test_config1.id,
             organization_id=test_organization.id,
         )
         test_db.add(test_result1)
@@ -601,7 +584,6 @@ class TestTraceListEndpoint:
         test_result2 = models.TestResult(
             test_run_id=test_run2.id,
             test_id=test_entity.id,
-            test_configuration_id=test_config2.id,
             organization_id=test_organization.id,
         )
         test_db.add(test_result2)
@@ -626,7 +608,6 @@ class TestTraceListEndpoint:
                 attributes={
                     TestExecutionContext.SpanAttributes.TEST_RUN_ID: str(test_run1.id),
                     TestExecutionContext.SpanAttributes.TEST_ID: str(test_entity.id),
-                    TestExecutionContext.SpanAttributes.TEST_CONFIGURATION_ID: str(test_config1.id),
                 },
             )
             stored_spans = create_trace_spans(test_db, [span], str(test_organization.id))
@@ -651,7 +632,6 @@ class TestTraceListEndpoint:
                 attributes={
                     TestExecutionContext.SpanAttributes.TEST_RUN_ID: str(test_run2.id),
                     TestExecutionContext.SpanAttributes.TEST_ID: str(test_entity.id),
-                    TestExecutionContext.SpanAttributes.TEST_CONFIGURATION_ID: str(test_config2.id),
                 },
             )
             stored_spans = create_trace_spans(test_db, [span], str(test_organization.id))

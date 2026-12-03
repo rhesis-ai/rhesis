@@ -241,17 +241,12 @@ class TestSequentialExecutionNarration:
         from rhesis.backend.jobs.execution.sequential import execute_tests_sequentially
 
         mock_session = MagicMock()
-        mock_config = MagicMock()
-        mock_config.id = "cfg-1"
-        mock_config.organization_id = "org-1"
-        mock_config.user_id = "user-1"
-        mock_config.endpoint_id = "ep-1"
-        mock_config.attributes = {}
-
         mock_run = MagicMock()
         mock_run.id = "run-1"
         mock_run.organization_id = "org-1"
         mock_run.user_id = "user-1"
+        mock_run.endpoint_id = "ep-1"
+        mock_run.run_config = {}
         mock_run.attributes = {"task_id": "task-1"}
 
         tests = [MagicMock(id=f"t{i}") for i in range(3)]
@@ -281,7 +276,6 @@ class TestSequentialExecutionNarration:
         ):
             execute_tests_sequentially(
                 mock_session,
-                mock_config,
                 mock_run,
                 tests,
                 on_progress=lambda c, t: progress_calls.append((c, t)),
@@ -299,17 +293,12 @@ class TestSequentialExecutionNarration:
         from rhesis.backend.jobs.execution.sequential import execute_tests_sequentially
 
         mock_session = MagicMock()
-        mock_config = MagicMock()
-        mock_config.id = "cfg-1"
-        mock_config.organization_id = "org-1"
-        mock_config.user_id = "user-1"
-        mock_config.endpoint_id = "ep-1"
-        mock_config.attributes = {}
-
         mock_run = MagicMock()
         mock_run.id = "run-1"
         mock_run.organization_id = "org-1"
         mock_run.user_id = "user-1"
+        mock_run.endpoint_id = "ep-1"
+        mock_run.run_config = {}
         mock_run.attributes = {"task_id": "task-1"}
 
         tests = [MagicMock(id="t1")]
@@ -338,7 +327,6 @@ class TestSequentialExecutionNarration:
         ):
             execute_tests_sequentially(
                 mock_session,
-                mock_config,
                 mock_run,
                 tests,
                 on_emit=lambda m: emit_calls.append(m),

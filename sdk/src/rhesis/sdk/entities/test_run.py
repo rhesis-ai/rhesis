@@ -22,7 +22,10 @@ class RunStatus(str, Enum):
 class TestRun(BaseEntity):
     __test__ = False
     endpoint: ClassVar[Endpoints] = ENDPOINT
-    test_configuration_id: Optional[str] = None
+    endpoint_id: Optional[str] = None
+    test_set_id: Optional[str] = None
+    schedule_id: Optional[str] = None
+    run_config: Optional[Dict[str, Any]] = None
     name: Optional[str] = None
     user_id: Optional[str] = None
     organization_id: Optional[str] = None

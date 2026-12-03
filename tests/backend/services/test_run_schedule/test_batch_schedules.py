@@ -8,20 +8,19 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from rhesis.backend.app import models
-from rhesis.backend.app.crud.test_configuration import (
+from rhesis.backend.app.crud.test_run_schedule import (
     count_schedule_runs,
     list_schedules,
     set_schedule,
 )
 from rhesis.backend.app.database import bind_scope_to_session
+from rhesis.backend.app.models.test_run_schedule import ScheduleStatus
 from rhesis.backend.app.schemas.test_run_schedule import ScheduleSpecIn
 from rhesis.backend.app.schemas.test_set import TestSetExecutionRequest
 from rhesis.backend.app.services.test_run_batch import (
-    BATCH_TAG_KEY,
     get_batch,
     latest_batch_by_schedule,
     list_batches,
-    start_batch_run,
 )
 from rhesis.backend.app.services.test_run_schedule import dispatch, outcomes, service, views
 from rhesis.backend.app.services.test_run_schedule.errors import (
@@ -97,7 +96,7 @@ def make(test_db, authenticated_user, schedule_endpoint, schedule_project, tag):
             test_db,
             config,
             service.schedule_of(config) | {"next_run_at": due.isoformat()},
-            service.SCHEDULED,
+            ScheduleStatus.SCHEDULED,
         )
         test_db.commit()
         return config
@@ -116,11 +115,7 @@ def _fire(config):
 
 def _group_runs(test_db, config):
     test_db.expire_all()
-    return (
-        test_db.query(models.TestRun)
-        .filter(models.TestRun.attributes["schedule_id"].astext == str(config.id))
-        .all()
-    )
+    return test_db.query(models.TestRun).filter(models.TestRun.schedule_id == config.id).all()
 
 
 def _set_status(test_db, run, name):
@@ -209,7 +204,7 @@ class TestFire:
             config,
             service.schedule_of(config)
             | {"next_run_at": (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()},
-            service.SCHEDULED,
+            ScheduleStatus.SCHEDULED,
         )
         test_db.commit()
 
@@ -243,14 +238,6 @@ class TestFire:
         config = service.load_schedule(test_db, config.id)
         assert service.schedule_of(config)["paused_reason"] == "too_many_sets"
         assert _group_runs(test_db, config) == []
-
-    def test_a_schedule_with_no_tag_is_refused(self, test_db, make, authenticated_user):
-        config = make()
-        config.attributes = {k: v for k, v in config.attributes.items() if k != BATCH_TAG_KEY}
-        test_db.commit()
-
-        with pytest.raises(ValueError, match="no set tag"):
-            start_batch_run(test_db, config, authenticated_user, trigger="schedule")
 
 
 class TestRunNow:

@@ -123,7 +123,6 @@ def _ctx_for(endpoint, attrs=None, test_ids=("test-1",)):
 
     options = resolve_execution_options(attrs or {}, "cfg", effective_endpoint_timeout(endpoint))
     ctx = ExecutionContext(
-        test_config=MagicMock(),
         test_run=MagicMock(),
         test_set=MagicMock(),
         endpoint=endpoint,

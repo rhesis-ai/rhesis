@@ -6,7 +6,6 @@ from sqlalchemy.orm import Session
 
 from rhesis.backend.app import schemas
 from rhesis.backend.app.crud import test_run as test_run_crud
-from rhesis.backend.app.models.test_configuration import TestConfiguration
 from rhesis.backend.app.models.test_run import TestRun
 from rhesis.backend.app.models.user import User
 from rhesis.backend.app.services.run_models import check_run_models
@@ -22,35 +21,49 @@ class TestExecutionError(Exception):
     pass
 
 
-#: Tells ``create_test_run`` to build the metric plan itself.
-_BUILD_PLAN: Any = object()
+def draft_run(
+    *,
+    organization_id: Any,
+    user_id: Any,
+    endpoint_id: Any,
+    test_set: Any,
+    run_config: Dict[str, Any],
+    schedule_id: Any = None,
+) -> TestRun:
+    """A run not yet in the session, for planning before it is created."""
+    return TestRun(
+        organization_id=organization_id,
+        user_id=user_id,
+        project_id=getattr(test_set, "project_id", None),
+        endpoint_id=endpoint_id,
+        test_set_id=getattr(test_set, "id", None),
+        test_set=test_set,
+        schedule_id=schedule_id,
+        run_config=run_config,
+    )
 
 
 def snapshot_metric_plan(
-    session: Session, test_config: TestConfiguration, user_id: str | None
+    session: Session, test_run: TestRun, user_id: str | None
 ) -> Dict[str, Any] | None:
     """Build the run's metric plan (jobs/execution/metric_plan.py) before any test runs.
 
     Best-effort. On failure it returns ``None``, the run still dispatches, and
     get_verdict_matrix rebuilds a grid from recorded results instead.
     """
-    if not test_config.test_set_id or test_config.test_set is None:
+    if test_run.test_set is None:
         return None
 
     from rhesis.backend.jobs.execution.metric_plan import build_metric_plan
 
-    # SAVEPOINT, not a bare try: the plan runs several queries, and a DB
-    # error in any of them (statement timeout, serialization failure)
-    # aborts the surrounding transaction. Swallowing that without
-    # rolling back would turn a skippable snapshot into an
-    # InFailedSqlTransaction on the create_test_run that follows.
+    # SAVEPOINT: a DB error inside the plan would otherwise abort the caller's transaction.
     nested = session.begin_nested()
     try:
         plan = build_metric_plan(
             session,
-            test_config,
-            test_config.test_set,
-            organization_id=str(test_config.organization_id),
+            test_run,
+            test_run.test_set,
+            organization_id=str(test_run.organization_id),
             user_id=user_id,
         )
         nested.commit()
@@ -58,135 +71,83 @@ def snapshot_metric_plan(
     except Exception:
         nested.rollback()
         logger.warning(
-            f"Failed to build metric plan for test configuration {test_config.id}",
-            exc_info=True,
+            "Failed to build metric plan for a run of %s", test_run.test_set_id, exc_info=True
         )
         return None
 
 
-def plan_run_for_user(
-    session: Session, test_config: TestConfiguration, user: User
-) -> Dict[str, Any] | None:
+def plan_run_for_user(session: Session, test_run: TestRun, user: User) -> Dict[str, Any] | None:
     """Build the metric plan for a run *user* is starting, and refuse the run if a
     model it needs cannot be built. Pass the result to :func:`create_test_run`."""
-    plan = snapshot_metric_plan(session, test_config, str(user.id))
-    check_run_models(session, user, test_config, plan)
+    plan = snapshot_metric_plan(session, test_run, str(user.id))
+    check_run_models(session, user, test_run, plan)
     return plan
 
 
 def create_test_run(
     session: Session,
-    test_config: TestConfiguration,
-    task_info: Dict | None = None,
-    current_user_id: str | None = None,
-    initial_status: RunStatus = RunStatus.QUEUED,
-    metric_plan: Dict[str, Any] | None = _BUILD_PLAN,
+    draft: TestRun,
+    *,
+    task_id: str | None = None,
+    metric_plan: Dict[str, Any] | None = None,
+    attributes: Dict[str, Any] | None = None,
 ) -> TestRun:
-    """Create a new test run with initial status and metadata.
+    """Create the run *draft* describes, Queued, with its snapshots.
 
-    *metric_plan* is the plan from :func:`plan_run_for_user`. Left out, it is built here.
+    *metric_plan* is the plan from :func:`plan_run_for_user`.
     """
-    task_info = task_info or {}
-    status = get_or_create_status(
-        session,
-        initial_status.value,
-        "TestRun",
-        organization_id=str(test_config.organization_id),
-    )
-
-    # Create the run with proper tenant context via the crud utility
-    # Use current_user_id if provided (for re-runs), otherwise fall back to test_config.user_id
-    executor_user_id = current_user_id if current_user_id else test_config.user_id
-
-    # Count tests from the test set so the UI can show the total immediately
-    total_tests = 0
-    if test_config.test_set_id:
-        from rhesis.backend.app.services.test_set import count_test_set_tests, tagged_test_filter
-
-        total_tests = count_test_set_tests(
-            session, test_config.test_set_id, tagged_test_filter(test_config.attributes)
-        )
-
-    attributes = {
-        "configuration_id": str(test_config.id),
-        "task_state": initial_status.value,
-        "total_tests": total_tests,
-    }
-    if task_info.get("id"):
-        attributes["task_id"] = task_info["id"]
-    if initial_status == RunStatus.PROGRESS:
-        attributes["started_at"] = datetime.now(timezone.utc).isoformat()
-
-    # Batch-run grouping (multi-experiment fan-out). Keys originate from
-    # the request payload and live on test_configuration.attributes; we
-    # lift them onto the run so each member can be discovered/grouped
-    # without joining back through its configuration.
-    raw_cfg_attrs = getattr(test_config, "attributes", None)
-    cfg_attrs = raw_cfg_attrs if isinstance(raw_cfg_attrs, dict) else {}
-    for batch_key in (
-        "batch_id",
-        "batch_size",
-        "batch_index",
-        "batch_experiments",
-        "batch_set_tag",
-        "batch_skipped",
-        "schedule_id",
-    ):
-        if batch_key in cfg_attrs:
-            attributes[batch_key] = cfg_attrs[batch_key]
-
-    # Freeze the configured options onto the run. The configuration row is mutable and
-    # re-executable, so reading it live let a later edit rewrite what this run claims it ran.
-    from rhesis.backend.app.services.run_config import snapshot_run_config
-
-    snapshot_run_config(test_config=test_config, attributes=attributes)
-
-    # Record which version of the client's application this run tested, before the parameter
-    # snapshot copies ``attributes`` into its own merged dict.
-    from rhesis.backend.app.services.version_info import (
-        apply_version_snapshot_to_run_attributes,
-    )
-
-    apply_version_snapshot_to_run_attributes(
-        session, test_config=test_config, attributes=attributes
-    )
-
     from rhesis.backend.app.services.experiment import apply_parameter_snapshot_to_run_attributes
+    from rhesis.backend.app.services.run_config import run_config_of
+    from rhesis.backend.app.services.test_set import count_run_tests
+    from rhesis.backend.app.services.version_info import apply_version_snapshot_to_run_attributes
 
+    organization_id = str(draft.organization_id)
+    status = get_or_create_status(
+        session, RunStatus.QUEUED.value, "TestRun", organization_id=organization_id
+    )
+    run_attributes = {
+        **(attributes or {}),
+        "task_state": RunStatus.QUEUED.value,
+        # Known before execution starts, so the UI can show the total at once.
+        "total_tests": count_run_tests(session, draft) if draft.test_set_id else 0,
+    }
+    if task_id:
+        run_attributes["task_id"] = task_id
+
+    run_config = run_config_of(draft)
+    apply_version_snapshot_to_run_attributes(
+        session, endpoint_id=draft.endpoint_id, run_config=run_config, attributes=run_attributes
+    )
     snapshot = apply_parameter_snapshot_to_run_attributes(
         session,
-        test_config=test_config,
-        attributes=attributes,
-        organization_id=str(test_config.organization_id),
-        user_id=str(executor_user_id) if executor_user_id else str(test_config.user_id or ""),
+        endpoint_id=draft.endpoint_id,
+        run_config=run_config,
+        attributes=run_attributes,
+        organization_id=organization_id,
+        user_id=str(draft.user_id or ""),
     )
-
-    if metric_plan is _BUILD_PLAN:
-        metric_plan = snapshot_metric_plan(
-            session, test_config, str(executor_user_id) if executor_user_id else None
-        )
     if metric_plan is not None:
         snapshot.attributes["metric_plan"] = metric_plan
         # The plan isn't served; what it left out is, for the Configuration tab.
         if metric_plan.get("left_out"):
             snapshot.attributes["left_out_metrics"] = metric_plan["left_out"]
 
-    test_run_data = {
-        "test_configuration_id": test_config.id,
-        "user_id": executor_user_id,
-        "organization_id": test_config.organization_id,
-        "status_id": status.id,
-        "attributes": snapshot.attributes,
-        "experiment_id": snapshot.experiment_id,
-    }
-
-    test_run = test_run_crud.create_test_run(
+    return test_run_crud.create_test_run(
         session,
-        schemas.TestRunCreate(**test_run_data),
-        organization_id=str(test_config.organization_id) if test_config.organization_id else None,
-        user_id=str(executor_user_id) if executor_user_id else None,
+        schemas.TestRunCreate(
+            user_id=draft.user_id,
+            organization_id=draft.organization_id,
+            status_id=status.id,
+            endpoint_id=draft.endpoint_id,
+            test_set_id=draft.test_set_id,
+            schedule_id=draft.schedule_id,
+            run_config=run_config,
+            attributes=snapshot.attributes,
+            experiment_id=snapshot.experiment_id,
+        ),
+        organization_id=organization_id,
+        user_id=str(draft.user_id) if draft.user_id else None,
     )
-    return test_run
 
 
 def update_test_run_status(

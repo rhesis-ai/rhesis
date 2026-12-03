@@ -40,14 +40,6 @@ def _make_run(db: Session, org, user) -> models.TestRun:
     db.add(endpoint)
     db.flush()
 
-    test_config = models.TestConfiguration(
-        endpoint_id=endpoint.id,
-        organization_id=org.id,
-        user_id=user.id,
-    )
-    db.add(test_config)
-    db.flush()
-
     status = models.Status(name="Progress", organization_id=org.id, user_id=user.id)
     db.add(status)
     db.flush()
@@ -57,7 +49,7 @@ def _make_run(db: Session, org, user) -> models.TestRun:
         user_id=user.id,
         organization_id=org.id,
         status_id=status.id,
-        test_configuration_id=test_config.id,
+        endpoint_id=endpoint.id,
     )
     db.add(test_run)
     db.commit()

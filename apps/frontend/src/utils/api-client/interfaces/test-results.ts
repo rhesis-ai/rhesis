@@ -248,7 +248,6 @@ export interface TestReference {
 
 // Base interface for test results
 export interface TestResultBase {
-  test_configuration_id: UUID;
   test_run_id?: UUID;
   prompt_id?: UUID;
   test_id?: UUID;

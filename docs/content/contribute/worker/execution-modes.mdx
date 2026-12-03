@@ -4,7 +4,7 @@ import { CodeBlock } from '@/components/CodeBlock'
 
 ## Overview
 
-When executing a test configuration (a set of tests against an endpoint), Rhesis supports two execution modes: **Sequential** and **Parallel**. The mode determines how multiple tests are scheduled and executed.
+When executing a test run (a test set against an endpoint), Rhesis supports two execution modes: **Sequential** and **Parallel**. The mode determines how multiple tests are scheduled and executed.
 
 ## Parallel Execution (Default)
 
@@ -16,9 +16,9 @@ mode and the fastest.
 ### How It Works
 
 <CodeBlock language="text" isTerminal={false}>
-{`Test Configuration
+{`Test Run
     ↓
-Single Celery Task (execute_test_configuration)
+Single Celery Task (execute_test_run)
     ↓
 Async Batch Engine (semaphore-gated)
     ├─→ coroutine: Test A
@@ -42,28 +42,8 @@ harder to debug.
 
 ### Configuration
 
-Parallel is the default mode. No configuration needed:
-
-<CodeBlock language="python" filename="test_config.py" isTerminal={false}>
-{`# Implicitly uses parallel mode
-test_config = TestConfiguration(
-    endpoint_id=endpoint.id,
-    test_set_id=test_set.id,
-    # attributes is empty or doesn't specify execution_mode
-)`}
-</CodeBlock>
-
-Or explicitly set:
-
-<CodeBlock language="python" filename="test_config.py" isTerminal={false}>
-{`test_config = TestConfiguration(
-    endpoint_id=endpoint.id,
-    test_set_id=test_set.id,
-    attributes={
-        "execution_mode": "Parallel"
-    }
-)`}
-</CodeBlock>
+Parallel is the default. A run whose `run_config` names no `execution_mode`, or an unknown one,
+runs in parallel.
 
 ---
 
@@ -76,7 +56,7 @@ Tests are executed one after another in sequence. Each test must complete before
 ### How It Works
 
 <CodeBlock language="text" isTerminal={false}>
-{`Test Configuration
+{`Test Run
     ↓
 Test 1
     ↓
@@ -101,30 +81,13 @@ debugging (one test at a time is easier to trace).
 
 ### Configuration
 
-Set in test configuration attributes:
+Choose the mode when starting the run. It is stored as `execution_mode` in the run's
+`run_config`, and the worker reads it from there with `get_execution_mode(test_run)`:
 
-<CodeBlock language="python" filename="test_config.py" isTerminal={false}>
-{`test_config = TestConfiguration(
-    endpoint_id=endpoint.id,
-    test_set_id=test_set.id,
-    attributes={
-        "execution_mode": "Sequential"
-    }
-)`}
-</CodeBlock>
+<CodeBlock language="python" filename="run_sequential.py" isTerminal={false}>
+{`from rhesis.sdk.enums import ExecutionMode
 
-Or programmatically:
-
-<CodeBlock language="python" filename="set_execution_mode.py" isTerminal={false}>
-{`from rhesis.backend.jobs.execution.modes import set_execution_mode
-from rhesis.backend.jobs.enums import ExecutionMode
-
-success = set_execution_mode(
-    db=db,
-    test_config_id=test_config.id,
-    execution_mode=ExecutionMode.SEQUENTIAL,
-    organization_id=org_id
-)`}
+test_set.execute(endpoint, mode=ExecutionMode.SEQUENTIAL)`}
 </CodeBlock>
 
 ---
@@ -164,13 +127,13 @@ Parallel mode now uses a single task with an internal async fan-out:
 
 <CodeBlock language="python" filename="batch_runner.py" isTerminal={false}>
 {`# 1) Build execution context (prefetch test + metric data)
-ctx = prefetch_execution_context(session, test_config, test_run, tests)
+ctx = prefetch_execution_context(session, test_run, tests)
 
 # 2) Run all tests concurrently with a semaphore
 results = _run_async(run_batch(ctx, test_ids))
 
 # 3) Trigger standard result collection
-trigger_results_collection(test_config, str(test_run.id), results)`}
+trigger_results_collection(test_run, results)`}
 </CodeBlock>
 
 Inside `run_batch`, each test is executed as an `asyncio` task and guarded by:
@@ -191,15 +154,14 @@ for test in tests:
     result = asyncio.run(
         execute_test(
             db=session,
-            test_config_id=str(test_config.id),
             test_run_id=str(test_run.id),
             test_id=str(test.id),
-            endpoint_id=str(test_config.endpoint_id),
+            endpoint_id=str(test_run.endpoint_id),
         )
     )
     results.append(result)
 
-trigger_results_collection(test_config, str(test_run.id), results)`}
+trigger_results_collection(test_run, results)`}
 </CodeBlock>
 
 ---

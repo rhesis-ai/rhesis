@@ -13,19 +13,15 @@ import { batchHref } from '@/utils/test-run-batch';
 
 export interface RunSchedule {
   id: string;
-  name: string;
+  name?: string;
 }
 
-/** The schedule that started this run, if any and if it still exists. */
+/** The schedule that started this run, if any. */
 export function scheduleOf(run: TestRunDetail): RunSchedule | null {
   if (run.attributes?.trigger !== SCHEDULE_TRIGGER.SCHEDULE) return null;
-  const config = run.test_configuration;
-  const schedule = config?.attributes?.schedule;
-  if (!config?.id || typeof schedule !== 'object' || schedule === null) {
-    return null;
-  }
-  const name = (schedule as { name?: unknown }).name;
-  return typeof name === 'string' ? { id: String(config.id), name } : null;
+  return run.schedule_id
+    ? { id: String(run.schedule_id), name: run.schedule?.name ?? undefined }
+    : null;
 }
 
 export interface RunBatch {
@@ -78,7 +74,9 @@ export default function RunNameCell({
     <WithOrigin
       name={name}
       icon={<ScheduleIcon sx={{ fontSize: 'inherit' }} />}
-      title={`From schedule: ${schedule.name}`}
+      title={
+        schedule.name ? `From schedule: ${schedule.name}` : 'From a schedule'
+      }
       href={scheduleLink(schedule.id)}
     />
   );

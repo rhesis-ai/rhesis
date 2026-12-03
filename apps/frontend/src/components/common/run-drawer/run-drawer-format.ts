@@ -1,4 +1,4 @@
-import type { ExecutionMetric } from '@/utils/api-client/interfaces/test-configuration';
+import type { ExecutionMetric } from '@/utils/api-client/interfaces/run-config';
 import type { EndpointReport } from '@/utils/api-client/interfaces/endpoint';
 import { TARGET_AVAILABILITY } from '@/constants/endpoint-report';
 import type { SelectedMetric } from './run-drawer-types';

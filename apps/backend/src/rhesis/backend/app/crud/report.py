@@ -194,11 +194,7 @@ def get_report_requirement_ids(db: Session, report_id: uuid.UUID) -> List[uuid.U
 def get_run_endpoints(db: Session, test_run_ids: Iterable[uuid.UUID]) -> Dict[uuid.UUID, uuid.UUID]:
     """Map each existing run to the endpoint it tested."""
     rows = (
-        db.query(models.TestRun.id, models.TestConfiguration.endpoint_id)
-        .join(
-            models.TestConfiguration,
-            models.TestConfiguration.id == models.TestRun.test_configuration_id,
-        )
+        db.query(models.TestRun.id, models.TestRun.endpoint_id)
         .filter(models.TestRun.id.in_(list(test_run_ids)))
         .all()
     )
@@ -213,9 +209,7 @@ def get_test_runs(db: Session, test_run_ids: Iterable[uuid.UUID]) -> List[models
         db.query(models.TestRun)
         .options(
             joinedload(models.TestRun.status),
-            joinedload(models.TestRun.test_configuration).joinedload(
-                models.TestConfiguration.test_set
-            ),
+            joinedload(models.TestRun.test_set),
         )
         .filter(models.TestRun.id.in_(ids))
         .order_by(models.TestRun.created_at)
@@ -311,17 +305,13 @@ def get_tagged_run_ids(db: Session, endpoint_id: uuid.UUID, tag: str) -> List[uu
     rows = (
         db.query(models.TestRun.id)
         .join(
-            models.TestConfiguration,
-            models.TestConfiguration.id == models.TestRun.test_configuration_id,
-        )
-        .join(
             models.TaggedItem,
             (models.TaggedItem.entity_id == models.TestRun.id)
             & (models.TaggedItem.entity_type == "TestRun"),
         )
         .join(models.Tag, models.Tag.id == models.TaggedItem.tag_id)
         .filter(
-            models.TestConfiguration.endpoint_id == endpoint_id,
+            models.TestRun.endpoint_id == endpoint_id,
             func.lower(models.Tag.name) == tag.strip().lower(),
         )
         .order_by(models.TestRun.created_at)

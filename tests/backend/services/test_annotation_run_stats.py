@@ -57,7 +57,7 @@ class TestGetAnnotationStatisticsForRuns:
         self,
         test_db: Session,
         db_test_run,
-        db_test_configuration,
+        db_endpoint,
         db_user,
         test_organization,
         annotation_statuses,
@@ -77,7 +77,6 @@ class TestGetAnnotationStatisticsForRuns:
         reviewed_result = models.TestResult(
             id=uuid.uuid4(),
             test_run_id=run_id,
-            test_configuration_id=db_test_configuration.id,
             user_id=db_user.id,
             organization_id=test_organization.id,
             status_id=annotation_statuses["pass"],
@@ -87,7 +86,6 @@ class TestGetAnnotationStatisticsForRuns:
         corrected_result = models.TestResult(
             id=uuid.uuid4(),
             test_run_id=run_id,
-            test_configuration_id=db_test_configuration.id,
             user_id=db_user.id,
             organization_id=test_organization.id,
             status_id=annotation_statuses["fail"],
@@ -97,7 +95,6 @@ class TestGetAnnotationStatisticsForRuns:
         unannotated_result = models.TestResult(
             id=uuid.uuid4(),
             test_run_id=run_id,
-            test_configuration_id=db_test_configuration.id,
             user_id=db_user.id,
             organization_id=test_organization.id,
             status_id=annotation_statuses["pass"],
@@ -154,7 +151,7 @@ class TestGetAnnotationCountForRun:
         self,
         test_db: Session,
         db_test_run,
-        db_test_configuration,
+        db_endpoint,
         db_user,
         test_organization,
         annotation_statuses,
@@ -169,7 +166,6 @@ class TestGetAnnotationCountForRun:
         result = models.TestResult(
             id=uuid.uuid4(),
             test_run_id=db_test_run.id,
-            test_configuration_id=db_test_configuration.id,
             user_id=db_user.id,
             organization_id=test_organization.id,
             status_id=annotation_statuses["pass"],
@@ -198,7 +194,7 @@ class TestGetTestRunsHasAnnotationsFilter:
         self,
         test_db: Session,
         db_test_run,
-        db_test_configuration,
+        db_endpoint,
         db_user,
         test_organization,
         annotation_statuses,
@@ -206,7 +202,6 @@ class TestGetTestRunsHasAnnotationsFilter:
         result = models.TestResult(
             id=uuid.uuid4(),
             test_run_id=db_test_run.id,
-            test_configuration_id=db_test_configuration.id,
             user_id=db_user.id,
             organization_id=test_organization.id,
             status_id=annotation_statuses["pass"],
