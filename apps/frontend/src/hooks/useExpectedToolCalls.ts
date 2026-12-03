@@ -6,6 +6,8 @@ import { useIsAuthenticated } from '@/hooks/useIsAuthenticated';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import type { TraceToolCalls } from '@/utils/api-client/interfaces/expected-tool-calls';
 import type { TestDetail } from '@/utils/api-client/interfaces/tests';
+import type { TestSpec } from '@/utils/api-client/interfaces/test-spec';
+import { saveTestSpec } from '@/utils/api-client/test-spec-api';
 
 const TRACE_TOOL_CALLS_STALE_MS = 60_000;
 
@@ -30,7 +32,7 @@ export function useTraceToolCalls(
 
 /**
  * The test whose expectation is being replaced; fetched only while `enabled`. Always read
- * fresh: its whole configuration is saved back, so a cached copy would undo other edits.
+ * fresh: its whole shape is saved back, so a cached copy would undo other edits.
  */
 export function useTestDetail(testId: string, enabled: boolean) {
   const isAuthenticated = useIsAuthenticated();
@@ -43,14 +45,11 @@ export function useTestDetail(testId: string, enabled: boolean) {
   });
 }
 
-/** Saves a test's whole `test_configuration`, then refreshes the test. */
-export function useSaveTestConfiguration(testId: string) {
+/** Saves a test's whole shape, then refreshes the test. */
+export function useSaveTestSpec(testId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (testConfiguration: Record<string, unknown>) =>
-      new ApiClientFactory()
-        .getTestsClient()
-        .updateTest(testId, { test_configuration: testConfiguration }),
+    mutationFn: (spec: TestSpec) => saveTestSpec(testId, spec),
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: testKeys.detail(testId) }),
   });

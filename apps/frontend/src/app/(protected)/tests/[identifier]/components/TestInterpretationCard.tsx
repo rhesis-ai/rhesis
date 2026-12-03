@@ -20,7 +20,7 @@ import { Capability } from '@/constants/capabilities';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import { useNotifications } from '@/components/common/NotificationContext';
 import { TestDetail } from '@/utils/api-client/interfaces/tests';
-import { isMultiTurnTest } from '@/constants/test-types';
+import { specOfTest } from '@/utils/api-client/test-spec-api';
 import type {
   EvaluationContract,
   EvaluationContractStatus,
@@ -175,7 +175,8 @@ export default function TestInterpretationCard({
   const [isLoading, setIsLoading] = React.useState(true);
   const [isInterpreting, setIsInterpreting] = React.useState(false);
 
-  const isMultiTurn = isMultiTurnTest(test.test_type?.type_value);
+  // Only a goal is interpreted into a contract.
+  const hasGoal = !!specOfTest(test).expect.goal;
 
   const load = React.useCallback(async () => {
     try {
@@ -192,12 +193,12 @@ export default function TestInterpretationCard({
   }, [test.id, notifications]);
 
   React.useEffect(() => {
-    if (isMultiTurn) {
+    if (hasGoal) {
       load();
     } else {
       setIsLoading(false);
     }
-  }, [isMultiTurn, load]);
+  }, [hasGoal, load]);
 
   const handleInterpret = React.useCallback(async () => {
     setIsInterpreting(true);
@@ -224,7 +225,7 @@ export default function TestInterpretationCard({
     }
   }, [test.id, notifications]);
 
-  if (!isMultiTurn) {
+  if (!hasGoal) {
     return null;
   }
 

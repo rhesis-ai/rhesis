@@ -79,8 +79,14 @@ describe('CopyToolCallsDialog', () => {
     });
     mockGetTest.mockResolvedValue({
       id: 'test-1',
-      test_type: { type_value: 'Single-Turn' },
-      test_configuration: { expected_tool_calls: [{ name: 'old' }], other: 1 },
+      turns: [
+        {
+          input: 'Where is my order?',
+          expect: { tool_calls: [{ name: 'old' }] },
+        },
+      ],
+      expect: {},
+      metrics: [],
     });
 
     const dialog = await open();
@@ -102,7 +108,16 @@ describe('CopyToolCallsDialog', () => {
 
     await waitFor(() =>
       expect(mockUpdateTest).toHaveBeenCalledWith('test-1', {
-        test_configuration: { other: 1, expected_tool_calls: [LOOKUP, REFUND] },
+        turns: [
+          {
+            input: 'Where is my order?',
+            files: [],
+            expect: { tool_calls: [LOOKUP, REFUND] },
+          },
+        ],
+        simulation: null,
+        expect: {},
+        metrics: [],
       })
     );
     expect(mockShow).toHaveBeenCalledWith(
@@ -120,13 +135,15 @@ describe('CopyToolCallsDialog', () => {
     mockGetTest
       .mockResolvedValueOnce({
         id: 'test-1',
-        test_type: { type_value: 'Single-Turn' },
-        test_configuration: { first: 1 },
+        turns: [{ input: 'First', expect: { tool_calls: null } }],
+        expect: {},
+        metrics: [],
       })
       .mockResolvedValue({
         id: 'test-1',
-        test_type: { type_value: 'Single-Turn' },
-        test_configuration: { edited: 2 },
+        turns: [{ input: 'Edited', expect: { tool_calls: null } }],
+        expect: {},
+        metrics: [],
       });
 
     const dialog = await open();
@@ -147,7 +164,12 @@ describe('CopyToolCallsDialog', () => {
 
     await waitFor(() =>
       expect(mockUpdateTest).toHaveBeenCalledWith('test-1', {
-        test_configuration: { edited: 2, expected_tool_calls: [LOOKUP] },
+        turns: [
+          { input: 'Edited', files: [], expect: { tool_calls: [LOOKUP] } },
+        ],
+        simulation: null,
+        expect: {},
+        metrics: [],
       })
     );
   });
@@ -160,8 +182,9 @@ describe('CopyToolCallsDialog', () => {
     });
     mockGetTest.mockResolvedValue({
       id: 'test-1',
-      test_type: { type_value: 'Single-Turn' },
-      test_configuration: null,
+      turns: [{ input: 'Where is my order?', expect: { tool_calls: null } }],
+      expect: {},
+      metrics: [],
     });
 
     const dialog = await open();
@@ -175,12 +198,21 @@ describe('CopyToolCallsDialog', () => {
 
     await waitFor(() =>
       expect(mockUpdateTest).toHaveBeenCalledWith('test-1', {
-        test_configuration: { expected_tool_calls: [{ name: 'lookup_order' }] },
+        turns: [
+          {
+            input: 'Where is my order?',
+            files: [],
+            expect: { tool_calls: [{ name: 'lookup_order' }] },
+          },
+        ],
+        simulation: null,
+        expect: {},
+        metrics: [],
       })
     );
   });
 
-  it('replaces the calls per turn on a multi-turn test', async () => {
+  it('replaces the calls turn by turn on a scripted conversation', async () => {
     mockGetTraceToolCalls.mockResolvedValue({
       tool_calls: [LOOKUP, REFUND],
       per_turn: [[LOOKUP], [], [REFUND]],
@@ -188,11 +220,13 @@ describe('CopyToolCallsDialog', () => {
     });
     mockGetTest.mockResolvedValue({
       id: 'test-1',
-      test_type: { type_value: 'Multi-Turn' },
-      test_configuration: {
-        goal: 'Get a refund',
-        expected_tool_calls: [{ name: 'old' }],
-      },
+      turns: [
+        { input: 'Hi', reply: 'Hello' },
+        { input: 'My order?' },
+        { input: 'Refund it' },
+      ],
+      expect: { goal: 'Get a refund', tool_calls: [{ name: 'old' }] },
+      metrics: [],
     });
 
     const dialog = await open();
@@ -216,10 +250,49 @@ describe('CopyToolCallsDialog', () => {
 
     await waitFor(() =>
       expect(mockUpdateTest).toHaveBeenCalledWith('test-1', {
-        test_configuration: {
-          goal: 'Get a refund',
-          expected_tool_calls_per_turn: [[LOOKUP], [], [REFUND]],
+        turns: [
+          { input: 'Hi', files: [], reply: 'Hello', expect: {} },
+          { input: 'My order?', files: [], expect: { tool_calls: [] } },
+          { input: 'Refund it', files: [], expect: { tool_calls: [REFUND] } },
+        ],
+        simulation: null,
+        expect: { goal: 'Get a refund' },
+        metrics: [],
+      })
+    );
+  });
+
+  it('puts the whole run on the conversation of a simulated test', async () => {
+    mockGetTraceToolCalls.mockResolvedValue({
+      tool_calls: [LOOKUP, REFUND],
+      per_turn: [[LOOKUP], [REFUND]],
+      turns: 2,
+    });
+    mockGetTest.mockResolvedValue({
+      id: 'test-1',
+      turns: [],
+      simulation: { max_turns: 4 },
+      expect: { goal: 'Get a refund' },
+      metrics: [],
+    });
+
+    const dialog = await open();
+    await within(dialog).findByRole('group', { name: 'From this trace' });
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: 'Save as expected calls' })
+    );
+
+    await waitFor(() =>
+      expect(mockUpdateTest).toHaveBeenCalledWith('test-1', {
+        turns: [],
+        simulation: {
+          instructions: null,
+          scenario: null,
+          min_turns: null,
+          max_turns: 4,
         },
+        expect: { goal: 'Get a refund', tool_calls: [LOOKUP, REFUND] },
+        metrics: [],
       })
     );
   });

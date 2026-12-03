@@ -20,8 +20,7 @@ import { detailPageTitle } from '@/utils/document-title';
 import TestToTestSet from './components/TestToTestSet';
 import TestDetailTabs from './components/TestDetailTabs';
 import ArrowOutwardIcon from '@mui/icons-material/ArrowOutward';
-import { isMultiTurnTest } from '@/constants/test-types';
-import { isMultiTurnConfig } from '@/utils/api-client/interfaces/multi-turn-test-config';
+import { specOfTest } from '@/utils/api-client/test-spec-api';
 import { PAGE_HEADERS, directoryCrumb } from '@/constants/page-headers';
 
 interface PageProps {
@@ -70,15 +69,8 @@ export default async function TestDetailPage({ params }: PageProps) {
     test.prompt = promptData;
   }
 
-  let content = '';
-  if (
-    isMultiTurnTest(test.test_type?.type_value) &&
-    isMultiTurnConfig(test.test_configuration)
-  ) {
-    content = test.test_configuration.goal || '';
-  } else {
-    content = test.prompt?.content || '';
-  }
+  const spec = specOfTest(test);
+  const content = spec.turns[0]?.input || spec.expect.goal || '';
 
   const [linkedTestSetsPage, tasksPage, comments, executionHistory] =
     await tabsPromise;

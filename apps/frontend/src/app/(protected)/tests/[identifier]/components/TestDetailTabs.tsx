@@ -14,10 +14,11 @@ import type { TestExecutionHistoryRow } from '@/components/tests/test-execution-
 import { TasksAndCommentsWrapper } from '@/components/tasks/TasksAndCommentsWrapper';
 import LinkedTestSetsSection from '@/components/tests/LinkedTestSetsSection';
 import TestExecutionHistorySection from '@/components/tests/TestExecutionHistorySection';
+import TestSpecEditor from '@/components/tests/spec-editor/TestSpecEditor';
+import { useCan } from '@/components/common/Can';
+import { Capability } from '@/constants/capabilities';
 import TestMetadataCard from './TestMetadataCard';
-import TestTechnicalCard from './TestTechnicalCard';
 import TestParametersBlock from './TestParametersBlock';
-import ExpectedToolCallsCard from './ExpectedToolCallsCard';
 import TestFormElementsCard from './TestFormElementsCard';
 import TestInterpretationCard from './TestInterpretationCard';
 import { TAB_ICONS, TAB_KEYS, TAB_LABELS } from './tabs';
@@ -49,6 +50,7 @@ export default function TestDetailTabs({
   currentUserPicture,
 }: TestDetailTabsProps) {
   const router = useRouter();
+  const canEditTest = useCan(Capability.Test.UPDATE);
   const { activeTab, handleTabChange } = useDetailTabNav(TAB_KEYS);
 
   const navTabs = TAB_KEYS.map((key, index) => {
@@ -77,9 +79,12 @@ export default function TestDetailTabs({
 
       <DetailTabPanel value={activeTab} index={0} prefix="test-detail">
         <TestMetadataCard test={test} onUpdate={handleTestUpdate} />
-        <TestTechnicalCard test={test} onUpdate={handleTestUpdate} />
+        <TestSpecEditor
+          test={test}
+          editable={canEditTest}
+          onUpdate={handleTestUpdate}
+        />
         <TestParametersBlock test={test} onUpdate={handleTestUpdate} />
-        <ExpectedToolCallsCard test={test} onUpdate={handleTestUpdate} />
         <TestInterpretationCard test={test} />
         <TestFormElementsCard test={test} onUpdate={handleTestUpdate} />
       </DetailTabPanel>

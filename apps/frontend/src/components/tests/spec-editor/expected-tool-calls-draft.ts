@@ -1,7 +1,4 @@
-import type {
-  ExpectedToolCall,
-  ExpectedToolCallsPerTurn,
-} from '@/utils/api-client/interfaces/expected-tool-calls';
+import type { ExpectedToolCall } from '@/utils/api-client/interfaces/expected-tool-calls';
 
 /** One call as the editor holds it: arguments stay text until they parse. */
 export interface DraftCall {
@@ -17,15 +14,6 @@ export interface DraftList {
   key: string;
   expected: boolean;
   calls: DraftCall[];
-}
-
-/**
- * A single-turn test has one list; a multi-turn test one per turn, and may also carry a
- * list for the whole conversation, which the card can only keep or remove.
- */
-export interface ExpectedCallsDraft {
-  lists: DraftList[];
-  wholeConversation: ExpectedToolCall[] | null;
 }
 
 export interface CallErrors {
@@ -63,19 +51,6 @@ export function draftList(calls: ExpectedToolCall[] | null): DraftList {
   };
 }
 
-export function singleTurnDraft(
-  calls: ExpectedToolCall[] | null
-): ExpectedCallsDraft {
-  return { lists: [draftList(calls)], wholeConversation: null };
-}
-
-export function multiTurnDraft(
-  perTurn: ExpectedToolCallsPerTurn | null,
-  wholeConversation: ExpectedToolCall[] | null = null
-): ExpectedCallsDraft {
-  return { lists: (perTurn ?? []).map(draftList), wholeConversation };
-}
-
 function parsedArguments(text: string): Record<string, unknown> | undefined {
   try {
     const value: unknown = JSON.parse(text);
@@ -97,8 +72,8 @@ export function callErrors(call: DraftCall): CallErrors {
 }
 
 /** Only lists with an expectation are saved, so only those are checked. */
-export function draftIsValid(draft: ExpectedCallsDraft): boolean {
-  return draft.lists.every(
+export function draftIsValid(lists: DraftList[]): boolean {
+  return lists.every(
     list =>
       !list.expected ||
       list.calls.every(call => Object.keys(callErrors(call)).length === 0)
@@ -119,18 +94,17 @@ export function listCalls(list: DraftList): ExpectedToolCall[] | null {
 }
 
 /** What the draft saves, compared to tell whether it changed. Unparsed text counts as is. */
-export function draftSignature(draft: ExpectedCallsDraft): string {
-  return JSON.stringify({
-    lists: draft.lists.map(list =>
+export function draftSignature(lists: DraftList[]): string {
+  return JSON.stringify(
+    lists.map(list =>
       list.expected
         ? list.calls.map(call => ({
             name: call.name,
             arguments: call.anyArguments ? null : call.argumentsText,
           }))
         : null
-    ),
-    whole: draft.wholeConversation !== null,
-  });
+    )
+  );
 }
 
 /** `items` with the item at `from` moved to `to`. */

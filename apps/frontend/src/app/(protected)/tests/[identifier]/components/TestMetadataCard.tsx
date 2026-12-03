@@ -24,6 +24,9 @@ import {
 } from '@/constants/query-keys';
 import { isAuthenticated } from '@/hooks/useIsAuthenticated';
 import { SECTION_SPACING } from '@/styles/theme-constants';
+import { FACET_LABELS } from '@/constants/test-facets';
+import { specOfTest } from '@/utils/api-client/test-spec-api';
+import { facetOf } from '@/utils/test-spec';
 
 interface TestDetailOption {
   id: UUID;
@@ -65,6 +68,7 @@ export default function TestMetadataCard({
   const router = useRouter();
   const notifications = useNotifications();
   const canEditTest = useCan(Capability.Test.UPDATE);
+  const facetLabel = FACET_LABELS[facetOf(specOfTest(test))];
   const { status } = useSession();
 
   const apiFactory = React.useMemo(() => new ApiClientFactory(), []);
@@ -207,16 +211,13 @@ export default function TestMetadataCard({
             {isEditing ? (
               <TextField
                 fullWidth
-                label="Type"
-                value={test.test_type?.type_value ?? ''}
+                label="Runs as"
+                value={facetLabel}
                 variant="outlined"
                 disabled
               />
             ) : (
-              <ViewField
-                label="Type"
-                value={test.test_type?.type_value ?? ''}
-              />
+              <ViewField label="Runs as" value={facetLabel} />
             )}
           </Grid>
 
