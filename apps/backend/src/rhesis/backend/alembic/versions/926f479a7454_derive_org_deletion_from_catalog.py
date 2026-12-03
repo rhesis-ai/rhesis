@@ -8,7 +8,7 @@ references from rows that stay, then deletes the org's rows from every table wit
 applies to, since they would delete one tenant's share and miss the rest.
 
 Revision ID: 926f479a7454
-Revises: c3d9e1f7a2b4
+Revises: a7c3e9f1b2d4
 Create Date: 2026-12-03
 """
 
@@ -17,7 +17,7 @@ from typing import Sequence, Union
 from alembic import op
 
 revision: str = "926f479a7454"
-down_revision: Union[str, None] = "c3d9e1f7a2b4"
+down_revision: Union[str, None] = "a7c3e9f1b2d4"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
