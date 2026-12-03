@@ -140,7 +140,6 @@ jest.mock('@/utils/api-client/client-factory', () => ({
       getTestSetTestTags: mockGetTestSetTestTags,
       getTestSet: jest.fn().mockResolvedValue({
         name: 'Safety checks',
-        test_set_type: { type_value: 'single_turn' },
       }),
       getTestSetMetrics: jest.fn().mockResolvedValue([]),
       getLastTestRun: jest.fn().mockResolvedValue(null),

@@ -15,11 +15,6 @@ export interface User {
   picture?: string;
 }
 
-// TestSetType interface for the nested test_set_type data
-export interface TestSetType {
-  type_value: string;
-}
-
 /**
  * Metric reference for test sets - lightweight representation of associated metrics
  */
@@ -48,8 +43,6 @@ export interface TestSet {
   status: string | Status;
   status_details?: Status;
   tags?: Tag[];
-  test_set_type_id?: UUID;
-  test_set_type?: TestSetType;
   attributes?: {
     metadata?: {
       total_tests?: number;
@@ -91,7 +84,6 @@ export interface TestSetCreate {
   tags?: string[];
   attributes?: Record<string, unknown>;
   priority?: number;
-  test_set_type_id?: UUID;
 }
 
 // Test set association request
