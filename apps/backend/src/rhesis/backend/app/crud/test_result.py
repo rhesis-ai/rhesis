@@ -140,8 +140,9 @@ def create_test_result(
     organization_id: str | None = None,
     user_id: str | None = None,
 ) -> models.TestResult:
-    """Create test_result."""
-    return create_item(db, models.TestResult, test_result, organization_id, user_id)
+    """Create test_result. Its ``test_metrics`` are rows, stored by the caller."""
+    data = test_result.model_dump(exclude={"test_metrics"})
+    return create_item(db, models.TestResult, data, organization_id, user_id)
 
 
 def insert_run_test_result(
@@ -181,8 +182,9 @@ def update_test_result(
     organization_id: str | None = None,
     user_id: str | None = None,
 ) -> Optional[models.TestResult]:
-    """Update test_result."""
-    return update_item(db, models.TestResult, test_result_id, test_result, organization_id, user_id)
+    """Update test_result. Its ``test_metrics`` are rows, stored by the caller."""
+    data = test_result.model_dump(exclude_unset=True, exclude={"test_metrics"})
+    return update_item(db, models.TestResult, test_result_id, data, organization_id, user_id)
 
 
 def delete_test_result(

@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
 from rhesis.backend.app.utils.crud_utils import get_or_create_type_lookup
+from tests.backend.fixtures.metric_results import store_test_metrics
 
 from .test_annotations import _ensure_pass_fail_statuses, _project_scope
 
@@ -335,12 +336,13 @@ def annotated_setup(
             result = models.TestResult(
                 test_id=test_id,
                 test_output=test_output or ({"output": output_text} if output_text else None),
-                test_metrics={"metrics": metrics} if metrics else None,
                 organization_id=org_id,
                 user_id=user_id,
                 project_id=db_project.id,
             )
             test_db.add(result)
+            if metrics:
+                store_test_metrics(test_db, result, {"metrics": metrics})
             test_db.commit()
             test_db.refresh(result)
             return result

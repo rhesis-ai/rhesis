@@ -196,7 +196,12 @@ class TestReads:
             ],
         )
 
-        set_metric_override(test_db, key, "m", True, False, True)
+        combined = {r.level: r for r in stored(test_db, test_result_id=result.id)}
+        set_metric_override(
+            test_db,
+            combined[MetricResultLevel.METRIC.value].id,
+            {"is_successful": True, "automated_success": False, "has_override": True},
+        )
 
         rows = {r.level: r for r in stored(test_db, test_result_id=result.id)}
         metric = rows[MetricResultLevel.METRIC.value]

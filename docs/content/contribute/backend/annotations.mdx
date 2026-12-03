@@ -37,7 +37,7 @@ Verdicts are `status` rows, scoped by entity type:
 
 `original_status_id` lives on `test_result` and `trace`, not on the annotation. The service sets it once, on the first entity-level annotation, and never clears it, so the automated verdict is always recoverable.
 
-`services/annotation_override/` applies and reverts the override, dispatching on the parent type. Deleting an annotation reverts to the next annotation that still stands, or to the original status when none is left. The `override` marker inside `test_metrics` keeps its `review_id` key and value: the backfill reused each JSONB `review_id` as the new annotation's id, so those markers, `v_metric_stats.has_override`, and Insights stayed valid without touching the data.
+`services/annotation_override/` applies and reverts the override, dispatching on the parent type. Deleting an annotation reverts to the next annotation that still stands, or to the original status when none is left. A metric override is stored on its `metric_result` row: `override` holds the record (the original verdict, the annotation id, who and when) and `has_override` marks it for `v_metric_stats` and Insights.
 
 ## API
 

@@ -4,9 +4,11 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Text,
+    inspect,
+    select,
 )
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.orm import relationship
+from sqlalchemy.orm import object_session, relationship
 
 from rhesis.backend.app.constants import AnnotationTarget
 from rhesis.backend.app.models.audit_policy import NOT_AUDITED
@@ -81,7 +83,8 @@ class TestResult(
     execution = Column(Text, nullable=False, server_default="not_run")
     verdict = Column(Text)
     test_output = Column(JSONB)
-    test_metrics = Column(JSONB)
+    # The test as it ran (``rhesis.sdk.spec.TestSpec``); its verdicts are metric_result rows.
+    test_spec = Column(JSONB)
     user_id = Column(GUID(), ForeignKey("user.id"))
     organization_id = Column(GUID(), ForeignKey("organization.id"), index=True)
     test_run = relationship("TestRun", back_populates="test_results")
@@ -96,6 +99,10 @@ class TestResult(
         Generate searchable text from test result fields for embeddings and full-text search.
         Extracts relevant information from test_output, status, and evaluator reasoning.
         """
+        return " ".join(filter(None, [self.searchable_base_text(), *self._metric_reasons()]))
+
+    def searchable_base_text(self) -> str:
+        """The searchable text without metric reasons, which live on metric_result rows."""
         content = []
 
         if self.status:
@@ -113,12 +120,25 @@ class TestResult(
             else:
                 content.append(str(self.test_output))
 
-        if self.test_metrics and isinstance(self.test_metrics, dict):
-            # Extract evaluator reasoning from metrics (e.g. LLM judge explaining why it failed)
-            for metric_data in self.test_metrics.values():
-                if isinstance(metric_data, dict):
-                    reason = metric_data.get("reason") or metric_data.get("reasoning")
-                    if reason:
-                        content.append(str(reason))
-
         return " ".join(filter(None, content)).strip()
+
+    def _metric_reasons(self) -> list:
+        """Each metric's reason (e.g. a judge explaining a failure), from its metric_result row."""
+        from rhesis.backend.app.models.metric_result import MetricResult
+
+        session = object_session(self)
+        # A row being inserted has no metric rows yet; they are added to its job as written.
+        if session is None or self.id is None or inspect(self).pending:
+            return []
+        # On the connection, not the session: this also runs inside a flush (embedding events).
+        reasons = session.connection().scalars(
+            select(MetricResult.reason)
+            .where(
+                MetricResult.test_result_id == self.id,
+                MetricResult.unit_index.is_(None),
+                MetricResult.reason.isnot(None),
+                MetricResult.deleted_at.is_(None),
+            )
+            .order_by(MetricResult.metric_name)
+        )
+        return list(dict.fromkeys(reasons))

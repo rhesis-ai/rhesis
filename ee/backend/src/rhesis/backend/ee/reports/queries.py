@@ -68,13 +68,15 @@ def result_reviewers(db: Session, test_result_ids: Iterable[uuid.UUID]) -> List[
 
 
 def execution_times_ms(db: Session, test_result_ids: Iterable[uuid.UUID]) -> List[float]:
+    """Each result's time in the endpoint: its trace's turns (root spans) added up. A result
+    without a trace has none."""
     ids = list(test_result_ids)
     if not ids:
         return []
-    rows = db.query(models.TestResult.test_metrics).filter(models.TestResult.id.in_(ids)).all()
-    times = []
-    for (metrics,) in rows:
-        value = (metrics or {}).get("execution_time")
-        if isinstance(value, (int, float)):
-            times.append(float(value))
-    return times
+    rows = (
+        db.query(func.sum(models.Trace.duration_ms))
+        .filter(models.Trace.test_result_id.in_(ids), models.Trace.parent_span_id.is_(None))
+        .group_by(models.Trace.test_result_id)
+        .all()
+    )
+    return [float(total) for (total,) in rows if total is not None]

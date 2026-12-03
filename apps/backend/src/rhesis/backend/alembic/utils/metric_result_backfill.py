@@ -1,10 +1,10 @@
 """Write ``metric_result`` rows for stored results that have none.
 
-Used by migration 8cce560cced1 for everything stored before the table existed, and by the
-``reconcile_metric_results`` job for any job-path row write that failed, which leaves a
-subject's JSONB without rows. It finds those subjects and writes them, so it is idempotent and
-safe to run any number of times. A result stored without a target judged the turn, or the
-conversation for a conversation's results.
+Used by migration 8cce560cced1 for everything stored before the table existed, and by
+3e6b1c9d4f20 for any subject still without rows before the JSONB columns are dropped. It finds
+those subjects and writes them, so it is idempotent and safe to run any number of times. A
+result stored without a target judged the turn, or the conversation for a conversation's
+results.
 
 Rows are what the write paths write: one ``metric`` row per entry carrying ``is_successful``
 (the rule ``v_metric_stats`` used) and one ``unit`` row per entry of its ``spans`` array.
@@ -20,8 +20,7 @@ unit row) rather than an error that aborts the run. Subjects are found per proje
 written a batch at a time, each batch one statement.
 """
 
-from datetime import datetime
-from typing import Callable, Optional
+from typing import Optional
 
 import sqlalchemy as sa
 
@@ -64,7 +63,6 @@ _TEST = _Kind(
     SELECT trs.id FROM test_result trs
     WHERE {_IN_SCOPE.format(alias="trs")}
       AND jsonb_typeof(trs.test_metrics -> 'metrics') = 'object'
-      {{since:trs.created_at}}
       AND NOT EXISTS (
           SELECT 1 FROM metric_result r
           WHERE r.test_result_id = trs.id AND r.source = 'test')
@@ -94,7 +92,6 @@ _TURN = _Kind(
     WHERE {_IN_SCOPE.format(alias="s")}
       AND s.parent_span_id IS NULL
       AND jsonb_typeof(s.trace_metrics #> '{{{{turn_metrics,metrics}}}}') = 'object'
-      {{since:s.start_time}}
       AND NOT EXISTS (
           SELECT 1 FROM metric_result r
           WHERE r.project_id = s.project_id AND r.trace_id = s.trace_id
@@ -123,7 +120,6 @@ _CONVERSATION = _Kind(
         WHERE {_IN_SCOPE.format(alias="s")}
           AND s.parent_span_id IS NULL
           AND jsonb_typeof(s.trace_metrics #> '{{{{conversation_metrics,metrics}}}}') = 'object'
-          {{since:s.start_time}}
         ORDER BY s.trace_id, s.start_time, s.id
     ) first
     WHERE NOT EXISTS (
@@ -272,14 +268,8 @@ ON CONFLICT {kind.conflict} DO NOTHING
 """
 
 
-def _pending_sql(kind: _Kind, since: Optional[datetime]) -> str:
-    def condition(column: str) -> str:
-        return f"AND {column} >= CAST(:since AS timestamptz)" if since else ""
-
-    sql = kind.pending
-    for column in ("trs.created_at", "s.start_time"):
-        sql = sql.replace(f"{{since:{column}}}", condition(column))
-    sql = sql.replace("{{", "{").replace("}}", "}")
+def _pending_sql(kind: _Kind) -> str:
+    sql = kind.pending.replace("{{", "{").replace("}}", "}")
     # One page of pending ids after the last one seen, so memory stays one batch per scope.
     return f"{sql} AND {kind.key} > CAST(:after AS uuid) ORDER BY {kind.key} LIMIT :limit"
 
@@ -295,7 +285,6 @@ WITH waiting AS (
     SELECT DISTINCT r.test_result_id FROM metric_result r
     WHERE {_IN_SCOPE.format(alias="r")}
       AND r.source = 'test' AND r.trace_id IS NULL AND r.test_result_id IS NOT NULL
-      {{since:r.occurred_at}}
 ), linked AS (
     SELECT DISTINCT ON (t.test_result_id) t.test_result_id, t.trace_id
     FROM trace t JOIN waiting w ON w.test_result_id = t.test_result_id
@@ -316,15 +305,9 @@ FROM trace t
 WHERE {_IN_SCOPE.format(alias="r")}
   AND r.source = 'test' AND r.level = 'unit'
   AND r.span_row_id IS NULL AND r.trace_id IS NOT NULL AND r.unit_span_id IS NOT NULL
-  {{since:r.occurred_at}}
   AND t.organization_id = r.organization_id AND t.project_id = r.project_id
   AND t.trace_id = r.trace_id AND t.span_id = r.unit_span_id
 """
-
-
-def _with_since(sql: str, since: Optional[datetime]) -> str:
-    condition = "AND r.occurred_at >= CAST(:since AS timestamptz)" if since else ""
-    return sql.replace("{since:r.occurred_at}", condition)
 
 
 def _has_citations(conn) -> bool:
@@ -340,28 +323,25 @@ def backfill_scope(
     conn,
     org_id: str,
     project_id: Optional[str],
-    since: Optional[datetime] = None,
     batch_size: int = BATCH_SIZE,
     agent_path: Optional[bool] = None,
     citations: Optional[bool] = None,
 ) -> int:
-    """Write rows for one tenant scope's subjects that have none, ``since`` a time if given,
-    a batch of subjects at a time. Then give test rows written before their spans were linked
-    the trace and span rows those spans now provide. Returns the rows written or filled.
+    """Write rows for one tenant scope's subjects that have none, a batch of subjects at a
+    time. Then give test rows written before their spans were linked the trace and span rows
+    those spans now provide. Returns the rows written or filled.
 
     ``metric_result`` forces RLS, so ``app.current_organization`` and ``app.current_project``
     must name this scope on ``conn``'s transaction. ``backfill`` binds them through
-    ``iter_tenant_scopes`` before each scope, for the migration and the reconcile job alike."""
+    ``iter_tenant_scopes`` before each scope."""
     if agent_path is None:
         agent_path = _has_agent_path(conn)
     if citations is None:
         citations = _has_citations(conn)
     scope = {"org_id": org_id, "project_id": project_id}
-    if since is not None:
-        scope["since"] = since
     written = 0
     for kind in KINDS:
-        pending = sa.text(_pending_sql(kind, since))
+        pending = sa.text(_pending_sql(kind))
         rows = sa.text(_rows_sql(kind, agent_path, citations))
         after = _FIRST_ID
         while True:
@@ -374,25 +354,15 @@ def backfill_scope(
             # stays pending, and would otherwise be read again forever.
             after = batch[-1]
     for fill in (_FILL_TRACES, _FILL_SPANS):
-        written += conn.execute(sa.text(_with_since(fill, since)), scope).rowcount
+        written += conn.execute(sa.text(fill), scope).rowcount
     return written
 
 
-def backfill(
-    conn,
-    since: Optional[datetime] = None,
-    batch_size: int = BATCH_SIZE,
-    after_scope: Optional[Callable[[], None]] = None,
-) -> int:
-    """``backfill_scope`` over every organization and project. ``iter_tenant_scopes`` binds
-    each scope's GUCs (transaction-local) before yielding it, so a caller that commits in
-    ``after_scope`` gets them bound again for the next scope. Returns the rows written."""
+def backfill(conn, batch_size: int = BATCH_SIZE) -> int:
+    """``backfill_scope`` over every organization and project, each scope's GUCs bound by
+    ``iter_tenant_scopes``. Returns the rows written."""
     agent_path, citations = _has_agent_path(conn), _has_citations(conn)
     written = 0
     for org_id, project_id in iter_tenant_scopes(conn):
-        written += backfill_scope(
-            conn, org_id, project_id, since, batch_size, agent_path, citations
-        )
-        if after_scope is not None:
-            after_scope()
+        written += backfill_scope(conn, org_id, project_id, batch_size, agent_path, citations)
     return written

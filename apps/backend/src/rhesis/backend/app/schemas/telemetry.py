@@ -376,8 +376,8 @@ class TraceMetricsPhase(BaseModel):
 
 
 class TraceMetrics(BaseModel):
-    """``trace.trace_metrics``: turn results on the turn's root span, conversation results
-    on every span of the trace, and reviewers' turn verdicts. Absent keys stay absent."""
+    """A root span's stored results: its turn's, the conversation's on the trace's first
+    root, and reviewers' turn verdicts. Read from metric_result rows; absent keys stay absent."""
 
     model_config = ConfigDict(extra="allow")
 

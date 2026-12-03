@@ -203,16 +203,7 @@ class TraceLinkingService:
 
     def _link_stored_results(self, test_result_id: str) -> None:
         """Spans that arrive after their test result's rows were written give those rows
-        their trace now. A failure here leaves the link itself standing; the hourly
-        reconcile job fills them in later."""
+        their trace now, in the link's own transaction."""
         from rhesis.backend.app.services.metric_results import link_test_result_rows
 
-        try:
-            with self.db.begin_nested():
-                link_test_result_rows(self.db, test_result_id)
-        except Exception:
-            logger.warning(
-                f"[LINKING] Could not give test result {test_result_id}'s stored metric "
-                "results their trace; the reconcile job will",
-                exc_info=True,
-            )
+        link_test_result_rows(self.db, test_result_id)

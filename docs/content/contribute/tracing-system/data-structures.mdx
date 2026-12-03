@@ -113,7 +113,6 @@ Context attributes added to spans during test execution:
     processed_at = Column(DateTime(timezone=True), nullable=True)  # set once enrichment runs
     enriched_data = Column(JSONB, default=dict)
 
-    trace_metrics = Column(JSONB, nullable=True)                   # LLM-based metric evaluation
     trace_metrics_status_id = Column(GUID(), ForeignKey("status.id"), nullable=True, index=True)
     trace_metrics_processed_at = Column(DateTime(timezone=True), nullable=True)
 `}
@@ -139,26 +138,27 @@ Context attributes added to spans during test execution:
 | `attributes` / `events` / `links` / `resource` | JSONB | Span data |
 | `processed_at` | TIMESTAMP | Set when enrichment last ran; `NULL` triggers re-enrichment |
 | `enriched_data` | JSONB | Cached enrichment results |
-| `trace_metrics` / `trace_metrics_status_id` / `trace_metrics_processed_at` | JSONB / UUID / TIMESTAMP | Metric evaluation results and status. `turn_metrics` sit on each turn's root span; `conversation_metrics`, and the conversation's verdict, on the trace's first root span only (the earliest root, by `start_time` then `id`) |
+| `trace_metrics_status_id` / `trace_metrics_processed_at` | UUID / TIMESTAMP | The span's evaluation status. Turn results belong to each turn's root span; conversation results, and the conversation's verdict, to the trace's first root span only (the earliest root, by `start_time` then `id`). The results themselves are `metric_result` rows |
 | `original_status_id` | UUID | The automated verdict, snapshotted when an [annotation](/contribute/backend/annotations) first overrides it |
 
 ### metric_result Table
 
-`trace_metrics` and `test_result.test_metrics` keep each evaluation's results as JSON. The `metric_result` table holds the same results as rows, which insights and the trace view read. It has one `metric` row per metric run on a test result, a production turn or a conversation, and one `unit` row per span or turn a per-span or per-turn metric judged (`level`). `source` is `test` or `trace` (production).
+The `metric_result` table is the one store of verdicts, for test results and production traces alike. The drawer, the API, the run grid, insights and the trace view all read it; the API still returns a result's `test_metrics` and a span's `trace_metrics` in their JSON shape, built from the rows. It has one `metric` row per metric run on a test result, a production turn or a conversation, and one `unit` row per span or turn a per-span or per-turn metric judged (`level`). `source` is a label for insights: `test` when the row belongs to a test result, else `trace`.
 
 | Column | Notes |
 |--------|-------|
-| `metric_id`, `metric_name`, `target` | The metric that ran and its target's `on`. `metric_id` is null for a metric with no row |
+| `metric_id`, `metric_name`, `target` | The metric that ran and its target's `on`. `metric_id` is a project metric's id or a test's own metric's, so it has no foreign key; it is null only for a posted result whose name matches no metric |
 | `test_result_id`, `test_run_id` | Set on test rows |
 | `trace_id`, `subject_span_id` | The evaluated trace, and for a production turn its root span |
 | `span_row_id` | The span row a row hangs off; deleting the span deletes the row |
 | `unit_span_id`, `unit_index`, `span_kind`, `span_name`, `agent_name` | Unit rows: the judged span, its place in the judged order (the turn index for turns), its kind, its name and the innermost agent above it |
 | `is_successful`, `not_applicable` | Null `is_successful` with `not_applicable` false is inconclusive |
 | `score`, `score_label`, `reason`, `measured`, `expected` | A numeric or categorical score, the reason, and a rule's measured and expected values |
-| `automated_success`, `has_override` | Metric rows: the verdict before a human override |
+| `details` | The rest of the stored result: backend, threshold, error, a metric's own keys |
+| `automated_success`, `has_override`, `override` | Metric rows: the verdict before a human override, and who made it |
 | `environment`, `occurred_at` | The production environment, and when the evaluated test or turn happened |
 
-Each write replaces the rows of one test result, or of one production turn or conversation, next to its JSON. A row write that fails in a job is logged as `metric_result.write_failed` and the result itself is kept; the API path raises instead. Beat runs `reconcile_metric_results` every hour, which writes rows for the subjects of the last 6 hours that have none. That covers failed writes. Deleting a test result, a test run, a span or a project removes its rows. The table has row-level security like other project tables, and only btree indexes. Its unique indexes use `NULLS NOT DISTINCT`, which needs PostgreSQL 15 or later.
+Each write replaces the rows of one test result, or of one production turn or conversation, in the same transaction as the result, and a failed write raises. One unique key, `(organization, project, metric, run, trace, subject span, unit, test result)`, holds every row; the metric is its id, else its name. Live production scoring has no run, and a re-score is a new run, so it keeps the rows it re-scored. Deleting a test result, a test run, a span or a project removes its rows. The table has row-level security like other project tables, and only btree indexes. Its unique key uses `NULLS NOT DISTINCT`, which needs PostgreSQL 15 or later.
 
 ## Indexes
 

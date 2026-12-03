@@ -109,7 +109,6 @@ def _record_time_limit_errors(session: Session, test_run: TestRun, tests: List) 
                 test_id=str(test.id),
                 organization_id=str(test_run.organization_id),
                 user_id=str(test_run.user_id) if test_run.user_id else None,
-                execution_time=0,
                 metrics_results={},
                 processed_result=error_test_output(RUN_TIME_LIMIT_ERROR),
             )

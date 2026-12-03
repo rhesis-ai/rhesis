@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from rhesis.backend.app import schemas
 from rhesis.backend.app.crud import file as file_crud
 from rhesis.backend.app.crud import test_result as test_result_crud
+from rhesis.backend.app.crud.metric_result import SubjectKey
 from rhesis.backend.app.crud.test_run import test_has_planned_metrics
 from rhesis.backend.app.models.test import Test
 from rhesis.backend.app.outcomes import (
@@ -23,15 +24,28 @@ from rhesis.backend.app.outcomes import (
 )
 from rhesis.backend.app.services.metric_results import (
     store_test_result_rows,
+    subject_entries,
     test_result_subject,
 )
 from rhesis.backend.app.services.test_result_status import test_result_status_id
+from rhesis.backend.app.services.test_spec import SpecError, spec_of
 from rhesis.backend.app.utils.response_extractor import (
     has_endpoint_failure_in_result,
     is_unfinished_conversation,
 )
 
 logger = logging.getLogger(__name__)
+
+
+def result_spec_of(test: Any) -> Optional[Dict[str, Any]]:
+    """The test as it runs, stored on its result; None for a test breaking a spec rule (a few
+    carried over from before the rules, such as a simulation without a goal)."""
+    try:
+        return spec_of(test).model_dump(mode="json", exclude_none=True)
+    except SpecError as error:
+        logger.warning(f"Test {test.id} doesn't read as a test spec; stored none: {error}")
+        return None
+
 
 # Arguments larger than this are extracted out of test_output JSONB and stored
 # as files. Sized to keep typical tool-call payloads inline while preventing
@@ -90,8 +104,7 @@ def check_existing_result(
     existing_result = existing_results[0]
     return {
         "test_id": test_id,
-        "execution_time": existing_result.test_metrics.get("execution_time"),
-        "metrics": existing_result.test_metrics.get("metrics", {}),
+        "metrics": subject_entries(db, SubjectKey.for_test_result(existing_result.id)),
     }
 
 
@@ -238,10 +251,8 @@ def create_test_result_record(
     test_id: str,
     organization_id: Optional[str],
     user_id: Optional[str],
-    execution_time: float,
     metrics_results: Dict,
     processed_result: Dict,
-    metadata: Optional[Dict[str, Any]] = None,
 ) -> Optional[UUID]:
     """
     Create and store test result record in database.
@@ -256,16 +267,8 @@ def create_test_result_record(
         test_id: UUID string of the test
         organization_id: UUID string of the organization (optional)
         user_id: UUID string of the user (optional)
-        execution_time: Execution time in milliseconds
-        metrics_results: Dictionary of metric evaluation results
+        metrics_results: Dictionary of metric evaluation results, stored as metric_result rows
         processed_result: Processed endpoint response / Penelope trace
-        metadata: Optional provenance metadata to include in test_metrics.
-            Used to record the source of the output, e.g.::
-
-                {
-                    "source": "rescore",
-                    "reference_test_run_id": "uuid-of-original-run",
-                }
 
     Returns:
         UUID of the created test result
@@ -288,18 +291,6 @@ def create_test_result_record(
     status_value = outcome_to_test_result_status_name(outcome)
 
     status_id = test_result_status_id(db, organization_id, status_value)
-
-    # Build test_metrics with optional provenance metadata
-    test_metrics: Dict[str, Any] = {
-        "execution_time": execution_time,
-        "metrics": metrics_results,
-    }
-    if metadata:
-        test_metrics["metadata"] = metadata
-    # Kept on the row so later recomputes (annotation overrides) don't read
-    # "no metrics" as Error without the plan to hand.
-    if no_metrics_applied:
-        test_metrics["no_metrics_applied"] = True
 
     collapsed = _dedupe_target_interaction(processed_result)
     if collapsed:
@@ -331,8 +322,8 @@ def create_test_result_record(
         "verdict": verdict.value if verdict else None,
         "user_id": UUID(user_id) if user_id else None,
         "organization_id": UUID(organization_id) if organization_id else None,
-        "test_metrics": test_metrics,
         "test_output": processed_result,
+        "test_spec": result_spec_of(test),
     }
 
     try:

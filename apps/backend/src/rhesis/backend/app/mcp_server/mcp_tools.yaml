@@ -903,6 +903,8 @@ tools:
         - reason (string): the evaluator's explanation of why this score
           was given — this is the most useful field for failure analysis
         - threshold (float): the pass/fail threshold (numeric metrics)
+      - test_spec: the test as it ran (its turns, what it expected, any
+        simulation), so a test edited since still shows what was asked
       - status: overall pass/fail for this test result
       - trace_id and project_id: the trace the result was produced in, and its
         project. get_trace needs both, so a failing result leads straight to

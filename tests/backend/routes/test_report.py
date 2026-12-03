@@ -22,6 +22,7 @@ from rhesis.backend.app.services.report.sections import (
     register_report_section,
     reset_report_sections,
 )
+from tests.backend.fixtures.metric_results import store_test_metrics
 
 
 class _Builder:
@@ -359,12 +360,8 @@ class TestReportFindings:
         run = build.run()
         for verdict, ok in (("pass", True), ("fail", False)):
             result = build.result(run, build.test(requirement), verdict)
-            result.test_metrics = {
-                "metrics": {
-                    "Tone judge": {"is_successful": ok},
-                    "Format check": {"is_successful": True},
-                }
-            }
+            metrics = {"Tone judge": {"is_successful": ok}, "Format check": {"is_successful": True}}
+            store_test_metrics(build.db, result, {"metrics": metrics})
         build.commit()
         report = _create(
             authenticated_client, db_endpoint.id, runs=[run], requirements=[requirement]

@@ -7,6 +7,8 @@ evaluable-content detection, apply/revert/recalculate override semantics.
 from typing import ClassVar
 from unittest.mock import patch
 
+import pytest
+
 from rhesis.backend.app.constants import AnnotationTarget
 from rhesis.backend.app.outcomes import Execution, Verdict
 from rhesis.backend.app.services.annotation_override.common import is_passed_status
@@ -18,10 +20,29 @@ from rhesis.backend.app.services.annotation_override.test_result import (
     recalculate_overall_status,
 )
 
+_MODULE = "rhesis.backend.app.services.annotation_override.test_result"
+
+
+@pytest.fixture(autouse=True)
+def _stored_on_the_stub():
+    """Read a stub result's stored metrics from its ``metrics`` and keep overrides off the DB."""
+    with (
+        patch(f"{_MODULE}._stored_metrics", lambda result: result.metrics or {}),
+        patch(f"{_MODULE}._save") as save,
+    ):
+        yield save
+
 
 class _MockAnnotation:
-    def __init__(self, id="ann-1", user_id="user-1", target_type="test_result",
-                 target_reference=None, status_id=None, status_name="Pass"):
+    def __init__(
+        self,
+        id="ann-1",
+        user_id="user-1",
+        target_type="test_result",
+        target_reference=None,
+        status_id=None,
+        status_name="Pass",
+    ):
         self.id = id
         self.user_id = user_id
         self.target_type = target_type
@@ -53,19 +74,17 @@ class TestFindMetricKey:
 
 
 class TestApplyMetricOverride:
-    @patch("rhesis.backend.app.services.annotation_override.test_result.flag_modified")
-    def test_applies_override_with_slug_reference(self, _mock_flag_modified):
+    def test_applies_override_with_slug_reference(self, _stored_on_the_stub):
         class StubResult:
-            test_metrics: ClassVar[dict] = {
-                "metrics": {
-                    "Bias Detection": {"is_successful": False},
-                }
-            }
+            metrics: ClassVar[dict] = {"Bias Detection": {"is_successful": False}}
 
         result = StubResult()
-        _apply_metric_override(result, "bias-detection", True, "review-1", "user-1", "2026-01-01T00:00:00Z")
+        _apply_metric_override(
+            result, "bias-detection", True, "review-1", "user-1", "2026-01-01T00:00:00Z"
+        )
 
-        metric = result.test_metrics["metrics"]["Bias Detection"]
+        metric = result.metrics["Bias Detection"]
+        _stored_on_the_stub.assert_called_once_with(result, "Bias Detection", metric)
         assert metric["is_successful"] is True
         assert metric["override"]["original_value"] is False
         assert metric["override"]["annotation_id"] == "review-1"
@@ -74,35 +93,35 @@ class TestApplyMetricOverride:
 class TestHasEvaluableContent:
     def test_no_metrics_no_goal_evaluation_is_not_evaluable(self):
         class StubResult:
-            test_metrics = None
+            metrics = None
             test_output = None
 
         assert _has_evaluable_content(StubResult()) is False
 
     def test_empty_metrics_dict_is_not_evaluable(self):
         class StubResult:
-            test_metrics: ClassVar[dict] = {"metrics": {}}
+            metrics: ClassVar[dict] = {}
             test_output = None
 
         assert _has_evaluable_content(StubResult()) is False
 
     def test_metrics_present_is_evaluable(self):
         class StubResult:
-            test_metrics: ClassVar[dict] = {"metrics": {"Accuracy": {"is_successful": True}}}
+            metrics: ClassVar[dict] = {"Accuracy": {"is_successful": True}}
             test_output = None
 
         assert _has_evaluable_content(StubResult()) is True
 
     def test_goal_evaluation_without_metrics_is_evaluable(self):
         class StubResult:
-            test_metrics = None
+            metrics = None
             test_output: ClassVar[dict] = {"goal_evaluation": {"achieved": True}}
 
         assert _has_evaluable_content(StubResult()) is True
 
     def test_non_dict_test_output_is_not_evaluable(self):
         class StubResult:
-            test_metrics = None
+            metrics = None
             test_output = "some raw string"
 
         assert _has_evaluable_content(StubResult()) is False
@@ -112,7 +131,7 @@ class TestApplyOverrideTestResultTarget:
     @patch("rhesis.backend.app.services.annotation_override.test_result._apply_outcome")
     def test_override_on_evaluable_result_sets_pass_fail(self, mock_apply_outcome):
         class StubResult:
-            test_metrics: ClassVar[dict] = {"metrics": {"Accuracy": {"is_successful": False}}}
+            metrics: ClassVar[dict] = {"Accuracy": {"is_successful": False}}
             test_output = None
 
         result = StubResult()
@@ -124,7 +143,7 @@ class TestApplyOverrideTestResultTarget:
     @patch("rhesis.backend.app.services.annotation_override.test_result._apply_outcome")
     def test_override_on_result_with_no_evaluable_content_forces_error(self, mock_apply_outcome):
         class StubResult:
-            test_metrics = None
+            metrics = None
             test_output = None
 
         result = StubResult()
@@ -138,7 +157,7 @@ class TestRecalculateOverallStatusNoContent:
     @patch("rhesis.backend.app.services.annotation_override.test_result._apply_outcome")
     def test_metrics_less_result_resets_to_error(self, mock_apply_outcome):
         class StubResult:
-            test_metrics = None
+            metrics = None
             test_output = None
 
         result = StubResult()

@@ -302,10 +302,14 @@ class MetricResultKey(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     metric_id: UUID
-    """The project metric's id, or a test metric's ``TestMetric.id`` (no ``metric`` row)."""
+    """The project metric's id, or a test metric's ``TestMetric.id`` (no ``metric`` row). A
+    result posted under a name no metric has keys on an id made from the name."""
     test_run_id: Optional[UUID] = None
     """None for live production scoring."""
-    trace_id: str = Field(min_length=1)
+    test_result_id: Optional[UUID] = None
+    """A test result's rows: they key on it too, as some have no trace yet."""
+    trace_id: Optional[str] = Field(default=None, min_length=1)
+    """None until a test result's spans are linked to it."""
     subject_span_id: Optional[str] = None
     """Production only: the turn's root span a result was judged for."""
     unit_index: Optional[int] = Field(default=None, ge=0)

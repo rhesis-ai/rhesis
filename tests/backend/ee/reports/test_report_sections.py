@@ -4,10 +4,12 @@ Run with: cd apps/backend && uv run pytest ../../tests/backend/ee/reports -v
 """
 
 import uuid
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi import status
 
+from rhesis.backend.app import models
 from rhesis.backend.app.features import FeatureName, FeatureRegistry
 from rhesis.backend.app.utils.crud_utils import get_or_create_type_lookup
 from rhesis.backend.ee.reports import register_reports
@@ -122,12 +124,38 @@ class TestByImpactMatchesHeadline:
         assert row["requirements_tested"] == detail["metrics"]["totals"]["requirements_tested"] == 1
 
 
+def _turns_taking(db, result, project_id, *durations_ms):
+    """A trace for ``result`` whose turns (root spans) took ``durations_ms``."""
+    trace_id, started = uuid.uuid4().hex, datetime.now(timezone.utc)
+    for ms in durations_ms:
+        db.add(
+            models.Trace(
+                trace_id=trace_id,
+                span_id=uuid.uuid4().hex[:16],
+                project_id=project_id,
+                organization_id=result.organization_id,
+                test_result_id=result.id,
+                environment="development",
+                span_name="chat",
+                span_kind="INTERNAL",
+                start_time=started,
+                end_time=started + timedelta(milliseconds=ms),
+                duration_ms=ms,
+                status_code="OK",
+                attributes={},
+                events=[],
+                links=[],
+                resource={},
+            )
+        )
+
+
 class TestPeopleAndStats:
     def test_people_and_response_times(self, authenticated_client, build, test_db, db_endpoint):
         run = build.run()
         for ms in (100.0, 200.0, 900.0):
             result = build.result(run, build.test())
-            result.test_metrics = {"execution_time": ms, "metrics": {}}
+            _turns_taking(test_db, result, db_endpoint.project_id, ms / 2, ms / 2)
         build.result(run, build.test(), execution="error")
         build.commit()
         report = _create(authenticated_client, db_endpoint.id, runs=[run])

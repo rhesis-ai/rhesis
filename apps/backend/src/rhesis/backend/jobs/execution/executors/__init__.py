@@ -37,7 +37,6 @@ from rhesis.backend.jobs.execution.executors.output_providers import (
     TestOutput,
     TestResultOutput,
     TraceOutput,
-    get_provider_metadata,
 )
 from rhesis.backend.jobs.execution.executors.results import (
     check_existing_result,
@@ -70,7 +69,6 @@ __all__ = [
     "TestResultOutput",
     "TraceOutput",
     "MultiTurnTraceOutput",
-    "get_provider_metadata",
     # Data utilities
     "get_test_and_prompt",
     "get_test_metrics",

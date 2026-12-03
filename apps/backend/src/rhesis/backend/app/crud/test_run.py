@@ -5,10 +5,6 @@
 otherwise pull ``Endpoint.last_token`` -- a large encrypted OAuth token that no test run
 response ever returns -- into every row.
 
-``get_test_run_metrics`` extracts metric names with Postgres' ``jsonb_object_keys()``
-rather than loading ``TestResult.test_metrics`` and deduplicating in Python, so the JSONB
-payloads stay in the database.
-
 ``create_test_run`` generates a memorable name when the caller leaves it blank, and falls
 back to a timestamp-based one if generation fails. ``delete_test_run`` is a soft delete;
 the cascade to test results is driven by ``config/cascade_config.py`` inside
@@ -20,14 +16,12 @@ import uuid
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from sqlalchemy import Integer, String, cast, column, func, literal_column, or_
-from sqlalchemy import true as sa_true
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy import Integer, String, cast, func, literal_column, or_
 from sqlalchemy.engine import Row
 from sqlalchemy.orm import Session, joinedload
 
 from rhesis.backend.app import models, schemas
-from rhesis.backend.app.constants import AISpanAttributes
+from rhesis.backend.app.constants import AISpanAttributes, MetricResultLevel
 from rhesis.backend.app.crud.trace_usage import run_model_pairs, run_usage_totals
 from rhesis.backend.app.outcomes import INCONCLUSIVE_RESULT, Verdict
 from rhesis.backend.app.scope import bypass_tenant_filter
@@ -359,20 +353,17 @@ def get_test_run_metrics(
     test_run_id: uuid.UUID,
     organization_id: uuid.UUID | str | None = None,
 ) -> List[str]:
-    """Get distinct metric names actually evaluated in a specific test run.
-
-    Uses jsonb_object_keys() in Postgres to extract and deduplicate metric
-    names at the database level, avoiding transferring full JSONB payloads
-    to the application layer.
-    """
-    metric_key = func.jsonb_object_keys(models.TestResult.test_metrics["metrics"]).label(
-        "metric_name"
-    )
-
-    query = db.query(metric_key).filter(
-        models.TestResult.test_run_id == test_run_id,
-        models.TestResult.test_metrics.isnot(None),
-        func.jsonb_typeof(models.TestResult.test_metrics["metrics"]) == "object",
+    """Get distinct metric names actually evaluated in a specific test run."""
+    rows = models.MetricResult
+    query = (
+        db.query(rows.metric_name)
+        .join(models.TestResult, models.TestResult.id == rows.test_result_id)
+        .filter(
+            models.TestResult.test_run_id == test_run_id,
+            models.TestResult.deleted_at.is_(None),
+            rows.level == MetricResultLevel.METRIC.value,
+            rows.deleted_at.is_(None),
+        )
     )
 
     if organization_id:
@@ -632,6 +623,7 @@ def get_metric_verdicts_for_run(
         models.MetricStatsView.test_result_id,
         models.MetricStatsView.test_id,
         models.MetricStatsView.requirement_id,
+        models.MetricStatsView.metric_id,
         models.MetricStatsView.metric_name,
         models.MetricStatsView.effective_success,
         models.MetricStatsView.has_override,
@@ -649,26 +641,21 @@ def get_not_applicable_metrics_for_run(
 ) -> set[Tuple[str, str]]:
     """``(test_result_id, metric name)`` of each metric result in the run that was not
     applicable: it has no verdict, and isn't a score without a threshold either."""
-    metric = (
-        func.jsonb_each(models.TestResult.test_metrics["metrics"])
-        .table_valued(column("key", String), column("value", JSONB))
-        .lateral("m")
-    )
+    rows = models.MetricResult
     query = (
-        db.query(models.TestResult.id, metric.c.key)
-        .join(metric, sa_true())
+        db.query(rows.test_result_id, rows.metric_name)
+        .join(models.TestResult, models.TestResult.id == rows.test_result_id)
         .filter(
             models.TestResult.test_run_id == test_run_id,
             models.TestResult.deleted_at.is_(None),
-            # jsonb_each raises on a non-object, so skip rows without a metrics object.
-            models.TestResult.test_metrics.isnot(None),
-            func.jsonb_typeof(models.TestResult.test_metrics["metrics"]) == "object",
-            metric.c.value["not_applicable"].astext == "true",
+            rows.level == MetricResultLevel.METRIC.value,
+            rows.not_applicable.is_(True),
+            rows.deleted_at.is_(None),
         )
     )
     if organization_id:
         query = query.filter(models.TestResult.organization_id == uuid.UUID(str(organization_id)))
-    return {(str(result_id), key) for result_id, key in query.all()}
+    return {(str(result_id), name) for result_id, name in query.all()}
 
 
 def test_has_planned_metrics(
@@ -687,7 +674,8 @@ def test_has_planned_metrics(
         db.query(
             attributes.has_key("metric_plan"),
             plan["test_order"].contains([test_id]),
-            plan["cell_keys"].has_key(test_id),
+            # A plan made before ``applies`` lists the same tests under ``cell_keys``.
+            func.coalesce(plan["applies"].has_key(test_id), plan["cell_keys"].has_key(test_id)),
         )
         .filter(models.TestRun.id == uuid.UUID(str(test_run_id)))
         .first()

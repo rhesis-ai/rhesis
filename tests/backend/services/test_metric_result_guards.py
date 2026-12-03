@@ -1,5 +1,5 @@
-"""Row writes that can't fail on one odd value, report the failures they can't avoid, and
-trust a posted metric id only when it checks out."""
+"""Row writes that can't fail on one odd value, raise the failures they can't avoid, keep
+one row per metric, and trust a posted metric id only when it checks out."""
 
 import logging
 from datetime import datetime, timezone
@@ -14,7 +14,6 @@ from rhesis.backend.app.constants import MetricResultLevel
 from rhesis.backend.app.crud.metric_result import SubjectKey
 from rhesis.backend.app.services import metric_results
 from rhesis.backend.app.services.metric_results import (
-    WRITE_FAILED_MARKER,
     Subject,
     build_rows,
     store_metric_results,
@@ -76,6 +75,30 @@ class TestNormalising:
         assert row["agent_name"] is None
         assert row["score"] is None
 
+    def test_a_metric_keeps_its_own_name_and_judges_a_subject_once(self, caplog):
+        metric_id = str(uuid4())
+        entry = {"is_successful": True, "name": "Tone", "metric_id": metric_id}
+        metrics = {"Tone": entry, "Tone_1": {**entry, "is_successful": False}}
+
+        with caplog.at_level(logging.WARNING):
+            rows = build_rows(_subject(), metrics, {}, {})
+
+        assert [(row["metric_name"], row["is_successful"]) for row in rows] == [("Tone", True)]
+        assert "twice" in caplog.text
+
+    def test_same_named_metrics_keep_a_row_each(self):
+        metrics = {
+            "Tone": {"is_successful": True, "name": "Tone", "metric_id": str(uuid4())},
+            "Tone_1": {"is_successful": False, "name": "Tone", "metric_id": str(uuid4())},
+        }
+
+        rows = build_rows(_subject(), metrics, {}, {})
+
+        assert [(row["metric_name"], row["is_successful"]) for row in rows] == [
+            ("Tone", True),
+            ("Tone", False),
+        ]
+
     def test_a_stored_trace_wins_over_a_units_own(self):
         _, row = build_rows(
             _subject(trace_id="s" * 32), _units({"span_id": "a" * 16, "trace_id": "u" * 32}), {}, {}
@@ -120,30 +143,12 @@ class TestStoring:
         ).scalar()
         assert nulls is True
 
-    def test_a_job_path_failure_is_logged_counted_and_kept_apart(self, test_db, result, caplog):
-        before = metric_results.write_failures
-        with (
-            patch.object(metric_results, "replace_results", side_effect=RuntimeError("boom")),
-            caplog.at_level(logging.ERROR),
-        ):
-            written = store_metric_results(
-                test_db, _result_subject(result), {"m": {"is_successful": True}}, {}
-            )
-
-        assert written == 0
-        assert metric_results.write_failures == before + 1
-        assert WRITE_FAILED_MARKER in caplog.text
-        assert str(result.id) in caplog.text and "['m']" in caplog.text
-        # The session is still usable: the savepoint took the failure.
-        assert test_db.query(models.TestResult).filter_by(id=result.id).one()
-
-    def test_the_api_path_raises(self, test_db, result):
-        result.test_metrics = {"metrics": {"m": {"is_successful": True}}}
+    def test_a_failed_write_raises(self, test_db, result):
         with (
             patch.object(metric_results, "replace_results", side_effect=RuntimeError("boom")),
             pytest.raises(RuntimeError),
         ):
-            sync_posted_test_result_rows(test_db, result)
+            store_metric_results(test_db, _result_subject(result), {"m": {"is_successful": True}})
 
 
 def _metric(db, org, user, name):
@@ -158,9 +163,7 @@ def _metric(db, org, user, name):
 @pytest.mark.integration
 class TestPostedMetricIds:
     def _post(self, test_db, result, entry):
-        result.test_metrics = {"metrics": {entry["name"]: entry["value"]}}
-        test_db.flush()
-        sync_posted_test_result_rows(test_db, result)
+        sync_posted_test_result_rows(test_db, result, {"metrics": {entry["name"]: entry["value"]}})
         [row] = [
             r
             for r in _rows(test_db, test_result_id=result.id)
@@ -192,6 +195,25 @@ class TestPostedMetricIds:
         )
 
         assert stored == named.id
+
+    def test_a_returned_result_posted_back_keeps_both_same_named_metrics(
+        self, test_db, result, db_user
+    ):
+        name = f"Twin {uuid4().hex[:6]}"
+        first = _metric(test_db, result.organization_id, db_user.id, name)
+        second = _metric(test_db, result.organization_id, db_user.id, name)
+        metrics = {
+            name: {"name": name, "is_successful": True, "metric_id": str(first.id)},
+            f"{name} (2)": {"name": name, "is_successful": False, "metric_id": str(second.id)},
+        }
+
+        sync_posted_test_result_rows(test_db, result, {"metrics": metrics})
+
+        stored = {
+            (r.metric_name, r.metric_id, r.is_successful)
+            for r in _rows(test_db, test_result_id=result.id)
+        }
+        assert stored == {(name, first.id, True), (name, second.id, False)}
 
     def test_an_unknown_or_malformed_id_is_dropped(self, test_db, result):
         for posted in (str(uuid4()), "not-a-uuid"):

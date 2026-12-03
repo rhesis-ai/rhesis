@@ -48,7 +48,6 @@ def _mock_root_span(
     conversation_id=None,
     attributes: dict | None = None,
     span_db_id: str = SPAN_DB_ID,
-    trace_metrics: dict | None = None,
     trace_metrics_processed_at=None,
 ) -> MagicMock:
     span = MagicMock(spec=models.Trace)
@@ -61,7 +60,6 @@ def _mock_root_span(
         CONVERSATION_INPUT_KEY: "user says hi",
         CONVERSATION_OUTPUT_KEY: "assistant replies",
     }
-    span.trace_metrics = trace_metrics or {}
     span.trace_metrics_processed_at = trace_metrics_processed_at
     span.test_run_id = None
     span.test_result_id = None
@@ -733,7 +731,6 @@ class TestForcedEvaluation:
     def test_force_judges_an_evaluated_turn_again(self):
         root = _mock_root_span(
             conversation_id="conv-1",
-            trace_metrics={"turn_metrics": {"metrics": {"m1": {"is_successful": False}}}},
             trace_metrics_processed_at="2026-11-30T00:00:00Z",
         )
 
@@ -786,8 +783,6 @@ class TestEvaluateConversationTraceMetrics:
                 CONVERSATION_OUTPUT_KEY: "a2",
             },
         )
-        span1.trace_metrics = {}
-        span2.trace_metrics = {}
         status = _mock_status_row("conv-status-id")
         db = _db_mock_conversation(project, [span1, span2], status)
         mock_metric = _mock_metric_model("multi")
@@ -918,7 +913,6 @@ class TestEvaluateConversationTraceMetrics:
                 CONVERSATION_OUTPUT_KEY: "a",
             },
         )
-        span1.trace_metrics = {}
         db = _db_mock_conversation(project, [span1], _mock_status_row())
         mock_metric = _mock_metric_model()
 
@@ -960,7 +954,6 @@ class TestEvaluateConversationTraceMetrics:
                 CONVERSATION_OUTPUT_KEY: "a",
             },
         )
-        span1.trace_metrics = {}
         db = _db_mock_conversation(project, [span1], _mock_status_row())
         mock_metric = _mock_metric_model()
 

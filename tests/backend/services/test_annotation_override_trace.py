@@ -1,7 +1,8 @@
 """Unit tests for trace annotation override logic.
 
 Tests the annotation_override.trace module: apply/revert/recalculate
-override semantics for trace metrics and turn overrides.
+override semantics for trace metrics and turn overrides. The stored results are stubbed;
+the integration tests in ``services/telemetry`` cover reading and writing the rows.
 """
 
 from unittest.mock import MagicMock, patch
@@ -19,9 +20,27 @@ from rhesis.backend.app.services.annotation_override.trace import (
 )
 
 
+@pytest.fixture(autouse=True)
+def results_on_the_mock():
+    """The spans here are mocks: their ``trace_metrics`` stands for the stored rows."""
+    module = "rhesis.backend.app.services.annotation_override.trace"
+    with (
+        patch(f"{module}._stored", side_effect=lambda span, ignore=(): span.trace_metrics or {}),
+        patch(f"{module}._save"),
+    ):
+        yield
+
+
 class _MockAnnotation:
-    def __init__(self, id="ann-1", user_id="user-1", target_type="trace",
-                 target_reference=None, status_id=None, status_name="Pass"):
+    def __init__(
+        self,
+        id="ann-1",
+        user_id="user-1",
+        target_type="trace",
+        target_reference=None,
+        status_id=None,
+        status_name="Pass",
+    ):
         self.id = id
         self.user_id = user_id
         self.target_type = target_type
@@ -134,7 +153,7 @@ class TestApplyOverride:
 
         metric = mock_trace.trace_metrics["turn_metrics"]["metrics"]["relevance"]
         assert metric["is_successful"] is True
-        mock_recalc.assert_called_once_with(mock_trace)
+        mock_recalc.assert_called_once()
 
 
 class TestRevertOverride:
@@ -149,11 +168,13 @@ class TestRevertOverride:
 
     @patch("rhesis.backend.app.services.annotation_override.trace.recalculate_overall_status")
     @patch("rhesis.backend.app.services.annotation_override.trace._set_pass_fail_status")
-    def test_revert_trace_no_replacement_recalculates(self, mock_set_status, mock_recalc, mock_trace):
+    def test_revert_trace_no_replacement_recalculates(
+        self, mock_set_status, mock_recalc, mock_trace
+    ):
         db = MagicMock()
         revert_override(db, mock_trace, "trace", None, "rev-del", None)
         mock_set_status.assert_not_called()
-        mock_recalc.assert_called_once_with(mock_trace)
+        mock_recalc.assert_called_once()
 
 
 class TestRecalculateOverallStatus:
@@ -231,7 +252,10 @@ class TestRecalculateOverallStatus:
             },
             "conversation_metrics": {"metrics": {}},
             "turn_overrides": {
-                "2": {"success": False, "override": {"original_value": True, "annotation_id": "r1"}},
+                "2": {
+                    "success": False,
+                    "override": {"original_value": True, "annotation_id": "r1"},
+                },
             },
         }
         recalculate_overall_status(trace)
@@ -249,9 +273,7 @@ class TestRecalculateOverallStatus:
             "conversation_metrics": {"metrics": {}},
         }
 
-        _apply_metric_override(
-            trace, "m1", True, "review-1", "user-1", "2026-01-01T00:00:00+00:00"
-        )
+        _apply_metric_override(trace, "m1", True, "review-1", "user-1", "2026-01-01T00:00:00+00:00")
 
         metric = trace.trace_metrics["turn_metrics"]["metrics"]["m1"]
         assert "error" not in metric

@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
 from rhesis.backend.app.utils.crud_utils import get_or_create_status
+from tests.backend.fixtures.metric_results import store_test_metrics
 
 _SAVEPOINT_WORDS = ("SAVEPOINT", "RELEASE")
 
@@ -81,7 +82,6 @@ class TestCreateTestResultRecordOutcome:
             test_id=str(setup["test"].id),
             organization_id=setup["org_id"],
             user_id=setup["user_id"],
-            execution_time=100.0,
             metrics_results=metrics_results,
             processed_result=processed_result or {"output": "hi", "status_code": 200},
         )
@@ -119,7 +119,6 @@ class TestCreateTestResultRecordOutcome:
                 test_id=str(setup["test"].id),
                 organization_id=setup["org_id"],
                 user_id=setup["user_id"],
-                execution_time=100.0,
                 metrics_results={"Accuracy": {"is_successful": True}},
                 processed_result={"output": "hi", "status_code": 200},
             )
@@ -130,11 +129,8 @@ class TestCreateTestResultRecordOutcome:
             "INSERT INTO test_result",
             "UPDATE trace SET",
             "SELECT trace.trace_id FROM",
-            # The job writes its rows in a savepoint, so a failed write keeps the result.
-            "SAVEPOINT",
             "DELETE FROM metric_result",
             "INSERT INTO metric_result",
-            "RELEASE",
         ], statements
 
     def test_all_metrics_passed(self, outcome_writer_setup):
@@ -152,7 +148,7 @@ class TestCreateTestResultRecordOutcome:
         assert (row.execution, row.verdict) == ("error", None)
         assert row.status.name == "Error"
 
-    def _set_plan(self, setup, cell_keys):
+    def _set_plan(self, setup, applies):
         test_id = str(setup["test"].id)
         run = (
             setup["db"]
@@ -160,27 +156,38 @@ class TestCreateTestResultRecordOutcome:
             .filter(models.TestRun.id == uuid.UUID(setup["test_run_id"]))
             .one()
         )
-        run.attributes = {"metric_plan": {"test_order": [test_id], "cell_keys": cell_keys}}
+        run.attributes = {"metric_plan": {"test_order": [test_id], "applies": applies}}
         setup["db"].commit()
 
     def test_no_metric_planned_for_the_test_is_inconclusive_not_error(self, outcome_writer_setup):
         # Its requirement had no metrics at dispatch: the endpoint answered
         # fine, nothing was meant to judge it -- a setup gap, not a failure.
-        self._set_plan(outcome_writer_setup, cell_keys={})
+        self._set_plan(outcome_writer_setup, applies={})
         row = self._create(outcome_writer_setup, {})
         assert (row.execution, row.verdict) == ("ok", "inconclusive")
         assert row.status.name == "Inconclusive"
-        assert row.test_metrics["no_metrics_applied"] is True
 
     def test_planned_metrics_that_never_came_back_stay_error(self, outcome_writer_setup):
         test_id = str(outcome_writer_setup["test"].id)
-        self._set_plan(outcome_writer_setup, cell_keys={test_id: {"m": "Accuracy"}})
+        self._set_plan(outcome_writer_setup, applies={test_id: ["m"]})
         row = self._create(outcome_writer_setup, {})
         assert (row.execution, row.verdict) == ("error", None)
-        assert "no_metrics_applied" not in row.test_metrics
+
+    def test_a_plan_from_before_applies_is_still_read(self, outcome_writer_setup):
+        test_id = str(outcome_writer_setup["test"].id)
+        run = (
+            outcome_writer_setup["db"]
+            .query(models.TestRun)
+            .filter(models.TestRun.id == uuid.UUID(outcome_writer_setup["test_run_id"]))
+            .one()
+        )
+        run.attributes = {"metric_plan": {"test_order": [test_id], "cell_keys": {}}}
+        outcome_writer_setup["db"].commit()
+        row = self._create(outcome_writer_setup, {})
+        assert (row.execution, row.verdict) == ("ok", "inconclusive")
 
     def test_endpoint_failure_stays_error_even_with_no_metric_planned(self, outcome_writer_setup):
-        self._set_plan(outcome_writer_setup, cell_keys={})
+        self._set_plan(outcome_writer_setup, applies={})
         row = self._create(
             outcome_writer_setup,
             {},
@@ -193,7 +200,7 @@ class TestCreateTestResultRecordOutcome:
     ):
         # An unusable multi-turn contract: no error_type, so not an endpoint
         # failure, but the conversation never ran.
-        self._set_plan(outcome_writer_setup, cell_keys={})
+        self._set_plan(outcome_writer_setup, applies={})
         row = self._create(
             outcome_writer_setup,
             {},
@@ -215,7 +222,7 @@ class TestCreateTestResultRecordOutcome:
             },
         )
         assert (row.execution, row.verdict) == ("error", None)
-        assert row.test_metrics["metrics"] == {}
+        assert _stored(outcome_writer_setup["db"], row) == {}
 
     def test_single_turn_output_with_its_own_status_field_is_still_scored(
         self, outcome_writer_setup
@@ -241,7 +248,7 @@ class TestCreateTestResultRecordOutcome:
         assert (row.execution, row.verdict) == ("error", None)
         assert row.status.name == "Error"
         # The stale metrics were dropped, not merely ignored for status.
-        assert row.test_metrics["metrics"] == {}
+        assert _stored(outcome_writer_setup["db"], row) == {}
 
     def test_inconclusive_metric_gets_its_own_status(self, outcome_writer_setup):
         """Previously collapsed to Fail via the old `.get('is_successful',
@@ -379,6 +386,23 @@ class TestTestResultRouterOutcome:
         assert (updated.execution, updated.verdict) == ("error", None)
 
 
+def _stored(db, row):
+    """The result's stored metrics dict, read back from its rows."""
+    from rhesis.backend.app.crud.metric_result import SubjectKey
+    from rhesis.backend.app.services.metric_results import subject_entries
+
+    return subject_entries(db, SubjectKey.for_test_result(row.id))
+
+
+def _plan_no_metrics_for(db, setup):
+    """The run's dispatch-time plan gives the test no metric."""
+    run = (
+        db.query(models.TestRun).filter(models.TestRun.id == uuid.UUID(setup["test_run_id"])).one()
+    )
+    test_id = str(setup["test"].id)
+    run.attributes = {"metric_plan": {"test_order": [test_id], "applies": {}}}
+
+
 @pytest.fixture
 def annotated_result(outcome_writer_setup):
     """A real, ORM-attached TestResult with both a metric and a turn to
@@ -394,10 +418,10 @@ def annotated_result(outcome_writer_setup):
         user_id=outcome_writer_setup["user_id"],
         execution="ok",
         verdict="pass",
-        test_metrics={"metrics": {"Accuracy": {"is_successful": True}}},
         test_output={"conversation_summary": [{"turn": 1, "success": True}]},
     )
     db.add(row)
+    store_test_metrics(db, row, {"metrics": {"Accuracy": {"is_successful": True}}})
     db.commit()
     db.refresh(row)
     return row
@@ -464,11 +488,10 @@ class TestAnnotatedResultCanLeaveError:
             user_id=outcome_writer_setup["user_id"],
             execution="error",
             verdict=None,
-            test_metrics={
-                "metrics": {"Accuracy": {"is_successful": False, "error": "judge timeout"}}
-            },
         )
         db.add(row)
+        crashed = {"Accuracy": {"is_successful": False, "error": "judge timeout"}}
+        store_test_metrics(db, row, {"metrics": crashed})
         db.commit()
         db.refresh(row)
 
@@ -481,7 +504,7 @@ class TestAnnotatedResultCanLeaveError:
 
         # The annotated result left Error -- previously impossible.
         assert (row.execution, row.verdict) == ("ok", "pass")
-        metric = row.test_metrics["metrics"]["Accuracy"]
+        metric = _stored(db, row)["Accuracy"]
         # The crash marker moved into the override record rather than
         # lingering on the metric to keep re-triggering ERROR.
         assert "error" not in metric
@@ -504,11 +527,10 @@ class TestAnnotatedResultCanLeaveError:
             user_id=outcome_writer_setup["user_id"],
             execution="error",
             verdict=None,
-            test_metrics={
-                "metrics": {"Accuracy": {"is_successful": False, "error": "judge timeout"}}
-            },
         )
         db.add(row)
+        crashed = {"Accuracy": {"is_successful": False, "error": "judge timeout"}}
+        store_test_metrics(db, row, {"metrics": crashed})
         db.commit()
         db.refresh(row)
 
@@ -531,7 +553,7 @@ class TestAnnotatedResultCanLeaveError:
         )
 
         assert (row.execution, row.verdict) == ("error", None)
-        metric = row.test_metrics["metrics"]["Accuracy"]
+        metric = _stored(db, row)["Accuracy"]
         assert metric["error"] == "judge timeout"
         assert "override" not in metric
 
@@ -557,9 +579,9 @@ class TestNoMetricsAppliedResultCanBeReviewed:
             user_id=outcome_writer_setup["user_id"],
             execution="ok",
             verdict="inconclusive",
-            test_metrics={"metrics": {}, "no_metrics_applied": True},
         )
         db.add(row)
+        _plan_no_metrics_for(db, outcome_writer_setup)
         db.commit()
         db.refresh(row)
 
@@ -594,7 +616,6 @@ class TestConversationStoppedEarlyStaysErrorUnderAnnotation:
             user_id=setup["user_id"],
             execution="error",
             verdict=None,
-            test_metrics={"metrics": {}},
             test_output={
                 "status": "error",
                 "conversation_summary": [{"turn": 1, "success": True}],

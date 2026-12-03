@@ -27,11 +27,11 @@ class TestAnnotatedTurn:
         assert annotated_turn(_annotation("turn", "Turn 2"), None) == 2
 
     def test_metric_target_takes_the_earliest_flagged_turn(self):
-        metrics = {"metrics": {"Fidelity": {"relevant_turns": [4, 2, 3]}}}
+        metrics = {"Fidelity": {"relevant_turns": [4, 2, 3]}}
         assert annotated_turn(_annotation("metric", "fidelity"), metrics) == 2
 
     def test_metric_without_flagged_turns_means_the_whole_conversation(self):
-        metrics = {"metrics": {"Fidelity": {"relevant_turns": []}}}
+        metrics = {"Fidelity": {"relevant_turns": []}}
         assert annotated_turn(_annotation("metric", "Fidelity"), metrics) is None
         assert annotated_turn(_annotation("metric", "Unknown"), metrics) is None
         assert annotated_turn(_annotation("metric", "Fidelity"), None) is None

@@ -192,7 +192,6 @@ class TestCrudOrganizationFiltering:
             user_id=user1_id,
             test_id=test_obj.id,
             test_output="Security test result",
-            test_metrics={"score": 0.8},
         )
         test_db.add(test_result)
         test_db.commit()

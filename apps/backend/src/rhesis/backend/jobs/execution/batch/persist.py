@@ -26,7 +26,6 @@ def persist_result(
     output: Dict[str, Any],
     metrics_results: Dict[str, Any],
     deferred_traces: list,
-    execution_time: float,
     is_multi_turn: bool,
     db: Optional[Session] = None,
 ) -> None:
@@ -58,7 +57,6 @@ def persist_result(
             output,
             metrics_results,
             deferred_traces,
-            execution_time,
             is_multi_turn,
         )
 
@@ -71,7 +69,6 @@ def _write(
     output: Dict[str, Any],
     metrics_results: Dict[str, Any],
     deferred_traces: list,
-    execution_time: float,
     is_multi_turn: bool,
 ) -> None:
     from rhesis.backend.app.services.invokers.tracing import persist_deferred_trace
@@ -81,13 +78,6 @@ def _write(
         for trace_data in deferred_traces:
             persist_deferred_trace(db, trace_data)
 
-        metadata = None
-        if ctx.reference_test_run_id:
-            metadata = {
-                "source": "rescore",
-                "reference_test_run_id": ctx.reference_test_run_id,
-            }
-
         create_test_result_record(
             db=db,
             test=test,
@@ -95,10 +85,8 @@ def _write(
             test_id=test_id,
             organization_id=ctx.organization_id,
             user_id=ctx.user_id,
-            execution_time=execution_time,
             metrics_results=metrics_results,
             processed_result=output,
-            metadata=metadata,
         )
         tick_progress(db, ctx.celery_task_id)
 

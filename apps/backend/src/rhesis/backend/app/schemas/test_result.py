@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Any, ClassVar, Dict, List, Optional, Union
 
-from pydantic import UUID4, ConfigDict, Field
+from pydantic import UUID4, ConfigDict, Field, field_validator
 
 from rhesis.backend.app.auth.capabilities import ResourceType
 from rhesis.backend.app.schemas.affordances import WithPermittedActions
@@ -31,17 +31,32 @@ class TestResultBase(Base):
     # untouched write path.
     execution: str = "not_run"
     verdict: Optional[str] = None
+    # Input: stored as metric_result rows. Output: rebuilt from them.
     test_metrics: Optional[Dict[str, Any]] = None
+    # The test as it ran (``rhesis.sdk.spec.TestSpec``).
+    test_spec: Optional[Dict[str, Any]] = None
     test_output: Optional[Union[str, Dict[str, Any]]] = None
     user_id: Optional[UUID4] = None
     organization_id: Optional[UUID4] = None
 
 
-class TestResultCreate(TestResultBase):
+class _SpecChecked(TestResultBase):
+    @field_validator("test_spec")
+    @classmethod
+    def _valid_spec(cls, value: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+        if value is None:
+            return None
+        # Lazy: the migration chain check imports schemas without the SDK installed.
+        from rhesis.sdk.spec import TestSpec
+
+        return TestSpec.model_validate(value).model_dump(mode="json", exclude_none=True)
+
+
+class TestResultCreate(_SpecChecked):
     pass
 
 
-class TestResultUpdate(TestResultBase):
+class TestResultUpdate(_SpecChecked):
     pass
 
 

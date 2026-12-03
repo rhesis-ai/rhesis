@@ -26,18 +26,6 @@ def kind_of(metric_type: Any, provider: Any) -> str:
     return KIND_LLM
 
 
-def _verdicts(test_metrics: Any) -> Dict[str, bool]:
-    """``{metric name: passed}`` for the metrics that reached a verdict."""
-    metrics = test_metrics.get("metrics") if isinstance(test_metrics, dict) else None
-    if not isinstance(metrics, dict):
-        return {}
-    return {
-        name: value["is_successful"]
-        for name, value in metrics.items()
-        if isinstance(value, dict) and isinstance(value.get("is_successful"), bool)
-    }
-
-
 def _with_children(
     tallies: Dict[Any, Dict[str, List[int]]], tree: List[dict]
 ) -> Dict[Any, Dict[str, List[int]]]:
@@ -60,13 +48,13 @@ def metrics_by_requirement(
     db: Session, counted: List[CountedResult], tree: List[dict]
 ) -> List[Dict[str, Any]]:
     """Per requirement (tree order), its metrics' pass and fail counts, weakest first."""
-    stored = report_crud.get_result_metrics(db, [r.test_result_id for r in counted])
+    stored = report_crud.get_result_verdicts(db, [r.test_result_id for r in counted])
     tallies: Dict[Any, Dict[str, List[int]]] = {}
     for result in counted:
         if result.execution != Execution.OK.value or result.requirement_id is None:
             continue
         per_metric = tallies.setdefault(result.requirement_id, {})
-        for name, passed in _verdicts(stored.get(result.test_result_id)).items():
+        for name, passed in stored.get(result.test_result_id, {}).items():
             per_metric.setdefault(name, [0, 0])[0 if passed else 1] += 1
 
     kinds = report_crud.get_metric_kinds(

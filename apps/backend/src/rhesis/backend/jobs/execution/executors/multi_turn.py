@@ -13,7 +13,6 @@ from rhesis.backend.jobs.execution.executors.base import BaseTestExecutor
 from rhesis.backend.jobs.execution.executors.data import get_test_and_prompt
 from rhesis.backend.jobs.execution.executors.output_providers import (
     OutputProvider,
-    get_provider_metadata,
 )
 from rhesis.backend.jobs.execution.executors.results import (
     check_existing_result,
@@ -130,10 +129,8 @@ class MultiTurnTestExecutor(BaseTestExecutor):
                 test_id=test_id,
                 organization_id=organization_id,
                 user_id=user_id,
-                execution_time=execution_time,
                 metrics_results=metrics_results,
                 processed_result=penelope_trace,
-                metadata=get_provider_metadata(output_provider),
             )
 
             # Return execution summary

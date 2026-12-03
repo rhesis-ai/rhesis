@@ -8,11 +8,10 @@ import pytest
 from fastapi import status
 from rhesis.telemetry.schemas import SpanKind, StatusCode
 
-from rhesis.backend.app.crud.telemetry import update_trace_turn_metrics
 from rhesis.backend.app.schemas.telemetry import OTELSpanCreate
 from rhesis.backend.app.services.metric_results import store_trace_rows
 from rhesis.backend.app.services.telemetry.span_storage import store_spans
-from tests.backend.fixtures.metric_results import write_metric_rows
+from tests.backend.fixtures.metric_results import store_test_metrics
 
 ROOT, TOOL, OTHER = "1" * 16, "a" * 16, "b" * 16
 
@@ -83,7 +82,6 @@ class TestTraceDetail:
         )
         store_trace_rows(test_db, root, ROOT, TURN_METRICS["metrics"], [])
         store_trace_rows(test_db, root, None, {"Goal": {"is_successful": True}}, [])
-        update_trace_turn_metrics(test_db, str(root.id), TURN_METRICS)
 
         response = authenticated_client.get(
             f"/telemetry/traces/{trace_id}", params={"project_id": str(db_project.id)}
@@ -101,8 +99,15 @@ class TestTraceDetail:
         [tool] = nodes[TOOL]["metric_results"]
         assert (tool["level"], tool["verdict"], tool["measured"]) == ("unit", "fail", 4200)
         assert body["span_verdicts"] == {ROOT: "not_applicable", TOOL: "fail", OTHER: "pass"}
-        # The typed trace_metrics gives back what was stored, without added keys.
-        assert nodes[ROOT]["trace_metrics"] == {"turn_metrics": TURN_METRICS}
+        # trace_metrics is rebuilt from the rows: the turn's on its root, the conversation's
+        # on the first root.
+        trace_metrics = nodes[ROOT]["trace_metrics"]
+        turn = trace_metrics["turn_metrics"]["metrics"]
+        assert {name: entry["is_successful"] for name, entry in turn.items()} == {
+            "Refunds": False,
+            "Fluency": None,
+        }
+        assert trace_metrics["conversation_metrics"]["metrics"]["Goal"]["is_successful"] is True
         assert nodes[TOOL]["trace_metrics"] is None
 
     def test_a_trace_without_results_has_no_badges(
@@ -176,11 +181,10 @@ class TestTestResultResponses:
         result = make_test_result(
             test_db, test_organization.id, db_project.id, db_user.id, db_status.id, db_endpoint.id
         )
-        result.test_metrics = {"metrics": TURN_METRICS["metrics"]}
         trace_id, _ = _store_trace(
             test_db, str(test_organization.id), str(db_project.id), result.id
         )
-        write_metric_rows(test_db, result)
+        store_test_metrics(test_db, result, {"metrics": TURN_METRICS["metrics"]})
         test_db.commit()
 
         body = authenticated_client.get(f"/test_results/{result.id}").json()
@@ -210,6 +214,10 @@ class TestTestResultResponses:
         assert [item["trace_id"] for item in listed] == [trace_id]
         assert listed[0]["metric_results"] == []
         assert len(with_rows[0]["metric_results"]) == 4
+        # test_metrics keeps its shape, rebuilt from the rows on every read.
+        assert sorted(body["test_metrics"]["metrics"]) == ["Fluency", "Refunds"]
+        assert listed[0]["test_metrics"] == body["test_metrics"]
+        assert len(body["test_metrics"]["metrics"]["Refunds"]["spans"]) == 2
 
 
 def _stored(test_db, result_id):
@@ -314,6 +322,7 @@ class TestPostedResults:
         assert [(r.metric_name, r.is_successful) for r in _stored(test_db, result_id)] == [
             ("Kept", False)
         ]
+        assert list(response.json()["test_metrics"]["metrics"]) == ["Kept"]
 
     def test_an_update_without_metrics_leaves_the_rows(
         self, authenticated_client, test_db, run_parts

@@ -1,9 +1,8 @@
 """One stored metric result: a metric's combined verdict, or one unit it judged.
 
-The ``test_metrics`` and ``trace_metrics`` JSONB keep the same results for the drawer and the
-API; this table is what insights and the trace view read. Rows are replaced, never edited, by
-``crud.metric_result.replace_results``; inconclusive is ``is_successful IS NULL AND NOT
-not_applicable``.
+The only store of verdicts, for test results and production traces alike. Rows are replaced,
+never edited, by ``crud.metric_result.replace_results``; a reviewer's override is the one
+update. Inconclusive is ``is_successful IS NULL AND NOT not_applicable``.
 """
 
 from sqlalchemy import (
@@ -26,6 +25,9 @@ from rhesis.backend.app.models.audit_policy import NOT_AUDITED
 from rhesis.backend.app.models.base import Base
 from rhesis.backend.app.models.guid import GUID
 
+#: The metric part of a row's key: its id, else its name for a row without one.
+RESULT_METRIC_KEY = text("COALESCE(metric_id, md5('metric:' || metric_name)::uuid)")
+
 _SOURCES = ", ".join(f"'{source.value}'" for source in MetricResultSource)
 _LEVELS = ", ".join(f"'{level.value}'" for level in MetricResultLevel)
 
@@ -45,11 +47,13 @@ class MetricResult(Base):
     )
     # Null for the rows of a test result outside any project, as the result itself is.
     project_id = Column(GUID(), ForeignKey("project.id", ondelete="CASCADE"), nullable=True)
+    # A label for insights, "test" when the row belongs to a test result; nothing keys on it.
     source = Column(String, nullable=False)
     level = Column(String, nullable=False)
 
-    metric_id = Column(GUID(), ForeignKey("metric.id", ondelete="SET NULL"), nullable=True)
-    # The key the JSONB uses; insights group by it.
+    # A project metric's id or a test metric's (which has no metric row), so no foreign key.
+    # Null only for a posted result whose name matches no metric; the key then uses the name.
+    metric_id = Column(GUID(), nullable=True)
     metric_name = Column(Text, nullable=False)
     target = Column(String, nullable=True)
 
@@ -79,8 +83,12 @@ class MetricResult(Base):
     expected = Column(JSONB(none_as_null=True), nullable=True)
     # The spans a judge reading the trace cited: [{index, span_id, kind, name}].
     relevant_spans = Column(JSONB(none_as_null=True), nullable=True)
+    # The rest of the stored entry or unit (backend, threshold, error, a metric's own keys).
+    details = Column(JSONB(none_as_null=True), nullable=True)
     automated_success = Column(Boolean, nullable=True)
     has_override = Column(Boolean, nullable=False, server_default="false", default=False)
+    # Who overrode the verdict and what it was: {original_value, annotation_id, ...}.
+    override = Column(JSONB(none_as_null=True), nullable=True)
     environment = Column(String, nullable=True)
     # When the evaluated thing happened; insights' date column.
     occurred_at = Column(DateTime(timezone=True), nullable=False)
@@ -100,26 +108,17 @@ class MetricResult(Base):
         Index("ix_metric_result_test_run", "test_run_id"),
         Index("ix_metric_result_span_row", "span_row_id"),
         Index(
-            "uq_metric_result_test",
+            "uq_metric_result_key",
             "organization_id",
             "project_id",
-            "metric_name",
-            "test_result_id",
-            "unit_index",
-            unique=True,
-            postgresql_nulls_not_distinct=True,
-            postgresql_where=text(f"source = '{MetricResultSource.TEST.value}'"),
-        ),
-        Index(
-            "uq_metric_result_trace",
-            "organization_id",
-            "project_id",
-            "metric_name",
+            RESULT_METRIC_KEY,
+            "test_run_id",
             "trace_id",
             "subject_span_id",
             "unit_index",
+            # Settles the key for a result with no trace yet (results from before traces).
+            "test_result_id",
             unique=True,
             postgresql_nulls_not_distinct=True,
-            postgresql_where=text(f"source = '{MetricResultSource.TRACE.value}'"),
         ),
     )

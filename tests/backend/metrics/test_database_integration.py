@@ -2,13 +2,12 @@
 Test current database operations for metrics (baseline regression tests).
 
 These tests validate database integration for metrics, including CRUD operations
-and the storage of evaluation results in TestResult.test_metrics.
+and the storage of evaluation results as metric_result rows.
 """
 
 import pytest
 
 from rhesis.backend.app import models, schemas
-from rhesis.backend.app.crud import test_result as test_result_crud
 from rhesis.backend.app.crud.metric import (
     create_metric,
     delete_metric,
@@ -207,137 +206,33 @@ class TestDatabaseIntegration:
         # Some ORMs support querying requirements that use a metric
         assert test_metric_numeric.id is not None
 
-    def test_test_result_test_metrics_storage(
+    def test_test_result_metrics_are_stored_as_rows(
         self, test_db, test_org_id, authenticated_user_id, db_test_with_prompt
     ):
-        """Test storing evaluation results in TestResult.test_metrics."""
+        """A result's metrics are stored as metric_result rows and read back as a dict."""
+        from rhesis.backend.app.crud.metric_result import SubjectKey
+        from rhesis.backend.app.services.metric_results import subject_entries
+        from tests.backend.fixtures.metric_results import result_with_metrics, write_metric_rows
 
-        from rhesis.backend.app.utils.crud_utils import get_or_create_status
-
-        # Get or create status
-        status = get_or_create_status(
-            test_db,
-            name="completed",
-            entity_type="TestResult",
-            organization_id=test_org_id,
-            user_id=authenticated_user_id,
-        )
-
-        # Create test result with metrics
-        metrics_results = {
-            "Test Metric 1": {
-                "name": "Test Metric 1",
-                "score": 8.0,
-                "passed": True,
-                "reason": "Good quality",
-                "threshold": 7.0,
-                "verdict": "pass",
+        test_result = result_with_metrics(
+            test_metrics={
+                "metrics": {
+                    "Metric A": {"is_successful": True, "score": 9.0, "threshold": 7.0},
+                    "Metric B": {"is_successful": True, "score": "excellent"},
+                }
             },
-            "Test Metric 2": {
-                "name": "Test Metric 2",
-                "score": "positive",
-                "passed": True,
-                "reason": "Positive sentiment",
-                "verdict": "pass",
-            },
-        }
-
-        test_result = models.TestResult(
             test_id=db_test_with_prompt.id,
-            test_run_id=None,
-            test_output={"result": "Test response", "execution_time": 0.5},
-            test_metrics=metrics_results,  # This is the critical field
-            status_id=status.id,
             organization_id=test_org_id,
             user_id=authenticated_user_id,
         )
         test_db.add(test_result)
-        test_db.commit()
-        test_db.refresh(test_result)
+        write_metric_rows(test_db, test_result)
 
-        # Verify storage
-        assert test_result.id is not None
-        assert test_result.test_metrics is not None
-        assert isinstance(test_result.test_metrics, dict)
-        assert len(test_result.test_metrics) == 2
-        assert "Test Metric 1" in test_result.test_metrics
-        assert test_result.test_metrics["Test Metric 1"]["score"] == 8.0
-        assert test_result.test_metrics["Test Metric 2"]["score"] == "positive"
+        entries = subject_entries(test_db, SubjectKey.for_test_result(test_result.id))
 
-    def test_test_result_test_metrics_retrieval(
-        self, test_db, test_org_id, authenticated_user_id, db_test_with_prompt
-    ):
-        """Test retrieving test_metrics from TestResult."""
-
-        from rhesis.backend.app.utils.crud_utils import get_or_create_status
-
-        status = get_or_create_status(
-            test_db,
-            name="completed",
-            entity_type="TestResult",
-            organization_id=test_org_id,
-            user_id=authenticated_user_id,
-        )
-
-        # Create test result
-        metrics_results = {
-            "Metric A": {"score": 9.0, "passed": True},
-            "Metric B": {"score": "excellent", "passed": True},
-        }
-
-        test_result = models.TestResult(
-            test_id=db_test_with_prompt.id,
-            test_run_id=None,
-            test_output={"result": "Response", "execution_time": 0.3},
-            test_metrics=metrics_results,
-            status_id=status.id,
-            organization_id=test_org_id,
-            user_id=authenticated_user_id,
-        )
-        test_db.add(test_result)
-        test_db.commit()
-        test_db.refresh(test_result)
-
-        # Retrieve via CRUD
-        retrieved_result = test_result_crud.get_test_result(test_db, test_result.id, test_org_id)
-
-        assert retrieved_result is not None
-        assert retrieved_result.test_metrics is not None
-        assert len(retrieved_result.test_metrics) == 2
-        assert retrieved_result.test_metrics["Metric A"]["score"] == 9.0
-        assert retrieved_result.test_metrics["Metric B"]["score"] == "excellent"
-
-    def test_test_result_empty_test_metrics(
-        self, test_db, test_org_id, authenticated_user_id, db_test_with_prompt
-    ):
-        """Test TestResult with empty test_metrics."""
-
-        from rhesis.backend.app.utils.crud_utils import get_or_create_status
-
-        status = get_or_create_status(
-            test_db,
-            name="completed",
-            entity_type="TestResult",
-            organization_id=test_org_id,
-            user_id=authenticated_user_id,
-        )
-
-        test_result = models.TestResult(
-            test_id=db_test_with_prompt.id,
-            test_run_id=None,
-            test_output={"result": "Response", "execution_time": 0.2},
-            test_metrics={},  # Empty metrics
-            status_id=status.id,
-            organization_id=test_org_id,
-            user_id=authenticated_user_id,
-        )
-        test_db.add(test_result)
-        test_db.commit()
-        test_db.refresh(test_result)
-
-        assert test_result.test_metrics is not None
-        assert isinstance(test_result.test_metrics, dict)
-        assert len(test_result.test_metrics) == 0
+        assert entries["Metric A"]["score"] == 9.0
+        assert entries["Metric A"]["threshold"] == 7.0
+        assert entries["Metric B"]["score"] == "excellent"
 
     def test_query_metrics_by_organization(
         self, test_db, test_org_id, test_metric_numeric, secondary_org_id

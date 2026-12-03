@@ -1,12 +1,13 @@
 """CRUD operations for reports, their picked runs and requirements, and frozen results."""
 
 import uuid
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Dict, Iterable, List, Optional
 
 from sqlalchemy import delete, func
 from sqlalchemy.orm import Session, aliased, joinedload
 
 from rhesis.backend.app import models, schemas
+from rhesis.backend.app.constants import MetricResultLevel
 from rhesis.backend.app.utils.crud_utils import (
     create_item,
     delete_item,
@@ -321,17 +322,28 @@ def get_tagged_run_ids(db: Session, endpoint_id: uuid.UUID, tag: str) -> List[uu
     return list(dict.fromkeys(row[0] for row in rows))
 
 
-def get_result_metrics(db: Session, test_result_ids: Iterable[uuid.UUID]) -> Dict[uuid.UUID, Any]:
-    """Each result's stored ``test_metrics`` (the judges' verdicts)."""
+def get_result_verdicts(
+    db: Session, test_result_ids: Iterable[uuid.UUID]
+) -> Dict[uuid.UUID, Dict[str, bool]]:
+    """``{result id: {metric name: passed}}`` for each metric that reached a verdict."""
     ids = list(test_result_ids)
     if not ids:
         return {}
+    table = models.MetricResult
     rows = (
-        db.query(models.TestResult.id, models.TestResult.test_metrics)
-        .filter(models.TestResult.id.in_(ids))
+        db.query(table.test_result_id, table.metric_name, table.is_successful)
+        .filter(
+            table.test_result_id.in_(ids),
+            table.level == MetricResultLevel.METRIC.value,
+            table.is_successful.isnot(None),
+            table.deleted_at.is_(None),
+        )
         .all()
     )
-    return {result_id: metrics for result_id, metrics in rows}
+    verdicts: Dict[uuid.UUID, Dict[str, bool]] = {}
+    for result_id, name, passed in rows:
+        verdicts.setdefault(result_id, {})[name] = passed
+    return verdicts
 
 
 def get_metric_kinds(db: Session, names: Iterable[str]) -> Dict[str, tuple]:

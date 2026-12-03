@@ -1,7 +1,8 @@
 """Helpers shared by the TestResult and Trace override writers."""
 
 import re
-from typing import Optional
+from datetime import datetime, timezone
+from typing import Any, Dict, Optional
 
 from sqlalchemy.orm import Session
 
@@ -43,3 +44,49 @@ def find_metric_key(metrics: dict, metric_name: str) -> Optional[str]:
         if isinstance(key, str) and normalize_metric_name(key) == normalized_target:
             return key
     return None
+
+
+def override_entry(
+    metric: Dict[str, Any], passed: bool, annotation_id: str, user_id: str, now: str
+) -> None:
+    """Put a reviewer's verdict on one stored metric entry, over its automated one."""
+    current_val = metric.get("is_successful", False)
+    existing_override = metric.get("override")
+    original_val = existing_override["original_value"] if existing_override else current_val
+
+    if passed == original_val:
+        metric["is_successful"] = original_val
+        metric.pop("override", None)
+        original_error = (existing_override or {}).get("original_error")
+        if original_error is not None:
+            metric["error"] = original_error
+        return
+
+    metric["is_successful"] = passed
+    override_data = {
+        "original_value": original_val,
+        "annotation_id": annotation_id,
+        "overridden_by": user_id,
+        "overridden_at": now,
+    }
+    stashed_error = metric.pop("error", None)
+    if stashed_error is None and existing_override:
+        stashed_error = existing_override.get("original_error")
+    if stashed_error is not None:
+        override_data["original_error"] = stashed_error
+    metric["override"] = override_data
+
+
+def revert_entry(
+    db: Session, metric: Dict[str, Any], replacement: Optional[models.Annotation]
+) -> None:
+    """Take a deleted annotation's verdict off one stored metric entry, putting back the
+    automated one, or ``replacement``'s (the next newest annotation) when there is one."""
+    override = metric.pop("override")
+    metric["is_successful"] = override["original_value"]
+    if override.get("original_error") is not None:
+        metric["error"] = override["original_error"]
+    if replacement:
+        now = datetime.now(timezone.utc).isoformat()
+        passed = annotation_passed(db, replacement)
+        override_entry(metric, passed, str(replacement.id), str(replacement.user_id), now)

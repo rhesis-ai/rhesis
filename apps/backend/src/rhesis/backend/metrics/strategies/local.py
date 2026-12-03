@@ -22,6 +22,7 @@ from tenacity import (
     wait_exponential,
 )
 
+from rhesis.backend.app.constants import MetricEntryKey
 from rhesis.backend.app.quota.enforcement import QuotaExceededError
 from rhesis.backend.app.usage_attribution import with_usage_attribution
 from rhesis.backend.app.utils.ssrf_http_client import validate_outbound_url
@@ -225,6 +226,7 @@ class LocalStrategy:
             results[key] = val
 
         self._handle_incomplete_metrics(results, metric_keys, metric_tasks)
+        _stamp_metric_ids(results, metric_keys, metric_tasks)
         _merge_refused(results, refused)
         self._log_evaluation_summary(results)
         return results
@@ -304,12 +306,8 @@ class LocalStrategy:
     def _generate_unique_metric_keys(
         self, metric_tasks: List[Tuple[str, BaseMetric, MetricConfig, str]]
     ) -> Tuple[List[str], Dict[str, Any]]:
-        # Suffixes are assigned in a stable order (name, class_name, id) rather
-        # than the caller's iteration order, which is not guaranteed stable
-        # across runs. Otherwise two duplicate-named metrics could swap which
-        # one gets the bare key and which gets "_1" from one run to the next,
-        # breaking the verdict matrix's assumption that a metric key identifies
-        # the same metric across the run's lifetime.
+        # Keys only keep same-named metrics apart in this dict; each result carries its own
+        # name and id, which is what gets stored. A stable order keeps the keys repeatable.
         def _stable_sort_key(index: int) -> Tuple[str, str, str]:
             _, _, metric_config, _ = metric_tasks[index]
             return (
@@ -614,6 +612,7 @@ class LocalStrategy:
             )
 
             self._handle_incomplete_metrics(results, metric_keys, metric_tasks)
+            _stamp_metric_ids(results, metric_keys, metric_tasks)
 
         self._log_evaluation_summary(results)
 
@@ -739,6 +738,19 @@ def _select_metric_model(
         f"neither pre-resolved nor resolvable here (no database session); using the default judge"
     )
     return None
+
+
+def _stamp_metric_ids(
+    results: Dict[str, Any],
+    metric_keys: List[str],
+    metric_tasks: List[Tuple[str, BaseMetric, MetricConfig, str]],
+) -> None:
+    """Give each result the id of the metric that ran it: the only thing that tells two
+    same-named metrics' results apart once stored."""
+    for key, (_, _, config, _) in zip(metric_keys, metric_tasks, strict=True):
+        result = results.get(key)
+        if isinstance(result, dict) and getattr(config, "id", None):
+            result.setdefault(MetricEntryKey.METRIC_ID.value, str(config.id))
 
 
 def _merge_refused(results: Dict[str, Any], refused: List[Dict[str, Any]]) -> Dict[str, Any]:

@@ -1,20 +1,20 @@
-"""Turn a stored ``metrics`` dict into ``metric_result`` rows, and keep them in step.
+"""Store an evaluation's ``metrics`` dict as ``metric_result`` rows, and read it back.
 
 One ``metric`` row per entry (its combined verdict) and one ``unit`` row per entry in its
-``spans``. The JSONB stays the record the drawer and API read; these rows are what insights
-and the trace view query.
+``spans``. The rows are the only store: the drawer, API, grid, insights and trace view all
+read them, and ``entries_of`` gives the API back the dict shape it always returned.
 
 Values a row can't hold (a turn out of range, an over-long trace id, a verdict that isn't a
 bool, text with a NUL byte) are normalised, so one odd unit never costs a subject its rows.
-On the job paths a write that still fails is logged with ``WRITE_FAILED_MARKER`` and counted,
-and the result itself stands; the API path raises instead.
+A write that still fails raises, in the caller's transaction, since nothing else keeps the
+verdicts.
 """
 
 import json
 import logging
 import math
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Any, Dict, Iterable, Iterator, List, Mapping, Optional, Tuple
 from uuid import UUID
 
@@ -22,7 +22,6 @@ from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.constants import (
-    METRIC_RESULT_REASON_LIMIT,
     RESULT_VERDICT_RANK,
     MetricEntryKey,
     MetricResultLevel,
@@ -35,7 +34,7 @@ from rhesis.backend.app.crud.metric_result import (
     fill_test_result_trace,
     metric_ids_by_name,
     metric_names_by_id,
-    replace_metric_rows,
+    metric_rows,
     replace_results,
     results_for_test_results,
     results_for_trace,
@@ -63,7 +62,7 @@ TURN_TARGET = "turn"
 #: Key of a reviewer's override inside a stored metric entry, and what it kept.
 OVERRIDE_KEY = "override"
 ORIGINAL_VALUE_KEY = "original_value"
-#: Key of the metrics dict inside ``test_result.test_metrics``.
+#: Key of the metrics dict inside a test result's ``test_metrics`` in the API.
 METRICS_KEY = "metrics"
 #: Longest span id a row stores (OpenTelemetry span ids are 16 hex characters).
 _SPAN_ID_LENGTH = 16
@@ -72,10 +71,34 @@ _TRACE_ID_LENGTH = 32
 #: The largest unit index the column holds.
 _MAX_UNIT_INDEX = 32767
 
-#: Log marker for a job-path row write that failed. Stable and greppable: alert on its rate.
-WRITE_FAILED_MARKER = "metric_result.write_failed"
-#: Failed job-path writes in this process, for tests and a health view.
-write_failures = 0
+#: Entry keys a combined row keeps in columns; the rest of an entry goes to ``details``.
+_ENTRY_COLUMNS = frozenset(
+    {
+        MetricEntryKey.IS_SUCCESSFUL,
+        MetricEntryKey.NOT_APPLICABLE,
+        MetricEntryKey.SCORE,
+        MetricEntryKey.REASON,
+        MetricEntryKey.TARGET,
+        MetricEntryKey.METRIC_ID,
+        MetricEntryKey.MEASURED,
+        MetricEntryKey.EXPECTED,
+        MetricEntryKey.RELEVANT_SPANS,
+        MetricEntryKey.SPANS,
+        OVERRIDE_KEY,
+    }
+)
+#: Unit keys a unit row keeps in columns. Its span, name and turn stay in ``details`` too,
+#: so the unit reads back exactly as it was written.
+_UNIT_COLUMNS = frozenset(
+    {
+        MetricEntryKey.IS_SUCCESSFUL,
+        MetricEntryKey.SCORE,
+        MetricEntryKey.REASON,
+        MetricEntryKey.MEASURED,
+        MetricEntryKey.EXPECTED,
+        MetricEntryKey.RELEVANT_SPANS,
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -107,10 +130,6 @@ def _text(value: Any) -> Optional[str]:
     if value is None:
         return None
     return (value if isinstance(value, str) else str(value)).replace("\x00", "")
-
-
-def _reason(value: Any) -> Optional[str]:
-    return _text(value)[:METRIC_RESULT_REASON_LIMIT] if value else None
 
 
 def _verdict(value: Any) -> Optional[bool]:
@@ -158,6 +177,11 @@ def _relevant_spans(value: Any) -> Optional[List[Dict[str, Any]]]:
     return _json([span.model_dump() for span in kept]) if kept else None
 
 
+def _details(entry: Mapping[str, Any], columns: frozenset) -> Optional[Dict[str, Any]]:
+    rest = {key: value for key, value in entry.items() if key not in columns}
+    return _json(rest) if rest else None
+
+
 def _verdict_values(entry: Mapping[str, Any]) -> Dict[str, Any]:
     score, label = _score(entry.get(MetricEntryKey.SCORE))
     return {
@@ -165,7 +189,7 @@ def _verdict_values(entry: Mapping[str, Any]) -> Dict[str, Any]:
         "not_applicable": entry.get(MetricEntryKey.NOT_APPLICABLE) is True,
         "score": score,
         "score_label": label,
-        "reason": _reason(entry.get(MetricEntryKey.REASON)),
+        "reason": _text(entry.get(MetricEntryKey.REASON)) or None,
         "measured": _json(entry.get(MetricEntryKey.MEASURED)),
         "expected": _json(entry.get(MetricEntryKey.EXPECTED)),
         "relevant_spans": _relevant_spans(entry.get(MetricEntryKey.RELEVANT_SPANS)),
@@ -176,7 +200,9 @@ def _base(subject: Subject, name: str, metric_id: Optional[UUID]) -> Dict[str, A
     return {
         "organization_id": subject.organization_id,
         "project_id": subject.project_id,
-        "source": subject.key.source.value,
+        "source": (
+            MetricResultSource.TEST if subject.key.test_result_id else MetricResultSource.TRACE
+        ).value,
         "metric_id": metric_id,
         "metric_name": _text(name),
         "test_result_id": subject.key.test_result_id,
@@ -206,15 +232,17 @@ def _metric_row(subject: Subject, name: str, entry: Mapping[str, Any], metric_id
         "span_kind": None,
         "span_name": None,
         "agent_name": None,
+        "details": _details(entry, _ENTRY_COLUMNS),
         "automated_success": automated,
         "has_override": has_override,
+        "override": _json(entry.get(OVERRIDE_KEY)) if has_override else None,
     }
 
 
 def _unit_trace_id(subject: Subject, unit: Mapping[str, Any]) -> Optional[str]:
     # The subject's own trace wins: production units are keyed by it, and a test result's is
     # the stored one. A unit's own id only helps a result whose trace isn't linked yet.
-    if subject.trace_id or subject.key.source is MetricResultSource.TRACE:
+    if subject.trace_id or not subject.key.test_result_id:
         return subject.trace_id
     trace_id = unit.get(MetricEntryKey.TRACE_ID)
     return trace_id if isinstance(trace_id, str) and len(trace_id) <= _TRACE_ID_LENGTH else None
@@ -253,8 +281,10 @@ def _unit_rows(
                 "span_kind": _text(unit.get(MetricEntryKey.KIND)),
                 "span_name": _text(unit.get(MetricEntryKey.NAME)),
                 "agent_name": _text(unit.get(MetricEntryKey.AGENT)) or None,
+                "details": _details(unit, _UNIT_COLUMNS),
                 "automated_success": None,
                 "has_override": False,
+                "override": None,
             }
         )
     return rows
@@ -305,12 +335,26 @@ def build_rows(
     entry is used as is unless ``trust_stamped`` is off (a posted result, whose ids the
     caller wrote); ``metric_ids`` covers the rest."""
     rows: List[Dict[str, Any]] = []
-    for name, entry in stored_entries(metrics).items():
+    seen = set()
+    for key, entry in stored_entries(metrics).items():
+        name = row_name(key, entry)
         stamped = entry.get(MetricEntryKey.METRIC_ID) if trust_stamped else None
-        metric_id = stamped or metric_ids.get(name)
+        metric_id = stamped or metric_ids.get(key) or metric_ids.get(name)
+        metric = str(metric_id) if metric_id else name
+        if metric in seen:
+            logger.warning(f"Metric {name!r} judged the same subject twice; kept the first")
+            continue
+        seen.add(metric)
         rows.append(_metric_row(subject, name, entry, metric_id))
         rows.extend(_unit_rows(subject, name, entry, metric_id, span_rows))
     return rows
+
+
+def row_name(key: str, entry: Mapping[str, Any]) -> str:
+    """The metric's own name: the one the entry carries, else the key it was stored under
+    (an evaluator numbers same-named metrics' keys; rows keep them apart by id instead)."""
+    name = entry.get("name")
+    return name if isinstance(name, str) and name.strip() else key
 
 
 def _resolve_span_rows(
@@ -344,13 +388,16 @@ def _ids_by_name(db: Session, metrics: Mapping[str, Any]) -> Dict[str, Any]:
     names = metric_names_by_id(
         db, (entry.get(MetricEntryKey.METRIC_ID) for entry in entries.values())
     )
+    own = {key: row_name(key, entry) for key, entry in entries.items()}
     checked = {
-        name: entry.get(MetricEntryKey.METRIC_ID)
-        for name, entry in entries.items()
-        if names.get(str(entry.get(MetricEntryKey.METRIC_ID))) == name
+        key: entry.get(MetricEntryKey.METRIC_ID)
+        for key, entry in entries.items()
+        if names.get(str(entry.get(MetricEntryKey.METRIC_ID))) == own[key]
     }
-    unchecked = [name for name in entries if name not in checked]
-    return {**(metric_ids_by_name(db, unchecked) if unchecked else {}), **checked}
+    unchecked = {key: name for key, name in own.items() if key not in checked}
+    found = metric_ids_by_name(db, unchecked.values()) if unchecked else {}
+    by_key = {key: found[name] for key, name in unchecked.items() if name in found}
+    return {**by_key, **checked}
 
 
 def store_metric_results(
@@ -361,58 +408,38 @@ def store_metric_results(
     *,
     by_name: bool = False,
     replace_all: bool = False,
-    strict: bool = False,
+    replaced: Optional[MetricMatch] = None,
 ) -> int:
     """Replace the rows of every metric in ``metrics`` on ``subject``, in the caller's
     transaction. A row's metric id is the one the evaluator stamped on its entry, else the
     one ``metric_ids`` gives for its name; ``by_name`` looks up the rest by name, for results
     that never passed through the evaluator. ``replace_all`` drops the subject's rows of
-    metrics no longer in ``metrics`` too.
-
-    Returns the rows written. ``strict`` (the API path) lets a failed write raise; otherwise
-    it is logged and counted, returns 0, and the caller's own writes stand."""
+    metrics no longer in ``metrics`` too; ``replaced`` (a re-score) drops those metrics'
+    rows. Returns the rows written."""
     metrics = metrics or {}
-    if not metrics and not replace_all:
+    if not metrics and not replace_all and replaced is None:
         return 0
-    if strict:
-        return _write(db, subject, metrics, metric_ids, by_name, replace_all)
-    try:
-        with db.begin_nested():
-            return _write(db, subject, metrics, metric_ids, by_name, replace_all)
-    except Exception:
-        _record_failure(subject, metrics)
-        return 0
-
-
-def _write(db, subject, metrics, metric_ids, by_name, replace_all) -> int:
     metric_ids = dict(metric_ids or {})
     if by_name:
         metric_ids = {**_ids_by_name(db, metrics), **metric_ids}
     span_rows = _resolve_span_rows(db, subject, metrics)
     rows = build_rows(subject, metrics, metric_ids, span_rows, trust_stamped=not by_name)
-    names = None if replace_all else metrics.keys()
-    return replace_results(db, subject.key, names, rows)
+    whole = replace_all or replaced is not None
+    names = None if whole else {row_name(k, e) for k, e in stored_entries(metrics).items()}
+    written = replace_results(db, subject.key, names, rows, replaced)
+    _reembed_test_result(db, subject.key.test_result_id, rows)
+    return written
 
 
-def _record_failure(subject: Subject, metrics: Mapping[str, Any]) -> None:
-    global write_failures
-    write_failures += 1
-    key = subject.key
-    logger.exception(
-        f"{WRITE_FAILED_MARKER}: storing metric result rows failed for org "
-        f"{subject.organization_id}, project {subject.project_id}, test result "
-        f"{key.test_result_id}, trace {key.trace_id}, subject span {key.subject_span_id}, "
-        f"metrics {sorted(metrics)}",
-        extra={
-            "marker": WRITE_FAILED_MARKER,
-            "organization_id": str(subject.organization_id),
-            "project_id": str(subject.project_id),
-            "test_result_id": str(key.test_result_id),
-            "trace_id": key.trace_id,
-            "subject_span_id": key.subject_span_id,
-            "metric_names": sorted(metrics),
-        },
-    )
+def _reembed_test_result(db: Session, test_result_id: Optional[UUID], rows: List[Dict]) -> None:
+    """A test result's embedding, queued when the row was saved and before its metric rows
+    existed, gains the reasons just written. No embedding pending, nothing to do."""
+    if test_result_id is None:
+        return
+    from rhesis.backend.app.models.mixins import add_to_pending_embedding
+
+    reasons = [r["reason"] for r in rows if r.get("unit_index") is None and r.get("reason")]
+    add_to_pending_embedding(db, "TestResult", str(test_result_id), reasons)
 
 
 def owning_session(obj: Any) -> Optional[Session]:
@@ -421,19 +448,92 @@ def owning_session(obj: Any) -> Optional[Session]:
     return state.session if state is not None else None
 
 
-def mirror_override(
-    db: Session, key: SubjectKey, metric_name: str, entry: Mapping[str, Any]
-) -> None:
-    """Copy a reviewer's override of one stored entry onto its combined row."""
-    automated, has_override = override_state(entry)
-    set_metric_override(
-        db,
-        key,
-        metric_name,
-        _verdict(entry.get(MetricEntryKey.IS_SUCCESSFUL)),
-        automated,
-        has_override,
-    )
+def _unit_entry(row: Any) -> Dict[str, Any]:
+    unit = dict(row.details or {})
+    unit[MetricEntryKey.IS_SUCCESSFUL.value] = row.is_successful
+    for key, value in (
+        (MetricEntryKey.SCORE, row.score if row.score is not None else row.score_label),
+        (MetricEntryKey.REASON, row.reason),
+        (MetricEntryKey.MEASURED, row.measured),
+        (MetricEntryKey.EXPECTED, row.expected),
+        (MetricEntryKey.RELEVANT_SPANS, row.relevant_spans),
+    ):
+        if value is not None:
+            unit[key.value] = value
+    return unit
+
+
+def _entry(row: Any, units: List[Any]) -> Dict[str, Any]:
+    entry = {**_unit_entry(row), "name": row.metric_name, MetricEntryKey.TARGET.value: row.target}
+    entry.setdefault(MetricEntryKey.SCORE.value, None)
+    if row.not_applicable:
+        entry[MetricEntryKey.NOT_APPLICABLE.value] = True
+    if row.metric_id:
+        entry[MetricEntryKey.METRIC_ID.value] = str(row.metric_id)
+    if row.has_override and row.override:
+        entry[OVERRIDE_KEY] = row.override
+    if units:
+        entry[MetricEntryKey.SPANS.value] = [_unit_entry(unit) for unit in units]
+    return entry
+
+
+def entries_of(rows: Iterable[Any]) -> Dict[str, Dict[str, Any]]:
+    """One subject's rows as the ``metrics`` dict the API returns: each combined row with its
+    units as ``spans``, keyed by metric name. Two metrics sharing a name on one subject are
+    told apart by a number after the second's name."""
+    units: Dict[Any, List[Any]] = {}
+    combined = []
+    for row in rows:
+        if row.level == MetricResultLevel.UNIT.value:
+            units.setdefault((row.metric_id, row.metric_name), []).append(row)
+        else:
+            combined.append(row)
+    entries: Dict[str, Dict[str, Any]] = {}
+    for row in combined:
+        key, n = row.metric_name, 1
+        while key in entries:
+            n += 1
+            key = f"{row.metric_name} ({n})"
+        own = sorted(
+            units.get((row.metric_id, row.metric_name), []), key=lambda u: u.unit_index or 0
+        )
+        entries[key] = _entry(row, own)
+    return entries
+
+
+def entries_by_test_result(db: Session, ids: Iterable[Any]) -> Dict[Any, Dict[str, Any]]:
+    """Each test result's stored results as the ``metrics`` dict, in one query."""
+    rows = results_for_test_results(db, list(ids))
+    return {result_id: entries_of(own) for result_id, own in rows.items()}
+
+
+def subject_entries(db: Session, key: SubjectKey) -> Dict[str, Dict[str, Any]]:
+    """One subject's stored results as the ``metrics`` dict."""
+    return entries_of(metric_rows(db, *key.criteria()))
+
+
+def save_override(db: Session, key: SubjectKey, metric_name: str, entry: Mapping[str, Any]) -> None:
+    """Store a reviewer's change to one entry (from ``subject_entries``) on its combined row:
+    the verdict, the override record, and an error the override set aside. The entry's metric
+    id finds the row, since a second metric of the same name is listed as "name (2)"."""
+    metric_id = entry.get(MetricEntryKey.METRIC_ID)
+    for row in metric_rows(db, *key.criteria()):
+        same = str(row.metric_id) == metric_id if metric_id else row.metric_name == metric_name
+        if row.level != MetricResultLevel.METRIC.value or not same:
+            continue
+        automated, has_override = override_state(entry)
+        set_metric_override(
+            db,
+            row.id,
+            {
+                "is_successful": _verdict(entry.get(MetricEntryKey.IS_SUCCESSFUL)),
+                "automated_success": automated,
+                "has_override": has_override,
+                "override": _json(entry.get(OVERRIDE_KEY)) if has_override else None,
+                "details": _details(entry, _ENTRY_COLUMNS),
+            },
+        )
+        return
 
 
 def metric_ids_of(configs: Iterable[Any]) -> Dict[str, Any]:
@@ -472,10 +572,10 @@ def store_test_result_rows(
     return store_metric_results(db, replace(subject, trace_id=trace_id), metrics)
 
 
-def sync_posted_test_result_rows(db: Session, result: Any) -> int:
-    """Rows for a test result posted or updated through the API, with its ``test_metrics``
-    as they now stand: every earlier row of the result goes, metrics removed included.
-    Nothing evaluated these results, so their metric ids are looked up by name."""
+def sync_posted_test_result_rows(db: Session, result: Any, test_metrics: Any) -> int:
+    """Rows for a test result posted or updated through the API, with the ``test_metrics``
+    it was sent: every earlier row of the result goes, metrics removed included. Nothing
+    evaluated these results, so their metric ids are looked up by name."""
     subject = Subject(
         key=SubjectKey.for_test_result(result.id),
         organization_id=result.organization_id,
@@ -484,14 +584,9 @@ def sync_posted_test_result_rows(db: Session, result: Any) -> int:
         test_run_id=result.test_run_id,
         trace_id=first_trace_id_of_test_result(db, result.id),
     )
-    metrics = (result.test_metrics or {}).get(METRICS_KEY)
+    metrics = (test_metrics or {}).get(METRICS_KEY) if isinstance(test_metrics, dict) else None
     return store_metric_results(
-        db,
-        subject,
-        metrics if isinstance(metrics, dict) else {},
-        by_name=True,
-        replace_all=True,
-        strict=True,
+        db, subject, metrics if isinstance(metrics, dict) else {}, by_name=True, replace_all=True
     )
 
 
@@ -516,29 +611,9 @@ def store_trace_rows(
         span_row_id=anchor.id,
         environment=anchor.environment,
     )
-    if replaced is not None:
-        return _store_rows_of(db, subject, metrics, metric_ids_of(configs), replaced)
-    # A phase's evaluation overwrites the span's JSONB for it, so it replaces all its rows.
-    return store_metric_results(db, subject, metrics, metric_ids_of(configs), replace_all=True)
-
-
-def _store_rows_of(
-    db: Session,
-    subject: Subject,
-    metrics: Mapping[str, Any],
-    metric_ids: Mapping[str, Any],
-    replaced: MetricMatch,
-) -> int:
-    """Replace only the ``replaced`` metrics' rows of ``subject``; a failed write is logged
-    and counted, as for ``store_metric_results``."""
-    try:
-        with db.begin_nested():
-            span_rows = _resolve_span_rows(db, subject, metrics)
-            rows = build_rows(subject, metrics, dict(metric_ids), span_rows, trust_stamped=True)
-            return replace_metric_rows(db, subject.key, replaced, rows)
-    except Exception:
-        _record_failure(subject, metrics)
-        return 0
+    return store_metric_results(
+        db, subject, metrics, metric_ids_of(configs), replace_all=True, replaced=replaced
+    )
 
 
 def _nodes(roots: Iterable[Any]) -> Iterator[Any]:
@@ -619,31 +694,18 @@ def attach_trace_results(
     return found
 
 
-def attach_test_result_rows(db: Session, results: List[Any], with_rows: bool = True) -> List[Any]:
-    """Give each test result its trace id, and with ``with_rows`` its stored rows, for test
-    result responses: one query each for the whole page."""
+def attach_test_result_rows(db: Session, results: List[Any]) -> List[Any]:
+    """Give each test result its trace id, its stored rows and, built from them, its
+    ``test_metrics``, for test result responses: one query each for the page."""
     ids = [result.id for result in results if getattr(result, "id", None)]
-    rows = results_for_test_results(db, ids) if with_rows else {}
+    rows = results_for_test_results(db, ids)
     trace_ids = trace_ids_of_test_results(db, ids)
     for result in results:
-        result.metric_results = [
-            MetricResultRead.model_validate(row) for row in rows.get(result.id, [])
-        ]
+        own = rows.get(result.id, [])
+        result.metric_results = [MetricResultRead.model_validate(row) for row in own]
+        result.test_metrics = {METRICS_KEY: entries_of(own)}
         result.trace_id = trace_ids.get(result.id)
     return results
-
-
-#: How far back the periodic reconcile looks; it runs hourly, so this covers missed runs.
-RECONCILE_WINDOW = timedelta(hours=6)
-
-
-def reconcile_metric_results(connection: Any, window: timedelta = RECONCILE_WINDOW) -> int:
-    """Write rows for recent results whose job-path row write failed. Commits after each
-    tenant scope. Returns the rows written."""
-    from rhesis.backend.alembic.utils.metric_result_backfill import backfill
-
-    since = datetime.now(timezone.utc) - window
-    return backfill(connection, since=since, after_scope=connection.commit)
 
 
 def link_test_result_rows(db: Session, test_result_id: Any) -> int:

@@ -4,12 +4,12 @@ The span row is locked first, so a turn and a conversation evaluation of the sam
 root take turns: the later one derives the verdict from both stored sections, never from
 a copy read before the other committed.
 
-A re-score of some metrics judges first, then each phase replaces those metrics' results on
-its own span in one locked write (``rescored``), keeping the other metrics' results. Once
-every phase of the trace has written, ``remove_stale_results`` drops the re-scored metrics'
-results from the phases that didn't judge them again (a metric moved from "Each turn" to
-"The conversation"). A re-score that stops partway leaves the old results where nothing new
-was written.
+A re-score of some metrics judges first, then each phase replaces those metrics' rows on its
+own subject in one locked write (``rescored``), keeping the other metrics' rows. Once every
+phase of the trace has written, ``remove_stale_results`` drops the re-scored metrics' rows
+from the phases that didn't judge them again (a metric moved from "Each turn" to "The
+conversation"). A re-score that stops partway leaves the old results where nothing new was
+written.
 """
 
 import logging
@@ -26,10 +26,9 @@ from rhesis.backend.app.crud.metric_result import (
 )
 from rhesis.backend.app.crud.telemetry import (
     lock_span,
+    mark_processed,
     require_first_root,
     root_span_rows,
-    update_trace_conversation_metrics,
-    update_trace_turn_metrics,
 )
 from rhesis.backend.app.services.annotation_override.trace import (
     settle_after_evaluation,
@@ -60,40 +59,6 @@ def _locked(db: Session, span: models.Trace) -> Optional[models.Trace]:
     return locked
 
 
-def _section_metrics(span: models.Trace, section: TraceMetricsSection) -> Dict[str, Any]:
-    data = (span.trace_metrics or {}).get(section.value)
-    metrics = data.get(METRICS_KEY) if isinstance(data, dict) else None
-    return metrics if isinstance(metrics, dict) else {}
-
-
-def _free_key(name: str, taken: Collection[str]) -> str:
-    """``name``, or ``name_1``, ``name_2``… when a kept metric already has it."""
-    key, counter = name, 1
-    while key in taken:
-        key, counter = f"{name}_{counter}", counter + 1
-    return key
-
-
-def _merged(
-    span: models.Trace,
-    section: TraceMetricsSection,
-    results: Dict[str, Any],
-    rescored: MetricMatch,
-) -> Tuple[Dict[str, Any], Dict[str, Any]]:
-    """The section with the ``rescored`` metrics' stored entries replaced by ``results``,
-    and the new entries under the keys they are stored with. Entries are matched by metric
-    id, so a renamed metric's old entry goes and a namesake's stays."""
-    kept = {
-        name: entry
-        for name, entry in _section_metrics(span, section).items()
-        if not rescored.matches(name, entry)
-    }
-    new: Dict[str, Any] = {}
-    for name, entry in results[METRICS_KEY].items():
-        new[_free_key(name, {*kept, *new})] = entry
-    return {**results, METRICS_KEY: {**kept, **new}}, new
-
-
 def record_turn_results(
     db: Session,
     root_span: models.Trace,
@@ -107,11 +72,8 @@ def record_turn_results(
     if span is None:
         db.rollback()
         return False
-    rows = turn_metrics[METRICS_KEY]
-    if rescored is not None:
-        turn_metrics, rows = _merged(span, TraceMetricsSection.TURN, turn_metrics, rescored)
-    store_trace_rows(db, span, span.span_id, rows, configs, rescored)
-    update_trace_turn_metrics(db, span_id=str(span.id), turn_metrics=turn_metrics)
+    store_trace_rows(db, span, span.span_id, turn_metrics[METRICS_KEY], configs, rescored)
+    mark_processed(db, span)
     settle_after_evaluation(db, span, TraceMetricsSection.TURN)
     db.commit()
     return True
@@ -134,43 +96,11 @@ def record_conversation_results(
     # Before any row is written: a root that arrived late may be first now, and writing
     # under the wrong one would also wait on the real one's lock.
     require_first_root(db, span)
-    rows = conversation_metrics[METRICS_KEY]
-    if rescored is not None:
-        conversation_metrics, rows = _merged(
-            span, TraceMetricsSection.CONVERSATION, conversation_metrics, rescored
-        )
-    store_trace_rows(db, span, None, rows, configs, rescored)
-    update_trace_conversation_metrics(
-        db=db, first_root=span, conversation_metrics=conversation_metrics
-    )
+    store_trace_rows(db, span, None, conversation_metrics[METRICS_KEY], configs, rescored)
+    mark_processed(db, span)
     settle_after_evaluation(db, span, TraceMetricsSection.CONVERSATION)
     db.commit()
     return True
-
-
-def _without(
-    span: models.Trace, rescored: MetricMatch, written: Collection[WrittenPhase]
-) -> Optional[Dict[str, Any]]:
-    """The span's ``trace_metrics`` without the ``rescored`` metrics' entries in the phases
-    the re-score didn't write on it, a phase left with none dropped; None when nothing
-    changes."""
-    if not isinstance(span.trace_metrics, dict):
-        return None
-    kept = dict(span.trace_metrics)
-    removed = False
-    for section in TraceMetricsSection:
-        if (section, span.span_id) in written:
-            continue
-        metrics = _section_metrics(span, section)
-        left = {n: e for n, e in metrics.items() if not rescored.matches(n, e)}
-        if len(left) == len(metrics):
-            continue
-        removed = True
-        if left:
-            kept[section.value] = {**kept[section.value], METRICS_KEY: left}
-        else:
-            kept.pop(section.value)
-    return kept if removed else None
 
 
 def remove_stale_results(
@@ -180,22 +110,19 @@ def remove_stale_results(
     rescored: MetricMatch,
     written: Collection[WrittenPhase],
 ) -> None:
-    """After every phase of a re-score wrote, drop the ``rescored`` metrics' results from
-    the phases it didn't write, rows and span entries, and settle each changed span. Commits.
-    """
-    roots = root_span_rows(db, project_id, trace_id)
-    # One fixed order, so concurrent writers lock the same spans in the same order.
-    for root in sorted(roots, key=lambda span: str(span.id)):
-        span = lock_span(db, root.id)
-        kept = _without(span, rescored, written) if span is not None else None
-        if kept is not None:
-            span.trace_metrics = kept
-            settle_after_removal(db, span)
+    """After every phase of a re-score wrote, drop the ``rescored`` metrics' rows from the
+    phases it didn't write, and settle each span. Commits."""
     keep = [
         None if section is TraceMetricsSection.CONVERSATION else span_id
         for section, span_id in written
     ]
+    roots = root_span_rows(db, project_id, trace_id)
+    # One fixed order, so concurrent writers lock the same spans in the same order.
+    locked = [lock_span(db, root.id) for root in sorted(roots, key=lambda span: str(span.id))]
     delete_trace_rows_of_metrics(db, project_id, trace_id, rescored, keep)
+    for span in locked:
+        if span is not None:
+            settle_after_removal(db, span)
     db.commit()
 
 

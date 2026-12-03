@@ -24,7 +24,7 @@ from rhesis.backend.app.services.verdict_matrix_cache import get_verdict_matrix_
 from rhesis.backend.app.utils.crud_utils import get_or_create_status, get_or_create_type_lookup
 from rhesis.backend.jobs.execution.constants import BUILTIN_GOAL_ROW_KEY
 from rhesis.backend.jobs.execution.metric_plan import build_metric_plan
-from tests.backend.fixtures.metric_results import write_pending_metric_rows
+from tests.backend.fixtures.metric_results import result_with_metrics, write_pending_metric_rows
 
 
 def _metric(db, org_id, user_id, *, name, target="turn", class_name="AccuracyMetric"):
@@ -178,7 +178,7 @@ def verdict_matrix_setup(test_db: Session, test_organization, db_user, db_endpoi
     )
 
     passed_metrics = {"Accuracy": {"is_successful": True, "score": 0.95}}
-    passed_result = models.TestResult(
+    passed_result = result_with_metrics(
         test_run_id=test_run.id,
         test_id=test_a.id,
         organization_id=org_id,
@@ -298,7 +298,7 @@ def two_requirement_setup(test_db: Session, test_organization, db_user, db_endpo
         )
         metrics = {"Accuracy": {"is_successful": is_successful}}
         test_db.add(
-            models.TestResult(
+            result_with_metrics(
                 test_run_id=test_run.id,
                 test_id=groups[label]["test"].id,
                 organization_id=org_id,
@@ -340,18 +340,17 @@ class TestBuildMetricPlan:
         group = plan["requirements"][0]
         assert group["id"] == str(setup["requirement"].id)
         assert group["name"] == "Req A"
-        assert [m["key"] for m in group["metrics"]] == ["Accuracy"]
+        assert [m["name"] for m in group["metrics"]] == ["Accuracy"]
         assert group["metrics"][0]["ambiguous"] is False
 
         test_order = plan["test_order"]
         assert set(test_order) == {str(setup["test_a"].id), str(setup["test_b"].id)}
 
-        # Both tests are single-turn and the metric is Single-Turn scoped, so
-        # nothing is filtered: every test maps the row to the bare key.
+        # Both tests are single-turn and the metric is Single-Turn scoped, so it applies to both.
         metric_ref = str(setup["metric"].id)
-        assert plan["cell_keys"] == {
-            str(setup["test_a"].id): {metric_ref: "Accuracy"},
-            str(setup["test_b"].id): {metric_ref: "Accuracy"},
+        assert plan["applies"] == {
+            str(setup["test_a"].id): [metric_ref],
+            str(setup["test_b"].id): [metric_ref],
         }
         assert group["test_ids"] == test_order
 
@@ -396,7 +395,7 @@ class TestGetVerdictMatrix:
 
         assert len(matrix.rows) == 1
         row = matrix.rows[0]
-        assert row.metric_key == "Accuracy"
+        assert row.metric_name == "Accuracy"
 
         test_order = plan["test_order"]
         index_a = test_order.index(str(setup["test_a"].id))
@@ -434,7 +433,7 @@ class TestGetVerdictMatrix:
         test_run.attributes = {"metric_plan": plan}
         metrics = {"Accuracy": result}
         test_db.add(
-            models.TestResult(
+            result_with_metrics(
                 test_run_id=test_run.id,
                 test_id=setup["test_b"].id,
                 organization_id=test_run.organization_id,
@@ -488,7 +487,7 @@ class TestGetVerdictMatrix:
         matrix = get_verdict_matrix(test_db, test_run)
 
         assert len(matrix.rows) == 1
-        assert matrix.rows[0].metric_key == "Accuracy"
+        assert matrix.rows[0].metric_name == "Accuracy"
         assert matrix.rows[0].passed == 1
 
 
@@ -647,7 +646,7 @@ class TestSourceResolutionPerGroup:
         assert plan["test_order"][0] == str(unassigned.id)
 
         by_id = {g["id"]: g for g in plan["requirements"]}
-        assert [m["key"] for m in by_id[str(requirement.id)]["metrics"]] == ["Accuracy"]
+        assert [m["name"] for m in by_id[str(requirement.id)]["metrics"]] == ["Accuracy"]
         assert by_id[str(requirement.id)]["test_ids"] == [str(assigned.id)]
 
         # The unassigned group is still present as its own (empty) bucket.
@@ -734,7 +733,7 @@ class TestCustomMetricPoolsAcrossRequirements:
             )
             metrics = {"Custom Detector": {"is_successful": is_successful}}
             test_db.add(
-                models.TestResult(
+                result_with_metrics(
                     test_run_id=test_run.id,
                     test_id=test.id,
                     organization_id=org_id,
@@ -753,7 +752,7 @@ class TestCustomMetricPoolsAcrossRequirements:
         assert len(plan["requirements"]) == 1
         group = plan["requirements"][0]
         assert group["id"] is None
-        assert [m["key"] for m in group["metrics"]] == ["Custom Detector"]
+        assert [m["name"] for m in group["metrics"]] == ["Custom Detector"]
         assert set(group["test_ids"]) == {str(test_a.id), str(test_b.id)}
 
         test_run.attributes = {"metric_plan": plan}
@@ -835,7 +834,8 @@ class TestMetriclessRequirementKeepsItsOwnEntry:
 
         by_id = {g["id"]: g for g in plan["requirements"]}
 
-        assert [m["key"] for m in by_id[str(requirement_with_metric.id)]["metrics"]] == ["Accuracy"]
+        metrics = by_id[str(requirement_with_metric.id)]["metrics"]
+        assert [m["name"] for m in metrics] == ["Accuracy"]
 
         # The metric-less requirement keeps its own name and an empty
         # metrics list -- it is not folded into a pooled "Unassigned" group.
@@ -851,11 +851,8 @@ class TestMetriclessRequirementKeepsItsOwnEntry:
 
 
 class TestApplicabilityFilteredKeys:
-    """cell_keys must carry the key the runtime will really write, not the
-    plan's own row key. The runtime numbers duplicate names *after* leaving out
-    what doesn't apply, so a survivor takes the bare name even when the plan gave that
-    metric a suffix.
-    """
+    """Two metrics sharing a name stay apart: each is keyed by its id, and a test lists
+    only the one that applies to it."""
 
     def test_survivor_of_applicability_maps_to_the_bare_key(
         self, test_db: Session, test_organization, db_user, db_endpoint, db_status
@@ -882,10 +879,7 @@ class TestApplicabilityFilteredKeys:
         test_db.add(requirement)
         test_db.flush()
 
-        # Same name, different targets. Sorted by (name, class_name, id) the
-        # multi-turn one wins the bare key in the plan, so a single-turn test
-        # must still resolve its own metric to "Accuracy" -- the runtime,
-        # having filtered first, has only one metric left to name.
+        # Same name, different targets.
         multi = _metric(
             test_db,
             org_id,
@@ -916,14 +910,12 @@ class TestApplicabilityFilteredKeys:
 
         plan = build_metric_plan(test_db, plan_run, test_set, organization_id=str(org_id))
 
-        keys = {m["id"]: m["key"] for m in plan["requirements"][0]["metrics"]}
-        assert keys[str(multi.id)] == "Accuracy"
-        assert keys[str(single.id)] == "Accuracy_1"
+        metrics = plan["requirements"][0]["metrics"]
+        assert {m["key"] for m in metrics} == {str(multi.id), str(single.id)}
+        assert all(m["ambiguous"] for m in metrics)
 
-        # The single-turn test keeps only its own metric, and reads it under
-        # the bare key the runtime will have used.
-        per_test = plan["cell_keys"][str(single_turn_test.id)]
-        assert per_test == {str(single.id): "Accuracy"}
+        # The single-turn test keeps only its own metric.
+        assert plan["applies"][str(single_turn_test.id)] == [str(single.id)]
 
         # And the multi-turn-only metric reads as not-applicable, not pending.
         test_run = models.TestRun(
@@ -971,7 +963,7 @@ class TestDuplicateResults:
             organization_id=setup["org_id"],
         )
         newer_metrics = {"Accuracy": {"is_successful": False}}
-        newer = models.TestResult(
+        newer = result_with_metrics(
             test_run_id=test_run.id,
             test_id=setup["test_a"].id,
             organization_id=uuid.UUID(setup["org_id"]),
@@ -1052,7 +1044,7 @@ class TestPassRateIsOverTests:
             "Bad": {"is_successful": False},
         }
         test_db.add(
-            models.TestResult(
+            result_with_metrics(
                 test_run_id=test_run.id,
                 test_id=test.id,
                 organization_id=org_id,
@@ -1068,7 +1060,7 @@ class TestPassRateIsOverTests:
 
         matrix = get_verdict_matrix(test_db, test_run)
 
-        rows = {r.metric_key: r for r in matrix.rows}
+        rows = {r.metric_name: r for r in matrix.rows}
         assert rows["Good"].verdicts == "P"
         assert rows["Bad"].verdicts == "F"
 
@@ -1459,7 +1451,7 @@ class TestPenelopeGoalAchievement:
             organization_id=str(setup["org_id"]),
         )
         test_db.add(
-            models.TestResult(
+            result_with_metrics(
                 test_run_id=test_run.id,
                 test_id=setup["multi_turn_test"].id,
                 organization_id=setup["org_id"],
@@ -1500,9 +1492,9 @@ class TestPenelopeGoalAchievement:
                 "builtin": True,
             }
         ]
-        assert [m["key"] for m in requirement_group["metrics"]] == ["Accuracy"]
-        assert plan["cell_keys"][mt_id][BUILTIN_GOAL_ROW_KEY] == "Goal Achievement"
-        assert BUILTIN_GOAL_ROW_KEY not in plan["cell_keys"][st_id]
+        assert [m["name"] for m in requirement_group["metrics"]] == ["Accuracy"]
+        assert BUILTIN_GOAL_ROW_KEY in plan["applies"][mt_id]
+        assert BUILTIN_GOAL_ROW_KEY not in plan["applies"][st_id]
 
         matrix = self._run_with_result(
             test_db,
@@ -1523,7 +1515,7 @@ class TestPenelopeGoalAchievement:
         assert goal_row.verdicts[st_col] == "X"
         assert goal_row.failed == 1
         # The requirement's own metric still passed; the goal failed the test.
-        accuracy_row = next(r for r in matrix.rows if r.metric_key == "Accuracy")
+        accuracy_row = next(r for r in matrix.rows if r.metric_name == "Accuracy")
         assert accuracy_row.verdicts[mt_col] == "P"
         assert matrix.kpis.failures == 1
 
@@ -1566,7 +1558,7 @@ class TestPenelopeGoalAchievement:
         plan = self._plan(test_db, goal_setup)
 
         mt_id = str(goal_setup["multi_turn_test"].id)
-        assert str(goal_metric.id) not in plan["cell_keys"][mt_id]
+        assert str(goal_metric.id) not in plan["applies"][mt_id]
 
         matrix = self._run_with_result(
             test_db,
@@ -1596,4 +1588,4 @@ class TestPenelopeGoalAchievement:
 
         assert plan["requirements"][0]["metrics"][0]["key"] == BUILTIN_GOAL_ROW_KEY
         mt_id = str(goal_setup["multi_turn_test"].id)
-        assert plan["cell_keys"][mt_id][BUILTIN_GOAL_ROW_KEY] == "Goal Achievement"
+        assert BUILTIN_GOAL_ROW_KEY in plan["applies"][mt_id]

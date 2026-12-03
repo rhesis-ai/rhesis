@@ -397,9 +397,9 @@ RESULT_VERDICT_RANK = {
 
 
 class MetricEntryKey(str, Enum):
-    """Keys of one stored metric entry (in ``test_metrics`` or ``trace_metrics``) and of each
-    judged unit's row in its ``spans``. The SDK writes them as ``ResultKey``; stored JSON from
-    any SDK version is read by these names, so the backend keeps its own list."""
+    """Keys of one metric entry (as the API returns ``test_metrics`` and ``trace_metrics``) and
+    of each judged unit's row in its ``spans``. The SDK writes them as ``ResultKey``; JSON posted
+    by any SDK version is read by these names, so the backend keeps its own list."""
 
     IS_SUCCESSFUL = "is_successful"
     NOT_APPLICABLE = "not_applicable"
@@ -455,15 +455,11 @@ class JudgeClass(str, Enum):
 
 
 class TraceMetricsSection(str, Enum):
-    """Top-level keys of ``trace.trace_metrics``. Turn results sit on the turn's root span,
-    conversation results on the trace's first root span only."""
+    """Top-level keys of a span's ``trace_metrics`` in the API. Turn results show on the turn's
+    root span, conversation results on the trace's first root span only."""
 
     TURN = "turn_metrics"
     CONVERSATION = "conversation_metrics"
-
-
-#: Stored metric reasons are cut to this many characters.
-METRIC_RESULT_REASON_LIMIT = 4000
 
 
 # Keys inside Trace.enriched_data (JSONB) populated by the enrichment service.

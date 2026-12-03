@@ -112,20 +112,19 @@ def _old_result(org_id, project_id, metric_id, span_row_id):
 
 
 def _stored(span_row_id):
+    """The turn's stored metric rows, as ``(score, is_successful)``."""
     admin = AdminSessionLocal()
     try:
-        metrics = admin.execute(
-            sa.text("SELECT trace_metrics FROM trace WHERE id = :id"), {"id": span_row_id}
-        ).scalar()
-        rows = admin.execute(
-            sa.text(
-                "SELECT is_successful FROM metric_result r JOIN trace t "
-                "ON r.subject_span_id = t.span_id AND r.trace_id = t.trace_id "
-                "WHERE t.id = :id AND r.level = 'metric'"
-            ),
-            {"id": span_row_id},
-        ).scalars()
-        return metrics["turn_metrics"]["metrics"][NAME], list(rows)
+        return list(
+            admin.execute(
+                sa.text(
+                    "SELECT r.score, r.is_successful FROM metric_result r JOIN trace t "
+                    "ON r.subject_span_id = t.span_id AND r.trace_id = t.trace_id "
+                    "WHERE t.id = :id AND r.level = 'metric'"
+                ),
+                {"id": span_row_id},
+            ).tuples()
+        )
     finally:
         admin.close()
 
@@ -154,11 +153,9 @@ def test_the_limit_partway_through_a_trace_loses_no_result(conversation):
 
     assert outcome is TraceOutcome.QUOTA_EXCEEDED
     # The first turn was judged again and holds the new result.
-    entry, rows = _stored(first)
-    assert (entry["score"], rows) == (0.1, [False])
+    assert _stored(first) == [(0.1, False)]
     # The second turn was never judged again, and keeps its old result.
-    entry, rows = _stored(later)
-    assert (entry["score"], rows) == (0.9, [True])
+    assert _stored(later) == [(0.9, True)]
 
 
 def test_a_trace_judged_whole_drops_no_new_result(conversation):
@@ -176,5 +173,4 @@ def test_a_trace_judged_whole_drops_no_new_result(conversation):
 
     assert outcome is TraceOutcome.RESCORED
     for root in roots:
-        entry, rows = _stored(root)
-        assert (entry["score"], rows) == (0.2, [False])
+        assert _stored(root) == [(0.2, False)]

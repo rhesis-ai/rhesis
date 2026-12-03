@@ -79,6 +79,7 @@ from rhesis.backend.app.services.telemetry.rescore import (
 )
 from rhesis.backend.app.services.telemetry.span_attributes import get_attribute_catalogue
 from rhesis.backend.app.services.telemetry.span_list import get_span_facets, list_spans
+from rhesis.backend.app.services.telemetry.span_metrics import attach_span_trace_metrics
 from rhesis.backend.app.services.telemetry.token_totals import (
     trace_cost_usd,
     trace_token_totals,
@@ -906,6 +907,7 @@ def _trace_detail(
         }
 
         root_spans = build_span_tree(spans, cost_by_span_id)
+        attach_span_trace_metrics(db, spans, root_spans)
         stored = attach_trace_results(db, project_id, trace_id, root_spans)
 
         # Calculate trace-level metrics

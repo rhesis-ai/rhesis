@@ -32,7 +32,6 @@ def db_test_run_with_results(test_db: Session, db_test_run, db_user, test_organi
             organization_id=test_organization.id,
             status_id=db_status.id,
             test_output={"result": f"output_{i}"},
-            test_metrics={"score": i * 0.2},
         )
         test_db.add(test_result)
         test_db.flush()
@@ -54,7 +53,6 @@ def db_test_run_large_batch(test_db: Session, db_test_run, db_user, test_organiz
             organization_id=test_organization.id,
             status_id=db_status.id,
             test_output={"result": f"output_{i}"},
-            test_metrics={"score": i * 0.01},
         )
         test_db.add(test_result)
 

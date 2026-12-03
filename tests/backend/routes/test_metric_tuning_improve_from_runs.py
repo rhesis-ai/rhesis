@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
 from rhesis.backend.app.services.metric_tuning.improve import RUN_REJECTION_LIMIT
+from tests.backend.fixtures.metric_results import store_test_metrics
 from tests.backend.routes.test_annotations import _ensure_pass_fail_statuses
 from tests.backend.routes.test_metric_tuning_improve import (  # noqa: F401
     _make_metric,
@@ -80,20 +81,17 @@ def _result_scored_by(
         organization_id=test_organization.id,
         user_id=authenticated_user.id,
         project_id=db_project.id,
-        test_metrics={
-            "metrics": {
-                metric.name: {
-                    "score": 1.0 if passed else 0.0,
-                    "is_successful": passed,
-                    "reason": METRIC_REASON,
-                    "backend": "custom",
-                    "name": metric.name,
-                }
-            }
-        },
         test_output={"response": output},
     )
     test_db.add(result)
+    entry = {
+        "score": 1.0 if passed else 0.0,
+        "is_successful": passed,
+        "reason": METRIC_REASON,
+        "backend": "custom",
+        "name": metric.name,
+    }
+    store_test_metrics(test_db, result, {"metrics": {metric.name: entry}})
     test_db.commit()
     test_db.refresh(result)
     return result
@@ -646,15 +644,8 @@ class TestNamesAreMatchedLooselyEnough:
             test_db, run_metric, test_organization, authenticated_user, db_project
         )
         slug = run_metric.name.lower().replace(" ", "-")
-        result.test_metrics = {
-            "metrics": {
-                slug: {
-                    "score": 1.0,
-                    "is_successful": True,
-                    "reason": METRIC_REASON,
-                }
-            }
-        }
+        entry = {"score": 1.0, "is_successful": True, "reason": METRIC_REASON}
+        store_test_metrics(test_db, result, {"metrics": {slug: entry}})
         test_db.commit()
 
         _overrule(

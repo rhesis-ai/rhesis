@@ -81,7 +81,6 @@ class TestTraceLinkingTiming:
             test_id=test.id,
             status_id=status.id,
             organization_id=organization_id,
-            test_metrics={"execution_time": 1.0, "metrics": {}},
             test_output={},
         )
 

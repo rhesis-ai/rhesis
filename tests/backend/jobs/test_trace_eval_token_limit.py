@@ -43,7 +43,6 @@ def _span(status_id=None, conversation_id=None):
     span = MagicMock()
     span.id = uuid4()
     _SPANS[span.id] = span
-    span.trace_metrics = None
     span.trace_metrics_processed_at = None
     span.trace_metrics_status_id = status_id
     span.attributes = {CONVERSATION_INPUT_KEY: "hello"}
@@ -86,7 +85,8 @@ class TestSkippedAtTheTokenLimit:
         status_args = at_the_limit["get_status"].call_args.args
         assert status_args[1] == TRACE_SKIPPED_STATUS
         assert status_args[2] == EntityType.TRACE
-        assert span.trace_metrics is None  # Nothing but the status is written.
+        # Nothing but the status is written: the span is never marked processed.
+        assert span.trace_metrics_processed_at is None
         # The status is checked under the span's row lock.
         at_the_limit["lock"].assert_called_once_with(
             at_the_limit["lock"].call_args.args[0], span.id

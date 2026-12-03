@@ -31,7 +31,7 @@ not speak to, and the nudge to re-run afterwards, are what stand in for it.
 import logging
 import os
 import re
-from typing import Any, List, Optional
+from typing import Any, Dict, List, Optional
 
 from jinja2 import Template
 from pydantic import BaseModel
@@ -55,6 +55,7 @@ from rhesis.backend.app.services.annotation_override.common import (
     find_metric_key,
     normalize_metric_name,
 )
+from rhesis.backend.app.services.metric_results import entries_by_test_result
 from rhesis.backend.app.services.metric_tuning.judgement import decision_of
 from rhesis.backend.app.services.metric_tuning.outcome import current_verdict, standing_annotation
 from rhesis.backend.app.services.metric_tuning.payload import parse_payload
@@ -203,7 +204,7 @@ def _output_text(test_output: Any) -> str:
 
 
 def _overriding_metric_entry(
-    test_result: models.TestResult, metric_name: str, annotation_id: str
+    metrics: Optional[Dict[str, Any]], metric_name: str, annotation_id: str
 ) -> Optional[dict]:
     """The metric's entry on this result, if this annotation is overriding it.
 
@@ -214,11 +215,7 @@ def _overriding_metric_entry(
     than a superseded one. Re-deriving either from the verdicts would be a second
     implementation of a rule that already has one.
     """
-    test_metrics = test_result.test_metrics
-    if not isinstance(test_metrics, dict):
-        return None
-    metrics = test_metrics.get("metrics")
-    if not isinstance(metrics, dict):
+    if not metrics:
         return None
     key = find_metric_key(metrics, metric_name)
     if key is None:
@@ -295,44 +292,25 @@ def count_run_disagreements(db: Session, metric: models.Metric) -> int:
     """How many test results carry a standing human verdict against this metric.
 
     The same rule ``run_rejections`` applies, counted without building the cases:
-    two narrow queries, the second reading only the ids and the metrics blob. The
+    two narrow queries, the second reading only the results' metric rows. The
     agreement endpoint is polled, so this stays next to the two queries that
     function already makes rather than loading prompts and outputs nobody shows.
 
-    The override marker cannot be tested in SQL -- the metric's key inside the
-    blob is matched case- and punctuation-insensitively, so there is no fixed
-    path to query -- which is why this is a count over rows rather than a
-    ``COUNT(*)``.
+    The metric's name is matched case- and punctuation-insensitively, so the
+    override marker is checked in Python over the rows rather than as a ``COUNT(*)``.
     """
     annotations = _annotations_naming_metric(db, metric)
     if not annotations:
         return 0
 
-    blobs = dict(
-        db.query(models.TestResult.id, models.TestResult.test_metrics)
-        .filter(models.TestResult.id.in_([a.entity_id for a in annotations]))
-        .all()
-    )
+    stored = entries_by_test_result(db, [a.entity_id for a in annotations])
     metric_name = metric.name or ""
     return sum(
         1
         for annotation in annotations
-        if _overrides_metric(blobs.get(annotation.entity_id), metric_name, annotation.id)
+        if _overriding_metric_entry(stored.get(annotation.entity_id), metric_name, annotation.id)
+        is not None
     )
-
-
-def _overrides_metric(test_metrics: Any, metric_name: str, annotation_id: Any) -> bool:
-    """Whether this annotation is the one currently overriding the metric."""
-    if not isinstance(test_metrics, dict):
-        return False
-    metrics = test_metrics.get("metrics")
-    if not isinstance(metrics, dict):
-        return False
-    key = find_metric_key(metrics, metric_name)
-    if key is None or not isinstance(metrics[key], dict):
-        return False
-    override = metrics[key].get("override")
-    return isinstance(override, dict) and str(override.get("annotation_id")) == str(annotation_id)
 
 
 def run_rejections(
@@ -361,8 +339,8 @@ def run_rejections(
     if not named_this_metric:
         return [], 0
 
-    # Keyed by UUID, as count_run_disagreements keys its blobs: two adjacent
-    # maps looked up with different key types is a miss waiting to happen.
+    # Keyed by UUID, as the stored metrics are: two adjacent maps looked up with
+    # different key types is a miss waiting to happen.
     results = {
         result.id: result
         for result in db.query(models.TestResult)
@@ -375,12 +353,13 @@ def run_rejections(
         .all()
     }
 
+    stored = entries_by_test_result(db, list(results))
     found: List[Rejection] = []
     for annotation in named_this_metric:
         result = results.get(annotation.entity_id)
         if result is None:
             continue
-        entry = _overriding_metric_entry(result, metric_name, annotation.id)
+        entry = _overriding_metric_entry(stored.get(result.id), metric_name, annotation.id)
         if entry is None:
             continue
         comment = (annotation.comments or "").strip()

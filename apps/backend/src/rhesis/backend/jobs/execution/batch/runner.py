@@ -663,7 +663,6 @@ async def _execute_single_test(
                     output,
                     metrics_results,
                     deferred_traces,
-                    execution_time,
                     is_multi_turn,
                 )
             except Exception as e:

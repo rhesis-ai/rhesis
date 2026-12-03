@@ -19,7 +19,7 @@ Plan shape::
         {"id", "name", "metrics": [{"key", "name", "id", "ambiguous"}], "test_ids": [...]}
       ],
       "test_order": [test_id, ...],          # every column, in grid order
-      "cell_keys": {test_id: {metric_ref: jsonb_key}},
+      "applies": {test_id: [metric_ref, ...]},  # the metrics that judge each test
       "metric_backends": ["rhesis", "sdk"],  # distinct backends of metrics that need a model
       "has_multi_turn": bool,
       "left_out": [{"id", "name", "reason"}],  # metrics that can judge none of the tests
@@ -34,14 +34,10 @@ verdicts as its own.
 ``metric_backends`` and ``has_multi_turn`` are what
 ``app/services/run_models.py`` reads to decide which models the run has to build.
 
-``cell_keys`` maps a metric row to the ``test_metrics`` JSONB key the runtime
-will actually store that metric's result under, per test. It is not always
-the row's own ``key``: the runtime assigns duplicate-name suffixes *after*
-scope filtering (``batch/evaluation.py`` filters, then
-``LocalStrategy._generate_unique_metric_keys`` numbers the survivors), so for
-two same-named metrics of differing scope the survivor takes the bare name
-whichever one it is. A missing entry means the metric does not apply to that
-test at all.
+A metric's ``key`` and ``metric_ref`` are its id, or its name when it has none (the
+built-in goal row's key is ``BUILTIN_GOAL_ROW_KEY``). ``applies`` lists, per test, the refs of
+the metrics that judge it; a metric missing from a test's list does not apply to it. Results
+are matched to rows by metric id, so two metrics sharing a name stay apart.
 
 Every live multi-turn test also carries a Goal Achievement verdict that
 Penelope scores itself, whether or not any requirement lists that metric. It
@@ -82,48 +78,29 @@ _EMPTY_PLAN: Dict[str, Any] = {
     "source": "none",
     "requirements": [],
     "test_order": [],
-    "cell_keys": {},
+    "applies": {},
     "metric_backends": [],
     "has_multi_turn": False,
     "left_out": [],
 }
 
 
-def _assign_metric_keys(metrics: List[models.Metric]) -> List[Tuple[str, models.Metric, bool]]:
-    """Mirror ``_generate_unique_metric_keys`` in metrics/strategies/local.py.
-
-    Same stable sort (name, class_name, id) and ``_N`` suffixing, so a
-    metric's key here matches the key its result actually lands under.
-    ``ambiguous`` is True whenever more than one metric in this group shares
-    a base key, including the one that keeps the bare key.
-    """
-    base_keys = [m.name if m.name and m.name.strip() else m.class_name for m in metrics]
-    counts: Dict[str, int] = {}
-    for key in base_keys:
-        counts[key] = counts.get(key, 0) + 1
-
-    order = sorted(
-        range(len(metrics)),
-        key=lambda i: (base_keys[i], metrics[i].class_name or "", str(metrics[i].id or "")),
-    )
-    used: set = set()
-    assigned: Dict[int, str] = {}
-    for i in order:
-        base_key = base_keys[i]
-        unique_key = base_key
-        counter = 1
-        while unique_key in used:
-            unique_key = f"{base_key}_{counter}"
-            counter += 1
-        used.add(unique_key)
-        assigned[i] = unique_key
-
-    return [(assigned[i], metrics[i], counts[base_keys[i]] > 1) for i in range(len(metrics))]
+def metric_ref(metric: models.Metric) -> str:
+    """A metric's identity in the plan: its id, else its name."""
+    return str(metric.id) if metric.id else (metric.name or metric.class_name)
 
 
-def _metric_ref(metric: models.Metric, key: str) -> str:
-    """Stable per-row identity for cell_keys, independent of the display key."""
-    return str(metric.id) if metric.id else key
+def _plan_metrics(metrics: List[models.Metric]) -> List[Dict[str, Any]]:
+    names = [m.name or m.class_name for m in metrics]
+    return [
+        {
+            "key": metric_ref(metric),
+            "name": name,
+            "id": str(metric.id) if metric.id else None,
+            "ambiguous": names.count(name) > 1,
+        }
+        for metric, name in zip(metrics, names, strict=True)
+    ]
 
 
 def _is_penelope_metric(metric: models.Metric) -> bool:
@@ -147,20 +124,11 @@ def _goal_group(multi_turn_test_ids: List[str]) -> Dict[str, Any]:
     }
 
 
-def _runtime_keys(
-    metrics: List[models.Metric], row_key_by_metric: Dict[int, str]
-) -> Dict[str, str]:
-    """Key the metrics the way the runtime will, so a suffix that only exists
-    because of a filtered-out sibling doesn't end up in the lookup."""
-    runtime_key_by_metric = {id(m): key for key, m, _ in _assign_metric_keys(metrics)}
-    return {_metric_ref(m, row_key_by_metric[id(m)]): runtime_key_by_metric[id(m)] for m in metrics}
-
-
 def _expectations_by_test(
-    db: Session, keyed: List[Tuple[str, models.Metric, bool]], test_ids: List[str]
+    db: Session, metrics: List[models.Metric], test_ids: List[str]
 ) -> Dict[str, Expectations]:
     """What each test expects, read only when one of the metrics depends on it."""
-    if not any(getattr(metric_class(m), "REQUIRED_EXPECTATIONS", ()) for _, m, _ in keyed):
+    if not any(getattr(metric_class(m), "REQUIRED_EXPECTATIONS", ()) for m in metrics):
         return {}
     rows = (
         db.query(models.Test.id, models.Test.test_configuration, models.Prompt.expected_response)
@@ -178,28 +146,21 @@ def _expectations_by_test(
     }
 
 
-def _cell_keys_for_test(
-    keyed: List[Tuple[str, models.Metric, bool]],
+def applying_metrics(
+    metrics: List[models.Metric],
     multi_turn: bool,
-    test_id: str,
     expectations: Optional[Expectations] = None,
-) -> Dict[str, str]:
-    row_key_by_metric = {id(m): key for key, m, _ in keyed}
-    metrics = [m for _, m, _ in keyed]
-    # A metric that can't judge the test is not applicable, and keyed without it, as the
-    # evaluator leaves it out.
+) -> List[str]:
+    """The refs of the metrics that judge one test. A metric that can't judge it is left
+    out, as the evaluator leaves it out."""
     if not multi_turn:
-        return _runtime_keys(applicable(metrics, expectations), row_key_by_metric)
-
-    # A listed Goal Achievement metric is never scored on a multi-turn test --
-    # Penelope's own judge is, live or re-scored -- so the other metrics are
-    # keyed without it, and the goal reads through the built-in row.
+        return [metric_ref(m) for m in applicable(metrics, expectations)]
+    # A listed Goal Achievement metric is never scored on a multi-turn test -- Penelope's
+    # own judge is, live or re-scored -- so the goal reads through the built-in row.
     others = applicable(
         [m for m in metrics if not _is_penelope_metric(m)], expectations, conversation=True
     )
-    per_test = _runtime_keys(others, row_key_by_metric)
-    per_test[BUILTIN_GOAL_ROW_KEY] = PENELOPE_GOAL_METRIC_KEY
-    return per_test
+    return [BUILTIN_GOAL_ROW_KEY, *(metric_ref(m) for m in others)]
 
 
 def _left_out_reason(metric: models.Metric, multi_turn: List[bool]) -> Optional[str]:
@@ -218,7 +179,7 @@ def _left_out(groups: List[Tuple[List[models.Metric], List[bool]]]) -> List[Dict
     left_out: Dict[str, Dict[str, Any]] = {}
     for metrics, multi_turn in groups:
         for metric in metrics:
-            ref = _metric_ref(metric, metric.name or metric.class_name)
+            ref = metric_ref(metric)
             reason = _left_out_reason(metric, multi_turn)
             if reason is None:
                 judged.add(ref)
@@ -309,7 +270,7 @@ def _build_metric_plan(
     requirement_names = _requirement_names(db, requirement_ids, organization_id)
 
     requirements_payload: List[Dict[str, Any]] = []
-    cell_keys: Dict[str, Dict[str, str]] = {}
+    applies: Dict[str, List[str]] = {}
     sources: set = set()
     resolved_metrics: List[models.Metric] = []
 
@@ -349,8 +310,6 @@ def _build_metric_plan(
             (metrics, [bool(is_multi_turn_by_test.get(t)) for t in group_test_ids])
         )
 
-        keyed = _assign_metric_keys(metrics)
-
         # "none" keeps its own entry too, not just "requirement" -- it isn't
         # a metric that applies uniformly across the run, it is a group with
         # nothing resolved at all (e.g. a requirement carrying no metric of
@@ -363,47 +322,30 @@ def _build_metric_plan(
                 {
                     "id": group,
                     "name": requirement_names.get(group, "Unassigned") if group else "Unassigned",
-                    "metrics": [
-                        {
-                            "key": key,
-                            "name": metric.name or metric.class_name,
-                            "id": str(metric.id) if metric.id else None,
-                            "ambiguous": ambiguous,
-                        }
-                        for key, metric, ambiguous in keyed
-                    ],
+                    "metrics": _plan_metrics(metrics),
                     "test_ids": group_test_ids,
                 }
             )
         else:
             pooled_test_ids.extend(group_test_ids)
-            for _, metric, _ in keyed:
+            for metric in metrics:
                 if metric.id:
                     pooled_metrics[metric.id] = metric
 
-        expectations = _expectations_by_test(db, keyed, group_test_ids)
+        expectations = _expectations_by_test(db, metrics, group_test_ids)
         for test_id in group_test_ids:
-            per_test = _cell_keys_for_test(
-                keyed, bool(is_multi_turn_by_test.get(test_id)), test_id, expectations.get(test_id)
+            refs = applying_metrics(
+                metrics, bool(is_multi_turn_by_test.get(test_id)), expectations.get(test_id)
             )
-            if per_test:
-                cell_keys[test_id] = per_test
+            if refs:
+                applies[test_id] = refs
 
     if pooled_test_ids:
-        pooled_keyed = _assign_metric_keys(list(pooled_metrics.values()))
         requirements_payload.append(
             {
                 "id": None,
                 "name": "Unassigned",
-                "metrics": [
-                    {
-                        "key": key,
-                        "name": metric.name or metric.class_name,
-                        "id": str(metric.id) if metric.id else None,
-                        "ambiguous": ambiguous,
-                    }
-                    for key, metric, ambiguous in pooled_keyed
-                ],
+                "metrics": _plan_metrics(list(pooled_metrics.values())),
                 "test_ids": pooled_test_ids,
             }
         )
@@ -416,7 +358,7 @@ def _build_metric_plan(
         "source": sources.pop() if len(sources) == 1 else "mixed",
         "requirements": requirements_payload,
         "test_order": test_order,
-        "cell_keys": cell_keys,
+        "applies": applies,
         "metric_backends": metric_backends(db, resolved_metrics),
         "has_multi_turn": bool(multi_turn_test_ids),
         "left_out": _left_out(judged_groups),

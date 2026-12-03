@@ -12,17 +12,16 @@ A test result's status records whether the test passed its metric evaluations. I
 | ------ | ------- |
 | `Pass` | At least one metric exists and every metric has `is_successful: true`. |
 | `Fail` | At least one metric has `is_successful: false`. |
-| `Error` | No metrics were evaluated (missing/empty `test_metrics`) or the endpoint returned an HTTP error. Counted as an execution error, not a pass or fail. |
+| `Error` | No metrics were evaluated or the endpoint returned an HTTP error. Counted as an execution error, not a pass or fail. |
 
 A single failed metric fails the whole test.
 
 ## Test metrics structure
 
-The status is derived from the `test_metrics` JSON stored on the result:
+The status is derived from the result's metric results. They are stored as rows in the `metric_result` table, and the API returns them on the result as `test_metrics`:
 
 <CodeBlock filename="test-metrics-structure.json" language="json">
 {`{
-  "execution_time": 1.23,
   "metrics": {
     "Answer Relevancy": {
       "is_successful": true,
@@ -71,9 +70,9 @@ Both routes also rewrite the result's rows in the `metric_result` table from `te
 
 ## Source of truth
 
-After execution the stored `status` is authoritative. Statistics and reporting read it through `categorize_test_result_status()` (`app/constants.py`), which collapses the status name into a pass/fail/error bucket — they do **not** re-derive pass/fail from `test_metrics`. Deriving once at execution time keeps every surface consistent and avoids re-parsing JSONB.
+After execution the stored `status` is authoritative. Statistics and reporting read it through `categorize_test_result_status()` (`app/constants.py`), which collapses the status name into a pass/fail/error bucket — they do **not** re-derive pass/fail from the metric results. Deriving once at execution time keeps every surface consistent.
 
-Read `test_metrics` directly only for per-metric analytics, drill-down, and debugging — never to recompute overall pass/fail. Note that human [annotations](/contribute/backend/annotations) can override the stored status or individual metric outcomes; the stats views backing Insights account for those overrides.
+Read the metric results directly only for per-metric analytics, drill-down, and debugging — never to recompute overall pass/fail. Note that human [annotations](/contribute/backend/annotations) can override the stored status or individual metric outcomes; the stats views backing Insights account for those overrides.
 
 ## Test result status vs test run status
 
