@@ -917,7 +917,7 @@ class TestInPlaceExecutionBuildsOnlyNeededModels:
         with (
             patch(_RESOLVE_MODEL, resolve or (lambda _db, _who, purpose, override=None: purpose)),
             patch.object(test_execution, "_load_test_for_execution", return_value=inline_test),
-            patch.object(test_execution, "get_test_metrics", return_value=[MagicMock()]),
+            patch.object(test_execution, "MetricScopes"),
             patch.object(test_execution, "metric_backends", return_value=backends),
         ):
             evaluation, execution, *_ = test_execution._prepare_execution(

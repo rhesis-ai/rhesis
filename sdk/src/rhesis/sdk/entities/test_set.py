@@ -426,7 +426,8 @@ class TestSet(BaseEntity):
             mode: Execution mode -- ``ExecutionMode.PARALLEL`` (default),
                 ``ExecutionMode.SEQUENTIAL``, or ``"parallel"`` / ``"sequential"``.
             metrics: Optional list of metrics for this execution.
-                Overrides test set and requirement metrics.  Each item
+                Replaces the project's default, test set and requirement
+                metrics; each test's own metrics still run.  Each item
                 is a metric name or id, or a dict with ``"id"`` or
                 ``"name"`` and an optional ``"target"`` that replaces the
                 metric's saved target for this run (a preset such as

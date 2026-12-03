@@ -117,12 +117,7 @@ _DEFAULT_NUMERIC_THRESHOLD = 0.5
 
 
 def _default_threshold_for(metric: MetricModel) -> float:
-    """Threshold to use when the DB row doesn't set one.
-
-    Goal achievement gets its own default from the SDK. Using the generic 0.5 here meant a
-    re-score disagreed with the live run that produced the same conversation, since a live run
-    builds its judge through Penelope and got 0.7. Same conversation, two verdicts at 0.6.
-    """
+    """Threshold to use when the DB row doesn't set one: Goal Achievement's is the SDK's."""
     from rhesis.sdk.metrics.providers.native.goal_achievement_judge import (
         DEFAULT_GOAL_ACHIEVEMENT_THRESHOLD,
     )

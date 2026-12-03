@@ -1,21 +1,18 @@
 """Data retrieval utilities for test execution."""
 
 import logging
-from typing import TYPE_CHECKING, Any, List, Literal, Optional, Tuple, Union, overload
+from typing import TYPE_CHECKING, Any, List, Optional
 from uuid import UUID
 
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.models.test import Test
-from rhesis.backend.app.services.run_metrics import apply_run_targets, run_targets
 from rhesis.backend.app.utils.query_utils import include
-from rhesis.backend.jobs.execution.metrics_utils import get_requirement_metrics
 
 logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from rhesis.backend.app.models.test_run import TestRun
-    from rhesis.backend.app.models.test_set import TestSet
 
 
 def get_test(db: Session, test_id: str, organization_id: Optional[str] = None) -> Test:
@@ -84,160 +81,6 @@ def load_test_files(db: Session, test_id: Any) -> List[Any]:
         return []
 
 
-MetricSource = Literal["execution_time", "test_set", "requirement", "none"]
-
-
-@overload
-def get_test_metrics(
-    test: Test,
-    db: Session,
-    organization_id: Optional[str] = None,
-    user_id: Optional[str] = None,
-    test_set: Optional["TestSet"] = None,
-    test_run: Optional["TestRun"] = None,
-    return_source: Literal[False] = False,
-) -> List: ...
-
-
-@overload
-def get_test_metrics(
-    test: Test,
-    db: Session,
-    organization_id: Optional[str] = None,
-    user_id: Optional[str] = None,
-    test_set: Optional["TestSet"] = None,
-    test_run: Optional["TestRun"] = None,
-    *,
-    return_source: Literal[True],
-) -> Tuple[List, MetricSource]: ...
-
-
-def get_test_metrics(
-    test: Test,
-    db: Session,
-    organization_id: Optional[str] = None,
-    user_id: Optional[str] = None,
-    test_set: Optional["TestSet"] = None,
-    test_run: Optional["TestRun"] = None,
-    return_source: bool = False,
-) -> "Union[List, Tuple[List, MetricSource]]":
-    """
-    Retrieve and validate metrics for a test.
-
-    Metric resolution follows a 3-level override precedence:
-    1. Execution-time metrics from the run's ``run_config["metrics"]``
-       (highest priority - completely overrides other levels)
-    2. Test set metrics - if test_set has associated metrics
-    3. Requirement metrics - fallback to metrics defined on the test's requirement
-
-    This hierarchy allows:
-    - Execution-time metrics for quick validation with specific metrics
-    - Garak-imported test sets to use their detector metrics
-    - Default requirement-level metrics as fallback
-
-    Note that a configured priority level (e.g. execution-time metrics present in
-    the run's settings) can still fall through to a lower priority if it
-    resolves to zero valid metrics (missing/invalid IDs, or every candidate filtered
-    out for lacking a class_name). Callers that need to know which level actually won
-    (e.g. to decide whether metrics are shared across a batch or vary per test) should
-    pass return_source=True rather than inferring it from raw config presence.
-
-    Args:
-        test: Test model instance
-        db: Database session (needed for RLS context and metric queries)
-        organization_id: Organization ID for RLS policies
-        user_id: User ID for RLS policies
-        test_set: Optional TestSet model instance for metric override
-        test_run: Optional TestRun whose own metrics override the others
-        return_source: If True, return (metrics, source) where source is one of
-            "execution_time", "test_set", "requirement", or "none".
-
-    Returns:
-        List of valid Metric models, or (metrics, source) if return_source is True.
-    """
-    from rhesis.backend.app.models.metric import Metric
-
-    metrics = []
-
-    # CRITICAL: Set RLS session variables before accessing relationships
-    # Without this, the requirement.metrics query will fail or return empty due to RLS policies.
-    # Carry the project (from the test, falling back to the run) so the
-    # project-scoped metric queries stay visible under fail-closed RLS.
-    from rhesis.backend.app.database import bind_scope_to_session
-
-    project_id = ""
-    if getattr(test, "project_id", None):
-        project_id = str(test.project_id)
-    elif test_run is not None and getattr(test_run, "project_id", None):
-        project_id = str(test_run.project_id)
-
-    if organization_id or user_id or project_id:
-        try:
-            bind_scope_to_session(db, organization_id or "", user_id or "", project_id)
-        except Exception as e:
-            logger.error(f"Failed to set RLS session variables: {e}")
-
-    # Priority 1: the run's own metrics completely override all other metric configurations
-    if test_run is not None:
-        config_metrics = (test_run.run_config or {}).get("metrics")
-        if config_metrics:
-            # Extract metric IDs from the stored configuration
-            metric_ids = [m.get("id") for m in config_metrics if m.get("id")]
-            if metric_ids:
-                # Load metrics from database by IDs
-                try:
-                    loaded_metrics = (
-                        db.query(Metric)
-                        .filter(Metric.id.in_([UUID(mid) for mid in metric_ids]))
-                        .all()
-                    )
-                    metrics = [m for m in loaded_metrics if m.class_name]
-                    # The run's own targets, read by its plan and its evaluation alike.
-                    apply_run_targets(metrics, run_targets(config_metrics))
-                    if metrics:
-                        logger.debug(
-                            f"Using {len(metrics)} execution-time metrics for test {test.id} "
-                            f"(overriding test set and requirement metrics)"
-                        )
-                        return (metrics, "execution_time") if return_source else metrics
-                except Exception as e:
-                    logger.warning(f"Failed to load execution-time metrics for test {test.id}: {e}")
-
-    # Priority 2: Test set metrics override requirement metrics
-    # Queried by ID rather than via test_set.metrics -- callers don't guarantee
-    # that many-to-many relationship is eager-loaded on the passed-in test_set.
-    if test_set:
-        ts_metrics = db.query(Metric).filter(Metric.test_sets.any(id=test_set.id)).all()
-        if ts_metrics:
-            metrics = [metric for metric in ts_metrics if metric.class_name]
-            if metrics:
-                logger.debug(
-                    f"Using {len(metrics)} test set metrics for test {test.id} "
-                    f"(overriding requirement metrics)"
-                )
-                invalid_count = len(ts_metrics) - len(metrics)
-                if invalid_count > 0:
-                    logger.warning(
-                        f"Filtered out {invalid_count} test set metrics without class_name "
-                        f"for test {test.id}"
-                    )
-                return (metrics, "test_set") if return_source else metrics
-
-    # Priority 3: Fall back to requirement metrics
-    # Queried by ID rather than via test.requirement.metrics for the same reason.
-    if test.requirement_id:
-        requirement_metrics = get_requirement_metrics(db, test.requirement_id)
-        if requirement_metrics:
-            metrics = requirement_metrics
-
-    # Return empty list if no valid metrics found (no defaults in SDK)
-    if not metrics:
-        logger.warning(f"No valid metrics found for test {test.id}, returning empty list")
-        return ([], "none") if return_source else []
-
-    return (metrics, "requirement") if return_source else metrics
-
-
 def get_live_metric_backends(
     db: Session,
     tests: List[Test],
@@ -245,27 +88,11 @@ def get_live_metric_backends(
     organization_id: Optional[str] = None,
     user_id: Optional[str] = None,
 ) -> List[str]:
-    """Backends of the metrics *tests* resolve to right now, one lookup per requirement."""
+    """Backends of the metrics that judge *tests* right now."""
+    from rhesis.backend.app.services.metric_scope import MetricScopes
     from rhesis.backend.app.services.run_models import metric_backends
 
-    test_set = getattr(test_run, "test_set", None)
-    metrics: List = []
-    seen: set = set()
-    for test in tests:
-        if test.requirement_id in seen:
-            continue
-        seen.add(test.requirement_id)
-        found, source = get_test_metrics(
-            test,
-            db,
-            organization_id,
-            user_id,
-            test_set=test_set,
-            test_run=test_run,
-            return_source=True,
-        )
-        metrics.extend(found)
-        # Execution-time and test-set metrics are the same for every test.
-        if source in ("execution_time", "test_set"):
-            break
-    return metric_backends(db, metrics)
+    scopes = MetricScopes(
+        db, organization_id, user_id, getattr(test_run, "test_set", None), test_run
+    )
+    return metric_backends(db, (s.subject for test in tests for s in scopes.for_test(test)))

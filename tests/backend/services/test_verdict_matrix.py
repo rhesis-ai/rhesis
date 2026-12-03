@@ -22,7 +22,6 @@ from rhesis.backend.app.outcomes import classify_metrics
 from rhesis.backend.app.services.test_run import get_verdict_matrix
 from rhesis.backend.app.services.verdict_matrix_cache import get_verdict_matrix_cache
 from rhesis.backend.app.utils.crud_utils import get_or_create_status, get_or_create_type_lookup
-from rhesis.backend.jobs.execution.constants import BUILTIN_GOAL_ROW_KEY
 from rhesis.backend.jobs.execution.metric_plan import build_metric_plan
 from tests.backend.fixtures.metric_results import result_with_metrics, write_pending_metric_rows
 
@@ -344,7 +343,7 @@ class TestBuildMetricPlan:
             organization_id=setup["org_id"],
         )
 
-        assert plan["source"] == "requirement"
+        assert plan["source"] == "scopes"
         assert len(plan["requirements"]) == 1
         group = plan["requirements"][0]
         assert group["id"] == str(setup["requirement"].id)
@@ -368,7 +367,7 @@ class TestBuildMetricPlan:
         assert plan["has_multi_turn"] is False
 
     def test_restores_request_scope(self, test_db: Session, verdict_matrix_setup):
-        """get_test_metrics calls bind_scope_to_session, and this runs inside
+        """Resolving metric scopes calls bind_scope_to_session, and this runs inside
         the FastAPI request that dispatches the run -- a leaked _scope would
         apply a stale project filter to every later query on that session.
         """
@@ -927,14 +926,13 @@ class TestApplicabilityFilteredKeys:
 
         plan = build_metric_plan(test_db, plan_run, test_set, organization_id=str(org_id))
 
+        # Only the metric that judges a test gets a row; the other is reported left out.
         metrics = plan["requirements"][0]["metrics"]
-        assert {m["key"] for m in metrics} == {str(multi.id), str(single.id)}
-        assert all(m["ambiguous"] for m in metrics)
-
-        # The single-turn test keeps only its own metric.
+        assert [m["key"] for m in metrics] == [str(single.id)]
+        assert [entry["id"] for entry in plan["left_out"]] == [str(multi.id)]
         assert plan["applies"][str(single_turn_test.id)] == [str(single.id)]
 
-        # And the multi-turn-only metric reads as not-applicable, not pending.
+        # The single-turn metric reads as pending.
         test_run = models.TestRun(
             name="Scope Filter Run",
             user_id=user_id,
@@ -949,9 +947,7 @@ class TestApplicabilityFilteredKeys:
         test_db.commit()
 
         matrix = get_verdict_matrix(test_db, test_run)
-        rows = {str(r.metric_id): r for r in matrix.rows}
-        assert rows[str(multi.id)].verdicts == "X"
-        assert rows[str(single.id)].verdicts == "."
+        assert [(str(r.metric_id), r.verdicts) for r in matrix.rows] == [(str(single.id), ".")]
 
 
 class TestDuplicateResults:
@@ -1389,11 +1385,10 @@ class TestVerdictMatrixCaching:
         assert get_verdict_matrix_cache().get(str(test_run.id), None) != '{"obsolete_shape": true}'
 
 
-class TestPenelopeGoalAchievement:
-    """Penelope scores Goal Achievement on every live multi-turn test, whether
-    or not a requirement lists it. The grid must show that verdict under the
-    test's own requirement, or a failed goal fails the test with no red cell
-    anywhere in the grid.
+class TestGoalAchievementIsADefaultMetric:
+    """Every organization starts with Goal Achievement as a project default. It judges each
+    conversation with a goal, in its own group, so a failed goal shows a red cell even when
+    every requirement's metrics passed. Users can turn it off like any default.
     """
 
     @pytest.fixture
@@ -1490,70 +1485,81 @@ class TestPenelopeGoalAchievement:
             organization_id=str(setup["org_id"]),
         )
 
-    def test_failed_goal_gets_one_builtin_row_outside_any_requirement(
-        self, test_db: Session, goal_setup
-    ):
+    @staticmethod
+    def _goal(test_db, org_id):
+        return (
+            test_db.query(models.Metric)
+            .filter(
+                models.Metric.organization_id == org_id,
+                models.Metric.class_name == "GoalAchievementJudge",
+                models.Metric.project_default.is_(True),
+            )
+            .one()
+        )
+
+    def test_a_failed_goal_gets_its_own_row(self, test_db: Session, goal_setup):
+        goal = self._goal(test_db, goal_setup["org_id"])
         plan = self._plan(test_db, goal_setup)
 
         mt_id = str(goal_setup["multi_turn_test"].id)
         st_id = str(goal_setup["single_turn_test"].id)
-        goal_group, requirement_group = plan["requirements"]
-        assert goal_group["id"] is None
-        assert goal_group["test_ids"] == [mt_id]
-        assert goal_group["metrics"] == [
-            {
-                "key": BUILTIN_GOAL_ROW_KEY,
-                "name": "Goal Achievement",
-                "id": None,
-                "ambiguous": False,
-                "builtin": True,
-            }
-        ]
+        defaults, requirement_group = plan["requirements"]
+        assert defaults["scope"] == "project"
+        assert defaults["test_ids"] == [mt_id]
+        assert [(m["id"], m["scope"]) for m in defaults["metrics"]] == [(str(goal.id), "project")]
         assert [m["name"] for m in requirement_group["metrics"]] == ["Accuracy"]
-        assert BUILTIN_GOAL_ROW_KEY in plan["applies"][mt_id]
-        assert BUILTIN_GOAL_ROW_KEY not in plan["applies"][st_id]
+        assert str(goal.id) in plan["applies"][mt_id]
+        assert str(goal.id) not in plan["applies"][st_id]
+        # A default that fits no single-turn test isn't reported as left out.
+        assert plan["left_out"] == []
 
         matrix = self._run_with_result(
             test_db,
             goal_setup,
             plan,
             {
-                "Goal Achievement": {"is_successful": False, "score": 0.2},
+                "Goal Achievement": {
+                    "is_successful": False,
+                    "score": 0.2,
+                    "metric_id": str(goal.id),
+                },
                 "Accuracy": {"is_successful": True, "score": 0.9},
             },
         )
 
         mt_col = plan["test_order"].index(mt_id)
         st_col = plan["test_order"].index(st_id)
-        goal_row = next(r for r in matrix.rows if r.builtin)
+        goal_row = next(r for r in matrix.rows if r.metric_id == goal.id)
         assert goal_row.requirement_id is None
-        assert goal_row.metric_name == "Goal Achievement"
         assert goal_row.verdicts[mt_col] == "F"
         assert goal_row.verdicts[st_col] == "X"
-        assert goal_row.failed == 1
-        # The requirement's own metric still passed; the goal failed the test.
         accuracy_row = next(r for r in matrix.rows if r.metric_name == "Accuracy")
         assert accuracy_row.verdicts[mt_col] == "P"
         assert matrix.kpis.failures == 1
 
-    def test_run_without_multi_turn_tests_has_no_goal_row(self, test_db: Session, goal_setup):
+    def test_a_run_without_conversations_has_no_goal_row(self, test_db: Session, goal_setup):
         test_db.execute(
             models.test_test_set_association.delete().where(
                 models.test_test_set_association.c.test_id == goal_setup["multi_turn_test"].id
             )
         )
-        write_pending_metric_rows(test_db)
         test_db.commit()
 
         plan = self._plan(test_db, goal_setup)
 
         assert [g["id"] for g in plan["requirements"]] == [str(goal_setup["requirement"].id)]
 
-    def test_attached_goal_metric_is_not_applicable_on_multi_turn_tests(
+    def test_a_default_turned_off_no_longer_runs(self, test_db: Session, goal_setup):
+        self._goal(test_db, goal_setup["org_id"]).project_default = False
+        test_db.commit()
+
+        plan = self._plan(test_db, goal_setup)
+
+        assert all(g["scope"] != "project" for g in plan["requirements"])
+
+    def test_a_goal_metric_a_requirement_lists_runs_like_any_other(
         self, test_db: Session, goal_setup
     ):
-        # Penelope ignores an attached Goal Achievement metric and the
-        # post-run pass skips it, so the built-in row is where its verdict is.
         goal_metric = _metric(
             test_db,
             goal_setup["org_id"],
@@ -1569,46 +1575,14 @@ class TestPenelopeGoalAchievement:
             goal_setup["org_id"],
             goal_setup["user_id"],
         )
-        write_pending_metric_rows(test_db)
         test_db.commit()
 
         plan = self._plan(test_db, goal_setup)
 
-        mt_id = str(goal_setup["multi_turn_test"].id)
-        assert str(goal_metric.id) not in plan["applies"][mt_id]
-
-        matrix = self._run_with_result(
-            test_db,
-            goal_setup,
-            plan,
-            {
-                "Goal Achievement": {"is_successful": False, "score": 0.2},
-                "Accuracy": {"is_successful": True, "score": 0.9},
-            },
-        )
-
-        mt_col = plan["test_order"].index(mt_id)
-        attached_row = next(r for r in matrix.rows if r.metric_id == goal_metric.id)
-        assert attached_row.verdicts[mt_col] == "X"
-        assert next(r for r in matrix.rows if r.builtin).verdicts[mt_col] == "F"
-
-    def test_rescore_run_gets_the_builtin_row_too(self, test_db: Session, goal_setup):
-        # A re-score scores the goal with Penelope's own judge, under the same key.
-        goal_setup["plan_run"].run_config = {
-            "reference_test_run_id": str(uuid.uuid4()),
-            "is_rescore": True,
-        }
-        write_pending_metric_rows(test_db)
-        test_db.commit()
-
-        plan = self._plan(test_db, goal_setup)
-
-        assert plan["requirements"][0]["metrics"][0]["key"] == BUILTIN_GOAL_ROW_KEY
-        mt_id = str(goal_setup["multi_turn_test"].id)
-        assert BUILTIN_GOAL_ROW_KEY in plan["applies"][mt_id]
+        assert str(goal_metric.id) in plan["applies"][str(goal_setup["multi_turn_test"].id)]
 
     @pytest.mark.parametrize("goal, judged", [(None, False), ("Book a flight", True)])
-    def test_a_scripted_conversation_gets_a_goal_cell_only_with_a_goal(
+    def test_a_scripted_conversation_is_judged_only_with_a_goal(
         self, test_db: Session, goal_setup, goal, judged
     ):
         scripted = models.Test(
@@ -1623,11 +1597,9 @@ class TestPenelopeGoalAchievement:
         _add_to_set(
             test_db, scripted, goal_setup["test_set"], goal_setup["org_id"], goal_setup["user_id"]
         )
-        write_pending_metric_rows(test_db)
         test_db.commit()
 
         plan = self._plan(test_db, goal_setup)
 
-        goal_group = next(g for g in plan["requirements"] if g["id"] is None)
-        assert (str(scripted.id) in goal_group["test_ids"]) is judged
-        assert (BUILTIN_GOAL_ROW_KEY in plan["applies"].get(str(scripted.id), [])) is judged
+        goal_id = str(self._goal(test_db, goal_setup["org_id"]).id)
+        assert (goal_id in plan["applies"].get(str(scripted.id), [])) is judged

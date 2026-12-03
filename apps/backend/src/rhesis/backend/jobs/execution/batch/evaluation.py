@@ -4,7 +4,7 @@ Metric evaluation for batch tests.
 
 import asyncio
 import logging
-from typing import Any, Callable, Dict, Optional, Sequence
+from typing import TYPE_CHECKING, Any, Callable, Dict, Optional, Sequence
 
 from rhesis.backend.app.models.test import Test
 from rhesis.backend.app.services.invokers.tracing import DeferredTraceData
@@ -14,12 +14,11 @@ from rhesis.backend.app.utils.response_extractor import (
     has_endpoint_failure_in_result,
 )
 from rhesis.backend.jobs.execution.batch.context import ExecutionContext
-from rhesis.backend.jobs.execution.constants import PENELOPE_EVALUATED_METRICS
-from rhesis.backend.jobs.execution.evaluation import (
-    stored_contract_for_rescore,
-    with_default_goal_metric,
-)
+from rhesis.backend.jobs.execution.evaluation import stored_contract_for_rescore
 from rhesis.backend.metrics.applicability import stated_expectations
+
+if TYPE_CHECKING:
+    from rhesis.backend.jobs.execution.executors.output_providers import ContractResolution
 
 logger = logging.getLogger(__name__)
 
@@ -33,14 +32,14 @@ async def evaluate_metrics(
     prompt_content: str,
     expected_response: str,
     conversational: bool,
-    penelope_metrics: Dict[str, Any],
     on_emit: Optional[Callable[[str], None]] = None,
     deferred_traces: Sequence[Any] = (),
+    contract: Optional["ContractResolution"] = None,
 ) -> Dict[str, Any]:
     """Run async metric evaluation, returning merged results.
 
     ``deferred_traces`` are this test's invocation spans, not yet written: metrics that read
-    the trace see them until they are.
+    the trace see them until they are. ``contract`` is the one the run resolved, if any.
     """
     # A failed invocation is not a model answer; do not score metrics against it.
     if has_endpoint_failure_in_result(output):
@@ -55,7 +54,7 @@ async def evaluate_metrics(
     # producing ~28,000 ActivityLogged events (each opening its own DB
     # session) for a single 4,000-test run. The batch-level progress line in
     # runner.py's _tracked already narrates per-test completion.
-    metrics_results = dict(penelope_metrics)
+    metrics_results: Dict[str, Any] = {}
     test_metric_configs = ctx.get_metric_configs_for_test(test_id)
     unsaved_spans = [
         span
@@ -73,6 +72,7 @@ async def evaluate_metrics(
                     output,
                     test_metric_configs,
                     unsaved_spans=unsaved_spans,
+                    resolved=contract,
                 )
             )
         else:
@@ -103,31 +103,23 @@ async def _evaluate_multi_turn_metrics(
     metric_configs: list,
     on_metric_complete: Any = None,
     unsaved_spans: Sequence[Any] = (),
+    resolved: Optional["ContractResolution"] = None,
 ) -> Dict[str, Any]:
     from rhesis.backend.jobs.execution.evaluation import (
         conversation_trace,
     )
 
     # The evaluator leaves out the metrics that can't judge a conversation.
-    filtered_configs = list(metric_configs)
-    instructions: Optional[str] = None
-    contract: Optional[Dict[str, Any]] = None
-    if ctx.stored_outputs is None and test.simulate:
-        # Penelope judged the goal during the run.
-        filtered_configs = [
-            mc for mc in filtered_configs if mc.class_name not in PENELOPE_EVALUATED_METRICS
-        ]
+    if not metric_configs:
+        return {}
+    # The goal judge reads the test's instructions and its contract: the one this run resolved,
+    # else the stored one.
+    if resolved is not None:
+        contract = resolved.contract
     else:
-        # A re-score, or a script with no simulation: score the goal as Penelope would.
         usable, contract = stored_contract_for_rescore(test, output)
         if not usable:
             return {}
-        if test.goal:
-            filtered_configs = with_default_goal_metric(filtered_configs)
-        instructions = test.instructions or ""
-
-    if not filtered_configs:
-        return {}
 
     # Read here, after the checks above, so a test with nothing to score reads nothing. The
     # read blocks, so it runs off the event loop.
@@ -144,9 +136,9 @@ async def _evaluate_multi_turn_metrics(
         return {}
 
     return await evaluator.a_evaluate(
-        filtered_configs,
+        metric_configs,
         trace,
-        stated_expectations(test, instructions=instructions, contract=contract),
+        stated_expectations(test, instructions=test.instructions or "", contract=contract),
         on_metric_complete=on_metric_complete,
     )
 
