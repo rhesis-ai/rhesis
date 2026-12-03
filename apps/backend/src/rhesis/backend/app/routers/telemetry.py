@@ -47,6 +47,7 @@ from rhesis.backend.app.quota import QuotaResource
 from rhesis.backend.app.routers import telemetry_intake as intake
 from rhesis.backend.app.routers.base import RhesisRouter, run_first
 from rhesis.backend.app.schemas.metric import read_target
+from rhesis.backend.app.schemas.saved_target import SpanTargetProposal
 from rhesis.backend.app.schemas.telemetry import (
     OTELTraceBatch,
     SpanAttributeCatalogue,
@@ -79,6 +80,7 @@ from rhesis.backend.app.services.telemetry.rescore import (
 )
 from rhesis.backend.app.services.telemetry.span_attributes import get_attribute_catalogue
 from rhesis.backend.app.services.telemetry.span_list import get_span_facets, list_spans
+from rhesis.backend.app.services.telemetry.span_target_proposal import propose_target
 from rhesis.backend.app.services.telemetry.token_totals import (
     trace_cost_usd,
     trace_token_totals,
@@ -732,6 +734,27 @@ def lookup_span(
         "project_id": str(span.project_id),
         "span_id": span.span_id,
     }
+
+
+@router.get("/spans/{span_db_id}/target_proposal", response_model=SpanTargetProposal)
+def propose_span_target(
+    span_db_id: UUID,
+    db: Session = Depends(get_tenant_db_session),
+    tenant_context=Depends(get_tenant_context),
+):
+    """Evaluate spans like this: conditions that pick spans like this one, from its kind,
+    name and agent (proposed on) and attributes its kind commonly carries (offered off),
+    leaving out values different on every call; and the target the proposed ones make."""
+    organization_id, _ = tenant_context
+    span = get_trace_by_db_id(db, str(span_db_id), organization_id)
+    if not span:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Span not found")
+    try:
+        return propose_target(
+            db, organization_id, str(span.project_id) if span.project_id else None, span
+        )
+    except ImportError as e:  # a core install, which runs no metric
+        raise HTTPException(status_code=501, detail="Targets need the metrics SDK") from e
 
 
 @router.get("/traces/{trace_id}", response_model=TraceDetailResponse)

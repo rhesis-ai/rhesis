@@ -51,8 +51,13 @@ def test_a_synced_metric_keeps_its_settings(test_db, test_org_id):
 def test_settings_are_left_out_before_the_column_exists(test_db, test_org_id):
     """Older revisions sync the live initial_data.json, which has settings already."""
     name = f"trajectory-{uuid.uuid4()}"
+    without_config = [
+        {"name": column.name}
+        for column in models.Metric.__table__.columns
+        if column.name != "config"
+    ]
     with patch.object(metric_sync, "sa_inspect") as inspect:
-        inspect.return_value.get_columns.return_value = [{"name": "name"}]
+        inspect.return_value.get_columns.return_value = without_config
         metric_sync.sync_metrics_to_organizations(
             test_db, metric_definitions=[definition(name)], verbose=False
         )
@@ -75,3 +80,19 @@ def test_revisions_before_the_scope_was_dropped_still_get_one(admin_test_db, tes
         sa.text("SELECT metric_scope FROM metric WHERE name = :name"), {"name": name}
     ).scalar()
     assert scope == ["Multi-Turn"]
+
+
+@pytest.mark.integration
+def test_revisions_before_saved_targets_name_only_their_columns(admin_test_db, test_org_id):
+    """The ORM writes NULL to every nullable column, so it can't insert at older revisions."""
+    admin_test_db.execute(sa.text("ALTER TABLE metric DROP COLUMN saved_target_id"))
+    name = f"trajectory-{uuid.uuid4()}"
+
+    metric_sync.sync_metrics_to_organizations(
+        admin_test_db, metric_definitions=[definition(name)], verbose=False
+    )
+
+    count = admin_test_db.execute(
+        sa.text("SELECT count(*) FROM metric WHERE name = :name"), {"name": name}
+    ).scalar()
+    assert count > 0
