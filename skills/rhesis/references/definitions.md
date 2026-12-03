@@ -11,7 +11,7 @@ Use this file when concepts get mixed up. Do **not** duplicate glossary definiti
 
 **Requirement vs metric** — Requirement = *what* should happen. Metric = *how* you measure it. Every requirement in a test set needs at least one linked metric before generation.
 
-**Requirement vs topic** — Topics organize tests. A topic is a path whose first part is the category (`Safety/Jailbreak`). Topics do not replace requirements or metrics. See glossary: `topic`, `requirement`.
+**Requirement vs topic** — Topics organize tests. A topic is a path whose first level is the category (`Safety > Jailbreak`). Topics do not replace requirements or metrics. See glossary: `topic`, `requirement`.
 
 **Test type vs metric target** — A test's type (Single-Turn or Multi-Turn) is how it runs. A metric's target is what it judges. A `conversation` target never runs on Single-Turn tests; every other target runs on both. See `metric-targets.md` and glossary `metric-target`.
 
