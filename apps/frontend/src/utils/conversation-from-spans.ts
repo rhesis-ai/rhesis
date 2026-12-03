@@ -201,6 +201,7 @@ export function withExpectations(
     const given = isGiven(written);
     return {
       ...turn,
+      // TODO(unified-tests): stream 2b stamps every turn's source; then drop the spec's guess.
       source: turn.source ?? (given ? TURN_SOURCE.GIVEN : TURN_SOURCE.SCRIPT),
       expected: given ? null : written.expect,
     };

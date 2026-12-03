@@ -1,6 +1,6 @@
 /**
  * TODO(unified-tests): the old test types, kept only for generation, import, OWASP and the
- * trace filter until they stop asking for a type. Tests and results read the facet instead.
+ * trace filter until stream 5 stops them asking for a type. Tests and results read the facet instead.
  */
 
 /** Test type constants aligned with backend initial_data.json. */

@@ -23,7 +23,7 @@ export const FACET_PILL_TABS: { label: string; value: string }[] = [
   ...FACET_OPTIONS,
 ];
 
-// TODO(unified-tests): the tests API adds this column; a turn-count filter needs one too.
+/** The test column that says whether a test simulates. */
 export const SIMULATE_COLUMN = 'simulate';
 
 /** The OData clause for a facet, or none for "all". */
