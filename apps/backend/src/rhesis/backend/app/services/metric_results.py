@@ -426,7 +426,21 @@ def store_metric_results(
     rows = build_rows(subject, metrics, metric_ids, span_rows, trust_stamped=not by_name)
     whole = replace_all or replaced is not None
     names = None if whole else {row_name(k, e) for k, e in stored_entries(metrics).items()}
-    return replace_results(db, subject.key, names, rows, replaced)
+    written = replace_results(db, subject.key, names, rows, replaced)
+    _reembed_test_result(db, subject.key.test_result_id)
+    return written
+
+
+def _reembed_test_result(db: Session, test_result_id: Optional[UUID]) -> None:
+    """A test result's searchable text carries its metric reasons, which land after the row."""
+    if test_result_id is None:
+        return
+    from rhesis.backend.app.models.mixins import queue_embedding
+    from rhesis.backend.app.models.test_result import TestResult
+
+    result = db.get(TestResult, test_result_id)
+    if result is not None:
+        queue_embedding(result)
 
 
 def owning_session(obj: Any) -> Optional[Session]:

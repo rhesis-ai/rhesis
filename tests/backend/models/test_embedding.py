@@ -830,3 +830,54 @@ class TestEmbeddingDefaults:
         test_db.refresh(embedding)
 
         assert embedding.origin == "user"
+
+
+@pytest.mark.integration
+class TestTestResultMetricReasons:
+    """A test result's searchable text carries its metric reasons, read from metric_result."""
+
+    @patch("rhesis.backend.app.services.embedding.services.EmbeddingService")
+    def test_reasons_written_after_the_result_reach_its_embedding(
+        self,
+        mock_embedding_service_class,
+        monkeypatch,
+        test_db: Session,
+        test_org_id: str,
+        authenticated_user_id: str,
+        db_test_with_prompt,
+    ):
+        from rhesis.backend.app.config.settings import get_application_settings
+        from tests.backend.fixtures.metric_results import store_test_metrics
+
+        monkeypatch.setattr(get_application_settings(), "embeddings_enabled", True)
+        mock_instance = mock_embedding_service_class.return_value
+        test_result = models.TestResult(
+            test_id=db_test_with_prompt.id,
+            test_output={"response": "Paris"},
+            organization_id=test_org_id,
+            user_id=authenticated_user_id,
+        )
+        test_db.add(test_result)
+        store_test_metrics(
+            test_db,
+            test_result,
+            {
+                "metrics": {
+                    "Accuracy": {
+                        "is_successful": False,
+                        "score": 0.1,
+                        "reason": "The answer names the wrong capital.",
+                    }
+                }
+            },
+        )
+        test_db.commit()
+
+        texts = [
+            c.kwargs["searchable_text"]
+            for c in mock_instance.enqueue_embedding.call_args_list
+            if c.kwargs.get("entity_id") == str(test_result.id)
+        ]
+        assert len(texts) == 1
+        assert "The answer names the wrong capital." in texts[0]
+        assert "Paris" in texts[0]

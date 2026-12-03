@@ -4,9 +4,10 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Text,
+    select,
 )
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.orm import relationship
+from sqlalchemy.orm import object_session, relationship
 
 from rhesis.backend.app.constants import AnnotationTarget
 from rhesis.backend.app.models.audit_policy import NOT_AUDITED
@@ -114,4 +115,25 @@ class TestResult(
             else:
                 content.append(str(self.test_output))
 
+        content.extend(self._metric_reasons())
         return " ".join(filter(None, content)).strip()
+
+    def _metric_reasons(self) -> list:
+        """Each metric's reason (e.g. a judge explaining a failure), from its metric_result row."""
+        from rhesis.backend.app.models.metric_result import MetricResult
+
+        session = object_session(self)
+        if session is None or self.id is None:
+            return []
+        # On the connection, not the session: this also runs inside a flush (embedding events).
+        reasons = session.connection().scalars(
+            select(MetricResult.reason)
+            .where(
+                MetricResult.test_result_id == self.id,
+                MetricResult.unit_index.is_(None),
+                MetricResult.reason.isnot(None),
+                MetricResult.deleted_at.is_(None),
+            )
+            .order_by(MetricResult.metric_name)
+        )
+        return list(dict.fromkeys(reasons))

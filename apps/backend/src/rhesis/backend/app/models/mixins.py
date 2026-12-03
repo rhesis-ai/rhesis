@@ -446,6 +446,11 @@ class EmbeddableMixin:
 _PENDING_EMBEDDING_JOBS_KEY = "pending_embedding_jobs"
 
 
+def queue_embedding(target) -> None:
+    """Capture ``target``'s searchable text again, for text built from rows written later."""
+    _queue_embedding_after_commit(target)
+
+
 def _queue_embedding_after_commit(target) -> None:
     """
     Queue an embedding job to run after the current transaction commits.
@@ -512,6 +517,12 @@ def _queue_embedding_after_commit(target) -> None:
     }
 
     pending = session.info.setdefault(_PENDING_EMBEDDING_JOBS_KEY, [])
+    # The latest text of an entity wins: a later capture can see rows written since.
+    pending[:] = [
+        p
+        for p in pending
+        if (p["entity_type"], p["entity_id"]) != (job["entity_type"], job["entity_id"])
+    ]
     pending.append(job)
 
     nested_tx = (
