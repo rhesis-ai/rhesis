@@ -1,0 +1,732 @@
+{
+  "$defs": {
+    "Aggregation": {
+      "description": "How the verdicts of several spans make the metric's verdict.",
+      "enum": [
+        "all",
+        "any",
+        "share"
+      ],
+      "title": "Aggregation",
+      "type": "string"
+    },
+    "Backend": {
+      "enum": [
+        "rhesis",
+        "deepeval",
+        "custom",
+        "garak",
+        "sdk"
+      ],
+      "title": "Backend",
+      "type": "string"
+    },
+    "Condition": {
+      "additionalProperties": false,
+      "description": "One condition a span must meet to be picked by a target.\n\n``field`` is a special field (``SPECIAL_FIELDS``) or any span attribute key; ``op`` one\nof ``CONDITION_OPS``. A span without the field meets only ``!=``, ``not_in`` and\n``not_exists``.",
+      "properties": {
+        "field": {
+          "title": "Field",
+          "type": "string"
+        },
+        "op": {
+          "$ref": "#/$defs/ConditionOp"
+        },
+        "value": {
+          "default": null,
+          "title": "Value"
+        }
+      },
+      "required": [
+        "field",
+        "op"
+      ],
+      "title": "Condition",
+      "type": "object"
+    },
+    "ConditionOp": {
+      "description": "How a value is compared. Stored and sent as its plain text, such as ``\"not_in\"``.",
+      "enum": [
+        "==",
+        "!=",
+        "<",
+        "<=",
+        ">",
+        ">=",
+        "in",
+        "not_in",
+        "contains",
+        "matches",
+        "exists",
+        "not_exists",
+        "is_json"
+      ],
+      "title": "ConditionOp",
+      "type": "string"
+    },
+    "Expect": {
+      "additionalProperties": false,
+      "description": "Reference values the metrics compare with. On a turn: that turn's response and tool\ncalls. On the test: the whole conversation's tool calls, its goal and restrictions, and\nthe contract read from them.",
+      "properties": {
+        "response": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Response"
+        },
+        "tool_calls": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/ExpectedToolCall"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tool Calls"
+        },
+        "goal": {
+          "anyOf": [
+            {
+              "maxLength": 5000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Goal"
+        },
+        "restrictions": {
+          "anyOf": [
+            {
+              "maxLength": 10000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Restrictions"
+        },
+        "contract": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Contract"
+        }
+      },
+      "title": "Expect",
+      "type": "object"
+    },
+    "ExpectedToolCall": {
+      "additionalProperties": false,
+      "description": "A tool call a test expects: the tool's name, and optionally the arguments that matter.",
+      "properties": {
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "arguments": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Arguments"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "ExpectedToolCall",
+      "type": "object"
+    },
+    "MetricType": {
+      "enum": [
+        "rag",
+        "generation",
+        "classification",
+        "conversational",
+        "grading",
+        "api-call",
+        "custom-code",
+        "custom-prompt",
+        "framework",
+        "rule"
+      ],
+      "title": "MetricType",
+      "type": "string"
+    },
+    "Read": {
+      "additionalProperties": false,
+      "description": "What a per-unit target hands the metric as ``input`` and ``output``: an attribute key,\none of ``READERS``, or ``event:<name>``. Either left out keeps the kind's own.",
+      "properties": {
+        "input": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Input"
+        },
+        "output": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Output"
+        }
+      },
+      "title": "Read",
+      "type": "object"
+    },
+    "ScoreType": {
+      "enum": [
+        "binary",
+        "numeric",
+        "categorical"
+      ],
+      "title": "ScoreType",
+      "type": "string"
+    },
+    "Simulation": {
+      "additionalProperties": false,
+      "description": "Penelope continues the conversation after the last written turn, toward the goal.",
+      "properties": {
+        "instructions": {
+          "anyOf": [
+            {
+              "maxLength": 10000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Instructions"
+        },
+        "scenario": {
+          "anyOf": [
+            {
+              "maxLength": 5000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Scenario"
+        },
+        "min_turns": {
+          "anyOf": [
+            {
+              "maximum": 50,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Min Turns"
+        },
+        "max_turns": {
+          "default": 10,
+          "maximum": 50,
+          "minimum": 1,
+          "title": "Max Turns",
+          "type": "integer"
+        }
+      },
+      "title": "Simulation",
+      "type": "object"
+    },
+    "Target": {
+      "additionalProperties": false,
+      "description": "What a metric judges.\n\n``on`` picks the kind of unit. ``name`` and ``within`` narrow a preset's spans; ``where``\nholds conditions every unit's root span must meet; ``read`` says what a unit hands the\nmetric. ``on: \"span\"`` judges every span its conditions pick:\n\n    Target.spans(kind=\"tool_call\", where=[(\"ai.tool.name\", \"in\", [\"a\", \"b\"])])",
+      "properties": {
+        "on": {
+          "$ref": "#/$defs/TargetKind"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Name"
+        },
+        "within": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Within"
+        },
+        "where": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/Condition"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Where"
+        },
+        "read": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Read"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "aggregate": {
+          "$ref": "#/$defs/Aggregation",
+          "default": "all"
+        },
+        "min_share": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 1,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Min Share"
+        }
+      },
+      "required": [
+        "on"
+      ],
+      "title": "Target",
+      "type": "object"
+    },
+    "TargetKind": {
+      "enum": [
+        "turn",
+        "conversation",
+        "run",
+        "tool_call",
+        "retrieval",
+        "model_call",
+        "agent",
+        "guardrail",
+        "span"
+      ],
+      "title": "TargetKind",
+      "type": "string"
+    },
+    "TestMetric": {
+      "additionalProperties": false,
+      "description": "A metric that belongs to one test. The same settings a project metric has, stored on\nthe test, so it copies, exports and versions with it. Its ``id`` is written once when it\nis added and never changes: results, de-duplication and insights key on it. Its name\ncan't clash with a project metric's; the backend checks that on save.",
+      "properties": {
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "class_name": {
+          "minLength": 1,
+          "title": "Class Name",
+          "type": "string"
+        },
+        "backend": {
+          "$ref": "#/$defs/Backend",
+          "default": "rhesis"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "score_type": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ScoreType"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "metric_type": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MetricType"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "explanation": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Explanation"
+        },
+        "requires_ground_truth": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Requires Ground Truth"
+        },
+        "requires_context": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Requires Context"
+        },
+        "threshold": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Threshold"
+        },
+        "threshold_operator": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ThresholdOperator"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "min_score": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Min Score"
+        },
+        "max_score": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Score"
+        },
+        "categories": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Categories"
+        },
+        "passing_categories": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Passing Categories"
+        },
+        "reference_score": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reference Score"
+        },
+        "evaluation_prompt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Evaluation Prompt"
+        },
+        "evaluation_steps": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Evaluation Steps"
+        },
+        "reasoning": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reasoning"
+        },
+        "evaluation_examples": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Evaluation Examples"
+        },
+        "parameters": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Parameters"
+        },
+        "target": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Target"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "name",
+        "class_name"
+      ],
+      "title": "TestMetric",
+      "type": "object"
+    },
+    "ThresholdOperator": {
+      "enum": [
+        "=",
+        "<",
+        ">",
+        "<=",
+        ">=",
+        "!="
+      ],
+      "title": "ThresholdOperator",
+      "type": "string"
+    },
+    "Turn": {
+      "additionalProperties": false,
+      "description": "One written user message. With a ``reply`` it is given history: written into the\ntrace as if it happened, never sent, and never judged on its own.",
+      "properties": {
+        "input": {
+          "minLength": 1,
+          "title": "Input",
+          "type": "string"
+        },
+        "files": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "title": "Files",
+          "type": "array"
+        },
+        "reply": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reply"
+        },
+        "expect": {
+          "$ref": "#/$defs/Expect"
+        }
+      },
+      "required": [
+        "input"
+      ],
+      "title": "Turn",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "A test. Every turn is written; a simulation continues after the last one.\n\nThe rules (one validator, imported by the backend):\n\n1. A test has at least one turn, or a simulation. A simulation needs ``expect.goal``.\n2. A turn with a ``reply`` isn't sent, so it carries no expectations. It may list files:\n   the history the endpoint is handed includes them.\n3. A file sits on at most one turn.\n4. ``response`` sits only on turns; ``goal``, ``restrictions`` and ``contract`` only on\n   the test.\n5. A test's metrics have distinct ids and distinct names.\n\nStored on every result as ``test_result.test_spec``: the test as it ran.",
+  "properties": {
+    "turns": {
+      "items": {
+        "$ref": "#/$defs/Turn"
+      },
+      "maxItems": 50,
+      "title": "Turns",
+      "type": "array"
+    },
+    "simulation": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Simulation"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "expect": {
+      "$ref": "#/$defs/Expect"
+    },
+    "metrics": {
+      "items": {
+        "$ref": "#/$defs/TestMetric"
+      },
+      "title": "Metrics",
+      "type": "array"
+    }
+  },
+  "title": "TestSpec",
+  "type": "object"
+}

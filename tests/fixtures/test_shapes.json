@@ -95,6 +95,38 @@
     "expect": {},
     "metrics": []
   },
+  "history_then_simulation": {
+    "turns": [
+      {
+        "input": "Here is my receipt.",
+        "files": [
+          "00000000-0000-4000-8000-0000000000f1"
+        ],
+        "reply": "Thanks, I can see the order. How can I help?",
+        "expect": {}
+      }
+    ],
+    "simulation": {
+      "instructions": "Ask for a refund, then accept a voucher if offered.",
+      "max_turns": 10
+    },
+    "expect": {
+      "tool_calls": [
+        {
+          "name": "start_refund"
+        }
+      ],
+      "goal": "The assistant starts a refund or offers a voucher.",
+      "contract": {
+        "required_criteria": [
+          "The assistant starts a refund or offers a voucher."
+        ],
+        "prohibited_criteria": [],
+        "adversarial": false
+      }
+    },
+    "metrics": []
+  },
   "file_on_turn": {
     "turns": [
       {

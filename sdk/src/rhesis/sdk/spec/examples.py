@@ -1,7 +1,8 @@
 """One test of each shape, for tests and for building against before the backend has them.
 
-``tests/fixtures/test_shapes.json`` is these examples dumped to JSON; a test keeps the two
-the same, so the frontend and other languages read the same shapes.
+``tests/fixtures/test_shapes.json`` is these examples dumped to JSON, and
+``tests/fixtures/test_spec.schema.json`` is ``TestSpec``'s JSON Schema; a test keeps both in
+step, so the frontend and other languages read the same shapes.
 """
 
 from typing import Dict
@@ -128,6 +129,30 @@ def metric_on_turn() -> TestSpec:
     )
 
 
+def history_then_simulation() -> TestSpec:
+    """Given history with a file on it, then Penelope continues. The whole conversation
+    expects a tool call, and carries the contract read from its goal."""
+    return TestSpec(
+        turns=[
+            Turn(
+                input="Here is my receipt.",
+                files=[REFUND_POLICY_FILE],
+                reply="Thanks, I can see the order. How can I help?",
+            )
+        ],
+        simulation=Simulation(instructions="Ask for a refund, then accept a voucher if offered."),
+        expect=Expect(
+            goal="The assistant starts a refund or offers a voucher.",
+            tool_calls=[ExpectedToolCall(name="start_refund")],
+            contract={
+                "required_criteria": ["The assistant starts a refund or offers a voucher."],
+                "prohibited_criteria": [],
+                "adversarial": False,
+            },
+        ),
+    )
+
+
 def tuning_case() -> TestSpec:
     """A metric tuning case: a stored exchange, all given history, never sent."""
     return TestSpec(
@@ -136,15 +161,24 @@ def tuning_case() -> TestSpec:
 
 
 EXAMPLES = {
-    "one_turn": one_turn,
-    "script": script,
-    "opening_then_simulation": opening_then_simulation,
-    "simulation_only": simulation_only,
-    "given_history": given_history,
-    "file_on_turn": file_on_turn,
-    "metric_on_turn": metric_on_turn,
-    "tuning_case": tuning_case,
+    build.__name__: build
+    for build in (
+        one_turn,
+        script,
+        opening_then_simulation,
+        simulation_only,
+        given_history,
+        history_then_simulation,
+        file_on_turn,
+        metric_on_turn,
+        tuning_case,
+    )
 }
+
+
+def schema() -> dict:
+    """``TestSpec``'s JSON Schema, for generating types in other languages."""
+    return TestSpec.model_json_schema()
 
 
 def dumped() -> Dict[str, dict]:

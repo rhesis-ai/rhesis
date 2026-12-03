@@ -31,7 +31,7 @@ def saves(build, config) -> bool:
 @pytest.mark.unit
 @pytest.mark.parametrize("config", CASES)
 def test_a_multi_turn_config_saves_as_a_spec_exactly_when_it_saves_today(config):
-    assert saves(as_spec, config) == saves(lambda c: MultiTurnTestConfig(**c), config)
+    assert saves(as_spec, config) == saves(MultiTurnTestConfig.model_validate, config)
 
 
 @pytest.mark.unit

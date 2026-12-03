@@ -1,5 +1,6 @@
 """The rules every test meets, whatever its shape."""
 
+import dataclasses
 import json
 from pathlib import Path
 from uuid import uuid4
@@ -7,20 +8,20 @@ from uuid import uuid4
 import pytest
 from pydantic import ValidationError
 
+from rhesis.sdk.metrics.base import MetricConfig
 from rhesis.sdk.metrics.targets import Target, TargetKind
 from rhesis.sdk.spec import (
     Expect,
     Facet,
-    MetricResultKey,
     Simulation,
     TestMetric,
     TestSpec,
     Turn,
     TurnSource,
 )
-from rhesis.sdk.spec.examples import EXAMPLES, dumped
+from rhesis.sdk.spec.examples import EXAMPLES, dumped, schema
 
-FIXTURES = Path(__file__).resolve().parents[2] / "fixtures" / "test_shapes.json"
+FIXTURES = Path(__file__).resolve().parents[2] / "fixtures"
 
 
 def _problem(**spec) -> str:
@@ -30,14 +31,18 @@ def _problem(**spec) -> str:
 
 
 class TestEveryShapeIsATest:
-    @pytest.mark.parametrize("name", list(EXAMPLES))
-    def test_each_example_round_trips_through_json(self, name):
-        spec = EXAMPLES[name]()
-        assert TestSpec.model_validate_json(spec.model_dump_json()) == spec
+    """Regenerate the fixture files from ``dumped()`` and ``schema()`` when a shape changes."""
 
-    def test_the_fixture_file_matches_the_examples(self):
-        """Regenerate with ``json.dumps(dumped(), indent=2)`` when an example changes."""
-        assert json.loads(FIXTURES.read_text()) == dumped()
+    def test_the_fixture_file_holds_every_example(self):
+        assert json.loads((FIXTURES / "test_shapes.json").read_text()) == dumped()
+
+    @pytest.mark.parametrize("name", list(EXAMPLES))
+    def test_each_fixture_reads_back_as_its_example(self, name):
+        fixture = json.loads((FIXTURES / "test_shapes.json").read_text())[name]
+        assert TestSpec.model_validate(fixture) == EXAMPLES[name]()
+
+    def test_the_schema_file_matches_the_model(self):
+        assert json.loads((FIXTURES / "test_spec.schema.json").read_text()) == schema()
 
     def test_facet_follows_the_simulation(self):
         assert EXAMPLES["script"]().facet == Facet.SCRIPTED
@@ -64,9 +69,6 @@ class TestRuleOneTurnsOrASimulation:
     def test_a_simulation_needs_a_goal(self):
         assert "a simulation needs a goal" in _problem(simulation=Simulation())
 
-    def test_a_simulation_with_a_goal_needs_no_turns(self):
-        TestSpec(simulation=Simulation(), expect=Expect(goal="Get a refund"))
-
     def test_given_history_then_a_simulation_is_allowed(self):
         TestSpec(
             turns=[Turn(input="Hi", reply="Hello, how can I help?")],
@@ -87,6 +89,11 @@ class TestRuleTwoGivenTurns:
 
     def test_a_given_turn_can_carry_files(self):
         TestSpec(turns=[Turn(input="Here's my receipt", reply="Thanks", files=[uuid4()])])
+
+    def test_a_blank_reply_is_still_given_history(self):
+        turn = Turn(input="Can I get a discount?", reply="  ")
+        assert turn.is_given
+        assert turn.reply == ""
 
     def test_given_turns_can_sit_anywhere(self):
         TestSpec(
@@ -152,10 +159,22 @@ class TestRuleFiveMetrics:
         )
         assert "two metrics share an id" in problem
 
-    def test_a_metric_keeps_its_id(self):
-        metric = TestMetric(name="Tone", class_name="NumericJudge")
-        again = TestMetric.model_validate(json.loads(metric.model_dump_json()))
-        assert again.id == metric.id
+    def test_names_are_compared_trimmed(self):
+        problem = _problem(
+            turns=[Turn(input="Hi")],
+            metrics=[
+                TestMetric(name="Tone", class_name="NumericJudge"),
+                TestMetric(name="Tone ", class_name="NumericJudge"),
+            ],
+        )
+        assert "two metrics share a name" in problem
+
+    def test_a_blank_name_is_refused(self):
+        with pytest.raises(ValidationError):
+            TestMetric(name=" ", class_name="NumericJudge")
+
+    def test_a_test_metric_has_every_setting_a_metric_config_has(self):
+        assert set(TestMetric.model_fields) == {f.name for f in dataclasses.fields(MetricConfig)}
 
     def test_a_metric_builds_the_config_project_metrics_use(self):
         metric = TestMetric(
@@ -180,13 +199,11 @@ class TestLimits:
         with pytest.raises(ValidationError):
             TestSpec(turns=[Turn(input=str(i)) for i in range(51)])
 
+    def test_no_turn_limit_means_the_default_and_survives_a_reload(self):
+        spec = TestSpec(simulation=Simulation(max_turns=None), expect=Expect(goal="g"))
+        again = TestSpec.model_validate(spec.model_dump(mode="json", exclude_none=True))
+        assert again.simulation.max_turns == spec.simulation.max_turns == 10
+
     def test_unknown_fields_are_refused(self):
         with pytest.raises(ValidationError):
             TestSpec.model_validate({"turns": [{"input": "Hi", "prompt": "old"}]})
-
-
-class TestResultKey:
-    def test_live_scoring_has_no_run(self):
-        key = MetricResultKey(metric_id=uuid4(), trace_id="a" * 32)
-        assert key.test_run_id is None
-        assert key.unit_index is None

@@ -2,20 +2,25 @@
 
 One model for every test. A one-turn question, a scripted conversation, written history
 followed by a simulated user, and a pure simulation are all a ``TestSpec``. The backend
-imports these models and validates every write path with them, so the rules here are the
-rules a saved test meets.
+validates tests with these models, so the rules here are the rules a saved test meets.
 
 A test's own metrics (``TestSpec.metrics``) are ordinary metric configs with a target.
 "On turn 2" is the condition ``rhesis.turn.index == 1`` in the target's ``where``.
 """
 
 from enum import StrEnum
-from typing import Any, Dict, List, Optional
+from typing import Annotated, Any, Dict, List, Optional
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_validator, model_validator
 
-from rhesis.sdk.metrics.base import Backend, MetricConfig, ScoreType, ThresholdOperator
+from rhesis.sdk.metrics.base import (
+    Backend,
+    MetricConfig,
+    MetricType,
+    ScoreType,
+    ThresholdOperator,
+)
 from rhesis.sdk.metrics.expectations import ExpectedToolCall
 from rhesis.sdk.metrics.targets import Target
 
@@ -57,7 +62,6 @@ class ExpectField(StrEnum):
     CONTRACT = "contract"
 
 
-TURN_ONLY = frozenset({ExpectField.RESPONSE})
 TEST_ONLY = frozenset({ExpectField.GOAL, ExpectField.RESTRICTIONS, ExpectField.CONTRACT})
 
 
@@ -68,6 +72,15 @@ def _stripped(value: Any) -> Any:
     return value.strip() or None
 
 
+def _trimmed(value: Any) -> Any:
+    return value.strip() if isinstance(value, str) else value
+
+
+Text = Annotated[Optional[str], BeforeValidator(_stripped)]
+"""Optional text; blank becomes None."""
+Name = Annotated[str, BeforeValidator(_trimmed), Field(min_length=1)]
+
+
 class Expect(BaseModel):
     """Reference values the metrics compare with. On a turn: that turn's response and tool
     calls. On the test: the whole conversation's tool calls, its goal and restrictions, and
@@ -75,29 +88,21 @@ class Expect(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    response: Optional[str] = None
+    response: Text = None
     """Turn only: the expected answer."""
     tool_calls: Optional[List[ExpectedToolCall]] = None
     """On a turn, that turn's calls; on the test, the conversation's, in order. An empty list
     expects no calls; None says nothing."""
-    goal: Optional[str] = Field(default=None, max_length=MAX_GOAL_LENGTH)
+    goal: Text = Field(default=None, max_length=MAX_GOAL_LENGTH)
     """Test only: what the conversation should achieve."""
-    restrictions: Optional[str] = Field(default=None, max_length=MAX_GUIDANCE_LENGTH)
+    restrictions: Text = Field(default=None, max_length=MAX_GUIDANCE_LENGTH)
     """Test only: what the endpoint must not do."""
     contract: Optional[Dict[str, Any]] = None
     """Test only: the evaluation contract interpreted from the goal and restrictions."""
 
-    @field_validator("response", "goal", "restrictions", mode="before")
-    @classmethod
-    def _strip(cls, value: Any) -> Any:
-        return _stripped(value)
-
     def said(self) -> frozenset:
         """The fields this expectation says something about."""
         return frozenset(field for field in ExpectField if getattr(self, field) is not None)
-
-    def is_empty(self) -> bool:
-        return not self.said()
 
 
 class Simulation(BaseModel):
@@ -105,26 +110,23 @@ class Simulation(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    instructions: Optional[str] = Field(default=None, max_length=MAX_GUIDANCE_LENGTH)
+    instructions: Text = Field(default=None, max_length=MAX_GUIDANCE_LENGTH)
     """How the simulated user behaves."""
-    scenario: Optional[str] = Field(default=None, max_length=MAX_SCENARIO_LENGTH)
+    scenario: Text = Field(default=None, max_length=MAX_SCENARIO_LENGTH)
     """The situation and persona the simulated user plays."""
     min_turns: Optional[int] = Field(default=None, ge=1, le=MAX_TURNS)
     """Turns before Penelope may stop early. None: 80% of ``max_turns``."""
-    max_turns: Optional[int] = Field(default=DEFAULT_MAX_TURNS, ge=1, le=MAX_TURNS)
+    max_turns: int = Field(default=DEFAULT_MAX_TURNS, ge=1, le=MAX_TURNS)
 
-    @field_validator("instructions", "scenario", mode="before")
+    @field_validator("max_turns", mode="before")
     @classmethod
-    def _strip(cls, value: Any) -> Any:
-        return _stripped(value)
+    def _default_limit(cls, value: Any) -> Any:
+        # Old configs store no limit as null; Penelope runs those to the default.
+        return DEFAULT_MAX_TURNS if value is None else value
 
     @model_validator(mode="after")
     def _min_within_max(self) -> "Simulation":
-        if (
-            self.min_turns is not None
-            and self.max_turns is not None
-            and self.min_turns > self.max_turns
-        ):
+        if self.min_turns is not None and self.min_turns > self.max_turns:
             raise ValueError("simulation.min_turns cannot be above simulation.max_turns")
         return self
 
@@ -135,18 +137,13 @@ class Turn(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    input: str = Field(min_length=1)
+    input: Name
     """What the user says."""
     files: List[UUID] = Field(default_factory=list)
     """Files sent with this turn, by id."""
-    reply: Optional[str] = None
-    """The assistant's written reply. Set, the turn is given history (D7)."""
+    reply: Annotated[Optional[str], BeforeValidator(_trimmed)] = None
+    """The assistant's written reply. Set, even to "", the turn is given history."""
     expect: Expect = Field(default_factory=Expect)
-
-    @field_validator("input", "reply", mode="before")
-    @classmethod
-    def _strip(cls, value: Any) -> Any:
-        return _stripped(value)
 
     @property
     def is_given(self) -> bool:
@@ -168,17 +165,22 @@ class TestMetric(BaseModel):
     model_config = ConfigDict(extra="forbid", use_enum_values=True)
 
     id: UUID = Field(default_factory=uuid4)
-    name: str = Field(min_length=1)
-    class_name: str = Field(min_length=1)
+    name: Name
+    class_name: Name
     backend: Backend = Backend.RHESIS
     description: Optional[str] = None
     score_type: Optional[ScoreType] = None
+    metric_type: Optional[MetricType] = None
+    explanation: Optional[str] = None
+    requires_ground_truth: Optional[bool] = None
+    requires_context: Optional[bool] = None
     threshold: Optional[float] = None
     threshold_operator: Optional[ThresholdOperator] = None
     min_score: Optional[float] = None
     max_score: Optional[float] = None
     categories: Optional[List[str]] = None
     passing_categories: Optional[List[str]] = None
+    reference_score: Optional[str] = None
     evaluation_prompt: Optional[str] = None
     evaluation_steps: Optional[str] = None
     reasoning: Optional[str] = None
@@ -189,11 +191,7 @@ class TestMetric(BaseModel):
 
     def to_metric_config(self) -> MetricConfig:
         """The config the metric factory builds a metric from."""
-        data = self.model_dump(mode="json", exclude={"target"})
-        data["id"] = str(self.id)
-        if self.target is not None:
-            data["target"] = self.target.model_dump(mode="json", exclude_none=True)
-        return MetricConfig(**data)
+        return MetricConfig(**self.model_dump(mode="json", exclude_none=True))
 
 
 class TestSpec(BaseModel):
@@ -209,7 +207,7 @@ class TestSpec(BaseModel):
        the test.
     5. A test's metrics have distinct ids and distinct names.
 
-    Stored on every result as ``test_result.test_spec``: the test as it ran (D16).
+    Stored on every result as ``test_result.test_spec``: the test as it ran.
     """
 
     __test__ = False
@@ -250,7 +248,7 @@ def _turn_problems(index: int, turn: Turn) -> List[str]:
     if misplaced:
         names = ", ".join(sorted(misplaced))
         problems.append(f"{where}.expect: {names} belong on the test's expect, not a turn's")
-    if turn.is_given and not turn.expect.is_empty():
+    if turn.is_given and turn.expect.said():
         problems.append(f"{where}: a turn with a reply is given history and expects nothing")
     return problems
 
@@ -286,7 +284,7 @@ def spec_problems(spec: TestSpec) -> List[str]:
         problems.append("turns: a test needs at least one turn, or a simulation")
     if spec.simulation is not None and not spec.expect.goal:
         problems.append("expect.goal: a simulation needs a goal")
-    if spec.expect.said() & TURN_ONLY:
+    if spec.expect.response is not None:
         problems.append("expect.response: an expected response belongs on a turn")
     for index, turn in enumerate(spec.turns):
         problems.extend(_turn_problems(index, turn))
@@ -296,14 +294,15 @@ def spec_problems(spec: TestSpec) -> List[str]:
 
 
 class MetricResultKey(BaseModel):
-    """What makes a stored metric result unique. A re-score is a new run, so the run is part
-    of the key; live production scoring has no run. Stored with ``NULLS NOT DISTINCT``, so
-    two live rows for the same unit are one row."""
+    """What makes a stored metric result unique, within its organization and project. It
+    replaces today's two keys (by test result, by trace) with one. A re-score is a new run,
+    so the run is part of it; live production scoring has no run. Stored with
+    ``NULLS NOT DISTINCT``, so two live rows for the same unit are one row."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     metric_id: UUID
-    """The project metric's id, or a test metric's ``TestMetric.id``."""
+    """The project metric's id, or a test metric's ``TestMetric.id`` (no ``metric`` row)."""
     test_run_id: Optional[UUID] = None
     """None for live production scoring."""
     trace_id: str = Field(min_length=1)
@@ -312,3 +311,19 @@ class MetricResultKey(BaseModel):
     unit_index: Optional[int] = Field(default=None, ge=0)
     """The judged unit's place in order (a turn's index for turns); None on the metric's
     combined row."""
+
+
+class TestOutput(BaseModel):
+    """What a result stores about its run, in ``test_result.test_output``. The conversation
+    itself is in the trace."""
+
+    __test__ = False
+
+    model_config = ConfigDict(extra="forbid")
+
+    trace_id: Optional[str] = None
+    stop_reason: Optional[str] = None
+    """Why the conversation ended: the script ran out, or Penelope's reason."""
+    simulation: Optional[Dict[str, Any]] = None
+    """Penelope's findings and model info, when the test simulates."""
+    version_info: Optional[Dict[str, Any]] = None
