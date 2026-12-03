@@ -29,7 +29,6 @@ import {
   turnToMessages,
 } from '@/utils/conversation-from-spans';
 import type { ConversationMessage } from '@/utils/api-client/interfaces/tests';
-import { TEST_TYPES, type TestTypeValue } from '@/constants/test-types';
 import CreateTestFromConversationDrawer from '@/components/tests/CreateTestFromConversationDrawer';
 import { useNotifications } from '@/components/common/NotificationContext';
 import { useCan } from '@/components/common/Can';
@@ -120,10 +119,9 @@ export default function ConversationTraceView({
 }: ConversationTraceViewProps) {
   const notifications = useNotifications();
   const canCreateTest = useCan(Capability.Test.CREATE);
-  const [testDraft, setTestDraft] = useState<{
-    type: TestTypeValue;
-    messages: ConversationMessage[];
-  } | null>(null);
+  const [testDraft, setTestDraft] = useState<ConversationMessage[] | null>(
+    null
+  );
   const [testResult, setTestResult] = useState<TestResultDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -283,16 +281,11 @@ export default function ConversationTraceView({
   };
 
   const createTestButton = (
-    <Tooltip title="Create multi-turn test from conversation">
+    <Tooltip title="Save the conversation as a test">
       <IconButton
         size="small"
-        aria-label="Create multi-turn test from conversation"
-        onClick={() =>
-          setTestDraft({
-            type: TEST_TYPES.MULTI_TURN,
-            messages: conversationToMessages(turns),
-          })
-        }
+        aria-label="Save the conversation as a test"
+        onClick={() => setTestDraft(conversationToMessages(turns))}
       >
         <ScienceOutlinedIcon fontSize="small" />
       </IconButton>
@@ -371,10 +364,7 @@ export default function ConversationTraceView({
               ? turnNumber => {
                   const turn = turns.find(t => t.turn === turnNumber);
                   if (!turn) return;
-                  setTestDraft({
-                    type: TEST_TYPES.SINGLE_TURN,
-                    messages: turnToMessages(turn),
-                  });
+                  setTestDraft(turnToMessages(turn));
                 }
               : undefined
           }
@@ -388,8 +378,7 @@ export default function ConversationTraceView({
         <CreateTestFromConversationDrawer
           open
           onClose={() => setTestDraft(null)}
-          messages={testDraft.messages}
-          testType={testDraft.type}
+          messages={testDraft}
           endpointId={trace.endpoint?.id}
           onSuccess={() =>
             notifications.show('Test created successfully', {

@@ -67,16 +67,13 @@ jest.mock('@/components/common/ConversationHistory', () => ({
 jest.mock('@/components/tests/CreateTestFromConversationDrawer', () => ({
   __esModule: true,
   default: ({
-    testType,
     messages,
     endpointId,
   }: {
-    testType: string;
     messages: Array<{ role: string; content: string }>;
     endpointId?: string;
   }) => (
     <div data-testid="test-drawer">
-      <span data-testid="test-type">{testType}</span>
       <span data-testid="endpoint">{endpointId}</span>
       <span data-testid="messages">
         {messages.map(m => `${m.role}:${m.content}`).join('|')}
@@ -115,24 +112,23 @@ function renderView() {
 describe('ConversationTraceView create test', () => {
   beforeEach(() => mockUseCan.mockReturnValue(true));
 
-  it('opens a multi-turn draft with the whole conversation', async () => {
+  it('opens a draft with the whole conversation', async () => {
     const user = userEvent.setup();
     renderView();
 
     await user.click(
       await screen.findByRole('button', {
-        name: 'Create multi-turn test from conversation',
+        name: 'Save the conversation as a test',
       })
     );
 
-    expect(screen.getByTestId('test-type')).toHaveTextContent('Multi-Turn');
     expect(screen.getByTestId('endpoint')).toHaveTextContent('endpoint-1');
     expect(screen.getByTestId('messages')).toHaveTextContent(
       'user:Berlin to Paris?|assistant:Try Air France.|user:And to New York?|assistant:Corvane Airways.'
     );
   });
 
-  it('opens a single-turn draft with only the clicked turn', async () => {
+  it('opens a draft with only the clicked turn', async () => {
     const user = userEvent.setup();
     renderView();
 
@@ -140,7 +136,6 @@ describe('ConversationTraceView create test', () => {
       await screen.findByRole('button', { name: 'turn-2-test' })
     );
 
-    expect(screen.getByTestId('test-type')).toHaveTextContent('Single-Turn');
     expect(screen.getByTestId('messages')).toHaveTextContent(
       'user:And to New York?|assistant:Corvane Airways.'
     );
@@ -155,7 +150,7 @@ describe('ConversationTraceView create test', () => {
     );
     expect(
       screen.queryByRole('button', {
-        name: 'Create multi-turn test from conversation',
+        name: 'Save the conversation as a test',
       })
     ).not.toBeInTheDocument();
     expect(
