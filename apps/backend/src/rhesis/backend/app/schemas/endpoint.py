@@ -83,6 +83,8 @@ class SdkConnectionMetadata(_MetadataBase):
     project_id: Optional[str] = None
     environment: Optional[str] = None
     function_name: Optional[str] = None
+    sdk_version: Optional[str] = None
+    """The SDK version the connected app registered with."""
 
 
 class FunctionSchemaMetadata(_MetadataBase):

@@ -97,6 +97,7 @@ class RegistrationHandler:
                     organization_id=organization_id,
                     user_id=user_id,
                     still_served=served_functions,
+                    sdk_version=reg_msg.sdk_version,
                 )
                 logger.info(f"sync_function_endpoints returned: {stats}")
                 endpoint_ids: Optional[Dict[str, str]] = _endpoint_ids(
@@ -205,6 +206,7 @@ class RegistrationHandler:
         organization_id: str,
         user_id: str,
         still_served: AbstractSet[str] = frozenset(),
+        sdk_version: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Sync SDK function endpoints with registered functions.
@@ -232,6 +234,7 @@ class RegistrationHandler:
                 organization_id=organization_id,
                 user_id=user_id,
                 still_served=still_served,
+                sdk_version=sdk_version,
             )
             logger.info(f"Synced SDK endpoints for {project_id}:{environment}: {stats}")
             return stats

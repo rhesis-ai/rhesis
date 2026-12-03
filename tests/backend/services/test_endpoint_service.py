@@ -524,6 +524,41 @@ class TestSDKEndpointSync:
             assert sdk_conn["environment"] == sdk_project_context["environment"]
 
     @pytest.mark.asyncio
+    async def test_sync_sdk_endpoints_records_the_sdk_version(
+        self, test_db: Session, sdk_project_context, sample_functions_data
+    ):
+        """The version the app registered with lands on each endpoint, and a later
+        registration on a newer SDK replaces it."""
+        from rhesis.backend.app.models.endpoint import Endpoint
+
+        service = EndpointService()
+        scope = dict(
+            db=test_db,
+            project_id=sdk_project_context["project_id"],
+            environment=sdk_project_context["environment"],
+            organization_id=sdk_project_context["organization_id"],
+            user_id=sdk_project_context["user_id"],
+        )
+
+        def versions():
+            rows = (
+                test_db.query(Endpoint)
+                .filter(Endpoint.project_id == sdk_project_context["project_id"])
+                .all()
+            )
+            return {ep.endpoint_metadata["sdk_connection"].get("sdk_version") for ep in rows}
+
+        await service.sync_sdk_endpoints(
+            functions_data=sample_functions_data, sdk_version="0.9.0", **scope
+        )
+        assert versions() == {"0.9.0"}
+
+        await service.sync_sdk_endpoints(
+            functions_data=sample_functions_data, sdk_version="0.10.1", **scope
+        )
+        assert versions() == {"0.10.1"}
+
+    @pytest.mark.asyncio
     async def test_sync_sdk_endpoints_update_existing(
         self, test_db: Session, sdk_project_context, sample_functions_data
     ):
