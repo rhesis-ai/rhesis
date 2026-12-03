@@ -12,6 +12,7 @@ from rhesis.backend.app.crud import prompt as prompt_crud
 from rhesis.backend.app.crud import test_result as test_result_crud
 from rhesis.backend.app.crud import test_run as test_run_crud
 from rhesis.backend.app.crud.metric import get_requirement_metrics
+from rhesis.backend.app.crud.metric_result import results_for_test_results
 from rhesis.backend.app.crud.test_run import get_test_run, get_test_run_requirements
 from rhesis.backend.app.outcomes import (
     GRID_RESULT,
@@ -20,6 +21,7 @@ from rhesis.backend.app.outcomes import (
     VERDICT_CHAR,
     Outcome,
 )
+from rhesis.backend.app.services.metric_results import entries_of
 from rhesis.backend.app.services.run_config import RunConfigKey
 from rhesis.backend.app.services.test_set import (
     enforce_test_run_quota,
@@ -119,6 +121,9 @@ def get_test_results_for_test_run(
         )
         requirement_map[requirement.id] = {"requirement": requirement, "metrics": metrics}
 
+    stored = results_for_test_results(db, [result.id for result in all_test_results])
+    metrics_by_result = {result_id: entries_of(rows) for result_id, rows in stored.items()}
+
     # Process test results into CSV format
     csv_data = []
 
@@ -139,7 +144,7 @@ def get_test_results_for_test_run(
         }
 
         # Add requirement metrics columns
-        test_metrics = result.test_metrics.get("metrics", {}) if result.test_metrics else {}
+        test_metrics = metrics_by_result.get(result.id, {})
 
         for _requirement_id, requirement_data in requirement_map.items():
             requirement = requirement_data["requirement"]
@@ -339,18 +344,21 @@ def _fallback_plan_from_results(
         db, test_run.id, organization_id=organization_id
     )
 
-    metrics_by_group: Dict[Optional[str], List[str]] = {}
-    cell_keys: Dict[str, Dict[str, str]] = {}
+    metrics_by_group: Dict[Optional[str], Dict[str, Dict[str, Any]]] = {}
+    applies: Dict[str, List[str]] = {}
     for row in verdict_rows:
         test_id = str(row.test_id)
         req_id = str(row.requirement_id) if row.requirement_id else requirement_by_test.get(test_id)
-        names = metrics_by_group.setdefault(req_id, [])
-        if row.metric_name not in names:
-            names.append(row.metric_name)
-        # A recorded row is its own evidence that the metric applied to this
-        # test, and the key it applied under is the name itself -- the
-        # runtime already resolved any suffix before writing the JSONB.
-        cell_keys.setdefault(test_id, {})[row.metric_name] = row.metric_name
+        ref = _result_ref(row.metric_id, row.metric_name)
+        metrics_by_group.setdefault(req_id, {})[ref] = {
+            "key": ref,
+            "name": row.metric_name,
+            "id": str(row.metric_id) if row.metric_id else None,
+            "ambiguous": False,
+        }
+        # A recorded row is its own evidence that the metric applied to this test.
+        if ref not in applies.setdefault(test_id, []):
+            applies[test_id].append(ref)
 
     requirement_ids = [req_id for req_id in metrics_by_group if req_id is not None]
     requirement_names = _requirement_names_for_fallback(db, requirement_ids, organization_id)
@@ -358,30 +366,26 @@ def _fallback_plan_from_results(
     # A test that produced no verdict row yet still needs its own group's
     # metrics marked applicable, or every unexecuted column would read as
     # not-applicable instead of pending.
-    for req_id, metric_names in metrics_by_group.items():
+    for req_id, metrics in metrics_by_group.items():
         for test_id in tests_by_group.get(req_id, []):
-            per_test = cell_keys.setdefault(test_id, {})
-            for name in metric_names:
-                per_test.setdefault(name, name)
+            per_test = applies.setdefault(test_id, [])
+            per_test.extend(ref for ref in metrics if ref not in per_test)
 
     requirements_payload = [
         {
             "id": req_id,
             "name": requirement_names.get(req_id, "Unassigned") if req_id else "Unassigned",
-            "metrics": [
-                {"key": name, "name": name, "id": None, "ambiguous": False}
-                for name in sorted(metric_names)
-            ],
+            "metrics": sorted(metrics.values(), key=lambda metric: metric["name"]),
             "test_ids": tests_by_group.get(req_id, []),
         }
-        for req_id, metric_names in metrics_by_group.items()
+        for req_id, metrics in metrics_by_group.items()
     ]
 
     return {
         "source": "legacy",
         "requirements": requirements_payload,
         "test_order": test_order,
-        "cell_keys": cell_keys,
+        "applies": applies,
     }
 
 
@@ -458,10 +462,15 @@ def _encode_test_status(
     )
 
 
+def _result_ref(metric_id: Any, metric_name: str) -> str:
+    """A stored result's metric as the plan names it: its id, else its name."""
+    return str(metric_id) if metric_id else metric_name
+
+
 def _verdict_index(
     db: Session, test_run_id: Any, org_id: Optional[str]
 ) -> Dict[Tuple[str, str], Tuple[Optional[bool], bool, bool]]:
-    """``(effective_success, has_override, not_applicable)`` per (test id, metric name).
+    """``(effective_success, has_override, not_applicable)`` per (test id, metric ref).
 
     Keeps the newest row per (test, metric). A test can hold more than one
     test_result in a run (a rescore, or a duplicate persist), and
@@ -478,7 +487,7 @@ def _verdict_index(
     verdict_index: Dict[Tuple[str, str], Tuple[Optional[bool], bool, bool]] = {}
     verdict_seen_at: Dict[Tuple[str, str], Any] = {}
     for row in verdict_rows:
-        cell = (str(row.test_id), row.metric_name)
+        cell = (str(row.test_id), _result_ref(row.metric_id, row.metric_name))
         if cell in verdict_seen_at and not _is_newer(row.created_at, verdict_seen_at[cell]):
             continue
         verdict_seen_at[cell] = row.created_at
@@ -515,11 +524,12 @@ def get_verdict_matrix(
     org_id = str(test_run.organization_id) if test_run.organization_id else None
     attributes = test_run.attributes or {}
     plan = attributes.get("metric_plan")
-    if not plan:
+    # A plan from before ``applies`` can't say which metric judged which test.
+    if not plan or "applies" not in plan:
         plan = _fallback_plan_from_results(db, test_run, org_id)
 
     test_order: List[str] = plan.get("test_order", [])
-    cell_keys: Dict[str, Dict[str, str]] = plan.get("cell_keys", {})
+    applies: Dict[str, List[str]] = plan.get("applies", {})
 
     verdict_index = _verdict_index(db, test_run.id, org_id)
     outcomes = test_run_crud.get_test_outcomes_for_run(db, test_run.id, organization_id=org_id)
@@ -539,10 +549,9 @@ def get_verdict_matrix(
 
         # A row belongs to one requirement, so every column outside that
         # requirement's own tests is structurally not-applicable. Without
-        # this the row would claim the whole run's width and -- when another
-        # requirement carries a same-named metric -- read that requirement's
-        # verdicts as its own, since verdict_index is keyed on
-        # (test_id, jsonb_key) with no requirement dimension.
+        # this the row would claim the whole run's width and read another
+        # requirement's verdicts of the same metric as its own, since
+        # verdict_index has no requirement dimension.
         group_test_ids = set(group.get("test_ids", test_order))
 
         requirements_payload.append(
@@ -557,7 +566,8 @@ def get_verdict_matrix(
         for metric in metrics:
             key = metric["key"]
             name = metric["name"]
-            metric_ref = metric.get("id") or key
+            # Penelope's goal verdict is stored by name, with no metric id.
+            lookup = name if metric.get("builtin") else key
             chars: List[str] = []
             override_chars: List[str] = []
             passed = failed = pending = 0
@@ -568,15 +578,13 @@ def get_verdict_matrix(
                     override_chars.append("0")
                     continue
 
-                # Absent from cell_keys = scope-filtered out for this test.
-                actual_key = cell_keys.get(test_id, {}).get(metric_ref)
-                if actual_key is None:
+                if key not in applies.get(test_id, ()):
                     chars.append(NOT_APPLICABLE_CHAR)
                     override_chars.append("0")
                     continue
 
                 verdicts_planned += 1
-                entry = verdict_index.get((test_id, actual_key))
+                entry = verdict_index.get((test_id, lookup))
                 if entry is not None:
                     effective_success, has_override, skipped = entry
                     verdicts_resolved += 1

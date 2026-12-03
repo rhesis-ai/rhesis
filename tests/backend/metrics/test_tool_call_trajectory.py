@@ -8,7 +8,7 @@ from pydantic import ValidationError
 from rhesis.backend.app.schemas.metric import MetricCreate
 from rhesis.backend.app.schemas.test import TestBulkCreate, TestCreate
 from rhesis.backend.jobs.execution.evaluation import conversation_expectations
-from rhesis.backend.jobs.execution.metric_plan import _cell_keys_for_test
+from rhesis.backend.jobs.execution.metric_plan import applying_metrics
 from rhesis.backend.metrics.applicability import applicable, applies, needs_model
 from rhesis.backend.metrics.evaluator import MetricEvaluator
 from rhesis.backend.metrics.inputs import ResponseTrace
@@ -216,20 +216,16 @@ class TestTheVerdictGrid:
         )
 
     def test_the_cell_is_not_applicable_without_expected_calls(self):
-        keyed = [
-            (
-                "Tool Call Trajectory",
-                self._row("Tool Call Trajectory", "ToolCallTrajectory"),
-                False,
-            ),
-            ("helpfulness", self._row("helpfulness", "NumericJudge"), False),
+        metrics = [
+            self._row("Tool Call Trajectory", "ToolCallTrajectory"),
+            self._row("helpfulness", "NumericJudge"),
         ]
 
-        without = _cell_keys_for_test(keyed, False, "t1", Expectations())
-        with_calls = _cell_keys_for_test(keyed, False, "t2", Expectations(tool_calls=EXPECTED))
+        without = applying_metrics(metrics, False, Expectations())
+        with_calls = applying_metrics(metrics, False, Expectations(tool_calls=EXPECTED))
 
-        assert list(without.values()) == ["helpfulness"]
-        assert sorted(with_calls.values()) == ["Tool Call Trajectory", "helpfulness"]
+        assert without == ["helpfulness"]
+        assert sorted(with_calls) == ["Tool Call Trajectory", "helpfulness"]
 
 
 class TestTheGridReadsExpectedResponses:
@@ -265,15 +261,12 @@ class TestTheGridReadsExpectedResponses:
             class_name="ResponseRule",
             backend_type=SimpleNamespace(type_value="rhesis"),
         )
-        keyed = [("Exact Match", row, False)]
-
-        expectations = _expectations_by_test(test_db, keyed, [with_answer, empty])
+        expectations = _expectations_by_test(test_db, [row], [with_answer, empty])
 
         assert expectations[with_answer].response == "4"
         assert expectations[empty].response is None
-        kept = _cell_keys_for_test(keyed, False, with_answer, expectations[with_answer])
-        assert list(kept.values()) == ["Exact Match"]
-        assert _cell_keys_for_test(keyed, False, empty, expectations[empty]) == {}
+        assert applying_metrics([row], False, expectations[with_answer]) == ["Exact Match"]
+        assert applying_metrics([row], False, expectations[empty]) == []
 
 
 @pytest.mark.unit
