@@ -15,6 +15,8 @@ Use this file when concepts get mixed up. Do **not** duplicate glossary definiti
 
 **Test type vs metric target** — A test's type (Single-Turn or Multi-Turn) is how it runs. A metric's target is what it judges. A `conversation` target never runs on Single-Turn tests; every other target runs on both. See `metric-targets.md` and glossary `metric-target`.
 
+**Target vs saved target.** A target is part of one metric (`config.target`). A saved target is a named target in the project that several metrics follow (`saved_target_name`); editing it changes all of them. It holds no pass rule: each metric keeps its own `aggregate` and `min_share`. See `metric-targets.md`.
+
 **PRD section title vs requirement** — "Security" or "Operate Safely" is not a requirement. Split numbered requirements and acceptance criteria into testable expectations (see `spec-workflow.md`).
 
 **Source vs pasted PRD** — Pasted chat text is ephemeral. For large specs, `create_source` then pass the source id into `generate_test_set` (Single-Turn only). See glossary: `knowledge`.
@@ -39,4 +41,4 @@ Use this file when concepts get mixed up. Do **not** duplicate glossary definiti
 |---|---|
 | **Metric coverage** | Every requirement in a test set must have ≥1 linked metric that runs on that set's `test_type`. On a Single-Turn set, that means a metric whose target is not `conversation`. |
 | **Generation prompt** | Text in `generate_test_set` `config` describing what the synthesizer should produce. |
-| **Reuse** | Use an existing requirement/metric (`list_*` + same name) instead of creating a duplicate. |
+| **Reuse** | Use an existing requirement, metric or saved target (`list_*` + same name) instead of creating a duplicate. |

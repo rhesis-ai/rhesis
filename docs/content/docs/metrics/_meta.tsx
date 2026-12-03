@@ -4,6 +4,7 @@ const meta: MetaRecord = {
   index: "Overview",
   targets: "Metric Targets",
   "describe-target": "Describing a Target",
+  "saved-targets": "Saved Targets",
   rules: "Rules",
   deepeval: "DeepEval",
   "trace-metrics": "Trace Metrics",

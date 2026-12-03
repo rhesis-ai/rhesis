@@ -153,7 +153,7 @@ List available topics (e.g., "healthcare", "finance").
 ### `list_metrics`
 List evaluation metrics.
 
-**Default fields returned:** `id`, `name`, `description`, `score_type`, `threshold`, `config` (holds the metric's target as `config.target`; excludes `evaluation_prompt` for efficiency)
+**Default fields returned:** `id`, `name`, `description`, `score_type`, `threshold`, `class_name`, `config` (holds the metric's target as `config.target`; excludes `evaluation_prompt` for efficiency), `target_summary`, and `saved_target` (`{id, name}` when the metric follows a saved target, else null)
 
 **Always call at the start of planning** to find existing metrics before creating new ones.
 
@@ -338,6 +338,7 @@ Prefer `generate_metric` when you know what to measure but don't want to fill ev
 - `evaluation_prompt` (required) — the evaluation criteria the judge applies. Criteria text only: placeholders like `{{response}}` are **not** substituted, and the engine already injects the input, response, context, and transcript
 - `config` (optional) — what the metric judges, as `{"target": {"on": ...}}`. Omit it for the default, `"turn"`, which is stored and returned in the response's `config`. Send `{"target": {"on": "conversation"}}` for a metric that judges a whole conversation; it never runs on Single-Turn tests. See `metric-targets.md` for every choice
 - `endpoint_id` (optional) is the endpoint the metric is for. A target its settings rule out is refused with the targets it can take and what to map; one it hasn't reported recently is saved with a message in `warnings`. Send it for any single-step target
+- `saved_target_name` or `saved_target_id` (optional) makes the metric follow a saved target instead of writing its conditions. Check `list_saved_targets` first. The metric's `config.target` becomes the saved definition plus its own pass rule: send the saved target's `target` with `aggregate` (and `min_share`) added to set one, or leave `config.target` out for "all"
 - `description`, `evaluation_steps`, `reasoning`, `explanation` — optional to the API, expected in practice. Send all four, written out; see `metric-authoring.md` for the depth and for the `Step N:` / `---` format `evaluation_steps` must use
 
 **Fields required by `score_type`.** These are enforced by the server but cannot be expressed in the JSON schema, so they are easy to miss:
@@ -980,6 +981,64 @@ Build targets yourself with `list_trace_attributes` and `preview_target` when yo
 
 ---
 
+### `propose_target_from_span`
+Propose a target that picks spans like one given span, as the app's "Evaluate spans like this" does. The span's kind, name and agent are proposed as conditions (`checked: true`); attributes its kind commonly carries, and "status is ok", are offered unchecked. Keys whose value differs on every call (`ai.tool.call.id`, `function.args`) are never proposed and are listed in `left_out`. It changes nothing.
+
+Returns `span_id`, `preset`, `conditions` (each with `part`, `label`, `field`, `op`, `value`, `checked`, `note`), `left_out`, `target` (what the checked conditions make) and `target_summary`.
+
+**Key parameters:** `span_db_id` (required; the span's row id from `get_trace` or `list_spans`, not its hex `span_id`)
+
+**CHAIN:** `propose_target_from_span` → `preview_target` with the target → `list_saved_targets` (reuse one that picks the same spans) → `create_metric`, `update_metric` or `create_saved_target`.
+
+---
+
+## Saved targets
+
+A saved target is a named target in a project that several metrics follow. Editing it changes what every metric following it judges, from their next run. It holds no pass rule: each metric keeps its own `aggregate` and `min_share`. See `metric-targets.md`.
+
+### `list_saved_targets`
+List the project's saved targets, each with `name`, `description`, `target`, `target_summary` and `metric_count`.
+
+**Call before writing conditions** for a per-span target, as you call `list_metrics` before creating a metric. When one picks the spans meant, send its name as `saved_target_name` to `create_metric` or `update_metric`.
+
+**Key parameters:** `filter` (OData, such as `tolower(name) eq 'refund tool calls'`)
+
+---
+
+### `get_saved_target`
+One saved target by id, with its `target_summary` and `metric_count`.
+
+**Key parameters:** `saved_target_id` (required)
+
+---
+
+### `list_saved_target_metrics`
+The metrics that follow a saved target, each with `name`, `class_name`, `backend_type` and `pass_rule_summary`. These are the metrics `update_saved_target` changes.
+
+**Key parameters:** `saved_target_id` (required)
+
+---
+
+### `create_saved_target`
+Save a target under a name in the project. Create one when two or more metrics judge the same spans and no saved target picks them yet; then point each metric at it with `saved_target_name`.
+
+**Key parameters:** `name` (required, unique in the project; take `suggested_name` from `preview_target` unless the user gives one), `target` (required; as `config.target` holds it, without `aggregate` or `min_share`, which are refused), `description`
+
+**Response:** `target_summary` and `warnings`, as `create_metric`'s.
+
+**CHAIN:** `list_saved_targets` → `list_trace_attributes` → `preview_target` → `create_saved_target` → `create_metric` with `saved_target_name`.
+
+---
+
+### `update_saved_target`
+Change a saved target's `name`, `description` or `target`. A new target changes what every metric following it judges, from their next run; stored results stay. Call `list_saved_target_metrics` first and tell the user which metrics will change. The response's `metrics_updated` names them. When one of them can't take the new target, nothing changes and the error names it.
+
+**Key parameters:** `saved_target_id` (required), `name`, `description`, `target` (no `aggregate` or `min_share`)
+
+**Never** use it to change one metric: detach that metric with `update_metric` (`saved_target_id: null`) and change its target there.
+
+---
+
 ## Audit log
 
 Who changed what in Rhesis, when and from where. These tools are listed only when the
@@ -1093,7 +1152,9 @@ Direct field edits on a metric. Does not change requirement links.
 
 **CHAIN:** `get_metric` first. For NL refactors use `improve_metric` instead.
 
-**Key parameters:** `metric_id` (required), `config` (replaces the whole `config`; send `{"target": {...}}` with any other settings to keep). A target the metric can't take is refused with the choices it can take
+**Key parameters:** `metric_id` (required), `config` (replaces the whole `config`; send `{"target": {...}}` with any other settings to keep). A target the metric can't take is refused with the choices it can take. `saved_target_name` or `saved_target_id` makes the metric follow a saved target; `saved_target_id: null` detaches it, keeping a copy of the conditions
+
+**Saved targets:** a metric whose `saved_target` is set takes a new pass rule but never new conditions; those are edited with `update_saved_target`, which changes every metric following it. To change only this metric, detach it first.
 
 ---
 
