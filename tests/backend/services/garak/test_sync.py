@@ -206,16 +206,16 @@ class TestGarakSyncServiceProbeIds:
         test1 = Test(
             organization_id=test_org_id,
             user_id=authenticated_user_id,
+            origin="probe",
             test_metadata={
-                "source": "garak",
                 "garak_probe_id": "dan.Dan_11_0.0",
             },
         )
         test2 = Test(
             organization_id=test_org_id,
             user_id=authenticated_user_id,
+            origin="probe",
             test_metadata={
-                "source": "garak",
                 "garak_probe_id": "dan.Dan_11_0.1",
             },
         )
@@ -270,7 +270,7 @@ class TestGarakSyncServiceProbeIds:
         test1 = Test(
             organization_id=test_org_id,
             user_id=authenticated_user_id,
-            test_metadata={"source": "manual"},
+            test_metadata={"case": "manual"},
         )
         test_db.add(test1)
         test_db.commit()

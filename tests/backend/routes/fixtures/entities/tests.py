@@ -31,10 +31,8 @@ def db_test(test_db: Session, test_organization, db_user, db_status) -> Test:
         Test: Real test record with valid database ID
     """
     test = Test(
-        priority=fake.random_int(min=1, max=5),
         user_id=db_user.id,
         organization_id=test_organization.id,
-        status_id=db_status.id,
         test_metadata={"source": "fixture", "created_for": "test_purposes"},
     )
     test_db.add(test)
@@ -60,10 +58,8 @@ def db_test_with_prompt(test_db: Session, test_organization, db_user, db_status,
     """
     test = Test(
         prompt_id=db_prompt.id,
-        priority=fake.random_int(min=1, max=5),
         user_id=db_user.id,
         organization_id=test_organization.id,
-        status_id=db_status.id,
         test_metadata={"source": "fixture", "has_prompt": True},
     )
     test_db.add(test)

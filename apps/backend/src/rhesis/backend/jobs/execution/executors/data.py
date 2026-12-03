@@ -31,7 +31,6 @@ def get_test(db: Session, test_id: str, organization_id: Optional[str] = None) -
             organization_id=organization_id,
             related_fields=(
                 include(Test.requirement),
-                include(Test.category),
                 include(Test.topic),
             ),
             # Execution reads none of the tags or comment/task/file counts.

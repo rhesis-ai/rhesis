@@ -197,7 +197,7 @@ def generate_test_set_attributes(
         Dict containing the complete attributes structure
     """
     # Eager-load per-test relationships in one query instead of lazily fetching
-    # topic/requirement/category/prompt for each test in test_set.tests (N+1).
+    # topic/requirement/prompt for each test in test_set.tests (N+1).
     # Filtered by test_sets.any(...) rather than test_set.tests -- the caller's
     # test_set isn't guaranteed to have that many-to-many relationship loaded.
     tests = (
@@ -206,7 +206,6 @@ def generate_test_set_attributes(
         .with_related(
             include(models.Test.topic),
             include(models.Test.requirement),
-            include(models.Test.category),
             include(models.Test.prompt),
         )
         .all()
@@ -215,12 +214,12 @@ def generate_test_set_attributes(
     # Get all unique IDs and names for each dimension (skip tests with None values)
     topics = list(set(str(test.topic_id) for test in tests if test.topic_id))
     requirements = list(set(str(test.requirement_id) for test in tests if test.requirement_id))
-    categories = list(set(str(test.category_id) for test in tests if test.category_id))
 
     # Get all unique names for metadata (skip tests with None relationships)
     topic_names = list(set(test.topic.name for test in tests if test.topic))
     requirement_names = list(set(test.requirement.name for test in tests if test.requirement))
-    category_names = list(set(test.category.name for test in tests if test.category))
+    # A category is the first part of a topic path.
+    category_names = list({name.split("/")[0] for name in topic_names})
 
     # Get a random prompt's content for the sample (now through tests)
     sample = None
@@ -262,7 +261,6 @@ def generate_test_set_attributes(
     return {
         "topics": topics,
         REQUIREMENT_LIST_KEY: requirements,
-        "categories": categories,
         "metadata": metadata,
     }
 

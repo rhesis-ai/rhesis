@@ -33,24 +33,3 @@ def sample_category(authenticated_client: TestClient) -> Dict[str, Any]:
 
     return response.json()
 
-
-@pytest.fixture
-def parent_category(authenticated_client: TestClient) -> Dict[str, Any]:
-    """
-    Create a parent category for hierarchical testing
-
-    This fixture creates a category that can be used as a parent
-    in hierarchical category tests.
-
-    Returns:
-        Dict containing the created parent category data including its ID
-    """
-    parent_data = {
-        "name": fake.sentence(nb_words=2).rstrip(".") + " Parent Category",
-        "description": fake.text(max_nb_chars=100),
-    }
-
-    response = authenticated_client.post(APIEndpoints.CATEGORIES.create, json=parent_data)
-    assert response.status_code == status.HTTP_200_OK
-
-    return response.json()

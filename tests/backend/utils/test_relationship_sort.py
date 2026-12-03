@@ -1,6 +1,7 @@
 import pytest
 from fastapi import HTTPException
 
+from rhesis.backend.app.models.prompt import Prompt
 from rhesis.backend.app.models.requirement import Requirement
 from rhesis.backend.app.models.test import Test
 from rhesis.backend.app.models.test_run import TestRun
@@ -12,61 +13,27 @@ from rhesis.backend.app.utils.relationship_sort import (
     model_supports_relationship_sort,
 )
 
+TEST_SORTS = ["requirement.name", "topic.name", "test_type.type_value", "prompt.content"]
 
-@pytest.mark.parametrize(
-    "sort_by",
-    [
-        "requirement.name",
-        "topic.name",
-        "category.name",
-        "test_type.type_value",
-        "prompt.content",
-    ],
-)
+
+@pytest.mark.parametrize("sort_by", [*TEST_SORTS, "category.name"])
 def test_virtual_relationship_sort_detection(sort_by):
     assert is_virtual_relationship_sort(sort_by)
     assert not is_virtual_relationship_sort("requirement_id")
 
 
-@pytest.mark.parametrize(
-    "sort_by",
-    [
-        "requirement.name",
-        "topic.name",
-        "category.name",
-        "test_type.type_value",
-        "prompt.content",
-    ],
-)
+@pytest.mark.parametrize("sort_by", TEST_SORTS)
 def test_model_supports_relationship_sort_for_test(sort_by):
     assert model_supports_relationship_sort(Test, sort_by)
     assert not model_supports_relationship_sort(Requirement, sort_by)
 
 
-@pytest.mark.parametrize(
-    "sort_by",
-    [
-        "requirement.name",
-        "topic.name",
-        "category.name",
-        "test_type.type_value",
-        "prompt.content",
-    ],
-)
+@pytest.mark.parametrize("sort_by", TEST_SORTS)
 def test_validate_sort_field_accepts_relationship_sort_for_test(sort_by):
     validate_sort_field(Test, sort_by)
 
 
-@pytest.mark.parametrize(
-    "sort_by",
-    [
-        "requirement.name",
-        "topic.name",
-        "category.name",
-        "test_type.type_value",
-        "prompt.content",
-    ],
-)
+@pytest.mark.parametrize("sort_by", [*TEST_SORTS, "category.name"])
 def test_validate_sort_field_rejects_relationship_sort_for_other_models(sort_by):
     with pytest.raises(HTTPException) as exc_info:
         validate_sort_field(Requirement, sort_by)
@@ -76,7 +43,6 @@ def test_validate_sort_field_rejects_relationship_sort_for_other_models(sort_by)
 SINGLE_HOP_SORTS = [
     ("requirement.name", "requirement", "name", "requirement_id"),
     ("topic.name", "topic", "name", "topic_id"),
-    ("category.name", "category", "name", "category_id"),
     ("test_type.type_value", "type_lookup", "type_value", "test_type_id"),
     ("prompt.content", "prompt", "content", "prompt_id"),
 ]
@@ -93,6 +59,27 @@ def test_relationship_sort_left_joins_and_orders_by_alias(
     assert f"left outer join {table} as {table}_1 on {table}_1.id = test.{foreign_key}" in compiled
     direction = " desc" if sort_order == "desc" else ""
     assert f"order by {table}_1.{column}{direction}, test.id" in compiled
+    query.all()
+
+
+def test_category_sort_is_for_prompts_not_tests():
+    assert model_supports_relationship_sort(Prompt, "category.name")
+    validate_sort_field(Prompt, "category.name")
+    assert not model_supports_relationship_sort(Test, "category.name")
+    with pytest.raises(HTTPException):
+        validate_sort_field(Test, "category.name")
+
+
+@pytest.mark.parametrize("sort_order", ["asc", "desc"])
+def test_prompt_category_sort_left_joins_and_orders_by_alias(test_db, sort_order):
+    query = QueryBuilder(test_db, Prompt).with_sorting("category.name", sort_order).build()
+
+    compiled = str(query.statement.compile(compile_kwargs={"literal_binds": True})).lower()
+    assert (
+        "left outer join category as category_1 on category_1.id = prompt.category_id" in compiled
+    )
+    direction = " desc" if sort_order == "desc" else ""
+    assert f"order by category_1.name{direction}, prompt.id" in compiled
     query.all()
 
 

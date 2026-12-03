@@ -10,17 +10,13 @@ Key Features:
 - 🎯 Clear fixture organization and naming
 - 🔄 Maintains DRY base class benefits
 - ⚡ Optimized performance with proper scoping
-- 🌳 Topic-specific hierarchical functionality testing
-- 🏗️ Self-referential parent-child relationships
 - 🔍 Advanced filtering and topic categorization
 
 Run with: python -m pytest tests/backend/routes/test_topic.py -v
 """
 
-import uuid
 from typing import Any, Dict
 
-import pytest
 from faker import Faker
 from fastapi import status
 
@@ -96,7 +92,6 @@ class TestTopicRoutes(TopicTestMixin, BaseEntityRouteTests):
         assert created_topic["name"] == minimal_data["name"]
         # Optional fields should be None/null when not provided
         assert created_topic.get("description") is None
-        assert created_topic.get("parent_id") is None
 
     def test_create_topic_with_optional_fields(self, authenticated_client):
         """Test topic creation with optional fields"""
@@ -177,64 +172,6 @@ class TestTopicRoutes(TopicTestMixin, BaseEntityRouteTests):
         assert created_topic["name"] == long_name_data["name"]
         assert len(created_topic["name"]) > 100  # Verify it's actually long
         assert created_topic["description"] == long_name_data["description"]
-
-
-# === TOPIC HIERARCHICAL RELATIONSHIPS TESTS ===
-
-
-@pytest.mark.integration
-class TestTopicHierarchy(TopicTestMixin, BaseEntityTests):
-    """Enhanced topic hierarchical relationship tests"""
-
-    def test_create_child_topic(self, authenticated_client):
-        """Test creating a child topic with parent relationship"""
-        # Create parent topic first
-        parent_data = self.get_sample_data()
-        parent_response = authenticated_client.post(
-            self.endpoints.create,
-            json=parent_data,
-        )
-        assert parent_response.status_code == status.HTTP_200_OK
-        parent_topic = parent_response.json()
-
-        # Create child topic
-        child_data = {
-            "name": f"Child of {parent_data['name']}",
-            "description": fake.text(max_nb_chars=120),
-            "parent_id": parent_topic["id"],
-        }
-
-        child_response = authenticated_client.post(
-            self.endpoints.create,
-            json=child_data,
-        )
-
-        assert child_response.status_code == status.HTTP_200_OK
-        child_topic = child_response.json()
-
-        assert child_topic["name"] == child_data["name"]
-        assert child_topic["parent_id"] == parent_topic["id"]
-
-    def test_create_topic_with_invalid_parent(self, authenticated_client):
-        """Test creating topic with non-existent parent"""
-        fake_parent_id = str(uuid.uuid4())
-
-        child_data = {"name": "Orphaned Topic", "parent_id": fake_parent_id}
-
-        response = authenticated_client.post(
-            self.endpoints.create,
-            json=child_data,
-        )
-
-        # API should handle foreign key constraint violations gracefully
-        assert response.status_code in [
-            status.HTTP_400_BAD_REQUEST,
-            status.HTTP_422_UNPROCESSABLE_ENTITY,
-            status.HTTP_500_INTERNAL_SERVER_ERROR,  # Database constraint violation
-        ]
-
-        if response.status_code == status.HTTP_400_BAD_REQUEST:
-            assert "invalid parent" in response.json()["detail"].lower()
 
 
 # === TOPIC PERFORMANCE TESTS ===

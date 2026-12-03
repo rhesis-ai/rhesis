@@ -66,7 +66,6 @@ def _test_set_with_metric(test_db, organization, user, db_status, backend, shape
     test = models.Test(
         user_id=user_id,
         organization_id=org_id,
-        status_id=db_status.id,
         test_type_id=test_type.id,
         **_SHAPES[shape],
     )
@@ -387,7 +386,6 @@ def _single_turn_test(test_db, organization, user, db_status, backend):
     test = models.Test(
         user_id=user_id,
         organization_id=org_id,
-        status_id=db_status.id,
         test_type_id=test_type.id,
         prompt_id=prompt.id,
         turns=[{"input": prompt.content, "expect": {"response": prompt.expected_response}}],
@@ -487,7 +485,6 @@ class TestExecuteSingleMultiTurnTest:
         test = models.Test(
             user_id=db_user.id,
             organization_id=test_organization.id,
-            status_id=db_status.id,
             test_type_id=test_type.id,
             **_SHAPES["simulated"],
         )

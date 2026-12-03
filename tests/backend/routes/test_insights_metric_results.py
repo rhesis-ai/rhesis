@@ -47,7 +47,7 @@ def results(test_db, test_organization, db_user, db_project, db_status, db_endpo
     run = models.TestRun(
         name="Run", organization_id=org, user_id=db_user.id, endpoint_id=db_endpoint.id
     )
-    test = models.Test(organization_id=org, user_id=db_user.id, status_id=db_status.id)
+    test = models.Test(organization_id=org, user_id=db_user.id)
     test_db.add_all([run, test])
     test_db.flush()
     result = models.TestResult(

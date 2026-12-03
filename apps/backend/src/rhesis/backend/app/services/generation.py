@@ -34,8 +34,6 @@ def get_source_specifications(
     Get SDK SourceSpecification objects from backend SourceData.
 
     Fetches source content from database and creates SDK-compatible objects.
-    The source database ID is embedded in the metadata as '_source_id' for
-    later tracking when tests are generated.
 
     Args:
         sources: List of SourceData with database IDs
@@ -77,14 +75,12 @@ def get_source_specifications(
             )
             continue
 
-        # Convert to SDK SourceSpecification with embedded source ID
         source_spec = SourceSpecification(
             name=db_source.title,
             description=db_source.description or f"Source: {db_source.title}",
             type=SourceType.TEXT,
             metadata={
                 "content": db_source.content,
-                "_source_id": str(source_data.id),  # Embed DB ID for tracking
             },
         )
 

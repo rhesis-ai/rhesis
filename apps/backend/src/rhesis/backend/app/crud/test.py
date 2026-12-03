@@ -8,7 +8,6 @@ from sqlalchemy import true as sa_true
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models, schemas
-from rhesis.backend.app.models.category import Category
 from rhesis.backend.app.models.requirement import Requirement
 from rhesis.backend.app.models.test import Test, test_test_set_association
 from rhesis.backend.app.models.topic import Topic
@@ -43,13 +42,11 @@ _TEST_RELATED_FIELDS = (
     include(models.Test.owner),
     include(models.Test.topic),
     include(models.Test.requirement),
-    include(models.Test.category),
-    include(models.Test.status),
 )
 
 # The nested references TestDetail serializes with their own counts/tags. Without this the
 # derived loads also cascade into parent, source, organization and project, which it never shows.
-_TEST_DERIVED_CASCADE = ("prompt", "requirement", "category")
+_TEST_DERIVED_CASCADE = ("prompt", "requirement")
 
 
 def get_test_detail(
@@ -134,8 +131,6 @@ def update_test(
         "requirement_id",
         "topic",
         "topic_id",
-        "category",
-        "category_id",
         "test_type",
         "test_type_id",
     }
@@ -271,7 +266,7 @@ def get_test_facets(
     project_id: uuid.UUID | None = None,
     test_set_id: uuid.UUID | None = None,
 ) -> dict[str, list[str]]:
-    """Return the distinct requirement/category/topic/test-type values and
+    """Return the distinct requirement/topic/test-type values and
     facets (scripted, simulated) that appear on at least one visible test.
 
     When *test_set_id* is provided, only tests linked to that set are
@@ -323,7 +318,6 @@ def get_test_facets(
     return {
         "facets": sorted(Facet.SIMULATED if s else Facet.SCRIPTED for (s,) in simulates),
         "requirements": _distinct_names(Requirement, Test.requirement_id),
-        "categories": _distinct_names(Category, Test.category_id),
         "topics": _distinct_names(Topic, Test.topic_id),
         "test_types": _distinct_names(TypeLookup, Test.test_type_id, "type_value"),
     }

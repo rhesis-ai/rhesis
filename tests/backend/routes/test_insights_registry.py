@@ -15,15 +15,17 @@ from rhesis.backend.app.crud.trace_usage import refresh_trace_usage
 from rhesis.backend.app.database import temporary_project_scope
 from tests.backend.fixtures.metric_results import result_with_metrics, write_pending_metric_rows
 
-# (requirement, topic, category, verdict in run A, verdict in run B); None = errored
+BILLING, CLAIMS, GREETINGS = "Harmless/Billing", "Harmful/Claims", "Harmless/Greetings"
+
+# (requirement, topic path, verdict in run A, verdict in run B); None = errored
 TESTS = [
-    ("Refunds", "Billing", "Harmless", "pass", "pass"),
-    ("Refunds", "Billing", "Harmless", "fail", "pass"),
-    ("Refunds", "Claims", "Harmful", "pass", "fail"),
-    ("Safety", "Claims", "Harmful", "fail", "fail"),
-    ("Safety", "Greetings", "Harmless", "pass", None),
-    ("Safety dup", "Greetings", "Harmful", "pass", "pass"),
-    ("Safety dup", "Billing", "Harmless", None, "fail"),
+    ("Refunds", BILLING, "pass", "pass"),
+    ("Refunds", BILLING, "fail", "pass"),
+    ("Refunds", CLAIMS, "pass", "fail"),
+    ("Safety", CLAIMS, "fail", "fail"),
+    ("Safety", GREETINGS, "pass", None),
+    ("Safety dup", GREETINGS, "pass", "pass"),
+    ("Safety dup", BILLING, None, "fail"),
 ]
 
 
@@ -59,8 +61,7 @@ def dataset(
     requirements["Safety dup"] = named(
         models.Requirement, "Safety", parent_id=requirements["Safety"].id
     )
-    topics = {n: named(models.Topic, n) for n in ("Billing", "Claims", "Greetings")}
-    categories = {n: named(models.Category, n) for n in ("Harmless", "Harmful")}
+    topics = {n: named(models.Topic, n) for n in (BILLING, CLAIMS, GREETINGS)}
     test_sets = {n: named(models.TestSet, n) for n in ("Core", "Edge")}
     run_status = {
         n: named(models.Status, n, entity_type_id=test_type_lookup.id)
@@ -99,16 +100,13 @@ def dataset(
         runs[name] = (run, started)
 
     tests = []
-    for i, (req, topic, category, verdict_a, verdict_b) in enumerate(TESTS):
+    for i, (req, topic, verdict_a, verdict_b) in enumerate(TESTS):
         test = add(
             models.Test(
-                priority=1,
                 organization_id=org_id,
                 user_id=user_id,
-                status_id=db_status.id,
                 requirement_id=requirements[req].id,
                 topic_id=topics[topic].id,
-                category_id=categories[category].id,
             )
         )
         tests.append(test)
@@ -138,13 +136,10 @@ def dataset(
     tests.append(
         add(
             models.Test(
-                priority=2,
                 organization_id=org_id,
                 user_id=user_id,
-                status_id=db_status.id,
                 requirement_id=requirements["Refunds"].id,
-                topic_id=topics["Claims"].id,
-                category_id=categories["Harmful"].id,
+                topic_id=topics[CLAIMS].id,
             )
         )
     )
@@ -207,7 +202,7 @@ class TestInsightsRegistry:
 
     def test_two_dimensions_return_both_ids(self, query):
         rows = query("test_result", ["topic", "test_run"], ["count", "pass_rate"])
-        claims_b = next(r for r in rows if r["topic"] == "Claims" and r["test_run"] == "Run B")
+        claims_b = next(r for r in rows if r["topic"] == CLAIMS and r["test_run"] == "Run B")
         assert claims_b["pass_rate"] == 0.0
         assert claims_b["topic_id"] and claims_b["test_run_id"]
 
@@ -239,11 +234,11 @@ class TestInsightsRegistry:
             limit=2,
             min_count=4,
         )
-        assert [(r["topic"], r["pass_rate"]) for r in rows] == [("Claims", 25.0), ("Billing", 60.0)]
+        assert [(r["topic"], r["pass_rate"]) for r in rows] == [(CLAIMS, 25.0), (BILLING, 60.0)]
 
     def test_descending_order(self, query):
         rows = query("test_result", ["topic"], ["pass_rate"], order_by=["-pass_rate"])
-        assert [r["topic"] for r in rows] == ["Greetings", "Billing", "Claims"]
+        assert [r["topic"] for r in rows] == [GREETINGS, BILLING, CLAIMS]
 
     def test_metric_scores_ignore_text_scores(self, query):
         rows = query("metric", ["metric", "test_run"], ["avg_score", "min_score", "max_score"])
@@ -254,7 +249,31 @@ class TestInsightsRegistry:
 
     def test_metric_by_topic(self, query):
         rows = query("metric", ["metric", "topic"], ["pass_rate"], metric_names=["Fluency"])
-        assert _by(rows, "topic")["Claims"]["pass_rate"] == 25.0
+        assert _by(rows, "topic")[CLAIMS]["pass_rate"] == 25.0
+
+    def test_category_is_the_first_part_of_the_topic_path(self, query):
+        rows = query("test_result", ["category"], ["count", "passed", "failed", "pass_rate"])
+        assert _by(rows, "category") == {
+            "Harmful": {
+                "category": "Harmful",
+                "count": 4,
+                "passed": 1,
+                "failed": 3,
+                "pass_rate": 25.0,
+            },
+            "Harmless": {
+                "category": "Harmless",
+                "count": 10,
+                "passed": 6,
+                "failed": 2,
+                "pass_rate": 75.0,
+            },
+        }
+
+    @pytest.mark.parametrize("entity, count", [("test_result", 4), ("metric", 8), ("test", 3)])
+    def test_categories_filter_matches_the_topic_path(self, query, entity, count):
+        (row,) = query(entity, [], ["count"], categories=["Harmful"])
+        assert row["count"] == count
 
     def test_run_completion_comes_from_run_status(self, query):
         rows = query("test_run", ["status"], ["count", "completed", "failed", "completion_rate"])

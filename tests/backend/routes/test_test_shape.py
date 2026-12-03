@@ -145,7 +145,7 @@ class TestUpdate:
     def test_update_without_shape_keeps_it(self, authenticated_client: TestClient):
         test = _create(authenticated_client, SIMULATED)
 
-        response = authenticated_client.put(f"/tests/{test['id']}", json={"priority": 2})
+        response = authenticated_client.put(f"/tests/{test['id']}", json={"language_code": "de"})
         assert response.status_code == status.HTTP_200_OK, response.text
 
         stored = authenticated_client.get(f"/tests/{test['id']}").json()

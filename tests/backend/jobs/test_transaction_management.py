@@ -128,7 +128,6 @@ class TestTaskTransactionManagement:
 
         # Create test data
         test = models.Test(
-            priority=1,
             test_metadata={
                 "source": "manual",
                 "tags": ["test"],
@@ -251,7 +250,6 @@ class TestTaskTransactionManagement:
         with mock_task.get_db_session() as task_db:
             # Create a test within the task context
             test = models.Test(
-                priority=1,
                 test_metadata={
                     "source": "manual",
                     "tags": ["test"],

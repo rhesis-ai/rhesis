@@ -35,10 +35,8 @@ class TestMetricStatsView:
         failed_status,
     ):
         test = models.Test(
-            priority=1,
             user_id=db_user.id,
             organization_id=test_organization.id,
-            status_id=passed_status.id,
         )
         test_db.add(test)
         test_db.flush()
@@ -78,10 +76,8 @@ class TestMetricStatsView:
         failed_status,
     ):
         test = models.Test(
-            priority=1,
             user_id=db_user.id,
             organization_id=test_organization.id,
-            status_id=passed_status.id,
         )
         test_db.add(test)
         test_db.flush()

@@ -356,7 +356,6 @@ def _prefetch_tests(
         .with_custom_filter(lambda q: q.filter(Test.id.in_(test_ids)))
         .with_related(
             include(Test.requirement, Requirement.metrics),
-            include(Test.category),
             include(Test.topic),
         )
         .all()

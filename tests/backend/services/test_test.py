@@ -50,6 +50,29 @@ def create_bulk_test_data(**overrides):
 
 
 @pytest.mark.unit
+class TestFoldCategory:
+    """A category sent apart (older clients) becomes the topic path's first part."""
+
+    @pytest.mark.parametrize(
+        "data, topic",
+        [
+            ({"category": "Harmful"}, "Harmful"),
+            ({"category": "Harmful", "topic": "Jailbreak"}, "Harmful/Jailbreak"),
+            ({"category": "Harmful", "topic": "Harmful/Jailbreak"}, "Harmful/Jailbreak"),
+            ({"topic": "Jailbreak"}, "Jailbreak"),
+        ],
+    )
+    def test_folds_the_category_into_the_topic(self, data, topic):
+        test_service.fold_category(data)
+        assert data == {"topic": topic}
+
+    def test_without_a_category_nothing_changes(self):
+        data = {"prompt": {"content": "Hi"}}
+        test_service.fold_category(data)
+        assert data == {"prompt": {"content": "Hi"}}
+
+
+@pytest.mark.unit
 class TestBulkCreateTests:
     """Test bulk_create_tests function."""
 
@@ -69,19 +92,17 @@ class TestBulkCreateTests:
             create_bulk_test_data(),
             create_bulk_test_data(),
         ]
+        categories = {t["category"] for t in test_data_list}
 
         # Mock the load_defaults function with actual defaults structure
         mock_defaults = {
             "test": {
                 "test_type": "Single-Turn",
-                "status": "New",
-                "priority": 1,
                 "test_configuration": None,
             },
             "prompt": {"language_code": "en-US", "status": "New"},
             "topic": {"status": "Active"},
             "requirement": {"status": "Active"},
-            "category": {"status": "Active", "entity_type": "Test"},
         }
 
         # Required entities are provided by fixtures (test_type_lookup, db_status, db_user)
@@ -114,8 +135,9 @@ class TestBulkCreateTests:
                 assert test_obj.prompt_id is not None
                 assert test_obj.topic_id is not None
                 assert test_obj.requirement_id is not None
-                assert test_obj.category_id is not None
-                assert test_obj.status_id is not None
+                # The category sent apart is the topic path's first part.
+                topic = test_db.query(models.Topic.name).filter_by(id=test_obj.topic_id).scalar()
+                assert topic.split("/")[0] in categories
 
     def test_bulk_create_tests_with_test_set_id(
         self,
@@ -164,8 +186,6 @@ class TestBulkCreateTests:
             assert test_obj.prompt_id is not None
             assert test_obj.topic_id is not None
             assert test_obj.requirement_id is not None
-            assert test_obj.category_id is not None
-            assert test_obj.status_id is not None
 
     def test_bulk_create_tests_rejects_cross_org_test_set_id(
         self,

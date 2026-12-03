@@ -134,6 +134,7 @@ def _convert_generated_tests(self, test_set) -> list:
     raises GeneratedTestsUnsavable with the reasons. Dropped tests are removed from
     ``test_set.tests`` too, since the job reports how many it generated from it.
     """
+    from rhesis.backend.app.models.enums import TestOrigin
     from rhesis.backend.app.schemas.test_set import TestData
 
     converted, kept, rejected = [], [], []
@@ -143,6 +144,8 @@ def _convert_generated_tests(self, test_set) -> list:
             test_dict = test.copy()
         else:
             test_dict = test.model_dump(exclude={"id", "endpoint"})
+        if (test_dict.get("metadata") or {}).get("sources"):
+            test_dict["origin"] = TestOrigin.DOCUMENT
 
         try:
             converted.append(TestData(**test_dict))
@@ -563,9 +566,6 @@ def generate_and_save_test_set(
             generation_time_seconds=round(gen_elapsed, 1),
         )
         self.set_progress(len(test_set.tests), num_tests)
-
-        # Note: Source IDs are already embedded in test metadata via SourceSpecification
-        # The SDK automatically propagates metadata from SourceSpecification to generated tests
 
         # Save to database
         self.update_state(state="PROGRESS", meta={"status": "Saving to database"})

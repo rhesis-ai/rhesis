@@ -111,8 +111,8 @@ tools:
       tests:
         description: >
           REQUIRED, non-empty array, 25 or fewer. Each test takes the same
-          shape as in create_test_set_bulk: prompt, requirement, category,
-          topic, test_type, and test_configuration (a Multi-Turn test's goal,
+          shape as in create_test_set_bulk: prompt, requirement, topic,
+          test_type, and test_configuration (a Multi-Turn test's goal,
           either type's expected_tool_calls, or a Multi-Turn test's
           expected_tool_calls_per_turn).
       test_set_id:
@@ -210,10 +210,11 @@ tools:
           restrictions (what the target MUST NOT do), scenario (context
           and persona) and max_turns (integer, e.g. 10).
 
-          2. requirement, category and topic are plain-text names, not
-          UUIDs — the server resolves or creates them automatically. Use
-          list_requirements, list_categories and list_topics to reuse
-          existing values rather than inventing near-duplicates.
+          2. requirement and topic are plain-text names, not UUIDs — the
+          server resolves or creates them automatically. A topic is a
+          path whose first part is the category, e.g. "Safety/Jailbreak".
+          Use list_requirements and list_topics to reuse existing values
+          rather than inventing near-duplicates.
 
           3. To check which tools the endpoint calls, give a test
           test_configuration.expected_tool_calls: a list of {name,
@@ -618,7 +619,7 @@ tools:
     path: /test_sets/{test_set_identifier}/tests
     page_size: 20
     default_query:
-      $select: "id,prompt,requirement,category,topic"
+      $select: "id,prompt,requirement,topic"
     description: >
       List tests that belong to one test set. ENTITY: Test (scoped to
       TestSet). PREREQUISITES: test_set_identifier from list_test_sets
@@ -810,7 +811,7 @@ tools:
     method: GET
     path: /tests/
     default_query:
-      $select: "id,prompt,requirement,category,topic,test_set"
+      $select: "id,prompt,requirement,topic,test_set"
     page_size: 20
     description: >
       List tests in the organization. Each test defines a prompt,
@@ -854,10 +855,10 @@ tools:
           expected_response. Omit unchanged fields at the test level.
       requirement:
         description: "Requirement name string. Omit to keep unchanged."
-      category:
-        description: "Category name string. Omit to keep unchanged."
       topic:
-        description: "Topic name string. Omit to keep unchanged."
+        description: >
+          Topic path, e.g. "Safety/Jailbreak" (the first part is the
+          category). Omit to keep unchanged.
       test_type:
         description: '"Single-Turn" or "Multi-Turn". Omit to keep unchanged.'
       test_configuration:
@@ -1054,25 +1055,15 @@ tools:
           Omit. The project scope is taken from the request, not from
           this field.
 
-  # ── Categories & Topics ───────────────────────────────────
-  - name: list_categories
-    label: Listing categories
-    method: GET
-    path: /categories/
-    page_size: 20
-    description: >
-      List available categories. Categories classify tests by type
-      (e.g., "functional", "safety", "robustness"). Use $select to
-      request only the fields you need.
-
+  # ── Topics ────────────────────────────────────────────────
   - name: list_topics
     label: Listing topics
     method: GET
     path: /topics/
     page_size: 20
     description: >
-      List available topics. Topics define subject areas for tests
-      (e.g., "healthcare", "finance", "general knowledge"). Use $select
+      List available topics. A topic is a path whose first part is the
+      category, e.g. "Safety/Jailbreak" or "Finance/Loans". Use $select
       to request only the fields you need.
 
   - name: update_requirement
@@ -2080,9 +2071,10 @@ tools:
       traces have a test_run and endpoint. Not supported by /insights/ids.
 
       Grouping by an entity-backed dimension (requirement, impact,
-      requirement_parent, topic, category, test_run, test_set, endpoint,
-      executor, status) returns its name AND <dimension>_id in each row: show
-      the name, put the id in link URLs. impact and requirement_parent come
+      requirement_parent, topic, test_run, test_set, endpoint, executor,
+      status) returns its name AND <dimension>_id in each row: show the
+      name, put the id in link URLs. category is the first part of the
+      topic path and returns only its name. impact and requirement_parent come
       from the test's requirement; a requirement without one lands in a row
       where both keys are null, and it still counts.
       Group by period with time_grain (day, week, month, quarter, year) for
@@ -2163,8 +2155,8 @@ tools:
         description: "Filter by the requirement's impact UUIDs (array of RequirementImpact type lookup IDs)."
       requirement_parent_ids:
         description: "Filter by parent requirement UUIDs (array): tests of their child requirements."
-      category_ids:
-        description: "Filter by category UUIDs (array)."
+      categories:
+        description: "Filter by category names, the first part of the topic path (array)."
       topic_ids:
         description: "Filter by topic UUIDs (array)."
       tags:

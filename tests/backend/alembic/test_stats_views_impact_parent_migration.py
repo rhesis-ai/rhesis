@@ -40,12 +40,15 @@ _metric_result = _load("80adc3d3a157_metric_stats_from_metric_result.py")
 _run_settings = _load("16aa4bacd2e3_run_owns_its_settings.py")
 # Drops the test_result column these views read; stepped back first.
 _one_store = _load("3e6b1c9d4f20_one_store_for_metric_results.py")
+# Drops the test columns the older view bodies read; stepped back before all of them.
+_one_topic = _load("e4b7a1c9d3f6_one_topic_path_per_test.py")
 
 
 @pytest.fixture
 def conn(admin_test_db):
     connection = admin_test_db.connection()
     with Operations.context(MigrationContext.configure(connection)):
+        _one_topic.downgrade()
         _one_store.downgrade()
         _run_settings.downgrade()
         _metric_result.downgrade()
@@ -53,6 +56,7 @@ def conn(admin_test_db):
         _metric_result.upgrade()
         _run_settings.upgrade()
         _one_store.upgrade()
+        _one_topic.upgrade()
 
 
 def _grants(conn) -> dict:

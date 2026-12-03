@@ -15,10 +15,8 @@ class TestTestStatsView:
         self, test_db, test_organization, db_user, passed_status
     ):
         test = models.Test(
-            priority=1,
             user_id=db_user.id,
             organization_id=test_organization.id,
-            status_id=passed_status.id,
         )
         test_db.add(test)
         test_db.flush()
@@ -44,10 +42,8 @@ class TestTestStatsView:
         failed_status,
     ):
         test = models.Test(
-            priority=1,
             user_id=db_user.id,
             organization_id=test_organization.id,
-            status_id=passed_status.id,
         )
         test_db.add(test)
         test_db.flush()
@@ -92,10 +88,8 @@ class TestTestStatsView:
         test that hasn't run yet.
         """
         test = models.Test(
-            priority=1,
             user_id=db_user.id,
             organization_id=test_organization.id,
-            status_id=passed_status.id,
         )
         test_db.add(test)
         test_db.flush()
@@ -133,10 +127,8 @@ class TestTestStatsView:
         must still surface somewhere rather than vanishing from every count.
         """
         test = models.Test(
-            priority=1,
             user_id=db_user.id,
             organization_id=test_organization.id,
-            status_id=passed_status.id,
         )
         test_db.add(test)
         test_db.flush()

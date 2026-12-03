@@ -2,7 +2,7 @@
 Tests for GET /tests/facets endpoint.
 
 The endpoint backs the test filter drawers: it returns the distinct
-requirement/category/topic/test-type values that actually appear on visible
+requirement/topic/test-type values that actually appear on visible
 tests, so a drawer only offers values its grid can match.
 
 Names are suffixed with a per-run token so assertions stay valid regardless of
@@ -40,7 +40,6 @@ def facet_scenario(test_db: Session, test_organization, db_user, db_status, db_t
         "unlinked_req": f"ZZFacetReqUnlinked-{token}",
         "deleted_req": f"ZZFacetReqDeleted-{token}",
         "explorer_req": f"ZZFacetReqExplorer-{token}",
-        "category": f"ZZFacetCategory-{token}",
         "topic": f"ZZFacetTopic-{token}",
         "test_type": f"ZZFacetType-{token}",
     }
@@ -49,7 +48,6 @@ def facet_scenario(test_db: Session, test_organization, db_user, db_status, db_t
     unlinked_req = _lookup(models.Requirement, names["unlinked_req"])
     deleted_req = _lookup(models.Requirement, names["deleted_req"])
     explorer_req = _lookup(models.Requirement, names["explorer_req"])
-    category = _lookup(models.Category, names["category"])
     topic = _lookup(models.Topic, names["topic"])
 
     test_type = models.TypeLookup(
@@ -65,7 +63,6 @@ def facet_scenario(test_db: Session, test_organization, db_user, db_status, db_t
         row = models.Test(
             organization_id=org_id,
             user_id=user_id,
-            status_id=db_status.id,
             **kwargs,
         )
         test_db.add(row)
@@ -74,7 +71,6 @@ def facet_scenario(test_db: Session, test_organization, db_user, db_status, db_t
     # Visible, and linked to the test set: the only row a scoped query may see.
     linked = _test(
         requirement_id=linked_req.id,
-        category_id=category.id,
         topic_id=topic.id,
         test_type_id=test_type.id,
     )
@@ -113,7 +109,6 @@ class TestGetTestFacets:
         data = response.json()
         assert names["linked_req"] in data["requirements"]
         assert names["unlinked_req"] in data["requirements"]
-        assert names["category"] in data["categories"]
         assert names["topic"] in data["topics"]
         assert names["test_type"] in data["test_types"]
 
@@ -151,7 +146,6 @@ class TestGetTestFacets:
         assert response.status_code == status.HTTP_200_OK
         data = response.json()
         assert data["requirements"] == [names["linked_req"]]
-        assert data["categories"] == [names["category"]]
         assert data["topics"] == [names["topic"]]
         assert data["test_types"] == [names["test_type"]]
         assert data["facets"] == ["scripted"]
@@ -222,7 +216,6 @@ class TestGetTestFacets:
         assert response.json() == {
             "facets": [],
             "requirements": [],
-            "categories": [],
             "topics": [],
             "test_types": [],
         }

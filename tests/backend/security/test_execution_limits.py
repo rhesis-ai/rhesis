@@ -265,9 +265,7 @@ class TestSequentialDeadlineLeavesErrorRows:
 
         tests = []
         for _ in range(n):
-            test = Test(
-                user_id=db_user.id, organization_id=test_organization.id, status_id=db_status.id
-            )
+            test = Test(user_id=db_user.id, organization_id=test_organization.id)
             test_db.add(test)
             tests.append(test)
         test_db.flush()

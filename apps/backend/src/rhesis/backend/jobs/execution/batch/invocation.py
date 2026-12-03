@@ -74,7 +74,6 @@ async def resolve_contract_lazy(ctx: ExecutionContext, test_id: str) -> "Contrac
                 ctx.user_id,
                 related_fields=(
                     include(Test.requirement),
-                    include(Test.category),
                     include(Test.topic),
                 ),
             )

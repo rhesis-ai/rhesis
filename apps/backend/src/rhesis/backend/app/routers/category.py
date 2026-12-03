@@ -28,7 +28,6 @@ router = RhesisRouter(
 @router.post("/", response_model=schemas.Category)
 @handle_database_exceptions(
     entity_name="category",
-    custom_field_messages={"parent_id": "Invalid parent category reference"},
     custom_unique_message="Category with this name already exists",
 )
 def create_category(
@@ -102,7 +101,6 @@ def read_category(
 @router.put("/{category_id}", response_model=schemas.CategoryDetail)
 @handle_database_exceptions(
     entity_name="category",
-    custom_field_messages={"parent_id": "Invalid parent category reference"},
     custom_unique_message="Category with this name already exists",
 )
 def update_category(

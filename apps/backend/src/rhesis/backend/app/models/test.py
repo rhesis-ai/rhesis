@@ -103,11 +103,13 @@ class Test(
         Index("ix_test_org_created", "organization_id", "created_at"),
         CheckConstraint("jsonb_typeof(turns) = 'array'", name="ck_test_turns_array"),
         CheckConstraint("jsonb_typeof(metrics) = 'array'", name="ck_test_metrics_array"),
+        CheckConstraint(
+            "origin IN ('document', 'trace', 'probe', 'import')", name="ck_test_origin"
+        ),
     )
 
     prompt_id = Column(GUID(), ForeignKey("prompt.id"))
     test_type_id = Column(GUID(), ForeignKey("type_lookup.id"))
-    priority = Column(Integer)
     user_id = Column(GUID(), ForeignKey("user.id"))
     assignee_id = Column(GUID(), ForeignKey("user.id"))
     owner_id = Column(GUID(), ForeignKey("user.id"))
@@ -116,10 +118,7 @@ class Test(
     parent_id = Column(GUID(), ForeignKey("test.id"))
     topic_id = Column(GUID(), ForeignKey("topic.id"), index=True)
     requirement_id = Column(GUID(), ForeignKey("requirement.id"), index=True)
-    category_id = Column(GUID(), ForeignKey("category.id"), index=True)
-    status_id = Column(GUID(), ForeignKey("status.id"))
-    source_id = Column(GUID(), ForeignKey("source.id"))
-    # Test source info (origin, inputs, context)
+    origin = Column(String)
     # Named 'test_metadata' to avoid SQLAlchemy's reserved 'metadata' attribute
     test_metadata = Column(JSONB)
     test_parameters = Column(JSONB)
@@ -159,9 +158,6 @@ class Test(
     children = relationship("Test", foreign_keys=[parent_id], viewonly=True)
     topic = relationship("Topic", back_populates="tests")
     requirement = relationship("Requirement", back_populates="tests")
-    category = relationship("Category", back_populates="tests")
-    status = relationship("Status", back_populates="tests")
-    source = relationship("Source", back_populates="tests")
     test_results = relationship("TestResult", back_populates="test")
     test_sets = relationship(
         "TestSet", secondary=test_test_set_association, back_populates="tests", viewonly=True
@@ -221,8 +217,7 @@ class Test(
 
     def to_searchable_text(self) -> str:
         """Text for embeddings and full-text search: what the test says and expects, then its
-        topic, requirement and category."""
-        from .category import Category
+        topic path and requirement."""
         from .requirement import Requirement
         from .topic import Topic
 
@@ -243,7 +238,6 @@ class Test(
 
         topic = _fk_obj("topic", self.topic_id, Topic)
         requirement = _fk_obj("requirement", self.requirement_id, Requirement)
-        category = _fk_obj("category", self.category_id, Category)
 
         content = []
         for turn in self.turns or []:
@@ -252,6 +246,5 @@ class Test(
         metadata = [
             topic.name if topic else None,
             requirement.name if requirement else None,
-            category.name if category else None,
         ]
         return " ".join(filter(None, content + metadata))

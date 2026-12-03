@@ -295,30 +295,6 @@ class TopicFactory(EntityFactory):
     def __init__(self, client: TestClient):
         super().__init__(client, APIEndpoints.TOPICS)
 
-    def create_hierarchy(
-        self, parent_data: Dict[str, Any], children_data: List[Dict[str, Any]]
-    ) -> Dict[str, Any]:
-        """
-        Create topic hierarchy (parent with children)
-
-        Args:
-            parent_data: Parent topic data
-            children_data: List of child topic data
-
-        Returns:
-            Dict with parent and children data
-        """
-        parent = self.create(parent_data)
-        parent_id = parent[self.id_field]
-
-        children = []
-        for child_data in children_data:
-            child_data["parent_id"] = parent_id
-            child = self.create(child_data)
-            children.append(child)
-
-        return {"parent": parent, "children": children}
-
 
 # Convenience factory creation functions
 def create_requirement_factory(client: TestClient) -> RequirementFactory:

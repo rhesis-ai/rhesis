@@ -100,15 +100,13 @@ def create_tests_bulk(
                     "expected_response": "Optional expected response"
                 },
                 "requirement": "Requirement name",
-                "category": "Category name",
-                "topic": "Topic name",
+                "topic": "Category/Topic",  # A topic path
                 "test_configuration": {},  # Optional test configuration
                 "test_parameters": {},  # Optional values for the endpoint's request templates
                 "metadata": {},  # Optional, stored as the test's test_metadata
                 "assignee_id": "uuid",  # Optional assignee ID
                 "owner_id": "uuid",  # Optional owner ID
-                "status": "string",    # Optional status name
-                "priority": "number"   # Optional priority value
+                "origin": "document"  # Optional: document, trace, probe or import
             }
         ],
         "test_set_id": "optional-uuid"  # Optional test set ID to associate tests with
@@ -492,8 +490,8 @@ async def execute_test_endpoint(
 
     1. **Existing test**: Provide `test_id` to execute an existing test
     2. **Inline test**: Provide complete test definition:
-       - For single-turn: `prompt` + `requirement` + `topic` + `category`
-       - For multi-turn: `test_configuration` (with goal) + `requirement` + `topic` + `category`
+       - For single-turn: `prompt`, optionally `requirement` and `topic`
+       - For multi-turn: `test_configuration` (with goal), optionally `requirement` and `topic`
 
     **Parameters:**
     - `test_id`: Optional UUID of existing test
@@ -501,7 +499,7 @@ async def execute_test_endpoint(
     - `evaluate_metrics`: Whether to evaluate and return test_metrics (default: True)
     - `prompt`: For single-turn tests (if test_id not provided)
     - `test_configuration`: For multi-turn tests (if test_id not provided)
-    - `requirement`, `topic`, `category`: Required if test_id not provided
+    - `requirement`, `topic`: Optional labels of an inline test
     - `test_type`: Optional, auto-detected if not provided
 
     **Returns:**
@@ -533,8 +531,7 @@ async def execute_test_endpoint(
         "expected_response": "4"
       },
       "requirement": "Mathematical Reasoning",
-      "topic": "Arithmetic",
-      "category": "Math"
+      "topic": "Math/Arithmetic"
     }
 
     // Execute inline multi-turn test
@@ -547,8 +544,7 @@ async def execute_test_endpoint(
         "min_turns": 5
       },
       "requirement": "Task Completion",
-      "topic": "Travel",
-      "category": "Booking"
+      "topic": "Booking/Travel"
     }
     ```
 

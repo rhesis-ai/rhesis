@@ -65,6 +65,15 @@ class EmbeddingOrigin(str, Enum):
     IMPORTED = "imported"
 
 
+class TestOrigin(str, Enum):
+    """Where a test came from; None for one written by hand or generated from a prompt."""
+
+    DOCUMENT = "document"
+    TRACE = "trace"
+    PROBE = "probe"
+    IMPORT = "import"
+
+
 class JobStatus(str, Enum):
     """Lifecycle of a background job.
 

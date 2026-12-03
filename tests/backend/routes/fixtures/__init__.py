@@ -8,7 +8,7 @@ Structure:
 - entities/: Individual business entity fixtures organized by domain
   - categories.py, topics.py, requirements.py, endpoints.py, metrics.py
 - relationships/: Complex fixtures with entity relationships
-  - hierarchies.py, associations.py
+  - associations.py
 - utilities/: Common test utilities and helpers
   - identifiers.py, generators.py, helpers.py
 - mocks/: Service and external dependency mocks
@@ -64,7 +64,6 @@ __all__ = [
     "small_requirement_batch",
     # Composite fixtures (with automatic cleanup)
     "requirement_with_metrics",
-    "topic_hierarchy",
     # Performance fixtures
     "large_entity_batch",
     # Parameterized fixtures
@@ -92,9 +91,7 @@ __all__ = [
     # === LEGACY FIXTURES (Backward Compatibility) ===
     # Entity fixtures (deprecated - use factory fixtures instead)
     "sample_category",
-    "parent_category",
     "sample_topic",
-    "parent_topic",
     "sample_requirement",
     "sample_metric",
     "sample_endpoint",
@@ -108,8 +105,6 @@ __all__ = [
     "inactive_user",
     "db_authenticated_user",
     "db_admin_user",
-    # Legacy relationship fixtures (deprecated - use composite fixtures instead)
-    "topic_with_children",
     # Status and project fixtures
     "test_type_lookup",
     "project_entity_type",

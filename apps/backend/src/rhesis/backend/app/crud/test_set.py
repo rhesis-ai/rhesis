@@ -452,8 +452,6 @@ def get_test_set_tests(
             include(models.Test.owner),
             include(models.Test.topic),
             include(models.Test.requirement),
-            include(models.Test.category),
-            include(models.Test.status),
         )
         .with_default_derived_field_loads()
         .with_visibility_filter()

@@ -26,7 +26,6 @@ from rhesis.backend.app.services.project_membership import enroll_user_in_projec
 from rhesis.backend.app.services.test_set import execute_test_set_on_endpoint
 from rhesis.backend.app.utils.crud_utils import (
     create_default_rhesis_model,
-    get_or_create_category,
     get_or_create_entity,
     get_or_create_requirement,
     get_or_create_status,
@@ -186,20 +185,6 @@ def load_initial_data(db: Session, organization_id: str, user_id: str) -> Dict[s
                 uuid.UUID(organization_id),
             )
 
-        # Process categories
-        print("Processing categories...")
-        for item in initial_data.get("category", []):
-            get_or_create_category(
-                db=db,
-                name=item["name"],
-                description=item["description"],
-                entity_type=item.get("entity_type"),
-                status=item.get("status"),
-                organization_id=organization_id,
-                user_id=user_id,
-                commit=False,
-            )
-
         # Process topics
         print("Processing topics...")
         for item in initial_data.get("topic", []):
@@ -228,30 +213,10 @@ def load_initial_data(db: Session, organization_id: str, user_id: str) -> Dict[s
                 commit=False,
             )
 
-            # Get test status
-            status = get_or_create_status(
-                db=db,
-                name=item["status"],
-                entity_type="Test",
-                organization_id=organization_id,
-                user_id=user_id,
-                commit=False,
-            )
-
             # Get topic
             topic = get_or_create_topic(
                 db=db,
                 name=item["topic"],
-                entity_type="Test",
-                organization_id=organization_id,
-                user_id=user_id,
-                commit=False,
-            )
-
-            # Get category
-            category = get_or_create_category(
-                db=db,
-                name=item["category"],
                 entity_type="Test",
                 organization_id=organization_id,
                 user_id=user_id,
@@ -285,11 +250,8 @@ def load_initial_data(db: Session, organization_id: str, user_id: str) -> Dict[s
                     "prompt_id": prompt.id,
                     "test_type_id": test_type.id,
                     "turns": [{"input": item["prompt"]}],
-                    "status_id": status.id,
                     "topic_id": topic.id,
-                    "category_id": category.id,
                     "requirement_id": requirement.id,
-                    "priority": item.get("priority", 1),
                     "is_example": True,
                 },
                 organization_id=organization_id,
@@ -1126,7 +1088,6 @@ def _build_model_data_map(initial_data: dict) -> dict:
         prompts = set()
         topics = set()
         requirements = set()
-        categories = set()
 
         for test_set in initial_data["test_set"]:
             if "tests" in test_set:
@@ -1137,8 +1098,6 @@ def _build_model_data_map(initial_data: dict) -> dict:
                         topics.add(test["topic"])
                     if "requirement" in test:
                         requirements.add(test["requirement"])
-                    if "category" in test:
-                        categories.add(test["category"])
 
         if prompts:
             model_data_map["Test"] = prompts
@@ -1147,8 +1106,6 @@ def _build_model_data_map(initial_data: dict) -> dict:
             model_data_map.setdefault("Topic", set()).update(topics)
         if requirements:
             model_data_map.setdefault("Requirement", set()).update(requirements)
-        if categories:
-            model_data_map.setdefault("Category", set()).update(categories)
 
     # Remove protected models
     for protected in ["User", "Organization"]:
@@ -1372,7 +1329,6 @@ def rollback_initial_data(db: Session, organization_id: str, user_id: str | None
                 "Test": 1,
                 "Topic": 2,
                 "Requirement": 2,
-                "Category": 2,
                 "Metric": 2,
                 "TestSet": 5,
                 "Endpoint": 5,

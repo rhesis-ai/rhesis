@@ -215,14 +215,11 @@ class TopicDataFactory(BaseDataFactory):
         return {"name": fake.word().title()}
 
     @classmethod
-    def sample_data(
-        cls, parent_id: Optional[str] = None, include_description: bool = True
-    ) -> Dict[str, Any]:
+    def sample_data(cls, include_description: bool = True) -> Dict[str, Any]:
         """
         Generate sample topic data
 
         Args:
-            parent_id: Optional parent topic ID for hierarchies
             include_description: Whether to include description
 
         Returns:
@@ -232,9 +229,6 @@ class TopicDataFactory(BaseDataFactory):
 
         if include_description:
             data["description"] = fake.text(max_nb_chars=150)
-
-        if parent_id:
-            data["parent_id"] = parent_id
 
         return data
 
@@ -311,9 +305,6 @@ class CategoryDataFactory(BaseDataFactory):
             "name": fake.word().title() + " Category",
             "description": fake.text(max_nb_chars=120),
         }
-
-        if parent_id:
-            data["parent_id"] = parent_id
 
         return data
 
@@ -1232,7 +1223,6 @@ class TopicDataFactory(BaseDataFactory):
                 {
                     "description": fake.paragraph(nb_sentences=2),
                     # Foreign key relationships will be handled by fixtures
-                    # parent_id: Optional - self-referential for hierarchical structure
                     # entity_type_id: Optional - reference to entity type
                     # status_id: Optional - reference to status
                 }
@@ -1798,8 +1788,6 @@ class TestDataFactory(BaseDataFactory):
         cls,
         include_prompt: bool = True,
         include_requirement: bool = True,
-        include_category: bool = True,
-        include_status: bool = True,
     ) -> Dict[str, Any]:
         """
         Generate sample test data
@@ -1807,8 +1795,6 @@ class TestDataFactory(BaseDataFactory):
         Args:
             include_prompt: Whether to include prompt_id reference
             include_requirement: Whether to include requirement_id reference
-            include_category: Whether to include category_id reference
-            include_status: Whether to include status_id reference
 
         Returns:
             Dict containing test data
@@ -1822,23 +1808,11 @@ class TestDataFactory(BaseDataFactory):
         if include_requirement:
             data["requirement_id"] = None  # Will be set by fixtures
 
-        if include_category:
-            data["category_id"] = None  # Will be set by fixtures
-
-        if include_status:
-            data["status_id"] = None  # Will be set by fixtures
-
-        # Other optional fields
-        data.update(
-            {
-                "priority": fake.random_int(min=1, max=5),
-                "test_metadata": {
-                    "source": fake.random_element(["manual", "automated", "imported"]),
-                    "tags": fake.words(nb=3),
-                    "notes": fake.sentence(),
-                },
-            }
-        )
+        data["test_metadata"] = {
+            "source": fake.random_element(["manual", "automated", "imported"]),
+            "tags": fake.words(nb=3),
+            "notes": fake.sentence(),
+        }
 
         return data
 
@@ -1846,18 +1820,13 @@ class TestDataFactory(BaseDataFactory):
     def update_data(cls) -> Dict[str, Any]:
         """Generate test update data"""
         return {
-            "priority": fake.random_int(min=1, max=5),
             "test_metadata": {"updated": True, "notes": fake.sentence(), "tags": fake.words(nb=2)},
         }
 
     @classmethod
     def edge_case_data(cls, case_type: str) -> Dict[str, Any]:
         """Generate test edge case data"""
-        if case_type == "high_priority":
-            return {"priority": 1, "test_metadata": {"priority_reason": "Critical security test"}}
-        elif case_type == "low_priority":
-            return {"priority": 5, "test_metadata": {"priority_reason": "Nice to have test"}}
-        elif case_type == "complex_metadata":
+        if case_type == "complex_metadata":
             return {
                 "test_metadata": {
                     "execution_context": {

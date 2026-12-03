@@ -154,7 +154,7 @@ class TestTestOperations:
             result = test_crud.update_test(
                 db=test_db,
                 test_id=db_test_minimal.id,
-                test={"priority": 3},
+                test={"language_code": "de"},
                 organization_id=test_org_id,
                 user_id=authenticated_user_id,
             )

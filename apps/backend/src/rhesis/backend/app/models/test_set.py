@@ -156,12 +156,6 @@ class TestSet(
         return session.query(model_class).filter(model_class.id.in_(ids)).all()
 
     @hybrid_property
-    def categories(self):
-        from .category import Category
-
-        return self._get_related_items(Category, "categories")
-
-    @hybrid_property
     def topics(self):
         from .topic import Topic
 

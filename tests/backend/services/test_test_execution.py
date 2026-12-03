@@ -16,7 +16,6 @@ from rhesis.backend.app import models
 from rhesis.backend.app.services import test_execution
 from rhesis.backend.jobs.enums import ResultStatus
 from tests.backend.routes.fixtures.data_factories import (
-    CategoryDataFactory,
     PromptDataFactory,
     RequirementDataFactory,
     TopicDataFactory,
@@ -52,7 +51,6 @@ def create_single_turn_request_data(**overrides):
         },
         "requirement": RequirementDataFactory.minimal_data()["name"],
         "topic": TopicDataFactory.minimal_data()["name"],
-        "category": CategoryDataFactory.minimal_data()["name"],
         "test_type": "Single-Turn",
     }
     data.update(overrides)
@@ -69,7 +67,6 @@ def create_multi_turn_request_data(**overrides):
         },
         "requirement": RequirementDataFactory.minimal_data()["name"],
         "topic": TopicDataFactory.minimal_data()["name"],
-        "category": CategoryDataFactory.minimal_data()["name"],
         "test_type": "Multi-Turn",
     }
     data.update(overrides)
@@ -105,7 +102,7 @@ class TestExecuteTestInPlace:
         db_endpoint,
     ):
         """Test execution of an existing single-turn test by test_id."""
-        # Create requirement, topic, category
+        # Create requirement and topic
         requirement = models.Requirement(
             name=RequirementDataFactory.minimal_data()["name"],
             organization_id=test_org_id,
@@ -122,15 +119,6 @@ class TestExecuteTestInPlace:
             status_id=db_status.id,
         )
         test_db.add(topic)
-        test_db.flush()
-
-        category = models.Category(
-            name=CategoryDataFactory.minimal_data()["name"],
-            organization_id=test_org_id,
-            user_id=authenticated_user_id,
-            status_id=db_status.id,
-        )
-        test_db.add(category)
         test_db.flush()
 
         # Create prompt
@@ -154,8 +142,6 @@ class TestExecuteTestInPlace:
             turns=[{"input": prompt.content}],
             requirement_id=requirement.id,
             topic_id=topic.id,
-            category_id=category.id,
-            status_id=db_status.id,
             test_type_id=test_type_lookup.id,
         )
         test_db.add(test)
@@ -1050,7 +1036,7 @@ class TestInlineTestLabels:
 
         request = TestExecuteRequest(endpoint_id=uuid4(), prompt={"content": "Hi"})
 
-        assert (request.requirement, request.topic, request.category) == (None, None, None)
+        assert (request.requirement, request.topic) == (None, None)
 
     def test_without_a_prompt_or_goal_it_is_refused(self):
         from pydantic import ValidationError

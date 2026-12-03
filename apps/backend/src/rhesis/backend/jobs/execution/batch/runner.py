@@ -229,8 +229,7 @@ async def _run_gather(
         nonlocal completed_count, last_emit_time, narrated_failures
         td = ctx.test_data.get(test_id)
         test_obj = td.get("test") if td else None
-        cat_obj = getattr(test_obj, "category", None)
-        category = getattr(cat_obj, "name", None) or ""
+        topic = getattr(getattr(test_obj, "topic", None), "name", None) or ""
         status = "failed"
         result: Dict[str, Any] = {}
         try:
@@ -270,7 +269,7 @@ async def _run_gather(
                     or now - last_emit_time > 2.0
                 ):
                     try:
-                        label = f" — {category}" if category else ""
+                        label = f" — {topic}" if topic else ""
                         error = result.get("error", "") if isinstance(result, dict) else ""
                         # Bounded for the same reason the count is: a stringified
                         # invocation error carries the target's whole response body, and

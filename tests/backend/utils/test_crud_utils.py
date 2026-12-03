@@ -475,30 +475,6 @@ class TestGetOrCreateSpecializedFunctions:
                 test_db, models.Topic, expected_topic_data, None, None, commit=True
             )
 
-    def test_get_or_create_category_minimal_params(
-        self, test_db: Session, authenticated_user_id, test_org_id
-    ):
-        """Test get_or_create_category with minimal parameters."""
-        category_name = "Test Category"
-
-        # Mock dependencies
-        with patch("rhesis.backend.app.utils.crud_utils.get_or_create_entity") as mock_get_entity:
-            # Setup mock entity
-            mock_category = MagicMock()
-            mock_get_entity.return_value = mock_category
-
-            # Call the function
-            result = crud_utils.get_or_create_category(db=test_db, name=category_name, commit=True)
-
-            # Verify result
-            assert result == mock_category
-
-            # Verify get_or_create_entity was called with minimal data
-            expected_category_data = {"name": category_name}
-            mock_get_entity.assert_called_once_with(
-                test_db, models.Category, expected_category_data, None, None, commit=True
-            )
-
     def test_get_or_create_requirement_with_description_and_status(
         self, test_db: Session, authenticated_user_id, test_org_id
     ):

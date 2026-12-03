@@ -58,7 +58,6 @@ class _Builder:
             models.Test(
                 organization_id=self.org_id,
                 user_id=self.user_id,
-                status_id=self.status_id,
                 requirement_id=requirement.id if requirement else None,
             )
         )

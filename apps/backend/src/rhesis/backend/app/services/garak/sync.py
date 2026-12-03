@@ -21,6 +21,7 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.crud import test_set as test_set_crud
+from rhesis.backend.app.models.enums import TestOrigin
 from rhesis.backend.app.models.test import Test
 from rhesis.backend.app.models.test_set import TestSet
 from rhesis.backend.app.services.garak.builder import build_tests_data
@@ -352,7 +353,7 @@ class GarakSyncService:
         # guarantee that many-to-many relationship is eager-loaded.
         tests = self.db.query(Test).filter(Test.test_sets.any(id=test_set.id)).all()
         for test in tests:
-            if test.test_metadata and test.test_metadata.get("source") == "garak":
+            if test.origin == TestOrigin.PROBE and test.test_metadata:
                 probe_id = test.test_metadata.get("garak_probe_id")
                 if probe_id:
                     probe_ids.add(probe_id)
@@ -405,7 +406,7 @@ class GarakSyncService:
         # Queried by ID rather than via test_set.tests -- see _get_existing_probe_ids.
         tests = self.db.query(Test).filter(Test.test_sets.any(id=test_set.id)).all()
         for test in tests:
-            if not test.test_metadata or test.test_metadata.get("source") != "garak":
+            if test.origin != TestOrigin.PROBE or not test.test_metadata:
                 continue
 
             probe_id = test.test_metadata.get("garak_probe_id")
