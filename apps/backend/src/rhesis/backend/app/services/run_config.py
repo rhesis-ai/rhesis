@@ -28,6 +28,8 @@ class RunConfigKey(str, Enum):
     REFERENCE_TEST_RUN_ID = "reference_test_run_id"
     IS_RESCORE = "is_rescore"
     ONLY_TEST_IDS = "only_test_ids"
+    # What a re-score judged again: a source run or a production window.
+    RESCORE = "rescore"
     # What parameters_ref resolved to when the run was created.
     PARAMETERS = "parameters"
     PARAMETER_VERSION = "parameter_version"

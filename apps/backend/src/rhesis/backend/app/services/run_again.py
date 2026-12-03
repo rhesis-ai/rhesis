@@ -26,6 +26,7 @@ _NOT_COPIED = frozenset(
         *RESOLVED_PARAMETER_KEYS,
         RunConfigKey.REFERENCE_TEST_RUN_ID.value,
         RunConfigKey.IS_RESCORE.value,
+        RunConfigKey.RESCORE.value,
     )
 )
 

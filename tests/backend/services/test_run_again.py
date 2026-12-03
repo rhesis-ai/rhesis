@@ -137,7 +137,12 @@ class TestSettings:
         )
 
     def test_a_rescore_runs_again_against_the_endpoint(self, test_db, run):
-        run.run_config = {"reference_test_run_id": str(uuid.uuid4()), "is_rescore": True, "x": 1}
+        run.run_config = {
+            "reference_test_run_id": str(uuid.uuid4()),
+            "is_rescore": True,
+            "rescore": {"source_run_id": str(uuid.uuid4())},
+            "x": 1,
+        }
         config = run_again_config(test_db, run, failures_only=False, versions=ParameterVersions.RUN)
         assert config == {"x": 1}
 
