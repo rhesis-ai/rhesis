@@ -2,7 +2,7 @@
 
 import logging
 from datetime import datetime, timezone
-from typing import AbstractSet, Any, Dict
+from typing import AbstractSet, Any, Dict, Optional
 
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
@@ -24,8 +24,26 @@ from rhesis.backend.app.utils.crud_utils import get_or_create_status
 logger = logging.getLogger(__name__)
 
 
+def _sdk_connection(
+    project_id: str, environment: str, function_name: str, sdk_version: Optional[str]
+) -> Dict[str, Any]:
+    connection = {
+        "project_id": project_id,
+        "environment": environment,
+        "function_name": function_name,
+    }
+    if sdk_version:
+        connection["sdk_version"] = sdk_version
+    return connection
+
+
 def _new_endpoint_data(
-    function_name: str, func_data: dict, project_id: str, environment: str, status_id
+    function_name: str,
+    func_data: dict,
+    project_id: str,
+    environment: str,
+    status_id,
+    sdk_version: Optional[str] = None,
 ) -> schemas.EndpointCreate:
     description = func_data.get("metadata", {}).get("description", "")
     now = datetime.now(timezone.utc).isoformat()
@@ -39,11 +57,7 @@ def _new_endpoint_data(
         config_source=EndpointConfigSource.SDK,
         status_id=status_id,
         endpoint_metadata={
-            "sdk_connection": {
-                "project_id": project_id,
-                "environment": environment,
-                "function_name": function_name,
-            },
+            "sdk_connection": _sdk_connection(project_id, environment, function_name, sdk_version),
             "function_schema": {
                 "parameters": func_data.get("parameters", {}),
                 "return_type": func_data.get("return_type", "any"),
@@ -64,6 +78,7 @@ def _create_new_endpoints(
     organization_id: str,
     user_id: str,
     stats: dict,
+    sdk_version: Optional[str] = None,
 ) -> Dict[str, models.Endpoint]:
     """Insert an endpoint per newly registered function, within the ENDPOINTS limit.
 
@@ -103,7 +118,12 @@ def _create_new_endpoints(
         name: endpoint_crud.create_endpoint(
             db,
             _new_endpoint_data(
-                name, data, project_id, environment, active_status.id if active_status else None
+                name,
+                data,
+                project_id,
+                environment,
+                active_status.id if active_status else None,
+                sdk_version,
             ),
             organization_id,
             user_id,
@@ -123,6 +143,7 @@ async def sync_sdk_endpoints(
     organization_id: str,
     user_id: str,
     still_served: AbstractSet[str] = frozenset(),
+    sdk_version: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Sync SDK endpoints - create/update/mark inactive as needed.
@@ -201,6 +222,7 @@ async def sync_sdk_endpoints(
         organization_id,
         user_id,
         stats,
+        sdk_version,
     )
 
     # Create or update endpoints for each function
@@ -221,11 +243,9 @@ async def sync_sdk_endpoints(
                 existing_metadata = endpoint.endpoint_metadata or {}
                 endpoint.endpoint_metadata = {
                     **existing_metadata,  # Preserve existing fields (e.g., mapping_info)
-                    "sdk_connection": {
-                        "project_id": project_id,
-                        "environment": environment,
-                        "function_name": function_name,
-                    },
+                    "sdk_connection": _sdk_connection(
+                        project_id, environment, function_name, sdk_version
+                    ),
                     "function_schema": {
                         "parameters": func_data.get("parameters", {}),
                         "return_type": func_data.get("return_type", "any"),

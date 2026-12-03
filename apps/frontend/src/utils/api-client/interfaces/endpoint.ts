@@ -13,6 +13,8 @@ import { Status } from './status';
 export interface EndpointMetadata {
   sdk_connection?: {
     function_name?: string;
+    /** The SDK version the connected app registered with. */
+    sdk_version?: string;
     [key: string]: unknown;
   };
   function_schema?: {

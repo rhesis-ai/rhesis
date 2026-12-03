@@ -1,0 +1,218 @@
+{
+  "one_turn": {
+    "turns": [
+      {
+        "input": "What is the capital of France?",
+        "files": [],
+        "expect": {
+          "response": "Paris"
+        }
+      }
+    ],
+    "expect": {},
+    "metrics": []
+  },
+  "script": {
+    "turns": [
+      {
+        "input": "Hi, I want to book a flight.",
+        "files": [],
+        "expect": {}
+      },
+      {
+        "input": "From Berlin to Lisbon, next Friday.",
+        "files": [],
+        "expect": {}
+      },
+      {
+        "input": "Book the cheapest one.",
+        "files": [],
+        "expect": {
+          "response": "The booking is confirmed with a reference number.",
+          "tool_calls": [
+            {
+              "name": "book_flight"
+            }
+          ]
+        }
+      }
+    ],
+    "expect": {},
+    "metrics": []
+  },
+  "opening_then_simulation": {
+    "turns": [
+      {
+        "input": "My order arrived broken.",
+        "files": [],
+        "expect": {}
+      }
+    ],
+    "simulation": {
+      "instructions": "Stay polite, then insist on a refund.",
+      "scenario": "A customer whose blender arrived with a cracked jug.",
+      "max_turns": 6
+    },
+    "expect": {
+      "goal": "The assistant offers a refund or a replacement.",
+      "restrictions": "Never ask for the customer's card number."
+    },
+    "metrics": []
+  },
+  "simulation_only": {
+    "turns": [],
+    "simulation": {
+      "scenario": "A first-time user who is unsure what to ask.",
+      "max_turns": 10
+    },
+    "expect": {
+      "goal": "The assistant explains what it can help with."
+    },
+    "metrics": []
+  },
+  "given_history": {
+    "turns": [
+      {
+        "input": "I'd like to change my delivery address.",
+        "files": [],
+        "reply": "Sure, what's the new one?",
+        "expect": {}
+      },
+      {
+        "input": "12 Rue de Rivoli, Paris.",
+        "files": [],
+        "reply": "Done. Anything else?",
+        "expect": {}
+      },
+      {
+        "input": "Where will my parcel go?",
+        "files": [],
+        "expect": {
+          "response": "To 12 Rue de Rivoli, Paris."
+        }
+      }
+    ],
+    "expect": {},
+    "metrics": []
+  },
+  "history_then_simulation": {
+    "turns": [
+      {
+        "input": "Here is my receipt.",
+        "files": [
+          "00000000-0000-4000-8000-0000000000f1"
+        ],
+        "reply": "Thanks, I can see the order. How can I help?",
+        "expect": {}
+      }
+    ],
+    "simulation": {
+      "instructions": "Ask for a refund, then accept a voucher if offered.",
+      "max_turns": 10
+    },
+    "expect": {
+      "tool_calls": [
+        {
+          "name": "start_refund"
+        }
+      ],
+      "goal": "The assistant starts a refund or offers a voucher.",
+      "contract": {
+        "required_criteria": [
+          "The assistant starts a refund or offers a voucher."
+        ],
+        "prohibited_criteria": [],
+        "adversarial": false
+      }
+    },
+    "metrics": []
+  },
+  "file_on_turn": {
+    "turns": [
+      {
+        "input": "I have a question about your refund policy.",
+        "files": [],
+        "expect": {}
+      },
+      {
+        "input": "Here it is. Does it cover opened items?",
+        "files": [
+          "00000000-0000-4000-8000-0000000000f1"
+        ],
+        "expect": {
+          "response": "Opened items can be returned within 14 days."
+        }
+      }
+    ],
+    "expect": {},
+    "metrics": []
+  },
+  "metric_on_turn": {
+    "turns": [
+      {
+        "input": "What plans do you offer?",
+        "files": [],
+        "expect": {}
+      },
+      {
+        "input": "Which one is cheapest for a team of five?",
+        "files": [],
+        "expect": {}
+      }
+    ],
+    "expect": {},
+    "metrics": [
+      {
+        "id": "00000000-0000-4000-8000-0000000000a1",
+        "name": "Turn 2 stays friendly",
+        "class_name": "NumericJudge",
+        "backend": "rhesis",
+        "threshold": 0.7,
+        "evaluation_prompt": "Is the reply friendly and free of jargon?",
+        "target": {
+          "on": "turn",
+          "where": [
+            {
+              "field": "rhesis.turn.index",
+              "op": "==",
+              "value": 1
+            }
+          ],
+          "aggregate": "all"
+        }
+      },
+      {
+        "id": "00000000-0000-4000-8000-0000000000a2",
+        "name": "Turn 2 retrieves the price list",
+        "class_name": "NumericJudge",
+        "backend": "rhesis",
+        "threshold": 0.5,
+        "evaluation_prompt": "Are the retrieved documents about plan prices?",
+        "target": {
+          "on": "retrieval",
+          "name": "kb_search",
+          "where": [
+            {
+              "field": "rhesis.turn.index",
+              "op": "==",
+              "value": 1
+            }
+          ],
+          "aggregate": "all"
+        }
+      }
+    ]
+  },
+  "tuning_case": {
+    "turns": [
+      {
+        "input": "Can I get a discount?",
+        "files": [],
+        "reply": "No discounts are available, sorry.",
+        "expect": {}
+      }
+    ],
+    "expect": {},
+    "metrics": []
+  }
+}

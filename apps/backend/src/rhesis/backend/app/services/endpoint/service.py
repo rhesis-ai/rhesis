@@ -542,6 +542,7 @@ class EndpointService:
         organization_id: str,
         user_id: str,
         still_served: AbstractSet[str] = frozenset(),
+        sdk_version: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Sync SDK endpoints — delegates to ``sdk_sync``."""
         return await sdk_sync.sync_sdk_endpoints(
@@ -552,6 +553,7 @@ class EndpointService:
             organization_id=organization_id,
             user_id=user_id,
             still_served=still_served,
+            sdk_version=sdk_version,
         )
 
 

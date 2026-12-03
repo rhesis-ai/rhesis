@@ -35,6 +35,16 @@ def _with_endpoint_ids(
     return reply
 
 
+#: Versions that say nothing: every SDK before the fix sent "0.4.2", and a source checkout
+#: without package metadata sends "0.0.0".
+UNREPORTED_SDK_VERSIONS = frozenset({"0.4.2", "0.0.0"})
+
+
+def reported_sdk_version(version: str) -> Optional[str]:
+    """The SDK version a connector registered with, or None when it didn't really say."""
+    return None if version in UNREPORTED_SDK_VERSIONS else version
+
+
 class RegistrationHandler:
     """Handles SDK registration messages and endpoint synchronization."""
 
@@ -97,6 +107,7 @@ class RegistrationHandler:
                     organization_id=organization_id,
                     user_id=user_id,
                     still_served=served_functions,
+                    sdk_version=reported_sdk_version(reg_msg.sdk_version),
                 )
                 logger.info(f"sync_function_endpoints returned: {stats}")
                 endpoint_ids: Optional[Dict[str, str]] = _endpoint_ids(
@@ -205,6 +216,7 @@ class RegistrationHandler:
         organization_id: str,
         user_id: str,
         still_served: AbstractSet[str] = frozenset(),
+        sdk_version: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Sync SDK function endpoints with registered functions.
@@ -232,6 +244,7 @@ class RegistrationHandler:
                 organization_id=organization_id,
                 user_id=user_id,
                 still_served=still_served,
+                sdk_version=sdk_version,
             )
             logger.info(f"Synced SDK endpoints for {project_id}:{environment}: {stats}")
             return stats

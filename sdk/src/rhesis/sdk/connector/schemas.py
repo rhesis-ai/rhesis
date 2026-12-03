@@ -8,6 +8,8 @@ from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, Field, computed_field, model_validator
 
+from rhesis.sdk.config import SDK_VERSION
+
 
 class TestStatus(str, Enum):
     """Test execution status values."""
@@ -43,7 +45,7 @@ class RegisterMessage(BaseModel):
     type: str = "register"
     project_id: Optional[str] = None
     environment: Optional[str] = None
-    sdk_version: str = "0.4.2"
+    sdk_version: str = SDK_VERSION
     functions: List[FunctionMetadata]
     metrics: List["MetricMetadata"] = Field(default_factory=list)
     # Ask the backend to acknowledge each result; older backends ignore this.

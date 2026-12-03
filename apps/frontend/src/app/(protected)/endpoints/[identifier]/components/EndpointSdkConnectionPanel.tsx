@@ -72,6 +72,19 @@ export default function EndpointSdkConnectionPanel() {
               </Grid>
             )}
 
+            {endpoint.endpoint_metadata.sdk_connection?.sdk_version && (
+              <Grid size={{ xs: 12, md: 6 }}>
+                <ViewField
+                  label="SDK Version"
+                  value={endpoint.endpoint_metadata.sdk_connection.sdk_version}
+                  bgcolor="transparent"
+                  inputSx={{
+                    fontFamily: theme => theme.typography.fontFamilyCode,
+                  }}
+                />
+              </Grid>
+            )}
+
             {endpoint.endpoint_metadata.function_schema?.description && (
               <Grid size={{ xs: 12, md: 6 }}>
                 <ViewField
