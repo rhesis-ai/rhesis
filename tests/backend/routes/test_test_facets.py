@@ -180,7 +180,6 @@ class TestGetTestFacets:
             test = models.Test(
                 organization_id=org_id,
                 user_id=user_id,
-                status_id=db_status.id,
                 simulate=simulate,
                 goal="Book a flight" if simulate else None,
                 turns=[] if simulate else [{"input": "Hi"}],
