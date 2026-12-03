@@ -6,7 +6,7 @@ import ManualTestWriter, {
 } from './components/ManualTestWriter';
 
 /**
- * Server component: fetches the requirement/topic/category dimensions the
+ * Server component: fetches the requirement and topic lists the
  * table's autocompletes need so the form arrives with content already in
  * place -- no client-side spinner on first load. Fails open to "no initial
  * data" so the client falls back to its own fetch.
@@ -18,17 +18,12 @@ export default async function NewTestPage() {
 
   try {
     const factory = await createServerApiFactory();
-    const [requirements, topics, categories] = await Promise.all([
+    const [requirements, topics] = await Promise.all([
       factory.getRequirementClient().getRequirements({
         sort_by: 'name',
         sort_order: 'asc',
       }),
       factory.getTopicClient().getTopics({
-        entity_type: EntityType.TEST,
-        sort_by: 'name',
-        sort_order: 'asc',
-      }),
-      factory.getCategoryClient().getCategories({
         entity_type: EntityType.TEST,
         sort_by: 'name',
         sort_order: 'asc',
@@ -40,7 +35,6 @@ export default async function NewTestPage() {
         b => b.id && b.name && b.name.trim() !== ''
       ),
       topics,
-      categories,
     };
   } catch {
     // Fall back to the client fetch.

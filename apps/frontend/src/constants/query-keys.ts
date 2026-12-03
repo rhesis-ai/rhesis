@@ -87,10 +87,6 @@ export const topicKeys = {
   list: (entityType = '') => ['topics', 'list', entityType] as const,
 };
 
-export const categoryKeys = {
-  list: (entityType = '') => ['categories', 'list', entityType] as const,
-};
-
 export const statusKeys = {
   list: (entityType = '') => ['statuses', 'list', entityType] as const,
 };

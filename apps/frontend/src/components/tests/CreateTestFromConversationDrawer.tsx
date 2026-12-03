@@ -32,7 +32,10 @@ import {
 import { SPEC_COPY } from '@/components/tests/spec-editor/strings';
 import { EntityType } from '@/types/entity-type';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
-import type { ConversationMessage } from '@/utils/api-client/interfaces/tests';
+import {
+  type ConversationMessage,
+  TEST_ORIGIN,
+} from '@/utils/api-client/interfaces/tests';
 import {
   KEEP_AS,
   type KeepAs,
@@ -87,7 +90,6 @@ export default function CreateTestFromConversationDrawer({
   const [labels, setLabels] = useState<Record<LabelField, string>>({
     requirement: '',
     topic: '',
-    category: '',
   });
   // Given history needs an endpoint that takes it, so sending every turn is the safe default.
   const [keepAs, setKeepAs] = useState<KeepAs>(KEEP_AS.WRITTEN);
@@ -95,7 +97,7 @@ export default function CreateTestFromConversationDrawer({
   const [simulate, setSimulate] = useState(false);
   const [options, setOptions] = useState<
     Record<LabelField, AutocompleteOption[]>
-  >({ requirement: [], topic: [], category: [] });
+  >({ requirement: [], topic: [] });
 
   useEffect(() => {
     if (!open) return;
@@ -106,15 +108,11 @@ export default function CreateTestFromConversationDrawer({
       factory
         .getTopicClient()
         .getTopics({ ...byName, entity_type: EntityType.TEST }),
-      factory
-        .getCategoryClient()
-        .getCategories({ ...byName, entity_type: EntityType.TEST }),
     ])
-      .then(([requirement, topic, category]) =>
+      .then(([requirement, topic]) =>
         setOptions({
           requirement: filterUniqueValidOptions(requirement),
           topic: filterUniqueValidOptions(topic),
-          category: filterUniqueValidOptions(category),
         })
       )
       .catch(err => console.error('Failed to load options:', err));
@@ -132,7 +130,6 @@ export default function CreateTestFromConversationDrawer({
         setLabels({
           requirement: extraction.requirement || '',
           topic: extraction.topic || '',
-          category: extraction.category || '',
         });
         const suggested = extraction.test_configuration?.goal;
         if (typeof suggested === 'string') setGoal(suggested);
@@ -157,7 +154,9 @@ export default function CreateTestFromConversationDrawer({
       if (problems.length) throw new Error(problems.join('; '));
       const response = await new ApiClientFactory()
         .getTestsClient()
-        .createTestsBulk({ tests: [{ ...spec, ...labels }] });
+        .createTestsBulk({
+          tests: [{ ...spec, ...labels, origin: TEST_ORIGIN.TRACE }],
+        });
       if (!response.success) throw new Error(response.message);
       onSuccess?.();
       onClose();
@@ -216,7 +215,6 @@ export default function CreateTestFromConversationDrawer({
           <SubsectionHeader headline="Test Details" />
           {labelField('requirement', 'Requirement')}
           {labelField('topic', 'Topic')}
-          {labelField('category', 'Category')}
 
           <Divider />
           <SubsectionHeader headline={SPEC_COPY.TITLE} />

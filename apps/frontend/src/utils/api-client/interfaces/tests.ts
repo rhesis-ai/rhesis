@@ -4,8 +4,15 @@ import { Tag } from './tag';
 import { TestTypeValue } from '@/constants/test-types';
 import type { TestSpec } from './test-spec';
 
-// Priority level enum
-export type PriorityLevel = 'Low' | 'Medium' | 'High' | 'Urgent';
+// Where a test came from; null for one written by hand or generated from a prompt
+export const TEST_ORIGIN = {
+  DOCUMENT: 'document',
+  TRACE: 'trace',
+  PROBE: 'probe',
+  IMPORT: 'import',
+} as const;
+
+export type TestOrigin = (typeof TEST_ORIGIN)[keyof typeof TEST_ORIGIN];
 
 // Base interfaces for related entities
 export interface UserReference {
@@ -27,17 +34,7 @@ export interface Topic {
   name: string;
 }
 
-export interface Status {
-  id: UUID;
-  name: string;
-}
-
 export interface Requirement {
-  id: UUID;
-  name: string;
-}
-
-export interface Category {
   id: UUID;
   name: string;
 }
@@ -46,7 +43,6 @@ export interface Category {
 export interface TestBase extends Partial<TestSpec> {
   prompt_id?: UUID;
   test_type_id?: UUID;
-  priority?: number;
   user_id?: UUID;
   assignee_id?: UUID | null;
   owner_id?: UUID | null;
@@ -54,24 +50,26 @@ export interface TestBase extends Partial<TestSpec> {
   parent_id?: UUID;
   topic_id?: UUID;
   requirement_id?: UUID;
-  category_id?: UUID;
-  status_id?: UUID | null;
   organization_id?: UUID;
   tags?: Tag[];
   test_metadata?: Record<string, unknown>;
   test_parameters?: Record<string, unknown> | null;
+  origin?: TestOrigin | null;
+  language_code?: string | null;
 }
 
 export interface TestCreate extends TestBase {
   requirement?: string;
   topic?: string;
-  category?: string;
   prompt?: TestPromptCreate;
   test_type?: string;
-  status?: string;
 }
 
-export type TestUpdate = Partial<TestBase>;
+export interface TestUpdate extends Partial<TestBase> {
+  // Names resolved server-side; a topic path is created when new
+  requirement?: string;
+  topic?: string;
+}
 
 export interface Test extends TestBase {
   id: UUID;
@@ -87,9 +85,6 @@ export interface TestDetail extends Test {
   owner?: UserReference;
   topic?: Topic;
   requirement?: Requirement;
-  category?: Category;
-  status?: Status;
-  priorityLevel?: PriorityLevel;
   counts?: {
     comments?: number;
     tasks?: number;
@@ -108,15 +103,13 @@ export interface TestPromptCreate {
 
 export interface TestBulkCreate extends Partial<TestSpec> {
   prompt?: TestPromptCreate; // Optional - only required for single-turn tests
-  requirement: string;
-  category: string;
-  topic: string;
+  requirement?: string;
+  topic?: string;
+  origin?: TestOrigin | null;
   test_configuration?: Record<string, unknown>; // Required for multi-turn tests (must contain 'goal')
   test_parameters?: Record<string, unknown> | null;
   assignee_id?: UUID;
   owner_id?: UUID;
-  status?: string;
-  priority?: number;
 }
 
 export interface TestBulkCreateRequest {
@@ -150,7 +143,6 @@ export interface TestExecuteRequest {
   // Required metadata if test_id not provided
   requirement?: string;
   topic?: string;
-  category?: string;
 
   // Optional: Explicitly specify test type (otherwise auto-detected)
   test_type?: TestTypeValue;
@@ -177,7 +169,7 @@ export interface ConversationToTestRequest {
 export interface ConversationTestExtractionResponse {
   test_type: TestTypeValue;
   requirement: string;
-  category: string;
+  // A topic path; its first part is the category
   topic: string;
   prompt_content?: string;
   expected_response?: string;
@@ -186,7 +178,6 @@ export interface ConversationTestExtractionResponse {
 
 export interface TestFacets {
   requirements: string[];
-  categories: string[];
   topics: string[];
   test_types: string[];
 }

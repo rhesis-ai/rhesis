@@ -12,7 +12,6 @@ import {
   ConversationToTestRequest,
   ConversationTestExtractionResponse,
   TestFacets,
-  PriorityLevel,
 } from './interfaces/tests';
 import { TestSet } from './interfaces/test-set';
 import { PaginatedResponse, PaginationParams } from './interfaces/pagination';
@@ -32,53 +31,13 @@ export interface TestsResponse {
 }
 
 export class TestsClient extends BaseApiClient {
-  // Priority translation functions
-  private numericToPriorityString(
-    priorityNum: number | undefined
-  ): PriorityLevel {
-    switch (priorityNum) {
-      case 0:
-        return 'Low';
-      case 2:
-        return 'High';
-      case 3:
-        return 'Urgent';
-      case 1:
-      default:
-        return 'Medium';
-    }
-  }
-
-  private priorityStringToNumeric(priority: PriorityLevel | undefined): number {
-    switch (priority) {
-      case 'Low':
-        return 0;
-      case 'High':
-        return 2;
-      case 'Urgent':
-        return 3;
-      case 'Medium':
-      default:
-        return 1;
-    }
-  }
-
-  // Convert test object's numeric priority to string priority
-  private convertTestPriority(test: TestDetail): TestDetail {
-    const result = { ...test };
-    if (result.priority !== undefined) {
-      result.priorityLevel = this.numericToPriorityString(result.priority);
-    }
-    return result;
-  }
-
   async getTests(
     params?: PaginationParams & { filter?: string }
   ): Promise<PaginatedResponse<TestDetail>> {
     const { filter, ...paginationParams } = params || {};
     const finalParams = { ...DEFAULT_PAGINATION, ...paginationParams };
 
-    const response = await this.fetchPaginated<TestDetail>(
+    return this.fetchPaginated<TestDetail>(
       API_ENDPOINTS.tests,
       {
         ...finalParams,
@@ -88,12 +47,6 @@ export class TestsClient extends BaseApiClient {
         cache: 'no-store',
       }
     );
-
-    // Convert numeric priorities to string values
-    return {
-      ...response,
-      data: response.data.map(test => this.convertTestPriority(test)),
-    };
   }
 
   async getAllTests(
@@ -113,45 +66,20 @@ export class TestsClient extends BaseApiClient {
   }
 
   async getTest(id: string): Promise<TestDetail> {
-    const test = await this.fetch<TestDetail>(`${API_ENDPOINTS.tests}/${id}`);
-
-    // Convert numeric priority to string value
-    return this.convertTestPriority(test);
+    return this.fetch<TestDetail>(`${API_ENDPOINTS.tests}/${id}`);
   }
 
   async createTest(test: TestCreate): Promise<Test> {
-    // Handle priority conversion if a string priority is provided
-    const apiTest = { ...test };
-
-    // @ts-expect-error - Check if priorityLevel exists and convert it
-    if (apiTest.priorityLevel) {
-      // @ts-expect-error - Convert priorityLevel to numeric priority
-      apiTest.priority = this.priorityStringToNumeric(apiTest.priorityLevel);
-      // @ts-expect-error - Remove priorityLevel as it's not expected by the API
-      delete apiTest.priorityLevel;
-    }
-
     return this.fetch<Test>(`${API_ENDPOINTS.tests}/`, {
       method: 'POST',
-      body: JSON.stringify(apiTest),
+      body: JSON.stringify(test),
     });
   }
 
   async updateTest(id: string, test: TestUpdate): Promise<Test> {
-    // Handle priority conversion if a string priority is provided
-    const apiTest = { ...test };
-
-    // @ts-expect-error - Check if priorityLevel exists and convert it
-    if (apiTest.priorityLevel) {
-      // @ts-expect-error - Convert priorityLevel to numeric priority
-      apiTest.priority = this.priorityStringToNumeric(apiTest.priorityLevel);
-      // @ts-expect-error - Remove priorityLevel as it's not expected by the API
-      delete apiTest.priorityLevel;
-    }
-
     return this.fetch<Test>(`${API_ENDPOINTS.tests}/${id}`, {
       method: 'PUT',
-      body: JSON.stringify(apiTest),
+      body: JSON.stringify(test),
     });
   }
 

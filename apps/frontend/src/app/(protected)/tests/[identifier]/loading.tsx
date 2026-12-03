@@ -25,8 +25,7 @@ const TEST_DETAIL_FIELDS = [
   { label: 'Requirement', md: 3 },
   { label: 'Type', md: 3 },
   { label: 'Topic', md: 6 },
-  { label: 'Category', md: 6 },
-  { label: 'Priority', md: 6 },
+  { label: 'Language', md: 6 },
 ];
 
 /** The test page, its Overview tab drawn with the record's values pending. */

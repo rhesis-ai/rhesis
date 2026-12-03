@@ -44,18 +44,6 @@ export function getTestSetTestColumns(testSetType?: string): GridColDef[] {
       },
     },
     {
-      field: 'category.name',
-      headerName: 'Category',
-      flex: 1,
-      minWidth: 120,
-      valueGetter: (_value, row) => row.category?.name || '',
-      renderCell: params => {
-        const categoryName = params.row.category?.name;
-        if (!categoryName) return null;
-        return <GridBadge label={categoryName} />;
-      },
-    },
-    {
       field: 'test_type.type_value',
       headerName: 'Test Type',
       flex: 1,

@@ -1,6 +1,7 @@
 import type { Theme } from '@mui/material/styles';
 import type { Scatter2DGraph } from '@/utils/api-client/interfaces/embedding';
 import type { TestDetail } from '@/utils/api-client/interfaces/tests';
+import { categoryOfTopic } from '@/utils/topic-path';
 import {
   graphToEmbeddingViewData,
   type EmbeddingViewData,
@@ -66,7 +67,7 @@ function getDimensionValue(
     case 'requirement':
       return test.requirement?.name ?? null;
     case 'category':
-      return test.category?.name ?? null;
+      return categoryOfTopic(test.topic?.name) || null;
     case 'topic':
       return test.topic?.name ?? null;
     default:

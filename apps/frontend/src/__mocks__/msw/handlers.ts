@@ -58,8 +58,6 @@ export const handlers = [
     return HttpResponse.json({
       id: params.id,
       prompt_id: 'prompt-1',
-      priority: 1,
-      priorityLevel: 'Medium',
       created_at: '2024-01-01T00:00:00Z',
       updated_at: '2024-01-01T00:00:00Z',
     });
@@ -67,7 +65,7 @@ export const handlers = [
 
   http.post(`${BASE_URL}/tests`, () => {
     return HttpResponse.json(
-      { id: 'new-test-id', prompt_id: 'prompt-new', priority: 1 },
+      { id: 'new-test-id', prompt_id: 'prompt-new' },
       { status: 201 }
     );
   }),
@@ -76,7 +74,6 @@ export const handlers = [
     return HttpResponse.json({
       id: params.id,
       prompt_id: 'prompt-1',
-      priority: 1,
     });
   }),
 

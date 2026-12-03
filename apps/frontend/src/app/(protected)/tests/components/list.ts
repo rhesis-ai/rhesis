@@ -18,17 +18,11 @@ function presenceClause(
 export const TESTS_FILTERS = {
   search: {
     kind: 'search',
-    columns: [
-      'prompt/content',
-      'requirement/name',
-      'topic/name',
-      'category/name',
-    ],
+    columns: ['prompt/content', 'requirement/name', 'topic/name'],
     navs: [{ nav: '_tags_relationship', columns: ['tag/name'] }],
   },
   testType: { kind: 'enum', column: 'test_type/type_value' },
   requirement: { kind: 'enum', column: 'requirement/name' },
-  category: { kind: 'enum', column: 'category/name' },
   topic: { kind: 'enum', column: 'topic/name' },
   tagsPresence: {
     kind: 'raw',

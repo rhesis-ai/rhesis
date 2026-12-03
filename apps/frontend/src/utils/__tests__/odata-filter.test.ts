@@ -17,7 +17,7 @@ describe('createWildcardSearchFilter', () => {
     const result = createWildcardSearchFilter('query');
     expect(result).toContain('requirement/name');
     expect(result).toContain('topic/name');
-    expect(result).toContain('category/name');
+    expect(result).not.toContain('category/name');
     expect(result).toContain('prompt/content');
   });
 });
@@ -197,7 +197,7 @@ describe('convertTestQuickFilterToOData', () => {
     expect(result).toContain('prompt/content');
     expect(result).toContain('requirement/name');
     expect(result).toContain('topic/name');
-    expect(result).toContain('category/name');
+    expect(result).not.toContain('category/name');
   });
 
   it('includes tags relationship search', () => {

@@ -4,6 +4,8 @@ import { Tag } from './tag';
 import type { MetricTarget } from './metric';
 import type { GenerationContent } from '@/constants/generation-content';
 
+export type PriorityLevel = 'Low' | 'Medium' | 'High' | 'Urgent';
+
 // User interface for the nested user data
 export interface User {
   name?: string;

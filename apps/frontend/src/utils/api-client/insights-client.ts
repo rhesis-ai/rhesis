@@ -57,7 +57,7 @@ export class InsightsClient extends BaseApiClient {
       'requirement_parent_ids',
       params.requirement_parent_ids
     );
-    appendListParam(searchParams, 'category_ids', params.category_ids);
+    appendListParam(searchParams, 'categories', params.categories);
     appendListParam(searchParams, 'topic_ids', params.topic_ids);
     appendListParam(searchParams, 'status_ids', params.status_ids);
     appendListParam(searchParams, 'test_ids', params.test_ids);

@@ -62,7 +62,8 @@ export interface InsightsIdsParams {
   requirement_ids?: string[];
   impact_ids?: string[];
   requirement_parent_ids?: string[];
-  category_ids?: string[];
+  // First parts of the topic path
+  categories?: string[];
   topic_ids?: string[];
   status_ids?: string[];
   test_ids?: string[];

@@ -38,7 +38,6 @@ function toFilters(state: EntityGridFilterState<TestFilters>) {
     search: state.search,
     testType: state.drawer.testType,
     requirement: state.drawer.requirement,
-    category: state.drawer.category,
     topic: state.drawer.topic,
     tagsPresence: state.drawer.tags,
     commentsPresence: state.drawer.comments,

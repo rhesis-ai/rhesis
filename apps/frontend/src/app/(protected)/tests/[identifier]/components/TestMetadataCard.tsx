@@ -3,7 +3,7 @@
 import * as React from 'react';
 import { useSession } from 'next-auth/react';
 import Grid from '@mui/material/Grid';
-import { MenuItem, TextField } from '@mui/material';
+import { TextField } from '@mui/material';
 import BaseFreesoloAutocomplete, {
   AutocompleteOption,
 } from '@/components/common/BaseFreesoloAutocomplete';
@@ -17,11 +17,7 @@ import { useNotifications } from '@/components/common/NotificationContext';
 import { useRouter } from 'next/navigation';
 import { UUID } from 'crypto';
 import { useQuery } from '@tanstack/react-query';
-import {
-  requirementKeys,
-  topicKeys,
-  categoryKeys,
-} from '@/constants/query-keys';
+import { requirementKeys, topicKeys } from '@/constants/query-keys';
 import { isAuthenticated } from '@/hooks/useIsAuthenticated';
 import { SECTION_SPACING } from '@/styles/theme-constants';
 import { SPEC_COPY } from '@/components/tests/spec-editor/strings';
@@ -39,22 +35,7 @@ interface MetadataDraft {
   requirement_name: string;
   topic_id: UUID | null;
   topic_name: string;
-  category_id: UUID | null;
-  category_name: string;
-  priority: number;
-}
-
-function priorityLabel(n: number): string {
-  switch (n) {
-    case 0:
-      return 'Low';
-    case 2:
-      return 'High';
-    case 3:
-      return 'Urgent';
-    default:
-      return 'Medium';
-  }
+  language_code: string;
 }
 
 interface TestMetadataCardProps {
@@ -98,18 +79,6 @@ export default function TestMetadataCard({
     staleTime: 5 * 60_000,
   });
 
-  const { data: categoriesData } = useQuery({
-    queryKey: categoryKeys.list('Test'),
-    queryFn: () =>
-      apiFactory.getCategoryClient().getCategories({
-        entity_type: 'Test',
-        sort_by: 'name',
-        sort_order: 'asc',
-      }),
-    enabled: isAuthenticated(status),
-    staleTime: 5 * 60_000,
-  });
-
   const requirements: TestDetailOption[] = React.useMemo(
     () =>
       (requirementsData ?? [])
@@ -127,23 +96,12 @@ export default function TestMetadataCard({
     [topicsData]
   );
 
-  const categories: TestDetailOption[] = React.useMemo(
-    () =>
-      (categoriesData ?? []).map((c: { id: UUID; name: string }) => ({
-        id: c.id,
-        name: c.name,
-      })),
-    [categoriesData]
-  );
-
   const initialDraft: MetadataDraft = {
     requirement_id: (test.requirement?.id ?? null) as UUID | null,
     requirement_name: test.requirement?.name ?? '',
     topic_id: (test.topic?.id ?? null) as UUID | null,
     topic_name: test.topic?.name ?? '',
-    category_id: (test.category?.id ?? null) as UUID | null,
-    category_name: test.category?.name ?? '',
-    priority: test.priority ?? 1,
+    language_code: test.language_code ?? '',
   };
 
   const handleSave = async (draft: MetadataDraft) => {
@@ -151,9 +109,13 @@ export default function TestMetadataCard({
     const testsClient = apiFactory.getTestsClient();
     await testsClient.updateTest(test.id, {
       requirement_id: draft.requirement_id ?? undefined,
-      topic_id: draft.topic_id ?? undefined,
-      category_id: draft.category_id ?? undefined,
-      priority: draft.priority,
+      // A typed path with no matching topic is created from its name.
+      ...(draft.topic_id
+        ? { topic_id: draft.topic_id }
+        : draft.topic_name.trim()
+          ? { topic: draft.topic_name.trim() }
+          : {}),
+      language_code: draft.language_code.trim() || null,
     });
     notifications.show('Test details updated', {
       severity: 'success',
@@ -176,7 +138,7 @@ export default function TestMetadataCard({
           columnSpacing={isEditing ? 2 : '30px'}
           rowSpacing={SECTION_SPACING.betweenFields}
         >
-          {/* Row 1: Requirement, Type, Topic, Category */}
+          {/* Row 1: Requirement, Type, Topic, Language */}
           <Grid size={{ xs: 12, sm: 6, md: 3 }}>
             {isEditing ? (
               <BaseFreesoloAutocomplete
@@ -259,62 +221,17 @@ export default function TestMetadataCard({
 
           <Grid size={{ xs: 12, sm: 6, md: 6 }}>
             {isEditing ? (
-              <BaseFreesoloAutocomplete
-                options={categories}
-                value={draft.category_name}
-                onChange={(val: AutocompleteOption | string | null) => {
-                  if (val && typeof val === 'object') {
-                    setDraft(d => ({
-                      ...d,
-                      category_id: val.id,
-                      category_name: val.name,
-                    }));
-                  } else if (typeof val === 'string') {
-                    const match = categories.find(c => c.name === val);
-                    setDraft(d => ({
-                      ...d,
-                      category_id: match?.id ?? null,
-                      category_name: val,
-                    }));
-                  } else {
-                    setDraft(d => ({
-                      ...d,
-                      category_id: null,
-                      category_name: '',
-                    }));
-                  }
-                }}
-                label="Category"
-                popperWidth="100%"
-              />
-            ) : (
-              <ViewField label="Category" value={draft.category_name} />
-            )}
-          </Grid>
-
-          <Grid size={{ xs: 12, sm: 6 }}>
-            {isEditing ? (
               <TextField
-                select
                 fullWidth
-                label="Priority"
-                value={draft.priority}
+                label="Language"
+                value={draft.language_code}
                 onChange={e =>
-                  setDraft(d => ({ ...d, priority: Number(e.target.value) }))
+                  setDraft(d => ({ ...d, language_code: e.target.value }))
                 }
                 variant="outlined"
-              >
-                {[0, 1, 2, 3].map(v => (
-                  <MenuItem key={v} value={v}>
-                    {priorityLabel(v)}
-                  </MenuItem>
-                ))}
-              </TextField>
-            ) : (
-              <ViewField
-                label="Priority"
-                value={priorityLabel(draft.priority)}
               />
+            ) : (
+              <ViewField label="Language" value={draft.language_code} />
             )}
           </Grid>
         </Grid>

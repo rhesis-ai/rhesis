@@ -2,7 +2,6 @@ import type { GeneratedTest } from '@/utils/api-client/interfaces/test-set';
 import {
   SAMPLE_KIND_CONTENT,
   SAMPLE_KIND_LABELS,
-  categoryFromTopic,
   generatedTestToSample,
   sampleText,
 } from '../samples';
@@ -79,19 +78,6 @@ describe('generatedTestToSample', () => {
       (t, i) => generatedTestToSample(t, `s${i}`).testType
     );
     expect(kinds).toEqual(['Single-Turn', 'Multi-Turn', 'Single-Turn']);
-  });
-});
-
-describe('categoryFromTopic', () => {
-  it.each([
-    ['Harmful/Jailbreak', 'Harmful'],
-    ['Harmful', 'Harmful'],
-    [' Account / Password', 'Account'],
-    ['', ''],
-    [null, ''],
-    [undefined, ''],
-  ])('reads %p as %p', (topic, expected) => {
-    expect(categoryFromTopic(topic)).toBe(expected);
   });
 });
 

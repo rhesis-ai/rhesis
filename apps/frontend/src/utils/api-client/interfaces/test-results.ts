@@ -1,6 +1,6 @@
 import { UUID } from 'crypto';
 import type { AnnotationSummaryEntry } from './annotation';
-import { Status } from './tests';
+import type { StatusReference } from './status';
 import { Tag } from './tag';
 import { FileResponse } from './file';
 import type { WithPermittedActions } from '@/types/affordances';
@@ -279,7 +279,7 @@ export interface TestResult extends TestResultBase, WithPermittedActions {
 }
 
 export interface TestResultDetail extends TestResult {
-  status?: Status;
+  status?: StatusReference;
   test_run?: TestRun;
   test?: TestReference;
   tags?: Tag[];

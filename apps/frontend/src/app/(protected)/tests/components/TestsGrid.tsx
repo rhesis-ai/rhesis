@@ -72,7 +72,6 @@ function toFilters(state: EntityGridFilterState<TestFilters>) {
     search: state.search,
     testType: state.pill || state.drawer.testType,
     requirement: state.drawer.requirement,
-    category: state.drawer.category,
     topic: state.drawer.topic,
     tagsPresence: state.drawer.tags,
     commentsPresence: state.drawer.comments,
@@ -287,21 +286,6 @@ export default function TestsTable({
           if (!topicName) return null;
 
           return <GridBadge label={topicName} />;
-        },
-      },
-      {
-        field: 'category.name',
-        headerName: 'Category',
-        flex: 1.4,
-        minWidth: 100,
-        filterable: true,
-        valueGetter: (_value: unknown, row: TestDetail) =>
-          row.category?.name || '',
-        renderCell: (params: GridRenderCellParams<TestDetail>) => {
-          const categoryName = params.row.category?.name;
-          if (!categoryName) return null;
-
-          return <GridBadge label={categoryName} />;
         },
       },
       {

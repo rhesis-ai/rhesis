@@ -35,7 +35,6 @@ import {
   MultiTurnTestSample,
   ChatMessage,
 } from './shared/types';
-import { categoryFromTopic } from './shared/samples';
 import { SourceData } from '@/utils/api-client/interfaces/test-set';
 import { ConversationTurn } from '@/utils/api-client/interfaces/test-results';
 import ChipGroup from './shared/ChipGroup';
@@ -338,7 +337,6 @@ export default function TestGenerationInterface({
               },
               requirement: sample.requirement,
               topic: sample.topic,
-              category: categoryFromTopic(sample.topic),
               evaluate_metrics: false,
             });
 
@@ -530,7 +528,6 @@ export default function TestGenerationInterface({
             },
             requirement: sample.requirement,
             topic: sample.topic,
-            category: categoryFromTopic(sample.topic),
             evaluate_metrics: false,
           });
 

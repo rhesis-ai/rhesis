@@ -64,8 +64,7 @@ export async function makeTestSet(
     tests: tests.map(t => ({
       prompt: { content: t.prompt, language_code: 'en' },
       requirement: 'Reliability',
-      category: 'Harmless',
-      topic: 'Seeded',
+      topic: 'Harmless/Seeded',
       test_type: 'Single-Turn',
     })),
   });

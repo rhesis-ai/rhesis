@@ -10,7 +10,6 @@ import ManualTestWriter, {
 const NO_OPTIONS: ManualTestWriterInitialData = {
   requirements: [],
   topics: [],
-  categories: [],
 };
 
 /** The Manual Test Writer itself, inert, until its option lists arrive. */

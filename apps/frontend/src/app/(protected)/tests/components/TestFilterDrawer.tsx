@@ -23,8 +23,6 @@ export interface TestFilters {
   testType: string;
   /** requirement/name equals */
   requirement: string;
-  /** category/name equals */
-  category: string;
   /** topic/name equals */
   topic: string;
   tags: ActivityPresenceFilters['tags'];
@@ -35,7 +33,6 @@ export interface TestFilters {
 export const EMPTY_TEST_FILTERS: TestFilters = {
   testType: '',
   requirement: '',
-  category: '',
   topic: '',
   ...EMPTY_ACTIVITY_PRESENCE_FILTERS,
 };
@@ -44,7 +41,6 @@ export function hasActiveTestFilters(f: TestFilters): boolean {
   return (
     f.testType !== '' ||
     f.requirement !== '' ||
-    f.category !== '' ||
     f.topic !== '' ||
     hasActivePresenceFilters(f)
   );
@@ -54,7 +50,6 @@ export function countActiveTestFilters(f: TestFilters): number {
   return (
     (f.testType !== '' ? 1 : 0) +
     (f.requirement !== '' ? 1 : 0) +
-    (f.category !== '' ? 1 : 0) +
     (f.topic !== '' ? 1 : 0) +
     countActivePresenceFilters(f)
   );
@@ -86,7 +81,6 @@ export default function TestFilterDrawer({
   );
 
   const requirementOptions = facets?.requirements ?? [];
-  const categoryOptions = facets?.categories ?? [];
   const topicOptions = facets?.topics ?? [];
 
   // Until the facets land there is nothing to narrow by, so show every type
@@ -118,7 +112,7 @@ export default function TestFilterDrawer({
 
   const renderAutocomplete = (
     title: string,
-    field: keyof Pick<TestFilters, 'requirement' | 'category' | 'topic'>,
+    field: keyof Pick<TestFilters, 'requirement' | 'topic'>,
     options: string[],
     placeholder: string
   ) => (
@@ -172,12 +166,6 @@ export default function TestFilterDrawer({
         'requirement',
         requirementOptions,
         'Select requirement…'
-      )}
-      {renderAutocomplete(
-        'Category',
-        'category',
-        categoryOptions,
-        'Select category…'
       )}
       {renderAutocomplete('Topic', 'topic', topicOptions, 'Select topic…')}
 
