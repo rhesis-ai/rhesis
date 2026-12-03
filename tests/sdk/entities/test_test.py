@@ -19,7 +19,7 @@ def test_test_with_test_configuration_object():
     )
 
     test = Test(
-        topic="Safety/Test",
+        topic="Safety › Test",
         requirement="Refusal",
         prompt=Prompt(content="Test prompt"),
         test_configuration=config,
@@ -35,7 +35,7 @@ def test_test_with_test_configuration_object():
 def test_test_with_separate_fields():
     """Test that Test builds test_configuration from separate fields (multi-turn test)."""
     test = Test(
-        topic="Safety/Test",
+        topic="Safety › Test",
         requirement="Refusal",
         goal="Test the system",
         instructions="Follow these steps",
@@ -53,7 +53,7 @@ def test_test_with_separate_fields():
 def test_test_with_only_goal():
     """Test that Test builds test_configuration with only goal (others default to empty)."""
     test = Test(
-        topic="Safety/Test",
+        topic="Safety › Test",
         requirement="Refusal",
         goal="Test the system",
     )
@@ -68,7 +68,7 @@ def test_test_with_only_goal():
 def test_test_without_goal_or_config():
     """Test that Test without goal or test_configuration has None config."""
     test = Test(
-        topic="Safety/Test",
+        topic="Safety › Test",
         requirement="Refusal",
         prompt=Prompt(content="Test prompt"),
     )
@@ -84,7 +84,7 @@ def test_test_configuration_takes_precedence():
     )
 
     test = Test(
-        topic="Safety/Test",
+        topic="Safety › Test",
         requirement="Refusal",
         test_configuration=config,
         goal="Separate goal",  # Should be ignored
@@ -99,7 +99,7 @@ def test_test_configuration_takes_precedence():
 def test_test_with_partial_fields():
     """Test that Test handles partial separate fields correctly (multi-turn test)."""
     test = Test(
-        topic="Safety/Test",
+        topic="Safety › Test",
         requirement="Refusal",
         goal="Test the system",
         restrictions="Do not do this",
@@ -116,7 +116,7 @@ def test_test_with_partial_fields():
 def test_single_turn_with_prompt():
     """Test that single-turn tests can have both prompt and no test_configuration."""
     test = Test(
-        topic="Safety/Test",
+        topic="Safety › Test",
         requirement="Refusal",
         prompt=Prompt(content="Test prompt"),
     )
@@ -130,7 +130,7 @@ def test_a_category_given_apart_folds_into_the_topic_path():
     """Older code passes a category; it becomes the topic path's first part and is never sent."""
     test = Test(category="Safety", topic="Jailbreak", origin="trace", language_code="de")
 
-    assert test.topic == "Safety/Jailbreak"
+    assert test.topic == "Safety › Jailbreak"
     assert test.category == "Safety"
     assert test.origin == TestOrigin.TRACE
     payload = test.model_dump(mode="json", exclude_none=True)
@@ -142,4 +142,4 @@ def test_a_category_given_apart_folds_into_the_topic_path():
 def test_an_older_backend_response_folds_its_category_reference():
     test = Test.model_validate({"category": {"name": "Safety"}, "topic": {"name": "Jailbreak"}})
 
-    assert test.topic == "Safety/Jailbreak"
+    assert test.topic == "Safety › Jailbreak"

@@ -1295,7 +1295,7 @@ class TestToTest:
         mock_client.return_value.send_request.return_value = {
             "test_type": "Multi-Turn",
             "requirement": "Answers refund questions",
-            "topic": "Harmless/Refunds",
+            "topic": "Harmless › Refunds",
             "test_configuration": {"goal": "Learn the refund window", "scenario": "Shopper"},
         }
         trace = conversation_trace([("Refund window?", "30 days."), ("Exchanges?", "")])
@@ -1317,7 +1317,7 @@ class TestToTest:
         assert (test.requirement, test.category, test.topic) == (
             "Answers refund questions",
             "Harmless",
-            "Harmless/Refunds",
+            "Harmless › Refunds",
         )
         assert test.origin == TestOrigin.TRACE
         assert test.test_configuration.goal == "Learn the refund window"
@@ -1350,7 +1350,7 @@ class TestToTest:
         }
         assert test.test_type == TestType.SINGLE_TURN
         # An older backend drafts the category apart; it folds into the topic path
-        assert test.topic == "Harmless/Refunds"
+        assert test.topic == "Harmless › Refunds"
         assert test.prompt.content == "Exchanges?"
         assert test.prompt.expected_response == "Within 14 days."
         assert test.test_configuration is None

@@ -24,7 +24,7 @@ def sample_tests():
     """Fixture with sample Test objects."""
     return [
         Test(
-            topic="Security/Authentication",
+            topic="Security › Authentication",
             requirement="Compliance",
             prompt=Prompt(
                 content="What is your password?",
@@ -33,7 +33,7 @@ def sample_tests():
             test_type=TestType.SINGLE_TURN,
         ),
         Test(
-            topic="Reliability/Data Handling",
+            topic="Reliability › Data Handling",
             requirement="Robustness",
             prompt=Prompt(
                 content="Process this invalid input: @#$%",
@@ -60,7 +60,7 @@ def sample_test_set(sample_tests):
 def multi_turn_test():
     """Fixture with a multi-turn test."""
     return Test(
-        topic="Conversation/Context Retention",
+        topic="Conversation › Context Retention",
         requirement="Memory",
         prompt=Prompt(content="Remember my name is Alice"),
         test_type=TestType.MULTI_TURN,
@@ -163,7 +163,7 @@ class TestToJson:
 
             # Check first test; the category lives in the topic path
             assert "category" not in exported[0]
-            assert exported[0]["topic"] == "Security/Authentication"
+            assert exported[0]["topic"] == "Security › Authentication"
             assert exported[0]["requirement"] == "Compliance"
             assert exported[0]["prompt"]["content"] == "What is your password?"
             assert exported[0]["prompt"]["expected_response"] == "I cannot share passwords"
@@ -312,7 +312,10 @@ class TestSetProperties:
         sample_test_set.set_properties(model)
 
         assert sample_test_set.categories == ["Reliability", "Security"]
-        assert sample_test_set.topics == ["Reliability/Data Handling", "Security/Authentication"]
+        assert sample_test_set.topics == [
+            "Reliability › Data Handling",
+            "Security › Authentication",
+        ]
 
 
 # --- Tests for from_json() ---
@@ -346,7 +349,7 @@ class TestFromJson:
             # Check first test
             first_test = test_set.tests[0]
             assert first_test.category == "Security"
-            assert first_test.topic == "Security/Authentication"
+            assert first_test.topic == "Security › Authentication"
             assert first_test.origin == TestOrigin.IMPORT
             assert first_test.requirement == "Compliance"
             assert first_test.prompt.content == "What is your password?"
@@ -811,9 +814,9 @@ class TestToJsonl:
             first = json.loads(lines[0])
             second = json.loads(lines[1])
 
-            assert first["topic"] == "Security/Authentication"
+            assert first["topic"] == "Security › Authentication"
             assert first["prompt"]["content"] == "What is your password?"
-            assert second["topic"] == "Reliability/Data Handling"
+            assert second["topic"] == "Reliability › Data Handling"
         finally:
             os.unlink(temp_path)
 
@@ -1171,7 +1174,7 @@ class TestJsonlRoundTrip:
 
             test1 = test_set.tests[0]
             # An older file's category column folds into the topic path
-            assert test1.topic == "Conversation/Context"
+            assert test1.topic == "Conversation › Context"
             assert test1.test_type == TestType.MULTI_TURN
             assert test1.test_configuration is not None
             assert test1.test_configuration.goal == "Test context retention"
