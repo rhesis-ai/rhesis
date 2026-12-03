@@ -417,6 +417,7 @@ async def generate_tests_endpoint(
             sources=request.sources,
             model_id=model_id_str,
             content=request.content,
+            project_id=str(request.project_id) if request.project_id else None,
         )
 
         # Return Pydantic model - FastAPI handles serialization

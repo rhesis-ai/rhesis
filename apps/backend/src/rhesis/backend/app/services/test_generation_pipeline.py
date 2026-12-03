@@ -275,6 +275,7 @@ async def test_generation_pipeline_stream(
             sources=sources,
             model_id=model_id,
             content=content,
+            project_id=project_id,
         ):
             yield ndjson({"type": "test", "index": test_index, "test": test})
             test_index += 1

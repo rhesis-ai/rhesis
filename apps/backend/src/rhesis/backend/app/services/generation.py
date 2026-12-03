@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from contextlib import nullcontext
 from functools import partial
 from typing import Any, AsyncGenerator, Dict, List, Optional, Tuple
 
@@ -172,20 +173,28 @@ def _prepare_test_generation(
     sources: Optional[List[SourceData]],
     model_id: Optional[str],
     requirements: Optional[List[str]],
+    project_id: Optional[str],
 ) -> Tuple[Any, List[SourceSpecification], Optional[Dict[str, str]]]:
     """Every database read generation needs, in one worker-thread call.
 
     Source content is copied into plain ``SourceSpecification`` objects here, so
     nothing downstream lazy-loads back on the event loop.
     """
-    source_specifications = get_source_specifications(
-        sources=grounding_sources(db, sources, requirements),
-        db=db,
-        organization_id=str(user.organization_id),
-        user_id=str(user.id),
+    org_id, user_id = str(user.organization_id), str(user.id)
+    # A project sent in the body isn't bound to the session, and RLS would hide its rows.
+    scope = (
+        temporary_project_scope(db, org_id, user_id, project_id) if project_id else nullcontext()
     )
+    with scope:
+        source_specifications = get_source_specifications(
+            sources=grounding_sources(db, sources, requirements),
+            db=db,
+            organization_id=org_id,
+            user_id=user_id,
+        )
+        descriptions = requirement_descriptions(db, requirements)
     model = resolve_model(db, user, "generation", override=model_id)
-    return model, source_specifications, requirement_descriptions(db, requirements)
+    return model, source_specifications, descriptions
 
 
 async def _synthesizer(
@@ -195,10 +204,11 @@ async def _synthesizer(
     sources: Optional[List[SourceData]],
     model_id: Optional[str],
     content: Content,
+    project_id: Optional[str],
 ) -> ConfigSynthesizer:
     # One hop off the loop for the source content and the model resolution.
     model, source_specifications, descriptions = await anyio.to_thread.run_sync(
-        _prepare_test_generation, db, user, sources, model_id, config.requirements
+        _prepare_test_generation, db, user, sources, model_id, config.requirements, project_id
     )
     return ConfigSynthesizer(
         config=config.model_copy(update={"requirement_descriptions": descriptions}),
@@ -225,6 +235,7 @@ async def generate_tests(
     sources: Optional[List[SourceData]] = None,
     model_id: Optional[str] = None,
     content: Content = Content.QUESTIONS,
+    project_id: Optional[str] = None,
 ) -> List[Dict]:
     """Generate questions, conversations or both, grounded on the sources passed and on
     those linked to the requirements.
@@ -232,7 +243,7 @@ async def generate_tests(
     Raises:
         HTTPException: a source isn't found.
     """
-    synthesizer = await _synthesizer(db, user, config, sources, model_id, content)
+    synthesizer = await _synthesizer(db, user, config, sources, model_id, content, project_id)
     return await _generate_all(synthesizer, num_tests)
 
 
@@ -244,13 +255,14 @@ async def generate_tests_stream(
     sources: Optional[List[SourceData]] = None,
     model_id: Optional[str] = None,
     content: Content = Content.QUESTIONS,
+    project_id: Optional[str] = None,
 ) -> AsyncGenerator[Dict[str, Any], None]:
     """Yield tests one by one as they parse from the LLM token stream.
 
     Grounded generation reads its sources chunk by chunk, so with any source the whole
     batch is generated first and yielded from that.
     """
-    synthesizer = await _synthesizer(db, user, config, sources, model_id, content)
+    synthesizer = await _synthesizer(db, user, config, sources, model_id, content, project_id)
     if synthesizer.sources:
         for test in await _generate_all(synthesizer, num_tests):
             yield test

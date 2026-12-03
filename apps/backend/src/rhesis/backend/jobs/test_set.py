@@ -217,7 +217,9 @@ def _save_to_new_test_set(
 
         # The task retries from scratch; a half-saved row would stay behind as a duplicate.
         with self.get_db_session() as db, bypass_tenant_filter():
-            db.query(TestSet).filter(TestSet.id == test_set_id).first().soft_delete()
+            row = db.query(TestSet).filter(TestSet.id == test_set_id).first()
+            if row:
+                row.soft_delete()
         raise
 
 
