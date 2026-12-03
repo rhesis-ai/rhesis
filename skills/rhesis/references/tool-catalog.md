@@ -647,6 +647,15 @@ Start one run now, as the caller, without changing the planned times. Follow up 
 `execute_test_set`; for a tag schedule the response has a `batch_id`, so follow up with
 `get_test_run_batch`.
 
+### `run_test_run_again`
+Start a new run with a run's settings, after a fix. `failures_only: true` runs only the tests
+that failed or errored. For a run of an experiment, `parameter_versions` is `"run"` (the
+versions it used, default) or `"current"`. Follow up like `execute_test_set`.
+
+### `run_test_run_batch_again`
+The same for a whole batch, by `batch_id`. With `failures_only`, only the runs that had
+failures start. Follow up with `get_test_run_batch`.
+
 ### `delete_test_run_schedule`
 Stop and remove a schedule. Its past runs are kept. Asks for confirmation.
 

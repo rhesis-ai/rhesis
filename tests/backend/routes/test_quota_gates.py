@@ -210,6 +210,23 @@ class TestFlowResourceQuotaGate:
         assert body["used"] == limit
         assert body["limit"] == limit
 
+    @pytest.mark.parametrize(
+        "path",
+        [
+            "/test_runs/00000000-0000-0000-0000-000000000001/run-again",
+            "/test_runs/batches/00000000-0000-0000-0000-000000000001/run-again",
+        ],
+    )
+    def test_run_again_at_the_limit_returns_402(
+        self, path, authenticated_client: TestClient, test_db, test_org_id, clean_registry
+    ):
+        _install(QuotaPolicy(limits={QuotaResource.TEST_EXECUTIONS: 1}, overage=OveragePolicy.HARD))
+        increment_usage(test_db, test_org_id, QuotaResource.TEST_EXECUTIONS, 1)
+
+        response = authenticated_client.post(path)
+
+        assert response.status_code == status.HTTP_402_PAYMENT_REQUIRED, response.text
+
     def test_execute_under_the_limit_is_not_blocked(
         self,
         authenticated_client: TestClient,

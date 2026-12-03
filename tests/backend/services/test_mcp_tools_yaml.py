@@ -1642,3 +1642,19 @@ class TestRescoreTracesTool:
         assert "reviewer's verdict" in description
         assert "dry_run true first" in description
         assert "get_job_status" in description
+
+
+class TestRunAgainTools:
+    """The run-again tools resolve against their routes and take the run-again options."""
+
+    @pytest.mark.parametrize("name", ["run_test_run_again", "run_test_run_batch_again"])
+    def test_resolves_with_its_options(self, name):
+        from rhesis.backend.app.main import app
+        from rhesis.backend.app.mcp_server.tools import build_tools_and_operations
+
+        tools, _ = build_tools_and_operations(app)
+        schema = {t.name: t for t in tools}[name].inputSchema
+        assert {"failures_only", "parameter_versions"} <= set(schema["properties"])
+        assert {"run", "current"} <= set(str(schema["properties"]["parameter_versions"]).split("'"))
+        configs = {tc["name"]: tc for tc in load_tool_configs()}
+        assert not configs[name].get("requires_confirmation")
