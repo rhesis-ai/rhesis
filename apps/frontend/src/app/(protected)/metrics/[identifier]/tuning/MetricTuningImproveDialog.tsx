@@ -22,6 +22,7 @@ import type {
   ImprovedMetricFields,
   MetricTuningImprovement,
 } from '@/utils/api-client/interfaces/metric-tuning';
+import { THRESHOLD_OPERATORS } from '@/constants/score-types';
 
 /** The fields a reviewer reads, in the order they read them. */
 const FIELD_ORDER: (keyof ImprovedMetricFields)[] = [
@@ -80,15 +81,6 @@ const FIELD_KINDS: Record<keyof ImprovedMetricFields, FieldKind> = {
   score_type: 'fixed',
   categories: 'fixed',
 };
-
-const THRESHOLD_OPERATORS: ThresholdOperator[] = [
-  '>=',
-  '>',
-  '<=',
-  '<',
-  '=',
-  '!=',
-];
 
 /** Every field held as the text in its box, so typing is never fought. */
 type Draft = Partial<Record<keyof ImprovedMetricFields, string>>;

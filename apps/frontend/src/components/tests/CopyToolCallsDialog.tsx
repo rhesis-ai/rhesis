@@ -16,22 +16,19 @@ import {
 } from '@mui/material';
 import { useNotifications } from '@/components/common/NotificationContext';
 import ExpectedToolCallsList from '@/components/tests/ExpectedToolCallsList';
-import { isMultiTurnTest } from '@/constants/test-types';
 import {
-  useSaveTestConfiguration,
+  useSaveTestSpec,
   useTestDetail,
   useTraceToolCalls,
 } from '@/hooks/useExpectedToolCalls';
 import {
   type ExpectedToolCall,
-  type ExpectedToolCallsPerTurn,
   type TraceToolCalls,
-  readExpectedToolCalls,
-  readExpectedToolCallsPerTurn,
-  withCallsPerTurnOnly,
-  withExpectedToolCalls,
   withoutArguments,
 } from '@/utils/api-client/interfaces/expected-tool-calls';
+import type { TestSpec } from '@/utils/api-client/interfaces/test-spec';
+import { specOfTest } from '@/utils/api-client/test-spec-api';
+import { isGiven } from '@/utils/test-spec';
 
 export const COPY_TOOL_CALLS_LABEL = 'Use these as expected tool calls';
 const TITLE_ID = 'copy-tool-calls-title';
@@ -45,16 +42,58 @@ interface CopyToolCallsDialogProps {
   testId: string;
 }
 
-/** What the copy would save: one list, or a list per turn on a multi-turn test. */
+/**
+ * Where the trace's calls go. A test without a simulation takes them turn by turn, on its
+ * written turns; a simulated test takes the whole run's calls on the conversation, since a
+ * simulated turn carries no expectations of its own.
+ */
+function byTurn(spec: TestSpec): boolean {
+  return !spec.simulation && spec.turns.length > 0;
+}
+
 function proposed(
   found: TraceToolCalls,
-  multiTurn: boolean,
+  spec: TestSpec,
   keepArguments: boolean
-): ExpectedToolCall[][] {
-  const lists = multiTurn
-    ? (found.per_turn ?? [found.tool_calls])
+): Array<ExpectedToolCall[] | null> {
+  const lists = byTurn(spec)
+    ? spec.turns.map((_, i) =>
+        found.per_turn
+          ? (found.per_turn[i] ?? null)
+          : i === 0
+            ? found.tool_calls
+            : null
+      )
     : [found.tool_calls];
-  return keepArguments ? lists : lists.map(withoutArguments);
+  return keepArguments
+    ? lists
+    : lists.map(calls => (calls ? withoutArguments(calls) : null));
+}
+
+function currentLists(spec: TestSpec): Array<ExpectedToolCall[] | null> {
+  return byTurn(spec)
+    ? spec.turns.map(turn => turn.expect?.tool_calls ?? null)
+    : [spec.expect.tool_calls ?? null];
+}
+
+/** `spec` expecting `lists`: on its written turns, or on the conversation. */
+function withCalls(
+  spec: TestSpec,
+  lists: Array<ExpectedToolCall[] | null>
+): TestSpec {
+  if (!byTurn(spec)) {
+    return { ...spec, expect: { ...spec.expect, tool_calls: lists[0] } };
+  }
+  return {
+    ...spec,
+    // The conversation then expects its turns' calls joined.
+    expect: { ...spec.expect, tool_calls: null },
+    turns: spec.turns.map((turn, i) =>
+      isGiven(turn)
+        ? turn
+        : { ...turn, expect: { ...turn.expect, tool_calls: lists[i] } }
+    ),
+  };
 }
 
 interface SideProps {
@@ -125,20 +164,10 @@ function Side({
   );
 }
 
-function currentLists(
-  config: unknown,
-  multiTurn: boolean
-): ExpectedToolCallsPerTurn {
-  if (multiTurn) return readExpectedToolCallsPerTurn(config) ?? [];
-  const calls = readExpectedToolCalls(config);
-  return calls === null ? [] : [calls];
-}
-
 /**
  * Shows a trace's tool calls next to the test's current expectation, and on confirm makes
- * them the test's expected tool calls. On a multi-turn test they replace the calls per
- * turn, and the list for the whole conversation is dropped, so the conversation expects
- * its turns' calls joined.
+ * them the test's expected tool calls: turn by turn on a scripted test, dropping the
+ * conversation's own list, or on the conversation of a simulated test.
  */
 export default function CopyToolCallsDialog({
   open,
@@ -151,27 +180,25 @@ export default function CopyToolCallsDialog({
   const [keepArguments, setKeepArguments] = React.useState(true);
   const toolCalls = useTraceToolCalls(traceId, projectId, open);
   const test = useTestDetail(testId, open);
-  const save = useSaveTestConfiguration(testId);
+  const save = useSaveTestSpec(testId);
 
   const loading = toolCalls.isLoading || test.isLoading;
   const failed = toolCalls.isError || test.isError;
   // The whole configuration is saved back, so wait for the fresh read of the test.
   const refreshing = toolCalls.isFetching || test.isFetching;
-  const multiTurn = isMultiTurnTest(test.data?.test_type?.type_value);
-  const config = test.data?.test_configuration;
-  const wholeConversation = multiTurn ? readExpectedToolCalls(config) : null;
+  const spec = test.data ? specOfTest(test.data) : null;
+  const multiTurn = !!spec && byTurn(spec) && spec.turns.length > 1;
+  const wholeConversation =
+    spec && byTurn(spec) ? (spec.expect.tool_calls ?? null) : null;
   const next =
-    toolCalls.data && test.data
-      ? proposed(toolCalls.data, multiTurn, keepArguments)
+    toolCalls.data && spec
+      ? proposed(toolCalls.data, spec, keepArguments)
       : null;
 
   const handleConfirm = async () => {
-    if (!next) return;
-    const saved = multiTurn
-      ? withCallsPerTurnOnly(config, next)
-      : withExpectedToolCalls(config, { calls: next[0] });
+    if (!next || !spec) return;
     try {
-      await save.mutateAsync(saved);
+      await save.mutateAsync(withCalls(spec, next));
       notifications.show('Expected tool calls saved on the test', {
         severity: 'success',
         autoHideDuration: 4000,
@@ -216,7 +243,7 @@ export default function CopyToolCallsDialog({
               calls. The Tool Call Trajectory metric then compares later runs
               with them.
             </Typography>
-            {next.every(calls => calls.length === 0) && (
+            {next.every(calls => !calls?.length) && (
               <Alert severity="info">
                 This trace made no tool calls. Saving expects the endpoint to
                 call no tools.
@@ -257,7 +284,7 @@ export default function CopyToolCallsDialog({
               />
               <Side
                 heading="The test's current calls"
-                lists={currentLists(config, multiTurn)}
+                lists={spec ? currentLists(spec) : []}
                 multiTurn={multiTurn}
                 wholeConversation={wholeConversation}
               />

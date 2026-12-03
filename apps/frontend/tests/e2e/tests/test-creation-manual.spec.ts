@@ -20,10 +20,12 @@ async function openManualWriter(page: Page) {
   await expect(
     page.getByRole('heading', { name: /^manual test writer$/i })
   ).toBeVisible();
+  // The loading view draws the same writer, inert; typing into it is lost.
+  await expect(page.locator('[inert]')).toHaveCount(0);
 }
 
 const promptInputs = (page: Page) =>
-  page.getByPlaceholder(/enter test prompt or scenario description/i);
+  page.getByRole('textbox', { name: /^what the user says, row \d+$/i });
 
 test.describe('Tests — manual creation @crud', () => {
   test('opens the manual test writer from the Tests page', async ({ page }) => {

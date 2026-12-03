@@ -30,8 +30,8 @@ interface MessageBubbleProps {
   message: ChatMessage;
   /** Callback when the trace icon is clicked (for assistant messages with traces) */
   onViewTrace?: (traceId: string) => void;
-  /** Callback to create a single-turn test from this user message */
-  onCreateSingleTurnTest?: (messageId: string) => void;
+  /** Save the conversation up to this user message's turn as a test. */
+  onSaveAsTest?: (messageId: string) => void;
 }
 
 /**
@@ -44,7 +44,7 @@ interface MessageBubbleProps {
 export default function MessageBubble({
   message,
   onViewTrace,
-  onCreateSingleTurnTest,
+  onSaveAsTest,
 }: MessageBubbleProps) {
   const [copied, setCopied] = useState(false);
 
@@ -212,14 +212,14 @@ export default function MessageBubble({
                   alignSelf: 'flex-end',
                 }}
               >
-                {/* Create single-turn test (user messages) */}
+                {/* Save the conversation up to this turn as a test */}
                 {isUser && (
-                  <Tooltip title="Create single-turn test from this message">
+                  <Tooltip title="Save as test, up to this turn">
                     <IconButton
                       size="small"
                       onClick={e => {
                         e.stopPropagation();
-                        onCreateSingleTurnTest?.(message.id);
+                        onSaveAsTest?.(message.id);
                       }}
                       sx={{
                         p: 0.5,

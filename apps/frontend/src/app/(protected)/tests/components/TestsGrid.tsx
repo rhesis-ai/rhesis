@@ -21,7 +21,6 @@ import {
   ScienceIcon,
 } from '@/components/icons';
 import InsertDriveFileOutlined from '@mui/icons-material/InsertDriveFileOutlined';
-import TestDrawer from './TestDrawer';
 import TestSetSelectionDrawer from './TestSetSelectionDrawer';
 import { TestSet } from '@/utils/api-client/interfaces/test-set';
 import { TestSetsClient } from '@/utils/api-client/test-sets-client';
@@ -123,8 +122,6 @@ export default function TestsTable({
   const canExport = useCan(Capability.TestSet.EXPORT);
   const { status } = useSession();
 
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const [selectedTest, setSelectedTest] = useState<TestDetail | undefined>();
   const [testSetDrawerOpen, setTestSetDrawerOpen] = useState(false);
 
   // ── Insights deep link: resolve failed-test ids into an extra OData filter ──
@@ -173,17 +170,7 @@ export default function TestsTable({
     </Alert>
   ) : undefined;
 
-  // ── Edit drawer + bulk assign ───────────────────────────────────────────────
-  const handleEditTest = useCallback((_id: string, row: TestDetail) => {
-    setSelectedTest(row);
-    setDrawerOpen(true);
-  }, []);
-
-  const handleDrawerClose = useCallback(() => {
-    setDrawerOpen(false);
-    setSelectedTest(undefined);
-  }, []);
-
+  // ── Bulk assign ─────────────────────────────────────────────────────────────
   const buildBulkActions = useCallback(
     (
       base: BulkDeleteActionsState,
@@ -517,7 +504,8 @@ export default function TestsTable({
       selectionLabel="Select tests"
       showExport={canExport}
       getRowUrl={row => `/tests/${row.id}`}
-      editAction={{ onClick: handleEditTest, can: () => canEditTest }}
+      // Edit opens the row's page, where the spec editor is.
+      editAction={{ can: () => canEditTest }}
       onBulkActionsChange={onBulkActionsChange}
       buildBulkActions={buildBulkActions}
       persistState={!insightsFailedFilter}
@@ -532,12 +520,6 @@ export default function TestsTable({
       renderSelectionExtras={ctx =>
         isAuthenticated(status) && (
           <>
-            <TestDrawer
-              open={drawerOpen}
-              onClose={handleDrawerClose}
-              test={selectedTest}
-              onSuccess={ctx.refresh}
-            />
             <TestSetSelectionDrawer
               open={testSetDrawerOpen}
               onClose={() => setTestSetDrawerOpen(false)}

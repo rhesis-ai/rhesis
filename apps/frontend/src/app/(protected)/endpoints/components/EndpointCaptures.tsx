@@ -79,13 +79,13 @@ export default function EndpointCaptures({ endpoint }: { endpoint: Endpoint }) {
         }
       />
       <CaptureIcon
-        label="Multi-turn"
+        label="Conversations"
         Icon={ForumIcon}
         on={multiTurn}
         tooltip={
           multiTurn
-            ? 'the endpoint keeps a conversation, so multi-turn tests can run.'
-            : 'no conversation id or message history is mapped, so multi-turn tests cannot run.'
+            ? 'the endpoint keeps a conversation, so tests with several turns or a simulated user can run.'
+            : 'no conversation id or message history is mapped, so only one-turn tests can run.'
         }
       />
       <CaptureIcon

@@ -25,7 +25,7 @@ import {
   callErrors,
   draftCall,
   moved,
-} from './expected-tool-calls-draft';
+} from '@/components/tests/spec-editor/expected-tool-calls-draft';
 
 const ARGUMENTS_HEIGHT = '120px';
 

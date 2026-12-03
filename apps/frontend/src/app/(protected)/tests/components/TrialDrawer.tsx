@@ -130,17 +130,7 @@ export default function TrialDrawer({
         if (testIds.length > 0) {
           const clientFactory = new ApiClientFactory();
           const testsClient = clientFactory.getTestsClient();
-          const testDetail = await testsClient.getTest(testIds[0]);
-
-          if (testDetail.prompt_id && !testDetail.prompt) {
-            const promptsClient = clientFactory.getPromptsClient();
-            const promptData = await promptsClient.getPrompt(
-              testDetail.prompt_id
-            );
-            testDetail.prompt = promptData;
-          }
-
-          setTestData(testDetail);
+          setTestData(await testsClient.getTest(testIds[0]));
         }
       } catch (error) {
         console.error('[TrialDrawer] Error loading data:', error);

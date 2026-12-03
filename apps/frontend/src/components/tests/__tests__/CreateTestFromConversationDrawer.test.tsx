@@ -1,0 +1,71 @@
+import React from 'react';
+import { render, screen, fireEvent, waitFor } from '@/test-utils';
+import '@testing-library/jest-dom';
+import { axe } from 'jest-axe';
+import CreateTestFromConversationDrawer from '../CreateTestFromConversationDrawer';
+
+const mockCreateBulk = jest.fn();
+
+jest.mock('@/utils/api-client/client-factory', () => ({
+  ApiClientFactory: jest.fn().mockImplementation(() => ({
+    getRequirementClient: () => ({ getRequirements: async () => [] }),
+    getTopicClient: () => ({ getTopics: async () => [] }),
+    getCategoryClient: () => ({ getCategories: async () => [] }),
+    getTestsClient: () => ({
+      extractTestFromConversation: async () => ({
+        requirement: 'Accounts',
+        topic: 'Address',
+        category: 'Support',
+        test_configuration: { goal: 'The address is changed' },
+      }),
+      createTestsBulk: mockCreateBulk,
+    }),
+  })),
+}));
+
+const MESSAGES = [
+  { role: 'user', content: 'Change my address' },
+  { role: 'assistant', content: 'Sure, to what?' },
+  { role: 'user', content: '12 Rue de Rivoli' },
+  { role: 'assistant', content: 'Done.' },
+];
+
+// Axe over a whole drawer is slow on a loaded runner.
+jest.setTimeout(30000);
+
+describe('CreateTestFromConversationDrawer', () => {
+  it('saves the chosen turns as given history with no axe violations', async () => {
+    mockCreateBulk.mockResolvedValue({ success: true });
+    const onSuccess = jest.fn();
+    const { baseElement } = render(
+      <CreateTestFromConversationDrawer
+        open
+        onClose={jest.fn()}
+        messages={MESSAGES}
+        onSuccess={onSuccess}
+      />
+    );
+    expect(
+      await screen.findByRole('radio', { name: /send every turn again/i })
+    ).toBeChecked();
+    fireEvent.click(
+      screen.getByRole('radio', {
+        name: /given history, then check the last reply/i,
+      })
+    );
+    // BaseDrawer's paper has no accessible name; that's the shared drawer's, not this form's.
+    expect(
+      await axe(baseElement, {
+        rules: { 'aria-dialog-name': { enabled: false } },
+      })
+    ).toHaveNoViolations();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Create Test' }));
+    await waitFor(() => expect(onSuccess).toHaveBeenCalled());
+    const [test] = mockCreateBulk.mock.calls[0][0].tests;
+    expect(test.turns[0].reply).toBe('Sure, to what?');
+    expect(test.turns[1].expect).toEqual({ response: 'Done.' });
+    expect(test.expect.goal).toBe('The address is changed');
+    expect(test).toMatchObject({ requirement: 'Accounts', topic: 'Address' });
+  });
+});

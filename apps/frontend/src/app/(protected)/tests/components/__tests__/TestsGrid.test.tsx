@@ -142,12 +142,6 @@ jest.mock('@/components/common/BaseDataGrid', () => {
 
 // ---- Sub-component stubs ----
 
-jest.mock('../TestDrawer', () => ({
-  __esModule: true,
-  default: ({ open }: { open: boolean }) =>
-    open ? <div data-testid="test-drawer" /> : null,
-}));
-
 jest.mock('../TestSetSelectionDrawer', () => ({
   __esModule: true,
   default: ({ open }: { open: boolean }) =>

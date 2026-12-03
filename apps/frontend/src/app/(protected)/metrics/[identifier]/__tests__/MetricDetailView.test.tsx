@@ -427,6 +427,40 @@ describe('MetricDetailView — evaluation step formats (issue #3011)', () => {
   });
 });
 
+describe('MetricDetailView — result configuration', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockGetMetric.mockResolvedValue(mockMetric);
+    mockGetModels.mockResolvedValue({ data: [] });
+    mockUpdateMetric.mockResolvedValue({});
+  });
+
+  it('edits the scores with the shared fields, keeping a zero minimum', async () => {
+    await renderAndViewMetric();
+    const card = screen
+      .getByText('Result Configuration')
+      .closest('.MuiPaper-root') as HTMLElement;
+    await act(async () => {
+      fireEvent.click(within(card).getByRole('button', { name: /^edit$/i }));
+    });
+
+    expect(within(card).getByLabelText(/minimum score/i)).toHaveValue(0);
+    fireEvent.change(within(card).getByLabelText(/threshold value/i), {
+      target: { value: '7.5' },
+    });
+    await act(async () => {
+      fireEvent.click(within(card).getByRole('button', { name: /save/i }));
+    });
+
+    await waitFor(() => expect(mockUpdateMetric).toHaveBeenCalled());
+    expect(mockUpdateMetric.mock.calls[0][1]).toMatchObject({
+      min_score: 0,
+      max_score: 10,
+      threshold: 7.5,
+    });
+  });
+});
+
 describe('MetricDetailView — framework metrics', () => {
   const frameworkMetric = {
     ...mockMetric,

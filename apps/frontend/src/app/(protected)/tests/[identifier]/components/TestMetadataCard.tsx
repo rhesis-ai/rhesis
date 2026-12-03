@@ -24,6 +24,10 @@ import {
 } from '@/constants/query-keys';
 import { isAuthenticated } from '@/hooks/useIsAuthenticated';
 import { SECTION_SPACING } from '@/styles/theme-constants';
+import { SPEC_COPY } from '@/components/tests/spec-editor/strings';
+import { FACET_LABELS } from '@/constants/test-facets';
+import { specOfTest } from '@/utils/api-client/test-spec-api';
+import { facetOf } from '@/utils/test-spec';
 
 interface TestDetailOption {
   id: UUID;
@@ -65,6 +69,11 @@ export default function TestMetadataCard({
   const router = useRouter();
   const notifications = useNotifications();
   const canEditTest = useCan(Capability.Test.UPDATE);
+  const spec = specOfTest(test);
+  // A written turn count says how much is scripted; a simulation may add more.
+  const runsAs = spec.turns.length
+    ? `${FACET_LABELS[facetOf(spec)]}, ${SPEC_COPY.TURN_COUNT(spec.turns.length)}`
+    : FACET_LABELS[facetOf(spec)];
   const { status } = useSession();
 
   const apiFactory = React.useMemo(() => new ApiClientFactory(), []);
@@ -207,16 +216,13 @@ export default function TestMetadataCard({
             {isEditing ? (
               <TextField
                 fullWidth
-                label="Type"
-                value={test.test_type?.type_value ?? ''}
+                label={SPEC_COPY.RUNS_AS}
+                value={runsAs}
                 variant="outlined"
                 disabled
               />
             ) : (
-              <ViewField
-                label="Type"
-                value={test.test_type?.type_value ?? ''}
-              />
+              <ViewField label={SPEC_COPY.RUNS_AS} value={runsAs} />
             )}
           </Grid>
 

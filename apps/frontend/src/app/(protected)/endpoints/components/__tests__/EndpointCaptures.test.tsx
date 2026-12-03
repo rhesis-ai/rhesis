@@ -25,7 +25,7 @@ describe('EndpointCaptures', () => {
     );
     expect(screen.getByLabelText('Tracing: yes')).toBeInTheDocument();
     expect(screen.getByLabelText('Tool calls: yes')).toBeInTheDocument();
-    expect(screen.getByLabelText('Multi-turn: yes')).toBeInTheDocument();
+    expect(screen.getByLabelText('Conversations: yes')).toBeInTheDocument();
     expect(screen.getByLabelText('Context: yes')).toBeInTheDocument();
   });
 
@@ -43,7 +43,7 @@ describe('EndpointCaptures', () => {
     );
     expect(screen.getByLabelText('Tracing: no')).toBeInTheDocument();
     expect(screen.getByLabelText('Tool calls: no')).toBeInTheDocument();
-    expect(screen.getByLabelText('Multi-turn: no')).toBeInTheDocument();
+    expect(screen.getByLabelText('Conversations: no')).toBeInTheDocument();
     expect(screen.getByLabelText('Context: no')).toBeInTheDocument();
   });
 });

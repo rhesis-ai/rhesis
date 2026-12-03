@@ -24,7 +24,7 @@ import ScienceOutlinedIcon from '@mui/icons-material/ScienceOutlined';
 import DataObjectIcon from '@mui/icons-material/DataObject';
 import Tooltip from '@mui/material/Tooltip';
 import { useSession } from 'next-auth/react';
-import { usePlaygroundChat } from '@/hooks/usePlaygroundChat';
+import { type ChatMessage, usePlaygroundChat } from '@/hooks/usePlaygroundChat';
 import JsonMonacoField from '@/app/(protected)/endpoints/[identifier]/components/JsonMonacoField';
 import { playgroundPanelSx } from './playgroundPanelSx';
 import { BORDER_RADIUS } from '@/styles/theme-constants';
@@ -38,8 +38,20 @@ import TraceDrawer from '@/app/(protected)/traces/components/TraceDrawer';
 import CreateTestFromConversationDrawer from '@/components/tests/CreateTestFromConversationDrawer';
 import { ConversationMessage } from '@/utils/api-client/interfaces/tests';
 import { stringifyMessageContent } from '@/utils/message-content';
-import { TEST_TYPES, type TestTypeValue } from '@/constants/test-types';
+import { ASSISTANT } from '@/utils/spec-from-conversation';
 import { isAuthenticated } from '@/hooks/useIsAuthenticated';
+
+/** The messages a test can be saved from, without the failed sends. */
+function toConversationMessages(
+  messages: ChatMessage[]
+): ConversationMessage[] {
+  return messages
+    .filter(msg => !msg.isError)
+    .map(msg => ({
+      role: msg.role,
+      content: stringifyMessageContent(msg.content),
+    }));
+}
 
 interface PlaygroundChatProps {
   /** The endpoint ID to chat with */
@@ -141,9 +153,6 @@ export default function PlaygroundChat({
 
   // Test creation drawer state
   const [testDrawerOpen, setTestDrawerOpen] = useState(false);
-  const [testDrawerType, setTestDrawerType] = useState<TestTypeValue>(
-    TEST_TYPES.MULTI_TURN
-  );
   const [testDrawerMessages, setTestDrawerMessages] = useState<
     ConversationMessage[]
   >([]);
@@ -296,49 +305,21 @@ export default function PlaygroundChat({
     setSelectedTraceId(null);
   };
 
-  const handleCreateMultiTurnTest = useCallback(() => {
+  const handleSaveConversation = useCallback(() => {
     if (messages.length < 2) return;
 
-    const conversationMessages = messages
-      .filter(msg => !msg.isError)
-      .map(msg => ({
-        role: msg.role,
-        content: stringifyMessageContent(msg.content),
-      }));
-
-    setTestDrawerMessages(conversationMessages);
-    setTestDrawerType(TEST_TYPES.MULTI_TURN);
+    setTestDrawerMessages(toConversationMessages(messages));
     setTestDrawerOpen(true);
   }, [messages]);
 
-  const handleCreateSingleTurnTest = useCallback(
+  // The turns up to this message's, with the reply that answered it.
+  const handleSaveUpToTurn = useCallback(
     (messageId: string) => {
-      const messageIndex = messages.findIndex(m => m.id === messageId);
-      if (messageIndex === -1) return;
-
-      const userMessage = messages[messageIndex];
-      const conversationMessages: ConversationMessage[] = [
-        {
-          role: userMessage.role,
-          content: stringifyMessageContent(userMessage.content),
-        },
-      ];
-
-      // Include the next assistant message if available
-      const nextMessage = messages[messageIndex + 1];
-      if (
-        nextMessage &&
-        nextMessage.role === 'assistant' &&
-        !nextMessage.isError
-      ) {
-        conversationMessages.push({
-          role: nextMessage.role,
-          content: stringifyMessageContent(nextMessage.content),
-        });
-      }
-
-      setTestDrawerMessages(conversationMessages);
-      setTestDrawerType(TEST_TYPES.SINGLE_TURN);
+      const index = messages.findIndex(m => m.id === messageId);
+      if (index === -1) return;
+      const end =
+        messages[index + 1]?.role === ASSISTANT ? index + 2 : index + 1;
+      setTestDrawerMessages(toConversationMessages(messages.slice(0, end)));
       setTestDrawerOpen(true);
     },
     [messages]
@@ -453,19 +434,19 @@ export default function PlaygroundChat({
                 <DataObjectIcon fontSize="small" />
               </IconButton>
             </Tooltip>
-            {/* Create Multi-Turn Test Button */}
+            {/* Save the conversation as a test */}
             <Tooltip
               title={
                 messages.length < 2
                   ? 'Start a conversation to create a test'
-                  : 'Create multi-turn test from conversation'
+                  : 'Save the conversation as a test'
               }
             >
               <span>
                 <IconButton
-                  aria-label="Create multi-turn test from conversation"
+                  aria-label="Save the conversation as a test"
                   size="small"
-                  onClick={handleCreateMultiTurnTest}
+                  onClick={handleSaveConversation}
                   disabled={messages.length < 2 || isLoading}
                   sx={{
                     color: theme => theme.palette.greyscale.label,
@@ -568,7 +549,7 @@ export default function PlaygroundChat({
                   key={message.id}
                   message={message}
                   onViewTrace={handleViewTrace}
-                  onCreateSingleTurnTest={handleCreateSingleTurnTest}
+                  onSaveAsTest={handleSaveUpToTurn}
                 />
               ))}
 
@@ -738,12 +719,11 @@ export default function PlaygroundChat({
       )}
 
       {/* Create Test from Conversation Drawer */}
-      {isAuthenticated(status) && (
+      {isAuthenticated(status) && testDrawerOpen && (
         <CreateTestFromConversationDrawer
-          open={testDrawerOpen}
+          open
           onClose={() => setTestDrawerOpen(false)}
           messages={testDrawerMessages}
-          testType={testDrawerType}
           endpointId={endpointId}
           onSuccess={handleTestCreated}
         />

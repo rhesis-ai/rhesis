@@ -368,7 +368,7 @@ test.describe('Playground — full flow @crud', () => {
     await userBubble.hover();
 
     const createTestBtn = page.getByRole('button', {
-      name: /create single.turn test from this message/i,
+      name: /save as test, up to this turn/i,
     });
     const hasBtn = await createTestBtn
       .waitFor({ state: 'visible', timeout: 5_000 })
@@ -381,9 +381,7 @@ test.describe('Playground — full flow @crud', () => {
 
     await createTestBtn.click();
 
-    const drawerTitle = page
-      .getByText(/create single.turn test|create multi.turn test/i)
-      .first();
+    const drawerTitle = page.getByText(/^save as test$/i).first();
     await expect(drawerTitle).toBeVisible({ timeout: 10_000 });
   });
 });
