@@ -7,6 +7,7 @@ Following Anthropic's agent design principles:
 3. Quality Agent-Computer Interface (ACI)
 """
 
+import json
 import logging
 import math
 from typing import Any, ClassVar, Dict, List, Mapping, Optional, Union
@@ -14,16 +15,22 @@ from typing import Any, ClassVar, Dict, List, Mapping, Optional, Union
 from rhesis.penelope._file_compat import file_attr as _file_attr
 from rhesis.penelope.config import PenelopeConfig
 from rhesis.penelope.context import (
+    TOOL_OUTPUT_KEY,
+    TOOL_RESPONSE_KEY,
+    TOOL_SUCCESS_KEY,
     ExecutionStatus,
+    HistoryTurn,
     TestContext,
     TestResult,
     TestState,
+    ToolType,
 )
-from rhesis.penelope.executor import TurnExecutor
+from rhesis.penelope.executor import ToolCallIdGenerator, TurnExecutor
 from rhesis.penelope.prompts import (
     DEFAULT_INSTRUCTIONS_TEMPLATE,
     get_system_prompt,
 )
+from rhesis.penelope.schemas import AssistantMessage, FunctionCall, MessageToolCall, ToolMessage
 from rhesis.penelope.tools.analysis import AnalyzeTextTool, ExtractTool
 from rhesis.penelope.tools.base import Tool
 from rhesis.penelope.tools.target_interaction import TargetInteractionTool
@@ -370,6 +377,7 @@ class PenelopeAgent:
         self,
         max_turns: Optional[int] = None,
         min_turns: Optional[int] = None,
+        seeded_turns: int = 0,
     ) -> List[StoppingCondition]:
         """
         Create stopping conditions for the test.
@@ -378,6 +386,8 @@ class PenelopeAgent:
             max_turns: Per-test max turns override. Falls back to agent default.
             min_turns: Minimum turns before early stopping is allowed.
                 Overrides the default 80% threshold when set.
+            seeded_turns: History turns already counted in ``max_turns``/``min_turns``; they
+                don't count against her tool-execution budget or early-stop threshold.
 
         Returns:
             List of StoppingCondition instances
@@ -385,10 +395,10 @@ class PenelopeAgent:
         effective_max_turns = max_turns if max_turns is not None else self.max_turns
         conditions = [
             # Check global execution limit first (most critical for preventing infinite loops)
-            MaxToolExecutionsCondition(self.max_tool_executions),
+            MaxToolExecutionsCondition(self.max_tool_executions + seeded_turns),
             MaxTurnsCondition(effective_max_turns),
             GoalAchievedCondition(
-                max_turns=effective_max_turns, min_turns=min_turns
+                max_turns=effective_max_turns, min_turns=min_turns, seeded_turns=seeded_turns
             ),  # Will be updated with progress
         ]
 
@@ -532,6 +542,7 @@ class PenelopeAgent:
         self,
         max_turns: Optional[int],
         min_turns: Optional[int],
+        seeded_turns: int = 0,
     ) -> int:
         """Return the earliest turn at which the goal-achievement judge can
         influence stopping.
@@ -540,13 +551,56 @@ class PenelopeAgent:
         so calling the expensive judge LLM earlier is wasted work.  When
         ``min_turns`` is explicitly set we use it (capped at ``max_turns``);
         otherwise we use the configurable early-stop threshold (default 80%
-        of ``max_turns``).
+        of ``max_turns``), taken on the turns after any ``seeded_turns``.
         """
         effective_max = max_turns if max_turns is not None else self.max_turns
         if min_turns is not None:
             return min(min_turns, effective_max)
         threshold = PenelopeConfig.get_early_stop_threshold()
-        return max(1, math.ceil(effective_max * threshold))
+        return max(1, math.ceil((effective_max - seeded_turns) * threshold)) + seeded_turns
+
+    def _offset_turn_limits(
+        self,
+        max_turns: Optional[int],
+        min_turns: Optional[int],
+        seeded_turns: int,
+    ) -> tuple[Optional[int], Optional[int]]:
+        """Shift ``max_turns``/``min_turns`` past ``seeded_turns`` history turns.
+
+        Without history both are returned unchanged.
+        """
+        if not seeded_turns:
+            return max_turns, min_turns
+        own_max = max_turns if max_turns is not None else self.max_turns
+        own_min = min_turns + seeded_turns if min_turns is not None else None
+        return own_max + seeded_turns, own_min
+
+    @staticmethod
+    def _seed_history(state: TestState, history: List[HistoryTurn]) -> None:
+        """Record each history exchange as a completed send_message_to_target turn."""
+        tool_name = ToolType.SEND_MESSAGE_TO_TARGET.value
+        reasoning = "Written earlier in the test, not by Penelope."
+        for entry in history:
+            tool_call_id = ToolCallIdGenerator.generate_id(len(state.all_executions), tool_name)
+            assistant_message = AssistantMessage(
+                content=reasoning,
+                tool_calls=[
+                    MessageToolCall(
+                        id=tool_call_id,
+                        function=FunctionCall(
+                            name=tool_name, arguments=json.dumps({"message": entry.message})
+                        ),
+                    )
+                ],
+            )
+            # Same shape TargetInteractionTool returns on success.
+            output = {TOOL_RESPONSE_KEY: entry.reply, "conversation_id": state.conversation_id}
+            tool_message = ToolMessage(
+                tool_call_id=tool_call_id,
+                name=tool_name,
+                content=json.dumps({TOOL_SUCCESS_KEY: True, TOOL_OUTPUT_KEY: output}),
+            )
+            state.add_execution(reasoning, assistant_message, tool_message)
 
     def _build_test_artifacts(
         self,
@@ -561,6 +615,8 @@ class PenelopeAgent:
         min_turns: Optional[int],
         files: Optional[List[Any]],
         contract: Optional[Mapping[str, Any]] = None,
+        history: Optional[List[HistoryTurn]] = None,
+        conversation_id: Optional[str] = None,
         async_label: bool = False,
     ) -> tuple[TestState, List[Tool], str, List[StoppingCondition], int, str]:
         """Validate, instantiate state, tools, system prompt, and stop conditions.
@@ -581,6 +637,10 @@ class PenelopeAgent:
         # dict, …).  See penelope/_file_compat.py for the rationale.
         files_list: List[Any] = list(files) if files else []
 
+        history_turns = [HistoryTurn.model_validate(h) for h in history or []]
+        seeded_turns = len(history_turns)
+        max_turns, min_turns = self._offset_turn_limits(max_turns, min_turns, seeded_turns)
+
         test_context = self._build_test_context(
             target=target,
             goal=goal,
@@ -593,7 +653,10 @@ class PenelopeAgent:
             files=files_list,
             contract=contract,
         )
-        state = TestState(context=test_context)
+        state = TestState(context=test_context, conversation_id=conversation_id)
+        self._seed_history(state, history_turns)
+        if seeded_turns:
+            test_context.max_tool_executions = self.max_tool_executions + seeded_turns
         tools = self._get_tools_for_test(target)
 
         label = "AGENT (async)" if async_label else "AGENT"
@@ -613,8 +676,10 @@ class PenelopeAgent:
         )
         logger.debug(f"=== {label}: System prompt created, length: {len(system_prompt)} chars ===")
 
-        conditions = self._create_stopping_conditions(max_turns=max_turns, min_turns=min_turns)
-        goal_eval_floor = self._compute_goal_eval_floor(max_turns, min_turns)
+        conditions = self._create_stopping_conditions(
+            max_turns=max_turns, min_turns=min_turns, seeded_turns=seeded_turns
+        )
+        goal_eval_floor = self._compute_goal_eval_floor(max_turns, min_turns, seeded_turns)
 
         instructions_length = len(instructions) if instructions else 0
         prefix = "async test execution" if async_label else "test execution"
@@ -795,6 +860,8 @@ class PenelopeAgent:
         contract: Optional[Mapping[str, Any]] = None,
         on_tool_start: Optional[Any] = None,
         on_tool_end: Optional[Any] = None,
+        history: Optional[List[HistoryTurn]] = None,
+        conversation_id: Optional[str] = None,
     ) -> TestResult:
         """
         Execute a multi-turn test.
@@ -837,6 +904,10 @@ class PenelopeAgent:
                 what the goal metric scores against; see
                 ``GoalAchievementJudge.evaluate``'s ``contract`` parameter. Without it, behavior
                 is unchanged from before evaluation contracts existed.
+            history: Optional earlier exchanges (message and target reply, in order) that
+                Penelope continues from. ``max_turns`` and ``min_turns`` count only her own turns.
+            conversation_id: Optional target session id the history ran in, so her first message
+                continues that session.
 
         Returns:
             TestResult with complete test execution details
@@ -905,6 +976,8 @@ class PenelopeAgent:
                 min_turns=min_turns,
                 files=files,
                 contract=contract,
+                history=history,
+                conversation_id=conversation_id,
             )
         )
         self.executor.workflow_manager.reset_state()
@@ -939,6 +1012,8 @@ class PenelopeAgent:
         contract: Optional[Mapping[str, Any]] = None,
         on_tool_start: Optional[Any] = None,
         on_tool_end: Optional[Any] = None,
+        history: Optional[List[HistoryTurn]] = None,
+        conversation_id: Optional[str] = None,
     ) -> TestResult:
         """
         Async version of execute_test for native event loop execution.
@@ -947,7 +1022,7 @@ class PenelopeAgent:
         coroutines without blocking threads.  The sync execute_test()
         remains unchanged for backward compatibility.
 
-        See ``execute_test`` for the ``contract`` parameter.
+        See ``execute_test`` for the ``contract``, ``history`` and ``conversation_id`` parameters.
         """
         state, tools, system_prompt, conditions, goal_eval_floor, instructions = (
             self._build_test_artifacts(
@@ -961,6 +1036,8 @@ class PenelopeAgent:
                 min_turns=min_turns,
                 files=files,
                 contract=contract,
+                history=history,
+                conversation_id=conversation_id,
                 async_label=True,
             )
         )
