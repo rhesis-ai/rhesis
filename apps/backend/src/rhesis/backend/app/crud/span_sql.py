@@ -32,9 +32,15 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import aliased
 
 from rhesis.backend.app import models
-from rhesis.backend.app.constants import AISpanAttributes, EnrichedDataKeys, SpanType
+from rhesis.backend.app.constants import (
+    AISpanAttributes,
+    EnrichedDataKeys,
+    SpanType,
+    TestExecutionContext,
+)
 from rhesis.backend.app.crud.usage_sql import span_total_tokens_expr
 from rhesis.backend.app.schemas.telemetry import SpanFilters, TraceSource, TraceType
+from rhesis.sdk.spec import TurnSource
 
 SPAN_SORT_FIELDS = frozenset({"start_time", "duration_ms", "span_name", "total_tokens", "cost_usd"})
 
@@ -161,6 +167,14 @@ def span_is_root_expr(trace=models.Trace) -> Any:
     """Whether *trace* is a root of its span tree (its parent isn't stored in the trace), from
     ``is_root``, which ingest keeps."""
     return trace.is_root.is_(True)
+
+
+def not_given_turn(trace) -> Any:
+    """A given turn's span is written history: no call was made, so it has no latency."""
+    source = indexed_attribute_text(
+        trace.attributes, TestExecutionContext.SpanAttributes.TURN_SOURCE
+    )
+    return source.is_distinct_from(TurnSource.GIVEN.value)
 
 
 def span_scope(trace, org_uuid, project_id: Optional[str]) -> list:
