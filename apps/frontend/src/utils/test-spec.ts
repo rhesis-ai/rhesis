@@ -50,7 +50,8 @@ function blank(text: string | null | undefined): boolean {
 function turnProblems(index: number, turn: Turn): string[] {
   const where = `turns[${index}]`;
   const problems: string[] = [];
-  if (blank(turn.input)) problems.push(`${where}.input: write what the user says`);
+  if (blank(turn.input))
+    problems.push(`${where}.input: write what the user says`);
   const fields = said(turn.expect);
   const misplaced = fields.filter(field =>
     (TEST_ONLY_EXPECT as readonly string[]).includes(field)

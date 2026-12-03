@@ -6,11 +6,7 @@
  */
 
 import type { ExpectedToolCall } from './expected-tool-calls';
-import type {
-  MetricTarget,
-  ScoreType,
-  ThresholdOperator,
-} from './metric';
+import type { MetricTarget, ScoreType, ThresholdOperator } from './metric';
 
 /** The most turns a test can write, and the most a simulation can run. */
 export const MAX_TURNS = 50;
