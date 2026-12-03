@@ -8,7 +8,7 @@ on:
       - 'ee/frontend/**'
       - '.github/workflows/frontend-test.yml'
   pull_request:
-    branches: [ main ]
+    branches: [main, 'experimental/**']
     paths:
       - 'apps/frontend/**'
       - 'ee/frontend/**'
