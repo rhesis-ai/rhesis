@@ -198,13 +198,7 @@ export function withExpectations(
   return conversation.map((turn, i) => {
     const written = spec.turns[i];
     if (!written) return turn;
-    const given = isGiven(written);
-    return {
-      ...turn,
-      // TODO(unified-tests): stream 2b stamps every turn's source; then drop the spec's guess.
-      source: turn.source ?? (given ? TURN_SOURCE.GIVEN : TURN_SOURCE.SCRIPT),
-      expected: given ? null : written.expect,
-    };
+    return { ...turn, expected: isGiven(written) ? null : written.expect };
   });
 }
 

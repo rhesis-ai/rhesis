@@ -224,11 +224,19 @@ describe('turns as the test ran them', () => {
     expect(turns.map(t => t.source)).toEqual(['given', undefined]);
   });
 
+  const stampedSpan = (source: string) =>
+    span({
+      attributes: {
+        'rhesis.conversation.input': 'hi',
+        'rhesis.turn.source': source,
+      },
+    });
+
   it("puts each written turn's expectations beside it, and none on simulated ones", () => {
     const turns = reconstructConversationFromSpans([
-      span({}),
-      span({}),
-      span({}),
+      stampedSpan('given'),
+      stampedSpan('script'),
+      stampedSpan('simulated'),
     ]);
     const joined = withExpectations(turns, {
       turns: [
@@ -239,7 +247,7 @@ describe('turns as the test ran them', () => {
     expect(joined.map(t => [t.source, t.expected?.response ?? null])).toEqual([
       ['given', null],
       ['script', 'more'],
-      [undefined, null],
+      ['simulated', null],
     ]);
   });
 });
