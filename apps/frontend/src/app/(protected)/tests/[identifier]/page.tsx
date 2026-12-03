@@ -33,7 +33,6 @@ export default async function TestDetailPage({ params }: PageProps) {
 
   const apiFactory = await createServerApiFactory();
   const testsClient = apiFactory.getTestsClient();
-  const promptsClient = apiFactory.getPromptsClient();
   const { identifier } = await params;
 
   // First pages of the Linked Test Sets and Tasks tabs; only need
@@ -62,11 +61,6 @@ export default async function TestDetailPage({ params }: PageProps) {
     const errorView = entityErrorView(error);
     if (errorView) return errorView;
     throw error;
-  }
-
-  if (test.prompt_id) {
-    const promptData = await promptsClient.getPrompt(test.prompt_id);
-    test.prompt = promptData;
   }
 
   const spec = specOfTest(test);
