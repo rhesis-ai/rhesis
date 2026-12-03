@@ -23,6 +23,7 @@ from rhesis.backend.app.services.run_models import (
     metric_backends,
     model_needs,
 )
+from rhesis.backend.app.services.test_spec import SpecError, spec_columns, spec_from_legacy
 from rhesis.backend.app.services.usage import dispatch_accrual
 from rhesis.backend.jobs.execution.executors.data import get_test_and_prompt, get_test_metrics
 from rhesis.backend.jobs.execution.executors.metrics import determine_status_from_metrics
@@ -237,6 +238,15 @@ def _prepare_execution(
     )
 
 
+def _inline_spec_columns(request_data: Dict[str, Any]) -> Dict[str, Any]:
+    """The spec columns for a trial test, so readers of the new columns see it as stored."""
+    try:
+        return spec_columns(spec_from_legacy(request_data, request_data.get("prompt")))
+    except SpecError:
+        # The executor reports the broken config itself, as it did before tests had a spec.
+        return {"simulate": False, "turns": [], "expect_data": {}, "metrics": []}
+
+
 def _create_inplace_test(
     request_data: Dict[str, Any], organization_id: str, user_id: str, db: Session
 ) -> Any:
@@ -285,6 +295,7 @@ def _create_inplace_test(
             self.requirement_id = requirement_obj.id if requirement_obj else None
             self.topic_id = None
             self.category_id = None
+            self.__dict__.update(_inline_spec_columns(request_data))
 
             # For get_test_type, we need test_type attribute
             # Auto-detect test type if not explicitly provided

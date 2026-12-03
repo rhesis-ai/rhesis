@@ -12,6 +12,7 @@ from rhesis.backend.app.dependencies import (
 )
 from rhesis.backend.app.models.user import User
 from rhesis.backend.app.routers.base import RhesisRouter
+from rhesis.backend.app.services.test_spec import SpecError, sync_tests_from_prompt
 from rhesis.backend.app.utils.database_exceptions import handle_database_exceptions
 from rhesis.backend.app.utils.decorators import with_count_header
 
@@ -99,6 +100,10 @@ def update_prompt(
     )
     if db_prompt is None:
         raise HTTPException(status_code=404, detail="Prompt not found")
+    try:
+        sync_tests_from_prompt(db, db_prompt)
+    except SpecError as e:
+        raise HTTPException(status_code=422, detail=str(e))
     return db_prompt
 
 

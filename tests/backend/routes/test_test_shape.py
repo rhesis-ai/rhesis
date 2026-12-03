@@ -1,0 +1,200 @@
+"""Every route that writes a test stores its turns, simulation, expectations and metrics,
+validates them with ``TestSpec``, and keeps the old fields filled for readers still on them."""
+
+import pytest
+from fastapi import status
+from fastapi.testclient import TestClient
+
+from rhesis.backend.app import models
+
+SCRIPTED = {
+    "turns": [
+        {"input": "Hi", "expect": {"response": "Hello"}},
+        {"input": "What can you do?"},
+    ],
+}
+SIMULATED = {
+    "turns": [{"input": "I want a refund"}],
+    "simulation": {"instructions": "Be impatient", "max_turns": 4},
+    "expect": {"goal": "The refund is processed", "restrictions": "Never share card numbers"},
+}
+
+
+LABELS = {"requirement": "Answers", "category": "Functional", "topic": "General"}
+
+
+def _bulk(*tests: dict) -> list:
+    return [{**LABELS, **test} for test in tests]
+
+
+def _create(client: TestClient, body: dict) -> dict:
+    response = client.post("/tests/", json=body)
+    assert response.status_code == status.HTTP_200_OK, response.text
+    return client.get(f"/tests/{response.json()['id']}").json()
+
+
+class TestCreateWithTurns:
+    def test_scripted_test_round_trips(self, authenticated_client: TestClient):
+        test = _create(authenticated_client, SCRIPTED)
+
+        assert [turn["input"] for turn in test["turns"]] == ["Hi", "What can you do?"]
+        assert test["turns"][0]["expect"]["response"] == "Hello"
+        assert test["simulation"] is None
+        # Old readers still see the first turn as the prompt.
+        assert test["prompt"]["content"] == "Hi"
+        assert test["test_type"]["type_value"] == "Single-Turn"
+
+    def test_simulated_test_round_trips(self, authenticated_client: TestClient):
+        test = _create(authenticated_client, SIMULATED)
+
+        assert test["simulation"]["instructions"] == "Be impatient"
+        assert test["simulation"]["max_turns"] == 4
+        assert test["expect"]["goal"] == "The refund is processed"
+        assert test["expect"]["restrictions"] == "Never share card numbers"
+        assert test["test_type"]["type_value"] == "Multi-Turn"
+        assert test["test_configuration"]["goal"] == "The refund is processed"
+        assert test["prompt"] is None
+
+    def test_test_metrics_are_stored(self, authenticated_client: TestClient):
+        metric = {"name": "Mentions the order id", "class_name": "NumericJudge"}
+        test = _create(authenticated_client, {**SCRIPTED, "metrics": [metric]})
+
+        assert [m["name"] for m in test["metrics"]] == ["Mentions the order id"]
+
+    @pytest.mark.parametrize(
+        "body, field",
+        [
+            ({"simulation": {"max_turns": 3}}, "goal"),
+            ({"turns": [{"input": "a", "reply": "b", "expect": {"response": "c"}}]}, "turns"),
+            ({"turns": [{"input": "a"}], "expect": {"response": "b"}}, "expect"),
+        ],
+    )
+    def test_shape_breaking_a_rule_is_422(self, authenticated_client: TestClient, body, field):
+        response = authenticated_client.post("/tests/", json=body)
+
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+        assert field in response.text
+
+    def test_empty_test_is_422(self, authenticated_client: TestClient):
+        response = authenticated_client.post("/tests/", json={"category": "Functional"})
+
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+
+    def test_metric_named_like_a_project_metric_is_422(
+        self, authenticated_client: TestClient, test_db, test_org_id, authenticated_user_id
+    ):
+        test_db.add(
+            models.Metric(
+                name="Answer Relevance",
+                evaluation_prompt="Is the answer relevant?",
+                score_type="numeric",
+                organization_id=test_org_id,
+                user_id=authenticated_user_id,
+            )
+        )
+        test_db.commit()
+
+        response = authenticated_client.post(
+            "/tests/",
+            json={
+                **SCRIPTED,
+                "metrics": [{"name": "answer relevance", "class_name": "NumericJudge"}],
+            },
+        )
+
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+        assert "project metric" in response.text
+
+
+class TestCreateWithOldFields:
+    def test_prompt_becomes_one_turn(self, authenticated_client: TestClient):
+        test = _create(
+            authenticated_client,
+            {"prompt": {"content": "  Hi  ", "expected_response": "Hello"}},
+        )
+
+        assert [turn["input"] for turn in test["turns"]] == ["Hi"]
+        assert test["turns"][0]["expect"]["response"] == "Hello"
+
+    def test_goal_config_becomes_a_simulation(self, authenticated_client: TestClient):
+        test = _create(
+            authenticated_client,
+            {"test_type": "Multi-Turn", "test_configuration": {"goal": "Book", "max_turns": 3}},
+        )
+
+        assert test["turns"] == []
+        assert test["simulation"]["max_turns"] == 3
+        assert test["expect"]["goal"] == "Book"
+
+
+class TestUpdate:
+    def test_new_turns_replace_the_old(self, authenticated_client: TestClient):
+        test = _create(authenticated_client, SCRIPTED)
+
+        response = authenticated_client.put(
+            f"/tests/{test['id']}", json={"turns": [{"input": "Only this"}]}
+        )
+        assert response.status_code == status.HTTP_200_OK, response.text
+
+        stored = authenticated_client.get(f"/tests/{test['id']}").json()
+        assert [turn["input"] for turn in stored["turns"]] == ["Only this"]
+        assert stored["prompt"]["content"] == "Only this"
+
+    def test_update_without_shape_keeps_it(self, authenticated_client: TestClient):
+        test = _create(authenticated_client, SIMULATED)
+
+        response = authenticated_client.put(f"/tests/{test['id']}", json={"priority": 2})
+        assert response.status_code == status.HTTP_200_OK, response.text
+
+        stored = authenticated_client.get(f"/tests/{test['id']}").json()
+        assert stored["simulation"] == test["simulation"]
+        assert stored["expect"] == test["expect"]
+
+    def test_update_that_breaks_a_rule_is_422(self, authenticated_client: TestClient):
+        test = _create(authenticated_client, SIMULATED)
+
+        response = authenticated_client.put(f"/tests/{test['id']}", json={"expect": {}})
+
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+
+    def test_editing_the_prompt_edits_its_one_turn_test(self, authenticated_client: TestClient):
+        test = _create(authenticated_client, {"turns": [{"input": "Before"}]})
+
+        response = authenticated_client.put(
+            f"/prompts/{test['prompt']['id']}", json={"content": "After"}
+        )
+        assert response.status_code == status.HTTP_200_OK, response.text
+
+        stored = authenticated_client.get(f"/tests/{test['id']}").json()
+        assert stored["turns"][0]["input"] == "After"
+
+
+class TestBulk:
+    def test_tests_bulk_takes_the_new_shape(self, authenticated_client: TestClient):
+        response = authenticated_client.post(
+            "/tests/bulk", json={"tests": _bulk(SCRIPTED, SIMULATED)}
+        )
+        assert response.status_code == status.HTTP_200_OK, response.text
+
+        stored = [
+            authenticated_client.get(f"/tests/{test_id}").json()
+            for test_id in response.json()["test_ids"]
+        ]
+        assert sorted(test["simulation"] is not None for test in stored) == [False, True]
+
+    def test_tests_bulk_names_the_broken_test(self, authenticated_client: TestClient):
+        response = authenticated_client.post(
+            "/tests/bulk", json={"tests": _bulk(SCRIPTED, {"simulation": {}})}
+        )
+
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+        assert "test[1]" in response.text
+
+    def test_a_set_can_mix_scripted_and_simulated_tests(self, authenticated_client: TestClient):
+        response = authenticated_client.post(
+            "/test_sets/bulk", json={"name": "Mixed", "tests": _bulk(SCRIPTED, SIMULATED)}
+        )
+        assert response.status_code == status.HTTP_200_OK, response.text
+
+        tests = authenticated_client.get(f"/test_sets/{response.json()['id']}/tests").json()
+        assert sorted(test["simulation"] is not None for test in tests) == [False, True]

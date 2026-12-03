@@ -3,7 +3,7 @@
 import uuid
 from typing import Any, Dict, List, Optional
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models, schemas
@@ -333,3 +333,16 @@ def get_tests_with_prompts(db: Session, test_ids: List[uuid.UUID]) -> Dict[uuid.
         return {}
     rows = db.query(Test).options(include(Test.prompt)).filter(Test.id.in_(test_ids)).all()
     return {row.id: row for row in rows}
+
+
+def get_scripted_tests_using_prompt(db: Session, prompt_id: uuid.UUID) -> List[models.Test]:
+    """Tests whose one written turn still comes from ``prompt_id``."""
+    return (
+        db.query(models.Test)
+        .filter(
+            models.Test.prompt_id == prompt_id,
+            models.Test.simulate.is_(False),
+            func.jsonb_array_length(models.Test.turns) <= 1,
+        )
+        .all()
+    )

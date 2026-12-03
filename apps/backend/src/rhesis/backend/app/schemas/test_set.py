@@ -2,12 +2,13 @@ from datetime import datetime
 from enum import Enum
 from typing import Any, Dict, List, Optional, Union
 
-from pydantic import UUID4, BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import UUID4, BaseModel, ConfigDict, Field, field_validator
 
-from rhesis.backend.app.constants import ExecutionMode, TestSetType, TestType
+from rhesis.backend.app.constants import ExecutionMode, TestType
 from rhesis.backend.app.schemas.base import Base, BulkIds, ServerIdentity
-from rhesis.backend.app.schemas.references import StatusReference, TypeLookupReference
+from rhesis.backend.app.schemas.references import StatusReference
 from rhesis.backend.app.schemas.tag import Tag, TagRead
+from rhesis.backend.app.schemas.test import TestShape
 from rhesis.backend.app.schemas.user import UserReference
 
 
@@ -34,7 +35,6 @@ class TestSetBase(Base):
     slug: Optional[str] = None
     status_id: Optional[UUID4] = None
     tags: Optional[List[Tag]] = []
-    test_set_type_id: Optional[UUID4] = None
     attributes: Optional[dict] = None
     user_id: Optional[UUID4] = None
     owner_id: Optional[UUID4] = None
@@ -44,8 +44,7 @@ class TestSetBase(Base):
 
 
 class TestSetCreate(TestSetBase):
-    # None leaves the set untyped, so it can hold questions and conversations.
-    test_set_type_id: Optional[UUID4] = None
+    pass
 
 
 class ExplorerTestSetCreate(Base):
@@ -83,7 +82,6 @@ class TestSetDetail(TestSet):
     counts: Optional[Dict[str, Any]] = None
 
     status: Optional[StatusReference] = None
-    test_set_type: Optional[TypeLookupReference] = None
     user: Optional[UserReference] = None
 
 
@@ -94,7 +92,7 @@ class TestPrompt(BaseModel):
     expected_response: Optional[str] = None
 
 
-class TestData(BaseModel):
+class TestData(TestShape):
     prompt: Optional[TestPrompt] = None  # Optional for Multi-Turn tests
     # Blank links none. The category becomes the topic path's first part.
     requirement: Optional[str] = None
@@ -136,27 +134,7 @@ class TestData(BaseModel):
 
     @field_validator("test_configuration")
     @classmethod
-    def validate_multi_turn_or_prompt(cls, v, info):
-        """
-        Validate that either:
-        - prompt is provided (single-turn test), OR
-        - test_configuration with goal is provided (multi-turn test)
-        """
-
-        prompt = info.data.get("prompt")
-
-        if prompt:
-            from rhesis.backend.app.schemas.validators import validate_test_config_content
-
-            return validate_test_config_content(v)
-
-        # If no prompt, must be multi-turn - validate goal exists
-        if not v or not v.get("goal"):
-            raise ValueError(
-                "Either 'prompt' must be provided (for single-turn tests) "
-                "or 'test_configuration' with 'goal' must be provided (for multi-turn tests)"
-            )
-
+    def validate_test_configuration(cls, v: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
         from rhesis.backend.app.schemas.validators import validate_test_config_content
 
         return validate_test_config_content(v)
@@ -166,23 +144,12 @@ class TestSetBulkCreate(BaseModel):
     name: str
     description: Optional[str] = None
     short_description: Optional[str] = None
-    # Typed as the enum so the two legal values appear in the OpenAPI schema.
-    # The before-validator keeps accepting loose casing from existing clients. None leaves
-    # the set untyped, so it can mix questions and conversations.
-    test_set_type: Optional[TestSetType] = None
     owner_id: Optional[UUID4] = None
     assignee_id: Optional[UUID4] = None
     priority: Optional[int] = None
     project_id: Optional[UUID4] = None
     tests: List[TestData]
     metadata: Optional[Dict[str, Any]] = None
-
-    @field_validator("test_set_type", mode="before")
-    @classmethod
-    def validate_test_set_type(cls, v: str) -> str:
-        from rhesis.backend.app.schemas.validators import format_test_set_type
-
-        return format_test_set_type(v)
 
     @field_validator("owner_id", "assignee_id")
     @classmethod
@@ -199,48 +166,6 @@ class TestSetBulkCreate(BaseModel):
         except (ValueError, TypeError):
             # If it's not a valid UUID, return None instead of raising an error
             return None
-
-    @model_validator(mode="after")
-    def validate_tests_match_set_type(self):
-        """Reject mixed or mismatched turn types instead of persisting them.
-
-        Preflight reads the set type while execution reads each test type; a
-        mismatch makes preflight validate the wrong execution mode.
-        """
-        from rhesis.backend.app.schemas.validators import resolve_test_type
-
-        if self.test_set_type is None:
-            return self
-        declared_type = TestSetType.get_value(self.test_set_type)
-        mismatches = []
-        for index, test in enumerate(self.tests):
-            effective_type = resolve_test_type(
-                test.model_dump(exclude_none=True),
-                test_set_type=declared_type,
-                default_test_type=declared_type,
-            )
-            if effective_type != declared_type:
-                mismatches.append((index, effective_type))
-
-        if not mismatches:
-            return self
-
-        if len({effective for _, effective in mismatches}) > 1 or len(mismatches) < len(self.tests):
-            raise ValueError(
-                f"Test set type is '{declared_type}' but tests resolve to mixed turn types; "
-                "split the payload into separate Single-Turn and Multi-Turn test sets."
-            )
-
-        index, effective_type = mismatches[0]
-        fix = (
-            "set test_type on the test, or send test_configuration with a goal instead of prompt"
-            if declared_type == TestSetType.MULTI_TURN.value
-            else "set test_type on the test, or send a prompt instead of test_configuration.goal"
-        )
-        raise ValueError(
-            f"test[{index}] resolves to '{effective_type}', which does not match test set "
-            f"type '{declared_type}'; {fix}."
-        )
 
 
 class TestSetBulkResponse(BaseModel):

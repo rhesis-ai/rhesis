@@ -47,6 +47,13 @@ class CasePayload(BaseModel):
     )
 
 
+def case_turns(payload: CasePayload) -> list:
+    """A case as test turns: its input given with the answer being judged, never sent."""
+    if not payload.input.strip():
+        return []
+    return [{"input": payload.input.strip(), "reply": payload.output.strip()}]
+
+
 def serialize_payload(payload: CasePayload) -> str:
     """Render a payload for storage in ``prompt.content``."""
     return json.dumps(payload.model_dump(mode="json", exclude_none=True, by_alias=False))

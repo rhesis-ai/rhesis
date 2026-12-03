@@ -284,6 +284,7 @@ def load_initial_data(db: Session, organization_id: str, user_id: str) -> Dict[s
                 entity_data={
                     "prompt_id": prompt.id,
                     "test_type_id": test_type.id,
+                    "turns": [{"input": item["prompt"]}],
                     "status_id": status.id,
                     "topic_id": topic.id,
                     "category_id": category.id,
@@ -321,16 +322,6 @@ def load_initial_data(db: Session, organization_id: str, user_id: str) -> Dict[s
                 commit=False,
             )
 
-            # Get test set type
-            test_set_type = get_or_create_type_lookup(
-                db=db,
-                type_name="TestSetType",
-                type_value=item["test_set_type"],
-                organization_id=organization_id,
-                user_id=user_id,
-                commit=False,
-            )
-
             # Create test set
             test_set = get_or_create_entity(
                 db=db,
@@ -341,7 +332,6 @@ def load_initial_data(db: Session, organization_id: str, user_id: str) -> Dict[s
                     "short_description": item["short_description"],
                     "status_id": status.id,
                     "license_type_id": license_type.id,
-                    "test_set_type_id": test_set_type.id,
                     "visibility": item["visibility"],
                     "attributes": item["metadata"],
                     "user_id": uuid.UUID(user_id),  # Set the creating user
