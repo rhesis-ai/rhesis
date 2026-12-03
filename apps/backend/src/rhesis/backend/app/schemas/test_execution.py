@@ -36,3 +36,9 @@ class TestExecutionContext(BaseModel):
     test_result_id: Optional[UUID] = Field(
         None, description="Test result ID (UUID, created after execution completes)"
     )
+    turn_index: Optional[int] = Field(
+        None, ge=0, description="The turn's place in the test, continuing through simulated turns"
+    )
+    turn_source: Optional[str] = Field(
+        None, description="Who wrote the turn: script, given or simulated"
+    )

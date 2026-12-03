@@ -514,3 +514,5 @@ class TestExecutionContext:
         TEST_RUN_ID = "rhesis.test.run_id"
         TEST_ID = "rhesis.test.id"
         TEST_RESULT_ID = "rhesis.test.result_id"
+        TURN_INDEX = "rhesis.turn.index"
+        TURN_SOURCE = "rhesis.turn.source"
