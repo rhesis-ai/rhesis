@@ -69,6 +69,7 @@ def _create_test_with_metadata(db, topic_name, prompt_content, metadata, organiz
     test = models.Test(
         topic_id=topic.id,
         prompt_id=prompt.id if prompt else None,
+        turns=[{"input": prompt_content}] if prompt_content else [],
         test_metadata=metadata,
         organization_id=organization_id,
         user_id=user_id,
