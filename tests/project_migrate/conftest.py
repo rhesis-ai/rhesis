@@ -88,14 +88,13 @@ def seed_source(src: FakeRhesis) -> dict:
                        (child["id"], tone["id"]), (parent["id"], org_custom["id"])}  # fmt: skip
 
     topics = [src.insert("topics", project_id=pid, name=n)["id"] for n in ("Billing", "Refunds")]
-    cats = [src.insert("categories", project_id=pid, name=n)["id"] for n in ("Harmless", "Edge")]
 
     def add_test(content, req, n, params, meta=None):
         prompt = src.insert("prompts", project_id=pid, content=content, language_code="de",
                             expected_response=f"expected: {content}")  # fmt: skip
         return src.insert(
             "tests", project_id=pid, prompt_id=prompt["id"], requirement_id=req["id"],
-            topic_id=topics[n % 2], category_id=cats[n % 2], test_type_id=single,
+            topic_id=topics[n % 2], test_type_id=single,
             test_parameters=params, test_metadata=meta,
         )["id"]  # fmt: skip
 
@@ -107,14 +106,14 @@ def seed_source(src: FakeRhesis) -> dict:
     src.deleted.add(retired["id"])
     multi_turn = src.insert(
         "tests", project_id=pid, requirement_id=parent["id"], topic_id=topics[0],
-        category_id=cats[0], test_type_id=src.lookup_id("TestType", "Multi-Turn"),
+        test_type_id=src.lookup_id("TestType", "Multi-Turn"),
         test_configuration={"goal": "Get a refund", "max_turns": 5},
     )["id"]  # fmt: skip
     # Older data: a test (and its prompt) with no project, reachable only through its set.
     loose_prompt = src.insert("prompts", project_id=None, content="loose question",
                               language_code="en")  # fmt: skip
     loose = src.insert("tests", project_id=None, prompt_id=loose_prompt["id"],
-                       requirement_id=parent["id"], topic_id=topics[1], category_id=cats[1],
+                       requirement_id=parent["id"], topic_id=topics[1],
                        test_type_id=single)["id"]  # fmt: skip
 
     set_type = src.lookup_id("TestSetType", "Single-Turn")

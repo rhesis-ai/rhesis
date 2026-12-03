@@ -35,7 +35,6 @@ TABLES = (
     "requirements",
     "metrics",
     "topics",
-    "categories",
     "prompts",
     "tests",
     "test_sets",
@@ -304,7 +303,6 @@ class FakeRhesis:
                 else None
             )
             out["topic"] = self._ref("topics", row.get("topic_id"))
-            out["category"] = self._ref("categories", row.get("category_id"))
             out["requirement"] = self._ref("requirements", row.get("requirement_id"))
             out["test_type"] = self._lookup(row.get("test_type_id"))
         if table == "requirements":
