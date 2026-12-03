@@ -32,6 +32,7 @@ from rhesis.backend.app.services.preflight import (
     CHECK_ENDPOINT_CONNECTIVITY,
     CHECK_EVALUATION_MODEL,
     CHECK_EXECUTION_MODEL,
+    CHECK_GIVEN_TURNS,
     CHECK_METRIC_COMPATIBILITY,
     CHECK_METRIC_FUNCTIONALITY,
     CHECK_REQUIREMENT_METRIC_COVERAGE,
@@ -81,6 +82,13 @@ def _determine_applicable_checks(
             check_id=CHECK_EVALUATION_MODEL,
             label=LABELS[CHECK_EVALUATION_MODEL],
             applicable=True,
+        )
+    )
+    checks.append(
+        PreflightCheckInfo(
+            check_id=CHECK_GIVEN_TURNS,
+            label=LABELS[CHECK_GIVEN_TURNS],
+            applicable=scoring_target == "fresh",
         )
     )
     if any_multi_turn:

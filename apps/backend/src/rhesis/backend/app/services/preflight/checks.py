@@ -16,6 +16,7 @@ from rhesis.backend.app.crud.requirement import (
     get_ungrounded_requirement_ids,
 )
 from rhesis.backend.app.crud.test_run import get_ordered_tests_for_test_set
+from rhesis.backend.app.crud.test_set import given_turn_counts
 from rhesis.backend.app.models.endpoint import Endpoint
 from rhesis.backend.app.models.enums import EndpointConnectionType
 from rhesis.backend.app.models.metric import Metric
@@ -37,10 +38,12 @@ from rhesis.backend.app.services.endpoint_report import (
     endpoint_capabilities,
     full_endpoint_report,
 )
+from rhesis.backend.app.services.invokers.conversation.tracker import ConversationTracker
 from rhesis.backend.app.services.preflight.constants import (
     CHECK_ENDPOINT_CONNECTIVITY,
     CHECK_EVALUATION_MODEL,
     CHECK_EXECUTION_MODEL,
+    CHECK_GIVEN_TURNS,
     CHECK_METRIC_COMPATIBILITY,
     CHECK_METRIC_FUNCTIONALITY,
     CHECK_REQUIREMENT_METRIC_COVERAGE,
@@ -313,6 +316,48 @@ async def check_test_set_not_empty(
         )
 
     _apply_test_set_fields(result, ts_id_str, test_set_name)
+    await _publish_result(result, correlation_id, publish)
+    return result
+
+
+def given_turns_result(
+    takes_history: bool, counts: Dict[UUID, int], names: Dict[UUID, str]
+) -> PreflightCheckResult:
+    """Warn when tests with given turns would run on an endpoint that can't take them."""
+    check_id = CHECK_GIVEN_TURNS
+    total = sum(counts.values())
+    if not total:
+        return _make_result(check_id, PreflightCheckStatus.SKIPPED, "No test has given turns")
+    if takes_history:
+        return _make_result(
+            check_id,
+            PreflightCheckStatus.PASSED,
+            f"The endpoint takes the message history for {total} test(s) with given turns",
+        )
+    where = ", ".join(f"{names.get(ts_id, ts_id)}: {n}" for ts_id, n in counts.items())
+    return _make_result(
+        check_id,
+        PreflightCheckStatus.WARNING,
+        f"{total} test(s) with given turns will end in an error ({where})",
+        "Given turns reach the endpoint as message history, and this endpoint's request "
+        "mapping has no {{ messages }}. Add it, or run these tests on an endpoint that has it.",
+    )
+
+
+async def check_given_turns(
+    db: PreflightDbGate,
+    endpoint: Endpoint,
+    test_set_names: Dict[UUID, str],
+    correlation_id: Optional[str] = None,
+    publish: bool = True,
+) -> PreflightCheckResult:
+    if publish and correlation_id:
+        await _publish_check_status(correlation_id, CHECK_GIVEN_TURNS, PreflightCheckStatus.RUNNING)
+    counts = await db.run(given_turn_counts, list(test_set_names))
+    result = given_turns_result(
+        ConversationTracker.detect_stateless_mode(endpoint), counts, test_set_names
+    )
+    _apply_test_set_fields(result)
     await _publish_result(result, correlation_id, publish)
     return result
 

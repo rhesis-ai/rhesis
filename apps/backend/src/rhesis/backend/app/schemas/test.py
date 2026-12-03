@@ -345,3 +345,5 @@ class TestFacets(BaseModel):
     categories: List[str]
     topics: List[str]
     test_types: List[str]
+    # "scripted" and/or "simulated": what a run drawer offers for the set.
+    facets: List[str] = []

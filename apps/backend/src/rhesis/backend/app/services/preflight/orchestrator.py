@@ -21,6 +21,7 @@ from rhesis.backend.app.services.preflight.checks import (
     check_endpoint_connectivity,
     check_evaluation_model,
     check_execution_model,
+    check_given_turns,
     check_metric_compatibility,
     check_metric_functionality,
     check_requirement_metric_coverage,
@@ -30,6 +31,7 @@ from rhesis.backend.app.services.preflight.constants import (
     CHECK_ENDPOINT_CONNECTIVITY,
     CHECK_EVALUATION_MODEL,
     CHECK_EXECUTION_MODEL,
+    CHECK_GIVEN_TURNS,
     CHECK_METRIC_COMPATIBILITY,
     CHECK_METRIC_FUNCTIONALITY,
     CHECK_REQUIREMENT_METRIC_COVERAGE,
@@ -203,7 +205,7 @@ async def _run_model_needs(
     except Exception as e:
         logger.warning(f"Could not resolve preflight metrics, checking both models: {e}")
         return RunModelNeeds(evaluation=True, execution=any_multi_turn), {}
-    return model_needs(backends, any_multi_turn, replay), by_test_set
+    return model_needs(backends, any_multi_turn, any_multi_turn, replay), by_test_set
 
 
 async def _skipped_model_check(
@@ -321,6 +323,13 @@ async def run_preflight_checks_multi(
                     _connectivity_branch(
                         off_loop, endpoint_id, organization_id, correlation_id, publish
                     ),
+                )
+            )
+            names = {ts_id: ts_name for ts_id, ts_name, _ in test_sets}
+            tasks.append(
+                (
+                    CHECK_GIVEN_TURNS,
+                    check_given_turns(off_loop, endpoint, names, correlation_id, publish),
                 )
             )
         else:

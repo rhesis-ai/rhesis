@@ -68,6 +68,22 @@ def simulating_test_set_ids(db: Session, test_set_ids: Sequence[uuid.UUID]) -> S
     return {row[0] for row in rows}
 
 
+def given_turn_counts(db: Session, test_set_ids: Sequence[uuid.UUID]) -> Dict[uuid.UUID, int]:
+    """How many tests in each of ``test_set_ids`` have given turns; sets with none are left out."""
+    association = models.test.test_test_set_association
+    rows = db.execute(
+        select(association.c.test_set_id, func.count(models.Test.id))
+        .join(models.Test, models.Test.id == association.c.test_id)
+        .where(
+            association.c.test_set_id.in_(test_set_ids),
+            models.Test.has_given_turns,
+            models.Test.deleted_at.is_(None),
+        )
+        .group_by(association.c.test_set_id)
+    )
+    return {test_set_id: count for test_set_id, count in rows}
+
+
 def get_test_sets(
     db: Session,
     skip: int = 0,
