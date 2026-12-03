@@ -106,7 +106,7 @@ export interface TestPromptCreate {
   expected_response?: string;
 }
 
-export interface TestBulkCreate {
+export interface TestBulkCreate extends Partial<TestSpec> {
   prompt?: TestPromptCreate; // Optional - only required for single-turn tests
   requirement: string;
   category: string;
