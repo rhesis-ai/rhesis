@@ -40,7 +40,6 @@ from rhesis.backend.app.constants import (
 )
 from rhesis.backend.app.crud.usage_sql import span_total_tokens_expr
 from rhesis.backend.app.schemas.telemetry import SpanFilters, TraceSource, TraceType
-from rhesis.sdk.spec import TurnSource
 
 SPAN_SORT_FIELDS = frozenset({"start_time", "duration_ms", "span_name", "total_tokens", "cost_usd"})
 
@@ -171,6 +170,9 @@ def span_is_root_expr(trace=models.Trace) -> Any:
 
 def not_given_turn(trace) -> Any:
     """A given turn's span is written history: no call was made, so it has no latency."""
+    # Lazy: migrations import this module, and the migrate image ships without the SDK.
+    from rhesis.sdk.spec import TurnSource
+
     source = indexed_attribute_text(
         trace.attributes, TestExecutionContext.SpanAttributes.TURN_SOURCE
     )
