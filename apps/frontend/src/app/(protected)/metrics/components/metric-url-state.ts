@@ -1,6 +1,13 @@
 import { isTargetOnValue } from '@/utils/metric-targets';
 import type { FilterState } from './MetricsDirectoryTab';
 
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function isUuid(value: string): boolean {
+  return UUID_PATTERN.test(value);
+}
+
 /**
  * The metrics page keeps its quick and drawer filters in the URL, so going back
  * from a metric, a reload, or a shared link shows the same list. Search text
@@ -12,6 +19,7 @@ const LIST_KEYS = {
   type: 'type',
   scoreType: 'score_type',
   target: 'target',
+  savedTarget: 'saved_target',
 } as const satisfies Partial<Record<keyof FilterState, string>>;
 
 const REQUIREMENT_PARAM = 'requirement';
@@ -27,6 +35,7 @@ const EMPTY_METRIC_FILTERS: FilterState = {
   type: [],
   scoreType: [],
   target: [],
+  savedTarget: [],
   requirement: '',
 };
 
@@ -39,6 +48,7 @@ export function filtersFromSearchParams(params: URLSearchParams): FilterState {
     type: all(LIST_KEYS.type),
     scoreType: all(LIST_KEYS.scoreType).filter(v => SCORE_TYPES.includes(v)),
     target: all(LIST_KEYS.target).filter(isTargetOnValue),
+    savedTarget: all(LIST_KEYS.savedTarget).filter(isUuid),
     requirement: params.get(REQUIREMENT_PARAM) ?? '',
   };
 }

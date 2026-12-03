@@ -32,6 +32,7 @@ export const API_ENDPOINTS = {
   categories: '/categories',
   type_lookups: '/type_lookups',
   metrics: '/metrics',
+  savedTargets: '/saved_targets',
   models: '/models',
   comments: '/comments',
   tasks: '/tasks',

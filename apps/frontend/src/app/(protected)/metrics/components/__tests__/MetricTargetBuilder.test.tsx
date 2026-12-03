@@ -194,6 +194,15 @@ jest.mock('@/utils/active-project', () => ({
   readActiveProjectId: () => null,
 }));
 
+jest.mock('@/hooks/useSavedTargets', () => ({
+  useSavedTargets: () => ({ data: [], isLoading: false }),
+  useSavedTargetsProjectId: () => 'project-1',
+  useRefreshSavedTargets: () => jest.fn(),
+}));
+jest.mock('@/components/common/NotificationContext', () => ({
+  useNotifications: () => ({ show: jest.fn() }),
+}));
+
 const mockAnnounce = jest.fn();
 jest.mock('@/components/common/LiveAnnouncer', () => ({
   useAnnounce: () => mockAnnounce,

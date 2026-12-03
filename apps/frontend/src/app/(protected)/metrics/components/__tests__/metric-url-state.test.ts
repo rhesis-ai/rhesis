@@ -11,6 +11,7 @@ const empty: FilterState = {
   type: [],
   scoreType: [],
   target: [],
+  savedTarget: [],
   requirement: '',
 };
 
@@ -20,6 +21,7 @@ const full: FilterState = {
   type: ['custom-prompt'],
   scoreType: ['numeric'],
   target: ['turn', 'tool_call'],
+  savedTarget: ['5a7e0000-0000-4000-8000-000000000001'],
   requirement: 'Safety & tone',
 };
 

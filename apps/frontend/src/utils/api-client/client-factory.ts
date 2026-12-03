@@ -21,6 +21,7 @@ import { TypeLookupClient } from './type-lookup-client';
 import { TestResultsClient } from './test-results-client';
 import { MetricsClient } from './metrics-client';
 import { MetricTuningClient } from './metric-tuning-client';
+import { SavedTargetsClient } from '@/utils/api-client/saved-targets-client';
 import { ModelsClient } from './models-client';
 import { TagsClient } from './tags-client';
 import { CommentsClient } from './comments-client';
@@ -206,6 +207,10 @@ export class ApiClientFactory {
       );
     }
     return this.metricsClient;
+  }
+
+  getSavedTargetsClient(): SavedTargetsClient {
+    return new SavedTargetsClient(this.sessionToken, undefined, this.projectId);
   }
 
   /** Experimental — see metric-tuning-client.ts. */

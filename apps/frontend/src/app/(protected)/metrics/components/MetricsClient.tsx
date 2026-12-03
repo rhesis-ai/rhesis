@@ -12,6 +12,7 @@ import type { RequirementOption } from '@/utils/api-client/interfaces/requiremen
 import type { TypeLookup } from '@/utils/api-client/interfaces/type-lookup';
 import type { UUID } from 'crypto';
 import { useList } from '@/hooks/useList';
+import { useSavedTargets } from '@/hooks/useSavedTargets';
 import { useSkeletonMode } from '@/components/loading/SkeletonMode';
 import {
   useTypeLookups,
@@ -126,6 +127,7 @@ export default function MetricsClientComponent({
   );
   const { data: allRequirements = NO_REQUIREMENTS } = useRequirements(ready);
   const { data: targets = NO_TARGETS } = useMetricTargets(ready);
+  const { data: savedTargets } = useSavedTargets(ready);
 
   const filterOptions = React.useMemo<FilterOptions>(
     () => ({
@@ -142,8 +144,9 @@ export default function MetricsClientComponent({
         .filter(b => b.name?.trim())
         .map(b => ({ id: b.id, name: b.name })),
       target: targets.map(t => ({ value: t.on, label: t.label })),
+      savedTarget: savedTargets,
     }),
-    [backendTypes, metricTypes, allRequirements, targets]
+    [backendTypes, metricTypes, allRequirements, targets, savedTargets]
   );
 
   if (!ready) return gateNode;

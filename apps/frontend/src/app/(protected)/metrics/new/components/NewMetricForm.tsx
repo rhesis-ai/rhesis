@@ -101,6 +101,7 @@ import {
   directoryCrumb,
 } from '@/constants/page-headers';
 import { NEW_METRIC_STEPS, newMetricTitle } from './new-metric-header';
+import type { NewMetricInitialTarget } from '@/app/(protected)/metrics/new/components/new-metric-target';
 
 interface MetricFormData {
   name: string;
@@ -172,11 +173,14 @@ interface NewMetricFormProps {
   type: string;
   /** Server-fetched data -- when present, skips the initial client fetch. */
   initialModels?: Model[];
+  /** The target a link started the metric on, such as "Evaluate spans like this". */
+  initialTarget?: NewMetricInitialTarget;
 }
 
 export default function NewMetricForm({
   type,
   initialModels,
+  initialTarget,
 }: NewMetricFormProps) {
   const a11yId = React.useId();
   const router = useRouter();
@@ -193,8 +197,19 @@ export default function NewMetricForm({
   const allTargets = targetOptions?.targets ?? NO_TARGETS;
   const operators = targetOptions?.operators ?? NO_OPERATORS;
   const [activeStep, setActiveStep] = React.useState(0);
-  const [formData, setFormData] =
-    React.useState<MetricFormData>(initialFormData);
+  const [formData, setFormData] = React.useState<MetricFormData>(() =>
+    initialTarget
+      ? {
+          ...initialFormData,
+          target: draftFromTarget(
+            initialTarget.target,
+            METRIC_TARGET.TURN,
+            null,
+            initialTarget.savedTarget
+          ),
+        }
+      : initialFormData
+  );
   // The draft's summary as the preview words it, for the confirmation step.
   const [targetSummary, setTargetSummary] =
     React.useState<TargetSummary | null>(null);
@@ -489,7 +504,12 @@ export default function NewMetricForm({
           };
 
       // Create the metric
-      const createdMetric = await metricsClient.createMetric(metricRequest);
+      const savedTarget = formData.target.savedTarget;
+      const createdMetric = await metricsClient.createMetric(
+        savedTarget
+          ? { ...metricRequest, saved_target_id: savedTarget.id }
+          : metricRequest
+      );
 
       // If tags are present, assign them to the metric
       if (formData.tags && formData.tags.length > 0) {

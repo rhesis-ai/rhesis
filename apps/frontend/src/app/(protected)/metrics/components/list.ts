@@ -40,7 +40,7 @@ export function orderBackends(backends: string[]): string[] {
  * (subsequent pagination/filter fetches) so both request the same shape.
  */
 export const METRICS_SELECT =
-  'name,description,score_type,config,target_summary,target_summary_short,metric_type,backend_type,requirements,tags,tuning_cases_count';
+  'name,description,score_type,config,target_summary,target_summary_short,saved_target,metric_type,backend_type,requirements,tags,tuning_cases_count';
 
 const METRICS_FILTERS = {
   search: { kind: 'search', columns: ['name', 'description'] },
@@ -66,6 +66,18 @@ const METRICS_FILTERS = {
   // Not an OData clause: the backend filters `config.target.on` through a
   // dedicated query param, see `extraParams` below.
   target: { kind: 'raw', multi: true },
+  // Metrics that follow one of these saved targets.
+  savedTarget: {
+    kind: 'raw',
+    multi: true,
+    toOData: (value: string[]) => {
+      const clauses = value
+        .filter(Boolean)
+        .map(id => `saved_target_id eq '${escapeODataValue(id)}'`);
+      if (clauses.length === 0) return undefined;
+      return clauses.length === 1 ? clauses[0] : `(${clauses.join(' or ')})`;
+    },
+  },
 } as const;
 
 export const metricsList = defineList({

@@ -249,6 +249,21 @@ export const metricTargetKeys = {
     ['metric-targets', 'availability', projectId, target] as const,
 };
 
+// Per project: the saved targets metrics can follow, and what each is used by.
+export const savedTargetKeys = {
+  all: (projectId: string) => ['saved-targets', projectId] as const,
+  one: (projectId: string, id: string) =>
+    ['saved-targets', projectId, 'one', id] as const,
+  usages: (projectId: string, id: string) =>
+    ['saved-targets', projectId, 'usages', id] as const,
+  /** A target proposed from one span ("Evaluate spans like this"). */
+  proposal: (projectId: string, spanDbId: string) =>
+    ['saved-targets', projectId, 'proposal', spanDbId] as const,
+  /** The metrics "Add to a metric" offers. */
+  metricChoices: (projectId: string) =>
+    ['saved-targets', projectId, 'metric-choices'] as const,
+};
+
 // Per project: the attribute keys recent spans carry, for target conditions.
 export const spanAttributeKeys = {
   catalogue: (projectId: string) =>
