@@ -102,3 +102,5 @@ def apply_run_targets(metrics: Iterable[Any], targets: Mapping[str, Any]) -> Non
         config = dict(metric.config) if isinstance(metric.config, dict) else {}
         config[MetricConfigKey.TARGET.value] = target
         set_committed_value(metric, "config", config)
+        # The run's own target wins over a saved target the metric follows.
+        set_committed_value(metric, "saved_target_id", None)

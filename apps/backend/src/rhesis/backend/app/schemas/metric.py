@@ -19,6 +19,7 @@ from rhesis.backend.app.schemas.metric_types import (
     check_score_fields,
 )
 from rhesis.backend.app.schemas.references import RequirementReference
+from rhesis.backend.app.schemas.saved_target import SavedTargetReference
 from rhesis.backend.app.schemas.tag import Tag
 from rhesis.backend.app.schemas.type_lookup import TypeLookup
 
@@ -57,6 +58,9 @@ class MetricBase(Base):
     # Settings of the metric's class, e.g. a trajectory metric's match mode, and under
     # "target" what the metric judges.
     config: Optional[Dict[str, Any]] = None
+    # The saved target the metric follows: its config.target is that target plus the
+    # metric's own pass rule. Null on an update detaches it, keeping a copy.
+    saved_target_id: Optional[UUID4] = None
     organization_id: Optional[UUID4] = None
     user_id: Optional[UUID4] = None
 
@@ -381,7 +385,14 @@ class _ChecksConfig:
         return self
 
 
-class MetricCreate(_ChecksConfig, MetricBase):
+class _NamesSavedTarget(BaseModel):
+    """Writes may name the saved target instead of giving its id."""
+
+    saved_target_name: Optional[str] = Field(default=None, min_length=1)
+    """The name of a saved target in the metric's project, in place of ``saved_target_id``."""
+
+
+class MetricCreate(_ChecksConfig, _NamesSavedTarget, MetricBase):
     # Stored, so every reader (the response, the UI, MCP) sees what the metric judges.
     fills_default_target: ClassVar[bool] = True
 
@@ -391,7 +402,7 @@ class MetricCreate(_ChecksConfig, MetricBase):
         return self
 
 
-class MetricUpdate(_ChecksConfig, MetricBase):
+class MetricUpdate(_ChecksConfig, _NamesSavedTarget, MetricBase):
     """The route checks ``config`` again against the stored metric, for the fields the update
     doesn't send (``check_updated_config``)."""
 
@@ -418,6 +429,8 @@ class Metric(MetricBase, ServerIdentity):
     # "on " in front. None on a core install or when the stored target can't be read.
     target_summary: Optional[str] = None
     target_summary_short: Optional[str] = None
+    # The saved target the metric follows, by id and name.
+    saved_target: Optional[SavedTargetReference] = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -638,6 +651,8 @@ class TargetPreview(BaseModel):
     pass_rule_summary: Optional[str] = None
     """The pass rule as a sentence ("At least 90% of tool calls must pass."); None for a
     target judged once."""
+    suggested_name: Optional[str] = None
+    """A name for the target if it is saved for other metrics to use."""
     estimate: Optional[TargetEstimate] = None
     """With a metric, what judging these traces with it would take; None without one."""
 

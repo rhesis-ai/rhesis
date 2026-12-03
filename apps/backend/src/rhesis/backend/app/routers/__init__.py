@@ -1,5 +1,6 @@
 # Import existing routers
 from rhesis.backend.app.routers.email_events import router as email_events_router
+from rhesis.backend.app.routers.saved_target import router as saved_target_router
 
 from .annotations import router as annotations_router
 from .architect import router as architect_router
@@ -99,6 +100,7 @@ __all__ = [
     "test",
     "metric",
     "metric_tuning",
+    "saved_target",
     "model",
     "task",
     "task_management",
@@ -153,6 +155,7 @@ routers = sorted(
         type_lookup_router,
         metric_router,
         metric_tuning_router,
+        saved_target_router,
         model_router,
         notification_router,
         task_router,

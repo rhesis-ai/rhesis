@@ -1,6 +1,7 @@
 import json
 import logging
-from typing import Any, List, Optional, Tuple
+from types import SimpleNamespace
+from typing import Any, List, Optional, Tuple, Union
 from uuid import UUID
 
 from fastapi import Depends, HTTPException, Query, Request, Response
@@ -44,6 +45,13 @@ from rhesis.backend.app.services.endpoint_report import (
 )
 from rhesis.backend.app.services.metric_generation import build_generated_metric
 from rhesis.backend.app.services.metric_tuning import attach_tuning_case_counts
+from rhesis.backend.app.services.saved_target import (
+    SavedTargetNotFound,
+    check_same_project,
+    linked_config,
+    refuse_diverging_target,
+    resolve_saved_target,
+)
 from rhesis.backend.app.services.telemetry.preview_slots import PreviewBusy, preview_slot
 from rhesis.backend.app.services.telemetry.span_attributes import target_key_warnings
 from rhesis.backend.app.utils.database_exceptions import handle_database_exceptions
@@ -92,6 +100,63 @@ def _saved(metric: models.Metric, warnings: List[str]) -> schemas.MetricSaved:
     saved = schemas.MetricSaved.model_validate(metric)
     saved.warnings = warnings
     return saved
+
+
+def _follow_saved_target(
+    db: Session,
+    organization_id: str,
+    metric: Union[schemas.MetricCreate, schemas.MetricUpdate],
+    stored: Optional[models.Metric] = None,
+) -> None:
+    """Point ``metric`` at the saved target it names by id or name, its config.target the
+    saved definition plus its own pass rule. 422 for a name or id the project doesn't hold, or
+    a target the metric's class can't take."""
+    if metric.saved_target_id is None and not metric.saved_target_name:
+        return
+    try:
+        # Locked, so an edit to it can't pass this metric by.
+        saved = resolve_saved_target(
+            db, organization_id, metric.saved_target_id, metric.saved_target_name, lock=True
+        )
+    except SavedTargetNotFound as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+    config = metric.config if metric.config is not None else (stored.config if stored else None)
+    try:
+        check_same_project(stored.project_id if stored else project_id_from_scope(db), saved)
+        metric.config = linked_config(_class_of(metric, stored), saved.target, config)
+    except (ValueError, TypeError) as e:
+        raise HTTPException(
+            status_code=422, detail=f"The saved target “{saved.name}” doesn't fit: {e}"
+        ) from e
+    metric.saved_target_id = saved.id
+    metric.saved_target_name = None
+
+
+# What a target is checked against on a metric (linked_config reads them).
+_CLASS_FIELDS = ("class_name", "ground_truth_required", "evaluation_examples", "score_type")
+
+
+def _class_of(
+    metric: Union[schemas.MetricCreate, schemas.MetricUpdate],
+    stored: Optional[models.Metric],
+) -> Any:
+    """The fields a target is checked against: the update's, else the stored metric's."""
+    if stored is None:
+        return metric
+    sent = metric.model_dump(exclude_unset=True)
+    return SimpleNamespace(
+        **{
+            field: sent[field] if field in sent else getattr(stored, field, None)
+            for field in _CLASS_FIELDS
+        }
+    )
+
+
+def _lock_saved_target(db: Session, organization_id: str, saved_target_id: Any) -> None:
+    try:
+        resolve_saved_target(db, organization_id, saved_target_id, lock=True)
+    except SavedTargetNotFound:
+        pass  # Deleted since: the metric keeps its copy.
 
 
 def _supported(metric: Any) -> Optional[List[str]]:
@@ -146,6 +211,7 @@ def create_metric(
     organization_id, user_id = tenant_context
 
     _refuse_decision_model_on_metric(db, metric.model_id, organization_id, metric.score_type)
+    _follow_saved_target(db, organization_id, metric)
     # Checked before the write, which stamps the metric with the request's project.
     warnings = [
         *target_key_warnings(db, organization_id, project_id_from_scope(db), metric.config),
@@ -306,8 +372,11 @@ def _is_framework_metric(db_metric: models.Metric) -> bool:
 def _changes_only_target(update: schemas.MetricUpdate, db_metric: models.Metric) -> bool:
     """The target says where a metric is applied, not what it is, so a framework metric keeps it
     editable, like its tags, and the note kept with it."""
-    if update.config is None or update.model_fields_set - {"config"}:
+    target_fields = {"config", "saved_target_id", "saved_target_name"}
+    if update.model_fields_set - target_fields or not update.model_fields_set:
         return False
+    if update.config is None:
+        return True
     target_keys = (MetricConfigKey.TARGET.value, MetricConfigKey.TARGET_NOTE.value)
 
     def settings(config: dict) -> dict:
@@ -378,7 +447,9 @@ def improve_metric(
         improved = synthesizer.improve(existing, request.prompt)
         # The model chooses only between a turn and the conversation; any other target stays.
         target = improved.pop("target", None)
-        if target and existing["target"] in (None, "turn", "conversation"):
+        # A metric that follows a saved target takes its target from it.
+        follows = db_metric.saved_target_id is not None
+        if target and not follows and existing["target"] in (None, "turn", "conversation"):
             if target != existing["target"]:
                 improved["config"] = {**(db_metric.config or {}), "target": {"on": target}}
 
@@ -837,6 +908,11 @@ def update_metric(
         raise HTTPException(status_code=404, detail="Metric not found")
     if _is_framework_metric(db_metric) and not _changes_only_target(metric, db_metric):
         raise HTTPException(status_code=403, detail=_FRAMEWORK_TARGET_ONLY)
+    if db_metric.saved_target_id is not None:
+        # Locked before anything reads the metric's copy, and that copy read again, so
+        # an edit to the saved target can't slip in between.
+        _lock_saved_target(db, organization_id, db_metric.saved_target_id)
+        db.refresh(db_metric)
 
     # An explicit null model_id puts the metric back on the default model.
     _refuse_decision_model_on_metric(
@@ -854,6 +930,14 @@ def update_metric(
         check_updated_score_fields(metric, db_metric)
     except ValueError as e:
         raise HTTPException(status_code=422, detail=f"Invalid score fields: {e}") from e
+    detaching = "saved_target_id" in metric.model_fields_set and metric.saved_target_id is None
+    if metric.saved_target_id is not None or metric.saved_target_name:
+        _follow_saved_target(db, organization_id, metric, db_metric)
+    else:
+        try:
+            refuse_diverging_target(db_metric, metric.config, detaching)
+        except ValueError as e:
+            raise HTTPException(status_code=422, detail=str(e)) from e
     config = metric.config if metric.config is not None else db_metric.config
     warnings = [
         *target_key_warnings(db, organization_id, db_metric.project_id, metric.config),

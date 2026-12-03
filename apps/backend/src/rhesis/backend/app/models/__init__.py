@@ -34,6 +34,7 @@ from .report import (
     report_test_run_association,
 )
 from .requirement import Requirement, requirement_source_association
+from .saved_target import SavedTarget
 from .source import Source
 
 # Import stats view models
@@ -109,6 +110,7 @@ __all__ = [
     "Token",
     "RefreshToken",
     "Report",
+    "SavedTarget",
     "ReportResult",
     "Organization",
     "Project",

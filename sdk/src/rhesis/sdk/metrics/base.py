@@ -105,8 +105,12 @@ class MetricConfig:
     # Extra parameters bucket (e.g. for factory kwargs)
     parameters: Optional[Dict[str, Any]] = None
 
-    # What the metric judges in a trace (see rhesis.sdk.metrics.targets); None takes the default
-    target: Optional[Dict[str, Any]] = None
+    # What the metric judges in a trace (see rhesis.sdk.metrics.targets); None takes the default.
+    # Also takes a saved target, its name, or a SavedTargetReference: see saved_target.
+    target: Optional[Any] = None
+    # The saved target the metric follows (a SavedTargetReference); target is then its
+    # definition with the metric's pass rule, or None until the definition is known.
+    saved_target: Optional[Any] = None
 
     def __post_init__(self):
         if isinstance(self.backend, str):
@@ -127,10 +131,13 @@ class MetricConfig:
             except ValueError:
                 raise ValueError(f"Unknown metric type: {self.metric_type}")
 
-        if self.target is not None:
-            from rhesis.sdk.metrics.targets import Target
+        if self.target is not None or self.saved_target is not None:
+            from rhesis.sdk.metrics.saved_targets import SavedTargetReference, split_metric_target
 
-            self.target = Target.coerce(self.target).to_config()
+            target, reference = split_metric_target(self.target)
+            if reference is None and self.saved_target is not None:
+                reference = SavedTargetReference.model_validate(self.saved_target)
+            self.target, self.saved_target = target, reference
 
 
 class MetricResult(BaseModel):
@@ -194,6 +201,7 @@ class BaseMetric(ABC):
         self.score_type = config.score_type
         self.metric_type = config.metric_type
         self.target = config.target
+        self.saved_target = config.saved_target
         self.requires_ground_truth = config.requires_ground_truth
         self.requires_context = config.requires_context
         self.class_name = config.class_name

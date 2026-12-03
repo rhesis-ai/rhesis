@@ -5,6 +5,9 @@ import NextLink from 'next/link';
 import Box from '@mui/material/Box';
 import Link from '@mui/material/Link';
 import Tooltip from '@mui/material/Tooltip';
+import BookmarkBorderIcon from '@mui/icons-material/BookmarkBorder';
+import type { SavedTargetReference } from '@/utils/api-client/interfaces/saved-target';
+import { savedTargetHref } from '@/app/(protected)/metrics/components/SavedTargetParts';
 import { tracesHrefForTarget } from '@/app/(protected)/traces/components/target-filters';
 import type {
   MetricTarget,
@@ -23,9 +26,18 @@ interface MetricTargetLineProps {
   /** `GET /metrics/targets`, for the per-kind icon. */
   choices: MetricTargetChoice[] | undefined;
   metricId?: string;
+  /** The saved target the metric follows: named, and linked to its page. */
+  savedTarget?: SavedTargetReference;
 }
 
 const TOOLTIP = 'Show the spans this metric judges';
+
+const ICON_SX = {
+  display: 'inline-flex',
+  verticalAlign: 'middle',
+  mr: 0.5,
+  '& .MuiSvgIcon-root': { fontSize: rem(16) },
+} as const;
 
 /**
  * What a metric judges, as the end of a sentence under its name: "on each tool
@@ -39,7 +51,33 @@ export default function MetricTargetLine({
   fullSummary,
   choices,
   metricId,
+  savedTarget,
 }: MetricTargetLineProps) {
+  if (savedTarget) {
+    return (
+      <>
+        on{' '}
+        <Tooltip
+          title={`Saved target: ${summaryPlainText(fullSummary ?? summary)}. Open it to see what it picks and the metrics using it.`}
+          describeChild
+        >
+          <Link
+            component={NextLink}
+            href={savedTargetHref(String(savedTarget.id))}
+            underline="hover"
+            data-testid="metric-target-link"
+            // The card opens the metric; this link opens the saved target instead.
+            onClick={(e: React.MouseEvent) => e.stopPropagation()}
+          >
+            <Box component="span" aria-hidden sx={ICON_SX}>
+              <BookmarkBorderIcon fontSize="inherit" />
+            </Box>
+            {savedTarget.name}
+          </Link>
+        </Tooltip>
+      </>
+    );
+  }
   const tooltip =
     fullSummary && fullSummary !== summary
       ? `${TOOLTIP}: ${summaryPlainText(fullSummary)}`
@@ -58,16 +96,7 @@ export default function MetricTargetLine({
           // The card opens the metric; this link opens the target's spans instead.
           onClick={(e: React.MouseEvent) => e.stopPropagation()}
         >
-          <Box
-            component="span"
-            aria-hidden
-            sx={{
-              display: 'inline-flex',
-              verticalAlign: 'middle',
-              mr: 0.5,
-              '& .MuiSvgIcon-root': { fontSize: rem(16) },
-            }}
-          >
+          <Box component="span" aria-hidden sx={ICON_SX}>
             {getMetricTargetIcon(target.on, choices, 'inherit', target.where)}
           </Box>
           <TargetSummaryText summary={summary} />

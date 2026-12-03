@@ -174,5 +174,6 @@ def preview_on(
         target_summary=target.describe(pass_rule=False),
         target_summary_short=target.describe(short=True, pass_rule=False),
         pass_rule_summary=target.describe_pass_rule(),
+        suggested_name=target.suggested_name(),
         estimate=estimate(metric, target, judged, capped_traces) if metric else None,
     )

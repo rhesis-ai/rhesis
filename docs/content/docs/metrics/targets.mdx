@@ -320,7 +320,7 @@ To list metrics by target, pass `target` with one or more choices: `GET /metrics
 
 The metric's page has a **Target** card, and the new metric form has the same target builder. Out of edit mode, the card shows the target, the full summary ("Judges …") and a **Show the spans it judges** link.
 
-**Describe**, the last choice (the magic wand), fills the builder from a sentence; see [Describing a Target](/docs/metrics/describe-target).
+**Describe**, the last choice (the magic wand), fills the builder from a sentence; see [Describing a Target](/docs/metrics/describe-target). **Use a saved target**, beside **More targets**, makes the metric follow a target saved in the project, which several metrics can share; see [Saved Targets](/docs/metrics/saved-targets). From a span's **Evaluation** tab in the trace view, **Evaluate spans like this** proposes a target that picks spans like it.
 
 In the builder, **What should this metric judge?** offers **Each turn**, **The whole conversation** and **A step inside your agent**. **More targets** adds **The whole run** and **Custom spans** (when the metric can take a span target). A step asks its kind (**Tool call**, **Retrieval**, **Model call**, **Agent** or **Guardrail check**), then **Which one?**, which offers the names your recent traces hold for that kind. One name sets `name`; several, as chips, become one `name` condition with `in`. With no names yet, it says they appear once traces with that kind arrive. Custom spans list their conditions right under the choice, headed **Judge each span where**.
 

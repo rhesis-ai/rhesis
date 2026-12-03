@@ -1169,7 +1169,7 @@ tools:
     method: GET
     path: /metrics/
     default_query:
-      $select: "id,name,description,score_type,threshold,class_name,config,target_summary"
+      $select: "id,name,description,score_type,threshold,class_name,config,target_summary,saved_target"
     page_size: 20
     description: >
       List available metrics for evaluating test results. ENTITY: Metric.
@@ -1178,6 +1178,9 @@ tools:
       A class_name of FieldRule, ResponseRule or ToolCallTrajectory marks a
       rule, a metric with no model whose config holds its settings (see
       create_metric).
+      saved_target is {id, name} when the metric follows a saved target (see
+      list_saved_targets), else null. Filter by one with
+      "saved_target_id eq <uuid>".
       By default excludes evaluation_prompt — use get_metric for the
       full prompt. Link to requirements via add_requirement_to_metric.
 
@@ -1207,6 +1210,12 @@ tools:
       assignee_id, status_id, model_id, backend_type_id, metric_type_id).
       If you only have a natural-language description, prefer
       generate_metric instead.
+
+      FIRST, for a metric that judges a step inside the agent (a tool call,
+      retrieval, model call, agent or guardrail check) or spans picked by
+      conditions: call list_saved_targets, and when one picks the spans meant,
+      send its name as saved_target_name instead of writing the target. See
+      SAVED TARGETS below.
 
       ALWAYS send the descriptive fields alongside the scoring
       configuration: description, evaluation_steps, reasoning, and
@@ -1367,6 +1376,20 @@ tools:
       traces and units it picks; one that picks nothing makes the metric not
       applicable on every test.
 
+      SAVED TARGETS. A saved target is a named target in the project that
+      several metrics follow (see list_saved_targets). Before writing "where"
+      conditions or a per-span target, call list_saved_targets and reuse one
+      whose target_summary picks the spans meant: send saved_target_name (or
+      saved_target_id) instead of writing the conditions again. The metric's
+      config.target then becomes the saved definition plus the metric's own
+      pass rule. A saved target holds no pass rule, so each metric keeps its
+      own: leave config.target out for "all", or send the saved target's
+      "target" with "aggregate" (and "min_share") added; only those two are
+      taken from it. When two or more metrics
+      judge the same spans and none fits, create_saved_target first, then
+      point each metric at it. A name the project doesn't hold is refused
+      with "No saved target ... in this project".
+
       A span is held to the test's goal and instructions, not its expected
       response or expected tool calls, so a metric with
       ground_truth_required takes no per-span target, and Tool Call
@@ -1490,6 +1513,17 @@ tools:
           "conversation"}} for a metric that judges a whole conversation at
           once. To judge one part of a trace, such as each tool call or the
           spans with some attribute, see TARGETS in this tool's description.
+      saved_target_name:
+        description: >
+          The name of a saved target in the project (from
+          list_saved_targets) for the metric to follow, in place of writing
+          its conditions. Its config.target becomes the saved definition plus
+          the metric's own pass rule. See SAVED TARGETS in this tool's
+          description.
+      saved_target_id:
+        description: >
+          UUID of a saved target, in place of saved_target_name. Send one of
+          the two, not both.
       ground_truth_required:
         description: >
           Set true only when the metric cannot be scored without the
@@ -1609,6 +1643,17 @@ tools:
       target follows TARGETS in create_metric's description, including the
       list_trace_attributes and preview_target calls before a span target.
       The response carries target_summary and warnings; report both.
+
+      SAVED TARGETS. Send saved_target_name (or saved_target_id) to make the
+      metric follow a saved target; check list_saved_targets for one that
+      fits before writing new conditions. A metric whose saved_target is set
+      takes a new pass rule ("aggregate", "min_share") but never new
+      conditions: those are edited on the saved target with
+      update_saved_target, which changes every metric following it. A
+      config.target with other conditions is refused with "This metric
+      follows the saved target ...". To change only this metric, detach it
+      first with saved_target_id null: it keeps a copy of the conditions and
+      stops following, and the next update can change them.
     parameters:
       metric_id:
         description: "REQUIRED. UUID of the metric to update."
@@ -1658,6 +1703,17 @@ tools:
           preview_target) are under TARGETS in create_metric's description;
           they apply here the same way. The response carries target_summary
           and warnings, as create_metric's does: report both.
+      saved_target_name:
+        description: >
+          The name of a saved target in the project for the metric to follow
+          from now on. Its conditions replace the metric's; the metric keeps
+          its pass rule. Omit to keep.
+      saved_target_id:
+        description: >
+          UUID of a saved target for the metric to follow, in place of
+          saved_target_name. Send null to detach the metric from its saved
+          target: it keeps a copy of the conditions and stops following.
+          Omit to keep.
 
   - name: add_requirement_to_metric
     label: Linking requirement to metric
@@ -3032,7 +3088,9 @@ tools:
       target_summary (what it picks, in words) and pass_rule_summary (how
       many units must pass, as a sentence; null for a target judged once).
       Tell the user both, so they can confirm what it judges and how many
-      must pass.
+      must pass. suggested_name is a name for the target ("issue_refund tool
+      calls in billing_agent"): use it as the name when you save the target
+      with create_saved_target, unless the user gives one.
       When partial is true it stopped early, and the counts cover only the traces
       it read; say so when you report them. It changes nothing.
 
@@ -3152,6 +3210,166 @@ tools:
           endpoints. Optional.
       traces:
         description: "How many of the latest traces to read, 1 to 200. Defaults to 50."
+
+  # ── Saved targets ────────────────────────────────────────
+  - name: list_saved_targets
+    label: Checking saved targets
+    method: GET
+    path: /saved_targets/
+    page_size: 20
+    description: >
+      List the project's saved targets: named metric targets that several
+      metrics follow, so they judge the same spans. Each row has id, name,
+      description, target (what it picks, as a metric's config.target holds
+      it, without a pass rule), target_summary (the target in words) and
+      metric_count (how many metrics follow it).
+
+      ENTITY: Saved target. PREREQUISITES: none. CHAIN: call before writing
+      "where" conditions or a per-span target for create_metric or
+      update_metric, as you call list_metrics before creating a metric. When
+      one picks the spans meant, send its name as saved_target_name instead
+      of writing the conditions again. NEVER: create a saved target whose
+      target_summary matches one listed here; reuse that one.
+    parameters:
+      filter:
+        description: >
+          OData filter, e.g. "tolower(name) eq 'refund tool calls'". Pass it
+          as "filter"; the server sends it on as $filter.
+
+  - name: get_saved_target
+    label: Retrieving saved target
+    method: GET
+    path: /saved_targets/{saved_target_id}
+    description: >
+      Get one saved target: its name, description, target, target_summary
+      and metric_count. ENTITY: Saved target. PREREQUISITES: saved_target_id
+      from list_saved_targets, or from a metric's saved_target. CHAIN:
+      list_saved_target_metrics for the metrics that follow it.
+    parameters:
+      saved_target_id:
+        description: "REQUIRED. UUID of the saved target."
+
+  - name: list_saved_target_metrics
+    label: Checking metrics on a saved target
+    method: GET
+    path: /saved_targets/{saved_target_id}/metrics
+    description: >
+      List the metrics that follow a saved target, each with id, name,
+      class_name, backend_type and pass_rule_summary (its own pass rule as a
+      sentence). These are the metrics an update_saved_target changes: name
+      them to the user before proposing an edit. ENTITY: Saved target.
+      PREREQUISITES: saved_target_id from list_saved_targets.
+    parameters:
+      saved_target_id:
+        description: "REQUIRED. UUID of the saved target."
+
+  - name: create_saved_target
+    label: Saving a target
+    method: POST
+    path: /saved_targets/
+    requires_confirmation: true
+    description: >
+      Save a target under a name in the project, so several metrics can
+      follow it and an edit to it reaches all of them. Create one when two
+      or more metrics judge the same spans, such as a refund-policy judge and
+      a refund latency rule both on issue_refund tool calls inside
+      billing_agent. Then send its name as saved_target_name to create_metric
+      or update_metric for each metric.
+
+      The target is written as a metric's config.target is (see TARGETS in
+      create_metric's description), but without a pass rule: "aggregate" and
+      "min_share" are refused, since each metric keeps its own. Build it the
+      same way: list_trace_attributes, then preview_target, whose
+      suggested_name is the name to use unless the user gives one. Names are
+      unique in the project; a duplicate is refused with "already exists".
+
+      ENTITY: Saved target. PREREQUISITES: list_saved_targets shows none that
+      picks the same spans. CHAIN: list_saved_targets -> list_trace_attributes
+      -> preview_target -> create_saved_target -> create_metric or
+      update_metric with saved_target_name. The response carries
+      target_summary and warnings (where keys no recent span carries), as
+      create_metric's does: report both.
+    parameters:
+      name:
+        description: "REQUIRED. Name, unique in the project, at most 200 characters."
+      description:
+        description: "What the target picks and why, for the people who reuse it. Optional."
+      target:
+        description: >
+          REQUIRED. The target as an object, such as {"on": "tool_call",
+          "name": "issue_refund", "within": "billing_agent"}, with no
+          "aggregate" or "min_share".
+
+  - name: update_saved_target
+    label: Updating saved target
+    method: PUT
+    path: /saved_targets/{saved_target_id}
+    requires_confirmation: true
+    description: >
+      Change a saved target's name, description or target. A new target
+      changes what EVERY metric following it judges, from their next run;
+      each metric keeps its own pass rule. Before proposing it, call
+      list_saved_target_metrics and tell the user which metrics will change
+      and that their next results will differ. Stored results stay as they
+      were.
+
+      The response's metrics_updated names the metrics whose target changed:
+      report them. When one of them can't take the new target, nothing
+      changes and the 422 names that metric and why. The target follows the
+      same rules as create_saved_target (no "aggregate" or "min_share").
+
+      ENTITY: Saved target. PREREQUISITES: saved_target_id from
+      list_saved_targets. CHAIN: list_saved_target_metrics -> preview_target
+      with the new target -> update_saved_target. NEVER: use it to change one
+      metric; detach that metric with update_metric (saved_target_id null)
+      and change its target there.
+    parameters:
+      saved_target_id:
+        description: "REQUIRED. UUID of the saved target."
+      name:
+        description: "New name, unique in the project. Omit to keep."
+      description:
+        description: "New description. Omit to keep."
+      target:
+        description: >
+          The new target, without "aggregate" or "min_share". Omit to keep.
+          Every metric following the saved target judges it from its next
+          run.
+
+  - name: propose_target_from_span
+    label: Proposing a target from a span
+    method: GET
+    path: /telemetry/spans/{span_db_id}/target_proposal
+    description: >
+      Propose a target that picks spans like one given span: the app's
+      "Evaluate spans like this". It reads the span's kind, name and the
+      agent it runs inside, and proposes them as conditions (checked: true).
+      Attributes its kind commonly carries, and "status is ok", are offered
+      unchecked, since they may narrow too much. Attribute keys whose value
+      is different on every call (ai.tool.call.id, function.args) are never
+      proposed; left_out lists them.
+
+      Returns span_id, preset (the span kind's preset, such as "tool_call"),
+      conditions (each with part, label, field, op, value, checked and a
+      note), left_out, target (what the checked conditions make, as a
+      metric's config.target holds it) and target_summary. It changes
+      nothing.
+
+      Use it when the user points at a span and asks to evaluate steps like
+      it. Show the conditions with their labels, then preview_target with the
+      target (adding an unchecked condition if the user wants it), then
+      list_saved_targets: reuse a saved target that picks the same spans, or
+      pass the target to create_metric, update_metric or
+      create_saved_target.
+
+      ENTITY: Trace (span). PREREQUISITES: the span's row id (a UUID), from
+      get_trace (a span's id) or list_spans (id). NEVER: pass a hex span_id
+      or trace_id; it takes the row id.
+    parameters:
+      span_db_id:
+        description: >
+          REQUIRED. UUID of the span row, from get_trace or list_spans (the
+          row's id, not its hex span_id).
 
   # ── Knowledge Sources ────────────────────────────────────
   - name: list_sources

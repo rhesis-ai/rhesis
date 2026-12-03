@@ -1,0 +1,138 @@
+---
+description: Save a metric target under a name so several metrics judge the same spans, and build one from a span in the trace view.
+keywords: [saved target, target, reuse, evaluate spans like this, span, conditions]
+---
+
+import { CodeBlock } from "@/components/CodeBlock";
+
+# Saved Targets
+
+A saved target is a [metric target](/docs/metrics/targets) stored under a name in a project, so several metrics can follow it. A refund-policy judge and a refund latency rule can both follow "issue_refund tool calls in billing_agent". Editing the saved target changes what every metric following it judges, from their next run.
+
+A saved target holds what to judge: the kind of unit, its name, the agent it runs inside, its conditions and what the metric reads. It holds no pass rule. Each metric keeps its own `aggregate` and `min_share` (the **Pass rule** row under **Refine**), so one metric can require every refund to pass and another 90% of them.
+
+Saved targets belong to a project. Their names are unique in it.
+
+## Using one in a metric
+
+In the metric's **Target** section, **Use a saved target** sits beside **More targets** under **What should this metric judge?**. It lists the project's saved targets, each with what it picks and how many metrics use it. Choosing one shows its conditions read-only, with:
+
+- **Edit target**, which opens the target page, since an edit there reaches every metric following it.
+- **Detach**, which copies the conditions into this metric and stops following the saved target. Only the conditions are copied; the pass rule was already the metric's own. Later edits to the saved target no longer reach it.
+
+The pass rule stays editable, and **Check against recent traces** previews the saved target as it does any other.
+
+On the metrics page, a card whose metric follows a saved target shows the target's name, with its full summary in the tooltip, and links to the target page. In the filters, **Target** lists the built-in targets and, under **Your targets**, the project's saved targets, to show the metrics that follow one.
+
+## Saving a target
+
+**Save as a target** opens a drawer to save the target you are editing:
+
+- From the **Target** section, beside **Check against recent traces**, for a target you built.
+- From the **Describe** frame, for a target built from a description (see [Describing a Target](/docs/metrics/describe-target)). The description fills the drawer's **Description**.
+- From the trace view, with [Evaluate spans like this](#evaluate-spans-like-this).
+
+The drawer takes a **Name**, suggested from the target, such as "issue_refund tool calls in billing_agent", and an optional **Description**. After saving, the metric you were editing follows the new saved target.
+
+## The target page
+
+Each saved target has a page, opened from a metric card, from **Edit target**, or from **Your targets** in the metrics filter. It shows:
+
+- The definition: the summary and the conditions, and when it last changed.
+- The metrics using it, each with its type and its own pass rule.
+- Its matches on recent traces, as **Check against recent traces** shows them.
+
+While you edit the target, a banner names the metrics that follow it and says their next results will change, such as "3 metrics judge these spans; their next results will change." Results already stored stay as they were. When one of those metrics can't take the new target, the save is refused, names that metric and why, and nothing changes.
+
+A saved target that metrics still follow can't be deleted. The refusal names them: detach each one, or give it another target, then delete the saved target.
+
+## Evaluate spans like this
+
+In the trace view, **Evaluate spans like this**, in a span's **Evaluation** tab, opens a panel there that proposes a target picking spans like it. It proposes, ticked:
+
+- **Kind**, such as Tool call.
+- **Name**, the tool, agent or model the span names, such as `issue_refund`.
+- **Inside agent**, the agent the span runs inside, from the agent span above it.
+
+Attributes most spans of that kind carry, and **Status is ok**, are offered unticked, since they may narrow the target more than you want. Attributes whose value is different on every call, such as `ai.tool.call.id`, the call's arguments and its result, are never proposed, and the panel lists them under **Left out**. Below the conditions are the summary and the matches on recent traces, counted as the target builder counts them.
+
+The panel has two actions:
+
+- **Add to a metric** sets the target on a new metric, or replaces the target of an existing one. The menu says what each metric's target is now. On an existing metric, the panel then offers **Undo**.
+- **Save as a target** opens the drawer described above.
+
+When the ticked conditions match a saved target that already exists, the panel says so, and **Add to a metric** uses that saved target instead of a copy.
+
+## API
+
+Saved targets use the metric permissions: reading needs `metric:read`, creating and editing `metric:create` and `metric:update`.
+
+| Route | Does |
+| --- | --- |
+| `GET /saved_targets/` | Lists the project's saved targets, each with `metric_count`. Takes `$filter`, `skip`, `limit` and `sort_by`. |
+| `GET /saved_targets/{id}` | One saved target. |
+| `GET /saved_targets/{id}/metrics` | The metrics that follow it, each with its `pass_rule_summary`. |
+| `POST /saved_targets/` | Saves `name`, `target` and an optional `description` in the request's project. |
+| `PUT /saved_targets/{id}` | Changes `name`, `description` or `target`. Returns `metrics_updated`, the metrics whose target changed. |
+| `DELETE /saved_targets/{id}` | Deletes one no metric follows; otherwise 409, naming the metrics. |
+| `GET /telemetry/spans/{span_db_id}/target_proposal` | Proposes a target from a span, as Evaluate spans like this does. |
+
+`target` is written as a metric's `config.target` is, without `aggregate` and `min_share`; sending either is refused with 422. Each saved target carries `target_summary`, the target in words without a pass rule. Creating or editing one returns `warnings` for `where` keys no recent span carries, as saving a metric does.
+
+<CodeBlock filename="saved-target.json" language="json">
+{`{
+  "name": "issue_refund tool calls in billing_agent",
+  "description": "Refunds the billing agent issues.",
+  "target": {"on": "tool_call", "name": "issue_refund", "within": "billing_agent"}
+}`}
+</CodeBlock>
+
+A metric follows a saved target through `saved_target_id`, or `saved_target_name` on a create or update. Its `config.target` is then the saved definition plus the metric's own pass rule: the `aggregate` and `min_share` of the `config.target` you send are kept, and the rest is replaced. Metric responses carry `saved_target` (`id` and `name`, or null), and `GET /metrics/?$filter=saved_target_id eq <id>` lists the metrics that follow one.
+
+<CodeBlock filename="follow.sh" language="bash">
+{`curl -X POST "$RHESIS_BASE_URL/metrics/" \\
+  -H "Authorization: Bearer $RHESIS_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{"name": "Refund Policy", "saved_target_name": "issue_refund tool calls in billing_agent", "...": "..."}'`}
+</CodeBlock>
+
+A metric that follows a saved target takes a new pass rule but refuses other conditions, with a 422 saying to edit the saved target or detach the metric. `PUT /metrics/{id}` with `{"saved_target_id": null}` detaches it: the metric keeps a copy of the conditions and stops following.
+
+`POST /metrics/targets/preview` returns `suggested_name`, the name the app suggests when you save the target.
+
+The proposal returns `conditions`, each with its `part` (`kind`, `name`, `within` or `where`), `label`, `field`, `op`, `value`, whether it is `checked`, and a `note`; `left_out`, the keys never proposed; and `target` and `target_summary`, made from the checked conditions.
+
+## SDK
+
+`SavedTarget` saves, loads and lists saved targets:
+
+<CodeBlock filename="saved_targets.py" language="python">
+{`from rhesis.sdk.entities import SavedTarget, SavedTargets
+from rhesis.sdk.metrics import NumericJudge
+
+refunds = SavedTarget(
+    name="issue_refund tool calls in billing_agent",
+    target={"on": "tool_call", "name": "issue_refund", "within": "billing_agent"},
+)
+refunds.push()
+
+same = SavedTargets.pull(name="issue_refund tool calls in billing_agent")
+for saved in SavedTargets.all():
+    print(saved.name)
+
+judge = NumericJudge(
+    name="refund_policy",
+    evaluation_prompt="The refund follows the refund policy.",
+    min_score=0,
+    max_score=1,
+    threshold=1,
+    target="issue_refund tool calls in billing_agent",
+)
+judge.push()`}
+</CodeBlock>
+
+A metric's `target` takes a saved target, or its name. `Target.suggested_name()` gives the name the app and the preview suggest.
+
+## Agents
+
+The MCP server has `list_saved_targets`, `get_saved_target`, `list_saved_target_metrics`, `create_saved_target`, `update_saved_target` and `propose_target_from_span`, and `create_metric` and `update_metric` take `saved_target_name`. Agents following the [Rhesis skill](/docs/agent-skill), and the Architect, check the project's saved targets before writing a target's conditions, and follow one that picks the same spans.

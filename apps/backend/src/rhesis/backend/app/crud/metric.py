@@ -37,6 +37,7 @@ _METRIC_RELATED_FIELDS = (
     include(models.Metric.metric_type),
     include(models.Metric.model),
     include(models.Metric.backend_type),
+    include(models.Metric.saved_target),
     # requirements serializes as RequirementReference, which reads counts/tags;
     # with_default_derived_field_loads only cascades tags into many-to-one
     # relations, so the tags chain is explicit to avoid an N+1 per requirement.
@@ -150,6 +151,15 @@ def _preprocess_metric_data(
         # default model.
         if is_update and "model_id" in metric.model_fields_set and metric.model_id is None:
             metric_dict["model_id"] = None
+        # So is an explicit null saved_target_id: it detaches the metric from its saved target.
+        if (
+            is_update
+            and "saved_target_id" in metric.model_fields_set
+            and metric.saved_target_id is None
+        ):
+            metric_dict["saved_target_id"] = None
+        # Resolved to saved_target_id by the route.
+        metric_dict.pop("saved_target_name", None)
     except Exception as e:
         logger.error(f"Failed to convert metric to dict: {e}")
         raise

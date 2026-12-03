@@ -208,6 +208,7 @@ class TestTargetPreview:
             "target_summary": "each retrieval",
             "target_summary_short": "each retrieval",
             "pass_rule_summary": "All retrievals must pass.",
+            "suggested_name": "Retrievals",
             "estimate": None,
         }
 

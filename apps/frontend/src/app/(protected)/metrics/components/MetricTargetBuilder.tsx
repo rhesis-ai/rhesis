@@ -42,6 +42,7 @@ import {
   withNames,
   emptyCondition,
   fieldOptions as buildFieldOptions,
+  followSavedTarget,
   isPerSpanTarget,
   isPerUnitTarget,
   readKeySuggestions,
@@ -82,6 +83,20 @@ import {
   RefineRow,
 } from '@/app/(protected)/metrics/components/TargetRefineFields';
 import TargetSummaryText from '@/app/(protected)/metrics/components/TargetSummaryText';
+import BookmarkAddOutlinedIcon from '@mui/icons-material/BookmarkAddOutlined';
+import { useSavedTargets } from '@/hooks/useSavedTargets';
+import { useCan } from '@/components/common/Can';
+import { Capability } from '@/constants/capabilities';
+import type {
+  SavedTarget,
+  SavedTargetReference,
+} from '@/utils/api-client/interfaces/saved-target';
+import SaveTargetDrawer from '@/app/(protected)/metrics/components/SaveTargetDrawer';
+import {
+  SavedTargetFrameHeader,
+  TargetDefinition,
+  UseSavedTargetButton,
+} from '@/app/(protected)/metrics/components/SavedTargetParts';
 
 /** The draft's target in the API's words, and its pass rule said apart. */
 export interface TargetSummary {
@@ -108,6 +123,13 @@ interface MetricTargetBuilderProps {
   saveError?: TargetApiError | null;
   /** Told when the preview refuses the target, and when it stops refusing it. */
   onTargetErrorChange?: (error: TargetApiError | null) => void;
+  /**
+   * Editing a saved target itself (its page): no pass rule, no saved targets
+   * to pick or save, and the question asks what the target picks.
+   */
+  definitionOnly?: boolean;
+  /** The saved target the stored metric follows, so it isn't counted as another user. */
+  storedSavedTargetId?: string | null;
 }
 
 /** The last target switch, while its target is still chosen, so it can be undone. */
@@ -177,8 +199,13 @@ export default function MetricTargetBuilder({
   estimateFor,
   saveError = null,
   onTargetErrorChange,
+  definitionOnly = false,
+  storedSavedTargetId = null,
 }: MetricTargetBuilderProps) {
   const a11yId = React.useId();
+  const { data: savedTargets } = useSavedTargets(!definitionOnly);
+  const following = !definitionOnly && !!draft.savedTarget;
+  const canCreate = useCan(Capability.Metric.CREATE);
   const { activeProject } = useActiveProject();
   const projectId = activeProject?.id
     ? String(activeProject.id)
@@ -343,8 +370,70 @@ export default function MetricTargetBuilder({
       switchTo(on, { ...draft, note: '' });
       return;
     }
+    if (following) {
+      // Another answer stops following the saved target, keeping its conditions.
+      announce('The metric no longer follows the saved target.');
+      setDetachedFrom(null);
+      const kept = { ...draft, savedTarget: null };
+      if (on === draft.on) onChange(kept);
+      else switchTo(on, kept);
+      return;
+    }
     switchTo(on, draft);
   };
+
+  // The saved target last detached, while Undo can still bring it back.
+  const [detachedFrom, setDetachedFrom] =
+    React.useState<SavedTargetReference | null>(null);
+  const [saveOpen, setSaveOpen] = React.useState(false);
+  const pickSavedTarget = (saved: SavedTarget) => {
+    setLastSwitch(null);
+    setDetachedFrom(null);
+    setDescribing(false);
+    setEditing(false);
+    setReading(null);
+    onChange(followSavedTarget(draft, saved, registry));
+    announce(`The metric now follows the saved target ${saved.name}.`);
+  };
+  // Detach, Undo and saving each remove the button that had focus; focus moves
+  // to the control that takes its place once it renders.
+  const focusNext = React.useRef<'undo' | 'detach' | 'edit' | null>(null);
+  const undoRef = React.useRef<HTMLButtonElement>(null);
+  const detachRef = React.useRef<HTMLButtonElement>(null);
+  const editRef = React.useRef<HTMLAnchorElement>(null);
+  React.useEffect(() => {
+    const next = focusNext.current;
+    if (!next) return;
+    focusNext.current = null;
+    const el = { undo: undoRef, detach: detachRef, edit: editRef }[next]
+      .current;
+    el?.focus();
+  }, [following, detachedFrom]);
+  const detach = () => {
+    if (!draft.savedTarget) return;
+    focusNext.current = 'undo';
+    setDetachedFrom(draft.savedTarget);
+    onChange({ ...draft, savedTarget: null });
+    announce(
+      'Detached. The conditions are copied into this metric, and edits here change only it.'
+    );
+  };
+  const undoDetach = () => {
+    focusNext.current = 'detach';
+    const saved = savedTargets.find(t => t.id === detachedFrom?.id);
+    if (saved) onChange(followSavedTarget(draft, saved, registry));
+    else if (detachedFrom) onChange({ ...draft, savedTarget: detachedFrom });
+    setDetachedFrom(null);
+    announce('The metric follows the saved target again.');
+  };
+  const followedTarget = following
+    ? savedTargets.find(t => t.id === draft.savedTarget?.id)
+    : undefined;
+  // Metrics besides this one that use the followed target; unknown until listed.
+  const otherMetrics = followedTarget
+    ? followedTarget.metric_count -
+      (storedSavedTargetId === followedTarget.id ? 1 : 0)
+    : null;
   /** Switch the target, keeping what still applies and saying what goes. */
   const switchTo = (on: string, from: TargetDraft) => {
     if (on === from.on) return;
@@ -590,7 +679,10 @@ export default function MetricTargetBuilder({
       <>
         <Typography variant="body1">
           Judges <TargetSummaryText summary={summary.target} />.
-          {perUnit && summary.passRule && ` ${summary.passRule}`}
+          {perUnit &&
+            !definitionOnly &&
+            summary.passRule &&
+            ` ${summary.passRule}`}
         </Typography>
         {perUnit && (
           <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
@@ -741,20 +833,23 @@ export default function MetricTargetBuilder({
                 eventPrefix={options?.event_prefix ?? undefined}
               />
             </RefineRow>
-            <RefineRow
-              label="Pass rule"
-              value={passRuleValue(draft)}
-              open={openRows.includes(REFINE_ROW.RULE)}
-              onToggle={() => toggleRow(REFINE_ROW.RULE)}
-              data-testid="target-refine-rule"
-            >
-              <PassRuleFields
-                draft={draft}
-                onChange={update}
-                unitMany={unit.many}
-                shareError={shareError}
-              />
-            </RefineRow>
+            {/* A saved target has no pass rule: each metric keeps its own. */}
+            {!definitionOnly && (
+              <RefineRow
+                label="Pass rule"
+                value={passRuleValue(draft)}
+                open={openRows.includes(REFINE_ROW.RULE)}
+                onToggle={() => toggleRow(REFINE_ROW.RULE)}
+                data-testid="target-refine-rule"
+              >
+                <PassRuleFields
+                  draft={draft}
+                  onChange={update}
+                  unitMany={unit.many}
+                  shareError={shareError}
+                />
+              </RefineRow>
+            )}
           </Box>
         </Collapse>
       )}
@@ -789,6 +884,18 @@ export default function MetricTargetBuilder({
             See what it picks in the last {TARGET_PREVIEW_TRACES} traces
             {estimateFor ? ', and what judging them costs' : ''}.
           </Typography>
+        )}
+        {!definitionOnly && !following && (
+          <Button
+            size="small"
+            startIcon={<BookmarkAddOutlinedIcon />}
+            onClick={() => setSaveOpen(true)}
+            disabled={!asked || !canCreate}
+            data-testid="target-save-as"
+            sx={{ ...TARGET_BUTTON_SX, ml: 'auto' }}
+          >
+            Save as a target…
+          </Button>
         )}
       </Box>
       <Collapse in={matchesOpen} unmountOnExit>
@@ -856,6 +963,118 @@ export default function MetricTargetBuilder({
   // Changes inside the frame keep Describe chosen, and the note with it.
   const chooseInFrame = (on: string) => switchTo(on, draft);
 
+  // Following a saved target: its definition read-only, the metric's pass rule
+  // editable, in a frame like Describe's.
+  const savedFrame = draft.savedTarget && (
+    <Box
+      component="section"
+      aria-label={`Saved target ${draft.savedTarget.name}`}
+      data-testid="saved-target-frame"
+      sx={{
+        border: theme =>
+          `${theme.spacing(0.1875)} solid ${theme.palette.primary.main}`,
+        borderRadius: 1,
+        overflow: 'hidden',
+      }}
+    >
+      <SavedTargetFrameHeader
+        name={draft.savedTarget.name}
+        id={String(draft.savedTarget.id)}
+        otherMetrics={otherMetrics}
+        onDetach={detach}
+        detachRef={detachRef}
+        editRef={editRef}
+      />
+      <Box sx={{ p: 2, display: 'flex', flexDirection: 'column', gap: 2 }}>
+        <Box
+          sx={{ p: 2, bgcolor: 'action.hover', borderRadius: BORDER_RADIUS.sm }}
+          data-testid="target-summary"
+        >
+          {/* The saved target's own words until the preview has read the draft. */}
+          {summary || followedTarget?.target_summary ? (
+            <Typography variant="body1">
+              Judges{' '}
+              <TargetSummaryText
+                summary={
+                  summary?.target ?? followedTarget?.target_summary ?? ''
+                }
+              />
+              .
+            </Typography>
+          ) : (
+            <Typography variant="body2" color="text.secondary">
+              {noSummaryText}
+            </Typography>
+          )}
+          {perUnit && (
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+              A trace where it picks nothing is not applicable.
+            </Typography>
+          )}
+        </Box>
+        <TargetDefinition draft={draft} registry={registry} />
+        {perUnit && (
+          <Box>
+            <Typography variant="body2" sx={{ fontWeight: 'medium', mb: 1 }}>
+              Pass rule for this metric
+            </Typography>
+            <PassRuleFields
+              draft={draft}
+              onChange={update}
+              unitMany={unit.many}
+              shareError={shareError}
+            />
+          </Box>
+        )}
+      </Box>
+    </Box>
+  );
+  const detachNote = detachedFrom && !following && (
+    // Announced through the live announcer, so not a live region.
+    <Alert
+      severity="info"
+      role="note"
+      data-testid="target-detached-note"
+      sx={{ mt: 1.5 }}
+      action={
+        <Button
+          ref={undoRef}
+          color="inherit"
+          size="small"
+          onClick={undoDetach}
+          sx={TARGET_BUTTON_SX}
+        >
+          Undo
+        </Button>
+      }
+    >
+      Detached from “{detachedFrom.name}”. Its conditions are copied here;
+      changes to it no longer reach this metric.
+    </Alert>
+  );
+  const saveDrawer = !definitionOnly && (
+    <SaveTargetDrawer
+      open={saveOpen}
+      onClose={() => setSaveOpen(false)}
+      target={asked}
+      summary={summary?.target ?? null}
+      suggestedName={preview.targetStale ? null : preview.data?.suggested_name}
+      description={draft.note?.trim() || null}
+      onSaved={saved => {
+        focusNext.current = 'edit';
+        setDetachedFrom(null);
+        setDescribing(false);
+        setEditing(false);
+        setReading(null);
+        onChange({
+          ...draft,
+          note: '',
+          savedTarget: { id: saved.id, name: saved.name },
+        });
+      }}
+    />
+  );
+
   return (
     <Box
       data-testid="metric-target-builder"
@@ -873,6 +1092,20 @@ export default function MetricTargetBuilder({
         names={names}
         describing={describing}
         onDescribe={startDescribing}
+        following={following}
+        question={definitionOnly ? 'What should this target pick?' : undefined}
+        savedTargetButton={
+          !definitionOnly && (
+            <UseSavedTargetButton
+              targets={savedTargets}
+              onPick={pickSavedTarget}
+              offered={choices.map(c => String(c.on))}
+              followingId={
+                draft.savedTarget ? String(draft.savedTarget.id) : null
+              }
+            />
+          )
+        }
         frame={
           framed
             ? {
@@ -960,9 +1193,16 @@ export default function MetricTargetBuilder({
             </Box>
           </Alert>
         )}
+        {detachNote}
       </TargetChoiceField>
 
-      {!describing && (
+      {following && (
+        <Box>
+          {savedFrame}
+          {matchesBlock}
+        </Box>
+      )}
+      {!describing && !following && (
         <>
           {customBlock}
           {warningBlock}
@@ -973,6 +1213,7 @@ export default function MetricTargetBuilder({
         </>
       )}
       {framed && matchesBlock}
+      {saveDrawer}
     </Box>
   );
 }

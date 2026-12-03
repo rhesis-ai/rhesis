@@ -47,12 +47,15 @@ import { PAGE_HEADERS } from '@/constants/page-headers';
 import { getMetricTarget } from '@/utils/metric-targets';
 import { METRIC_TYPES } from '@/constants/metric-types';
 import { showsPagination } from '@/constants/pagination';
+import type { SavedTarget } from '@/utils/api-client/interfaces/saved-target';
 export interface FilterState {
   search: string;
   backend: string[];
   type: string[];
   scoreType: string[];
   target: string[];
+  /** Saved target ids: metrics that follow one of them. */
+  savedTarget: string[];
   requirement: string;
 }
 
@@ -62,6 +65,8 @@ export interface FilterOptions {
   scoreType: { value: string; label: string }[];
   /** Target `on` values with their registry labels. */
   target: { value: string; label: string }[];
+  /** The project's saved targets. */
+  savedTarget: SavedTarget[];
   requirement: { id: string; name: string }[];
 }
 
@@ -181,6 +186,7 @@ export default function MetricsDirectoryTab({
     filters.type.length +
     filters.scoreType.length +
     filters.target.length +
+    filters.savedTarget.length +
     (requirementStr.trim() !== '' ? 1 : 0);
 
   // True empty = server returned zero results and no filters are active
@@ -200,6 +206,7 @@ export default function MetricsDirectoryTab({
       type: [],
       scoreType: [],
       target: [],
+      savedTarget: [],
       requirement: '',
     });
   };
@@ -447,6 +454,7 @@ export default function MetricsDirectoryTab({
                 type: filters.type,
                 scoreType: filters.scoreType,
                 target: filters.target,
+                savedTarget: filters.savedTarget,
                 requirement:
                   typeof filters.requirement === 'string'
                     ? filters.requirement
@@ -456,6 +464,7 @@ export default function MetricsDirectoryTab({
                 type: filterOptions.type,
                 scoreType: filterOptions.scoreType,
                 target: filterOptions.target,
+                savedTarget: filterOptions.savedTarget,
                 requirement: filterOptions.requirement,
               }}
               onApply={drawerFilters => {
@@ -464,6 +473,7 @@ export default function MetricsDirectoryTab({
                   type: drawerFilters.type,
                   scoreType: drawerFilters.scoreType,
                   target: drawerFilters.target,
+                  savedTarget: drawerFilters.savedTarget,
                   requirement: drawerFilters.requirement,
                 }));
               }}
@@ -529,6 +539,7 @@ export default function MetricsDirectoryTab({
                       targetSummary={metric.target_summary_short}
                       targetSummaryFull={metric.target_summary}
                       targetChoices={targetChoices}
+                      savedTarget={metric.saved_target ?? undefined}
                       metricId={metric.id}
                       usedIn={requirementNames}
                       tuningCases={

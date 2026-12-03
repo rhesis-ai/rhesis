@@ -58,6 +58,7 @@ _STORED_PLAN_DATA = {
             "threshold": 1.0,
             "threshold_operator": ">=",
             "target": {"on": "turn"},
+            "saved_target": None,
             "rule": None,
             "rule_settings": {},
             "judge_input": "input_output",

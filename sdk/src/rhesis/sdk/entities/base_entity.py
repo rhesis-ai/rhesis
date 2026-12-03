@@ -15,6 +15,25 @@ T = TypeVar("T")
 logger = logging.getLogger(__name__)
 
 
+def _detail_text(detail: Any) -> Optional[str]:
+    """An API error's detail as text. A 422 lists its problems; each one's own message is
+    under ``ctx.error`` when a validator raised it, else ``msg``."""
+    if isinstance(detail, str):
+        return detail
+    if not isinstance(detail, list):
+        return None
+    problems = []
+    for problem in detail:
+        if not isinstance(problem, dict):
+            continue
+        context = problem.get("ctx")
+        error = context.get("error") if isinstance(context, dict) else None
+        text = error or problem.get("msg")
+        if text:
+            problems.append(str(text))
+    return "; ".join(problems) or None
+
+
 def handle_http_errors(func: Callable[..., T]) -> Callable[..., T]:
     """Decorator to handle HTTP errors in API requests.
 
@@ -37,8 +56,8 @@ def handle_http_errors(func: Callable[..., T]) -> Callable[..., T]:
             logger.error(f"Request method: {e.response.request.method}")
             message = str(e)
             try:
-                detail = json.loads(content).get("detail")
-                if isinstance(detail, str):
+                detail = _detail_text(json.loads(content).get("detail"))
+                if detail:
                     message = f"{message}: {detail}"
             except (json.JSONDecodeError, TypeError, AttributeError):
                 pass

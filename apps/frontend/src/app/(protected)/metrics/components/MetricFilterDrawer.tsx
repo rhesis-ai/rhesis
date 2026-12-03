@@ -14,11 +14,22 @@ import {
   type MetricTypeValue,
 } from '@/constants/metric-types';
 import { rem } from '@/styles/theme-constants';
+import NextLink from 'next/link';
+import Link from '@mui/material/Link';
+import Typography from '@mui/material/Typography';
+import BookmarkBorderIcon from '@mui/icons-material/BookmarkBorder';
+import type { SavedTarget } from '@/utils/api-client/interfaces/saved-target';
+import TargetSummaryText from '@/app/(protected)/metrics/components/TargetSummaryText';
+import {
+  metricCount,
+  savedTargetHref,
+} from '@/app/(protected)/metrics/components/SavedTargetParts';
 
 export interface MetricDrawerFilters {
   type: string[];
   scoreType: string[];
   target: string[];
+  savedTarget: string[];
   requirement: string;
 }
 
@@ -26,6 +37,7 @@ export const EMPTY_METRIC_DRAWER_FILTERS: MetricDrawerFilters = {
   type: [],
   scoreType: [],
   target: [],
+  savedTarget: [],
   requirement: '',
 };
 
@@ -34,6 +46,7 @@ export function hasActiveMetricDrawerFilters(f: MetricDrawerFilters): boolean {
     f.type.length > 0 ||
     f.scoreType.length > 0 ||
     f.target.length > 0 ||
+    f.savedTarget.length > 0 ||
     f.requirement !== ''
   );
 }
@@ -43,6 +56,7 @@ export function countActiveMetricDrawerFilters(f: MetricDrawerFilters): number {
     f.type.length +
     f.scoreType.length +
     f.target.length +
+    f.savedTarget.length +
     (f.requirement !== '' ? 1 : 0)
   );
 }
@@ -51,6 +65,7 @@ export interface MetricFilterOptions {
   type: { type_value: string; description: string }[];
   scoreType: { value: string; label: string }[];
   target: { value: string; label: string }[];
+  savedTarget: SavedTarget[];
   requirement: { id: string; name: string }[];
 }
 
@@ -86,7 +101,10 @@ export default function MetricFilterDrawer({
   );
 
   const toggleMulti = (
-    key: keyof Pick<MetricDrawerFilters, 'type' | 'scoreType' | 'target'>,
+    key: keyof Pick<
+      MetricDrawerFilters,
+      'type' | 'scoreType' | 'target' | 'savedTarget'
+    >,
     value: string
   ) => {
     setDraft(prev => {
@@ -144,17 +162,123 @@ export default function MetricFilterDrawer({
 
       {filterOptions.target.length > 0 && (
         <FilterSection title="Target">
-          <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-            {filterOptions.target.map(opt => (
-              <Box
-                key={opt.value}
-                component="button"
-                onClick={() => toggleMulti('target', opt.value)}
-                sx={filterChipSx(draft.target.includes(opt.value))}
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+            {filterOptions.savedTarget.length > 0 && (
+              <Typography
+                id="metric-filter-builtin"
+                variant="overline"
+                component="p"
+                color="text.secondary"
+                sx={{ lineHeight: 1 }}
               >
-                {opt.label}
-              </Box>
-            ))}
+                Built in
+              </Typography>
+            )}
+            <Box
+              role="group"
+              aria-labelledby={
+                filterOptions.savedTarget.length > 0
+                  ? 'metric-filter-builtin'
+                  : undefined
+              }
+              sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}
+            >
+              {filterOptions.target.map(opt => (
+                <Box
+                  key={opt.value}
+                  component="button"
+                  aria-pressed={draft.target.includes(opt.value)}
+                  onClick={() => toggleMulti('target', opt.value)}
+                  sx={filterChipSx(draft.target.includes(opt.value))}
+                >
+                  {opt.label}
+                </Box>
+              ))}
+            </Box>
+            {filterOptions.savedTarget.length > 0 && (
+              <>
+                <Typography
+                  id="metric-filter-saved"
+                  variant="overline"
+                  component="p"
+                  color="text.secondary"
+                  sx={{ lineHeight: 1, mt: 1.5 }}
+                >
+                  Your targets
+                </Typography>
+                <Box
+                  role="group"
+                  aria-labelledby="metric-filter-saved"
+                  sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}
+                  data-testid="metric-filter-saved-targets"
+                >
+                  {filterOptions.savedTarget.map(t => {
+                    const active = draft.savedTarget.includes(String(t.id));
+                    return (
+                      <Box
+                        key={t.id}
+                        component="button"
+                        aria-pressed={active}
+                        onClick={() => toggleMulti('savedTarget', String(t.id))}
+                        sx={filterChipSx(active)}
+                      >
+                        <Box
+                          component="span"
+                          sx={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 0.5,
+                            '& svg': { fontSize: rem(16) },
+                          }}
+                        >
+                          <BookmarkBorderIcon aria-hidden />
+                          {t.name}
+                        </Box>
+                      </Box>
+                    );
+                  })}
+                </Box>
+                {filterOptions.savedTarget
+                  .filter(t => draft.savedTarget.includes(String(t.id)))
+                  .map(t => (
+                    <Box
+                      key={t.id}
+                      data-testid="filter-saved-target-summary"
+                      sx={{
+                        p: 2,
+                        bgcolor: 'action.hover',
+                        borderRadius: BORDER_RADIUS.sm,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 0.5,
+                      }}
+                    >
+                      <Typography variant="body2" sx={{ fontWeight: 'medium' }}>
+                        {t.name}
+                      </Typography>
+                      {t.target_summary && (
+                        <Typography variant="body2">
+                          Judges{' '}
+                          <TargetSummaryText summary={t.target_summary} />.
+                        </Typography>
+                      )}
+                      <Typography variant="caption" color="text.secondary">
+                        {t.metric_count
+                          ? `Used by ${metricCount(t.metric_count)}`
+                          : 'Not used yet'}{' '}
+                        ·{' '}
+                        <Link
+                          component={NextLink}
+                          href={savedTargetHref(String(t.id))}
+                          aria-label={`Open target ${t.name}`}
+                        >
+                          Open target
+                        </Link>
+                      </Typography>
+                    </Box>
+                  ))}
+              </>
+            )}
           </Box>
         </FilterSection>
       )}

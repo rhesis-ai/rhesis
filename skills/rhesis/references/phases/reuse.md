@@ -33,6 +33,10 @@ Always check what already exists on the platform before proposing new entities. 
 10. Do NOT use `generate_metric` during plan execution — it produces its own name which will mismatch the plan
 11. When presenting the plan, show each metric's target and confirm every test set has linked metrics that run on its type
 
+## Saved targets
+
+A saved target is reused like a metric. Before writing the conditions of a per-span target, call `list_saved_targets` (once) and compare each `target_summary` with the spans the requirement is about. When one matches, the new metric follows it with `saved_target_name` and keeps its own pass rule. Never create a saved target whose `target_summary` matches one that exists. See `metric-targets.md`.
+
 ## Categories and topics
 
 `create_test_set_bulk` auto-creates these by name. Just use the plain-text names in the test objects — no need to pre-create them.
