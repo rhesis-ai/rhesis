@@ -36,6 +36,8 @@ import Link from 'next/link';
 import { useSession } from 'next-auth/react';
 import BaseDataGrid from '@/components/common/BaseDataGrid';
 import ConversationQuietSetting from './ConversationQuietSetting';
+import TraceMetricsRules from '@/app/(protected)/projects/[identifier]/components/TraceMetricsRules';
+import { useTraceMetricsSave } from '@/app/(protected)/projects/[identifier]/components/useTraceMetricsSave';
 import GridBadge from '@/components/common/GridBadge';
 import GridToolbar, {
   linkedDataGridRowSx,
@@ -111,11 +113,6 @@ function TraceMetricsToolbar() {
   );
 }
 
-function getTraceMetricIds(project: Project): string[] {
-  const rawIds = project.attributes?.trace_metrics;
-  return Array.isArray(rawIds) ? rawIds.map(String) : [];
-}
-
 export default forwardRef<ProjectTraceMetricsHandle, ProjectTraceMetricsProps>(
   function ProjectTraceMetrics(
     { project, onProjectUpdate, initialMetrics },
@@ -130,6 +127,7 @@ export default forwardRef<ProjectTraceMetricsHandle, ProjectTraceMetricsProps>(
     const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
     const [deleting, setDeleting] = useState(false);
     const notifications = useNotifications();
+    const saveTraceMetrics = useTraceMetricsSave(project, onProjectUpdate);
 
     useImperativeHandle(ref, () => ({
       openAddDialog: () => setMetricsDialogOpen(true),
@@ -167,7 +165,7 @@ export default forwardRef<ProjectTraceMetricsHandle, ProjectTraceMetricsProps>(
 
     const handleAddMetric = async (metric: { id: UUID }) => {
       try {
-        const currentMetricIds = getTraceMetricIds(project);
+        const currentMetricIds = projectTraceMetricIds(project);
         if (currentMetricIds.includes(metric.id)) {
           notifications.show('Metric is already added to this project', {
             severity: 'warning',
@@ -175,13 +173,9 @@ export default forwardRef<ProjectTraceMetricsHandle, ProjectTraceMetricsProps>(
           return;
         }
 
-        const newMetricIds = [...currentMetricIds, metric.id];
-        const updatedAttributes = {
-          ...(project.attributes || {}),
-          trace_metrics: newMetricIds,
-        };
-
-        await onProjectUpdate({ attributes: updatedAttributes });
+        await saveTraceMetrics(current => ({
+          metric_ids: [...current.metric_ids, metric.id],
+        }));
         setMetricsDialogOpen(false);
       } catch (err) {
         const errorMessage =
@@ -207,17 +201,9 @@ export default forwardRef<ProjectTraceMetricsHandle, ProjectTraceMetricsProps>(
 
       try {
         setDeleting(true);
-        const currentMetricIds = getTraceMetricIds(project);
-        const newMetricIds = currentMetricIds.filter(
-          (id: string) => id !== deleteTargetId
-        );
-
-        const updatedAttributes = {
-          ...(project.attributes || {}),
-          trace_metrics: newMetricIds,
-        };
-
-        await onProjectUpdate({ attributes: updatedAttributes });
+        await saveTraceMetrics(current => ({
+          metric_ids: current.metric_ids.filter(id => id !== deleteTargetId),
+        }));
         notifications.show('Metric removed from project successfully', {
           severity: 'success',
         });
@@ -402,6 +388,12 @@ export default forwardRef<ProjectTraceMetricsHandle, ProjectTraceMetricsProps>(
           <ConversationQuietSetting
             project={project}
             onProjectUpdate={onProjectUpdate}
+            disabled={!canUpdateProject}
+          />
+
+          <TraceMetricsRules
+            project={project}
+            save={saveTraceMetrics}
             disabled={!canUpdateProject}
           />
 

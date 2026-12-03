@@ -2,6 +2,7 @@ import type { UUID } from 'crypto';
 import type { ApiClientFactory } from '@/utils/api-client/client-factory';
 import type { MetricDetail } from '@/utils/api-client/interfaces/metric';
 import type { Project } from '@/utils/api-client/interfaces/project';
+import { traceMetricsConfig } from '@/app/(protected)/projects/[identifier]/components/trace-metrics-config';
 
 /** Environment bindings plus the experiments they can point at (Configuration tab). */
 export async function fetchProjectEnvironments(
@@ -20,10 +21,9 @@ export type ProjectEnvironmentsData = Awaited<
   ReturnType<typeof fetchProjectEnvironments>
 >;
 
-/** The metric ids a project evaluates traces with, as stored on its attributes. */
+/** The metric ids a project evaluates traces with, from either stored form. */
 export function projectTraceMetricIds(project: Project): string[] {
-  const raw = project.attributes?.trace_metrics;
-  return Array.isArray(raw) ? raw.map(String) : [];
+  return traceMetricsConfig(project.attributes).metric_ids;
 }
 
 /** The trace metrics behind `projectTraceMetricIds`, resolved to full records. */

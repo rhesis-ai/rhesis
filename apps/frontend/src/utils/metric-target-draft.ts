@@ -111,7 +111,10 @@ function valueText(value: MetricTargetAttributeValue): string {
   return String(value);
 }
 
-function conditionDraft(condition: MetricTargetCondition): ConditionDraft {
+/** A stored condition as an editable row. */
+export function conditionDraft(
+  condition: MetricTargetCondition
+): ConditionDraft {
   const { value } = condition;
   return {
     id: conditionId(),

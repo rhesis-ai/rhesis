@@ -6,7 +6,6 @@ import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Collapse from '@mui/material/Collapse';
 import Typography from '@mui/material/Typography';
-import AddIcon from '@mui/icons-material/Add';
 import ExpandLessIcon from '@mui/icons-material/ExpandLess';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import ManageSearchIcon from '@mui/icons-material/ManageSearch';
@@ -36,11 +35,9 @@ import type {
 } from '@/utils/api-client/interfaces/metric';
 import {
   conditionFromDraft,
-  defaultOperator,
   draftFromTarget,
   draftProblem,
   withNames,
-  emptyCondition,
   fieldOptions as buildFieldOptions,
   isPerSpanTarget,
   isPerUnitTarget,
@@ -68,9 +65,7 @@ import {
 import TargetChoiceField, {
   unitNoun,
 } from '@/app/(protected)/metrics/components/TargetChoiceField';
-import TargetConditionRow, {
-  ConditionGridHeader,
-} from '@/app/(protected)/metrics/components/TargetConditionRow';
+import TargetConditionList from '@/app/(protected)/metrics/components/TargetConditionList';
 import TargetAvailabilityPanel from '@/app/(protected)/metrics/components/TargetAvailabilityPanel';
 import TargetEstimatePanel from '@/app/(protected)/metrics/components/TargetEstimatePanel';
 import TargetPreviewPanel from '@/app/(protected)/metrics/components/TargetPreviewPanel';
@@ -126,7 +121,6 @@ const REFINE_ROW = {
 } as const;
 type RefineRowKey = (typeof REFINE_ROW)[keyof typeof REFINE_ROW];
 
-const NO_STRINGS: string[] = [];
 const NO_READERS: ReaderChoice[] = [];
 const NO_OPERATORS: ConditionOperatorChoice[] = [];
 const NO_SPECIAL_FIELDS: SpecialFieldChoice[] = [];
@@ -464,26 +458,6 @@ export default function MetricTargetBuilder({
     setOpenRows(open => [...new Set([...open, ...rows])]);
   }, [whereNeedsLook, ruleNeedsLook]);
 
-  // After a row is removed, focus moves to the next row's remove button, else
-  // the previous one's, else "Add condition", never to the page's top.
-  const removeButtons = React.useRef(new Map<string, HTMLButtonElement>());
-  const addButton = React.useRef<HTMLButtonElement>(null);
-  const focusAfterRemove = React.useRef<string | null | undefined>(undefined);
-  React.useEffect(() => {
-    const next = focusAfterRemove.current;
-    if (next === undefined) return;
-    focusAfterRemove.current = undefined;
-    const button = next ? removeButtons.current.get(next) : addButton.current;
-    button?.focus();
-  }, [draft.conditions]);
-
-  const removeCondition = (index: number) => {
-    const rows = draft.conditions;
-    focusAfterRemove.current =
-      rows[index + 1]?.id ?? rows[index - 1]?.id ?? null;
-    update({ conditions: rows.filter((_c, i) => i !== index) });
-  };
-
   const completeConditions = draft.conditions.filter(
     c => conditionFromDraft(c, operators) !== null
   ).length;
@@ -504,64 +478,17 @@ export default function MetricTargetBuilder({
   const conditionsEditor = (
     name: { label: string } | { labelledBy: string }
   ) => (
-    <Box
-      role="group"
-      aria-label={'label' in name ? name.label : undefined}
-      aria-labelledby={'labelledBy' in name ? name.labelledBy : undefined}
-      sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}
-    >
-      {draft.conditions.length > 0 && <ConditionGridHeader />}
-      {draft.conditions.map((condition, i) => (
-        <TargetConditionRow
-          key={condition.id}
-          index={i + 1}
-          condition={condition}
-          operators={operators}
-          specialFields={specialFields}
-          fieldOptions={fieldOptionList}
-          suggestions={
-            condition.field
-              ? valueSuggestions(condition.field, catalogue)
-              : NO_STRINGS
-          }
-          showErrors={showErrors}
-          apiError={
-            targetError?.condition === i + 1 ? targetError.message : null
-          }
-          onChange={next =>
-            update({
-              conditions: draft.conditions.map(c =>
-                c.id === condition.id ? next : c
-              ),
-            })
-          }
-          onRemove={() => removeCondition(i)}
-          removeButtonRef={button => {
-            if (button) removeButtons.current.set(condition.id, button);
-            else removeButtons.current.delete(condition.id);
-          }}
-        />
-      ))}
-      <Box>
-        <Button
-          ref={addButton}
-          size="small"
-          startIcon={<AddIcon />}
-          sx={TARGET_BUTTON_SX}
-          onClick={() =>
-            update({
-              conditions: [
-                ...draft.conditions,
-                emptyCondition(defaultOperator(operators)),
-              ],
-            })
-          }
-          disabled={operators.length === 0}
-        >
-          Add condition
-        </Button>
-      </Box>
-    </Box>
+    <TargetConditionList
+      name={name}
+      conditions={draft.conditions}
+      onChange={conditions => update({ conditions })}
+      operators={operators}
+      specialFields={specialFields}
+      fieldOptions={fieldOptionList}
+      catalogue={catalogue}
+      showErrors={showErrors}
+      apiError={targetError}
+    />
   );
 
   const summaryContent = () => {
