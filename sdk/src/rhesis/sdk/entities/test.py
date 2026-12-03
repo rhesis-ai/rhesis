@@ -62,7 +62,6 @@ def _kept(calls: List[ExpectedToolCall], arguments: bool) -> List[ExpectedToolCa
 
 class Test(BaseEntity):
     endpoint = ENDPOINT
-    _push_required_fields: ClassVar[tuple[str, ...]] = ("category", "requirement")
     _write_only_fields: ClassVar[tuple[str, ...]] = ("files",)
 
     category: Optional[str] = None

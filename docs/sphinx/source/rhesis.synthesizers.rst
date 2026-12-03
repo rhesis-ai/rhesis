@@ -39,10 +39,10 @@ Prompt Synthesizer
    :show-inheritance:
    :exclude-members: Any, Path, Template, TestSet
 
-Multi-Turn Synthesizer
----------------------
+What to Generate
+----------------
 
-.. automodule:: rhesis.sdk.synthesizers.multi_turn.base
+.. automodule:: rhesis.sdk.synthesizers.content
    :members:
    :undoc-members:
    :show-inheritance:

@@ -631,7 +631,7 @@ class TestInferTestSetType:
         ]
         assert TestSet._infer_test_set_type(tests) == TestType.MULTI_TURN
 
-    def test_mixed_turns_raise(self):
+    def test_mixed_turns_are_untyped(self):
         tests = [
             Test(category="c", requirement="r", test_type=TestType.SINGLE_TURN),
             Test(
@@ -641,8 +641,7 @@ class TestInferTestSetType:
                 test_configuration=TestConfiguration(goal="g"),
             ),
         ]
-        with pytest.raises(ValueError, match="mixed test types"):
-            TestSet._infer_test_set_type(tests)
+        assert TestSet._infer_test_set_type(tests) is None
 
     def test_empty_defaults_to_single_turn(self):
         assert TestSet._infer_test_set_type([]) == TestType.SINGLE_TURN
@@ -1318,108 +1317,27 @@ class TestJsonlRoundTrip:
 class TestTestSetValidation:
     """Tests for TestSet push validation."""
 
-    def test_push_raises_error_when_test_missing_category(self):
-        """push() should raise ValueError when a test is missing category."""
-        test = Test(
-            requirement="Test requirement",
-            prompt=Prompt(content="Test prompt"),
-        )
+    def test_push_accepts_tests_without_category_or_requirement(self):
+        """Generated tests carry a topic path and may have no requirement."""
         test_set = TestSet(
             name="Test Set",
             test_set_type=TestType.SINGLE_TURN,
-            tests=[test],
+            tests=[Test(prompt=Prompt(content="Test prompt"))],
         )
-
-        with pytest.raises(ValueError) as exc_info:
+        with patch("rhesis.sdk.entities.test_set.APIClient") as mock_client_cls:
+            mock_client_cls.return_value.send_request.return_value = {"id": "new-id"}
             test_set.push()
-
-        assert "category" in str(exc_info.value)
-        assert "index 0" in str(exc_info.value)
-
-    def test_push_raises_error_when_test_missing_requirement(self):
-        """push() should raise ValueError when a test is missing requirement."""
-        test = Test(
-            category="Test category",
-            prompt=Prompt(content="Test prompt"),
-        )
-        test_set = TestSet(
-            name="Test Set",
-            test_set_type=TestType.SINGLE_TURN,
-            tests=[test],
-        )
-
-        with pytest.raises(ValueError) as exc_info:
-            test_set.push()
-
-        assert "requirement" in str(exc_info.value)
-        assert "index 0" in str(exc_info.value)
-
-    def test_push_raises_error_when_test_missing_both_category_and_requirement(self):
-        """push() should raise ValueError listing all missing fields."""
-        test = Test(
-            prompt=Prompt(content="Test prompt"),
-        )
-        test_set = TestSet(
-            name="Test Set",
-            test_set_type=TestType.SINGLE_TURN,
-            tests=[test],
-        )
-
-        with pytest.raises(ValueError) as exc_info:
-            test_set.push()
-
-        error_message = str(exc_info.value)
-        assert "category" in error_message
-        assert "requirement" in error_message
-        assert "index 0" in error_message
-
-    def test_push_raises_error_for_second_test_missing_fields(self):
-        """push() should indicate the correct test index when validation fails."""
-        valid_test = Test(
-            category="Valid category",
-            requirement="Valid requirement",
-            prompt=Prompt(content="Valid prompt"),
-        )
-        invalid_test = Test(
-            prompt=Prompt(content="Invalid prompt"),
-        )
-        test_set = TestSet(
-            name="Test Set",
-            test_set_type=TestType.SINGLE_TURN,
-            tests=[valid_test, invalid_test],
-        )
-
-        with pytest.raises(ValueError) as exc_info:
-            test_set.push()
-
-        assert "index 1" in str(exc_info.value)
+        data = mock_client_cls.return_value.send_request.call_args.kwargs["data"]
+        assert "category" not in data["tests"][0]
 
     def test_push_raises_error_when_name_missing(self):
         """push() should raise ValueError when name is missing."""
-        test = Test(
-            category="Test category",
-            requirement="Test requirement",
-            prompt=Prompt(content="Test prompt"),
-        )
-        test_set = TestSet(
-            tests=[test],
-        )
+        test_set = TestSet(tests=[Test(prompt=Prompt(content="Test prompt"))])
 
         with pytest.raises(ValueError) as exc_info:
             test_set.push()
 
         assert "name" in str(exc_info.value)
-
-    def test_push_raises_error_when_test_set_type_missing_no_tests(self):
-        """push() should raise ValueError when test_set_type is missing, even without tests."""
-        test_set = TestSet(
-            name="Test Set",
-        )
-
-        with pytest.raises(ValueError) as exc_info:
-            test_set.push()
-
-        assert "test_set_type" in str(exc_info.value)
 
 
 class TestPushInfersTestSetType:
@@ -1478,24 +1396,21 @@ class TestPushInfersTestSetType:
         payload = self._push(test_set)
         assert payload["test_set_type"] == TestType.MULTI_TURN.value
 
-    def test_no_tests_still_raises(self):
-        for tests in (None, []):
-            with pytest.raises(ValueError, match="test_set_type"):
-                TestSet(name="Empty", tests=tests).push()
+    def test_no_tests_pushes_untyped(self):
+        payload = self._push(TestSet(name="Empty"))
+        assert "test_set_type" not in payload
 
-    def test_mixed_types_raise(self):
+    def test_mixed_types_push_untyped(self):
         test_set = TestSet(
             name="Mixed",
             tests=[
                 Test(category="c", requirement="r", prompt=Prompt(content="p")),
                 Test(category="c", requirement="r", goal="g"),
-                Test(category="c", requirement="r", test_type=TestType.SINGLE_TURN),
             ],
         )
-        with patch("rhesis.sdk.entities.test_set.APIClient") as mock_client_cls:
-            with pytest.raises(ValueError, match="mixed test types"):
-                test_set.push()
-            mock_client_cls.assert_not_called()
+        payload = self._push(test_set)
+        assert "test_set_type" not in payload
+        assert test_set.test_set_type is None
 
 
 class TestTestSetPushUpdate:

@@ -191,14 +191,27 @@ class TestThingsGetBuiltInTheShapeThatWasPlanned:
         )
 
         error = _agent(plan)._check_plan_constraints(
-            _call("generate_test_set", name="Pressure", test_type="Single-Turn")
+            _call("generate_test_set", name="Pressure", content="questions")
         )
 
         assert error is not None
         assert "Multi-Turn" in error
 
+    def test_conversations_match_a_multi_turn_plan(self):
+        plan = _plan(
+            test_sets=[
+                TestSetSpec(name="Pressure", description="d", test_type="Multi-Turn", num_tests=10)
+            ]
+        )
+
+        error = _agent(plan)._check_plan_constraints(
+            _call("generate_test_set", name="Pressure", content="conversations")
+        )
+
+        assert "planned as" not in (error or "")
+
     def test_the_bulk_writer_spells_the_argument_differently(self):
-        """generate_test_set sends test_type, create_test_set_bulk sends
+        """generate_test_set sends content, create_test_set_bulk sends
         test_set_type. Checking only one of them leaves the other open."""
         plan = _plan(
             test_sets=[
@@ -235,7 +248,7 @@ class TestThingsGetBuiltInTheShapeThatWasPlanned:
         )
 
         error = _agent(plan)._check_plan_constraints(
-            _call("generate_test_set", name="Guardrails", test_type="Single-Turn")
+            _call("generate_test_set", name="Guardrails", content="questions")
         )
 
         assert error is None
@@ -361,10 +374,10 @@ class TestThingsGetBuiltInTheShapeThatWasPlanned:
         plan = _plan(test_sets=[])
 
         error = _agent(plan)._check_plan_constraints(
-            _call("generate_test_set", name="Guardrails", test_type="Multi-Turn")
+            _call("generate_test_set", name="Guardrails", content="conversations")
         )
 
-        assert "test_type" not in (error or "")
+        assert "content" not in (error or "")
 
 
 # ── shortfall: the plan has to show what was really written ──────

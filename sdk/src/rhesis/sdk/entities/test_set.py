@@ -104,7 +104,7 @@ class TestTag(BaseModel):
 
 class TestSet(BaseEntity):
     endpoint: ClassVar[Endpoints] = ENDPOINT
-    _push_required_fields: ClassVar[tuple[str, ...]] = ("name", "test_set_type")
+    _push_required_fields: ClassVar[tuple[str, ...]] = ("name",)
     _update_exclude_fields: ClassVar[tuple[str, ...]] = (
         "tests",
         "categories",
@@ -971,16 +971,15 @@ class TestSet(BaseEntity):
 
         If the test set has an ID, updates metadata via PUT.
         Otherwise, creates a new test set with tests via the bulk POST endpoint.
-        On creation, a missing ``test_set_type`` is inferred from the tests.
+        On creation, a missing ``test_set_type`` is inferred from the tests; a set that
+        mixes questions and conversations is saved untyped.
         The API accepts at most 10,000 tests in one request.
 
         Returns:
             Dict containing the response from the API.
 
         Raises:
-            ValueError: If required fields are missing, or ``test_set_type`` is
-                missing and cannot be inferred because there are no tests or
-                the tests mix types (creation only).
+            ValueError: If required fields are missing.
             RhesisAPIError: If the API request fails.
 
         Example:
@@ -1021,24 +1020,7 @@ class TestSet(BaseEntity):
             field for field in self._push_required_fields if getattr(self, field, None) is None
         ]
         if missing_fields:
-            message = f"Required fields for push: {', '.join(missing_fields)}"
-            if "test_set_type" in missing_fields:
-                message += (
-                    ". Set test_set_type explicitly or add tests so it can be inferred from them."
-                )
-            raise ValueError(message)
-
-        # Validate that each test has required fields set
-        if self.tests:
-            for i, test in enumerate(self.tests):
-                missing_test_fields = [
-                    field for field in Test._push_required_fields if not getattr(test, field, None)
-                ]
-                if missing_test_fields:
-                    raise ValueError(
-                        f"Test at index {i} is missing required fields: "
-                        f"{', '.join(missing_test_fields)}"
-                    )
+            raise ValueError(f"Required fields for push: {', '.join(missing_fields)}")
 
         # mode="json": Ensures enums are serialized as strings instead of enum objects
         # exclude_none=True: Excludes None values so backend uses defaults
@@ -1205,26 +1187,23 @@ class TestSet(BaseEntity):
         return {k: v for k, v in test_data.items() if v is not None}
 
     @staticmethod
-    def _infer_test_set_type(tests: List[Test]) -> TestType:
-        """Infer the test set type from the tests.
+    def _infer_test_set_type(tests: List[Test]) -> Optional[TestType]:
+        """The one type all tests share, or None when they mix (saved as an untyped set).
 
-        A test set must be uniformly Single-Turn or Multi-Turn. Mixed
-        collections fail here instead of building a payload the API will
-        reject. A test without ``test_type`` counts as Multi-Turn when it
-        has a goal, matching how imports classify entries.
+        A test without ``test_type`` counts as Multi-Turn when it has a goal, matching how
+        imports classify entries. Bridge: goes once test sets carry no type.
         """
-        inferred_types = set()
-        for test in tests:
-            if test.test_type is not None:
-                inferred_types.add(test.test_type)
-            elif test.test_configuration and test.test_configuration.goal:
-                inferred_types.add(TestType.MULTI_TURN)
-        if len(inferred_types) > 1:
-            raise ValueError(
-                "Cannot create a TestSet with mixed test types: "
-                f"{sorted(t.value for t in inferred_types)}. "
-                "Split the tests into separate Single-Turn and Multi-Turn test sets."
+        inferred_types = {
+            test.test_type
+            or (
+                TestType.MULTI_TURN
+                if test.test_configuration and test.test_configuration.goal
+                else TestType.SINGLE_TURN
             )
+            for test in tests
+        }
+        if len(inferred_types) > 1:
+            return None
         return next(iter(inferred_types), TestType.SINGLE_TURN)
 
     @classmethod
