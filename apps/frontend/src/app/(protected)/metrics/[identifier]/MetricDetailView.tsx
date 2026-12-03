@@ -9,21 +9,15 @@ import {
   Typography,
   Button,
   TextField,
-  FormControl,
-  InputLabel,
-  Select,
-  MenuItem,
   IconButton,
   Chip,
   Alert,
 } from '@mui/material';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
-import CheckIcon from '@mui/icons-material/Check';
 import { Fab, FabGroup } from '@/components/common/Fab';
 import AddIcon from '@mui/icons-material/Add';
 import DeleteIcon from '@mui/icons-material/Delete';
 import CloseIcon from '@mui/icons-material/Close';
-import BaseTag from '@/components/common/BaseTag';
 import { SectionCard } from '@/components/common/SectionCard';
 import {
   SectionEditButton,
@@ -54,20 +48,15 @@ import {
   parseEvaluationSteps,
 } from '@/utils/evaluation-steps';
 import { useMetricTargets } from '@/hooks/useLookups';
+import JudgeModelSelect from '@/app/(protected)/metrics/components/authoring/JudgeModelSelect';
+import { scoreText } from '@/utils/metric-form';
+import ScoreFields from '@/app/(protected)/metrics/components/authoring/ScoreFields';
 import MetricTargetSection from '../components/MetricTargetSection';
 import { JudgeInputSection } from '../components/JudgeInputField';
 import { Can, useCan } from '@/components/common/Can';
 import { Capability } from '@/constants/capabilities';
 import { isAuthenticated } from '@/hooks/useIsAuthenticated';
-import {
-  canJudgeScoreType,
-  isDecisionModel,
-  isEmbeddingModel,
-} from '@/utils/model-capabilities';
-import {
-  DEFAULT_MODEL_HINT,
-  DEFAULT_MODEL_LABEL,
-} from '@/constants/model-types';
+import { isDecisionModel } from '@/utils/model-capabilities';
 import { getApiErrorMessage } from '@/utils/error-utils';
 import { SCORE_TYPES } from '@/constants/score-types';
 import { PAGE_HEADERS, directoryCrumb } from '@/constants/page-headers';
@@ -143,11 +132,17 @@ interface EditData {
   score_type?: ScoreType;
   categories?: string[];
   passing_categories?: string[];
-  min_score?: number;
-  max_score?: number;
-  threshold?: number;
+  // Raw text from the number inputs; parsed when saved.
+  min_score?: string;
+  max_score?: string;
+  threshold?: string;
   threshold_operator?: ThresholdOperator;
   explanation?: string;
+}
+
+/** A score input's text as a number, or nothing while it's empty. */
+function scoreNumber(text: string | undefined): number | undefined {
+  return text?.trim() ? Number(text) : undefined;
 }
 
 const NO_TARGETS: MetricTargetChoice[] = [];
@@ -200,7 +195,6 @@ export function MetricDetailView({
   activeTabIndex = 0,
   refreshKey = 0,
 }: MetricDetailViewProps) {
-  const a11yId = React.useId();
   const { status } = useSession();
   const theme = useTheme();
   const router = useRouter();
@@ -423,20 +417,20 @@ export function MetricDetailView({
       }
 
       if (
-        editData.min_score !== undefined &&
-        editData.min_score !== metric.min_score
+        scoreNumber(editData.min_score) !== undefined &&
+        scoreNumber(editData.min_score) !== metric.min_score
       ) {
         return true;
       }
       if (
-        editData.max_score !== undefined &&
-        editData.max_score !== metric.max_score
+        scoreNumber(editData.max_score) !== undefined &&
+        scoreNumber(editData.max_score) !== metric.max_score
       ) {
         return true;
       }
       if (
-        editData.threshold !== undefined &&
-        editData.threshold !== metric.threshold
+        scoreNumber(editData.threshold) !== undefined &&
+        scoreNumber(editData.threshold) !== metric.threshold
       ) {
         return true;
       }
@@ -580,9 +574,9 @@ export function MetricDetailView({
           score_type: metric.score_type || 'numeric',
           categories: metric.categories || [],
           passing_categories: metric.passing_categories || [],
-          min_score: metric.min_score,
-          max_score: metric.max_score,
-          threshold: metric.threshold,
+          min_score: scoreText(metric.min_score),
+          max_score: scoreText(metric.max_score),
+          threshold: scoreText(metric.threshold),
           threshold_operator: metric.threshold_operator || '>=',
         };
       }
@@ -640,6 +634,12 @@ export function MetricDetailView({
       // Collect current field values without triggering re-renders
       const fieldValues = collectFieldValues();
 
+      // An emptied score keeps its stored value.
+      const scores = Object.fromEntries(
+        (['min_score', 'max_score', 'threshold'] as const)
+          .map(field => [field, scoreNumber(editData[field])])
+          .filter(([, score]) => score !== undefined)
+      );
       // Also collect select field values from editData
       const dataToSend: Record<string, unknown> = {
         ...fieldValues,
@@ -649,15 +649,7 @@ export function MetricDetailView({
         ...(editData.passing_categories && {
           passing_categories: editData.passing_categories,
         }),
-        ...(editData.min_score !== undefined && {
-          min_score: editData.min_score,
-        }),
-        ...(editData.max_score !== undefined && {
-          max_score: editData.max_score,
-        }),
-        ...(editData.threshold !== undefined && {
-          threshold: editData.threshold,
-        }),
+        ...scores,
         ...(editData.threshold_operator && {
           threshold_operator: editData.threshold_operator,
         }),
@@ -961,75 +953,20 @@ export function MetricDetailView({
             >
               <InfoRow label="LLM Judge Model">
                 {isEditing === 'evaluation' ? (
-                  <FormControl fullWidth>
-                    <InputLabel id={`${a11yId}-model`} shrink>
-                      Model
-                    </InputLabel>
-                    <Select
-                      labelId={`${a11yId}-model`}
-                      value={editData.model_id || ''}
-                      onChange={e =>
-                        setEditData(prev => ({
-                          ...prev,
-                          model_id: e.target.value as UUID | '',
-                        }))
-                      }
-                      label="Model"
-                      notched
-                      displayEmpty
-                      renderValue={id =>
-                        models.find(model => model.id === id)?.name ??
-                        DEFAULT_MODEL_LABEL
-                      }
-                    >
-                      <MenuItem value="">
-                        <Box>
-                          <Typography variant="subtitle2">
-                            {DEFAULT_MODEL_LABEL}
-                          </Typography>
-                          <Typography
-                            variant="caption"
-                            color="text.secondary"
-                            display="block"
-                          >
-                            {DEFAULT_MODEL_HINT}
-                          </Typography>
-                        </Box>
-                      </MenuItem>
-                      {models
-                        .filter(model => !isEmbeddingModel(model))
-                        .map(model => {
-                          // Score type is edited in another section, so a model that can't
-                          // judge it is shown disabled rather than hidden.
-                          const canJudge = canJudgeScoreType(
-                            model,
-                            metric.score_type
-                          );
-                          return (
-                            <MenuItem
-                              key={model.id}
-                              value={model.id}
-                              disabled={!canJudge}
-                            >
-                              <Box>
-                                <Typography variant="subtitle2">
-                                  {model.name}
-                                </Typography>
-                                <Typography
-                                  variant="caption"
-                                  color="text.secondary"
-                                  display="block"
-                                >
-                                  {canJudge
-                                    ? model.description
-                                    : 'Categorical metrics only'}
-                                </Typography>
-                              </Box>
-                            </MenuItem>
-                          );
-                        })}
-                    </Select>
-                  </FormControl>
+                  <JudgeModelSelect
+                    label="Model"
+                    value={editData.model_id || ''}
+                    onChange={modelId =>
+                      setEditData(prev => ({
+                        ...prev,
+                        model_id: modelId as UUID | '',
+                      }))
+                    }
+                    models={models}
+                    // Score type is edited in another section, so a model that
+                    // can't judge it is shown disabled rather than hidden.
+                    scoreType={metric.score_type ?? undefined}
+                  />
                 ) : (
                   <>
                     <Typography>
@@ -1209,334 +1146,144 @@ export function MetricDetailView({
               isSaving={isSaving}
               checkChanges={checkForChanges}
             >
-              <InfoRow label="Score Type">
-                {isEditing === 'configuration' ? (
-                  <Box>
-                    <Typography
-                      variant="body2"
-                      color="text.secondary"
-                      sx={{ mb: 2 }}
-                    >
-                      Choose how this metric will be scored:
-                    </Typography>
-                    <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-                      {(['numeric', 'categorical'] as const).map(type => {
-                        const isSelected =
-                          (editData.score_type || 'numeric') === type;
-                        return (
-                          <Chip
-                            key={type}
-                            label={
-                              type === 'numeric' ? 'Numeric' : 'Categorical'
-                            }
-                            clickable
-                            color={isSelected ? 'primary' : 'default'}
-                            variant={isSelected ? 'filled' : 'outlined'}
-                            onClick={() => {
-                              setEditData(prev => ({
-                                ...prev,
-                                score_type: type,
-                              }));
-                            }}
-                            sx={{
-                              '&:hover': {
-                                backgroundColor: isSelected
-                                  ? 'primary.dark'
-                                  : 'action.hover',
-                              },
-                            }}
-                          />
-                        );
-                      })}
-                    </Box>
-                    {judgeModelMismatch && judgeModel && (
-                      <Alert severity="warning" sx={{ mt: 2 }}>
-                        {judgeModel.name} can only judge categorical metrics.
-                        Change the evaluation model before switching score type.
-                      </Alert>
-                    )}
-                  </Box>
-                ) : (
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                    <Typography
-                      sx={{
-                        bgcolor: 'primary.main',
-                        color: 'primary.contrastText',
-                        px: 1.5,
-                        py: 0.5,
-                        borderRadius: theme => theme.shape.borderRadius * 0.25,
-                        fontSize:
-                          theme?.typography?.caption?.fontSize || '0.75rem',
-                        fontWeight: 'medium',
-                      }}
-                    >
-                      {metric.score_type === 'categorical'
-                        ? 'Categorical'
-                        : 'Numeric'}
-                    </Typography>
-                  </Box>
-                )}
-              </InfoRow>
-
-              {(metric.score_type === 'categorical' ||
-                editData.score_type === 'categorical') && (
+              {isEditing === 'configuration' ? (
+                <Box sx={{ mb: 3 }}>
+                  <ScoreFields
+                    value={{
+                      score_type:
+                        editData.score_type === SCORE_TYPES.CATEGORICAL
+                          ? SCORE_TYPES.CATEGORICAL
+                          : SCORE_TYPES.NUMERIC,
+                      categories: editData.categories || [],
+                      passing_categories: editData.passing_categories || [],
+                      min_score: editData.min_score ?? '',
+                      max_score: editData.max_score ?? '',
+                      threshold: editData.threshold ?? '',
+                      threshold_operator: editData.threshold_operator || '>=',
+                    }}
+                    onChange={fields =>
+                      setEditData(prev => ({ ...prev, ...fields }))
+                    }
+                    scoreTypeNotice={
+                      judgeModelMismatch &&
+                      judgeModel && (
+                        <Alert severity="warning" sx={{ mt: 2 }}>
+                          {judgeModel.name} can only judge categorical metrics.
+                          Change the evaluation model before switching score
+                          type.
+                        </Alert>
+                      )
+                    }
+                  />
+                </Box>
+              ) : (
                 <>
-                  <InfoRow label="Categories">
-                    {isEditing === 'configuration' ? (
-                      <Box>
-                        <Typography
-                          variant="body2"
-                          color="text.secondary"
-                          sx={{ mb: 2 }}
-                        >
-                          Define the possible categorical values (minimum 2
-                          required)
-                        </Typography>
-                        <BaseTag
-                          value={editData.categories || []}
-                          onChange={newCategories =>
-                            setEditData(prev => ({
-                              ...prev,
-                              categories: newCategories,
-                              // Clear passing categories if they're no longer valid
-                              passing_categories: (
-                                prev.passing_categories || []
-                              ).filter(pc => newCategories.includes(pc)),
-                            }))
-                          }
-                          label="Categories"
-                          placeholder="Add category (e.g., Excellent, Good, Poor)"
-                          chipColor="primary"
-                          addOnBlur
-                          delimiters={[',', 'Enter']}
-                          size="small"
-                        />
-                      </Box>
-                    ) : (
-                      <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-                        {metric.categories && metric.categories.length > 0 ? (
-                          metric.categories.map(category => (
-                            <Chip
-                              key={category}
-                              label={category}
-                              color="primary"
-                              variant="outlined"
-                            />
-                          ))
-                        ) : (
-                          <Typography color="text.secondary">
-                            No categories defined
-                          </Typography>
-                        )}
-                      </Box>
-                    )}
-                  </InfoRow>
-
-                  <InfoRow label="Passing Categories">
-                    {isEditing === 'configuration' ? (
-                      <Box>
-                        <Typography
-                          variant="body2"
-                          color="text.secondary"
-                          sx={{ mb: 2 }}
-                        >
-                          Select which categories indicate success (at least one
-                          required)
-                        </Typography>
-                        {(editData.categories || []).length >= 2 ? (
-                          <Box
-                            sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}
-                          >
-                            {(editData.categories || []).map(category => {
-                              const isSelected = (
-                                editData.passing_categories || []
-                              ).includes(category);
-                              return (
-                                <Chip
-                                  key={category}
-                                  label={category}
-                                  clickable
-                                  color={isSelected ? 'success' : 'default'}
-                                  variant={isSelected ? 'filled' : 'outlined'}
-                                  onClick={() => {
-                                    const currentPassing =
-                                      editData.passing_categories || [];
-                                    const newPassing = isSelected
-                                      ? currentPassing.filter(
-                                          c => c !== category
-                                        )
-                                      : [...currentPassing, category];
-                                    setEditData(prev => ({
-                                      ...prev,
-                                      passing_categories: newPassing,
-                                    }));
-                                  }}
-                                  icon={isSelected ? <CheckIcon /> : undefined}
-                                  sx={{
-                                    '&:hover': {
-                                      backgroundColor: isSelected
-                                        ? 'success.dark'
-                                        : 'action.hover',
-                                    },
-                                  }}
-                                />
-                              );
-                            })}
-                          </Box>
-                        ) : (
-                          <Typography variant="body2" color="text.secondary">
-                            Add at least 2 categories first
-                          </Typography>
-                        )}
-                      </Box>
-                    ) : (
-                      <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-                        {metric.passing_categories &&
-                        metric.passing_categories.length > 0 ? (
-                          metric.passing_categories.map(category => (
-                            <Chip
-                              key={category}
-                              label={category}
-                              color="success"
-                              variant="filled"
-                            />
-                          ))
-                        ) : (
-                          <Typography color="text.secondary">
-                            No passing categories defined
-                          </Typography>
-                        )}
-                      </Box>
-                    )}
-                  </InfoRow>
-                </>
-              )}
-
-              {(metric.score_type === 'numeric' ||
-                editData.score_type === 'numeric') && (
-                <>
-                  <Box sx={{ display: 'flex', gap: 4 }}>
-                    <InfoRow label="Minimum Score">
-                      {isEditing === 'configuration' ? (
-                        <TextField
-                          key={`min-score-field-${metric.id}`}
-                          type="number"
-                          value={editData.min_score || ''}
-                          onChange={e =>
-                            setEditData(prev => ({
-                              ...prev,
-                              min_score: Number(e.target.value),
-                            }))
-                          }
-                          fullWidth
-                          placeholder="Enter minimum score"
-                        />
-                      ) : (
-                        <Typography variant="body1" color="text.primary">
-                          {metric.min_score}
-                        </Typography>
-                      )}
-                    </InfoRow>
-
-                    <InfoRow label="Maximum Score">
-                      {isEditing === 'configuration' ? (
-                        <TextField
-                          key={`max-score-field-${metric.id}`}
-                          type="number"
-                          value={editData.max_score || ''}
-                          onChange={e =>
-                            setEditData(prev => ({
-                              ...prev,
-                              max_score: Number(e.target.value),
-                            }))
-                          }
-                          fullWidth
-                          placeholder="Enter maximum score"
-                        />
-                      ) : (
-                        <Typography variant="body1" color="text.primary">
-                          {metric.max_score}
-                        </Typography>
-                      )}
-                    </InfoRow>
-                  </Box>
-
-                  <InfoRow label="Threshold">
-                    {isEditing === 'configuration' ? (
-                      <Box>
-                        <Typography
-                          variant="body2"
-                          color="text.secondary"
-                          sx={{ mb: 2 }}
-                        >
-                          Define the threshold condition for passing:
-                        </Typography>
-                        <Box sx={{ display: 'flex', gap: 2 }}>
-                          <TextField
-                            key={`threshold-field-${metric.id}`}
-                            required
-                            type="number"
-                            label="Threshold Value"
-                            value={editData.threshold || ''}
-                            onChange={e =>
-                              setEditData(prev => ({
-                                ...prev,
-                                threshold: Number(e.target.value),
-                              }))
-                            }
-                            fullWidth
-                          />
-                          <FormControl fullWidth>
-                            <InputLabel id={`${a11yId}-operator`} required>
-                              Operator
-                            </InputLabel>
-                            <Select
-                              labelId={`${a11yId}-operator`}
-                              value={editData.threshold_operator || '>='}
-                              label="Operator"
-                              onChange={e =>
-                                setEditData(prev => ({
-                                  ...prev,
-                                  threshold_operator: e.target
-                                    .value as ThresholdOperator,
-                                }))
-                              }
-                            >
-                              <MenuItem value=">=">&gt;=</MenuItem>
-                              <MenuItem value=">">&gt;</MenuItem>
-                              <MenuItem value="<=">&lt;=</MenuItem>
-                              <MenuItem value="<">&lt;</MenuItem>
-                              <MenuItem value="=">=</MenuItem>
-                              <MenuItem value="!=">!=</MenuItem>
-                            </Select>
-                          </FormControl>
-                        </Box>
-                      </Box>
-                    ) : (
-                      <Box
-                        sx={{ display: 'flex', alignItems: 'center', gap: 2 }}
+                  <InfoRow label="Score Type">
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                      <Typography
+                        sx={{
+                          bgcolor: 'primary.main',
+                          color: 'primary.contrastText',
+                          px: 1.5,
+                          py: 0.5,
+                          borderRadius: theme =>
+                            theme.shape.borderRadius * 0.25,
+                          fontSize:
+                            theme?.typography?.caption?.fontSize || '0.75rem',
+                          fontWeight: 'medium',
+                        }}
                       >
-                        <Typography
-                          sx={{
-                            bgcolor: 'success.main',
-                            color: 'success.contrastText',
-                            px: 1.5,
-                            py: 0.5,
-                            borderRadius: theme =>
-                              theme.shape.borderRadius * 0.25,
-                            fontSize:
-                              theme?.typography?.caption?.fontSize || '0.75rem',
-                            fontWeight: 'medium',
-                          }}
-                        >
-                          {metric.threshold} {metric.threshold_operator || '>='}
-                        </Typography>
-                        <Typography variant="body2" color="text.secondary">
-                          Threshold condition for passing
-                        </Typography>
-                      </Box>
-                    )}
+                        {metric.score_type === 'categorical'
+                          ? 'Categorical'
+                          : 'Numeric'}
+                      </Typography>
+                    </Box>
                   </InfoRow>
+
+                  {metric.score_type === 'categorical' ? (
+                    <>
+                      <InfoRow label="Categories">
+                        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+                          {metric.categories && metric.categories.length > 0 ? (
+                            metric.categories.map(category => (
+                              <Chip
+                                key={category}
+                                label={category}
+                                color="primary"
+                                variant="outlined"
+                              />
+                            ))
+                          ) : (
+                            <Typography color="text.secondary">
+                              No categories defined
+                            </Typography>
+                          )}
+                        </Box>
+                      </InfoRow>
+
+                      <InfoRow label="Passing Categories">
+                        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+                          {metric.passing_categories &&
+                          metric.passing_categories.length > 0 ? (
+                            metric.passing_categories.map(category => (
+                              <Chip
+                                key={category}
+                                label={category}
+                                color="success"
+                                variant="filled"
+                              />
+                            ))
+                          ) : (
+                            <Typography color="text.secondary">
+                              No passing categories defined
+                            </Typography>
+                          )}
+                        </Box>
+                      </InfoRow>
+                    </>
+                  ) : (
+                    <>
+                      <Box sx={{ display: 'flex', gap: 4 }}>
+                        <InfoRow label="Minimum Score">
+                          <Typography variant="body1" color="text.primary">
+                            {metric.min_score}
+                          </Typography>
+                        </InfoRow>
+                        <InfoRow label="Maximum Score">
+                          <Typography variant="body1" color="text.primary">
+                            {metric.max_score}
+                          </Typography>
+                        </InfoRow>
+                      </Box>
+
+                      <InfoRow label="Threshold">
+                        <Box
+                          sx={{ display: 'flex', alignItems: 'center', gap: 2 }}
+                        >
+                          <Typography
+                            sx={{
+                              bgcolor: 'success.main',
+                              color: 'success.contrastText',
+                              px: 1.5,
+                              py: 0.5,
+                              borderRadius: theme =>
+                                theme.shape.borderRadius * 0.25,
+                              fontSize:
+                                theme?.typography?.caption?.fontSize ||
+                                '0.75rem',
+                              fontWeight: 'medium',
+                            }}
+                          >
+                            {metric.threshold}{' '}
+                            {metric.threshold_operator || '>='}
+                          </Typography>
+                          <Typography variant="body2" color="text.secondary">
+                            Threshold condition for passing
+                          </Typography>
+                        </Box>
+                      </InfoRow>
+                    </>
+                  )}
                 </>
               )}
 
