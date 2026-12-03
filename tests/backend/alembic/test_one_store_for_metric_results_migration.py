@@ -65,21 +65,17 @@ def seeded(conn, test_org_id, authenticated_user_id):
         ids,
     ).scalar()
     ids["project"] = str(project)
-    prompt = conn.execute(
-        sa.text(
-            "INSERT INTO prompt (content, expected_response, language_code, organization_id,"
-            " user_id)"
-            " VALUES ('Hi', 'Hello', 'en', CAST(:org AS uuid), CAST(:user AS uuid)) RETURNING id"
-        ),
-        ids,
-    ).scalar()
     test = conn.execute(
         sa.text(
-            "INSERT INTO test (prompt_id, organization_id, user_id, project_id)"
-            " VALUES (:prompt, CAST(:org AS uuid), CAST(:user AS uuid), CAST(:project AS uuid))"
-            " RETURNING id"
+            "INSERT INTO test (turns, expect, organization_id, user_id, project_id)"
+            " VALUES (CAST(:turns AS jsonb), CAST(:expect AS jsonb), CAST(:org AS uuid),"
+            " CAST(:user AS uuid), CAST(:project AS uuid)) RETURNING id"
         ),
-        {**ids, "prompt": prompt},
+        {
+            **ids,
+            "turns": json.dumps([{"input": "Hi", "expect": {"response": "Hello"}}]),
+            "expect": json.dumps({"contract": {"criteria": ["polite"]}}),
+        },
     ).scalar()
     ids["result"] = conn.execute(
         sa.text(
@@ -141,8 +137,8 @@ class TestOneStore:
             sa.text("SELECT test_spec FROM test_result WHERE id = :id"), {"id": seeded["result"]}
         ).scalar()
         assert spec == {
-            "turns": [{"input": "Hi", "files": [], "expect": {"response": "Hello"}}],
-            "expect": {},
+            "turns": [{"input": "Hi", "expect": {"response": "Hello"}}],
+            "expect": {"contract": {"criteria": ["polite"]}},
             "metrics": [],
         }
 

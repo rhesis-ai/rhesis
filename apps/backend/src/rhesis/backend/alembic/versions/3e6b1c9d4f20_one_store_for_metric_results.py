@@ -18,7 +18,7 @@ Data steps run once per tenant scope, as ``metric_result`` forces RLS. Reviewers
 verdicts on traces (``turn_overrides``) are not copied: their annotations hold them.
 
 Revision ID: 3e6b1c9d4f20
-Revises: c3d9e1f7a2b4
+Revises: 16aa4bacd2e3
 Create Date: 2026-12-03
 """
 
@@ -33,7 +33,7 @@ from rhesis.backend.alembic.utils.metric_result_backfill import backfill
 from rhesis.backend.alembic.utils.tenant_scope import iter_tenant_scopes
 
 revision: str = "3e6b1c9d4f20"
-down_revision: Union[str, None] = "c3d9e1f7a2b4"
+down_revision: Union[str, None] = "16aa4bacd2e3"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
@@ -142,47 +142,26 @@ DELETE FROM {TABLE} r USING (
 WHERE r.id = d.id AND d.n > 1
 """
 
-# The test as it ran, read from today's test: a goal makes it a simulation, else its prompt
-# is its one turn. Built as TestSpec dumps it, with absent values left out.
+# The test as it ran, read from today's test as ``spec_of`` reads it. A test that breaks a spec
+# rule (a simulation without a goal, a script without turns) gets none, as a new run stores.
 _TEST_SPEC = f"""
-UPDATE test_result trs SET test_spec = CASE
-    WHEN tl.type_value = 'Multi-Turn' THEN CASE
-        WHEN NULLIF(btrim(t.test_configuration ->> 'goal'), '') IS NOT NULL THEN
+UPDATE test_result trs SET test_spec = jsonb_build_object(
+        'turns', t.turns,
+        'expect', jsonb_strip_nulls(t.expect || jsonb_build_object(
+            'goal', NULLIF(btrim(t.goal), ''),
+            'restrictions', NULLIF(btrim(t.restrictions), ''))),
+        'metrics', t.metrics)
+    || CASE WHEN t.simulate THEN jsonb_build_object('simulation', jsonb_strip_nulls(
         jsonb_build_object(
-            'turns', '[]'::jsonb,
-            'simulation', jsonb_strip_nulls(jsonb_build_object(
-                'instructions', NULLIF(btrim(t.test_configuration ->> 'instructions'), ''),
-                'scenario', NULLIF(btrim(t.test_configuration ->> 'scenario'), ''),
-                'min_turns', t.test_configuration -> 'min_turns',
-                'max_turns', COALESCE(
-                    NULLIF(t.test_configuration -> 'max_turns', 'null'::jsonb), '10'::jsonb)
-            )),
-            'expect', jsonb_strip_nulls(jsonb_build_object(
-                'goal', btrim(t.test_configuration ->> 'goal'),
-                'restrictions', NULLIF(btrim(t.test_configuration ->> 'restrictions'), ''),
-                'tool_calls', t.test_configuration -> 'expected_tool_calls',
-                'contract', CASE WHEN jsonb_typeof(t.test_metadata -> 'evaluation_contract')
-                    = 'object' THEN t.test_metadata -> 'evaluation_contract' END
-            )),
-            'metrics', '[]'::jsonb)
-        END
-    WHEN NULLIF(btrim(p.content), '') IS NOT NULL THEN jsonb_build_object(
-        'turns', jsonb_build_array(jsonb_build_object(
-            'input', btrim(p.content),
-            'files', '[]'::jsonb,
-            'expect', jsonb_strip_nulls(jsonb_build_object(
-                'response', NULLIF(btrim(p.expected_response), ''),
-                'tool_calls', CASE WHEN jsonb_typeof(t.test_configuration) = 'object'
-                    THEN t.test_configuration -> 'expected_tool_calls' END
-            ))
-        )),
-        'expect', '{{}}'::jsonb,
-        'metrics', '[]'::jsonb)
-    END
+            'instructions', t.instructions,
+            'scenario', t.scenario,
+            'min_turns', t.min_turns,
+            'max_turns', t.max_turns)))
+        ELSE '{{}}'::jsonb END
 FROM test t
-LEFT JOIN type_lookup tl ON tl.id = t.test_type_id
-LEFT JOIN prompt p ON p.id = t.prompt_id
 WHERE {_IN_SCOPE.format(alias="trs")} AND t.id = trs.test_id AND trs.test_spec IS NULL
+    AND CASE WHEN t.simulate THEN NULLIF(btrim(t.goal), '') IS NOT NULL
+        ELSE jsonb_array_length(t.turns) > 0 END
 """
 
 _VIEW = "v_test_result_stats"
