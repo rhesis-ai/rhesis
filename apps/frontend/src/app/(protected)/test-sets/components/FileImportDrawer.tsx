@@ -44,7 +44,6 @@ import type {
   PreviewRow,
   ConfirmResponse,
 } from '@/utils/api-client/interfaces/import';
-import { TEST_TYPES, type TestTypeValue } from '@/constants/test-types';
 import { BACKDROP_COLORS, BORDER_RADIUS } from '@/styles/theme';
 import { rem } from '@/styles/theme-constants';
 
@@ -69,9 +68,6 @@ export default function FileImportDrawer({
   const [activeStep, setActiveStep] = React.useState(0);
 
   // Step 1: Upload & Map
-  const [testType, setTestType] = React.useState<TestTypeValue>(
-    TEST_TYPES.SINGLE_TURN
-  );
   const [selectedFile, setSelectedFile] = React.useState<File | null>(null);
   const [analyzing, setAnalyzing] = React.useState(false);
   const [analyzeResult, setAnalyzeResult] =
@@ -88,9 +84,6 @@ export default function FileImportDrawer({
   );
   const [currentPage, setCurrentPage] = React.useState(1);
   const [loadingPage, setLoadingPage] = React.useState(false);
-  const [testTypeWarning, setTestTypeWarning] = React.useState<string | null>(
-    null
-  );
 
   // Step 3: Import
   const [testSetName, setTestSetName] = React.useState('');
@@ -142,7 +135,6 @@ export default function FileImportDrawer({
 
   const resetState = () => {
     setActiveStep(0);
-    setTestType(TEST_TYPES.SINGLE_TURN);
     setSelectedFile(null);
     setAnalyzing(false);
     setAnalyzeResult(null);
@@ -261,12 +253,11 @@ export default function FileImportDrawer({
       setError(undefined);
       const result = await clientFactory
         .getImportClient()
-        .parseWithMapping(importIdToUse, mappingToUse, testType, signal);
+        .parseWithMapping(importIdToUse, mappingToUse, signal);
       if (signal.aborted) return;
       setParseResult(result);
       setPreviewPage(result.preview);
       setCurrentPage(1);
-      setTestTypeWarning(result.test_type_warning ?? null);
       setActiveStep(1);
     } catch (err: unknown) {
       if (err instanceof Error && err.name === 'AbortError') return;
@@ -292,12 +283,11 @@ export default function FileImportDrawer({
       setParsing(true);
       const result = await clientFactory
         .getImportClient()
-        .parseWithMapping(importIdToUse, mappingToUse, testType, signal);
+        .parseWithMapping(importIdToUse, mappingToUse, signal);
       if (signal.aborted) return false;
       setParseResult(result);
       setPreviewPage(result.preview);
       setCurrentPage(1);
-      setTestTypeWarning(result.test_type_warning ?? null);
       setActiveStep(1);
       return true;
     } catch {
@@ -367,12 +357,10 @@ export default function FileImportDrawer({
       { value: 'prompt_content', label: 'Prompt Content' },
       { value: 'expected_response', label: 'Expected Response' },
       { value: 'language_code', label: 'Language Code' },
-      ...(testType === TEST_TYPES.MULTI_TURN
-        ? [{ value: 'test_configuration', label: 'Test Configuration' }]
-        : []),
+      { value: 'test_configuration', label: 'Test Configuration' },
       { value: 'metadata', label: 'Metadata' },
     ],
-    [testType]
+    []
   );
 
   // ── Preview DataGrid columns (memoized) ────────────────────────
@@ -465,73 +453,23 @@ export default function FileImportDrawer({
 
   const renderStep0 = () => (
     <Stack spacing={3}>
-      <Box>
-        <Typography variant="subtitle2" gutterBottom>
-          Test Type
-        </Typography>
-        <Stack direction="row" spacing={1}>
-          <Chip
-            label={TEST_TYPES.SINGLE_TURN}
-            color={testType === TEST_TYPES.SINGLE_TURN ? 'primary' : 'default'}
-            variant={
-              testType === TEST_TYPES.SINGLE_TURN ? 'filled' : 'outlined'
-            }
-            onClick={() => setTestType(TEST_TYPES.SINGLE_TURN)}
-            sx={{
-              fontWeight:
-                testType === TEST_TYPES.SINGLE_TURN ? 'bold' : 'normal',
-            }}
-          />
-          <Chip
-            label={TEST_TYPES.MULTI_TURN}
-            color={testType === TEST_TYPES.MULTI_TURN ? 'primary' : 'default'}
-            variant={testType === TEST_TYPES.MULTI_TURN ? 'filled' : 'outlined'}
-            onClick={() => setTestType(TEST_TYPES.MULTI_TURN)}
-            sx={{
-              fontWeight:
-                testType === TEST_TYPES.MULTI_TURN ? 'bold' : 'normal',
-            }}
-          />
-        </Stack>
-      </Box>
-
       <Alert severity="info" variant="outlined">
         <Typography variant="body2" sx={{ mb: 0.5 }}>
           <strong>Supported formats:</strong> JSON, JSONL, CSV, Excel
         </Typography>
-        {testType === TEST_TYPES.SINGLE_TURN ? (
-          <Typography variant="body2">
-            <strong>Single-turn tests:</strong> Each row should have a prompt,
-            category, topic, and requirement. Optionally include
-            expected_response and language_code.
-          </Typography>
-        ) : (
-          <>
-            <Typography variant="body2">
-              <strong>Multi-turn tests:</strong> Each row should have category,
-              topic, and requirement. Additionally, include{' '}
-              <strong>goal</strong> (required), <strong>instructions</strong>{' '}
-              (optional), <strong>restrictions</strong> (optional), and{' '}
-              <strong>scenario</strong> (optional) to configure multi-turn
-              conversation testing.
-            </Typography>
-            <Typography variant="caption" component="div" sx={{ mt: 0.5 }}>
-              • <strong>goal:</strong> The objective of the conversation test
-              <br />• <strong>instructions:</strong> How the test agent should
-              conduct the test
-              <br />• <strong>restrictions:</strong> Forbidden requirements for
-              the target system
-              <br />• <strong>scenario:</strong> Contextual framing for the test
-            </Typography>
-            <Typography
-              variant="body2"
-              sx={{ mt: 1, fontStyle: 'italic', color: 'text.secondary' }}
-            >
-              Note: Multi-turn tests do not require a prompt field. The
-              conversation is driven by the test configuration.
-            </Typography>
-          </>
-        )}
+        <Typography variant="body2">
+          Each row is either a question or a conversation, and one file can hold
+          both. Give every row a topic and requirement, and optionally a
+          category.
+        </Typography>
+        <Typography variant="caption" component="div" sx={{ mt: 0.5 }}>
+          • <strong>Question:</strong> a <strong>prompt</strong>, optionally
+          with expected_response and language_code
+          <br />• <strong>Conversation:</strong> a <strong>goal</strong>,
+          optionally with instructions (how the simulated user should act),
+          restrictions (what your application must not do) and scenario (the
+          setting)
+        </Typography>
       </Alert>
 
       <DragAndDropUpload
@@ -672,19 +610,6 @@ export default function FileImportDrawer({
     const summary = parseResult?.validation_summary;
     return (
       <Stack spacing={2}>
-        {testTypeWarning && (
-          <Alert
-            severity="warning"
-            action={
-              <Button color="inherit" size="small" onClick={handleBack}>
-                Go back
-              </Button>
-            }
-          >
-            {testTypeWarning}
-          </Alert>
-        )}
-
         {summary && (
           <Stack direction="row" spacing={2} flexWrap="wrap" useFlexGap>
             <Chip
@@ -855,7 +780,6 @@ export default function FileImportDrawer({
       setParseResult(null);
       setPreviewPage(null);
       setCurrentPage(1);
-      setTestTypeWarning(null);
     }
     if (activeStep > 0) {
       setActiveStep(activeStep - 1);

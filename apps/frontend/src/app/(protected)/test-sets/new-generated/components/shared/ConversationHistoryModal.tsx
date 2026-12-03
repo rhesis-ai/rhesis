@@ -26,7 +26,6 @@ interface ConversationHistoryModalProps {
   testConfiguration: MultiTurnPrompt;
   requirement?: string;
   topic?: string;
-  category?: string;
   endpointName?: string;
   projectName?: string;
   projectIcon?: string;
@@ -43,7 +42,6 @@ export default function ConversationHistoryModal({
   testConfiguration,
   requirement,
   topic,
-  category,
   endpointName,
   projectName,
   projectIcon,
@@ -102,7 +100,7 @@ export default function ConversationHistoryModal({
           }}
         >
           {/* Metadata Chips */}
-          {(requirement || topic || category) && (
+          {(requirement || topic) && (
             <Box sx={{ display: 'flex', gap: 0.5, mb: 1.5 }}>
               {requirement && (
                 <Chip
@@ -117,14 +115,6 @@ export default function ConversationHistoryModal({
                   label={topic}
                   size="small"
                   color="success"
-                  variant="outlined"
-                />
-              )}
-              {category && (
-                <Chip
-                  label={category}
-                  size="small"
-                  color="secondary"
                   variant="outlined"
                 />
               )}

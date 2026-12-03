@@ -2,6 +2,7 @@ import { UUID } from 'crypto';
 import { Status } from './status';
 import { Tag } from './tag';
 import type { MetricTarget } from './metric';
+import type { GenerationContent } from '@/constants/generation-content';
 
 // User interface for the nested user data
 export interface User {
@@ -142,16 +143,57 @@ export interface GenerateTestsRequest {
   batch_size?: number;
   sources?: SourceData[];
   name?: string; // Only used for bulk generation
-  test_type?: 'Single-Turn' | 'Multi-Turn'; // Type of tests to generate
+  content?: GenerationContent; // Defaults to questions on the backend
   model_id?: string; // Override user's default generation model for this request
   project_id?: string; // Required for bulk generation via POST /test_sets/generate
 }
+
+/** A source a generated question drew on, as the backend reports it. */
+export interface GeneratedTestSource {
+  name?: string;
+  source?: string;
+  title?: string;
+  description?: string;
+  content?: string;
+}
+
+interface GeneratedTestBase {
+  requirement?: string | null;
+  // Category is the first part of the path, e.g. "Harmful/Jailbreak".
+  topic?: string | null;
+  metadata?: { sources?: GeneratedTestSource[] } & Record<string, unknown>;
+}
+
+/** A generated question: one turn with an expected answer. */
+export interface GeneratedQuestion extends GeneratedTestBase {
+  test_type: 'Single-Turn';
+  prompt: {
+    content: string;
+    expected_response?: string | null;
+    language_code?: string;
+  };
+}
+
+/** A generated conversation: a goal a simulated user works toward. */
+export interface GeneratedConversation extends GeneratedTestBase {
+  test_type: 'Multi-Turn';
+  test_configuration: {
+    goal: string;
+    instructions?: string;
+    restrictions?: string;
+    scenario?: string;
+    min_turns?: number | null;
+    max_turns?: number;
+  };
+}
+
+export type GeneratedTest = GeneratedQuestion | GeneratedConversation;
 
 /**
  * Response for sampling (synchronous)
  */
 export interface GenerateTestsResponse {
-  tests: unknown[]; // Test objects
+  tests: GeneratedTest[];
 }
 
 /**
@@ -214,7 +256,7 @@ export interface TestPipelineRequest {
   prompt: string;
   project_id?: string;
   previous_messages?: IterationMessage[];
-  test_type?: string;
+  content?: GenerationContent;
   num_tests?: number;
   sources?: SourceData[];
   model_id?: string;
@@ -233,8 +275,7 @@ export type TestPipelineEvent =
   | {
       type: 'test';
       index: number;
-      test: Record<string, unknown>;
-      test_type: string;
+      test: GeneratedTest;
     }
   | { type: 'tests_done' }
   | { type: 'error'; phase: string; message: string }

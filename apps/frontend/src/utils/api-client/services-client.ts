@@ -68,36 +68,6 @@ interface GenerateTestConfigResponse {
   scenarios: TestConfigItem[];
 }
 
-// Multi-turn test types
-interface MultiTurnPrompt {
-  goal: string;
-  instructions: string[];
-  restrictions: string[];
-  scenarios: string[];
-}
-
-interface MultiTurnTest {
-  prompt: MultiTurnPrompt;
-  requirement: string;
-  category: string;
-  topic: string;
-}
-
-interface GenerateMultiTurnTestsRequest {
-  generation_prompt: string;
-  // Plural, matching the backend GenerationConfig. The backend still accepts the
-  // old singular spellings as aliases, but new callers should not use them.
-  requirements?: string[];
-  categories?: string[];
-  topics?: string[];
-  num_tests?: number;
-  model_id?: string; // Override user's default generation model for this request
-}
-
-interface GenerateMultiTurnTestsResponse {
-  tests: MultiTurnTest[];
-}
-
 // Tool Types
 export interface ToolItem {
   id: string;
@@ -279,21 +249,6 @@ export class ServicesClient extends BaseApiClient {
   ): Promise<GenerateTestConfigResponse> {
     return this.fetch<GenerateTestConfigResponse>(
       `${API_ENDPOINTS.services}/generate/test_config`,
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(request),
-      }
-    );
-  }
-
-  async generateMultiTurnTests(
-    request: GenerateMultiTurnTestsRequest
-  ): Promise<GenerateMultiTurnTestsResponse> {
-    return this.fetch<GenerateMultiTurnTestsResponse>(
-      `${API_ENDPOINTS.services}/generate/multiturn-tests`,
       {
         method: 'POST',
         headers: {

@@ -34,8 +34,8 @@ import {
   AnyTestSample,
   MultiTurnTestSample,
   ChatMessage,
-  TestType,
 } from './shared/types';
+import { categoryFromTopic } from './shared/samples';
 import { SourceData } from '@/utils/api-client/interfaces/test-set';
 import { ConversationTurn } from '@/utils/api-client/interfaces/test-results';
 import ChipGroup from './shared/ChipGroup';
@@ -50,7 +50,10 @@ import {
   useProject,
   useInvokeEndpoint,
 } from '@/hooks/useEndpoints';
-import { TEST_TYPES } from '@/constants/test-types';
+import {
+  GENERATION_CONTENT_LABELS,
+  type GenerationContent,
+} from '@/constants/generation-content';
 import { isAuthenticated } from '@/hooks/useIsAuthenticated';
 
 function extractResponseText(response: unknown): string {
@@ -64,7 +67,7 @@ function extractResponseText(response: unknown): string {
 }
 
 interface TestGenerationInterfaceProps {
-  testType: TestType;
+  content: GenerationContent;
   configChips: ConfigChips;
   testSamples: AnyTestSample[];
   chatMessages: ChatMessage[];
@@ -95,7 +98,7 @@ interface TestGenerationInterfaceProps {
  * 2-panel interface with configuration on left and preview on right
  */
 export default function TestGenerationInterface({
-  testType,
+  content,
   configChips,
   testSamples,
   chatMessages: _chatMessages,
@@ -335,7 +338,7 @@ export default function TestGenerationInterface({
               },
               requirement: sample.requirement,
               topic: sample.topic,
-              category: sample.category,
+              category: categoryFromTopic(sample.topic),
               evaluate_metrics: false,
             });
 
@@ -527,7 +530,7 @@ export default function TestGenerationInterface({
             },
             requirement: sample.requirement,
             topic: sample.topic,
-            category: sample.category,
+            category: categoryFromTopic(sample.topic),
             evaluate_metrics: false,
           });
 
@@ -950,15 +953,9 @@ export default function TestGenerationInterface({
                       Review Samples
                     </Typography>
                     <Chip
-                      label={
-                        testType === 'Single-Turn'
-                          ? TEST_TYPES.SINGLE_TURN
-                          : TEST_TYPES.MULTI_TURN
-                      }
+                      label={GENERATION_CONTENT_LABELS[content]}
                       size="small"
-                      color={
-                        testType === 'Single-Turn' ? 'primary' : 'secondary'
-                      }
+                      color="primary"
                       sx={{ ml: 1 }}
                     />
                     <Tooltip
@@ -1014,11 +1011,7 @@ export default function TestGenerationInterface({
                       onClick={() => setShowEndpointModal(true)}
                       sx={{ textTransform: 'none' }}
                     >
-                      {endpointInfo
-                        ? endpointInfo.name
-                        : testType === 'Multi-Turn'
-                          ? 'Show Live Responses'
-                          : 'Show Live Responses'}
+                      {endpointInfo ? endpointInfo.name : 'Show Live Responses'}
                     </Button>
                   </Box>
                 }
@@ -1079,7 +1072,6 @@ export default function TestGenerationInterface({
                         projectName={endpointInfo?.projectName}
                         projectIcon={endpointInfo?.projectIcon}
                         actionButton={
-                          testType === 'Multi-Turn' &&
                           sample.testType === 'Multi-Turn' &&
                           selectedEndpointId ? (
                             <Button
