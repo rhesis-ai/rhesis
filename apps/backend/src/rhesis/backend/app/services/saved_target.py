@@ -9,7 +9,8 @@ judges with the target as it is when the run loads its metrics.
 
 from typing import Any, Dict, List, Optional
 
-from sqlalchemy.orm import Session, object_session
+from sqlalchemy import inspect as sa_inspect
+from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
 from rhesis.backend.app.constants import MetricConfigKey
@@ -134,8 +135,12 @@ def resolved_target(metric: models.Metric) -> Any:
     the metric's own pass rule; else its own target. A saved target deleted since leaves the
     metric its copy."""
     own = (metric.config or {}).get(_TARGET)
-    db = object_session(metric)
-    if metric.saved_target_id is None or db is None:
+    if metric.saved_target_id is None:
+        return own
+    # A metric outside a session (or not mapped at all) keeps its copy.
+    state = sa_inspect(metric, raiseerr=False)
+    db = state.session if state is not None else None
+    if db is None:
         return own
     # By id: sessions that load metrics for a run refuse lazy relationship loads.
     saved = live_saved_target(db, metric.saved_target_id)
