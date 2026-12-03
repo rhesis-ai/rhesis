@@ -25,6 +25,8 @@ export interface TestTiming {
   startedAt: number | null;
   generatedAt: number | null;
   resolvedAt: number | null;
+  /** When the run itself ended, on a run that is over. Null while it runs. */
+  endedAt?: number | null;
 }
 
 export type TestTimingMap = Map<string, TestTiming>;
@@ -134,8 +136,15 @@ export function cellState(
   if (t < timing.startedAt) return 'pending';
   if (t < generationEnd(timing)) return 'generating';
 
-  // Generation is done. An outcome we don't have yet means judges are running.
-  if (known === 'pending') return 'evaluating';
+  // Generation is done. An outcome we don't have yet means judges are running
+  // -- while the run is going. Past the end of a finished run nothing is
+  // judging any more, so the cell settles on "no verdict" instead of pulsing
+  // amber for good. (A verdict committed a beat after the run's status is one
+  // refetch away; this is what the strip shows until it lands.)
+  if (known === 'pending') {
+    const endedAt = timing.endedAt ?? null;
+    return endedAt !== null && t >= endedAt ? 'pending' : 'evaluating';
+  }
 
   if (timing.resolvedAt !== null) {
     const revealAt = verdictRevealAt(
@@ -244,7 +253,8 @@ export function buildTimingMap(
   testIds: string[],
   startedDs: (number | null)[] | null,
   generatedDs: (number | null)[] | null,
-  resolvedDs: (number | null)[] | null
+  resolvedDs: (number | null)[] | null,
+  isTerminal = false
 ): TestTimingMap {
   const map: TestTimingMap = new Map();
   if (!startedDs && !generatedDs && !resolvedDs) return map;
@@ -252,15 +262,36 @@ export function buildTimingMap(
   const toSeconds = (v: number | null | undefined): number | null =>
     typeof v === 'number' ? v / DS_PER_SECOND : null;
 
+  // The last moment the run recorded, which is where a finished run's clock
+  // stops. Past it, a test still without a verdict is not being judged.
+  let endedAt: number | null = null;
+  if (isTerminal) {
+    endedAt = 0;
+    for (const column of [startedDs, generatedDs, resolvedDs]) {
+      for (const value of column ?? []) {
+        if (typeof value === 'number') {
+          endedAt = Math.max(endedAt, value / DS_PER_SECOND);
+        }
+      }
+    }
+  }
+
   for (let i = 0; i < testIds.length; i++) {
     const started = toSeconds(startedDs?.[i]);
     const generated = toSeconds(generatedDs?.[i]);
     const resolved = toSeconds(resolvedDs?.[i]);
     if (started === null && generated === null && resolved === null) continue;
+    // A test that started and never reported leaving generation has no end
+    // to its generating phase, so it would pulse amber for good. On a run
+    // that is over, that cannot be what is happening -- the worker died, was
+    // cancelled, or its last write never reached Redis -- so drop the timing
+    // and let the cell show the outcome the run actually recorded.
+    if (isTerminal && generated === null && resolved === null) continue;
     map.set(testIds[i], {
       startedAt: started,
       generatedAt: generated,
       resolvedAt: resolved,
+      endedAt,
     });
   }
   return map;

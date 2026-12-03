@@ -46,7 +46,10 @@ export const GRID_PADDING_X = 18;
 export const REQUIREMENT_CHEVRON_SIZE = rem(18);
 
 export const GEOMETRY = { rowHeight: 28, stripHeight: 20, gap: 1 } as const;
-export const DURATIONS = { morph: 420, fade: 400, ring: 1400 } as const;
+// The completion fade and the failure ring are not here: they are seconds on
+// the run clock, declared once in run-clock.ts, which sizes its settle tail
+// from them.
+export const DURATIONS = { morph: 420 } as const;
 
 // Small inline metadata icons -- info tooltip, drilldown, override
 // indicator -- share one size across every card/row that renders one.
