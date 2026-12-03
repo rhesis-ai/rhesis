@@ -7,7 +7,7 @@ under the same keys, and the index the experiments page filters by moves with it
 the way.
 
 Revision ID: 5d2b8e4f1a63
-Revises: 16aa4bacd2e3
+Revises: 3e6b1c9d4f20
 Create Date: 2026-12-03
 """
 
@@ -19,7 +19,7 @@ from alembic import op
 from rhesis.backend.alembic.utils.tenant_scope import iter_tenant_scopes
 
 revision: str = "5d2b8e4f1a63"
-down_revision: Union[str, None] = "16aa4bacd2e3"
+down_revision: Union[str, None] = "3e6b1c9d4f20"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
