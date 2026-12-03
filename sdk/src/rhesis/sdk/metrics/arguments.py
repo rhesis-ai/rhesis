@@ -146,6 +146,13 @@ def _own_target(args: tuple, kwargs: Dict[str, Any]) -> None:
     if "target" in kwargs or len(args) != 1 or judging_unit.get():
         return
     target = getattr(args[0], "target", None)
+    saved = getattr(args[0], "saved_target", None)
+    if target is None and saved is not None:
+        # Judging the default target instead would quietly judge something else.
+        raise ValueError(
+            f"This metric follows the saved target {getattr(saved, 'name', saved)!r}, whose "
+            "definition isn't loaded: push or pull the metric first, or pass target="
+        )
     if target is not None:
         kwargs["target"] = target
 

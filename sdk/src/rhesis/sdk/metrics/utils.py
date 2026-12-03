@@ -2,14 +2,32 @@
 import asyncio
 import inspect
 import logging
+from dataclasses import asdict
+from enum import StrEnum
 from functools import wraps
 from typing import Any, Callable, Dict
 
 import tenacity
 
-from rhesis.sdk.metrics.base import MetricResult
+from rhesis.sdk.metrics.base import MetricConfig, MetricResult
 
 logger = logging.getLogger(__name__)
+
+
+class MetricConfigKey(StrEnum):
+    """Keys of a metric's ``config`` on the platform besides its class's own settings."""
+
+    TARGET = "target"
+    TARGET_NOTE = "target_note"
+
+
+class SavedTargetField(StrEnum):
+    """How a metric names the saved target it follows, in the API."""
+
+    REFERENCE = "saved_target"
+    """On a metric read: ``{"id", "name"}``, or null."""
+    ID = "saved_target_id"
+    NAME = "saved_target_name"
 
 
 def _judge_settings() -> tuple:
@@ -37,15 +55,28 @@ def sdk_config_to_backend_config(config: Dict[str, Any]) -> Dict[str, Any]:
     # The backend keeps the target, and a judge's reading, in the metric's config. Without a
     # target it stores the metric's default on create and keeps the stored one on update. A
     # judge always sends its reading, so switching back to the input and output sticks.
-    target = config.pop("target", None)
+    target = config.pop(MetricConfigKey.TARGET, None)
     settings = {key: config.pop(key) for key in _judge_settings() if key in config}
     settings = {
         key: getattr(value, "value", value) for key, value in settings.items() if value is not None
     }
     if target is not None:
-        settings["target"] = target
+        settings[MetricConfigKey.TARGET.value] = target
     if settings:
         config["config"] = settings
+
+    # A followed saved target goes by id once known, else by name. The platform keeps the
+    # pass rule of the target sent with it and takes the rest from the saved target.
+    reference = config.pop(SavedTargetField.REFERENCE, None)
+    if reference is not None:
+        if isinstance(reference, dict):
+            from rhesis.sdk.metrics.saved_targets import SavedTargetReference
+
+            reference = SavedTargetReference.model_validate(reference)
+        if reference.id:
+            config[SavedTargetField.ID.value] = reference.id
+        else:
+            config[SavedTargetField.NAME.value] = reference.name
 
     # Convert backend enum to string for backend API
     if config.get("backend"):
@@ -70,9 +101,20 @@ def backend_config_to_sdk_config(config: Dict[str, Any]) -> Dict[str, Any]:
 
     settings = config.pop("config", None)
     if isinstance(settings, dict):
-        for key in ("target", *_judge_settings()):
+        for key in (MetricConfigKey.TARGET.value, *_judge_settings()):
             if settings.get(key) is not None:
                 config[key] = settings[key]
+
+    # A metric following a saved target carries it as its target, split into the saved
+    # definition and the metric's own pass rule.
+    config.pop(SavedTargetField.ID, None)
+    reference = config.pop(SavedTargetField.REFERENCE, None)
+    if isinstance(reference, dict):
+        from rhesis.sdk.metrics.saved_targets import SavedTargetReference
+
+        config[MetricConfigKey.TARGET.value] = SavedTargetReference.from_metric(
+            reference, config.get(MetricConfigKey.TARGET)
+        )
 
     # Convert backend_type back to backend enum for SDK
     if config.get("backend_type"):
@@ -99,6 +141,27 @@ def backend_config_to_sdk_config(config: Dict[str, Any]) -> Dict[str, Any]:
             config["metric_type"] = MetricType(metric_type)
 
     return config
+
+
+def metric_push_body(config: MetricConfig, updating: bool) -> Dict[str, Any]:
+    """The body that creates (or, ``updating``, updates) a metric from ``config``.
+
+    A saved target named with a pass rule of its own needs its definition to send that pass
+    rule in, so it is read from the platform first. On an update, a target of the metric's
+    own detaches it from a saved target it followed.
+    """
+    reference = config.saved_target
+    if reference is not None and reference.definition is None and reference.pass_rule:
+        from rhesis.sdk.entities.saved_target import SavedTargets
+
+        saved = SavedTargets.pull(id=reference.id, name=None if reference.id else reference.name)
+        reference = saved.reference(aggregate=reference.aggregate, min_share=reference.min_share)
+        config.saved_target = reference
+        config.target = reference.target().to_config()
+    body = sdk_config_to_backend_config(asdict(config))
+    if updating and reference is None and config.target is not None:
+        body[SavedTargetField.ID.value] = None
+    return body
 
 
 def _inconclusive_result(metric_name: str, exc: Exception) -> MetricResult:

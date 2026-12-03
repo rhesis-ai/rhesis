@@ -25,6 +25,7 @@ from rhesis.sdk.entities.model import Model, Models
 from rhesis.sdk.entities.project import Project, Projects
 from rhesis.sdk.entities.prompt import Prompt, Prompts
 from rhesis.sdk.entities.requirement import Requirement, Requirements
+from rhesis.sdk.entities.saved_target import SavedTarget, SavedTargets
 from rhesis.sdk.entities.status import Status, Statuses
 from rhesis.sdk.entities.test import Test, Tests
 from rhesis.sdk.entities.test_result import TestResult, TestResults
@@ -59,6 +60,8 @@ __all__ = [
     "ResultVerdict",
     "Requirement",
     "Requirements",
+    "SavedTarget",
+    "SavedTargets",
     "ConversationTurn",
     "Span",
     "Spans",

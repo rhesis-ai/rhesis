@@ -36,6 +36,7 @@ class ConversationalMetricBase(ABC):
         self.score_type = config.score_type
         self.metric_type = config.metric_type
         self.target = config.target
+        self.saved_target = config.saved_target
         self.requires_ground_truth = config.requires_ground_truth
         self.requires_context = config.requires_context
         self.class_name = config.class_name

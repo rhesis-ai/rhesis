@@ -38,9 +38,15 @@ class TestTargetOnConfig:
         )
         assert config.target == {"on": "tool_call", "name": "issue_refund"}
 
-    def test_an_unknown_target_is_refused(self):
+    def test_a_string_that_is_no_preset_names_a_saved_target(self):
+        config = MetricConfig(name="m", target="everything")
+
+        assert config.target is None
+        assert config.saved_target.name == "everything"
+
+    def test_an_unknown_target_dict_is_refused(self):
         with pytest.raises(ValueError):
-            MetricConfig(name="m", target="everything")
+            MetricConfig(name="m", target={"on": "everything"})
 
 
 class TestJudgeTarget:
@@ -153,8 +159,12 @@ class TestTargetsThisSdkCantRead:
     )
     def test_a_newer_target_says_the_sdk_needs_upgrading(self, target):
         with pytest.raises(metrics.UnsupportedTarget, match="needs a newer rhesis-sdk"):
-            MetricConfig(name="m", target=target)
+            metrics.Target.coerce(target)
+
+    def test_a_newer_stored_target_says_so_on_the_metric(self):
+        with pytest.raises(metrics.UnsupportedTarget, match="needs a newer rhesis-sdk"):
+            MetricConfig(name="m", target={"on": "trajectory"})
 
     def test_an_unknown_target_still_lists_the_valid_ones(self):
         with pytest.raises(metrics.UnsupportedTarget, match="valid targets: turn"):
-            MetricConfig(name="m", target="tool_calls")
+            metrics.Target.coerce("tool_calls")

@@ -539,6 +539,11 @@ class Target(BaseModel):
         rule = _pass_rule(self)
         return f"{phrase} ({rule})" if rule else phrase
 
+    def suggested_name(self) -> str:
+        """A name for this target when it is saved for other metrics to use:
+        "issue_refund tool calls in billing_agent". The pass rule is never part of it."""
+        return _suggested_name(self)
+
     def describe_pass_rule(self) -> Optional[str]:
         """The pass rule as a sentence: "All turns must pass.", "At least 90% of tool calls
         must pass." None for a target judged once, which has no units to combine."""
@@ -721,6 +726,32 @@ def _phrase(target: Target, plural: bool, short: bool, each: bool = True) -> str
     if hidden:
         phrase += f", and {hidden} more condition{'s' if hidden > 1 else ''}"
     return phrase
+
+
+#: The longest name ``Target.suggested_name`` gives.
+SUGGESTED_NAME_MAX_LENGTH = 120
+
+
+def _suggested_name(target: Target) -> str:
+    if target.on is TargetKind.CONVERSATION:
+        return "The conversation"
+    if target.on is TargetKind.RUN:
+        return "The whole run"
+    noun, rest, kinds = _noun(target, plural=True)
+    names = _taken(rest, SpecialField.NAME)
+    own_key = _OWN_NAME_KEY.get(kinds[0]) if kinds and len(kinds) == 1 else None
+    if names is None and own_key is not None:
+        names = _taken(rest, own_key)
+    parts = [f"{' and '.join(str(n) for n in names)} {noun}" if names else noun.capitalize()]
+    within = target.expand().within
+    if within:
+        parts.append(f"in {within}")
+    if rest:
+        parts.append(f"where {_condition_words(rest[0])}")
+    if len(rest) > 1:
+        parts.append(f"and {len(rest) - 1} more")
+    name = " ".join(parts).replace("`", "")
+    return name[:SUGGESTED_NAME_MAX_LENGTH].rstrip()
 
 
 def _taken(conditions: List[Condition], field: str) -> Optional[List[Any]]:
