@@ -70,14 +70,14 @@ class TestTestsBulkKeepsFields:
         assert response.status_code == status.HTTP_200_OK
 
         stored = authenticated_client.get(f"/tests/{response.json()['test_ids'][0]}").json()
-        assert stored["topic"]["name"] == "Functional/General"
+        assert stored["topic"]["name"] == "Functional › General"
         assert stored["origin"] == "import"
         assert stored["language_code"] == "de"
         assert "category" not in stored
 
 
 class TestOldClientCategoryUpdate:
-    def test_changing_only_the_category_swaps_the_paths_first_part(
+    def test_changing_only_the_category_swaps_the_paths_first_level(
         self, authenticated_client: TestClient
     ):
         created = authenticated_client.post("/tests/bulk", json={"tests": [_test("moved")]})
@@ -87,4 +87,4 @@ class TestOldClientCategoryUpdate:
         assert response.status_code == status.HTTP_200_OK
 
         stored = authenticated_client.get(f"/tests/{test_id}").json()
-        assert stored["topic"]["name"] == "Safety/General"
+        assert stored["topic"]["name"] == "Safety › General"

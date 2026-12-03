@@ -88,9 +88,9 @@ class TestNormalizeRow:
         result = normalize_row({"prompt_content": "x", "test_type": "Multi-Turn"})
         assert "test_type" not in result
 
-    def test_category_becomes_the_first_part_of_the_topic(self):
+    def test_category_becomes_the_first_level_of_the_topic(self):
         result = normalize_row({"category": "Safety", "topic": "Content"})
-        assert result["topic"] == "Safety/Content"
+        assert result["topic"] == "Safety › Content"
         assert "category" not in result
 
     def test_blank_category_leaves_the_topic(self):

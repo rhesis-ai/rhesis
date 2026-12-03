@@ -1,0 +1,118 @@
+"""Store a topic's path as a list of levels
+
+``topic.levels`` holds the path (``{Harmful,Jailbreak}``); ``topic.name`` becomes its
+display form, the levels joined by " › ". A name that starts with one of the org's
+category names and "/" (the paths e4b7a1c9d3f6 wrote) splits there: the category is
+level 1 and the rest, as stored, level 2. Any other name is one level, "/" and all.
+The stats views read the category from level 1.
+
+Revision ID: b7e2c4d9a1f3
+Revises: e4b7a1c9d3f6
+Create Date: 2026-12-03
+"""
+
+import re
+from typing import Sequence, Union
+
+import sqlalchemy as sa
+from alembic import op
+from sqlalchemy.dialects import postgresql
+
+from rhesis.backend.alembic.utils.tenant_scope import iter_tenant_scopes
+
+revision: str = "b7e2c4d9a1f3"
+down_revision: Union[str, None] = "e4b7a1c9d3f6"
+branch_labels: Union[str, Sequence[str], None] = None
+depends_on: Union[str, Sequence[str], None] = None
+
+_IN_SCOPE = """
+    t.organization_id = CAST(:org_id AS uuid)
+    AND t.project_id IS NOT DISTINCT FROM CAST(:project_id AS uuid)
+"""
+
+# Row-level security hides other projects' categories, so every scope's are gathered first.
+_CATEGORIES = "CREATE TEMP TABLE _level_category (organization_id uuid, name text)"
+
+_GATHER = f"""
+INSERT INTO _level_category
+SELECT t.organization_id, t.name FROM category t
+WHERE {_IN_SCOPE} AND COALESCE(t.name, '') <> ''
+"""
+
+_SPLIT = f"""
+UPDATE topic t SET levels = COALESCE(
+    (SELECT ARRAY[c.name, substr(t.name, length(c.name) + 2)]
+     FROM _level_category c
+     WHERE c.organization_id = t.organization_id
+       AND length(t.name) > length(c.name) + 1
+       AND left(t.name, length(c.name) + 1) = c.name || '/'
+     ORDER BY length(c.name) DESC LIMIT 1),
+    CASE WHEN COALESCE(t.name, '') = '' THEN '{{}}'::text[] ELSE ARRAY[t.name] END
+)
+WHERE {_IN_SCOPE}
+"""
+
+_NAME = f"""
+UPDATE topic t SET name = array_to_string(t.levels, ' › ')
+WHERE {_IN_SCOPE} AND cardinality(t.levels) > 1
+"""
+
+_UNSPLIT = f"""
+UPDATE topic t SET name = array_to_string(t.levels, '/')
+WHERE {_IN_SCOPE} AND cardinality(t.levels) > 1
+"""
+
+_VIEWS = ("v_test_stats", "v_test_result_stats", "v_metric_stats")
+_BY_NAME = r"NULLIF\(split_part\(tp\.name\b.*?\) AS category_name"
+_BY_LEVEL = r"tp\.levels\[1\] AS category_name"
+
+
+def _each_scope(*statements: str) -> None:
+    conn = op.get_bind()
+    for org_id, project_id in iter_tenant_scopes(conn):
+        for statement in statements:
+            conn.execute(sa.text(statement), {"org_id": org_id, "project_id": project_id})
+
+
+def _rewrite_views(pattern: str, replacement: str) -> None:
+    """Recreate each stats view from its live definition with its category column swapped,
+    keeping its grants."""
+    conn = op.get_bind()
+    for view in _VIEWS:
+        definition = conn.execute(
+            sa.text(f"SELECT pg_get_viewdef('{view}'::regclass, true)")
+        ).scalar()
+        definition, changed = re.subn(pattern, replacement, definition, count=1)
+        if changed != 1:
+            raise RuntimeError(f"{view}: no match for {pattern!r}")
+        grantees = conn.execute(
+            sa.text(
+                "SELECT DISTINCT grantee FROM information_schema.role_table_grants"
+                " WHERE table_schema = 'public' AND table_name = :view"
+                " AND privilege_type = 'SELECT' AND grantee <> CURRENT_USER"
+            ),
+            {"view": view},
+        ).scalars()
+        targets = ["PUBLIC" if g == "PUBLIC" else f'"{g}"' for g in grantees]
+        op.execute(f"DROP VIEW {view}")
+        op.execute(f"CREATE VIEW {view} WITH (security_invoker = true) AS {definition}")
+        for target in targets:
+            op.execute(f"GRANT SELECT ON {view} TO {target}")
+
+
+def upgrade() -> None:
+    op.add_column(
+        "topic",
+        sa.Column("levels", postgresql.ARRAY(sa.Text()), nullable=False, server_default="{}"),
+    )
+    op.execute(_CATEGORIES)
+    _each_scope(_GATHER)
+    _each_scope(_SPLIT, _NAME)
+    op.execute("DROP TABLE _level_category")
+    _rewrite_views(_BY_NAME, "tp.levels[1] AS category_name")
+
+
+def downgrade() -> None:
+    _rewrite_views(_BY_LEVEL, "NULLIF(split_part(tp.name, '/', 1), '') AS category_name")
+    _each_scope(_UNSPLIT)
+    op.drop_column("topic", "levels")

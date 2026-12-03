@@ -218,8 +218,10 @@ def generate_test_set_attributes(
     # Get all unique names for metadata (skip tests with None relationships)
     topic_names = list(set(test.topic.name for test in tests if test.topic))
     requirement_names = list(set(test.requirement.name for test in tests if test.requirement))
-    # A category is the first part of a topic path.
-    category_names = list({name.split("/")[0] for name in topic_names})
+    # A category is a topic path's first level.
+    category_names = list(
+        {test.topic.levels[0] for test in tests if test.topic and test.topic.levels}
+    )
 
     # Get a random prompt's content for the sample (now through tests)
     sample = None
