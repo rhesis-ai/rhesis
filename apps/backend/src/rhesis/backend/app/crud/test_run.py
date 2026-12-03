@@ -16,7 +16,7 @@ import uuid
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from sqlalchemy import Integer, cast, func, literal_column, or_
+from sqlalchemy import Integer, String, cast, func, literal_column, or_
 from sqlalchemy.engine import Row
 from sqlalchemy.orm import Session, joinedload
 

@@ -56,8 +56,6 @@ from rhesis.backend.app.constants import (
     REPORTED_SPAN_SOURCE,
     AISpanAttributes,
     EnrichedDataKeys,
-    TestExecutionContext,
-    TraceMetricsSection,
 )
 from rhesis.backend.app.crud.span_sql import (
     SKIP_AGENT,
