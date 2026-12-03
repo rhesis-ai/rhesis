@@ -71,3 +71,8 @@ class TestConfigOfTestMetric:
         config = config_of_test_metric(_test_metric(), test_db, test_org_id)
 
         assert "provider" not in (config.parameters or {})
+
+    def test_an_invalid_model_id_leaves_the_default_judge(self, test_db, test_org_id):
+        config = config_of_test_metric(_test_metric(model_id="not-a-uuid"), test_db, test_org_id)
+
+        assert "provider" not in (config.parameters or {})

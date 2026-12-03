@@ -205,8 +205,14 @@ def config_of_test_metric(
 
     cfg = TestMetric.model_validate(metric).to_metric_config()
     model_id = (cfg.parameters or {}).get("model_id")
-    if model_id:
-        _set_judge_model(cfg, get_model(db, UUID(str(model_id)), organization_id))
+    if not model_id:
+        return cfg
+    try:
+        model_uuid = UUID(str(model_id))
+    except ValueError:
+        logger.warning(f"Test metric '{cfg.name}' has an invalid model_id; using the default judge")
+        return cfg
+    _set_judge_model(cfg, get_model(db, model_uuid, organization_id))
     return cfg
 
 
