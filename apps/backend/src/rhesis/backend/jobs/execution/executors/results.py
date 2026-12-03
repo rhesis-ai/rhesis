@@ -27,15 +27,25 @@ from rhesis.backend.app.services.metric_results import (
     subject_entries,
     test_result_subject,
 )
-from rhesis.backend.app.services.result_spec import spec_of_test
 from rhesis.backend.app.services.test_result_status import test_result_status_id
+from rhesis.backend.app.services.test_spec import SpecError, spec_of
 from rhesis.backend.app.utils.response_extractor import (
     has_endpoint_failure_in_result,
     is_unfinished_conversation,
 )
-from rhesis.backend.jobs.execution.modes import is_multi_turn_test
 
 logger = logging.getLogger(__name__)
+
+
+def result_spec_of(test: Any) -> Optional[Dict[str, Any]]:
+    """The test as it runs, stored on its result; None for a test breaking a spec rule (a few
+    carried over from before the rules, such as a simulation without a goal)."""
+    try:
+        return spec_of(test).model_dump(mode="json", exclude_none=True)
+    except SpecError as error:
+        logger.warning(f"Test {test.id} doesn't read as a test spec; stored none: {error}")
+        return None
+
 
 # Arguments larger than this are extracted out of test_output JSONB and stored
 # as files. Sized to keep typical tool-call payloads inline while preventing
@@ -313,7 +323,7 @@ def create_test_result_record(
         "user_id": UUID(user_id) if user_id else None,
         "organization_id": UUID(organization_id) if organization_id else None,
         "test_output": processed_result,
-        "test_spec": spec_of_test(test, is_multi_turn_test(test)),
+        "test_spec": result_spec_of(test),
     }
 
     try:
