@@ -51,6 +51,10 @@ _ENTRY_COLUMNS = (
     "ARRAY['is_successful', 'not_applicable', 'score', 'reason', 'target', 'metric_id', "
     "'measured', 'expected', 'relevant_spans', 'spans', 'override']"
 )
+# The id the evaluator stamped on an entry, which rows backfilled by name may lack.
+_STAMPED_ID = """COALESCE(r.metric_id, CASE WHEN (e.value ->> 'metric_id')
+    ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+    THEN CAST(e.value ->> 'metric_id' AS uuid) END)"""
 _UNIT_COLUMNS = (
     "ARRAY['is_successful', 'score', 'reason', 'measured', 'expected', 'relevant_spans']"
 )
@@ -97,6 +101,7 @@ def _metric_sql(subjects: str, match: str) -> str:
     return f"""
 WITH s AS ({subjects})
 UPDATE {TABLE} r SET
+    metric_id = {_STAMPED_ID},
     details = NULLIF(e.value - {_ENTRY_COLUMNS}, '{{}}'::jsonb),
     override = CASE WHEN jsonb_typeof(e.value -> 'override') = 'object'
         AND e.value -> 'override' <> '{{}}'::jsonb THEN e.value -> 'override' END,
@@ -111,6 +116,7 @@ def _unit_sql(subjects: str, match: str) -> str:
     return f"""
 WITH s AS ({subjects})
 UPDATE {TABLE} r SET
+    metric_id = {_STAMPED_ID},
     details = NULLIF(u.value - {_UNIT_COLUMNS}, '{{}}'::jsonb),
     reason = NULLIF(u.value ->> 'reason', '')
 FROM s CROSS JOIN LATERAL jsonb_each(s.metrics) AS e(key, value)
@@ -189,14 +195,26 @@ def _scoped(conn, statements) -> None:
             conn.execute(sa.text(statement), scope)
 
 
-def _view_without_test_metrics(conn) -> str:
-    """The view's current definition without its ``test_metrics`` column, read from the
-    database so a definition changed by another migration is kept."""
+def _rewrite_view(conn, pattern: str, replacement: str) -> None:
+    """Recreate the view from its current definition with ``pattern`` replaced once, so a
+    definition changed by another migration is kept, and so are its grants."""
     definition = conn.execute(sa.text(f"SELECT pg_get_viewdef('{_VIEW}'::regclass, true)")).scalar()
-    kept, removed = re.subn(r"^\s*\w+\.test_metrics,\s*\n", "", definition, flags=re.M)
-    if removed != 1:
-        raise RuntimeError(f"{_VIEW}: expected one test_metrics column, found {removed}")
-    return kept
+    rewritten, changed = re.subn(pattern, replacement, definition, count=1, flags=re.M)
+    if changed != 1:
+        raise RuntimeError(f"{_VIEW}: no match for {pattern!r}")
+    grantees = conn.execute(
+        sa.text(
+            "SELECT grantee FROM information_schema.role_table_grants"
+            " WHERE table_schema = 'public' AND table_name = :view"
+            " AND privilege_type = 'SELECT' AND grantee <> CURRENT_USER"
+        ),
+        {"view": _VIEW},
+    ).scalars()
+    targets = ["PUBLIC" if g == "PUBLIC" else f'"{g}"' for g in grantees]
+    op.execute(f"DROP VIEW {_VIEW}")
+    op.execute(f"CREATE VIEW {_VIEW} WITH (security_invoker = true) AS {rewritten}")
+    for target in targets:
+        op.execute(f"GRANT SELECT ON {_VIEW} TO {target}")
 
 
 def upgrade() -> None:
@@ -206,22 +224,21 @@ def upgrade() -> None:
     op.add_column(TABLE, sa.Column("details", JSONB(), nullable=True))
     op.add_column(TABLE, sa.Column("override", JSONB(), nullable=True))
     op.add_column("test_result", sa.Column("test_spec", JSONB(), nullable=True))
+    # Dropped first: stamped ids may name a metric deleted since.
+    op.drop_constraint("metric_result_metric_id_fkey", TABLE, type_="foreignkey")
 
     copies = [
         sql(subjects, match) for subjects, match in SUBJECTS for sql in (_metric_sql, _unit_sql)
     ]
     _scoped(conn, [*copies, _DEDUPE, _TEST_SPEC])
 
-    op.drop_constraint("metric_result_metric_id_fkey", TABLE, type_="foreignkey")
     op.execute("DROP INDEX IF EXISTS uq_metric_result_test")
     op.execute("DROP INDEX IF EXISTS uq_metric_result_trace")
     op.execute(
         f"CREATE UNIQUE INDEX uq_metric_result_key ON {TABLE} ({KEY_COLUMNS}) NULLS NOT DISTINCT"
     )
 
-    definition = _view_without_test_metrics(conn)
-    op.execute(f"DROP VIEW {_VIEW}")
-    op.execute(f"CREATE VIEW {_VIEW} WITH (security_invoker = true) AS {definition}")
+    _rewrite_view(conn, r"^\s*\w+\.test_metrics,\s*\n", "")
     op.drop_column("test_result", "test_metrics")
     op.drop_column("trace", "trace_metrics")
 
@@ -246,6 +263,23 @@ WHERE {_IN_SCOPE.format(alias="trs")}
 """
 
 
+# Same-named metrics on one subject, which the old name-keyed indexes can't hold: the second
+# and later take a number after the name, units with their metric.
+_NUMBER_SHARED_NAMES = f"""
+UPDATE {TABLE} r SET metric_name = r.metric_name || ' (' || d.n || ')'
+FROM (
+    SELECT id, dense_rank() OVER (
+        PARTITION BY organization_id, project_id, metric_name, test_result_id, trace_id,
+            subject_span_id
+        ORDER BY {METRIC_KEY}
+    ) AS n
+    FROM {TABLE}
+    WHERE {_IN_SCOPE.format(alias=TABLE)}
+) d
+WHERE r.id = d.id AND d.n > 1
+"""
+
+
 # Ids with no metric row (a test's own metrics) can't stay under the foreign key.
 _UNKNOWN_METRICS = f"""
 UPDATE {TABLE} r SET metric_id = NULL
@@ -255,25 +289,14 @@ WHERE {_IN_SCOPE.format(alias="r")} AND r.metric_id IS NOT NULL
 
 
 def downgrade() -> None:
-    # Test results get their verdicts back; production results stay rows only, which the
-    # previous release also reads.
+    # Test results get their verdicts back. Production results stay rows only: the previous
+    # release's trace view reads the JSONB, so it shows them again once they're re-scored.
     conn = op.get_bind()
     op.add_column("trace", sa.Column("trace_metrics", JSONB(), nullable=True))
     op.add_column("test_result", sa.Column("test_metrics", JSONB(), nullable=True))
-    _scoped(conn, [_TEST_METRICS_BACK, _UNKNOWN_METRICS])
+    _scoped(conn, [_NUMBER_SHARED_NAMES, _TEST_METRICS_BACK, _UNKNOWN_METRICS])
 
-    definition = conn.execute(sa.text(f"SELECT pg_get_viewdef('{_VIEW}'::regclass, true)")).scalar()
-    restored, added = re.subn(
-        r"^(\s*)(\w+)\.test_id,\s*\n",
-        r"\1\2.test_id,\n\1\2.test_metrics,\n",
-        definition,
-        count=1,
-        flags=re.M,
-    )
-    if added != 1:
-        raise RuntimeError(f"{_VIEW}: could not put test_metrics back")
-    op.execute(f"DROP VIEW {_VIEW}")
-    op.execute(f"CREATE VIEW {_VIEW} WITH (security_invoker = true) AS {restored}")
+    _rewrite_view(conn, r"^(\s*)(\w+)\.test_id,\s*\n", r"\1\2.test_id,\n\1\2.test_metrics,\n")
 
     op.execute("DROP INDEX IF EXISTS uq_metric_result_key")
     op.execute(
