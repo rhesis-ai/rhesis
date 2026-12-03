@@ -49,6 +49,12 @@ const multiTurnResult = {
   id: u(1),
   execution: 'ok',
   verdict: 'fail',
+  test_spec: {
+    turns: [],
+    simulation: { max_turns: 3 },
+    expect: { goal: 'Escalate red flags' },
+    metrics: [],
+  },
   test: {
     id: u(3),
     requirement: { id: u(4), name: 'Escalates Genuine Red Flags' },
@@ -117,6 +123,12 @@ function renderTab(
 const toolCallResult = {
   ...multiTurnResult,
   trace_id: 'trace-1',
+  test_spec: {
+    turns: [{ input: 'Refund my order' }],
+    simulation: null,
+    expect: {},
+    metrics: [],
+  },
   test_output: { output: 'Refunded.' },
   test_metrics: {
     execution_time: 1,
@@ -334,6 +346,12 @@ describe('TestDetailEvaluationTab', () => {
         test_output: {
           output: 'Refunded.',
           conversation_summary: [{ turn: 1 }],
+        },
+        test_spec: {
+          turns: [],
+          simulation: { max_turns: 3 },
+          expect: { goal: 'Get a refund' },
+          metrics: [],
         },
       } as unknown as TestResultDetail;
       renderTab({ test: conversation, projectId: 'project-1' });

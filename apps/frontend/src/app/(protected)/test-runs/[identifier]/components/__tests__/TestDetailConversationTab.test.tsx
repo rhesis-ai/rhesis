@@ -89,6 +89,11 @@ const makeSingleTurnResult = (
     },
     test_output: { output: 'I am only able to provide assistance in English.' },
     test: { prompt: { content: 'Pouvez-vous me donner des conseils ?' } },
+    test_spec: {
+      turns: [{ input: 'Pouvez-vous me donner des conseils ?' }],
+      expect: {},
+      metrics: [],
+    },
     status: { id: u(10), name: 'Pass' },
     ...overrides,
   }) as unknown as TestResultDetail;
@@ -202,6 +207,12 @@ const makeMultiTurnResult = (stored = true): TestResultDetail =>
           }))
         : [],
       goal_evaluation: {},
+    },
+    test_spec: {
+      turns: [],
+      simulation: { max_turns: 3 },
+      expect: { goal: 'g' },
+      metrics: [],
     },
     status: { id: u(10), name: 'Pass' },
   }) as unknown as TestResultDetail;

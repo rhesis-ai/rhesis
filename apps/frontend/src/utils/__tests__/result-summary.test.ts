@@ -61,26 +61,25 @@ describe('result-summary', () => {
     expect(resultAnswer(r)).toBe('Refund granted');
   });
 
-  it('treats an old result with a stored transcript as a simulation', () => {
-    const r = result({
-      test_output: {
-        conversation_summary: [{ turn: 1 }],
-      } as unknown as TestResultDetail['test_output'],
-    });
-    expect(resultFacet(r)).toBe(FACET.SIMULATED);
-    expect(isConversationResult(r)).toBe(true);
+  it('reads a result whose test is gone as an empty exchange', () => {
+    const r = result({});
+    expect(isConversationResult(r)).toBe(false);
+    expect(resultAsk(r).text).toBe('');
+    expect(resultExpectedResponse(r)).toBeUndefined();
   });
 
-  it('prefers the run prompt map for an old result', () => {
+  it('expects the reply of the last written turn, not a given one', () => {
     const r = result({
-      prompt_id: 'p-1' as TestResultDetail['prompt_id'],
-      test: {
-        prompt: { content: 'Edited later', expected_response: 'Later' },
-      } as TestResultDetail['test'],
+      test_spec: {
+        turns: [
+          { input: 'Hi', expect: { response: 'Hello' } },
+          { input: 'Refund?', expect: { response: 'Yes' } },
+          { input: 'Thanks', reply: 'Welcome' },
+        ],
+        expect: {},
+        metrics: [],
+      },
     });
-    const prompts = { 'p-1': { content: 'As run', expected_response: 'Then' } };
-    expect(resultAsk(r, prompts).text).toBe('As run');
-    expect(resultExpectedResponse(r, prompts)).toBe('Then');
-    expect(resultExpectedResponse(r)).toBe('Later');
+    expect(resultExpectedResponse(r)).toBe('Yes');
   });
 });

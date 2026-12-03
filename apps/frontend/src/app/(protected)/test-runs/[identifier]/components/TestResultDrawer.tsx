@@ -73,10 +73,6 @@ interface TestResultDrawerProps {
   onClose: () => void;
   test: TestResultDetail | null;
   loading?: boolean;
-  prompts: Record<
-    string,
-    { content: string; name?: string; expected_response?: string }
-  >;
   testRunId: string;
   onTestResultUpdate: (updatedTest: TestResultDetail) => void;
   currentUserId: string;
@@ -163,7 +159,6 @@ export default function TestResultDrawer({
   onClose,
   test,
   loading = false,
-  prompts,
   testRunId,
   onTestResultUpdate,
   currentUserId,
@@ -505,7 +500,7 @@ export default function TestResultDrawer({
             <TestDetailEvaluationTab
               test={conversationTest ?? test}
               metricsSource={metricsSource}
-              expectedResponse={resultExpectedResponse(test, prompts)}
+              expectedResponse={resultExpectedResponse(test)}
               onAnnotateMetric={handleAnnotateMetric}
               projectId={test.project_id ?? projectId}
             />

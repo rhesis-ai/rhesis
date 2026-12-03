@@ -29,7 +29,6 @@ interface TestRunLinkedEntitiesTabProps {
   totalTests: number;
   testRunId: string;
   loading?: boolean;
-  prompts: Record<string, { content: string; name?: string }>;
   requirements: Array<{
     id: string;
     name: string;
@@ -65,7 +64,6 @@ export default function TestRunLinkedEntitiesTab({
   totalTests,
   testRunId,
   loading = false,
-  prompts,
   requirements,
   onTestResultUpdate,
   currentUserId,
@@ -119,7 +117,6 @@ export default function TestRunLinkedEntitiesTab({
 
       <TestsTableView
         tests={filteredTests}
-        prompts={prompts}
         requirements={requirements}
         testRunId={testRunId}
         loading={loading}

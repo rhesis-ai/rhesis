@@ -150,13 +150,7 @@ export default function TestDetailConversationTab({
   );
 
   // Old results only have the live test, so they show no expectations rather than today's.
-  const spec = useMemo(
-    () =>
-      test.test_spec
-        ? specOfResult(test)
-        : { ...specOfResult(test), turns: [] },
-    [test]
-  );
+  const spec = useMemo(() => specOfResult(test), [test]);
   const singleExchange = !isConversationResult(test);
 
   // Fetch traces, trace detail, and span files in one chain.

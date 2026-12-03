@@ -62,7 +62,6 @@ import { rem } from '@/styles/theme-constants';
 
 interface TestsTableViewProps {
   tests: TestResultDetail[];
-  prompts: Record<string, { content: string; name?: string }>;
   requirements: Array<{
     id: string;
     name: string;
@@ -89,7 +88,6 @@ interface TestsTableViewProps {
 
 export default function TestsTableView({
   tests,
-  prompts,
   requirements,
   testRunId,
   loading = false,
@@ -338,7 +336,7 @@ export default function TestsTableView({
         minWidth: 240,
         sortable: false,
         disableColumnMenu: true,
-        valueGetter: (_, row) => resultAsk(row, prompts).text || 'N/A',
+        valueGetter: (_, row) => resultAsk(row).text || 'N/A',
         renderCell: params => (
           <Tooltip title={String(params.value ?? '')} enterDelay={500}>
             <Typography variant="body2" sx={cellTextSx}>
@@ -751,7 +749,6 @@ export default function TestsTableView({
       },
     ];
   }, [
-    prompts,
     theme,
     isConfirmingAnnotation,
     openTestDrawer,
@@ -793,7 +790,6 @@ export default function TestsTableView({
         onClose={handleCloseDrawer}
         test={selectedTest}
         loading={false}
-        prompts={prompts}
         testRunId={testRunId}
         onTestResultUpdate={handleTestResultUpdateInDrawer}
         currentUserId={currentUserId}

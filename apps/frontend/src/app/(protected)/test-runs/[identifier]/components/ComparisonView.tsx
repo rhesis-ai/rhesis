@@ -88,7 +88,6 @@ interface ComparisonViewProps {
   >;
   onClose: () => void;
   onLoadBaseline: (testRunId: string) => Promise<TestResultDetail[]>;
-  prompts: Record<string, { content: string; name?: string }>;
   requirements: Array<{
     id: string;
     name: string;
@@ -392,7 +391,6 @@ export default function ComparisonView({
   availableTestRuns,
   onClose,
   onLoadBaseline,
-  prompts,
   requirements,
   project,
   projectName,
@@ -491,15 +489,14 @@ export default function ComparisonView({
       // Search filter
       if (searchQuery) {
         const query = searchQuery.toLowerCase();
-        return [
-          resultAsk(test.current, prompts).text,
-          resultAnswer(test.current),
-        ].some(text => text.toLowerCase().includes(query));
+        return [resultAsk(test.current).text, resultAnswer(test.current)].some(
+          text => text.toLowerCase().includes(query)
+        );
       }
 
       return true;
     });
-  }, [allComparisonTests, statusFilter, searchQuery, prompts]);
+  }, [allComparisonTests, statusFilter, searchQuery]);
 
   // Calculate statistics (from all tests, not filtered)
   const stats = useMemo(() => {
@@ -919,8 +916,7 @@ export default function ComparisonView({
                   metricCounts(currentMetrics);
 
                 const { label: contentLabel, text: askText } = resultAsk(
-                  test.current,
-                  prompts
+                  test.current
                 );
                 const promptContent = askText || NOTHING_WRITTEN;
                 const baselineResponse =
@@ -1198,9 +1194,7 @@ export default function ComparisonView({
               {allComparisonTests.findIndex(t => t.id === selectedTestId) + 1}:
             </Box>{' '}
             <Box component="span" sx={{ fontWeight: 400 }}>
-              {selectedTest
-                ? resultAsk(selectedTest.current, prompts).text
-                : ''}
+              {selectedTest ? resultAsk(selectedTest.current).text : ''}
             </Box>
           </Typography>
         </Box>

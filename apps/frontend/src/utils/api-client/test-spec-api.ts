@@ -24,18 +24,18 @@ export function specOfTest(
   };
 }
 
-/** The test as the result ran it, or its test as it stands when the result kept none. */
+/** The test as the result ran it; empty when the result's test is gone. */
 export function specOfResult(
-  result: Pick<TestResultDetail, 'test_spec' | 'test'>
+  result: Pick<TestResultDetail, 'test_spec'>
 ): TestSpec {
-  return result.test_spec ?? specOfTest(result.test ?? {});
+  return result.test_spec ?? specOfTest({});
 }
 
 /** Whether any test in scope simulates; undefined until the facets load. */
 export function anySimulates(facets?: TestFacets): boolean | undefined {
   if (!facets) return undefined;
   if (facets.facets) return facets.facets.includes(FACET.SIMULATED);
-  // TODO(unified-tests): delete once the facets endpoint reports `facets`.
+  // TODO(unified-tests): stream 2b adds `facets` to the set facets endpoint; then delete this.
   return facets.test_types.some(type => type.toLowerCase() === 'multi-turn');
 }
 

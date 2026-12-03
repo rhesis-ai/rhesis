@@ -58,31 +58,6 @@ export default async function TestRunComparePage({
     if (skip > 10000) break;
   }
 
-  const promptsMap = testResults.reduce(
-    (acc, testResult) => {
-      if (testResult.test?.prompt) {
-        acc[testResult.test.prompt.id] = {
-          id: testResult.test.prompt.id,
-          content: testResult.test.prompt.content,
-          expected_response: testResult.test.prompt.expected_response,
-          nano_id: testResult.test.prompt.nano_id,
-          counts: testResult.test.prompt.counts,
-        };
-      }
-      return acc;
-    },
-    {} as Record<
-      string,
-      {
-        id: string;
-        content: string;
-        expected_response?: string;
-        nano_id?: string;
-        counts?: unknown;
-      }
-    >
-  );
-
   const testSetId = testRun.test_set?.id;
   let availableTestRuns: Array<{
     id: string;
@@ -200,7 +175,6 @@ export default async function TestRunComparePage({
           }}
           currentTestResults={testResults}
           availableTestRuns={availableTestRuns}
-          prompts={promptsMap}
           requirements={requirements}
           initialBaselineId={initialBaselineId}
           project={testRun.endpoint?.project}
