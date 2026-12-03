@@ -146,7 +146,7 @@ List available topics. A topic is a path whose first part is the category, e.g. 
 ### `list_metrics`
 List evaluation metrics.
 
-**Default fields returned:** `id`, `name`, `description`, `score_type`, `threshold`, `config` (holds the metric's target as `config.target`; excludes `evaluation_prompt` for efficiency)
+**Default fields returned:** `id`, `name`, `description`, `score_type`, `threshold`, `config` (holds the metric's target as `config.target`; excludes `evaluation_prompt` for efficiency), `project_default` (true for a default metric, which runs on every test of its project, or of every project)
 
 **Always call at the start of planning** to find existing metrics before creating new ones.
 
@@ -1174,9 +1174,9 @@ Fix an individual test prompt without regenerating the whole set.
 ---
 
 ### `get_test_set_metrics`
-List metrics attached to a test set (execution overrides).
+List the metrics attached to a test set.
 
-**CHAIN:** pre-flight before `execute_test_set`. Empty list → requirement metrics apply.
+**CHAIN:** pre-flight before `execute_test_set`. A run uses these together with the project's default metrics, each test's requirement metrics and the test's own metrics. Metrics picked for the run replace all but the test's own.
 
 **Key parameters:** `test_set_identifier` (required)
 
