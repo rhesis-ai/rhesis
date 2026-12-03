@@ -40,14 +40,14 @@ built-in goal row's key is ``BUILTIN_GOAL_ROW_KEY``). ``applies`` lists, per tes
 the metrics that judge it; a metric missing from a test's list does not apply to it. Results
 are matched to rows by metric id, so two metrics sharing a name stay apart.
 
-Every live multi-turn test also carries a Goal Achievement verdict that
-Penelope scores itself, whether or not any requirement lists that metric. It
-gets one built-in row of its own, first in the plan and outside any
-requirement, spanning every multi-turn test -- a failed goal fails the whole
-test, so it must be visible even when every requirement's metrics passed. A
-Goal Achievement metric a requirement does list is never scored separately on
-a multi-turn test, so its cells there are not-applicable. A re-score scores
-the goal the same way, with Penelope's own judge, so it gets the row too.
+Every conversation that simulates or has a goal also carries a Goal Achievement
+verdict, whether or not any requirement lists that metric: Penelope scores it
+when she runs, the default goal metric otherwise. It gets one built-in row of
+its own, first in the plan and outside any requirement, spanning those tests --
+a failed goal fails the whole test, so it must be visible even when every
+requirement's metrics passed. A Goal Achievement metric a requirement does list
+is never scored separately on a conversation, so its cells there are
+not-applicable. A re-score scores the goal the same way, so it gets the row too.
 """
 
 import uuid
@@ -57,7 +57,6 @@ from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
 from rhesis.backend.app.crud.test_run import get_ordered_tests_for_test_set
-from rhesis.backend.app.crud.test_set import simulating_test_set_ids
 from rhesis.backend.app.models.test_run import TestRun
 from rhesis.backend.app.models.test_set import TestSet
 from rhesis.backend.app.services.run_models import metric_backends
@@ -69,10 +68,9 @@ from rhesis.backend.jobs.execution.constants import (
 from rhesis.backend.jobs.execution.executors.data import get_test_metrics
 from rhesis.backend.metrics.applicability import (
     applicable,
-    expected_tool_calls,
-    expected_tool_calls_per_turn,
     metric_class,
     misfit_reason,
+    stated_expectations,
 )
 from rhesis.sdk.metrics import Expectations
 
@@ -110,7 +108,7 @@ def _is_penelope_metric(metric: models.Metric) -> bool:
     return metric.class_name in PENELOPE_EVALUATED_METRICS
 
 
-def _goal_group(multi_turn_test_ids: List[str]) -> Dict[str, Any]:
+def _goal_group(test_ids: List[str]) -> Dict[str, Any]:
     return {
         "id": None,
         "name": PENELOPE_GOAL_METRIC_KEY,
@@ -123,7 +121,7 @@ def _goal_group(multi_turn_test_ids: List[str]) -> Dict[str, Any]:
                 "builtin": True,
             }
         ],
-        "test_ids": multi_turn_test_ids,
+        "test_ids": test_ids,
     }
 
 
@@ -133,37 +131,29 @@ def _expectations_by_test(
     """What each test expects, read only when one of the metrics depends on it."""
     if not any(getattr(metric_class(m), "REQUIRED_EXPECTATIONS", ()) for m in metrics):
         return {}
-    rows = (
-        db.query(models.Test.id, models.Test.test_configuration, models.Prompt.expected_response)
-        .outerjoin(models.Prompt, models.Prompt.id == models.Test.prompt_id)
-        .filter(models.Test.id.in_([uuid.UUID(t) for t in test_ids]))
-    )
-    return {
-        str(test_id): Expectations(
-            # As the evaluation reads it: an empty expected response is none.
-            response=expected_response or None,
-            tool_calls=expected_tool_calls(config),
-            tool_calls_per_turn=expected_tool_calls_per_turn(config),
-        )
-        for test_id, config, expected_response in rows
-    }
+    tests = db.query(models.Test).filter(models.Test.id.in_([uuid.UUID(t) for t in test_ids]))
+    # As the evaluation reads them.
+    return {str(test.id): stated_expectations(test) for test in tests}
 
 
 def applying_metrics(
     metrics: List[models.Metric],
-    multi_turn: bool,
+    conversation: bool,
     expectations: Optional[Expectations] = None,
+    goal_judged: bool = False,
 ) -> List[str]:
     """The refs of the metrics that judge one test. A metric that can't judge it is left
     out, as the evaluator leaves it out."""
-    if not multi_turn:
+    if not conversation:
         return [metric_ref(m) for m in applicable(metrics, expectations)]
-    # A listed Goal Achievement metric is never scored on a multi-turn test -- Penelope's
-    # own judge is, live or re-scored -- so the goal reads through the built-in row.
+    # A listed Goal Achievement metric is never scored on a conversation -- the goal is
+    # judged once, by Penelope or the default goal metric -- so it reads through the
+    # built-in row.
     others = applicable(
         [m for m in metrics if not _is_penelope_metric(m)], expectations, conversation=True
     )
-    return [BUILTIN_GOAL_ROW_KEY, *(metric_ref(m) for m in others)]
+    goal = [BUILTIN_GOAL_ROW_KEY] if goal_judged else []
+    return [*goal, *(metric_ref(m) for m in others)]
 
 
 def _left_out_reason(metric: models.Metric, multi_turn: List[bool]) -> Optional[str]:
@@ -242,6 +232,20 @@ def build_metric_plan(
             db.info["_scope"] = scope_before
 
 
+def _goal_kinds(db: Session, test_ids: List[str]) -> Tuple[set, set]:
+    """The tests that simulate, and those whose goal is judged: they simulate or have one."""
+    rows = db.query(models.Test.id, models.Test.simulate, models.Test.goal).filter(
+        models.Test.id.in_([uuid.UUID(t) for t in test_ids])
+    )
+    simulating, goal_judged = set(), set()
+    for test_id, simulate, goal in rows:
+        if simulate:
+            simulating.add(str(test_id))
+        if simulate or goal:
+            goal_judged.add(str(test_id))
+    return simulating, goal_judged
+
+
 def _build_metric_plan(
     db: Session,
     test_run: TestRun,
@@ -262,11 +266,12 @@ def _build_metric_plan(
     if not ordered:
         return {**_EMPTY_PLAN, "test_order": test_order}
 
+    simulating, goal_judged = _goal_kinds(db, test_order)
     tests_by_group: Dict[Optional[str], List[str]] = {}
-    is_multi_turn_by_test: Dict[str, bool] = {}
-    for test_id, req_id, is_multi_turn in ordered:
+    is_conversation_by_test: Dict[str, bool] = {}
+    for test_id, req_id, is_conversation in ordered:
         tests_by_group.setdefault(req_id, []).append(test_id)
-        is_multi_turn_by_test[test_id] = is_multi_turn
+        is_conversation_by_test[test_id] = is_conversation
 
     requirement_ids = sorted(g for g in tests_by_group if g is not None)
     groups: List[Optional[str]] = requirement_ids + ([None] if None in tests_by_group else [])
@@ -310,7 +315,7 @@ def _build_metric_plan(
         sources.add(source)
         resolved_metrics.extend(metrics)
         judged_groups.append(
-            (metrics, [bool(is_multi_turn_by_test.get(t)) for t in group_test_ids])
+            (metrics, [bool(is_conversation_by_test.get(t)) for t in group_test_ids])
         )
 
         # "none" keeps its own entry too, not just "requirement" -- it isn't
@@ -338,7 +343,10 @@ def _build_metric_plan(
         expectations = _expectations_by_test(db, metrics, group_test_ids)
         for test_id in group_test_ids:
             refs = applying_metrics(
-                metrics, bool(is_multi_turn_by_test.get(test_id)), expectations.get(test_id)
+                metrics,
+                bool(is_conversation_by_test.get(test_id)),
+                expectations.get(test_id),
+                goal_judged=test_id in goal_judged,
             )
             if refs:
                 applies[test_id] = refs
@@ -353,9 +361,10 @@ def _build_metric_plan(
             }
         )
 
-    multi_turn_test_ids = [t for t in test_order if is_multi_turn_by_test.get(t)]
-    if multi_turn_test_ids:
-        requirements_payload.insert(0, _goal_group(multi_turn_test_ids))
+    conversation_test_ids = [t for t in test_order if is_conversation_by_test.get(t)]
+    goal_test_ids = [t for t in conversation_test_ids if t in goal_judged]
+    if goal_test_ids:
+        requirements_payload.insert(0, _goal_group(goal_test_ids))
 
     return {
         "source": sources.pop() if len(sources) == 1 else "mixed",
@@ -363,7 +372,7 @@ def _build_metric_plan(
         "test_order": test_order,
         "applies": applies,
         "metric_backends": metric_backends(db, resolved_metrics),
-        "has_multi_turn": bool(multi_turn_test_ids),
-        "has_simulated": bool(simulating_test_set_ids(db, [test_set.id])),
+        "has_multi_turn": bool(conversation_test_ids),
+        "has_simulated": bool(simulating),
         "left_out": _left_out(judged_groups),
     }

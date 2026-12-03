@@ -15,10 +15,6 @@ from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional
 from sqlalchemy import inspect as sa_inspect
 
 from rhesis.backend.app.models.metric import Metric as MetricModel
-from rhesis.backend.app.schemas.multi_turn_test_config import (
-    EXPECTED_TOOL_CALLS_KEY,
-    EXPECTED_TOOL_CALLS_PER_TURN_KEY,
-)
 
 # Imported by run_models, which core installs load without the SDK.
 if TYPE_CHECKING:
@@ -29,18 +25,32 @@ logger = logging.getLogger(__name__)
 _NATIVE_BACKENDS = ("rhesis", "custom")
 
 
-def expected_tool_calls(test_configuration: Any) -> Optional[List[dict]]:
-    """A test's expected tool calls, or None when the test doesn't say."""
-    if not isinstance(test_configuration, dict):
-        return None
-    return test_configuration.get(EXPECTED_TOOL_CALLS_KEY)
+def stated_expectations(
+    test: Any,
+    instructions: Optional[str] = None,
+    contract: Optional[Dict[str, Any]] = None,
+) -> "Expectations":
+    """What a test expects, read from its columns: the goal, restrictions and tool calls,
+    the response a one-turn test expects, and what the goal judge reads besides."""
+    from rhesis.sdk.metrics import Expectations
 
-
-def expected_tool_calls_per_turn(test_configuration: Any) -> Optional[List[Optional[List[dict]]]]:
-    """A multi-turn test's expected tool calls turn by turn, or None when it doesn't say."""
-    if not isinstance(test_configuration, dict):
-        return None
-    return test_configuration.get(EXPECTED_TOOL_CALLS_PER_TURN_KEY)
+    turns = test.turns or []
+    per_turn = [(turn.get("expect") or {}).get("tool_calls") for turn in turns]
+    tool_calls = (test.expect_data or {}).get("tool_calls")
+    response = None
+    if len(turns) == 1:
+        tool_calls = tool_calls if tool_calls is not None else per_turn[0]
+        response = (turns[0].get("expect") or {}).get("response")
+    return Expectations(
+        # An empty expected response is none, as is an empty goal.
+        response=response or None,
+        goal=test.goal or None,
+        instructions=instructions,
+        restrictions=test.restrictions or None,
+        contract=contract,
+        tool_calls=tool_calls,
+        tool_calls_per_turn=per_turn if len(turns) > 1 and any(per_turn) else None,
+    )
 
 
 def _backend_and_class(metric: Any) -> tuple:

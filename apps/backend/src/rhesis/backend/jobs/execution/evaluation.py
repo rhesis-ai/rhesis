@@ -29,10 +29,7 @@ from rhesis.backend.jobs.execution.constants import (
     TURN_METADATA_KEY,
     TURN_TOOL_CALLS_KEY,
 )
-from rhesis.backend.metrics.applicability import (
-    expected_tool_calls,
-    expected_tool_calls_per_turn,
-)
+from rhesis.backend.metrics.applicability import stated_expectations
 from rhesis.backend.metrics.evaluator import MetricEvaluator
 from rhesis.backend.metrics.inputs import ResponseTrace, TraceLoader
 from rhesis.sdk.entities.trace import Trace
@@ -134,23 +131,6 @@ def conversation_trace(
 
     history = _build_conversation_history(summary)
     return Trace.from_conversation(history) if history is not None else None
-
-
-def conversation_expectations(
-    test_config: Dict[str, Any],
-    instructions: Optional[str] = None,
-    contract: Optional[Dict[str, Any]] = None,
-) -> Expectations:
-    """What a multi-turn test expects: its goal, restrictions and tool calls, and the
-    instructions and contract the goal judge reads."""
-    return Expectations(
-        goal=test_config.get("goal") or None,
-        instructions=instructions,
-        restrictions=test_config.get("restrictions") or None,
-        contract=contract,
-        tool_calls=expected_tool_calls(test_config),
-        tool_calls_per_turn=expected_tool_calls_per_turn(test_config),
-    )
 
 
 def response_trace(
@@ -366,11 +346,10 @@ def evaluate_multi_turn_metrics(
         prepare_metric_configs,
     )
 
-    test_config = test.test_configuration or {}
     # GoalAchievementJudge's prompt has a mandatory-instructions block a live run always
     # includes; omitting it here would let a re-score score the same conversation
     # differently from the live run that originally produced it.
-    instructions = test_config.get("instructions") or ""
+    instructions = test.instructions or ""
 
     usable, contract_dict = stored_contract_for_rescore(test, stored_output)
     if not usable:
@@ -422,7 +401,7 @@ def evaluate_multi_turn_metrics(
         results = metrics_evaluator.evaluate(
             metric_configs,
             trace,
-            conversation_expectations(test_config, instructions, contract_dict),
+            stated_expectations(test, instructions, contract_dict),
         )
     except Exception as e:
         logger.warning(f"Error evaluating multi-turn metrics: {str(e)}")
