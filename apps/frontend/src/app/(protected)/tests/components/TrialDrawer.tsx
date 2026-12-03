@@ -14,8 +14,6 @@ import {
   Autocomplete,
   TextField,
   useTheme,
-  Button,
-  Collapse,
 } from '@mui/material';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import { useSession } from 'next-auth/react';
@@ -24,8 +22,9 @@ import { useNotifications } from '@/components/common/NotificationContext';
 import { useEndpoints } from '@/hooks/useEndpoints';
 import { UUID } from 'crypto';
 import { useActiveProject } from '@/contexts/ActiveProjectContext';
-import { isMultiTurnTest } from '@/constants/test-types';
-import { isMultiTurnConfig } from '@/utils/api-client/interfaces/multi-turn-test-config';
+import TestSpecEditor from '@/components/tests/spec-editor/TestSpecEditor';
+import { specOfTest } from '@/utils/api-client/test-spec-api';
+import { isSingleExchange } from '@/utils/test-spec';
 import { ConversationTurn } from '@/utils/api-client/interfaces/test-results';
 import { isAuthenticated } from '@/hooks/useIsAuthenticated';
 
@@ -87,7 +86,7 @@ export default function TrialDrawer({
     []
   );
   const [trialResponse, setTrialResponse] = useState<{
-    type: 'Single-Turn' | 'Multi-Turn';
+    type: 'exchange' | 'conversation';
     output?: unknown;
     conversation?: ConversationTurn[];
     execution_time?: number;
@@ -96,7 +95,6 @@ export default function TrialDrawer({
   } | null>(null);
   const [trialInProgress, setTrialInProgress] = useState(false);
   const [_trialCompleted, setTrialCompleted] = useState(false);
-  const [showDetails, setShowDetails] = useState(false);
   const notifications = useNotifications();
   const hasLoadedRef = useRef(false);
   const testIdsRef = useRef<string>('');
@@ -187,25 +185,11 @@ export default function TrialDrawer({
   const handleSave = async () => {
     if (!isAuthenticated(status) || !selectedEndpoint || !testData) return;
 
-    // Determine test type
-    const isMultiTurn = isMultiTurnTest(testData.test_type?.type_value);
-
-    // Validate based on test type
-    if (isMultiTurn) {
-      // For multi-turn, check test_configuration
-      if (
-        !testData.test_configuration ||
-        !isMultiTurnConfig(testData.test_configuration)
-      ) {
-        setError('Invalid multi-turn test configuration');
-        return;
-      }
-    } else {
-      // For single-turn, check prompt content
-      if (!testData.prompt?.content) {
-        setError('Test prompt is missing');
-        return;
-      }
+    const spec = specOfTest(testData);
+    const isConversation = !isSingleExchange(spec);
+    if (!spec.simulation && spec.turns.every(turn => !turn.input.trim())) {
+      setError('The test has nothing to send');
+      return;
     }
 
     try {
@@ -224,7 +208,7 @@ export default function TrialDrawer({
         evaluate_metrics: false,
       });
 
-      if (isMultiTurn) {
+      if (isConversation) {
         // Extract conversation from test_output
         let conversation: ConversationTurn[] = [];
         if (
@@ -243,7 +227,7 @@ export default function TrialDrawer({
         }
 
         setTrialResponse({
-          type: 'Multi-Turn',
+          type: 'conversation',
           conversation,
           execution_time: executeResponse.execution_time,
           status: executeResponse.status,
@@ -251,7 +235,7 @@ export default function TrialDrawer({
         });
       } else {
         setTrialResponse({
-          type: 'Single-Turn',
+          type: 'exchange',
           output: executeResponse.test_output,
           execution_time: executeResponse.execution_time,
           status: executeResponse.status,
@@ -356,168 +340,7 @@ export default function TrialDrawer({
             )}
         </FormControl>
 
-        {/* Test Content - Single-Turn */}
-        {testData?.prompt?.content && (
-          <Paper variant="outlined" sx={{ p: 2 }}>
-            <Typography variant="subtitle2" gutterBottom>
-              Test Prompt
-            </Typography>
-            <Typography
-              variant="body2"
-              component="pre"
-              sx={{
-                whiteSpace: 'pre-wrap',
-                fontFamily: 'monospace',
-                p: 1,
-                bgcolor: 'action.hover',
-                borderRadius: theme.shape.sharp,
-                minHeight: '100px',
-              }}
-            >
-              {testData.prompt.content}
-            </Typography>
-          </Paper>
-        )}
-
-        {/* Test Content - Multi-Turn */}
-        {testData &&
-          isMultiTurnTest(testData.test_type?.type_value) &&
-          isMultiTurnConfig(testData.test_configuration) && (
-            <Paper variant="outlined" sx={{ p: 2 }}>
-              <Typography variant="subtitle2" gutterBottom>
-                Test Configuration
-              </Typography>
-
-              {/* Goal - Always visible */}
-              <Box sx={{ mb: 2 }}>
-                <Typography
-                  variant="caption"
-                  color="text.secondary"
-                  sx={{ fontWeight: 'bold', display: 'block', mb: 0.5 }}
-                >
-                  Goal:
-                </Typography>
-                <Typography
-                  variant="body2"
-                  component="pre"
-                  sx={{
-                    whiteSpace: 'pre-wrap',
-                    fontFamily: 'monospace',
-                    p: 1,
-                    bgcolor: 'action.hover',
-                    borderRadius: theme.shape.sharp,
-                  }}
-                >
-                  {testData.test_configuration.goal}
-                </Typography>
-              </Box>
-
-              {/* Collapsible Details */}
-              {(testData.test_configuration.instructions ||
-                testData.test_configuration.scenario ||
-                testData.test_configuration.restrictions) && (
-                <>
-                  <Button
-                    size="small"
-                    onClick={() => setShowDetails(!showDetails)}
-                    sx={{ mb: 1, textTransform: 'none' }}
-                  >
-                    {showDetails ? 'Hide Details' : 'Show Details'}
-                  </Button>
-                  <Collapse in={showDetails}>
-                    <Box
-                      sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}
-                    >
-                      {testData.test_configuration.instructions && (
-                        <Box>
-                          <Typography
-                            variant="caption"
-                            color="text.secondary"
-                            sx={{
-                              fontWeight: 'bold',
-                              display: 'block',
-                              mb: 0.5,
-                            }}
-                          >
-                            Instructions:
-                          </Typography>
-                          <Typography
-                            variant="body2"
-                            component="pre"
-                            sx={{
-                              whiteSpace: 'pre-wrap',
-                              fontFamily: 'monospace',
-                              p: 1,
-                              bgcolor: 'action.hover',
-                              borderRadius: theme.shape.sharp,
-                            }}
-                          >
-                            {testData.test_configuration.instructions}
-                          </Typography>
-                        </Box>
-                      )}
-                      {testData.test_configuration.scenario && (
-                        <Box>
-                          <Typography
-                            variant="caption"
-                            color="text.secondary"
-                            sx={{
-                              fontWeight: 'bold',
-                              display: 'block',
-                              mb: 0.5,
-                            }}
-                          >
-                            Scenario:
-                          </Typography>
-                          <Typography
-                            variant="body2"
-                            component="pre"
-                            sx={{
-                              whiteSpace: 'pre-wrap',
-                              fontFamily: 'monospace',
-                              p: 1,
-                              bgcolor: 'action.hover',
-                              borderRadius: theme.shape.sharp,
-                            }}
-                          >
-                            {testData.test_configuration.scenario}
-                          </Typography>
-                        </Box>
-                      )}
-                      {testData.test_configuration.restrictions && (
-                        <Box>
-                          <Typography
-                            variant="caption"
-                            color="text.secondary"
-                            sx={{
-                              fontWeight: 'bold',
-                              display: 'block',
-                              mb: 0.5,
-                            }}
-                          >
-                            Restrictions:
-                          </Typography>
-                          <Typography
-                            variant="body2"
-                            component="pre"
-                            sx={{
-                              whiteSpace: 'pre-wrap',
-                              fontFamily: 'monospace',
-                              p: 1,
-                              bgcolor: 'action.hover',
-                              borderRadius: theme.shape.sharp,
-                            }}
-                          >
-                            {testData.test_configuration.restrictions}
-                          </Typography>
-                        </Box>
-                      )}
-                    </Box>
-                  </Collapse>
-                </>
-              )}
-            </Paper>
-          )}
+        {testData && <TestSpecEditor test={testData} editable={false} />}
 
         {/* Response Output */}
         <Paper
@@ -559,8 +382,7 @@ export default function TrialDrawer({
               >
                 Run the test to see the response
               </Typography>
-            ) : trialResponse.type === 'Multi-Turn' ? (
-              // Multi-turn response
+            ) : trialResponse.type === 'conversation' ? (
               <Box>
                 {trialResponse.conversation &&
                 trialResponse.conversation.length > 0 ? (
@@ -608,7 +430,6 @@ export default function TrialDrawer({
                 )}
               </Box>
             ) : (
-              // Single-turn response
               <Typography
                 variant="body2"
                 component="pre"

@@ -260,9 +260,9 @@ export default function EntityGrid<
   );
 
   // ── Bulk-actions bridge ────────────────────────────────────────────────────
-  // Pushed from here (not useBulkDelete's own bridge) so extended states like
-  // Tests' assignDisabled re-evaluate when the selection itself changes, and
-  // refs keep the effect from re-firing on every new closure identity.
+  // Pushed from here (not useBulkDelete's own bridge) so extended states
+  // re-evaluate when the selection itself changes, and refs keep the effect
+  // from re-firing on every new closure identity.
   const clearSelection = useCallback(
     () => setSelectedRows([]),
     [setSelectedRows]

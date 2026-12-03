@@ -204,7 +204,6 @@ async function enableSelectionMode() {
 function TestsTableHarness(props: React.ComponentProps<typeof TestsTable>) {
   const bulkRef = React.useRef<TestsBulkActionsState>({
     visible: false,
-    assignDisabled: false,
     onAssign: () => {},
     onDelete: () => {},
   });
@@ -230,7 +229,6 @@ function TestsTableHarness(props: React.ComponentProps<typeof TestsTable>) {
             type="button"
             data-testid="bulk-assign"
             aria-label="Assign to Test Set"
-            disabled={bulkRef.current.assignDisabled}
             onClick={() => bulkRef.current.onAssign()}
           >
             Assign to Test Set

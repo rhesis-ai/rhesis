@@ -24,10 +24,13 @@ import { rem } from '@/styles/theme-constants';
 
 const EMPTY_TESTS: TestDetail[] = [];
 import {
+  facetColumn,
   getTestDisplayContent,
   renderTestContentCell,
 } from '@/app/(protected)/tests/components/test-grid-helpers';
-import { TEST_TYPE_PILL_TABS } from '@/constants/test-types';
+import { FACET_PILL_TABS } from '@/constants/test-facets';
+import { specOfTest } from '@/utils/api-client/test-spec-api';
+import { facetOf } from '@/utils/test-spec';
 
 interface RequirementLinkedTestsProps {
   requirement: RequirementWithMetrics;
@@ -42,7 +45,7 @@ export default function RequirementLinkedTests({
   const router = useRouter();
   const notifications = useNotifications();
   const isAuthenticated = useIsAuthenticated();
-  const [typePill, setTypePill] = useState('all');
+  const [facetPill, setFacetPill] = useState('all');
 
   const requirementId = String(requirement.id);
   const {
@@ -91,16 +94,12 @@ export default function RequirementLinkedTests({
         renderCell: renderTestContentCell,
       },
       {
-        field: 'test_type',
-        headerName: 'Test Type',
+        ...facetColumn,
         width: 130,
-        valueGetter: (_value: unknown, row: TestDetail) =>
-          row.test_type?.type_value ?? '',
-        renderCell: (params: GridRenderCellParams) =>
-          typeof params.value === 'string' && params.value ? (
-            <GridBadge size="detail" label={params.value} />
-          ) : null,
-      },
+        renderCell: params => (
+          <GridBadge size="detail" label={params.value ?? ''} />
+        ),
+      } as GridColDef,
       {
         field: 'topic',
         headerName: 'Topic',
@@ -116,17 +115,14 @@ export default function RequirementLinkedTests({
     []
   );
 
-  const pillTabs: ToolbarPillTab[] = TEST_TYPE_PILL_TABS;
+  const pillTabs: ToolbarPillTab[] = FACET_PILL_TABS;
 
   const rowFilter = useCallback(
     (row: GridRowModel) => {
-      if (typePill === 'all') return true;
-      const testType =
-        (row.test_type as { type_value?: string } | null | undefined)
-          ?.type_value ?? '';
-      return testType === typePill;
+      if (facetPill === 'all') return true;
+      return facetOf(specOfTest(row as TestDetail)) === facetPill;
     },
-    [typePill]
+    [facetPill]
   );
 
   return (
@@ -140,8 +136,8 @@ export default function RequirementLinkedTests({
       searchPlaceholder="Search tests…"
       rowFilter={rowFilter}
       pillTabs={pillTabs}
-      activePill={typePill}
-      onPillChange={setTypePill}
+      activePill={facetPill}
+      onPillChange={setFacetPill}
       emptyState={
         loadError ? (
           <Box

@@ -1,12 +1,14 @@
 import type { GridFilterModel } from '@mui/x-data-grid';
 import type { TestFilters } from './TestFilterDrawer';
+import { FACET } from '@/utils/api-client/interfaces/test-spec';
+import { SIMULATE_COLUMN } from '@/constants/test-facets';
 import {
   appendPresenceFilterItems,
   stripPresenceFilterItems,
 } from '@/components/common/presence-filter';
 
 export const TEST_DRAWER_FILTER_FIELDS = [
-  'test_type.type_value',
+  SIMULATE_COLUMN,
   'requirement.name',
   'topic.name',
 ] as const;
@@ -30,28 +32,6 @@ export function applyQuickFilterToModel(
   return { ...prev, items };
 }
 
-export function applyTestTypeFilterToModel(
-  prev: GridFilterModel,
-  typeFilter: string
-): GridFilterModel {
-  const otherItems = prev.items.filter(
-    item => item.field !== 'test_type.type_value'
-  );
-  const items =
-    typeFilter && typeFilter !== 'all'
-      ? [
-          ...otherItems,
-          {
-            id: 'test_type.type_value',
-            field: 'test_type.type_value',
-            operator: 'equals',
-            value: typeFilter,
-          },
-        ]
-      : otherItems;
-  return { ...prev, items };
-}
-
 export function applyTestDrawerFiltersToModel(
   prev: GridFilterModel,
   drawerFilters: TestFilters
@@ -66,12 +46,12 @@ export function applyTestDrawerFiltersToModel(
   );
   const drawerItems: GridFilterModel['items'] = [];
 
-  if (drawerFilters.testType) {
+  if (drawerFilters.facet) {
     drawerItems.push({
-      id: 'test_type.type_value',
-      field: 'test_type.type_value',
+      id: SIMULATE_COLUMN,
+      field: SIMULATE_COLUMN,
       operator: 'equals',
-      value: drawerFilters.testType,
+      value: drawerFilters.facet === FACET.SIMULATED,
     });
   }
   if (drawerFilters.requirement) {

@@ -91,6 +91,7 @@ export function FilterDrawerShell({
   children,
   anchor = 'left',
 }: FilterDrawerShellProps) {
+  const titleId = React.useId();
   return (
     <Drawer
       anchor={anchor}
@@ -99,6 +100,8 @@ export function FilterDrawerShell({
       variant="temporary"
       ModalProps={{ keepMounted: true }}
       PaperProps={{
+        // The drawer is a dialog, so its title names it.
+        'aria-labelledby': titleId,
         sx: {
           // Full width on narrow viewports (WCAG 1.4.10).
           width: { xs: '100%', sm: 430 },
@@ -129,6 +132,7 @@ export function FilterDrawerShell({
         }}
       >
         <Typography
+          id={titleId}
           sx={{
             fontSize: rem(22),
             fontWeight: 700,

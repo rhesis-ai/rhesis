@@ -17,13 +17,19 @@ describe('testsList filters', () => {
     );
   });
 
-  it('maps testType/requirement/topic to their columns, case-insensitively', () => {
+  it('maps the facet to whether a test simulates', () => {
+    expect(buildListFilter(testsList, { ...empty, facet: 'simulated' })).toBe(
+      'simulate eq true'
+    );
+    expect(buildListFilter(testsList, { ...empty, facet: 'scripted' })).toBe(
+      'simulate eq false'
+    );
     expect(
-      buildListFilter(testsList, {
-        ...empty,
-        testType: 'Single-Turn',
-      })
-    ).toBe("tolower(test_type/type_value) eq tolower('Single-Turn')");
+      buildListFilter(testsList, { ...empty, facet: 'all' })
+    ).toBeUndefined();
+  });
+
+  it('maps requirement/topic to their columns, case-insensitively', () => {
     expect(buildListFilter(testsList, { ...empty, requirement: 'Req A' })).toBe(
       "tolower(requirement/name) eq tolower('Req A')"
     );
