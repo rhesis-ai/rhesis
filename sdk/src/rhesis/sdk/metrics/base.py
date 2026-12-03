@@ -184,6 +184,9 @@ class BaseMetric(ABC):
     REQUIRES_MODEL: bool = True
     # Expectations fields a test must have for this metric to apply to it.
     REQUIRED_EXPECTATIONS: tuple = ()
+    # Expectations fields without which a test leaves the metric out, rather than marking it
+    # not applicable. A trace outside any test is still judged (the goal judge's default goal).
+    TEST_NEEDS: tuple = ()
     # Model calls one judged unit costs, for a cost estimate; None when it can't be known
     # (framework and code metrics).
     MODEL_CALLS_PER_UNIT: ClassVar[Optional[int]] = None
