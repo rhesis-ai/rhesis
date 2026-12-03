@@ -111,7 +111,6 @@ class TestBatchSkipsCollectionOnCancellation:
         from rhesis.backend.jobs.execution.batch import execute_tests_as_batch
 
         session = MagicMock()
-        test_config = MagicMock()
         test_run = MagicMock()
         test_run.attributes = {"task_id": "task-1"}
         tests = tests if tests is not None else [MagicMock(id="t1"), MagicMock(id="t2")]
@@ -140,7 +139,7 @@ class TestBatchSkipsCollectionOnCancellation:
                 "rhesis.backend.jobs.execution.shared.trigger_results_collection"
             ) as mock_trigger,
         ):
-            result = execute_tests_as_batch(session, test_config, test_run, tests)
+            result = execute_tests_as_batch(session, test_run, tests)
 
         return result, mock_mark, mock_trigger
 
@@ -181,20 +180,19 @@ class TestSequentialCancellation:
     """execute_tests_sequentially checks the revoke set once per test -- the
     only safe point in a loop that otherwise blocks synchronously per test."""
 
-    def _test_config(self, org_id="org-1"):
-        test_config = MagicMock()
-        test_config.user_id = None  # takes the simpler default-model branch
-        test_config.organization_id = org_id
-        test_config.attributes = {}
-        return test_config
+    def _test_run(self, org_id="org-1"):
+        test_run = MagicMock()
+        test_run.user_id = None  # takes the simpler default-model branch
+        test_run.organization_id = org_id
+        test_run.run_config = {}
+        test_run.attributes = {"task_id": "task-1"}
+        return test_run
 
     def test_revoked_before_the_first_test_runs_none(self):
         from rhesis.backend.jobs.execution.sequential import execute_tests_sequentially
 
         session = MagicMock()
-        test_config = self._test_config()
-        test_run = MagicMock()
-        test_run.attributes = {"task_id": "task-1"}
+        test_run = self._test_run()
         tests = [MagicMock(id="t1"), MagicMock(id="t2")]
 
         with (
@@ -215,7 +213,7 @@ class TestSequentialCancellation:
                 "rhesis.backend.jobs.execution.sequential.trigger_results_collection"
             ) as mock_trigger,
         ):
-            result = execute_tests_sequentially(session, test_config, test_run, tests)
+            result = execute_tests_sequentially(session, test_run, tests)
 
         mock_execute_test.assert_not_called()
         mock_update_status.assert_called_once_with(session, test_run, RunStatus.CANCELLED.value)
@@ -226,9 +224,7 @@ class TestSequentialCancellation:
         from rhesis.backend.jobs.execution.sequential import execute_tests_sequentially
 
         session = MagicMock()
-        test_config = self._test_config()
-        test_run = MagicMock()
-        test_run.attributes = {"task_id": "task-1"}
+        test_run = self._test_run()
         tests = [MagicMock(id="t1"), MagicMock(id="t2"), MagicMock(id="t3")]
 
         with (
@@ -253,7 +249,7 @@ class TestSequentialCancellation:
                 "rhesis.backend.jobs.execution.sequential.trigger_results_collection"
             ) as mock_trigger,
         ):
-            result = execute_tests_sequentially(session, test_config, test_run, tests)
+            result = execute_tests_sequentially(session, test_run, tests)
 
         assert mock_execute_test.await_count == 1, "only the first test should have run"
         mock_update_status.assert_called_once_with(session, test_run, RunStatus.CANCELLED.value)
@@ -266,9 +262,7 @@ class TestSequentialCancellation:
         from rhesis.backend.jobs.execution.sequential import execute_tests_sequentially
 
         session = MagicMock()
-        test_config = self._test_config()
-        test_run = MagicMock()
-        test_run.attributes = {"task_id": "task-1"}
+        test_run = self._test_run()
         tests = [MagicMock(id="t1"), MagicMock(id="t2")]
 
         with (
@@ -294,7 +288,7 @@ class TestSequentialCancellation:
                 return_value=MagicMock(id="collect-task-1"),
             ) as mock_trigger,
         ):
-            result = execute_tests_sequentially(session, test_config, test_run, tests)
+            result = execute_tests_sequentially(session, test_run, tests)
 
         mock_update_status.assert_not_called()
         mock_trigger.assert_called_once()

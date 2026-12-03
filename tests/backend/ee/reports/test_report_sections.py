@@ -22,10 +22,8 @@ def _reports_registered():
 
 
 @pytest.fixture
-def build(test_db, test_org_id, authenticated_user_id, db_status, db_test_configuration):
-    return _Builder(
-        test_db, test_org_id, authenticated_user_id, db_status.id, db_test_configuration
-    )
+def build(test_db, test_org_id, authenticated_user_id, db_status, db_endpoint):
+    return _Builder(test_db, test_org_id, authenticated_user_id, db_status.id, db_endpoint)
 
 
 def _impact(test_db, name, org_id, user_id):

@@ -251,23 +251,17 @@ class TestTestSetExecution:
                 "rhesis.backend.app.services.test_set.count_test_set_tests",
                 return_value=1,
             ),
-            patch(
-                "rhesis.backend.app.services.test_set._create_test_configuration"
-            ) as mock_create_config,
-            patch(
-                "rhesis.backend.app.services.test_set._submit_test_configuration_for_execution"
-            ) as mock_submit,
+            patch("rhesis.backend.app.services.test_run_launch.start_run") as mock_start,
         ):
             # Setup mocks
             mock_resolve_test_set.return_value = test_set
             mock_get_endpoint.return_value = endpoint
             mock_validate_access.return_value = None  # No exception means validation passed
-            mock_create_config.return_value = "test_config_id"
-
-            # Mock task result
             mock_task = MagicMock()
             mock_task.id = "task_id_123"
-            mock_submit.return_value = (mock_task, "test_run_id_123", "witty-otter")
+            mock_run = MagicMock(id="test_run_id_123")
+            mock_run.name = "witty-otter"
+            mock_start.return_value = (mock_task, mock_run)
 
             # Call the function
             result = test_set_service.execute_test_set_on_endpoint(
@@ -275,7 +269,7 @@ class TestTestSetExecution:
                 test_set_identifier=str(test_set.id),
                 endpoint_id=endpoint.id,
                 current_user=user,
-                test_configuration_attributes={"param": "value"},
+                execution_options={"param": "value"},
             )
 
             # Verify result
@@ -284,7 +278,7 @@ class TestTestSetExecution:
             assert result["test_set_name"] == test_set.name
             assert result["endpoint_id"] == str(endpoint.id)
             assert result["endpoint_name"] == endpoint.name
-            assert result["test_configuration_id"] == "test_config_id"
+            assert "test_configuration_id" not in result
             assert result["test_run_id"] == "test_run_id_123"
             # The run's name travels with the id so callers can name the new run
             # without a follow-up get_test_run.
@@ -303,22 +297,14 @@ class TestTestSetExecution:
                 user_id=str(user.id),
             )
             mock_validate_access.assert_called_once_with(user, test_set, endpoint)
-            mock_create_config.assert_called_once_with(
+            mock_start.assert_called_once_with(
                 test_db,
-                endpoint.id,
-                test_set.id,
                 user,
-                {"param": "value"},
-                None,
-                None,
-                None,
-                "requirement",
-                reference_test_run_id=None,
-                execution_model_id=None,
-                evaluation_model_id=None,
-                parameters_ref=None,
+                check_quota=False,
+                test_set=test_set,
+                endpoint_id=endpoint.id,
+                run_config={"param": "value", "metrics_source": "requirement"},
             )
-            mock_submit.assert_called_once_with(test_db, "test_config_id", user)
 
     def test_execute_test_set_on_endpoint_test_set_not_found(
         self, test_db: Session, authenticated_user_id, test_org_id
@@ -465,12 +451,7 @@ class TestTestSetExecution:
                 "rhesis.backend.app.services.test_set._validate_user_access",
                 return_value=None,
             ),
-            patch(
-                "rhesis.backend.app.services.test_set._create_test_configuration"
-            ) as mock_create_config,
-            patch(
-                "rhesis.backend.app.services.test_set._submit_test_configuration_for_execution"
-            ) as mock_submit,
+            patch("rhesis.backend.app.services.test_run_launch.start_run") as mock_start,
         ):
             with pytest.raises(ValueError, match="Cannot execute test set with 0 tests"):
                 test_set_service.execute_test_set_on_endpoint(
@@ -480,8 +461,7 @@ class TestTestSetExecution:
                     current_user=user,
                 )
 
-            mock_create_config.assert_not_called()
-            mock_submit.assert_not_called()
+            mock_start.assert_not_called()
 
     def test_execute_test_set_on_endpoint_empty_returns_http_400(self):
         """Empty-test ValueError is converted to HTTP 400 by handle_execution_error."""
@@ -551,23 +531,17 @@ class TestTestSetExecution:
                 "rhesis.backend.app.services.test_set.count_test_set_tests",
                 return_value=1,
             ),
-            patch(
-                "rhesis.backend.app.services.test_set._create_test_configuration"
-            ) as mock_create_config,
-            patch(
-                "rhesis.backend.app.services.test_set._submit_test_configuration_for_execution"
-            ) as mock_submit,
+            patch("rhesis.backend.app.services.test_run_launch.start_run") as mock_start,
         ):
             # Setup mocks
             mock_resolve_test_set.return_value = test_set
             mock_get_endpoint.return_value = endpoint
             mock_validate_access.return_value = None
-            mock_create_config.return_value = "test_config_id"
-
-            # Mock task result
             mock_task = MagicMock()
             mock_task.id = "task_id_123"
-            mock_submit.return_value = (mock_task, "test_run_id_123", "witty-otter")
+            mock_run = MagicMock(id="test_run_id_123")
+            mock_run.name = "witty-otter"
+            mock_start.return_value = (mock_task, mock_run)
 
             # Call the function with metrics
             result = test_set_service.execute_test_set_on_endpoint(
@@ -575,19 +549,15 @@ class TestTestSetExecution:
                 test_set_identifier=str(test_set.id),
                 endpoint_id=endpoint.id,
                 current_user=user,
-                test_configuration_attributes={"execution_mode": "Parallel"},
+                execution_options={"execution_mode": "Parallel"},
                 metrics=metrics,
             )
 
-            # Verify result
             assert result["status"] == "submitted"
-            assert result["test_configuration_id"] == "test_config_id"
-
-            # Verify _create_test_configuration was called with metrics
-            mock_create_config.assert_called_once()
-            call_args = mock_create_config.call_args
-            # Check that metrics were passed
-            assert call_args[0][7] == metrics  # metrics is the 8th positional arg
+            run_config = mock_start.call_args.kwargs["run_config"]
+            assert run_config["metrics"] == metrics
+            assert run_config["metrics_source"] == "execution_time"
+            assert run_config["execution_mode"] == "Parallel"
 
 
 @pytest.mark.unit

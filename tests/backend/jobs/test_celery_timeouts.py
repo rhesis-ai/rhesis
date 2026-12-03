@@ -9,7 +9,7 @@ absolute value keyed by ``celery_task_id``, which a redelivery reuses, so the
 second pass drags the counter backwards over the first.
 
 kombu's default is 3600s, which was shorter than the 3900s hard limit on
-execute_test_configuration. This pins the ordering so the two cannot drift
+execute_test_run. This pins the ordering so the two cannot drift
 apart again.
 
 Run with:

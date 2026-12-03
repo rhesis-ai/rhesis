@@ -30,7 +30,6 @@ class TestWebSocketInvokerTestContext:
             "test_run_id": str(uuid4()),
             "test_result_id": str(uuid4()),
             "test_id": str(uuid4()),
-            "test_configuration_id": str(uuid4()),
         }
 
         mock_messages = [

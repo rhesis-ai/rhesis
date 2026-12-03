@@ -52,23 +52,10 @@ class TestUpdateTracesWithTestResultId:
         return endpoint
 
     @pytest.fixture
-    def test_configuration(self, test_db, test_org_id, authenticated_user_id, test_endpoint):
-        """Create a test configuration."""
-        test_config = models.TestConfiguration(
-            endpoint_id=test_endpoint.id,
-            organization_id=UUID(test_org_id),
-            user_id=UUID(authenticated_user_id),
-        )
-        test_db.add(test_config)
-        test_db.commit()
-        test_db.refresh(test_config)
-        return test_config
-
-    @pytest.fixture
-    def test_run(self, test_db, test_org_id, authenticated_user_id, test_configuration):
+    def test_run(self, test_db, test_org_id, authenticated_user_id, test_endpoint):
         """Create a test run for traces."""
         test_run = models.TestRun(
-            test_configuration_id=test_configuration.id,
+            endpoint_id=test_endpoint.id,
             organization_id=UUID(test_org_id),
             user_id=UUID(authenticated_user_id),
         )
@@ -102,14 +89,11 @@ class TestUpdateTracesWithTestResultId:
         return test
 
     @pytest.fixture
-    def test_result(
-        self, test_db, test_org_id, authenticated_user_id, test_run, test_entity, test_configuration
-    ):
+    def test_result(self, test_db, test_org_id, authenticated_user_id, test_run, test_entity):
         """Create a test result for FK constraints."""
         test_result = models.TestResult(
             test_id=test_entity.id,
             test_run_id=test_run.id,
-            test_configuration_id=test_configuration.id,
             prompt_id=test_entity.prompt_id,
             organization_id=UUID(test_org_id),
             user_id=UUID(authenticated_user_id),
@@ -126,7 +110,6 @@ class TestUpdateTracesWithTestResultId:
         test_project,
         test_run,
         test_entity,
-        test_configuration,
         test_result,
     ):
         """Test updating traces with test_result_id."""
@@ -144,7 +127,6 @@ class TestUpdateTracesWithTestResultId:
             attributes={
                 "rhesis.test.run_id": str(test_run.id),
                 "rhesis.test.id": str(test_entity.id),
-                "rhesis.test.configuration_id": str(test_configuration.id),
             },
         )
 
@@ -157,7 +139,6 @@ class TestUpdateTracesWithTestResultId:
             test_db,
             test_run_id=str(test_run.id),
             test_id=str(test_entity.id),
-            test_configuration_id=str(test_configuration.id),
             test_result_id=str(test_result.id),
             organization_id=str(test_org_id),
         )
@@ -175,7 +156,6 @@ class TestUpdateTracesWithTestResultId:
         test_project,
         test_run,
         test_entity,
-        test_configuration,
         test_result,
     ):
         """Test that update is idempotent."""
@@ -193,7 +173,6 @@ class TestUpdateTracesWithTestResultId:
             attributes={
                 "rhesis.test.run_id": str(test_run.id),
                 "rhesis.test.id": str(test_entity.id),
-                "rhesis.test.configuration_id": str(test_configuration.id),
             },
         )
 
@@ -205,7 +184,6 @@ class TestUpdateTracesWithTestResultId:
             test_db,
             test_run_id=str(test_run.id),
             test_id=str(test_entity.id),
-            test_configuration_id=str(test_configuration.id),
             test_result_id=str(test_result.id),
             organization_id=str(test_org_id),
         )
@@ -216,7 +194,6 @@ class TestUpdateTracesWithTestResultId:
             test_db,
             test_run_id=str(test_run.id),
             test_id=str(test_entity.id),
-            test_configuration_id=str(test_configuration.id),
             test_result_id=str(test_result.id),
             organization_id=str(test_org_id),
         )
@@ -234,7 +211,6 @@ class TestUpdateTracesWithTestResultId:
             test_db,
             test_run_id=str(uuid4()),
             test_id=str(uuid4()),
-            test_configuration_id=str(uuid4()),
             test_result_id=str(uuid4()),
             organization_id=str(test_org_id),
         )
@@ -248,7 +224,6 @@ class TestUpdateTracesWithTestResultId:
         test_project,
         test_run,
         test_entity,
-        test_configuration,
         test_result,
     ):
         """Test updating multiple spans from same test execution."""
@@ -267,7 +242,6 @@ class TestUpdateTracesWithTestResultId:
                 attributes={
                     "rhesis.test.run_id": str(test_run.id),
                     "rhesis.test.id": str(test_entity.id),
-                    "rhesis.test.configuration_id": str(test_configuration.id),
                 },
             )
             for i in range(3)
@@ -285,7 +259,6 @@ class TestUpdateTracesWithTestResultId:
             test_db,
             test_run_id=str(test_run.id),
             test_id=str(test_entity.id),
-            test_configuration_id=str(test_configuration.id),
             test_result_id=str(test_result.id),
             organization_id=str(test_org_id),
         )
@@ -304,7 +277,6 @@ class TestUpdateTracesWithTestResultId:
         test_project,
         test_run,
         test_entity,
-        test_configuration,
         authenticated_user_id,
     ):
         """Test that update only affects spans with NULL test_result_id."""
@@ -312,7 +284,6 @@ class TestUpdateTracesWithTestResultId:
         test_result_1 = models.TestResult(
             test_id=test_entity.id,
             test_run_id=test_run.id,
-            test_configuration_id=test_configuration.id,
             prompt_id=test_entity.prompt_id,
             organization_id=UUID(test_org_id),
             user_id=UUID(authenticated_user_id),
@@ -320,7 +291,6 @@ class TestUpdateTracesWithTestResultId:
         test_result_2 = models.TestResult(
             test_id=test_entity.id,
             test_run_id=test_run.id,
-            test_configuration_id=test_configuration.id,
             prompt_id=test_entity.prompt_id,
             organization_id=UUID(test_org_id),
             user_id=UUID(authenticated_user_id),
@@ -347,7 +317,6 @@ class TestUpdateTracesWithTestResultId:
                     attributes={
                         "rhesis.test.run_id": str(test_run.id),
                         "rhesis.test.id": str(test_entity.id),
-                        "rhesis.test.configuration_id": str(test_configuration.id),
                     },
                 )
             )
@@ -365,7 +334,6 @@ class TestUpdateTracesWithTestResultId:
             test_db,
             test_run_id=str(test_run.id),
             test_id=str(test_entity.id),
-            test_configuration_id=str(test_configuration.id),
             test_result_id=str(test_result_2.id),
             organization_id=str(test_org_id),
         )
@@ -383,17 +351,17 @@ class TestUpdateTracesWithTestResultId:
             assert span.test_result_id == test_result_2.id
 
     def test_update_traces_filters_by_context(
-        self, test_db, test_org_id, test_project, test_entity, test_configuration
+        self, test_db, test_org_id, test_project, test_entity, test_endpoint
     ):
         """Test that update only affects spans matching full test context."""
         # Create TWO test runs
         test_run_1 = models.TestRun(
-            test_configuration_id=test_configuration.id,
+            endpoint_id=test_endpoint.id,
             organization_id=UUID(test_org_id),
             user_id=test_entity.user_id,
         )
         test_run_2 = models.TestRun(
-            test_configuration_id=test_configuration.id,
+            endpoint_id=test_endpoint.id,
             organization_id=UUID(test_org_id),
             user_id=test_entity.user_id,
         )
@@ -406,7 +374,6 @@ class TestUpdateTracesWithTestResultId:
         test_result_1 = models.TestResult(
             test_id=test_entity.id,
             test_run_id=test_run_1.id,
-            test_configuration_id=test_configuration.id,
             prompt_id=test_entity.prompt_id,
             organization_id=UUID(test_org_id),
             user_id=test_entity.user_id,
@@ -429,7 +396,6 @@ class TestUpdateTracesWithTestResultId:
             attributes={
                 "rhesis.test.run_id": str(test_run_1.id),
                 "rhesis.test.id": str(test_entity.id),
-                "rhesis.test.configuration_id": str(test_configuration.id),
             },
         )
 
@@ -447,7 +413,6 @@ class TestUpdateTracesWithTestResultId:
             attributes={
                 "rhesis.test.run_id": str(test_run_2.id),
                 "rhesis.test.id": str(test_entity.id),
-                "rhesis.test.configuration_id": str(test_configuration.id),
             },
         )
 
@@ -459,7 +424,6 @@ class TestUpdateTracesWithTestResultId:
             test_db,
             test_run_id=str(test_run_1.id),
             test_id=str(test_entity.id),
-            test_configuration_id=str(test_configuration.id),
             test_result_id=str(test_result_1.id),
             organization_id=str(test_org_id),
         )

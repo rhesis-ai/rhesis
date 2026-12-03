@@ -258,7 +258,6 @@ class TestTraceIngestLimits:
         span["attributes"] = {
             "rhesis.test.run_id": ["not", "a", "uuid"],
             "rhesis.test.result_id": 42,
-            "rhesis.test.test_configuration_id": {"id": "x"},
         }
 
         response = authenticated_client.post("/telemetry/traces", json={"spans": [span]})

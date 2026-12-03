@@ -29,7 +29,7 @@ class TestMetricStatsView:
         test_db,
         test_organization,
         db_user,
-        db_test_configuration,
+        db_endpoint,
         db_test_run,
         passed_status,
         failed_status,
@@ -46,7 +46,6 @@ class TestMetricStatsView:
         result = models.TestResult(
             test_id=test.id,
             test_run_id=db_test_run.id,
-            test_configuration_id=db_test_configuration.id,
             user_id=db_user.id,
             organization_id=test_organization.id,
             status_id=failed_status.id,
@@ -73,7 +72,7 @@ class TestMetricStatsView:
         test_db,
         test_organization,
         db_user,
-        db_test_configuration,
+        db_endpoint,
         db_test_run,
         passed_status,
         failed_status,
@@ -90,7 +89,6 @@ class TestMetricStatsView:
         result = models.TestResult(
             test_id=test.id,
             test_run_id=db_test_run.id,
-            test_configuration_id=db_test_configuration.id,
             user_id=db_user.id,
             organization_id=test_organization.id,
             status_id=passed_status.id,

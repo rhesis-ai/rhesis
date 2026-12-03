@@ -20,7 +20,7 @@ from rhesis.backend.app.services import recycle as recycle_service
 
 @pytest.fixture
 def db_soft_deleted_test_run_with_results(
-    test_db: Session, db_test_run, db_test_configuration, db_user, test_organization, db_status
+    test_db: Session, db_test_run, db_endpoint, db_user, test_organization, db_status
 ):
     """
     🧪 Create a soft-deleted test run with 3 soft-deleted test results
@@ -32,7 +32,6 @@ def db_soft_deleted_test_run_with_results(
     for i in range(3):
         test_result = models.TestResult(
             test_run_id=db_test_run.id,
-            test_configuration_id=db_test_configuration.id,
             user_id=db_user.id,
             organization_id=test_organization.id,
             status_id=db_status.id,
@@ -145,7 +144,7 @@ class TestRecycleService:
     def test_bulk_restore_with_cascade(
         self,
         test_db: Session,
-        db_test_configuration,
+        db_endpoint,
         db_user,
         test_organization,
         db_status,
@@ -161,7 +160,7 @@ class TestRecycleService:
                 user_id=db_user.id,
                 organization_id=test_organization.id,
                 status_id=db_status.id,
-                test_configuration_id=db_test_configuration.id,
+                endpoint_id=db_endpoint.id,
                 attributes={"test": "data"},
             )
             test_db.add(test_run)
@@ -171,7 +170,6 @@ class TestRecycleService:
             for j in range(2):
                 test_result = models.TestResult(
                     test_run_id=test_run.id,
-                    test_configuration_id=db_test_configuration.id,
                     user_id=db_user.id,
                     organization_id=test_organization.id,
                     status_id=db_status.id,

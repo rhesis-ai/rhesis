@@ -53,7 +53,6 @@ def _spans(result, project_id, trace_id):
     context = {
         _ATTRS.TEST_RUN_ID: str(result.test_run_id),
         _ATTRS.TEST_ID: str(result.test_id),
-        _ATTRS.TEST_CONFIGURATION_ID: str(result.test_configuration_id),
     }
     return [
         OTELSpanCreate(

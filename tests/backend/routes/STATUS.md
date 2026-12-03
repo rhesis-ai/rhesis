@@ -38,7 +38,6 @@ This document tracks the testing status of all backend routes/routers in the app
 | Router | File | Status | Test File | Notes |
 |--------|------|--------|-----------|-------|
 | test | `test.py` | ❌ | - | Test management endpoints |
-| test_configuration | `test_configuration.py` | ❌ | - | Test configuration endpoints |
 | test_result | `test_result.py` | ❌ | - | Test result endpoints |
 | test_run | `test_run.py` | ❌ | - | Test run management endpoints |
 | test_set | `test_set.py` | ❌ | - | Test set management endpoints |

@@ -232,7 +232,6 @@ class TestTestRunRows:
         result_id = create_test_result_record(
             db=test_db,
             test=test,
-            test_config_id=str(template.test_configuration_id),
             test_run_id=str(template.test_run_id),
             test_id=str(test.id),
             organization_id=str(test_organization.id),
@@ -267,7 +266,6 @@ class TestTestRunRows:
         result_id = create_test_result_record(
             db=test_db,
             test=test,
-            test_config_id=str(template.test_configuration_id),
             test_run_id=str(template.test_run_id),
             test_id=str(test.id),
             organization_id=str(test_organization.id),
@@ -380,7 +378,6 @@ class TestMetricsSharingAName:
         result_id = create_test_result_record(
             db=test_db,
             test=test_db.get(models.Test, template.test_id),
-            test_config_id=str(template.test_configuration_id),
             test_run_id=str(template.test_run_id),
             test_id=str(template.test_id),
             organization_id=str(test_organization.id),

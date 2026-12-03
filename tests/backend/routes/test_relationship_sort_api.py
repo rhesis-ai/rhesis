@@ -44,21 +44,14 @@ def _make_runs(db: Session, org, user) -> None:
         test_set = models.TestSet(name=test_set_name, organization_id=org.id, user_id=user.id)
         db.add_all([endpoint, test_set])
         db.flush()
-        config = models.TestConfiguration(
-            endpoint_id=endpoint.id,
-            test_set_id=test_set.id,
-            organization_id=org.id,
-            user_id=user.id,
-        )
-        db.add(config)
-        db.flush()
         db.add(
             models.TestRun(
                 name=f"run-{endpoint_name}",
                 user_id=user.id,
                 organization_id=org.id,
                 status_id=status.id,
-                test_configuration_id=config.id,
+                endpoint_id=endpoint.id,
+                test_set_id=test_set.id,
             )
         )
     db.commit()

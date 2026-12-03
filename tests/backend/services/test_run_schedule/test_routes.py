@@ -68,7 +68,7 @@ class TestCreateAndRead:
         assert created["overdue"] is False
         assert created["test_set"]["name"] == "Weekday regression set"
         assert created["endpoint"]["connection_type"] == "rest"
-        assert "test_run:update" in created["permitted_actions"]
+        assert "test_run_schedule:update" in created["permitted_actions"]
 
     def test_validation_errors_are_readable(self, authenticated_client, body):
         body["schedule"]["cron"] = "* * * * *"
@@ -96,13 +96,13 @@ class TestCreateAndRead:
         assert response.status_code == status.HTTP_404_NOT_FOUND
 
     def test_overdue_only_after_the_margin(self, authenticated_client, test_db, created):
-        config = test_db.get(models.TestConfiguration, created["id"])
+        config = test_db.get(models.TestRunSchedule, created["id"])
 
         def _set_next(minutes_ago):
-            schedule = dict(config.attributes["schedule"])
+            schedule = dict(config.timetable)
             at = datetime.now(timezone.utc) - timedelta(minutes=minutes_ago)
             schedule["next_run_at"] = at.isoformat()
-            config.attributes = {**config.attributes, "schedule": schedule}
+            config.timetable = schedule
             test_db.commit()
             return authenticated_client.get(f"{BASE}/{created['id']}").json()["overdue"]
 
@@ -264,19 +264,19 @@ class TestChanges:
         assert from_schedule.json() == []
         assert from_schedule.headers["X-Total-Count"] == "0"
         run = next(r for r in manual.json() if r["id"] == run_id)
-        assert run["test_configuration"]["attributes"]["schedule"]["name"] == "Daily"
+        assert run["schedule_id"] == created["id"]
 
 
 class TestPermissions:
     @pytest.mark.parametrize(
         ("method", "suffix", "capability"),
         [
-            ("patch", "", "test_run:update"),
-            ("post", "/pause", "test_run:update"),
-            ("post", "/take_over", "test_run:update"),
-            ("delete", "", "test_run:delete"),
+            ("patch", "", "test_run_schedule:update"),
+            ("post", "/pause", "test_run_schedule:update"),
+            ("post", "/take_over", "test_run_schedule:update"),
+            ("delete", "", "test_run_schedule:delete"),
             ("post", "/run_now", "test_run:execute"),
-            ("get", "", "test_run:read"),
+            ("get", "", "test_run_schedule:read"),
         ],
     )
     def test_each_route_needs_its_capability(
@@ -289,8 +289,8 @@ class TestPermissions:
             )
         assert response.status_code == status.HTTP_403_FORBIDDEN
 
-    def test_create_needs_execute(self, authenticated_client, body):
-        with _denied("test_run:execute"):
+    def test_create_needs_schedule_create(self, authenticated_client, body):
+        with _denied("test_run_schedule:create"):
             response = authenticated_client.post(f"{BASE}/", json=body)
         assert response.status_code == status.HTTP_403_FORBIDDEN
 
@@ -300,20 +300,21 @@ class TestPermissions:
         assert response.status_code == status.HTTP_403_FORBIDDEN
 
     def test_permitted_actions_follow_the_caller(self, authenticated_client, created):
-        with _denied("test_run:update"):
+        with _denied("test_run_schedule:update"):
             item = authenticated_client.get(f"{BASE}/{created['id']}").json()
-        assert "test_run:update" not in item["permitted_actions"]
+        assert "test_run_schedule:update" not in item["permitted_actions"]
 
 
 def test_usage_and_recent_runs(authenticated_client, test_db, created):
-    config = test_db.get(models.TestConfiguration, created["id"])
+    config = test_db.get(models.TestRunSchedule, created["id"])
     completed = get_or_create_status(
         test_db, "Completed", "TestRun", organization_id=str(config.organization_id), commit=False
     )
     for _ in range(3):
         test_db.add(
             models.TestRun(
-                test_configuration_id=config.id,
+                schedule_id=config.id,
+                endpoint_id=config.endpoint_id,
                 organization_id=config.organization_id,
                 user_id=config.user_id,
                 project_id=config.project_id,

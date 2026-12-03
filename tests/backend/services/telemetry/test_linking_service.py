@@ -22,6 +22,14 @@ from rhesis.backend.app.services.telemetry.linking_service import TraceLinkingSe
 fake = Faker()
 
 
+def _connector_attributes(span) -> dict:
+    """What a connector app puts on a test span: the run and the test, nothing else."""
+    return {
+        TestExecutionContext.SpanAttributes.TEST_RUN_ID: str(span.test_run_id),
+        TestExecutionContext.SpanAttributes.TEST_ID: str(span.test_id),
+    }
+
+
 @pytest.mark.unit
 class TestTraceLinkingService:
     """Test the TraceLinkingService class"""
@@ -42,7 +50,6 @@ class TestTraceLinkingService:
         return {
             "test_run_id": str(uuid4()),
             "test_id": str(uuid4()),
-            "test_configuration_id": str(uuid4()),
             "test_result_id": str(uuid4()),
             "organization_id": str(uuid4()),
         }
@@ -52,7 +59,9 @@ class TestTraceLinkingService:
         service = TraceLinkingService(mock_db)
         assert service.db == mock_db
 
-    @patch("rhesis.backend.app.services.telemetry.linking_service.update_traces_with_test_result_id")
+    @patch(
+        "rhesis.backend.app.services.telemetry.linking_service.update_traces_with_test_result_id"
+    )
     def test_link_traces_for_test_result(self, mock_update, linking_service, test_context):
         """Test linking traces after test result creation"""
         # Mock CRUD response
@@ -61,7 +70,6 @@ class TestTraceLinkingService:
         result = linking_service.link_traces_for_test_result(
             test_run_id=test_context["test_run_id"],
             test_id=test_context["test_id"],
-            test_configuration_id=test_context["test_configuration_id"],
             test_result_id=test_context["test_result_id"],
             organization_id=test_context["organization_id"],
         )
@@ -71,7 +79,6 @@ class TestTraceLinkingService:
             db=linking_service.db,
             test_run_id=test_context["test_run_id"],
             test_id=test_context["test_id"],
-            test_configuration_id=test_context["test_configuration_id"],
             test_result_id=test_context["test_result_id"],
             organization_id=test_context["organization_id"],
         )
@@ -100,22 +107,40 @@ class TestTraceLinkingService:
 
         assert result == 0
 
-    def test_link_traces_for_incoming_batch_missing_config_id(self, linking_service, test_context):
-        """Test linking with missing test_configuration_id in attributes"""
-        # Create mock span with partial test context
+    @patch(
+        "rhesis.backend.app.services.telemetry.linking_service.update_traces_with_test_result_id"
+    )
+    def test_connector_trace_links_on_run_and_test_alone(
+        self, mock_update, linking_service, mock_db, test_context
+    ):
+        """A connector app's spans carry only the run and test ids, and still link."""
         mock_span = Mock(spec=Trace)
         mock_span.test_run_id = uuid4()
         mock_span.test_id = uuid4()
-        mock_span.attributes = {}  # Missing test_configuration_id
+        mock_span.attributes = _connector_attributes(mock_span)
+
+        found = Mock(spec=TestResult)
+        found.id = uuid4()
+        mock_db.query.return_value.filter.return_value.first.return_value = found
+        mock_update.return_value = 2
 
         result = linking_service.link_traces_for_incoming_batch(
             spans=[mock_span],
             organization_id=test_context["organization_id"],
         )
 
-        assert result == 0
+        assert result == 2
+        mock_update.assert_called_once_with(
+            db=linking_service.db,
+            test_run_id=str(mock_span.test_run_id),
+            test_id=str(mock_span.test_id),
+            test_result_id=str(found.id),
+            organization_id=test_context["organization_id"],
+        )
 
-    @patch("rhesis.backend.app.services.telemetry.linking_service.update_traces_with_test_result_id")
+    @patch(
+        "rhesis.backend.app.services.telemetry.linking_service.update_traces_with_test_result_id"
+    )
     def test_link_traces_for_incoming_batch_no_test_result(
         self, mock_update, linking_service, mock_db, test_context
     ):
@@ -123,14 +148,11 @@ class TestTraceLinkingService:
         # Create mock span with test context
         test_run_uuid = uuid4()
         test_id_uuid = uuid4()
-        test_config_id = str(uuid4())
 
         mock_span = Mock(spec=Trace)
         mock_span.test_run_id = test_run_uuid
         mock_span.test_id = test_id_uuid
-        mock_span.attributes = {
-            TestExecutionContext.SpanAttributes.TEST_CONFIGURATION_ID: test_config_id
-        }
+        mock_span.attributes = _connector_attributes(mock_span)
 
         # Mock query to return no test result
         mock_query = Mock()
@@ -146,7 +168,9 @@ class TestTraceLinkingService:
         # Should not call update since no test result found
         mock_update.assert_not_called()
 
-    @patch("rhesis.backend.app.services.telemetry.linking_service.update_traces_with_test_result_id")
+    @patch(
+        "rhesis.backend.app.services.telemetry.linking_service.update_traces_with_test_result_id"
+    )
     def test_link_traces_for_incoming_batch_success(
         self, mock_update, linking_service, mock_db, test_context
     ):
@@ -154,15 +178,12 @@ class TestTraceLinkingService:
         # Create mock span with test context
         test_run_uuid = uuid4()
         test_id_uuid = uuid4()
-        test_config_id = str(uuid4())
         test_result_id = uuid4()
 
         mock_span = Mock(spec=Trace)
         mock_span.test_run_id = test_run_uuid
         mock_span.test_id = test_id_uuid
-        mock_span.attributes = {
-            TestExecutionContext.SpanAttributes.TEST_CONFIGURATION_ID: test_config_id
-        }
+        mock_span.attributes = _connector_attributes(mock_span)
 
         # Mock test result found
         mock_test_result = Mock(spec=TestResult)
@@ -183,7 +204,9 @@ class TestTraceLinkingService:
         assert result == 3
         mock_update.assert_called_once()
 
-    @patch("rhesis.backend.app.services.telemetry.linking_service.update_traces_with_test_result_id")
+    @patch(
+        "rhesis.backend.app.services.telemetry.linking_service.update_traces_with_test_result_id"
+    )
     def test_link_idempotent_multiple_calls(self, mock_update, linking_service, test_context):
         """Test that linking is idempotent (can be called multiple times safely)"""
         # First call links 5 traces
@@ -192,7 +215,6 @@ class TestTraceLinkingService:
         result1 = linking_service.link_traces_for_test_result(
             test_run_id=test_context["test_run_id"],
             test_id=test_context["test_id"],
-            test_configuration_id=test_context["test_configuration_id"],
             test_result_id=test_context["test_result_id"],
             organization_id=test_context["organization_id"],
         )
@@ -203,7 +225,6 @@ class TestTraceLinkingService:
         result2 = linking_service.link_traces_for_test_result(
             test_run_id=test_context["test_run_id"],
             test_id=test_context["test_id"],
-            test_configuration_id=test_context["test_configuration_id"],
             test_result_id=test_context["test_result_id"],
             organization_id=test_context["organization_id"],
         )
@@ -233,12 +254,13 @@ class TestTraceLinkingTimingScenarios:
         return {
             "test_run_id": str(uuid4()),
             "test_id": str(uuid4()),
-            "test_configuration_id": str(uuid4()),
             "test_result_id": str(uuid4()),
             "organization_id": str(uuid4()),
         }
 
-    @patch("rhesis.backend.app.services.telemetry.linking_service.update_traces_with_test_result_id")
+    @patch(
+        "rhesis.backend.app.services.telemetry.linking_service.update_traces_with_test_result_id"
+    )
     def test_fast_test_all_spans_arrive_after_result(
         self, mock_update, linking_service, mock_db, test_context
     ):
@@ -261,11 +283,7 @@ class TestTraceLinkingTimingScenarios:
         mock_span = Mock(spec=Trace)
         mock_span.test_run_id = uuid4()
         mock_span.test_id = uuid4()
-        mock_span.attributes = {
-            TestExecutionContext.SpanAttributes.TEST_CONFIGURATION_ID: test_context[
-                "test_configuration_id"
-            ]
-        }
+        mock_span.attributes = _connector_attributes(mock_span)
 
         # Mock successful linking
         mock_update.return_value = 10
@@ -279,7 +297,9 @@ class TestTraceLinkingTimingScenarios:
         assert result == 10
         mock_update.assert_called_once()
 
-    @patch("rhesis.backend.app.services.telemetry.linking_service.update_traces_with_test_result_id")
+    @patch(
+        "rhesis.backend.app.services.telemetry.linking_service.update_traces_with_test_result_id"
+    )
     def test_medium_test_spans_split_across_result(
         self, mock_update, linking_service, mock_db, test_context
     ):
@@ -294,11 +314,7 @@ class TestTraceLinkingTimingScenarios:
         mock_span1 = Mock(spec=Trace)
         mock_span1.test_run_id = uuid4()
         mock_span1.test_id = uuid4()
-        mock_span1.attributes = {
-            TestExecutionContext.SpanAttributes.TEST_CONFIGURATION_ID: test_context[
-                "test_configuration_id"
-            ]
-        }
+        mock_span1.attributes = _connector_attributes(mock_span1)
 
         mock_query = Mock()
         mock_query.filter.return_value.first.return_value = None  # No result yet
@@ -317,7 +333,6 @@ class TestTraceLinkingTimingScenarios:
         result2 = linking_service.link_traces_for_test_result(
             test_run_id=test_context["test_run_id"],
             test_id=test_context["test_id"],
-            test_configuration_id=test_context["test_configuration_id"],
             test_result_id=test_context["test_result_id"],
             organization_id=test_context["organization_id"],
         )
@@ -339,7 +354,9 @@ class TestTraceLinkingTimingScenarios:
 
         assert result3 == 3  # Links second batch
 
-    @patch("rhesis.backend.app.services.telemetry.linking_service.update_traces_with_test_result_id")
+    @patch(
+        "rhesis.backend.app.services.telemetry.linking_service.update_traces_with_test_result_id"
+    )
     def test_long_test_multiple_batches(self, mock_update, linking_service, test_context):
         """
         Test scenario: Long test (> 10s)
@@ -353,7 +370,6 @@ class TestTraceLinkingTimingScenarios:
         result = linking_service.link_traces_for_test_result(
             test_run_id=test_context["test_run_id"],
             test_id=test_context["test_id"],
-            test_configuration_id=test_context["test_configuration_id"],
             test_result_id=test_context["test_result_id"],
             organization_id=test_context["organization_id"],
         )
@@ -382,12 +398,13 @@ class TestTraceLinkingIntegration:
         return {
             "test_run_id": str(uuid4()),
             "test_id": str(uuid4()),
-            "test_configuration_id": str(uuid4()),
             "test_result_id": str(uuid4()),
             "organization_id": str(uuid4()),
         }
 
-    @patch("rhesis.backend.app.services.telemetry.linking_service.update_traces_with_test_result_id")
+    @patch(
+        "rhesis.backend.app.services.telemetry.linking_service.update_traces_with_test_result_id"
+    )
     def test_hybrid_both_paths_called(self, mock_update, linking_service, mock_db, test_context):
         """
         Test that both linking paths can be called for the same test
@@ -399,7 +416,6 @@ class TestTraceLinkingIntegration:
         result1 = linking_service.link_traces_for_test_result(
             test_run_id=test_context["test_run_id"],
             test_id=test_context["test_id"],
-            test_configuration_id=test_context["test_configuration_id"],
             test_result_id=test_context["test_result_id"],
             organization_id=test_context["organization_id"],
         )
@@ -420,11 +436,7 @@ class TestTraceLinkingIntegration:
         mock_span = Mock(spec=Trace)
         mock_span.test_run_id = uuid4()
         mock_span.test_id = uuid4()
-        mock_span.attributes = {
-            TestExecutionContext.SpanAttributes.TEST_CONFIGURATION_ID: test_context[
-                "test_configuration_id"
-            ]
-        }
+        mock_span.attributes = _connector_attributes(mock_span)
 
         result2 = linking_service.link_traces_for_incoming_batch(
             spans=[mock_span],
@@ -439,7 +451,6 @@ class TestTraceLinkingIntegration:
         result = linking_service._find_test_result(
             test_run_id="invalid-uuid",
             test_id="also-invalid",
-            test_configuration_id="not-a-uuid",
             organization_id="nope",
         )
 

@@ -232,7 +232,6 @@ def run_parts(test_db, test_organization, db_project, db_user, db_status, db_end
 
 def _post(client, parts, test_metrics=None):
     body = {
-        "test_configuration_id": str(parts.test_configuration_id),
         "test_run_id": str(parts.test_run_id),
         "test_id": str(parts.test_id),
     }

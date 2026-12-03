@@ -41,10 +41,6 @@ def outcome_writer_setup(test_db: Session, test_organization, db_user, db_endpoi
     org_id = test_organization.id
     user_id = db_user.id
 
-    test_config = models.TestConfiguration(
-        endpoint_id=db_endpoint.id, organization_id=org_id, user_id=user_id
-    )
-    test_db.add(test_config)
     test_db.flush()
 
     test_run = models.TestRun(
@@ -52,7 +48,7 @@ def outcome_writer_setup(test_db: Session, test_organization, db_user, db_endpoi
         user_id=user_id,
         organization_id=org_id,
         status_id=db_status.id,
-        test_configuration_id=test_config.id,
+        endpoint_id=db_endpoint.id,
     )
     test_db.add(test_run)
     test_db.flush()
@@ -65,7 +61,6 @@ def outcome_writer_setup(test_db: Session, test_organization, db_user, db_endpoi
     return {
         "db": test_db,
         "test": test,
-        "test_config_id": str(test_config.id),
         "test_run_id": str(test_run.id),
         "org_id": str(org_id),
         "user_id": str(user_id),
@@ -82,7 +77,6 @@ class TestCreateTestResultRecordOutcome:
         result_id = create_test_result_record(
             db=setup["db"],
             test=setup["test"],
-            test_config_id=setup["test_config_id"],
             test_run_id=setup["test_run_id"],
             test_id=str(setup["test"].id),
             organization_id=setup["org_id"],
@@ -121,7 +115,6 @@ class TestCreateTestResultRecordOutcome:
             create_test_result_record(
                 db=setup["db"],
                 test=setup["test"],
-                test_config_id=setup["test_config_id"],
                 test_run_id=setup["test_run_id"],
                 test_id=str(setup["test"].id),
                 organization_id=setup["org_id"],
@@ -296,7 +289,6 @@ class TestTestResultRouterOutcome:
         from rhesis.backend.app import schemas
 
         return schemas.TestResultCreate(
-            test_configuration_id=setup["test_config_id"],
             test_run_id=setup["test_run_id"],
             test_id=str(setup["test"].id),
             user_id=setup["user_id"],
@@ -396,7 +388,6 @@ def annotated_result(outcome_writer_setup):
     """
     db = outcome_writer_setup["db"]
     row = models.TestResult(
-        test_configuration_id=outcome_writer_setup["test_config_id"],
         test_run_id=outcome_writer_setup["test_run_id"],
         test_id=outcome_writer_setup["test"].id,
         organization_id=outcome_writer_setup["org_id"],
@@ -467,7 +458,6 @@ class TestAnnotatedResultCanLeaveError:
 
         db = outcome_writer_setup["db"]
         row = models.TestResult(
-            test_configuration_id=outcome_writer_setup["test_config_id"],
             test_run_id=outcome_writer_setup["test_run_id"],
             test_id=outcome_writer_setup["test"].id,
             organization_id=outcome_writer_setup["org_id"],
@@ -508,7 +498,6 @@ class TestAnnotatedResultCanLeaveError:
 
         db = outcome_writer_setup["db"]
         row = models.TestResult(
-            test_configuration_id=outcome_writer_setup["test_config_id"],
             test_run_id=outcome_writer_setup["test_run_id"],
             test_id=outcome_writer_setup["test"].id,
             organization_id=outcome_writer_setup["org_id"],
@@ -562,7 +551,6 @@ class TestNoMetricsAppliedResultCanBeReviewed:
 
         db = outcome_writer_setup["db"]
         row = models.TestResult(
-            test_configuration_id=outcome_writer_setup["test_config_id"],
             test_run_id=outcome_writer_setup["test_run_id"],
             test_id=outcome_writer_setup["test"].id,
             organization_id=outcome_writer_setup["org_id"],
@@ -600,7 +588,6 @@ class TestConversationStoppedEarlyStaysErrorUnderAnnotation:
     def _row(setup):
         db = setup["db"]
         row = models.TestResult(
-            test_configuration_id=setup["test_config_id"],
             test_run_id=setup["test_run_id"],
             test_id=setup["test"].id,
             organization_id=setup["org_id"],

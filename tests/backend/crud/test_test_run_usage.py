@@ -482,7 +482,7 @@ class TestSortingByUsage:
         assert ordered.index(str(more.id)) < ordered.index(str(fewer.id))
 
     def test_a_run_with_no_traces_sorts_last_either_way(
-        self, test_db, test_org_id, three_priced_runs, db_test_configuration, db_user, db_status
+        self, test_db, test_org_id, three_priced_runs, db_endpoint, db_user, db_status
     ):
         """nullslast: an unpriced run must not head a 'most expensive first' list."""
         from rhesis.backend.app.models.test_run import TestRun
@@ -492,7 +492,7 @@ class TestSortingByUsage:
             user_id=db_user.id,
             organization_id=uuid.UUID(test_org_id),
             status_id=db_status.id,
-            test_configuration_id=db_test_configuration.id,
+            endpoint_id=db_endpoint.id,
             attributes={},
         )
         test_db.add(untraced)
@@ -544,7 +544,7 @@ class TestUnpricedRunsSortConsistently:
         test_org_id,
         db_test_run,
         db_test_run_running,
-        db_test_configuration,
+        db_endpoint,
         db_user,
         db_status,
     ):
@@ -583,7 +583,7 @@ class TestUnpricedRunsSortConsistently:
             user_id=db_user.id,
             organization_id=uuid.UUID(test_org_id),
             status_id=db_status.id,
-            test_configuration_id=db_test_configuration.id,
+            endpoint_id=db_endpoint.id,
             attributes={},
         )
         test_db.add(untraced)

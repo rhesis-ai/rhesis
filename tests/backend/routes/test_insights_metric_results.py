@@ -44,13 +44,8 @@ TOOL_METRIC = {
 def results(test_db, test_organization, db_user, db_project, db_status, db_endpoint):
     """One test result and one production turn, in the client's project."""
     org = test_organization.id
-    config = models.TestConfiguration(
-        organization_id=org, user_id=db_user.id, endpoint_id=db_endpoint.id
-    )
-    test_db.add(config)
-    test_db.flush()
     run = models.TestRun(
-        name="Run", organization_id=org, user_id=db_user.id, test_configuration_id=config.id
+        name="Run", organization_id=org, user_id=db_user.id, endpoint_id=db_endpoint.id
     )
     test = models.Test(organization_id=org, user_id=db_user.id, status_id=db_status.id)
     test_db.add_all([run, test])
@@ -58,7 +53,6 @@ def results(test_db, test_organization, db_user, db_project, db_status, db_endpo
     result = models.TestResult(
         test_id=test.id,
         test_run_id=run.id,
-        test_configuration_id=config.id,
         organization_id=org,
         project_id=db_project.id,
         user_id=db_user.id,

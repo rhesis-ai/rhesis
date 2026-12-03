@@ -15,19 +15,13 @@ from rhesis.backend.jobs.enums import RunStatus
 from rhesis.backend.jobs.execution.sequential import execute_tests_sequentially
 
 
-def _config():
-    cfg = MagicMock()
-    cfg.id = "cfg-1"
-    cfg.organization_id = "org-1"
-    cfg.user_id = "user-1"
-    cfg.endpoint_id = "ep-1"
-    cfg.attributes = {}
-    return cfg
-
-
 def _run():
     run = MagicMock()
     run.id = "run-1"
+    run.organization_id = "org-1"
+    run.user_id = "user-1"
+    run.endpoint_id = "ep-1"
+    run.run_config = {}
     run.attributes = {"task_id": "task-1"}
     return run
 
@@ -56,7 +50,7 @@ class TestCommitBeforeEachTest:
             ),
             patch("rhesis.backend.jobs.execution.sequential.is_task_revoked", return_value=False),
         ):
-            execute_tests_sequentially(session, _config(), _run(), tests)
+            execute_tests_sequentially(session, _run(), tests)
 
         # The model-resolution block may commit on its own through mocks; what
         # matters is that each execute is immediately preceded by a commit.
@@ -87,7 +81,7 @@ class TestCommitBeforeEachTest:
             ),
             patch("rhesis.backend.jobs.execution.sequential.is_task_revoked", return_value=False),
         ):
-            execute_tests_sequentially(session, _config(), _run(), [MagicMock(id="t1")])
+            execute_tests_sequentially(session, _run(), [MagicMock(id="t1")])
 
         assert seen == [session]
         session.close.assert_not_called()
@@ -148,7 +142,6 @@ class TestDatabaseErrorStaysOneTestsOwn:
         ):
             outcome = execute_tests_sequentially(
                 session,
-                _config(),
                 _run(),
                 [MagicMock(id=f"t{i}") for i in range(1, total + 1)],
             )
@@ -165,7 +158,7 @@ class TestDatabaseErrorStaysOneTestsOwn:
         # The run reached its terminal handoff with a row for all four tests,
         # the failed one included.
         trigger.assert_called_once()
-        results = trigger.call_args[0][2]
+        results = trigger.call_args[0][1]
         assert [r["test_id"] for r in results] == ["t1", "t2", "t3", "t4"]
         assert results[1]["status"] == "failed"
         assert results[1]["exception_type"] == "OperationalError"
@@ -202,7 +195,6 @@ class TestDatabaseErrorStaysOneTestsOwn:
         ):
             outcome = execute_tests_sequentially(
                 session,
-                _config(),
                 _run(),
                 [MagicMock(id=f"t{i}") for i in range(1, 4)],
             )

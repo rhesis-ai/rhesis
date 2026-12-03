@@ -21,7 +21,7 @@ from rhesis.backend.app.services.version_info import (
 
 
 def _config(*, version_info=None, attributes=None, endpoint_id=uuid.uuid4()):
-    """A test configuration whose endpoint carries ``version_info``."""
+    """A run being created: its endpoint carries ``version_info``, ``attributes`` its run_config."""
     endpoint = Mock()
     endpoint.version_info = version_info
     config = Mock()
@@ -32,12 +32,21 @@ def _config(*, version_info=None, attributes=None, endpoint_id=uuid.uuid4()):
     return db, config
 
 
+def _snapshot(db, config, attributes):
+    apply_version_snapshot_to_run_attributes(
+        db,
+        endpoint_id=config.endpoint_id,
+        run_config=config.attributes or {},
+        attributes=attributes,
+    )
+
+
 class TestStaticSnapshot:
     def test_records_configured_version(self):
         db, config = _config(version_info={"prompt_version": "v3.2"})
         attributes = {}
 
-        apply_version_snapshot_to_run_attributes(db, test_config=config, attributes=attributes)
+        _snapshot(db, config, attributes)
 
         assert attributes[VERSION_INFO_KEY] == {"prompt_version": "v3.2"}
         assert attributes[VERSION_INFO_SOURCE_KEY] == SOURCE_ENDPOINT
@@ -46,7 +55,7 @@ class TestStaticSnapshot:
         db, config = _config(version_info=None)
         attributes = {}
 
-        apply_version_snapshot_to_run_attributes(db, test_config=config, attributes=attributes)
+        _snapshot(db, config, attributes)
 
         assert attributes == {}
 
@@ -55,7 +64,7 @@ class TestStaticSnapshot:
         db, config = _config(version_info={})
         attributes = {}
 
-        apply_version_snapshot_to_run_attributes(db, test_config=config, attributes=attributes)
+        _snapshot(db, config, attributes)
 
         assert VERSION_INFO_KEY not in attributes
 
@@ -65,7 +74,7 @@ class TestStaticSnapshot:
         db, config = _config(version_info=too_deep)
         attributes = {}
 
-        apply_version_snapshot_to_run_attributes(db, test_config=config, attributes=attributes)
+        _snapshot(db, config, attributes)
 
         assert VERSION_INFO_KEY not in attributes
 
@@ -73,7 +82,7 @@ class TestStaticSnapshot:
         db, config = _config(version_info={"v": "1"})
         attributes = {"total_tests": 7}
 
-        apply_version_snapshot_to_run_attributes(db, test_config=config, attributes=attributes)
+        _snapshot(db, config, attributes)
 
         assert attributes["total_tests"] == 7
 
@@ -82,7 +91,7 @@ class TestStaticSnapshot:
         config.endpoint_id = None
         attributes = {}
 
-        apply_version_snapshot_to_run_attributes(db, test_config=config, attributes=attributes)
+        _snapshot(db, config, attributes)
 
         assert attributes == {}
 
@@ -103,7 +112,7 @@ class TestRescoreCarryOver:
         config.attributes = {"is_rescore": True, "reference_test_run_id": str(uuid.uuid4())}
         attributes = {}
 
-        apply_version_snapshot_to_run_attributes(db, test_config=config, attributes=attributes)
+        _snapshot(db, config, attributes)
 
         assert attributes[VERSION_INFO_KEY] == {"prompt_version": "v1"}
         assert attributes[VERSION_INFO_SOURCE_KEY] == SOURCE_RESCORE
@@ -119,7 +128,7 @@ class TestRescoreCarryOver:
         config.attributes = {"is_rescore": True, "reference_test_run_id": str(uuid.uuid4())}
         attributes = {}
 
-        apply_version_snapshot_to_run_attributes(db, test_config=config, attributes=attributes)
+        _snapshot(db, config, attributes)
 
         assert VERSION_INFO_KEY not in attributes
 
@@ -130,7 +139,7 @@ class TestRescoreCarryOver:
         config.attributes = {"is_rescore": True, "reference_test_run_id": "not-a-uuid"}
         attributes = {}
 
-        apply_version_snapshot_to_run_attributes(db, test_config=config, attributes=attributes)
+        _snapshot(db, config, attributes)
 
         assert VERSION_INFO_KEY not in attributes
 

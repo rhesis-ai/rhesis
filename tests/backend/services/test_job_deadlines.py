@@ -17,7 +17,7 @@ from rhesis.backend.app.services.job_deadlines import (
 from rhesis.backend.jobs import job_deadlines as sweep_job
 from tests.backend.fixtures.rls import scope_to_project
 
-RUN = "execute_test_configuration"
+RUN = "execute_test_run"
 NOW = datetime.now(timezone.utc)
 
 
@@ -176,7 +176,7 @@ class TestWhatAFailedJobLeftOpen:
             QuotaRegistry._provider = saved
 
     def test_fails_its_open_test_runs_and_leaves_a_cancelled_one(
-        self, test_db, test_org_id, db_user, db_test_configuration
+        self, test_db, test_org_id, db_user, db_endpoint
     ):
         from rhesis.backend.app.models.status import Status
         from rhesis.backend.app.models.test_run import TestRun
@@ -190,7 +190,7 @@ class TestWhatAFailedJobLeftOpen:
                 user_id=db_user.id,
                 organization_id=test_org_id,
                 status_id=status.id,
-                test_configuration_id=db_test_configuration.id,
+                endpoint_id=db_endpoint.id,
             )
             test_db.add(run)
             test_db.flush()

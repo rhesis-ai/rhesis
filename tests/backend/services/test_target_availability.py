@@ -40,18 +40,11 @@ class TestProjectTargetAvailability:
     ):
         org, user = UUID(test_org_id), UUID(authenticated_user_id)
         stored = _endpoint(test_db, db_project, org, user, "Tested")
-        configuration = models.TestConfiguration(
-            endpoint_id=stored.id, organization_id=org, user_id=user
-        )
-        test_db.add(configuration)
         test_db.flush()
-        run = models.TestRun(
-            test_configuration_id=configuration.id, organization_id=org, user_id=user
-        )
+        run = models.TestRun(endpoint_id=stored.id, organization_id=org, user_id=user)
         test_db.add(run)
         test_db.flush()
         result = models.TestResult(
-            test_configuration_id=configuration.id,
             test_run_id=run.id,
             organization_id=org,
             user_id=user,

@@ -11,16 +11,14 @@ import pytest
 from rhesis.backend.app.crud.test_run import get_ordered_tests_for_test_set
 from rhesis.backend.app.models.tag import Tag, TaggedItem
 from rhesis.backend.app.models.test import Test, test_test_set_association
-from rhesis.backend.app.models.test_configuration import TestConfiguration
 from rhesis.backend.app.models.test_result import TestResult
 from rhesis.backend.app.models.test_run import TestRun
 from rhesis.backend.app.models.test_set import TestSet
 from rhesis.backend.app.schemas.test_set import TagMatch, TestSetExecutionRequest
-from rhesis.backend.app.services.run_config import RUN_CONFIG_KEY, snapshot_run_config
+from rhesis.backend.app.services.run_config import build_run_config
 from rhesis.backend.app.services.test_run_schedule.errors import ScheduleValidationError
-from rhesis.backend.app.services.test_run_schedule.service import _settings_attributes
+from rhesis.backend.app.services.test_run_schedule.service import _run_config
 from rhesis.backend.app.services.test_set import (
-    _validate_reference_test_run,
     _validate_test_set_not_empty,
     count_test_set_tests,
     execute_test_set_on_endpoint,
@@ -28,6 +26,7 @@ from rhesis.backend.app.services.test_set import (
     run_tests_tagged,
     tagged_test_filter,
     tagged_test_match,
+    validate_reference_test_run,
 )
 
 
@@ -164,14 +163,14 @@ def test_schedule_keeps_tags_and_drops_stray_option(test_db, tagged_set):
         execution_options={"execution_mode": "Parallel", "tests_tagged": ["billing"]},
         tests_tagged=["smoke"],
     )
-    attributes = _settings_attributes(test_db, test_set.organization_id, test_set.id, settings)
-    assert attributes["tests_tagged"] == ["smoke"]
+    run_config = _run_config(test_db, test_set.organization_id, test_set.id, settings)
+    assert run_config["tests_tagged"] == ["smoke"]
 
 
 def test_schedule_refuses_an_empty_slice(test_db, tagged_set):
     test_set, _ = tagged_set
     with pytest.raises(ScheduleValidationError, match="carry the tags"):
-        _settings_attributes(
+        _run_config(
             test_db,
             test_set.organization_id,
             test_set.id,
@@ -179,12 +178,11 @@ def test_schedule_refuses_an_empty_slice(test_db, tagged_set):
         )
 
 
-def test_run_snapshot_records_the_slice():
-    class _Config:
-        attributes = {"execution_mode": "Parallel", "tests_tagged": ["smoke"]}
-
-    attributes = snapshot_run_config(test_config=_Config(), attributes={})
-    assert attributes[RUN_CONFIG_KEY]["tests_tagged"] == ["smoke"]
+def test_run_config_records_the_slice():
+    run_config = build_run_config(
+        execution_options={"execution_mode": "Parallel"}, tests_tagged=["smoke"]
+    )
+    assert run_config["tests_tagged"] == ["smoke"]
 
 
 def test_set_lists_its_test_tags_with_counts(test_db, tagged_set):
@@ -201,40 +199,28 @@ def _user(test_set):
     return user
 
 
-def _run_with(test_db, test_set, endpoint, *, snapshot_tags=None, config_tags=None):
-    config = TestConfiguration(
-        test_set_id=test_set.id,
-        endpoint_id=endpoint.id,
-        organization_id=test_set.organization_id,
-        user_id=test_set.user_id,
-        attributes={"tests_tagged": config_tags} if config_tags is not None else {},
-    )
-    test_db.add(config)
-    test_db.flush()
+def _run_with(test_db, test_set, endpoint, *, tags=None):
     run = TestRun(
-        test_configuration_id=config.id,
+        endpoint_id=endpoint.id,
+        test_set_id=test_set.id,
+        run_config={"tests_tagged": tags} if tags is not None else {},
         organization_id=test_set.organization_id,
         user_id=test_set.user_id,
-        attributes=(
-            {"run_config": {"tests_tagged": snapshot_tags}} if snapshot_tags is not None else {}
-        ),
     )
     test_db.add(run)
     test_db.commit()
     return run
 
 
-def test_a_run_reports_its_own_snapshot_over_the_live_config(test_db, tagged_set, db_endpoint):
+def test_a_run_reports_the_tags_it_ran_with(test_db, tagged_set, db_endpoint):
     test_set, _ = tagged_set
-    run = _run_with(test_db, test_set, db_endpoint, snapshot_tags=["smoke"], config_tags=[])
-    assert run_tests_tagged(run) == ["smoke"]
-    legacy = _run_with(test_db, test_set, db_endpoint, config_tags=["billing"])
-    assert run_tests_tagged(legacy) == ["billing"]
+    assert run_tests_tagged(_run_with(test_db, test_set, db_endpoint, tags=["smoke"])) == ["smoke"]
+    assert run_tests_tagged(_run_with(test_db, test_set, db_endpoint)) == []
 
 
 def test_reused_run_must_cover_the_new_runs_tests(test_db, tagged_set, db_endpoint):
     test_set, tests = tagged_set
-    reference = _run_with(test_db, test_set, db_endpoint, snapshot_tags=["smoke"])
+    reference = _run_with(test_db, test_set, db_endpoint, tags=["smoke"])
     for key in ("a", "b", "c"):
         test_db.add(
             TestResult(
@@ -249,43 +235,36 @@ def test_reused_run_must_cover_the_new_runs_tests(test_db, tagged_set, db_endpoi
     user = _user(test_set)
 
     # "billing" is a subset of "smoke" here, so its outputs are all there.
-    _validate_reference_test_run(test_db, reference.id, test_set, user, ["billing"])
-    _validate_reference_test_run(test_db, reference.id, test_set, user, ["smoke"])
+    validate_reference_test_run(test_db, reference.id, test_set, user, ["billing"])
+    validate_reference_test_run(test_db, reference.id, test_set, user, ["smoke"])
     with pytest.raises(ValueError, match="only ran the tests tagged smoke"):
-        _validate_reference_test_run(test_db, reference.id, test_set, user, [])
+        validate_reference_test_run(test_db, reference.id, test_set, user, [])
 
 
-@patch("rhesis.backend.app.services.test_set._submit_test_configuration_for_execution")
-def test_execute_stores_the_tags_on_the_configuration(
-    mock_submit, test_db, tagged_set, db_endpoint
-):
+@patch("rhesis.backend.app.services.test_run_launch.start_run")
+def test_execute_stores_the_tags_on_the_run(mock_start, test_db, tagged_set, db_endpoint):
     test_set, _ = tagged_set
-    mock_submit.return_value = (MagicMock(id=str(uuid.uuid4())), str(uuid.uuid4()), "run")
+    mock_start.return_value = (MagicMock(id="task-1"), MagicMock(id=uuid.uuid4()))
 
-    result = execute_test_set_on_endpoint(
-        db=test_db,
-        test_set_identifier=str(test_set.id),
-        endpoint_id=db_endpoint.id,
-        current_user=_user(test_set),
-        organization_id=str(test_set.organization_id),
-        user_id=str(test_set.user_id),
-        test_configuration_attributes={"execution_mode": "Parallel", "tests_tagged": ["x"]},
+    execute_test_set_on_endpoint(
+        test_db,
+        str(test_set.id),
+        db_endpoint.id,
+        _user(test_set),
+        execution_options={"execution_mode": "Parallel", "tests_tagged": ["x"]},
         tests_tagged=["smoke"],
     )
 
-    config = test_db.get(TestConfiguration, uuid.UUID(result["test_configuration_id"]))
-    assert config.attributes["tests_tagged"] == ["smoke"]
+    run_config = mock_start.call_args.kwargs["run_config"]
+    assert run_config["tests_tagged"] == ["smoke"]
+    assert run_config["execution_mode"] == "Parallel"
 
 
 def test_execute_refuses_tags_no_test_carries(test_db, tagged_set, db_endpoint):
     test_set, _ = tagged_set
     with pytest.raises(ValueError, match="carry the tags: missing"):
         execute_test_set_on_endpoint(
-            db=test_db,
-            test_set_identifier=str(test_set.id),
-            endpoint_id=db_endpoint.id,
-            current_user=_user(test_set),
-            tests_tagged=["missing"],
+            test_db, str(test_set.id), db_endpoint.id, _user(test_set), tests_tagged=["missing"]
         )
 
 

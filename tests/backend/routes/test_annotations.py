@@ -13,7 +13,6 @@ from rhesis.backend.app.crud import annotation as annotation_crud
 from rhesis.backend.app.models.metric import Metric
 from rhesis.backend.app.models.status import Status
 from rhesis.backend.app.models.test import Test
-from rhesis.backend.app.models.test_configuration import TestConfiguration
 from rhesis.backend.app.models.test_result import TestResult
 from rhesis.backend.app.models.test_run import TestRun
 from rhesis.backend.app.models.trace import Trace
@@ -339,17 +338,9 @@ class TestListAnnotations:
             test_db, test_organization, test_type_lookup, db_user
         )
         with _project_scope(test_db, test_organization.id, authenticated_user.id, db_project.id):
-            test_config = TestConfiguration(
-                endpoint_id=db_endpoint.id,
-                organization_id=test_organization.id,
-                user_id=authenticated_user.id,
-            )
-            test_db.add(test_config)
-            test_db.flush()
-
             test_run = TestRun(
                 name="annotation-list-run",
-                test_configuration_id=test_config.id,
+                endpoint_id=db_endpoint.id,
                 organization_id=test_organization.id,
                 user_id=authenticated_user.id,
             )
@@ -360,7 +351,6 @@ class TestListAnnotations:
                 organization_id=test_organization.id,
                 user_id=authenticated_user.id,
                 project_id=db_project.id,
-                test_configuration_id=test_config.id,
                 test_run_id=test_run.id,
             )
             test_db.add(result)
@@ -677,17 +667,9 @@ class TestAnnotationScoping:
         )
         now = datetime.now(timezone.utc)
         with _project_scope(test_db, test_organization.id, authenticated_user.id, db_project.id):
-            test_config = TestConfiguration(
-                endpoint_id=db_endpoint.id,
-                organization_id=test_organization.id,
-                user_id=authenticated_user.id,
-            )
-            test_db.add(test_config)
-            test_db.flush()
-
             test_run = TestRun(
                 name="scoped-run",
-                test_configuration_id=test_config.id,
+                endpoint_id=db_endpoint.id,
                 organization_id=test_organization.id,
                 user_id=authenticated_user.id,
             )
@@ -698,7 +680,6 @@ class TestAnnotationScoping:
                 organization_id=test_organization.id,
                 user_id=authenticated_user.id,
                 project_id=db_project.id,
-                test_configuration_id=test_config.id,
                 test_run_id=test_run.id,
             )
             trace = Trace(

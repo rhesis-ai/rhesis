@@ -14,12 +14,12 @@ Modules:
 """
 
 # Import all entity fixtures
-from .requirements import *
 from .categories import *
 from .endpoints import *
 from .metrics import *
 from .projects import *
 from .prompts import *
+from .requirements import *
 from .statuses import *
 from .test_runs import *
 from .test_sets import *
@@ -90,7 +90,6 @@ __all__ = [
     "db_test_set",
     "db_test_set_with_tests",
     # Test run fixtures
-    "db_test_configuration",
     "db_test_run",
     "db_test_run_running",
     # Endpoint fixtures

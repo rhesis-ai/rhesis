@@ -41,7 +41,6 @@ def test_endpoint_attributes_constants():
     assert hasattr(EndpointAttributes, "TEST_RUN_ID")
     assert hasattr(EndpointAttributes, "TEST_RESULT_ID")
     assert hasattr(EndpointAttributes, "TEST_ID")
-    assert hasattr(EndpointAttributes, "TEST_CONFIGURATION_ID")
 
     # Verify semantic naming conventions
     assert EndpointAttributes.ENDPOINT_ID == "endpoint.id"
@@ -64,7 +63,6 @@ def test_create_endpoint_attributes():
         "test_run_id": str(uuid4()),
         "test_result_id": str(uuid4()),
         "test_id": str(uuid4()),
-        "test_configuration_id": str(uuid4()),
     }
 
     attrs = create_endpoint_attributes(endpoint, test_context)
@@ -80,7 +78,6 @@ def test_create_endpoint_attributes():
     assert attrs[EndpointAttributes.TEST_RUN_ID] == test_context["test_run_id"]
     assert attrs[EndpointAttributes.TEST_RESULT_ID] == test_context["test_result_id"]
     assert attrs[EndpointAttributes.TEST_ID] == test_context["test_id"]
-    assert attrs[EndpointAttributes.TEST_CONFIGURATION_ID] == test_context["test_configuration_id"]
 
 
 def test_create_endpoint_attributes_with_extra_kwargs():
@@ -95,7 +92,6 @@ def test_create_endpoint_attributes_with_extra_kwargs():
         "test_run_id": str(uuid4()),
         "test_result_id": str(uuid4()),
         "test_id": str(uuid4()),
-        "test_configuration_id": str(uuid4()),
     }
 
     attrs = create_endpoint_attributes(
@@ -124,7 +120,6 @@ async def test_create_invocation_trace_success():
         "test_run_id": str(uuid4()),
         "test_result_id": str(uuid4()),
         "test_id": str(uuid4()),
-        "test_configuration_id": str(uuid4()),
     }
 
     org_id = str(uuid4())
@@ -200,7 +195,6 @@ async def test_create_invocation_trace_error():
         "test_run_id": str(uuid4()),
         "test_result_id": str(uuid4()),
         "test_id": str(uuid4()),
-        "test_configuration_id": str(uuid4()),
     }
 
     org_id = str(uuid4())
@@ -308,7 +302,6 @@ async def test_create_invocation_trace_output_truncation():
         "test_run_id": str(uuid4()),
         "test_result_id": str(uuid4()),
         "test_id": str(uuid4()),
-        "test_configuration_id": str(uuid4()),
     }
 
     org_id = str(uuid4())
@@ -495,7 +488,6 @@ async def test_create_invocation_trace_span_name_format():
             "test_run_id": str(uuid4()),
             "test_result_id": str(uuid4()),
             "test_id": str(uuid4()),
-            "test_configuration_id": str(uuid4()),
         }
 
         with patch(
@@ -548,7 +540,6 @@ async def test_create_invocation_trace_with_none_project_id():
         "test_run_id": str(uuid4()),
         "test_result_id": str(uuid4()),
         "test_id": str(uuid4()),
-        "test_configuration_id": str(uuid4()),
     }
 
     org_id = str(uuid4())

@@ -48,7 +48,6 @@ def _make_metric_config(
 def _make_execution_context(**overrides) -> ExecutionContext:
     """Build a minimal ExecutionContext with sensible defaults."""
     defaults = dict(
-        test_config=MagicMock(),
         test_run=MagicMock(),
         test_set=MagicMock(),
         endpoint=MagicMock(),
@@ -189,19 +188,18 @@ class TestPrefetchMetricResolution:
         test_set.metrics = []
         test_set.id = uuid4()
 
-        test_config = MagicMock()
-        test_config.attributes = {}
-        test_config.organization_id = uuid4()
-        test_config.user_id = uuid4()
-        test_config.project_id = None
-        test_config.test_set_id = test_set.id
-        test_config.endpoint_id = uuid4()
-
         test_run = MagicMock()
+        test_run.run_config = {}
+        test_run.organization_id = uuid4()
+        test_run.user_id = uuid4()
+        test_run.project_id = None
+        test_run.test_set_id = test_set.id
+        test_run.endpoint_id = uuid4()
+
         test_run.id = uuid4()
 
         endpoint = MagicMock()
-        endpoint.id = test_config.endpoint_id
+        endpoint.id = test_run.endpoint_id
         endpoint.project_id = None
         endpoint.environment = None
 
@@ -228,7 +226,7 @@ class TestPrefetchMetricResolution:
                 prefetch_execution_context,
             )
 
-            ctx = prefetch_execution_context(session, test_config, test_run, [test_1, test_2])
+            ctx = prefetch_execution_context(session, test_run, [test_1, test_2])
 
         # Shared should be empty; per-test should have entries
         assert ctx.metric_configs == []
@@ -271,19 +269,18 @@ class TestPrefetchMetricResolution:
         test_set.metrics = [shared_metric]
         test_set.id = uuid4()
 
-        test_config = MagicMock()
-        test_config.attributes = {}
-        test_config.organization_id = uuid4()
-        test_config.user_id = uuid4()
-        test_config.project_id = None
-        test_config.test_set_id = test_set.id
-        test_config.endpoint_id = uuid4()
-
         test_run = MagicMock()
+        test_run.run_config = {}
+        test_run.organization_id = uuid4()
+        test_run.user_id = uuid4()
+        test_run.project_id = None
+        test_run.test_set_id = test_set.id
+        test_run.endpoint_id = uuid4()
+
         test_run.id = uuid4()
 
         endpoint = MagicMock()
-        endpoint.id = test_config.endpoint_id
+        endpoint.id = test_run.endpoint_id
         endpoint.project_id = None
         endpoint.environment = None
 
@@ -310,7 +307,7 @@ class TestPrefetchMetricResolution:
                 prefetch_execution_context,
             )
 
-            ctx = prefetch_execution_context(session, test_config, test_run, [test_1, test_2])
+            ctx = prefetch_execution_context(session, test_run, [test_1, test_2])
 
         # Shared should be populated; per-test should be empty
         assert len(ctx.metric_configs) == 1
@@ -326,7 +323,7 @@ class TestPrefetchFallthroughToPerTest:
     """Regression test: a *configured* P1 (execution-time) override that
     resolves to zero valid metrics must fall through to per-test P3
     resolution, not be treated as shared just because
-    test_configuration.attributes['metrics'] is merely present."""
+    the run's run_config['metrics'] is merely present."""
 
     def _make_test(self, test_id, requirement_name, metric_name, metric_class):
         metric = MagicMock()
@@ -382,21 +379,20 @@ class TestPrefetchFallthroughToPerTest:
         test_set.metrics = []
         test_set.id = uuid4()
 
-        test_config = MagicMock()
+        test_run = MagicMock()
         # P1 is *configured* (non-empty) but, per the mocked source above,
         # resolves to nothing valid and falls through to P3 internally.
-        test_config.attributes = {"metrics": [{"id": str(uuid4())}]}
-        test_config.organization_id = uuid4()
-        test_config.user_id = uuid4()
-        test_config.project_id = None
-        test_config.test_set_id = test_set.id
-        test_config.endpoint_id = uuid4()
+        test_run.run_config = {"metrics": [{"id": str(uuid4())}]}
+        test_run.organization_id = uuid4()
+        test_run.user_id = uuid4()
+        test_run.project_id = None
+        test_run.test_set_id = test_set.id
+        test_run.endpoint_id = uuid4()
 
-        test_run = MagicMock()
         test_run.id = uuid4()
 
         endpoint = MagicMock()
-        endpoint.id = test_config.endpoint_id
+        endpoint.id = test_run.endpoint_id
         endpoint.project_id = None
         endpoint.environment = None
 
@@ -423,7 +419,7 @@ class TestPrefetchFallthroughToPerTest:
                 prefetch_execution_context,
             )
 
-            ctx = prefetch_execution_context(session, test_config, test_run, [test_1, test_2])
+            ctx = prefetch_execution_context(session, test_run, [test_1, test_2])
 
         # Even though P1 config was present, it didn't actually win — the
         # per-test path must be used, not a single shared resolution from

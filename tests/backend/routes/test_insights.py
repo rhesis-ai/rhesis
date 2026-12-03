@@ -7,9 +7,7 @@ from rhesis.backend.app import models
 
 
 @pytest.fixture
-def two_test_results(
-    test_db, test_organization, db_user, db_test_configuration, db_test_run, db_status
-):
+def two_test_results(test_db, test_organization, db_user, db_test_run, db_status):
     """Two TestResult rows belonging to db_test_run."""
     results = []
     for _ in range(2):
@@ -25,7 +23,6 @@ def two_test_results(
         result = models.TestResult(
             test_id=test.id,
             test_run_id=db_test_run.id,
-            test_configuration_id=db_test_configuration.id,
             user_id=db_user.id,
             organization_id=test_organization.id,
             status_id=db_status.id,
@@ -38,9 +35,7 @@ def two_test_results(
 
 
 @pytest.fixture
-def one_run_and_one_unrun_test(
-    test_db, test_organization, db_user, db_test_configuration, db_test_run, db_status
-):
+def one_run_and_one_unrun_test(test_db, test_organization, db_user, db_test_run, db_status):
     """One test with a result, one test with none -- exercises v_test_stats."""
     run_test = models.Test(
         priority=1,
@@ -61,7 +56,6 @@ def one_run_and_one_unrun_test(
         models.TestResult(
             test_id=run_test.id,
             test_run_id=db_test_run.id,
-            test_configuration_id=db_test_configuration.id,
             user_id=db_user.id,
             organization_id=test_organization.id,
             status_id=db_status.id,
@@ -72,7 +66,7 @@ def one_run_and_one_unrun_test(
 
 
 @pytest.fixture
-def timed_runs(test_db, test_organization, db_user, db_status, db_test_configuration):
+def timed_runs(test_db, test_organization, db_user, db_status, db_endpoint):
     """Runs timed each way the platform records it, plus two that have no duration."""
     attributes = [
         {"total_execution_time_ms": 60000},
@@ -87,7 +81,7 @@ def timed_runs(test_db, test_organization, db_user, db_status, db_test_configura
             user_id=db_user.id,
             organization_id=test_organization.id,
             status_id=db_status.id,
-            test_configuration_id=db_test_configuration.id,
+            endpoint_id=db_endpoint.id,
             attributes=attrs,
         )
         for i, attrs in enumerate(attributes)

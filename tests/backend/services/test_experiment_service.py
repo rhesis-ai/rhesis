@@ -24,12 +24,10 @@ class TestParameterSnapshotNoRef:
 
     def test_no_parameters_ref_returns_passthrough(self):
         """No ref means: leave attributes alone and emit ``experiment_id=None``."""
-        test_config = MagicMock()
-        test_config.attributes = None
-
         result = apply_parameter_snapshot_to_run_attributes(
             db=MagicMock(),
-            test_config=test_config,
+            endpoint_id=uuid.uuid4(),
+            run_config={},
             attributes={"total_tests": 5},
             organization_id="org-1",
             user_id="user-1",
@@ -41,12 +39,10 @@ class TestParameterSnapshotNoRef:
 
     def test_empty_attributes_dict_returns_passthrough(self):
         """Empty cfg attributes dict is treated the same as missing."""
-        test_config = MagicMock()
-        test_config.attributes = {}
-
         result = apply_parameter_snapshot_to_run_attributes(
             db=MagicMock(),
-            test_config=test_config,
+            endpoint_id=uuid.uuid4(),
+            run_config={},
             attributes={"total_tests": 0},
             organization_id="org-1",
             user_id="user-1",
@@ -57,12 +53,10 @@ class TestParameterSnapshotNoRef:
 
     def test_non_dict_parameters_ref_returns_passthrough(self):
         """Defensive: a malformed ``parameters_ref`` short-circuits to passthrough."""
-        test_config = MagicMock()
-        test_config.attributes = {"parameters_ref": "not-a-dict"}
-
         result = apply_parameter_snapshot_to_run_attributes(
             db=MagicMock(),
-            test_config=test_config,
+            endpoint_id=uuid.uuid4(),
+            run_config={"parameters_ref": "not-a-dict"},
             attributes={"x": 1},
             organization_id="org-1",
             user_id="user-1",
@@ -82,14 +76,12 @@ class TestParameterSnapshotWithRef:
         """
         exp_uuid = uuid.uuid4()
 
-        test_config = MagicMock()
-        test_config.attributes = {
+        run_config = {
             "parameters_ref": {
                 "experiment_id": str(exp_uuid),
                 "version": "v_abc",
             }
         }
-        test_config.endpoint_id = uuid.uuid4()
 
         mock_endpoint = MagicMock()
         mock_endpoint.project_id = uuid.uuid4()
@@ -120,14 +112,14 @@ class TestParameterSnapshotWithRef:
                 return_value=mock_resolved,
             ),
             patch(
-                "rhesis.backend.app.services.experiment."
-                "unwrap_parameter_values_for_wire",
+                "rhesis.backend.app.services.experiment.unwrap_parameter_values_for_wire",
                 return_value={"model": "gpt-4o"},
             ),
         ):
             result = apply_parameter_snapshot_to_run_attributes(
                 db=db,
-                test_config=test_config,
+                endpoint_id=uuid.uuid4(),
+                run_config=run_config,
                 attributes={"total_tests": 3},
                 organization_id="org-1",
                 user_id="user-1",
@@ -167,12 +159,7 @@ class TestExperimentSummaryFromAttributes:
         }
 
     def test_summary_is_none_without_experiment_id(self):
-        assert (
-            experiment_summary_dict_from_run_attributes(
-                {"parameter_version": "v"}
-            )
-            is None
-        )
+        assert experiment_summary_dict_from_run_attributes({"parameter_version": "v"}) is None
 
     def test_summary_is_none_for_empty_attributes(self):
         assert experiment_summary_dict_from_run_attributes(None) is None

@@ -172,7 +172,7 @@ class TestTaskTransactionManagement:
         test_org_id: str,
         authenticated_user_id: str,
         db_status,
-        db_test_configuration,
+        db_endpoint,
     ):
         """Test that multiple task operations maintain proper transaction isolation"""
         # Create multiple test runs
@@ -181,8 +181,7 @@ class TestTaskTransactionManagement:
         test_run1.organization_id = uuid.UUID(test_org_id)
         test_run1.user_id = uuid.UUID(authenticated_user_id)
         test_run1.status_id = db_status.id
-        test_run1.test_configuration_id = db_test_configuration.id
-        test_run1.test_configuration_id = db_test_configuration.id
+        test_run1.endpoint_id = db_endpoint.id
 
         test_run_data2 = {
             "name": f"Test Run 2 {uuid.uuid4()}",
@@ -191,7 +190,7 @@ class TestTaskTransactionManagement:
         test_run2.organization_id = uuid.UUID(test_org_id)
         test_run2.user_id = uuid.UUID(authenticated_user_id)
         test_run2.status_id = db_status.id
-        test_run2.test_configuration_id = db_test_configuration.id
+        test_run2.endpoint_id = db_endpoint.id
 
         test_db.add_all([test_run1, test_run2])
         test_db.flush()
@@ -316,7 +315,7 @@ class TestTaskTransactionManagement:
         test_org_id: str,
         authenticated_user_id: str,
         db_status,
-        db_test_configuration,
+        db_endpoint,
     ):
         """Test that concurrent task operations do not interfere with each other"""
         # Create test runs for concurrent operations
@@ -327,7 +326,7 @@ class TestTaskTransactionManagement:
         test_run1.organization_id = uuid.UUID(test_org_id)
         test_run1.user_id = uuid.UUID(authenticated_user_id)
         test_run1.status_id = db_status.id
-        test_run1.test_configuration_id = db_test_configuration.id
+        test_run1.endpoint_id = db_endpoint.id
 
         test_run_data2 = {
             "name": f"Test Run 2 {uuid.uuid4()}",
@@ -336,7 +335,7 @@ class TestTaskTransactionManagement:
         test_run2.organization_id = uuid.UUID(test_org_id)
         test_run2.user_id = uuid.UUID(authenticated_user_id)
         test_run2.status_id = db_status.id
-        test_run2.test_configuration_id = db_test_configuration.id
+        test_run2.endpoint_id = db_endpoint.id
 
         test_db.add_all([test_run1, test_run2])
         test_db.flush()

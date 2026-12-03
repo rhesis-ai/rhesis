@@ -12,17 +12,13 @@ def test_newest_output_per_test_wins(
     test_db: Session, test_organization, db_user, db_endpoint, db_status
 ):
     org_id, user_id = test_organization.id, db_user.id
-    config = models.TestConfiguration(
-        endpoint_id=db_endpoint.id, organization_id=org_id, user_id=user_id
-    )
-    test_db.add(config)
     test_db.flush()
     run = models.TestRun(
         name="Reference Run",
         user_id=user_id,
         organization_id=org_id,
         status_id=db_status.id,
-        test_configuration_id=config.id,
+        endpoint_id=db_endpoint.id,
     )
     test = models.Test(user_id=user_id, organization_id=org_id)
     test_db.add_all([run, test])
@@ -36,7 +32,6 @@ def test_newest_output_per_test_wins(
         test_db.add(
             models.TestResult(
                 test_run_id=run.id,
-                test_configuration_id=config.id,
                 test_id=test.id,
                 organization_id=org_id,
                 user_id=user_id,

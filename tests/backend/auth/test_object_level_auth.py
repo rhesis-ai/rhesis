@@ -104,7 +104,6 @@ def _db_test_result(*, owner_id: uuid.UUID) -> Mock:
             "id",
             "user_id",
             "organization_id",
-            "test_configuration_id",
             "test_run_id",
             "prompt_id",
             "test_id",
@@ -126,7 +125,6 @@ def _db_test_result(*, owner_id: uuid.UUID) -> Mock:
     obj.updated_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
     obj.user_id = owner_id
     obj.organization_id = _ORG_ID
-    obj.test_configuration_id = uuid.uuid4()
     obj.test_run_id = None
     obj.prompt_id = None
     obj.test_id = None
@@ -148,7 +146,7 @@ def _db_test_run(*, owner_id: uuid.UUID) -> Mock:
             "id",
             "user_id",
             "organization_id",
-            "test_configuration_id",
+            "endpoint_id",
             "experiment_id",
             "status_id",
             "status",
@@ -162,7 +160,7 @@ def _db_test_run(*, owner_id: uuid.UUID) -> Mock:
     obj.id = _RESOURCE_ID
     obj.user_id = owner_id
     obj.organization_id = _ORG_ID
-    obj.test_configuration_id = uuid.uuid4()
+    obj.endpoint_id = uuid.uuid4()
     obj.experiment_id = None
     obj.status_id = None
     obj.status = None
@@ -254,7 +252,7 @@ class TestUpdateTestResultObjectAuth:
         ):
             resp = client.put(
                 f"/test_results/{_RESOURCE_ID}",
-                json={"test_configuration_id": str(uuid.uuid4())},
+                json={"test_id": str(uuid.uuid4())},
             )
 
         assert resp.status_code == status.HTTP_200_OK
@@ -269,7 +267,7 @@ class TestUpdateTestResultObjectAuth:
         ):
             resp = client.put(
                 f"/test_results/{_RESOURCE_ID}",
-                json={"test_configuration_id": str(uuid.uuid4())},
+                json={"test_id": str(uuid.uuid4())},
             )
 
         assert resp.status_code == status.HTTP_403_FORBIDDEN
@@ -283,7 +281,7 @@ class TestUpdateTestResultObjectAuth:
         ):
             resp = client.put(
                 f"/test_results/{_RESOURCE_ID}",
-                json={"test_configuration_id": str(uuid.uuid4())},
+                json={"test_id": str(uuid.uuid4())},
             )
 
         assert resp.status_code == status.HTTP_404_NOT_FOUND

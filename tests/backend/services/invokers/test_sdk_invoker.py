@@ -50,7 +50,6 @@ class TestSdkEndpointInvoker:
             "test_run_id": str(uuid4()),
             "test_result_id": str(uuid4()),
             "test_id": str(uuid4()),
-            "test_configuration_id": str(uuid4()),
         }
 
         function_kwargs["_rhesis_test_context"] = test_execution_context

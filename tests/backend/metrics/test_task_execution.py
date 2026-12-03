@@ -169,7 +169,7 @@ class TestTaskExecution:
         """Test execution-time metrics override requirement metrics."""
 
         from rhesis.backend.app import models
-        from rhesis.backend.app.models.test_configuration import TestConfiguration
+        from rhesis.backend.app.models.test_run import TestRun
         from rhesis.backend.app.utils.crud_utils import get_or_create_type_lookup
 
         # Create a project for the endpoint (required FK)
@@ -184,7 +184,7 @@ class TestTaskExecution:
         # RESTRICTIVE, so its INSERT needs the session on this project.
         scope_to_project(test_db, project.id)
 
-        # Create an endpoint for the test configuration
+        # Create an endpoint for the run
         endpoint = models.Endpoint(
             name="Test Endpoint",
             url="https://test.example.com",
@@ -218,13 +218,11 @@ class TestTaskExecution:
         test_db.add(execution_metric)
         test_db.flush()
 
-        # Create test_configuration with metrics in attributes
-        test_config = TestConfiguration(
+        test_db.commit()
+        # The run's own metrics, as run_config carries them.
+        test_run = TestRun(
             endpoint_id=endpoint.id,
-            test_set_id=None,
-            organization_id=test_org_id,
-            user_id=authenticated_user_id,
-            attributes={
+            run_config={
                 "metrics": [
                     {
                         "id": str(execution_metric.id),
@@ -234,17 +232,13 @@ class TestTaskExecution:
                 ]
             },
         )
-        test_db.add(test_config)
-        test_db.commit()
-        test_db.refresh(test_config)
 
-        # Get metrics with test_configuration
         metrics = get_test_metrics(
             test_with_prompt,
             test_db,
             organization_id=test_org_id,
             user_id=authenticated_user_id,
-            test_configuration=test_config,
+            test_run=test_run,
         )
 
         # Should return only execution-time metric, overriding requirement metrics
@@ -260,7 +254,7 @@ class TestTaskExecution:
         from rhesis.backend.app.crud.metric import (
             add_metric_to_test_set,
         )
-        from rhesis.backend.app.models.test_configuration import TestConfiguration
+        from rhesis.backend.app.models.test_run import TestRun
         from rhesis.backend.app.models.test_set import TestSet
         from rhesis.backend.app.utils.crud_utils import get_or_create_type_lookup
 
@@ -276,7 +270,7 @@ class TestTaskExecution:
         # RESTRICTIVE, so its INSERT needs the session on this project.
         scope_to_project(test_db, project.id)
 
-        # Create an endpoint for the test configuration
+        # Create an endpoint for the run
         endpoint = models.Endpoint(
             name="Test Endpoint 2",
             url="https://test2.example.com",
@@ -339,13 +333,11 @@ class TestTaskExecution:
         )
         test_db.refresh(test_set)
 
-        # Create test_configuration with execution-time metrics
-        test_config = TestConfiguration(
+        test_db.commit()
+        test_run = TestRun(
             endpoint_id=endpoint.id,
             test_set_id=test_set.id,
-            organization_id=test_org_id,
-            user_id=authenticated_user_id,
-            attributes={
+            run_config={
                 "metrics": [
                     {
                         "id": str(execution_metric.id),
@@ -355,11 +347,8 @@ class TestTaskExecution:
                 ]
             },
         )
-        test_db.add(test_config)
-        test_db.commit()
-        test_db.refresh(test_config)
 
-        # Get metrics with both test_set and test_configuration
+        # Get metrics with both the test set and the run's own metrics
         # Execution-time should override test set
         metrics = get_test_metrics(
             test_with_prompt,
@@ -367,7 +356,7 @@ class TestTaskExecution:
             organization_id=test_org_id,
             user_id=authenticated_user_id,
             test_set=test_set,
-            test_configuration=test_config,
+            test_run=test_run,
         )
 
         # Should return only execution-time metric, overriding test set metrics
@@ -424,7 +413,7 @@ class TestTaskExecution:
         test_db.commit()
         test_db.refresh(test_set)
 
-        # Get metrics with test_set (no test_configuration)
+        # Get metrics with test_set (no run-level metrics)
         # Test set should override requirement metrics
         metrics = get_test_metrics(
             test_with_prompt,

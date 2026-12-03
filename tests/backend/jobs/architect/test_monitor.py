@@ -204,7 +204,7 @@ class TestResolveAwaitingKey:
         assert key == "arch:task:tr-run-1"
 
     def test_no_fallback_without_execution_status(self, mock_redis):
-        """execute_test_configuration also has test_run_id but no
+        """execute_test_run also has test_run_id but no
         execution_status — must NOT match to avoid premature resume."""
 
         def _exists(key):
@@ -510,7 +510,7 @@ class TestStoreEarlyCompletion:
         assert len(set_calls) == 1
 
     def test_no_alt_key_for_non_final_result(self, mock_redis):
-        """execute_test_configuration carries test_run_id but no
+        """execute_test_run carries test_run_id but no
         execution_status — must not store the alt key to avoid
         premature resume with incomplete data."""
         pipe = mock_redis.pipeline.return_value
