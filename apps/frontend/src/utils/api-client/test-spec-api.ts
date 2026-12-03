@@ -33,10 +33,7 @@ export function specOfResult(
 
 /** Whether any test in scope simulates; undefined until the facets load. */
 export function anySimulates(facets?: TestFacets): boolean | undefined {
-  if (!facets) return undefined;
-  if (facets.facets) return facets.facets.includes(FACET.SIMULATED);
-  // TODO(unified-tests): stream 2b adds `facets` to the set facets endpoint; then delete this.
-  return facets.test_types.some(type => type.toLowerCase() === 'multi-turn');
+  return facets?.facets.includes(FACET.SIMULATED);
 }
 
 /** Save the test's whole shape; the API validates it with the SDK's rules. */

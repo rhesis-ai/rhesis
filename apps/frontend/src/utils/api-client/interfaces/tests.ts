@@ -182,5 +182,5 @@ export interface TestFacets {
   topics: string[];
   test_types: string[];
   /** Which facets the tests in scope have. */
-  facets?: Facet[];
+  facets: Facet[];
 }

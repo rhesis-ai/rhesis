@@ -70,8 +70,8 @@ jest.mock('@/utils/test-run-batch', () => ({
     mockExecuteBatchedTestRuns(...args),
 }));
 
-const mockTestFacets: { data: { facets?: string[]; test_types: string[] } } = {
-  data: { test_types: [] },
+const mockTestFacets: { data: { facets: string[]; test_types: string[] } } = {
+  data: { facets: [], test_types: [] },
 };
 jest.mock('@/hooks/useLookups', () => ({
   ...jest.requireActual('@/hooks/useLookups'),
@@ -941,7 +941,7 @@ describe('RunDrawer preflight', () => {
 describe('RunDrawer execution model', () => {
   beforeEach(() => mockExecutionUsage(usageItem(0, 100)));
   afterEach(() => {
-    mockTestFacets.data = { test_types: [] };
+    mockTestFacets.data = { facets: [], test_types: [] };
     jest.clearAllMocks();
   });
 
@@ -957,11 +957,5 @@ describe('RunDrawer execution model', () => {
     mockTestFacets.data = { facets: ['scripted'], test_types: [] };
     renderExecuteDrawer();
     expect(modelPickers()).toHaveLength(1);
-  });
-
-  it('reads an older facets reply by its test types', () => {
-    mockTestFacets.data = { test_types: ['Multi-Turn'] };
-    renderExecuteDrawer();
-    expect(modelPickers()).toHaveLength(2);
   });
 });
