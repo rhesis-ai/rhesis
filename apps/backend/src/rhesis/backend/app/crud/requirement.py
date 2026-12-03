@@ -20,7 +20,6 @@ from sqlalchemy import delete, func, or_, update
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models, schemas
-from rhesis.backend.app.constants import TestType
 from rhesis.backend.app.utils.crud_utils import (
     create_item,
     delete_item,
@@ -171,16 +170,16 @@ def get_test_counts_by_requirement(
     Counts the same tests the ``/tests`` list shows for ``requirement_id eq ...``, so a card
     matches its detail page's Linked tests tab. The predicates are spelled out because the
     ambient soft-delete and scope listeners don't reliably cover a column-only grouped select
-    (see ``crud.test.get_test_facets``). Untyped tests count as single-turn, as at run time.
+    (see ``crud.test.get_test_facets``). A test counts as multi-turn when it runs as a
+    conversation, as at run time.
     """
     ids = [uuid.UUID(str(r)) for r in requirement_ids]
     if not ids:
         return {}
     Test = models.Test
-    is_multi_turn = models.TypeLookup.type_value == TestType.MULTI_TURN.value
+    is_conversation = Test.is_conversation
     query = (
-        db.query(Test.requirement_id, is_multi_turn, func.count(Test.id))
-        .outerjoin(models.TypeLookup, Test.test_type_id == models.TypeLookup.id)
+        db.query(Test.requirement_id, is_conversation, func.count(Test.id))
         .filter(
             Test.requirement_id.in_(ids),
             Test.deleted_at.is_(None),
@@ -188,16 +187,16 @@ def get_test_counts_by_requirement(
             Test.metric_id.is_(None),
             Test.organization_id == uuid.UUID(str(organization_id)),
         )
-        .group_by(Test.requirement_id, is_multi_turn)
+        .group_by(Test.requirement_id, is_conversation)
     )
     if project_id is not None:
         # Mirrors the ambient project predicate: org-wide rows carry no project.
         query = query.filter(or_(Test.project_id == project_id, Test.project_id.is_(None)))
 
     counts = {str(rid): schemas.RequirementTestCounts() for rid in ids}
-    for requirement_id, multi_turn, count in query.all():
+    for requirement_id, conversation, count in query.all():
         entry = counts[str(requirement_id)]
-        if multi_turn:
+        if conversation:
             entry.multi_turn += count
         else:
             entry.single_turn += count

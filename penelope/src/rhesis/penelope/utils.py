@@ -155,6 +155,7 @@ class GoalAchievedCondition(StoppingCondition):
         min_turns: Optional[int] = None,
         early_stop_threshold: Optional[float] = None,
         impossible_score_threshold: Optional[float] = None,
+        seeded_turns: int = 0,
     ):
         """
         Initialize with SDK MetricResult.
@@ -171,12 +172,15 @@ class GoalAchievedCondition(StoppingCondition):
             impossible_score_threshold: Score below which the goal is
                 considered impossible (default from PenelopeConfig,
                 typically 0.3).
+            seeded_turns: History turns already included in ``max_turns`` and
+                ``min_turns``; the threshold floor is taken on the turns after them.
         """
         from rhesis.penelope.config import PenelopeConfig
 
         self.result = result
         self.max_turns = max_turns
         self.min_turns = min_turns
+        self.seeded_turns = seeded_turns
         self.early_stop_threshold = (
             early_stop_threshold
             if early_stop_threshold is not None
@@ -207,7 +211,8 @@ class GoalAchievedCondition(StoppingCondition):
             Minimum number of turns before early stopping
         """
         threshold_floor = (
-            max(1, math.ceil(self.max_turns * self.early_stop_threshold))
+            max(1, math.ceil((self.max_turns - self.seeded_turns) * self.early_stop_threshold))
+            + self.seeded_turns
             if self.max_turns is not None
             else 0
         )

@@ -154,6 +154,61 @@ class TestGetTestFacets:
         assert data["categories"] == [names["category"]]
         assert data["topics"] == [names["topic"]]
         assert data["test_types"] == [names["test_type"]]
+        assert data["facets"] == ["scripted"]
+
+    @pytest.mark.parametrize(
+        "simulates, facets",
+        [
+            ([False], ["scripted"]),
+            ([True], ["simulated"]),
+            ([False, True, True], ["scripted", "simulated"]),
+        ],
+    )
+    def test_facets_name_how_the_sets_tests_run(
+        self,
+        authenticated_client: TestClient,
+        test_db: Session,
+        test_organization,
+        db_user,
+        db_status,
+        facet_scenario,
+        simulates,
+        facets,
+    ):
+        """Scoped to the set: the scenario's own tests outside it don't count."""
+        org_id, user_id = test_organization.id, db_user.id
+        test_set = models.TestSet(
+            name=f"facets-{uuid.uuid4().hex[:8]}", organization_id=org_id, user_id=user_id
+        )
+        test_db.add(test_set)
+        test_db.flush()
+        for simulate in simulates:
+            test = models.Test(
+                organization_id=org_id,
+                user_id=user_id,
+                status_id=db_status.id,
+                simulate=simulate,
+                goal="Book a flight" if simulate else None,
+                turns=[] if simulate else [{"input": "Hi"}],
+            )
+            test_db.add(test)
+            test_db.flush()
+            test_db.execute(
+                test_test_set_association.insert().values(
+                    test_id=test.id,
+                    test_set_id=test_set.id,
+                    organization_id=org_id,
+                    user_id=user_id,
+                )
+            )
+        test_db.flush()
+
+        response = authenticated_client.get(
+            "/tests/facets", params={"test_set_id": str(test_set.id)}
+        )
+
+        assert response.status_code == status.HTTP_200_OK
+        assert response.json()["facets"] == facets
 
     def test_unknown_test_set_returns_empty_facets(
         self, authenticated_client: TestClient, facet_scenario
@@ -165,6 +220,7 @@ class TestGetTestFacets:
 
         assert response.status_code == status.HTTP_200_OK
         assert response.json() == {
+            "facets": [],
             "requirements": [],
             "categories": [],
             "topics": [],

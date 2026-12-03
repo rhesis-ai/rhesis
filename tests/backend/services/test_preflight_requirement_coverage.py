@@ -9,10 +9,12 @@ import pytest
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
-from rhesis.backend.app.constants import TestType
 from rhesis.backend.app.crud.metric import get_test_set_requirement_metrics
 from rhesis.backend.app.schemas.preflight import PreflightCheckStatus
-from rhesis.backend.app.services.preflight.checks import _requirement_metric_coverage
+from rhesis.backend.app.services.preflight.checks import (
+    _ground_truth_counts,
+    _requirement_metric_coverage,
+)
 from rhesis.backend.app.utils.crud_utils import get_or_create_type_lookup
 
 
@@ -37,6 +39,7 @@ def coverage(test_db: Session, test_organization, db_user, db_status):
         reference=False,
         description="Its criteria",
         source=False,
+        turns=None,
     ):
         """A requirement with one test under it; ``name=None`` adds a test with no requirement."""
         req = None
@@ -78,12 +81,17 @@ def coverage(test_db: Session, test_organization, db_user, db_status):
                     user_id=user_id,
                 )
             )
-        test_type = TestType.MULTI_TURN if multi_turn else TestType.SINGLE_TURN
         test = models.Test(
             user_id=user_id,
             organization_id=org_id,
             requirement_id=req.id if req else None,
-            test_type_id=lookup("TestType", test_type.value).id,
+            **(
+                {"turns": turns}
+                if turns is not None
+                else {"simulate": True, "goal": "Book a flight", "turns": []}
+                if multi_turn
+                else {"turns": [{"input": "Hi"}]}
+            ),
         )
         test_db.add(test)
         test_db.flush()
@@ -190,3 +198,15 @@ class TestRequirementMetricCoverage:
         assert "1 requirement(s) have no description and no sources" in result.message
         assert "Name only" in result.detail
         assert "Sourced" not in result.detail
+
+
+@pytest.mark.integration
+def test_ground_truth_is_counted_from_the_first_turns_expectation(coverage, test_db):
+    """Single-response tests only; an empty expected response counts as missing."""
+    requirement, check = coverage
+    requirement("With", turns=[{"input": "Hi", "expect": {"response": "Hello"}}])
+    requirement("Without", turns=[{"input": "Hi"}])
+    requirement("Blank", turns=[{"input": "Hi", "expect": {"response": ""}}])
+    requirement("Conversation", turns=[{"input": "Hi"}, {"input": "And?"}])
+
+    assert _ground_truth_counts(test_db, check.test_set_id) == (3, 2)

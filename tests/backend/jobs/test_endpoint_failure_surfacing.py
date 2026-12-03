@@ -4,7 +4,7 @@ Regression cover for a customer report: a test set whose endpoint answered 400 (
 safeguarding") showed status Error with "No response available" and nothing else anywhere in
 the UI. Three separate defects produced that, and each gets a test here:
 
-1. Batch single-turn raised the invoker's ``ErrorResponse`` as an exception, so only
+1. Batch one-turn tests raised the invoker's ``ErrorResponse`` as an exception, so only
    ``str(exc)`` survived and it was stored under ``error`` -- a key the detail view does not
    read -- with no ``status_code`` or ``error_type``.
 2. ``extract_response_with_fallback`` preferred the short ``message`` over ``output``,
@@ -13,6 +13,7 @@ the UI. Three separate defects produced that, and each gets a test here:
    failures at all, so their error text was scored into a Pass/Fail verdict.
 """
 
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -131,9 +132,10 @@ class TestBatchRoutesPermanentFailuresAsResults:
 
     @staticmethod
     async def _run_single_turn_with(invoke_result):
-        from rhesis.backend.jobs.execution.batch.invocation import _run_single_turn
+        from rhesis.backend.jobs.execution.batch.invocation import run_test
 
         ctx = MagicMock()
+        ctx.stored_outputs = None
         ctx.endpoint.id = "endpoint-1"
         ctx.test_run.attributes = {}
         ctx.organization_id = "org-1"
@@ -142,13 +144,27 @@ class TestBatchRoutesPermanentFailuresAsResults:
         ctx.invoke_retry_min_wait = 0
         ctx.invoke_retry_max_wait = 0
         ctx.input_files = {}
+        test = SimpleNamespace(
+            turns=[{"input": "a prompt"}],
+            simulate=False,
+            goal=None,
+            restrictions=None,
+            instructions=None,
+            scenario=None,
+            min_turns=None,
+            max_turns=None,
+            expect_data={},
+            metrics=[],
+            test_metadata=None,
+            test_parameters=None,
+        )
 
         service = MagicMock()
         service.invoke_endpoint = AsyncMock(return_value=invoke_result)
 
         with (
             patch(
-                "rhesis.backend.app.dependencies.get_endpoint_service",
+                "rhesis.backend.jobs.execution.penelope_target.get_endpoint_service",
                 return_value=service,
             ),
             patch(
@@ -156,7 +172,7 @@ class TestBatchRoutesPermanentFailuresAsResults:
                 new=AsyncMock(return_value=None),
             ),
         ):
-            return await _run_single_turn(ctx, "test-1", "a prompt", {}, [])
+            return await run_test(ctx, test, "test-1", {})
 
     @pytest.mark.asyncio
     async def test_400_is_returned_as_output_not_raised(self):
@@ -513,7 +529,7 @@ class TestActivityLogNarration:
 
 @pytest.mark.unit
 class TestResultNormalisation:
-    """`_run_single_turn` converts the raised ErrorResponse with the shared normalizer
+    """The endpoint target converts the raised ErrorResponse with the shared normalizer
     rather than a local to_dict()/dict() pair, which missed the Pydantic v1/v2 variants
     and could raise on anything unexpected.
     """
@@ -522,7 +538,7 @@ class TestResultNormalisation:
         assert as_response_dict(_http_400_error_response())["status_code"] == 400
 
     def test_a_dict_passes_through_by_reference(self):
-        # _run_single_turn pops the deferred trace off the result, so the caller has to be
+        # The target pops the deferred trace off the result, so the caller has to be
         # handed the same object rather than a copy.
         original = {"output": "answer"}
         assert as_response_dict(original) is original

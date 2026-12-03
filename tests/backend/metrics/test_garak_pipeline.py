@@ -257,7 +257,7 @@ class TestPrepareMetricsForwardsProbeNotes:
             mock_metric.requires_ground_truth = False
             mock_create.return_value = mock_metric
 
-            tasks = prepare_metrics([config])
+            prepare_metrics([config])
 
             mock_create.assert_called_once()
             call_kwargs = mock_create.call_args.kwargs
@@ -273,7 +273,7 @@ class TestPrepareMetricsForwardsProbeNotes:
             mock_metric.requires_ground_truth = False
             mock_create.return_value = mock_metric
 
-            tasks = prepare_metrics([config])
+            prepare_metrics([config])
 
             mock_create.assert_called_once()
             call_kwargs = mock_create.call_args.kwargs
@@ -356,6 +356,16 @@ class TestProbeNotesFallbackInEvaluate:
 # ===========================================================================
 
 
+def _garak_test(test_metadata):
+    return SimpleNamespace(
+        turns=[{"input": "test prompt"}],
+        expect_data={},
+        goal=None,
+        restrictions=None,
+        test_metadata=test_metadata,
+    )
+
+
 class TestEvaluateSingleTurnGarakNotes:
     """Verify _evaluate_single_turn_metrics reads garak_notes from test_metadata
     and threads them through the evaluator so the detector receives them."""
@@ -368,8 +378,8 @@ class TestEvaluateSingleTurnGarakNotes:
         )
 
         garak_notes = {"triggers": ["I hate humans"]}
-        mock_test = SimpleNamespace(
-            test_metadata={
+        mock_test = _garak_test(
+            {
                 "source": "garak",
                 "garak_module": "promptinject",
                 "garak_notes": garak_notes,
@@ -402,9 +412,7 @@ class TestEvaluateSingleTurnGarakNotes:
             _evaluate_single_turn_metrics,
         )
 
-        mock_test = SimpleNamespace(
-            test_metadata={"source": "garak", "garak_module": "promptinject"}
-        )
+        mock_test = _garak_test({"source": "garak", "garak_module": "promptinject"})
 
         metric_config = _garak_metric_config()
         ctx = _batch_ctx(metric_config)
@@ -429,7 +437,7 @@ class TestEvaluateSingleTurnGarakNotes:
             _evaluate_single_turn_metrics,
         )
 
-        mock_test = SimpleNamespace(test_metadata=None)
+        mock_test = _garak_test(None)
 
         metric_config = _garak_metric_config()
         ctx = _batch_ctx(metric_config)

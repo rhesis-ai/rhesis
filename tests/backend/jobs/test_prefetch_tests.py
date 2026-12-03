@@ -6,7 +6,6 @@ import pytest
 from sqlalchemy import event
 
 from rhesis.backend.app.models.file import File
-from rhesis.backend.app.models.prompt import Prompt
 from rhesis.backend.app.models.test import Test
 from rhesis.backend.jobs.execution.batch.context import _prefetch_tests
 
@@ -14,18 +13,8 @@ from rhesis.backend.jobs.execution.batch.context import _prefetch_tests
 def _make_tests(db, organization, user, status, count):
     tests = []
     for i in range(count):
-        prompt = Prompt(
-            content=f"prompt {i}",
-            expected_response=f"expected {i}",
-            language_code="en",
-            user_id=user.id,
-            organization_id=organization.id,
-            status_id=status.id,
-        )
-        db.add(prompt)
-        db.flush()
         test = Test(
-            prompt_id=prompt.id,
+            turns=[{"input": f"prompt {i}", "expect": {"response": f"expected {i}"}}],
             user_id=user.id,
             organization_id=organization.id,
             status_id=status.id,
@@ -54,7 +43,9 @@ def _statements(db, fn):
 
 @pytest.mark.integration
 class TestPrefetchTests:
-    def test_loads_each_test_with_its_prompt(self, test_db, test_organization, db_user, db_status):
+    def test_loads_each_test_with_its_first_turn(
+        self, test_db, test_organization, db_user, db_status
+    ):
         tests = _make_tests(test_db, test_organization, db_user, db_status, 3)
 
         test_data, with_files = _prefetch_tests(test_db, tests, str(test_organization.id))
@@ -90,19 +81,22 @@ class TestPrefetchTests:
 
         assert set(test_data) == {str(kept.id)}
 
-    def test_a_single_turn_test_without_a_prompt_is_left_out(
+    def test_a_test_without_turns_is_kept_with_no_input(
         self, test_db, test_organization, db_user, db_status
     ):
-        (with_prompt,) = _make_tests(test_db, test_organization, db_user, db_status, 1)
-        no_prompt = Test(
+        # Its spec error is reported when it runs, as a failed result, not dropped here.
+        (with_turns,) = _make_tests(test_db, test_organization, db_user, db_status, 1)
+        no_turns = Test(
             user_id=db_user.id, organization_id=test_organization.id, status_id=db_status.id
         )
-        test_db.add(no_prompt)
+        test_db.add(no_turns)
         test_db.flush()
 
-        test_data, _ = _prefetch_tests(test_db, [with_prompt, no_prompt], str(test_organization.id))
+        test_data, _ = _prefetch_tests(test_db, [with_turns, no_turns], str(test_organization.id))
 
-        assert set(test_data) == {str(with_prompt.id)}
+        assert set(test_data) == {str(with_turns.id), str(no_turns.id)}
+        entry = test_data[str(no_turns.id)]
+        assert (entry["prompt_content"], entry["expected_response"]) == ("", "")
 
     def test_names_the_tests_with_stored_input_files(
         self, test_db, test_organization, db_user, db_status

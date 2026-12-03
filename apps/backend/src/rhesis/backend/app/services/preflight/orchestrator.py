@@ -11,16 +11,17 @@ from sqlalchemy.orm import Session
 from rhesis.backend.app.database import scope_project_id
 from rhesis.backend.app.models.endpoint import Endpoint
 from rhesis.backend.app.models.enums import EndpointConnectionType
-from rhesis.backend.app.models.test_set import TestSet
 from rhesis.backend.app.models.user import User
 from rhesis.backend.app.schemas.preflight import PreflightCheckResult, PreflightCheckStatus
 from rhesis.backend.app.schemas.websocket import ChannelTarget, EventType, WebSocketMessage
 from rhesis.backend.app.services.invokers.auth import AuthenticationManager
 from rhesis.backend.app.services.preflight.checks import (
     _resolve_check_metrics,
+    _test_kinds,
     check_endpoint_connectivity,
     check_evaluation_model,
     check_execution_model,
+    check_given_turns,
     check_metric_compatibility,
     check_metric_functionality,
     check_requirement_metric_coverage,
@@ -30,6 +31,7 @@ from rhesis.backend.app.services.preflight.constants import (
     CHECK_ENDPOINT_CONNECTIVITY,
     CHECK_EVALUATION_MODEL,
     CHECK_EXECUTION_MODEL,
+    CHECK_GIVEN_TURNS,
     CHECK_METRIC_COMPATIBILITY,
     CHECK_METRIC_FUNCTIONALITY,
     CHECK_REQUIREMENT_METRIC_COVERAGE,
@@ -84,11 +86,6 @@ def _result_to_payload(r: PreflightCheckResult) -> dict:
 def _load_endpoint_or_raise(db: Session, endpoint_id: UUID, organization_id: str):
     """Look the endpoint up, letting ItemDeletedException through to the caller."""
     return get_item_detail(db, Endpoint, endpoint_id, organization_id=organization_id)
-
-
-def _test_set_name(db: Session, test_set_id: UUID) -> str:
-    test_set = db.query(TestSet).filter(TestSet.id == test_set_id).first()
-    return test_set.name if test_set else str(test_set_id)
 
 
 def _load_endpoint(db: Session, endpoint_id: UUID, organization_id: str) -> Optional[Endpoint]:
@@ -191,7 +188,7 @@ async def _run_model_needs(
     Returns ``(needs, metrics_by_test_set)``. If the metrics can't be resolved, both
     model checks run as before, so preflight never checks less than it used to.
     """
-    any_multi_turn = any(mt for _, _, mt in test_sets)
+    any_simulates = any(simulates for _, _, simulates in test_sets)
     try:
         by_test_set, backends = await db.run(
             _resolve_run_metrics,
@@ -202,8 +199,16 @@ async def _run_model_needs(
         )
     except Exception as e:
         logger.warning(f"Could not resolve preflight metrics, checking both models: {e}")
-        return RunModelNeeds(evaluation=True, execution=any_multi_turn), {}
-    return model_needs(backends, any_multi_turn, replay), by_test_set
+        return RunModelNeeds(evaluation=True, execution=any_simulates), {}
+    conversational = any_simulates or await db.run(_any_conversation, [t for t, _, _ in test_sets])
+    needs = model_needs(
+        backends, conversational=conversational, simulates=any_simulates, replay=replay
+    )
+    return needs, by_test_set
+
+
+def _any_conversation(db: Session, test_set_ids: list[UUID]) -> bool:
+    return any(True in _test_kinds(db, test_set_id) for test_set_id in test_set_ids)
 
 
 async def _skipped_model_check(
@@ -219,7 +224,7 @@ async def _model_checks(
     db: PreflightDbGate,
     user: User,
     needs: RunModelNeeds,
-    any_multi_turn: bool,
+    any_simulates: bool,
     scoring_target: str,
     execution_model_id: Optional[str],
     evaluation_model_id: Optional[str],
@@ -238,7 +243,7 @@ async def _model_checks(
             correlation_id,
             publish,
             # Only a fresh run interprets; a re-score reads the stored contract.
-            probe_interpretation=any_multi_turn and scoring_target == "fresh",
+            probe_interpretation=any_simulates and scoring_target == "fresh",
         )
         tasks.append((CHECK_EVALUATION_MODEL, evaluation_check))
     else:
@@ -251,13 +256,13 @@ async def _model_checks(
             )
         )
 
-    # Shown only for multi-turn runs, as before.
+    # Shown only for runs that simulate.
     if needs.execution:
         execution_check = check_execution_model(
             db, user, execution_model_id, correlation_id, publish
         )
         tasks.append((CHECK_EXECUTION_MODEL, execution_check))
-    elif any_multi_turn:
+    elif any_simulates:
         skipped.append(
             await _skipped_model_check(
                 CHECK_EXECUTION_MODEL,
@@ -308,7 +313,7 @@ async def run_preflight_checks_multi(
     except ItemDeletedException:
         endpoint = None
         endpoint_status = "has been deleted"
-    any_multi_turn = any(mt for _, _, mt in test_sets)
+    any_simulates = any(simulates for _, _, simulates in test_sets)
 
     # --- Shared checks ---
 
@@ -321,6 +326,13 @@ async def run_preflight_checks_multi(
                     _connectivity_branch(
                         off_loop, endpoint_id, organization_id, correlation_id, publish
                     ),
+                )
+            )
+            names = {ts_id: ts_name for ts_id, ts_name, _ in test_sets}
+            tasks.append(
+                (
+                    CHECK_GIVEN_TURNS,
+                    check_given_turns(off_loop, endpoint, names, correlation_id, publish),
                 )
             )
         else:
@@ -363,7 +375,7 @@ async def run_preflight_checks_multi(
         off_loop,
         user,
         needs,
-        any_multi_turn,
+        any_simulates,
         scoring_target,
         execution_model_id,
         evaluation_model_id,
@@ -374,7 +386,7 @@ async def run_preflight_checks_multi(
     results.extend(skipped_models)
 
     # --- Per-test-set checks ---
-    for ts_id, ts_name, is_mt in test_sets:
+    for ts_id, ts_name, _ in test_sets:
         ts_id_str = str(ts_id) if multi else None
         ts_label = ts_name if multi else None
 
@@ -417,7 +429,6 @@ async def run_preflight_checks_multi(
                         ts_id,
                         metric_mode,
                         selected_metrics,
-                        is_mt,
                         correlation_id,
                         publish,
                         test_set_name=ts_label,
@@ -443,7 +454,6 @@ async def run_preflight_checks_multi(
                     ts_id,
                     metric_mode,
                     selected_metrics,
-                    is_mt,
                     evaluation_model_id,
                     correlation_id,
                     publish,
@@ -508,34 +518,3 @@ async def run_preflight_checks_multi(
         )
 
     return results
-
-
-async def run_preflight_checks(
-    db: Session,
-    user: User,
-    test_set_id: UUID,
-    endpoint_id: UUID,
-    scoring_target: str = "fresh",
-    metric_mode: str = "use_requirement",
-    selected_metrics: Optional[list] = None,
-    execution_model_id: Optional[str] = None,
-    evaluation_model_id: Optional[str] = None,
-    correlation_id: Optional[str] = None,
-    is_multi_turn: bool = False,
-    publish: bool = True,
-) -> List[PreflightCheckResult]:
-    """Run preflight checks for a single test set (backward compat)."""
-    ts_name = await anyio.to_thread.run_sync(_test_set_name, db, test_set_id)
-    return await run_preflight_checks_multi(
-        db=db,
-        user=user,
-        test_sets=[(test_set_id, ts_name, is_multi_turn)],
-        endpoint_id=endpoint_id,
-        scoring_target=scoring_target,
-        metric_mode=metric_mode,
-        selected_metrics=selected_metrics,
-        execution_model_id=execution_model_id,
-        evaluation_model_id=evaluation_model_id,
-        correlation_id=correlation_id,
-        publish=publish,
-    )

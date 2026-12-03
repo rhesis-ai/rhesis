@@ -1,36 +1,42 @@
 """
 Tests for output providers (OutputProvider implementations).
 
-Covers all 5 output providers:
-- SingleTurnOutput: live endpoint invocation
-- MultiTurnOutput: live Penelope agent execution
+- LiveOutput: the test's conversation with its endpoint, Penelope included when it simulates
 - TestResultOutput: re-scoring from stored TestResult
 - TraceOutput: evaluation from stored single-turn traces (root span)
-- MultiTurnTraceOutput: placeholder for multi-turn trace evaluation
 """
 
+from contextlib import contextmanager
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
 import pytest
 
+from rhesis.backend.app.models.endpoint import Endpoint
+from rhesis.backend.app.services.test_spec import spec_columns
 from rhesis.backend.jobs.execution.constants import (
     CONVERSATION_SUMMARY_KEY,
+    NO_EXECUTION_MODEL_ERROR,
     PENELOPE_MESSAGE_KEY,
     TARGET_RESPONSE_KEY,
 )
 from rhesis.backend.jobs.execution.executors.output_providers import (
-    MultiTurnOutput,
-    MultiTurnTraceOutput,
+    ContractResolution,
+    LiveOutput,
     OutputProvider,
-    SingleTurnOutput,
     TestOutput,
     TestResultOutput,
     TraceOutput,
-    resolve_multi_turn_contract,
+    resolve_contract,
 )
+from rhesis.sdk.spec import Expect, Simulation, TestSpec, Turn
 
 _INTERPRETATION_SERVICE = "rhesis.backend.app.services.test_interpretation"
+_PROVIDERS = "rhesis.backend.jobs.execution.executors.output_providers"
+# resolve_contract calls the real interpretation service, which would resolve a real default
+# model and make a live LLM call; every simulated LiveOutput test patches it.
+_RESOLVE_CONTRACT = f"{_PROVIDERS}.resolve_contract"
 
 # ============================================================================
 # TestOutput dataclass tests
@@ -41,12 +47,13 @@ class TestTestOutput:
     """Tests for the TestOutput dataclass."""
 
     def test_default_values(self):
-        """TestOutput defaults: execution_time=0, metrics={}, source='live'."""
+        """TestOutput defaults: execution_time=0, metrics={}, source='live', scoreable."""
         output = TestOutput(response={"output": "hello"})
         assert output.response == {"output": "hello"}
         assert output.execution_time == 0.0
         assert output.metrics == {}
         assert output.source == "live"
+        assert output.scoreable is True
 
     def test_custom_values(self):
         """TestOutput accepts custom values for all fields."""
@@ -55,10 +62,12 @@ class TestTestOutput:
             execution_time=42.5,
             metrics={"accuracy": 0.9},
             source="test_result",
+            scoreable=False,
         )
         assert output.execution_time == 42.5
         assert output.metrics == {"accuracy": 0.9}
         assert output.source == "test_result"
+        assert output.scoreable is False
 
 
 # ============================================================================
@@ -85,103 +94,125 @@ class TestOutputProviderABC:
 
 
 # ============================================================================
-# SingleTurnOutput tests
+# LiveOutput tests
 # ============================================================================
 
 
-class TestSingleTurnOutput:
-    """Tests for the SingleTurnOutput provider."""
+def _test(spec: TestSpec, test_parameters=None) -> SimpleNamespace:
+    return SimpleNamespace(
+        id=uuid4(), test_metadata=None, test_parameters=test_parameters, **spec_columns(spec)
+    )
+
+
+def _one_turn(text: str = "What is 2+2?") -> SimpleNamespace:
+    return _test(TestSpec(turns=[Turn(input=text)]))
+
+
+def _simulated(goal: str = "Greet the user") -> SimpleNamespace:
+    return _test(TestSpec(simulation=Simulation(max_turns=3), expect=Expect(goal=goal)))
+
+
+def _endpoint() -> Endpoint:
+    return Endpoint(
+        id=uuid4(),
+        name="ep",
+        url="https://ep.example.com",
+        connection_type="REST",
+        project_id=uuid4(),
+        organization_id=uuid4(),
+    )
+
+
+@contextmanager
+def _live(*responses, endpoint=None):
+    """LiveOutput with the endpoint lookup, files and trace writes stubbed; yields the
+    endpoint service so a test can read what was sent."""
+    service = MagicMock()
+    service.invoke_endpoint = AsyncMock(side_effect=list(responses) or [{"output": "ok"}])
+    with (
+        patch(
+            "rhesis.backend.app.crud.endpoint.get_endpoint",
+            return_value=endpoint or _endpoint(),
+        ),
+        patch("rhesis.backend.jobs.execution.executors.data.load_test_files", return_value=[]),
+        patch("rhesis.backend.app.services.invokers.tracing.persist_deferred_trace") as persist,
+        patch(
+            "rhesis.backend.jobs.execution.penelope_target.get_endpoint_service",
+            return_value=service,
+        ),
+    ):
+        service.persist = persist
+        yield service
+
+
+async def _get_output(provider, test, **kwargs):
+    return await provider.get_output(
+        db=MagicMock(),
+        test=test,
+        endpoint_id=str(uuid4()),
+        organization_id="org-1",
+        user_id="user-1",
+        **kwargs,
+    )
+
+
+class TestLiveOutputOneTurn:
+    """A one-turn test keeps the endpoint's own response as its output."""
 
     @pytest.mark.asyncio
     async def test_invokes_endpoint_and_returns_output(self):
-        """SingleTurnOutput calls EndpointService and returns TestOutput."""
-        mock_endpoint_service = AsyncMock()
-        mock_endpoint_service.invoke_endpoint = AsyncMock(return_value={"output": "hello world"})
-
-        with (
-            patch(
-                "rhesis.backend.jobs.execution.executors.output_providers.get_endpoint_service",
-                return_value=mock_endpoint_service,
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.executors.output_providers.process_endpoint_result",
-                return_value={"output": "hello world"},
-            ) as mock_process,
-        ):
-            provider = SingleTurnOutput()
-            output = await provider.get_output(
-                db=MagicMock(),
-                endpoint_id="ep-123",
-                prompt_content="What is 2+2?",
-                organization_id="org-1",
-                user_id="user-1",
-            )
+        with _live({"output": "hello world"}) as service:
+            output = await _get_output(LiveOutput(), _one_turn())
 
         assert isinstance(output, TestOutput)
-        assert output.response == {"output": "hello world"}
-        assert output.execution_time > 0 or output.execution_time == 0
+        assert output.response["output"] == "hello world"
+        assert output.execution_time >= 0
         assert output.source == "live"
-        mock_endpoint_service.invoke_endpoint.assert_called_once()
-        mock_process.assert_called_once_with({"output": "hello world"})
+        assert output.scoreable is True
+        service.invoke_endpoint.assert_awaited_once()
+        assert service.invoke_endpoint.await_args.kwargs["input_data"]["input"] == "What is 2+2?"
 
     @pytest.mark.asyncio
-    async def test_passes_test_execution_context(self):
-        """SingleTurnOutput forwards test_execution_context to invoke_endpoint."""
-        mock_endpoint_service = AsyncMock()
-        mock_endpoint_service.invoke_endpoint = AsyncMock(return_value={"output": "ok"})
+    async def test_passes_test_execution_context_with_the_turn(self):
         ctx = {"test_run_id": "run-1", "test_id": "test-1"}
-
         with (
-            patch(
-                "rhesis.backend.jobs.execution.executors.output_providers.get_endpoint_service",
-                return_value=mock_endpoint_service,
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.executors.output_providers.process_endpoint_result",
-                return_value={"output": "ok"},
-            ),
+            _live({"output": "ok"}) as service,
+            patch(f"{_PROVIDERS}._load_run_params", return_value={}),
         ):
-            provider = SingleTurnOutput()
-            await provider.get_output(
-                db=MagicMock(),
-                endpoint_id="ep-123",
-                prompt_content="prompt",
-                organization_id="org-1",
-                user_id="user-1",
-                test_execution_context=ctx,
-            )
+            await _get_output(LiveOutput(), _one_turn(), test_execution_context=ctx)
 
-        call_kwargs = mock_endpoint_service.invoke_endpoint.call_args.kwargs
-        assert call_kwargs["test_execution_context"] == ctx
+        sent = service.invoke_endpoint.await_args.kwargs["test_execution_context"]
+        assert sent == {**ctx, "turn_index": 0, "turn_source": "script"}
+
+    @pytest.mark.asyncio
+    async def test_unknown_endpoint_raises(self):
+        with (
+            _live(),
+            patch("rhesis.backend.app.crud.endpoint.get_endpoint", return_value=None),
+        ):
+            with pytest.raises(ValueError, match="not found"):
+                await _get_output(LiveOutput(), _one_turn())
+
+    @pytest.mark.asyncio
+    async def test_deferred_traces_are_written(self):
+        deferred = MagicMock(trace_id="a" * 32)
+        with _live({"output": "ok", "_deferred_trace": deferred}) as service:
+            await _get_output(LiveOutput(), _one_turn())
+
+        assert [c.args[1] for c in service.persist.call_args_list] == [deferred]
 
 
-# ============================================================================
-# _load_run_params + SingleTurnOutput parameter injection tests
-# ============================================================================
-
-
-class TestSingleTurnOutputRetry:
+class TestLiveOutputRetry:
     """Sequential runs retry a flaky endpoint the way batch runs do."""
-
-    SERVICE = "rhesis.backend.jobs.execution.executors.output_providers.get_endpoint_service"
 
     async def _get_output(self, *results, attempts=None):
         from rhesis.backend.jobs.execution.batch import retry as retry_module
 
-        service = AsyncMock()
-        service.invoke_endpoint = AsyncMock(side_effect=list(results))
         with (
-            patch(self.SERVICE, return_value=service),
+            _live(*results) as service,
             patch.object(retry_module, "wait_exponential_jitter", lambda **_: lambda _s: 0),
         ):
-            output = await SingleTurnOutput(invoke_attempts=attempts).get_output(
-                db=MagicMock(),
-                endpoint_id="ep-123",
-                prompt_content="hi",
-                organization_id="org-1",
-                user_id="user-1",
-                test_parameters={},
-            )
+            output = await _get_output(LiveOutput(invoke_attempts=attempts), _one_turn("hi"))
         return output, service.invoke_endpoint.await_count
 
     @pytest.mark.asyncio
@@ -203,8 +234,11 @@ class TestSingleTurnOutputRetry:
         unavailable = ErrorResponse(
             error_type="http_error", output="busy", message="HTTP 503", status_code=503
         )
-        _, calls = await self._get_output(unavailable, {"output": "ok"}, attempts=1)
+        output, calls = await self._get_output(unavailable, {"output": "ok"}, attempts=1)
         assert calls == 1
+        # A transient failure comes back as the result: there are no recovery rounds here.
+        assert output.response["status_code"] == 503
+        assert output.scoreable is False
 
     @pytest.mark.asyncio
     async def test_call_timeout_is_reported_once(self):
@@ -218,6 +252,7 @@ class TestSingleTurnOutputRetry:
         output, calls = await self._get_output(timed_out)
         assert calls == 1
         assert "did not finish within 30 seconds" in str(output.response)
+        assert output.scoreable is False
 
 
 class TestLoadRunParams:
@@ -281,134 +316,66 @@ class TestLoadRunParams:
         assert result == {}
 
 
-class TestSingleTurnOutputParamsInjection:
-    """Tests for parameter injection into SingleTurnOutput.get_output."""
+class TestLiveOutputParamsInjection:
+    """Run parameters and the test's own parameters reach every send."""
 
     @pytest.mark.asyncio
     async def test_injects_params_into_input_data(self):
-        """Explicit params kwarg is forwarded as both input_data keys."""
-        mock_endpoint_service = AsyncMock()
-        mock_endpoint_service.invoke_endpoint = AsyncMock(return_value={"output": "ok"})
-
-        with (
-            patch(
-                "rhesis.backend.jobs.execution.executors.output_providers.get_endpoint_service",
-                return_value=mock_endpoint_service,
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.executors.output_providers.process_endpoint_result",
-                return_value={"output": "ok"},
-            ),
-        ):
-            provider = SingleTurnOutput()
-            await provider.get_output(
-                db=MagicMock(),
-                endpoint_id="ep-1",
-                prompt_content="hello",
-                organization_id="org-1",
-                user_id="user-1",
-                params={"model": "gpt-4o", "temperature": 0.5},
-            )
-
         expected = {"model": "gpt-4o", "temperature": 0.5}
-        call_kwargs = mock_endpoint_service.invoke_endpoint.call_args.kwargs
-        assert call_kwargs["input_data"]["experiment_parameters"] == expected
-        assert call_kwargs["input_data"]["params"] == expected
-        assert call_kwargs["input_data"]["input"] == "hello"
+        with _live({"output": "ok"}) as service:
+            await _get_output(LiveOutput(), _one_turn("hello"), params=expected)
+
+        input_data = service.invoke_endpoint.await_args.kwargs["input_data"]
+        assert input_data["experiment_parameters"] == expected
+        assert input_data["params"] == expected
+        assert input_data["input"] == "hello"
 
     @pytest.mark.asyncio
     async def test_loads_params_from_test_run_when_not_provided(self):
-        """When params kwarg is None, _load_run_params fetches from TestRun."""
-        mock_endpoint_service = AsyncMock()
-        mock_endpoint_service.invoke_endpoint = AsyncMock(return_value={"output": "ok"})
-
         run_params = {"model": "claude-3", "max_tokens": 1024}
-
+        ctx = {"test_run_id": "run-42", "test_id": "test-1"}
         with (
-            patch(
-                "rhesis.backend.jobs.execution.executors.output_providers.get_endpoint_service",
-                return_value=mock_endpoint_service,
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.executors.output_providers.process_endpoint_result",
-                return_value={"output": "ok"},
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.executors.output_providers._load_run_params",
-                return_value=run_params,
-            ) as mock_load,
+            _live({"output": "ok"}) as service,
+            patch(f"{_PROVIDERS}._load_run_params", return_value=run_params) as mock_load,
         ):
-            provider = SingleTurnOutput()
-            ctx = {"test_run_id": "run-42", "test_id": "test-1"}
-            await provider.get_output(
-                db=MagicMock(),
-                endpoint_id="ep-1",
-                prompt_content="prompt",
-                organization_id="org-1",
-                user_id="user-1",
-                test_execution_context=ctx,
-            )
+            await _get_output(LiveOutput(), _one_turn(), test_execution_context=ctx)
 
         mock_load.assert_called_once()
-        call_kwargs = mock_endpoint_service.invoke_endpoint.call_args.kwargs
-        assert call_kwargs["input_data"]["experiment_parameters"] == run_params
-        assert call_kwargs["input_data"]["params"] == run_params
+        input_data = service.invoke_endpoint.await_args.kwargs["input_data"]
+        assert input_data["experiment_parameters"] == run_params
+        assert input_data["params"] == run_params
 
     @pytest.mark.asyncio
     async def test_no_params_key_when_empty(self):
-        """input_data should NOT have a 'params' key when params is empty."""
-        mock_endpoint_service = AsyncMock()
-        mock_endpoint_service.invoke_endpoint = AsyncMock(return_value={"output": "ok"})
-
         with (
-            patch(
-                "rhesis.backend.jobs.execution.executors.output_providers.get_endpoint_service",
-                return_value=mock_endpoint_service,
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.executors.output_providers.process_endpoint_result",
-                return_value={"output": "ok"},
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.executors.output_providers._load_run_params",
-                return_value={},
-            ),
+            _live({"output": "ok"}) as service,
+            patch(f"{_PROVIDERS}._load_run_params", return_value={}),
         ):
-            provider = SingleTurnOutput()
-            await provider.get_output(
-                db=MagicMock(),
-                endpoint_id="ep-1",
-                prompt_content="prompt",
-                organization_id="org-1",
-                user_id="user-1",
-            )
+            await _get_output(LiveOutput(), _one_turn())
 
-        call_kwargs = mock_endpoint_service.invoke_endpoint.call_args.kwargs
-        assert "experiment_parameters" not in call_kwargs["input_data"]
-        assert "params" not in call_kwargs["input_data"]
+        input_data = service.invoke_endpoint.await_args.kwargs["input_data"]
+        assert "experiment_parameters" not in input_data
+        assert "params" not in input_data
+
+    @pytest.mark.asyncio
+    async def test_test_parameters_are_sent(self):
+        test = _test(TestSpec(turns=[Turn(input="hi")]), test_parameters={"tone": "formal"})
+        with _live({"output": "ok"}) as service:
+            await _get_output(LiveOutput(), test, params={})
+
+        input_data = service.invoke_endpoint.await_args.kwargs["input_data"]
+        assert input_data["test_parameters"] == {"tone": "formal"}
 
 
 # ============================================================================
-# MultiTurnOutput tests
+# resolve_contract tests
 # ============================================================================
 
 
-# resolve_multi_turn_contract calls the real interpretation service, which without this
-# would resolve a real default model and make a live LLM call from what should be a pure
-# unit test (confirmed: ~8s and a genuine network call in this environment). Every
-# TestMultiTurnOutput test patches it at its call site inside output_providers.py.
-_RESOLVE_CONTRACT = (
-    "rhesis.backend.jobs.execution.executors.output_providers.resolve_multi_turn_contract"
-)
-
-
-class TestResolveMultiTurnContract:
-    """Tests for resolve_multi_turn_contract -- shared by the live and batch paths."""
+class TestResolveContract:
+    """Tests for resolve_contract -- shared by the live and batch paths."""
 
     def test_usable_contract_is_returned_as_a_plain_dict(self):
-        mock_test = MagicMock()
-        mock_test.id = "test-1"
-        mock_test.test_configuration = {"goal": "Do the thing"}
         mock_contract = MagicMock()
         mock_contract.model_dump.return_value = {"prohibited_criteria": ["X"]}
 
@@ -416,16 +383,12 @@ class TestResolveMultiTurnContract:
             patch(f"{_INTERPRETATION_SERVICE}.ensure_contract", return_value=mock_contract),
             patch(f"{_INTERPRETATION_SERVICE}.contract_usability", return_value=(True, "")),
         ):
-            contract, usable, reason = resolve_multi_turn_contract(MagicMock(), mock_test, "user-1")
+            contract, usable, reason = resolve_contract(MagicMock(), _simulated(), "user-1")
 
         assert usable is True
         assert contract == {"prohibited_criteria": ["X"]}
 
     def test_unusable_contract_returns_none_and_false(self):
-        mock_test = MagicMock()
-        mock_test.id = "test-1"
-        mock_test.test_configuration = {"goal": "Something ambiguous"}
-
         with (
             patch(f"{_INTERPRETATION_SERVICE}.ensure_contract", return_value=MagicMock()),
             patch(
@@ -433,241 +396,153 @@ class TestResolveMultiTurnContract:
                 return_value=(False, "too ambiguous"),
             ),
         ):
-            contract, usable, reason = resolve_multi_turn_contract(MagicMock(), mock_test, "user-1")
+            contract, usable, reason = resolve_contract(MagicMock(), _simulated(), "user-1")
 
         assert contract is None
         assert usable is False
+        assert reason == "too ambiguous"
 
-    @pytest.mark.parametrize("config", [{}, None, {"instructions": "no goal key"}])
-    def test_nothing_to_interpret_falls_back_to_goal_scoring(self, config):
-        """A config with no ``goal`` was never interpretable, which is not a failure.
+    def test_the_run_model_interprets(self):
+        model = MagicMock()
+        with (
+            patch(f"{_INTERPRETATION_SERVICE}.ensure_contract", return_value=MagicMock()) as ensure,
+            patch(f"{_INTERPRETATION_SERVICE}.contract_usability", return_value=(True, "")),
+        ):
+            resolve_contract(MagicMock(), _simulated(), "user-1", model)
 
-        It must score the legacy way -- the same thing the re-score path does with a test
-        that has no stored contract -- rather than reporting Error for the sole reason that
-        there was nothing to interpret.
-        """
-        mock_test = MagicMock()
-        mock_test.id = "test-1"
-        mock_test.test_configuration = config
+        assert ensure.call_args.kwargs["model"] is model
 
+    def test_a_test_that_does_not_simulate_has_nothing_to_interpret(self):
+        """It scores without a contract rather than reporting Error."""
         with patch(f"{_INTERPRETATION_SERVICE}.ensure_contract") as ensure:
-            contract, usable, reason = resolve_multi_turn_contract(MagicMock(), mock_test, "user-1")
+            contract, usable, reason = resolve_contract(MagicMock(), _one_turn(), "user-1")
 
         assert contract is None
         assert usable is True
-        ensure.assert_not_called()  # nothing to interpret means no interpreter call at all
+        ensure.assert_not_called()
 
 
-class TestMultiTurnOutput:
-    """Tests for the MultiTurnOutput provider."""
+# ============================================================================
+# LiveOutput with a simulation
+# ============================================================================
 
+
+def _penelope(summary=None, metrics=None):
+    result = MagicMock()
+    result.model_dump.return_value = {
+        CONVERSATION_SUMMARY_KEY: summary or [],
+        "metrics": metrics or {},
+    }
+    agent = MagicMock()
+    agent.a_execute_test = AsyncMock(return_value=result)
+    agent_class = MagicMock(return_value=agent)
+    return agent_class, agent
+
+
+class TestLiveOutputSimulation:
     @pytest.mark.asyncio
     async def test_runs_penelope_and_returns_output_with_metrics(self):
-        """MultiTurnOutput runs PenelopeAgent and returns metrics from the trace."""
-        mock_penelope_result = MagicMock()
-        mock_penelope_result.model_dump.return_value = {
-            CONVERSATION_SUMMARY_KEY: [{PENELOPE_MESSAGE_KEY: "Hi", TARGET_RESPONSE_KEY: "Hello"}],
-            "metrics": {"goal_achieved": True},
-        }
-
-        mock_agent_class = MagicMock()
-        mock_agent_instance = MagicMock()
-        mock_agent_instance.execute_test.return_value = mock_penelope_result
-        mock_agent_class.return_value = mock_agent_instance
-
-        mock_test = MagicMock()
-        mock_test.test_configuration = {
-            "goal": "Greet the user",
-            "max_turns": 3,
-        }
-
-        # An already-resolved BaseLLM-shaped stand-in, not a bare string:
-        # a string here would hit the real ensure_language_model() ->
-        # get_model() construction, which is exactly what this test does
-        # not want to exercise (see test_string_model_is_stamped_before_penelope
-        # for that).
-        fake_model = MagicMock()
-
-        # Both imports are lazy (inside get_output); patch at their source modules
+        agent_class, agent = _penelope(
+            [{PENELOPE_MESSAGE_KEY: "Hi", TARGET_RESPONSE_KEY: "Hello"}],
+            {"goal_achieved": True},
+        )
+        # An already-resolved BaseLLM-shaped stand-in: a string would build a real model.
         with (
-            patch(_RESOLVE_CONTRACT, return_value=(None, True, "")),
-            patch(
-                "rhesis.penelope.PenelopeAgent",
-                mock_agent_class,
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.penelope_target.BackendEndpointTarget",
-            ),
+            _live(),
+            patch(_RESOLVE_CONTRACT, return_value=ContractResolution(None, True)),
+            patch("rhesis.penelope.PenelopeAgent", agent_class),
         ):
-            provider = MultiTurnOutput(model=fake_model)
-            output = await provider.get_output(
-                db=MagicMock(),
-                test=mock_test,
-                endpoint_id="ep-123",
-                organization_id="org-1",
-                user_id="user-1",
-            )
+            output = await _get_output(LiveOutput(model=MagicMock()), _simulated())
 
-        assert isinstance(output, TestOutput)
         assert output.metrics == {"goal_achieved": True}
-        assert output.contract_usable is True
-        # Metrics should be popped from response
+        assert output.scoreable is True
         assert "metrics" not in output.response
         assert output.source == "live"
-        mock_agent_instance.execute_test.assert_called_once()
+        kwargs = agent.a_execute_test.await_args.kwargs
+        assert kwargs["goal"] == "Greet the user"
+        assert kwargs["max_turns"] == 3
+        assert kwargs["history"] == []
 
     @pytest.mark.asyncio
     async def test_no_execution_model_does_not_start_penelope(self):
         """Penelope would build its own default: not the run's model, and unstamped."""
-        from rhesis.backend.jobs.execution.constants import NO_EXECUTION_MODEL_ERROR
-
-        mock_test = MagicMock()
-        mock_test.test_configuration = {"goal": "Test goal"}
-
         with (
-            patch(_RESOLVE_CONTRACT, return_value=(None, True, "")) as resolve_contract,
-            patch("rhesis.penelope.PenelopeAgent") as mock_agent_class,
+            _live() as service,
+            patch(_RESOLVE_CONTRACT) as resolve,
+            patch("rhesis.penelope.PenelopeAgent") as agent_class,
         ):
-            output = await MultiTurnOutput(model=None).get_output(
-                db=MagicMock(),
-                test=mock_test,
-                endpoint_id="ep-1",
-                organization_id="org-1",
-                user_id="user-1",
-            )
+            output = await _get_output(LiveOutput(model=None), _simulated())
 
-        mock_agent_class.assert_not_called()
-        resolve_contract.assert_not_called()
+        agent_class.assert_not_called()
+        resolve.assert_not_called()
+        service.invoke_endpoint.assert_not_awaited()
         assert output.response == {"status": "error", "error": NO_EXECUTION_MODEL_ERROR}
-        assert output.contract_usable is False
+        assert output.scoreable is False
         assert output.metrics == {}
+
+    @pytest.mark.asyncio
+    async def test_a_test_that_does_not_simulate_builds_no_penelope(self):
+        with _live(), patch("rhesis.penelope.PenelopeAgent") as agent_class:
+            await _get_output(LiveOutput(model=MagicMock()), _one_turn())
+
+        agent_class.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_resolved_contract_is_passed_to_penelope(self):
-        """The contract resolve_multi_turn_contract returns must reach execute_test."""
-        mock_penelope_result = MagicMock()
-        mock_penelope_result.model_dump.return_value = {
-            CONVERSATION_SUMMARY_KEY: [],
-            "metrics": {"goal_achievement": {"is_successful": True}},
-        }
-        mock_agent_class = MagicMock()
-        mock_agent_instance = MagicMock()
-        mock_agent_instance.execute_test.return_value = mock_penelope_result
-        mock_agent_class.return_value = mock_agent_instance
-
-        mock_test = MagicMock()
-        mock_test.test_configuration = {"goal": "Test goal"}
-        resolved_contract = {"prohibited_criteria": ["Disclose PII"]}
-
+        agent_class, agent = _penelope()
+        resolved = {"prohibited_criteria": ["Disclose PII"]}
         with (
-            patch(_RESOLVE_CONTRACT, return_value=(resolved_contract, True, "")),
-            patch("rhesis.penelope.PenelopeAgent", mock_agent_class),
-            patch(
-                "rhesis.backend.jobs.execution.penelope_target.BackendEndpointTarget",
-            ),
+            _live(),
+            patch(_RESOLVE_CONTRACT, return_value=ContractResolution(resolved, True)),
+            patch("rhesis.penelope.PenelopeAgent", agent_class),
         ):
-            provider = MultiTurnOutput(model=MagicMock())
-            output = await provider.get_output(
-                db=MagicMock(),
-                test=mock_test,
-                endpoint_id="ep-1",
-                organization_id="org-1",
-                user_id="user-1",
-            )
+            output = await _get_output(LiveOutput(model=MagicMock()), _simulated())
 
-        assert mock_agent_instance.execute_test.call_args.kwargs["contract"] == resolved_contract
-        assert output.contract_usable is True
+        assert agent.a_execute_test.await_args.kwargs["contract"] == resolved
+        assert output.scoreable is True
 
     @pytest.mark.asyncio
     async def test_unusable_contract_does_not_run_the_conversation(self):
-        """Nothing this run produced could be scored, so it must not be run at all.
-
-        Every verdict would be discarded downstream, so conducting the conversation first
-        would only bill the org for target calls and judge tokens on a guaranteed Error.
-        """
-        mock_agent_class = MagicMock()
-        mock_agent_instance = MagicMock()
-        mock_agent_class.return_value = mock_agent_instance
-
-        mock_test = MagicMock()
-        mock_test.test_configuration = {"goal": "Test goal"}
-
+        """Every verdict would be discarded, so running it would only bill the org."""
+        agent_class, agent = _penelope()
         evaluation_model = MagicMock()
         with (
-            patch(_RESOLVE_CONTRACT, return_value=(None, False, "too ambiguous")) as resolve,
-            patch("rhesis.penelope.PenelopeAgent", mock_agent_class),
+            _live() as service,
             patch(
-                "rhesis.backend.jobs.execution.penelope_target.BackendEndpointTarget",
-            ),
+                _RESOLVE_CONTRACT, return_value=ContractResolution(None, False, "too ambiguous")
+            ) as resolve,
+            patch("rhesis.penelope.PenelopeAgent", agent_class),
         ):
-            provider = MultiTurnOutput(model=MagicMock(), evaluation_model=evaluation_model)
-            output = await provider.get_output(
-                db=MagicMock(),
-                test=mock_test,
-                endpoint_id="ep-1",
-                organization_id="org-1",
-                user_id="user-1",
-            )
+            provider = LiveOutput(model=MagicMock(), evaluation_model=evaluation_model)
+            output = await _get_output(provider, _simulated())
 
-        mock_agent_instance.execute_test.assert_not_called()
-        assert output.contract_usable is False
+        agent.a_execute_test.assert_not_awaited()
+        service.invoke_endpoint.assert_not_awaited()
+        assert output.scoreable is False
         # The run's own evaluation model interprets, and the result says why it couldn't.
         assert resolve.call_args.args[3] is evaluation_model
         assert "too ambiguous" in output.response["error"]
-        assert output.metrics == {}
         assert output.response["status"] == "error"
+        assert output.metrics == {}
 
     @pytest.mark.asyncio
     async def test_string_model_is_stamped_before_penelope_receives_it(self):
-        """Penelope is a separate package: its own string branch
-        (``get_model(model)`` with no provenance) would otherwise be the
-        one place a language model reaches this codebase unstamped even
-        after ``ensure_language_model`` closed every internal call site.
-
-        ``resolve_default_hosted_model`` can still hand back a bare
-        provider string (its own construction-failure fallback), and that
-        string is exactly what a test config's ``execution_model`` can be,
-        so ``MultiTurnOutput`` must resolve and stamp it itself before
-        Penelope ever sees it.
-        """
-        mock_penelope_result = MagicMock()
-        mock_penelope_result.model_dump.return_value = {
-            CONVERSATION_SUMMARY_KEY: [],
-            "metrics": {},
-        }
-        mock_agent_class = MagicMock()
-        mock_agent_instance = MagicMock()
-        mock_agent_instance.execute_test.return_value = mock_penelope_result
-        mock_agent_class.return_value = mock_agent_instance
-
-        mock_test = MagicMock()
-        mock_test.test_configuration = {"goal": "Test goal"}
-
+        """Penelope's own string branch would build a model with no usage provenance."""
+        agent_class, _ = _penelope()
         stamped_model = MagicMock()
-        stamped_model.usage_metered = True
-
         with (
-            patch(_RESOLVE_CONTRACT, return_value=(None, True, "")),
+            _live(),
+            patch(_RESOLVE_CONTRACT, return_value=ContractResolution(None, True)),
             patch(
                 "rhesis.backend.app.utils.user_model_utils.ensure_language_model",
                 return_value=stamped_model,
             ) as mock_ensure,
-            patch("rhesis.penelope.PenelopeAgent", mock_agent_class),
-            patch(
-                "rhesis.backend.jobs.execution.penelope_target.BackendEndpointTarget",
-            ),
+            patch("rhesis.penelope.PenelopeAgent", agent_class),
         ):
-            provider = MultiTurnOutput(model="vertex_ai/gemini-2.5-flash")
-            await provider.get_output(
-                db=MagicMock(),
-                test=mock_test,
-                endpoint_id="ep-1",
-                organization_id="org-1",
-                user_id="user-1",
-            )
+            await _get_output(LiveOutput(model="vertex_ai/gemini-2.5-flash"), _simulated())
 
         mock_ensure.assert_called_once_with("vertex_ai/gemini-2.5-flash")
-        mock_agent_class.assert_called_once_with(model=stamped_model)
+        agent_class.assert_called_once_with(model=stamped_model)
 
 
 # ============================================================================
@@ -1191,37 +1066,3 @@ class TestTraceOutput:
         # Input: event had empty ai.prompt.content (None), so falls to attrs
         assert response["input"] == "fallback input"
         assert response["output"] == "the answer"
-
-
-# ============================================================================
-# MultiTurnTraceOutput tests
-# ============================================================================
-
-
-class TestMultiTurnTraceOutput:
-    """Tests for the MultiTurnTraceOutput placeholder."""
-
-    def test_stores_conversation_id_and_project_id(self):
-        """Constructor stores conversation_id and project_id."""
-        provider = MultiTurnTraceOutput(conversation_id="sess-abc", project_id="proj-1")
-        assert provider.conversation_id == "sess-abc"
-        assert provider.project_id == "proj-1"
-
-    def test_project_id_defaults_to_none(self):
-        """project_id is optional and defaults to None."""
-        provider = MultiTurnTraceOutput(conversation_id="sess-1")
-        assert provider.project_id is None
-
-    @pytest.mark.asyncio
-    async def test_raises_not_implemented(self):
-        """get_output raises NotImplementedError (placeholder)."""
-        provider = MultiTurnTraceOutput(conversation_id="sess-abc")
-        with pytest.raises(NotImplementedError, match="not yet implemented"):
-            await provider.get_output(db=MagicMock(), organization_id="org-1")
-
-    @pytest.mark.asyncio
-    async def test_error_message_includes_conversation_id(self):
-        """NotImplementedError message includes the conversation_id."""
-        provider = MultiTurnTraceOutput(conversation_id="sess-xyz")
-        with pytest.raises(NotImplementedError, match="sess-xyz"):
-            await provider.get_output(db=MagicMock(), organization_id="org-1")

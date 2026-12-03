@@ -21,152 +21,64 @@ import pytest
 # ============================================================================
 
 
+_TEST_EXECUTION = "rhesis.backend.jobs.execution.test_execution"
+
+
+async def _provider_for(**kwargs):
+    """The output provider execute_test hands the runner."""
+    from rhesis.backend.jobs.execution.test_execution import execute_test
+
+    runner = MagicMock()
+    runner.run = AsyncMock(return_value=(100, {"output": "ok"}, {}))
+
+    with (
+        patch(f"{_TEST_EXECUTION}.check_existing_result", return_value=None),
+        patch(f"{_TEST_EXECUTION}.get_test", return_value=MagicMock(id="test-1")),
+        patch(f"{_TEST_EXECUTION}.TestRunner", return_value=runner),
+        patch(f"{_TEST_EXECUTION}.create_test_result_record", return_value=None),
+    ):
+        await execute_test(
+            db=MagicMock(),
+            test_run_id=str(uuid4()),
+            test_id="test-1",
+            endpoint_id="ep-1",
+            **kwargs,
+        )
+
+    return runner.run.call_args.kwargs["output_provider"]
+
+
 class TestExecuteTestWiring:
     """Tests that execute_test creates the correct OutputProvider."""
 
     @pytest.mark.asyncio
     async def test_no_provider_when_no_params(self):
         """When neither reference_test_run_id nor trace_id is set, provider is None."""
-        mock_test = MagicMock()
-        mock_test.id = "test-1"
-
-        mock_executor = MagicMock()
-        mock_executor.execute = AsyncMock(return_value={"test_id": "test-1", "execution_time": 100})
-
-        with (
-            patch(
-                "rhesis.backend.jobs.execution.test_execution.get_test_and_prompt",
-                return_value=(mock_test, "prompt", "expected"),
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.test_execution.create_executor",
-                return_value=mock_executor,
-            ),
-        ):
-            from rhesis.backend.jobs.execution.test_execution import (
-                execute_test,
-            )
-
-            await execute_test(
-                db=MagicMock(),
-                test_run_id="run-1",
-                test_id="test-1",
-                endpoint_id="ep-1",
-            )
-
-        call_kwargs = mock_executor.execute.call_args.kwargs
-        assert call_kwargs["output_provider"] is None
+        assert await _provider_for() is None
 
     @pytest.mark.asyncio
     async def test_creates_test_result_output_for_rescore(self):
         """When reference_test_run_id is set, TestResultOutput is created."""
         ref_run_id = str(uuid4())
-        mock_test = MagicMock()
-        mock_test.id = "test-1"
 
-        mock_executor = MagicMock()
-        mock_executor.execute = AsyncMock(return_value={"test_id": "test-1", "execution_time": 0})
+        provider = await _provider_for(reference_test_run_id=ref_run_id)
 
-        with (
-            patch(
-                "rhesis.backend.jobs.execution.test_execution.get_test_and_prompt",
-                return_value=(mock_test, "prompt", "expected"),
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.test_execution.create_executor",
-                return_value=mock_executor,
-            ),
-        ):
-            from rhesis.backend.jobs.execution.test_execution import (
-                execute_test,
-            )
-
-            await execute_test(
-                db=MagicMock(),
-                test_run_id="run-1",
-                test_id="test-1",
-                endpoint_id="ep-1",
-                reference_test_run_id=ref_run_id,
-            )
-
-        call_kwargs = mock_executor.execute.call_args.kwargs
-        provider = call_kwargs["output_provider"]
-        assert provider is not None
         assert provider.__class__.__name__ == "TestResultOutput"
         assert provider.reference_test_run_id == ref_run_id
 
     @pytest.mark.asyncio
     async def test_creates_trace_output_for_trace_id(self):
         """When trace_id is set, TraceOutput is created."""
-        mock_test = MagicMock()
-        mock_test.id = "test-1"
+        provider = await _provider_for(trace_id="trace-xyz")
 
-        mock_executor = MagicMock()
-        mock_executor.execute = AsyncMock(return_value={"test_id": "test-1", "execution_time": 0})
-
-        with (
-            patch(
-                "rhesis.backend.jobs.execution.test_execution.get_test_and_prompt",
-                return_value=(mock_test, "prompt", "expected"),
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.test_execution.create_executor",
-                return_value=mock_executor,
-            ),
-        ):
-            from rhesis.backend.jobs.execution.test_execution import (
-                execute_test,
-            )
-
-            await execute_test(
-                db=MagicMock(),
-                test_run_id="run-1",
-                test_id="test-1",
-                endpoint_id="ep-1",
-                trace_id="trace-xyz",
-            )
-
-        call_kwargs = mock_executor.execute.call_args.kwargs
-        provider = call_kwargs["output_provider"]
-        assert provider is not None
         assert provider.__class__.__name__ == "TraceOutput"
         assert provider.trace_id == "trace-xyz"
 
     @pytest.mark.asyncio
     async def test_rescore_takes_priority_over_trace(self):
         """When both reference_test_run_id and trace_id are set, rescore wins."""
-        ref_run_id = str(uuid4())
-        mock_test = MagicMock()
-        mock_test.id = "test-1"
+        provider = await _provider_for(reference_test_run_id=str(uuid4()), trace_id="trace-1")
 
-        mock_executor = MagicMock()
-        mock_executor.execute = AsyncMock(return_value={"test_id": "test-1", "execution_time": 0})
-
-        with (
-            patch(
-                "rhesis.backend.jobs.execution.test_execution.get_test_and_prompt",
-                return_value=(mock_test, "prompt", "expected"),
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.test_execution.create_executor",
-                return_value=mock_executor,
-            ),
-        ):
-            from rhesis.backend.jobs.execution.test_execution import (
-                execute_test,
-            )
-
-            await execute_test(
-                db=MagicMock(),
-                test_run_id="run-1",
-                test_id="test-1",
-                endpoint_id="ep-1",
-                reference_test_run_id=ref_run_id,
-                trace_id="trace-1",
-            )
-
-        call_kwargs = mock_executor.execute.call_args.kwargs
-        provider = call_kwargs["output_provider"]
         assert provider.__class__.__name__ == "TestResultOutput"
 
 

@@ -5,7 +5,6 @@ from enum import Enum
 from rhesis.backend.app.constants import (
     ExecutionMode,  # noqa: F401 — re-export
     TestResultStatus,
-    TestType,  # noqa: F401 — re-export
 )
 
 # Backward-compatible aliases

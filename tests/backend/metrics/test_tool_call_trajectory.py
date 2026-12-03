@@ -7,9 +7,13 @@ from pydantic import ValidationError
 
 from rhesis.backend.app.schemas.metric import MetricCreate
 from rhesis.backend.app.schemas.test import TestBulkCreate, TestCreate
-from rhesis.backend.jobs.execution.evaluation import conversation_expectations
 from rhesis.backend.jobs.execution.metric_plan import applying_metrics
-from rhesis.backend.metrics.applicability import applicable, applies, needs_model
+from rhesis.backend.metrics.applicability import (
+    applicable,
+    applies,
+    needs_model,
+    stated_expectations,
+)
 from rhesis.backend.metrics.evaluator import MetricEvaluator
 from rhesis.backend.metrics.inputs import ResponseTrace
 from rhesis.sdk.entities.trace import Trace
@@ -188,16 +192,27 @@ class TestEvaluation:
         assert MetricEvaluator().evaluate([trajectory()], response(), None) == {}
 
     def test_a_conversation_carries_its_expected_calls(self):
-        expectations = conversation_expectations(
-            {"goal": "Refund the order", "expected_tool_calls": EXPECTED}
+        test = SimpleNamespace(
+            turns=[],
+            expect_data={"tool_calls": EXPECTED},
+            goal="Refund the order",
+            restrictions=None,
         )
+        expectations = stated_expectations(test)
 
         assert [call.name for call in expectations.tool_calls] == ["lookup_order", "issue_refund"]
 
     def test_a_conversation_carries_its_calls_per_turn(self):
-        expectations = conversation_expectations(
-            {"goal": "Refund the order", "expected_tool_calls_per_turn": [EXPECTED[:1], None]}
+        test = SimpleNamespace(
+            turns=[
+                {"input": "Where is my order?", "expect": {"tool_calls": EXPECTED[:1]}},
+                {"input": "Refund it"},
+            ],
+            expect_data=None,
+            goal="Refund the order",
+            restrictions=None,
         )
+        expectations = stated_expectations(test)
 
         assert [call.name for call in expectations.turn_tool_calls(0)] == ["lookup_order"]
         assert expectations.turn_tool_calls(1) is None
@@ -234,16 +249,8 @@ class TestTheGridReadsExpectedResponses:
     def _test(self, db, org_id, user_id, expected_response):
         from rhesis.backend.app import models
 
-        prompt = models.Prompt(
-            content="What is 2+2?",
-            expected_response=expected_response,
-            language_code="en",
-            organization_id=org_id,
-            user_id=user_id,
-        )
-        db.add(prompt)
-        db.flush()
-        test = models.Test(prompt_id=prompt.id, organization_id=org_id, user_id=user_id)
+        turn = {"input": "What is 2+2?", "expect": {"response": expected_response}}
+        test = models.Test(turns=[turn], organization_id=org_id, user_id=user_id)
         db.add(test)
         db.commit()
         return str(test.id)

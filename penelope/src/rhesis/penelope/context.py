@@ -277,6 +277,13 @@ RESPONSE_METADATA_ENDPOINT_METADATA_KEY = "endpoint_metadata"
 RESPONSE_METADATA_TOOL_CALLS_KEY = "tool_calls"
 
 
+class HistoryTurn(BaseModel):
+    """One earlier exchange with the target that Penelope continues from but did not write."""
+
+    message: str = Field(description="The user message sent to the target")
+    reply: str = Field(description="The target's reply to that message")
+
+
 class ConversationTurn(BaseModel):
     """
     Simplified conversation turn for easy reading and UI display.

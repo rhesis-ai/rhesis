@@ -71,15 +71,18 @@ def metric_backends(db: Session, metrics: Iterable[Any]) -> List[str]:
 
 
 def model_needs(
-    backends: Iterable[Optional[str]], has_multi_turn: bool, replay: bool = False
+    backends: Iterable[Optional[str]],
+    conversational: bool,
+    simulates: bool,
+    replay: bool = False,
 ) -> RunModelNeeds:
-    """The rule. Any non-SDK metric and any multi-turn test (goal interpretation and
+    """The rule. Any non-SDK metric and any conversation (goal interpretation and
     scoring) need the evaluation model. The execution model drives Penelope, so only
-    multi-turn tests that run live need it, never a *replay* of stored outputs."""
+    tests that simulate live need it, never a *replay* of stored outputs."""
     judged = any(backend != SDK_BACKEND for backend in backends)
     return RunModelNeeds(
-        evaluation=judged or has_multi_turn,
-        execution=has_multi_turn and not replay,
+        evaluation=judged or conversational,
+        execution=simulates and not replay,
     )
 
 
@@ -90,9 +93,10 @@ def model_needs_from_plan(
     # No plan, or one saved before it recorded these: build both, as every run used to.
     if not metric_plan or "metric_backends" not in metric_plan:
         return RunModelNeeds(evaluation=True, execution=not replay)
-    return model_needs(
-        metric_plan["metric_backends"], bool(metric_plan.get("has_multi_turn")), replay
-    )
+    conversational = bool(metric_plan.get("has_multi_turn"))
+    # Plans saved before scripted conversations existed: every multi-turn test simulated.
+    simulates = bool(metric_plan.get("has_simulated", conversational))
+    return model_needs(metric_plan["metric_backends"], conversational, simulates, replay)
 
 
 def is_replay(test_run: TestRun) -> bool:
@@ -183,17 +187,19 @@ def resolve_run_models(
     test_run: TestRun,
     replay: bool = False,
     live_backends: Iterable[Optional[str]] = (),
-    live_multi_turn: bool = False,
+    live_conversational: bool = False,
+    live_simulates: bool = False,
 ) -> RunModels:
     """Build the models a worker needs for this run, and only those.
 
     The plan is frozen at dispatch, so the worker also passes what it sees now
-    (*live_backends*, *live_multi_turn*). A metric or test edited since can add a need.
+    (*live_backends*, *live_conversational*, *live_simulates*). A metric or test edited
+    since can add a need.
     """
     attrs = run_config_of(test_run)
     is_replayed = replay or is_replay(test_run)
     planned = model_needs_from_plan((test_run.attributes or {}).get("metric_plan"), is_replayed)
-    live = model_needs(live_backends, live_multi_turn, is_replayed)
+    live = model_needs(live_backends, live_conversational, live_simulates, is_replayed)
     needs = RunModelNeeds(
         planned.evaluation or live.evaluation, planned.execution or live.execution
     )

@@ -63,6 +63,7 @@ from rhesis.backend.app.crud.span_sql import (
     SKIP_SPAN_NAME,
     SKIP_SPAN_TYPE,
     indexed_attribute_text,
+    not_given_turn,
     provider_clause,
     run_trace_clause,
     span_agent_expr,
@@ -1536,7 +1537,7 @@ def trace_context_for(
 
     names = dict(
         db.query(trace.trace_id, trace.span_name)
-        .filter(*scope, trace.parent_span_id.is_(None))
+        .filter(*scope, trace.parent_span_id.is_(None), not_given_turn(trace))
         .distinct(trace.trace_id)
         .order_by(trace.trace_id, trace.start_time)
         .all()
@@ -2183,6 +2184,7 @@ def get_trace_metrics_aggregated(
     if test_run_uuid:
         filters.append(run_trace_clause(UUID(organization_id), project_id, test_run_uuid))
 
+    filters.append(not_given_turn(T))
     base = db.query(T).filter(*filters).subquery()
 
     # Tokens, costs and models come from the stored per-trace rows of the traces in scope,

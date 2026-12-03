@@ -196,7 +196,6 @@ class TestTheRunReadsItsTarget:
             uuid.uuid4(),
             "define_custom",
             [PreflightMetricRef(id=rule.id, name=rule.name, target="tool_call")],
-            False,
         )
 
         assert fitting is None

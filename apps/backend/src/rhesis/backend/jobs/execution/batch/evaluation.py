@@ -19,7 +19,7 @@ from rhesis.backend.jobs.execution.evaluation import (
     stored_contract_for_rescore,
     with_default_goal_metric,
 )
-from rhesis.backend.metrics.applicability import expected_tool_calls
+from rhesis.backend.metrics.applicability import stated_expectations
 
 logger = logging.getLogger(__name__)
 
@@ -32,7 +32,7 @@ async def evaluate_metrics(
     output: Dict[str, Any],
     prompt_content: str,
     expected_response: str,
-    is_multi_turn: bool,
+    conversational: bool,
     penelope_metrics: Dict[str, Any],
     on_emit: Optional[Callable[[str], None]] = None,
     deferred_traces: Sequence[Any] = (),
@@ -64,7 +64,7 @@ async def evaluate_metrics(
         for span in deferred.spans
     ]
     try:
-        if is_multi_turn:
+        if conversational:
             metrics_results.update(
                 await _evaluate_multi_turn_metrics(
                     ctx,
@@ -105,27 +105,26 @@ async def _evaluate_multi_turn_metrics(
     unsaved_spans: Sequence[Any] = (),
 ) -> Dict[str, Any]:
     from rhesis.backend.jobs.execution.evaluation import (
-        conversation_expectations,
         conversation_trace,
     )
-
-    test_config_data = test.test_configuration or {}
 
     # The evaluator leaves out the metrics that can't judge a conversation.
     filtered_configs = list(metric_configs)
     instructions: Optional[str] = None
     contract: Optional[Dict[str, Any]] = None
-    if ctx.stored_outputs is None:
+    if ctx.stored_outputs is None and test.simulate:
+        # Penelope judged the goal during the run.
         filtered_configs = [
             mc for mc in filtered_configs if mc.class_name not in PENELOPE_EVALUATED_METRICS
         ]
     else:
-        # A re-score: Penelope is not running, so score the goal as it would.
+        # A re-score, or a script with no simulation: score the goal as Penelope would.
         usable, contract = stored_contract_for_rescore(test, output)
         if not usable:
             return {}
-        filtered_configs = with_default_goal_metric(filtered_configs)
-        instructions = test_config_data.get("instructions") or ""
+        if test.goal:
+            filtered_configs = with_default_goal_metric(filtered_configs)
+        instructions = test.instructions or ""
 
     if not filtered_configs:
         return {}
@@ -147,7 +146,7 @@ async def _evaluate_multi_turn_metrics(
     return await evaluator.a_evaluate(
         filtered_configs,
         trace,
-        conversation_expectations(test_config_data, instructions=instructions, contract=contract),
+        stated_expectations(test, instructions=instructions, contract=contract),
         on_metric_complete=on_metric_complete,
     )
 
@@ -198,7 +197,7 @@ async def _evaluate_single_turn_metrics(
         Expectations(
             # A test with no expected response has none to compare with, not an empty one.
             response=expected_response or None,
-            tool_calls=expected_tool_calls(getattr(test, "test_configuration", None)),
+            tool_calls=stated_expectations(test).tool_calls,
         ),
         on_metric_complete=on_metric_complete,
     )

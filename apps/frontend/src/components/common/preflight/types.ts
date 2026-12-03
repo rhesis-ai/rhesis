@@ -31,6 +31,7 @@ export const DEFAULT_DESCRIPTIONS: Record<string, string> = {
   endpoint_connectivity: 'Testing endpoint reachability',
   evaluation_model: 'Validating evaluation model configuration',
   execution_model: 'Validating execution model configuration',
+  given_turns: 'Checking the endpoint can take given turns',
   requirement_metric_coverage: 'Checking requirement-metric associations',
   metric_compatibility: 'Checking metric-endpoint compatibility',
   metric_functionality: 'Verifying metric implementations',
@@ -41,6 +42,7 @@ export const SHARED_CHECK_ORDER = [
   'endpoint_connectivity',
   'evaluation_model',
   'execution_model',
+  'given_turns',
 ];
 
 /** Row order for a test set's checks; anything unlisted is appended. */

@@ -32,6 +32,8 @@ from rhesis.backend.app.services.preflight.utils import (
 from rhesis.backend.app.utils.model_errors import MODEL_NOT_CONFIGURED
 from tests.backend._helpers import records_thread as _records_thread
 
+_CHECKS = "rhesis.backend.app.services.preflight.checks"
+
 
 def _off_loop(session) -> PreflightDbGate:
     """Wrap a mock session the way the orchestrator does.
@@ -413,7 +415,7 @@ class TestCheckEvaluationModel:
         result = await self._check(self._text_model(raises=ValueError("invalid JSON")))
 
         assert result.status == PreflightCheckStatus.FAILED
-        assert "can't interpret multi-turn tests" in result.message
+        assert "can't interpret simulated tests" in result.message
         assert "tiny-model" in result.detail and "expected format" in result.detail
         assert "invalid JSON" not in result.detail
 
@@ -441,7 +443,7 @@ class TestCheckEvaluationModel:
             result = await self._check(model)
 
         assert result.status == PreflightCheckStatus.FAILED
-        assert "can't interpret multi-turn tests" in result.message
+        assert "can't interpret simulated tests" in result.message
         assert "took longer than" in result.detail
         assert "10 seconds" not in result.detail
 
@@ -976,75 +978,76 @@ class TestCheckMetricCompatibility:
         assert result.message == "2 metric issues, the run will still go ahead"
         assert result.detail.splitlines() == ["A: map tool_calls.", "B: map context."]
 
-    @pytest.mark.asyncio
-    async def test_warning_on_partial_ground_truth(self):
-        from rhesis.backend.app.services.preflight.checks import check_metric_compatibility
-
+    @staticmethod
+    def _response_metric(ground_truth_required=True):
         metric = MagicMock()
         metric.name = "Correctness"
         metric.class_name = "CorrectnessMetric"
         metric.context_required = False
-        metric.ground_truth_required = True
+        metric.ground_truth_required = ground_truth_required
         metric.target = None  # no run target, as a selected metric without one
+        return metric
 
-        db = MagicMock()
-        db.query.return_value.filter.return_value.all.return_value = [metric]
-        # total_tests count (filter().count())
-        db.query.return_value.filter.return_value.count.return_value = 10
-        # missing ground truth count (join().join().filter().filter().count())
-        joined = db.query.return_value.join.return_value.join.return_value
-        joined.filter.return_value.filter.return_value.count.return_value = 3
+    async def _check(self, metrics, kinds, ground_truth=(10, 0)):
+        from rhesis.backend.app.services.preflight.checks import check_metric_compatibility
 
         endpoint = MagicMock()
         endpoint.response_mapping = {}
-        ts_id = uuid4()
+        with (
+            patch(f"{_CHECKS}._resolve_check_metrics", return_value=metrics),
+            patch(f"{_CHECKS}._test_kinds", return_value=kinds),
+            patch(f"{_CHECKS}._ground_truth_counts", return_value=ground_truth) as counts,
+            patch(f"{_CHECKS}._metric_target_issues", return_value=[]),
+        ):
+            result = await check_metric_compatibility(
+                _off_loop(MagicMock()),
+                endpoint,
+                uuid4(),
+                "define_custom",
+                selected_metrics=metrics,
+                publish=False,
+            )
+        return result, counts
 
-        result = await check_metric_compatibility(
-            _off_loop(db),
-            endpoint,
-            ts_id,
-            "define_custom",
-            selected_metrics=[metric],
-            publish=False,
-        )
+    @pytest.mark.asyncio
+    async def test_warning_on_partial_ground_truth(self):
+        result, _ = await self._check([self._response_metric()], [False], ground_truth=(10, 3))
 
         assert result.status == PreflightCheckStatus.WARNING
         assert "3" in result.message
         assert "10" in result.message
 
     @pytest.mark.asyncio
-    async def test_multi_turn_skips_ground_truth_query(self):
-        """Ground-truth query must not run for multi-turn scope (prompt_id is NULL)."""
-        from rhesis.backend.app.services.preflight.checks import check_metric_compatibility
+    async def test_a_set_of_conversations_skips_ground_truth_query(self):
+        """Ground truth is a single response's expected response: no such tests, no query."""
+        result, counts = await self._check([self._response_metric()], [True])
 
-        metric = MagicMock()
-        metric.name = "ConvJudge"
-        metric.class_name = "ConversationalJudge"
-        metric.context_required = False
-        metric.ground_truth_required = True  # even if set, should not trigger query
-        metric.target = None  # no run target, as a selected metric without one
+        assert "ground truth" not in (result.message or "").lower()
+        counts.assert_not_called()
 
-        db = MagicMock()
-        db.query.return_value.filter.return_value.all.return_value = [metric]
+    @pytest.mark.asyncio
+    async def test_a_mixed_set_keeps_a_response_and_a_conversation_metric(self):
+        def metric(name, target):
+            m = self._response_metric(ground_truth_required=False)
+            m.name, m.class_name, m.target = name, "NumericJudge", {"on": target}
+            return m
 
-        endpoint = MagicMock()
-        endpoint.response_mapping = {}
-        ts_id = uuid4()
-
-        result = await check_metric_compatibility(
-            _off_loop(db),
-            endpoint,
-            ts_id,
-            "define_custom",
-            selected_metrics=[metric],
-            is_multi_turn=True,
-            publish=False,
+        result, _ = await self._check(
+            [metric("Helpful", "turn"), metric("Resolved", "conversation")], [False, True]
         )
 
-        # No ground-truth warning should appear since the query is skipped
         assert result.status == PreflightCheckStatus.PASSED
-        # The Prompt-join count query must not have been called
-        db.query.return_value.join.assert_not_called()
+        assert "left out" not in (result.message or "") + (result.detail or "")
+
+    @pytest.mark.asyncio
+    async def test_a_scripts_only_set_keeps_a_conversation_metric(self):
+        metric = self._response_metric(ground_truth_required=False)
+        metric.name, metric.class_name = "Resolved", "NumericJudge"
+        metric.target = {"on": "conversation"}
+
+        result, _ = await self._check([metric], [True])
+
+        assert result.status == PreflightCheckStatus.PASSED
 
     @pytest.mark.asyncio
     async def test_db_error_returns_failed(self):
@@ -1185,6 +1188,52 @@ class TestRunPreflightChecksMulti:
             )
 
         assert check_evaluation_model.call_args.kwargs["probe_interpretation"] is expected
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("kinds", "evaluation_checked"), [([True], True), ([False], False)])
+    async def test_a_scripted_conversation_set_needs_only_the_evaluation_model(
+        self, kinds, evaluation_checked
+    ):
+        """No set simulates and every metric is an SDK one: a conversation is still judged."""
+        from rhesis.backend.app.services.preflight.orchestrator import (
+            run_preflight_checks_multi,
+        )
+
+        orchestrator = "rhesis.backend.app.services.preflight.orchestrator"
+        passed = _make_result(CHECK_EVALUATION_MODEL, PreflightCheckStatus.PASSED)
+        user = MagicMock()
+        user.organization_id = uuid4()
+
+        with ExitStack() as stack:
+            stack.enter_context(patch(f"{orchestrator}.get_item_detail", return_value=MagicMock()))
+            stack.enter_context(patch(f"{orchestrator}._resolve_check_metrics", return_value=[]))
+            stack.enter_context(patch(f"{orchestrator}.metric_backends", return_value=["sdk"]))
+            stack.enter_context(patch(f"{orchestrator}._test_kinds", return_value=kinds))
+            checks = {
+                name: stack.enter_context(
+                    patch(f"{orchestrator}.{name}", new_callable=AsyncMock, return_value=passed)
+                )
+                for name in (
+                    "check_evaluation_model",
+                    "check_execution_model",
+                    "check_test_set_not_empty",
+                    "check_requirement_metric_coverage",
+                    "check_metric_compatibility",
+                    "check_metric_functionality",
+                    "check_given_turns",
+                    "_connectivity_branch",
+                )
+            }
+            await run_preflight_checks_multi(
+                db=MagicMock(),
+                user=user,
+                test_sets=[(uuid4(), "Test Set", False)],
+                endpoint_id=uuid4(),
+                publish=False,
+            )
+
+        assert checks["check_evaluation_model"].called is evaluation_checked
+        checks["check_execution_model"].assert_not_called()
 
     @pytest.mark.asyncio
     async def test_deleted_endpoint_reports_failed_not_crash(self):

@@ -33,17 +33,27 @@ _RESOLVE = "rhesis.backend.app.utils.user_model_utils.resolve_model"
 _GET_USER = "rhesis.backend.app.services.run_models.get_user_by_id"
 _RECORD = "rhesis.backend.app.services.run_models.record_resolved_evaluation_model"
 
-SDK_ONLY = {"metric_backends": ["sdk"], "has_multi_turn": False}
-LLM_METRIC = {"metric_backends": ["rhesis", "sdk"], "has_multi_turn": False}
-MULTI_TURN = {"metric_backends": ["sdk"], "has_multi_turn": True}
+SDK_ONLY = {"metric_backends": ["sdk"], "has_multi_turn": False, "has_simulated": False}
+LLM_METRIC = {"metric_backends": ["rhesis", "sdk"], "has_multi_turn": False, "has_simulated": False}
+SIMULATED = {"metric_backends": ["sdk"], "has_multi_turn": True, "has_simulated": True}
+SCRIPTED = {"metric_backends": ["sdk"], "has_multi_turn": True, "has_simulated": False}
+# Saved before has_simulated existed: every conversation simulated.
+OLD_MULTI_TURN = {"metric_backends": ["sdk"], "has_multi_turn": True}
 
 # plan, replay, purposes built
 CASES = [
     pytest.param(SDK_ONLY, False, [], id="sdk-only"),
     pytest.param(LLM_METRIC, False, ["evaluation"], id="llm-metric"),
-    pytest.param(MULTI_TURN, False, ["evaluation", "execution"], id="multi-turn"),
-    pytest.param(MULTI_TURN, True, ["evaluation"], id="multi-turn-rescore"),
+    pytest.param(SIMULATED, False, ["evaluation", "execution"], id="simulated"),
+    pytest.param(SIMULATED, True, ["evaluation"], id="simulated-rescore"),
+    pytest.param(SCRIPTED, False, ["evaluation"], id="scripted-conversation"),
+    pytest.param(OLD_MULTI_TURN, False, ["evaluation", "execution"], id="old-plan"),
 ]
+
+
+def _test(simulate=False, **attrs) -> MagicMock:
+    """A test as the workers read it: one sent turn unless it simulates."""
+    return MagicMock(simulate=simulate, turns=[{"input": "hi"}], **attrs)
 
 
 def _resolve_by_purpose(_session, _user, purpose, override=None):
@@ -74,9 +84,7 @@ def _run(plan, replay=False):
 class TestBatchPrefetchBuildsOnlyNeededModels:
     @pytest.mark.parametrize("plan, replay, purposes", CASES)
     def test_prefetch(self, plan, replay, purposes):
-        test = MagicMock()
-        test.id = uuid4()
-        test.requirement_id = None
+        test = _test(id=uuid4(), requirement_id=None)
         endpoint = MagicMock()
         endpoint.project_id = None
 
@@ -141,7 +149,7 @@ class TestSequentialBuildsOnlyNeededModels:
             execute_tests_sequentially(
                 MagicMock(),
                 _run(plan, replay),
-                [MagicMock(id="t1")],
+                [_test(id="t1")],
                 reference_test_run_id="run-0" if replay else None,
             )
 
@@ -157,9 +165,7 @@ class TestMetricEditedAfterDispatch:
     worker picked the run up must still get the evaluation model, not an SDK default."""
 
     def test_batch(self):
-        test = MagicMock()
-        test.id = uuid4()
-        test.requirement_id = None
+        test = _test(id=uuid4(), requirement_id=None)
         endpoint = MagicMock()
         endpoint.project_id = None
         judge_metric = MagicMock()
@@ -221,16 +227,14 @@ class TestMetricEditedAfterDispatch:
             patch(_GET_USER, return_value=MagicMock()),
             patch(_RECORD),
         ):
-            execute_tests_sequentially(MagicMock(), _run(SDK_ONLY), [MagicMock(id="t1")])
+            execute_tests_sequentially(MagicMock(), _run(SDK_ONLY), [_test(id="t1")])
 
         assert [c.args[2] for c in resolve.call_args_list] == ["evaluation"]
         assert passed["evaluation_model"] == "evaluation-model"
         assert passed["execution_model"] is None
 
-    def test_batch_test_that_became_multi_turn(self):
-        test = MagicMock()
-        test.id = uuid4()
-        test.requirement_id = None
+    def test_batch_test_that_came_to_simulate(self):
+        test = _test(simulate=True, id=uuid4(), requirement_id=None)
         endpoint = MagicMock()
         endpoint.project_id = None
 
@@ -247,7 +251,6 @@ class TestMetricEditedAfterDispatch:
                 "rhesis.backend.jobs.execution.executors.data.get_test_metrics",
                 return_value=([], "none"),
             ),
-            patch("rhesis.backend.jobs.execution.modes.is_multi_turn_test", return_value=True),
             patch(_RESOLVE, side_effect=_resolve_by_purpose) as resolve,
             patch(_GET_USER, return_value=MagicMock()),
             patch(_RECORD),
@@ -258,7 +261,7 @@ class TestMetricEditedAfterDispatch:
         assert ctx.evaluation_model == "evaluation-model"
         assert ctx.execution_model == "execution-model"
 
-    def test_sequential_test_that_became_multi_turn(self):
+    def test_sequential_test_that_came_to_simulate(self):
         passed = {}
 
         async def _fake_execute(**kwargs):
@@ -276,12 +279,11 @@ class TestMetricEditedAfterDispatch:
                 return_value=MagicMock(id="collect-1"),
             ),
             patch("rhesis.backend.jobs.execution.sequential.is_task_revoked", return_value=False),
-            patch("rhesis.backend.jobs.execution.sequential.is_multi_turn_test", return_value=True),
             patch(_RESOLVE, side_effect=_resolve_by_purpose) as resolve,
             patch(_GET_USER, return_value=MagicMock()),
             patch(_RECORD),
         ):
-            execute_tests_sequentially(MagicMock(), _run(SDK_ONLY), [MagicMock(id="t1")])
+            execute_tests_sequentially(MagicMock(), _run(SDK_ONLY), [_test(simulate=True, id="t1")])
 
         assert sorted(c.args[2] for c in resolve.call_args_list) == ["evaluation", "execution"]
         assert passed["evaluation_model"] == "evaluation-model"
@@ -328,7 +330,7 @@ class TestMetricEditedAfterDispatch:
 
 
 @pytest.mark.asyncio
-async def test_a_batch_rescore_of_multi_turn_tests_starts_no_penelope():
+async def test_a_batch_rescore_of_simulated_tests_starts_no_penelope():
     """A re-score has no execution model, and Penelope would build its own default."""
     ctx = ExecutionContext(
         test_run=MagicMock(),
@@ -339,11 +341,10 @@ async def test_a_batch_rescore_of_multi_turn_tests_starts_no_penelope():
         recovery_rounds=0,
         execution_model=None,
         stored_outputs={"t1": {"conversation_summary": []}},
-        test_data={"t1": {"test": MagicMock()}},
+        test_data={"t1": {"test": _test(simulate=True)}},
     )
 
     with (
-        patch("rhesis.backend.jobs.execution.batch.runner.is_multi_turn_test", return_value=True),
         patch("rhesis.penelope.PenelopeAgent") as agent_class,
         patch(
             "rhesis.backend.jobs.execution.batch.runner._run_gather",

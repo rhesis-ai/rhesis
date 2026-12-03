@@ -1,13 +1,17 @@
 """HTTP errors must not be scored by metrics and must resolve to Error status."""
 
 import json
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
+from uuid import uuid4
 
 import pytest
 
 from rhesis.backend.app.constants import TestResultStatus
+from rhesis.backend.app.models.endpoint import Endpoint
 from rhesis.backend.app.services.invokers.common.errors import EndpointInvocationError
 from rhesis.backend.app.services.invokers.common.schemas import ErrorResponse
+from rhesis.backend.app.services.test_spec import spec_columns
 from rhesis.backend.app.utils.response_extractor import (
     get_http_error_status_code,
     has_http_error_in_result,
@@ -16,8 +20,13 @@ from rhesis.backend.app.utils.response_extractor import (
 from rhesis.backend.jobs.execution.batch.evaluation import evaluate_metrics
 from rhesis.backend.jobs.execution.executors.metrics import determine_status_from_metrics
 from rhesis.backend.jobs.execution.executors.output_providers import TestOutput
-from rhesis.backend.jobs.execution.executors.runners import MultiTurnRunner, SingleTurnRunner
+from rhesis.backend.jobs.execution.executors.runners import TestRunner
 from rhesis.backend.jobs.execution.penelope_target import BackendEndpointTarget
+from rhesis.sdk.spec import Expect, Simulation, TestSpec, Turn
+
+
+def _test(spec: TestSpec) -> SimpleNamespace:
+    return SimpleNamespace(id="test-1", test_metadata=None, **spec_columns(spec))
 
 
 def _multi_turn_trace_with_first_http_error(status_code: int = 503) -> dict:
@@ -261,7 +270,7 @@ class TestHasHttpErrorInResult:
         assert not has_http_error_in_result(trace)
 
 
-class TestSingleTurnRunnerSkipsHttpErrorMetrics:
+class TestRunnerSkipsHttpErrorMetrics:
     @pytest.mark.asyncio
     async def test_skips_metrics_on_http_error(self):
         http_error = {
@@ -273,42 +282,20 @@ class TestSingleTurnRunnerSkipsHttpErrorMetrics:
         }
         mock_provider = MagicMock()
         mock_provider.get_output = AsyncMock(
-            return_value=TestOutput(
-                response=http_error,
-                execution_time=12.5,
-                source="live",
-            )
+            return_value=TestOutput(response=http_error, execution_time=12.5, source="live")
         )
 
-        mock_test = MagicMock()
-        mock_test.id = "test-1"
-        mock_metric = MagicMock()
-        mock_metric.class_name = "SomeMetric"
-
         evaluate_mock = MagicMock()
-        with (
-            patch(
-                "rhesis.backend.jobs.execution.executors.runners.get_test_metrics",
-                return_value=[mock_metric],
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.executors.runners.prepare_metric_configs",
-                return_value=[mock_metric],
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.executors.runners.evaluate_single_turn_metrics",
-                evaluate_mock,
-            ),
+        with patch(
+            "rhesis.backend.jobs.execution.executors.runners.evaluate_single_turn_metrics",
+            evaluate_mock,
         ):
-            runner = SingleTurnRunner()
-            exec_time, result, metrics = await runner.run(
+            exec_time, result, metrics = await TestRunner().run(
                 db=MagicMock(),
-                test=mock_test,
+                test=_test(TestSpec(turns=[Turn(input="hello")])),
                 endpoint_id="ep-1",
                 organization_id="org-1",
                 user_id="user-1",
-                prompt_content="hello",
-                expected_response="",
                 evaluate_metrics=True,
                 output_provider=mock_provider,
             )
@@ -319,8 +306,6 @@ class TestSingleTurnRunnerSkipsHttpErrorMetrics:
         assert metrics == {}
         assert determine_status_from_metrics(metrics) == TestResultStatus.ERROR.value
 
-
-class TestMultiTurnRunnerSkipsHttpErrorMetrics:
     @pytest.mark.asyncio
     async def test_skips_metrics_when_first_message_is_http_error(self):
         trace = _multi_turn_trace_with_first_http_error(503)
@@ -335,20 +320,13 @@ class TestMultiTurnRunnerSkipsHttpErrorMetrics:
         )
 
         evaluate_mock = MagicMock(return_value={"Extra": {"is_successful": False}})
-        with (
-            patch(
-                "rhesis.backend.jobs.execution.executors.runners._get_endpoint_routing",
-                return_value=(None, None),
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.executors.runners.evaluate_multi_turn_metrics",
-                evaluate_mock,
-            ),
+        with patch(
+            "rhesis.backend.jobs.execution.executors.runners.evaluate_multi_turn_metrics",
+            evaluate_mock,
         ):
-            runner = MultiTurnRunner()
-            exec_time, result, metrics = await runner.run(
+            exec_time, result, metrics = await TestRunner().run(
                 db=MagicMock(),
-                test=MagicMock(id="test-1"),
+                test=_test(TestSpec(simulation=Simulation(), expect=Expect(goal="Greet"))),
                 endpoint_id="ep-1",
                 organization_id="org-1",
                 user_id="user-1",
@@ -384,7 +362,7 @@ class TestBatchEvaluateMetricsSkipsHttpError:
             },
             prompt_content="hello",
             expected_response="",
-            is_multi_turn=False,
+            conversational=False,
             penelope_metrics={"goal": {"is_successful": True}},
         )
 
@@ -406,7 +384,7 @@ class TestBatchEvaluateMetricsSkipsHttpError:
             output=_multi_turn_trace_with_first_http_error(405),
             prompt_content="",
             expected_response="",
-            is_multi_turn=True,
+            conversational=True,
             penelope_metrics={"Goal Achievement": {"is_successful": False}},
         )
 
@@ -414,42 +392,31 @@ class TestBatchEvaluateMetricsSkipsHttpError:
         assert result == {}
 
 
-def _make_backend_endpoint_target() -> BackendEndpointTarget:
-    """Minimal BackendEndpointTarget for unit tests (avoids full __init__)."""
-    target = BackendEndpointTarget.__new__(BackendEndpointTarget)
-    target.endpoint_id = "ep-1"
-    target.organization_id = "org-1"
-    target.user_id = "user-1"
-    target.project_id = None
-    target.test_execution_context = {"test_id": "test-1"}
-    target.params = None
-    target.test_parameters = None
-    target._endpoint = MagicMock()
-    target._current_trace_id = None
-    target._deferred_traces = []
-    target._invoke_max_attempts = 1
-    target._invoke_retry_min_wait = 0.01
-    target._invoke_retry_max_wait = 0.01
+def _make_backend_endpoint_target(invoke) -> BackendEndpointTarget:
+    target = BackendEndpointTarget(
+        endpoint=Endpoint(id=uuid4(), name="ep", url="https://x", connection_type="REST"),
+        organization_id="org-1",
+        user_id="user-1",
+        test_execution_context={"test_id": "test-1"},
+        invoke_max_attempts=1,
+    )
     target.endpoint_service = MagicMock()
+    target.endpoint_service.invoke_endpoint = invoke
     return target
 
 
 class TestBackendEndpointTargetPreservesHttpError:
     @pytest.mark.asyncio
     async def test_async_preserves_endpoint_invocation_error_details(self):
-        target = _make_backend_endpoint_target()
         error = EndpointInvocationError(
             "Method Not Allowed",
             transient=False,
             status_code=405,
             error_type="http_error",
         )
+        target = _make_backend_endpoint_target(AsyncMock(side_effect=error))
 
-        with patch(
-            "rhesis.backend.jobs.execution.batch.retry.invoke_with_retry",
-            AsyncMock(side_effect=error),
-        ):
-            response = await target.a_send_message("hello")
+        response = await target.a_send_message("hello")
 
         assert response.success is False
         assert response.metadata["error_details"]["error_type"] == "http_error"
@@ -458,7 +425,6 @@ class TestBackendEndpointTargetPreservesHttpError:
 
     @pytest.mark.asyncio
     async def test_async_treats_error_shaped_dict_as_failure(self):
-        target = _make_backend_endpoint_target()
         error_dict = {
             "error": True,
             "error_type": "http_error",
@@ -467,11 +433,9 @@ class TestBackendEndpointTargetPreservesHttpError:
             "output": "Service Unavailable",
         }
 
-        with patch(
-            "rhesis.backend.jobs.execution.batch.retry.invoke_with_retry",
-            AsyncMock(return_value=error_dict),
-        ):
-            response = await target.a_send_message("hello")
+        target = _make_backend_endpoint_target(AsyncMock(return_value=error_dict))
+
+        response = await target.a_send_message("hello")
 
         assert response.success is False
         assert response.metadata["error_details"]["status_code"] == 503

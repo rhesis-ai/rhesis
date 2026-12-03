@@ -5,7 +5,6 @@ These tests verify the in-place test execution functionality that runs tests
 synchronously without worker infrastructure or database persistence.
 """
 
-from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
@@ -26,9 +25,10 @@ from tests.backend.routes.fixtures.data_factories import (
 # The service resolves models through services/run_models.py, which calls this at its source.
 _RESOLVE_MODEL = "rhesis.backend.app.utils.user_model_utils.resolve_model"
 
-# Import fixtures
-
 fake = Faker()
+
+# Test shapes for model needs.
+ONE_TURN, SCRIPTED, SIMULATED = "one_turn", "scripted", "simulated"
 
 
 @pytest.fixture(autouse=True)
@@ -151,6 +151,7 @@ class TestExecuteTestInPlace:
             organization_id=test_org_id,
             user_id=authenticated_user_id,
             prompt_id=prompt.id,
+            turns=[{"input": prompt.content}],
             requirement_id=requirement.id,
             topic_id=topic.id,
             category_id=category.id,
@@ -165,9 +166,7 @@ class TestExecuteTestInPlace:
         # Mock the evaluation model and runner
         with (
             patch("rhesis.backend.app.utils.user_model_utils.resolve_model") as mock_get_model,
-            patch(
-                "rhesis.backend.app.services.test_execution.SingleTurnRunner"
-            ) as mock_runner_class,
+            patch("rhesis.backend.app.services.test_execution.TestRunner") as mock_runner_class,
         ):
             mock_get_model.return_value = "gpt-4"
 
@@ -235,9 +234,7 @@ class TestExecuteTestInPlace:
         # Mock the evaluation model and runner
         with (
             patch("rhesis.backend.app.utils.user_model_utils.resolve_model") as mock_get_model,
-            patch(
-                "rhesis.backend.app.services.test_execution.SingleTurnRunner"
-            ) as mock_runner_class,
+            patch("rhesis.backend.app.services.test_execution.TestRunner") as mock_runner_class,
         ):
             mock_get_model.return_value = "gpt-4"
 
@@ -303,9 +300,7 @@ class TestExecuteTestInPlace:
         # Mock the evaluation model and runner
         with (
             patch("rhesis.backend.app.utils.user_model_utils.resolve_model") as mock_get_model,
-            patch(
-                "rhesis.backend.app.services.test_execution.MultiTurnRunner"
-            ) as mock_runner_class,
+            patch("rhesis.backend.app.services.test_execution.TestRunner") as mock_runner_class,
         ):
             mock_get_model.return_value = "gpt-4"
 
@@ -372,9 +367,7 @@ class TestExecuteTestInPlace:
         # Mock the evaluation model and runner
         with (
             patch("rhesis.backend.app.utils.user_model_utils.resolve_model") as mock_get_model,
-            patch(
-                "rhesis.backend.app.services.test_execution.SingleTurnRunner"
-            ) as mock_runner_class,
+            patch("rhesis.backend.app.services.test_execution.TestRunner") as mock_runner_class,
         ):
             mock_get_model.return_value = "gpt-4"
 
@@ -459,9 +452,7 @@ class TestExecuteTestInPlace:
         # Mock the evaluation model and runner
         with (
             patch("rhesis.backend.app.utils.user_model_utils.resolve_model") as mock_get_model,
-            patch(
-                "rhesis.backend.app.services.test_execution.SingleTurnRunner"
-            ) as mock_runner_class,
+            patch("rhesis.backend.app.services.test_execution.TestRunner") as mock_runner_class,
         ):
             mock_get_model.return_value = "gpt-4"
 
@@ -519,9 +510,7 @@ class TestExecuteTestInPlace:
         # Mock the evaluation model and runner
         with (
             patch("rhesis.backend.app.utils.user_model_utils.resolve_model") as mock_get_model,
-            patch(
-                "rhesis.backend.app.services.test_execution.SingleTurnRunner"
-            ) as mock_runner_class,
+            patch("rhesis.backend.app.services.test_execution.TestRunner") as mock_runner_class,
         ):
             mock_get_model.return_value = "gpt-4"
 
@@ -641,203 +630,50 @@ class TestCreateInplaceTest:
         assert inline_test.test_configuration["goal"] == request_data["test_configuration"]["goal"]
         assert inline_test.requirement is not None
 
-    def test_create_inline_test_auto_detect_type(
+    def test_create_inline_test_reads_either_shape(
         self, test_db: Session, authenticated_user_id, test_org_id, test_organization, db_status
     ):
-        """Test auto-detection of test type based on content."""
-        # Create requirement
-        requirement = models.Requirement(
-            name=RequirementDataFactory.minimal_data()["name"],
-            organization_id=test_org_id,
-            user_id=authenticated_user_id,
-            status_id=db_status.id,
-        )
-        test_db.add(requirement)
-        test_db.commit()
+        """A goal in the old config simulates; a prompt becomes one sent turn."""
+        from rhesis.backend.app.models.test import runs_as_conversation
 
-        # Test with goal in config - should detect Multi-Turn
-        request_data_multi = {
-            "requirement": requirement.name,
-            "test_configuration": {"goal": "Test goal"},
-        }
-        inline_test_multi = test_execution._create_inplace_test(
-            request_data=request_data_multi,
+        simulated = test_execution._create_inplace_test(
+            request_data={"test_configuration": {"goal": "Test goal"}},
             organization_id=test_org_id,
             user_id=authenticated_user_id,
             db=test_db,
         )
-        assert inline_test_multi.test_type is not None
-        assert inline_test_multi.test_type.type_value == "Multi-Turn"
+        assert simulated.simulate is True
+        assert simulated.goal == "Test goal"
+        assert runs_as_conversation(simulated)
 
-        # Test with prompt - should detect Single-Turn
-        request_data_single = {
-            "requirement": requirement.name,
-            "prompt": {"content": "Test prompt"},
-        }
-        inline_test_single = test_execution._create_inplace_test(
-            request_data=request_data_single,
+        single = test_execution._create_inplace_test(
+            request_data={"prompt": {"content": "Test prompt"}},
             organization_id=test_org_id,
             user_id=authenticated_user_id,
             db=test_db,
         )
-        assert inline_test_single.test_type is not None
-        assert inline_test_single.test_type.type_value == "Single-Turn"
+        assert single.simulate is False
+        assert [turn["input"] for turn in single.turns] == ["Test prompt"]
+        assert not runs_as_conversation(single)
 
-
-@pytest.mark.unit
-class TestExecutionHelpers:
-    """Test helper functions for single-turn and multi-turn execution."""
-
-    @pytest.mark.asyncio
-    async def test_single_turn_execution_helper(
-        self,
-        test_db: Session,
-        authenticated_user_id,
-        test_org_id,
-        test_organization,
-        test_type_lookup,
-        db_status,
-        db_user,
-        db_endpoint,
+    def test_create_inline_test_from_turns(
+        self, test_db: Session, authenticated_user_id, test_org_id, test_organization
     ):
-        """Test _execute_single_turn_in_place helper function."""
-        # Create a minimal test object
-        requirement = models.Requirement(
-            name=RequirementDataFactory.minimal_data()["name"],
+        """The new shape: written turns, a given one among them, and no simulation."""
+        from rhesis.backend.app.models.test import runs_as_conversation
+
+        inline_test = test_execution._create_inplace_test(
+            request_data={
+                "turns": [{"input": "Hi", "reply": "Hello"}, {"input": "What now?"}],
+            },
             organization_id=test_org_id,
             user_id=authenticated_user_id,
-            status_id=db_status.id,
+            db=test_db,
         )
-        test_db.add(requirement)
-        test_db.flush()
 
-        prompt = models.Prompt(
-            content="Test prompt",
-            expected_response="Expected response",
-            language_code="en",
-            organization_id=test_org_id,
-            user_id=authenticated_user_id,
-            status_id=db_status.id,
-        )
-        test_db.add(prompt)
-        test_db.flush()
-
-        test = models.Test(
-            organization_id=test_org_id,
-            user_id=authenticated_user_id,
-            prompt_id=prompt.id,
-            requirement_id=requirement.id,
-            status_id=db_status.id,
-            test_type_id=test_type_lookup.id,
-        )
-        test_db.add(test)
-        test_db.commit()
-
-        # Mock the runner
-        with patch(
-            "rhesis.backend.app.services.test_execution.SingleTurnRunner"
-        ) as mock_runner_class:
-            mock_runner = MagicMock()
-            mock_runner_class.return_value = mock_runner
-            mock_runner.run = AsyncMock(
-                return_value=(
-                    1.5,  # execution_time
-                    {"response": "Test response"},  # processed_result
-                    {"accuracy": {"score": 0.9, "is_successful": True}},  # metrics_results
-                )
-            )
-
-            # Execute single-turn
-            result = await test_execution._execute_single_turn_in_place(
-                db=test_db,
-                test=test,
-                prompt_content="Test prompt",
-                expected_response="Expected response",
-                endpoint_id=str(db_endpoint.id),
-                organization_id=test_org_id,
-                user_id=authenticated_user_id,
-                evaluation_model="gpt-4",
-                evaluate_metrics=True,
-                start_time=datetime.now(timezone.utc),
-            )
-
-        # Verify result
-        assert result is not None
-        assert result["test_id"] == str(test.id)
-        assert result["execution_time"] == 1.5
-        assert result["test_output"] == {"response": "Test response"}
-        assert result["test_metrics"] is not None
-        assert result["status"] == ResultStatus.PASS.value
-
-    @pytest.mark.asyncio
-    async def test_multi_turn_execution_helper(
-        self,
-        test_db: Session,
-        authenticated_user_id,
-        test_org_id,
-        test_organization,
-        test_type_lookup,
-        db_status,
-        db_user,
-        db_endpoint,
-    ):
-        """Test _execute_multi_turn_in_place helper function."""
-        # Create a minimal test object
-        requirement = models.Requirement(
-            name=RequirementDataFactory.minimal_data()["name"],
-            organization_id=test_org_id,
-            user_id=authenticated_user_id,
-            status_id=db_status.id,
-        )
-        test_db.add(requirement)
-        test_db.flush()
-
-        test = models.Test(
-            organization_id=test_org_id,
-            user_id=authenticated_user_id,
-            requirement_id=requirement.id,
-            status_id=db_status.id,
-            test_type_id=test_type_lookup.id,
-            test_configuration={"goal": "Test goal", "max_turns": 3},
-        )
-        test_db.add(test)
-        test_db.commit()
-
-        # Mock the runner
-        with patch(
-            "rhesis.backend.app.services.test_execution.MultiTurnRunner"
-        ) as mock_runner_class:
-            mock_runner = MagicMock()
-            mock_runner_class.return_value = mock_runner
-            mock_runner.run = AsyncMock(
-                return_value=(
-                    3.2,  # execution_time
-                    {"trace": "Multi-turn trace"},  # penelope_trace
-                    {"goal_achievement": {"score": 0.95, "is_successful": True}},  # metrics_results
-                )
-            )
-
-            # Execute multi-turn
-            result = await test_execution._execute_multi_turn_in_place(
-                db=test_db,
-                test=test,
-                endpoint_id=str(db_endpoint.id),
-                organization_id=test_org_id,
-                user_id=authenticated_user_id,
-                execution_model="gpt-4",
-                evaluation_model="gpt-4",
-                evaluate_metrics=True,
-                start_time=datetime.now(timezone.utc),
-            )
-
-        # Verify result
-        assert result is not None
-        assert result["test_id"] == str(test.id)
-        assert result["execution_time"] == 3.2
-        assert result["test_output"] == {"trace": "Multi-turn trace"}
-        assert result["test_metrics"] is not None
-        assert result["status"] == ResultStatus.PASS.value
-        assert result["test_configuration"] == {"goal": "Test goal", "max_turns": 3}
+        assert inline_test.simulate is False
+        assert [turn["input"] for turn in inline_test.turns] == ["Hi", "What now?"]
+        assert runs_as_conversation(inline_test)
 
 
 @pytest.mark.unit
@@ -877,9 +713,7 @@ class TestEdgeCases:
         # Mock the evaluation model and runner
         with (
             patch("rhesis.backend.app.utils.user_model_utils.resolve_model") as mock_get_model,
-            patch(
-                "rhesis.backend.app.services.test_execution.SingleTurnRunner"
-            ) as mock_runner_class,
+            patch("rhesis.backend.app.services.test_execution.TestRunner") as mock_runner_class,
         ):
             mock_get_model.return_value = "gpt-4"
 
@@ -935,9 +769,7 @@ class TestEdgeCases:
         # Mock the evaluation model and runner
         with (
             patch("rhesis.backend.app.utils.user_model_utils.resolve_model") as mock_get_model,
-            patch(
-                "rhesis.backend.app.services.test_execution.SingleTurnRunner"
-            ) as mock_runner_class,
+            patch("rhesis.backend.app.services.test_execution.TestRunner") as mock_runner_class,
         ):
             mock_get_model.return_value = "gpt-4"
 
@@ -999,9 +831,7 @@ class TestEdgeCases:
         # Mock the evaluation model and runner
         with (
             patch("rhesis.backend.app.utils.user_model_utils.resolve_model") as mock_get_model,
-            patch(
-                "rhesis.backend.app.services.test_execution.MultiTurnRunner"
-            ) as mock_runner_class,
+            patch("rhesis.backend.app.services.test_execution.TestRunner") as mock_runner_class,
         ):
             mock_get_model.return_value = "gpt-4"
 
@@ -1053,17 +883,18 @@ class TestInPlaceExecutionPrefetchRunsOffTheLoop:
         inline_test = MagicMock()
         inline_test.id = uuid4()
         inline_test.prompt_id = None
-        # Multi-turn, so both models are needed and resolved.
-        inline_test.test_type.type_value = "Multi-Turn"
+        # Simulates, so both models are needed and resolved.
+        inline_test.simulate = True
+        inline_test.turns = []
 
         def _load(*_args, **_kwargs):
             threads.append(threading.get_ident())
-            return inline_test, str(inline_test.id), "prompt", "expected"
+            return inline_test
 
         with (
             patch(_RESOLVE_MODEL, _resolve),
             patch.object(test_execution, "_load_test_for_execution", _load),
-            patch.object(test_execution, "MultiTurnRunner") as runner_class,
+            patch.object(test_execution, "TestRunner") as runner_class,
         ):
             runner_class.return_value.run = AsyncMock(return_value=(1.0, {"out": 1}, {}))
 
@@ -1087,18 +918,19 @@ class TestInPlaceExecutionPrefetchRunsOffTheLoop:
 class TestInPlaceExecutionBuildsOnlyNeededModels:
     """`POST /tests/execute` follows the same rule as a full run (issue #2853)."""
 
-    def _prepare(self, test_type, backends, evaluate_metrics=True, resolve=None):
+    def _prepare(self, shape, backends, evaluate_metrics=True, resolve=None):
         inline_test = MagicMock()
         inline_test.id = uuid4()
-        inline_test.test_type.type_value = test_type
+        inline_test.simulate = shape == SIMULATED
+        inline_test.turns = {
+            ONE_TURN: [{"input": "hi"}],
+            SCRIPTED: [{"input": "hi"}, {"input": "and then?"}],
+            SIMULATED: [],
+        }[shape]
 
         with (
             patch(_RESOLVE_MODEL, resolve or (lambda _db, _who, purpose, override=None: purpose)),
-            patch.object(
-                test_execution,
-                "_load_test_for_execution",
-                return_value=(inline_test, str(inline_test.id), "prompt", "expected"),
-            ),
+            patch.object(test_execution, "_load_test_for_execution", return_value=inline_test),
             patch.object(test_execution, "get_test_metrics", return_value=[MagicMock()]),
             patch.object(test_execution, "metric_backends", return_value=backends),
         ):
@@ -1108,16 +940,20 @@ class TestInPlaceExecutionBuildsOnlyNeededModels:
         return evaluation, execution
 
     def test_sdk_only_single_turn_builds_no_model(self):
-        assert self._prepare("Single-Turn", ["sdk"]) == (None, None)
+        assert self._prepare(ONE_TURN, ["sdk"]) == (None, None)
 
     def test_llm_metric_builds_only_the_evaluation_model(self):
-        assert self._prepare("Single-Turn", ["rhesis", "sdk"]) == ("evaluation", None)
+        assert self._prepare(ONE_TURN, ["rhesis", "sdk"]) == ("evaluation", None)
 
     def test_single_turn_without_metric_evaluation_builds_no_model(self):
-        assert self._prepare("Single-Turn", ["rhesis"], evaluate_metrics=False) == (None, None)
+        assert self._prepare(ONE_TURN, ["rhesis"], evaluate_metrics=False) == (None, None)
 
-    def test_multi_turn_builds_both(self):
-        assert self._prepare("Multi-Turn", ["sdk"]) == ("evaluation", "execution")
+    def test_simulated_test_builds_both(self):
+        assert self._prepare(SIMULATED, ["sdk"]) == ("evaluation", "execution")
+
+    def test_scripted_conversation_builds_only_the_evaluation_model(self):
+        """Nothing drives a scripted conversation, but it is judged as one."""
+        assert self._prepare(SCRIPTED, ["sdk"]) == ("evaluation", None)
 
     def test_an_unbuildable_needed_model_is_reported_as_not_configured(self):
         from rhesis.backend.app.utils.model_errors import (
@@ -1129,11 +965,11 @@ class TestInPlaceExecutionBuildsOnlyNeededModels:
             raise ModelConfigurationError("API key not found for provider 'openai'")
 
         with pytest.raises(ModelNotConfiguredError) as exc_info:
-            self._prepare("Single-Turn", ["rhesis"], resolve=_broken)
+            self._prepare(ONE_TURN, ["rhesis"], resolve=_broken)
 
         assert exc_info.value.purpose == "evaluation"
         # The same broken model does not stop a test that never uses it.
-        assert self._prepare("Single-Turn", ["sdk"], resolve=_broken) == (None, None)
+        assert self._prepare(ONE_TURN, ["sdk"], resolve=_broken) == (None, None)
 
 
 @pytest.mark.unit
@@ -1144,7 +980,8 @@ class TestInPlaceExecutionAccruesUsage:
         inline_test = MagicMock()
         inline_test.id = uuid4()
         inline_test.prompt_id = None
-        inline_test.test_type.type_value = "Single-Turn"
+        inline_test.simulate = False
+        inline_test.turns = [{"input": "hi"}]
         return inline_test
 
     @pytest.mark.asyncio
@@ -1159,9 +996,9 @@ class TestInPlaceExecutionAccruesUsage:
             patch.object(
                 test_execution,
                 "_load_test_for_execution",
-                return_value=(inline_test, str(inline_test.id), "prompt", "expected"),
+                return_value=inline_test,
             ),
-            patch.object(test_execution, "SingleTurnRunner") as runner_class,
+            patch.object(test_execution, "TestRunner") as runner_class,
         ):
             runner_class.return_value.run = AsyncMock(return_value=(1.0, {"out": 1}, {}))
 
@@ -1185,9 +1022,9 @@ class TestInPlaceExecutionAccruesUsage:
             patch.object(
                 test_execution,
                 "_load_test_for_execution",
-                return_value=(inline_test, str(inline_test.id), "prompt", "expected"),
+                return_value=inline_test,
             ),
-            patch.object(test_execution, "SingleTurnRunner") as runner_class,
+            patch.object(test_execution, "TestRunner") as runner_class,
         ):
             runner_class.return_value.run = AsyncMock(side_effect=RuntimeError("endpoint down"))
 

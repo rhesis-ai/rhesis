@@ -24,6 +24,8 @@ class TestExecutionContext(TypedDict, total=False):
     test_run_id: str  # UUID string
     test_id: str  # UUID string
     test_result_id: Optional[str]  # UUID string or None
+    turn_index: Optional[int]  # the turn's place in the test, on its root span only
+    turn_source: Optional[str]  # script, given or simulated
 
 
 # Semantic Layer Constants

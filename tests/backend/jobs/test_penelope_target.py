@@ -1,26 +1,33 @@
 """Tests for BackendEndpointTarget response metadata propagation."""
 
 from unittest.mock import AsyncMock, MagicMock, patch
+from uuid import uuid4
 
 import pytest
 from sqlalchemy.orm import Session
 
+from rhesis.backend.app.models.endpoint import Endpoint
 from rhesis.backend.jobs.execution.penelope_target import BackendEndpointTarget
 
 
-def _make_target():
-    """Create a BackendEndpointTarget bypassing DB validation."""
-    db = MagicMock(spec=Session)
-    with (
-        patch.object(BackendEndpointTarget, "validate_configuration", return_value=(True, None)),
-        patch.object(BackendEndpointTarget, "_load_endpoint_metadata"),
-    ):
-        return BackendEndpointTarget(
-            db=db,
-            endpoint_id="00000000-0000-0000-0000-000000000001",
-            organization_id="org-1",
-            user_id="user-1",
-        )
+def _endpoint() -> Endpoint:
+    return Endpoint(
+        id=uuid4(),
+        name="Support bot",
+        url="https://bot.example.com/chat",
+        connection_type="REST",
+        description="Answers support questions",
+    )
+
+
+def _make_target(project_id=None):
+    return BackendEndpointTarget(
+        endpoint=_endpoint(),
+        organization_id="org-1",
+        user_id="user-1",
+        project_id=project_id,
+        invoke_max_attempts=1,
+    )
 
 
 @pytest.fixture
@@ -44,7 +51,7 @@ class TestBackendEndpointTargetResponseMetadata:
         self._invoke_with_response(target, {"output": "Hi.", "trace_id": "a" * 32})
         self._invoke_with_response(target, {"output": "Again.", "trace_id": "b" * 32})
 
-        assert target.conversation_trace_id == "a" * 32
+        assert target.trace_id == "a" * 32
 
     def test_tool_calls_propagated(self, target):
         """tool_calls from response_data appear in response_metadata."""
@@ -161,72 +168,59 @@ class TestBackendEndpointTargetProjectId:
     """Verify project_id flows through BackendEndpointTarget."""
 
     def test_stores_project_id(self):
-        db = MagicMock(spec=Session)
-        with (
-            patch.object(
-                BackendEndpointTarget, "validate_configuration", return_value=(True, None)
-            ),
-            patch.object(BackendEndpointTarget, "_load_endpoint_metadata"),
-        ):
-            target = BackendEndpointTarget(
-                db=db,
-                endpoint_id="00000000-0000-0000-0000-000000000001",
-                organization_id="org-1",
-                user_id="user-1",
-                project_id="proj-1",
-            )
-        assert target.project_id == "proj-1"
+        assert _make_target(project_id="proj-1").project_id == "proj-1"
 
     def test_project_id_defaults_to_none(self):
-        db = MagicMock(spec=Session)
-        with (
-            patch.object(
-                BackendEndpointTarget, "validate_configuration", return_value=(True, None)
-            ),
-            patch.object(BackendEndpointTarget, "_load_endpoint_metadata"),
-        ):
-            target = BackendEndpointTarget(
-                db=db,
-                endpoint_id="00000000-0000-0000-0000-000000000001",
-                organization_id="org-1",
-                user_id="user-1",
-            )
-        assert target.project_id is None
+        assert _make_target().project_id is None
+
+    def test_endpoint_id_comes_from_the_endpoint(self):
+        endpoint = _endpoint()
+        target = BackendEndpointTarget(endpoint=endpoint, organization_id="org-1")
+        assert target.endpoint_id == str(endpoint.id)
+        assert target.target_id == str(endpoint.id)
+        assert "Support bot" in target.description
+
+
+class TestToolDocumentation:
+    def test_names_the_endpoint(self, target):
+        doc = target.get_tool_documentation()
+        assert "Support bot" in doc
+        assert "https://bot.example.com/chat" in doc
 
 
 class TestMakeTargetFactory:
-    """Verify make_target_factory forwards project_id."""
+    """make_target_factory loads the endpoint and keeps each turn's failure."""
 
-    def test_factory_passes_project_id(self):
+    @staticmethod
+    def _make(endpoint, project_id=None):
         from rhesis.backend.jobs.endpoint.target import make_target_factory
 
-        db = MagicMock(spec=Session)
-        factory = make_target_factory(org_id="org-1", user_id="user-1", db=db, project_id="proj-1")
+        # get_endpoint is imported when the factory is made.
+        with patch(
+            "rhesis.backend.app.crud.endpoint.get_endpoint", return_value=endpoint
+        ) as get_endpoint:
+            factory = make_target_factory(
+                org_id="org-1", user_id="user-1", db=MagicMock(spec=Session), project_id=project_id
+            )
+        return factory, get_endpoint
 
-        with (
-            patch.object(
-                BackendEndpointTarget, "validate_configuration", return_value=(True, None)
-            ),
-            patch.object(BackendEndpointTarget, "_load_endpoint_metadata"),
-        ):
-            target = factory("00000000-0000-0000-0000-000000000001")
+    def test_factory_passes_project_id(self):
+        endpoint = _endpoint()
+        factory, get_endpoint = self._make(endpoint, project_id="proj-1")
 
+        target = factory(str(endpoint.id))
+
+        assert get_endpoint.call_args.args[2] == "org-1"
+        assert target.endpoint_id == str(endpoint.id)
         assert target.project_id == "proj-1"
         assert target.organization_id == "org-1"
         assert target.user_id == "user-1"
 
     def test_factory_defaults_project_id_to_none(self):
-        from rhesis.backend.jobs.endpoint.target import make_target_factory
+        factory, _ = self._make(_endpoint())
+        assert factory(str(uuid4())).project_id is None
 
-        db = MagicMock(spec=Session)
-        factory = make_target_factory(org_id="org-1", user_id="user-1", db=db)
-
-        with (
-            patch.object(
-                BackendEndpointTarget, "validate_configuration", return_value=(True, None)
-            ),
-            patch.object(BackendEndpointTarget, "_load_endpoint_metadata"),
-        ):
-            target = factory("00000000-0000-0000-0000-000000000001")
-
-        assert target.project_id is None
+    def test_unknown_endpoint_raises(self):
+        factory, _ = self._make(None)
+        with pytest.raises(ValueError, match="not found"):
+            factory(str(uuid4()))

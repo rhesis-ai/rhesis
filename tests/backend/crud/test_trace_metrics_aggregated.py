@@ -1189,3 +1189,54 @@ class TestOperationBreakdown:
         breakdown = self.breakdown(test_db, db_project, test_org_id, spans)
 
         assert breakdown == {"agent.invoke": 1}
+
+
+@pytest.mark.integration
+class TestGivenTurnsLeftOut:
+    """A given turn's span is written history: no call was made, so it isn't counted."""
+
+    @pytest.fixture
+    def conversation(self, test_db, db_project, test_org_id):
+        """One trace: a given turn's root (ten seconds long) then a sent turn's root (one)."""
+        trace_id = uuid.uuid4().hex
+        project_id = str(db_project.id)
+        given = span(
+            trace_id,
+            uuid.uuid4().hex[:16],
+            project_id,
+            operation="agent.invoke",
+            name="function.given",
+        )
+        given.attributes[TestExecutionContext.SpanAttributes.TURN_SOURCE] = "given"
+        given.start_time -= timedelta(seconds=30)
+        given.end_time = given.start_time + timedelta(seconds=10)
+        sent = span(
+            trace_id,
+            uuid.uuid4().hex[:16],
+            project_id,
+            operation="agent.invoke",
+            name="function.sent",
+        )
+        sent.attributes[TestExecutionContext.SpanAttributes.TURN_SOURCE] = "script"
+        create_trace_spans(test_db, [given, sent], organization_id=test_org_id)
+        return trace_id, project_id
+
+    def test_count_and_latency_leave_out_given_spans(self, test_db, conversation, test_org_id):
+        _, project_id = conversation
+
+        metrics = get_trace_metrics_aggregated(
+            test_db, organization_id=test_org_id, project_id=project_id
+        )
+
+        assert metrics["total_spans"] == 1
+        assert metrics["avg_duration_ms"] == pytest.approx(1000, abs=1)
+        assert metrics["p95_duration_ms"] == pytest.approx(1000, abs=1)
+
+    def test_the_first_sent_turn_names_the_trace(self, test_db, conversation, test_org_id):
+        from rhesis.backend.app.crud.telemetry import trace_context_for
+
+        trace_id, project_id = conversation
+
+        context = trace_context_for(test_db, test_org_id, project_id, [trace_id])
+
+        assert context[trace_id].trace_name == "function.sent"

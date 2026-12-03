@@ -1,4 +1,4 @@
-"""Multi-turn tests against SDK endpoints keep every turn on one trace (#3024).
+"""Conversations against SDK endpoints keep every turn on one trace (#3024).
 
 SDK endpoints export their own spans, so no DeferredTraceData comes back from a
 DB-free invocation. The conversation's trace id and the first-turn link have to
@@ -100,23 +100,19 @@ class TestDeferredSdkFirstTurnLink:
 
 
 def _target() -> BackendEndpointTarget:
-    target = BackendEndpointTarget.__new__(BackendEndpointTarget)
-    target.endpoint_id = "ep-1"
-    target.organization_id = "org-1"
-    target.user_id = "user-1"
-    target.project_id = None
-    target.test_execution_context = {"test_id": "test-1"}
-    target.params = None
-    target.test_parameters = None
-    target.reported_version_info = None
-    target._endpoint = MagicMock()
-    target._current_trace_id = None
-    target._deferred_traces = []
-    target._invoke_max_attempts = 1
-    target._invoke_retry_min_wait = 0.01
-    target._invoke_retry_max_wait = 0.01
-    target.endpoint_service = MagicMock()
-    return target
+    with patch(
+        "rhesis.backend.jobs.execution.penelope_target.get_endpoint_service",
+        return_value=MagicMock(),
+    ):
+        return BackendEndpointTarget(
+            endpoint=MagicMock(id="ep-1"),
+            organization_id="org-1",
+            user_id="user-1",
+            test_execution_context={"test_id": "test-1"},
+            invoke_max_attempts=1,
+            invoke_retry_min_wait=0.01,
+            invoke_retry_max_wait=0.01,
+        )
 
 
 class TestTargetReusesSdkTraceId:
@@ -142,7 +138,7 @@ class TestTargetReusesSdkTraceId:
         calls = target.endpoint_service.invoke_endpoint.await_args_list
         assert calls[0].kwargs["trace_id"] is None
         assert calls[1].kwargs["trace_id"] == TRACE_ID
-        assert target._deferred_traces == [link]
+        assert target.deferred_traces == [link]
 
     @pytest.mark.asyncio
     async def test_trace_id_taken_from_response_without_deferred_data(self):
@@ -153,5 +149,5 @@ class TestTargetReusesSdkTraceId:
 
         await target.a_send_message("Hello")
 
-        assert target._current_trace_id == TRACE_ID
-        assert target._deferred_traces == []
+        assert target.trace_id == TRACE_ID
+        assert target.deferred_traces == []

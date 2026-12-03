@@ -203,13 +203,13 @@ class TestBulkDeleteResponse(BaseModel):
 
 
 # In-place test execution schemas
-class TestExecuteRequest(BaseModel):
+class TestExecuteRequest(TestShape):
     """
     Request schema for in-place test execution without worker/database persistence.
 
-    Either provide test_id (to execute existing test) OR provide full test definition.
-    For a new test definition, provide a prompt (single-turn) or a test_configuration
-    with a goal (multi-turn); requirement, topic and category are optional.
+    Either provide test_id (to execute existing test) OR provide full test definition:
+    its turns, simulation and expectations, or the old prompt / test_configuration.
+    Requirement, topic and category are optional.
     """
 
     # Option 1: Use existing test
@@ -257,18 +257,17 @@ class TestExecuteRequest(BaseModel):
         if self.test_id:
             return
 
-        # Must have either prompt (single-turn) or test_configuration (multi-turn)
-        if not self.prompt and not self.test_configuration:
+        if not (self.turns or self.simulation or self.prompt or self.test_configuration):
             raise ValueError(
-                "When test_id is not provided, either 'prompt' (for single-turn) or "
-                "'test_configuration' with 'goal' (for multi-turn) must be provided"
+                "When test_id is not provided, give the test's turns or simulation "
+                "(or, in the old shape, a 'prompt' or a 'test_configuration' with a 'goal')"
             )
 
         # Cannot have both prompt and test_configuration with goal
         if self.prompt and self.test_configuration and self.test_configuration.get("goal"):
             raise ValueError(
-                "Cannot provide both 'prompt' (single-turn) and 'test_configuration' "
-                "with 'goal' (multi-turn). Choose one test type."
+                "Cannot provide both 'prompt' and 'test_configuration' with 'goal' in the "
+                "old shape. Give the test's turns and simulation instead."
             )
 
 
@@ -346,3 +345,5 @@ class TestFacets(BaseModel):
     categories: List[str]
     topics: List[str]
     test_types: List[str]
+    # "scripted" and/or "simulated": what a run drawer offers for the set.
+    facets: List[str] = []

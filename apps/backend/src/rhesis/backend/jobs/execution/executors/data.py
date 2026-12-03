@@ -1,14 +1,13 @@
 """Data retrieval utilities for test execution."""
 
 import logging
-from typing import TYPE_CHECKING, List, Literal, Optional, Tuple, Union, overload
+from typing import TYPE_CHECKING, Any, List, Literal, Optional, Tuple, Union, overload
 from uuid import UUID
 
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.models.test import Test
 from rhesis.backend.app.services.run_metrics import apply_run_targets, run_targets
-from rhesis.backend.app.utils.garak_nul_escape import decode_prompt
 from rhesis.backend.app.utils.query_utils import include
 from rhesis.backend.jobs.execution.metrics_utils import get_requirement_metrics
 
@@ -19,29 +18,11 @@ if TYPE_CHECKING:
     from rhesis.backend.app.models.test_set import TestSet
 
 
-def get_test_and_prompt(
-    db: Session, test_id: str, organization_id: Optional[str] = None
-) -> Tuple[Test, str, str]:
-    """
-    Retrieve test and its associated prompt data.
-
-    For single-turn tests, validates that a prompt exists.
-    For multi-turn tests, validates that test_configuration has a goal defined.
-
-    Returns:
-        Tuple of (test, prompt_content, expected_response)
-        For multi-turn tests, prompt_content is empty string and expected_response is empty
-
-    Raises:
-        ValueError: If test is not found or validation fails
-    """
+def get_test(db: Session, test_id: str, organization_id: Optional[str] = None) -> Test:
+    """A test to run. Raises ValueError when it is gone."""
     from rhesis.backend.app.utils.crud_utils import get_item_detail
     from rhesis.backend.app.utils.database_exceptions import ItemDeletedException
 
-    # Raised as ValueError (not ItemDeletedException) so every failure mode of
-    # this function shares one exception type -- callers only catch/re-raise
-    # generically, so this is purely about message clarity ("deleted" vs
-    # "not found"), not Celery retry semantics.
     try:
         test = get_item_detail(
             db,
@@ -49,7 +30,6 @@ def get_test_and_prompt(
             UUID(test_id),
             organization_id=organization_id,
             related_fields=(
-                include(Test.prompt),
                 include(Test.requirement),
                 include(Test.category),
                 include(Test.topic),
@@ -61,37 +41,48 @@ def get_test_and_prompt(
         raise ValueError(f"Test with ID {test_id} has been deleted")
     if not test:
         raise ValueError(f"Test with ID {test_id} not found")
-
-    prompt_content, expected_response = prompt_for_test(test)
-    return test, prompt_content, expected_response
+    return test
 
 
-def prompt_for_test(test: Test) -> Tuple[str, str]:
-    """``(prompt_content, expected_response)`` of a loaded test; empty for multi-turn.
+def load_test_files(db: Session, test_id: Any) -> List[Any]:
+    """A test's files as references, in order. No bytes: text was extracted at upload."""
+    from rhesis.backend.app.models.file import File
+    from rhesis.backend.app.schemas.file import FileEntityType
+    from rhesis.sdk.connector.types import FileReference
 
-    Raises:
-        ValueError: a multi-turn test without a goal, or a single-turn test without a prompt.
-    """
-    # Import here to avoid circular dependency
-    from rhesis.backend.app.constants import TestType
-    from rhesis.backend.jobs.execution.modes import get_test_type
-
-    if get_test_type(test) == TestType.MULTI_TURN:
-        # Multi-turn tests don't have prompts - they have test_configuration with goal
-        if not (test.test_configuration or {}).get("goal"):
-            raise ValueError(
-                f"Multi-turn test {test.id} has no goal defined in test_configuration. "
-                "Multi-turn tests require a 'goal' field in test_configuration."
+    try:
+        files = (
+            db.query(File)
+            .filter(
+                File.entity_id == test_id,
+                File.entity_type == FileEntityType.TEST,
+                File.deleted_at.is_(None),
             )
-        return "", ""
-
-    prompt = test.prompt
-    if not prompt:
-        raise ValueError(
-            f"Single-turn test {test.id} has no associated prompt. "
-            "Single-turn tests require a prompt."
+            .order_by(File.position)
+            .all()
         )
-    return decode_prompt(prompt.content, test.test_metadata), prompt.expected_response or ""
+        return [
+            FileReference(
+                id=str(f.id),
+                filename=f.filename,
+                content_type=f.content_type,
+                size_bytes=f.size_bytes,
+                content_hash=f.content_hash or "",
+                storage_path=f.storage_path,
+                extracted_text=f.extracted_text,
+            )
+            for f in files
+            if f.storage_path  # only files already moved to storage
+        ]
+    except Exception as e:
+        # Loud on purpose: the test still runs, without the files its author attached.
+        logger.error(
+            "Failed to load input files for test %s; it runs without them: %s",
+            test_id,
+            e,
+            exc_info=True,
+        )
+        return []
 
 
 MetricSource = Literal["execution_time", "test_set", "requirement", "none"]

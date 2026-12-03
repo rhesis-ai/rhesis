@@ -11,11 +11,13 @@ from sqlalchemy import (
     Table,
     Text,
     case,
+    cast,
     func,
     inspect,
+    or_,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import JSONB, JSONPATH
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import object_session, relationship
 
@@ -66,6 +68,17 @@ def expect_of(test: Any) -> Dict[str, Any]:
     """A test's test-level expectations in the API shape."""
     values = {**(test.expect_data or {}), "goal": test.goal, "restrictions": test.restrictions}
     return {key: value for key, value in values.items() if value is not None}
+
+
+# A turn with a reply is given: written history, never sent to the endpoint.
+GIVEN_TURN_PATH = "$[*] ? (@.reply != null)"
+
+
+def runs_as_conversation(test: Any) -> bool:
+    """Whether a test's run is judged as a conversation. One sent turn alone is judged as a
+    single response, as single-turn tests always were."""
+    turns = test.turns or []
+    return bool(test.simulate) or len(turns) != 1 or turns[0].get("reply") is not None
 
 
 class Test(
@@ -169,6 +182,27 @@ class Test(
     @property
     def expect(self) -> Dict[str, Any]:
         return expect_of(self)
+
+    @hybrid_property
+    def is_conversation(self):
+        return runs_as_conversation(self)
+
+    @is_conversation.expression
+    def is_conversation(cls):
+        return or_(
+            cls.simulate,
+            func.jsonb_array_length(cls.turns) != 1,
+            # ->> reads a JSON null as SQL NULL, as ``reply is not None`` does.
+            cls.turns[0]["reply"].astext.isnot(None),
+        )
+
+    @hybrid_property
+    def has_given_turns(self):
+        return any(turn.get("reply") is not None for turn in self.turns or [])
+
+    @has_given_turns.expression
+    def has_given_turns(cls):
+        return func.jsonb_path_exists(cls.turns, cast(GIVEN_TURN_PATH, JSONPATH))
 
     @hybrid_property
     def content(self):

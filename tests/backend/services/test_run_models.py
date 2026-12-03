@@ -31,8 +31,8 @@ _GET_USER = "rhesis.backend.app.services.run_models.get_user_by_id"
 _RECORD = "rhesis.backend.app.services.run_models.record_resolved_evaluation_model"
 
 
-def _plan(backends, has_multi_turn=False):
-    return {"metric_backends": backends, "has_multi_turn": has_multi_turn}
+def _plan(backends, has_multi_turn=False, **extra):
+    return {"metric_backends": backends, "has_multi_turn": has_multi_turn, **extra}
 
 
 def _quota_error():
@@ -68,30 +68,32 @@ def _run(plan, run=None):
 @pytest.mark.unit
 class TestModelNeeds:
     @pytest.mark.parametrize(
-        "backends, has_multi_turn, replay, evaluation, execution",
+        "backends, conversational, simulates, replay, evaluation, execution",
         [
             # SDK metrics only: no judge, no Penelope.
-            (["sdk"], False, False, False, False),
+            (["sdk"], False, False, False, False, False),
             # One LLM-backed metric.
-            (["rhesis"], False, False, True, False),
-            (["deepeval"], False, False, True, False),
+            (["rhesis"], False, False, False, True, False),
+            (["deepeval"], False, False, False, True, False),
             # Mixed.
-            (["rhesis", "sdk"], False, False, True, False),
-            # Multi-turn needs both, whatever the metrics are.
-            (["sdk"], True, False, True, True),
-            ([], True, False, True, True),
-            (["rhesis"], True, False, True, True),
+            (["rhesis", "sdk"], False, False, False, True, False),
+            # A simulated conversation needs both, whatever the metrics are.
+            (["sdk"], True, True, False, True, True),
+            ([], True, True, False, True, True),
+            (["rhesis"], True, True, False, True, True),
+            # A scripted conversation is judged but nothing drives it.
+            (["sdk"], True, False, False, True, False),
             # No metrics at all.
-            ([], False, False, False, False),
+            ([], False, False, False, False, False),
             # A metric row with no backend recorded is not known to be an SDK metric.
-            ([None], False, False, True, False),
+            ([None], False, False, False, True, False),
             # A replay starts no conversation, so it has no use for the execution model.
-            ([], True, True, True, False),
-            (["sdk"], False, True, False, False),
+            ([], True, True, True, True, False),
+            (["sdk"], False, False, True, False, False),
         ],
     )
-    def test_truth_table(self, backends, has_multi_turn, replay, evaluation, execution):
-        assert model_needs(backends, has_multi_turn, replay) == RunModelNeeds(
+    def test_truth_table(self, backends, conversational, simulates, replay, evaluation, execution):
+        assert model_needs(backends, conversational, simulates, replay) == RunModelNeeds(
             evaluation=evaluation, execution=execution
         )
 
@@ -101,6 +103,18 @@ class TestModelNeeds:
         assert model_needs_from_plan(_plan(["sdk"], has_multi_turn=True)) == RunModelNeeds(
             True, True
         )
+
+    def test_a_plan_with_has_simulated_reads_it(self):
+        scripted = _plan(["sdk"], has_multi_turn=True, has_simulated=False)
+        simulated = _plan(["sdk"], has_multi_turn=True, has_simulated=True)
+
+        assert model_needs_from_plan(scripted) == RunModelNeeds(evaluation=True, execution=False)
+        assert model_needs_from_plan(simulated) == RunModelNeeds(evaluation=True, execution=True)
+
+    def test_a_plan_without_has_simulated_falls_back_to_has_multi_turn(self):
+        """Plans saved before scripted conversations: every multi-turn test simulated."""
+        assert model_needs_from_plan(_plan(["sdk"], has_multi_turn=True)).execution is True
+        assert model_needs_from_plan(_plan(["sdk"], has_multi_turn=False)).execution is False
 
     @pytest.mark.parametrize("plan", [None, {}, {"requirements": [], "test_order": []}])
     def test_no_usable_plan_builds_both(self, plan):
@@ -136,7 +150,9 @@ class TestModelNeeds:
         trajectory = MagicMock(backend_type_id=None, class_name="ToolCallTrajectory")
 
         assert metric_backends(db, [trajectory]) == []
-        assert not model_needs(metric_backends(db, [trajectory]), has_multi_turn=False).evaluation
+        assert not model_needs(
+            metric_backends(db, [trajectory]), conversational=False, simulates=False
+        ).evaluation
 
 
 @pytest.mark.unit
@@ -356,11 +372,27 @@ class TestResolveRunModels:
             patch(_RECORD),
         ):
             models = resolve_run_models(
-                MagicMock(), _run(_plan(["sdk"]), _config()), live_multi_turn=True
+                MagicMock(),
+                _run(_plan(["sdk"]), _config()),
+                live_conversational=True,
+                live_simulates=True,
             )
 
         assert sorted(c.args[2] for c in resolve.call_args_list) == ["evaluation", "execution"]
         assert (models.evaluation, models.execution) == ("evaluation", "execution")
+
+    def test_a_test_that_became_a_scripted_conversation_gets_only_the_judge(self):
+        with (
+            patch(_RESOLVE, return_value="judge") as resolve,
+            patch(_GET_USER, return_value=MagicMock()),
+            patch(_RECORD),
+        ):
+            models = resolve_run_models(
+                MagicMock(), _run(_plan(["sdk"]), _config()), live_conversational=True
+            )
+
+        assert [c.args[2] for c in resolve.call_args_list] == ["evaluation"]
+        assert models.execution is None
 
     def test_a_replay_of_a_test_that_became_multi_turn_still_needs_no_execution_model(self):
         with (
@@ -369,7 +401,11 @@ class TestResolveRunModels:
             patch(_RECORD),
         ):
             models = resolve_run_models(
-                MagicMock(), _run(_plan(["sdk"]), _config()), replay=True, live_multi_turn=True
+                MagicMock(),
+                _run(_plan(["sdk"]), _config()),
+                replay=True,
+                live_conversational=True,
+                live_simulates=True,
             )
 
         assert [c.args[2] for c in resolve.call_args_list] == ["evaluation"]

@@ -52,7 +52,9 @@ class TestRunExplorationTaskSuccess:
         )
 
         with (
-            patch.object(run_exploration_task, "get_tenant_context", return_value=("org-1", "user-1", None)),
+            patch.object(
+                run_exploration_task, "get_tenant_context", return_value=("org-1", "user-1", None)
+            ),
             patch.object(run_exploration_task, "update_state"),
         ):
             result = run_exploration_task.run(endpoint_id="ep-uuid", strategy="domain_probing")
@@ -87,7 +89,9 @@ class TestRunExplorationTaskSuccess:
 
         mock_update_state = MagicMock()
         with (
-            patch.object(run_exploration_task, "get_tenant_context", return_value=("org-1", "user-1", None)),
+            patch.object(
+                run_exploration_task, "get_tenant_context", return_value=("org-1", "user-1", None)
+            ),
             patch.object(run_exploration_task, "update_state", mock_update_state),
         ):
             run_exploration_task.run(endpoint_id="ep-uuid", strategy="capability_mapping")
@@ -123,10 +127,14 @@ class TestRunExplorationTaskFailure:
         mock_get_model.return_value = "vertex_ai/gemini-2.0-flash"
         mock_db_ctx.return_value.__enter__ = MagicMock(return_value=MagicMock())
         mock_db_ctx.return_value.__exit__ = MagicMock(return_value=False)
-        mock_asyncio_run.return_value = _make_tool_result(success=False, error="Endpoint unreachable")
+        mock_asyncio_run.return_value = _make_tool_result(
+            success=False, error="Endpoint unreachable"
+        )
 
         with (
-            patch.object(run_exploration_task, "get_tenant_context", return_value=("org-1", "user-1", None)),
+            patch.object(
+                run_exploration_task, "get_tenant_context", return_value=("org-1", "user-1", None)
+            ),
             patch.object(run_exploration_task, "update_state"),
         ):
             with pytest.raises(RuntimeError, match="Endpoint unreachable"):
@@ -143,7 +151,9 @@ class TestRunExplorationTaskFailure:
         mock_db_ctx.return_value.__exit__ = MagicMock(return_value=False)
 
         with (
-            patch.object(run_exploration_task, "get_tenant_context", return_value=("org-1", "user-1", None)),
+            patch.object(
+                run_exploration_task, "get_tenant_context", return_value=("org-1", "user-1", None)
+            ),
             patch.object(run_exploration_task, "update_state"),
         ):
             with pytest.raises(RuntimeError, match="User .* not found"):
@@ -157,22 +167,41 @@ class TestRunExplorationTaskFailure:
 
 class TestMakeTargetFactory:
     def test_factory_creates_backend_endpoint_target(self):
-        """make_target_factory should return a callable that creates BackendEndpointTarget."""
+        """make_target_factory loads the endpoint and builds a target around it."""
         from unittest.mock import patch
+        from uuid import UUID
 
         from rhesis.backend.jobs.endpoint.target import make_target_factory
         from rhesis.backend.jobs.execution.penelope_target import BackendEndpointTarget
 
+        endpoint_id = "3a51f7ae-f7b2-4ff4-8454-9e8f4826afa1"
         mock_db = MagicMock()
-        factory = make_target_factory(org_id="org-1", user_id="user-1", db=mock_db)
-        assert callable(factory)
+        endpoint = MagicMock()
+        with (
+            patch("rhesis.backend.app.crud.endpoint.get_endpoint", return_value=endpoint) as get,
+            patch.object(BackendEndpointTarget, "__init__", return_value=None) as mock_init,
+        ):
+            # The factory binds get_endpoint when it is made.
+            factory = make_target_factory(org_id="org-1", user_id="user-1", db=mock_db)
+            assert callable(factory)
+            factory(endpoint_id)
 
-        with patch.object(BackendEndpointTarget, "__init__", return_value=None) as mock_init:
-            factory("ep-uuid")
-            mock_init.assert_called_once_with(
-                db=mock_db,
-                endpoint_id="ep-uuid",
-                organization_id="org-1",
-                user_id="user-1",
-                project_id=None,
-            )
+        get.assert_called_once_with(mock_db, UUID(endpoint_id), "org-1", None)
+        mock_init.assert_called_once_with(
+            endpoint=endpoint,
+            organization_id="org-1",
+            user_id="user-1",
+            project_id=None,
+            raise_transient=False,
+            trace_db=mock_db,
+        )
+
+    def test_a_missing_endpoint_raises(self):
+        from unittest.mock import patch
+
+        from rhesis.backend.jobs.endpoint.target import make_target_factory
+
+        with patch("rhesis.backend.app.crud.endpoint.get_endpoint", return_value=None):
+            factory = make_target_factory(org_id="org-1", user_id="user-1", db=MagicMock())
+            with pytest.raises(ValueError, match="not found"):
+                factory("3a51f7ae-f7b2-4ff4-8454-9e8f4826afa1")

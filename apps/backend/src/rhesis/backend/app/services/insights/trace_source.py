@@ -13,6 +13,7 @@ from sqlalchemy import and_, case, func
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
+from rhesis.backend.app.crud.span_sql import not_given_turn
 
 
 def trace_stats(
@@ -40,7 +41,7 @@ def trace_stats(
             spans.c.span_name,
             spans.c.test_run_id,
         )
-        .filter(spans.c.parent_span_id.is_(None))
+        .filter(spans.c.parent_span_id.is_(None), not_given_turn(spans.c))
         .distinct(spans.c.trace_id)
         .order_by(spans.c.trace_id, spans.c.start_time)
         .subquery("trace_roots")

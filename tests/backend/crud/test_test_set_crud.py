@@ -138,3 +138,80 @@ class TestUpdateTestSetAttributesSoftDeleteHandling:
 
         assert result is not None
         assert result.requirement_id == robustness.id
+
+
+def _set_with_tests(db, org_id, user_id, name, tests_turns):
+    test_set = models.TestSet(name=name, organization_id=org_id, user_id=user_id)
+    db.add(test_set)
+    db.flush()
+    for turns in tests_turns:
+        test = models.Test(organization_id=org_id, user_id=user_id, turns=turns)
+        db.add(test)
+        db.flush()
+        db.execute(
+            models.test_test_set_association.insert().values(
+                test_id=test.id, test_set_id=test_set.id, organization_id=org_id, user_id=user_id
+            )
+        )
+    db.flush()
+    return test_set
+
+
+_GIVEN = [{"input": "Hi", "reply": "Hello"}, {"input": "And?"}]
+_SENT = [{"input": "Hi"}]
+
+
+@pytest.mark.unit
+class TestGivenTurns:
+    """Tests with given turns, counted per set, and the preflight warning built on them."""
+
+    @pytest.fixture
+    def sets(self, test_db: Session, test_org_id: str, authenticated_user_id: str):
+        given = _set_with_tests(
+            test_db, test_org_id, authenticated_user_id, "Given", [_GIVEN, _GIVEN, _SENT]
+        )
+        plain = _set_with_tests(test_db, test_org_id, authenticated_user_id, "Plain", [_SENT])
+        return {given.id: "Given", plain.id: "Plain"}, given.id, plain.id
+
+    def test_counts_only_sets_with_given_turns(self, test_db: Session, sets):
+        _, given_id, plain_id = sets
+
+        assert test_set_crud.given_turn_counts(test_db, [given_id, plain_id]) == {given_id: 2}
+
+    @staticmethod
+    async def _check(db, names, request_mapping):
+        from rhesis.backend.app.services.preflight.checks import check_given_turns
+        from rhesis.backend.app.services.preflight.utils import PreflightDbGate
+
+        endpoint = models.Endpoint(name="E", request_mapping=request_mapping)
+        return await check_given_turns(PreflightDbGate(db), endpoint, names, publish=False)
+
+    @pytest.mark.asyncio
+    async def test_skipped_without_given_turns(self, test_db: Session, sets):
+        from rhesis.backend.app.schemas.preflight import PreflightCheckStatus
+
+        names, _, plain_id = sets
+        result = await self._check(test_db, {plain_id: names[plain_id]}, {"input": "{{ input }}"})
+
+        assert result.status == PreflightCheckStatus.SKIPPED
+
+    @pytest.mark.asyncio
+    async def test_passed_on_an_endpoint_that_takes_the_history(self, test_db: Session, sets):
+        from rhesis.backend.app.schemas.preflight import PreflightCheckStatus
+
+        names, _, _ = sets
+        result = await self._check(test_db, names, {"messages": "{{ messages }}"})
+
+        assert result.status == PreflightCheckStatus.PASSED
+
+    @pytest.mark.asyncio
+    async def test_warning_names_the_counts_otherwise(self, test_db: Session, sets):
+        from rhesis.backend.app.schemas.preflight import PreflightCheckStatus
+
+        names, _, _ = sets
+        result = await self._check(test_db, names, {"input": "{{ input }}"})
+
+        assert result.status == PreflightCheckStatus.WARNING
+        assert "2 test(s)" in result.message
+        assert "Given: 2" in result.message
+        assert "Plain" not in result.message

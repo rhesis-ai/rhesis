@@ -10,6 +10,7 @@ import logging
 import time
 from typing import Any, Dict, List, Optional
 
+from rhesis.backend.app.models.test import runs_as_conversation
 from rhesis.backend.app.services.invokers.common.errors import PERMANENT_TARGET_ERROR_TYPES
 from rhesis.backend.app.services.test_run_timing import TestPhase
 from rhesis.backend.app.utils.response_extractor import (
@@ -20,7 +21,7 @@ from rhesis.backend.app.utils.response_extractor import (
 )
 from rhesis.backend.jobs.execution.batch.context import ExecutionContext, per_test_timeout_error
 from rhesis.backend.jobs.execution.batch.evaluation import evaluate_metrics
-from rhesis.backend.jobs.execution.batch.invocation import is_multi_turn_test, run_test
+from rhesis.backend.jobs.execution.batch.invocation import run_test
 from rhesis.backend.jobs.execution.shared import (
     CALL_TIMEOUT_ERROR,
     PER_TEST_TIMEOUT_ERROR,
@@ -162,7 +163,7 @@ def _is_retriable_failure(result: Dict[str, Any]) -> bool:
 def _unscoreable_output(
     test_id: str,
     output: Dict[str, Any],
-    contract_usable: bool,
+    scoreable: bool,
     on_emit: Any,
 ) -> tuple[bool, Optional[Dict[str, Any]]]:
     """Whether a test's output must be stored without metrics, plus any endpoint failure.
@@ -170,10 +171,6 @@ def _unscoreable_output(
     Checked before the metric evaluator, which would otherwise score configured metrics
     against an error output or a partial transcript.
     """
-    if not contract_usable:
-        # The conversation was never run (see invocation._run_multi_turn).
-        logger.info(f"[BATCH] Test {test_id} reported as Error: evaluation contract was not usable")
-        return True, None
     if has_endpoint_failure_in_result(output):
         endpoint_failure = summarize_endpoint_failure(output)
         logger.info(
@@ -190,7 +187,15 @@ def _unscoreable_output(
             f"[BATCH] Test {test_id} reported as Error: Penelope stopped the conversation early"
         )
         return True, None
+    if not scoreable:
+        logger.info(f"[BATCH] Test {test_id} reported as Error: {output.get('error')}")
+        return True, None
     return False, None
+
+
+def _judges_own_goal(test: Any) -> bool:
+    """A goal with no simulation: Penelope doesn't judge it, so the run does."""
+    return bool(test.goal) and not test.simulate
 
 
 async def _run_gather(
@@ -347,13 +352,13 @@ async def run_batch(
     penelope_agent = None
     # A re-score replays stored conversations, so it starts no Penelope and has no
     # execution model (see app/services/run_models.py).
-    has_multi_turn = ctx.stored_outputs is None and any(
-        is_multi_turn_test(ctx.test_data.get(tid, {}).get("test")) for tid in test_ids
+    simulates = ctx.stored_outputs is None and any(
+        ctx.test_data[tid]["test"].simulate for tid in test_ids if tid in ctx.test_data
     )
-    if has_multi_turn and not ctx.execution_model:
-        # Each multi-turn test reports this as an Error (see _run_multi_turn).
-        logger.error("[BATCH] No execution model was built, so multi-turn tests will not run")
-    elif has_multi_turn:
+    if simulates and not ctx.execution_model:
+        # Each simulated test reports this as an Error (see conversation.run_conversation).
+        logger.error("[BATCH] No execution model was built, so simulated tests will not run")
+    elif simulates:
         from rhesis.backend.app.utils.usage_tracking import stamp_usage_provenance
         from rhesis.backend.app.utils.user_model_utils import ensure_language_model
         from rhesis.penelope import PenelopeAgent
@@ -530,7 +535,7 @@ async def _execute_single_test(
     on_emit: Any = None,
     on_test_phase: Any = None,
 ) -> Dict[str, Any]:
-    """Unified coroutine for both single-turn and multi-turn tests."""
+    """Run, evaluate and save one test."""
     async with semaphore:
         # Both short-circuits below still report "done": they are terminal
         # for this test, and without it the grid's completed count would
@@ -561,7 +566,7 @@ async def _execute_single_test(
         prompt_content = td["prompt_content"]
         expected_response = td["expected_response"]
 
-        is_multi_turn = is_multi_turn_test(test)
+        conversational = runs_as_conversation(test)
 
         if on_test_phase:
             try:
@@ -584,23 +589,13 @@ async def _execute_single_test(
         try:
             # --- Run the test ---
             try:
-                coro = run_test(
-                    ctx,
-                    test,
-                    test_id,
-                    prompt_content,
-                    test_execution_context,
-                    is_multi_turn,
-                    deferred_traces,
-                    penelope_agent,
-                )
+                coro = run_test(ctx, test, test_id, test_execution_context, penelope_agent)
                 async with per_test_limit:
                     result = await coro
                 output = result.get("output", {})
                 penelope_metrics = result.get("penelope_metrics", {})
                 deferred_traces = result.get("deferred_traces", deferred_traces)
-                # Absent for single-turn tests, which have no evaluation contract concept.
-                contract_usable = result.get("contract_usable", True)
+                scoreable = result.get("scoreable", True)
                 if on_test_phase:
                     try:
                         on_test_phase(test_id, TestPhase.EVALUATING)
@@ -627,14 +622,12 @@ async def _execute_single_test(
                 return _failure_result(test_id, e, (time.monotonic() - start_time) * 1000)
 
             # --- Async metric evaluation ---
-            unscoreable, endpoint_failure = _unscoreable_output(
-                test_id, output, contract_usable, on_emit
-            )
+            unscoreable, endpoint_failure = _unscoreable_output(test_id, output, scoreable, on_emit)
             if unscoreable:
                 metrics_results = {}
             elif evaluator and (
                 ctx.get_metric_configs_for_test(test_id)
-                or (is_multi_turn and ctx.stored_outputs is not None)
+                or (conversational and (ctx.stored_outputs is not None or _judges_own_goal(test)))
             ):
                 metrics_results = await evaluate_metrics(
                     ctx,
@@ -644,7 +637,7 @@ async def _execute_single_test(
                     output,
                     prompt_content,
                     expected_response,
-                    is_multi_turn,
+                    conversational,
                     penelope_metrics,
                     on_emit=on_emit,
                     deferred_traces=deferred_traces,
@@ -663,7 +656,7 @@ async def _execute_single_test(
                     output,
                     metrics_results,
                     deferred_traces,
-                    is_multi_turn,
+                    conversational,
                 )
             except Exception as e:
                 logger.error(f"[BATCH] Persist failed for {test_id}: {e}", exc_info=True)

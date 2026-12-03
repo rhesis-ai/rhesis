@@ -8,9 +8,32 @@ it sends, and how it carries conversation_id across turns.
 from unittest.mock import AsyncMock, Mock, patch
 from uuid import uuid4
 
-from sqlalchemy.orm import Session
-
 from rhesis.backend.jobs.execution.penelope_target import BackendEndpointTarget
+
+
+def _make_mock_endpoint():
+    mock_endpoint = Mock()
+    mock_endpoint.id = uuid4()
+    mock_endpoint.name = "test-endpoint"
+    mock_endpoint.url = "https://api.example.com/v1/chat"
+    mock_endpoint.description = "Test endpoint"
+    mock_endpoint.connection_type = "REST"
+    mock_endpoint.request_mapping = {"message": "{{ input }}"}
+    mock_endpoint.response_mapping = {"output": "$.text"}
+    return mock_endpoint
+
+
+def _create_target(mock_endpoint_service, mock_endpoint=None, organization_id=None):
+    with patch(
+        "rhesis.backend.jobs.execution.penelope_target.get_endpoint_service",
+        return_value=mock_endpoint_service,
+    ):
+        return BackendEndpointTarget(
+            endpoint=mock_endpoint or _make_mock_endpoint(),
+            organization_id=organization_id,
+            # One attempt: these tests are about one call's handling, not its retries.
+            invoke_max_attempts=1,
+        )
 
 
 class TestBackendEndpointTargetStateless:
@@ -24,46 +47,8 @@ class TestBackendEndpointTargetStateless:
     3. Works identically for stateless and stateful endpoints
     """
 
-    def _create_target(
-        self,
-        mock_db,
-        endpoint_id,
-        mock_endpoint_service,
-        mock_endpoint,
-        organization_id=None,
-    ):
-        """Helper to create a BackendEndpointTarget with common mocking."""
-        with (
-            patch(
-                "rhesis.backend.jobs.execution.penelope_target.get_endpoint_service",
-                return_value=mock_endpoint_service,
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.penelope_target.endpoint_crud.get_endpoint",
-                return_value=mock_endpoint,
-            ),
-        ):
-            return BackendEndpointTarget(
-                db=mock_db,
-                endpoint_id=endpoint_id,
-                organization_id=organization_id,
-            )
-
-    def _make_mock_endpoint(self):
-        """Create a generic mock endpoint."""
-        mock_endpoint = Mock()
-        mock_endpoint.name = "test-endpoint"
-        mock_endpoint.url = "https://api.example.com/v1/chat"
-        mock_endpoint.description = "Test endpoint"
-        mock_endpoint.connection_type = "REST"
-        mock_endpoint.request_mapping = {"message": "{{ input }}"}
-        mock_endpoint.response_mapping = {"output": "$.text"}
-        return mock_endpoint
-
     def test_first_turn_sends_input_without_conversation_id(self):
         """First call sends input without conversation_id."""
-        mock_db = Mock(spec=Session)
-        endpoint_id = str(uuid4())
 
         mock_endpoint_service = Mock()
         mock_endpoint_service.invoke_endpoint = AsyncMock(
@@ -72,14 +57,8 @@ class TestBackendEndpointTargetStateless:
                 "conversation_id": "srv-session-1",
             }
         )
-        mock_endpoint = self._make_mock_endpoint()
 
-        target = self._create_target(
-            mock_db,
-            endpoint_id,
-            mock_endpoint_service,
-            mock_endpoint,
-        )
+        target = _create_target(mock_endpoint_service)
         response = target.send_message("Hi")
 
         assert response.success is True
@@ -92,8 +71,6 @@ class TestBackendEndpointTargetStateless:
 
     def test_second_turn_passes_conversation_id_from_response(self):
         """conversation_id from first response is sent in second call."""
-        mock_db = Mock(spec=Session)
-        endpoint_id = str(uuid4())
 
         mock_endpoint_service = Mock()
         mock_endpoint_service.invoke_endpoint = AsyncMock(
@@ -102,14 +79,8 @@ class TestBackendEndpointTargetStateless:
                 {"output": "I'm fine.", "conversation_id": "srv-session-1"},
             ]
         )
-        mock_endpoint = self._make_mock_endpoint()
 
-        target = self._create_target(
-            mock_db,
-            endpoint_id,
-            mock_endpoint_service,
-            mock_endpoint,
-        )
+        target = _create_target(mock_endpoint_service)
 
         resp1 = target.send_message("Hello")
         # Penelope passes conversation_id from previous response
@@ -128,8 +99,6 @@ class TestBackendEndpointTargetStateless:
 
     def test_conversation_id_stable_across_turns(self):
         """conversation_id in responses stays consistent across turns."""
-        mock_db = Mock(spec=Session)
-        endpoint_id = str(uuid4())
 
         session = "stable-session-42"
         mock_endpoint_service = Mock()
@@ -140,14 +109,8 @@ class TestBackendEndpointTargetStateless:
                 {"output": "C", "conversation_id": session},
             ]
         )
-        mock_endpoint = self._make_mock_endpoint()
 
-        target = self._create_target(
-            mock_db,
-            endpoint_id,
-            mock_endpoint_service,
-            mock_endpoint,
-        )
+        target = _create_target(mock_endpoint_service)
 
         r1 = target.send_message("1")
         r2 = target.send_message("2", conversation_id=r1.conversation_id)
@@ -159,19 +122,11 @@ class TestBackendEndpointTargetStateless:
 
     def test_none_response_returns_failure(self):
         """When invoke_endpoint returns None, response is a failure."""
-        mock_db = Mock(spec=Session)
-        endpoint_id = str(uuid4())
 
         mock_endpoint_service = Mock()
         mock_endpoint_service.invoke_endpoint = AsyncMock(return_value=None)
-        mock_endpoint = self._make_mock_endpoint()
 
-        target = self._create_target(
-            mock_db,
-            endpoint_id,
-            mock_endpoint_service,
-            mock_endpoint,
-        )
+        target = _create_target(mock_endpoint_service)
         response = target.send_message("Hello")
 
         assert response.success is False
@@ -183,9 +138,6 @@ class TestBackendEndpointTargetStateless:
             ErrorResponse,
         )
 
-        mock_db = Mock(spec=Session)
-        endpoint_id = str(uuid4())
-
         error_resp = ErrorResponse(
             output="Something went wrong",
             error_type="http_error",
@@ -195,48 +147,26 @@ class TestBackendEndpointTargetStateless:
         mock_endpoint_service.invoke_endpoint = AsyncMock(
             return_value=error_resp,
         )
-        mock_endpoint = self._make_mock_endpoint()
 
-        target = self._create_target(
-            mock_db,
-            endpoint_id,
-            mock_endpoint_service,
-            mock_endpoint,
-        )
+        target = _create_target(mock_endpoint_service)
         response = target.send_message("Hello")
 
         assert response.success is False
 
     def test_empty_message_rejected(self):
         """Empty or whitespace-only messages are rejected."""
-        mock_db = Mock(spec=Session)
-        endpoint_id = str(uuid4())
         mock_endpoint_service = Mock()
-        mock_endpoint = self._make_mock_endpoint()
 
-        target = self._create_target(
-            mock_db,
-            endpoint_id,
-            mock_endpoint_service,
-            mock_endpoint,
-        )
+        target = _create_target(mock_endpoint_service)
 
         assert target.send_message("").success is False
         assert target.send_message("   ").success is False
 
     def test_long_message_rejected(self):
         """Messages exceeding 10 000 chars are rejected."""
-        mock_db = Mock(spec=Session)
-        endpoint_id = str(uuid4())
         mock_endpoint_service = Mock()
-        mock_endpoint = self._make_mock_endpoint()
 
-        target = self._create_target(
-            mock_db,
-            endpoint_id,
-            mock_endpoint_service,
-            mock_endpoint,
-        )
+        target = _create_target(mock_endpoint_service)
 
         response = target.send_message("x" * 10001)
         assert response.success is False
@@ -247,16 +177,7 @@ class TestBackendEndpointTargetConversationContext:
     """Test conversation context maintenance in BackendEndpointTarget"""
 
     def test_conversation_id_extraction_from_response(self):
-        """Test that BackendEndpointTarget correctly extracts conversation_id from endpoint responses"""
-        from unittest.mock import Mock
-        from uuid import uuid4
-
-        from rhesis.backend.jobs.execution.penelope_target import BackendEndpointTarget
-
-        # Mock database session
-        mock_db = Mock(spec=Session)
-
-        # Mock endpoint service response with conversation_id
+        """The target extracts conversation_id from endpoint responses."""
         mock_endpoint_service = Mock()
         mock_endpoint_service.invoke_endpoint = AsyncMock(
             return_value={
@@ -265,52 +186,16 @@ class TestBackendEndpointTargetConversationContext:
                 "metadata": {"test": "data"},
             }
         )
+        target = _create_target(mock_endpoint_service, organization_id=str(uuid4()))
 
-        # Create valid UUIDs for testing
-        endpoint_id = str(uuid4())
-        organization_id = str(uuid4())
+        response = target.send_message("Hello")
 
-        # Create BackendEndpointTarget instance
-        with (
-            patch(
-                "rhesis.backend.jobs.execution.penelope_target.get_endpoint_service",
-                return_value=mock_endpoint_service,
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.penelope_target.endpoint_crud.get_endpoint"
-            ) as mock_get_endpoint,
-        ):
-            # Mock endpoint exists
-            mock_endpoint = Mock()
-            mock_endpoint.name = "test-endpoint"
-            mock_endpoint.url = "https://test.com"
-            mock_endpoint.description = "Test endpoint"
-            mock_endpoint.connection_type = "REST"
-            mock_get_endpoint.return_value = mock_endpoint
-
-            target = BackendEndpointTarget(
-                db=mock_db, endpoint_id=endpoint_id, organization_id=organization_id
-            )
-
-            # Send message without conversation_id
-            response = target.send_message("Hello")
-
-            # Verify response contains extracted conversation_id
-            assert response.success is True
-            assert response.content == "Test response"
-            assert response.conversation_id == "test-session-123"
+        assert response.success is True
+        assert response.content == "Test response"
+        assert response.conversation_id == "test-session-123"
 
     def test_conversation_id_passthrough_to_endpoint(self):
-        """Test that BackendEndpointTarget passes conversation_id to endpoint service"""
-        from unittest.mock import Mock
-        from uuid import uuid4
-
-        from rhesis.backend.jobs.execution.penelope_target import BackendEndpointTarget
-
-        # Mock database session
-        mock_db = Mock(spec=Session)
-
-        # Mock endpoint service
+        """The target passes conversation_id to the endpoint service."""
         mock_endpoint_service = Mock()
         mock_endpoint_service.invoke_endpoint = AsyncMock(
             return_value={
@@ -318,53 +203,17 @@ class TestBackendEndpointTargetConversationContext:
                 "conversation_id": "test-session-123",
             }
         )
+        target = _create_target(mock_endpoint_service, organization_id=str(uuid4()))
 
-        # Create valid UUIDs for testing
-        endpoint_id = str(uuid4())
-        organization_id = str(uuid4())
+        response = target.send_message("Follow up", conversation_id="test-session-123")
 
-        # Create BackendEndpointTarget instance
-        with (
-            patch(
-                "rhesis.backend.jobs.execution.penelope_target.get_endpoint_service",
-                return_value=mock_endpoint_service,
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.penelope_target.endpoint_crud.get_endpoint"
-            ) as mock_get_endpoint,
-        ):
-            # Mock endpoint exists
-            mock_endpoint = Mock()
-            mock_endpoint.name = "test-endpoint"
-            mock_get_endpoint.return_value = mock_endpoint
-
-            target = BackendEndpointTarget(
-                db=mock_db, endpoint_id=endpoint_id, organization_id=organization_id
-            )
-
-            # Send message with conversation_id
-            response = target.send_message("Follow up", conversation_id="test-session-123")
-
-            # Verify endpoint service was called with conversation_id
-            mock_endpoint_service.invoke_endpoint.assert_called_once()
-            call_args = mock_endpoint_service.invoke_endpoint.call_args
-            input_data = call_args.kwargs["input_data"]
-            assert input_data["conversation_id"] == "test-session-123"
-
-            # Verify response maintains conversation_id
-            assert response.conversation_id == "test-session-123"
+        mock_endpoint_service.invoke_endpoint.assert_called_once()
+        input_data = mock_endpoint_service.invoke_endpoint.call_args.kwargs["input_data"]
+        assert input_data["conversation_id"] == "test-session-123"
+        assert response.conversation_id == "test-session-123"
 
     def test_flexible_conversation_field_extraction(self):
-        """Test that BackendEndpointTarget handles multiple conversation field names"""
-        from unittest.mock import Mock
-        from uuid import uuid4
-
-        from rhesis.backend.jobs.execution.penelope_target import BackendEndpointTarget
-
-        # Mock database session
-        mock_db = Mock(spec=Session)
-
-        # Mock endpoint service response with thread_id instead of conversation_id
+        """The target reads a thread_id as the conversation id."""
         mock_endpoint_service = Mock()
         mock_endpoint_service.invoke_endpoint = AsyncMock(
             return_value={
@@ -373,28 +222,8 @@ class TestBackendEndpointTargetConversationContext:
                 "metadata": {},
             }
         )
+        target = _create_target(mock_endpoint_service)
 
-        # Create valid UUID for testing
-        endpoint_id = str(uuid4())
+        response = target.send_message("Hello", thread_id="thread-456")
 
-        # Create BackendEndpointTarget instance
-        with (
-            patch(
-                "rhesis.backend.jobs.execution.penelope_target.get_endpoint_service",
-                return_value=mock_endpoint_service,
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.penelope_target.endpoint_crud.get_endpoint"
-            ) as mock_get_endpoint,
-        ):
-            # Mock endpoint exists
-            mock_endpoint = Mock()
-            mock_get_endpoint.return_value = mock_endpoint
-
-            target = BackendEndpointTarget(db=mock_db, endpoint_id=endpoint_id)
-
-            # Send message with thread_id in kwargs
-            response = target.send_message("Hello", thread_id="thread-456")
-
-            # Verify thread_id was extracted and used
-            assert response.conversation_id == "thread-456"
+        assert response.conversation_id == "thread-456"

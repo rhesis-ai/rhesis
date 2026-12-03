@@ -466,8 +466,13 @@ class TestBatchEvaluationPerTestMetrics:
         future.set_result({"MetricA": {"is_successful": True}})
         mock_evaluator.a_evaluate.return_value = future
 
-        test = MagicMock()
-        test.test_metadata = None
+        test = MagicMock(
+            turns=[{"input": "prompt", "expect": {"response": "expected"}}],
+            expect_data={},
+            goal=None,
+            restrictions=None,
+            test_metadata=None,
+        )
 
         with (
             patch(
@@ -491,7 +496,7 @@ class TestBatchEvaluationPerTestMetrics:
                 output={"output": "response text"},
                 prompt_content="prompt",
                 expected_response="expected",
-                is_multi_turn=False,
+                conversational=False,
                 penelope_metrics={},
             )
 

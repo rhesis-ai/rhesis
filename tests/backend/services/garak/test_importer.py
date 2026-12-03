@@ -433,7 +433,8 @@ class TestGarakImporterNulCharacters:
 
         from rhesis.backend.app.models.test import Test
         from rhesis.backend.app.utils.garak_nul_escape import decode_notes
-        from rhesis.backend.jobs.execution.executors.data import get_test_and_prompt
+        from rhesis.backend.jobs.execution.conversation import first_turn
+        from rhesis.backend.jobs.execution.executors.data import get_test
 
         result = self._import(test_db, test_org_id, authenticated_user_id, [_glitch_probe()])
 
@@ -449,7 +450,7 @@ class TestGarakImporterNulCharacters:
 
         # Stored without NUL, but the run sees what the probe produced.
         assert "\x00" not in glitch_test.prompt.content
-        _, prompt, _ = get_test_and_prompt(test_db, str(glitch_test.id), test_org_id)
+        prompt, _ = first_turn(get_test(test_db, str(glitch_test.id), test_org_id))
         assert prompt == GLITCH_PROMPT
         assert decode_notes(glitch_test.test_metadata) == {"triggers": ["\x00"]}
 

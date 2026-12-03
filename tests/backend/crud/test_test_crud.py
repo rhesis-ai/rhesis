@@ -474,3 +474,42 @@ class TestGetTestsExcludesExplorer:
             user_id=str(authenticated_user_id),
         )
         assert counted == total - 1
+
+
+# (turns, simulate, is_conversation, has_given_turns)
+_SHAPES = {
+    "one_sent_turn": ([{"input": "Hi"}], False, False, False),
+    "one_turn_with_reply": ([{"input": "Hi", "reply": "Hello"}], False, True, True),
+    "two_turns": ([{"input": "Hi"}, {"input": "And?"}], False, True, False),
+    "simulate": ([], True, True, False),
+    "null_reply": ([{"input": "Hi", "reply": None}], False, False, False),
+}
+
+
+@pytest.mark.unit
+class TestConversationExpressions:
+    """``Test.is_conversation`` and ``Test.has_given_turns`` read the same in SQL as in Python."""
+
+    @pytest.mark.parametrize("shape", list(_SHAPES))
+    def test_sql_agrees_with_python(
+        self, test_db: Session, test_org_id: str, authenticated_user_id: str, shape
+    ):
+        turns, simulate, conversation, given = _SHAPES[shape]
+        test = models.Test(
+            organization_id=test_org_id,
+            user_id=authenticated_user_id,
+            turns=turns,
+            simulate=simulate,
+            goal="Book a flight" if simulate else None,
+        )
+        test_db.add(test)
+        test_db.flush()
+
+        sql = (
+            test_db.query(models.Test.is_conversation, models.Test.has_given_turns)
+            .filter(models.Test.id == test.id)
+            .one()
+        )
+
+        assert (test.is_conversation, test.has_given_turns) == (conversation, given)
+        assert (bool(sql[0]), bool(sql[1])) == (conversation, given)

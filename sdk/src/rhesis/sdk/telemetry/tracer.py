@@ -167,6 +167,11 @@ class Tracer:
         if result_id:
             span.set_attribute(attrs.TEST_RESULT_ID, result_id)
 
+        turn_index = context.get(fields.TURN_INDEX)
+        if turn_index is not None and _TURN_ROOT.get() is span:
+            span.set_attribute(attrs.TURN_INDEX, turn_index)
+            span.set_attribute(attrs.TURN_SOURCE, context.get(fields.TURN_SOURCE) or "")
+
     def _serialize_arg_for_trace(self, arg: Any, max_length: int = 200) -> Any:
         """
         Intelligently serialize an argument for tracing.

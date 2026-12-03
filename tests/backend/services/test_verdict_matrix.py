@@ -17,7 +17,7 @@ import pytest
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
-from rhesis.backend.app.constants import TestResultStatus, TestType
+from rhesis.backend.app.constants import TestResultStatus
 from rhesis.backend.app.outcomes import classify_metrics
 from rhesis.backend.app.services.test_run import get_verdict_matrix
 from rhesis.backend.app.services.verdict_matrix_cache import get_verdict_matrix_cache
@@ -25,6 +25,9 @@ from rhesis.backend.app.utils.crud_utils import get_or_create_status, get_or_cre
 from rhesis.backend.jobs.execution.constants import BUILTIN_GOAL_ROW_KEY
 from rhesis.backend.jobs.execution.metric_plan import build_metric_plan
 from tests.backend.fixtures.metric_results import result_with_metrics, write_pending_metric_rows
+
+# One sent turn: judged as a single response.
+ONE_TURN = [{"input": "Hi"}]
 
 
 def _metric(db, org_id, user_id, *, name, target="turn", class_name="AccuracyMetric"):
@@ -146,8 +149,12 @@ def verdict_matrix_setup(test_db: Session, test_organization, db_user, db_endpoi
         )
     )
 
-    test_a = models.Test(user_id=user_id, organization_id=org_id, requirement_id=requirement.id)
-    test_b = models.Test(user_id=user_id, organization_id=org_id, requirement_id=requirement.id)
+    test_a = models.Test(
+        turns=ONE_TURN, user_id=user_id, organization_id=org_id, requirement_id=requirement.id
+    )
+    test_b = models.Test(
+        turns=ONE_TURN, user_id=user_id, organization_id=org_id, requirement_id=requirement.id
+    )
     test_db.add_all([test_a, test_b])
     test_db.flush()
 
@@ -263,7 +270,9 @@ def two_requirement_setup(test_db: Session, test_organization, db_user, db_endpo
             )
         )
 
-        test = models.Test(user_id=user_id, organization_id=org_id, requirement_id=requirement.id)
+        test = models.Test(
+            turns=ONE_TURN, user_id=user_id, organization_id=org_id, requirement_id=requirement.id
+        )
         test_db.add(test)
         test_db.flush()
         test_db.execute(
@@ -623,12 +632,14 @@ class TestSourceResolutionPerGroup:
         # the all-zeroes id guarantees the requirement-less test is the one a
         # single-sample implementation would have asked.
         unassigned = models.Test(
+            turns=ONE_TURN,
             id=uuid.UUID("00000000-0000-0000-0000-000000000001"),
             user_id=user_id,
             organization_id=org_id,
             requirement_id=None,
         )
         assigned = models.Test(
+            turns=ONE_TURN,
             id=uuid.UUID("ffffffff-ffff-ffff-ffff-ffffffffffff"),
             user_id=user_id,
             organization_id=org_id,
@@ -703,10 +714,10 @@ class TestCustomMetricPoolsAcrossRequirements:
         )
 
         test_a = models.Test(
-            user_id=user_id, organization_id=org_id, requirement_id=requirement_a.id
+            turns=ONE_TURN, user_id=user_id, organization_id=org_id, requirement_id=requirement_a.id
         )
         test_b = models.Test(
-            user_id=user_id, organization_id=org_id, requirement_id=requirement_b.id
+            turns=ONE_TURN, user_id=user_id, organization_id=org_id, requirement_id=requirement_b.id
         )
         test_db.add_all([test_a, test_b])
         test_db.flush()
@@ -818,10 +829,16 @@ class TestMetriclessRequirementKeepsItsOwnEntry:
         _link_metric(test_db, requirement_with_metric, metric, org_id, user_id)
 
         test_with_metric = models.Test(
-            user_id=user_id, organization_id=org_id, requirement_id=requirement_with_metric.id
+            turns=ONE_TURN,
+            user_id=user_id,
+            organization_id=org_id,
+            requirement_id=requirement_with_metric.id,
         )
         test_without_metric = models.Test(
-            user_id=user_id, organization_id=org_id, requirement_id=requirement_without_metric.id
+            turns=ONE_TURN,
+            user_id=user_id,
+            organization_id=org_id,
+            requirement_id=requirement_without_metric.id,
         )
         test_db.add_all([test_with_metric, test_without_metric])
         test_db.flush()
@@ -900,7 +917,7 @@ class TestApplicabilityFilteredKeys:
         _link_metric(test_db, requirement, single, org_id, user_id)
 
         single_turn_test = models.Test(
-            user_id=user_id, organization_id=org_id, requirement_id=requirement.id
+            turns=ONE_TURN, user_id=user_id, organization_id=org_id, requirement_id=requirement.id
         )
         test_db.add(single_turn_test)
         test_db.flush()
@@ -1016,7 +1033,9 @@ class TestPassRateIsOverTests:
         _link_metric(test_db, requirement, good, org_id, user_id)
         _link_metric(test_db, requirement, bad, org_id, user_id)
 
-        test = models.Test(user_id=user_id, organization_id=org_id, requirement_id=requirement.id)
+        test = models.Test(
+            turns=ONE_TURN, user_id=user_id, organization_id=org_id, requirement_id=requirement.id
+        )
         test_db.add(test)
         test_db.flush()
         _add_to_set(test_db, test, test_set, org_id, user_id)
@@ -1188,7 +1207,7 @@ class TestGetTestOutcomesForRun:
         user_id = db_user.id
 
         tests = {
-            label: models.Test(user_id=user_id, organization_id=org_id)
+            label: models.Test(turns=ONE_TURN, user_id=user_id, organization_id=org_id)
             for label in ("passed", "failed", "error", "cancelled", "not_run", "inconclusive")
         }
         test_db.add_all(tests.values())
@@ -1398,17 +1417,15 @@ class TestPenelopeGoalAchievement:
         accuracy = _metric(test_db, org_id, user_id, name="Accuracy", target="turn")
         _link_metric(test_db, requirement, accuracy, org_id, user_id)
 
-        multi_turn_type = get_or_create_type_lookup(
-            test_db, "TestType", TestType.MULTI_TURN.value, str(org_id), str(user_id)
-        )
         multi_turn_test = models.Test(
             user_id=user_id,
             organization_id=org_id,
             requirement_id=requirement.id,
-            test_type_id=multi_turn_type.id,
+            simulate=True,
+            goal="Book a flight",
         )
         single_turn_test = models.Test(
-            user_id=user_id, organization_id=org_id, requirement_id=requirement.id
+            turns=ONE_TURN, user_id=user_id, organization_id=org_id, requirement_id=requirement.id
         )
         test_db.add_all([multi_turn_test, single_turn_test])
         test_db.flush()
@@ -1589,3 +1606,28 @@ class TestPenelopeGoalAchievement:
         assert plan["requirements"][0]["metrics"][0]["key"] == BUILTIN_GOAL_ROW_KEY
         mt_id = str(goal_setup["multi_turn_test"].id)
         assert BUILTIN_GOAL_ROW_KEY in plan["applies"][mt_id]
+
+    @pytest.mark.parametrize("goal, judged", [(None, False), ("Book a flight", True)])
+    def test_a_scripted_conversation_gets_a_goal_cell_only_with_a_goal(
+        self, test_db: Session, goal_setup, goal, judged
+    ):
+        scripted = models.Test(
+            user_id=goal_setup["user_id"],
+            organization_id=goal_setup["org_id"],
+            requirement_id=goal_setup["requirement"].id,
+            turns=[{"input": "Hi"}, {"input": "Book me a flight"}],
+            goal=goal,
+        )
+        test_db.add(scripted)
+        test_db.flush()
+        _add_to_set(
+            test_db, scripted, goal_setup["test_set"], goal_setup["org_id"], goal_setup["user_id"]
+        )
+        write_pending_metric_rows(test_db)
+        test_db.commit()
+
+        plan = self._plan(test_db, goal_setup)
+
+        goal_group = next(g for g in plan["requirements"] if g["id"] is None)
+        assert (str(scripted.id) in goal_group["test_ids"]) is judged
+        assert (BUILTIN_GOAL_ROW_KEY in plan["applies"].get(str(scripted.id), [])) is judged

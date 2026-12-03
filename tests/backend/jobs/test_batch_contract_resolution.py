@@ -1,4 +1,4 @@
-"""Evaluation contract resolution and threading for batch multi-turn tests.
+"""Evaluation contract resolution and threading for batch simulated tests.
 
 The batch executor pre-fetches ``test`` objects into ``ExecutionContext`` in a session that
 has since closed (see ``ExecutionContext``'s docstring), so resolving a test's contract here
@@ -6,20 +6,20 @@ needs its own short-lived session and a fresh re-query -- these tests pin that m
 plus the fact that it delegates to the same usability rule the live (non-batch) path uses.
 """
 
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
+from uuid import uuid4
 
 import pytest
 
+from rhesis.backend.app.services.test_spec import spec_columns
 from rhesis.backend.jobs.execution.batch.context import ExecutionContext
-from rhesis.backend.jobs.execution.batch.invocation import (
-    _run_multi_turn,
-    resolve_contract_lazy,
-)
+from rhesis.backend.jobs.execution.batch.invocation import resolve_contract_lazy, run_test
+from rhesis.backend.jobs.execution.executors.output_providers import ContractResolution
+from rhesis.sdk.spec import Expect, Simulation, TestSpec
 
-_RESOLVE_MULTI_TURN_CONTRACT = (
-    "rhesis.backend.jobs.execution.executors.output_providers.resolve_multi_turn_contract"
-)
-_RUN_MULTI_TURN = "rhesis.backend.jobs.execution.batch.invocation._run_multi_turn"
+_RESOLVE_CONTRACT = "rhesis.backend.jobs.execution.executors.output_providers.resolve_contract"
+_TARGET = "rhesis.backend.jobs.execution.penelope_target.BackendEndpointTarget"
 
 
 def _ctx(**overrides) -> ExecutionContext:
@@ -49,8 +49,8 @@ class TestResolveContractLazy:
                 "rhesis.backend.app.utils.crud_utils.get_item_detail", return_value=fresh_test
             ) as mock_get_item_detail,
             patch(
-                _RESOLVE_MULTI_TURN_CONTRACT,
-                return_value=({"prohibited_criteria": ["X"]}, True, ""),
+                _RESOLVE_CONTRACT,
+                return_value=ContractResolution({"prohibited_criteria": ["X"]}, True),
             ) as mock_resolve,
         ):
             mock_db = MagicMock()
@@ -105,11 +105,23 @@ class TestResolveContractLazy:
         assert usable is False
 
 
-class TestRunMultiTurnContractThreading:
-    """_run_multi_turn: the resolved contract reaches Penelope, and usability is reported
-    back without being applied to penelope_metrics here -- see the returned dict's comment:
-    the caller must discard AFTER merging in any additional (non-goal) metrics, or those
-    could mask a discarded verdict."""
+def _simulated_test() -> SimpleNamespace:
+    spec = TestSpec(simulation=Simulation(max_turns=3), expect=Expect(goal="Test goal"))
+    return SimpleNamespace(
+        id=uuid4(), test_metadata=None, test_parameters=None, **spec_columns(spec)
+    )
+
+
+def _target() -> MagicMock:
+    target = MagicMock(takes_history=True, conversation_id=None, trace_id=None)
+    target.reported_version_info = None
+    target.deferred_traces = []
+    return target
+
+
+class TestRunTestContractThreading:
+    """run_test: the lazily resolved contract reaches Penelope, and an unusable one stops
+    the conversation before any turn is sent."""
 
     @staticmethod
     def _agent(metrics=None):
@@ -124,29 +136,26 @@ class TestRunMultiTurnContractThreading:
 
     @pytest.mark.asyncio
     async def test_resolved_contract_is_passed_to_penelope(self):
-        ctx = _ctx()
-        test = MagicMock()
-        test.test_configuration = {"goal": "Test goal"}
+        ctx = _ctx(test_run=MagicMock(attributes={}))
+        test = _simulated_test()
         agent = self._agent(metrics={"goal_achievement": {"is_successful": True}})
 
         with (
             patch(
-                _RESOLVE_MULTI_TURN_CONTRACT,
-                return_value=({"prohibited_criteria": ["X"]}, True, ""),
+                _RESOLVE_CONTRACT,
+                return_value=ContractResolution({"prohibited_criteria": ["X"]}, True),
             ),
             patch("rhesis.backend.app.utils.crud_utils.get_item_detail", return_value=test),
             patch("rhesis.backend.app.database.get_db_with_tenant_variables") as mock_get_db,
-            patch("rhesis.backend.jobs.execution.penelope_target.BackendEndpointTarget"),
+            patch(_TARGET, return_value=_target()),
         ):
             mock_get_db.return_value.__enter__.return_value = MagicMock()
             mock_get_db.return_value.__exit__.return_value = False
 
-            result = await _run_multi_turn(
-                ctx, test, "3a51f7ae-f7b2-4ff4-8454-9e8f4826afa1", {}, [], agent
-            )
+            result = await run_test(ctx, test, str(test.id), {}, agent)
 
         assert agent.a_execute_test.call_args.kwargs["contract"] == {"prohibited_criteria": ["X"]}
-        assert result["contract_usable"] is True
+        assert result["scoreable"] is True
         assert result["penelope_metrics"] == {"goal_achievement": {"is_successful": True}}
 
     @pytest.mark.asyncio
@@ -157,26 +166,25 @@ class TestRunMultiTurnContractThreading:
         downstream, so running the conversation would only spend target and judge tokens on a
         guaranteed Error.
         """
-        ctx = _ctx()
-        test = MagicMock()
-        test.test_configuration = {"goal": "Test goal"}
+        ctx = _ctx(test_run=MagicMock(attributes={}))
+        test = _simulated_test()
         agent = self._agent(metrics={"goal_achievement": {"is_successful": True, "score": 1.0}})
+        target = _target()
 
         with (
-            patch(_RESOLVE_MULTI_TURN_CONTRACT, return_value=(None, False, "too ambiguous")),
+            patch(_RESOLVE_CONTRACT, return_value=ContractResolution(None, False, "too ambiguous")),
             patch("rhesis.backend.app.utils.crud_utils.get_item_detail", return_value=test),
             patch("rhesis.backend.app.database.get_db_with_tenant_variables") as mock_get_db,
-            patch("rhesis.backend.jobs.execution.penelope_target.BackendEndpointTarget"),
+            patch(_TARGET, return_value=target),
         ):
             mock_get_db.return_value.__enter__.return_value = MagicMock()
             mock_get_db.return_value.__exit__.return_value = False
 
-            result = await _run_multi_turn(
-                ctx, test, "3a51f7ae-f7b2-4ff4-8454-9e8f4826afa1", {}, [], agent
-            )
+            result = await run_test(ctx, test, str(test.id), {}, agent)
 
         agent.a_execute_test.assert_not_called()
-        assert result["contract_usable"] is False
+        target.send_turn.assert_not_called()
+        assert result["scoreable"] is False
         assert result["penelope_metrics"] == {}
         assert result["output"]["status"] == "error"
         assert "too ambiguous" in result["output"]["error"]

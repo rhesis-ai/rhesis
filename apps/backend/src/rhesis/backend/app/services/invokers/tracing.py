@@ -223,6 +223,16 @@ def _response_attributes(result: Dict[str, Any], endpoint: Endpoint) -> Dict[str
     return attributes
 
 
+def turn_attributes(index: Optional[int], source: Optional[str]) -> Dict[str, Any]:
+    """The stamps a turn's root span carries: its place in the test and who wrote it."""
+    if index is None or source is None:
+        return {}
+    return {
+        TestContextConstants.SpanAttributes.TURN_INDEX: index,
+        TestContextConstants.SpanAttributes.TURN_SOURCE: source,
+    }
+
+
 def generate_trace_id() -> str:
     """Generate OTEL trace ID (32 hex chars)."""
     return secrets.token_hex(16)
@@ -281,6 +291,7 @@ def create_endpoint_attributes(
         attrs[EndpointAttributes.TEST_ID] = str(context.test_id)
         if context.test_result_id:
             attrs[EndpointAttributes.TEST_RESULT_ID] = str(context.test_result_id)
+        attrs.update(turn_attributes(context.turn_index, context.turn_source))
 
     # Add method for REST endpoints
     if hasattr(endpoint, "method") and endpoint.method:
@@ -295,6 +306,56 @@ def create_endpoint_attributes(
     # Add any additional attributes
     attrs.update(kwargs)
     return attrs
+
+
+def given_turn_trace(
+    endpoint: Endpoint,
+    organization_id: str,
+    test_execution_context: Optional[Dict[str, Any]],
+    trace_id: str,
+    conversation_id: Optional[str],
+    message: str,
+    reply: str,
+) -> Optional[DeferredTraceData]:
+    """A given turn's root span: the written exchange the endpoint is handed, with no children.
+
+    Not an invocation, so it carries no operation type: call counts and latency leave it out.
+    """
+    if endpoint.project_id is None:
+        return None
+    attributes = create_endpoint_attributes(endpoint, test_execution_context)
+    attributes.pop(AIAttributes.OPERATION_TYPE)
+    attributes[EndpointAttributes.CONVERSATION_INPUT] = message[
+        : ConversationConstants.MAX_IO_LENGTH
+    ]
+    attributes[EndpointAttributes.CONVERSATION_OUTPUT] = reply[
+        : ConversationConstants.MAX_IO_LENGTH
+    ]
+    now = datetime.now(timezone.utc)
+    span = OTELSpan(
+        trace_id=trace_id,
+        span_id=generate_span_id(),
+        parent_span_id=None,
+        project_id=str(endpoint.project_id),
+        environment=endpoint.environment or "development",
+        conversation_id=conversation_id,
+        span_name="function.given_turn",
+        span_kind=SpanKind.INTERNAL,
+        start_time=now,
+        end_time=now,
+        status_code=StatusCode.OK,
+        attributes=attributes,
+        events=[],
+        links=[],
+        resource={},
+    )
+    return DeferredTraceData(
+        otel_span=span,
+        trace_id=trace_id,
+        project_id=str(endpoint.project_id),
+        organization_id=organization_id,
+        conversation_id=conversation_id,
+    )
 
 
 @asynccontextmanager

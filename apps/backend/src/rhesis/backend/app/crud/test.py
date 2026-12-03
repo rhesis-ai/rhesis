@@ -23,6 +23,7 @@ from rhesis.backend.app.utils.crud_utils import (
 )
 from rhesis.backend.app.utils.hidden_rows import exclude_metric_owned
 from rhesis.backend.app.utils.query_utils import include
+from rhesis.sdk.spec import Facet
 
 
 def get_test(
@@ -270,8 +271,8 @@ def get_test_facets(
     project_id: uuid.UUID | None = None,
     test_set_id: uuid.UUID | None = None,
 ) -> dict[str, list[str]]:
-    """Return the distinct requirement/category/topic/test-type values that
-    appear on at least one visible test.
+    """Return the distinct requirement/category/topic/test-type values and
+    facets (scripted, simulated) that appear on at least one visible test.
 
     When *test_set_id* is provided, only tests linked to that set are
     considered, so a filter drawer offers exactly the values its grid can match.
@@ -294,13 +295,7 @@ def get_test_facets(
         # Mirrors the ambient project predicate: org-wide rows carry no project.
         test_predicates.append(or_(Test.project_id == project_id, Test.project_id.is_(None)))
 
-    def _distinct_names(entity_cls, fk_col, name_attr: str = "name") -> list[str]:
-        col = getattr(entity_cls, name_attr)
-        query = (
-            db.query(col)
-            .join(Test, fk_col == entity_cls.id)
-            .filter(col.isnot(None), *test_predicates)
-        )
+    def _in_set(query):
         if test_set_id is not None:
             # The association table is tenant-scoped too, so it carries the org
             # predicate as well: Test being filtered already rules out
@@ -313,9 +308,20 @@ def get_test_facets(
                 test_test_set_association.c.test_set_id == test_set_id,
                 test_test_set_association.c.organization_id == organization_id,
             )
-        return [name for (name,) in query.distinct().order_by(col).all()]
+        return query
 
+    def _distinct_names(entity_cls, fk_col, name_attr: str = "name") -> list[str]:
+        col = getattr(entity_cls, name_attr)
+        query = (
+            db.query(col)
+            .join(Test, fk_col == entity_cls.id)
+            .filter(col.isnot(None), *test_predicates)
+        )
+        return [name for (name,) in _in_set(query).distinct().order_by(col).all()]
+
+    simulates = _in_set(db.query(Test.simulate).filter(*test_predicates)).distinct().all()
     return {
+        "facets": sorted(Facet.SIMULATED if s else Facet.SCRIPTED for (s,) in simulates),
         "requirements": _distinct_names(Requirement, Test.requirement_id),
         "categories": _distinct_names(Category, Test.category_id),
         "topics": _distinct_names(Topic, Test.topic_id),
