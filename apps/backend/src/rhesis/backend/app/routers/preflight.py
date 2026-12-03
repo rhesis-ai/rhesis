@@ -33,6 +33,7 @@ from rhesis.backend.app.services.preflight import (
     CHECK_EVALUATION_MODEL,
     CHECK_EXECUTION_MODEL,
     CHECK_GIVEN_TURNS,
+    CHECK_JUDGE_CALLS,
     CHECK_METRIC_COMPATIBILITY,
     CHECK_METRIC_FUNCTIONALITY,
     CHECK_REQUIREMENT_METRIC_COVERAGE,
@@ -107,6 +108,7 @@ def _determine_applicable_checks(
             CHECK_REQUIREMENT_METRIC_COVERAGE,
             CHECK_METRIC_COMPATIBILITY,
             CHECK_METRIC_FUNCTIONALITY,
+            CHECK_JUDGE_CALLS,
         ]:
             composite_key = f"{check_id}:{ts_id_str}" if multi else check_id
             checks.append(
