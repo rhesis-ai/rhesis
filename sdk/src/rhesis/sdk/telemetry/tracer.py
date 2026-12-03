@@ -161,7 +161,6 @@ class Tracer:
 
         span.set_attribute(attrs.TEST_RUN_ID, context.get(fields.TEST_RUN_ID))
         span.set_attribute(attrs.TEST_ID, context.get(fields.TEST_ID))
-        span.set_attribute(attrs.TEST_CONFIGURATION_ID, context.get(fields.TEST_CONFIGURATION_ID))
 
         # test_result_id may be None during execution
         result_id = context.get(fields.TEST_RESULT_ID)

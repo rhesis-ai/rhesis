@@ -26,7 +26,6 @@ class TestResult(BaseEntity):
 
     __test__ = False  # Tell pytest to ignore this class
     endpoint: ClassVar[Endpoints] = ENDPOINT
-    test_configuration_id: Optional[str] = None
     test_run_id: Optional[str] = None
     prompt_id: Optional[str] = None
     test_id: Optional[str] = None
