@@ -55,9 +55,9 @@ def _create_patches(test_count=5):
         patch("rhesis.backend.app.services.test_set.count_run_tests", return_value=test_count),
         patch("rhesis.backend.app.services.version_info.apply_version_snapshot_to_run_attributes"),
         patch(
-            "rhesis.backend.app.services.experiment.apply_parameter_snapshot_to_run_attributes",
+            "rhesis.backend.app.services.experiment.resolve_parameter_snapshot",
             side_effect=lambda session, **kw: SimpleNamespace(
-                attributes=kw["attributes"], experiment_id=None
+                run_config=kw["run_config"], experiment_id=None
             ),
         ),
     ):

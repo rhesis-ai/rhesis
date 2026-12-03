@@ -28,12 +28,7 @@ from rhesis.backend.app.services.run_config import (
     build_run_config,
 )
 from rhesis.backend.app.services.run_metrics import run_metric_entries
-from rhesis.backend.app.services.test_run_launch import (
-    SUBMIT_FAILED_MESSAGE,
-    RunTrigger,
-    dispatch_run,
-    prepare_run,
-)
+from rhesis.backend.app.services.test_run_launch import RunTrigger, launch_runs
 from rhesis.backend.app.services.test_set import (
     NothingToRun,
     count_test_set_tests,
@@ -211,34 +206,22 @@ def _start(
     is_batch = size > 1 or request.test_set_tag is not None
     batch_id = str(uuid.uuid4()) if is_batch else None
 
-    prepared = []
-    # One SAVEPOINT for the whole batch: a member refused for its models or its experiment
-    # takes every run back with it.
-    savepoint = db.begin_nested()
-    try:
-        for index, (test_set, experiment) in enumerate(product(test_sets, experiments)):
-            attributes = (
+    members = list(product(test_sets, experiments))
+    runs = [
+        {
+            "test_set": test_set,
+            "endpoint_id": request.endpoint_id,
+            "run_config": _member_run_config(db, user, shared, test_set, experiment),
+            "schedule_id": schedule_id,
+            "attributes": (
                 _batch_attributes(batch_id, size, index, request, skipped) if batch_id else {}
-            )
-            test_run, celery_task_id = prepare_run(
-                db,
-                user,
-                test_set=test_set,
-                endpoint_id=request.endpoint_id,
-                run_config=_member_run_config(db, user, shared, test_set, experiment),
-                schedule_id=schedule_id,
-                attributes=attributes,
-                trigger=trigger,
-                scheduled_for=scheduled_for,
-            )
-            prepared.append((test_set, experiment, test_run, celery_task_id))
-    except Exception:
-        if savepoint.is_active:
-            savepoint.rollback()
-        raise
-    db.commit()
-
-    _dispatch_all(db, user, prepared)
+            ),
+            "trigger": trigger,
+            "scheduled_for": scheduled_for,
+        }
+        for index, (test_set, experiment) in enumerate(members)
+    ]
+    test_runs = launch_runs(db, user, runs)
     logger.info("Started batch of %d runs (batch %s)", size, batch_id)
     return {
         "batch_id": batch_id,
@@ -253,27 +236,9 @@ def _start(
                 "test_run_id": test_run.id,
                 "test_run_name": test_run.name,
             }
-            for test_set, experiment, test_run, _ in prepared
+            for (test_set, experiment), test_run in zip(members, test_runs, strict=True)
         ],
     }
-
-
-def _dispatch_all(db: Session, user: models.User, prepared: list) -> None:
-    """Queue every prepared run. If the broker refuses one, the runs not queued yet fail too,
-    so none is left Queued without a job behind it."""
-    from rhesis.backend.jobs.enums import RunStatus
-    from rhesis.backend.jobs.execution.run import update_test_run_status
-
-    for position, (_, _, test_run, celery_task_id) in enumerate(prepared):
-        try:
-            dispatch_run(db, test_run, user, celery_task_id)
-        except Exception:
-            for _, _, waiting, _ in prepared[position + 1 :]:
-                update_test_run_status(
-                    db, waiting, RunStatus.FAILED.value, error=SUBMIT_FAILED_MESSAGE
-                )
-            db.commit()
-            raise
 
 
 # --- schedules --------------------------------------------------------------------------------
@@ -470,7 +435,7 @@ def _run_item(run: models.TestRun, stats: dict, usage: dict) -> Dict[str, Any]:
         "status": run.status.name if run.status else None,
         "test_set": _named(run.test_set),
         "experiment_id": run.experiment_id,
-        "version": attributes.get("parameter_version"),
+        "version": (run.run_config or {}).get(RunConfigKey.PARAMETER_VERSION.value),
         "started_at": attributes.get("started_at"),
         "completed_at": attributes.get("completed_at"),
         "totals": _totals([run], stats, usage),

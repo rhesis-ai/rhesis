@@ -17,6 +17,7 @@ from rhesis.backend.app.schemas.test_run_batch import TestRunBatchCreate
 from rhesis.backend.app.services.test_run_batch import get_batch, start_batch
 
 BATCH = "rhesis.backend.app.services.test_run_batch"
+LAUNCH = "rhesis.backend.app.services.test_run_launch"
 
 
 @pytest.fixture
@@ -96,8 +97,8 @@ def _prepared(db, user, **run):
 def submit():
     """Runs are prepared and queued without models, experiments or a broker."""
     with (
-        patch(f"{BATCH}.prepare_run", side_effect=_prepared) as prepare,
-        patch(f"{BATCH}.dispatch_run") as dispatch,
+        patch(f"{LAUNCH}.prepare_run", side_effect=_prepared) as prepare,
+        patch(f"{LAUNCH}.dispatch_run") as dispatch,
     ):
         yield MagicMock(
             prepare=prepare, dispatch=dispatch, assert_not_called=dispatch.assert_not_called

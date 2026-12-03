@@ -113,7 +113,7 @@ export function TestRunActions({
   onRerun,
   isDownloading = false,
   canRerun = true,
-  rerunTooltip = 'Re-run test',
+  rerunTooltip = 'Run again',
   canCompare = true,
 }: {
   testRun: TestRunDetail;
@@ -153,7 +153,7 @@ export function TestRunActions({
         tooltip={rerunTooltip}
         onClick={onRerun}
         disabled={!canRerun}
-        aria-label="Re-run test"
+        aria-label="Run again"
       />
     </FabGroup>
   );
@@ -244,12 +244,9 @@ function RunStatusPill({ testRun }: { testRun: TestRunDetail }) {
 function ExperimentLink({ testRun }: { testRun: TestRunDetail }) {
   if (!testRun.experiment_id) return null;
 
-  const version =
-    typeof testRun.attributes?.parameter_version === 'string'
-      ? testRun.attributes.parameter_version
-      : undefined;
+  const version = testRun.run_config?.parameter_version;
   const experimentName =
-    (testRun.attributes?.parameter_experiment_name as string) || 'Experiment';
+    testRun.run_config?.parameter_experiment_name || 'Experiment';
 
   return (
     <Link

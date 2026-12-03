@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `TestRun.experiment_summary` reads the parameters a run resolved from its `run_config`, where the platform now keeps them, instead of its `attributes`.
 - **Breaking:** the `TestConfiguration` entity is gone, and `TestRun.test_configuration_id` with it. `TestRun` has `endpoint_id`, `test_set_id`, `schedule_id` and `run_config` instead. Spans no longer carry `rhesis.test.configuration_id`. The platform links test traces by run and test id, so older SDKs still link.
 - `Target.from_description(project, text, endpoint=None)` reads a target from words on the platform and returns a `TargetDescription`: the `target` (or None with the `problem`), how each phrase was read and in how many traces, the phrases it could not map, and the preview.
 - A REST or WebSocket endpoint's reported child spans carry its reported `metadata` keys, and a judge reading the trace shows them once, on the turn.

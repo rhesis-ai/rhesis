@@ -16,8 +16,8 @@ export function experimentLabel(
 /** The experiment a listed run took its parameters from, read from its snapshot. */
 export function runExperimentLabel(run: TestRunDetail): string | undefined {
   if (!run.experiment_id) return undefined;
-  const name = run.attributes?.parameter_experiment_name;
-  const version = run.attributes?.parameter_version;
+  const name = run.run_config?.parameter_experiment_name;
+  const version = run.run_config?.parameter_version;
   return experimentLabel({
     name: typeof name === 'string' ? name : 'Experiment',
     version: typeof version === 'string' ? version : undefined,

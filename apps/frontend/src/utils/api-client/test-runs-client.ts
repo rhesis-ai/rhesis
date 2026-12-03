@@ -7,6 +7,9 @@ import {
   TestRunDetail,
   TestRunBulkDeleteResponse,
   VerdictMatrix,
+  RunAgainRequest,
+  RunAgainResult,
+  BatchRunAgainResult,
 } from './interfaces/test-run';
 import { Requirement } from './interfaces/requirement';
 import type {
@@ -204,6 +207,28 @@ export class TestRunsClient extends BaseApiClient {
       `${API_ENDPOINTS.testRuns}/${testRunId}/has-comparison-runs?test_set_id=${testSetId}`
     );
     return response.has_comparison_runs;
+  }
+
+  /** Start a new run with this run's settings. */
+  async runAgain(
+    testRunId: string,
+    body: RunAgainRequest = {}
+  ): Promise<RunAgainResult> {
+    return this.fetch<RunAgainResult>(
+      `${API_ENDPOINTS.testRuns}/${encodeURIComponent(testRunId)}/run-again`,
+      { method: 'POST', body: JSON.stringify(body) }
+    );
+  }
+
+  /** Start a new batch with each of this batch's runs' settings. */
+  async runBatchAgain(
+    batchId: string,
+    body: RunAgainRequest = {}
+  ): Promise<BatchRunAgainResult> {
+    return this.fetch<BatchRunAgainResult>(
+      `${API_ENDPOINTS.testRuns}/batches/${encodeURIComponent(batchId)}/run-again`,
+      { method: 'POST', body: JSON.stringify(body) }
+    );
   }
 
   async cancelTestRun(id: string): Promise<TestRun> {

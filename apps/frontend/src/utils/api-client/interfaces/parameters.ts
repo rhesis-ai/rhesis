@@ -13,6 +13,7 @@
 
 import { UUID } from 'crypto';
 import type { TestSet } from './test-set';
+import type { RunConfig } from './run-config';
 import type { WithPermittedActions } from '@/types/affordances';
 
 /** Closed set of supported parameter types. Mirrors the backend literal. */
@@ -290,6 +291,7 @@ export interface ExperimentResultsRunItem {
   name?: string;
   created_at?: string;
   attributes?: Record<string, unknown>;
+  run_config?: RunConfig;
   test_set?: TestSet;
   stats?: ExperimentRunStats;
 }

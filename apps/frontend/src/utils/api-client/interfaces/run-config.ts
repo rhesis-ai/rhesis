@@ -50,5 +50,14 @@ export interface RunConfig {
   reference_test_run_id?: string;
   is_rescore?: boolean;
   only_test_ids?: string[];
+  /** The experiment parameters the run resolved when it was created. */
+  parameters?: Record<string, unknown>;
+  parameter_version?: string;
+  parameter_experiment_id?: string;
+  parameter_experiment_name?: string;
+  parameter_experiment_visibility?: string;
+  parameter_source?: string;
+  parameter_source_environment?: string;
+  parameter_schema?: Record<string, unknown>;
   [key: string]: unknown;
 }

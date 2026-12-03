@@ -559,6 +559,48 @@ tools:
       schedule_id:
         description: "REQUIRED. UUID of the schedule."
 
+  - name: run_test_run_again
+    label: Running test run again
+    method: POST
+    path: /test_runs/{test_run_id}/run-again
+    requires_confirmation: false
+    description: >
+      Start a new test run with a run's settings: its test set, endpoint,
+      metrics, models and test tags. Use it after a fix, with failures_only
+      to run just the tests that failed or errored. Response has test_run_id
+      and task_id; follow up like execute_test_set (get_test_run, then
+      results). Refused (422) when failures_only is set and the run has
+      none.
+    parameters:
+      test_run_id:
+        description: "REQUIRED. UUID of the test run to run again."
+      failures_only:
+        description: "Optional. true to run only the tests that failed or errored."
+      parameter_versions:
+        description: >
+          Optional, for runs of an experiment. "run" (default) uses the
+          parameter versions the run used; "current" takes what the
+          experiment or environment points at now.
+
+  - name: run_test_run_batch_again
+    label: Running batch again
+    method: POST
+    path: /test_runs/batches/{batch_id}/run-again
+    requires_confirmation: false
+    description: >
+      Start a new batch with each run of a batch run again, as
+      run_test_run_again does for one run. With failures_only, only the runs
+      that had failed or errored tests start. Response has batch_id and each
+      new run's test_run_id.
+    parameters:
+      batch_id:
+        description: "REQUIRED. The batch_id of the batch to run again."
+      failures_only:
+        description: "Optional. true to run only the tests that failed or errored."
+      parameter_versions:
+        description: >
+          Optional. "run" (default) or "current", as in run_test_run_again.
+
   - name: delete_test_run_schedule
     label: Deleting schedule
     method: DELETE

@@ -53,6 +53,7 @@ from rhesis.backend.app.services.experiment import (
     to_read,
     unbind_environment,
 )
+from rhesis.backend.app.services.run_config import RunConfigKey
 from rhesis.backend.app.utils.crud_utils import delete_item
 
 router = RhesisRouter(
@@ -451,7 +452,7 @@ def get_experiment_results(
     # Version-grouped response with diffs
     version_groups: dict[str, dict] = {}
     for run in runs:
-        v = (run.attributes or {}).get("parameter_version")
+        v = (run.run_config or {}).get(RunConfigKey.PARAMETER_VERSION.value)
         if not v:
             continue
         if v not in version_groups:

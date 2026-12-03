@@ -397,7 +397,13 @@ test.describe('Batches', () => {
 
     await test.step('open the re-run drawer', async () => {
       await watchSection(page, 'Run against');
-      await page.getByRole('button', { name: 'Re-run test' }).click();
+      await page
+        .getByRole('button', { name: 'Run again', exact: true })
+        .click();
+      await page
+        .getByRole('dialog')
+        .getByRole('button', { name: 'Change settings' })
+        .click();
       await expect(drawer(page)).toBeVisible({ timeout: 10_000 });
       await beat(page, 1500);
     });

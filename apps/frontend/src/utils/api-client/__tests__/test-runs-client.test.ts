@@ -1,5 +1,6 @@
 import { TestRunsClient } from '../test-runs-client';
 import { API_ENDPOINTS } from '../config';
+import { PARAMETER_VERSIONS } from '../interfaces/test-run';
 
 function makeFetchResponse(
   body: unknown,
@@ -307,6 +308,46 @@ describe('TestRunsClient', () => {
       await expect(
         client.getTestRunRequirements('run-missing')
       ).rejects.toThrow('API error: 404');
+    });
+  });
+
+  describe('runAgain', () => {
+    it('posts the options to the run-again route', async () => {
+      fetchMock.mockResolvedValue(
+        makeFetchResponse({ test_run_id: 'run-2', test_run_name: 'Run 2' })
+      );
+
+      const result = await client.runAgain('run-1', {
+        failures_only: true,
+        parameter_versions: PARAMETER_VERSIONS.CURRENT,
+      });
+
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining(`${API_ENDPOINTS.testRuns}/run-1/run-again`),
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({
+            failures_only: true,
+            parameter_versions: 'current',
+          }),
+        })
+      );
+      expect(result.test_run_id).toBe('run-2');
+    });
+
+    it('posts a batch to the batch run-again route', async () => {
+      fetchMock.mockResolvedValue(
+        makeFetchResponse({ batch_id: 'b-2', members: [] })
+      );
+
+      await client.runBatchAgain('b-1');
+
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining(
+          `${API_ENDPOINTS.testRuns}/batches/b-1/run-again`
+        ),
+        expect.objectContaining({ method: 'POST', body: '{}' })
+      );
     });
   });
 

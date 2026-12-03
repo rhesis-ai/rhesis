@@ -398,10 +398,6 @@ class TestEvaluateTurnTraceMetrics:
             patch(
                 LOAD_METRICS,
             ) as mock_load,
-            patch(
-                "rhesis.backend.jobs.telemetry.evaluate.random.random",
-                return_value=1.0,
-            ),
         ):
             out = evaluate_turn_trace_metrics.run(TRACE_ID, PROJECT_ID, ORG_ID)
 

@@ -28,6 +28,24 @@ class RunConfigKey(str, Enum):
     REFERENCE_TEST_RUN_ID = "reference_test_run_id"
     IS_RESCORE = "is_rescore"
     ONLY_TEST_IDS = "only_test_ids"
+    # What a re-score judged again: a source run or a production window.
+    RESCORE = "rescore"
+    # What parameters_ref resolved to when the run was created.
+    PARAMETERS = "parameters"
+    PARAMETER_VERSION = "parameter_version"
+    PARAMETER_EXPERIMENT_ID = "parameter_experiment_id"
+    PARAMETER_SOURCE = "parameter_source"
+    PARAMETER_SOURCE_ENVIRONMENT = "parameter_source_environment"
+    PARAMETER_SCHEMA = "parameter_schema"
+    PARAMETER_EXPERIMENT_NAME = "parameter_experiment_name"
+    PARAMETER_EXPERIMENT_VISIBILITY = "parameter_experiment_visibility"
+
+
+RESOLVED_PARAMETER_KEYS = tuple(
+    key.value
+    for key in RunConfigKey
+    if key.value.startswith("parameter") and key is not RunConfigKey.PARAMETERS_REF
+)
 
 
 def build_parameters_ref(
@@ -80,6 +98,13 @@ def build_run_config(
         config[RunConfigKey.REFERENCE_TEST_RUN_ID.value] = str(reference_test_run_id)
         config[RunConfigKey.IS_RESCORE.value] = True
     return config
+
+
+def run_parameters(test_run) -> Dict[str, Any]:
+    """The experiment parameter values the run resolved; empty when it has none."""
+    if test_run is None:
+        return {}
+    return run_config_of(test_run).get(RunConfigKey.PARAMETERS.value) or {}
 
 
 def run_config_of(test_run) -> Dict[str, Any]:

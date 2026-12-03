@@ -1,4 +1,5 @@
 from datetime import datetime
+from enum import Enum
 from typing import Any, ClassVar, Dict, List, Optional
 
 from pydantic import UUID4, BaseModel, ConfigDict, field_serializer
@@ -121,3 +122,28 @@ class TestRunDetail(TestRun):
     endpoint: Optional[EndpointReference] = None
     test_set: Optional[TestSetReference] = None
     schedule: Optional[ScheduleReference] = None
+
+
+class ParameterVersions(str, Enum):
+    """Which experiment parameter versions a run started again uses."""
+
+    RUN = "run"
+    CURRENT = "current"
+
+
+class RunAgainRequest(BaseModel):
+    """Start a run, or a batch, again with the same settings."""
+
+    failures_only: bool = False
+    parameter_versions: ParameterVersions = ParameterVersions.RUN
+
+
+class RunAgainOut(BaseModel):
+    test_run_id: UUID4
+    test_run_name: Optional[str] = None
+    task_id: Optional[str] = None
+
+
+class BatchRunAgainOut(BaseModel):
+    batch_id: str
+    members: List[RunAgainOut]

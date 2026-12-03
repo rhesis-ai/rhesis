@@ -112,3 +112,41 @@ def dispatch_run(db: Session, test_run: TestRun, user: User, celery_task_id: str
         if isinstance(exc, JobCapacityExceededError):  # re-checked at dispatch
             raise
         raise RunSubmissionError(SUBMIT_FAILED_MESSAGE) from exc
+
+
+def dispatch_runs(db: Session, user: User, prepared: list[tuple[TestRun, str]]) -> None:
+    """Queue committed runs in order. If the broker refuses one, the runs not queued yet fail
+    too, so none is left Queued without a job behind it."""
+    from rhesis.backend.jobs.enums import RunStatus
+    from rhesis.backend.jobs.execution.run import update_test_run_status
+
+    for position, (test_run, celery_task_id) in enumerate(prepared):
+        try:
+            dispatch_run(db, test_run, user, celery_task_id)
+        except Exception:
+            for waiting, _ in prepared[position + 1 :]:
+                update_test_run_status(
+                    db, waiting, RunStatus.FAILED.value, error=SUBMIT_FAILED_MESSAGE
+                )
+            db.commit()
+            raise
+
+
+def launch_runs(db: Session, user: User, runs: list[Dict[str, Any]]) -> list[TestRun]:
+    """Prepare every run (each what :func:`prepare_run` takes), commit, then queue them.
+
+    One SAVEPOINT for them all: a run refused for its models or its experiment takes every
+    run back with it.
+    """
+    prepared = []
+    savepoint = db.begin_nested()
+    try:
+        for run in runs:
+            prepared.append(prepare_run(db, user, **run))
+    except Exception:
+        if savepoint.is_active:
+            savepoint.rollback()
+        raise
+    db.commit()
+    dispatch_runs(db, user, prepared)
+    return [test_run for test_run, _ in prepared]

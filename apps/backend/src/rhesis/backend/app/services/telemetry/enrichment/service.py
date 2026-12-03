@@ -16,7 +16,9 @@ from rhesis.backend.app.quota import QuotaResource
 from rhesis.backend.app.services import usage_coalescer
 from rhesis.backend.app.services.async_service import AsyncService
 from rhesis.backend.app.services.telemetry.trace_metrics_config import (
-    evaluation_enabled,
+    evaluates,
+    meeting_filter,
+    produced_by_test_run,
     project_trace_metrics_config,
 )
 from rhesis.sdk.telemetry.reported_spans import REPORTED, SOURCE_ATTRIBUTE
@@ -88,19 +90,18 @@ class EnrichmentService(AsyncService[None]):
 
         One task per root span, keyed by its primary key, so each turn of a
         conversation is evaluated on its own. Nothing is queued for a project
-        without trace metrics: that task would only have found nothing to do.
-        A test run's turns are left out: the run judges them with its own metrics.
+        without trace metrics, for a trace outside its sample, or for a turn whose
+        root span misses its filter. A test run's turns are left out: the run judges
+        them with its own metrics.
         """
         root_spans = [
-            s
-            for s in stored_spans
-            if s.parent_span_id is None and s.test_run_id is None and s.test_result_id is None
+            s for s in stored_spans if s.parent_span_id is None and not produced_by_test_run(s)
         ]
         if not root_spans:
             return 0, 0
         config = project_trace_metrics_config(self.db, organization_id, project_id)
-        if not evaluation_enabled(config):
-            return 0, 0
+        root_spans = [s for s in root_spans if evaluates(config, s.trace_id)]
+        root_spans = meeting_filter(self.db, config, root_spans)
 
         queued = not_queued = 0
         for root_span in root_spans:

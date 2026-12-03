@@ -25,6 +25,7 @@ from rhesis.backend.app.crud import test_result as test_result_crud
 from rhesis.backend.app.crud.telemetry import get_trace_by_id
 from rhesis.backend.app.dependencies import get_endpoint_service
 from rhesis.backend.app.services.endpoint.result_processing import process_endpoint_result
+from rhesis.backend.app.services.run_config import run_parameters
 from rhesis.backend.jobs.execution.constants import NO_EXECUTION_MODEL_ERROR
 
 logger = logging.getLogger(__name__)
@@ -45,8 +46,8 @@ def _load_run_params(db, test_execution_context: Optional[Dict[str, Any]]) -> Di
         from rhesis.backend.app.models.test_run import TestRun
 
         run = db.query(TestRun).filter(TestRun.id == UUID(test_run_id)).first()
-        if run and run.attributes:
-            return run.attributes.get("parameters") or {}
+        if run:
+            return run_parameters(run)
     except Exception as e:
         logger.warning("Failed to load run parameters for %s: %s", test_run_id, e)
     return {}

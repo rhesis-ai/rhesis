@@ -237,14 +237,14 @@ class TestLoadRunParams:
 
         assert _load_run_params(MagicMock(), {"test_id": "t1"}) == {}
 
-    def test_loads_params_from_test_run_attributes(self):
+    def test_loads_params_from_test_run_config(self):
         from rhesis.backend.jobs.execution.executors.output_providers import (
             _load_run_params,
         )
 
         run_id = str(uuid4())
         mock_run = MagicMock()
-        mock_run.attributes = {"parameters": {"model": "gpt-4o", "temperature": 0.9}}
+        mock_run.run_config = {"parameters": {"model": "gpt-4o", "temperature": 0.9}}
 
         mock_db = MagicMock()
         mock_db.query.return_value.filter.return_value.first.return_value = mock_run
@@ -259,7 +259,7 @@ class TestLoadRunParams:
         )
 
         mock_run = MagicMock()
-        mock_run.attributes = {"parameter_experiment_id": "exp-1"}
+        mock_run.run_config = {"parameter_experiment_id": "exp-1"}
 
         mock_db = MagicMock()
         mock_db.query.return_value.filter.return_value.first.return_value = mock_run

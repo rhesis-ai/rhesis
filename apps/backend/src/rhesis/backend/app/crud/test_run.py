@@ -25,6 +25,7 @@ from rhesis.backend.app.constants import AISpanAttributes, MetricResultLevel
 from rhesis.backend.app.crud.trace_usage import run_model_pairs, run_usage_totals
 from rhesis.backend.app.outcomes import INCONCLUSIVE_RESULT, Verdict
 from rhesis.backend.app.scope import bypass_tenant_filter
+from rhesis.backend.app.services.run_config import RunConfigKey
 from rhesis.backend.app.services.telemetry.providers import resolve_provider
 from rhesis.backend.app.utils.crud_utils import (
     bulk_delete_by_ids,
@@ -217,7 +218,8 @@ def _test_run_experiment_filter(
             q = q.filter(models.TestRun.experiment_id == experiment_id)
         if parameter_version:
             q = q.filter(
-                models.TestRun.attributes["parameter_version"].astext == str(parameter_version)
+                models.TestRun.run_config[RunConfigKey.PARAMETER_VERSION.value].astext
+                == str(parameter_version)
             )
         if has_experiment is True:
             q = q.filter(models.TestRun.experiment_id.isnot(None))

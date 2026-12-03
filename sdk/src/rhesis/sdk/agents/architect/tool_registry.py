@@ -81,6 +81,12 @@ TOOL_REGISTRY: Dict[str, ToolEntry] = {
     "run_test_run_schedule_now": ToolEntry(
         mode=AgentMode.EXECUTING,
     ),
+    "run_test_run_again": ToolEntry(
+        mode=AgentMode.EXECUTING,
+    ),
+    "run_test_run_batch_again": ToolEntry(
+        mode=AgentMode.EXECUTING,
+    ),
 }
 
 

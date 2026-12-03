@@ -161,6 +161,16 @@ class ProjectAttributeKey(str, Enum):
     CONVERSATION_QUIET_SECONDS = "conversation_quiet_seconds"
 
 
+class TraceMetricsKey(str, Enum):
+    """Keys of a project's ``trace_metrics`` setting in its dict form (it may also be a
+    plain list of metric ids)."""
+
+    ENABLED = "enabled"
+    METRIC_IDS = "metric_ids"
+    SAMPLING_RATE = "sampling_rate"
+    FILTER = "filter"
+
+
 # Legacy status-name vocabularies, kept only for the write-path bridges that
 # still have to accept a free-text status name (app/outcomes.py's
 # execution_verdict_from_status_name, and is_passed_status for a human

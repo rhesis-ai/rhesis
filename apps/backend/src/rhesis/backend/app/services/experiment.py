@@ -52,6 +52,7 @@ from rhesis.backend.app.schemas.parameters import (
     validate_environment_name,
     validate_values_against_schema,
 )
+from rhesis.backend.app.services.run_config import RESOLVED_PARAMETER_KEYS, RunConfigKey
 from rhesis.backend.app.utils.crud_utils import get_item_detail
 from rhesis.backend.app.utils.query_utils import include
 
@@ -629,73 +630,45 @@ def to_summary(
     )
 
 
-def experiment_summary_dict_from_run_attributes(
-    attributes: dict[str, Any] | None,
-) -> dict[str, Any] | None:
-    """Build the ``experiment_summary`` object from a run's JSONB attributes.
-
-    Values are denormalized at snapshot time so list/detail responses do
-    not need a second query to the experiment row.
-    """
-    if not attributes:
+def experiment_summary_dict(run_config: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The ``experiment_summary`` object, from the parameters a run resolved."""
+    if not run_config or not run_config.get(RunConfigKey.PARAMETER_EXPERIMENT_ID.value):
         return None
-    exp_id = attributes.get("parameter_experiment_id")
-    if not exp_id:
-        return None
-    src_env = attributes.get("parameter_source_environment")
-    if src_env is None:
-        src_env = attributes.get("parameter_source_label")
     return {
-        "id": exp_id,
-        "name": attributes.get("parameter_experiment_name") or "Experiment",
-        "version": attributes.get("parameter_version") or "",
-        "source_environment": src_env,
-        "visibility": attributes.get("parameter_experiment_visibility") or "shared",
+        "id": run_config[RunConfigKey.PARAMETER_EXPERIMENT_ID.value],
+        "name": run_config.get(RunConfigKey.PARAMETER_EXPERIMENT_NAME.value) or "Experiment",
+        "version": run_config.get(RunConfigKey.PARAMETER_VERSION.value) or "",
+        "source_environment": run_config.get(RunConfigKey.PARAMETER_SOURCE_ENVIRONMENT.value),
+        "visibility": run_config.get(RunConfigKey.PARAMETER_EXPERIMENT_VISIBILITY.value)
+        or "shared",
     }
 
 
 @dataclass(frozen=True)
 class ParameterSnapshot:
-    """Output of :func:`apply_parameter_snapshot_to_run_attributes`.
+    """The run's settings with its resolved parameters, and the experiment to set on the run."""
 
-    ``attributes`` is the merged JSONB blob to persist on
-    :class:`~rhesis.backend.app.models.test_run.TestRun.attributes`.
-    ``experiment_id`` is the UUID to set on the relational column, or
-    ``None`` when the run is not associated with an experiment.
-    """
-
-    attributes: dict[str, Any]
+    run_config: dict[str, Any]
     experiment_id: uuid.UUID | None
 
 
-def apply_parameter_snapshot_to_run_attributes(
+def resolve_parameter_snapshot(
     db: Session,
     *,
     endpoint_id: Any,
     run_config: dict[str, Any],
-    attributes: dict[str, Any],
     organization_id: str,
     user_id: str,
 ) -> ParameterSnapshot:
-    """Resolve the run's ``parameters_ref`` and merge the result into its attributes.
+    """Resolve the run's ``parameters_ref`` into its settings, once, when the run is created.
 
-    Called exactly once when a :class:`~rhesis.backend.app.models.test_run.TestRun`
-    is created so the worker and connector read only the snapshot -- never
-    re-resolve at execution time.
-
-    Returns a :class:`ParameterSnapshot` carrying both the merged attribute
-    dict (immutable record of what was resolved) and the experiment UUID
-    that should be stamped onto the run's relational ``experiment_id``
-    column. When no ``parameters_ref`` is configured, the original
-    attributes are returned unchanged and ``experiment_id`` is ``None``.
-
-    Raises:
-        ValueError: On resolver failures (missing project, bad ref, HTTP-style
-            denial converted from :class:`fastapi.HTTPException`).
+    The worker and connector read only what is resolved here. Anything a copied run_config
+    resolved before is replaced. Raises ``ValueError`` when the parameters can't be resolved.
     """
+    run_config = {k: v for k, v in run_config.items() if k not in RESOLVED_PARAMETER_KEYS}
     ref = run_config.get("parameters_ref")
     if not ref or not isinstance(ref, dict):
-        return ParameterSnapshot(attributes=attributes, experiment_id=None)
+        return ParameterSnapshot(run_config=run_config, experiment_id=None)
 
     from rhesis.backend.app.models.endpoint import Endpoint
 
@@ -742,41 +715,39 @@ def apply_parameter_snapshot_to_run_attributes(
     exp_name = exp_row.name if exp_row else "Experiment"
     exp_vis = str(exp_row.visibility) if exp_row else "shared"
 
-    merged = {**attributes}
-    merged["parameters"] = unwrap_parameter_values_for_wire(resolved.values)
-    merged["parameter_version"] = resolved.version
-    # ``parameter_experiment_id`` stays in attributes as part of the
-    # immutable resolution record. The relational ``experiment_id`` column
-    # carries the same value but is the queryable / joinable surface.
-    merged["parameter_experiment_id"] = str(resolved.experiment_id)
-    merged["parameter_source"] = resolved.source
-    if resolved.source_environment is not None:
-        merged["parameter_source_environment"] = resolved.source_environment
-    merged["parameter_schema"] = resolved.schema_.model_dump(mode="json")
-    merged["parameter_experiment_name"] = exp_name
-    merged["parameter_experiment_visibility"] = exp_vis
-    return ParameterSnapshot(attributes=merged, experiment_id=resolved.experiment_id)
+    resolved_parameters = {
+        RunConfigKey.PARAMETERS: unwrap_parameter_values_for_wire(resolved.values),
+        RunConfigKey.PARAMETER_VERSION: resolved.version,
+        RunConfigKey.PARAMETER_EXPERIMENT_ID: str(resolved.experiment_id),
+        RunConfigKey.PARAMETER_SOURCE: resolved.source,
+        RunConfigKey.PARAMETER_SOURCE_ENVIRONMENT: resolved.source_environment,
+        RunConfigKey.PARAMETER_SCHEMA: resolved.schema_.model_dump(mode="json"),
+        RunConfigKey.PARAMETER_EXPERIMENT_NAME: exp_name,
+        RunConfigKey.PARAMETER_EXPERIMENT_VISIBILITY: exp_vis,
+    }
+    run_config.update({k.value: v for k, v in resolved_parameters.items() if v is not None})
+    return ParameterSnapshot(run_config=run_config, experiment_id=resolved.experiment_id)
 
 
-def connector_execute_extras_from_run_attributes(
-    attributes: dict[str, Any] | None,
-) -> dict[str, Any]:
-    """Subset of run attributes forwarded on the connector ``ExecuteTestMessage``."""
-    if not attributes or not attributes.get("parameter_experiment_id"):
+def connector_execute_extras(run_config: dict[str, Any] | None) -> dict[str, Any]:
+    """The resolved parameters a connector ``ExecuteTestMessage`` carries."""
+    if not run_config or not run_config.get(RunConfigKey.PARAMETER_EXPERIMENT_ID.value):
         return {}
-    params = attributes.get("parameters") or {}
-    schema = attributes.get("parameter_schema")
-    src_env = attributes.get("parameter_source_environment")
-    if src_env is None:
-        src_env = attributes.get("parameter_source_label")
+    params = run_config.get(RunConfigKey.PARAMETERS.value) or {}
     extras: dict[str, Any] = {
         "experiment_parameters": params,
         "parameters": params,
-        "parameter_version": attributes.get("parameter_version"),
-        "parameter_experiment_id": attributes.get("parameter_experiment_id"),
-        "parameter_source": attributes.get("parameter_source"),
-        "parameter_source_environment": src_env,
+        **{
+            key: run_config.get(key)
+            for key in (
+                RunConfigKey.PARAMETER_VERSION.value,
+                RunConfigKey.PARAMETER_EXPERIMENT_ID.value,
+                RunConfigKey.PARAMETER_SOURCE.value,
+                RunConfigKey.PARAMETER_SOURCE_ENVIRONMENT.value,
+            )
+        },
     }
+    schema = run_config.get(RunConfigKey.PARAMETER_SCHEMA.value)
     if schema is not None:
         extras["parameter_schema"] = schema
     return extras
@@ -852,13 +823,13 @@ def to_detail(db_experiment: Experiment) -> ExperimentDetail:
 __all__ = [
     "AppendResult",
     "append_version",
-    "apply_parameter_snapshot_to_run_attributes",
+    "resolve_parameter_snapshot",
     "assert_no_active_environments",
     "bind_environment",
     "coerce_environments",
     "coerce_schema",
-    "connector_execute_extras_from_run_attributes",
-    "experiment_summary_dict_from_run_attributes",
+    "connector_execute_extras",
+    "experiment_summary_dict",
     "find_version",
     "get_visible_experiment",
     "get_visible_experiment_in_project",

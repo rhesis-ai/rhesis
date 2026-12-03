@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 from rhesis.backend.app.models.test import Test
 from rhesis.backend.app.services.invokers.tracing import pop_deferred_trace
+from rhesis.backend.app.services.run_config import run_parameters
 from rhesis.backend.app.utils.response_extractor import as_response_dict
 from rhesis.backend.jobs.execution.batch.context import ExecutionContext
 from rhesis.backend.jobs.execution.constants import NO_EXECUTION_MODEL_ERROR
@@ -208,9 +209,7 @@ async def _run_multi_turn(
 
     input_files = await load_input_files_lazy(ctx, test_id)
 
-    params = {}
-    if ctx.test_run and ctx.test_run.attributes:
-        params = ctx.test_run.attributes.get("parameters", {})
+    params = run_parameters(ctx.test_run)
 
     test_parameters = test.test_parameters or {}
 
@@ -274,11 +273,10 @@ async def _run_single_turn(
 
     input_data: Dict[str, Any] = {"input": prompt_content}
 
-    if ctx.test_run and ctx.test_run.attributes:
-        params = ctx.test_run.attributes.get("parameters", {})
-        if params:
-            input_data["experiment_parameters"] = params
-            input_data["params"] = params
+    params = run_parameters(ctx.test_run)
+    if params:
+        input_data["experiment_parameters"] = params
+        input_data["params"] = params
 
     test_obj = ctx.test_data.get(test_id, {}).get("test")
     test_parameters = (test_obj.test_parameters if test_obj else None) or {}

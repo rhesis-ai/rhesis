@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import List, Literal, Optional
 from uuid import UUID
 
-from fastapi import Depends, HTTPException, Query, Request, Response
+from fastapi import Body, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 from sqlalchemy.orm import Session
 
@@ -23,6 +23,7 @@ from rhesis.backend.app.models.user import User
 from rhesis.backend.app.quota import QuotaResource
 from rhesis.backend.app.routers.base import RhesisRouter
 from rhesis.backend.app.schemas.telemetry import TraceListResponse, TraceSource
+from rhesis.backend.app.schemas.test_run import BatchRunAgainOut, RunAgainOut, RunAgainRequest
 from rhesis.backend.app.schemas.test_run_batch import (
     TestRunBatchCreate,
     TestRunBatchDetail,
@@ -581,6 +582,80 @@ def rescore_test_run_endpoint(
         raise HTTPException(status_code=422, detail=str(e)) from e
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
+
+
+@router.post(
+    "/{test_run_id}/run-again",
+    response_model=RunAgainOut,
+    **capability(Permission.TestRun.EXECUTE),
+    dependencies=[per_user_rate_limit(EXECUTION_RATE_LIMIT)],
+)
+def run_test_run_again(
+    test_run_id: UUID,
+    request: RunAgainRequest = Body(default_factory=RunAgainRequest),
+    db: Session = Depends(get_tenant_db_session),
+    tenant_context=Depends(get_tenant_context),
+    current_user: User = Depends(require_current_user_or_token),
+    _quota_gate: Organization = Depends(require_quota(QuotaResource.TEST_EXECUTIONS)),
+    _job_capacity: None = Depends(require_job_capacity),
+):
+    """Start a new run with this run's settings, optionally only its failed and errored
+    tests, with the parameter versions it ran with or the current ones."""
+    from rhesis.backend.app.services.run_again import NothingToRunAgain, run_again
+
+    organization_id, user_id = tenant_context
+    test_run = test_run_crud.get_test_run(
+        db, test_run_id=test_run_id, organization_id=organization_id, user_id=user_id
+    )
+    if test_run is None:
+        raise HTTPException(status_code=404, detail="Test run not found")
+    try:
+        return run_again(
+            db,
+            current_user,
+            test_run,
+            failures_only=request.failures_only,
+            versions=request.parameter_versions,
+        )
+    except NothingToRunAgain as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+    except Exception as e:
+        raise handle_execution_error(e, operation="run the test run again") from e
+
+
+@router.post(
+    "/batches/{batch_id}/run-again",
+    response_model=BatchRunAgainOut,
+    **capability(Permission.TestRun.EXECUTE),
+    dependencies=[per_user_rate_limit(EXECUTION_RATE_LIMIT)],
+)
+def run_test_run_batch_again(
+    batch_id: UUID,
+    request: RunAgainRequest = Body(default_factory=RunAgainRequest),
+    db: Session = Depends(get_tenant_db_session),
+    current_user: User = Depends(require_current_user_or_token),
+    _quota_gate: Organization = Depends(require_quota(QuotaResource.TEST_EXECUTIONS)),
+    _job_capacity: None = Depends(require_job_capacity),
+):
+    """Start a new batch with each of this batch's runs' settings. With ``failures_only``,
+    only the runs with failed or errored tests start, each with only those tests."""
+    from rhesis.backend.app.services.run_again import NothingToRunAgain, run_batch_again
+
+    runs = test_run_crud.get_batch_runs(db, [str(batch_id)])
+    if not runs:
+        raise HTTPException(status_code=404, detail="Test run batch not found")
+    try:
+        return run_batch_again(
+            db,
+            current_user,
+            runs,
+            failures_only=request.failures_only,
+            versions=request.parameter_versions,
+        )
+    except NothingToRunAgain as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+    except Exception as e:
+        raise handle_execution_error(e, operation="run the batch again") from e
 
 
 @router.get("/{test_run_id}/download", response_class=StreamingResponse)

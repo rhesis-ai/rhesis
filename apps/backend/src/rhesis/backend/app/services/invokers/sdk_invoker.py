@@ -167,9 +167,7 @@ class SdkEndpointInvoker(BaseEndpointInvoker):
         from uuid import UUID
 
         from rhesis.backend.app.crud.test_run import get_test_run
-        from rhesis.backend.app.services.experiment import (
-            connector_execute_extras_from_run_attributes,
-        )
+        from rhesis.backend.app.services.experiment import connector_execute_extras
 
         ctx = self.context.test_execution_context or {}
         tr_id = ctx.get("test_run_id")
@@ -180,7 +178,7 @@ class SdkEndpointInvoker(BaseEndpointInvoker):
         run = get_test_run(db, UUID(str(tr_id)), organization_id=org, user_id=None)
         if run is None:
             return {}
-        return connector_execute_extras_from_run_attributes(run.attributes)
+        return connector_execute_extras(run.run_config)
 
     async def _execute_via_rpc(
         self,
