@@ -40,8 +40,6 @@ test.describe('Tests — manual creation @crud', () => {
   });
 
   test('can save tests into a new test set', async ({ page }) => {
-    // TODO(unified-tests): the writer sends `turns`, which the tests API takes once it lands.
-    test.fixme();
     test.slow();
     await openManualWriter(page);
 
