@@ -24,9 +24,6 @@ class TypeLookup(Base, ProjectMixin, OrganizationAndUserMixin):
     test_sets = relationship(
         "TestSet", back_populates="license_type", foreign_keys="[TestSet.license_type_id]"
     )
-    test_set_types = relationship(
-        "TestSet", foreign_keys="[TestSet.test_set_type_id]", overlaps="test_set_type"
-    )
     tests = relationship("Test", back_populates="test_type")
     metrics = relationship(
         "Metric", foreign_keys="[Metric.metric_type_id]", back_populates="metric_type"

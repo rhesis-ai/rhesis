@@ -48,9 +48,24 @@ def get_test_set(
 # license_type/owner/assignee/organization/project: unused, excluded.
 _TEST_SET_RELATED_FIELDS = (
     include(models.TestSet.status),
-    include(models.TestSet.test_set_type),
     include(models.TestSet.user),
 )
+
+
+def simulating_test_set_ids(db: Session, test_set_ids: Sequence[uuid.UUID]) -> Set[uuid.UUID]:
+    """The sets among ``test_set_ids`` holding at least one test that simulates."""
+    association = models.test.test_test_set_association
+    rows = db.execute(
+        select(association.c.test_set_id)
+        .join(models.Test, models.Test.id == association.c.test_id)
+        .where(
+            association.c.test_set_id.in_(test_set_ids),
+            models.Test.simulate.is_(True),
+            models.Test.deleted_at.is_(None),
+        )
+        .distinct()
+    )
+    return {row[0] for row in rows}
 
 
 def get_test_sets(

@@ -1,7 +1,7 @@
 """Derives the evaluation contract for a multi-turn test.
 
-Runs lazily: the first execution of a test interprets it and stores the result on
-``Test.test_metadata``, keyed by a digest of the authored fields. Later runs reuse it and cost
+Runs lazily: the first execution of a test interprets it and stores the result as the test's
+``expect.contract``, keyed by a digest of the authored fields. Later runs reuse it and cost
 nothing, so a verdict cannot drift between two runs of an unedited test. Editing any authored
 field changes the digest and triggers re-interpretation.
 
@@ -25,6 +25,7 @@ from rhesis.backend.app.schemas.evaluation_contract import (
     EvaluationContract,
     EvaluationContractStatus,
     InterpretedContract,
+    authored_fields,
     authored_fields_digest,
     read_contract,
     store_contract,
@@ -175,14 +176,14 @@ def contract_status(test: Any) -> EvaluationContractStatus:
 
     ``test`` is typed ``Any`` on purpose: besides a real ORM ``Test`` row, callers pass
     ephemeral test-like objects for trial/in-place execution (see
-    ``app/services/test_execution.py``'s ``InlineTest``) that carry no ``test_metadata``
-    attribute at all. ``getattr`` tolerates that instead of raising.
+    ``app/services/test_execution.py``'s ``InlineTest``) that may lack the stored columns.
+    ``getattr`` tolerates that instead of raising.
     """
-    config = test.test_configuration or {}
-    if not is_multi_turn_config(config):
-        return EvaluationContractStatus(reason="Interpretation applies to multi-turn tests only.")
+    config = authored_fields(test)
+    if config is None:
+        return EvaluationContractStatus(reason="Interpretation applies to simulated tests only.")
 
-    contract = read_contract(getattr(test, "test_metadata", None))
+    contract = read_contract(getattr(test, "expect_data", None))
     if not contract.interpreted_from:
         return EvaluationContractStatus(reason="This test has not been interpreted yet.")
 
@@ -206,22 +207,22 @@ def ensure_contract(
 ) -> EvaluationContract:
     """Return the test's contract, interpreting and storing it if it is missing or stale.
 
-    Mutates ``test.test_metadata`` but does not commit -- the caller owns the transaction, as
+    Mutates ``test.expect_data`` but does not commit -- the caller owns the transaction, as
     with ``services/annotation_override``. A missed commit only costs a repeated interpretation
     on the next run.
 
     ``test`` is typed ``Any`` on purpose: trial/in-place execution passes an ephemeral,
-    unpersisted test-like object (``app/services/test_execution.py``'s ``InlineTest``) that has
-    no ``test_metadata`` attribute and was never mapped by the ORM. For those, this still
+    unpersisted test-like object (``app/services/test_execution.py``'s ``InlineTest``) that was
+    never mapped by the ORM. For those, this still
     derives a contract correctly; it just can't be cached (there's no stable row to cache it
     on), and the mutation below is a plain, harmless attribute set rather than a tracked ORM
     change -- which is why ``flag_modified`` is skipped for anything that isn't a real ``Test``.
     """
-    config = test.test_configuration or {}
-    if not is_multi_turn_config(config):
+    config = authored_fields(test)
+    if config is None:
         return EvaluationContract()
 
-    existing = read_contract(getattr(test, "test_metadata", None))
+    existing = read_contract(getattr(test, "expect_data", None))
     if not force and existing.is_current_for(config):
         return existing
 
@@ -242,9 +243,9 @@ def ensure_contract(
         topic=getattr(test.topic, "name", None),
     )
 
-    test.test_metadata = store_contract(getattr(test, "test_metadata", None), contract)
+    test.expect_data = store_contract(getattr(test, "expect_data", None), contract)
     if isinstance(test, Test):
-        flag_modified(test, "test_metadata")
+        flag_modified(test, "expect_data")
 
     logger.info(
         "Interpreted test %s: adversarial=%s required=%d prohibited=%d confidence=%.2f",

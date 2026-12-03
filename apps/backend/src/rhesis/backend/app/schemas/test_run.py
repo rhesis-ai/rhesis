@@ -9,7 +9,6 @@ from rhesis.backend.app.schemas.base import Base, BulkIds, ServerIdentity
 from rhesis.backend.app.schemas.references import (
     ProjectReference,
     StatusReference,
-    TypeLookupReference,
 )
 from rhesis.backend.app.schemas.tag import TagRead
 from rhesis.backend.app.schemas.user import UserReference
@@ -96,7 +95,6 @@ class TestSetReference(Base, ServerIdentity):
     organization_id: Optional[UUID4] = None
     status_id: Optional[UUID4] = None
     attributes: Optional[Dict[str, Any]] = None
-    test_set_type: Optional[TypeLookupReference] = None
     # Soft-delete filtering only applies to a query's root model, so a deleted test set
     # still arrives here with deleted_at set. Exposed so a caller holding the run can
     # check the test set still exists without a second GET /test_sets/{id}.

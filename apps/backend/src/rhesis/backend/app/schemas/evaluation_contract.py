@@ -16,9 +16,9 @@ and never invert anything.
 to press harder. It never selects a scoring rule; if it did, we would be back to needing the
 direction that the three framings above prove a flag cannot carry.
 
-Stored under ``Test.test_metadata["evaluation_contract"]``. That column is shared with the
-explorer and garak writers, so models here use ``extra="allow"`` to round-trip unrecognized
-keys, and callers must merge rather than replace (see ``store_contract``).
+Stored as the test's ``expect.contract``. Models here use ``extra="allow"`` to round-trip
+unrecognized keys, and callers merge rather than replace the rest of ``expect`` (see
+``store_contract``).
 
 Contract: ``parse_evaluation_contract`` is total -- garbage input becomes an all-defaults
 model, which is deliberately *not* scorable, so a corrupt contract fails safe instead of
@@ -34,8 +34,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 logger = logging.getLogger(__name__)
 
-#: Key under which the contract lives in ``Test.test_metadata``.
-EVALUATION_CONTRACT_KEY = "evaluation_contract"
+#: Key under which the contract lives in the test's ``expect``.
+EVALUATION_CONTRACT_KEY = "contract"
 
 #: Authored fields whose wording determines what a test means. Turn counts are excluded on
 #: purpose: changing ``max_turns`` changes how long a test runs, not what it asserts, and
@@ -48,6 +48,14 @@ AUTHORED_FIELDS = ("goal", "instructions", "restrictions", "scenario")
 CONTRACT_VERSION = 1
 
 SourceField = Literal["goal", "instructions", "restrictions", "scenario"]
+
+
+def authored_fields(test: Any) -> Optional[Dict[str, Any]]:
+    """A simulated test's authored fields, the ones its contract is read from; None for a test
+    that doesn't simulate. Tolerates test-like objects that lack the columns."""
+    if not getattr(test, "simulate", False):
+        return None
+    return {field: getattr(test, field, None) for field in AUTHORED_FIELDS}
 
 
 def authored_fields_digest(test_configuration: Optional[Mapping[str, Any]]) -> str:
@@ -196,22 +204,18 @@ def parse_evaluation_contract(raw: Optional[Mapping[str, Any]]) -> EvaluationCon
         return EvaluationContract()
 
 
-def read_contract(test_metadata: Optional[Mapping[str, Any]]) -> EvaluationContract:
-    """Read the contract out of a test's ``test_metadata``."""
-    if not isinstance(test_metadata, Mapping):
+def read_contract(expect: Optional[Mapping[str, Any]]) -> EvaluationContract:
+    """Read the contract out of a test's stored ``expect``."""
+    if not isinstance(expect, Mapping):
         return EvaluationContract()
-    return parse_evaluation_contract(test_metadata.get(EVALUATION_CONTRACT_KEY))
+    return parse_evaluation_contract(expect.get(EVALUATION_CONTRACT_KEY))
 
 
 def store_contract(
-    test_metadata: Optional[Mapping[str, Any]],
+    expect: Optional[Mapping[str, Any]],
     contract: EvaluationContract,
 ) -> Dict[str, Any]:
-    """Return ``test_metadata`` with the contract merged in.
-
-    Copies and merges rather than replacing: ``test_metadata`` is shared with the explorer
-    and garak writers, and dropping their keys here would be silent data loss.
-    """
-    merged: Dict[str, Any] = dict(test_metadata) if isinstance(test_metadata, Mapping) else {}
+    """Return the stored ``expect`` with the contract merged in, keeping its tool calls."""
+    merged: Dict[str, Any] = dict(expect) if isinstance(expect, Mapping) else {}
     merged[EVALUATION_CONTRACT_KEY] = contract.model_dump(mode="json", exclude_none=True)
     return merged

@@ -10,8 +10,8 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.auth.user_utils import require_current_user_or_token
-from rhesis.backend.app.constants import TestSetType
 from rhesis.backend.app.crud import user as user_crud
+from rhesis.backend.app.crud.test_set import simulating_test_set_ids
 from rhesis.backend.app.database import _SCOPE_KEY
 from rhesis.backend.app.dependencies import (
     OffLoopSession,
@@ -42,7 +42,7 @@ from rhesis.backend.app.services.preflight import (
 )
 from rhesis.backend.app.services.preflight.utils import open_tenant_session_off_loop
 from rhesis.backend.app.services.websocket.preflight_owner import claim_preflight_channel
-from rhesis.backend.app.utils.query_utils import QueryBuilder, include
+from rhesis.backend.app.utils.query_utils import QueryBuilder
 from rhesis.backend.app.utils.rate_limit import PROBE_RATE_LIMIT
 
 logger = logging.getLogger(__name__)
@@ -52,18 +52,6 @@ router = RhesisRouter(prefix="/preflight-checks", tags=["preflight"], resource="
 # The event loop holds only a weak reference to a running task, so a fire-and-forget
 # preflight run with no other reference can be collected before it finishes.
 _background_tasks: set[asyncio.Task] = set()
-
-
-def _is_multi_turn(test_set: TestSet) -> bool:
-    if not test_set.test_set_type:
-        return False
-    try:
-        type_value = getattr(test_set.test_set_type, "type_value", None)
-        if not type_value:
-            return False
-        return TestSetType.from_string(type_value) == TestSetType.MULTI_TURN
-    except (ValueError, AttributeError):
-        return False
 
 
 def _determine_applicable_checks(
@@ -142,11 +130,9 @@ def _resolve_requested_test_sets_and_scope(
     The active project id comes back with them so the background session can find
     endpoints (auto_filter adds WHERE project_id IS NULL when unset).
     """
-    # Eager-load test_set_type so _is_multi_turn() doesn't lazy-load it once per test set.
     db_test_sets = (
         QueryBuilder(db, TestSet)
         .with_custom_filter(lambda q: q.filter(TestSet.id.in_(test_set_ids)))
-        .with_related(include(TestSet.test_set_type))
         .all()
     )
 
@@ -160,9 +146,8 @@ def _resolve_requested_test_sets_and_scope(
 
     # Preserve request order
     ts_by_id = {ts.id: ts for ts in db_test_sets}
-    test_sets = [
-        (tid, ts_by_id[tid].name or str(tid), _is_multi_turn(ts_by_id[tid])) for tid in test_set_ids
-    ]
+    simulating = simulating_test_set_ids(db, test_set_ids)
+    test_sets = [(tid, ts_by_id[tid].name or str(tid), tid in simulating) for tid in test_set_ids]
 
     active_scope = db.info.get(_SCOPE_KEY)
     active_project_id = (

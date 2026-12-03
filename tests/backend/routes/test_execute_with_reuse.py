@@ -26,30 +26,6 @@ from tests.backend.fixtures.rls import scope_to_project
 # ---------------------------------------------------------------------------
 
 
-def _create_type_lookup(db, type_name, type_value, org_id, user_id):
-    """Create or find a TypeLookup."""
-    existing = (
-        db.query(models.TypeLookup)
-        .filter(
-            models.TypeLookup.type_name == type_name,
-            models.TypeLookup.type_value == type_value,
-            models.TypeLookup.organization_id == org_id,
-        )
-        .first()
-    )
-    if existing:
-        return existing
-    tl = models.TypeLookup(
-        type_name=type_name,
-        type_value=type_value,
-        organization_id=org_id,
-        user_id=user_id,
-    )
-    db.add(tl)
-    db.flush()
-    return tl
-
-
 def _get_or_create_status(db, name, org_id, user_id):
     """Get or create a Status record."""
     status = (
@@ -80,18 +56,10 @@ def _get_or_create_status(db, name, org_id, user_id):
 @pytest.fixture
 def db_test_set(test_db, test_org_id, authenticated_user_id):
     """Create a test set with one associated test."""
-    ts_type = _create_type_lookup(
-        test_db,
-        "TestSetType",
-        "Single-Turn",
-        test_org_id,
-        authenticated_user_id,
-    )
     test_set = models.TestSet(
         name=f"Reuse Test Set {uuid.uuid4().hex[:8]}",
         organization_id=test_org_id,
         user_id=authenticated_user_id,
-        test_set_type_id=ts_type.id,
     )
     test_db.add(test_set)
     test_db.flush()
@@ -291,18 +259,10 @@ class TestValidateReferenceTestRun:
         """Validation raises ValueError when the reference run belongs
         to a different test set."""
         # Create a second test set
-        ts_type = _create_type_lookup(
-            test_db,
-            "TestSetType",
-            "Single-Turn",
-            test_org_id,
-            authenticated_user_id,
-        )
         other_test_set = models.TestSet(
             name=f"Other Test Set {uuid.uuid4().hex[:8]}",
             organization_id=test_org_id,
             user_id=authenticated_user_id,
-            test_set_type_id=ts_type.id,
         )
         test_db.add(other_test_set)
         test_db.flush()

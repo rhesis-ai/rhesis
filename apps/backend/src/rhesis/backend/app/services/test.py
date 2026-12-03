@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models, schemas
 from rhesis.backend.app.constants import (
@@ -14,9 +14,10 @@ from rhesis.backend.app.constants import (
 )
 from rhesis.backend.app.crud import test as test_crud
 from rhesis.backend.app.crud import test_set as test_set_crud
+from rhesis.backend.app.database import scope_project_id
 from rhesis.backend.app.models.test import test_test_set_association
 from rhesis.backend.app.models.user import User
-from rhesis.backend.app.schemas.validators import resolve_test_type
+from rhesis.backend.app.services.test_spec import SpecError, resolve_spec_fields
 from rhesis.backend.app.utils.crud_utils import (
     create_item,
     get_item_detail,
@@ -456,29 +457,24 @@ def resolve_test_entity_names(
     test_data: Dict[str, Any],
     organization_id: str,
     user_id: str,
-    is_create: bool = True,
+    existing: Optional[models.Test] = None,
 ) -> Dict[str, Any]:
-    """Resolve string name fields to entity IDs for single-test create/update.
+    """Resolve string name fields to entity IDs for single-test create/update, and the test's
+    shape to its columns (see ``resolve_spec_fields``).
 
-    Handles the same name-resolution that the bulk endpoint does:
-    - ``category``, ``topic``, ``requirement`` → ``*_id`` via get-or-create
-    - ``prompt`` (dict) → ``prompt_id`` via :func:`create_prompt`
+    - ``category``, ``topic``, ``requirement`` → ``*_id`` via get-or-create, unless the
+      ``*_id`` is already set
+    - the first turn, or an old-shape ``prompt`` dict → ``prompt_id`` via :func:`create_prompt`
     - ``test_type`` (string) → ``test_type_id`` via get-or-create TypeLookup
 
-    String names take precedence only when the corresponding ``_id`` field
-    is not already set.
-
-    Args:
-        is_create: When True (default), auto-detects and defaults
-            ``test_type_id`` if not provided. When False (updates),
-            only resolves ``test_type`` if explicitly included in the
-            payload to avoid overwriting the existing value.
-
-    Returns the mutated *test_data* dict.
+    ``existing`` is the stored test on an update. Returns the mutated *test_data* dict.
     """
+    # The shape first, so a payload that breaks a rule creates nothing.
+    legacy = resolve_spec_fields(
+        db, test_data, organization_id, scope_project_id(db) or None, existing=existing
+    )
     defaults = load_defaults()
 
-    # Resolve category / topic / requirement names → _id
     entity_mapping = [
         ("category", models.Category, EntityType.CATEGORY),
         ("topic", models.Topic, EntityType.TOPIC),
@@ -498,33 +494,15 @@ def resolve_test_entity_names(
             )
             test_data[f"{field}_id"] = entity.id
 
-    # Resolve prompt dict → prompt_id (single-turn tests)
     prompt_data = test_data.pop("prompt", None)
+    if legacy is not None:
+        prompt_data, test_data["prompt_id"] = legacy, None
     if prompt_data and not test_data.get("prompt_id"):
-        prompt = create_prompt(
-            db=db,
-            prompt_data=prompt_data,
-            defaults=defaults,
-            organization_id=organization_id,
-            user_id=user_id,
-        )
-        if prompt:
-            test_data["prompt_id"] = prompt.id
+        prompt = create_prompt(db, prompt_data, defaults, organization_id, user_id)
+        test_data["prompt_id"] = prompt.id if prompt else None
 
-    # Resolve test_type string → test_type_id
-    # On create: auto-detect from content if not explicitly provided
-    # On update: only resolve if test_type was explicitly included
     test_type_value = test_data.pop("test_type", None)
-    if is_create and not test_type_value and not test_data.get("test_type_id"):
-        # Auto-detect from content, matching bulk endpoint logic
-        test_config = test_data.get("test_configuration")
-        if test_config and isinstance(test_config, dict) and "goal" in test_config:
-            test_type_value = "Multi-Turn"
-        elif test_data.get("prompt_id"):
-            test_type_value = "Single-Turn"
-        else:
-            test_type_value = defaults["test"]["test_type"]
-    if test_type_value and not test_data.get("test_type_id"):
+    if test_type_value:
         test_type = get_or_create_type_lookup(
             db=db,
             type_name="TestType",
@@ -639,7 +617,6 @@ def bulk_create_tests(
     organization_id: str,
     user_id: str,
     test_set_id: str | None = None,
-    test_type_value: str | None = None,
     flush_interval: int = 100,
     skip_prompt_dedup: bool = False,
 ) -> List[str]:
@@ -657,7 +634,6 @@ def bulk_create_tests(
         organization_id: Organization ID
         user_id: User ID
         test_set_id: Optional test set ID
-        test_type_value: Optional test type value (e.g., "Single-Turn", "Multi-Turn")
         flush_interval: Number of tests between flush+expunge cycles (default 100)
         skip_prompt_dedup: Passed through to ``create_prompt`` — skip the
             duplicate-content SELECT when the caller knows prompt content is
@@ -678,33 +654,11 @@ def bulk_create_tests(
     _pending_tests: List[models.Test] = []
     defaults = load_defaults()
 
-    # When tests are created directly into an existing test set, the
-    # database row's type is authoritative, even if the caller also passed a
-    # test_type_value. It also supplies the parent fallback used by the
-    # schema validator for bulk test-set creation.
-    enforced_set_type = None
-    if test_set_id:
-        db_test_set = (
-            db.query(models.TestSet)
-            # test_set_type is read right below, so load it with the row
-            # rather than lazily -- appending to a set is the batching path,
-            # and tests there run under the no-implicit-lazy-load trip-wire.
-            .options(joinedload(models.TestSet.test_set_type))
-            .filter(
-                models.TestSet.id == test_set_id,
-                models.TestSet.organization_id == organization_id,
-            )
-            .first()
+    if test_set_id and not test_set_crud.get_test_set(db, test_set_id, organization_id):
+        raise TestSetInaccessibleError(
+            f"Test set with ID {test_set_id} not found or not accessible"
         )
-        if db_test_set is None:
-            raise TestSetInaccessibleError(
-                f"Test set with ID {test_set_id} not found or not accessible"
-            )
-        if db_test_set.test_set_type is not None:
-            enforced_set_type = db_test_set.test_set_type.type_value
-            test_type_value = enforced_set_type
-    if enforced_set_type is None:
-        enforced_set_type = test_type_value
+    project_id = scope_project_id(db) or None
 
     # Create cache for entity lookups - dramatically reduces DB round-trips
     # when many tests share the same topic/requirement/category (common in Garak imports)
@@ -723,34 +677,20 @@ def bulk_create_tests(
         for i, test_data in enumerate(tests_data):
             test_data_dict = prepare_test_data(test_data, defaults)
 
-            # Determine test type for this specific test. The precedence is
-            # shared with TestSetBulkCreate validation so the two cannot drift.
-            type_value_to_use = resolve_test_type(
-                test_data_dict,
-                test_set_type=test_type_value,
-                default_test_type=defaults["test"]["test_type"],
-            )
-            if enforced_set_type is not None and type_value_to_use != enforced_set_type:
-                raise ValueError(
-                    f"test[{i}] resolves to '{type_value_to_use}', which does not match "
-                    f"target test set type '{enforced_set_type}'; set test_type on the test "
-                    "or split it into a matching test set."
-                )
-            test_data_dict.pop("test_type", None)
-
-            # Get or create test type for this specific test (cached)
+            try:
+                legacy = resolve_spec_fields(db, test_data_dict, organization_id, project_id)
+            except SpecError as e:
+                raise SpecError(f"test[{i}]: {e}") from e
+            prompt_data = test_data_dict.pop("prompt", None)
+            if legacy is not None:
+                prompt_data = legacy
             test_type = cache.get_or_create_type_lookup(
                 db=db,
                 type_name="TestType",
-                type_value=type_value_to_use,
+                type_value=test_data_dict.pop("test_type"),
                 organization_id=organization_id,
                 user_id=user_id,
             )
-
-            prompt_data = test_data_dict.pop("prompt", {})
-
-            # Create prompt only for single-turn tests (when prompt_data is provided)
-            # Multi-turn tests don't use prompts - they use test_configuration
             prompt = None
             if prompt_data:
                 prompt = create_prompt(

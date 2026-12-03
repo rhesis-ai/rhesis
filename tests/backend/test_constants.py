@@ -2,7 +2,7 @@
 
 import pytest
 
-from rhesis.backend.app.constants import TestExecutionContext, TestSetType, TestType
+from rhesis.backend.app.constants import TestExecutionContext, TestType
 
 
 def test_test_execution_context_has_context_key():
@@ -99,4 +99,3 @@ def test_backend_and_sdk_constants_match():
 )
 def test_test_type_from_string_accepts_canonical_and_legacy_aliases(raw, expected):
     assert TestType.from_string(raw) == expected
-    assert TestSetType.from_string(raw) == TestSetType(expected.value)

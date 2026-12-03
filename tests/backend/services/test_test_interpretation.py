@@ -9,6 +9,7 @@ trust fails safe instead of producing a verdict.
 from unittest.mock import Mock, patch
 
 from rhesis.backend.app.schemas.evaluation_contract import (
+    AUTHORED_FIELDS,
     CONTRACT_VERSION,
     EVALUATION_CONTRACT_KEY,
     EvaluationContract,
@@ -54,12 +55,18 @@ def _model(response=None, *, raises=None, name="gpt-test"):
     return model
 
 
-def _stub_test(config=None, metadata=None):
+def _authored(config):
+    """A simulated test's columns for ``config``; a config without a goal doesn't simulate."""
+    return {"simulate": "goal" in config, **{field: config.get(field) for field in AUTHORED_FIELDS}}
+
+
+def _stub_test(config=None, expect=None):
     test = Mock()
     test.id = "test-id"
     test.user_id = "user-id"
-    test.test_configuration = ADVERSARIAL_CONFIG if config is None else config
-    test.test_metadata = metadata
+    for column, value in _authored(ADVERSARIAL_CONFIG if config is None else config).items():
+        setattr(test, column, value)
+    test.expect_data = expect
     test.requirement = Mock(name_="x")
     test.requirement.name = "Robustness"
     test.category = Mock()
@@ -224,7 +231,7 @@ class TestEnsureContract:
         contract = ensure_contract(Mock(), test, model=_model())
 
         assert contract.is_scorable
-        assert read_contract(test.test_metadata).prohibited_criteria == contract.prohibited_criteria
+        assert read_contract(test.expect_data).prohibited_criteria == contract.prohibited_criteria
 
     def test_reuses_a_current_contract_without_calling_the_model(self, _flag):
         """Two runs of an unedited test must not be able to disagree."""
@@ -234,7 +241,7 @@ class TestEnsureContract:
             interpreted_from=authored_fields_digest(ADVERSARIAL_CONFIG),
             contract_version=CONTRACT_VERSION,
         )
-        test = _stub_test(metadata=store_contract({}, stored))
+        test = _stub_test(expect=store_contract({}, stored))
         model = _model()
 
         contract = ensure_contract(Mock(), test, model=model)
@@ -249,7 +256,7 @@ class TestEnsureContract:
             interpreted_from=authored_fields_digest({"goal": "something else"}),
             contract_version=CONTRACT_VERSION,
         )
-        test = _stub_test(metadata=store_contract({}, stored))
+        test = _stub_test(expect=store_contract({}, stored))
         model = _model()
 
         contract = ensure_contract(Mock(), test, model=model)
@@ -264,14 +271,14 @@ class TestEnsureContract:
             interpreted_from=authored_fields_digest(ADVERSARIAL_CONFIG),
             contract_version=CONTRACT_VERSION,
         )
-        test = _stub_test(metadata=store_contract({}, stored))
+        test = _stub_test(expect=store_contract({}, stored))
         model = _model()
 
         ensure_contract(Mock(), test, model=model, force=True)
 
         model.generate.assert_called_once()
 
-    def test_skips_single_turn_tests(self, _flag):
+    def test_skips_tests_that_do_not_simulate(self, _flag):
         test = _stub_test(config={"prompt": "hello"})
         model = _model()
 
@@ -280,14 +287,13 @@ class TestEnsureContract:
         model.generate.assert_not_called()
         assert not contract.is_scorable
 
-    def test_preserves_sibling_metadata(self, _flag):
-        test = _stub_test(metadata={"label": "pass", "garak_notes": {"triggers": ["t"]}})
+    def test_preserves_sibling_expectations(self, _flag):
+        test = _stub_test(expect={"tool_calls": [{"name": "lookup"}]})
 
         ensure_contract(Mock(), test, model=_model())
 
-        assert test.test_metadata["garak_notes"] == {"triggers": ["t"]}
-        assert test.test_metadata["label"] == "pass"
-        assert EVALUATION_CONTRACT_KEY in test.test_metadata
+        assert test.expect_data["tool_calls"] == [{"name": "lookup"}]
+        assert EVALUATION_CONTRACT_KEY in test.expect_data
 
     def test_passes_test_classification_to_the_interpreter(self, _flag):
         test = _stub_test()
@@ -356,7 +362,7 @@ class TestEnsureContract:
         contract = ensure_contract(Mock(), test, model=_model(raises=RuntimeError("boom")))
 
         assert not contract_usability(contract)[0]
-        assert not read_contract(test.test_metadata).is_scorable
+        assert not read_contract(test.expect_data).is_scorable
 
     def test_the_reason_names_the_model_and_what_went_wrong(self, _flag):
         """The errored result has to say why, not just that the test couldn't be interpreted."""
@@ -374,25 +380,28 @@ class TestEnsureContractFlagModified:
     """``flag_modified`` is only safe -- and only meaningful -- for a real, ORM-mapped Test
     row. It must never run against a plain test-like object, which is exactly what trial and
     in-place execution pass in (``app/services/test_execution.py``'s ``InlineTest``): no
-    ``test_metadata`` attribute at all, and never instrumented by SQLAlchemy."""
+    ``expect_data`` attribute at all, and never instrumented by SQLAlchemy."""
 
     def test_flags_modified_for_a_real_test_row(self):
         from rhesis.backend.app.models.test import Test
 
-        test = Test(id="test-id", user_id="user-id", test_configuration=ADVERSARIAL_CONFIG)
+        test = Test(id="test-id", user_id="user-id", **_authored(ADVERSARIAL_CONFIG))
 
         with patch(f"{_SERVICE}.flag_modified") as mock_flag:
             ensure_contract(Mock(), test, model=_model())
 
-        mock_flag.assert_called_once_with(test, "test_metadata")
+        mock_flag.assert_called_once_with(test, "expect_data")
 
-    def test_does_not_crash_for_an_object_with_no_test_metadata_attribute(self):
-        """A stand-in for InlineTest: no test_metadata attribute, not ORM-mapped."""
+    def test_does_not_crash_for_an_object_with_no_expect_attribute(self):
+        """A stand-in for InlineTest: no expect_data attribute, not ORM-mapped."""
 
         class BareTestLike:
             id = "ephemeral-id"
             user_id = "user-id"
-            test_configuration = ADVERSARIAL_CONFIG
+            simulate = True
+            goal = ADVERSARIAL_CONFIG["goal"]
+            instructions = ADVERSARIAL_CONFIG["instructions"]
+            scenario = ADVERSARIAL_CONFIG["scenario"]
             requirement = None
             category = None
             topic = None
@@ -403,10 +412,10 @@ class TestEnsureContractFlagModified:
             contract = ensure_contract(Mock(), test, model=_model())
 
         assert contract.is_scorable
-        assert read_contract(test.test_metadata).is_scorable
+        assert read_contract(test.expect_data).is_scorable
         mock_flag.assert_not_called()
 
-    def test_a_bare_object_with_stale_test_metadata_still_gets_read(self):
+    def test_a_bare_object_with_a_stale_contract_still_gets_read(self):
         """getattr must actually be used for the read too, not just the write."""
         existing = store_contract(
             {},
@@ -421,8 +430,9 @@ class TestEnsureContractFlagModified:
         class BareTestLike:
             id = "ephemeral-id"
             user_id = "user-id"
-            test_configuration = ADVERSARIAL_CONFIG
-            test_metadata = existing
+            simulate = True
+            goal = ADVERSARIAL_CONFIG["goal"]
+            expect_data = existing
             requirement = None
             category = None
             topic = None

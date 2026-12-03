@@ -1194,8 +1194,8 @@ class TestToolParameterDocumentation:
 
         bulk = by_name["create_test_set_bulk"].inputSchema
         assert "tests" in bulk["required"]
-        # Untyped sets mix questions and conversations, and a test may carry no labels.
-        assert "test_set_type" not in bulk["required"]
+        # Sets have no type, and a test may carry no labels.
+        assert "test_set_type" not in bulk["properties"]
         item_required = bulk["properties"]["tests"]["items"].get("required", [])
         assert not {"requirement", "category", "topic"} & set(item_required)
 
@@ -1205,7 +1205,6 @@ class TestToolParameterDocumentation:
         expected = ["Single-Turn", "Multi-Turn"]
 
         bulk = by_name["create_test_set_bulk"].inputSchema["properties"]
-        assert self._enum_values(bulk["test_set_type"]) == expected
         item = bulk["tests"]["items"]["properties"]["test_type"]
         assert self._enum_values(item) == expected
 

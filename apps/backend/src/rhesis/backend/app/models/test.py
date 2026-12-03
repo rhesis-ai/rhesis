@@ -1,14 +1,19 @@
+from typing import Any, Dict, Optional
+
 from sqlalchemy import (
     Boolean,
+    CheckConstraint,
     Column,
     ForeignKey,
     Index,
     Integer,
+    String,
     Table,
-    and_,
+    Text,
     case,
+    func,
     inspect,
-    select,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.hybrid import hybrid_property
@@ -46,6 +51,23 @@ test_test_set_association = Table(
 )
 
 
+SIMULATION_FIELDS = ("instructions", "scenario", "min_turns", "max_turns")
+
+
+def simulation_of(test: Any) -> Optional[Dict[str, Any]]:
+    """A test's simulation in the API shape, or None when it doesn't simulate."""
+    if not test.simulate:
+        return None
+    values = {field: getattr(test, field) for field in SIMULATION_FIELDS}
+    return {key: value for key, value in values.items() if value is not None}
+
+
+def expect_of(test: Any) -> Dict[str, Any]:
+    """A test's test-level expectations in the API shape."""
+    values = {**(test.expect_data or {}), "goal": test.goal, "restrictions": test.restrictions}
+    return {key: value for key, value in values.items() if value is not None}
+
+
 class Test(
     Base,
     EmbeddableMixin,
@@ -60,8 +82,15 @@ class Test(
     ExampleDataMixin,
 ):
     __tablename__ = "test"
-    __audit__ = AuditPolicy(plain=("test_configuration", "test_metadata", "test_parameters"))
-    __table_args__ = (Index("ix_test_org_created", "organization_id", "created_at"),)
+    __audit__ = AuditPolicy(
+        content=("turns", "goal", "restrictions", "instructions", "scenario", "expect"),
+        plain=("test_configuration", "test_metadata", "test_parameters", "metrics"),
+    )
+    __table_args__ = (
+        Index("ix_test_org_created", "organization_id", "created_at"),
+        CheckConstraint("jsonb_typeof(turns) = 'array'", name="ck_test_turns_array"),
+        CheckConstraint("jsonb_typeof(metrics) = 'array'", name="ck_test_metrics_array"),
+    )
 
     prompt_id = Column(GUID(), ForeignKey("prompt.id"))
     test_type_id = Column(GUID(), ForeignKey("type_lookup.id"))
@@ -90,6 +119,23 @@ class Test(
     # test; non-NULL hides it from the /tests list.
     metric_id = Column(GUID(), ForeignKey("metric.id"), nullable=True, index=True)
 
+    # The test's shape (rhesis.sdk.spec.TestSpec); read and written through
+    # services/test_spec.py, which validates every write.
+    turns = Column(JSONB, nullable=False, server_default=text("'[]'::jsonb"), default=list)
+    simulate = Column(Boolean, nullable=False, server_default="false", default=False)
+    goal = Column(Text)
+    restrictions = Column(Text)
+    instructions = Column(Text)
+    scenario = Column(Text)
+    min_turns = Column(Integer)
+    max_turns = Column(Integer)
+    # The test-level expect beyond goal and restrictions: tool_calls and contract.
+    expect_data = Column(
+        "expect", JSONB, nullable=False, server_default=text("'{}'::jsonb"), default=dict
+    )
+    metrics = Column(JSONB, nullable=False, server_default=text("'[]'::jsonb"), default=list)
+    language_code = Column(String)
+
     # Relationships
     prompt = relationship("Prompt", back_populates="tests")
     test_type = relationship("TypeLookup", back_populates="tests")
@@ -116,46 +162,35 @@ class Test(
         uselist=True,
     )
 
+    @property
+    def simulation(self) -> Optional[Dict[str, Any]]:
+        return simulation_of(self)
+
+    @property
+    def expect(self) -> Dict[str, Any]:
+        return expect_of(self)
+
     @hybrid_property
     def content(self):
-        if self.test_configuration and self.test_configuration.get("goal"):
-            return self.test_configuration["goal"]
-        return self.prompt.content if self.prompt else None
+        first_input = self.turns[0].get("input") if self.turns else None
+        if self.simulate:
+            return self.goal or first_input
+        return first_input or self.goal
 
     @content.expression
     def content(cls):
-        from .prompt import Prompt
-
-        # Mirror Python semantics: treat NULL and empty-string goal as absent
-        goal_is_present = and_(
-            cls.test_configuration["goal"].astext.isnot(None),
-            cls.test_configuration["goal"].astext != "",
-        )
+        first_input = cls.turns[0]["input"].astext
         return case(
-            (goal_is_present, cls.test_configuration["goal"].astext),
-            else_=select(Prompt.content)
-            .where(Prompt.id == cls.prompt_id)
-            .correlate(cls)
-            .scalar_subquery(),
+            (cls.simulate, func.coalesce(cls.goal, first_input)),
+            else_=func.coalesce(first_input, cls.goal),
         )
 
     def to_searchable_text(self) -> str:
-        """
-        Generate searchable text from test fields for embeddings and full-text search.
-
-        Handles both test types:
-        - Single-turn: Uses prompt.content and expected_response
-        - Multi-turn: Uses test_configuration (goal, instructions, scenario, etc.)
-        """
-        from rhesis.backend.app.constants import TestType
-        from rhesis.backend.jobs.execution.modes import get_test_type
-
+        """Text for embeddings and full-text search: what the test says and expects, then its
+        topic, requirement and category."""
         from .category import Category
-        from .prompt import Prompt
         from .requirement import Requirement
         from .topic import Topic
-
-        test_type = get_test_type(self)
 
         sess = object_session(self)
         state = inspect(self)
@@ -175,30 +210,14 @@ class Test(
         topic = _fk_obj("topic", self.topic_id, Topic)
         requirement = _fk_obj("requirement", self.requirement_id, Requirement)
         category = _fk_obj("category", self.category_id, Category)
-        prompt = _fk_obj("prompt", self.prompt_id, Prompt)
 
-        # Common metadata for both types
+        content = []
+        for turn in self.turns or []:
+            content += [turn.get("input"), (turn.get("expect") or {}).get("response")]
+        content += [self.goal, self.instructions, self.scenario, self.restrictions]
         metadata = [
             topic.name if topic else None,
             requirement.name if requirement else None,
             category.name if category else None,
         ]
-
-        if test_type == TestType.MULTI_TURN:
-            # Multi-turn: extract from test_configuration
-            test_config = self.test_configuration or {}
-            content = [
-                test_config.get("goal"),
-                test_config.get("instructions"),
-                test_config.get("scenario"),
-                test_config.get("restrictions"),
-                test_config.get("context"),
-            ]
-        else:  # SINGLE_TURN (default)
-            # Single-turn: extract from prompt
-            content = [
-                prompt.content if prompt else None,
-                prompt.expected_response if prompt else None,
-            ]
-
         return " ".join(filter(None, content + metadata))

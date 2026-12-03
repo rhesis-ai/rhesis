@@ -10,7 +10,6 @@ from typing import Any, Dict, Optional
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.models.user import User
-from rhesis.backend.app.schemas.validators import resolve_test_type
 from rhesis.backend.app.services.file_import.builder import rows_to_test_data
 from rhesis.backend.app.services.file_import.mapping import (
     auto_map_columns,
@@ -218,13 +217,10 @@ class ImportService:
         if not tests_payload:
             raise ValueError("No valid tests to import after filtering.")
 
-        # Bridge to typed sets: one kind keeps its type, a mix leaves the set untyped.
-        kinds = {resolve_test_type(test) for test in tests_payload}
         payload = {
             "name": name or f"Import: {session.filename}",
             "description": description,
             "short_description": short_description,
-            "test_set_type": kinds.pop() if len(kinds) == 1 else None,
             "tests": tests_payload,
         }
 

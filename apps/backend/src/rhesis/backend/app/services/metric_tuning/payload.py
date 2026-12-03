@@ -18,7 +18,7 @@ as something a human can repair rather than vanishing or raising.
 
 import json
 import logging
-from typing import Optional
+from typing import Dict, List, Optional
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, ValidationError
 
@@ -45,6 +45,13 @@ class CasePayload(BaseModel):
         default=None,
         validation_alias=AliasChoices("reference_answer", "expected_output"),
     )
+
+
+def case_turns(payload: CasePayload) -> List[Dict[str, str]]:
+    """A case as test turns: its input given with the answer being judged, never sent."""
+    if not payload.input.strip():
+        return []
+    return [{"input": payload.input.strip(), "reply": payload.output.strip()}]
 
 
 def serialize_payload(payload: CasePayload) -> str:

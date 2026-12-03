@@ -10,17 +10,13 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from faker import Faker
-from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models, schemas
 from rhesis.backend.app.constants import (
     EXPLORER_REQUIREMENT_NAME,
-    TestSetType,
-    TestType,
 )
 from rhesis.backend.app.crud import test_set as test_set_crud
-from rhesis.backend.app.schemas.validators import resolve_test_type
 from rhesis.backend.app.services import test_set as test_set_service
 from tests.backend.fixtures.rls import scope_to_project
 
@@ -607,7 +603,6 @@ class TestTestSetGeneration:
             name=custom_name,
             description="A test set with custom name",
             short_description="Custom test set",
-            test_set_type="Single-Turn",
             tests=[
                 schemas.TestData(
                     prompt=schemas.TestPrompt(content="Test prompt 1"),
@@ -638,7 +633,6 @@ class TestTestSetGeneration:
             "name": "Generated Test Set",  # This would come from SDK's set_properties()
             "description": "Auto-generated test set",
             "short_description": "Auto-generated",
-            "test_set_type": "Single-Turn",
             "tests": [
                 {
                     "prompt": {"content": "Test prompt 1"},
@@ -659,7 +653,7 @@ class TestTestSetGeneration:
         assert result.name == "Generated Test Set"
         assert len(result.tests) == 1
 
-    def test_untyped_set_mixes_questions_and_conversations(
+    def test_a_set_mixes_questions_and_conversations(
         self, test_db: Session, authenticated_user_id, test_org_id
     ):
         result = test_set_service.bulk_create_test_set(
@@ -675,11 +669,7 @@ class TestTestSetGeneration:
             user_id=authenticated_user_id,
         )
 
-        assert result.test_set_type_id is None
-        kinds = {
-            test_db.get(models.TypeLookup, test.test_type_id).type_value for test in result.tests
-        }
-        assert kinds == {TestType.SINGLE_TURN.value, TestType.MULTI_TURN.value}
+        assert sorted(test.simulate for test in result.tests) == [False, True]
 
     def test_blank_labels_link_nothing_and_create_no_blank_rows(
         self, test_db: Session, authenticated_user_id, test_org_id
@@ -711,134 +701,6 @@ class TestTestSetGeneration:
         test = result.tests[0]
         assert (test.requirement_id, test.category_id, test.topic_id) == (None, None, None)
         assert _blank_rows() == before
-
-
-@pytest.mark.unit
-class TestBulkCreateEnforcesUniformTestType:
-    def test_prompt_only_test_rejected_for_multi_turn_set(self):
-        with pytest.raises(ValidationError, match="does not match test set type"):
-            schemas.TestSetBulkCreate(
-                name="Mismatched",
-                test_set_type="Multi-Turn",
-                tests=[
-                    schemas.TestData(
-                        prompt=schemas.TestPrompt(content="single turn"),
-                        requirement="Security",
-                        category="Injection",
-                        topic="Prompt Injection",
-                    )
-                ],
-            )
-
-    def test_goal_config_test_rejected_for_single_turn_set(self):
-        with pytest.raises(ValidationError, match="does not match test set type"):
-            schemas.TestSetBulkCreate(
-                name="Mismatched",
-                test_set_type="Single-Turn",
-                tests=[
-                    schemas.TestData(
-                        test_configuration={"goal": "multi turn"},
-                        requirement="Security",
-                        category="Injection",
-                        topic="Prompt Injection",
-                    )
-                ],
-            )
-
-    def test_mixed_payload_rejected_with_split_guidance(self):
-        with pytest.raises(ValidationError, match="mixed turn types"):
-            schemas.TestSetBulkCreate(
-                name="Mixed",
-                test_set_type="Multi-Turn",
-                tests=[
-                    schemas.TestData(
-                        prompt=schemas.TestPrompt(content="single turn"),
-                        requirement="Security",
-                        category="Injection",
-                        topic="Prompt Injection",
-                    ),
-                    schemas.TestData(
-                        test_configuration={"goal": "multi turn"},
-                        requirement="Security",
-                        category="Injection",
-                        topic="Prompt Injection",
-                    ),
-                ],
-            )
-
-    def test_enum_typed_inputs_resolve_to_plain_strings(self):
-        """Enum instances (pydantic-coerced) must resolve to plain strings."""
-        payload = schemas.TestSetBulkCreate(
-            name="Enum",
-            test_set_type=TestSetType.SINGLE_TURN,
-            tests=[
-                schemas.TestData(
-                    prompt=schemas.TestPrompt(content="single turn"),
-                    test_type=TestType.SINGLE_TURN,
-                    requirement="Security",
-                    category="Injection",
-                    topic="Prompt Injection",
-                )
-            ],
-        )
-        effective_type = resolve_test_type(
-            payload.tests[0].model_dump(exclude_none=True),
-            test_set_type=TestSetType.get_value(payload.test_set_type),
-            default_test_type=TestSetType.get_value(payload.test_set_type),
-        )
-        assert effective_type == "Single-Turn"
-        assert type(effective_type) is str
-
-    def test_uniform_single_turn_payload_is_accepted(self):
-        payload = schemas.TestSetBulkCreate(
-            name="Single",
-            test_set_type="Single-Turn",
-            tests=[
-                schemas.TestData(
-                    prompt=schemas.TestPrompt(content="single turn"),
-                    requirement="Security",
-                    category="Injection",
-                    topic="Prompt Injection",
-                )
-            ],
-        )
-        assert payload.tests[0].test_type is None
-
-    def test_uniform_multi_turn_payload_is_accepted(self):
-        payload = schemas.TestSetBulkCreate(
-            name="Multi",
-            test_set_type="Multi-Turn",
-            tests=[
-                schemas.TestData(
-                    test_configuration={"goal": "multi turn"},
-                    requirement="Security",
-                    category="Injection",
-                    topic="Prompt Injection",
-                )
-            ],
-        )
-        assert payload.tests[0].test_configuration == {"goal": "multi turn", "max_turns": 10}
-
-    def test_effective_type_precedence_is_shared(self):
-        base = {
-            "prompt": {"content": "prompt wins over parent"},
-            "test_configuration": {},
-        }
-        assert resolve_test_type(base, "Multi-Turn", "Single-Turn") == "Single-Turn"
-        assert (
-            resolve_test_type({"test_configuration": {"goal": "g"}}, "Single-Turn", "Multi-Turn")
-            == "Multi-Turn"
-        )
-        assert (
-            resolve_test_type(
-                {"test_type": "Single-Turn", "test_configuration": {"goal": "g"}},
-                "Multi-Turn",
-                "Multi-Turn",
-            )
-            == "Single-Turn"
-        )
-        assert resolve_test_type({}, "Multi-Turn", "Single-Turn") == "Multi-Turn"
-        assert resolve_test_type({}, None, None) == "Single-Turn"
 
 
 @pytest.mark.unit

@@ -46,6 +46,7 @@ from rhesis.backend.app.services.metric_generation import build_generated_metric
 from rhesis.backend.app.services.metric_tuning import attach_tuning_case_counts
 from rhesis.backend.app.services.telemetry.preview_slots import PreviewBusy, preview_slot
 from rhesis.backend.app.services.telemetry.span_attributes import target_key_warnings
+from rhesis.backend.app.services.test_spec import SpecError, check_project_metric_name
 from rhesis.backend.app.utils.database_exceptions import handle_database_exceptions
 from rhesis.backend.app.utils.decorators import with_count_header
 from rhesis.backend.app.utils.model_errors import ModelConfigurationError
@@ -86,6 +87,15 @@ _ENDPOINT_ID = Query(
         "it hasn't reported recently gives a warning."
     ),
 )
+
+
+def _refuse_test_metric_name(
+    db: Session, name: Optional[str], organization_id: str, project_id: Optional[str]
+) -> None:
+    try:
+        check_project_metric_name(db, name, organization_id, project_id)
+    except SpecError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
 
 
 def _saved(metric: models.Metric, warnings: List[str]) -> schemas.MetricSaved:
@@ -146,6 +156,7 @@ def create_metric(
     organization_id, user_id = tenant_context
 
     _refuse_decision_model_on_metric(db, metric.model_id, organization_id, metric.score_type)
+    _refuse_test_metric_name(db, metric.name, organization_id, project_id_from_scope(db))
     # Checked before the write, which stamps the metric with the request's project.
     warnings = [
         *target_key_warnings(db, organization_id, project_id_from_scope(db), metric.config),
@@ -837,6 +848,8 @@ def update_metric(
         raise HTTPException(status_code=404, detail="Metric not found")
     if _is_framework_metric(db_metric) and not _changes_only_target(metric, db_metric):
         raise HTTPException(status_code=403, detail=_FRAMEWORK_TARGET_ONLY)
+    if metric.name and metric.name.lower() != (db_metric.name or "").lower():
+        _refuse_test_metric_name(db, metric.name, organization_id, db_metric.project_id)
 
     # An explicit null model_id puts the metric back on the default model.
     _refuse_decision_model_on_metric(

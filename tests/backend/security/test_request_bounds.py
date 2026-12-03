@@ -65,7 +65,6 @@ class TestBulkListCap:
             "/test_sets/bulk",
             json={
                 "name": "too big",
-                "test_set_type": "Single-Turn",
                 "tests": [test] * (MAX_BULK_ITEMS + 1),
             },
         )

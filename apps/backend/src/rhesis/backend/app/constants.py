@@ -85,30 +85,6 @@ _TEST_TYPE_ALIASES = {
 }
 
 
-# TestSetType Enum - DB-level test set classification aligned with initial_data.json type_lookup
-class TestSetType(str, Enum):
-    SINGLE_TURN = "Single-Turn"
-    MULTI_TURN = "Multi-Turn"
-
-    @classmethod
-    def get_value(cls, test_set_type):
-        """Get the string value of a test set type"""
-        if isinstance(test_set_type, cls):
-            return test_set_type.value
-        return test_set_type
-
-    @classmethod
-    def from_string(cls, value: str):
-        """Get enum from string value, accepting canonical or snake_case forms."""
-        if not value:
-            return None
-        canonical = _TEST_TYPE_ALIASES.get(value, value)
-        for test_set_type in cls:
-            if test_set_type.value == canonical:
-                return test_set_type
-        return None
-
-
 # Metric TypeLookup values — aligned with initial_data.json and the frontend
 class MetricBackendType:
     """Values for the BackendType type_lookup used on metrics."""

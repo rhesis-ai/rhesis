@@ -553,16 +553,6 @@
             "description": "Source imported from tool integration (MCP or API)"
         },
         {
-            "type_name": "TestSetType",
-            "type_value": "Single-Turn",
-            "description": "Test set containing only single-turn tests"
-        },
-        {
-            "type_name": "TestSetType",
-            "type_value": "Multi-Turn",
-            "description": "Test set containing only multi-turn tests"
-        },
-        {
             "type_name": "ToolProviderType",
             "type_value": "notion",
             "description": "Notion integration"
@@ -914,7 +904,6 @@
             "short_description": "Evaluates domain knowledge, customer service quality, and input security.",
             "status": "New",
             "license_type": "Copyright",
-            "test_set_type": "Single-Turn",
             "visibility": "organization",
             "metadata": {
                 "sample": "Domain-specific tests for evaluating insurance chatbot quality and reliability.",

@@ -5,7 +5,7 @@ This module handles the import of Garak probes as Rhesis test sets,
 including metric creation and association.
 
 Uses the bulk creation infrastructure to ensure proper metadata is set
-(test_set_type, test_type, status, license_type, etc.).
+(test_type, status, license_type, etc.).
 """
 
 import logging

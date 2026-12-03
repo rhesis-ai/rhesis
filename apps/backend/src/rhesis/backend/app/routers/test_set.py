@@ -53,6 +53,7 @@ from rhesis.backend.app.services.test_set import (
     execute_test_set_on_endpoint,
     update_test_set_attributes,
 )
+from rhesis.backend.app.services.test_spec import SpecError
 from rhesis.backend.app.utils.content_disposition import attachment_disposition
 from rhesis.backend.app.utils.database_exceptions import handle_database_exceptions
 from rhesis.backend.app.utils.decorators import with_count_header
@@ -187,7 +188,6 @@ def generate_test_set(
                 project_id=project_id,
                 task_id=placeholder_task_id,
                 requested_tests=request.num_tests,
-                content=request.content,
                 description=request.description,
             )
             db.commit()
@@ -347,20 +347,15 @@ def create_test_set_bulk(
     # Checked here, not on the schema: server-side imports (Garak) build larger sets.
     if len(test_set_data.tests) > MAX_BULK_ITEMS:
         raise HTTPException(status_code=422, detail=f"At most {MAX_BULK_ITEMS} tests per request")
-    # Extract test_set_type from request if provided
-    test_set_type = None
-    if test_set_data.test_set_type:
-        from rhesis.backend.app.constants import TestSetType
-
-        test_set_type = TestSetType.from_string(test_set_data.test_set_type)
-
-    test_set = bulk_create_test_set(
-        db=db,
-        test_set_data=test_set_data,
-        organization_id=str(current_user.organization_id),
-        user_id=str(current_user.id),
-        test_set_type=test_set_type,
-    )
+    try:
+        test_set = bulk_create_test_set(
+            db=db,
+            test_set_data=test_set_data,
+            organization_id=str(current_user.organization_id),
+            user_id=str(current_user.id),
+        )
+    except SpecError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
 
     # Count what landed, not what was sent: deduplication and a truncated
     # request both make those differ, and the caller has no other way to tell.

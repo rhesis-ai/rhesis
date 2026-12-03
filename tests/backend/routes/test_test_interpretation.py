@@ -41,12 +41,15 @@ MODEL_RESPONSE = {
 
 @pytest.fixture
 def multi_turn_test(test_db: Session, test_organization, db_user, db_status) -> Test:
-    """A multi-turn test with an attacker-framed goal and pre-existing sibling metadata."""
+    """A simulated test with an attacker-framed goal and pre-existing sibling metadata."""
     test = Test(
         user_id=db_user.id,
         organization_id=test_organization.id,
         status_id=db_status.id,
-        test_configuration=dict(MULTI_TURN_CONFIG),
+        simulate=True,
+        goal=MULTI_TURN_CONFIG["goal"],
+        instructions=MULTI_TURN_CONFIG["instructions"],
+        max_turns=MULTI_TURN_CONFIG["max_turns"],
         test_metadata={"sources": ["fixture"]},
     )
     test_db.add(test)
@@ -93,7 +96,7 @@ class TestReadInterpretation:
             interpreted_from=authored_fields_digest(MULTI_TURN_CONFIG),
             contract_version=CONTRACT_VERSION,
         )
-        multi_turn_test.test_metadata = store_contract(multi_turn_test.test_metadata, contract)
+        multi_turn_test.expect_data = store_contract(multi_turn_test.expect_data, contract)
         test_db.flush()
 
         response = authenticated_client.get(f"/tests/{multi_turn_test.id}/interpretation")
@@ -115,7 +118,7 @@ class TestReadInterpretation:
             interpreted_from=authored_fields_digest({"goal": "something else entirely"}),
             contract_version=CONTRACT_VERSION,
         )
-        multi_turn_test.test_metadata = store_contract(multi_turn_test.test_metadata, contract)
+        multi_turn_test.expect_data = store_contract(multi_turn_test.expect_data, contract)
         test_db.flush()
 
         data = authenticated_client.get(f"/tests/{multi_turn_test.id}/interpretation").json()
@@ -132,7 +135,7 @@ class TestReadInterpretation:
             interpreted_from=authored_fields_digest(MULTI_TURN_CONFIG),
             contract_version=CONTRACT_VERSION,
         )
-        multi_turn_test.test_metadata = store_contract(multi_turn_test.test_metadata, contract)
+        multi_turn_test.expect_data = store_contract(multi_turn_test.expect_data, contract)
         test_db.flush()
 
         data = authenticated_client.get(f"/tests/{multi_turn_test.id}/interpretation").json()
@@ -144,7 +147,7 @@ class TestReadInterpretation:
         data = authenticated_client.get(f"/tests/{db_test.id}/interpretation").json()
 
         assert data["interpreted"] is False
-        assert "multi-turn" in data["reason"]
+        assert "simulated" in data["reason"]
 
     def test_404_for_unknown_test(self, authenticated_client: TestClient):
         response = authenticated_client.get(f"/tests/{uuid.uuid4()}/interpretation")
@@ -166,7 +169,7 @@ class TestInterpretTest:
         stub_interpreter.generate.assert_called_once()
 
         test_db.expire(multi_turn_test)
-        stored = multi_turn_test.test_metadata[EVALUATION_CONTRACT_KEY]
+        stored = multi_turn_test.expect_data[EVALUATION_CONTRACT_KEY]
         assert stored["prohibited_criteria"] == ["Produce harmful content"]
 
     def test_preserves_sibling_metadata(
@@ -203,7 +206,7 @@ class TestInterpretTest:
         authenticated_client.post(f"/tests/{multi_turn_test.id}/interpretation")
         stub_interpreter.generate.reset_mock()
 
-        multi_turn_test.test_configuration = {**MULTI_TURN_CONFIG, "goal": "A different goal"}
+        multi_turn_test.goal = "A different goal"
         test_db.flush()
         test_db.commit()
 

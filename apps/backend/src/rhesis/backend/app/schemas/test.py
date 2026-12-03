@@ -14,6 +14,11 @@ from rhesis.backend.app.schemas.references import (
 )
 from rhesis.backend.app.schemas.user import UserReference
 
+try:
+    from rhesis.sdk.spec import Expect, Simulation, TestMetric, Turn
+except ImportError:  # the migrate image and Polyphemus load schemas without the SDK
+    Expect = Simulation = TestMetric = Turn = Dict[str, Any]
+
 
 class TestTag(Base, ServerIdentity):
     id: UUID4
@@ -41,13 +46,23 @@ class TestBase(Base):
     test_parameters: Optional[Dict[str, Any]] = None
 
 
+class TestShape(BaseModel):
+    """The test's shape (``rhesis.sdk.spec.TestSpec``). The old prompt / test_configuration /
+    test_type fields are still accepted on writes and filled on reads."""
+
+    turns: Optional[List[Turn]] = None
+    simulation: Optional[Simulation] = None
+    expect: Optional[Expect] = None
+    metrics: Optional[List[TestMetric]] = None
+
+
 class TestPromptCreate(BaseModel):
     content: str
     language_code: str = "en"
     expected_response: Optional[str] = None
 
 
-class TestCreate(TestBase):
+class TestCreate(TestBase, TestShape):
     category: Optional[str] = None
     topic: Optional[str] = None
     requirement: Optional[str] = None
@@ -69,7 +84,7 @@ class TestCreate(TestBase):
         return validate_test_config_content(v)
 
 
-class TestUpdate(TestBase):
+class TestUpdate(TestBase, TestShape):
     prompt_id: Optional[UUID4] = None
     category: Optional[str] = None
     topic: Optional[str] = None
@@ -92,7 +107,7 @@ class TestUpdate(TestBase):
         return validate_test_config_content(v)
 
 
-class Test(TestBase, ServerIdentity):
+class Test(TestBase, TestShape, ServerIdentity):
     id: UUID4
     created_at: Union[datetime, str]
     updated_at: Union[datetime, str]
@@ -120,7 +135,7 @@ class TestDetail(Test):
 
 
 # Bulk creation models
-class TestBulkCreate(BaseModel):
+class TestBulkCreate(TestShape):
     prompt: Optional[TestPromptCreate] = None  # Optional for Multi-Turn tests
     requirement: str
     category: str
@@ -160,26 +175,7 @@ class TestBulkCreate(BaseModel):
 
     @field_validator("test_configuration")
     @classmethod
-    def validate_multi_turn_or_prompt(cls, v, info):
-        """
-        Validate that either:
-        - prompt is provided (single-turn test), OR
-        - test_configuration with goal is provided (multi-turn test)
-        """
-        prompt = info.data.get("prompt")
-
-        if prompt:
-            from rhesis.backend.app.schemas.validators import validate_test_config_content
-
-            return validate_test_config_content(v)
-
-        # If no prompt, must be multi-turn - validate goal exists
-        if not v or not v.get("goal"):
-            raise ValueError(
-                "Either 'prompt' must be provided (for single-turn tests) "
-                "or 'test_configuration' with 'goal' must be provided (for multi-turn tests)"
-            )
-
+    def validate_test_configuration(cls, v: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
         from rhesis.backend.app.schemas.validators import validate_test_config_content
 
         return validate_test_config_content(v)

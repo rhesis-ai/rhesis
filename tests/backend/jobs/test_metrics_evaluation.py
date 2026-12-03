@@ -10,6 +10,7 @@ Covers:
 from unittest.mock import MagicMock, patch
 
 from rhesis.backend.app.schemas.evaluation_contract import (
+    AUTHORED_FIELDS,
     CONTRACT_VERSION,
     EvaluationContract,
     authored_fields_digest,
@@ -559,10 +560,22 @@ class TestEvaluateMultiTurnMetrics:
         assert tc_list[1] is None
 
 
+def _simulated_test(config, contract):
+    """A simulated test whose authored columns match ``config``, with ``contract`` stored."""
+    test = MagicMock()
+    test.test_configuration = config
+    test.simulate = True
+    for field in AUTHORED_FIELDS:
+        setattr(test, field, config.get(field))
+    test.expect_data = store_contract(None, contract)
+    test.id = "test-1"
+    return test
+
+
 class TestEvaluateMultiTurnMetricsContract:
     """Contract handling in the re-score path.
 
-    Unlike ``goal``/``instructions``, which are read live from ``test.test_configuration`` and
+    Unlike ``goal``/``instructions``, which are read live from the test's columns and
     can never be stale, the stored contract is a cached derivative that only gets refreshed by
     a live run's ``ensure_contract`` call. These tests pin down what happens when it's behind
     the test's current wording, and that a stale or unusable contract discards every metric
@@ -572,11 +585,7 @@ class TestEvaluateMultiTurnMetricsContract:
 
     @staticmethod
     def _test_with_contract(config, contract):
-        test = MagicMock()
-        test.test_configuration = config
-        test.test_metadata = store_contract(None, contract)
-        test.id = "test-1"
-        return test
+        return _simulated_test(config, contract)
 
     def test_stale_contract_discards_all_metrics(self):
         """A test edited after its last interpretation must not be scored against criteria
@@ -755,10 +764,7 @@ class TestWhatTheEvaluatorReceives:
             interpreted_from=authored_fields_digest(config),
             contract_version=CONTRACT_VERSION,
         )
-        test = MagicMock()
-        test.test_configuration = config
-        test.test_metadata = store_contract(None, contract)
-        test.id = "test-1"
+        test = _simulated_test(config, contract)
 
         mock_evaluator_instance = MagicMock()
         mock_evaluator_instance.evaluate.return_value = {}

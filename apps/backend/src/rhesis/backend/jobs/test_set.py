@@ -182,7 +182,6 @@ def _save_to_new_test_set(
     self,
     sdk_test_set,
     name: str,
-    content: Content,
     num_tests: int,
     org_id: str,
     user_id: str,
@@ -200,7 +199,6 @@ def _save_to_new_test_set(
                 project_id=project_id,
                 task_id=self.request.id,
                 requested_tests=num_tests,
-                content=content,
             ).id
         )
     try:
@@ -582,7 +580,6 @@ def generate_and_save_test_set(
                 self,
                 test_set,
                 name or test_set.name,
-                Content(content),
                 num_tests,
                 org_id,
                 user_id,
@@ -786,7 +783,6 @@ def generate_and_save_owasp_test_set(
             self,
             test_set,
             test_set_name,
-            Content(content),
             num_tests,
             org_id,
             user_id,

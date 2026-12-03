@@ -193,12 +193,6 @@ tools:
         description: "Detailed description of the test set's purpose (string)"
       short_description:
         description: "Brief summary, one line (string)"
-      test_set_type:
-        description: >
-          REQUIRED. "Single-Turn" or "Multi-Turn". Must match the
-          test_type of the tests in the array. A Multi-Turn test set
-          must contain Multi-Turn tests; a Single-Turn test set must
-          contain Single-Turn tests.
       priority:
         description: >
           Integer priority value (e.g. 1, 2, 3). Must be an integer, NOT

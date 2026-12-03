@@ -50,6 +50,7 @@ from rhesis.backend.app.services.metric_tuning.judgement import decision_of, jud
 from rhesis.backend.app.services.metric_tuning.outcome import case_outcome
 from rhesis.backend.app.services.metric_tuning.payload import (
     CasePayload,
+    case_turns,
     parse_payload,
     serialize_payload,
 )
@@ -182,6 +183,7 @@ def create_tuning_case(
         user_id=user_id,
         metric_id=metric.id,
         content=serialize_payload(case_payload),
+        turns=case_turns(case_payload),
         metadata=MetricTuningCaseMetadata(),
     )
 
@@ -228,7 +230,7 @@ def update_tuning_case(
     """
     # Touching any payload field means re-serializing the whole payload, so the
     # parts the caller left alone have to be read back out first.
-    content = None
+    content = turns = None
     if body.input is not None or body.output is not None or body.reference_answer is not None:
         case_payload = parse_payload(db_test.prompt.content if db_test.prompt else None)
         if body.input is not None:
@@ -240,8 +242,9 @@ def update_tuning_case(
             # Omitting the field is what leaves the stored one alone.
             case_payload.reference_answer = body.reference_answer.strip() or None
         content = serialize_payload(case_payload)
+        turns = case_turns(case_payload)
 
-    db_test = crud_metric_tuning.update_tuning_case(db, db_test, content=content)
+    db_test = crud_metric_tuning.update_tuning_case(db, db_test, content=content, turns=turns)
     annotations = get_annotations_for_tests(db, [db_test.id])
     return to_api(db_test, metric, annotations.get(db_test.id, ()))
 

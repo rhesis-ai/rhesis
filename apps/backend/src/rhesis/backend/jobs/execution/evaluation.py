@@ -235,10 +235,10 @@ def stored_contract_for_rescore(
     ``stored_output`` and nothing should be scored. ``(True, None)`` when the test
     has no contract, which falls back to legacy goal-based scoring.
     """
-    from rhesis.backend.app.schemas.evaluation_contract import read_contract
+    from rhesis.backend.app.schemas.evaluation_contract import authored_fields, read_contract
     from rhesis.backend.app.services.test_interpretation import contract_usability
 
-    test_config = test.test_configuration or {}
+    test_config = authored_fields(test) or {}
     # Re-scoring reuses whatever contract is currently stored -- it must not re-interpret here,
     # or two back-to-back re-scores with no intervening change could disagree for no reason.
     # Like `goal`/`instructions` in the caller, this reads the test's CURRENT definition rather
@@ -259,7 +259,7 @@ def stored_contract_for_rescore(
     #
     # Absent entirely (test predates evaluation contracts, or has never executed live) falls
     # through to legacy goal-based scoring, unchanged from before contracts existed.
-    stored_contract = read_contract(getattr(test, "test_metadata", None))
+    stored_contract = read_contract(getattr(test, "expect_data", None))
     contract_dict: Optional[Dict[str, Any]] = None
     if stored_contract.interpreted_from:
         if not stored_contract.is_current_for(test_config):

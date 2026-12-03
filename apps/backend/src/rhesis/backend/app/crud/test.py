@@ -3,7 +3,8 @@
 import uuid
 from typing import Any, Dict, List, Optional
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
+from sqlalchemy import true as sa_true
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models, schemas
@@ -333,3 +334,44 @@ def get_tests_with_prompts(db: Session, test_ids: List[uuid.UUID]) -> Dict[uuid.
         return {}
     rows = db.query(Test).options(include(Test.prompt)).filter(Test.id.in_(test_ids)).all()
     return {row.id: row for row in rows}
+
+
+def get_scripted_tests_using_prompt(db: Session, prompt_id: uuid.UUID) -> List[models.Test]:
+    """Tests whose one written turn still comes from ``prompt_id``."""
+    return (
+        db.query(models.Test)
+        .filter(
+            models.Test.prompt_id == prompt_id,
+            models.Test.metric_id.is_(None),
+            models.Test.simulate.is_(False),
+            func.jsonb_array_length(models.Test.turns) <= 1,
+        )
+        .all()
+    )
+
+
+def set_test_columns(db: Session, test: models.Test, columns: Dict[str, Any]) -> None:
+    for column, value in columns.items():
+        setattr(test, column, value)
+    db.flush()
+
+
+def test_metric_name_taken(
+    db: Session, name: str, organization_id: str, project_id: Optional[str]
+) -> bool:
+    """Whether a test in the org (and the project, when given) has its own metric called
+    ``name``, ignoring case."""
+    metric = func.jsonb_array_elements(models.Test.metrics).table_valued("value").alias("m")
+    query = (
+        select(models.Test.id)
+        .select_from(models.Test)
+        .join(metric, sa_true())
+        .where(
+            models.Test.organization_id == organization_id,
+            models.Test.deleted_at.is_(None),
+            func.lower(metric.c.value.op("->>")("name")) == name.lower(),
+        )
+    )
+    if project_id:
+        query = query.where(models.Test.project_id == project_id)
+    return db.query(query.exists()).scalar()

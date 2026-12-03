@@ -33,6 +33,7 @@ from rhesis.backend.app.services.test import (
     resolve_test_entity_names,
 )
 from rhesis.backend.app.services.test_interpretation import contract_status, ensure_contract
+from rhesis.backend.app.services.test_spec import SpecError
 from rhesis.backend.app.utils.database_exceptions import handle_database_exceptions
 from rhesis.backend.app.utils.decorators import with_count_header
 from rhesis.backend.app.utils.execution_validation import (
@@ -71,7 +72,10 @@ def create_test(
 ):
     """Create a new test."""
     organization_id, user_id = tenant_context
-    test_data = resolve_test_entity_names(db, test.model_dump(), organization_id, user_id)
+    try:
+        test_data = resolve_test_entity_names(db, test.model_dump(), organization_id, user_id)
+    except SpecError as e:
+        raise HTTPException(status_code=422, detail=str(e))
     return test_crud.create_test(
         db=db, test=test_data, organization_id=organization_id, user_id=user_id
     )
@@ -138,6 +142,8 @@ def create_tests_bulk(
         # The empty-request 400 above is raised inside this try; without this
         # arm the broad handler below turns it into a 500.
         raise
+    except SpecError as e:
+        raise HTTPException(status_code=422, detail=str(e))
     except ValueError as e:
         # Handle validation errors
         raise HTTPException(status_code=400, detail=str(e))
@@ -411,9 +417,12 @@ def update_test(
     if db_test is None:
         raise HTTPException(status_code=404, detail="Test not found")
 
-    test_data = resolve_test_entity_names(
-        db, test.model_dump(exclude_unset=True), organization_id, user_id, is_create=False
-    )
+    try:
+        test_data = resolve_test_entity_names(
+            db, test.model_dump(exclude_unset=True), organization_id, user_id, existing=db_test
+        )
+    except SpecError as e:
+        raise HTTPException(status_code=422, detail=str(e))
     return test_crud.update_test(
         db=db, test_id=test_id, test=test_data, organization_id=organization_id, user_id=user_id
     )
