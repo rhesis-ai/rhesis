@@ -122,10 +122,10 @@ async def run_conversation(
         if not usable:
             return failed(unusable_contract_error(reason))
 
-    by_id = {f.id: f for f in files}
+    by_id = {str(f.id): f for f in files}
     on_turns = {str(file_id) for turn in spec.turns for file_id in turn.files}
     # Files attached to the test but listed on no turn: Penelope's, or the first sent turn's.
-    unlisted = [f for f in files if f.id not in on_turns]
+    unlisted = [f for f in files if str(f.id) not in on_turns]
     exchanges: List[Dict[str, Any]] = []
     result: Dict[str, Any] = {}
     for number, turn in enumerate(spec.turns, start=1):

@@ -225,7 +225,7 @@ def _response_attributes(result: Dict[str, Any], endpoint: Endpoint) -> Dict[str
 
 def turn_attributes(index: Optional[int], source: Optional[str]) -> Dict[str, Any]:
     """The stamps a turn's root span carries: its place in the test and who wrote it."""
-    if index is None:
+    if index is None or source is None:
         return {}
     return {
         TestContextConstants.SpanAttributes.TURN_INDEX: index,
