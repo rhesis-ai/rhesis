@@ -552,7 +552,7 @@ Use when the user mentions "based on our docs", "use the product spec", "I have 
 ## Execution
 
 ### `execute_test_set`
-Run a test set against an endpoint. The backend creates the internal test configuration and queues the run automatically — you do not need to manage this.
+Run a test set against an endpoint. The backend creates the test run and queues it.
 
 The response includes `test_run_id` and `task_id`. Poll `get_job_status` with `task_id` until `SUCCESS`, then use `test_run_id` to fetch results via `get_test_run` and `list_test_results`.
 
@@ -707,7 +707,7 @@ An annotation names what it judges through `target_type`: the entity as a whole 
 
 **Key parameters:**
 - `test_run_id` — everything annotated in that run, both test results and the traces it produced. Main entry point.
-- `test_set_id` — scope to annotations whose parent ran under a test configuration tied to that test set
+- `test_set_id` — scope to annotations whose parent ran in a test run of that test set
 - `endpoint_id` — scope to annotations whose parent ran against that endpoint
 - `trace_id` — the 32-char hex; every annotation on that trace, including ones filed against a child span rather than the root, since the question is about the trace and not one operation in it. Saves a `get_trace` when all you have is a `list_traces` row
 - `metric` — metric name or UUID (name is case-insensitive); returns every judgement about that metric. Two kinds are filed differently: one on a metric within a result names the metric, while a tuning judgement names the metric's id. Either input returns both, so this answers "what do people think of this metric" in one call

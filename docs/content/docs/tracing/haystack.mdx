@@ -121,7 +121,7 @@ with rhesis_invocation_context({"session_id": "chat-42", "user_id": "u-7"}):
     result = pipe.run({"prompt": {"question": "What is Haystack?"}})`}
 </CodeBlock>
 
-`session_id`, `conversation_id`, `test_run_id`, `test_id`, `test_result_id`, and `test_configuration_id` map onto the Rhesis conversation and test-execution attributes. Every other key travels as `haystack.invocation.<key>`, so `user_id` above lands on `haystack.invocation.user_id`.
+`session_id`, `conversation_id`, `test_run_id`, `test_id` and `test_result_id` map onto the Rhesis conversation and test-execution attributes. Every other key travels as `haystack.invocation.<key>`, so `user_id` above lands on `haystack.invocation.user_id`.
 
 Passing a `session_id` (or `conversation_id`) is also what marks the run's root span as a conversation turn. Without one there is no conversation to group into, and the turn-root flag is not set.
 

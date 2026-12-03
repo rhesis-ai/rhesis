@@ -106,7 +106,6 @@ T=10s: test_result created ← Too late for linking attempt #2!`}
 linking_service.link_traces_for_test_result(
     test_run_id=test_run_id,
     test_id=test_id,
-    test_configuration_id=test_config_id,
     test_result_id=str(result_id),
     organization_id=organization_id,
 )`}
@@ -123,7 +122,7 @@ linking_service.link_traces_for_test_result(
     spans=stored_spans,
     organization_id=organization_id,
 )
-# Extracts test_run_id/test_id/test_configuration_id from the first span's
+# Extracts test_run_id and test_id from the first span's
 # attributes, finds the matching test result, then links.`}
 </CodeBlock>
 
@@ -136,7 +135,6 @@ Both linking points call `crud.update_traces_with_test_result_id()`, which only 
     models.Trace.test_run_id == test_run_uuid,
     models.Trace.test_id == test_id_uuid,
     models.Trace.organization_id == org_uuid,
-    models.Trace.attributes["rhesis.test.configuration_id"].astext == str(test_config_uuid),
     models.Trace.test_result_id.is_(None),  # Idempotency check
 ).update({"test_result_id": test_result_uuid})`}
 </CodeBlock>
@@ -156,7 +154,6 @@ Context passed from test executor → SDK → spans:
 {`test_execution_context = {
     "test_run_id": "uuid",              # Which test run
     "test_id": "uuid",                  # Which test definition
-    "test_configuration_id": "uuid",    # Which configuration
     # test_result_id added later (after result created)
 }`}
 </CodeBlock>
@@ -166,8 +163,7 @@ This context is stored as span attributes:
 <CodeBlock filename="Span Attributes" language="json">
 {`{
     "rhesis.test.run_id": "uuid",
-    "rhesis.test.id": "uuid",
-    "rhesis.test.configuration_id": "uuid"
+    "rhesis.test.id": "uuid"
 }`}
 </CodeBlock>
 

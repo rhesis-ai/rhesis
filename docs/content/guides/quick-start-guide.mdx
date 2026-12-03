@@ -125,7 +125,6 @@ Retrieve endpoint by ID, start a test run on the test set and endpoint:
 
 <CodeBlock filename="run_tests.py" language="python">
 {`from rhesis.sdk.entities import Endpoint, TestSet
-from rhesis.sdk.entities.test_configuration import TestConfiguration
 
 # Retrieve endpoint by ID
 endpoint = Endpoint(id="your-endpoint-id")
@@ -135,16 +134,9 @@ endpoint.pull()
 test_set = TestSet(id="your-test-set-id")
 test_set.pull()
 
-# Create test configuration linking test set and endpoint
-test_config = TestConfiguration(
-    endpoint_id=endpoint.id,
-    test_set_id=test_set.id,
-)
-test_config.push()
-
 # Execute test set against endpoint
 result = test_set.execute(endpoint)
-print(f"Test run started: {result}")`}
+print(f"Test run started: {result['test_run_id']}")`}
 </CodeBlock>
 
 </Steps>

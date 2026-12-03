@@ -10,27 +10,7 @@ import sys
 import time
 from datetime import datetime
 
-from rhesis.sdk.entities import Endpoints, TestRun, TestRuns, TestSets
-
-
-def poll_for_test_run(test_configuration_id, timeout=600):
-    """Poll for test run to appear after execution."""
-    print(f"⏳ Polling for test run (timeout: {timeout}s)...")
-    start_time = time.time()
-    poll_count = 0
-
-    while time.time() - start_time < timeout:
-        poll_count += 1
-        test_runs = TestRuns.all(filter=f"test_configuration_id eq '{test_configuration_id}'")
-
-        if test_runs:
-            print(f"✓ Test run found: {test_runs[0].id}")
-            return test_runs[0].id
-
-        print(f"  Poll {poll_count}: Waiting for test run...")
-        time.sleep(10)
-
-    raise TimeoutError(f"No test run appeared after {timeout} seconds")
+from rhesis.sdk.entities import Endpoints, TestRun, TestSets
 
 
 def wait_for_completion(test_run, timeout=1800):
@@ -151,28 +131,24 @@ def main():
         # Step 3: Execute test set
         print("\n▶️  Step 3: Executing test set against endpoint")
         execution_response = test_set.execute(endpoint=endpoint)
-        test_configuration_id = execution_response.get("test_configuration_id")
+        test_run_id = execution_response.get("test_run_id")
 
-        print(f"✓ Test execution initiated (config: {test_configuration_id})")
+        print(f"✓ Test execution initiated (test run: {test_run_id})")
 
-        # Step 4: Poll for test run
-        print("\n🔍 Step 4: Polling for test run")
-        test_run_id = poll_for_test_run(test_configuration_id)
-
-        # Step 5: Wait for completion
-        print("\n⏰ Step 5: Monitoring test run completion")
+        # Step 4: Wait for completion
+        print("\n⏰ Step 4: Monitoring test run completion")
         test_run = TestRun(id=test_run_id)
         wait_for_completion(test_run)
 
-        # Step 6: Get results
-        print("\n📊 Step 6: Retrieving test results")
+        # Step 5: Get results
+        print("\n📊 Step 5: Retrieving test results")
         summary = get_test_results(test_run_id)
 
         # Print and save results
         print_summary(summary)
         save_results(summary)
 
-        # Step 7: Check for failures
+        # Step 6: Check for failures
         if summary["failed"] > 0:
             print("\n❌ CI/CD PIPELINE FAILED")
             print(f"   {summary['failed']}/{summary['total']} tests failed")

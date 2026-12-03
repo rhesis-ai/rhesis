@@ -17,6 +17,8 @@ This is the main changelog for the entire Rhesis repository. For detailed compon
 
 1. The upgrade needs PostgreSQL 15 or later. The bundled database runs 16. If you run your own database on 14 or earlier, upgrade it first, or the migration that adds the `metric_result` table fails. The migration also copies every stored metric result into that table, so it takes longer on a large database. It copies in batches and doesn't block writes, so no manual step is needed.
 2. Upgrade the Rhesis SDK in apps connected through its connector, so their multi-turn conversations link to the right endpoint.
+3. Let queued and running test runs finish before upgrading. The worker task that runs them is renamed, so a run queued by the previous release is not picked up.
+4. Remove `test_configuration_id` from any endpoint request mapping that uses it. It is no longer filled in. Use `test_run_id` and `test_id` instead.
 
 ### Added
 
@@ -33,6 +35,8 @@ This is the main changelog for the entire Rhesis repository. For detailed compon
 
 ### Changed
 
+- **Breaking:** a test run holds its own endpoint, test set, schedule and settings (`endpoint_id`, `test_set_id`, `schedule_id`, `run_config`), and the worker reads them from the run. The `/test_configurations` API is gone, as are `test_configuration_id` on test runs and test results and `rhesis.test.configuration_id` on spans. Test traces link to their result by `rhesis.test.run_id` and `rhesis.test.id`. A migration copies each run's settings onto the run.
+- Schedules have their own table and their own permissions (`test_run_schedule:read`, `create`, `update`, `delete`, `delete:own`). A migration copies every schedule with its id, state and settings, and gives each custom role the schedule permission for each test run permission it held.
 - An endpoint's reported tool calls, retrievals and usage spans carry its reported `metadata` keys, as the invocation span does, so a target on tool calls can filter by them ("only where the channel isn't `internal`"). Traces stored before this keep the keys on the invocation span only.
 - **Breaking:** `GET /connector/status/{project_id}` returns `{project_id, connected, environments: [{environment, connected, functions}]}`, for every environment unless `environment` is given, and counts connections on every backend replica.
 - During a rolling upgrade, SDK calls can fail with "SDK not connected" until each SDK app reconnects to an upgraded backend pod.

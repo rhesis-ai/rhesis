@@ -31,9 +31,6 @@ on:
 Edit timeout values in `run_rhesis_tests.py`:
 
 ```python
-# Poll for test run (default: 600s / 10 minutes)
-test_run_id = poll_for_test_run(test_configuration_id, timeout=900)
-
 # Wait for completion (default: 1800s / 30 minutes)
 wait_for_completion(test_run, timeout=3600)
 ```

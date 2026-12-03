@@ -42,7 +42,7 @@ A factory routes each test to an executor based on its type:
 ### Standard Execution Flow
 
 <CodeBlock language="text" isTerminal={false}>
-{`Test Configuration
+{`Test Run
     ↓
 Retrieve Test
     ↓
@@ -59,7 +59,7 @@ Return Summary`}
 
 ### Parallel vs Sequential
 
-Test configurations can execute multiple tests in two modes:
+A test run can execute its tests in two modes:
 
 - **Parallel** (default): one Celery task runs an internal async batch engine
 - **Sequential**: tests run one after another
@@ -187,7 +187,7 @@ class TestType(str, Enum):
 
 The parallel path uses an internal async batch runner rather than Celery chord fan-out:
 
-- `execute_test_configuration` creates a single worker task per test run
+- `execute_test_run` creates a single worker task per test run
 - `execute_tests_as_batch` prefetches execution context and runs `run_batch(...)`
 - `run_batch` runs each test as an `asyncio` task with semaphore-limited concurrency
 - cancellation is cooperative via Celery revoke checks and task cancellation

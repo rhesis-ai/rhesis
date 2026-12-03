@@ -120,8 +120,8 @@ Capabilities are `resource:action` strings (`app/auth/capabilities.py`).
 - Non-CRUD routes carry an explicit override via `**capability(...)`:
 
 ```python
-@router.post("/{test_configuration_id}/execute", **capability(Permission.TestRun.EXECUTE))
-def execute_test_configuration_endpoint(...): ...
+@router.post("/{schedule_id}/run_now", **capability(Permission.TestRun.EXECUTE))
+def run_test_run_schedule_now(...): ...
 ```
 
 `register_capabilities(app)` (called once from `main.py`) builds the catalog as
@@ -219,7 +219,7 @@ requirement for sub-role M2M narrowing appears, the hybrid option (optional
 **Celery.** Jobs are authorized at **enqueue time**, not execution time: the
 HTTP route that calls `.delay()` / `launch_job()` is gated by the PEP
 backstop, so a caller without permission never reaches the enqueue. When a
-route's action differs from its verb (e.g. executing a test configuration),
+route's action differs from its verb (e.g. running a schedule now),
 give it an explicit `**capability()` so the gate is semantically correct.
 
 **WebSocket.** `ChannelAuthorizer`
