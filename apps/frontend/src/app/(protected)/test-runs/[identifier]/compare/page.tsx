@@ -203,7 +203,6 @@ export default async function TestRunComparePage({
           prompts={promptsMap}
           requirements={requirements}
           initialBaselineId={initialBaselineId}
-          testSetType={testRun.test_set?.test_set_type?.type_value}
           project={testRun.endpoint?.project}
           projectName={testRun.endpoint?.project?.name}
         />

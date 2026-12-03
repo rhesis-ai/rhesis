@@ -315,3 +315,62 @@ describe('TestDetailConversationTab — traces with one trace per turn or one fo
     );
   });
 });
+
+describe('TestDetailConversationTab — a test as it ran', () => {
+  beforeEach(() => {
+    lastSummary = [];
+    mockSessionStatus = 'authenticated';
+    mockGetSpanFiles.mockResolvedValue([]);
+  });
+
+  const stamped = (turn: number, source: string) => ({
+    ...rootSpan(turn),
+    attributes: {
+      ...rootSpan(turn).attributes,
+      'rhesis.turn.index': turn - 1,
+      'rhesis.turn.source': source,
+    },
+  });
+
+  it('reads the turns from the trace, with given ones marked and expectations beside', async () => {
+    mockListTraces.mockResolvedValue({ traces: [trace('t1', 1)] });
+    mockGetTrace.mockResolvedValue({
+      root_spans: [stamped(1, 'given'), stamped(2, 'script')],
+    });
+    const result = {
+      id: u(3),
+      execution: 'ok',
+      verdict: 'pass',
+      test_output: { trace_id: 't1' },
+      test_spec: {
+        turns: [
+          { input: 'question 1', reply: 'answer 1', files: [], expect: {} },
+          { input: 'question 2', files: [], expect: { response: 'Paris' } },
+        ],
+        simulation: null,
+        expect: {},
+        metrics: [],
+      },
+    } as unknown as TestResultDetail;
+
+    render(<TestDetailConversationTab test={result} />);
+
+    await waitFor(() => expect(lastSummary).toHaveLength(2));
+    expect(lastSummary.map(t => t.source)).toEqual(['given', 'script']);
+    expect(lastSummary.map(t => t.expected?.response ?? null)).toEqual([
+      null,
+      'Paris',
+    ]);
+  });
+
+  it('shows the stored exchange when the trace has no turns', async () => {
+    mockListTraces.mockResolvedValue({ traces: [] });
+    render(<TestDetailConversationTab test={makeSingleTurnResult()} />);
+
+    await waitFor(() => expect(mockListTraces).toHaveBeenCalled());
+    expect(lastSummary).toHaveLength(1);
+    expect(lastSummary[0].penelope_message).toBe(
+      'Pouvez-vous me donner des conseils ?'
+    );
+  });
+});

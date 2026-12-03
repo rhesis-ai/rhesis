@@ -652,7 +652,6 @@ export default function TestRunMainView({
           currentUserPicture={currentUserPicture}
           initialSelectedTestId={initialSelectedTestId}
           initialDetailTab={initialDetailTab}
-          testSetType={testRun.test_set?.test_set_type?.type_value}
           project={testRun.endpoint?.project}
           projectId={testRun.project_id ?? undefined}
           projectName={testRun.endpoint?.project?.name}
@@ -691,7 +690,6 @@ export default function TestRunMainView({
           currentUserName={currentUserName}
           currentUserPicture={currentUserPicture}
           initialTab={TEST_RESULT_DRAWER_TAB.annotations}
-          testSetType={testRun.test_set?.test_set_type?.type_value}
           project={testRun.endpoint?.project}
           projectId={testRun.project_id ?? undefined}
           projectName={testRun.endpoint?.project?.name}
@@ -712,7 +710,6 @@ export default function TestRunMainView({
         data={{
           testSetId: testRun.test_set?.id || '',
           testSetName: testRun.test_set?.name || 'Unknown',
-          testSetType: testRun.test_set?.test_set_type?.type_value,
           endpointId: testRun.endpoint?.id || '',
           endpointName: testRun.endpoint?.name || 'Unknown',
           projectId: testRun.endpoint?.project?.id,

@@ -6,6 +6,7 @@ import {
   traceMetricsFromSpans,
   turnChecksFromSpans,
   turnToMessages,
+  withExpectations,
 } from '@/utils/conversation-from-spans';
 import { turnVerdict } from '@/utils/result-checks';
 import type { SpanNode } from '@/utils/api-client/interfaces/telemetry';
@@ -201,5 +202,44 @@ describe('conversation root spans', () => {
 
   it('has no turns without traces', () => {
     expect(conversationRootSpans([])).toEqual({ spans: [], targets: [] });
+  });
+});
+
+describe('turns as the test ran them', () => {
+  it('reads who wrote each turn from its root span', () => {
+    const turns = reconstructConversationFromSpans([
+      span({
+        attributes: {
+          'rhesis.conversation.input': 'a',
+          'rhesis.turn.source': 'given',
+        },
+      }),
+      span({
+        attributes: {
+          'rhesis.conversation.input': 'b',
+          'rhesis.turn.source': 'nonsense',
+        },
+      }),
+    ]);
+    expect(turns.map(t => t.source)).toEqual(['given', undefined]);
+  });
+
+  it("puts each written turn's expectations beside it, and none on simulated ones", () => {
+    const turns = reconstructConversationFromSpans([
+      span({}),
+      span({}),
+      span({}),
+    ]);
+    const joined = withExpectations(turns, {
+      turns: [
+        { input: 'hi', reply: 'hello', files: [], expect: {} },
+        { input: 'and?', files: [], expect: { response: 'more' } },
+      ],
+    });
+    expect(joined.map(t => [t.source, t.expected?.response ?? null])).toEqual([
+      ['given', null],
+      ['script', 'more'],
+      [undefined, null],
+    ]);
   });
 });

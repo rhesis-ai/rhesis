@@ -41,10 +41,11 @@ import {
   type UnitCheck,
 } from '@/utils/result-checks';
 import { useMetricTargetText } from '@/hooks/useLookups';
-import {
-  firstRootOf,
-  isMultiTurnTestResult,
-} from '@/utils/conversation-from-spans';
+import { firstRootOf } from '@/utils/conversation-from-spans';
+import { FACET_LABELS } from '@/constants/test-facets';
+import { SPEC_COPY } from '@/components/tests/spec-editor/strings';
+import { specOfResult } from '@/utils/api-client/test-spec-api';
+import { resultFacet } from '@/utils/result-summary';
 import {
   getEffectiveTestResultStatus,
   isPassedStatusName,
@@ -173,17 +174,19 @@ function groupIntro(group: ResultCheckGroup, test: TestResultDetail) {
   return null;
 }
 
-/**
- * "Multi-turn · 6 of 6 turns · Oct 20, 2:15 PM". The kind is the test's: an endpoint that
- * maps a conversation id gives single-turn tests one too.
- */
+/** "Simulated · 6 of 10 turns · Oct 20, 2:15 PM", from the test as it ran. */
 function testMeta(test: TestResultDetail): string {
-  // A multi-turn test has no prompt, even one that stopped before any turn was stored.
-  const multiTurn = isMultiTurnTestResult(test) || !test.prompt_id;
-  const parts = [multiTurn ? 'Multi-turn' : 'Single-turn'];
+  const spec = specOfResult(test);
+  const parts = [FACET_LABELS[resultFacet(test)]];
   const used = test.test_output?.turns_used;
-  const max = test.test_output?.test_configuration?.max_turns;
-  if (used) parts.push(max ? `${used} of ${max} turns` : `${used} turns`);
+  const max = spec.simulation?.max_turns;
+  if (used) {
+    parts.push(
+      max ? SPEC_COPY.TURNS_OF(used, max) : SPEC_COPY.TURN_COUNT(used)
+    );
+  } else if (spec.turns.length) {
+    parts.push(SPEC_COPY.TURN_COUNT(spec.turns.length));
+  }
   if (test.created_at) parts.push(format(new Date(test.created_at), 'PPp'));
   return parts.join(' · ');
 }

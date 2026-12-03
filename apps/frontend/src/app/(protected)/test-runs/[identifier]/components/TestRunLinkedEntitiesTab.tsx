@@ -42,7 +42,6 @@ interface TestRunLinkedEntitiesTabProps {
   currentUserPicture?: string;
   initialSelectedTestId?: string;
   initialDetailTab?: string;
-  testSetType?: string;
   project?: { icon?: string; useCase?: string; name?: string };
   projectId?: string;
   projectName?: string;
@@ -74,7 +73,6 @@ export default function TestRunLinkedEntitiesTab({
   currentUserPicture,
   initialSelectedTestId,
   initialDetailTab,
-  testSetType,
   project,
   projectId,
   projectName,
@@ -131,7 +129,6 @@ export default function TestRunLinkedEntitiesTab({
         currentUserPicture={currentUserPicture}
         initialSelectedTestId={initialSelectedTestId}
         initialDetailTab={initialDetailTab}
-        testSetType={testSetType}
         project={project}
         projectId={projectId}
         projectName={projectName}

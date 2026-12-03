@@ -4,8 +4,12 @@
  */
 
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
-import type { TestSpec } from '@/utils/api-client/interfaces/test-spec';
-import type { TestDetail } from '@/utils/api-client/interfaces/tests';
+import { FACET, type TestSpec } from '@/utils/api-client/interfaces/test-spec';
+import type { TestResultDetail } from '@/utils/api-client/interfaces/test-results';
+import type {
+  TestDetail,
+  TestFacets,
+} from '@/utils/api-client/interfaces/tests';
 import { cleanSpec } from '@/utils/test-spec';
 
 /** The test's shape as the API returns it. */
@@ -18,6 +22,21 @@ export function specOfTest(
     expect: test.expect ?? {},
     metrics: test.metrics ?? [],
   };
+}
+
+/** The test as the result ran it, or its test as it stands when the result kept none. */
+export function specOfResult(
+  result: Pick<TestResultDetail, 'test_spec' | 'test'>
+): TestSpec {
+  return result.test_spec ?? specOfTest(result.test ?? {});
+}
+
+/** Whether any test in scope simulates; undefined until the facets load. */
+export function anySimulates(facets?: TestFacets): boolean | undefined {
+  if (!facets) return undefined;
+  if (facets.facets) return facets.facets.includes(FACET.SIMULATED);
+  // TODO(unified-tests): delete once the facets endpoint reports `facets`.
+  return facets.test_types.some(type => type.toLowerCase() === 'multi-turn');
 }
 
 /** Save the test's whole shape; the API validates it with the SDK's rules. */

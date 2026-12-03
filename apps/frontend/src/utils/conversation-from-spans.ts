@@ -6,6 +6,13 @@ import type {
   MetricResult,
   TestResultDetail,
 } from '@/utils/api-client/interfaces/test-results';
+import {
+  TURN_ATTRIBUTE,
+  TURN_SOURCE,
+  type TestSpec,
+  type TurnSource,
+} from '@/utils/api-client/interfaces/test-spec';
+import { isGiven } from '@/utils/test-spec';
 import { applicableMetrics } from '@/constants/outcomes';
 import {
   RESULT_VERDICT_RANK,
@@ -14,7 +21,7 @@ import {
 import { metricChecks, type TurnChecks } from '@/utils/result-checks';
 
 /** Root spans that carry conversation text: the conversation's turns, in order. */
-function isTurnRoot(span: SpanNode): boolean {
+export function isTurnRoot(span: SpanNode): boolean {
   return !!(
     span.attributes?.['rhesis.conversation.input'] ||
     span.attributes?.['rhesis.conversation.output']
@@ -146,19 +153,14 @@ export function conversationRootSpans(
   return { spans, targets };
 }
 
-/**
- * Whether this test result is a multi-turn conversation (test-set type or
- * per-result output shape).
- */
-export function isMultiTurnTestResult(
-  test: TestResultDetail,
-  testSetType?: string
-): boolean {
-  if (testSetType?.toLowerCase().includes('multi-turn')) return true;
-  if ((test.test_output?.conversation_summary?.length ?? 0) > 0) return true;
-  if (test.test_output?.goal_evaluation) return true;
-  if (test.test_output?.test_configuration?.goal) return true;
-  return false;
+const TURN_SOURCES: readonly string[] = Object.values(TURN_SOURCE);
+
+/** Who wrote the turn, as the executor stamps it on the turn's root span. */
+function turnSourceOf(span: SpanNode): TurnSource | undefined {
+  const source = span.attributes?.[TURN_ATTRIBUTE.SOURCE];
+  return TURN_SOURCES.includes(String(source))
+    ? (source as TurnSource)
+    : undefined;
 }
 
 /**
@@ -181,7 +183,28 @@ export function reconstructConversationFromSpans(
     session_id: span.span_id,
     // Whether the call itself went through; metric verdicts reach the turns as findings.
     success: span.status_code !== 'ERROR',
+    source: turnSourceOf(span),
   }));
+}
+
+/**
+ * Each written turn's expectations next to what happened, matched by place. Turns past
+ * the written ones were simulated and expected nothing of their own.
+ */
+export function withExpectations(
+  conversation: ConversationTurn[],
+  spec: Pick<TestSpec, 'turns'>
+): ConversationTurn[] {
+  return conversation.map((turn, i) => {
+    const written = spec.turns[i];
+    if (!written) return turn;
+    const given = isGiven(written);
+    return {
+      ...turn,
+      source: turn.source ?? (given ? TURN_SOURCE.GIVEN : TURN_SOURCE.SCRIPT),
+      expected: given ? null : written.expect,
+    };
+  });
 }
 
 export function mergeSpanFilesIntoConversation(
@@ -195,18 +218,24 @@ export function mergeSpanFilesIntoConversation(
   }));
 }
 
-/**
- * Resolve conversation turns for a test result: prefer stored summary, else spans.
- */
+/** A result's turns: the stored summary when there is one, else the trace's turns with what each expected. */
 export function resolveConversationSummary(
   test: TestResultDetail,
   rootSpans: SpanNode[],
-  spanFiles: FileResponse[][]
+  spanFiles: FileResponse[][],
+  spec: Pick<TestSpec, 'turns'>
 ): ConversationTurn[] {
   const stored = test.test_output?.conversation_summary ?? [];
-  const base =
-    stored.length > 0 ? stored : reconstructConversationFromSpans(rootSpans);
-  return mergeSpanFilesIntoConversation(base, spanFiles);
+  // A stored summary has no turn sources and may hold turns the script didn't write.
+  if (stored.length > 0)
+    return mergeSpanFilesIntoConversation(stored, spanFiles);
+  return withExpectations(
+    mergeSpanFilesIntoConversation(
+      reconstructConversationFromSpans(rootSpans),
+      spanFiles
+    ),
+    spec
+  );
 }
 
 /**

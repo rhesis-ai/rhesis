@@ -1,3 +1,8 @@
+import type {
+  Expect,
+  TestSpec,
+  TurnSource,
+} from '@/utils/api-client/interfaces/test-spec';
 import { UUID } from 'crypto';
 import type { AnnotationSummaryEntry } from './annotation';
 import type { StatusReference } from './status';
@@ -101,6 +106,10 @@ export interface ConversationTurn {
   penelope_files?: FileResponse[];
   /** Files sent to the target in this turn (filename + content_type only, populated by Penelope). */
   sent_files?: SentFile[] | null;
+  /** Who wrote the turn; a given turn was handed over as history, never sent. */
+  source?: TurnSource;
+  /** What the test expected of this turn, from the test as it ran. */
+  expected?: Expect | null;
 }
 
 /**
@@ -258,6 +267,8 @@ export interface TestResultBase {
   verdict: Verdict | null;
   test_metrics?: TestMetrics;
   test_output?: TestOutput;
+  /** The test as it ran. Later edits to the test don't change it. */
+  test_spec?: TestSpec | null;
 }
 
 export type TestResultCreate = TestResultBase;

@@ -28,6 +28,8 @@ import {
 import type { FileResponse } from '@/utils/api-client/interfaces/file';
 import type { StoredMetricResult } from '@/utils/api-client/interfaces/metric-results';
 import MarkdownContent from '@/components/common/MarkdownContent';
+import { SPEC_COPY } from '@/components/tests/spec-editor/strings';
+import { TURN_SOURCE } from '@/utils/api-client/interfaces/test-spec';
 import StatusChip from '@/components/common/StatusChip';
 import { BORDER_RADIUS } from '@/styles/theme-constants';
 import { STATUS_LABEL, type TestResultStatus } from '@/constants/outcomes';
@@ -151,7 +153,7 @@ interface ConversationHistoryProps {
   onResponseClick?: (turnNumber: number) => void;
   /** `turnPassed` is the status shown on the turn, or undefined when it shows none. */
   onAnnotateTurn?: (turnNumber: number, turnPassed?: boolean) => void;
-  /** Shows a per-turn button that turns that exchange into a single-turn test. */
+  /** Shows a per-turn button that turns that exchange into a test. */
   onCreateTestFromTurn?: (turnNumber: number) => void;
   onConfirmAutomatedAnnotation?: () => void;
   hasExistingAnnotation?: boolean;
@@ -489,6 +491,14 @@ export default function ConversationHistory({
                 </Typography>
               </Tooltip>
 
+              {turn.source === TURN_SOURCE.GIVEN && (
+                <Chip
+                  label={SPEC_COPY.GIVEN_HISTORY}
+                  size="small"
+                  variant="outlined"
+                />
+              )}
+
               {shownStatus && (
                 <StatusChip
                   status={shownStatus}
@@ -557,10 +567,10 @@ export default function ConversationHistory({
               )}
 
               {onCreateTestFromTurn && (
-                <Tooltip title="Create single-turn test from this turn">
+                <Tooltip title="Create a test from this turn">
                   <IconButton
                     size="small"
-                    aria-label={`Create single-turn test from turn ${turn.turn}`}
+                    aria-label={`Create a test from turn ${turn.turn}`}
                     onClick={() => onCreateTestFromTurn(turn.turn)}
                     sx={{
                       padding: 0.5,
@@ -910,6 +920,34 @@ export default function ConversationHistory({
                 </Box>
               </Tooltip>
             </Box>
+
+            {turn.expected?.response && (
+              <Box
+                sx={{
+                  mt: 1,
+                  ml: 'auto',
+                  maxWidth: compact ? '88%' : '85%',
+                  ...bubblePadding,
+                  borderRadius: BORDER_RADIUS.md,
+                  border: 1,
+                  borderStyle: 'dashed',
+                  borderColor: 'divider',
+                }}
+              >
+                <Typography
+                  variant="caption"
+                  component="p"
+                  color="text.secondary"
+                  sx={{ fontWeight: 600, mb: 0.5 }}
+                >
+                  {SPEC_COPY.EXPECTED_RESPONSE}
+                </Typography>
+                <MarkdownContent
+                  content={turn.expected.response}
+                  variant="body2"
+                />
+              </Box>
+            )}
           </Box>
         );
       })}
