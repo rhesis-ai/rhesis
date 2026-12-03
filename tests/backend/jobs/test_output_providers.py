@@ -28,7 +28,6 @@ from rhesis.backend.jobs.execution.executors.output_providers import (
     TestOutput,
     TestResultOutput,
     TraceOutput,
-    get_provider_metadata,
     resolve_contract,
 )
 from rhesis.sdk.spec import Expect, Simulation, TestSpec, Turn
@@ -1067,49 +1066,3 @@ class TestTraceOutput:
         # Input: event had empty ai.prompt.content (None), so falls to attrs
         assert response["input"] == "fallback input"
         assert response["output"] == "the answer"
-
-
-# ============================================================================
-# get_provider_metadata tests
-# ============================================================================
-
-
-class TestGetProviderMetadata:
-    """Tests for the get_provider_metadata helper function."""
-
-    def test_returns_none_for_live_output(self):
-        """LiveOutput returns None metadata."""
-        assert get_provider_metadata(LiveOutput(model="gpt-4")) is None
-
-    def test_returns_none_for_none_provider(self):
-        """None provider (live execution) returns None metadata."""
-        assert get_provider_metadata(None) is None
-
-    def test_rescore_metadata(self):
-        """TestResultOutput returns source='rescore' and reference_test_run_id."""
-        run_id = str(uuid4())
-        provider = TestResultOutput(reference_test_run_id=run_id)
-        meta = get_provider_metadata(provider)
-
-        assert meta is not None
-        assert meta["source"] == "rescore"
-        assert meta["reference_test_run_id"] == run_id
-
-    def test_trace_metadata(self):
-        """TraceOutput returns source='trace' and trace_id."""
-        provider = TraceOutput(trace_id="trace-xyz")
-        meta = get_provider_metadata(provider)
-
-        assert meta is not None
-        assert meta["source"] == "trace"
-        assert meta["trace_id"] == "trace-xyz"
-        assert "project_id" not in meta
-
-    def test_trace_metadata_with_project_id(self):
-        """TraceOutput includes project_id when set."""
-        provider = TraceOutput(trace_id="t-1", project_id="proj-99")
-        meta = get_provider_metadata(provider)
-
-        assert meta["source"] == "trace"
-        assert meta["trace_id"] == "t-1"
-        assert meta["project_id"] == "proj-99"

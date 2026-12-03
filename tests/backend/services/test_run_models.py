@@ -49,16 +49,18 @@ def _quota_error():
     )
 
 
-def _config(attributes=None, user_id="user-1"):
-    config = MagicMock()
-    config.attributes = attributes or {}
-    config.organization_id = "org-1"
-    config.user_id = user_id
-    return config
-
-
-def _run(plan):
+def _config(run_config=None, user_id="user-1"):
+    """A run with these settings and no metric plan yet."""
     run = MagicMock()
+    run.run_config = run_config or {}
+    run.organization_id = "org-1"
+    run.user_id = user_id
+    run.attributes = {}
+    return run
+
+
+def _run(plan, run=None):
+    run = run or _config()
     run.attributes = {"metric_plan": plan} if plan is not None else {}
     return run
 
@@ -300,7 +302,7 @@ class TestResolveRunModels:
             patch(_GET_USER) as get_user,
             patch(_RECORD) as record,
         ):
-            models = resolve_run_models(MagicMock(), _config(), _run(_plan(["sdk"])))
+            models = resolve_run_models(MagicMock(), _run(_plan(["sdk"]), _config()))
 
         resolve.assert_not_called()
         default.assert_not_called()
@@ -317,7 +319,7 @@ class TestResolveRunModels:
             patch(_GET_USER, return_value=user),
             patch(_RECORD) as record,
         ):
-            models = resolve_run_models(session, config, _run(_plan(["rhesis"])))
+            models = resolve_run_models(session, _run(_plan(["rhesis"]), config))
 
         resolve.assert_called_once_with(session, user, "evaluation", override="eval-id")
         assert models.evaluation is judge and models.execution is None
@@ -330,7 +332,7 @@ class TestResolveRunModels:
             patch(_RECORD),
         ):
             models = resolve_run_models(
-                MagicMock(), _config(), _run(_plan(["sdk"], has_multi_turn=True))
+                MagicMock(), _run(_plan(["sdk"], has_multi_turn=True), _config())
             )
 
         assert sorted(c.args[2] for c in resolve.call_args_list) == ["evaluation", "execution"]
@@ -343,7 +345,7 @@ class TestResolveRunModels:
             patch(_RECORD),
         ):
             models = resolve_run_models(
-                MagicMock(), _config(), _run(_plan([], has_multi_turn=True)), replay=True
+                MagicMock(), _run(_plan([], has_multi_turn=True), _config()), replay=True
             )
 
         assert [c.args[2] for c in resolve.call_args_list] == ["evaluation"]
@@ -357,7 +359,7 @@ class TestResolveRunModels:
             patch(_RECORD),
         ):
             models = resolve_run_models(
-                MagicMock(), _config(), _run(_plan(["sdk"])), live_backends=["sdk", "rhesis"]
+                MagicMock(), _run(_plan(["sdk"]), _config()), live_backends=["sdk", "rhesis"]
             )
 
         assert [c.args[2] for c in resolve.call_args_list] == ["evaluation"]
@@ -371,8 +373,7 @@ class TestResolveRunModels:
         ):
             models = resolve_run_models(
                 MagicMock(),
-                _config(),
-                _run(_plan(["sdk"])),
+                _run(_plan(["sdk"]), _config()),
                 live_conversational=True,
                 live_simulates=True,
             )
@@ -387,7 +388,7 @@ class TestResolveRunModels:
             patch(_RECORD),
         ):
             models = resolve_run_models(
-                MagicMock(), _config(), _run(_plan(["sdk"])), live_conversational=True
+                MagicMock(), _run(_plan(["sdk"]), _config()), live_conversational=True
             )
 
         assert [c.args[2] for c in resolve.call_args_list] == ["evaluation"]
@@ -401,8 +402,7 @@ class TestResolveRunModels:
         ):
             models = resolve_run_models(
                 MagicMock(),
-                _config(),
-                _run(_plan(["sdk"])),
+                _run(_plan(["sdk"]), _config()),
                 replay=True,
                 live_conversational=True,
                 live_simulates=True,
@@ -413,7 +413,7 @@ class TestResolveRunModels:
 
     def test_live_sdk_metrics_add_nothing(self):
         with patch(_RESOLVE) as resolve, patch(_RECORD):
-            resolve_run_models(MagicMock(), _config(), _run(_plan(["sdk"])), live_backends=["sdk"])
+            resolve_run_models(MagicMock(), _run(_plan(["sdk"]), _config()), live_backends=["sdk"])
 
         resolve.assert_not_called()
 
@@ -423,7 +423,7 @@ class TestResolveRunModels:
             patch(_GET_USER, return_value=MagicMock()),
             patch(_RECORD),
         ):
-            resolve_run_models(MagicMock(), _config(), _run(None))
+            resolve_run_models(MagicMock(), _run(None, _config()))
 
         assert resolve.call_count == 2
 
@@ -435,7 +435,7 @@ class TestResolveRunModels:
             patch(_GET_USER, return_value=MagicMock()),
             patch(_RECORD),
         ):
-            models = resolve_run_models(session, _config(), _run(_plan(["rhesis"])))
+            models = resolve_run_models(session, _run(_plan(["rhesis"]), _config()))
 
         assert default.call_count == 1
         assert default.call_args.args[1:] == (session, "org-1")
@@ -450,7 +450,7 @@ class TestResolveRunModels:
             patch(_RECORD),
         ):
             models = resolve_run_models(
-                MagicMock(), _config(user_id=user_id), _run(_plan(["rhesis"]))
+                MagicMock(), _run(_plan(["rhesis"]), _config(user_id=user_id))
             )
 
         resolve.assert_not_called()
@@ -465,6 +465,6 @@ class TestResolveRunModels:
             patch(_RECORD),
         ):
             with pytest.raises(QuotaExceededError):
-                resolve_run_models(MagicMock(), _config(), _run(_plan(["rhesis"])))
+                resolve_run_models(MagicMock(), _run(_plan(["rhesis"]), _config()))
 
         default.assert_not_called()

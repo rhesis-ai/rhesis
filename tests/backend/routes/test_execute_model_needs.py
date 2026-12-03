@@ -110,15 +110,11 @@ def multi_turn_sdk_target(test_db, test_organization, db_user, db_status, db_end
     test_set = _test_set_with_metric(
         test_db, test_organization, db_user, db_status, "sdk", shape="simulated"
     )
-    db_test_configuration.test_set_id = test_set.id
-    test_db.commit()
-    return db_test_configuration
+    return _target(test_db, db_test_run, test_set, db_endpoint)
 
 
 @pytest.fixture
-def scripted_sdk_configuration(
-    test_db, test_organization, db_user, db_status, db_test_configuration
-):
+def scripted_sdk_target(test_db, test_organization, db_user, db_status, db_endpoint, db_test_run):
     test_set = _test_set_with_metric(
         test_db, test_organization, db_user, db_status, "sdk", shape="scripted"
     )
@@ -223,30 +219,26 @@ class TestExecuteTestSet:
         assert [c.args[2] for c in resolve.call_args_list] == ["evaluation", "execution"]
 
     def test_plan_records_that_a_test_simulates(
-        self, authenticated_client: TestClient, test_db, multi_turn_sdk_configuration
+        self, authenticated_client: TestClient, test_db, multi_turn_sdk_target
     ):
         with (
             patch(_RESOLVE, return_value=MagicMock()),
             patch("rhesis.backend.jobs.launch_job", return_value=MagicMock(id="task-1")),
         ):
-            response = authenticated_client.post(
-                f"/test_configurations/{multi_turn_sdk_configuration.id}/execute"
-            )
+            response = _execute(authenticated_client, multi_turn_sdk_target)
 
         plan = test_db.get(models.TestRun, response.json()["test_run_id"]).attributes["metric_plan"]
         assert (plan["has_multi_turn"], plan["has_simulated"]) == (True, True)
 
     def test_scripted_conversation_asks_only_for_the_evaluation_model(
-        self, authenticated_client: TestClient, test_db, scripted_sdk_configuration
+        self, authenticated_client: TestClient, test_db, scripted_sdk_target
     ):
         """It is judged as a conversation, but nothing drives it: no Penelope."""
         with (
             patch(_RESOLVE, return_value=MagicMock()) as resolve,
             patch("rhesis.backend.jobs.launch_job", return_value=MagicMock(id="task-1")),
         ):
-            response = authenticated_client.post(
-                f"/test_configurations/{scripted_sdk_configuration.id}/execute"
-            )
+            response = _execute(authenticated_client, scripted_sdk_target)
 
         assert response.status_code == status.HTTP_200_OK, response.text
         assert [c.args[2] for c in resolve.call_args_list] == ["evaluation"]
