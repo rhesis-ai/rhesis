@@ -28,7 +28,7 @@ from rhesis.backend.jobs.execution.executors.output_providers import (
     OutputProvider,
     TestOutput,
 )
-from rhesis.backend.metrics.applicability import expected_tool_calls
+from rhesis.backend.metrics.applicability import stated_expectations
 from rhesis.backend.metrics.evaluator import MetricEvaluator
 
 logger = logging.getLogger(__name__)
@@ -110,50 +110,21 @@ def _build_connector_metric_sender(
     return _send
 
 
-def _signal_penelope_conversation_complete(
-    db: Session,
-    penelope_trace: Dict[str, Any],
-    project_id: str,
-    organization_id: str,
-    endpoint_id: Optional[str] = None,
+def _signal_conversation_complete(
+    output: Dict[str, Any], project_id: str, organization_id: str
 ) -> None:
-    """Signal that a Penelope multi-turn conversation is finished.
-
-    Extracts the conversation_id from the Penelope trace, resolves the
-    corresponding trace_id, and dispatches an immediate conversation-level
-    trace metrics evaluation (bypassing the production debounce timeout).
-    """
-    conversation_id = None
-    for turn in penelope_trace.get("conversation_summary", []):
-        if turn.get("conversation_id"):
-            conversation_id = turn["conversation_id"]
-            break
-
-    if not conversation_id:
+    """Evaluate the conversation's trace metrics now, without the production debounce."""
+    trace_id = output.get("trace_id")
+    if not trace_id:
         return
-
     try:
-        from rhesis.backend.app.crud.telemetry import get_trace_id_for_conversation
         from rhesis.backend.app.services.telemetry.trace_metrics_cache import (
             signal_conversation_complete,
         )
 
-        trace_id = get_trace_id_for_conversation(
-            db, conversation_id, project_id, organization_id, endpoint_id=endpoint_id
-        )
-        if not trace_id:
-            return
-
         signal_conversation_complete(trace_id, project_id, organization_id)
-        logger.info(
-            f"[MultiTurnRunner] Signaled conversation complete "
-            f"for trace {trace_id} (conversation_id={conversation_id})"
-        )
     except Exception as e:
-        logger.warning(
-            f"[MultiTurnRunner] Failed to signal conversation complete "
-            f"for conversation_id={conversation_id}: {e}"
-        )
+        logger.warning(f"Failed to signal conversation complete for trace {trace_id}: {e}")
 
 
 class TestRunner:
@@ -230,9 +201,7 @@ class TestRunner:
             return execution_time, result, metrics_results
 
         if output.source == "live" and ep_project_id:
-            _signal_penelope_conversation_complete(
-                db, result, ep_project_id, organization_id, endpoint_id
-            )
+            _signal_conversation_complete(result, ep_project_id, organization_id)
         # Penelope judged the goal during the run; otherwise it is judged here.
         penelope_judged = output.source == "live" and test.simulate
         metrics_results = dict(output.metrics)
@@ -316,7 +285,7 @@ def _evaluate_response(
         metrics_evaluator=metrics_evaluator,
         prompt_content=prompt_content,
         expected_response=expected_response,
-        expected_tool_calls=expected_tool_calls(test.test_configuration),
+        expected_tool_calls=stated_expectations(test).tool_calls,
         context=normalize_context_to_list(result.get("context")),
         result=result,
         metrics=metric_configs,

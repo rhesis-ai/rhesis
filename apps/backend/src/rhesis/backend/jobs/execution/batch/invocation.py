@@ -42,7 +42,7 @@ async def load_input_files_lazy(ctx: ExecutionContext, test_id: str) -> Optional
 
 
 async def resolve_contract_lazy(ctx: ExecutionContext, test_id: str) -> "ContractResolution":
-    """Resolve the evaluation contract for a batch multi-turn test.
+    """Resolve the evaluation contract for a batch simulated test.
 
     ``ctx.test_data``'s ``test`` object was loaded in a session that has since closed (see
     ``ExecutionContext``'s docstring), so it can't be mutated and persisted here. This opens

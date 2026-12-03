@@ -266,8 +266,8 @@ class TestExecuteRequest(TestShape):
         # Cannot have both prompt and test_configuration with goal
         if self.prompt and self.test_configuration and self.test_configuration.get("goal"):
             raise ValueError(
-                "Cannot provide both 'prompt' (single-turn) and 'test_configuration' "
-                "with 'goal' (multi-turn). Choose one test type."
+                "Cannot provide both 'prompt' and 'test_configuration' with 'goal' in the "
+                "old shape. Give the test's turns and simulation instead."
             )
 
 

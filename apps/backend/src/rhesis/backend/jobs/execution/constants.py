@@ -19,7 +19,7 @@ TURN_TOOL_CALLS_KEY = "tool_calls"
 PENELOPE_EVALUATED_METRICS = frozenset({"GoalAchievementJudge"})
 
 # The test_metrics key Penelope stores its goal verdict under on every live
-# multi-turn test: its default judge's name, "goal_achievement", title-cased
+# simulated test: its default judge's name, "goal_achievement", title-cased
 # by rhesis.penelope.context. Present whether or not any requirement has one.
 PENELOPE_GOAL_METRIC_KEY = "Goal Achievement"
 
@@ -39,9 +39,9 @@ __all__ = [
     "BUILTIN_GOAL_ROW_KEY",
 ]
 
-#: Reported on a multi-turn test the run had no execution model for. Penelope would
+#: Reported on a simulated test the run had no execution model for. Penelope would
 #: otherwise build its own default, which is not the model the run chose.
 NO_EXECUTION_MODEL_ERROR = (
-    "This multi-turn test was not run because the run had no execution model for it. "
+    "This simulated test was not run because the run had no execution model for it. "
     "Run the test again."
 )

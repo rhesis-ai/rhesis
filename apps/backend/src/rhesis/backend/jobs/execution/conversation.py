@@ -123,35 +123,43 @@ async def run_conversation(
             return failed(unusable_contract_error(reason))
 
     by_id = {f.id: f for f in files}
+    on_turns = {str(file_id) for turn in spec.turns for file_id in turn.files}
+    # Files attached to the test but listed on no turn: Penelope's, or the first sent turn's.
+    unlisted = [f for f in files if f.id not in on_turns]
     exchanges: List[Dict[str, Any]] = []
     result: Dict[str, Any] = {}
     for number, turn in enumerate(spec.turns, start=1):
+        message = decode_prompt(turn.input, test.test_metadata)
         if turn.is_given:
-            target.write_given(turn.input, turn.reply)
+            target.write_given(message, turn.reply)
             exchanges.append(
-                _exchange(number, turn.input, {"output": turn.reply}, target.conversation_id, [])
+                _exchange(number, message, {"output": turn.reply}, target.conversation_id, [])
             )
             continue
         turn_files = [by_id[str(file_id)] for file_id in turn.files if str(file_id) in by_id]
-        result = await target.send_turn(turn.input, turn_files)
+        if spec.simulation is None and unlisted:
+            turn_files, unlisted = turn_files + unlisted, []
+        result = await target.send_turn(message, turn_files)
         if is_endpoint_failure(result):
-            return Conversation(output=result, scoreable=False)
-        exchanges.append(_exchange(number, turn.input, result, target.conversation_id, turn_files))
+            return _failed_turn(result, exchanges, target)
+        exchanges.append(_exchange(number, message, result, target.conversation_id, turn_files))
 
     if spec.simulation is None:
         if not runs_as_conversation(test):
             return Conversation(output=result)
         return Conversation(output=_scripted_output(exchanges, target))
 
-    on_turns = {str(file_id) for turn in spec.turns for file_id in turn.files}
-    return await _simulate(
-        spec,
-        target,
-        [f for f in files if f.id not in on_turns],
-        penelope_agent,
-        contract,
-        exchanges,
-    )
+    return await _simulate(spec, target, unlisted, penelope_agent, contract, exchanges)
+
+
+def _failed_turn(
+    result: Dict[str, Any], exchanges: List[Dict[str, Any]], target: "BackendEndpointTarget"
+) -> Conversation:
+    """The endpoint's failure, keeping the turns before it and the trace they're on."""
+    if not exchanges:
+        return Conversation(output=result, scoreable=False)
+    output = {**result, CONVERSATION_SUMMARY_KEY: exchanges, "trace_id": target.trace_id}
+    return Conversation(output=output, scoreable=False)
 
 
 def _scripted_output(exchanges: List[Dict[str, Any]], target: "BackendEndpointTarget") -> Dict:

@@ -67,7 +67,7 @@ class OutputProvider(ABC):
 
         Each provider accepts keyword arguments relevant to its source.
         Common kwargs include: db, endpoint_id, organization_id, user_id,
-        test_id, prompt_content, test_execution_context, test.
+        test_execution_context, test.
 
         Returns:
             TestOutput containing the response and metadata.
@@ -160,6 +160,7 @@ class LiveOutput(OutputProvider):
             invoke_max_attempts=self.invoke_attempts,
             params=params if params is not None else _load_run_params(db, test_execution_context),
             test_parameters=test.test_parameters,
+            raise_transient=False,
         )
 
         async def _resolve_contract() -> ContractResolution:
@@ -168,7 +169,7 @@ class LiveOutput(OutputProvider):
         conversation = await run_conversation(
             test,
             target,
-            load_test_files(db, test.id) if test.id else [],
+            load_test_files(db, test.id),
             self._penelope_agent() if test.simulate else None,
             _resolve_contract,
         )

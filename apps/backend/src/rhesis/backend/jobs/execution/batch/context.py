@@ -33,7 +33,7 @@ from rhesis.sdk.metrics import MetricConfig
 logger = logging.getLogger(__name__)
 
 DEFAULT_BATCH_CONCURRENCY = 10
-# The floor for the per-test limit: multi-turn tests make several endpoint calls, so a
+# The floor for the per-test limit: conversations make several endpoint calls, so a
 # fast endpoint still gets this much. The margin covers retry backoff around one call;
 # metric evaluation runs after the per-test limit, so it needs no room here.
 DEFAULT_PER_TEST_TIMEOUT = PER_TEST_TIMEOUT_FLOOR
@@ -150,7 +150,7 @@ def per_test_timeout_error(ctx: "ExecutionContext") -> str:
     ceiling = get_job_limit_settings().max_per_test_timeout
     message = (
         f"{PER_TEST_TIMEOUT_ERROR} ({limit}s). This limit covers the whole test, "
-        "including retries and every turn of a multi-turn test, and is separate from "
+        "including retries and every turn of a conversation, and is separate from "
         "the endpoint's Timeout setting."
     )
     if limit >= ceiling:

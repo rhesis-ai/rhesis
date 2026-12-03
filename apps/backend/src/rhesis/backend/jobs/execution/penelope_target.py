@@ -17,6 +17,7 @@ from rhesis.backend.app.services.invokers.conversation import (
 from rhesis.backend.app.services.invokers.tracing import (
     generate_trace_id,
     given_turn_trace,
+    persist_deferred_trace,
     pop_deferred_trace,
 )
 from rhesis.backend.app.usage_attribution import with_usage_attribution
@@ -81,6 +82,8 @@ class BackendEndpointTarget(Target):
         invoke_retry_max_wait: float = DEFAULT_INVOKE_RETRY_MAX_WAIT,
         params: Optional[Dict[str, Any]] = None,
         test_parameters: Optional[Dict[str, Any]] = None,
+        raise_transient: bool = True,
+        trace_db: Optional[Any] = None,
     ):
         self._endpoint = endpoint
         self.endpoint_id = str(endpoint.id)
@@ -94,6 +97,10 @@ class BackendEndpointTarget(Target):
         self._invoke_retry_max_wait = invoke_retry_max_wait
         self.params = params or {}
         self.test_parameters = test_parameters or {}
+        # Batch runs retry a transient failure in recovery rounds; other callers keep it.
+        self._raise_transient = raise_transient
+        # With a session, each turn's trace is written as it comes instead of collected.
+        self._trace_db = trace_db
 
         self.deferred_traces: list = []
         self.trace_id: Optional[str] = None
@@ -216,11 +223,17 @@ class BackendEndpointTarget(Target):
             label=f"{source.value}[{test_id[:8]}]",
         )
 
+    def _keep(self, trace: Any) -> None:
+        if self._trace_db is not None:
+            persist_deferred_trace(self._trace_db, trace)
+        else:
+            self.deferred_traces.append(trace)
+
     def _track(self, response: Any) -> None:
         """Collect the turn's trace, and pin the conversation to one trace and session."""
         deferred_trace = pop_deferred_trace(response)
         if deferred_trace:
-            self.deferred_traces.append(deferred_trace)
+            self._keep(deferred_trace)
         if not isinstance(response, dict):
             return
         if not self.trace_id:
@@ -235,13 +248,13 @@ class BackendEndpointTarget(Target):
     async def send_turn(self, message: str, files: Optional[List[Any]] = None) -> Dict[str, Any]:
         """Send a written turn in the conversation so far; the endpoint's processed response.
 
-        A permanent failure comes back as its error response. A transient one raises, so a
-        run's recovery rounds can try the test again.
+        A failure comes back as its error response. With ``raise_transient``, a transient
+        one raises instead, so a run's recovery rounds can try the test again.
         """
         try:
             response = await self._invoke(message, self.conversation_id, files, TurnSource.SCRIPT)
         except EndpointInvocationError as e:
-            if e.transient or e.error_response is None:
+            if e.error_response is None or (e.transient and self._raise_transient):
                 raise
             response = e.error_response
         self._track(response)
@@ -274,7 +287,7 @@ class BackendEndpointTarget(Target):
         )
         self.turn_index += 1
         if trace is not None:
-            self.deferred_traces.append(trace)
+            self._keep(trace)
 
     # ------------------------------------------------------------------
     # Penelope's turns
@@ -387,10 +400,10 @@ class BackendEndpointTarget(Target):
         Returns:
             Documentation string describing how to interact with this endpoint
         """
-        name = self._endpoint_name or self.endpoint_id
-        url = self._endpoint_url or "N/A"
-        description = self._endpoint_description or ""
-        connection_type = self._endpoint_connection_type or "REST"
+        name = self._endpoint.name or self.endpoint_id
+        url = self._endpoint.url or "N/A"
+        description = self._endpoint.description or ""
+        connection_type = self._endpoint.connection_type or "REST"
 
         doc = f"""
 Target Type: Backend Endpoint (Rhesis)
@@ -408,7 +421,7 @@ Interface (defined by Rhesis platform):
 
 Input:
   - input: Text message (string)
-  - conversation_id: Optional, for multi-turn conversations
+  - conversation_id: Optional, to continue a conversation
 
 Output:
   - output: The response text from the endpoint

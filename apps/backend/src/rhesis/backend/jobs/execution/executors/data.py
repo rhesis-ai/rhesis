@@ -47,6 +47,7 @@ def get_test(db: Session, test_id: str, organization_id: Optional[str] = None) -
 def load_test_files(db: Session, test_id: Any) -> List[Any]:
     """A test's files as references, in order. No bytes: text was extracted at upload."""
     from rhesis.backend.app.models.file import File
+    from rhesis.backend.app.schemas.file import FileEntityType
     from rhesis.sdk.connector.types import FileReference
 
     try:
@@ -54,7 +55,7 @@ def load_test_files(db: Session, test_id: Any) -> List[Any]:
             db.query(File)
             .filter(
                 File.entity_id == test_id,
-                File.entity_type == "Test",
+                File.entity_type == FileEntityType.TEST,
                 File.deleted_at.is_(None),
             )
             .order_by(File.position)

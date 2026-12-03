@@ -353,7 +353,7 @@ async def run_batch(
     # A re-score replays stored conversations, so it starts no Penelope and has no
     # execution model (see app/services/run_models.py).
     simulates = ctx.stored_outputs is None and any(
-        getattr(ctx.test_data.get(tid, {}).get("test"), "simulate", False) for tid in test_ids
+        ctx.test_data[tid]["test"].simulate for tid in test_ids if tid in ctx.test_data
     )
     if simulates and not ctx.execution_model:
         # Each simulated test reports this as an Error (see conversation.run_conversation).

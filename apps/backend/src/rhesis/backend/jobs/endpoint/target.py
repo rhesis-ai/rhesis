@@ -5,15 +5,15 @@ Provides ``make_target_factory`` — returns a callable
 ``ExploreEndpointTool`` in Celery task contexts.
 
 The caller is responsible for managing the DB session lifetime;
-the factory closes over an already-open session so that
-``BackendEndpointTarget.send_message`` can be called across
-multiple conversation turns without reopening the connection.
+the factory closes over an already-open session: it loads the endpoint and
+writes each turn's trace as it comes.
 """
 
 from __future__ import annotations
 
 import logging
 from typing import TYPE_CHECKING, Callable
+from uuid import UUID
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -42,15 +42,20 @@ def make_target_factory(
     Returns:
         A callable ``(endpoint_id: str) -> BackendEndpointTarget``.
     """
+    from rhesis.backend.app.crud.endpoint import get_endpoint
     from rhesis.backend.jobs.execution.penelope_target import BackendEndpointTarget
 
     def factory(endpoint_id: str) -> BackendEndpointTarget:
+        endpoint = get_endpoint(db, UUID(str(endpoint_id)), org_id, None)
+        if endpoint is None:
+            raise ValueError(f"Endpoint {endpoint_id} not found or not accessible")
         return BackendEndpointTarget(
-            db=db,
-            endpoint_id=endpoint_id,
+            endpoint=endpoint,
             organization_id=org_id,
             user_id=str(user_id),
             project_id=project_id,
+            raise_transient=False,
+            trace_db=db,
         )
 
     return factory
