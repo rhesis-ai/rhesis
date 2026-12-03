@@ -75,7 +75,6 @@ const CLUSTER_VIEW_ENABLED = false;
 
 interface EmbeddingTestsPanelProps {
   testSetId: string;
-  testSetType?: string;
   initialTests?: TestDetail[];
   initialTotalCount?: number;
   onTotalCountChange?: (count: number) => void;
@@ -85,7 +84,6 @@ interface EmbeddingTestsPanelProps {
 
 export default function EmbeddingTestsPanel({
   testSetId,
-  testSetType,
   initialTests,
   initialTotalCount,
   onTotalCountChange,
@@ -317,7 +315,6 @@ export default function EmbeddingTestsPanel({
         <Box sx={{ p: 2.5, width: '100%', minHeight: 400 }}>
           <TestSetTestsGrid
             testSetId={testSetId}
-            testSetType={testSetType}
             initialTests={initialTests}
             initialTotalCount={initialTotalCount}
             onTotalCountChange={onTotalCountChange}

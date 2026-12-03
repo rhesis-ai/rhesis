@@ -23,10 +23,9 @@ function presenceClause(
 const TEST_SETS_FILTERS = {
   search: {
     kind: 'search',
-    columns: ['name', 'user/name', 'test_set_type/type_value'],
+    columns: ['name', 'user/name'],
     navs: [{ nav: '_tags_relationship', columns: ['tag/name'] }],
   },
-  testSetType: { kind: 'enum', column: 'test_set_type/type_value' },
   status: {
     kind: 'raw',
     toOData: (value: string) => containsClause('status/name', value),

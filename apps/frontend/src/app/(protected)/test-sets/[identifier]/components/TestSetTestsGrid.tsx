@@ -1,13 +1,12 @@
 'use client';
 
 import React, { useCallback, useMemo, useRef, useState } from 'react';
-import type { GridColDef } from '@mui/x-data-grid';
 import EntityGrid, {
   type EntityGridDrawerAdapter,
   type EntityGridFilterState,
 } from '@/components/common/EntityGrid';
 import { DeleteModal } from '@/components/common/DeleteModal';
-import { getTestSetTestColumns } from './testSetTestColumns';
+import { TEST_SET_TEST_COLUMNS } from './testSetTestColumns';
 import TestFilterDrawer, {
   type TestFilters,
   EMPTY_TEST_FILTERS,
@@ -24,7 +23,6 @@ import type { TestDetail } from '@/utils/api-client/interfaces/tests';
 
 interface TestSetTestsGridProps {
   testSetId: string;
-  testSetType?: string;
   /** Server-prefetched first page (default sort, no filters); skips the mount fetch. */
   initialTests?: TestDetail[];
   initialTotalCount?: number;
@@ -36,7 +34,7 @@ interface TestSetTestsGridProps {
 function toFilters(state: EntityGridFilterState<TestFilters>) {
   return {
     search: state.search,
-    testType: state.drawer.testType,
+    facet: state.drawer.facet,
     requirement: state.drawer.requirement,
     topic: state.drawer.topic,
     tagsPresence: state.drawer.tags,
@@ -47,7 +45,6 @@ function toFilters(state: EntityGridFilterState<TestFilters>) {
 
 export default function TestSetTestsGrid({
   testSetId,
-  testSetType,
   initialTests,
   initialTotalCount,
   onTotalCountChange,
@@ -75,10 +72,6 @@ export default function TestSetTestsGrid({
   );
 
   const descriptor = useMemo(() => testSetTestsList(testSetId), [testSetId]);
-  const columns: GridColDef[] = useMemo(
-    () => getTestSetTestColumns(testSetType),
-    [testSetType]
-  );
 
   const onTotalCountChangeRef = useRef(onTotalCountChange);
   onTotalCountChangeRef.current = onTotalCountChange;
@@ -146,7 +139,7 @@ export default function TestSetTestsGrid({
   return (
     <EntityGrid<TestDetail, typeof descriptor.filters, TestFilters>
       descriptor={descriptor}
-      columns={columns}
+      columns={TEST_SET_TEST_COLUMNS}
       toFilters={toFilters}
       emptyState={null}
       embedded

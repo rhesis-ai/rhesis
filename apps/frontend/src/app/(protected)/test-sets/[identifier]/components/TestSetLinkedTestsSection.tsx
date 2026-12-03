@@ -33,7 +33,6 @@ const paperSx = {
 
 interface TestSetLinkedTestsSectionProps {
   testSetId: string;
-  testSetType?: string;
   testCount: number;
   initialTests?: TestDetail[];
   isGenerating?: boolean;
@@ -41,7 +40,6 @@ interface TestSetLinkedTestsSectionProps {
 
 export default function TestSetLinkedTestsSection({
   testSetId,
-  testSetType,
   testCount: initialTestCount,
   initialTests,
   isGenerating: initialIsGenerating = false,
@@ -256,7 +254,6 @@ export default function TestSetLinkedTestsSection({
 
           <EmbeddingTestsPanel
             testSetId={testSetId}
-            testSetType={testSetType}
             initialTests={initialTests}
             initialTotalCount={initialTestCount}
             onTotalCountChange={setTotalCount}
@@ -270,7 +267,6 @@ export default function TestSetLinkedTestsSection({
           open={drawerOpen}
           onClose={() => setDrawerOpen(false)}
           testSetId={testSetId}
-          testSetType={testSetType}
           onAssign={handleAssignTests}
         />
       )}
