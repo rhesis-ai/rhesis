@@ -529,8 +529,6 @@ class TestSDKEndpointSync:
     ):
         """The version the app registered with lands on each endpoint, and a later
         registration on a newer SDK replaces it."""
-        from rhesis.backend.app.models.endpoint import Endpoint
-
         service = EndpointService()
         scope = dict(
             db=test_db,
