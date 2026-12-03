@@ -395,7 +395,7 @@ export default function TraceExplorer({
     setTurnNav(null);
   }, [active, traceId]);
 
-  // Fetch experiment info from test run attributes
+  // Fetch experiment info from the test run's settings
   useEffect(() => {
     const fetchExperimentInfo = async () => {
       if (!trace?.test_run?.id || !isAuthenticated(status) || !projectId) {
@@ -407,13 +407,10 @@ export default function TraceExplorer({
         const testRunsClient = clientFactory.getTestRunsClient();
         const testRun = await testRunsClient.getTestRun(trace.test_run.id);
         if (testRun?.experiment_id) {
-          const attrs = testRun.attributes as
-            | Record<string, unknown>
-            | undefined;
           setExperimentInfo({
             id: testRun.experiment_id,
-            name: (attrs?.parameter_experiment_name as string) || 'Unknown',
-            version: (attrs?.parameter_version as string) || '',
+            name: testRun.run_config?.parameter_experiment_name || 'Unknown',
+            version: testRun.run_config?.parameter_version || '',
           });
         } else {
           setExperimentInfo(null);

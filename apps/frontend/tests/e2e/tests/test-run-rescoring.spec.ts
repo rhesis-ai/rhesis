@@ -22,13 +22,14 @@ test.describe('Test Runs — re-scoring @crud', () => {
     await runsPage.expectLoaded();
   });
 
-  /** Opens the seeded run, then its re-run drawer. */
+  /** Opens the seeded run, then its re-run drawer through Run again's Change settings. */
   async function openRerunDrawer(page: Page) {
     await new TestRunsPage(page).openRun(runName);
-    // Exactly the Fab's aria-label. A looser /re.?run/ also matches
-    // "Compare runs", which sits next to it in the same group.
+    // Exactly the Fab's aria-label: the dialog's own button has the same name.
+    await page.getByRole('button', { name: 'Run again', exact: true }).click();
     await page
-      .getByRole('button', { name: 'Re-run test', exact: true })
+      .getByRole('dialog')
+      .getByRole('button', { name: 'Change settings' })
       .click();
     const drawer = openDrawer(page);
     await expect(drawer).toBeVisible({ timeout: 10_000 });

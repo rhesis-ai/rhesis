@@ -276,19 +276,15 @@ export default function TestRunsGrid({
         filterable: false,
         valueGetter: (_, row) => {
           if (!row.experiment_id) return '';
-          const name =
-            (row.attributes?.parameter_experiment_name as string) || '';
-          const ver = (row.attributes?.parameter_version as string) || '';
+          const name = row.run_config?.parameter_experiment_name || '';
+          const ver = row.run_config?.parameter_version || '';
           return `${name} ${ver}`.trim();
         },
         renderCell: params => {
           if (!params.row.experiment_id) return null;
           const name =
-            (params.row.attributes?.parameter_experiment_name as string) ||
-            undefined;
-          const version = params.row.attributes?.parameter_version as
-            | string
-            | undefined;
+            params.row.run_config?.parameter_experiment_name || undefined;
+          const version = params.row.run_config?.parameter_version;
 
           if (!name && !version) return null;
 

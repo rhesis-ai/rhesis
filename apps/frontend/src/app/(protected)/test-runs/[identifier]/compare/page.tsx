@@ -115,14 +115,8 @@ export default async function TestRunComparePage({
             (typeof run.created_at === 'string' ? run.created_at : '') ||
             '',
           experiment_id: run.experiment_id ?? undefined,
-          parameter_version:
-            typeof run.attributes?.parameter_version === 'string'
-              ? (run.attributes.parameter_version as string)
-              : undefined,
-          experiment_name:
-            typeof run.attributes?.parameter_experiment_name === 'string'
-              ? (run.attributes.parameter_experiment_name as string)
-              : undefined,
+          parameter_version: run.run_config?.parameter_version,
+          experiment_name: run.run_config?.parameter_experiment_name,
         }));
     } catch {
       availableTestRuns = [];
@@ -201,14 +195,8 @@ export default async function TestRunComparePage({
               testRun.created_at ||
               '',
             experiment_id: testRun.experiment_id ?? undefined,
-            parameter_version:
-              typeof testRun.attributes?.parameter_version === 'string'
-                ? (testRun.attributes.parameter_version as string)
-                : undefined,
-            experiment_name:
-              typeof testRun.attributes?.parameter_experiment_name === 'string'
-                ? (testRun.attributes.parameter_experiment_name as string)
-                : undefined,
+            parameter_version: testRun.run_config?.parameter_version,
+            experiment_name: testRun.run_config?.parameter_experiment_name,
           }}
           currentTestResults={testResults}
           availableTestRuns={availableTestRuns}

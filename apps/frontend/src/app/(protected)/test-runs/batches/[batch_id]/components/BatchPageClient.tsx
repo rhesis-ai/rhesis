@@ -3,17 +3,20 @@
 import { useCallback, useState } from 'react';
 import { Box, Chip, Link as MuiLink, Typography } from '@mui/material';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import dayjs from 'dayjs';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import RestartAltOutlinedIcon from '@mui/icons-material/RestartAltOutlined';
 import AccessDenied from '@/components/common/AccessDenied';
 import { useCan } from '@/components/common/Can';
 import DetailTabNav from '@/components/common/DetailTabNav';
 import { DetailTabPanel } from '@/components/common/DetailTabPanel';
 import DocumentTitle from '@/components/common/DocumentTitle';
+import { Fab, FabGroup } from '@/components/common/Fab';
+import RunAgainDialog from '@/components/common/RunAgainDialog';
 import { PageLayout } from '@/components/layout/PageLayout';
 import { Capability } from '@/constants/capabilities';
-import { testRunBatchKeys } from '@/constants/query-keys';
+import { testRunBatchKeys, testRunKeys } from '@/constants/query-keys';
 import {
   BATCH_REFETCH_MS,
   BATCH_RUNNING_STATUSES,
@@ -23,7 +26,9 @@ import {
 } from '@/constants/test-run-batches';
 import { useAccessibilityMode } from '@/hooks/useAccessibilityMode';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
+import type { RunAgainRequest } from '@/utils/api-client/interfaces/test-run';
 import type { TestRunBatchDetail } from '@/utils/api-client/interfaces/test-run-batch';
+import { batchHref } from '@/utils/test-run-batch';
 import { detailPageTitle } from '@/utils/document-title';
 import BatchConfiguration from './BatchConfiguration';
 import BatchRunsTab from './BatchRunsTab';
@@ -78,6 +83,10 @@ function Subtitle({ batch }: { batch: TestRunBatchDetail }) {
 
 export default function BatchPageClient({ batchId, initialBatch }: Props) {
   const canRead = useCan(Capability.TestRun.READ);
+  const canExecute = useCan(Capability.TestRun.EXECUTE);
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const [runAgainOpen, setRunAgainOpen] = useState(false);
   const accessibilityMode = useAccessibilityMode();
   const searchParams = useSearchParams();
   const [tab, setTab] = useState(() =>
@@ -106,6 +115,20 @@ export default function BatchPageClient({ batchId, initialBatch }: Props) {
     params.set(BATCH_TAB_PARAM, BATCH_TABS[index].key);
     window.history.replaceState(null, '', `?${params.toString()}`);
   }, []);
+
+  const runAgain = useCallback(
+    async (request: RunAgainRequest) => {
+      const started = await new ApiClientFactory()
+        .getTestRunsClient()
+        .runBatchAgain(batchId, request);
+      void queryClient.invalidateQueries({ queryKey: testRunKeys.all() });
+      void queryClient.invalidateQueries({
+        queryKey: testRunBatchKeys.all(),
+      });
+      router.push(batchHref(started.batch_id));
+    },
+    [batchId, queryClient, router]
+  );
 
   if (!canRead) return <AccessDenied resource="test runs" />;
 
@@ -148,8 +171,27 @@ export default function BatchPageClient({ batchId, initialBatch }: Props) {
       title={title}
       breadcrumbs={[...BATCH_CRUMBS, { label: title }]}
       metadata={metadata}
+      actions={
+        canExecute && (
+          <FabGroup>
+            <Fab
+              icon={<RestartAltOutlinedIcon />}
+              tooltip="Run again"
+              onClick={() => setRunAgainOpen(true)}
+              aria-label="Run again"
+            />
+          </FabGroup>
+        )
+      }
     >
       <DocumentTitle title={detailPageTitle(title, 'Test Runs')} />
+      <RunAgainDialog
+        open={runAgainOpen}
+        onClose={() => setRunAgainOpen(false)}
+        description="Start a new batch with each run's test set, endpoint and settings. With only failed and errored tests, runs without any are left out."
+        usesExperiment={batch.runs.some(run => run.experiment_id)}
+        onRunAgain={runAgain}
+      />
       <DetailTabNav
         tabs={tabs}
         activeIndex={tab}

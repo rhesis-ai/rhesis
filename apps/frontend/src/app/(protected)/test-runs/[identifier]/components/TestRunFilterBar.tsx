@@ -343,14 +343,14 @@ export default function TestRunFilterBar({
               startIcon={<ReplayIcon />}
               onClick={onRerun}
             >
-              Re-run
+              Run again
             </Button>
           ) : (
             <Tooltip
               title={
                 isRerunning
-                  ? 'Re-run in progress'
-                  : (rerunDisabledReason ?? 'Re-run is unavailable')
+                  ? 'Starting a new run'
+                  : (rerunDisabledReason ?? 'Run again is unavailable')
               }
             >
               <span>
@@ -362,7 +362,7 @@ export default function TestRunFilterBar({
                   onClick={onRerun}
                   disabled
                 >
-                  Re-run
+                  Run again
                 </Button>
               </span>
             </Tooltip>

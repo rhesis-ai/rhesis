@@ -20,10 +20,11 @@ import TestRunTags from './TestRunTags';
 import TestRunLinkedEntitiesTab from './TestRunLinkedEntitiesTab';
 import TestRunTracesTab from './TestRunTracesTab';
 import RerunTestRunDrawer from '@/components/common/RerunTestRunDrawer';
+import TestRunRunAgain from './TestRunRunAgain';
 import BaseDrawer from '@/components/common/BaseDrawer';
 import { FilterState } from './TestRunFilterBar';
 import { TestResultDetail } from '@/utils/api-client/interfaces/test-results';
-import {
+import type {
   TestRunDetail,
   VerdictMatrix,
 } from '@/utils/api-client/interfaces/test-run';
@@ -174,6 +175,7 @@ export default function TestRunMainView({
 
   const [isDownloading, setIsDownloading] = useState(false);
   const [isRerunDrawerOpen, setIsRerunDrawerOpen] = useState(false);
+  const [isRunAgainOpen, setIsRunAgainOpen] = useState(false);
   const [renameDialogOpen, setRenameDialogOpen] = useState(false);
   const [renameValue, setRenameValue] = useState('');
   const hasComparisonRuns = initialHasComparisonRuns;
@@ -426,8 +428,13 @@ export default function TestRunMainView({
       });
       return;
     }
-    setIsRerunDrawerOpen(true);
+    setIsRunAgainOpen(true);
   }, [testRun, notifications, testSetExists]);
+
+  const handleChangeSettings = useCallback(() => {
+    setIsRunAgainOpen(false);
+    setIsRerunDrawerOpen(true);
+  }, []);
 
   const handleCompare = useCallback(() => {
     window.open(
@@ -517,7 +524,9 @@ export default function TestRunMainView({
     'aria-controls': `test-run-tabpanel-${index}`,
   }));
 
-  const canExecute = useCan(Capability.TestSet.EXECUTE);
+  // Changing the settings starts the run from its test set, which needs that capability too.
+  const canChangeSettings = useCan(Capability.TestSet.EXECUTE);
+  const canExecute = can(testRun, Capability.TestRun.EXECUTE);
   const canRerun =
     Boolean(testRun.test_set_id && testRun.endpoint_id) &&
     canExecute &&
@@ -527,10 +536,10 @@ export default function TestRunMainView({
     testSetExists === false
       ? 'The test set for this run no longer exists'
       : !canExecute
-        ? 'You do not have permission to re-run tests'
+        ? 'You do not have permission to run tests'
         : !testRun.test_set_id || !testRun.endpoint_id
-          ? 'Cannot re-run: Missing test set or endpoint'
-          : 'Re-run test';
+          ? 'This run has no test set or endpoint to run again'
+          : 'Run again';
 
   const title = testRun.name?.trim() || `Test Run ${testRunId}`;
 
@@ -629,7 +638,7 @@ export default function TestRunMainView({
           onCompare={handleCompare}
           canCompare={hasComparisonRuns}
           onRerun={handleRerun}
-          isRerunning={isRerunDrawerOpen}
+          isRerunning={isRunAgainOpen || isRerunDrawerOpen}
           canRerun={canRerun}
           totalTests={testResults.length}
           hasInconclusive={hasInconclusive}
@@ -689,6 +698,13 @@ export default function TestRunMainView({
           metricsSource={testRun.run_config?.metrics_source}
         />
       </TabPanel>
+
+      <TestRunRunAgain
+        testRun={testRun}
+        open={isRunAgainOpen}
+        onClose={() => setIsRunAgainOpen(false)}
+        onChangeSettings={canChangeSettings ? handleChangeSettings : undefined}
+      />
 
       <RerunTestRunDrawer
         open={isRerunDrawerOpen}

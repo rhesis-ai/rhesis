@@ -149,11 +149,7 @@ export default function ExperimentRunsTab({
         ) => (
           <Box sx={{ display: 'flex', alignItems: 'center', height: '100%' }}>
             <Typography variant="body2" sx={{ fontFamily: 'monospace' }}>
-              {shortVersion(
-                typeof params.row.attributes?.parameter_version === 'string'
-                  ? params.row.attributes.parameter_version
-                  : undefined
-              )}
+              {shortVersion(params.row.run_config?.parameter_version)}
             </Typography>
           </Box>
         ),
@@ -379,10 +375,7 @@ function RunSummaryContent({
   const errors = run.stats?.errors ?? 0;
   const rate = passRate(passed, failed);
   const passRateStr = rate === null ? null : rate.toFixed(1);
-  const version =
-    typeof run.attributes?.parameter_version === 'string'
-      ? run.attributes.parameter_version
-      : undefined;
+  const version = run.run_config?.parameter_version;
 
   return (
     <Stack spacing={3}>

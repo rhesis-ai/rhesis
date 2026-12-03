@@ -90,6 +90,35 @@ export interface TestRunUsage {
   providers: string[];
 }
 
+/** Which experiment parameter versions a run started again uses. */
+export const PARAMETER_VERSIONS = {
+  /** The versions the run resolved when it started. */
+  RUN: 'run',
+  /** What the experiment or environment points at now. */
+  CURRENT: 'current',
+} as const;
+
+export type ParameterVersions =
+  (typeof PARAMETER_VERSIONS)[keyof typeof PARAMETER_VERSIONS];
+
+/** Start a run, or a batch, again with the same settings. */
+export interface RunAgainRequest {
+  /** Only the tests that failed or errored. */
+  failures_only?: boolean;
+  parameter_versions?: ParameterVersions;
+}
+
+export interface RunAgainResult {
+  test_run_id: string;
+  test_run_name: string | null;
+  task_id: string | null;
+}
+
+export interface BatchRunAgainResult {
+  batch_id: string;
+  members: Omit<RunAgainResult, 'task_id'>[];
+}
+
 export interface TestRunBulkDeleteResponse {
   deleted_ids: string[];
   not_found_ids: string[];
