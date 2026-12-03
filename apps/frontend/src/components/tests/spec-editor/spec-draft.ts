@@ -1,19 +1,25 @@
-import type {
-  Expect,
-  Simulation,
-  TestMetric,
-  TestSpec,
-  Turn,
+import {
+  DEFAULT_MAX_TURNS,
+  type Expect,
+  type Simulation,
+  type TestMetric,
+  type TestSpec,
+  type Turn,
 } from '@/utils/api-client/interfaces/test-spec';
-import { DEFAULT_MAX_TURNS } from '@/utils/api-client/interfaces/test-spec';
 import {
   type DraftList,
   draftIsValid,
   draftList,
   draftSignature,
   listCalls,
+  moved,
 } from '@/components/tests/spec-editor/expected-tool-calls-draft';
-import { emptyTurn, isGiven, repinMetrics } from '@/utils/test-spec';
+import {
+  emptyTurn,
+  isGiven,
+  pinnedTurn,
+  repinMetrics,
+} from '@/utils/test-spec';
 
 /** One turn as the editor holds it: a stable key, and tool calls as editable text. */
 export interface TurnDraft {
@@ -101,15 +107,35 @@ export function moveTurn(
   from: number,
   to: number
 ): SpecDraft {
-  if (to < 0 || to >= draft.turns.length) return draft;
-  const order = draft.turns.map((_, i) => i);
-  const [moved] = order.splice(from, 1);
-  order.splice(to, 0, moved);
-  const moves = draft.turns.map((_, old) => order.indexOf(old));
+  const order = moved(
+    draft.turns.map((_, i) => i),
+    from,
+    to
+  );
   return {
     ...draft,
     turns: order.map(i => draft.turns[i]),
-    metrics: repinMetrics(draft.metrics, moves),
+    metrics: repinMetrics(
+      draft.metrics,
+      draft.turns.map((_, old) => order.indexOf(old))
+    ),
+  };
+}
+
+/** The turn at `index` as given history or not; a given turn keeps no metrics of its own. */
+export function setGiven(
+  draft: SpecDraft,
+  index: number,
+  given: boolean
+): SpecDraft {
+  return {
+    ...draft,
+    turns: draft.turns.map((t, i) =>
+      i === index ? { ...t, turn: { ...t.turn, reply: given ? '' : null } } : t
+    ),
+    metrics: given
+      ? draft.metrics.filter(m => pinnedTurn(m) !== index)
+      : draft.metrics,
   };
 }
 

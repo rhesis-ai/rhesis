@@ -20,7 +20,6 @@ import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
 import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
-import ExpectedToolCallsList from '@/components/tests/ExpectedToolCallsList';
 import { BORDER_RADIUS } from '@/styles/theme-constants';
 import type { FileResponse } from '@/utils/api-client/interfaces/file';
 import type { TestMetric } from '@/utils/api-client/interfaces/test-spec';
@@ -29,7 +28,7 @@ import { listCalls } from './expected-tool-calls-draft';
 import type { TurnDraft } from './spec-draft';
 import SpecTextField from './SpecTextField';
 import TestMetricList from './TestMetricList';
-import ToolCallListEditor from './ToolCallListEditor';
+import ToolCallsField from './ToolCallsField';
 import { SPEC_COPY } from './strings';
 
 interface TurnEditorProps {
@@ -45,6 +44,8 @@ interface TurnEditorProps {
   metrics: TestMetric[];
   onChange: (draft: TurnDraft) => void;
   onMetricsChange: (metrics: TestMetric[]) => void;
+  /** Switches the turn to or from given history; the parent drops its pinned metrics. */
+  onGivenChange: (given: boolean) => void;
   onMove: (to: number) => void;
   onRemove: () => void;
 }
@@ -141,6 +142,10 @@ function TurnFiles({
   );
 }
 
+export function turnHeadingId(key: string): string {
+  return `${key}-heading`;
+}
+
 /** One written turn: what the user says, its files, and what it expects or was given. */
 export default function TurnEditor(props: TurnEditorProps) {
   const {
@@ -151,8 +156,9 @@ export default function TurnEditor(props: TurnEditorProps) {
     metrics,
     onChange,
     onMetricsChange,
+    onGivenChange,
   } = props;
-  const headingId = React.useId();
+  const headingId = turnHeadingId(draft.key);
   const { turn } = draft;
   const given = isGiven(turn);
   const setTurn = (changes: Partial<TurnDraft['turn']>) =>
@@ -184,7 +190,12 @@ export default function TurnEditor(props: TurnEditorProps) {
           flexWrap: 'wrap',
         }}
       >
-        <Typography id={headingId} variant="subtitle1" component="h3">
+        <Typography
+          id={headingId}
+          tabIndex={-1}
+          variant="subtitle1"
+          component="h3"
+        >
           {turnLabel}
         </Typography>
         {given && !isEditing && (
@@ -201,9 +212,7 @@ export default function TurnEditor(props: TurnEditorProps) {
               control={
                 <Switch
                   checked={given}
-                  onChange={e =>
-                    setTurn({ reply: e.target.checked ? '' : null })
-                  }
+                  onChange={e => onGivenChange(e.target.checked)}
                 />
               }
               label={SPEC_COPY.GIVEN_HISTORY}
@@ -221,9 +230,7 @@ export default function TurnEditor(props: TurnEditorProps) {
         required
         alwaysShow
         error={
-          showErrors && !turn.input.trim()
-            ? `${SPEC_COPY.USER_SAYS}: required`
-            : null
+          showErrors && !turn.input.trim() ? SPEC_COPY.USER_SAYS_REQUIRED : null
         }
       />
       <TurnFiles {...props} label={`${SPEC_COPY.FILES}, ${turnLabel}`} />
@@ -268,36 +275,30 @@ export default function TurnEditor(props: TurnEditorProps) {
                 isEditing={isEditing}
                 helperText={SPEC_COPY.EXPECTED_RESPONSE_HINT}
               />
-              {isEditing ? (
-                <ToolCallListEditor
-                  list={draft.calls}
-                  onChange={list => onChange({ ...draft, calls: list })}
-                  label={`${SPEC_COPY.TOOL_CALLS}, ${turnLabel}`}
-                  idPrefix={`turn-${draft.key}-calls`}
-                  emptyHint={SPEC_COPY.NO_CALLS_HINT}
-                  showErrors={showErrors}
-                />
-              ) : (
-                calls !== null && (
-                  <ExpectedToolCallsList
-                    calls={calls}
-                    label={`${SPEC_COPY.TOOL_CALLS}, ${turnLabel}`}
-                  />
-                )
-              )}
+              <ToolCallsField
+                list={draft.calls}
+                onChange={list => onChange({ ...draft, calls: list })}
+                label={`${SPEC_COPY.TOOL_CALLS}, ${turnLabel}`}
+                idPrefix={`turn-${draft.key}-calls`}
+                isEditing={isEditing}
+                showErrors={showErrors}
+              />
             </AccordionDetails>
           </Accordion>
         )
       )}
 
-      <TestMetricList
-        label={SPEC_COPY.METRICS_ON_TURN}
-        metrics={turnMetrics}
-        allMetrics={metrics}
-        defaultTarget={target}
-        isEditing={isEditing}
-        onChange={onMetricsChange}
-      />
+      {/* A given turn is history, never judged on its own. */}
+      {!given && (
+        <TestMetricList
+          label={SPEC_COPY.METRICS_ON_TURN}
+          metrics={turnMetrics}
+          allMetrics={metrics}
+          defaultTarget={target}
+          isEditing={isEditing}
+          onChange={onMetricsChange}
+        />
+      )}
     </Paper>
   );
 }

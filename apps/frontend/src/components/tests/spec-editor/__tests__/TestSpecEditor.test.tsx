@@ -9,6 +9,9 @@ import type { TestSpec } from '@/utils/api-client/interfaces/test-spec';
 import type { TestDetail } from '@/utils/api-client/interfaces/tests';
 
 const SHAPES = shapes as unknown as Record<string, TestSpec>;
+
+// Axe over a whole editor is slow on a loaded CI runner.
+jest.setTimeout(30000);
 const mockSave = jest.fn();
 const mockShow = jest.fn();
 
@@ -132,7 +135,7 @@ describe('TestSpecEditor', () => {
     fireEvent.click(screen.getByRole('button', { name: /add a turn/i }));
     fireEvent.click(screen.getByRole('button', { name: /save/i }));
     expect(
-      await screen.findByText('turns[1].input: write what the user says')
+      await screen.findByText('Turn 2.input: write what the user says')
     ).toBeInTheDocument();
     expect(mockSave).not.toHaveBeenCalled();
     expect(await axe(container)).toHaveNoViolations();
@@ -189,5 +192,18 @@ describe('TestSpecEditor', () => {
   it('is read-only without the update affordance', () => {
     renderEditor(SHAPES.one_turn, false);
     expect(screen.queryByRole('button', { name: /edit/i })).toBeNull();
+  });
+
+  it('drops the metrics of a turn made given history', async () => {
+    renderEditor(SHAPES.metric_on_turn);
+    await startEditing();
+    fireEvent.click(screen.getAllByLabelText('Given history')[1]);
+    fireEvent.change(
+      screen.getByRole('textbox', { name: 'Assistant replied' }),
+      { target: { value: 'Team costs 50.' } }
+    );
+    fireEvent.click(screen.getByRole('button', { name: /save/i }));
+    await waitFor(() => expect(mockSave).toHaveBeenCalled());
+    expect(mockSave.mock.calls[0][1].metrics).toEqual([]);
   });
 });

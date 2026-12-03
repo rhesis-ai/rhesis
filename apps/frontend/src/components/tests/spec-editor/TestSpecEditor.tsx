@@ -12,6 +12,7 @@ import { useNotifications } from '@/components/common/NotificationContext';
 import { sectionEditButtonSx } from '@/components/common/SectionCardActions';
 import { testKeys } from '@/constants/query-keys';
 import { useFiles } from '@/hooks/useFiles';
+import { EntityType } from '@/types/entity-type';
 import { rem } from '@/styles/theme-constants';
 import { MAX_TURNS } from '@/utils/api-client/interfaces/test-spec';
 import { saveTestSpec, specOfTest } from '@/utils/api-client/test-spec-api';
@@ -24,12 +25,15 @@ import {
   draftKey,
   moveTurn,
   removeTurn,
+  setGiven,
   specDraft,
   specOfDraft,
   turnDraft,
 } from './spec-draft';
-import TurnEditor from './TurnEditor';
+import TurnEditor, { turnHeadingId } from './TurnEditor';
 import { SPEC_COPY } from './strings';
+
+const ADD_TURN_ID = 'spec-editor-add-turn';
 
 interface TestSpecEditorProps {
   test: TestDetail;
@@ -38,39 +42,61 @@ interface TestSpecEditorProps {
   onUpdate?: () => void;
 }
 
-function Attachments({ testId }: { testId: string }) {
+function Attachments({
+  testId,
+  editable,
+}: {
+  testId: string;
+  editable: boolean;
+}) {
   const [uploading, setUploading] = React.useState(false);
   const { files, isLoading, totalSizeBytes, uploadFiles, deleteFile } =
-    useFiles({ entityId: testId, entityType: 'Test' });
+    useFiles({ entityId: testId, entityType: EntityType.TEST });
   return (
     <Box>
       <Typography variant="subtitle1" component="h3">
-        Attachments
+        {SPEC_COPY.ATTACHMENTS}
       </Typography>
       <Typography variant="caption" color="text.secondary" component="p">
-        Images, PDFs or audio files of this test. Pick which turn sends each
-        one; {SPEC_COPY.FILES_FOR_SIMULATION.toLowerCase()}
+        {SPEC_COPY.ATTACHMENTS_HINT}
       </Typography>
       <FileAttachmentList
         files={files}
         isLoading={isLoading}
-        onDelete={deleteFile}
+        onDelete={editable ? deleteFile : undefined}
       />
-      <MultiFileUpload
-        selectedFiles={[]}
-        onFilesSelect={async selected => {
-          setUploading(true);
-          try {
-            await uploadFiles(selected);
-          } finally {
-            setUploading(false);
-          }
-        }}
-        onFileRemove={() => undefined}
-        existingFilesSize={totalSizeBytes}
-        disabled={uploading}
-      />
+      {editable && (
+        <MultiFileUpload
+          selectedFiles={[]}
+          onFilesSelect={async selected => {
+            setUploading(true);
+            try {
+              await uploadFiles(selected);
+            } finally {
+              setUploading(false);
+            }
+          }}
+          onFileRemove={() => undefined}
+          existingFilesSize={totalSizeBytes}
+          disabled={uploading}
+        />
+      )}
     </Box>
+  );
+}
+
+/** A problem as the SDK words it, with turns numbered as the headings number them. */
+function readable(problem: string): string {
+  return problem.replace(/turns\[(\d+)\]/g, (_m, i: string) =>
+    SPEC_COPY.TURN(Number(i))
+  );
+}
+
+/** Focus a turn's heading after its card moved, or the add button when none is left. */
+function focusTurn(key: string | null) {
+  // After the render that moved or removed the card.
+  requestAnimationFrame(() =>
+    document.getElementById(key ? turnHeadingId(key) : ADD_TURN_ID)?.focus()
   );
 }
 
@@ -88,7 +114,10 @@ export default function TestSpecEditor({
   const notifications = useNotifications();
   const [showErrors, setShowErrors] = React.useState(false);
   const [problems, setProblems] = React.useState<string[]>([]);
-  const { files } = useFiles({ entityId: test.id, entityType: 'Test' });
+  const { files, isLoading: filesLoading } = useFiles({
+    entityId: test.id,
+    entityType: EntityType.TEST,
+  });
   const spec = specOfTest(test);
   const specKey = JSON.stringify(spec);
   // Keyed on what the spec says, so turn keys stay put between renders.
@@ -107,6 +136,14 @@ export default function TestSpecEditor({
 
   const handleSave = async (draft: SpecDraft) => {
     const next = specOfDraft(draft);
+    // A file deleted from the test leaves no id on a turn.
+    if (!filesLoading) {
+      const known = new Set(files.map(file => String(file.id)));
+      next.turns = next.turns.map(turn => ({
+        ...turn,
+        files: (turn.files ?? []).filter(id => known.has(id)),
+      }));
+    }
     const found = specProblems(next);
     if (found.length || !callsAreValid(draft)) {
       setShowErrors(true);
@@ -158,7 +195,7 @@ export default function TestSpecEditor({
               <Alert severity="error">
                 <Box component="ul" sx={{ m: 0, pl: 2 }}>
                   {problems.map(problem => (
-                    <li key={problem}>{problem}</li>
+                    <li key={problem}>{readable(problem)}</li>
                   ))}
                 </Box>
               </Alert>
@@ -188,13 +225,23 @@ export default function TestSpecEditor({
                   })
                 }
                 onMetricsChange={metrics => setDraft({ ...draft, metrics })}
-                onMove={to => setDraft(moveTurn(draft, index, to))}
-                onRemove={() => setDraft(removeTurn(draft, index))}
+                onGivenChange={given => setDraft(setGiven(draft, index, given))}
+                onMove={to => {
+                  setDraft(moveTurn(draft, index, to));
+                  focusTurn(turn.key);
+                }}
+                onRemove={() => {
+                  setDraft(removeTurn(draft, index));
+                  const next =
+                    draft.turns[index + 1] ?? draft.turns[index - 1] ?? null;
+                  focusTurn(next?.key ?? null);
+                }}
               />
             ))}
             {isEditing && (
               <Box>
                 <Button
+                  id={ADD_TURN_ID}
                   size="small"
                   variant="outlined"
                   sx={sectionEditButtonSx}
@@ -210,11 +257,11 @@ export default function TestSpecEditor({
             )}
             <ConversationFields
               draft={draft}
-              setDraft={next => setDraft(next)}
+              setDraft={setDraft}
               isEditing={isEditing}
               showErrors={showErrors}
             />
-            <Attachments testId={test.id} />
+            <Attachments testId={test.id} editable={editable} />
           </Box>
         );
       }}

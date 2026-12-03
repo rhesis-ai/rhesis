@@ -21,9 +21,9 @@ export interface CallErrors {
   arguments?: string;
 }
 
-export const EMPTY_ARGUMENTS = '{}';
+const EMPTY_ARGUMENTS = '{}';
 export const NAME_REQUIRED = "Enter the tool's name.";
-export const ARGUMENTS_NOT_AN_OBJECT =
+const ARGUMENTS_NOT_AN_OBJECT =
   'Arguments must be a JSON object, like {"order_id": "ORD-1"}.';
 
 let lastKey = 0;

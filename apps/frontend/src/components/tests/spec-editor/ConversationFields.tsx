@@ -2,7 +2,6 @@
 
 import * as React from 'react';
 import { Box, Chip, Slider, Switch, Typography } from '@mui/material';
-import ExpectedToolCallsList from '@/components/tests/ExpectedToolCallsList';
 import ViewField from '@/components/common/ViewField';
 import type { MetricTarget } from '@/utils/api-client/interfaces/metric';
 import {
@@ -15,11 +14,10 @@ import {
 } from '@/utils/api-client/interfaces/test-spec';
 import { METRIC_TARGET } from '@/utils/metric-targets';
 import { pinnedTurn } from '@/utils/test-spec';
-import { listCalls } from './expected-tool-calls-draft';
 import type { SpecDraft } from './spec-draft';
 import SpecTextField from './SpecTextField';
 import TestMetricList from './TestMetricList';
-import ToolCallListEditor from './ToolCallListEditor';
+import ToolCallsField from './ToolCallsField';
 import { SPEC_COPY } from './strings';
 
 const CONVERSATION_TARGET: MetricTarget = { on: METRIC_TARGET.CONVERSATION };
@@ -53,7 +51,7 @@ function TurnLimits({
     return (
       <ViewField
         label={SPEC_COPY.TURN_LIMITS}
-        value={`${min} to ${max}`}
+        value={SPEC_COPY.TURN_RANGE(min, max)}
         helperText={SPEC_COPY.TURN_LIMITS_HINT}
       />
     );
@@ -61,7 +59,7 @@ function TurnLimits({
   return (
     <Box>
       <Typography id={labelId} variant="subtitle2" component="p">
-        {SPEC_COPY.TURN_LIMITS}: {min} to {max}
+        {SPEC_COPY.TURN_LIMITS}: {SPEC_COPY.TURN_RANGE(min, max)}
       </Typography>
       <Box sx={{ px: 1 }}>
         <Slider
@@ -72,10 +70,20 @@ function TurnLimits({
           marks={TURN_MARKS}
           valueLabelDisplay="auto"
           disableSwap
-          getAriaLabel={i => (i === 0 ? 'Minimum turns' : 'Maximum turns')}
+          getAriaLabel={i =>
+            i === 0 ? SPEC_COPY.MIN_TURNS : SPEC_COPY.MAX_TURNS
+          }
           onChange={(_e, value) => {
             const [nextMin, nextMax] = value as number[];
-            onChange({ ...simulation, min_turns: nextMin, max_turns: nextMax });
+            // Moving only the maximum keeps an unset minimum at its 80% default.
+            onChange({
+              ...simulation,
+              min_turns:
+                simulation.min_turns == null && nextMin === min
+                  ? null
+                  : nextMin,
+              max_turns: nextMax,
+            });
           }}
         />
       </Box>
@@ -95,9 +103,9 @@ export default function ConversationFields({
 }: ConversationFieldsProps) {
   const headingId = React.useId();
   const simulationId = React.useId();
+  const simulationHintId = React.useId();
   const { expect, simulation } = draft;
   const hasGoal = !!expect.goal?.trim();
-  const calls = listCalls(draft.calls);
   const setExpect = (changes: Partial<SpecDraft['expect']>) =>
     setDraft({ ...draft, expect: { ...expect, ...changes } });
   const setSimulation = (changes: Partial<Simulation>) =>
@@ -141,23 +149,14 @@ export default function ConversationFields({
           helperText={SPEC_COPY.RESTRICTIONS_HINT}
           maxLength={MAX_GUIDANCE_LENGTH}
         />
-        {isEditing ? (
-          <ToolCallListEditor
-            list={draft.calls}
-            onChange={list => setDraft({ ...draft, calls: list })}
-            label={SPEC_COPY.CONVERSATION_TOOL_CALLS}
-            idPrefix="conversation-calls"
-            emptyHint={SPEC_COPY.NO_CALLS_HINT}
-            showErrors={showErrors}
-          />
-        ) : (
-          calls !== null && (
-            <ExpectedToolCallsList
-              calls={calls}
-              label={SPEC_COPY.CONVERSATION_TOOL_CALLS}
-            />
-          )
-        )}
+        <ToolCallsField
+          list={draft.calls}
+          onChange={list => setDraft({ ...draft, calls: list })}
+          label={SPEC_COPY.CONVERSATION_TOOL_CALLS}
+          idPrefix="conversation-calls"
+          isEditing={isEditing}
+          showErrors={showErrors}
+        />
         <TestMetricList
           label={SPEC_COPY.CONVERSATION_METRICS}
           metrics={conversationMetrics}
@@ -185,7 +184,12 @@ export default function ConversationFields({
                 onChange={e =>
                   setDraft({ ...draft, simulate: e.target.checked })
                 }
-                slotProps={{ input: { 'aria-labelledby': simulationId } }}
+                slotProps={{
+                  input: {
+                    'aria-labelledby': simulationId,
+                    'aria-describedby': simulationHintId,
+                  },
+                }}
               />
             ) : (
               <Chip
@@ -195,7 +199,12 @@ export default function ConversationFields({
               />
             )}
           </Box>
-          <Typography variant="caption" color="text.secondary" component="p">
+          <Typography
+            id={simulationHintId}
+            variant="caption"
+            color="text.secondary"
+            component="p"
+          >
             {isEditing && !draft.simulate && !hasGoal
               ? SPEC_COPY.SIMULATION_NEEDS_GOAL
               : SPEC_COPY.SIMULATION_HINT}

@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import { Box, Button, Chip, Typography } from '@mui/material';
+import { visuallyHidden } from '@mui/utils';
 import AddIcon from '@mui/icons-material/Add';
 import CancelIcon from '@mui/icons-material/Cancel';
 import { sectionEditButtonSx } from '@/components/common/SectionCardActions';
@@ -32,6 +33,7 @@ export default function TestMetricList({
   onChange,
 }: TestMetricListProps) {
   const labelId = React.useId();
+  const removeHintId = React.useId();
   // undefined: closed; null: adding.
   const [editing, setEditing] = React.useState<TestMetric | null | undefined>(
     undefined
@@ -65,6 +67,7 @@ export default function TestMetricList({
                 onChange(allMetrics.filter(m => m.id !== metric.id))
               }
               aria-label={METRIC_COPY.EDIT(metric.name)}
+              aria-describedby={removeHintId}
               deleteIcon={
                 <CancelIcon titleAccess={METRIC_COPY.REMOVE(metric.name)} />
               }
@@ -85,6 +88,11 @@ export default function TestMetricList({
           </Button>
         )}
       </Box>
+      {isEditing && (
+        <Box component="span" id={removeHintId} sx={visuallyHidden}>
+          {METRIC_COPY.REMOVE_HINT}
+        </Box>
+      )}
       {editing !== undefined && (
         <TestMetricDialog
           open

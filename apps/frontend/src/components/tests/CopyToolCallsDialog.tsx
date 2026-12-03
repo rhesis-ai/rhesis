@@ -55,13 +55,19 @@ function proposed(
   found: TraceToolCalls,
   spec: TestSpec,
   keepArguments: boolean
-): ExpectedToolCall[][] {
+): Array<ExpectedToolCall[] | null> {
   const lists = byTurn(spec)
-    ? spec.turns.map(
-        (_, i) => found.per_turn?.[i] ?? (i === 0 ? found.tool_calls : [])
+    ? spec.turns.map((_, i) =>
+        found.per_turn
+          ? (found.per_turn[i] ?? null)
+          : i === 0
+            ? found.tool_calls
+            : null
       )
     : [found.tool_calls];
-  return keepArguments ? lists : lists.map(withoutArguments);
+  return keepArguments
+    ? lists
+    : lists.map(calls => (calls ? withoutArguments(calls) : null));
 }
 
 function currentLists(spec: TestSpec): Array<ExpectedToolCall[] | null> {
@@ -71,7 +77,10 @@ function currentLists(spec: TestSpec): Array<ExpectedToolCall[] | null> {
 }
 
 /** `spec` expecting `lists`: on its written turns, or on the conversation. */
-function withCalls(spec: TestSpec, lists: ExpectedToolCall[][]): TestSpec {
+function withCalls(
+  spec: TestSpec,
+  lists: Array<ExpectedToolCall[] | null>
+): TestSpec {
   if (!byTurn(spec)) {
     return { ...spec, expect: { ...spec.expect, tool_calls: lists[0] } };
   }
@@ -234,7 +243,7 @@ export default function CopyToolCallsDialog({
               calls. The Tool Call Trajectory metric then compares later runs
               with them.
             </Typography>
-            {next.every(calls => calls.length === 0) && (
+            {next.every(calls => !calls?.length) && (
               <Alert severity="info">
                 This trace made no tool calls. Saving expects the endpoint to
                 call no tools.

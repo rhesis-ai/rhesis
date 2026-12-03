@@ -40,7 +40,7 @@ import { offeredTargetsWithCustom } from '@/utils/metric-targets';
 import { METRIC_COPY } from './strings';
 
 /** The judge a test metric is built from when it isn't a rule. */
-export const TEST_JUDGE = {
+const TEST_JUDGE = {
   CLASS_NAME: 'NumericJudge',
   BACKEND: 'rhesis',
   SCORE_TYPE: 'numeric',
@@ -106,10 +106,10 @@ export default function TestMetricDialog({
   const { data: options } = useMetricTargetOptions(open);
   const allTargets = options?.targets ?? NO_TARGETS;
   const operators = options?.operators ?? NO_OPERATORS;
+  // Mounted per opening, so the draft starts from the metric each time.
   const [draft, setDraft] = React.useState(() =>
     metricDraft(metric, defaultTarget)
   );
-  // Mounted per opening, so the draft starts from the metric each time.
   const [showErrors, setShowErrors] = React.useState(false);
 
   const isRule = draft.kind === KIND.RULE;
@@ -136,33 +136,61 @@ export default function TestMetricDialog({
   const promptError =
     !isRule && !draft.prompt.trim() ? METRIC_COPY.PROMPT_REQUIRED : null;
   const ruleError = isRule ? ruleDraftError(draft.rule) : null;
+  const storedKind = metric ? metricDraft(metric, defaultTarget).kind : null;
+  // A judge of another class (categorical, say) keeps its own scoring; only its prompt is edited here.
+  const ownJudge =
+    !!metric &&
+    !isRule &&
+    storedKind === KIND.JUDGE &&
+    metric.class_name !== TEST_JUDGE.CLASS_NAME;
+  const threshold = Number(draft.threshold);
+  const thresholdError =
+    !isRule &&
+    !ownJudge &&
+    (draft.threshold.trim() === '' ||
+      Number.isNaN(threshold) ||
+      threshold < TEST_JUDGE.MIN_SCORE ||
+      threshold > TEST_JUDGE.MAX_SCORE)
+      ? METRIC_COPY.THRESHOLD_RANGE
+      : null;
 
   const handleSave = () => {
-    if (nameError || promptError || ruleError) {
+    if (nameError || promptError || ruleError || thresholdError) {
       setShowErrors(true);
       return;
     }
-    const target = targetFromDraft(draft.target, allTargets, operators);
-    const base = { id: metric?.id ?? crypto.randomUUID(), name, target };
-    onSave(
-      isRule
-        ? {
-            ...base,
-            class_name: draft.rule.ruleClass,
-            backend: TEST_JUDGE.BACKEND,
-            parameters: ruleConfig(draft.rule),
-          }
-        : {
-            ...base,
-            class_name: TEST_JUDGE.CLASS_NAME,
-            backend: TEST_JUDGE.BACKEND,
-            score_type: TEST_JUDGE.SCORE_TYPE,
-            min_score: TEST_JUDGE.MIN_SCORE,
-            max_score: TEST_JUDGE.MAX_SCORE,
-            threshold: Number(draft.threshold),
-            evaluation_prompt: draft.prompt.trim(),
-          }
-    );
+    // Editing keeps the settings this form doesn't show; switching kind starts over.
+    const kept = metric && storedKind === draft.kind ? metric : null;
+    const base = {
+      ...kept,
+      id: metric?.id ?? crypto.randomUUID(),
+      name,
+      backend: kept?.backend ?? TEST_JUDGE.BACKEND,
+      target: targetFromDraft(draft.target, allTargets, operators),
+    };
+    if (isRule) {
+      onSave({
+        ...base,
+        class_name: draft.rule.ruleClass,
+        parameters: ruleConfig(draft.rule),
+      });
+    } else if (ownJudge && kept) {
+      onSave({
+        ...base,
+        class_name: kept.class_name,
+        evaluation_prompt: draft.prompt.trim(),
+      });
+    } else {
+      onSave({
+        ...base,
+        class_name: TEST_JUDGE.CLASS_NAME,
+        score_type: TEST_JUDGE.SCORE_TYPE,
+        min_score: TEST_JUDGE.MIN_SCORE,
+        max_score: TEST_JUDGE.MAX_SCORE,
+        threshold,
+        evaluation_prompt: draft.prompt.trim(),
+      });
+    }
   };
 
   return (
@@ -225,19 +253,25 @@ export default function TestMetricDialog({
               minRows={3}
               required
             />
-            <TextField
-              label={METRIC_COPY.THRESHOLD}
-              type="number"
-              value={draft.threshold}
-              onChange={e => setDraft({ ...draft, threshold: e.target.value })}
-              slotProps={{
-                htmlInput: {
-                  min: TEST_JUDGE.MIN_SCORE,
-                  max: TEST_JUDGE.MAX_SCORE,
-                  step: 0.1,
-                },
-              }}
-            />
+            {!ownJudge && (
+              <TextField
+                label={METRIC_COPY.THRESHOLD}
+                type="number"
+                value={draft.threshold}
+                onChange={e =>
+                  setDraft({ ...draft, threshold: e.target.value })
+                }
+                error={showErrors && !!thresholdError}
+                helperText={showErrors ? thresholdError : undefined}
+                slotProps={{
+                  htmlInput: {
+                    min: TEST_JUDGE.MIN_SCORE,
+                    max: TEST_JUDGE.MAX_SCORE,
+                    step: 0.1,
+                  },
+                }}
+              />
+            )}
           </>
         )}
         {choices.length > 0 && (

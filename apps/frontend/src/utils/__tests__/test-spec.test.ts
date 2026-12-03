@@ -9,9 +9,7 @@ import type {
 } from '@/utils/api-client/interfaces/test-spec';
 import {
   cleanSpec,
-  emptySpec,
   facetOf,
-  hasGivenTurns,
   pinnedTurn,
   repinMetrics,
   specProblems,
@@ -76,13 +74,16 @@ type SchemaDef = { properties: Record<string, unknown> };
 const DEFS = (schema as unknown as { $defs: Record<string, SchemaDef> }).$defs;
 
 describe('test spec types', () => {
-  it.each(Object.entries(KEYS))('%s has the SDK schema fields', (name, keys) => {
-    const properties =
-      name === 'TestSpec'
-        ? (schema as unknown as SchemaDef).properties
-        : DEFS[name].properties;
-    expect(Object.keys(keys).sort()).toEqual(Object.keys(properties).sort());
-  });
+  it.each(Object.entries(KEYS))(
+    '%s has the SDK schema fields',
+    (name, keys) => {
+      const properties =
+        name === 'TestSpec'
+          ? (schema as unknown as SchemaDef).properties
+          : DEFS[name].properties;
+      expect(Object.keys(keys).sort()).toEqual(Object.keys(properties).sort());
+    }
+  );
 });
 
 describe('specProblems', () => {
@@ -139,12 +140,36 @@ describe('specProblems', () => {
     ]);
   });
 
+  it('reads blank text as no value, as the SDK does', () => {
+    expect(
+      specProblems({
+        turns: [{ input: 'Hi', reply: 'Hello', expect: { response: '  ' } }],
+        expect: {},
+        metrics: [],
+      })
+    ).toEqual([]);
+  });
+
+  it('checks the simulation limits and text lengths', () => {
+    expect(
+      specProblems({
+        turns: [],
+        simulation: { min_turns: 8, max_turns: 4 },
+        expect: { goal: 'x'.repeat(5001) },
+        metrics: [],
+      })
+    ).toEqual([
+      'expect.goal: at most 5000 characters',
+      'simulation.min_turns cannot be above simulation.max_turns',
+    ]);
+  });
+
   it('refuses two metrics with one name', () => {
     const metric = { id: 'a', name: 'Polite', class_name: 'NumericJudge' };
     expect(
       specProblems({
-        ...emptySpec(),
         turns: [{ input: 'Hi' }],
+        expect: {},
         metrics: [metric, { ...metric, id: 'b', name: 'polite ' }],
       })
     ).toEqual(['metrics: two metrics share a name']);
@@ -152,11 +177,9 @@ describe('specProblems', () => {
 });
 
 describe('helpers', () => {
-  it('derives the facet and given history', () => {
+  it('derives the facet', () => {
     expect(facetOf(SHAPES.simulation_only)).toBe('simulated');
     expect(facetOf(SHAPES.script)).toBe('scripted');
-    expect(hasGivenTurns(SHAPES.given_history)).toBe(true);
-    expect(hasGivenTurns(SHAPES.one_turn)).toBe(false);
   });
 
   it('pins a metric to a turn as the fixture does', () => {

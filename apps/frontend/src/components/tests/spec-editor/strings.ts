@@ -5,6 +5,7 @@ export const SPEC_COPY = {
     'What the user says, turn by turn, and what each turn should get back. Switch on a simulation to let a simulated user carry on after the last turn.',
   TURN: (index: number) => `Turn ${index + 1}`,
   USER_SAYS: 'What the user says',
+  USER_SAYS_REQUIRED: 'Write what the user says.',
   EXPECTED: 'Expected',
   EXPECTED_RESPONSE: 'Expected response',
   EXPECTED_RESPONSE_HINT:
@@ -46,11 +47,24 @@ export const SPEC_COPY = {
   SCENARIO: 'Scenario',
   SCENARIO_HINT: 'The situation and persona the simulated user plays.',
   TURN_LIMITS: 'Turn limits',
+  TURN_RANGE: (min: number, max: number) => `${min} to ${max}`,
+  MIN_TURNS: 'Minimum turns',
+  MAX_TURNS: 'Maximum turns',
   TURN_LIMITS_HINT:
     'The simulation stops at the maximum, and may stop early only after the minimum.',
-  NOT_SET: 'Not set',
-  FILES_FOR_SIMULATION:
-    'Files on no turn are the simulated user’s to attach when it chooses.',
+  ATTACHMENTS: 'Attachments',
+  ATTACHMENTS_HINT:
+    'Images, PDFs or audio files of this test. Pick which turn sends each one; files on no turn are the simulated user’s to attach when it chooses.',
+  KEEP_AS: 'Keep the turns as',
+  KEEP_AS_GIVEN: 'Given history, then check the last reply',
+  KEEP_AS_GIVEN_HINT:
+    'Earlier turns are handed to the endpoint as history; only the last is sent. Needs an endpoint that takes the message history.',
+  KEEP_AS_WRITTEN: 'Send every turn again',
+  KEEP_AS_WRITTEN_HINT:
+    'Each turn is sent in order; the last reply becomes the expected response.',
+  CHOSEN_TURNS: 'The chosen turns',
+  RUNS_AS: 'Runs as',
+  TURN_COUNT: (count: number) => `${count} turn${count === 1 ? '' : 's'}`,
   FIX_ERRORS: 'Fix the marked fields before saving.',
   SAVED: 'Test saved',
   SAVE_FAILED: 'Could not save the test',
@@ -61,7 +75,8 @@ export const METRIC_COPY = {
   ADD_TITLE: 'Add a metric to this test',
   EDIT_TITLE: 'Edit this test’s metric',
   NAME: 'Name',
-  NAME_HINT: 'Unique among this test’s metrics and the project’s metrics.',
+  NAME_HINT:
+    'Unique among this test’s metrics and the project’s metrics; the save checks the project’s.',
   KIND: 'How it judges',
   JUDGE: 'Judge',
   RULE: 'Rule',
@@ -72,6 +87,8 @@ export const METRIC_COPY = {
   SAVE: 'Keep',
   CANCEL: 'Cancel',
   REMOVE: (name: string) => `Remove ${name}`,
+  REMOVE_HINT: 'Press Delete to remove it.',
+  THRESHOLD_RANGE: 'Pick a threshold from 0 to 1.',
   EDIT: (name: string) => `Edit ${name}`,
   NAME_REQUIRED: 'Give the metric a name.',
   NAME_TAKEN: 'Another metric on this test has this name.',

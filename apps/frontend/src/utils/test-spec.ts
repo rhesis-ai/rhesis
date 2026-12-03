@@ -7,15 +7,17 @@ import type { MetricTarget } from '@/utils/api-client/interfaces/metric';
 import {
   FACET,
   TEST_ONLY_EXPECT,
+  MAX_GOAL_LENGTH,
+  MAX_GUIDANCE_LENGTH,
+  MAX_SCENARIO_LENGTH,
+  MAX_TURNS,
   TURN_ATTRIBUTE,
-  TURN_SOURCE,
   type Expect,
   type Facet,
   type Simulation,
   type TestMetric,
   type TestSpec,
   type Turn,
-  type TurnSource,
 } from '@/utils/api-client/interfaces/test-spec';
 import { METRIC_TARGET, CONDITION_OP } from '@/utils/metric-targets';
 
@@ -23,28 +25,54 @@ export function isGiven(turn: Turn): boolean {
   return turn.reply !== null && turn.reply !== undefined;
 }
 
-export function turnSource(turn: Turn): TurnSource {
-  return isGiven(turn) ? TURN_SOURCE.GIVEN : TURN_SOURCE.SCRIPT;
-}
-
 export function facetOf(spec: Pick<TestSpec, 'simulation'>): Facet {
   return spec.simulation ? FACET.SIMULATED : FACET.SCRIPTED;
 }
 
-/** Whether the endpoint must take the message history to run this test. */
-export function hasGivenTurns(spec: Pick<TestSpec, 'turns'>): boolean {
-  return spec.turns.some(isGiven);
-}
-
-function said(expect: Expect | undefined): string[] {
-  if (!expect) return [];
-  return (Object.keys(expect) as (keyof Expect)[]).filter(
-    key => expect[key] !== null && expect[key] !== undefined
-  );
-}
-
 function blank(text: string | null | undefined): boolean {
   return !text || !text.trim();
+}
+
+// As the SDK reads it: blank text is no value.
+function said(expect: Expect | undefined): string[] {
+  if (!expect) return [];
+  return (Object.keys(expect) as (keyof Expect)[]).filter(key => {
+    const value = expect[key];
+    return typeof value === 'string' ? !blank(value) : value != null;
+  });
+}
+
+function tooLong(
+  field: string,
+  text: string | null | undefined,
+  max: number
+): string[] {
+  return (text?.trim().length ?? 0) > max
+    ? [`${field}: at most ${max} characters`]
+    : [];
+}
+
+function simulationProblems(
+  simulation: Simulation | null | undefined
+): string[] {
+  if (!simulation) return [];
+  const { min_turns: min, max_turns: max } = simulation;
+  const problems = [
+    ...tooLong(
+      'simulation.instructions',
+      simulation.instructions,
+      MAX_GUIDANCE_LENGTH
+    ),
+    ...tooLong('simulation.scenario', simulation.scenario, MAX_SCENARIO_LENGTH),
+  ];
+  const outOfRange = (n: number | null | undefined) =>
+    n != null && (n < 1 || n > MAX_TURNS);
+  if (outOfRange(min) || outOfRange(max)) {
+    problems.push(`simulation: turn limits run from 1 to ${MAX_TURNS}`);
+  } else if (min != null && max != null && min > max) {
+    problems.push('simulation.min_turns cannot be above simulation.max_turns');
+  }
+  return problems;
 }
 
 function turnProblems(index: number, turn: Turn): string[] {
@@ -112,17 +140,24 @@ export function specProblems(spec: TestSpec): string[] {
   if (!blank(spec.expect.response)) {
     problems.push('expect.response: an expected response belongs on a turn');
   }
+  if (spec.turns.length > MAX_TURNS) {
+    problems.push(`turns: at most ${MAX_TURNS}`);
+  }
+  problems.push(
+    ...tooLong('expect.goal', spec.expect.goal, MAX_GOAL_LENGTH),
+    ...tooLong(
+      'expect.restrictions',
+      spec.expect.restrictions,
+      MAX_GUIDANCE_LENGTH
+    ),
+    ...simulationProblems(spec.simulation)
+  );
   spec.turns.forEach((turn, index) =>
     problems.push(...turnProblems(index, turn))
   );
   problems.push(...fileProblems(spec.turns));
   problems.push(...metricProblems(spec.metrics));
   return problems;
-}
-
-/** A new test: one written turn, simulation off. */
-export function emptySpec(): TestSpec {
-  return { turns: [emptyTurn()], simulation: null, expect: {}, metrics: [] };
 }
 
 export function emptyTurn(): Turn {
