@@ -3,7 +3,7 @@ import { Table } from '@/components/Table'
 
 # Configure Telemetry: Auto-Instrumentation
 
-Auto-instrumentation traces every LLM call, tool invocation, retrieval, and chain or graph execution in supported frameworks without touching your application code — one call to `auto_instrument()`, no decorators or manual spans. If you're building on LangChain, LangGraph, Microsoft Agent Framework, or Pydantic AI, this is the fastest path to a working trace.
+Auto-instrumentation traces every LLM call, tool invocation, retrieval, and chain or graph execution in supported frameworks without touching your application code — one call to `auto_instrument()`, no decorators or manual spans. If you're building on LangChain, LangGraph, Microsoft Agent Framework, Pydantic AI, Google ADK, or Haystack, this is the fastest path to a working trace.
 
 ## Prerequisites
 
@@ -19,6 +19,8 @@ Auto-instrumentation traces every LLM call, tool invocation, retrieval, and chai
     ['LangGraph', '`langgraph`', '`langgraph`', 'Shared LangChain callback + graph method patching'],
     ['Microsoft Agent Framework', '`agent_framework` (alias `maf`)', '`agent-framework`', 'OTel span translation (gen_ai.* → ai.*)'],
     ['Pydantic AI', '`pydantic_ai`', '`pydantic-ai`', 'OTel span translation'],
+    ['Google ADK', '`google_adk` (alias `adk`)', '`google-adk`', 'OTel span translation'],
+    ['Haystack', '`haystack`', '`haystack`', 'Haystack tracer'],
   ]}
 />
 
@@ -32,7 +34,7 @@ Using a different framework? Auto-instrumentation won't cover it. Go to [Decorat
 
 <CodeBlock filename="terminal" language="bash">
 {`pip install "rhesis-sdk[langchain]>=0.6.0"
-# or: [langgraph], [agent-framework], [pydantic-ai]`}
+# or: [langgraph], [agent-framework], [pydantic-ai], [google-adk], [haystack]`}
 </CodeBlock>
 
 ### Initialize the client
@@ -57,7 +59,9 @@ print(f"Tracing enabled for: {enabled}")
 # Or be explicit
 auto_instrument("langchain", "langgraph")
 auto_instrument("agent_framework")   # alias: "maf"
-auto_instrument("pydantic_ai")`}
+auto_instrument("pydantic_ai")
+auto_instrument("google_adk")        # alias: "adk"
+auto_instrument("haystack")`}
 </CodeBlock>
 
 <Callout type="info">
@@ -82,23 +86,35 @@ Open the Rhesis dashboard's trace view for your project. A single `llm.invoke` c
 
 ## How It Works
 
+<div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1rem', alignItems: 'start' }}>
+
 ```mermaid
-flowchart LR
-    subgraph Callback-based
-        LC[LangChain] --> CB[Global callback handler]
+flowchart TB
+    subgraph Hook-based
+        direction TB
+        LC[LangChain] --> CB[Callback handler / tracer]
         LG[LangGraph] --> CB
+        HS[Haystack] --> CB
         CB --> Spans1["ai.agent.invoke / ai.llm.invoke<br/>ai.tool.invoke / ai.retrieval<br/>spans, properly nested"]
     end
+```
+
+```mermaid
+flowchart TB
     subgraph Span-translating
-        MAF[Microsoft Agent Framework] --> TR[Translating exporter]
+        direction TB
+        MAF["Microsoft<br/>Agent Framework"] --> TR[Translating exporter]
         PAI[Pydantic AI] --> TR
+        ADK[Google ADK] --> TR
         TR --> Spans2["gen_ai.* rewritten to<br/>ai.* on export"]
     end
 ```
 
-**Callback-based (LangChain/LangGraph):** the SDK registers a global callback handler that intercepts `on_chat_model_start`, `on_tool_start`, `on_retriever_start`, `on_chain_start`, and equivalents, creating properly-nested Rhesis-convention spans directly. LangGraph reuses the LangChain callback rather than creating its own, so `auto_instrument("langgraph")` alone already covers chains, tools, and LLM calls invoked from graph nodes.
+</div>
 
-**Span-translating (MAF/Pydantic AI):** these frameworks already emit standard OpenTelemetry GenAI spans (`gen_ai.*`). The SDK wraps the OTLP exporter with a translating exporter that rewrites span names and attributes into the Rhesis `ai.*` schema at export time.
+**Hook-based (LangChain/LangGraph/Haystack):** the SDK registers a global callback handler that intercepts `on_chat_model_start`, `on_tool_start`, `on_retriever_start`, `on_chain_start`, and equivalents, creating properly-nested Rhesis-convention spans directly. LangGraph reuses the LangChain callback rather than creating its own, so `auto_instrument("langgraph")` alone already covers chains, tools, and LLM calls invoked from graph nodes. For Haystack, the SDK installs its own Haystack tracer, which opens a Rhesis span for every pipeline run, component run, agent step and tool call. Set `HAYSTACK_CONTENT_TRACING_ENABLED=true` before importing Haystack, or those spans carry no prompts or completions.
+
+**Span-translating (MAF/Pydantic AI/Google ADK):** these frameworks already emit standard OpenTelemetry GenAI spans (`gen_ai.*`). The SDK wraps the OTLP exporter with a translating exporter that rewrites span names and attributes into the Rhesis `ai.*` schema at export time.
 
 - Microsoft Agent Framework handoffs are recognized from `handoff_to_*` tool-call spans.
 - Pydantic AI handoffs are recognized when one agent invokes another within a tool call. Native instrumentation covers `run()`, `run_sync()`, and `run_stream()`, including model and tool spans.
@@ -145,5 +161,7 @@ disable_auto_instrument()  # turns off every previously-enabled framework`}
   **Related:**
   - [Auto-Instrumentation Reference](/docs/tracing/auto-instrumentation) - full API surface and per-framework examples
   - [Microsoft Agent Framework](/docs/tracing/agent-framework) - handoff tracing and content-capture options
+  - [Google ADK](/docs/tracing/google-adk) - multi-agent handoffs and conversation turns
+  - [Haystack](/docs/tracing/haystack) - content tracing, conversations and custom span handlers
   - [Configuring Telemetry](/guides/telemetry-configuration) - back to the mode overview
 </Callout>
