@@ -899,7 +899,7 @@ export const ConnectionForm = forwardRef<
                   needsTextModel: false,
                 },
                 {
-                  label: 'Default for Execution (Multi-Turn)',
+                  label: 'Default for Execution (Simulated)',
                   checked: defaultForExecution,
                   onChange: setDefaultForExecution,
                   needsTextModel: true,

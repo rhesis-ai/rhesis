@@ -205,7 +205,7 @@ export default function NewMetricForm({
             threshold_operator: '>=',
             explanation: '',
             class_name: formData.rule.ruleClass,
-            // Lets the metric pickers leave a response rule off multi-turn sets.
+            // A response rule compares against the expected response.
             ground_truth_required:
               formData.rule.ruleClass === RULE_CLASSES.RESPONSE,
             metric_type_id: typeLookups[0].id as UUID,

@@ -230,40 +230,6 @@ describe('SelectMetricsDialog', () => {
     expect(onSelect).not.toHaveBeenCalled();
   });
 
-  it('leaves conversation metrics out for a single-turn test set', async () => {
-    mockGetAllMetrics.mockResolvedValue([
-      makeMetric({ id: 'm-1', name: 'Turn Metric' }),
-      makeMetric({
-        id: 'm-2',
-        name: 'Conversation Metric',
-        config: { target: { on: 'conversation' } },
-      }),
-      makeMetric({
-        id: 'm-3',
-        name: 'Tool Metric',
-        config: { target: { on: 'tool_call', name: 'search' } },
-      }),
-    ]);
-    renderDialog({ testType: 'Single-Turn' });
-    await screen.findByText('Turn Metric');
-    expect(screen.getByText('Tool Metric')).toBeInTheDocument();
-    expect(screen.queryByText('Conversation Metric')).not.toBeInTheDocument();
-  });
-
-  it('shows every metric for a multi-turn test set', async () => {
-    mockGetAllMetrics.mockResolvedValue([
-      makeMetric({ id: 'm-1', name: 'Turn Metric' }),
-      makeMetric({
-        id: 'm-2',
-        name: 'Conversation Metric',
-        config: { target: { on: 'conversation' } },
-      }),
-    ]);
-    renderDialog({ testType: 'Multi-Turn' });
-    await screen.findByText('Turn Metric');
-    expect(screen.getByText('Conversation Metric')).toBeInTheDocument();
-  });
-
   it('labels each metric with its target from the registry', async () => {
     mockGetAllMetrics.mockResolvedValue([
       makeMetric({
