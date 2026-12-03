@@ -48,16 +48,14 @@ const sampleTests: TestDetail[] = [
     created_at: '',
     updated_at: '',
     requirement: { id: uuid(101), name: 'Helpful' },
-    category: { id: uuid(201), name: 'Support' },
-    topic: { id: uuid(301), name: 'Refunds' },
+    topic: { id: uuid(301), name: 'Support/Refunds' },
   },
   {
     id: uuid(2),
     created_at: '',
     updated_at: '',
     requirement: { id: uuid(101), name: 'Helpful' },
-    category: { id: uuid(202), name: 'Billing' },
-    topic: { id: uuid(302), name: 'Invoices' },
+    topic: { id: uuid(302), name: 'Billing/Invoices' },
   },
   {
     id: uuid(3),
@@ -98,7 +96,7 @@ describe('buildEmbeddingChartColorConfig', () => {
     expect(config?.legend.find(l => l.label === 'Strict')?.count).toBe(1);
   });
 
-  it('colors by category', () => {
+  it('colors by category, the first part of the topic path', () => {
     const config = buildEmbeddingChartColorConfig(
       sampleGraph,
       sampleTests,

@@ -70,15 +70,17 @@ def test_payload(m: Migration, src: dict) -> dict:
     test_type = src.get("test_type") or {}
     payload = {
         "topic_id": m.mapped("topic", src.get("topic_id")),
-        "category_id": m.mapped("category", src.get("category_id")),
         "requirement_id": m.mapped("requirement", src.get("requirement_id")),
         "test_type_id": (
             m.type_lookup(test_type["type_name"], test_type["type_value"]) if test_type else None
         ),
-        "priority": src.get("priority"),
         "test_configuration": src.get("test_configuration"),
         "test_metadata": src.get("test_metadata"),
         "test_parameters": src.get("test_parameters"),
+        # An older source marks a garak test in its metadata only.
+        "origin": src.get("origin")
+        or ("probe" if (src.get("test_metadata") or {}).get("source") == "garak" else None),
+        "language_code": src.get("language_code"),
     }
     return {k: v for k, v in payload.items() if v is not None}
 

@@ -59,3 +59,32 @@ class TestTestsBulkKeepsFields:
         stored = authenticated_client.get(f"/tests/{response.json()['test_ids'][0]}").json()
         assert stored["test_parameters"] == PARAMETERS
         assert stored["test_metadata"] == METADATA
+
+    def test_category_folds_into_topic_and_origin_and_language_are_stored(
+        self, authenticated_client: TestClient
+    ):
+        test = _test("labelled")
+        test["origin"] = "import"
+        test["prompt"]["language_code"] = "de"
+        response = authenticated_client.post("/tests/bulk", json={"tests": [test]})
+        assert response.status_code == status.HTTP_200_OK
+
+        stored = authenticated_client.get(f"/tests/{response.json()['test_ids'][0]}").json()
+        assert stored["topic"]["name"] == "Functional/General"
+        assert stored["origin"] == "import"
+        assert stored["language_code"] == "de"
+        assert "category" not in stored
+
+
+class TestOldClientCategoryUpdate:
+    def test_changing_only_the_category_swaps_the_paths_first_part(
+        self, authenticated_client: TestClient
+    ):
+        created = authenticated_client.post("/tests/bulk", json={"tests": [_test("moved")]})
+        test_id = created.json()["test_ids"][0]
+
+        response = authenticated_client.put(f"/tests/{test_id}", json={"category": "Safety"})
+        assert response.status_code == status.HTTP_200_OK
+
+        stored = authenticated_client.get(f"/tests/{test_id}").json()
+        assert stored["topic"]["name"] == "Safety/General"

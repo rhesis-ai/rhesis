@@ -33,7 +33,7 @@ from rhesis.sdk.entities.run_metrics import resolve_metric_id
 from rhesis.sdk.entities.test import Test, TestConfiguration
 from rhesis.sdk.entities.test_result import TestResult
 from rhesis.sdk.entities.test_run import TestRun
-from rhesis.sdk.enums import TestType
+from rhesis.sdk.enums import TestOrigin, TestType
 from rhesis.sdk.errors import RhesisAPIError
 from rhesis.sdk.metrics.expectations import ExpectedToolCall
 
@@ -78,10 +78,13 @@ _DEFAULT_MAX_TURNS = 5
 
 def _draft_test(extraction: Dict[str, Any]) -> Test:
     """An unsaved Test from what the extraction route drafted."""
+    from rhesis.sdk.synthesizers.content import topic_path
+
     common = {
         "requirement": extraction.get("requirement"),
-        "category": extraction.get("category"),
-        "topic": extraction.get("topic"),
+        # Older backends draft the category apart
+        "topic": topic_path(extraction.get("category"), extraction.get("topic")),
+        "origin": TestOrigin.TRACE,
     }
     if extraction.get("test_type") == TestType.SINGLE_TURN.value:
         return Test(
@@ -924,8 +927,8 @@ class Trace(BaseEntity):
 
         With no ``turn``, a multi-turn test from the whole conversation; with one,
         a single-turn test from that exchange. The platform drafts the
-        requirement, category, topic and prompt or goal with your organization's
-        generation model. Review the result, then ``push()`` it.
+        requirement, topic path (its first part the category) and prompt or goal
+        with your organization's generation model. Review the result, then ``push()`` it.
 
             test = trace.to_test()
             test.push()

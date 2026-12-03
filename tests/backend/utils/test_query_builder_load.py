@@ -96,13 +96,13 @@ class TestWithRelatedColumnScoping:
         result = (
             QueryBuilder(test_db, models.Test)
             .with_organization_filter(test_org_id)
-            .with_related(include(models.Test.requirement), include(models.Test.status))
+            .with_related(include(models.Test.requirement), include(models.Test.topic))
             .filter_by_id(test_test.id)
         )
 
         assert result is not None
         assert _is_loaded(result, "requirement")
-        assert _is_loaded(result, "status")
+        assert _is_loaded(result, "topic")
         # No column scoping was requested, so the full related row loads.
         assert _is_loaded(result.requirement, "description")
 
@@ -113,7 +113,7 @@ class TestWithRelatedColumnScoping:
             QueryBuilder(test_db, models.Test)
             .with_organization_filter(test_org_id)
             .with_related(
-                include(models.Test.status),
+                include(models.Test.topic),
                 include(
                     models.Test.requirement, cols=[models.Requirement.id, models.Requirement.name]
                 ),
@@ -122,7 +122,7 @@ class TestWithRelatedColumnScoping:
         )
 
         assert result is not None
-        assert _is_loaded(result, "status")
+        assert _is_loaded(result, "topic")
         assert _is_loaded(result, "requirement")
         assert _is_loaded(result.requirement, "name")
 

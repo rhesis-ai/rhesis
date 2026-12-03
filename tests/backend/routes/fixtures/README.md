@@ -193,18 +193,6 @@ def test_requirement_with_metrics(requirement_factory, metric_factory):
     )
 ```
 
-#### `TopicFactory`
-```python
-def test_topic_hierarchy(topic_factory):
-    hierarchy = topic_factory.create_hierarchy(
-        parent_data=TopicDataFactory.sample_data(),
-        children_data=[TopicDataFactory.sample_data() for _ in range(3)]
-    )
-    
-    assert hierarchy["parent"]["id"] is not None
-    assert len(hierarchy["children"]) == 3
-```
-
 ### Factory Fixtures
 
 All factory fixtures provide automatic cleanup:
@@ -283,17 +271,6 @@ def test_requirement_metrics(requirement_with_metrics):
     assert requirement["id"] is not None
     assert len(metrics) == 2
     # Relationship already established
-```
-
-### `topic_hierarchy`
-```python
-def test_topic_relationships(topic_hierarchy):
-    parent = topic_hierarchy["parent"]
-    children = topic_hierarchy["children"]
-    
-    assert parent["id"] is not None
-    assert len(children) == 3
-    # Parent-child relationships already set up
 ```
 
 ### `entity_relationships`

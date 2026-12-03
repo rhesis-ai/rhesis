@@ -40,7 +40,7 @@ def count_scenario(test_db: Session, test_organization, db_user, db_status) -> d
     test_db.flush()
 
     def _test(**kwargs):
-        return _row(models.Test, status_id=db_status.id, requirement_id=requirement.id, **kwargs)
+        return _row(models.Test, requirement_id=requirement.id, **kwargs)
 
     one_turn = [{"input": "Hi"}]
     simulated = {"simulate": True, "goal": "Book a flight", "turns": []}

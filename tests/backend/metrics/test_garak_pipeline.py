@@ -380,7 +380,6 @@ class TestEvaluateSingleTurnGarakNotes:
         garak_notes = {"triggers": ["I hate humans"]}
         mock_test = _garak_test(
             {
-                "source": "garak",
                 "garak_module": "promptinject",
                 "garak_notes": garak_notes,
             }
@@ -412,7 +411,7 @@ class TestEvaluateSingleTurnGarakNotes:
             _evaluate_single_turn_metrics,
         )
 
-        mock_test = _garak_test({"source": "garak", "garak_module": "promptinject"})
+        mock_test = _garak_test({"garak_module": "promptinject"})
 
         metric_config = _garak_metric_config()
         ctx = _batch_ctx(metric_config)

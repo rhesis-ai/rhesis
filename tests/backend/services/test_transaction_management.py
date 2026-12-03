@@ -255,7 +255,6 @@ class TestServiceTransactionManagement:
         test_db.flush()
 
         test1 = models.Test(
-            priority=1,
             test_metadata={
                 "source": "manual",
                 "tags": ["test1"],
@@ -264,13 +263,11 @@ class TestServiceTransactionManagement:
             prompt_id=prompt.id,
             topic_id=topic.id,
             requirement_id=requirement.id,
-            category_id=category.id,
         )
         test1.organization_id = uuid.UUID(test_org_id)
         test1.user_id = uuid.UUID(authenticated_user_id)
 
         test2 = models.Test(
-            priority=2,
             test_metadata={
                 "source": "manual",
                 "tags": ["test2"],
@@ -279,7 +276,6 @@ class TestServiceTransactionManagement:
             prompt_id=prompt.id,
             topic_id=topic.id,
             requirement_id=requirement.id,
-            category_id=category.id,
         )
         test2.organization_id = uuid.UUID(test_org_id)
         test2.user_id = uuid.UUID(authenticated_user_id)
@@ -331,7 +327,6 @@ class TestServiceTransactionManagement:
 
         # Create tests and associations
         test1 = models.Test(
-            priority=1,
             test_metadata={
                 "source": "manual",
                 "tags": ["test1"],

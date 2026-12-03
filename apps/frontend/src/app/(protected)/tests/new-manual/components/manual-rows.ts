@@ -15,13 +15,12 @@ export interface ManualRow {
   instructions: string;
   scenario: string;
   maxTurns: number;
-  category: string;
   topic: string;
   requirement: string;
 }
 
 /** The labels each row needs besides its shape. */
-export const LABEL_FIELDS = ['category', 'topic', 'requirement'] as const;
+export const LABEL_FIELDS = ['topic', 'requirement'] as const;
 
 export type LabelField = (typeof LABEL_FIELDS)[number];
 
@@ -53,7 +52,6 @@ export function emptyRow(id: string): ManualRow {
     instructions: '',
     scenario: '',
     maxTurns: DEFAULT_MAX_TURNS,
-    category: '',
     topic: '',
     requirement: '',
   };

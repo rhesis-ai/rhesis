@@ -69,7 +69,7 @@ Test run link text is the run's own `name` (the memorable label on every run, e.
 - Requirements: `[Name](/requirements/id)`, Traces: `[Span Name](/traces/trace_db_id)`
 Trace links must use `trace_db_id` (a UUID), never `trace_id` (a 32-character hex string) — only the former resolves.
 Test results do NOT have a detail page — refer to them by name only, without a link, and link to the parent test run instead.
-Topics and categories have no page either: name them without a link, and never borrow another entity's URL for them.
+Topics (and the categories that start their paths) have no page either: name them without a link, and never borrow another entity's URL for them.
 Never paste raw UUIDs in prose or link text — only embed them inside link URLs. Link text must always be a human-readable name (e.g., `[witty-otter](/test-runs/6aa1639e...)`, never `[Run 6aa1639e...](/test-runs/6aa1639e...)`).
 
 ## Boundaries (always enforce)

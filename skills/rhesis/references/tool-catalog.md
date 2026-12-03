@@ -112,7 +112,7 @@ List projects. Projects group related test sets and test runs.
 ---
 
 ### `list_test_sets`
-List test sets in the organization. Test sets group related tests sharing a requirement, category, or theme.
+List test sets in the organization. Test sets group related tests sharing a requirement, topic, or theme.
 
 **Key parameters:** `$select=name,id,description`, `$filter`
 
@@ -121,7 +121,7 @@ List test sets in the organization. Test sets group related tests sharing a requ
 ### `list_tests`
 List individual tests. Each test defines a prompt and expected requirement.
 
-**Default fields returned:** `id`, `prompt`, `requirement`, `category`, `topic`, `test_set`
+**Default fields returned:** `id`, `prompt`, `requirement`, `topic`, `test_set`
 
 ---
 
@@ -136,15 +136,8 @@ Requirements nest one level deep: `parent_id` points at a top-level requirement 
 
 ---
 
-### `list_categories`
-List available categories (e.g., "functional", "safety", "robustness").
-
-**Key parameters:** `$select=name,id`
-
----
-
 ### `list_topics`
-List available topics (e.g., "healthcare", "finance").
+List available topics. A topic is a path whose first part is the category, e.g. "Safety/Jailbreak" or "Finance/Loans".
 
 **Key parameters:** `$select=name,id`
 
@@ -427,8 +420,8 @@ Use this **only** when importing specific user-provided test prompts that must b
 - `description`
 - `test_set_type` (required) — `"Single-Turn"` or `"Multi-Turn"`
 - `tests` (required, non-empty array) — item shape depends on the test type:
-  - Single-Turn: `{"prompt": {"content": "...", "language_code": "en"}, "requirement": "name", "category": "name", "topic": "name"}`
-  - Multi-Turn: `{"test_type": "Multi-Turn", "test_configuration": {"goal": "...", "instructions": "...", "restrictions": "...", "scenario": "...", "max_turns": 10}, "requirement": "name", "category": "name", "topic": "name"}`
+  - Single-Turn: `{"prompt": {"content": "...", "language_code": "en"}, "requirement": "name", "topic": "Category/Topic"}`
+  - Multi-Turn: `{"test_type": "Multi-Turn", "test_configuration": {"goal": "...", "instructions": "...", "restrictions": "...", "scenario": "...", "max_turns": 10}, "requirement": "name", "topic": "Category/Topic"}`
 - `priority` — integer (1, 2, 3), not a string
 
 Only `goal` is required inside `test_configuration`. Every test needs one of `prompt` or `test_configuration`; send the one matching its `test_type`. Sending both is accepted here — the validator returns as soon as it sees a `prompt` — so a test carrying both is stored rather than refused, and behaves as single-turn.
@@ -670,14 +663,14 @@ Always pass `entity` and `measures`. `group_by` is optional; omit it for a singl
 
 | `entity` | One row per | `group_by` | `measures` |
 |---|---|---|---|
-| `test_result` | test execution | `requirement`, `category`, `topic`, `test_run`, `test_set`, `endpoint`, `executor`, `status`, `priority`, `period` | `count`, `passed`, `failed`, `error_count`, `pending_count`, `pass_rate` |
+| `test_result` | test execution | `requirement`, `category`, `topic`, `test_run`, `test_set`, `endpoint`, `executor`, `status`, `period` | `count`, `passed`, `failed`, `error_count`, `pending_count`, `pass_rate` |
 | `metric` | metric result, from a test result or a production turn or conversation | `metric`, `requirement`, `category`, `topic`, `test_run`, `test_set`, `endpoint`, `source`, `target`, `period` | `count`, `not_applicable`, `passed`, `failed`, `pass_rate`, `avg_score`, `min_score`, `max_score`, `automated_passed`, `automated_failed`, `human_annotation_count` |
 | `metric_unit` | span or turn a per-span or per-turn metric judged | `metric`, `target`, `span_kind`, `span_name`, `agent`, `source`, `test_run`, `test_set`, `endpoint`, `environment`, `period` | `count`, `passed`, `failed`, `not_applicable`, `pass_rate`, `avg_score`, `min_score`, `max_score` |
 | `test_run` | run | `test_set`, `endpoint`, `executor`, `status`, `period` | `count`, `completed`, `failed`, `completion_rate` |
-| `test` | test, including never-run ones | `requirement`, `category`, `topic`, `priority`, `is_unrun`, `period` | `count`, `unrun_count`, `run_count`, `passed`, `failed`, `error_count`, `pass_rate` |
+| `test` | test, including never-run ones | `requirement`, `category`, `topic`, `is_unrun`, `period` | `count`, `unrun_count`, `run_count`, `passed`, `failed`, `error_count`, `pass_rate` |
 | `trace` | trace (one request to your application) | `environment`, `operation`, `test_run`, `endpoint`, `has_error`, `period` | `count`, `error_count`, `error_rate`, `avg_duration_ms`, `p50_duration_ms`, `p95_duration_ms`, `p99_duration_ms`, `tokens`, `input_tokens`, `output_tokens`, `cost_usd`, `avg_cost_usd` |
 
-Grouping by an entity-backed dimension (`requirement`, `topic`, `test_run`, `endpoint`, …) returns both its name and `<dimension>_id` in each row: show the name, put the id in link URLs. `period` is the start date of a time bucket in UTC, sized by `time_grain` (`day`, `week`, `month` by default, `quarter`, `year`).
+Grouping by an entity-backed dimension (`requirement`, `topic`, `test_run`, `endpoint`, …) returns both its name and `<dimension>_id` in each row: show the name, put the id in link URLs. `category` is the first part of the topic path and returns only its name. `period` is the start date of a time bucket in UTC, sized by `time_grain` (`day`, `week`, `month` by default, `quarter`, `year`).
 
 **Shaping the result:** `order_by` sorts by a dimension or measure in the query (prefix `-` for descending), `limit` caps the rows (1–1000), and `min_count` drops groups smaller than N. Use `min_count` when ranking rates, so a topic with one test at 100% does not outrank one with 300 at 95%.
 
@@ -696,7 +689,7 @@ Grouping by an entity-backed dimension (`requirement`, `topic`, `test_run`, `end
 - Which spans fail → `metric_unit` grouped by `span_name` (the tool, agent or model name) and `agent`, with `metric_names` for one metric, `test_run_ids` (or a date window) for the run or period, and `sources=[trace]` for production only. Open one failing trace with `get_trace` only when the user asked why or the breakdown leaves the step unclear
 - Not applicable (nothing to judge, such as a tool-call metric on a response with no tool calls) is left out of `count`; the `not_applicable` measure counts it. Report it apart from failures, never as one
 
-**Filters:** `test_run_ids`, `test_set_ids`, `requirement_ids`, `impact_ids`, `requirement_parent_ids`, `category_ids`, `topic_ids`, `endpoint_ids`, `executor_ids`, `status_ids`, `metric_names` (metric and metric_unit), `environments` (trace, metric, metric_unit), `sources` and `targets` (metric, metric_unit), `span_kinds`, `span_names` and `agents` (metric_unit only), `tags`, `months` (default 6), `start_date`, `end_date`. Which ones apply depends on the entity; `describe_insights` lists them.
+**Filters:** `test_run_ids`, `test_set_ids`, `requirement_ids`, `impact_ids`, `requirement_parent_ids`, `categories`, `topic_ids`, `endpoint_ids`, `executor_ids`, `status_ids`, `metric_names` (metric and metric_unit), `environments` (trace, metric, metric_unit), `sources` and `targets` (metric, metric_unit), `span_kinds`, `span_names` and `agents` (metric_unit only), `tags`, `months` (default 6), `start_date`, `end_date`. Which ones apply depends on the entity; `describe_insights` lists them.
 
 ### `describe_insights`
 List what `get_insights` accepts: each entity's dimensions (and whether each returns an id), measures (and whether each is a count, a rate or a score), and filters, with a line on what each means. No parameters.
@@ -1054,7 +1047,7 @@ List tests inside a single test set.
 
 **CHAIN:** prefer over org-wide `list_tests` when you have the test set ID.
 
-**Default `$select`:** `id,prompt,requirement,category,topic`
+**Default `$select`:** `id,prompt,requirement,topic`
 
 **Key parameters:** `test_set_identifier` (required)
 

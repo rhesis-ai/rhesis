@@ -33,9 +33,9 @@ Always check what already exists on the platform before proposing new entities. 
 10. Do NOT use `generate_metric` during plan execution — it produces its own name which will mismatch the plan
 11. When presenting the plan, show each metric's target and confirm every test set has linked metrics that run on its type
 
-## Categories and topics
+## Topics
 
-`create_test_set_bulk` auto-creates these by name. Just use the plain-text names in the test objects — no need to pre-create them.
+`create_test_set_bulk` auto-creates topics by name. A topic is a path whose first part is the category, e.g. `Safety/Jailbreak`. Just use the plain-text path in the test objects — no need to pre-create it.
 
 ## Naming conventions
 

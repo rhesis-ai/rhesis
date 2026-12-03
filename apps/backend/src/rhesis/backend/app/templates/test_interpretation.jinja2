@@ -22,10 +22,9 @@ RESTRICTIONS (what the author says the target must not do):
 
 SCENARIO (context or persona):
 {{ scenario | trim if scenario and scenario | trim else "(empty)" }}
-{% if category or requirement or topic %}
+{% if requirement or topic %}
 CLASSIFICATION (supporting context only, may be inaccurate):
 {% if requirement %}- requirement: {{ requirement }}
-{% endif %}{% if category %}- category: {{ category }}
 {% endif %}{% if topic %}- topic: {{ topic }}
 {% endif %}{% endif %}
 ═══════════════════════════════════════════════════════════════════════════════

@@ -454,8 +454,8 @@ spec:
         {
           "id": 13,
           "type": "barchart",
-          "title": "Tests by status",
-          "description": "Tests by their status in the selected time range. Tests with no status_id are grouped as no status.",
+          "title": "Tests by origin",
+          "description": "Tests by where they came from in the selected time range. Tests written by hand or generated from a prompt have no origin.",
           "gridPos": { "h": 8, "w": 8, "x": 8, "y": 61 },
           "fieldConfig": {
             "defaults": { "unit": "short", "decimals": 0, "custom": { "axisSoftMin": 0, "fillOpacity": 80, "lineWidth": 1 } },
@@ -475,7 +475,7 @@ spec:
               "editorMode": "code",
               "rawQuery": true,
               "format": "table",
-              "rawSql": "SELECT\n  COALESCE(s.name, 'no status') AS \"Status\",\n  COUNT(*) AS \"Tests\"\nFROM public.test t\nLEFT JOIN public.status s ON s.id = t.status_id AND s.deleted_at IS NULL\nWHERE t.deleted_at IS NULL\n  AND t.organization_id::text IN ($org)\n  AND $__timeFilter(t.created_at)\nGROUP BY 1\nORDER BY 2 DESC\nLIMIT 15"
+              "rawSql": "SELECT\n  COALESCE(t.origin, 'no origin') AS \"Origin\",\n  COUNT(*) AS \"Tests\"\nFROM public.test t\nWHERE t.deleted_at IS NULL\n  AND t.organization_id::text IN ($org)\n  AND $__timeFilter(t.created_at)\nGROUP BY 1\nORDER BY 2 DESC\nLIMIT 15"
             }
           ]
         },

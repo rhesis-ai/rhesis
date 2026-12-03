@@ -64,18 +64,6 @@ class TypeLookupReference(Base, ServerIdentity):
     model_config = ConfigDict(from_attributes=True)
 
 
-class CategoryReference(Base, ServerIdentity):
-    id: UUID4
-    name: Optional[str] = None
-    description: Optional[str] = None
-    counts: Optional[Dict[str, Any]] = None
-    user_id: Optional[UUID4] = None
-    organization_id: Optional[UUID4] = None
-    status_id: Optional[UUID4] = None
-
-    model_config = ConfigDict(from_attributes=True)
-
-
 class TopicReference(Base, ServerIdentity):
     id: UUID4
     name: Optional[str] = None

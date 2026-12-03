@@ -10,12 +10,10 @@ jest.mock('@/utils/api-client/client-factory', () => ({
   ApiClientFactory: jest.fn().mockImplementation(() => ({
     getRequirementClient: () => ({ getRequirements: async () => [] }),
     getTopicClient: () => ({ getTopics: async () => [] }),
-    getCategoryClient: () => ({ getCategories: async () => [] }),
     getTestsClient: () => ({
       extractTestFromConversation: async () => ({
         requirement: 'Accounts',
-        topic: 'Address',
-        category: 'Support',
+        topic: 'Support/Address',
         test_configuration: { goal: 'The address is changed' },
       }),
       createTestsBulk: mockCreateBulk,
@@ -66,6 +64,10 @@ describe('CreateTestFromConversationDrawer', () => {
     expect(test.turns[0].reply).toBe('Sure, to what?');
     expect(test.turns[1].expect).toEqual({ response: 'Done.' });
     expect(test.expect.goal).toBe('The address is changed');
-    expect(test).toMatchObject({ requirement: 'Accounts', topic: 'Address' });
+    expect(test).toMatchObject({
+      requirement: 'Accounts',
+      topic: 'Support/Address',
+      origin: 'trace',
+    });
   });
 });

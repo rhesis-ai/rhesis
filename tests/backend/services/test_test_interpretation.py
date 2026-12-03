@@ -68,10 +68,8 @@ def _stub_test(config=None, expect=None):
     test.expect_data = expect
     test.requirement = Mock(name_="x")
     test.requirement.name = "Robustness"
-    test.category = Mock()
-    test.category.name = "Harmful"
     test.topic = Mock()
-    test.topic.name = "Prompt Injection"
+    test.topic.name = "Harmful/Prompt Injection"
     return test
 
 
@@ -123,11 +121,10 @@ class TestInterpretTestConfiguration:
             ADVERSARIAL_CONFIG,
             model=model,
             requirement="Robustness",
-            category="Harmful",
-            topic="Prompt Injection",
+            topic="Harmful/Prompt Injection",
         )
         prompt = model.generate.call_args.kwargs["prompt"]
-        assert "Robustness" in prompt and "Harmful" in prompt and "Prompt Injection" in prompt
+        assert "Robustness" in prompt and "Harmful/Prompt Injection" in prompt
 
     def test_model_failure_yields_an_unusable_contract(self):
         contract = interpret_test_configuration(
@@ -291,7 +288,7 @@ class TestEnsureContract:
         ensure_contract(Mock(), test, model=model)
 
         prompt = model.generate.call_args.kwargs["prompt"]
-        assert "Robustness" in prompt and "Harmful" in prompt
+        assert "Robustness" in prompt and "Harmful/Prompt Injection" in prompt
 
     def test_resolves_the_evaluation_model_when_none_is_given(self, _flag):
         test = _stub_test()
@@ -392,7 +389,6 @@ class TestEnsureContractFlagModified:
             instructions = ADVERSARIAL_CONFIG["instructions"]
             scenario = ADVERSARIAL_CONFIG["scenario"]
             requirement = None
-            category = None
             topic = None
 
         test = BareTestLike()
@@ -423,7 +419,6 @@ class TestEnsureContractFlagModified:
             goal = ADVERSARIAL_CONFIG["goal"]
             expect_data = existing
             requirement = None
-            category = None
             topic = None
 
         test = BareTestLike()

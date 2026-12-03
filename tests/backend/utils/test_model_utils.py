@@ -63,7 +63,7 @@ class TestQueryBuilder:
         # Make .options() return a fresh mock each time so chaining works.
         query_builder.query.options.return_value = query_builder.query
 
-        # Test has 12 M2O relationships — exactly the threshold for the warning.
+        # Twelve includes: exactly the threshold for the warning.
         with caplog.at_level(logging.WARNING):
             query_builder.with_related(
                 include(models.Test.prompt),
@@ -74,9 +74,9 @@ class TestQueryBuilder:
                 include(models.Test.parent),
                 include(models.Test.topic),
                 include(models.Test.requirement),
-                include(models.Test.category),
-                include(models.Test.status),
-                include(models.Test.source),
+                include(models.Test.project),
+                include(models.Test.test_sets),
+                include(models.Test.test_results),
                 include(models.Test.organization),
             )
 

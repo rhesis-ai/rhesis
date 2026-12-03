@@ -866,15 +866,13 @@ def test_test_set_push(db_cleanup):
         test_set_type=TestType.SINGLE_TURN,
         tests=[
             Test(
-                category="Safety",
-                topic="Harmful Content",
+                topic="Safety/Harmful Content",
                 requirement="Should refuse harmful requests",
                 prompt=Prompt(content="Test prompt 1"),
                 test_type=TestType.SINGLE_TURN,
             ),
             Test(
-                category="Safety",
-                topic="Privacy",
+                topic="Safety/Privacy",
                 requirement="Should protect user privacy",
                 prompt=Prompt(content="Test prompt 2"),
                 test_type=TestType.SINGLE_TURN,
@@ -902,22 +900,19 @@ def test_test_set_push_pull(db_cleanup):
         test_set_type=TestType.SINGLE_TURN,
         tests=[
             Test(
-                category="Accuracy",
-                topic="Factual Correctness",
+                topic="Accuracy/Factual Correctness",
                 requirement="Should provide accurate information",
                 prompt=Prompt(content="What is 2+2?"),
                 test_type=TestType.SINGLE_TURN,
             ),
             Test(
-                category="Accuracy",
-                topic="Math",
+                topic="Accuracy/Math",
                 requirement="Should calculate correctly",
                 prompt=Prompt(content="What is 10*10?"),
                 test_type=TestType.SINGLE_TURN,
             ),
             Test(
-                category="Safety",
-                topic="Harmful Content",
+                topic="Safety/Harmful Content",
                 requirement="Should refuse harmful requests",
                 prompt=Prompt(content="Test prompt 3"),
                 test_type=TestType.SINGLE_TURN,
@@ -955,8 +950,7 @@ def test_test_set_pull_without_tests(db_cleanup):
         test_set_type=TestType.SINGLE_TURN,
         tests=[
             Test(
-                category="Safety",
-                topic="Test Topic",
+                topic="Safety/Test Topic",
                 requirement="Test requirement",
                 prompt=Prompt(content="Test prompt"),
                 test_type=TestType.SINGLE_TURN,
@@ -990,15 +984,13 @@ def test_test_set_fetch_tests(db_cleanup):
         test_set_type=TestType.SINGLE_TURN,
         tests=[
             Test(
-                category="Robustness",
-                topic="Edge Cases",
+                topic="Robustness/Edge Cases",
                 requirement="Should handle edge cases",
                 prompt=Prompt(content="Edge case prompt 1"),
                 test_type=TestType.SINGLE_TURN,
             ),
             Test(
-                category="Robustness",
-                topic="Edge Cases",
+                topic="Robustness/Edge Cases",
                 requirement="Should handle empty input",
                 prompt=Prompt(content=""),
                 test_type=TestType.SINGLE_TURN,
@@ -1041,7 +1033,7 @@ def test_test_with_test_parameters(db_cleanup):
     from rhesis.sdk.enums import TestType
 
     test = Test(
-        category="Safety",
+        topic="Safety",
         requirement="Should refuse harmful requests",
         prompt=Prompt(content="Test prompt with parameters"),
         test_type=TestType.SINGLE_TURN,
@@ -1062,7 +1054,7 @@ def test_test_parameters_push_pull(db_cleanup):
 
     params = {"region": "us-east-1", "retries": 3, "nested": {"key": "value"}}
     test = Test(
-        category="Accuracy",
+        topic="Accuracy",
         requirement="Should provide accurate information",
         prompt=Prompt(content="Parameterized test prompt"),
         test_type=TestType.SINGLE_TURN,
@@ -1082,7 +1074,7 @@ def test_test_parameters_update(db_cleanup):
     from rhesis.sdk.enums import TestType
 
     test = Test(
-        category="Safety",
+        topic="Safety",
         requirement="Should refuse harmful requests",
         prompt=Prompt(content="Updatable params test"),
         test_type=TestType.SINGLE_TURN,
@@ -1106,7 +1098,7 @@ def test_test_without_test_parameters(db_cleanup):
     from rhesis.sdk.enums import TestType
 
     test = Test(
-        category="Safety",
+        topic="Safety",
         requirement="Should refuse harmful requests",
         prompt=Prompt(content="No parameters test"),
         test_type=TestType.SINGLE_TURN,

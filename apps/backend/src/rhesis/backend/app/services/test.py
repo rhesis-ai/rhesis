@@ -62,7 +62,6 @@ class _BulkEntityCache:
     def __init__(self):
         self.topics: Dict[str, models.Topic] = {}
         self.requirements: Dict[str, models.Requirement] = {}
-        self.categories: Dict[str, models.Category] = {}
         self.statuses: Dict[tuple, models.Status] = {}
         self.type_lookups: Dict[tuple, models.TypeLookup] = {}
 
@@ -116,31 +115,6 @@ class _BulkEntityCache:
         )
         self.requirements[cache_key] = requirement
         return requirement
-
-    def get_or_create_category(
-        self,
-        db: Session,
-        name: str,
-        defaults: Dict,
-        organization_id: str,
-        user_id: str,
-    ) -> models.Category:
-        """Get or create a category, using cache if available."""
-        cache_key = name
-        if cache_key in self.categories:
-            return self.categories[cache_key]
-
-        category = _create_entity_with_status_uncached(
-            db=db,
-            model=models.Category,
-            name=name,
-            defaults=defaults,
-            entity_type=EntityType.CATEGORY,
-            organization_id=organization_id,
-            user_id=user_id,
-        )
-        self.categories[cache_key] = category
-        return category
 
     def get_or_create_status(
         self,
@@ -436,8 +410,6 @@ def create_entity_with_status(
             return cache.get_or_create_topic(db, name, defaults, organization_id, user_id)
         elif model == models.Requirement:
             return cache.get_or_create_requirement(db, name, defaults, organization_id, user_id)
-        elif model == models.Category:
-            return cache.get_or_create_category(db, name, defaults, organization_id, user_id)
 
     # Fall back to uncached version
     return _create_entity_with_status_uncached(
@@ -462,8 +434,8 @@ def resolve_test_entity_names(
     """Resolve string name fields to entity IDs for single-test create/update, and the test's
     shape to its columns (see ``resolve_spec_fields``).
 
-    - ``category``, ``topic``, ``requirement`` → ``*_id`` via get-or-create, unless the
-      ``*_id`` is already set
+    - ``topic``, ``requirement`` → ``*_id`` via get-or-create, unless the ``*_id`` is
+      already set; a ``category`` sent apart becomes the topic path's first part
     - the first turn, or an old-shape ``prompt`` dict → ``prompt_id`` via :func:`create_prompt`
     - ``test_type`` (string) → ``test_type_id`` via get-or-create TypeLookup
 
@@ -474,9 +446,17 @@ def resolve_test_entity_names(
         db, test_data, organization_id, scope_project_id(db) or None, existing=existing
     )
     defaults = load_defaults()
+    if (
+        existing
+        and test_data.get("category")
+        and not (test_data.get("topic") or test_data.get("topic_id"))
+    ):
+        # An older client changing only the category swaps the stored path's first part.
+        stored = db.query(models.Topic.name).filter(models.Topic.id == existing.topic_id).scalar()
+        test_data["topic"] = stored.split("/", 1)[-1] if stored else None
+    fold_category(test_data)
 
     entity_mapping = [
-        ("category", models.Category, EntityType.CATEGORY),
         ("topic", models.Topic, EntityType.TOPIC),
         ("requirement", models.Requirement, EntityType.REQUIREMENT),
     ]
@@ -500,6 +480,8 @@ def resolve_test_entity_names(
     if prompt_data and not test_data.get("prompt_id"):
         prompt = create_prompt(db, prompt_data, defaults, organization_id, user_id)
         test_data["prompt_id"] = prompt.id if prompt else None
+        if prompt and not test_data.get("language_code"):
+            test_data["language_code"] = prompt.language_code
 
     test_type_value = test_data.pop("test_type", None)
     if test_type_value:
@@ -607,8 +589,16 @@ def create_prompt(
 _LABELS = (
     ("topic", models.Topic, EntityType.TOPIC),
     ("requirement", models.Requirement, EntityType.REQUIREMENT),
-    ("category", models.Category, EntityType.CATEGORY),
 )
+
+
+def fold_category(test_data: Dict[str, Any]) -> None:
+    """Make a category sent apart (older clients) the first part of the topic path."""
+    category = test_data.pop("category", None)
+    if category:
+        from rhesis.sdk.synthesizers.content import topic_path
+
+        test_data["topic"] = topic_path(category, test_data.get("topic"))
 
 
 def bulk_create_tests(
@@ -626,7 +616,7 @@ def bulk_create_tests(
     a single atomic transaction. Every ``flush_interval`` tests the newly
     created Test objects are flushed (to assign IDs) and then expunged from
     the identity map so they no longer consume memory. Cached entities
-    (topics, requirements, categories, statuses) remain attached to the session.
+    (topics, requirements, statuses) remain attached to the session.
 
     Args:
         db: Database session
@@ -661,21 +651,13 @@ def bulk_create_tests(
     project_id = scope_project_id(db) or None
 
     # Create cache for entity lookups - dramatically reduces DB round-trips
-    # when many tests share the same topic/requirement/category (common in Garak imports)
+    # when many tests share the same topic/requirement (common in Garak imports)
     cache = _BulkEntityCache()
 
     try:
-        # Cache the test status (used for all tests)
-        test_status = cache.get_or_create_status(
-            db=db,
-            name=defaults["test"]["status"],
-            entity_type=EntityType.TEST,
-            organization_id=organization_id,
-            user_id=user_id,
-        )
-
         for i, test_data in enumerate(tests_data):
             test_data_dict = prepare_test_data(test_data, defaults)
+            fold_category(test_data_dict)
 
             try:
                 legacy = resolve_spec_fields(db, test_data_dict, organization_id, project_id)
@@ -703,7 +685,7 @@ def bulk_create_tests(
                     skip_duplicate_check=skip_prompt_dedup,
                 )
 
-            # Topic, requirement and category by name (cached); a blank name links none.
+            # Topic and requirement by name (cached); a blank name links none.
             labels = {}
             for field, model, entity_type in _LABELS:
                 name = (test_data_dict.pop(field, None) or "").strip()
@@ -725,53 +707,22 @@ def bulk_create_tests(
             # Create test with improved owner_id handling
             assignee_id = sanitize_uuid_field(test_data_dict.pop("assignee_id", None))
             owner_id = ensure_owner_id(test_data_dict.pop("owner_id", None), user_id)
-
-            # Extract source_id from metadata if present
-            # Note: SDK uses "metadata" but DB uses "test_metadata"
-            source_id = None
-            metadata_dict = test_data_dict.get("metadata") or test_data_dict.get("test_metadata")
-
-            if isinstance(metadata_dict, dict):
-                source_id = metadata_dict.get("_source_id")
-                if source_id:
-                    # Remove it from metadata before storing
-                    if "metadata" in test_data_dict and isinstance(
-                        test_data_dict["metadata"], dict
-                    ):
-                        test_data_dict["metadata"] = {
-                            k: v for k, v in test_data_dict["metadata"].items() if k != "_source_id"
-                        }
-                    if "test_metadata" in test_data_dict and isinstance(
-                        test_data_dict["test_metadata"], dict
-                    ):
-                        test_data_dict["test_metadata"] = {
-                            k: v
-                            for k, v in test_data_dict["test_metadata"].items()
-                            if k != "_source_id"
-                        }
+            origin = test_data_dict.pop("origin", None)
 
             test_params = {
                 "prompt_id": prompt.id if prompt else None,  # None for multi-turn tests
                 "test_type_id": test_type.id,
                 **labels,
-                "status_id": test_status.id
-                if not test_data_dict.get("status")
-                else get_or_create_status(
-                    db=db,
-                    name=test_data_dict.pop("status"),
-                    entity_type=EntityType.TEST,
-                    organization_id=organization_id,
-                    user_id=user_id,
-                ).id,
                 "user_id": user_id,
                 "organization_id": organization_id,
-                "priority": test_data_dict.pop("priority", defaults["test"]["priority"]),
                 "test_configuration": test_data_dict.pop(
                     "test_configuration", defaults["test"]["test_configuration"]
                 ),
                 "assignee_id": assignee_id,
                 "owner_id": owner_id,
-                "source_id": sanitize_uuid_field(source_id) if source_id else None,
+                "origin": getattr(origin, "value", origin),
+                "language_code": test_data_dict.pop("language_code", None)
+                or (prompt.language_code if prompt else None),
             }
 
             # Clean any remaining UUID fields from the test data dict
@@ -1106,11 +1057,12 @@ def _extract_single_turn_test(
         temperature=0.1,
     )
 
+    from rhesis.sdk.synthesizers.content import topic_path
+
     return schemas.ConversationTestExtractionResponse(
         test_type="Single-Turn",
         requirement=extraction["requirement"],
-        category=extraction["category"],
-        topic=extraction["topic"],
+        topic=topic_path(extraction["category"], extraction["topic"]) or "",
         prompt_content=user_msg.content,
         expected_response=(assistant_msg.content if assistant_msg else None),
     )
@@ -1154,15 +1106,11 @@ def _extract_multi_turn_test(
         raise ValueError("Synthesizer failed to generate a test from the conversation")
 
     test_dict = generated_tests[0]
-    # The response still drafts category and topic apart; generation joins them as a path.
-    path = test_dict["topic"] or ""
-    category, _, topic = path.partition("/") if "/" in path else ("", "", path)
 
     return schemas.ConversationTestExtractionResponse(
         test_type="Multi-Turn",
         # Generation doesn't invent a requirement.
         requirement=test_dict["requirement"] or "",
-        category=category,
-        topic=topic,
+        topic=test_dict["topic"] or "",
         test_configuration=test_dict.get("test_configuration"),
     )

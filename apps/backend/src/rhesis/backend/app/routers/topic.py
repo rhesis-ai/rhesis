@@ -28,7 +28,6 @@ router = RhesisRouter(
 @router.post("/", response_model=schemas.Topic)
 @handle_database_exceptions(
     entity_name="topic",
-    custom_field_messages={"parent_id": "Invalid parent topic reference"},
     custom_unique_message="Topic with this name already exists",
 )
 def create_topic(
@@ -117,7 +116,6 @@ def delete_topic(
 @router.put("/{topic_id}", response_model=schemas.Topic)
 @handle_database_exceptions(
     entity_name="topic",
-    custom_field_messages={"parent_id": "Invalid parent topic reference"},
     custom_unique_message="Topic with this name already exists",
 )
 def update_topic(

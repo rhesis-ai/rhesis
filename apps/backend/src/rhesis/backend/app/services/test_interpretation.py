@@ -76,7 +76,6 @@ def interpret_test_configuration(
     *,
     model: BaseLLM,
     requirement: Optional[str] = None,
-    category: Optional[str] = None,
     topic: Optional[str] = None,
 ) -> EvaluationContract:
     """Interpret authored fields into a contract. Does not touch the database.
@@ -90,7 +89,6 @@ def interpret_test_configuration(
         restrictions=test_configuration.get("restrictions") or "",
         scenario=test_configuration.get("scenario") or "",
         requirement=requirement,
-        category=category,
         topic=topic,
     )
 
@@ -230,7 +228,6 @@ def ensure_contract(
         config,
         model=resolved,
         requirement=getattr(test.requirement, "name", None),
-        category=getattr(test.category, "name", None),
         topic=getattr(test.topic, "name", None),
     )
 

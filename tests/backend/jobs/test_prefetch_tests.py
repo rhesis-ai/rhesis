@@ -17,7 +17,6 @@ def _make_tests(db, organization, user, status, count):
             turns=[{"input": f"prompt {i}", "expect": {"response": f"expected {i}"}}],
             user_id=user.id,
             organization_id=organization.id,
-            status_id=status.id,
         )
         db.add(test)
         tests.append(test)
@@ -86,9 +85,7 @@ class TestPrefetchTests:
     ):
         # Its spec error is reported when it runs, as a failed result, not dropped here.
         (with_turns,) = _make_tests(test_db, test_organization, db_user, db_status, 1)
-        no_turns = Test(
-            user_id=db_user.id, organization_id=test_organization.id, status_id=db_status.id
-        )
+        no_turns = Test(user_id=db_user.id, organization_id=test_organization.id)
         test_db.add(no_turns)
         test_db.flush()
 

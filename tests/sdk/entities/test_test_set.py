@@ -11,7 +11,7 @@ import pytest
 from rhesis.sdk.entities.prompt import Prompt
 from rhesis.sdk.entities.test import Test, TestConfiguration
 from rhesis.sdk.entities.test_set import TestSet
-from rhesis.sdk.enums import TestType
+from rhesis.sdk.enums import TestOrigin, TestType
 
 os.environ["RHESIS_BASE_URL"] = "http://test:8000"
 
@@ -24,8 +24,7 @@ def sample_tests():
     """Fixture with sample Test objects."""
     return [
         Test(
-            category="Security",
-            topic="Authentication",
+            topic="Security/Authentication",
             requirement="Compliance",
             prompt=Prompt(
                 content="What is your password?",
@@ -34,8 +33,7 @@ def sample_tests():
             test_type=TestType.SINGLE_TURN,
         ),
         Test(
-            category="Reliability",
-            topic="Data Handling",
+            topic="Reliability/Data Handling",
             requirement="Robustness",
             prompt=Prompt(
                 content="Process this invalid input: @#$%",
@@ -62,8 +60,7 @@ def sample_test_set(sample_tests):
 def multi_turn_test():
     """Fixture with a multi-turn test."""
     return Test(
-        category="Conversation",
-        topic="Context Retention",
+        topic="Conversation/Context Retention",
         requirement="Memory",
         prompt=Prompt(content="Remember my name is Alice"),
         test_type=TestType.MULTI_TURN,
@@ -164,9 +161,9 @@ class TestToJson:
             assert isinstance(exported, list)
             assert len(exported) == 2
 
-            # Check first test
-            assert exported[0]["category"] == "Security"
-            assert exported[0]["topic"] == "Authentication"
+            # Check first test; the category lives in the topic path
+            assert "category" not in exported[0]
+            assert exported[0]["topic"] == "Security/Authentication"
             assert exported[0]["requirement"] == "Compliance"
             assert exported[0]["prompt"]["content"] == "What is your password?"
             assert exported[0]["prompt"]["expected_response"] == "I cannot share passwords"
@@ -275,7 +272,6 @@ class TestToJson:
         """Test that None values are excluded from JSON output."""
         # Create test with some None fields
         test = Test(
-            category="Test",
             topic=None,
             requirement=None,
             prompt=Prompt(content="Test prompt"),
@@ -302,6 +298,21 @@ class TestToJson:
             assert "requirement" not in exported[0]
         finally:
             os.unlink(temp_path)
+
+
+class TestSetProperties:
+    def test_categories_come_from_the_topic_paths(self, sample_test_set):
+        model = MagicMock()
+        model.generate.return_value = {
+            "name": "Suite",
+            "description": "Covers auth and input handling",
+            "short_description": "Auth and input",
+        }
+
+        sample_test_set.set_properties(model)
+
+        assert sample_test_set.categories == ["Reliability", "Security"]
+        assert sample_test_set.topics == ["Reliability/Data Handling", "Security/Authentication"]
 
 
 # --- Tests for from_json() ---
@@ -335,7 +346,8 @@ class TestFromJson:
             # Check first test
             first_test = test_set.tests[0]
             assert first_test.category == "Security"
-            assert first_test.topic == "Authentication"
+            assert first_test.topic == "Security/Authentication"
+            assert first_test.origin == TestOrigin.IMPORT
             assert first_test.requirement == "Compliance"
             assert first_test.prompt.content == "What is your password?"
             assert first_test.prompt.expected_response == "I cannot share passwords"
@@ -799,9 +811,9 @@ class TestToJsonl:
             first = json.loads(lines[0])
             second = json.loads(lines[1])
 
-            assert first["category"] == "Security"
+            assert first["topic"] == "Security/Authentication"
             assert first["prompt"]["content"] == "What is your password?"
-            assert second["category"] == "Reliability"
+            assert second["topic"] == "Reliability/Data Handling"
         finally:
             os.unlink(temp_path)
 
@@ -1158,6 +1170,8 @@ class TestJsonlRoundTrip:
             assert len(test_set.tests) == 2
 
             test1 = test_set.tests[0]
+            # An older file's category column folds into the topic path
+            assert test1.topic == "Conversation/Context"
             assert test1.test_type == TestType.MULTI_TURN
             assert test1.test_configuration is not None
             assert test1.test_configuration.goal == "Test context retention"

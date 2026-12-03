@@ -62,7 +62,6 @@ class Source(
     user = relationship("User", foreign_keys="[Source.user_id]", back_populates="created_sources")
     prompt_templates = relationship("PromptTemplate", back_populates="source")
     prompts = relationship("Prompt", back_populates="source")
-    tests = relationship("Test", back_populates="source")
     chunks = relationship("Chunk", back_populates="source", cascade="all, delete-orphan")
 
     # Comment relationship (polymorphic)

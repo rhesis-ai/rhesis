@@ -485,14 +485,14 @@ class TestBatchExecutionNarration:
         ctx.recovery_rounds = 0
         ctx.celery_task_id = None
 
-        cat1 = MagicMock()
-        cat1.name = "Prompt Injection"
+        topic1 = MagicMock()
+        topic1.name = "Harmful/Prompt Injection"
         test1 = MagicMock()
-        test1.category = cat1
-        cat2 = MagicMock()
-        cat2.name = "Data Leakage"
+        test1.topic = topic1
+        topic2 = MagicMock()
+        topic2.name = "Harmful/Data Leakage"
         test2 = MagicMock()
-        test2.category = cat2
+        test2.topic = topic2
         ctx.test_data = {
             "t1": {"test": test1},
             "t2": {"test": test2},
@@ -532,7 +532,7 @@ class TestBatchExecutionNarration:
         ctx.celery_task_id = None
 
         test1 = MagicMock()
-        test1.category = None
+        test1.topic = None
         ctx.test_data = {"t1": {"test": test1}}
 
         emit_calls = []

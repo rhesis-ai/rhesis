@@ -6,8 +6,8 @@ import { TestsPage } from '../pages/TestsPage';
  *
  * Covers: B2.5 (fill a row), B2.6 (add another test case), B2.8 (save to test
  * set). The Tests page's "Manual test" button opens the writer directly; the
- * old two-step wizard (B2.3, B2.4) no longer exists. Category, topic and
- * requirement use the first option Quick Start seeds.
+ * old two-step wizard (B2.3, B2.4) no longer exists. Topic and requirement
+ * use the first option Quick Start seeds.
  */
 
 async function openManualWriter(page: Page) {
@@ -50,8 +50,8 @@ test.describe('Tests — manual creation @crud', () => {
     const pickers = page
       .locator('table')
       .getByPlaceholder('Select or type new...');
-    // Category, topic and requirement: take the first seeded option for each.
-    for (let i = 0; i < 3; i++) {
+    // Topic and requirement: take the first seeded option for each.
+    for (let i = 0; i < 2; i++) {
       await pickers.nth(i).click();
       await page.getByRole('option').first().click();
     }

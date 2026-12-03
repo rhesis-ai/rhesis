@@ -102,17 +102,6 @@ export default function RequirementLinkedTests({
           ) : null,
       },
       {
-        field: 'category',
-        headerName: 'Category',
-        width: 140,
-        valueGetter: (_value: unknown, row: TestDetail) =>
-          row.category?.name ?? '',
-        renderCell: (params: GridRenderCellParams) =>
-          typeof params.value === 'string' && params.value ? (
-            <GridBadge size="detail" label={params.value} />
-          ) : null,
-      },
-      {
         field: 'topic',
         headerName: 'Topic',
         width: 140,

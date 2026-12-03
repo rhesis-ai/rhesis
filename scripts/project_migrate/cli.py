@@ -40,7 +40,7 @@ STEPS: list[Callable[[Migration], None]] = [
     project.requirement_source_links,
     config.metrics,
     config.requirement_metric_links,
-    config.topics_and_categories,
+    config.topics,
     cases.tests,
     sets.test_sets,
 ]

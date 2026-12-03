@@ -20,11 +20,6 @@ export const SAMPLE_KIND_CONTENT: Record<
   'Multi-Turn': GenerationContent.CONVERSATIONS,
 };
 
-/** First part of a topic path: "Harmful" for "Harmful/Jailbreak". */
-export function categoryFromTopic(topic: string | null | undefined): string {
-  return topic?.split('/')[0]?.trim() ?? '';
-}
-
 /** The text a sample is about: the prompt of a question, the goal of a conversation. */
 export function sampleText(sample: AnyTestSample): string {
   return sample.testType === 'Multi-Turn' ? sample.prompt.goal : sample.prompt;

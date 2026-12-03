@@ -29,10 +29,10 @@ requests, and can't resume after a failure.
   level that a requirement or test set links to. That one is copied into the project.
 - **Sources,** with their extracted text, type and metadata (minus the source instance's
   file storage path and hash).
-- **Topics and categories** used by the tests.
+- **Topics** used by the tests.
 - **Every test in the project,** including tests that belong to no set, multi-turn tests, and
   older tests with no project that sit in one of its sets. Each test keeps its prompt,
-  `test_parameters`, `test_metadata` and `test_configuration`.
+  `test_parameters`, `test_metadata`, `test_configuration`, `origin` and `language_code`.
 - **Test sets.** A test that sits in several sets stays one test.
 - **Links.** Requirement→metric, requirement→source (with its note), test set→test and test
   set→metric.
@@ -115,7 +115,7 @@ quoted in public text.
   mid-run is harmless: run `apply` again.
 - **Matching without state.**
   - Named entities match by name in the target project.
-  - Tests match by a hash of prompt, expected response, requirement, topic, category,
+  - Tests match by a hash of prompt, expected response, requirement, topic,
     `test_parameters`, `test_metadata` and `test_configuration`.
 - **Updates, not just skips.** A changed source record gets a `PUT` with only the changed
   fields. A key removed from a dict field (headers, mappings, metadata) counts as a change.

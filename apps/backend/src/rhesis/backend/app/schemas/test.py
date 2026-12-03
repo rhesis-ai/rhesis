@@ -2,13 +2,13 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional, Union
 
 from pydantic import UUID4, BaseModel, ConfigDict, Field, field_validator
+from pydantic.json_schema import SkipJsonSchema
 
+from rhesis.backend.app.models.enums import TestOrigin
 from rhesis.backend.app.schemas.base import MAX_BULK_ITEMS, Base, BulkIds, ServerIdentity
 from rhesis.backend.app.schemas.references import (
-    CategoryReference,
     PromptReference,
     RequirementReference,
-    StatusReference,
     TopicReference,
     TypeLookupReference,
 )
@@ -31,7 +31,6 @@ class TestTag(Base, ServerIdentity):
 class TestBase(Base):
     prompt_id: Optional[UUID4] = None  # Optional for Multi-Turn tests
     test_type_id: Optional[UUID4] = None
-    priority: Optional[int] = None
     user_id: Optional[UUID4] = None
     assignee_id: Optional[UUID4] = None
     owner_id: Optional[UUID4] = None
@@ -39,11 +38,11 @@ class TestBase(Base):
     parent_id: Optional[UUID4] = None
     topic_id: Optional[UUID4] = None
     requirement_id: Optional[UUID4] = None
-    category_id: Optional[UUID4] = None
-    status_id: Optional[UUID4] = None
     organization_id: Optional[UUID4] = None
     test_metadata: Optional[Dict[str, Any]] = None
     test_parameters: Optional[Dict[str, Any]] = None
+    origin: Optional[TestOrigin] = None
+    language_code: Optional[str] = None
 
 
 class TestShape(BaseModel):
@@ -63,7 +62,8 @@ class TestPromptCreate(BaseModel):
 
 
 class TestCreate(TestBase, TestShape):
-    category: Optional[str] = None
+    # Older clients send a category apart; it becomes the topic path's first part.
+    category: SkipJsonSchema[Optional[str]] = None
     topic: Optional[str] = None
     requirement: Optional[str] = None
     prompt: Optional[TestPromptCreate] = None
@@ -86,7 +86,7 @@ class TestCreate(TestBase, TestShape):
 
 class TestUpdate(TestBase, TestShape):
     prompt_id: Optional[UUID4] = None
-    category: Optional[str] = None
+    category: SkipJsonSchema[Optional[str]] = None
     topic: Optional[str] = None
     requirement: Optional[str] = None
     prompt: Optional[TestPromptCreate] = None
@@ -129,25 +129,22 @@ class TestDetail(Test):
     owner: Optional[UserReference] = None
     topic: Optional[TopicReference] = None
     requirement: Optional[RequirementReference] = None
-    category: Optional[CategoryReference] = None
-    status: Optional[StatusReference] = None
     tags: Optional[List[TestTag]] = []
 
 
 # Bulk creation models
 class TestBulkCreate(TestShape):
     prompt: Optional[TestPromptCreate] = None  # Optional for Multi-Turn tests
-    requirement: str
-    category: str
-    topic: str
+    requirement: Optional[str] = None
+    category: SkipJsonSchema[Optional[str]] = None
+    topic: Optional[str] = None
+    origin: Optional[TestOrigin] = None
     test_configuration: Optional[Dict[str, Any]] = None
     test_parameters: Optional[Dict[str, Any]] = None
     # Named like TestData's field; stored as the test's test_metadata.
     metadata: Optional[Dict[str, Any]] = None
     assignee_id: Optional[UUID4] = None
     owner_id: Optional[UUID4] = None
-    status: Optional[str] = None
-    priority: Optional[int] = None
     test_type: Optional[str] = None
 
     @field_validator("test_type")
@@ -209,7 +206,7 @@ class TestExecuteRequest(TestShape):
 
     Either provide test_id (to execute existing test) OR provide full test definition:
     its turns, simulation and expectations, or the old prompt / test_configuration.
-    Requirement, topic and category are optional.
+    Requirement and topic are optional.
     """
 
     # Option 1: Use existing test
@@ -231,7 +228,6 @@ class TestExecuteRequest(TestShape):
     # Labels of an inline test; the requirement picks the metrics it runs
     requirement: Optional[str] = None
     topic: Optional[str] = None
-    category: Optional[str] = None
 
     # Optional: Explicitly specify test type (otherwise auto-detected)
     test_type: Optional[str] = None  # "Single-Turn" or "Multi-Turn"
@@ -329,7 +325,7 @@ class ConversationTestExtractionResponse(BaseModel):
 
     test_type: str  # "Single-Turn" or "Multi-Turn"
     requirement: str
-    category: str
+    # A topic path; its first part is what used to be the category.
     topic: str
     # Single-turn fields
     prompt_content: Optional[str] = None
@@ -342,7 +338,6 @@ class TestFacets(BaseModel):
     """Distinct filterable values across tests."""
 
     requirements: List[str]
-    categories: List[str]
     topics: List[str]
     test_types: List[str]
     # "scripted" and/or "simulated": what a run drawer offers for the set.

@@ -78,10 +78,8 @@ def _seed_test_set_with_prompt(test_db: Session, organization_id, user_id):
 
     test = Test(
         prompt_id=prompt.id,
-        priority=1,
         user_id=user_id,
         organization_id=organization_id,
-        status_id=status_row.id,
         test_metadata={"source": "rbac_test"},
     )
     test_db.add(test)
@@ -115,10 +113,8 @@ def _seed_unlinked_test(test_db: Session, organization_id, user_id) -> Test:
 
     test = Test(
         prompt_id=prompt.id,
-        priority=1,
         user_id=user_id,
         organization_id=organization_id,
-        status_id=status_row.id,
         test_metadata={"source": "rbac_test"},
     )
     test_db.add(test)

@@ -30,10 +30,8 @@ from .users import *  # Enhanced user fixtures
 __all__ = [
     # Category fixtures
     "sample_category",
-    "parent_category",
     # Topic fixtures
     "sample_topic",
-    "parent_topic",
     # Requirement fixtures
     "sample_requirement",
     # Metric fixtures

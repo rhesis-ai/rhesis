@@ -238,14 +238,13 @@ REGISTRY: Dict[str, Entity] = {
         apply_outcome=_overall_result_outcome,
         dimensions={
             **_requirement_dimensions(TR),
-            "category": Dimension(TR.category_name, "Test category", TR.category_id),
+            "category": Dimension(TR.category_name, "First part of the test's topic path"),
             "topic": Dimension(TR.topic_name, "Test topic", TR.topic_id),
             "test_run": Dimension(TR.test_run_name, "Test run (by name)", TR.test_run_id),
             "test_set": Dimension(TR.test_set_name, "Test set the run executed", TR.test_set_id),
             "endpoint": Dimension(TR.endpoint_name, "Endpoint the run targeted", TR.endpoint_id),
             "executor": Dimension(TR.executor_name, "User who started the run", TR.executor_id),
             "status": Dimension(TR.status_name, "Test result status", TR.result_status_id),
-            "priority": Dimension(TR.priority, "Test priority"),
         },
         measures={
             "count": Measure(_count, "count", "Number of test results"),
@@ -267,7 +266,7 @@ REGISTRY: Dict[str, Entity] = {
         },
         filters={
             **_requirement_filters(TR),
-            "category_ids": Filter(TR.category_id, "Category IDs"),
+            "categories": Filter(TR.category_name, "First parts of the topic path"),
             "topic_ids": Filter(TR.topic_id, "Topic IDs"),
             "test_run_ids": Filter(TR.test_run_id, "Test run IDs"),
             "test_set_ids": Filter(TR.test_set_id, "Test set IDs (the set the run executed)"),
@@ -297,7 +296,7 @@ REGISTRY: Dict[str, Entity] = {
         dimensions={
             "metric": Dimension(ME.metric_name, "Metric name"),
             **_requirement_dimensions(ME),
-            "category": Dimension(ME.category_name, "Test category", ME.category_id),
+            "category": Dimension(ME.category_name, "First part of the test's topic path"),
             "topic": Dimension(ME.topic_name, "Test topic", ME.topic_id),
             "test_run": Dimension(ME.test_run_name, "Test run (by name)", ME.test_run_id),
             "test_set": Dimension(ME.test_set_name, "Test set the run executed", ME.test_set_id),
@@ -350,7 +349,7 @@ REGISTRY: Dict[str, Entity] = {
         filters={
             "metric_names": Filter(ME.metric_name, "Metric names"),
             **_requirement_filters(ME),
-            "category_ids": Filter(ME.category_id, "Category IDs"),
+            "categories": Filter(ME.category_name, "First parts of the topic path"),
             "topic_ids": Filter(ME.topic_id, "Topic IDs"),
             "test_run_ids": Filter(ME.test_run_id, "Test run IDs"),
             "test_set_ids": Filter(ME.test_set_id, "Test set IDs (the set the run executed)"),
@@ -491,9 +490,8 @@ REGISTRY: Dict[str, Entity] = {
         id_column=TS.test_id,
         dimensions={
             **_requirement_dimensions(TS),
-            "category": Dimension(TS.category_name, "Test category", TS.category_id),
+            "category": Dimension(TS.category_name, "First part of the test's topic path"),
             "topic": Dimension(TS.topic_name, "Test topic", TS.topic_id),
-            "priority": Dimension(TS.priority, "Test priority"),
             "is_unrun": Dimension(TS.is_unrun, "True for tests with no results yet"),
         },
         measures={
@@ -515,9 +513,8 @@ REGISTRY: Dict[str, Entity] = {
         },
         filters={
             **_requirement_filters(TS),
-            "category_ids": Filter(TS.category_id, "Category IDs"),
+            "categories": Filter(TS.category_name, "First parts of the topic path"),
             "topic_ids": Filter(TS.topic_id, "Topic IDs"),
-            "status_ids": Filter(TS.test_status_id, "Test status IDs"),
             "test_ids": Filter(TS.test_id, "Test IDs"),
             "test_type_ids": Filter(TS.test_type_id, "Test type IDs"),
             "user_ids": Filter(TS.test_user_id, "IDs of users who created the test"),

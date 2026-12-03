@@ -103,10 +103,7 @@ BEGIN
        OR assignee_id = target_user_id
        OR prompt_id IN (SELECT id FROM prompt WHERE organization_id = ANY(org_ids) OR user_id = target_user_id)
        OR topic_id IN (SELECT id FROM topic WHERE organization_id = ANY(org_ids) OR user_id = target_user_id)
-       OR requirement_id IN (SELECT id FROM requirement WHERE organization_id = ANY(org_ids) OR user_id = target_user_id)
-       OR category_id IN (SELECT id FROM category WHERE organization_id = ANY(org_ids) OR user_id = target_user_id)
-       OR status_id IN (SELECT id FROM status WHERE organization_id = ANY(org_ids) OR user_id = target_user_id)
-       OR source_id IN (SELECT id FROM source WHERE organization_id = ANY(org_ids) OR user_id = target_user_id);
+       OR requirement_id IN (SELECT id FROM requirement WHERE organization_id = ANY(org_ids) OR user_id = target_user_id);
 
     SELECT COALESCE(ARRAY_AGG(DISTINCT id), '{}') INTO test_run_ids
     FROM test_run

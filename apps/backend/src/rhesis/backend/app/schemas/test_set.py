@@ -3,8 +3,10 @@ from enum import Enum
 from typing import Any, Dict, List, Optional, Union
 
 from pydantic import UUID4, BaseModel, ConfigDict, Field, field_validator
+from pydantic.json_schema import SkipJsonSchema
 
 from rhesis.backend.app.constants import ExecutionMode, TestType
+from rhesis.backend.app.models.enums import TestOrigin
 from rhesis.backend.app.schemas.base import Base, BulkIds, ServerIdentity
 from rhesis.backend.app.schemas.references import StatusReference
 from rhesis.backend.app.schemas.tag import Tag, TagRead
@@ -94,9 +96,9 @@ class TestPrompt(BaseModel):
 
 class TestData(TestShape):
     prompt: Optional[TestPrompt] = None  # Optional for Multi-Turn tests
-    # Blank links none. The category becomes the topic path's first part.
+    # Blank links none. A category sent apart becomes the topic path's first part.
     requirement: Optional[str] = None
-    category: Optional[str] = None
+    category: SkipJsonSchema[Optional[str]] = None
     topic: Optional[str] = None
     # Typed as the enum so the two legal values appear in the OpenAPI schema.
     # The before-validator keeps accepting loose casing from existing clients.
@@ -105,8 +107,7 @@ class TestData(TestShape):
     test_parameters: Optional[Dict[str, Any]] = None
     assignee_id: Optional[UUID4] = None
     owner_id: Optional[UUID4] = None
-    status: Optional[str] = None
-    priority: Optional[int] = None
+    origin: Optional[TestOrigin] = None
     metadata: Optional[Dict[str, Any]] = {}
 
     @field_validator("test_type", mode="before")

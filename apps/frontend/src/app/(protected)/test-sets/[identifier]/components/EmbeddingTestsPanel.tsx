@@ -46,6 +46,7 @@ import { getEmbeddingViewSurfaceBg } from '@/utils/embedding/embeddingViewSurfac
 import TestSetTestsGrid from './TestSetTestsGrid';
 import EmbeddingColorLegend from './EmbeddingColorLegend';
 import { rem } from '@/styles/theme-constants';
+import { categoryOfTopic } from '@/utils/topic-path';
 
 const EmbeddingAtlasView = dynamic(() => import('./EmbeddingAtlasView'), {
   ssr: false,
@@ -212,7 +213,7 @@ export default function EmbeddingTestsPanel({
         case 'requirement':
           return test.requirement?.name ?? '';
         case 'category':
-          return test.category?.name ?? '';
+          return categoryOfTopic(test.topic?.name);
         case 'topic':
           return test.topic?.name ?? '';
         default:
@@ -650,14 +651,6 @@ export default function EmbeddingTestsPanel({
                           {test.requirement?.name && (
                             <Chip
                               label={test.requirement.name}
-                              size="small"
-                              variant="outlined"
-                              sx={{ height: rem(18), fontSize: rem(10) }}
-                            />
-                          )}
-                          {test.category?.name && (
-                            <Chip
-                              label={test.category.name}
                               size="small"
                               variant="outlined"
                               sx={{ height: rem(18), fontSize: rem(10) }}

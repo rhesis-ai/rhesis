@@ -669,7 +669,7 @@ class TestTestSetGeneration:
         )
 
         test = result.tests[0]
-        assert (test.requirement_id, test.category_id, test.topic_id) == (None, None, None)
+        assert (test.requirement_id, test.topic_id) == (None, None)
         assert _blank_rows() == before
 
 

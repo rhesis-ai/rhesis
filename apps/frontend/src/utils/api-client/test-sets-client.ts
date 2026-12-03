@@ -16,8 +16,9 @@ import {
   TestSetMetricSource,
   LastTestRunSummary,
   TestSetTestTag,
+  PriorityLevel,
 } from './interfaces/test-set';
-import { TestDetail, PriorityLevel } from './interfaces/tests';
+import { TestDetail } from './interfaces/tests';
 import { StatusClient } from './status-client';
 import { PaginatedResponse, PaginationParams } from './interfaces/pagination';
 

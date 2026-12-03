@@ -66,14 +66,6 @@ def topic_factory(authenticated_client: TestClient) -> Generator[TopicFactory, N
     """Topic factory with automatic cleanup
 
     Provides a factory for creating topic entities with automatic cleanup.
-    Supports hierarchical topic creation.
-
-    Usage:
-        def test_topic_hierarchy(topic_factory):
-            result = topic_factory.create_hierarchy(
-                parent_data=TopicDataFactory.sample_data(),
-                children_data=[TopicDataFactory.sample_data() for _ in range(3)]
-            )
     """
     factory = create_topic_factory(authenticated_client)
     yield factory
@@ -302,23 +294,6 @@ def requirement_with_metrics(requirement_factory, metric_factory):
     return {"requirement": requirement, "metrics": metrics}
 
 
-@pytest.fixture
-def topic_hierarchy(topic_factory):
-    """Topic hierarchy for testing parent-child relationships
-
-    Returns:
-        Dict with 'parent' and 'children' keys
-    """
-    return topic_factory.create_hierarchy(
-        parent_data=TopicDataFactory.sample_data(),
-        children_data=[
-            TopicDataFactory.sample_data(),
-            TopicDataFactory.sample_data(),
-            TopicDataFactory.sample_data(),
-        ],
-    )
-
-
 # === PERFORMANCE FIXTURES ===
 
 
@@ -398,7 +373,6 @@ __all__ = [
     "small_requirement_batch",
     # Composite fixtures
     "requirement_with_metrics",
-    "topic_hierarchy",
     # Performance fixtures
     "large_entity_batch",
     # Parameterized fixtures

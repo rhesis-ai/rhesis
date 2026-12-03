@@ -102,7 +102,10 @@ class TestSetSpec(BaseModel):
     )
     categories: List[str] = Field(
         default_factory=list,
-        description="Category tags for this test set",
+        description=(
+            "Categories to cover; each becomes the first part of a test's "
+            'topic path, e.g. "Safety" in "Safety/Jailbreak"'
+        ),
     )
     topics: List[str] = Field(
         default_factory=list,

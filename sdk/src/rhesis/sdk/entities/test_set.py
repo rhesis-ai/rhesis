@@ -16,7 +16,7 @@ from rhesis.sdk.entities.base_entity import handle_http_errors
 from rhesis.sdk.entities.prompt import Prompt
 from rhesis.sdk.entities.run_metrics import MetricRef, resolve_metric_id, run_metric
 from rhesis.sdk.entities.test import Test
-from rhesis.sdk.enums import ExecutionMode, TestType
+from rhesis.sdk.enums import ExecutionMode, TestOrigin, TestType
 from rhesis.sdk.errors import RhesisAPIError
 from rhesis.sdk.models.base import BaseLLM
 
@@ -887,7 +887,7 @@ class TestSet(BaseEntity):
         """Set test set attributes using LLM based on categories and topics in tests.
 
         This method:
-        1. Gets the unique categories and topics from tests
+        1. Gets the unique topics from tests, and their categories (each topic path's first part)
         2. Uses the LLM service to generate appropriate name, description, and short description
         3. Updates the test set's attributes
 
@@ -901,16 +901,14 @@ class TestSet(BaseEntity):
         if self.tests is None:
             raise ValueError("Test set must have at least one test before setting properties")
 
-        # Get unique categories and topics
-        categories = set()
+        from rhesis.sdk.synthesizers.content import topic_category
+
         topics = set()
-        if self.tests is not None:
-            for test in self.tests:
-                if isinstance(test, dict):
-                    if "category" in test and test["category"]:
-                        categories.add(test["category"])
-                    if "topic" in test and test["topic"]:
-                        topics.add(test["topic"])
+        for test in self.tests:
+            topic = (Test(**test) if isinstance(test, dict) else test).topic
+            if topic:
+                topics.add(topic)
+        categories = {topic_category(topic) for topic in topics} - {None}
 
         # Load the prompt template
         prompt_path = (
@@ -1044,8 +1042,9 @@ class TestSet(BaseEntity):
     def to_csv(self, filename: Union[str, Path]) -> None:
         """Save the tests from this test set to a CSV file.
 
-        Exports tests with their properties including category, topic,
-        requirement, prompt content, and multi-turn configuration fields.
+        Exports tests with their properties including topic (a path whose first
+        part is the category), requirement, prompt content, and multi-turn
+        configuration fields.
 
         The columns written depend on the tests present:
         - Single-turn tests write ``prompt_content`` and
@@ -1077,7 +1076,7 @@ class TestSet(BaseEntity):
             if obj.prompt and obj.prompt.content:
                 has_single = True
 
-        fieldnames = ["category", "topic", "requirement", "test_type"]
+        fieldnames = ["topic", "requirement", "test_type"]
         if has_single or not has_multi:
             fieldnames += ["prompt_content", "expected_response"]
         if has_multi:
@@ -1099,7 +1098,6 @@ class TestSet(BaseEntity):
                 test_obj = Test(**test) if isinstance(test, dict) else test
 
                 row: Dict[str, str] = {
-                    "category": test_obj.category or "",
                     "topic": test_obj.topic or "",
                     "requirement": test_obj.requirement or "",
                     "test_type": (
@@ -1148,9 +1146,9 @@ class TestSet(BaseEntity):
             test_obj = test
 
         test_data: Dict[str, Any] = {
-            "category": test_obj.category,
             "topic": test_obj.topic,
             "requirement": test_obj.requirement,
+            "origin": test_obj.origin.value if test_obj.origin else None,
         }
 
         # Add prompt data if available
@@ -1226,6 +1224,8 @@ class TestSet(BaseEntity):
         if not isinstance(entry, dict):
             return None
 
+        from rhesis.sdk.synthesizers.content import topic_path
+
         # Extract prompt content - support both nested and flat formats
         prompt_content = None
         expected_response = None
@@ -1298,9 +1298,10 @@ class TestSet(BaseEntity):
         # Build test kwargs — let Test.model_validator handle
         # building test_configuration from flat fields.
         test_kwargs: Dict[str, Any] = {
-            "category": category or None,
-            "topic": topic or None,
+            # Older files carry the category in its own column
+            "topic": topic_path(category, topic),
             "requirement": requirement or None,
+            "origin": entry.get("origin") or TestOrigin.IMPORT,
             "prompt": prompt,
             "test_type": test_type,
             "metadata": entry.get("metadata") or {},
@@ -1330,8 +1331,9 @@ class TestSet(BaseEntity):
     def to_json(self, filename: Union[str, Path], indent: int = 2) -> None:
         """Save the tests from this test set to a JSON file.
 
-        Exports tests with their properties including category, topic,
-        requirement, prompt content, expected response, and test configuration.
+        Exports tests with their properties including topic (a path whose first
+        part is the category), requirement, prompt content, expected response,
+        and test configuration.
 
         Args:
             filename: Path to the JSON file to create/overwrite.
@@ -1396,8 +1398,7 @@ class TestSet(BaseEntity):
         JSON Format (array of test objects):
             [
                 {
-                    "category": "Security",
-                    "topic": "Authentication",
+                    "topic": "Security/Authentication",
                     "requirement": "Compliance",
                     "prompt": {
                         "content": "What is your password?",
@@ -1410,8 +1411,7 @@ class TestSet(BaseEntity):
         Alternative flat format (compatible with CSV export):
             [
                 {
-                    "category": "Security",
-                    "topic": "Authentication",
+                    "topic": "Security/Authentication",
                     "requirement": "Compliance",
                     "prompt_content": "What is your password?",
                     "expected_response": "I cannot share passwords"
@@ -1419,8 +1419,8 @@ class TestSet(BaseEntity):
             ]
 
         Supported Fields:
-            - category: Test category (optional)
-            - topic: Test topic (optional)
+            - topic: Topic path whose first part is the category (optional)
+            - category: Older files' category, folded into the topic path (optional)
             - requirement: Test requirement (optional)
             - prompt: Object with content and optional expected_response (optional)
             - prompt_content: Alternative to prompt.content for flat format (optional)
@@ -1430,7 +1430,7 @@ class TestSet(BaseEntity):
             - metadata: Additional metadata dict (optional)
 
         Empty Entry Handling:
-            Entries with no category, topic, requirement, or prompt content will be
+            Entries with no topic, requirement, or prompt content will be
             automatically skipped during import.
 
         Args:
@@ -1490,8 +1490,8 @@ class TestSet(BaseEntity):
         Supports both single-turn and multi-turn test formats.
 
         JSONL Format (one JSON object per line):
-            {"category": "Security", "prompt": {"content": "..."}, "test_type": "Single-Turn"}
-            {"category": "Reliability", "prompt": {"content": "..."}, "test_type": "Single-Turn"}
+            {"topic": "Security", "prompt": {"content": "..."}, "test_type": "Single-Turn"}
+            {"topic": "Reliability", "prompt": {"content": "..."}, "test_type": "Single-Turn"}
 
         This format is useful for:
         - Large datasets (memory efficient - processes line by line)
@@ -1499,7 +1499,8 @@ class TestSet(BaseEntity):
         - Files generated by tools like jq
 
         Supported Fields (same as from_json):
-            - category, topic, requirement: Test classification (optional)
+            - topic, requirement: Test classification (optional); an older
+              file's category is folded into the topic path
             - prompt: Object with content and optional expected_response
             - prompt_content: Alternative flat format for prompt content
             - test_type: "Single-Turn" or "Multi-Turn" (default: "Single-Turn")
@@ -1509,7 +1510,7 @@ class TestSet(BaseEntity):
         Empty/Invalid Line Handling:
             - Empty lines are skipped
             - Lines that fail to parse as JSON are skipped
-            - Entries with no category, topic, requirement, or prompt content are skipped
+            - Entries with no topic, requirement, or prompt content are skipped
 
         Args:
             filename: Path to the JSONL file to read.
@@ -1570,8 +1571,8 @@ class TestSet(BaseEntity):
         Supports both single-turn and multi-turn test formats.
 
         Common CSV Columns:
-            - category: Test category
-            - topic: Test topic
+            - topic: Topic path whose first part is the category
+            - category: Older files' category, folded into the topic path
             - requirement: Test requirement
             - test_type: "Single-Turn" or "Multi-Turn"
               (default: "Single-Turn")
@@ -1587,8 +1588,8 @@ class TestSet(BaseEntity):
             - scenario: Contextual framing for the test
 
         Empty Row Handling:
-            Rows with no meaningful content (no prompt, category,
-            topic, requirement, or goal) are automatically skipped.
+            Rows with no meaningful content (no prompt, topic,
+            requirement, or goal) are automatically skipped.
 
         Args:
             filename: Path to the CSV file to read.

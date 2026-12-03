@@ -50,7 +50,6 @@ import { isAuthenticated } from '@/hooks/useIsAuthenticated';
 import { BORDER_RADIUS, ELEVATION } from '@/styles/theme-constants';
 import { EntityType } from '@/types/entity-type';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
-import type { Category } from '@/utils/api-client/interfaces/category';
 import type { Requirement } from '@/utils/api-client/interfaces/requirement';
 import { MAX_TURNS } from '@/utils/api-client/interfaces/test-spec';
 import type { TestBulkCreate } from '@/utils/api-client/interfaces/tests';
@@ -72,7 +71,6 @@ type RowText = Exclude<keyof ManualRow, 'id' | 'simulate' | 'maxTurns'>;
 export interface ManualTestWriterInitialData {
   requirements: Requirement[];
   topics: Topic[];
-  categories: Category[];
 }
 
 interface ManualTestWriterProps {
@@ -88,7 +86,6 @@ const TEXT_COLUMNS: { field: RowText; label: string }[] = [
 ];
 
 const LABEL_COLUMNS: { field: RowText; label: string }[] = [
-  { field: 'category', label: 'Category *' },
   { field: 'topic', label: 'Topic *' },
   { field: 'requirement', label: 'Requirement *' },
 ];
@@ -225,9 +222,6 @@ export default function ManualTestWriter({
     initialData?.requirements ?? []
   );
   const [topics, setTopics] = useState<Topic[]>(initialData?.topics ?? []);
-  const [categories, setCategories] = useState<Category[]>(
-    initialData?.categories ?? []
-  );
   const [loading, setLoading] = useState(initialData === undefined);
   const [pendingFiles, setPendingFiles] = useState<Record<string, File[]>>({});
   const [attachRowId, setAttachRowId] = useState<string | null>(null);
@@ -244,14 +238,10 @@ export default function ManualTestWriter({
       factory
         .getTopicClient()
         .getTopics({ ...byName, entity_type: EntityType.TEST }),
-      factory
-        .getCategoryClient()
-        .getCategories({ ...byName, entity_type: EntityType.TEST }),
     ])
-      .then(([reqs, tops, cats]) => {
+      .then(([reqs, tops]) => {
         setRequirements(reqs.filter(r => r.id && r.name?.trim()));
         setTopics(tops);
-        setCategories(cats);
       })
       .catch(() =>
         notifications.show('Failed to load test dimensions', {
@@ -297,7 +287,6 @@ export default function ManualTestWriter({
   const payload = (row: ManualRow): TestBulkCreate => ({
     ...rowSpec(row),
     requirement: row.requirement.trim(),
-    category: row.category.trim(),
     topic: row.topic.trim(),
   });
 
@@ -399,7 +388,6 @@ export default function ManualTestWriter({
   };
 
   const labelOptions: Record<string, string[]> = {
-    category: categories.map(c => c.name),
     topic: topics.map(t => t.name),
     requirement: requirements.map(r => r.name),
   };

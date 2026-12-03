@@ -67,8 +67,7 @@ export default function TestToTestSet({
         ...specOfTest(original),
         requirement_id: original.requirement?.id,
         topic_id: original.topic?.id,
-        category_id: original.category?.id,
-        priority: original.priority,
+        language_code: original.language_code,
       });
       notifications.show('Test duplicated', {
         severity: 'success',

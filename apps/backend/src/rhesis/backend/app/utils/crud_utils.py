@@ -17,7 +17,7 @@ from sqlalchemy.orm import Query, Session
 from rhesis.backend.app.constants import EntityType
 
 # Removed unused imports - legacy tenant functions no longer needed
-from rhesis.backend.app.models import Category, Model, Requirement, Status, Topic, TypeLookup
+from rhesis.backend.app.models import Model, Requirement, Status, Topic, TypeLookup
 from rhesis.backend.app.utils.database_exceptions import (
     ItemDeletedException,
     ItemNotFoundException,
@@ -1349,54 +1349,6 @@ def get_or_create_topic(
 
     # Use get_or_create_entity for consistent lookup logic
     return get_or_create_entity(db, Topic, topic_data, organization_id, user_id, commit=commit)
-
-
-def get_or_create_category(
-    db: Session,
-    name: str,
-    entity_type: str | None = None,
-    description: str | None = None,
-    status: str | None = None,
-    organization_id: str | None = None,
-    user_id: str | None = None,
-    commit: bool = True,
-) -> Category:
-    """Get or create a category with optional entity type, description, and status."""
-    # Prepare category data - only include non-None values
-    category_data = {"name": name}
-
-    # Add description only if provided
-    if description is not None:
-        category_data["description"] = description
-
-    # Add entity type if provided
-    if entity_type:
-        entity_type_lookup = get_or_create_type_lookup(
-            db=db,
-            type_name="EntityType",
-            type_value=entity_type,
-            organization_id=organization_id,
-            user_id=user_id,
-            commit=commit,
-        )
-        category_data["entity_type_id"] = entity_type_lookup.id
-
-    # Add status if provided
-    if status:
-        status_obj = get_or_create_status(
-            db=db,
-            name=status,
-            entity_type=EntityType.GENERAL,
-            organization_id=organization_id,
-            user_id=user_id,
-            commit=commit,
-        )
-        category_data["status_id"] = status_obj.id
-
-    # Use get_or_create_entity for consistent lookup logic
-    return get_or_create_entity(
-        db, Category, category_data, organization_id, user_id, commit=commit
-    )
 
 
 def get_or_create_requirement(

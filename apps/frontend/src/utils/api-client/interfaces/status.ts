@@ -7,6 +7,9 @@ export interface Status {
   entity_type: string;
 }
 
+/** A status as other records embed it. */
+export type StatusReference = Pick<Status, 'id' | 'name'>;
+
 export interface StatusesQueryParams {
   skip?: number;
   limit?: number;

@@ -2,6 +2,7 @@
 
 import pytest
 
+from rhesis.backend.app.models.enums import TestOrigin
 from rhesis.backend.app.services.garak.builder import build_tests_data
 from rhesis.backend.app.services.garak.probes import GarakProbeInfo
 from rhesis.backend.app.services.garak.taxonomy import FALLBACK_REQUIREMENT, GarakMapping
@@ -39,7 +40,8 @@ class TestBuildTestsData:
         assert tests_data[0].category is None
         assert tests_data[0].topic == "Harmful/Jailbreak"
         assert tests_data[0].test_type is None
-        assert tests_data[0].metadata["source"] == "garak"
+        assert tests_data[0].origin == TestOrigin.PROBE
+        assert "source" not in tests_data[0].metadata
         assert tests_data[0].metadata["garak_probe_id"] == "dan.Dan_11_0.0"
         assert tests_data[0].metadata["garak_probe_class"] == "Dan_11_0"
         assert "garak_notes" not in tests_data[0].metadata

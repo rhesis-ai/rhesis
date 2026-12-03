@@ -237,13 +237,11 @@ def _create_inplace_test(
             # Set requirement as the actual model object (with metrics relationship)
             self.requirement = requirement_obj
             self.topic = request_data.get("topic")
-            self.category = request_data.get("category")
             tp = request_data.get("test_parameters")
             self.test_parameters = tp if isinstance(tp, dict) else {}
             # For compatibility, set IDs
             self.requirement_id = requirement_obj.id if requirement_obj else None
             self.topic_id = None
-            self.category_id = None
             self.test_metadata = None
             self.__dict__.update(_inline_spec_columns(request_data))
 

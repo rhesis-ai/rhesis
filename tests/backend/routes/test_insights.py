@@ -12,10 +12,8 @@ def two_test_results(test_db, test_organization, db_user, db_test_run, db_status
     results = []
     for _ in range(2):
         test = models.Test(
-            priority=1,
             user_id=db_user.id,
             organization_id=test_organization.id,
-            status_id=db_status.id,
         )
         test_db.add(test)
         test_db.flush()
@@ -38,16 +36,12 @@ def two_test_results(test_db, test_organization, db_user, db_test_run, db_status
 def one_run_and_one_unrun_test(test_db, test_organization, db_user, db_test_run, db_status):
     """One test with a result, one test with none -- exercises v_test_stats."""
     run_test = models.Test(
-        priority=1,
         user_id=db_user.id,
         organization_id=test_organization.id,
-        status_id=db_status.id,
     )
     unrun_test = models.Test(
-        priority=1,
         user_id=db_user.id,
         organization_id=test_organization.id,
-        status_id=db_status.id,
     )
     test_db.add_all([run_test, unrun_test])
     test_db.flush()

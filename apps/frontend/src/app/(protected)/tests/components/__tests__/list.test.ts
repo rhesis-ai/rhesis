@@ -8,17 +8,16 @@ describe('testsList filters', () => {
     expect(buildListFilter(testsList, empty)).toBeUndefined();
   });
 
-  it('ORs the quick search across prompt/requirement/topic/category plus a tags match, matching the old builder', () => {
+  it('ORs the quick search across prompt/requirement/topic plus a tags match, matching the old builder', () => {
     expect(buildListFilter(testsList, { ...empty, search: 'abc' })).toBe(
       "(contains(tolower(prompt/content),tolower('abc')) or " +
         "contains(tolower(requirement/name),tolower('abc')) or " +
         "contains(tolower(topic/name),tolower('abc')) or " +
-        "contains(tolower(category/name),tolower('abc')) or " +
         "_tags_relationship/any(x: contains(tolower(x/tag/name),tolower('abc'))))"
     );
   });
 
-  it('maps testType/requirement/category/topic to their columns, case-insensitively', () => {
+  it('maps testType/requirement/topic to their columns, case-insensitively', () => {
     expect(
       buildListFilter(testsList, {
         ...empty,
@@ -28,11 +27,8 @@ describe('testsList filters', () => {
     expect(buildListFilter(testsList, { ...empty, requirement: 'Req A' })).toBe(
       "tolower(requirement/name) eq tolower('Req A')"
     );
-    expect(buildListFilter(testsList, { ...empty, category: 'Bias' })).toBe(
-      "tolower(category/name) eq tolower('Bias')"
-    );
-    expect(buildListFilter(testsList, { ...empty, topic: 'Safety' })).toBe(
-      "tolower(topic/name) eq tolower('Safety')"
+    expect(buildListFilter(testsList, { ...empty, topic: 'Safety/Bias' })).toBe(
+      "tolower(topic/name) eq tolower('Safety/Bias')"
     );
   });
 

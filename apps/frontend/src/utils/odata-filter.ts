@@ -15,7 +15,6 @@ export function createWildcardSearchFilter(searchTerm: string): string {
   const searchableFields = [
     'requirement/name',
     'topic/name',
-    'category/name',
     'prompt/content',
     'assignee/name',
     'assignee/email',
@@ -469,12 +468,7 @@ function tagsQuickFilterExpression(value: unknown): string[] {
 }
 
 const TEST_QUICK_FILTER_CONFIG: QuickFilterConfig = {
-  searchFields: [
-    'prompt/content',
-    'requirement/name',
-    'topic/name',
-    'category/name',
-  ],
+  searchFields: ['prompt/content', 'requirement/name', 'topic/name'],
   extraFieldExpressions: tagsQuickFilterExpression,
 };
 

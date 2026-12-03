@@ -58,7 +58,6 @@ def make_test_set(test_db, test_org_id, authenticated_user_id):
         test = models.Test(
             organization_id=test_org_id,
             user_id=authenticated_user_id,
-            status_id=active.id,
             test_type_id=test_type.id,
         )
         test_db.add_all([test_set, test])

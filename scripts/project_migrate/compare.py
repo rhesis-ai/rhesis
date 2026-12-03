@@ -114,7 +114,6 @@ def test_fingerprint(test: dict, prompt: dict | None) -> str:
             (prompt or {}).get("expected_response"),
             name_of(test.get("requirement")),
             name_of(test.get("topic")),
-            name_of(test.get("category")),
             test.get("test_parameters") or None,
             test.get("test_metadata") or None,
             test.get("test_configuration") or None,

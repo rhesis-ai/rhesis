@@ -5,7 +5,6 @@ import { useQuery } from '@tanstack/react-query';
 import {
   statusKeys,
   requirementKeys,
-  categoryKeys,
   topicKeys,
   tagKeys,
   userKeys,
@@ -20,7 +19,6 @@ import type { Endpoint } from '@/utils/api-client/interfaces/endpoint';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import { Status } from '@/utils/api-client/interfaces/status';
 import { RequirementOption } from '@/utils/api-client/interfaces/requirement';
-import { Category } from '@/utils/api-client/interfaces/category';
 import { Topic } from '@/utils/api-client/interfaces/topic';
 import { Tag } from '@/utils/api-client/interfaces/tag';
 import type { EntityType } from '@/types/entity-type';
@@ -87,25 +85,6 @@ export function useRequirements(enabled = true) {
           sort_order: 'asc',
         });
       return requirements;
-    },
-    enabled: enabled && isAuthenticated,
-    staleTime: STALE_TIME,
-  });
-}
-
-export function useCategories(entityType: string, enabled = true) {
-  const isAuthenticated = useIsAuthenticated();
-  return useQuery<Category[]>({
-    queryKey: categoryKeys.list(entityType),
-    queryFn: async () => {
-      const categories = await new ApiClientFactory()
-        .getCategoryClient()
-        .getCategories({
-          entity_type: entityType,
-          sort_by: 'name',
-          sort_order: 'asc',
-        });
-      return categories;
     },
     enabled: enabled && isAuthenticated,
     staleTime: STALE_TIME,
@@ -233,7 +212,7 @@ export function useTypeLookups(filter: string, enabled = true) {
 }
 
 /**
- * Distinct requirement/category/topic/test-type values that actually appear on
+ * Distinct requirement/topic/test-type values that actually appear on
  * tests. Pass `testSetId` to scope to a single test set.
  */
 export function useTestFacets(testSetId?: string, enabled = true) {

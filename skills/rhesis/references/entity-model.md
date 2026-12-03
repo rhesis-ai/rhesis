@@ -15,14 +15,12 @@ flowchart TB
     Requirement
     Metric
     Source
-    Category
     Topic
   end
 
   Project --> Endpoint
   Requirement -->|"add_requirement_to_metric"| Metric
   Requirement --> Test
-  Category --> Test
   Topic --> Test
   Source -->|"sources param"| TestSet
   Requirement --> TestSet

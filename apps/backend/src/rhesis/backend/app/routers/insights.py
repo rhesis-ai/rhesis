@@ -29,7 +29,9 @@ def insights_filters(
     requirement_parent_ids: Optional[List[UUID]] = Query(
         None, description="Filter by the requirement's parent requirement IDs"
     ),
-    category_ids: Optional[List[UUID]] = Query(None, description="Filter by category IDs"),
+    categories: Optional[List[str]] = Query(
+        None, description="Filter by the first part of the topic path"
+    ),
     topic_ids: Optional[List[UUID]] = Query(None, description="Filter by topic IDs"),
     status_ids: Optional[List[UUID]] = Query(
         None, description="Filter by the entity's own status IDs"
@@ -72,7 +74,7 @@ def insights_filters(
         "requirement_ids": requirement_ids,
         "impact_ids": impact_ids,
         "requirement_parent_ids": requirement_parent_ids,
-        "category_ids": category_ids,
+        "categories": categories,
         "topic_ids": topic_ids,
         "status_ids": status_ids,
         "test_ids": test_ids,

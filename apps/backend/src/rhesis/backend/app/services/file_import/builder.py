@@ -9,6 +9,7 @@ import logging
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
+from rhesis.backend.app.models.enums import TestOrigin
 from rhesis.backend.app.services.file_import.transforms import has_goal
 
 logger = logging.getLogger(__name__)
@@ -96,7 +97,11 @@ def rows_to_test_data(
             elif isinstance(pc, dict):
                 clean_prompt["content"] = str(pc)
 
-        test: Dict[str, Any] = {"topic": topic, "requirement": requirement}
+        test: Dict[str, Any] = {
+            "topic": topic,
+            "requirement": requirement,
+            "origin": TestOrigin.IMPORT.value,
+        }
 
         if clean_prompt is not None and clean_prompt.get("content"):
             test["prompt"] = clean_prompt

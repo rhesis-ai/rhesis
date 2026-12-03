@@ -318,8 +318,7 @@ def create_test_set_bulk(
                     "expected_response": "Optional expected response text"
                 },
                 "requirement": "Requirement name",
-                "category": "Category name",
-                "topic": "Topic name",
+                "topic": "Category/Topic",
                 "test_configuration": {}  # Optional test configuration,
                 "metadata": {
                     "sources": [

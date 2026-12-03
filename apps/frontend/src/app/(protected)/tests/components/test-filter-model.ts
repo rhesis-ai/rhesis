@@ -8,7 +8,6 @@ import {
 export const TEST_DRAWER_FILTER_FIELDS = [
   'test_type.type_value',
   'requirement.name',
-  'category.name',
   'topic.name',
 ] as const;
 
@@ -81,14 +80,6 @@ export function applyTestDrawerFiltersToModel(
       field: 'requirement.name',
       operator: 'equals',
       value: drawerFilters.requirement,
-    });
-  }
-  if (drawerFilters.category) {
-    drawerItems.push({
-      id: 'category.name',
-      field: 'category.name',
-      operator: 'equals',
-      value: drawerFilters.category,
     });
   }
   if (drawerFilters.topic) {

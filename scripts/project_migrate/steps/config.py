@@ -1,4 +1,4 @@
-"""Preflight, endpoints, requirements, metrics, their links, topics and categories."""
+"""Preflight, endpoints, requirements, metrics, their links and topics."""
 
 from __future__ import annotations
 
@@ -170,20 +170,19 @@ def requirement_metric_links(m: Migration) -> None:
                 )
 
 
-def topics_and_categories(m: Migration) -> None:
-    for kind, path in (("topic", "/topics/"), ("category", "/categories/")):
-        # Prefer one in the target project, else an org-wide one (no project).
-        idx: dict[str, list[dict]] = {}
-        for row in m.dst.get_all(path):
-            if row.get("project_id") in (m.dst.project_id, None):
-                idx.setdefault(row["name"], []).append(row)
-        for name, rows in idx.items():
-            idx[name] = sorted(rows, key=lambda r: r.get("project_id") is None)[:1]
-        seen: set[str] = set()
-        for t in m.snap["tests"]:
-            src = t.get(kind)
-            if not src or src["id"] in seen:
-                continue
-            seen.add(src["id"])
-            # Name only: an org-wide topic may be shared, so its description is never rewritten.
-            m.upsert_named(kind, src, {"name": src["name"]}, idx, path)
+def topics(m: Migration) -> None:
+    # Prefer one in the target project, else an org-wide one (no project).
+    idx: dict[str, list[dict]] = {}
+    for row in m.dst.get_all("/topics/"):
+        if row.get("project_id") in (m.dst.project_id, None):
+            idx.setdefault(row["name"], []).append(row)
+    for name, rows in idx.items():
+        idx[name] = sorted(rows, key=lambda r: r.get("project_id") is None)[:1]
+    seen: set[str] = set()
+    for t in m.snap["tests"]:
+        src = t.get("topic")
+        if not src or src["id"] in seen:
+            continue
+        seen.add(src["id"])
+        # Name only: an org-wide topic may be shared, so its description is never rewritten.
+        m.upsert_named("topic", src, {"name": src["name"]}, idx, "/topics/")

@@ -1,5 +1,6 @@
 import { UUID } from 'crypto';
-import { UserReference, Status } from './tests';
+import { UserReference } from './tests';
+import type { StatusReference } from './status';
 import type { RunConfig } from './run-config';
 import type { Endpoint } from './endpoint';
 import type { TestSet } from './test-set';
@@ -53,7 +54,7 @@ export interface TestRunDetail extends TestRun {
   /** The run's project, which its traces belong to. */
   project_id?: string | null;
   user?: UserReference;
-  status?: Status;
+  status?: StatusReference;
   endpoint?: Endpoint;
   test_set?: TestSet;
   /** The schedule that started the run; still named after it is deleted. */

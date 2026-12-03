@@ -40,7 +40,7 @@ jest.mock('@/utils/api-client/client-factory', () => ({
 // Axe over the whole table is slow on a loaded runner.
 jest.setTimeout(30000);
 
-const LABELS = { category: 'Harmless', topic: 'Geo', requirement: 'Facts' };
+const LABELS = { topic: 'Harmless/Geo', requirement: 'Facts' };
 
 describe('manual rows', () => {
   it('writes a question as one turn', () => {
@@ -71,13 +71,13 @@ describe('manual rows', () => {
       rowProblems({ ...emptyRow('1'), simulate: true, ...LABELS })
     ).toEqual(['expect.goal: a simulation needs a goal']);
     expect(rowProblems({ ...emptyRow('1'), input: 'Hi' })).toEqual([
-      'missing category, topic, requirement',
+      'missing topic, requirement',
     ]);
   });
 });
 
 describe('ManualTestWriter', () => {
-  const initialData = { requirements: [], topics: [], categories: [] };
+  const initialData = { requirements: [], topics: [] };
 
   it('has no type toggle and no axe violations', async () => {
     const { container } = render(
@@ -101,7 +101,6 @@ describe('ManualTestWriter', () => {
         target: { value },
       });
     type('textbox', 'What the user says, row 1', 'Capital of France?');
-    type('combobox', 'Category *, row 1', LABELS.category);
     type('combobox', 'Topic *, row 1', LABELS.topic);
     type('combobox', 'Requirement *, row 1', LABELS.requirement);
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));

@@ -59,7 +59,7 @@ def org_sets(test_db, test_organization, db_user, db_status):
         for tag_name in set_tags:
             link(tag_name, test_set.id, "TestSet")
         for _ in range(test_count):
-            test = Test(user_id=user_id, organization_id=org_id, status_id=db_status.id)
+            test = Test(user_id=user_id, organization_id=org_id)
             test_db.add(test)
             test_db.flush()
             test_db.execute(

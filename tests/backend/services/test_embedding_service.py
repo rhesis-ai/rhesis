@@ -133,8 +133,6 @@ def test_entity(
         test_type_id=single_turn_type.id,
         topic_id=topic.id,
         requirement_id=requirement.id,
-        category_id=category.id,
-        status_id=db_status.id,
         organization_id=test_org_id,
         user_id=authenticated_user_id,
     )

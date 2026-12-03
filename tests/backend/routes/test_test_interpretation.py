@@ -45,7 +45,6 @@ def multi_turn_test(test_db: Session, test_organization, db_user, db_status) -> 
     test = Test(
         user_id=db_user.id,
         organization_id=test_organization.id,
-        status_id=db_status.id,
         simulate=True,
         goal=MULTI_TURN_CONFIG["goal"],
         instructions=MULTI_TURN_CONFIG["instructions"],

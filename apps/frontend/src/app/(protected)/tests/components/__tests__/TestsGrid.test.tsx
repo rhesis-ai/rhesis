@@ -177,7 +177,6 @@ const makeTest = (id: string, content = 'Test content') => ({
   prompt: { content },
   requirement: { name: 'Safety' },
   topic: { name: 'Topic A' },
-  category: { name: 'Cat 1' },
   test_type: { type_value: 'adversarial' },
   tags: [],
   counts: { comments: 0, tasks: 0 },

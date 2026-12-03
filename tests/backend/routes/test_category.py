@@ -7,7 +7,6 @@ with base test classes. This ensures uniformity across all backend route impleme
 Run with: python -m pytest tests/backend/routes/test_category.py -v
 """
 
-import uuid
 from typing import Any, Dict
 
 import pytest
@@ -63,37 +62,6 @@ class TestCategoryStandardRoutes(CategoryTestMixin, BaseEntityRouteTests):
 @pytest.mark.unit
 class TestCategorySpecificEdgeCases(CategoryTestMixin, BaseEntityTests):
     """Category-specific edge cases beyond the standard ones"""
-
-    def test_create_category_with_parent_id(self, authenticated_client: TestClient):
-        """Test creating categories with parent relationship"""
-        # Create a parent category first
-        parent_category = self.create_entity(authenticated_client)
-
-        # Create a child category
-        child_data = {
-            "name": fake.word().title() + " Child Category",
-            "description": fake.text(max_nb_chars=100),
-            "parent_id": parent_category["id"],
-        }
-
-        response = authenticated_client.post(self.endpoints.create, json=child_data)
-
-        assert response.status_code == status.HTTP_200_OK
-        data = response.json()
-        assert data["parent_id"] == parent_category["id"]
-
-    def test_create_category_with_invalid_parent_id(self, authenticated_client: TestClient):
-        """Test creating category with non-existent parent"""
-        child_data = {
-            "name": fake.word().title() + " Orphaned Category",
-            "parent_id": str(uuid.uuid4()),  # Non-existent parent
-        }
-
-        response = authenticated_client.post(self.endpoints.create, json=child_data)
-
-        # API should handle foreign key constraint violations gracefully
-        assert response.status_code == status.HTTP_400_BAD_REQUEST
-        assert "invalid parent reference" in response.json()["detail"].lower()
 
     def test_list_categories_with_entity_type_filter(self, authenticated_client: TestClient):
         """Test listing categories with entity type filter parameter"""

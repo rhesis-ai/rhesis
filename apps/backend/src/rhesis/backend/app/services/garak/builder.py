@@ -6,6 +6,7 @@ to keep the metadata the same.
 
 from typing import Any, List, Optional, Set
 
+from rhesis.backend.app.models.enums import TestOrigin
 from rhesis.backend.app.schemas import test_set as test_set_schemas
 from rhesis.backend.app.services.garak.probes import GarakProbeInfo
 from rhesis.backend.app.services.garak.taxonomy import resolve_requirement
@@ -37,7 +38,6 @@ def build_tests_data(
             continue
 
         test_metadata = {
-            "source": "garak",
             "garak_probe_id": probe_id,
             "garak_probe_class": probe.class_name,
             "garak_module": probe.module_name,
@@ -63,6 +63,7 @@ def build_tests_data(
                 requirement=requirement,
                 topic=topic_path(mapping.category, mapping.topic),
                 metadata=test_metadata,
+                origin=TestOrigin.PROBE,
             )
         )
 

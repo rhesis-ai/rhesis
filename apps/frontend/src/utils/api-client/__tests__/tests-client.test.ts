@@ -38,14 +38,12 @@ describe('TestsClient', () => {
       const mockTests = [
         {
           id: 'test-1',
-          priority: 1,
           prompt_id: 'prompt-1',
           created_at: '2024-01-01',
           updated_at: '2024-01-01',
         },
         {
           id: 'test-2',
-          priority: 0,
           prompt_id: 'prompt-2',
           created_at: '2024-01-01',
           updated_at: '2024-01-01',
@@ -65,90 +63,6 @@ describe('TestsClient', () => {
       );
       expect(result.data).toHaveLength(2);
       expect(result.pagination.totalCount).toBe(2);
-    });
-
-    it('converts numeric priority 1 to Medium', async () => {
-      const mockTests = [
-        {
-          id: 'test-1',
-          priority: 1,
-          prompt_id: 'p1',
-          created_at: '2024-01-01',
-          updated_at: '2024-01-01',
-        },
-      ];
-      fetchMock.mockResolvedValue(
-        makeFetchResponse(mockTests, 200, {
-          'x-total-count': '1',
-        }) as unknown as Response
-      );
-
-      const result = await client.getTests();
-
-      expect(result.data[0].priorityLevel).toBe('Medium');
-    });
-
-    it('converts numeric priority 0 to Low', async () => {
-      const mockTests = [
-        {
-          id: 'test-1',
-          priority: 0,
-          prompt_id: 'p1',
-          created_at: '2024-01-01',
-          updated_at: '2024-01-01',
-        },
-      ];
-      fetchMock.mockResolvedValue(
-        makeFetchResponse(mockTests, 200, {
-          'x-total-count': '1',
-        }) as unknown as Response
-      );
-
-      const result = await client.getTests();
-
-      expect(result.data[0].priorityLevel).toBe('Low');
-    });
-
-    it('converts numeric priority 2 to High', async () => {
-      const mockTests = [
-        {
-          id: 'test-1',
-          priority: 2,
-          prompt_id: 'p1',
-          created_at: '2024-01-01',
-          updated_at: '2024-01-01',
-        },
-      ];
-      fetchMock.mockResolvedValue(
-        makeFetchResponse(mockTests, 200, {
-          'x-total-count': '1',
-        }) as unknown as Response
-      );
-
-      const result = await client.getTests();
-
-      expect(result.data[0].priorityLevel).toBe('High');
-    });
-
-    it('converts numeric priority 3 to Urgent', async () => {
-      const mockTests = [
-        {
-          id: 'test-1',
-          priority: 3,
-          prompt_id: 'p1',
-          created_at: '2024-01-01',
-          updated_at: '2024-01-01',
-        },
-      ];
-      fetchMock.mockResolvedValue(
-        makeFetchResponse(mockTests, 200, {
-          'x-total-count': '1',
-        }) as unknown as Response
-      );
-
-      const result = await client.getTests();
-
-      expect(result.data[0].priorityLevel).toBe('Urgent');
     });
 
     it('includes filter in request when provided', async () => {
@@ -213,7 +127,6 @@ describe('TestsClient', () => {
     it('fetches a single test by id', async () => {
       const mockTest = {
         id: 'test-abc',
-        priority: 2,
         prompt_id: 'p1',
         created_at: '2024-01-01',
         updated_at: '2024-01-01',
@@ -229,7 +142,6 @@ describe('TestsClient', () => {
         expect.anything()
       );
       expect(result.id).toBe('test-abc');
-      expect(result.priorityLevel).toBe('High');
     });
   });
 
@@ -238,7 +150,7 @@ describe('TestsClient', () => {
       const newTest = {
         prompt_id:
           'prompt-xyz' as unknown as `${string}-${string}-${string}-${string}-${string}`,
-        priority: 1,
+        language_code: 'en',
       };
       const createdTest = { id: 'new-test', ...newTest };
       fetchMock.mockResolvedValue(
@@ -259,10 +171,9 @@ describe('TestsClient', () => {
 
   describe('updateTest', () => {
     it('sends PUT request with test update data', async () => {
-      const updateData = { priority: 2 };
+      const updateData = { language_code: 'de' };
       const updatedTest = {
         id: 'test-1',
-        priority: 2,
         prompt_id: 'p1',
         created_at: '2024-01-01',
         updated_at: '2024-01-01',
@@ -277,7 +188,7 @@ describe('TestsClient', () => {
         expect.stringContaining('/tests/test-1'),
         expect.objectContaining({
           method: 'PUT',
-          body: expect.stringContaining('"priority":2'),
+          body: expect.stringContaining('"language_code":"de"'),
         })
       );
     });
