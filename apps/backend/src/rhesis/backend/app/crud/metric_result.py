@@ -1,4 +1,4 @@
-"""CRUD for stored metric results (``metric_result``).
+"""CRUD for stored metric results (``metric_result``), the one store of verdicts.
 
 Rows are never edited one by one: an evaluation replaces every row of the metrics it ran on
 one subject, so a re-scored turn or result never leaves stale units behind. The only update
@@ -9,11 +9,12 @@ import uuid
 from dataclasses import dataclass
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
-from sqlalchemy import and_, false, insert, not_, or_, select
+from sqlalchemy import and_, cast, false, func, insert, literal, not_, or_, select
+from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
-from rhesis.backend.app.constants import MetricEntryKey, MetricResultLevel, MetricResultSource
+from rhesis.backend.app.constants import MetricEntryKey, MetricResultLevel
 from rhesis.backend.app.utils.crud_utils import bulk_delete, bulk_update
 
 
@@ -40,28 +41,27 @@ class SubjectKey:
     ) -> "SubjectKey":
         return cls(trace_id=trace_id, subject_span_id=subject_span_id, project_id=project_id)
 
-    @property
-    def source(self) -> MetricResultSource:
-        return MetricResultSource.TEST if self.test_result_id else MetricResultSource.TRACE
-
     def criteria(self) -> List[Any]:
         table = models.MetricResult
         if self.test_result_id:
-            return [
-                table.source == MetricResultSource.TEST.value,
-                table.test_result_id == self.test_result_id,
-            ]
+            return [table.test_result_id == self.test_result_id]
         subject = (
             table.subject_span_id.is_(None)
             if self.subject_span_id is None
             else table.subject_span_id == self.subject_span_id
         )
         return [
-            table.source == MetricResultSource.TRACE.value,
+            *live_scoring(),
             table.project_id == self.project_id,
             table.trace_id == self.trace_id,
             subject,
         ]
+
+
+def live_scoring(table=None) -> List[Any]:
+    """Rows of live production scoring: no test result, no run."""
+    table = table or models.MetricResult
+    return [table.test_result_id.is_(None), table.test_run_id.is_(None)]
 
 
 @dataclass(frozen=True)
@@ -119,7 +119,7 @@ def delete_trace_rows_of_metrics(
         db,
         table,
         [
-            table.source == MetricResultSource.TRACE.value,
+            *live_scoring(table),
             table.project_id == project_id,
             table.trace_id == trace_id,
             match.criteria(),
@@ -151,8 +151,8 @@ def replace_results(
 
 
 def _live_rows(statement, table=None):
-    """``statement`` narrowed to live rows: a test row counts only while its test result and
-    its test are live, as in ``v_metric_stats``."""
+    """``statement`` narrowed to live rows: a test result's row counts only while the result
+    and its test are live, as in ``v_metric_stats``."""
     table = table or models.MetricResult
     result, test = models.TestResult, models.Test
     return (
@@ -162,7 +162,7 @@ def _live_rows(statement, table=None):
         .outerjoin(test, and_(test.id == result.test_id, test.deleted_at.is_(None)))
         .where(
             table.deleted_at.is_(None),
-            or_(table.source == MetricResultSource.TRACE.value, test.id.isnot(None)),
+            or_(table.test_result_id.is_(None), test.id.isnot(None)),
         )
     )
 
@@ -171,37 +171,50 @@ def _live_rows(statement, table=None):
 MAX_TRACE_RESULTS = 2000
 
 
-def _latest_test_results(project_id: uuid.UUID, trace_id: str):
-    """``(metric_name, test_result_id)`` of the newest live test result that judged
-    ``trace_id`` with each metric: a re-scored run supersedes the run it re-scored."""
+#: Groups live scoring's rows of a trace as one evaluation, apart from any test result's.
+_LIVE_GROUP = uuid.UUID(int=0)
+
+
+def _metric_key(table):
+    """A row's metric, as the unique key reads it (``RESULT_METRIC_KEY``)."""
+    by_name = cast(func.md5(literal("metric:") + table.metric_name), PG_UUID(as_uuid=True))
+    return func.coalesce(table.metric_id, by_name)
+
+
+def _evaluation(table):
+    """Which evaluation wrote a row: its test result, or live scoring."""
+    return func.coalesce(table.test_result_id, _LIVE_GROUP)
+
+
+def _newest_evaluations(project_id: uuid.UUID, trace_id: str):
+    """``(metric key, evaluation)`` of the newest live evaluation of ``trace_id`` with each
+    metric: a later run or re-score supersedes an earlier one."""
     table = models.MetricResult
+    key = _metric_key(table)
     statement = (
-        select(table.metric_name, table.test_result_id)
+        select(key.label("metric_key"), _evaluation(table).label("evaluation"))
         .where(
             table.project_id == project_id,
             table.trace_id == trace_id,
-            table.source == MetricResultSource.TEST.value,
             table.level == MetricResultLevel.METRIC.value,
         )
-        .distinct(table.metric_name)
-        .order_by(table.metric_name, table.occurred_at.desc(), table.test_result_id.desc())
+        .distinct(key)
+        .order_by(key, table.occurred_at.desc(), _evaluation(table).desc())
     )
     return _live_rows(statement).subquery()
 
 
 def results_for_trace(db: Session, project_id: uuid.UUID, trace_id: str) -> List[Any]:
-    """The live rows about one trace for the trace view: production rows, and of test rows
-    only the newest test result's per metric. At most ``MAX_TRACE_RESULTS``."""
+    """The live rows about one trace for the trace view: for each metric, the rows of the
+    newest evaluation that judged it. At most ``MAX_TRACE_RESULTS``."""
     table = models.MetricResult
-    latest = _latest_test_results(project_id, trace_id)
-    newest = select(latest.c.test_result_id).where(
-        latest.c.metric_name == table.metric_name,
-        latest.c.test_result_id == table.test_result_id,
+    newest = _newest_evaluations(project_id, trace_id)
+    is_newest = select(newest.c.evaluation).where(
+        newest.c.metric_key == _metric_key(table),
+        newest.c.evaluation == _evaluation(table),
     )
     statement = select(table).where(
-        table.project_id == project_id,
-        table.trace_id == trace_id,
-        or_(table.source == MetricResultSource.TRACE.value, newest.exists()),
+        table.project_id == project_id, table.trace_id == trace_id, is_newest.exists()
     )
     return list(
         db.execute(
@@ -230,31 +243,22 @@ def results_for_test_results(
     return found
 
 
-def set_metric_override(
-    db: Session,
-    key: SubjectKey,
-    metric_name: str,
-    is_successful: Optional[bool],
-    automated_success: Optional[bool],
-    has_override: bool,
-) -> List[uuid.UUID]:
-    """Mirror a reviewer's override of one metric's verdict on its combined row."""
+def metric_rows(db: Session, key: SubjectKey) -> List[Any]:
+    """The live rows of one subject, combined rows and units, in a stable order."""
     table = models.MetricResult
-    return bulk_update(
-        db,
-        table,
-        [
-            *key.criteria(),
-            table.level == MetricResultLevel.METRIC.value,
-            table.metric_name == metric_name,
-        ],
-        {
-            "is_successful": is_successful,
-            "automated_success": automated_success,
-            "has_override": has_override,
-        },
-        synchronize_session=False,
+    return list(
+        db.execute(
+            select(table)
+            .where(*key.criteria(), table.deleted_at.is_(None))
+            .order_by(table.metric_name, table.level, table.unit_index)
+        ).scalars()
     )
+
+
+def set_metric_override(db: Session, row_id: uuid.UUID, values: Dict[str, Any]) -> None:
+    """Write a reviewer's override (verdict, override record, details) on one combined row."""
+    table = models.MetricResult
+    bulk_update(db, table, [table.id == row_id], values, synchronize_session=False)
 
 
 def metric_names_by_id(db: Session, ids: Iterable[Any]) -> Dict[str, str]:
@@ -300,7 +304,6 @@ def fill_test_result_trace(
         db,
         table,
         [
-            table.source == MetricResultSource.TEST.value,
             table.test_result_id == test_result_id,
             table.organization_id == organization_id,
             table.project_id == project_id,

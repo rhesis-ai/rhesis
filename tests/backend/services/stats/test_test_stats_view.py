@@ -64,7 +64,6 @@ class TestTestStatsView:
                 status_id=status.id,
                 execution=execution,
                 verdict=verdict,
-                test_metrics={},
             )
             test_db.add(result)
         test_db.flush()
@@ -109,7 +108,6 @@ class TestTestStatsView:
             status_id=passed_status.id,
             execution="error",
             verdict=None,
-            test_metrics={},
         )
         test_db.add(result)
         test_db.flush()
@@ -151,7 +149,6 @@ class TestTestStatsView:
             status_id=passed_status.id,
             execution="cancelled",
             verdict=None,
-            test_metrics={},
         )
         test_db.add(result)
         test_db.flush()

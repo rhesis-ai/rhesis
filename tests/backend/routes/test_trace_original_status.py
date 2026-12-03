@@ -11,6 +11,7 @@ import uuid
 from fastapi.testclient import TestClient
 
 from rhesis.backend.app.models.trace import Trace
+from rhesis.backend.app.services.metric_results import store_trace_rows
 from tests.backend.routes.test_annotations import (
     _create_annotation,
     _ensure_pass_fail_statuses,
@@ -66,13 +67,14 @@ class TestTraceOriginalStatus:
         )
         with _project_scope(test_db, test_organization.id, authenticated_user.id, db_project.id):
             trace = _span(db_project.id, test_organization.id, trace_id=uuid.uuid4().hex)
-            trace.trace_metrics = {
-                "turn_metrics": {"metrics": {"relevance": {"is_successful": False}}}
-            }
             trace.trace_metrics_status_id = fail_status.id
             test_db.add(trace)
             test_db.commit()
             test_db.refresh(trace)
+            store_trace_rows(
+                test_db, trace, trace.span_id, {"relevance": {"is_successful": False}}, []
+            )
+            test_db.commit()
 
             _trace_annotation(authenticated_client, trace.id, pass_status.id)
             _trace_annotation(authenticated_client, trace.id, fail_status.id)

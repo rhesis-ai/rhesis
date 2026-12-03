@@ -164,8 +164,7 @@ def metric_model_to_config(metric: MetricModel) -> MetricConfig:
     field_names = {f.name for f in dataclasses.fields(MetricConfig)}
     filtered = {k: v for k, v in config.items() if k in field_names}
     cfg = MetricConfig(**filtered)
-    # Needed so _generate_unique_metric_keys can break a (name, class_name)
-    # tie deterministically when two distinct metrics happen to share both.
+    # Stamped on each result, so its stored row keys on the metric, not its name.
     cfg.id = str(metric.id) if metric.id else None
     if isinstance(metric.config, dict) and metric.config:
         # The target says what the metric judges; the rest are its own settings.

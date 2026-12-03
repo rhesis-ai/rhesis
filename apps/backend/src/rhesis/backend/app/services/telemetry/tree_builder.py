@@ -74,7 +74,6 @@ def build_span_tree(
             cost_usd=span_cost.get(EnrichedDataKeys.TOTAL_COST_USD),
             model_name=span_cost.get(EnrichedDataKeys.MODEL_NAME),
             events=span.events or [],
-            trace_metrics=span.trace_metrics,
             # server_default only lands at INSERT, so a span that has not
             # been flushed yet still reads None here.
             execution=span.execution or "not_run",

@@ -56,6 +56,7 @@ from rhesis.backend.app.constants import (
     REPORTED_SPAN_SOURCE,
     AISpanAttributes,
     EnrichedDataKeys,
+    TestExecutionContext,
     TraceMetricsSection,
 )
 from rhesis.backend.app.crud.span_sql import (
@@ -1962,45 +1963,18 @@ def update_conversation_id_for_trace(
 # ---------------------------------------------------------------
 
 
-def _with_metrics_key(section: TraceMetricsSection, value: dict):
-    """``trace_metrics`` with *section* set to *value*, merged in SQL.
-
-    Turn and conversation evaluations write different keys of the same column and can
-    finish at once; merging in the UPDATE keeps both, where read-modify-write in Python
-    would let the later one drop the other's key. It also saves reading the rows first.
-    """
-    return func.coalesce(models.Trace.trace_metrics, cast({}, JSONB)).op("||", return_type=JSONB)(
-        func.jsonb_build_object(section.value, cast(value, JSONB))
-    )
-
-
-def without_metrics_key(column, section: TraceMetricsSection):
-    """*column* (a ``trace_metrics`` JSONB) without *section*, NULL when nothing is left."""
-    return func.nullif(column.op("-", return_type=JSONB)(section.value), cast({}, JSONB))
-
-
-def _metrics_update_values(
-    section: TraceMetricsSection, metrics: dict, processed_at: Optional[datetime]
-) -> Dict[Any, Any]:
+def mark_processed(
+    db: Session, span: models.Trace, processed_at: Optional[datetime] = None
+) -> None:
+    """Record that an evaluation stored results for *span*. The caller sets the verdict
+    and commits."""
     now = datetime.now(timezone.utc)
-    return {
-        "trace_metrics": _with_metrics_key(section, metrics),
-        "trace_metrics_processed_at": processed_at or now,
-        "updated_at": now,
-    }
-
-
-def update_trace_turn_metrics(
-    db: Session,
-    span_id: str,
-    turn_metrics: dict,
-    processed_at: Optional[datetime] = None,
-) -> int:
-    """Set trace_metrics.turn_metrics on one span row, keeping conversation_metrics. The
-    caller sets the verdict and commits."""
-    values = _metrics_update_values(TraceMetricsSection.TURN, turn_metrics, processed_at)
-    ids = bulk_update(db, models.Trace, [models.Trace.id == span_id], values)
-    return len(ids)
+    bulk_update(
+        db,
+        models.Trace,
+        [models.Trace.id == span.id],
+        {"trace_metrics_processed_at": processed_at or now, "updated_at": now},
+    )
 
 
 def _trace_scope(span: models.Trace) -> List[Any]:
@@ -2029,37 +2003,6 @@ def require_first_root(db: Session, span: models.Trace) -> None:
     )
     if actual is None or actual[0] != span.id:
         raise NotFirstRootError(f"Span {span.id} is not the first root of trace {span.trace_id}")
-
-
-def update_trace_conversation_metrics(
-    db: Session,
-    first_root: models.Trace,
-    conversation_metrics: dict,
-    processed_at: Optional[datetime] = None,
-) -> int:
-    """Set trace_metrics.conversation_metrics on the trace's first root span, its one home.
-
-    Keeps the span's turn_metrics. Any copy on the trace's other spans (such as a root that
-    stopped being first when an earlier turn arrived late) is dropped in the same
-    transaction, so the result shows once. The caller checks *first_root* with
-    ``require_first_root``, sets the verdict and commits.
-    """
-    section = TraceMetricsSection.CONVERSATION
-    scope = _trace_scope(first_root)
-    other_copies = [
-        *scope,
-        models.Trace.id != first_root.id,
-        models.Trace.trace_metrics.has_key(section.value),
-    ]
-    values = _metrics_update_values(section, conversation_metrics, processed_at)
-    ids = bulk_update(db, models.Trace, [models.Trace.id == first_root.id], values)
-    bulk_update(
-        db,
-        models.Trace,
-        other_copies,
-        {"trace_metrics": without_metrics_key(models.Trace.trace_metrics, section)},
-    )
-    return len(ids)
 
 
 def newest_trace_ids(

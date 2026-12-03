@@ -81,7 +81,8 @@ class TestResult(
     execution = Column(Text, nullable=False, server_default="not_run")
     verdict = Column(Text)
     test_output = Column(JSONB)
-    test_metrics = Column(JSONB)
+    # The test as it ran (``rhesis.sdk.spec.TestSpec``); its verdicts are metric_result rows.
+    test_spec = Column(JSONB)
     user_id = Column(GUID(), ForeignKey("user.id"))
     organization_id = Column(GUID(), ForeignKey("organization.id"), index=True)
     test_run = relationship("TestRun", back_populates="test_results")
@@ -112,13 +113,5 @@ class TestResult(
                     content.append(" ".join(str(v) for v in self.test_output.values() if v))
             else:
                 content.append(str(self.test_output))
-
-        if self.test_metrics and isinstance(self.test_metrics, dict):
-            # Extract evaluator reasoning from metrics (e.g. LLM judge explaining why it failed)
-            for metric_data in self.test_metrics.values():
-                if isinstance(metric_data, dict):
-                    reason = metric_data.get("reason") or metric_data.get("reasoning")
-                    if reason:
-                        content.append(str(reason))
 
         return " ".join(filter(None, content)).strip()

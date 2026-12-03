@@ -210,18 +210,12 @@ class TestSearchableTextUnit:
         test_result = TestResult(
             status=status,
             test_output={"response": "I don't know the answer to that."},
-            test_metrics={
-                "metric_1": {"reason": "The model failed to answer the question."},
-                "metric_2": {"reasoning": "Hallucinated information."},
-            },
         )
 
         text = test_result.to_searchable_text()
 
         assert "Failed" in text
         assert "I don't know the answer to that." in text
-        assert "The model failed to answer the question." in text
-        assert "Hallucinated information." in text
 
     def test_trace_to_searchable_text(self):
         """Test Trace.to_searchable_text() extracts span data but filters system prompts"""

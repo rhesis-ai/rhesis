@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
 from rhesis.backend.app.constants import AnnotationTarget, EntityType
+from rhesis.backend.app.crud.metric_result import results_for_test_results
 from rhesis.backend.app.crud.prompt import get_prompt_contents
 from rhesis.backend.app.crud.telemetry import get_root_spans_for_traces, get_spans_by_ids
 from rhesis.backend.app.crud.test import get_tests_with_prompts
@@ -24,6 +25,7 @@ from rhesis.backend.app.services.annotation_override.common import (
     find_metric_key,
     parse_turn_number,
 )
+from rhesis.backend.app.services.metric_results import entries_of
 
 CONVERSATION_INPUT = "rhesis.conversation.input"
 CONVERSATION_OUTPUT = "rhesis.conversation.output"
@@ -54,17 +56,17 @@ def _ids_of(annotations: Sequence[models.Annotation], entity_type: EntityType) -
     return list({a.entity_id for a in annotations if a.entity_type == entity_type.value})
 
 
-def annotated_turn(annotation: models.Annotation, test_metrics: Any) -> Optional[int]:
+def annotated_turn(annotation: models.Annotation, metrics: Any) -> Optional[int]:
     """The turn a multi-turn annotation is about, or None for the whole conversation.
 
-    A metric annotation takes the first turn that metric's judge based its verdict on.
+    A metric annotation takes the first turn that metric's judge based its verdict on;
+    ``metrics`` is the result's stored metrics dict (``entries_of``).
     """
     reference = annotation.target_reference or ""
     if annotation.target_type == AnnotationTarget.TURN.value:
         return parse_turn_number(reference)
     if annotation.target_type != AnnotationTarget.METRIC.value:
         return None
-    metrics = test_metrics.get("metrics") if isinstance(test_metrics, dict) else None
     if not isinstance(metrics, dict):
         return None
     key = find_metric_key(metrics, reference)
@@ -96,14 +98,14 @@ def _test_result_exchanges(
         db,
         [r.prompt_id for r in results.values() if r.prompt_id and not (r.test and r.test.prompt)],
     )
+    rows = results_for_test_results(db, list(results))
     exchanges = {}
     for annotation in annotations:
         result = results.get(annotation.entity_id)
         if result is None:
             continue
-        turn = conversation_turn(
-            result.test_output, annotated_turn(annotation, result.test_metrics)
-        )
+        metrics = entries_of(rows.get(result.id, []))
+        turn = conversation_turn(result.test_output, annotated_turn(annotation, metrics))
         if turn:
             exchanges[annotation.id] = turn
             continue

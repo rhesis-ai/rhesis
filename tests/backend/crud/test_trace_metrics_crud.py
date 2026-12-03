@@ -1,6 +1,5 @@
-"""Writing turn and conversation metrics onto stored spans."""
+"""Recording an evaluation on a span, and finding the trace's first root."""
 
-import json
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
@@ -12,9 +11,8 @@ from rhesis.backend.app import models
 from rhesis.backend.app.crud.telemetry import (
     NotFirstRootError,
     get_trace_by_id,
+    mark_processed,
     require_first_root,
-    update_trace_conversation_metrics,
-    update_trace_turn_metrics,
 )
 from rhesis.backend.app.schemas.telemetry import OTELSpanCreate
 from rhesis.backend.app.services.telemetry.span_storage import store_spans
@@ -49,32 +47,16 @@ def _rows(db, trace_id):
 
 
 @pytest.mark.integration
-class TestUpdateTraceTurnMetrics:
-    def test_sets_turn_metrics_on_one_span(self, test_db, test_organization, db_project):
+class TestMarkProcessed:
+    def test_stamps_one_span(self, test_db, test_organization, db_project):
         trace_id, rows = _store_trace(test_db, str(test_organization.id), str(db_project.id), 2)
-        root = rows[0]
+        processed_at = datetime(2025, 1, 15, 12, 0, 0, tzinfo=timezone.utc)
 
-        updated = update_trace_turn_metrics(test_db, str(root.id), {"latency_ms": 42})
+        mark_processed(test_db, rows[0], processed_at)
 
-        assert updated == 1
         by_id = {row.id: row for row in _rows(test_db, trace_id)}
-        assert by_id[root.id].trace_metrics == {"turn_metrics": {"latency_ms": 42}}
-        assert by_id[root.id].trace_metrics_processed_at is not None
-        assert by_id[rows[1].id].trace_metrics is None
-
-    def test_keeps_conversation_metrics(self, test_db, test_organization, db_project):
-        trace_id, rows = _store_trace(test_db, str(test_organization.id), str(db_project.id))
-        update_trace_conversation_metrics(test_db, rows[0], {"conv": "data"})
-
-        update_trace_turn_metrics(test_db, str(rows[0].id), {"new": 1})
-
-        assert _rows(test_db, trace_id)[0].trace_metrics == {
-            "conversation_metrics": {"conv": "data"},
-            "turn_metrics": {"new": 1},
-        }
-
-    def test_a_missing_span_updates_nothing(self, test_db):
-        assert update_trace_turn_metrics(test_db, str(uuid4()), {"x": 1}) == 0
+        assert by_id[rows[0].id].trace_metrics_processed_at == processed_at
+        assert by_id[rows[1].id].trace_metrics_processed_at is None
 
     def test_is_one_statement(self, test_db, test_organization, db_project):
         _, rows = _store_trace(test_db, str(test_organization.id), str(db_project.id))
@@ -88,7 +70,7 @@ class TestUpdateTraceTurnMetrics:
         engine = test_db.get_bind()
         event.listen(engine, "before_cursor_execute", record)
         try:
-            update_trace_turn_metrics(test_db, str(rows[0].id), {"k": "v"})
+            mark_processed(test_db, rows[0])
         finally:
             event.remove(engine, "before_cursor_execute", record)
 
@@ -116,47 +98,7 @@ def _second_root(db, organization_id, project_id, trace_id, offset_ms):
 
 
 @pytest.mark.integration
-class TestUpdateTraceConversationMetrics:
-    def test_sets_conversation_metrics_on_the_first_root_only(
-        self, test_db, test_organization, db_project
-    ):
-        org, project = str(test_organization.id), str(db_project.id)
-        trace_id, rows = _store_trace(test_db, org, project, 3)
-        later_turn = _second_root(test_db, org, project, trace_id, 1000)
-        updated = update_trace_conversation_metrics(test_db, rows[0], {"overall": 0.9})
-
-        assert updated == 1
-        by_id = {row.id: row for row in _rows(test_db, trace_id)}
-        first = by_id[rows[0].id]
-        assert first.trace_metrics == {"conversation_metrics": {"overall": 0.9}}
-        for other in (rows[1], rows[2], later_turn):
-            assert by_id[other.id].trace_metrics is None
-            assert by_id[other.id].trace_metrics_status_id is None
-
-    def test_drops_copies_on_other_spans(self, test_db, test_organization, db_project):
-        org, project = str(test_organization.id), str(db_project.id)
-        trace_id, rows = _store_trace(test_db, org, project, 2)
-        later_turn = _second_root(test_db, org, project, trace_id, 1000)
-        update_trace_turn_metrics(test_db, str(later_turn.id), {"t": 2})
-        # Copies as the previous release wrote them, onto every span.
-        for row in (rows[1], later_turn):
-            test_db.query(models.Trace).filter(models.Trace.id == row.id).update(
-                {
-                    models.Trace.trace_metrics: {
-                        **(row.trace_metrics or {}),
-                        "conversation_metrics": {"old": 1},
-                    }
-                }
-            )
-        test_db.commit()
-
-        update_trace_conversation_metrics(test_db, rows[0], {"c": 2})
-
-        by_id = {row.id: row for row in _rows(test_db, trace_id)}
-        assert by_id[rows[0].id].trace_metrics == {"conversation_metrics": {"c": 2}}
-        assert by_id[rows[1].id].trace_metrics is None
-        assert by_id[later_turn.id].trace_metrics == {"turn_metrics": {"t": 2}}
-
+class TestRequireFirstRoot:
     def test_refuses_a_later_root(self, test_db, test_organization, db_project):
         org, project = str(test_organization.id), str(db_project.id)
         trace_id, rows = _store_trace(test_db, org, project, 1)
@@ -171,21 +113,6 @@ class TestUpdateTraceConversationMetrics:
 
         with pytest.raises(ValueError, match="not the first root"):
             require_first_root(test_db, rows[1])
-
-    def test_keeps_the_first_roots_turn_metrics(self, test_db, test_organization, db_project):
-        trace_id, rows = _store_trace(test_db, str(test_organization.id), str(db_project.id), 2)
-        update_trace_turn_metrics(test_db, str(rows[0].id), {"t": 1})
-        processed_at = datetime(2025, 1, 15, 12, 0, 0, tzinfo=timezone.utc)
-
-        update_trace_conversation_metrics(test_db, rows[0], {"c": 2}, processed_at=processed_at)
-
-        by_id = {row.id: row for row in _rows(test_db, trace_id)}
-        assert by_id[rows[0].id].trace_metrics == {
-            "turn_metrics": {"t": 1},
-            "conversation_metrics": {"c": 2},
-        }
-        assert by_id[rows[0].id].trace_metrics_processed_at == processed_at
-        assert by_id[rows[1].id].trace_metrics is None
 
 
 def _insert_org(db):
@@ -205,16 +132,16 @@ def _insert_project(db, org):
     return project
 
 
-def _insert_span(db, org, project, trace_id, parent=None, trace_metrics=None):
+def _insert_span(db, org, project, trace_id, parent=None):
     span = uuid4()
     db.execute(
         text(
             """
             INSERT INTO trace (id, trace_id, span_id, parent_span_id, project_id,
                 organization_id, environment, span_name, span_kind, start_time, end_time,
-                duration_ms, status_code, attributes, events, links, resource, trace_metrics)
+                duration_ms, status_code, attributes, events, links, resource)
             VALUES (:id, :t, :s, :parent, :p, :o, 'production', 'function.x', 'INTERNAL',
-                now(), now(), 1.0, 'OK', '{}', '[]', '[]', '{}', CAST(:m AS jsonb))
+                now(), now(), 1.0, 'OK', '{}', '[]', '[]', '{}')
             """
         ),
         {
@@ -224,39 +151,9 @@ def _insert_span(db, org, project, trace_id, parent=None, trace_metrics=None):
             "parent": parent,
             "p": project,
             "o": org,
-            "m": json.dumps(trace_metrics) if trace_metrics is not None else None,
         },
     )
     return span
-
-
-@pytest.mark.integration
-def test_dropping_copies_stays_in_the_first_roots_project_and_org(admin_test_db):
-    """The same trace id in another project and another org, each with a copy. As a role
-    that bypasses RLS, only the code's own filters keep their copies."""
-    db = admin_test_db
-    org, other_org = _insert_org(db), _insert_org(db)
-    project, other_project = _insert_project(db, org), _insert_project(db, org)
-    trace_id = uuid4().hex
-    copy = {"conversation_metrics": {"theirs": 1}}
-    first_root = _insert_span(db, org, project, trace_id)
-    mine = _insert_span(db, org, project, trace_id, parent="a" * 16, trace_metrics=copy)
-    other_project_span = _insert_span(db, org, other_project, trace_id, trace_metrics=copy)
-    other_org_span = _insert_span(db, other_org, project, trace_id, trace_metrics=copy)
-
-    update_trace_conversation_metrics(db, db.get(models.Trace, first_root), {"c": 2})
-
-    db.expire_all()
-    metrics = {
-        row.id: row.trace_metrics
-        for row in db.query(models.Trace).filter(models.Trace.trace_id == trace_id)
-    }
-    assert metrics == {
-        first_root: {"conversation_metrics": {"c": 2}},
-        mine: None,
-        other_project_span: copy,
-        other_org_span: copy,
-    }
 
 
 @pytest.mark.integration

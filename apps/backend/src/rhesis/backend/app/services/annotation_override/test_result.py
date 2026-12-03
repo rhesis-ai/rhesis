@@ -1,7 +1,7 @@
 """Override writer for annotations on a TestResult.
 
 Entity-level annotations set the row's status directly; metric and turn
-annotations rewrite the matching entry in ``test_metrics`` / ``test_output`` and
+annotations rewrite the matching metric_result row / ``test_output`` entry and
 the overall status is recalculated from all of them.
 """
 
@@ -14,6 +14,7 @@ from sqlalchemy.orm.attributes import flag_modified
 from rhesis.backend.app import models
 from rhesis.backend.app.constants import AnnotationTarget
 from rhesis.backend.app.crud.metric_result import SubjectKey
+from rhesis.backend.app.crud.test_run import test_has_planned_metrics
 from rhesis.backend.app.outcomes import (
     Execution,
     Verdict,
@@ -28,7 +29,11 @@ from rhesis.backend.app.services.annotation_override.common import (
     normalize_metric_name,
     parse_turn_number,
 )
-from rhesis.backend.app.services.metric_results import mirror_override, owning_session
+from rhesis.backend.app.services.metric_results import (
+    owning_session,
+    save_override,
+    subject_entries,
+)
 from rhesis.backend.app.utils.response_extractor import is_unfinished_conversation
 
 # Kept as module-level names because the override writers and their tests read
@@ -59,14 +64,27 @@ def _set_pass_fail_status(db_test_result: models.TestResult, passed: bool) -> No
     _apply_outcome(db_test_result, Execution.OK, Verdict.PASS if passed else Verdict.FAIL)
 
 
+def _key(db_test_result: models.TestResult) -> SubjectKey:
+    return SubjectKey.for_test_result(db_test_result.id)
+
+
+def _stored_metrics(db_test_result: models.TestResult) -> Dict[str, Any]:
+    """The result's stored metrics dict, read from its rows."""
+    db = owning_session(db_test_result)
+    return subject_entries(db, _key(db_test_result)) if db is not None else {}
+
+
 def _no_metrics_applied(db_test_result: models.TestResult) -> bool:
-    test_metrics = db_test_result.test_metrics
-    return isinstance(test_metrics, dict) and bool(test_metrics.get("no_metrics_applied"))
+    """The run's plan gave this test no metric, so no verdict is not an error."""
+    db = owning_session(db_test_result)
+    if db is None or not db_test_result.test_run_id or not db_test_result.test_id:
+        return False
+    planned = test_has_planned_metrics(db, db_test_result.test_run_id, db_test_result.test_id)
+    return planned is False
 
 
 def _has_evaluable_content(db_test_result: models.TestResult) -> bool:
-    metrics = (db_test_result.test_metrics or {}).get("metrics")
-    has_metrics = isinstance(metrics, dict) and bool(metrics)
+    has_metrics = bool(_stored_metrics(db_test_result))
     test_output = db_test_result.test_output
     has_goal_eval = isinstance(test_output, dict) and bool(test_output.get("goal_evaluation"))
     # No metric judged it, but the endpoint answered: a reviewer can.
@@ -109,13 +127,8 @@ def _apply_metric_override(
     user_id: str,
     now: str,
 ) -> None:
-    test_metrics = db_test_result.test_metrics
-    if not test_metrics or not isinstance(test_metrics, dict):
-        return
-    metrics = test_metrics.get("metrics")
-    if not metrics or not isinstance(metrics, dict):
-        return
-    metric_key = _find_metric_key(metrics, metric_name)
+    metrics = _stored_metrics(db_test_result)
+    metric_key = _find_metric_key(metrics, metric_name) if metrics else None
     if metric_key is None:
         return
     metric = metrics[metric_key]
@@ -140,14 +153,13 @@ def _apply_metric_override(
             override_data["original_error"] = stashed_error
         metric["override"] = override_data
 
-    flag_modified(db_test_result, "test_metrics")
-    _mirror(db_test_result, metric_key, metric)
+    _save(db_test_result, metric_key, metric)
 
 
-def _mirror(db_test_result: models.TestResult, metric_key: str, metric: Dict[str, Any]) -> None:
+def _save(db_test_result: models.TestResult, metric_key: str, metric: Dict[str, Any]) -> None:
     db = owning_session(db_test_result)
     if db is not None:
-        mirror_override(db, SubjectKey.for_test_result(db_test_result.id), metric_key, metric)
+        save_override(db, _key(db_test_result), metric_key, metric)
 
 
 def _apply_turn_override(
@@ -224,13 +236,8 @@ def _revert_metric_override(
     deleted_annotation_id: str,
     replacement: Optional[models.Annotation],
 ) -> None:
-    test_metrics = db_test_result.test_metrics
-    if not test_metrics or not isinstance(test_metrics, dict):
-        return
-    metrics = test_metrics.get("metrics")
-    if not metrics or not isinstance(metrics, dict):
-        return
-    metric_key = _find_metric_key(metrics, metric_name)
+    metrics = _stored_metrics(db_test_result)
+    metric_key = _find_metric_key(metrics, metric_name) if metrics else None
     if metric_key is None:
         return
     metric = metrics[metric_key]
@@ -267,8 +274,7 @@ def _revert_metric_override(
         if original_error is not None:
             metric["error"] = original_error
 
-    flag_modified(db_test_result, "test_metrics")
-    _mirror(db_test_result, metric_key, metric)
+    _save(db_test_result, metric_key, metric)
 
 
 def _revert_turn_override(
@@ -329,12 +335,7 @@ def _turns_all_passed(test_output) -> Optional[bool]:
 
 
 def recalculate_overall_status(db_test_result: models.TestResult) -> None:
-    test_metrics = db_test_result.test_metrics
-    metrics = (
-        test_metrics.get("metrics")
-        if isinstance(test_metrics, dict) and isinstance(test_metrics.get("metrics"), dict)
-        else {}
-    )
+    metrics = _stored_metrics(db_test_result)
     turns_passed = _turns_all_passed(db_test_result.test_output)
 
     # A conversation Penelope stopped early stays Error when a turn or metric annotation

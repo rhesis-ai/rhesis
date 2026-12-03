@@ -304,12 +304,8 @@ class LocalStrategy:
     def _generate_unique_metric_keys(
         self, metric_tasks: List[Tuple[str, BaseMetric, MetricConfig, str]]
     ) -> Tuple[List[str], Dict[str, Any]]:
-        # Suffixes are assigned in a stable order (name, class_name, id) rather
-        # than the caller's iteration order, which is not guaranteed stable
-        # across runs. Otherwise two duplicate-named metrics could swap which
-        # one gets the bare key and which gets "_1" from one run to the next,
-        # breaking the verdict matrix's assumption that a metric key identifies
-        # the same metric across the run's lifetime.
+        # Keys only keep same-named metrics apart in this dict; each result carries its own
+        # name and id, which is what gets stored. A stable order keeps the keys repeatable.
         def _stable_sort_key(index: int) -> Tuple[str, str, str]:
             _, _, metric_config, _ = metric_tasks[index]
             return (

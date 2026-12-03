@@ -31,7 +31,10 @@ class TestResultBase(Base):
     # untouched write path.
     execution: str = "not_run"
     verdict: Optional[str] = None
+    # Input: stored as metric_result rows. Output: rebuilt from them.
     test_metrics: Optional[Dict[str, Any]] = None
+    # The test as it ran (``rhesis.sdk.spec.TestSpec``).
+    test_spec: Optional[Dict[str, Any]] = None
     test_output: Optional[Union[str, Dict[str, Any]]] = None
     user_id: Optional[UUID4] = None
     organization_id: Optional[UUID4] = None

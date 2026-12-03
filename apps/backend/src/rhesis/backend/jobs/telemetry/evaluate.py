@@ -18,7 +18,6 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
-from rhesis.backend.app.constants import TraceMetricsSection
 from rhesis.backend.app.crud.telemetry import NotFirstRootError
 from rhesis.backend.app.database import SessionLocal, bind_scope_to_session
 from rhesis.backend.app.quota.enforcement import QuotaExceededError
@@ -37,6 +36,7 @@ from rhesis.backend.app.services.telemetry.evaluation_results import (
     rescore_match,
 )
 from rhesis.backend.app.services.telemetry.evaluation_trace import load_evaluation_trace
+from rhesis.backend.app.services.telemetry.span_metrics import has_turn_results
 from rhesis.backend.app.services.telemetry.trace_metrics_cache import conversation_judged
 from rhesis.backend.app.services.telemetry.trace_metrics_config import (
     evaluation_enabled,
@@ -110,13 +110,12 @@ def _load_evaluation_config(
     return config
 
 
-def _already_evaluated(root_span: models.Trace) -> bool:
+def _already_evaluated(db: Session, root_span: models.Trace) -> bool:
     """Turn metrics were evaluated for this span. ``trace_metrics_processed_at`` is only set
     after a real evaluation, not after a skipped one, so a skipped span gets a second chance."""
-    return bool(
-        root_span.trace_metrics_processed_at
-        and (root_span.trace_metrics or {}).get(TraceMetricsSection.TURN.value)
-    )
+    if not root_span.trace_metrics_processed_at:
+        return False
+    return has_turn_results(db, root_span)
 
 
 def _turn_trace_loader(
@@ -192,7 +191,7 @@ def evaluate_turn_trace_metrics(
             logger.warning(f"No root span found for trace {trace_id}")
             return {"status": "no_root_span", "trace_id": trace_id}
 
-        if not force and _already_evaluated(root_span):
+        if not force and _already_evaluated(db, root_span):
             logger.debug(
                 f"Turn metrics already evaluated for span {root_span.id} "
                 f"(trace {trace_id}), skipping"

@@ -158,10 +158,6 @@ def db_test_results(test_db, test_org_id, authenticated_user_id, db_test_run):
             user_id=authenticated_user_id,
             status_id=passed_status.id if i < 2 else failed_status.id,
             test_output={"output": f"response {i}"},
-            test_metrics={
-                "execution_time": 100,
-                "metrics": {},
-            },
         )
         test_db.add(result)
         results.append(result)

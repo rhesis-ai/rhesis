@@ -1,10 +1,10 @@
 """Write ``metric_result`` rows for stored results that have none.
 
-Used by migration 8cce560cced1 for everything stored before the table existed, and by the
-``reconcile_metric_results`` job for any job-path row write that failed, which leaves a
-subject's JSONB without rows. It finds those subjects and writes them, so it is idempotent and
-safe to run any number of times. A result stored without a target judged the turn, or the
-conversation for a conversation's results.
+Used by migration 8cce560cced1 for everything stored before the table existed, and by
+3e6b1c9d4f20 for any subject still without rows before the JSONB columns are dropped. It finds
+those subjects and writes them, so it is idempotent and safe to run any number of times. A
+result stored without a target judged the turn, or the conversation for a conversation's
+results.
 
 Rows are what the write paths write: one ``metric`` row per entry carrying ``is_successful``
 (the rule ``v_metric_stats`` used) and one ``unit`` row per entry of its ``spans`` array.

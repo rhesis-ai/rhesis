@@ -36,7 +36,6 @@ def db_soft_deleted_test_run_with_results(
             organization_id=test_organization.id,
             status_id=db_status.id,
             test_output={"result": f"output_{i}"},
-            test_metrics={"score": i * 0.3},
         )
         test_db.add(test_result)
         test_db.flush()
@@ -174,7 +173,6 @@ class TestRecycleService:
                     organization_id=test_organization.id,
                     status_id=db_status.id,
                     test_output={"result": f"output_{j}"},
-                    test_metrics={"score": j * 0.5},
                 )
                 test_db.add(test_result)
 

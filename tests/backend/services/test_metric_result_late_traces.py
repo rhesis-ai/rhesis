@@ -9,7 +9,6 @@ from uuid import uuid4
 
 import pytest
 from rhesis.telemetry.schemas import SpanKind, StatusCode
-from sqlalchemy import text
 
 from rhesis.backend.app import models
 from rhesis.backend.app.constants import MetricResultLevel, TestExecutionContext
@@ -114,84 +113,3 @@ class TestLateSpans:
         )
 
         assert {row.trace_id for row in _rows(test_db, result).values()} == {"f" * 32}
-
-
-@pytest.mark.integration
-def test_the_reconcile_pass_fills_what_linking_missed(admin_test_db):
-    """As a role that bypasses RLS: the same trace and span ids in another project never
-    resolve, and only rows without a trace change."""
-    from rhesis.backend.alembic.utils.metric_result_backfill import backfill_scope
-
-    db = admin_test_db
-    org, mine, theirs, result = uuid4(), uuid4(), uuid4(), uuid4()
-    trace_id = uuid4().hex
-    db.execute(
-        text("INSERT INTO organization (id, name) VALUES (:o, :n)"), {"o": org, "n": str(org)}
-    )
-    for project in (mine, theirs):
-        db.execute(
-            text("INSERT INTO project (id, name, organization_id) VALUES (:p, 'p', :o)"),
-            {"p": project, "o": org},
-        )
-    db.execute(
-        text("INSERT INTO test_result (id, organization_id, project_id) VALUES (:r, :o, :p)"),
-        {"r": result, "o": org, "p": mine},
-    )
-    spans = {}
-    for project, linked_to in ((theirs, None), (mine, result)):
-        for span_id, parent in ((ROOT, None), (TOOL, ROOT)):
-            row_id = uuid4()
-            spans[(project, span_id)] = row_id
-            db.execute(
-                text(
-                    """
-                    INSERT INTO trace (id, trace_id, span_id, parent_span_id, project_id,
-                        organization_id, test_result_id, environment, span_name, span_kind,
-                        start_time, end_time, duration_ms, status_code, attributes, events,
-                        links, resource)
-                    VALUES (:id, :t, :s, :parent, :p, :o, :r, 'development', 'function.x',
-                        'INTERNAL', now(), now(), 1.0, 'OK', '{}', '[]', '[]', '{}')
-                    """
-                ),
-                {
-                    "id": row_id,
-                    "t": trace_id,
-                    "s": span_id,
-                    "parent": parent,
-                    "p": project,
-                    "o": org,
-                    "r": linked_to,
-                },
-            )
-    for level, unit_span, index in (("metric", None, None), ("unit", TOOL, 0)):
-        db.execute(
-            text(
-                """
-                INSERT INTO metric_result (organization_id, project_id, source, level,
-                    metric_name, test_result_id, unit_span_id, unit_index, occurred_at)
-                VALUES (:o, :p, 'test', :level, 'Refunds', :r, :u, :i, now())
-                """
-            ),
-            {"o": org, "p": mine, "level": level, "r": result, "u": unit_span, "i": index},
-        )
-
-    filled = backfill_scope(db.connection(), str(org), str(mine))
-
-    rows = dict(
-        db.execute(
-            text("SELECT level, span_row_id FROM metric_result WHERE test_result_id = :r"),
-            {"r": result},
-        ).all()
-    )
-    traces = (
-        db.execute(
-            text("SELECT DISTINCT trace_id FROM metric_result WHERE test_result_id = :r"),
-            {"r": result},
-        )
-        .scalars()
-        .all()
-    )
-    assert filled == 3
-    assert traces == [trace_id]
-    assert rows["unit"] == spans[(mine, TOOL)] != spans[(theirs, TOOL)]
-    assert rows["metric"] is None

@@ -114,7 +114,7 @@ class TestBuildRows:
 
         assert [row["span_row_id"] for row in rows] == [None, row_id, None]
 
-    def test_not_applicable_categorical_and_cut_reasons(self):
+    def test_not_applicable_categorical_and_full_reasons(self):
         metrics = {
             "na": {"is_successful": None, "not_applicable": True, "reason": "none"},
             "tone": {"is_successful": True, "score": "polite", "reason": "x" * 5000},
@@ -126,7 +126,7 @@ class TestBuildRows:
         assert set(rows) == {"na", "tone"}
         assert rows["na"]["not_applicable"] is True and rows["na"]["is_successful"] is None
         assert (rows["tone"]["score"], rows["tone"]["score_label"]) == (None, "polite")
-        assert len(rows["tone"]["reason"]) == 4000
+        assert len(rows["tone"]["reason"]) == 5000
 
     def test_an_override_keeps_the_automated_verdict(self):
         entry = {"is_successful": True, "override": {"original_value": False}}

@@ -14,6 +14,7 @@ from rhesis.backend.app.services.telemetry.evaluation_results import (
     record_conversation_results,
     record_turn_results,
 )
+from rhesis.backend.app.services.telemetry.span_metrics import span_trace_metrics
 from rhesis.backend.app.utils.crud_utils import get_or_create_status
 from tests.backend.fixtures.rls import scope_to_project
 from tests.backend.routes.test_annotations import _create_annotation
@@ -57,8 +58,14 @@ def _goal_row(test_db, span):
     )
 
 
+def _metrics(test_db, span):
+    """What the span serves as ``trace_metrics``, read from its rows and annotations."""
+    scope_to_project(test_db, span.project_id)
+    return span_trace_metrics(test_db, _stored(test_db, span))
+
+
 def _goal(test_db, span):
-    return _stored(test_db, span).trace_metrics["conversation_metrics"]["metrics"][GOAL]
+    return _metrics(test_db, span)["conversation_metrics"]["metrics"][GOAL]
 
 
 @pytest.mark.integration
@@ -67,18 +74,16 @@ class TestTheVerdictComesFromBothSections:
         _judge_turn(test_db, first_root, _turn(True))
         _judge_conversation(test_db, first_root, _results(False))
 
-        stored = _stored(test_db, first_root)
-        assert set(stored.trace_metrics) == {"turn_metrics", "conversation_metrics"}
-        assert stored.verdict == Verdict.FAIL.value
+        assert set(_metrics(test_db, first_root)) == {"turn_metrics", "conversation_metrics"}
+        assert _stored(test_db, first_root).verdict == Verdict.FAIL.value
 
     def test_a_turn_after_the_conversation(self, test_db, first_root):
         """The turn used to set the first root's verdict from its own results alone."""
         _judge_conversation(test_db, first_root, _results(False))
         _judge_turn(test_db, first_root, _turn(True))
 
-        stored = _stored(test_db, first_root)
-        assert set(stored.trace_metrics) == {"turn_metrics", "conversation_metrics"}
-        assert stored.verdict == Verdict.FAIL.value
+        assert set(_metrics(test_db, first_root)) == {"turn_metrics", "conversation_metrics"}
+        assert _stored(test_db, first_root).verdict == Verdict.FAIL.value
 
     def test_a_conversation_on_a_later_root_writes_nothing(self, test_db, first_root):
         later = (
@@ -91,7 +96,7 @@ class TestTheVerdictComesFromBothSections:
             _judge_conversation(test_db, later, _results(False))
         test_db.rollback()
 
-        assert _stored(test_db, later).trace_metrics is None
+        assert _metrics(test_db, later) == {}
         rows = test_db.query(models.MetricResult).filter(
             models.MetricResult.trace_id == first_root.trace_id
         )
@@ -195,9 +200,8 @@ class TestReviewerInputSurvivesReEvaluation:
 
         _judge_conversation(test_db, first_root, _results(True))
 
-        stored = _stored(test_db, first_root)
-        assert stored.trace_metrics["turn_overrides"]["1"]["success"] is False
-        assert stored.verdict == Verdict.FAIL.value
+        assert _metrics(test_db, first_root)["turn_overrides"]["1"]["success"] is False
+        assert _stored(test_db, first_root).verdict == Verdict.FAIL.value
 
     def test_a_deleted_annotation_no_longer_applies(
         self, authenticated_client: TestClient, test_db, first_root, statuses

@@ -13,7 +13,7 @@ from fastapi import status
 from rhesis.backend.app import models
 from rhesis.backend.app.crud.trace_usage import refresh_trace_usage
 from rhesis.backend.app.database import temporary_project_scope
-from tests.backend.fixtures.metric_results import write_pending_metric_rows
+from tests.backend.fixtures.metric_results import result_with_metrics, write_pending_metric_rows
 
 # (requirement, topic, category, verdict in run A, verdict in run B); None = errored
 TESTS = [
@@ -116,7 +116,7 @@ def dataset(
             run, started = runs[run_name]
             passed = verdict == "pass"
             add(
-                models.TestResult(
+                result_with_metrics(
                     test_id=test.id,
                     test_run_id=run.id,
                     organization_id=org_id,

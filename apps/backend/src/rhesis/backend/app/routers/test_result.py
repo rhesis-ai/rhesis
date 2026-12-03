@@ -93,10 +93,10 @@ def create_test_result(
     created = test_result_crud.create_test_result(
         db=db, test_result=test_result, organization_id=organization_id, user_id=user_id
     )
-    # Insights and the run's grid read the stored rows, as for a result a run wrote.
-    sync_posted_test_result_rows(db, created)
+    # The posted metrics are stored as rows, as for a result a run wrote.
+    sync_posted_test_result_rows(db, created, test_result.test_metrics)
     db.commit()
-    return created
+    return attach_test_result_rows(db, [created])[0]
 
 
 @router.get("/", response_model=list[schemas.TestResultDetail])
@@ -145,7 +145,11 @@ def read_test_results(
         user_id=user_id,
         strip_conversation=strip_conversation,
     )
-    return attach_test_result_rows(db, results, with_rows=include_metric_results)
+    results = attach_test_result_rows(db, results)
+    if not include_metric_results:
+        for result in results:
+            result.metric_results = []
+    return results
 
 
 @router.get("/{test_result_id}", response_model=schemas.TestResultDetail)
@@ -240,10 +244,12 @@ def update_test_result(
         organization_id=organization_id,
         user_id=user_id,
     )
-    if updated is not None and "test_metrics" in test_result.model_fields_set:
-        sync_posted_test_result_rows(db, updated)
+    if updated is None:
+        return None
+    if "test_metrics" in test_result.model_fields_set:
+        sync_posted_test_result_rows(db, updated, test_result.test_metrics)
         db.commit()
-    return updated
+    return attach_test_result_rows(db, [updated])[0]
 
 
 @router.delete("/{test_result_id}", response_model=schemas.TestResult)
@@ -271,9 +277,10 @@ def delete_test_result(
         detail="Not authorized to delete this test result",
     )
 
-    return test_result_crud.delete_test_result(
+    deleted = test_result_crud.delete_test_result(
         db=db, test_result_id=test_result_id, organization_id=organization_id, user_id=user_id
     )
+    return attach_test_result_rows(db, [deleted])[0] if deleted is not None else None
 
 
 @router.get("/{test_result_id}/files", response_model=List[schemas.FileResponse])

@@ -10,7 +10,6 @@ must not join B's test into A's row. Checked twice:
   caller (security_invoker).
 """
 
-import json
 import uuid
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -36,7 +35,6 @@ def _org_with_status(db, label: str) -> tuple[uuid.UUID, uuid.UUID]:
 
 
 def _result(db, org_id, status_id, test_id) -> uuid.UUID:
-    metrics = {"metrics": {"Accuracy": {"is_successful": True, "score": 1.0}}}
     result_id = _insert(
         db,
         "test_result",
@@ -45,9 +43,8 @@ def _result(db, org_id, status_id, test_id) -> uuid.UUID:
         test_id=test_id,
         execution="ok",
         verdict="pass",
-        test_metrics=json.dumps(metrics),
     )
-    # v_metric_stats reads the stored rows, as a run writes them next to test_metrics.
+    # v_metric_stats reads the stored rows, as a run writes them.
     _insert(
         db,
         "metric_result",

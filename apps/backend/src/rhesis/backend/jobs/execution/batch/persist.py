@@ -81,13 +81,6 @@ def _write(
         for trace_data in deferred_traces:
             persist_deferred_trace(db, trace_data)
 
-        metadata = None
-        if ctx.reference_test_run_id:
-            metadata = {
-                "source": "rescore",
-                "reference_test_run_id": ctx.reference_test_run_id,
-            }
-
         create_test_result_record(
             db=db,
             test=test,
@@ -98,7 +91,6 @@ def _write(
             execution_time=execution_time,
             metrics_results=metrics_results,
             processed_result=output,
-            metadata=metadata,
         )
         tick_progress(db, ctx.celery_task_id)
 

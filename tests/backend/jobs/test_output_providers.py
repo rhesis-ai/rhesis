@@ -27,7 +27,6 @@ from rhesis.backend.jobs.execution.executors.output_providers import (
     TestOutput,
     TestResultOutput,
     TraceOutput,
-    get_provider_metadata,
     resolve_multi_turn_contract,
 )
 
@@ -1226,74 +1225,3 @@ class TestMultiTurnTraceOutput:
         provider = MultiTurnTraceOutput(conversation_id="sess-xyz")
         with pytest.raises(NotImplementedError, match="sess-xyz"):
             await provider.get_output(db=MagicMock(), organization_id="org-1")
-
-
-# ============================================================================
-# get_provider_metadata tests
-# ============================================================================
-
-
-class TestGetProviderMetadata:
-    """Tests for the get_provider_metadata helper function."""
-
-    def test_returns_none_for_none_provider(self):
-        """None provider (live execution) returns None metadata."""
-        assert get_provider_metadata(None) is None
-
-    def test_returns_none_for_single_turn_output(self):
-        """SingleTurnOutput (live) returns None metadata."""
-        provider = SingleTurnOutput()
-        assert get_provider_metadata(provider) is None
-
-    def test_returns_none_for_multi_turn_output(self):
-        """MultiTurnOutput (live) returns None metadata."""
-        provider = MultiTurnOutput(model="gpt-4")
-        assert get_provider_metadata(provider) is None
-
-    def test_rescore_metadata(self):
-        """TestResultOutput returns source='rescore' and reference_test_run_id."""
-        run_id = str(uuid4())
-        provider = TestResultOutput(reference_test_run_id=run_id)
-        meta = get_provider_metadata(provider)
-
-        assert meta is not None
-        assert meta["source"] == "rescore"
-        assert meta["reference_test_run_id"] == run_id
-
-    def test_trace_metadata(self):
-        """TraceOutput returns source='trace' and trace_id."""
-        provider = TraceOutput(trace_id="trace-xyz")
-        meta = get_provider_metadata(provider)
-
-        assert meta is not None
-        assert meta["source"] == "trace"
-        assert meta["trace_id"] == "trace-xyz"
-        assert "project_id" not in meta
-
-    def test_trace_metadata_with_project_id(self):
-        """TraceOutput includes project_id when set."""
-        provider = TraceOutput(trace_id="t-1", project_id="proj-99")
-        meta = get_provider_metadata(provider)
-
-        assert meta["source"] == "trace"
-        assert meta["trace_id"] == "t-1"
-        assert meta["project_id"] == "proj-99"
-
-    def test_multi_turn_trace_metadata(self):
-        """MultiTurnTraceOutput returns source='multi_turn_trace' and conversation_id."""
-        provider = MultiTurnTraceOutput(conversation_id="sess-abc")
-        meta = get_provider_metadata(provider)
-
-        assert meta is not None
-        assert meta["source"] == "multi_turn_trace"
-        assert meta["conversation_id"] == "sess-abc"
-        assert "project_id" not in meta
-
-    def test_multi_turn_trace_metadata_with_project_id(self):
-        """MultiTurnTraceOutput includes project_id when set."""
-        provider = MultiTurnTraceOutput(conversation_id="sess-1", project_id="proj-1")
-        meta = get_provider_metadata(provider)
-
-        assert meta["source"] == "multi_turn_trace"
-        assert meta["conversation_id"] == "sess-1"
-        assert meta["project_id"] == "proj-1"

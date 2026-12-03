@@ -12,7 +12,6 @@ from fastapi import status
 from fastapi.testclient import TestClient
 
 from rhesis.backend.app.constants import TraceMetricsSection
-from rhesis.backend.app.crud.telemetry import update_trace_conversation_metrics
 from rhesis.backend.app.services.metric_results import store_trace_rows
 from tests.backend.routes.test_annotations import _ensure_pass_fail_statuses, _project_scope
 from tests.backend.routes.test_annotations_by_trace_id import _span
@@ -44,7 +43,6 @@ def _evaluated_conversation(test_db, project_id, organization_id, fail_status):
     test_db.add_all([first, child, latest])
     test_db.commit()
     store_trace_rows(test_db, first, None, CONVERSATION["metrics"], [])
-    update_trace_conversation_metrics(test_db, first, CONVERSATION)
     first.trace_metrics_status_id, first.execution, first.verdict = fail_status.id, "ok", "fail"
     test_db.commit()
     return hex_id, first, child, latest

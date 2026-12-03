@@ -111,6 +111,9 @@ def _db_test_result(*, owner_id: uuid.UUID) -> Mock:
             "execution",
             "verdict",
             "test_metrics",
+            "test_spec",
+            "metric_results",
+            "trace_id",
             "test_output",
             "last_annotation",
             "matches_annotation",
@@ -132,6 +135,7 @@ def _db_test_result(*, owner_id: uuid.UUID) -> Mock:
     obj.execution = "not_run"
     obj.verdict = None
     obj.test_metrics = None
+    obj.test_spec = None
     obj.test_output = None
     obj.last_annotation = None
     obj.matches_annotation = False
@@ -249,6 +253,10 @@ class TestUpdateTestResultObjectAuth:
                 "rhesis.backend.app.routers.test_result.test_result_crud.update_test_result",
                 return_value=result,
             ),
+            patch(
+                "rhesis.backend.app.routers.test_result.attach_test_result_rows",
+                side_effect=lambda db, results: results,
+            ),
         ):
             resp = client.put(
                 f"/test_results/{_RESOURCE_ID}",
@@ -305,6 +313,10 @@ class TestDeleteTestResultObjectAuth:
             patch(
                 "rhesis.backend.app.routers.test_result.test_result_crud.delete_test_result",
                 return_value=result,
+            ),
+            patch(
+                "rhesis.backend.app.routers.test_result.attach_test_result_rows",
+                side_effect=lambda db, results: results,
             ),
         ):
             resp = client.delete(f"/test_results/{_RESOURCE_ID}")

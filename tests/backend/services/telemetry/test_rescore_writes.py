@@ -16,6 +16,7 @@ from rhesis.backend.app.services.telemetry.evaluation_results import (
     remove_stale_results,
     rescore_match,
 )
+from rhesis.backend.app.services.telemetry.span_metrics import span_trace_metrics
 from tests.backend.fixtures.rls import scope_to_project
 from tests.backend.routes.test_annotations import _create_annotation
 
@@ -88,8 +89,13 @@ def _stored(db, span):
     return db.get(models.Trace, span.id)
 
 
+def _trace_metrics(db, span):
+    """What the span serves as ``trace_metrics``, read from its rows."""
+    return span_trace_metrics(db, _stored(db, span))
+
+
 def _turn_metrics(db, span):
-    return _stored(db, span).trace_metrics["turn_metrics"]["metrics"]
+    return _trace_metrics(db, span)["turn_metrics"]["metrics"]
 
 
 def _rows(db, span, m):
@@ -146,10 +152,11 @@ class TestReScoringSomeMetrics:
 
         stored = _turn_metrics(test_db, first_root)
         assert stored[mine.name]["is_successful"] is False
-        assert stored[f"{mine.name}_1"] == {"is_successful": True, "metric_id": str(theirs.id)}
+        namesake = stored[f"{mine.name}_1"]
+        assert (namesake["is_successful"], namesake["metric_id"]) == (True, str(theirs.id))
         assert [row.is_successful for row in _rows(test_db, first_root, theirs)] == [True]
 
-    def test_a_new_result_doesnt_take_a_namesakes_key(self, test_db, first_root, metric):
+    def test_a_new_result_sits_beside_a_namesakes(self, test_db, first_root, metric):
         mine = metric(f"Tone {uuid.uuid4().hex[:4]}")
         theirs = metric(mine.name)
         _turn(test_db, first_root, (mine.name, theirs, True))
@@ -162,8 +169,10 @@ class TestReScoringSomeMetrics:
         )
 
         stored = _turn_metrics(test_db, first_root)
-        assert stored[mine.name]["metric_id"] == str(theirs.id)
-        assert stored[f"{mine.name}_1"]["metric_id"] == str(mine.id)
+        assert {entry["metric_id"]: entry["is_successful"] for entry in stored.values()} == {
+            str(theirs.id): True,
+            str(mine.id): False,
+        }
 
     def test_a_metric_moved_to_the_conversation_leaves_no_turn_result(
         self, test_db, first_root, metric
@@ -181,8 +190,8 @@ class TestReScoringSomeMetrics:
 
         assert set(_turn_metrics(test_db, first)) == {"Tone"}
         # A turn left with no result goes back to not evaluated.
+        assert "turn_metrics" not in _trace_metrics(test_db, later)
         later = _stored(test_db, later)
-        assert "turn_metrics" not in (later.trace_metrics or {})
         assert (later.execution, later.verdict) == (Execution.NOT_RUN.value, None)
         assert [row.subject_span_id for row in _rows(test_db, first, goal)] == [None]
         assert _stored(test_db, first).verdict == Verdict.FAIL.value
@@ -221,7 +230,7 @@ class TestReScoringSomeMetrics:
             rescored=_match(test_db, first_root, goal),
         )
 
-        entry = _stored(test_db, first_root).trace_metrics["conversation_metrics"]["metrics"]
+        entry = _trace_metrics(test_db, first_root)["conversation_metrics"]["metrics"]
         assert entry["Goal"]["is_successful"] is False
         assert entry["Goal"]["override"]["original_value"] is True
         [row] = [r for r in _rows(test_db, first_root, goal) if r.level == "metric"]

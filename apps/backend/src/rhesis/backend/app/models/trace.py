@@ -107,8 +107,7 @@ class Trace(
     processed_at = Column(DateTime(timezone=True), nullable=True)
     enriched_data = Column(JSONB, default=dict)
 
-    # Trace metrics evaluation
-    trace_metrics = Column(JSONB, nullable=True)
+    # Trace metrics evaluation: the results themselves are metric_result rows.
     # Source of truth for this trace's pass/fail/error -- see app/outcomes.py.
     # `trace_metrics_status_id` stays alongside as the display/review artefact
     # and the column the traces list filters on; nothing should derive an
