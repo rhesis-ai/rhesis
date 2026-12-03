@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Org Deletion Covers Every Table**: `delete_user_and_organization_data` read its tables from a hand-written list and stopped at the first table added after it. It now reads every table with `organization_id`, and every foreign key into them, from the catalog, and deletes in foreign key order. It refuses to run when row-level security applies to the caller.
 - **The Execution Mode Is Written Down**: a run started without `execution_options` recorded no `execution_mode`, though the worker ran it in parallel like any other, so its configuration had nothing to report. A request that leaves the field out now records the mode it will run in. An unknown mode is refused by name, against the modes the worker knows.
 
 ### Added
