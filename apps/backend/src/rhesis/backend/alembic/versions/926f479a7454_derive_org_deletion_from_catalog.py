@@ -69,7 +69,7 @@ BEGIN
     CREATE TEMP TABLE doomed_ref ON COMMIT DROP AS
     SELECT k.oid, k.conrelid::regclass AS src, a.attname AS col,
            k.confrelid::regclass AS target, ta.attname AS target_col,
-           k.confdeltype IN ('a', 'r') AS blocks,
+           k.confdeltype IN ('a', 'r') AS blocks, cardinality(k.conkey) = 1 AS single,
            cardinality(k.conkey) = 1 AND NOT a.attnotnull AS nullable
     FROM pg_constraint k
     JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1]
@@ -85,7 +85,7 @@ BEGIN
         FROM doomed_ref r
         JOIN doomed_table tt ON tt.rel = r.target
         LEFT JOIN doomed_table s ON s.rel = r.src
-        WHERE r.blocks AND (r.nullable OR tt.name = 'user')
+        WHERE r.blocks AND r.single AND (r.nullable OR tt.name = 'user')
     LOOP
         EXECUTE format(
             CASE WHEN fk.nullable THEN 'UPDATE %1$s SET %2$I = NULL' ELSE 'DELETE FROM %1$s' END
@@ -144,9 +144,9 @@ END;
 $$
 """
 
-# The body 491519fd3010 installed.
+# The body 491519fd3010 installed, schema-qualified so it replaces the procedure in public.
 PREVIOUS_PROCEDURE = """
-CREATE OR REPLACE PROCEDURE delete_user_and_organization_data(target_email text)
+CREATE OR REPLACE PROCEDURE public.delete_user_and_organization_data(target_email text)
 LANGUAGE plpgsql
 AS $$
 DECLARE

@@ -145,6 +145,8 @@ def _column_value(conn, schema, table, col, org, rows):
             return str(uuid.uuid4())
         if col["type"].startswith(("character varying", "text")):
             return uuid.uuid4().hex[:12]
+        if col["type"] not in _TYPE_DEFAULTS:
+            raise KeyError(f"add a _TYPE_DEFAULTS entry for {col['type']} ({table}.{col['col']})")
         return _TYPE_DEFAULTS[col["type"]]
     target, target_col = fk
     if target == "user":
