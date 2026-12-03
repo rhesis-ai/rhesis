@@ -1,10 +1,9 @@
-"""_generate_unique_metric_keys assigns suffixes in a stable order (name,
-class_name, id) rather than the caller's iteration order, so the same
-metric gets the same key across runs -- see the verdict matrix's cell
-alignment in app/services/test_run.py, which depends on this.
+"""_generate_unique_metric_keys assigns suffixes in a stable order (name, class_name, id)
+rather than the caller's iteration order, and each result is stamped with the id of the
+metric that ran it, which is what tells same-named metrics apart once stored.
 """
 
-from rhesis.backend.metrics.strategies.local import LocalStrategy
+from rhesis.backend.metrics.strategies.local import LocalStrategy, _stamp_metric_ids
 from rhesis.sdk.metrics import MetricConfig
 
 
@@ -59,3 +58,15 @@ class TestUniqueMetricKeyDeterminism:
         keys, _ = strategy._generate_unique_metric_keys(_tasks([a]))
 
         assert keys == ["CustomMetric"]
+
+
+def test_same_named_metrics_results_carry_their_own_ids():
+    a = _config("Accuracy", "AccuracyMetric", "11111111-1111-1111-1111-111111111111")
+    b = _config("Accuracy", "AccuracyMetric", "22222222-2222-2222-2222-222222222222")
+    tasks = _tasks([a, b])
+    keys, _ = LocalStrategy()._generate_unique_metric_keys(tasks)
+    results = {key: {"is_successful": True, "name": "Accuracy"} for key in keys}
+
+    _stamp_metric_ids(results, keys, tasks)
+
+    assert {results[key]["metric_id"] for key in keys} == {a.id, b.id}

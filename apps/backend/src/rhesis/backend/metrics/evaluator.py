@@ -242,7 +242,7 @@ class MetricEvaluator:
 def _with_metric_ids(results: Dict[str, Any], configs: List[MetricConfig]) -> Dict[str, Any]:
     """Stamp each result with the id of the metric that produced it, so the stored rows
     name their metric without a lookup by name. A name two metrics in this evaluation share
-    gets none: which one a result came from is not known."""
+    gets none here; the local strategy stamps those, knowing which config ran each."""
     ids: Dict[str, Any] = {}
     for config in configs:
         ids[config.name] = None if config.name in ids else getattr(config, "id", None)
