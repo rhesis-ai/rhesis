@@ -25,7 +25,7 @@ def _db_test_to_node(
 
     Maps DB fields to the node format:
     - test.topic.name -> node.topic
-    - test.prompt.content -> node.input
+    - the first written turn, or the goal -> node.input
     - test.test_metadata -> output, model_score, metrics
     - the test's annotations -> label, labeler, annotations_count, last_annotation
 
@@ -34,13 +34,12 @@ def _db_test_to_node(
     node reads as unlabelled by anyone, which is what a caller with no annotation
     data is entitled to say.
 
-    Returns None for tests without prompts (unless they are topic markers).
+    A test shows its first written turn, or its goal. Returns None for a test with
+    neither (topic markers excepted, which have no text).
     """
     meta = parse_explorer_test_metadata(db_test.test_metadata)
-
-    # Skip tests without prompts (e.g., multi-turn tests)
-    # But allow topic markers which have empty prompts
-    if not meta.is_topic_marker and (not db_test.prompt or not db_test.prompt.content):
+    text = db_test.content or ""
+    if not meta.is_topic_marker and not text:
         return None
 
     topic_name = ""
@@ -56,7 +55,7 @@ def _db_test_to_node(
     return TestTreeNode(
         id=str(db_test.id),
         topic=topic_name,
-        input=db_test.prompt.content if db_test.prompt else "",
+        input=text,
         output=meta.output if meta.output is not None else NO_OUTPUT,
         label=label,
         labeler=labeler,

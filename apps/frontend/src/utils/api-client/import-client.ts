@@ -1,5 +1,4 @@
 import { BaseApiClient } from './base-client';
-import { TEST_TYPES, type TestTypeValue } from '@/constants/test-types';
 import type {
   AnalyzeResponse,
   ConfirmRequest,
@@ -71,10 +70,9 @@ export class ImportClient extends BaseApiClient {
   async parseWithMapping(
     importId: string,
     mapping: Record<string, string>,
-    testType: TestTypeValue = TEST_TYPES.SINGLE_TURN,
     signal?: AbortSignal
   ): Promise<ParseResponse> {
-    const body: ParseRequest = { mapping, test_type: testType };
+    const body: ParseRequest = { mapping };
     return this.fetch<ParseResponse>(`${IMPORT_PREFIX}/${importId}/parse`, {
       method: 'POST',
       body: JSON.stringify(body),

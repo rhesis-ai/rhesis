@@ -5,12 +5,20 @@ import time
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Any, AsyncGenerator, Callable, Dict, List, Optional, Union, cast
 
-from pydantic import BaseModel
+from jinja2 import Template
+from pydantic import ValidationError
 
 from rhesis.sdk.entities.test_set import TestSet
 from rhesis.sdk.enums import TestType
 from rhesis.sdk.models import get_model
 from rhesis.sdk.models.base import BaseLLM
+from rhesis.sdk.synthesizers.content import (
+    SCHEMAS,
+    SPEC_BUILDERS,
+    Content,
+    stored_test,
+    topic_path,
+)
 from rhesis.sdk.synthesizers.utils import (
     canonical_requirement,
     create_test_set,
@@ -24,29 +32,19 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-# Flat schema for LLM batch generation (easier for the model to produce).
-# Repacked to nested Test structure after generation.
-class FlatTest(BaseModel):
-    prompt_content: str
-    prompt_expected_response: str
-    prompt_language_code: str
-    requirement: str
-    category: str
-    topic: str
-
-
-class FlatTests(BaseModel):
-    tests: List[FlatTest]
-
-
 _MIN_BATCH_SIZE = 1
 _MAX_CONSECUTIVE_FAILURES = 3
 
 
 class TestSetSynthesizer(ABC):
-    """Base class for all test set synthesizers."""
+    """Base class for all test set synthesizers.
+
+    ``content`` says what to write: questions (one turn and its expected answer),
+    conversations (a goal the simulated user works toward), or both.
+    """
 
     prompt_template_file: str
+    conversation_template_file = "conversations.jinja"
 
     def __init__(
         self,
@@ -55,6 +53,7 @@ class TestSetSynthesizer(ABC):
         sources: Optional[List[SourceSpecification]] = None,
         chunking_strategy: Optional[ChunkingStrategy] = None,
         harmful: bool = False,
+        content: Union[Content, str] = Content.QUESTIONS,
     ):
         """
         Initialize the base synthesizer.
@@ -71,7 +70,9 @@ class TestSetSynthesizer(ABC):
             raise ValueError(f"batch_size must be >= {_MIN_BATCH_SIZE}, got {batch_size}")
         self.batch_size = batch_size
         self.harmful = harmful
+        self.content = Content(content)
         self.prompt_template = load_prompt_template(self.prompt_template_file)
+        self._conversation_template: Optional[Template] = None
         self.sources = sources
         # Last error message seen from a failed batch (if any), surfaced in the
         # final "Failed to generate any valid test cases" error so callers get
@@ -206,16 +207,13 @@ class TestSetSynthesizer(ABC):
             result = self._generate_without_sources(
                 num_tests=tests_per_chunk[i],
                 on_progress=_chunk_progress,
+                offset=sum(tests_per_chunk[:i]),
                 **kwargs,
                 source=chunk.content,
             )
 
             # Add context and document mapping to each test
             for test in result:
-                # Ensure test_type is set (should already be set by _generate_batch)
-                if "test_type" not in test:
-                    test["test_type"] = TestType.SINGLE_TURN.value
-
                 test["metadata"] = {
                     **(test.get("metadata") or {}),
                     "sources": [
@@ -245,11 +243,21 @@ class TestSetSynthesizer(ABC):
         }
         return all_test_cases, test_set_metadata
 
+    def _template(self, kind: Content) -> Template:
+        """The prompt template that writes tests of ``kind``."""
+        if kind is Content.QUESTIONS:
+            return self.prompt_template
+        if self._conversation_template is None:
+            self._conversation_template = load_prompt_template(self.conversation_template_file)
+        return self._conversation_template
+
     def _process_batch_response(
         self,
         response: Any,
         expected_size: int,
         batch_index: int,
+        kind: Content,
+        template_context: Dict[str, Any],
     ) -> List[Dict[str, Any]]:
         """Process a single response from model.generate or model.generate_batch."""
         if isinstance(response, dict) and "error" in response:
@@ -271,19 +279,16 @@ class TestSetSynthesizer(ABC):
             )
             return []
 
-        return self._single_turn_tests(response["tests"][:expected_size])
+        return self._generated_tests(response["tests"][:expected_size], kind, template_context)
 
     def _generate_without_sources(
         self,
         num_tests: int = 5,
         on_progress: Optional[Callable[[int, int], None]] = None,
+        offset: int = 0,
         **kwargs: Any,
     ) -> List[Dict[str, Any]]:
-        """
-        Generate test cases using model.generate_batch for parallel execution
-        when num_tests > batch_size, with sequential retry on failures.
-
-        Automatically reduces batch size on consecutive failures and retries.
+        """Generate ``num_tests`` tests, split across the kinds ``content`` asks for.
 
         Args:
             num_tests: Total number of test cases to generate. Defaults to 5.
@@ -303,34 +308,19 @@ class TestSetSynthesizer(ABC):
         generation_start = time.time()
 
         logger.info(
-            "[Synthesizer] Starting generation: num_tests=%d, batch_size=%d, model=%s",
+            "[Synthesizer] Starting generation: num_tests=%d, content=%s, batch_size=%d, model=%s",
             num_tests,
+            self.content.value,
             self.batch_size,
             getattr(self.model, "model_name", type(self.model).__name__),
         )
 
-        try:
-            batch_tests = self._generate_parallel_batches(num_tests, **template_context)
-            all_test_cases.extend(batch_tests)
-            if on_progress:
-                on_progress(len(all_test_cases), num_tests)
-        except Exception:
-            logger.exception(
-                "[Synthesizer] Parallel batch generation failed, "
-                "falling back to sequential generation"
+        for kind, count in self.content.split(num_tests, offset):
+            all_test_cases.extend(
+                self._generate_kind(
+                    kind, count, on_progress, len(all_test_cases), num_tests, template_context
+                )
             )
-
-        remaining = num_tests - len(all_test_cases)
-        if remaining > 0:
-            offset = len(all_test_cases)
-            sequential_tests = self._generate_with_retry(
-                remaining,
-                on_progress=on_progress,
-                progress_offset=offset,
-                progress_total=num_tests,
-                **template_context,
-            )
-            all_test_cases.extend(sequential_tests)
 
         total_elapsed = time.time() - generation_start
         logger.info(
@@ -347,9 +337,45 @@ class TestSetSynthesizer(ABC):
 
         return all_test_cases
 
+    def _generate_kind(
+        self,
+        kind: Content,
+        num_tests: int,
+        on_progress: Optional[Callable[[int, int], None]],
+        progress_offset: int,
+        progress_total: int,
+        template_context: Dict[str, Any],
+    ) -> List[Dict[str, Any]]:
+        """Tests of one kind: batches in parallel, then sequential retries for what's short."""
+        tests: List[Dict[str, Any]] = []
+        try:
+            tests.extend(self._generate_parallel_batches(num_tests, kind, **template_context))
+            if on_progress:
+                on_progress(progress_offset + len(tests), progress_total)
+        except Exception:
+            logger.exception(
+                "[Synthesizer] Parallel batch generation failed, "
+                "falling back to sequential generation"
+            )
+
+        remaining = num_tests - len(tests)
+        if remaining > 0:
+            tests.extend(
+                self._generate_with_retry(
+                    remaining,
+                    kind,
+                    on_progress=on_progress,
+                    progress_offset=progress_offset + len(tests),
+                    progress_total=progress_total,
+                    **template_context,
+                )
+            )
+        return tests
+
     def _generate_with_retry(
         self,
         num_tests: int,
+        kind: Content,
         on_progress: Optional[Callable[[int, int], None]] = None,
         progress_offset: int = 0,
         progress_total: Optional[int] = None,
@@ -377,7 +403,7 @@ class TestSetSynthesizer(ABC):
             batch_request_size = min(remaining, current_batch_size)
 
             try:
-                tests = self._generate_batch(batch_request_size, **template_context)
+                tests = self._generate_batch(batch_request_size, kind, **template_context)
             except Exception as e:
                 self.last_error = str(e)
                 logger.exception(
@@ -418,7 +444,7 @@ class TestSetSynthesizer(ABC):
         return all_test_cases
 
     def _generate_parallel_batches(
-        self, num_tests: int, **template_context: Any
+        self, num_tests: int, kind: Content, **template_context: Any
     ) -> List[Dict[str, Any]]:
         """Generate tests across multiple batches using model.generate_batch."""
         num_full_batches = num_tests // self.batch_size
@@ -428,10 +454,8 @@ class TestSetSynthesizer(ABC):
         if remainder > 0:
             batch_sizes.append(remainder)
 
-        prompts = []
-        for bs in batch_sizes:
-            batch_context = {**template_context, "num_tests": bs}
-            prompts.append(self.prompt_template.render(**batch_context))
+        template = self._template(kind)
+        prompts = [template.render(**{**template_context, "num_tests": bs}) for bs in batch_sizes]
 
         logger.info(
             "[Synthesizer] Parallel batch generation: %d batches (%d x %d + %d remainder)",
@@ -444,7 +468,7 @@ class TestSetSynthesizer(ABC):
         batch_start = time.time()
         responses = cast(
             List[Dict[str, Any]],
-            self.model.generate_batch(prompts=prompts, schema=FlatTests),
+            self.model.generate_batch(prompts=prompts, schema=SCHEMAS[kind]),
         )
         batch_elapsed = time.time() - batch_start
 
@@ -456,7 +480,9 @@ class TestSetSynthesizer(ABC):
 
         all_tests: List[Dict[str, Any]] = []
         for i, (response, expected_size) in enumerate(zip(responses, batch_sizes, strict=True)):
-            tests = self._process_batch_response(response, expected_size, i + 1)
+            tests = self._process_batch_response(
+                response, expected_size, i + 1, kind, template_context
+            )
             all_tests.extend(tests)
 
         logger.info(
@@ -469,31 +495,45 @@ class TestSetSynthesizer(ABC):
         return all_tests
 
     def _requested_requirements(self) -> Optional[List[str]]:
-        """The requirements generated tests must belong to, or None to accept any."""
+        """The requirements generated tests must belong to, or None for none."""
         return None
 
-    def _single_turn_tests(self, flat_tests: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-        """Repack flat LLM tests, keeping each requirement to the requested ones.
+    def _generated_tests(
+        self,
+        flat_tests: List[Dict[str, Any]],
+        kind: Content,
+        template_context: Dict[str, Any],
+    ) -> List[Dict[str, Any]]:
+        """Build each flat answer into a ``TestSpec``, dropping the ones a saved test can't be.
 
         A requirement the model re-cased is mapped back to the requested spelling, so it
-        doesn't create a second requirement; one that was never requested is dropped,
-        and the caller asks for more while a batch is short.
+        doesn't create a second requirement; one that was never requested is dropped. With
+        no requirements requested, tests get none: generation doesn't invent them. The
+        caller asks for more while a batch is short.
         """
         allowed = self._requested_requirements()
         tests: List[Dict[str, Any]] = []
         dropped: List[str] = []
+        unsavable: List[str] = []
         for flat in flat_tests:
-            nested = self._flat_test_to_nested(flat)
-            if allowed:
-                requirement = canonical_requirement(nested["requirement"], allowed)
-                if requirement is None:
-                    dropped.append(str(nested["requirement"]))
-                    continue
-                nested["requirement"] = requirement
+            requirement = canonical_requirement(flat.get("requirement"), allowed)
+            if allowed and requirement is None:
+                dropped.append(str(flat.get("requirement")))
+                continue
+            try:
+                spec = SPEC_BUILDERS[kind](flat)
+            except ValidationError as e:
+                unsavable.append(e.errors()[0]["msg"])
+                continue
+            # A fixed topic in the context (OWASP's section) wins over the model's echo of it.
+            topic = topic_path(
+                flat.get("category"), template_context.get("topic") or flat.get("topic")
+            )
             tests.append(
                 {
-                    **nested,
-                    "test_type": TestType.SINGLE_TURN.value,
+                    **stored_test(spec, flat.get("prompt_language_code")),
+                    "requirement": requirement,
+                    "topic": topic,
                     "metadata": {"generated_by": self._get_synthesizer_name()},
                 }
             )
@@ -507,50 +547,50 @@ class TestSetSynthesizer(ABC):
                 allowed,
                 sorted(set(dropped)),
             )
+        if unsavable:
+            self.last_error = f"generated tests a saved test can't be: {sorted(set(unsavable))}"
+            logger.warning(
+                "[Synthesizer] Dropped %d test(s) a saved test can't be: %s",
+                len(unsavable),
+                sorted(set(unsavable)),
+            )
         return tests
-
-    def _flat_test_to_nested(self, flat: Dict[str, Any]) -> Dict[str, Any]:
-        """Repack a flat test dict (LLM output) into the nested Test structure."""
-        return {
-            "prompt": {
-                "content": flat["prompt_content"],
-                "expected_response": flat["prompt_expected_response"],
-                "language_code": flat["prompt_language_code"],
-            },
-            "requirement": flat["requirement"],
-            "category": flat["category"],
-            "topic": flat["topic"],
-        }
 
     def _generate_batch(
         self,
         num_tests: int,
+        kind: Content,
         **kwargs: Any,
     ) -> List[Dict[str, Any]]:
         """Generate a batch of test cases with improved error handling."""
-        template_context = {**kwargs, "num_tests": num_tests}
-        prompt = self.prompt_template.render(**template_context)
+        prompt = self._template(kind).render(**{**kwargs, "num_tests": num_tests})
 
         logger.debug(
-            "[Synthesizer] _generate_batch: calling model.generate for %d tests "
+            "[Synthesizer] _generate_batch: calling model.generate for %d %s "
             "(prompt length=%d chars)",
             num_tests,
+            kind.value,
             len(prompt),
         )
 
         llm_start = time.time()
         response = cast(
             Dict[str, Any],
-            self.model.generate(prompt=prompt, schema=FlatTests),
+            self.model.generate(prompt=prompt, schema=SCHEMAS[kind]),
         )
-        llm_elapsed = time.time() - llm_start
-
         logger.debug(
             "[Synthesizer] _generate_batch: LLM responded in %.1fs",
-            llm_elapsed,
+            time.time() - llm_start,
         )
 
-        return self._process_batch_response(response, num_tests, batch_index=0)
+        return self._process_batch_response(response, num_tests, 0, kind, kwargs)
+
+    def _test_set_type(self) -> Optional[TestType]:
+        """Bridge to today's typed sets: None when the set mixes both kinds."""
+        return {
+            Content.QUESTIONS: TestType.SINGLE_TURN,
+            Content.CONVERSATIONS: TestType.MULTI_TURN,
+        }.get(self.content)
 
     def generate(
         self,
@@ -566,10 +606,11 @@ class TestSetSynthesizer(ABC):
                 each batch completes so callers can report live progress.
         """
         logger.info(
-            "[Synthesizer] generate() called: num_tests=%d, synthesizer=%s, "
+            "[Synthesizer] generate() called: num_tests=%d, synthesizer=%s, content=%s, "
             "has_sources=%s, model=%s",
             num_tests,
             self._get_synthesizer_name(),
+            self.content.value,
             self.sources is not None,
             getattr(self.model, "model_name", type(self.model).__name__),
         )
@@ -589,22 +630,22 @@ class TestSetSynthesizer(ABC):
             time.time() - overall_start,
         )
 
-        # Use utility function to create TestSet
         test_set = create_test_set(
             tests,
             model=self.model,
+            test_set_type=self._test_set_type(),
             synthesizer_name=self._get_synthesizer_name(),
             batch_size=self.batch_size,
             num_tests=len(tests),
             requested_tests=num_tests,
+            content=self.content.value,
             **test_set_metadata,
         )
 
-        total_elapsed = time.time() - overall_start
         logger.info(
             "[Synthesizer] generate() complete: %d tests, total time %.1fs",
             len(tests),
-            total_elapsed,
+            time.time() - overall_start,
         )
         return test_set
 
@@ -621,13 +662,12 @@ class TestSetSynthesizer(ABC):
 
         template_context = self._get_template_context(**kwargs)
         template_context.setdefault("harmful", self.harmful)
-        template_context["num_tests"] = num_tests
 
-        prompt = self.prompt_template.render(**template_context)
-        parser = IncrementalJsonArrayParser()
-
-        token_stream = self.model.generate_stream(prompt=prompt, schema=FlatTests)
-        async for chunk in token_stream:
-            for flat in parser.feed(chunk):
-                for test in self._single_turn_tests([flat]):
-                    yield test
+        for kind, count in self.content.split(num_tests):
+            prompt = self._template(kind).render(**{**template_context, "num_tests": count})
+            parser = IncrementalJsonArrayParser()
+            token_stream = self.model.generate_stream(prompt=prompt, schema=SCHEMAS[kind])
+            async for chunk in token_stream:
+                for flat in parser.feed(chunk):
+                    for test in self._generated_tests([flat], kind, template_context):
+                        yield test

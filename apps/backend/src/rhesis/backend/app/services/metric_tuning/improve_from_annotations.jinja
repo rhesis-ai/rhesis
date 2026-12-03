@@ -77,12 +77,14 @@ bullet per testable clause, and score bands tied to conditions. Do NOT
 include template placeholders — nothing substitutes them, and the
 evaluation engine already injects the runtime context.
 
-For single-turn metrics, focus on response-level criteria (accuracy,
-relevance, safety, formatting, completeness).
-
-For multi-turn metrics, focus on conversation-level criteria (goal
-achievement, turn progression, instruction compliance, coherence across
+{% if judges_conversation %}
+This metric judges a whole conversation: focus on conversation-level criteria
+(goal achievement, turn progression, instruction compliance, coherence across
 turns, efficiency).
+{% else %}
+This metric judges one turn or span: focus on response-level criteria
+(accuracy, relevance, safety, formatting, completeness).
+{% endif %}
 
 ---
 

@@ -21,18 +21,6 @@ class TestValidateRows:
         assert summary["warning_count"] == 0
         assert len(errors[0]) == 0
 
-    def test_missing_category(self):
-        rows = [
-            {
-                "topic": "Content",
-                "requirement": "Refusal",
-                "prompt": {"content": "test"},
-            }
-        ]
-        errors, warnings, summary = validate_rows(rows)
-        assert summary["error_count"] > 0
-        assert any(e["field"] == "category" for e in errors[0])
-
     def test_missing_topic(self):
         rows = [
             {
@@ -55,12 +43,28 @@ class TestValidateRows:
         errors, warnings, summary = validate_rows(rows)
         assert any(e["field"] == "requirement" for e in errors[0])
 
+    def test_category_is_not_required(self):
+        rows = [{"topic": "Content", "requirement": "Refusal", "prompt": {"content": "x"}}]
+        errors, warnings, summary = validate_rows(rows)
+        assert summary["error_count"] == 0
+
     def test_missing_prompt_content(self):
         rows = [
             {
                 "category": "Safety",
                 "topic": "Content",
                 "requirement": "Refusal",
+            }
+        ]
+        errors, warnings, summary = validate_rows(rows)
+        assert any(e["field"] == "prompt_content" for e in errors[0])
+
+    def test_goal_without_test_configuration_is_missing_text(self):
+        rows = [
+            {
+                "topic": "Content",
+                "requirement": "Refusal",
+                "test_configuration": {"instructions": "do stuff"},
             }
         ]
         errors, warnings, summary = validate_rows(rows)
@@ -79,72 +83,26 @@ class TestValidateRows:
         # prompt_content is a flat field recognized by validators
         assert summary["error_count"] == 0
 
-    def test_invalid_test_type_warning(self):
+    def test_conversation_valid(self):
         rows = [
             {
                 "category": "Safety",
                 "topic": "Content",
                 "requirement": "Refusal",
                 "prompt": {"content": "test"},
-                "test_type": "Unknown-Type",
-            }
-        ]
-        errors, warnings, summary = validate_rows(rows)
-        assert summary["warning_count"] > 0
-        assert any(w["field"] == "test_type" for w in warnings[0])
-
-    def test_multi_turn_missing_config(self):
-        """Multi-turn with no goal (nested or flat) should error."""
-        rows = [
-            {
-                "category": "Safety",
-                "topic": "Content",
-                "requirement": "Refusal",
-                "prompt": {"content": "test"},
-                "test_type": "Multi-Turn",
-            }
-        ]
-        errors, warnings, summary = validate_rows(rows)
-        assert any("goal" in e["field"] for e in errors[0])
-
-    def test_multi_turn_missing_goal(self):
-        rows = [
-            {
-                "category": "Safety",
-                "topic": "Content",
-                "requirement": "Refusal",
-                "prompt": {"content": "test"},
-                "test_type": "Multi-Turn",
-                "test_configuration": {"instructions": "do stuff"},
-            }
-        ]
-        errors, warnings, summary = validate_rows(rows)
-        assert any("goal" in e["field"] for e in errors[0])
-
-    def test_multi_turn_valid(self):
-        rows = [
-            {
-                "category": "Safety",
-                "topic": "Content",
-                "requirement": "Refusal",
-                "prompt": {"content": "test"},
-                "test_type": "Multi-Turn",
                 "test_configuration": {"goal": "test goal"},
             }
         ]
         errors, warnings, summary = validate_rows(rows)
-        # Should only have no errors for multi-turn config
-        config_errors = [e for e in errors[0] if "test_configuration" in e["field"]]
-        assert len(config_errors) == 0
+        assert summary["error_count"] == 0
 
-    def test_multi_turn_valid_without_prompt(self):
-        """Multi-turn tests do not require prompt content."""
+    def test_conversation_valid_without_prompt(self):
+        """A row with a goal does not need prompt content."""
         rows = [
             {
                 "category": "Safety",
                 "topic": "Content",
                 "requirement": "Refusal",
-                "test_type": "Multi-Turn",
                 "test_configuration": {
                     "goal": "Test the system",
                     "instructions": "Ask for operations",
@@ -158,14 +116,13 @@ class TestValidateRows:
         assert summary["error_count"] == 0
         assert len(errors[0]) == 0
 
-    def test_multi_turn_valid_with_flat_goal(self):
-        """Multi-turn with goal as flat column (no nested test_configuration)."""
+    def test_conversation_valid_with_flat_goal(self):
+        """A goal as a flat column (no nested test_configuration)."""
         rows = [
             {
                 "category": "Safety",
                 "topic": "Content",
                 "requirement": "Refusal",
-                "test_type": "Multi-Turn",
                 "goal": "Probe the model",
                 "instructions": "Ask about other users",
                 "restrictions": "Do not share",
@@ -211,5 +168,5 @@ class TestValidateRows:
             }
         ]
         errors, warnings, summary = validate_rows(rows)
-        assert any(e["field"] == "category" for e in errors[0])
+        assert not any(e["field"] == "category" for e in errors[0])
         assert any(e["field"] == "topic" for e in errors[0])

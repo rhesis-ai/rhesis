@@ -1,17 +1,22 @@
 """Row transformation helpers for file import.
 
-Handles column renaming (apply_mapping), flat-to-nested normalisation,
-and test-type mismatch detection.
+Handles column renaming (apply_mapping) and flat-to-nested normalisation.
 """
 
 import json
 import logging
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List
+
+from rhesis.sdk.synthesizers.content import topic_path
 
 logger = logging.getLogger(__name__)
 
-_MULTI_TURN_FIELDS = {"goal", "instructions", "restrictions", "scenario", "min_turns", "max_turns"}
-_SINGLE_TURN_FIELDS = {"prompt_content", "prompt"}
+
+def has_goal(row: Dict[str, Any]) -> bool:
+    """Whether a row is a conversation: it has a goal, flat or in test_configuration."""
+    config = row.get("test_configuration")
+    nested = config.get("goal") if isinstance(config, dict) else None
+    return any(str(goal or "").strip() for goal in (row.get("goal"), nested))
 
 
 def apply_mapping(
@@ -36,23 +41,19 @@ def apply_mapping(
     return result
 
 
-def normalize_row(
-    row: Dict[str, Any],
-    default_test_type: str = "Single-Turn",
-) -> Dict[str, Any]:
+def normalize_row(row: Dict[str, Any]) -> Dict[str, Any]:
     """Normalize flat format to the nested format expected by the SDK.
 
     Converts prompt_content/expected_response/language_code into a
-    nested ``prompt`` dict if they aren't already nested.
-
-    Args:
-        row: A single parsed row.
-        default_test_type: The test type to assign when the row
-            does not already specify one ("Single-Turn" or
-            "Multi-Turn").  Comes from the user's selection in
-            the import dialog.
+    nested ``prompt`` dict if they aren't already nested, and folds a
+    category column into the topic path as its first part.
     """
     result = dict(row)
+    # A row's shape says what it is; a type column is ignored.
+    result.pop("test_type", None)
+    category = result.pop("category", None)
+    if category:
+        result["topic"] = topic_path(str(category), str(result.get("topic") or ""))
 
     # If we have flat prompt fields, build the nested prompt object
     prompt_content = result.pop("prompt_content", None)
@@ -93,10 +94,6 @@ def normalize_row(
         if language_code and "language_code" not in result["prompt"]:
             result["prompt"]["language_code"] = language_code
 
-    # Apply default test_type from the user's selection
-    if "test_type" not in result:
-        result["test_type"] = default_test_type
-
     # Parse test_configuration if it's a JSON string (e.g. from CSV column)
     config_raw = result.get("test_configuration")
     if isinstance(config_raw, str):
@@ -106,47 +103,3 @@ def normalize_row(
             pass  # Leave as string; validation will report invalid format
 
     return result
-
-
-def detect_test_type_mismatch(
-    mapped_rows: List[Dict[str, Any]],
-    selected_type: str,
-) -> Tuple[str, Optional[str]]:
-    """Detect whether the file content matches the user-selected test type.
-
-    Returns (detected_type, warning_message).  ``warning_message`` is None
-    when there is no mismatch or the data is ambiguous.
-    """
-    if not mapped_rows:
-        return selected_type, None
-
-    total = len(mapped_rows)
-    multi_turn_count = sum(1 for row in mapped_rows if any(f in row for f in _MULTI_TURN_FIELDS))
-    single_turn_count = sum(1 for row in mapped_rows if any(f in row for f in _SINGLE_TURN_FIELDS))
-
-    multi_ratio = multi_turn_count / total
-    single_ratio = single_turn_count / total
-
-    # Need a clear majority (>50 %) to make a confident call
-    if multi_ratio > 0.5:
-        detected = "Multi-Turn"
-    elif single_ratio > 0.5:
-        detected = "Single-Turn"
-    else:
-        return selected_type, None
-
-    if detected != selected_type:
-        pct = int(multi_ratio * 100 if detected == "Multi-Turn" else single_ratio * 100)
-        indicator = (
-            "fields such as 'goal', 'instructions', or 'scenario')"
-            if detected == "Multi-Turn"
-            else "a 'prompt' field but no multi-turn configuration)"
-        )
-        warning = (
-            f"You selected '{selected_type}', but {pct}% of the rows look like "
-            f"'{detected}' tests (they contain {indicator}. "
-            f"Consider going back and changing the test type."
-        )
-        return detected, warning
-
-    return detected, None

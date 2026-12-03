@@ -17,10 +17,8 @@ from typing import Optional
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models, schemas
-from rhesis.backend.app.constants import TestSetType
 from rhesis.backend.app.crud import metric_tuning as crud_metric_tuning
 from rhesis.backend.app.crud.test_set import create_test_set
-from rhesis.backend.app.utils.crud_utils import get_or_create_type_lookup
 
 logger = logging.getLogger(__name__)
 
@@ -44,9 +42,6 @@ def get_or_create_tuning_test_set(
     plain ``TestSetCreate``, then stamp the ownership column server-side, since
     a client-settable one would let anyone hide a test set.
 
-    Hardcodes Single-Turn. A tuning case is one (input, output) pair being
-    judged, which is exactly the single-turn shape.
-
     The name tracks the metric's name at creation time and is never updated. The
     set is not displayed anywhere, so the name drifting after a rename has no
     visible effect.
@@ -55,21 +50,12 @@ def get_or_create_tuning_test_set(
     if existing:
         return existing
 
-    test_set_type_lookup = get_or_create_type_lookup(
-        db=db,
-        type_name="TestType",
-        type_value=TestSetType.SINGLE_TURN.value,
-        organization_id=organization_id,
-        user_id=user_id,
-    )
-
     test_set_data = schemas.TestSetCreate(
         name=f"{metric.name} — Tuning",
         description=(
             f"Labelled cases for tuning the {metric.name} metric. "
             "Managed from the metric's Tuning tab."
         ),
-        test_set_type_id=test_set_type_lookup.id,
     )
     test_set = create_test_set(
         db=db,

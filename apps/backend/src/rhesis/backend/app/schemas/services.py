@@ -15,7 +15,7 @@ from pydantic import (
 )
 from pydantic.json_schema import SkipJsonSchema
 
-from rhesis.backend.app.constants import TestSetType
+from rhesis.sdk.synthesizers.content import Content
 
 
 class GenerationConfig(BaseModel):
@@ -30,9 +30,7 @@ class GenerationConfig(BaseModel):
     # spellings stay accepted as aliases so older clients keep working.
     #
     # extra="forbid" because pydantic's default is to drop unknown keys, and a dropped
-    # requirements key generates against the default requirements instead of the
-    # requested ones. `requirements` being required already made a typo there loud, but
-    # `categories` and `topics` are optional and were silently ignored.
+    # `categories` or `topics` key would be silently ignored.
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
 
     generation_prompt: Optional[str] = None  # Describe what you want to test
@@ -92,7 +90,22 @@ class IterationMessage(BaseModel):
     chip_states: Optional[List[ChipState]] = None
 
 
-class GenerateTestsRequest(BaseModel):
+class RefusesTestType(BaseModel):
+    """A generation request: ``content`` replaced ``test_type``."""
+
+    @model_validator(mode="before")
+    @classmethod
+    def refuse_test_type(cls, data: Any) -> Any:
+        # Ignoring it would quietly turn a request for conversations into questions.
+        if isinstance(data, dict) and "test_type" in data:
+            raise ValueError(
+                'test_type was replaced by content: send "questions", "conversations" or '
+                '"both". Upgrade rhesis-sdk if it sent this.'
+            )
+        return data
+
+
+class GenerateTestsRequest(RefusesTestType):
     """
     Unified request for test generation (both sampling and bulk).
 
@@ -109,24 +122,10 @@ class GenerateTestsRequest(BaseModel):
     batch_size: int = 20
     sources: Optional[List[SourceData]] = None
     name: Optional[str] = None  # Used only for bulk generation to name the test set
-    # Typed as the enum so the allowed values appear in the OpenAPI schema. The
-    # before-validator below still accepts snake_case and loose casing.
-    test_type: Optional[TestSetType] = TestSetType.SINGLE_TURN
+    # What to generate: questions, conversations, or both in one set.
+    content: Content = Content.QUESTIONS
     model_id: Optional[UUID4] = None  # Override user's default generation model for this request
     project_id: Optional[UUID4] = None  # Falls back to the request's project scope
-
-    @field_validator("test_type", mode="before")
-    @classmethod
-    def normalize_test_type(cls, v: Optional[str]) -> Optional[str]:
-        """Normalize test_type to canonical form, accepting snake_case (single_turn) or
-        hyphenated (Single-Turn) from any client."""
-        if v is None:
-            return v
-        resolved = TestSetType.from_string(v)
-        if resolved is None:
-            valid = [t.value for t in TestSetType]
-            raise ValueError(f"Unsupported test_type {v!r}. Valid values: {valid}")
-        return resolved.value
 
 
 class TestSetGenerationRequest(GenerateTestsRequest):
@@ -147,6 +146,7 @@ class TestSetGenerationRequest(GenerateTestsRequest):
 
 class TestPrompt(BaseModel):
     content: str
+    expected_response: Optional[str] = None
     language_code: str = "en"
 
 
@@ -163,11 +163,26 @@ class TestMetadata(BaseModel):
     sources: Optional[List[SourceInfo]] = None
 
 
+class GeneratedTestConfiguration(BaseModel):
+    """A generated conversation's goal and how the simulated user plays it."""
+
+    goal: str
+    instructions: str = ""
+    restrictions: str = ""
+    scenario: str = ""
+    min_turns: Optional[int] = None
+    max_turns: Optional[int] = None
+
+
 class Test(BaseModel):
-    prompt: TestPrompt
-    requirement: str
-    category: str
-    topic: str
+    """A generated test: a question (``prompt``) or a conversation (``test_configuration``).
+    ``topic`` is a path whose first part was the category."""
+
+    prompt: Optional[TestPrompt] = None
+    test_configuration: Optional[GeneratedTestConfiguration] = None
+    test_type: str
+    requirement: Optional[str] = None
+    topic: Optional[str] = None
     metadata: TestMetadata
 
 
@@ -235,30 +250,17 @@ class TestConfigResponse(BaseModel):
     categories: List[TestConfigItem]
 
 
-class TestPipelineRequest(BaseModel):
+class TestPipelineRequest(RefusesTestType):
     """Unified streaming request for config + test generation pipeline."""
 
     prompt: str
     project_id: Optional[UUID4] = None
     previous_messages: Optional[List[IterationMessage]] = None
-    test_type: str = TestSetType.SINGLE_TURN.value
+    content: Content = Content.QUESTIONS
     num_tests: int = Field(default=5, ge=1, le=20)
     sources: Optional[List[SourceData]] = None
     model_id: Optional[UUID4] = None
     config: Optional[TestConfigResponse] = None
-
-    @field_validator("test_type", mode="before")
-    @classmethod
-    def normalize_test_type(cls, v: Optional[str]) -> Optional[str]:
-        """Normalize test_type to canonical form, accepting snake_case (single_turn) or
-        hyphenated (Single-Turn) from any client."""
-        if v is None:
-            return TestSetType.SINGLE_TURN.value
-        resolved = TestSetType.from_string(v)
-        if resolved is None:
-            valid = [t.value for t in TestSetType]
-            raise ValueError(f"Unsupported test_type {v!r}. Valid values: {valid}")
-        return resolved.value
 
 
 class TestConfigRequest(BaseModel):
@@ -277,60 +279,6 @@ class TopicsResponse(BaseModel):
 
 class CategoriesResponse(BaseModel):
     categories: List[TestConfigItem]
-
-
-class GenerateMultiTurnTestsRequest(BaseModel):
-    """Request for generating multi-turn test cases.
-
-    These fields are lists, so the plural names are canonical and match
-    ``GenerationConfig`` exactly — the config dict is built by copying them across, and
-    a name that does not line up is dropped silently by pydantic rather than raising.
-    The older singular spellings stay accepted as aliases for existing clients.
-
-    ``extra="forbid"`` because every field here is optional, so a misspelled
-    ``requirements`` would otherwise be dropped at the HTTP boundary and generation would
-    fall back to the default requirements with nothing raised.
-    """
-
-    model_config = ConfigDict(populate_by_name=True, extra="forbid")
-
-    generation_prompt: str
-    requirements: Optional[list[str]] = Field(
-        default=None, validation_alias=AliasChoices("requirements", "requirement")
-    )
-    categories: Optional[list[str]] = Field(
-        default=None, validation_alias=AliasChoices("categories", "category")
-    )
-    topics: Optional[list[str]] = Field(
-        default=None, validation_alias=AliasChoices("topics", "topic")
-    )
-    num_tests: int = Field(default=5, ge=1, le=200)
-    model_id: Optional[UUID4] = None  # Override user's default generation model for this request
-
-
-class MultiTurnTestConfiguration(BaseModel):
-    """Multi-turn test configuration with goal, instructions, restrictions, and scenario."""
-
-    goal: str
-    instructions: str = ""  # Optional - how Penelope should conduct the test
-    restrictions: str = ""  # Optional - forbidden behaviors for the target
-    scenario: str = ""  # Optional - contextual framing for the test
-
-
-class MultiTurnTest(BaseModel):
-    """Multi-turn test case with structured configuration."""
-
-    test_configuration: MultiTurnTestConfiguration
-    requirement: str
-    category: str
-    topic: str
-    test_type: str
-
-
-class GenerateMultiTurnTestsResponse(BaseModel):
-    """Response containing generated multi-turn test cases."""
-
-    tests: List[MultiTurnTest]
 
 
 # MCP Schemas

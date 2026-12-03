@@ -14,7 +14,11 @@ import {
 import { SectionCard } from '@/components/common/SectionCard';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import BoltIcon from '@mui/icons-material/Bolt';
-import { ConfigChips, ChipConfig, TestType } from './shared/types';
+import { ConfigChips, ChipConfig } from './shared/types';
+import {
+  GENERATION_CONTENT_LABELS,
+  type GenerationContent,
+} from '@/constants/generation-content';
 import ActionBar from '@/components/common/ActionBar';
 import { SourceData } from '@/utils/api-client/interfaces/test-set';
 import { BORDER_RADIUS, ELEVATION } from '@/styles/theme';
@@ -25,7 +29,7 @@ const MAX_TESTS = 200;
 const DEFAULT_TESTS = 50;
 
 interface TestConfigurationConfirmationProps {
-  testType: TestType;
+  content: GenerationContent;
   configChips: ConfigChips;
   testSetName: string;
   numTests: number;
@@ -42,7 +46,7 @@ interface TestConfigurationConfirmationProps {
  * Final confirmation screen before generating tests
  */
 export default function TestConfigurationConfirmation({
-  testType,
+  content,
   configChips,
   testSetName,
   numTests,
@@ -162,22 +166,17 @@ export default function TestConfigurationConfirmation({
             </Typography>
 
             <Paper elevation={0} sx={summaryCardSx}>
-              {/* Test Type */}
               <Box sx={{ mb: 3 }}>
                 <Typography
                   variant="subtitle2"
                   color="text.secondary"
                   gutterBottom
                 >
-                  Test Type
+                  Generate
                 </Typography>
                 <Chip
-                  label={
-                    testType === 'Single-Turn'
-                      ? 'Single-Turn Tests'
-                      : 'Multi-Turn Tests'
-                  }
-                  color={testType === 'Single-Turn' ? 'primary' : 'secondary'}
+                  label={GENERATION_CONTENT_LABELS[content]}
+                  color="primary"
                 />
               </Box>
 

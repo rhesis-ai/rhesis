@@ -136,9 +136,9 @@ for test in test_set.tests:
 
 `OWASPSynthesizer` always creates harmful tests. It spreads `num_tests` across the
 selected OWASP categories and tags each test with `metadata["owasp_category"]` and
-`metadata["owasp_name"]`. Pass `test_type=TestType.MULTI_TURN`
-(`from rhesis.sdk.enums import TestType`) for conversational attacks instead of
-one-shot prompts.
+`metadata["owasp_name"]`. Pass `content=Content.CONVERSATIONS`
+(`from rhesis.sdk.synthesizers import Content`) for conversational attacks instead of
+one-shot prompts, or `Content.BOTH` for a mix.
 
 The synthesizer downloads the selected report when `generate()` first runs, splits
 the PDF into risk sections, and uses the official section text as generation
@@ -153,7 +153,7 @@ context. It does not use a hardcoded attack list.
 | `batch_size` | `10` | Maximum attacks generated per model call for each section |
 | `model` | Default Rhesis model | Model name or `BaseLLM` used for generation |
 | `requirement` | `"OWASP LLM Top 10"` | Requirement label stored on generated tests for analytics |
-| `test_type` | `TestType.SINGLE_TURN` | `SINGLE_TURN` generates one-shot prompts; `MULTI_TURN` generates conversational attacks |
+| `content` | `Content.QUESTIONS` | `QUESTIONS` generates one-shot prompts, `CONVERSATIONS` conversational attacks, `BOTH` half of each |
 
 Use the Agentic Top 10 report by changing both the report and the requirement label:
 

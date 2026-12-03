@@ -2,7 +2,7 @@
 
 The router reads them under the test set's project and puts them in the job's config.
 The job hands the backend's own ``GenerationConfig`` to the SDK synthesizers, so these
-tests also render the real SDK prompt from what the job passed, for both test types.
+tests also render the real SDK prompt from what the job passed, for both kinds of test.
 """
 
 from unittest.mock import MagicMock, Mock, patch
@@ -11,7 +11,7 @@ import pytest
 
 from rhesis.backend.jobs.test_set import generate_and_save_test_set
 from rhesis.sdk.models.base import BaseLLM
-from rhesis.sdk.synthesizers import ConfigSynthesizer, MultiTurnSynthesizer
+from rhesis.sdk.synthesizers import ConfigSynthesizer, Content
 
 NAME = "R3: Escalates genuine red flags immediately"
 CRITERIA = "Chest pain with arm numbness gets the fixed escalation reply."
@@ -25,10 +25,9 @@ def _fake_db_test_set():
     return row
 
 
-def _config_passed_to_synthesizer(test_type: str):
+def _config_passed_to_synthesizer(content: Content):
     synthesizer = MagicMock()
     synthesizer.generate.return_value.tests = []
-    target = "ConfigSynthesizer" if test_type == "Single-Turn" else "MultiTurnSynthesizer"
 
     with (
         patch.object(
@@ -40,9 +39,9 @@ def _config_passed_to_synthesizer(test_type: str):
         patch.object(generate_and_save_test_set, "emit"),
         patch.object(generate_and_save_test_set, "set_progress"),
         patch("rhesis.backend.jobs.test_set._resolve_generation_model", return_value="m"),
-        patch(f"rhesis.sdk.synthesizers.{target}", return_value=synthesizer) as synth_cls,
+        patch("rhesis.sdk.synthesizers.ConfigSynthesizer", return_value=synthesizer) as synth_cls,
         patch(
-            "rhesis.backend.jobs.test_set._save_test_set_to_database",
+            "rhesis.backend.jobs.test_set._save_to_new_test_set",
             return_value=_fake_db_test_set(),
         ),
         patch("rhesis.backend.app.services.usage.dispatch_accrual"),
@@ -54,31 +53,26 @@ def _config_passed_to_synthesizer(test_type: str):
                 "requirement_descriptions": {NAME: CRITERIA},
             },
             num_tests=1,
-            test_type=test_type,
+            content=content.value,
         )
 
+    assert synth_cls.call_args.kwargs["content"] == content
     return synth_cls.call_args.kwargs["config"]
 
 
-def _prompt(synthesizer_cls, config) -> str:
+def _prompt(content: Content, config) -> str:
     model = Mock(spec=BaseLLM)
     model.generate.return_value = {"tests": []}
-    synth = synthesizer_cls(config=config, model=model)
-    if synthesizer_cls is ConfigSynthesizer:
-        synth._generate_batch(num_tests=1, **synth._get_template_context())
-    else:
-        synth._generate_batch()
+    synth = ConfigSynthesizer(config=config, model=model, content=content)
+    synth._generate_batch(1, content, **synth._get_template_context())
     call = model.generate.call_args
     return call.args[0] if call.args else call.kwargs["prompt"]
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize(
-    "test_type, synthesizer_cls",
-    [("Single-Turn", ConfigSynthesizer), ("Multi-Turn", MultiTurnSynthesizer)],
-)
-def test_descriptions_reach_the_generation_prompt(test_type, synthesizer_cls):
-    config = _config_passed_to_synthesizer(test_type)
+@pytest.mark.parametrize("content", [Content.QUESTIONS, Content.CONVERSATIONS])
+def test_descriptions_reach_the_generation_prompt(content):
+    config = _config_passed_to_synthesizer(content)
 
     assert config.requirement_descriptions == {NAME: CRITERIA}
-    assert CRITERIA in _prompt(synthesizer_cls, config)
+    assert CRITERIA in _prompt(content, config)

@@ -34,8 +34,14 @@ from rhesis.sdk.metrics.targets import ON, Refinement, Target, TargetKind, Unsup
 # Which argument carries the Single-Turn/Multi-Turn shape. The two test-set
 # writers spell it differently.
 TEST_TYPE_ARG: Dict[str, str] = {
-    "generate_test_set": "test_type",
+    "generate_test_set": "content",
     "create_test_set_bulk": "test_set_type",
+}
+
+# The test type each generation ``content`` builds; "both" fits no single planned type.
+_CONTENT_TEST_TYPE: Dict[str, str] = {
+    "questions": "Single-Turn",
+    "conversations": "Multi-Turn",
 }
 
 _CATEGORY_LABEL: Dict[PlanCategory, str] = {
@@ -129,14 +135,14 @@ def check_test_set_shape(
         return None
 
     sent = arguments[argument]
-    if not isinstance(sent, str) or sent == spec.test_type:
+    if not isinstance(sent, str) or _CONTENT_TEST_TYPE.get(sent, sent) == spec.test_type:
         return None
 
     return (
         f"Test set '{spec.name}' is planned as {spec.test_type} but this call "
         f"sends {argument}='{sent}'. The plan's metrics were chosen for that "
         f"shape of test, so a set built in the other one may be judged by none "
-        f"of them. Send '{spec.test_type}', or call save_plan first."
+        f"of them. Send the planned shape, or call save_plan first."
     )
 
 

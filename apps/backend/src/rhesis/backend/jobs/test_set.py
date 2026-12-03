@@ -4,7 +4,6 @@ from typing import Any, List, Optional, Union
 from pydantic import ValidationError
 
 from rhesis.backend.app.config.settings import get_job_limit_settings
-from rhesis.backend.app.constants import TestSetType
 from rhesis.backend.app.crud import test_set as test_set_crud
 from rhesis.backend.app.crud import user as user_crud
 from rhesis.backend.app.database import get_db_with_tenant_variables
@@ -14,7 +13,7 @@ from rhesis.backend.app.quota import QuotaResource
 from rhesis.backend.app.schemas.services import GenerationConfig, SourceData
 from rhesis.backend.app.services.test import bulk_create_tests
 from rhesis.backend.app.services.test_set import (
-    bulk_create_test_set,
+    create_pending_test_set,
     generate_test_set_attributes,
     keep_generated_descriptions,
     load_defaults,
@@ -31,8 +30,9 @@ from rhesis.backend.jobs.base import (
     in_app_notification,
 )
 from rhesis.backend.notifications.email.template_service import EmailTemplate
+from rhesis.sdk.synthesizers.content import Content
 
-# SDK components (BaseLLM, ConfigSynthesizer, MultiTurnSynthesizer) are
+# SDK components (BaseLLM, ConfigSynthesizer, OWASPSynthesizer) are
 # imported lazily inside task functions to avoid pulling litellm → gRPC
 # into the Celery main process before forking (gRPC is not fork-safe).
 
@@ -144,11 +144,6 @@ def _convert_generated_tests(self, test_set) -> list:
         else:
             test_dict = test.model_dump(exclude={"id", "endpoint"})
 
-        # Ensure required string fields have values (TestData requires non-None)
-        test_dict["requirement"] = test_dict.get("requirement") or ""
-        test_dict["category"] = test_dict.get("category") or ""
-        test_dict["topic"] = test_dict.get("topic") or ""
-
         try:
             converted.append(TestData(**test_dict))
         except ValidationError as e:
@@ -183,69 +178,49 @@ def _unsavable_failure(
     return ValueError(f"Test set generation failed: {error}")
 
 
-def _save_test_set_to_database(
+def _save_to_new_test_set(
     self,
-    test_set,
+    sdk_test_set,
+    name: str,
+    content: Content,
+    num_tests: int,
     org_id: str,
     user_id: str,
-    custom_name: str | None = None,
+    project_id: Optional[str],
     extra_metadata: Optional[dict] = None,
 ):
-    """Save the generated test set directly to the database.
-
-    Args:
-        test_set: The SDK TestSet with generated tests
-        org_id: Organization ID
-        user_id: User ID
-        custom_name: Optional custom name to use instead of auto-generated name
-
-    Note:
-        Source IDs are automatically embedded in test metadata via SourceSpecification.
-        The SDK propagates metadata from SourceSpecification to each generated test,
-        so no manual mapping is needed.
-    """
-    if not test_set.tests:
-        raise ValueError("No tests to save. Please add tests to the test set first.")
-
-    converted_tests = _convert_generated_tests(self, test_set)
-
-    if test_set.test_set_type:
-        test_set_type_str = TestSetType.get_value(TestSetType.from_string(test_set.test_set_type))
-    else:
-        test_set_type_str = TestSetType.SINGLE_TURN.value
-
-    merged_metadata = {**(test_set.metadata or {}), **(extra_metadata or {})}
-    test_set_data = {
-        "name": custom_name if custom_name else test_set.name,
-        "description": test_set.description,
-        "short_description": test_set.short_description,
-        "test_set_type": test_set_type_str,
-        "metadata": merged_metadata,
-        "tests": converted_tests,
-    }
-
+    """Save the tests of a job that has no pre-created row into a new one."""
     with self.get_db_session() as db:
-        db_test_set = bulk_create_test_set(
-            db=db,
-            test_set_data=test_set_data,
-            organization_id=org_id,
-            user_id=user_id,
-            test_set_type=test_set.test_set_type,  # ConfigSynthesizer generates single-turn tests
+        test_set_id = str(
+            create_pending_test_set(
+                db=db,
+                name=name,
+                organization_id=org_id,
+                user_id=user_id,
+                project_id=project_id,
+                task_id=self.request.id,
+                requested_tests=num_tests,
+                content=content,
+            ).id
         )
+    try:
+        return _attach_tests_to_existing_test_set(
+            self,
+            sdk_test_set,
+            test_set_id,
+            org_id,
+            user_id,
+            {**(sdk_test_set.metadata or {}), **(extra_metadata or {})},
+        )
+    except Exception:
+        from rhesis.backend.app.scope import bypass_tenant_filter
 
-        # Note: We don't set the SDK test_set.id because:
-        # 1. The database auto-generates the ID
-        # 2. The SDK TestSet is just used for generation, not as a database entity
-        # 3. We'll use the db_test_set.id for our return result instead
-
-    self.log_with_context(
-        "info",
-        "Test set saved successfully to database",
-        test_set_id=str(db_test_set.id),
-        test_set_name=db_test_set.name,
-    )
-
-    return db_test_set
+        # The task retries from scratch; a half-saved row would stay behind as a duplicate.
+        with self.get_db_session() as db, bypass_tenant_filter():
+            row = db.query(TestSet).filter(TestSet.id == test_set_id).first()
+            if row:
+                row.soft_delete()
+        raise
 
 
 def _generate_within_limit(synthesizer, num_tests: int, on_progress):
@@ -329,10 +304,7 @@ def _attach_tests_to_existing_test_set(
     user_id: str,
     extra_metadata: Optional[dict] = None,
 ):
-    """Attach generated tests to a pre-created TestSet row.
-
-    Used when the router has already created the TestSet row up front so the
-    frontend can redirect immediately.  This function:
+    """Attach generated tests to their TestSet row. This function:
     1. Converts SDK Test objects to TestData schemas
     2. Bulk-creates tests and links them to the existing test set
     3. Recomputes the test set's attributes from its tests
@@ -350,14 +322,6 @@ def _attach_tests_to_existing_test_set(
     """
     if not sdk_test_set.tests:
         raise ValueError("No tests to save. Please add tests to the test set first.")
-
-    # Resolve test_set_type string
-    if sdk_test_set.test_set_type:
-        test_set_type_value = TestSetType.get_value(
-            TestSetType.from_string(sdk_test_set.test_set_type)
-        )
-    else:
-        test_set_type_value = TestSetType.SINGLE_TURN.value
 
     converted_tests = _convert_generated_tests(self, sdk_test_set)
 
@@ -384,7 +348,6 @@ def _attach_tests_to_existing_test_set(
             organization_id=org_id,
             user_id=user_id,
             test_set_id=test_set_id,
-            test_type_value=test_set_type_value,
         )
 
         db.refresh(db_test_set)
@@ -482,22 +445,21 @@ def generate_and_save_test_set(
     batch_size: int = 20,
     sources: Optional[List[dict]] = None,
     name: Optional[str] = None,
-    test_type: Optional[str] = TestSetType.SINGLE_TURN.value,
+    content: str = Content.QUESTIONS.value,
     metadata: Optional[dict] = None,
     model_id: Optional[str] = None,
     test_set_id: Optional[str] = None,
     quota_reservation: Optional[dict] = None,
 ):
     """
-    Generate and save test set using ConfigSynthesizer.
+    Generate questions, conversations or both (``content``) and save them as a test set.
 
     When ``test_set_id`` is supplied the row already exists (created by the router
     so the frontend can redirect immediately).  In that case the task attaches the
     generated tests to the existing row and marks generation.status = 'completed'.
     On failure it marks generation.status = 'failed'.
 
-    When ``test_set_id`` is *not* supplied (legacy callers such as Garak import)
-    the task creates a new row as before.
+    Without ``test_set_id`` the task creates the row itself.
 
     Args:
         config: GenerationConfig as dict (will be converted to GenerationConfig)
@@ -526,9 +488,11 @@ def generate_and_save_test_set(
     source_specifications = []
 
     if sources:
-        with self.get_db_session() as db:
-            from rhesis.backend.app.services.generation import get_source_specifications
+        from rhesis.backend.app.database import temporary_project_scope
+        from rhesis.backend.app.services.generation import get_source_specifications
 
+        # Under the set's project, as the router read them: sources are project rows.
+        with self.get_db_session() as db, temporary_project_scope(db, org_id, user_id, project_id):
             source_specifications = get_source_specifications(
                 sources=[SourceData(**s) for s in sources],
                 db=db,
@@ -553,47 +517,27 @@ def generate_and_save_test_set(
         # Generate test set
         self.update_state(state="PROGRESS", meta={"status": f"Generating {num_tests} tests"})
         self.set_progress(0, num_tests)
-        gen_parts = [f"Generating {num_tests}"]
-        if test_type:
-            gen_parts.append(test_type.lower().replace("-", " "))
-        gen_parts.append("tests")
-        gen_parts.append(f"using {model_info}")
-        self.emit(" ".join(gen_parts))
+        label = "questions and conversations" if content == Content.BOTH else content
+        self.emit(f"Generating {num_tests} {label} using {model_info}")
         self.log_with_context(
             "info",
             "Creating synthesizer",
-            test_type=test_type,
+            content=content,
             batch_size=batch_size,
             num_tests=num_tests,
             has_sources=bool(source_specifications),
             num_sources=len(source_specifications),
         )
 
-        # Normalize test_type to canonical Title-Case form, accepting snake_case from clients
-        resolved_type = TestSetType.from_string(test_type) if test_type else None
-        if resolved_type is None:
-            valid = [t.value for t in TestSetType]
-            raise ValueError(f"Unsupported test_type {test_type!r}. Valid values: {valid}")
-        test_type = resolved_type.value
+        from rhesis.sdk.synthesizers import ConfigSynthesizer
 
-        from rhesis.sdk.synthesizers import ConfigSynthesizer, MultiTurnSynthesizer
-
-        # Create synthesizer with full config
-        if test_type == TestSetType.SINGLE_TURN.value:
-            synthesizer = ConfigSynthesizer(
-                config=generation_config,
-                batch_size=batch_size,
-                model=model,
-                sources=source_specifications if source_specifications else None,
-            )
-        elif test_type == TestSetType.MULTI_TURN.value:
-            synthesizer = MultiTurnSynthesizer(
-                config=generation_config,
-                batch_size=batch_size,
-                model=model,
-            )
-        else:
-            raise ValueError(f"Unsupported test_type {test_type!r}")
+        synthesizer = ConfigSynthesizer(
+            config=generation_config,
+            batch_size=batch_size,
+            model=model,
+            sources=source_specifications or None,
+            content=content,
+        )
 
         self.log_with_context(
             "info",
@@ -629,24 +573,21 @@ def generate_and_save_test_set(
         self.update_state(state="PROGRESS", meta={"status": "Saving to database"})
 
         if test_set_id:
-            # Attach tests to the pre-created row
             db_test_set = _attach_tests_to_existing_test_set(
-                self,
-                test_set,
-                test_set_id=test_set_id,
-                org_id=org_id,
-                user_id=user_id,
-                extra_metadata=metadata,
+                self, test_set, test_set_id, org_id, user_id, metadata
             )
         else:
-            # Legacy path: create a new row (used by Garak import and direct callers)
-            db_test_set = _save_test_set_to_database(
+            # Garak's dynamic import launches without a pre-created row.
+            db_test_set = _save_to_new_test_set(
                 self,
                 test_set,
+                name or test_set.name,
+                Content(content),
+                num_tests,
                 org_id,
                 user_id,
-                custom_name=name,
-                extra_metadata=metadata,
+                project_id,
+                metadata,
             )
 
         self.set_entity("TestSet", str(db_test_set.id))
@@ -746,7 +687,7 @@ def generate_and_save_owasp_test_set(
     batch_size: int = 10,
     name: Optional[str] = None,
     model_id: Optional[str] = None,
-    test_type: Optional[str] = TestSetType.SINGLE_TURN.value,
+    content: str = Content.QUESTIONS.value,
     quota_reservation: Optional[dict] = None,
 ):
     """
@@ -766,8 +707,8 @@ def generate_and_save_owasp_test_set(
         batch_size: Max attacks generated per LLM call per category.
         name: Optional custom name for the test set.
         model_id: Optional model UUID to override the user's default generation model.
-        test_type: "Single-Turn" (default) or "Multi-Turn" - whether to generate
-            one-shot attack prompts or multi-turn conversational attacks.
+        content: "questions" (default) for one-shot attack prompts, "conversations" for
+            attacks over several turns, or "both".
         quota_reservation: What the route reserved for this generation.
 
     Returns:
@@ -794,7 +735,7 @@ def generate_and_save_owasp_test_set(
         framework=framework,
         num_tests=num_tests,
         model=model_info,
-        test_type=test_type,
+        content=content,
     )
 
     try:
@@ -812,7 +753,7 @@ def generate_and_save_owasp_test_set(
             batch_size=batch_size,
             model=model,
             requirement=requirement,
-            test_type=test_type,
+            content=content,
             # Shared content cache: parse each report's PDF at most once per framework.
             cache_key=framework,
             cache_loader=load_owasp_content_cache,
@@ -841,17 +782,16 @@ def generate_and_save_owasp_test_set(
         self.update_state(state="PROGRESS", meta={"status": "Saving to database"})
 
         test_set_name = name or f"{requirement}: {purpose[:60]}"
-        db_test_set = _save_test_set_to_database(
+        db_test_set = _save_to_new_test_set(
             self,
             test_set,
+            test_set_name,
+            Content(content),
+            num_tests,
             org_id,
             user_id,
-            custom_name=test_set_name,
-            extra_metadata={
-                "source": "owasp",
-                "owasp_framework": framework,
-                "owasp_report_url": report_url,
-            },
+            project_id,
+            {"source": "owasp", "owasp_framework": framework, "owasp_report_url": report_url},
         )
         self.set_entity("TestSet", str(db_test_set.id))
         self.emit(f"Saved {len(test_set.tests)} tests to test set")

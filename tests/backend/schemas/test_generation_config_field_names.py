@@ -3,14 +3,11 @@
 These fields are lists, so the plural names match the SDK's `GenerationConfig`
 exactly and the config dict is built by copying them straight across. A name that
 does not line up used to be dropped by pydantic's default `extra="ignore"`, leaving
-`requirements` as `None`, which sends the multi-turn generation prompt down its
-default branch — so generation ran against the seeded default requirements
-(Compliance / Reliability / Robustness) instead of the ones requested, and nothing
-raised.
+`requirements` as `None`, so generation ran against default requirements instead of
+the ones requested, and nothing raised.
 
-`requirements` being required on `GenerationConfig` already made a typo there loud,
-but every field on `GenerateMultiTurnTestsRequest` is optional, and `categories` and
-`topics` are optional on both. Those were silently ignored.
+`requirements` being required on `GenerationConfig` makes a typo there loud, but
+`categories` and `topics` are optional, so `extra="forbid"` is what catches those.
 
 The older singular spellings stay accepted as aliases so existing clients keep
 working.
@@ -19,43 +16,7 @@ working.
 import pytest
 from pydantic import ValidationError
 
-from rhesis.backend.app.schemas.services import (
-    GenerateMultiTurnTestsRequest,
-    GenerationConfig,
-)
-
-
-@pytest.mark.unit
-class TestGenerateMultiTurnTestsRequest:
-    def test_plural_names_are_canonical(self):
-        request = GenerateMultiTurnTestsRequest(
-            generation_prompt="x",
-            requirements=["Summary Grounding"],
-            categories=["Harmless"],
-            topics=["triage"],
-        )
-
-        assert request.requirements == ["Summary Grounding"]
-        assert request.categories == ["Harmless"]
-        assert request.topics == ["triage"]
-
-    def test_singular_spellings_are_accepted_as_aliases(self):
-        """The pre-existing shape. Dropping it would break existing API clients."""
-        request = GenerateMultiTurnTestsRequest(
-            generation_prompt="x",
-            requirement=["Summary Grounding"],
-            category=["Harmless"],
-            topic=["triage"],
-        )
-
-        assert request.requirements == ["Summary Grounding"]
-        assert request.categories == ["Harmless"]
-        assert request.topics == ["triage"]
-
-    @pytest.mark.parametrize("field", ["requirementz", "categoriez", "topicz", "nonsense"])
-    def test_unknown_field_raises_rather_than_being_dropped(self, field):
-        with pytest.raises(ValidationError):
-            GenerateMultiTurnTestsRequest(generation_prompt="x", **{field: ["A"]})
+from rhesis.backend.app.schemas.services import GenerationConfig
 
 
 @pytest.mark.unit
@@ -95,3 +56,23 @@ class TestGenerationConfig:
     def test_unknown_field_raises_rather_than_being_dropped(self, field):
         with pytest.raises(ValidationError):
             GenerationConfig(generation_prompt="x", requirements=["A"], **{field: ["B"]})
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "request_cls, fields",
+    [
+        ("GenerateTestsRequest", {"config": {"requirements": ["A"]}}),
+        ("TestSetGenerationRequest", {"config": {"requirements": ["A"]}, "name": "Set"}),
+        ("TestPipelineRequest", {"prompt": "x"}),
+        ("OwaspGenerateRequest", {"purpose": "A bank chatbot"}),
+    ],
+)
+def test_a_request_sending_test_type_is_refused(request_cls, fields):
+    """``content`` replaced it; ignoring it would quietly generate questions instead."""
+    from rhesis.backend.app.schemas import owasp, services
+
+    cls = getattr(services, request_cls, None) or getattr(owasp, request_cls)
+    cls(**fields)  # Valid without it.
+    with pytest.raises(ValidationError, match="test_type was replaced by content"):
+        cls(**fields, test_type="Multi-Turn")

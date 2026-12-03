@@ -69,7 +69,7 @@ class TestTestSetGenerationNarration:
                 return_value=mock_synthesizer,
             ),
             patch(
-                "rhesis.backend.jobs.test_set._save_test_set_to_database",
+                "rhesis.backend.jobs.test_set._save_to_new_test_set",
                 return_value=_fake_db_test_set(),
             ),
             patch("rhesis.backend.app.services.usage.dispatch_accrual"),
@@ -81,7 +81,7 @@ class TestTestSetGenerationNarration:
 
         messages = [call.args[0] for call in mock_emit.call_args_list]
         assert messages == [
-            "Generating 5 single turn tests using fake-model",
+            "Generating 5 questions using fake-model",
             "Generated 3 of 5 tests",
             "Generated 5 of 5 tests",
             "Saved 5 tests to test set",
@@ -126,7 +126,7 @@ class TestOwaspTestSetGenerationNarration:
                 return_value=mock_synthesizer,
             ),
             patch(
-                "rhesis.backend.jobs.test_set._save_test_set_to_database",
+                "rhesis.backend.jobs.test_set._save_to_new_test_set",
                 return_value=_fake_db_test_set(),
             ),
             patch("rhesis.backend.app.services.usage.dispatch_accrual"),

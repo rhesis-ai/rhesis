@@ -5,6 +5,7 @@ import pytest
 
 from rhesis.sdk.models.base import BaseLLM
 from rhesis.sdk.services.extractor import SourceSpecification, SourceType
+from rhesis.sdk.synthesizers.content import Content
 from rhesis.sdk.synthesizers.prompt_synthesizer import PromptSynthesizer
 
 os.environ["RHESIS_API_KEY"] = "test"
@@ -106,25 +107,23 @@ def test_generate_batch_returns_nested_structure():
     }
 
     synthesizer = PromptSynthesizer(prompt="Generate tests", model=mock_model)
-    result = synthesizer._generate_batch(2, generation_prompt="Generate tests")
+    result = synthesizer._generate_batch(2, Content.QUESTIONS, generation_prompt="Generate tests")
 
     assert len(result) == 2
     # Nested prompt structure preserved
     assert result[0]["prompt"]["content"] == "User query A"
     assert result[0]["prompt"]["expected_response"] == "Expected A"
     assert result[0]["prompt"]["language_code"] == "en"
-    assert result[0]["requirement"] == "requirement one"
-    assert result[0]["category"] == "category one"
-    assert result[0]["topic"] == "topic one"
+    assert result[0]["requirement"] is None
+    assert "category" not in result[0]
+    assert result[0]["topic"] == "category one/topic one"
     assert result[0]["test_type"] == "Single-Turn"
     assert result[0]["metadata"]["generated_by"] == "PromptSynthesizer"
 
     assert result[1]["prompt"]["content"] == "User query B"
     assert result[1]["prompt"]["expected_response"] == "Expected B"
     assert result[1]["prompt"]["language_code"] == "pl"
-    assert result[1]["requirement"] == "requirement two"
-    assert result[1]["category"] == "category two"
-    assert result[1]["topic"] == "topic two"
+    assert result[1]["topic"] == "category two/topic two"
     assert result[1]["test_type"] == "Single-Turn"
     assert result[1]["metadata"]["generated_by"] == "PromptSynthesizer"
 
@@ -159,9 +158,7 @@ def test_generate_without_sources_small_batch():
     assert item0["prompt"]["content"] == "Test prompt 1"
     assert item0["prompt"]["expected_response"] == "Response 1"
     assert item0["prompt"]["language_code"] == "en"
-    assert item0["requirement"] == "test requirement 1"
-    assert item0["category"] == "test category 1"
-    assert item0["topic"] == "test topic 1"
+    assert item0["topic"] == "test category 1/test topic 1"
     assert item0["metadata"]["generated_by"] == "PromptSynthesizer"
 
 
@@ -225,9 +222,7 @@ def test_generate_without_sources_large_batch_with_remainder():
         remainder_batch,
     ]
 
-    synthesizer = PromptSynthesizer(
-        prompt="Generate tests", model=mock_model, batch_size=5
-    )
+    synthesizer = PromptSynthesizer(prompt="Generate tests", model=mock_model, batch_size=5)
     result = synthesizer._generate_without_sources(num_tests=13)
 
     assert mock_model.generate_batch.call_count == 1

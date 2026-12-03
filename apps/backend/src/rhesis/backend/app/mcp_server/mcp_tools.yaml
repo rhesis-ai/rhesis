@@ -253,8 +253,8 @@ tools:
       get_test_set + list_test_set_tests to verify content → offer
       execute_test_set. For grounded tests, pass source IDs from
       list_sources or create_source in the sources parameter.
-      Supports both Single-Turn and Multi-Turn test generation via the
-      test_type parameter.
+      The content parameter says what to write: questions, conversations,
+      or both in one set.
       PRECONDITION: when a saved plan is in effect, every requirement,
       metric, and requirement→metric mapping in the plan must be marked
       completed before this tool can run (see "Plan progress" in the
@@ -288,15 +288,13 @@ tools:
         description: >
           Omit. The project scope is taken from the request, not from
           this field.
-      test_type:
+      content:
         description: >
-          "Single-Turn" or "Multi-Turn". MUST match the plan's
-          test_type for this test set — if the plan says Multi-Turn,
-          pass "Multi-Turn" here. Single-Turn tests generate a prompt
-          and evaluate the response. Multi-Turn tests generate a goal
-          and instructions that drive a conversation over several
-          turns. Default: "Single-Turn" — you MUST override this for
-          Multi-Turn sets.
+          "questions", "conversations" or "both". Questions are one
+          message with an expected answer. Conversations are a goal a
+          simulated user works toward over several turns. A plan test set
+          whose test_type is "Multi-Turn" takes "conversations"; otherwise
+          "questions". Default: "questions".
       name:
         description: >
           Name for the generated test set (string). Use the test set
@@ -313,8 +311,7 @@ tools:
           by ID automatically and injects it into the synthesizer — do NOT
           attempt to load or pass source content yourself. Use list_sources
           to discover available sources and pass their IDs here.
-          LIMITATION: only Single-Turn test generation uses sources.
-          Multi-Turn tests currently ignore this parameter.
+          Sources linked to a requested requirement are added automatically.
 
   - name: execute_test_set
     label: Running test set
@@ -702,8 +699,8 @@ tools:
         description: "Omit unless you have a reason to change it. Defaults to 10."
       model_id:
         description: "Omit. Uses the user's default generation model unless overridden."
-      test_type:
-        description: '"Single-Turn" (default) or "Multi-Turn" conversational attacks.'
+      content:
+        description: '"questions" (default) for one-shot attacks, "conversations" for attacks over several turns, or "both".'
 
   - name: list_garak_probes
     label: Listing Garak probes
@@ -1124,7 +1121,8 @@ tools:
       ↔ Source. PREREQUISITES: requirement_id from list_requirements,
       source_id from list_sources or create_source. CHAIN: after creating
       requirements from a spec, link the spec as their source. Read the
-      links back with get_requirement (sources).
+      links back with get_requirement (sources). generate_test_set grounds
+      tests for this requirement on its linked sources.
     parameters:
       requirement_id:
         description: "REQUIRED. UUID of the requirement."

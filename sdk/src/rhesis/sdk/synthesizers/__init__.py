@@ -5,8 +5,8 @@ from rhesis.sdk.services.owasp_extractor import (
     ReportSection,
 )
 from rhesis.sdk.synthesizers.config_synthesizer import ConfigSynthesizer, GenerationConfig
+from rhesis.sdk.synthesizers.content import Content
 from rhesis.sdk.synthesizers.context_synthesizer import ContextSynthesizer
-from rhesis.sdk.synthesizers.multi_turn.base import MultiTurnSynthesizer
 from rhesis.sdk.synthesizers.owasp_synthesizer import OWASPSynthesizer
 from rhesis.sdk.synthesizers.prompt_synthesizer import PromptSynthesizer
 from rhesis.sdk.synthesizers.synthesizer import Synthesizer
@@ -15,7 +15,7 @@ __all__ = [
     "PromptSynthesizer",
     "ConfigSynthesizer",
     "GenerationConfig",
-    "MultiTurnSynthesizer",
+    "Content",
     "ContextSynthesizer",
     "Synthesizer",
     "OWASPSynthesizer",

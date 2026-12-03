@@ -66,7 +66,6 @@ class ImportSession:
     mapping_confidence: float = 0.0
 
     # Populated after parse
-    test_type: str = "Single-Turn"
     parsed_rows: List[Dict[str, Any]] = field(default_factory=list)
     row_errors: List[List[Dict[str, str]]] = field(default_factory=list)
     row_warnings: List[List[Dict[str, str]]] = field(default_factory=list)
@@ -308,7 +307,6 @@ class ImportSessionStore:
                 "sample_rows": session.sample_rows,
                 "suggested_mapping": session.suggested_mapping,
                 "mapping_confidence": session.mapping_confidence,
-                "test_type": session.test_type,
                 "validation_summary": session.validation_summary,
             }
             cls._atomic_write_json(os.path.join(sdir, "meta.json"), meta)
@@ -382,7 +380,6 @@ class ImportSessionStore:
             session.sample_rows = meta.get("sample_rows", [])
             session.suggested_mapping = meta.get("suggested_mapping", {})
             session.mapping_confidence = meta.get("mapping_confidence", 0.0)
-            session.test_type = meta.get("test_type", "Single-Turn")
             session.validation_summary = meta.get("validation_summary", {})
 
             # Load parsed data if available

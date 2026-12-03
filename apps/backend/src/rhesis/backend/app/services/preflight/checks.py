@@ -13,6 +13,7 @@ from rhesis.backend.app.crud.metric import get_test_set_requirement_metrics
 from rhesis.backend.app.crud.requirement import (
     get_requirement_names,
     get_scorable_metrics_by_requirement,
+    get_ungrounded_requirement_ids,
 )
 from rhesis.backend.app.crud.test_run import get_ordered_tests_for_test_set
 from rhesis.backend.app.models.endpoint import Endpoint
@@ -1133,16 +1134,26 @@ def _requirements_without_scorable_metrics(
     ]
 
 
+def _names(requirement_map: Dict[str, str], ids: List[str]) -> str:
+    """Up to ten requirement names, then how many more."""
+    names = [requirement_map[rid] for rid in ids]
+    text = ", ".join(names[:10])
+    return text + (f" and {len(names) - 10} more" if len(names) > 10 else "")
+
+
 def _requirement_metric_coverage(
     db: Session, test_set_id: UUID, organization_id: str
 ) -> PreflightCheckResult:
     check_id = CHECK_REQUIREMENT_METRIC_COVERAGE
     scopes_by_requirement: Dict[str, Set[bool]] = {}
+    without_requirement = 0
     for _, requirement_id, is_multi_turn in get_ordered_tests_for_test_set(
         db, test_set_id, organization_id
     ):
         if requirement_id:
             scopes_by_requirement.setdefault(requirement_id, set()).add(is_multi_turn)
+        else:
+            without_requirement += 1
 
     requirement_map = get_requirement_names(db, scopes_by_requirement)
     scopes_by_requirement = {
@@ -1157,20 +1168,41 @@ def _requirement_metric_coverage(
             "Tests in this set have no associated requirements.",
         )
 
+    no_requirement = (
+        f" {without_requirement} test(s) have no requirement, so no metric covers them either."
+        if without_requirement
+        else ""
+    )
     missing = _requirements_without_scorable_metrics(db, scopes_by_requirement)
     if missing:
-        names_list = [requirement_map[rid] for rid in missing]
-        names_str = ", ".join(names_list[:10])
-        if len(names_list) > 10:
-            names_str += f" and {len(names_list) - 10} more"
         return _make_result(
             check_id,
             PreflightCheckStatus.WARNING,
             f"{len(missing)} of {len(scopes_by_requirement)} requirement(s) have tests no "
             "metric can score",
-            f"No metric fits the tests of: {names_str}. These tests will still run but "
-            "won't get a pass/fail verdict and will appear unscored in the run summary. "
-            "Add a metric of the right scope (single-turn or multi-turn) to score them.",
+            f"No metric fits the tests of: {_names(requirement_map, missing)}. These tests will "
+            "still run but won't get a pass/fail verdict and will appear unscored in the run "
+            "summary. Add a metric of the right scope (single-turn or multi-turn) to score them."
+            + no_requirement,
+        )
+
+    if without_requirement:
+        return _make_result(
+            check_id,
+            PreflightCheckStatus.WARNING,
+            f"{without_requirement} test(s) have no requirement, so no metric covers them",
+            "These tests will still run but won't get a pass/fail verdict. Give them a "
+            "requirement with metrics, or run the set with its own metrics.",
+        )
+
+    ungrounded = get_ungrounded_requirement_ids(db, scopes_by_requirement)
+    if ungrounded:
+        return _make_result(
+            check_id,
+            PreflightCheckStatus.WARNING,
+            f"{len(ungrounded)} requirement(s) have no description and no sources",
+            f"{_names(requirement_map, ungrounded)} say only their name, so tests generated for "
+            "them are generic. Add a description or link the source they come from.",
         )
 
     return _make_result(

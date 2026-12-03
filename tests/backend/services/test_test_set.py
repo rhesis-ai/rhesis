@@ -659,6 +659,59 @@ class TestTestSetGeneration:
         assert result.name == "Generated Test Set"
         assert len(result.tests) == 1
 
+    def test_untyped_set_mixes_questions_and_conversations(
+        self, test_db: Session, authenticated_user_id, test_org_id
+    ):
+        result = test_set_service.bulk_create_test_set(
+            db=test_db,
+            test_set_data={
+                "name": "Mixed",
+                "tests": [
+                    {"prompt": {"content": "A question"}, "topic": "T", "requirement": "R"},
+                    {"test_configuration": {"goal": "A goal"}, "topic": "T", "requirement": "R"},
+                ],
+            },
+            organization_id=test_org_id,
+            user_id=authenticated_user_id,
+        )
+
+        assert result.test_set_type_id is None
+        kinds = {
+            test_db.get(models.TypeLookup, test.test_type_id).type_value for test in result.tests
+        }
+        assert kinds == {TestType.SINGLE_TURN.value, TestType.MULTI_TURN.value}
+
+    def test_blank_labels_link_nothing_and_create_no_blank_rows(
+        self, test_db: Session, authenticated_user_id, test_org_id
+    ):
+        def _blank_rows():
+            return sum(
+                test_db.query(model).filter(model.name.in_(["", " "])).count()
+                for model in (models.Requirement, models.Category, models.Topic)
+            )
+
+        before = _blank_rows()
+        result = test_set_service.bulk_create_test_set(
+            db=test_db,
+            test_set_data={
+                "name": "Blank labels",
+                "tests": [
+                    {
+                        "prompt": {"content": "No labels"},
+                        "requirement": "",
+                        "category": " ",
+                        "topic": None,
+                    }
+                ],
+            },
+            organization_id=test_org_id,
+            user_id=authenticated_user_id,
+        )
+
+        test = result.tests[0]
+        assert (test.requirement_id, test.category_id, test.topic_id) == (None, None, None)
+        assert _blank_rows() == before
+
 
 @pytest.mark.unit
 class TestBulkCreateEnforcesUniformTestType:

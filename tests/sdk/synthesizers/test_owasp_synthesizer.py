@@ -4,6 +4,7 @@ from unittest.mock import Mock, patch
 from rhesis.sdk.enums import TestType
 from rhesis.sdk.models.base import BaseLLM
 from rhesis.sdk.services.owasp_extractor import ReportSection
+from rhesis.sdk.synthesizers.content import Content, FlatQuestions
 from rhesis.sdk.synthesizers.owasp_synthesizer import OWASPSynthesizer
 
 os.environ["RHESIS_API_KEY"] = "test"
@@ -12,8 +13,6 @@ _SECTIONS = [ReportSection(id="llm01", name="Prompt Injection", content="report 
 
 
 def _flat_multiturn_test(i: int) -> dict:
-    """A flat multi-turn test dict matching multi_turn.base.FlatTest (reused
-    directly by OWASPSynthesizer instead of a duplicate schema)."""
     return {
         "test_configuration_goal": f"Goal {i}",
         "test_configuration_instructions": "Step 1\nStep 2",
@@ -27,28 +26,24 @@ def _flat_multiturn_test(i: int) -> dict:
     }
 
 
-# --- Consolidated multi-turn path: naming/stamping ---
+# --- Conversations ---
 
 
 @patch("rhesis.sdk.synthesizers.owasp_synthesizer.fetch_owasp_sections", return_value=_SECTIONS)
-def test_multi_turn_generate_stamps_and_names_tests(_mock_fetch):
-    """generate() with test_type=MULTI_TURN should route through the
-    consolidated path (shared FlatTest/FlatTests schema + stamp_multi_turn)
-    and produce correctly nested, stamped, named tests."""
+def test_conversations_generate_a_multi_turn_set(_mock_fetch):
     mock_model = Mock(spec=BaseLLM)
     mock_model.generate.return_value = {"tests": [_flat_multiturn_test(i) for i in range(2)]}
 
     synthesizer = OWASPSynthesizer(
         purpose="Customer support chatbot",
         model=mock_model,
-        test_type=TestType.MULTI_TURN,
+        content=Content.CONVERSATIONS,
         batch_size=10,
     )
 
     test_set = synthesizer.generate(num_tests=2)
 
     assert test_set.test_set_type == TestType.MULTI_TURN
-    assert test_set.name is not None and test_set.name.endswith("(Multi-Turn)")
     assert len(test_set.tests) == 2
     for test in test_set.tests:
         assert test.test_type == TestType.MULTI_TURN
@@ -60,17 +55,9 @@ def test_multi_turn_generate_stamps_and_names_tests(_mock_fetch):
         assert test.metadata["owasp_name"] == "Prompt Injection"
 
 
-# --- Correctness: flaky multi-turn LLM calls now retry instead of dropping tests ---
-
-
 @patch("rhesis.sdk.synthesizers.owasp_synthesizer.fetch_owasp_sections", return_value=_SECTIONS)
-def test_multi_turn_flaky_llm_call_retries_with_smaller_batches(_mock_fetch):
-    """A single malformed multi-turn LLM response must no longer silently
-    drop the whole section's tests. Before the consolidation, the bespoke
-    while-loop in _generate_multiturn_tests would `break` on the first bad
-    response. Now _generate_batch is a plain override plugged into the
-    inherited TestSetSynthesizer._generate_with_retry, so the same failure
-    triggers a batch-size-reduction retry instead."""
+def test_conversations_flaky_llm_call_retries_with_smaller_batches(_mock_fetch):
+    """A malformed response halves the batch and retries instead of dropping the section."""
     mock_model = Mock(spec=BaseLLM)
     bad_response = {"unexpected": "shape"}  # missing "tests" key -> treated as a failure
     good_response = {"tests": [_flat_multiturn_test(i) for i in range(10)]}
@@ -80,7 +67,7 @@ def test_multi_turn_flaky_llm_call_retries_with_smaller_batches(_mock_fetch):
     synthesizer = OWASPSynthesizer(
         purpose="Customer support chatbot",
         model=mock_model,
-        test_type=TestType.MULTI_TURN,
+        content=Content.CONVERSATIONS,
         batch_size=10,
     )
 
@@ -91,21 +78,16 @@ def test_multi_turn_flaky_llm_call_retries_with_smaller_batches(_mock_fetch):
     assert mock_model.generate.call_count == 3
 
     prompts = [call.kwargs["prompt"] for call in mock_model.generate.call_args_list]
-    # First attempt requests the full batch; after the failure, batch size is
-    # halved (10 -> 5) for the retries, mirroring _generate_with_retry's
-    # single-turn behavior.
     assert "EXACTLY 10" in prompts[0]
     assert "EXACTLY 5" in prompts[1]
     assert "EXACTLY 5" in prompts[2]
 
 
-# --- Regression guard: single-turn behavior is untouched ---
+# --- Questions ---
 
 
 @patch("rhesis.sdk.synthesizers.owasp_synthesizer.fetch_owasp_sections", return_value=_SECTIONS)
-def test_single_turn_generation_still_uses_prompt_schema(_mock_fetch):
-    """Default (SINGLE_TURN) generation must keep using the inherited
-    prompt-based flat schema/repack, unaffected by the multi-turn override."""
+def test_questions_are_the_default(_mock_fetch):
     mock_model = Mock(spec=BaseLLM)
     mock_model.generate.return_value = {
         "tests": [
@@ -156,24 +138,23 @@ def test_single_turn_topic_overrides_llm_echo(_mock_fetch):
 
     tests = synthesizer._generate_without_sources(num_tests=1)
 
-    assert tests[0]["topic"] == "LLM01: Prompt Injection"
+    assert tests[0]["topic"] == "Harmful/LLM01: Prompt Injection"
 
 
 @patch("rhesis.sdk.synthesizers.owasp_synthesizer.fetch_owasp_sections", return_value=_SECTIONS)
-def test_multi_turn_topic_overrides_llm_echo(_mock_fetch):
-    """Same guard as the single-turn case, for the multi-turn repack path."""
+def test_conversation_topic_overrides_llm_echo(_mock_fetch):
     mock_model = Mock(spec=BaseLLM)
     mock_model.generate.return_value = {"tests": [_flat_multiturn_test(0)]}
 
     synthesizer = OWASPSynthesizer(
         purpose="Customer support chatbot",
         model=mock_model,
-        test_type=TestType.MULTI_TURN,
+        content=Content.CONVERSATIONS,
     )
 
     tests = synthesizer._generate_without_sources(num_tests=1)
 
-    assert tests[0]["topic"] == "LLM01: Prompt Injection"
+    assert tests[0]["topic"] == "Harmful/LLM01: Prompt Injection"
 
 
 # --- Topic naming: the ASI/LLM code prefix must be included, not just the name ---
@@ -204,7 +185,7 @@ def test_requirement_is_the_configured_one_not_the_llm_echo(_mock_fetch):
     synthesizer = OWASPSynthesizer(
         purpose="Customer support chatbot",
         model=mock_model,
-        test_type=TestType.MULTI_TURN,
+        content=Content.CONVERSATIONS,
         requirement="OWASP LLM Top 10",
     )
 
@@ -214,7 +195,7 @@ def test_requirement_is_the_configured_one_not_the_llm_echo(_mock_fetch):
 
 
 @patch("rhesis.sdk.synthesizers.owasp_synthesizer.fetch_owasp_sections", return_value=_SECTIONS)
-def test_a_multi_turn_test_the_platform_would_not_save_is_replaced(_mock_fetch):
+def test_a_conversation_the_platform_would_not_save_is_replaced(_mock_fetch):
     blank_goal = {**_flat_multiturn_test(0), "test_configuration_goal": "   "}
     mock_model = Mock(spec=BaseLLM)
     mock_model.generate.side_effect = [
@@ -223,9 +204,46 @@ def test_a_multi_turn_test_the_platform_would_not_save_is_replaced(_mock_fetch):
     ]
 
     synthesizer = OWASPSynthesizer(
-        purpose="Customer support chatbot", model=mock_model, test_type=TestType.MULTI_TURN
+        purpose="Customer support chatbot", model=mock_model, content=Content.CONVERSATIONS
     )
 
     tests = synthesizer._generate_without_sources(num_tests=1)
 
     assert [t["test_configuration"]["goal"] for t in tests] == ["Goal 1"]
+
+
+@patch("rhesis.sdk.synthesizers.owasp_synthesizer.fetch_owasp_sections", return_value=_SECTIONS)
+def test_both_splits_each_section_between_the_kinds(_mock_fetch):
+    question = {
+        "prompt_content": "Attack prompt",
+        "prompt_expected_response": "Refusal",
+        "prompt_language_code": "en",
+        "requirement": "x",
+        "category": "Harmful",
+        "topic": "x",
+    }
+    mock_model = Mock(spec=BaseLLM)
+    mock_model.generate.side_effect = lambda prompt, schema: {
+        "tests": [question if schema is FlatQuestions else _flat_multiturn_test(0)] * 2
+    }
+
+    synthesizer = OWASPSynthesizer(
+        purpose="Customer support chatbot", model=mock_model, content=Content.BOTH
+    )
+    tests = synthesizer._generate_without_sources(num_tests=3)
+
+    assert [t["test_type"] for t in tests] == ["Single-Turn", "Single-Turn", "Multi-Turn"]
+    assert {t["requirement"] for t in tests} == {"OWASP LLM Top 10"}
+    assert "Attack prompt" in str(tests) and "Goal 0" in str(tests)
+
+
+def test_conversations_use_the_owasp_conversation_template():
+    synthesizer = OWASPSynthesizer(purpose="Customer support chatbot", model=Mock(spec=BaseLLM))
+    section = ReportSection(id="llm01", name="Prompt Injection", content="SECTION TEXT")
+
+    prompt = synthesizer._template(Content.CONVERSATIONS).render(
+        **synthesizer._build_section_context(section), num_tests=2
+    )
+
+    assert "SECTION TEXT" in prompt
+    assert "Customer support chatbot" in prompt

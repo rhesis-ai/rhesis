@@ -25,6 +25,7 @@ import ExpandLessIcon from '@mui/icons-material/ExpandLess';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import CircularProgress from '@mui/material/CircularProgress';
 import { AnyTestSample } from './types';
+import { SAMPLE_KIND_LABELS, sampleText } from './samples';
 import ContextPreview from './ContextPreview';
 import ConversationHistoryModal from './ConversationHistoryModal';
 import { BORDER_RADIUS } from '@/styles/theme';
@@ -91,9 +92,7 @@ export default function TestSampleCard({
   const isPositive = sample.rating === 5;
   const isNegative = sample.rating === 1;
 
-  // Determine what to display based on test type
-  const displayText =
-    sample.testType === 'Multi-Turn' ? sample.prompt.goal : sample.prompt;
+  const displayText = sampleText(sample);
 
   return (
     <Card
@@ -141,22 +140,26 @@ export default function TestSampleCard({
               sx={{ display: 'flex', gap: 0.5, mb: 1.5, alignItems: 'center' }}
             >
               <Chip
-                label={sample.requirement}
+                label={SAMPLE_KIND_LABELS[sample.testType]}
                 size="small"
-                color="primary"
+                color={
+                  sample.testType === 'Multi-Turn' ? 'secondary' : 'default'
+                }
                 variant="outlined"
               />
-              <Chip
-                label={sample.topic}
-                size="small"
-                color="success"
-                variant="outlined"
-              />
-              {sample.testType === 'Multi-Turn' && (
+              {sample.requirement && (
                 <Chip
-                  label={sample.category}
+                  label={sample.requirement}
                   size="small"
-                  color="secondary"
+                  color="primary"
+                  variant="outlined"
+                />
+              )}
+              {sample.topic && (
+                <Chip
+                  label={sample.topic}
+                  size="small"
+                  color="success"
                   variant="outlined"
                 />
               )}
@@ -515,7 +518,6 @@ export default function TestSampleCard({
           testConfiguration={sample.prompt}
           requirement={sample.requirement}
           topic={sample.topic}
-          category={sample.category}
           endpointName={endpointName}
           projectName={projectName}
           projectIcon={projectIcon}

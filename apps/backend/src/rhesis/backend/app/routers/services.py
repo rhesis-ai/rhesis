@@ -33,8 +33,6 @@ from rhesis.backend.app.schemas.services import (
     ExchangeRatesResponse,
     GenerateContentRequest,
     GenerateEmbeddingRequest,
-    GenerateMultiTurnTestsRequest,
-    GenerateMultiTurnTestsResponse,
     GenerateTestsRequest,
     GenerateTestsResponse,
     QueryMCPRequest,
@@ -46,7 +44,6 @@ from rhesis.backend.app.schemas.services import (
 )
 from rhesis.backend.app.services.activities import RecentActivitiesService
 from rhesis.backend.app.services.generation import (
-    generate_multiturn_tests,
     generate_tests,
     validate_model_override,
 )
@@ -387,7 +384,7 @@ async def generate_tests_endpoint(
     _quota_gate: Organization = Depends(require_quota(QuotaResource.TEST_GENERATION)),
 ):
     """
-    Generate test cases using the prompt synthesizer.
+    Generate questions, conversations or both (``content``).
 
     Args:
         request: The request containing the prompt, number of tests, and optional sources
@@ -419,6 +416,8 @@ async def generate_tests_endpoint(
             num_tests=request.num_tests,
             sources=request.sources,
             model_id=model_id_str,
+            content=request.content,
+            project_id=str(request.project_id) if request.project_id else None,
         )
 
         # Return Pydantic model - FastAPI handles serialization
@@ -430,75 +429,6 @@ async def generate_tests_endpoint(
     finally:
         if reservation is not None:
             await anyio.to_thread.run_sync(reservation.settle, db, len(tests))
-
-
-@router.post(
-    "/generate/multiturn-tests",
-    response_model=GenerateMultiTurnTestsResponse,
-    dependencies=[per_user_rate_limit(GENERATION_RATE_LIMIT)],
-)
-async def generate_multiturn_tests_endpoint(
-    request: GenerateMultiTurnTestsRequest,
-    db: OffLoopSession = Depends(get_off_loop_tenant_session),
-    tenant_context=Depends(get_tenant_context),
-    current_user: User = Depends(require_current_user_or_token),
-    _validate_model=Depends(validate_generation_model),
-    _quota_gate: Organization = Depends(require_quota(QuotaResource.TEST_GENERATION)),
-):
-    """
-    Generate multi-turn test cases using the MultiTurnSynthesizer.
-
-    Multi-turn tests include structured prompts with goals, instructions, and restrictions
-    for testing LLM agents across multiple conversation turns.
-
-    Args:
-        request: The request containing the generation prompt and optional parameters
-            - generation_prompt: Description of what to test
-            - requirements: Optional list of requirement names the tests must target
-            - categories: Optional list of categories (e.g., "Harmful", "Harmless")
-            - topics: Optional list of topics
-            - num_tests: Number of tests to generate (default: 5)
-        db: Database session
-        tenant_context: Tenant context containing organization_id and user_id
-        current_user: Current authenticated user
-
-    Returns:
-        GenerateMultiTurnTestsResponse: The generated multi-turn test cases
-    """
-    reservation = None
-    generated = []
-    try:
-        # Validate per-request model override exists and belongs to user's org
-        model_id_str = str(request.model_id) if request.model_id else None
-        await anyio.to_thread.run_sync(validate_model_override, db, current_user, model_id_str)
-        reservation = await _reserve_test_generation(
-            db, tenant_context, _quota_gate, request.num_tests
-        )
-
-        config = {
-            "generation_prompt": request.generation_prompt,
-            "requirements": request.requirements,
-            "categories": request.categories,
-            "topics": request.topics,
-        }
-
-        test_cases = await generate_multiturn_tests(
-            db=db,
-            user=current_user,
-            config=config,
-            num_tests=request.num_tests,
-            model_id=model_id_str,
-        )
-        # test_cases is a TestSet dict with a "tests" key containing the array
-        generated = test_cases.get("tests", [])
-        return {"tests": generated}
-    except (HTTPException, QuotaExceededError, ModelCallRefused):
-        raise
-    except Exception as e:
-        _handle_generation_error(e)
-    finally:
-        if reservation is not None:
-            await anyio.to_thread.run_sync(reservation.settle, db, len(generated))
 
 
 @router.post("/generate/test_pipeline", dependencies=[per_user_rate_limit(GENERATION_RATE_LIMIT)])
@@ -523,7 +453,7 @@ def test_pipeline_endpoint(
                 organization_id=organization_id,
                 project_id=(str(request.project_id) if request.project_id else None),
                 previous_messages=request.previous_messages,
-                test_type=request.test_type,
+                content=request.content,
                 num_tests=request.num_tests,
                 sources=request.sources,
                 model_id=model_id_str,

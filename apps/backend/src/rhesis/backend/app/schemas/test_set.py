@@ -44,7 +44,8 @@ class TestSetBase(Base):
 
 
 class TestSetCreate(TestSetBase):
-    test_set_type_id: UUID4
+    # None leaves the set untyped, so it can hold questions and conversations.
+    test_set_type_id: Optional[UUID4] = None
 
 
 class ExplorerTestSetCreate(Base):
@@ -95,9 +96,10 @@ class TestPrompt(BaseModel):
 
 class TestData(BaseModel):
     prompt: Optional[TestPrompt] = None  # Optional for Multi-Turn tests
-    requirement: str
-    category: str
-    topic: str
+    # Blank links none. The category becomes the topic path's first part.
+    requirement: Optional[str] = None
+    category: Optional[str] = None
+    topic: Optional[str] = None
     # Typed as the enum so the two legal values appear in the OpenAPI schema.
     # The before-validator keeps accepting loose casing from existing clients.
     test_type: Optional[TestType] = None
@@ -165,8 +167,9 @@ class TestSetBulkCreate(BaseModel):
     description: Optional[str] = None
     short_description: Optional[str] = None
     # Typed as the enum so the two legal values appear in the OpenAPI schema.
-    # The before-validator keeps accepting loose casing from existing clients.
-    test_set_type: TestSetType
+    # The before-validator keeps accepting loose casing from existing clients. None leaves
+    # the set untyped, so it can mix questions and conversations.
+    test_set_type: Optional[TestSetType] = None
     owner_id: Optional[UUID4] = None
     assignee_id: Optional[UUID4] = None
     priority: Optional[int] = None
@@ -206,6 +209,8 @@ class TestSetBulkCreate(BaseModel):
         """
         from rhesis.backend.app.schemas.validators import resolve_test_type
 
+        if self.test_set_type is None:
+            return self
         declared_type = TestSetType.get_value(self.test_set_type)
         mismatches = []
         for index, test in enumerate(self.tests):

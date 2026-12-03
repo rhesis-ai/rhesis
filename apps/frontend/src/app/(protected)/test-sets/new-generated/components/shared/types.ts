@@ -2,13 +2,7 @@
  * Shared type definitions for the Test Generation feature
  */
 
-import { Project } from '@/utils/api-client/interfaces/project';
 import { ConversationTurn } from '@/utils/api-client/interfaces/test-results';
-
-/**
- * Test type selection
- */
-export type TestType = 'Single-Turn' | 'Multi-Turn';
 
 /**
  * Multi-turn prompt structure
@@ -50,8 +44,15 @@ export interface ChipState {
   category: 'requirement' | 'topic' | 'category' | 'scenario';
 }
 
+/** A source a sample drew on. */
+export interface SampleContext {
+  name: string;
+  description?: string;
+  content?: string;
+}
+
 /**
- * Test sample with rating and feedback (single-turn)
+ * A generated question (one turn) with rating and feedback
  */
 export interface TestSample {
   id: string;
@@ -59,16 +60,17 @@ export interface TestSample {
   prompt: string;
   response?: string;
   requirement: string;
+  // Full topic path; its first part is the category.
   topic: string;
   rating: number | null; // 1-5 or null
   feedback: string;
   isLoadingResponse?: boolean;
   responseError?: string;
-  context?: Array<{ name: string; description?: string; content?: string }>; // Sources used
+  context?: SampleContext[];
 }
 
 /**
- * Multi-turn test sample with rating and feedback
+ * A generated conversation with rating and feedback
  */
 export interface MultiTurnTestSample {
   id: string;
@@ -77,12 +79,11 @@ export interface MultiTurnTestSample {
   response?: string;
   requirement: string;
   topic: string;
-  category: string;
   rating: number | null; // 1-5 or null
   feedback: string;
   isLoadingResponse?: boolean;
   responseError?: string;
-  context?: Array<{ name: string; description?: string; content?: string }>; // Sources used
+  context?: SampleContext[];
   // Conversation-related fields for multi-turn execution
   conversation?: ConversationTurn[];
   conversationError?: string;
@@ -103,20 +104,6 @@ export interface ChatMessage {
   content: string;
   timestamp: Date;
   chip_states?: ChipState[];
-}
-
-/**
- * Generation configuration for API
- */
-export interface GenerationConfig {
-  project: Project | null;
-  requirements: string[];
-  purposes: string[];
-  testType: 'Single-Turn' | 'Multi-Turn';
-  responseGeneration: 'prompt_only' | 'prompt_and_response';
-  testCoverage: 'focused' | 'standard' | 'comprehensive';
-  tags: string[];
-  description: string;
 }
 
 /**
@@ -142,36 +129,6 @@ export interface TestTemplate {
   topics: string[];
   category: string[];
   popularity?: 'high' | 'medium' | 'low';
-}
-
-/**
- * Main flow state
- */
-export interface FlowState {
-  // Navigation
-  currentScreen: FlowStep;
-  mode: GenerationMode | null;
-  testType: TestType;
-
-  // Input Screen
-  description: string;
-  uploadedFiles: File[];
-
-  // Configuration
-  project: Project | null;
-  configChips: ConfigChips;
-
-  // Generation
-  testSamples: TestSample[];
-  chatMessages: ChatMessage[];
-
-  // Final Configuration
-  numTests: number;
-  testSetName: string;
-
-  // UI State
-  isGenerating: boolean;
-  error: string | null;
 }
 
 /**

@@ -63,7 +63,7 @@ describe('ImportClient', () => {
   // parseWithMapping (Step 2)
   // -------------------------------------------------------------------------
 
-  it('sends mapping and test_type to /import/:id/parse', async () => {
+  it('sends only the mapping to /import/:id/parse', async () => {
     fetchMock.mockResolvedValue(
       makeFetch({ import_id: 'imp1', row_count: 10 })
     );
@@ -74,17 +74,16 @@ describe('ImportClient', () => {
     expect(url).toContain('/import/imp1/parse');
     expect(opts.method).toBe('POST');
     const body = JSON.parse(opts.body);
-    expect(body.mapping).toEqual({ prompt: 'col1' });
-    expect(body.test_type).toBe('Single-Turn');
+    expect(body).toEqual({ mapping: { prompt: 'col1' } });
   });
 
-  it('accepts a custom testType in parseWithMapping', async () => {
+  it('passes the abort signal through in parseWithMapping', async () => {
     fetchMock.mockResolvedValue(makeFetch({ import_id: 'imp1', row_count: 5 }));
+    const controller = new AbortController();
 
-    await client.parseWithMapping('imp1', {}, 'Multi-Turn');
+    await client.parseWithMapping('imp1', {}, controller.signal);
 
-    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
-    expect(body.test_type).toBe('Multi-Turn');
+    expect(fetchMock.mock.calls[0][1].signal).toBe(controller.signal);
   });
 
   // -------------------------------------------------------------------------

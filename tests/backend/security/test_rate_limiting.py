@@ -58,7 +58,6 @@ COSTLY_ROUTES = [
     ("POST", "/services/generate/content"),
     ("POST", "/services/generate/embedding"),
     ("POST", "/services/generate/tests"),
-    ("POST", "/services/generate/multiturn-tests"),
     ("POST", "/services/generate/test_pipeline"),
     ("POST", "/services/generate/test_config"),
     ("POST", "/services/mcp/query"),

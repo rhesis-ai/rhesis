@@ -123,3 +123,55 @@ class TestAttachTestsToExistingTestSetDescription:
         result = self._attach(test_db, test_org_id, authenticated_user_id, "From the plan")
 
         assert result.description == "From the plan"
+
+
+@pytest.mark.unit
+class TestSaveToNewTestSet:
+    """A job without a pre-created row makes one, and leaves none behind when saving fails."""
+
+    def _save(self, attach):
+        from unittest.mock import patch
+
+        from rhesis.backend.jobs import test_set as job
+        from rhesis.sdk.synthesizers import Content
+
+        db = MagicMock()
+
+        @contextmanager
+        def session():
+            yield db
+
+        task = MagicMock()
+        task.get_db_session = session
+        with (
+            patch.object(job, "create_pending_test_set", return_value=MagicMock(id="ts-1")) as pend,
+            patch.object(job, "_attach_tests_to_existing_test_set", side_effect=attach),
+        ):
+            try:
+                return (
+                    job._save_to_new_test_set(
+                        task, _make_sdk_test_set(), "Name", Content.BOTH, 2, "o", "u", "p", {"k": 1}
+                    ),
+                    pend,
+                    db,
+                )
+            except RuntimeError:
+                return None, pend, db
+
+    def test_creates_a_row_for_the_content_and_attaches_to_it(self):
+        attached = []
+        result, pend, _ = self._save(lambda *a: attached.append(a) or "saved")
+
+        assert result == "saved"
+        assert pend.call_args.kwargs["content"].value == "both"
+        assert attached[0][2] == "ts-1"
+        assert attached[0][5] == {"k": 1}
+
+    def test_a_failed_attach_soft_deletes_the_new_row(self):
+        def _fail(*_a):
+            raise RuntimeError("boom")
+
+        result, _, db = self._save(_fail)
+
+        assert result is None
+        db.query.return_value.filter.return_value.first.return_value.soft_delete.assert_called_once()

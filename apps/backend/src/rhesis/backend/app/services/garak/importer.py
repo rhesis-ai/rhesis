@@ -78,7 +78,7 @@ class GarakImporter:
         Import selected Garak probes, creating one test set per probe.
 
         Uses the bulk creation infrastructure to ensure proper metadata is set
-        (test_set_type=Single-Turn, test_type, status, license_type, etc.).
+        (status, license_type, etc.).
 
         Args:
             probes: List of probe selections (module_name, class_name, custom_name)
@@ -133,7 +133,6 @@ class GarakImporter:
                 name=test_set_name,
                 description=description,
                 short_description=f"Garak probe: {probe_info.full_name}",
-                test_set_type="Single-Turn",  # Garak probes are single-turn
                 metadata=garak_metadata,
                 tests=tests_data,
             )

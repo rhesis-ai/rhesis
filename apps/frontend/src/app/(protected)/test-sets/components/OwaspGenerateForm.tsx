@@ -10,6 +10,7 @@ import {
   Collapse,
   Divider,
   FormControl,
+  FormHelperText,
   IconButton,
   InputLabel,
   MenuItem,
@@ -18,7 +19,6 @@ import {
   Slider,
   Stack,
   TextField,
-  Tooltip,
   Typography,
 } from '@mui/material';
 import {
@@ -41,8 +41,20 @@ import {
   drawerOutlinedFieldSx,
   drawerSectionSx,
 } from '@/components/common/drawerFormFieldSx';
-import { TEST_TYPES, type TestTypeValue } from '@/constants/test-types';
+import {
+  DEFAULT_GENERATION_CONTENT,
+  GENERATION_CONTENT_OPTIONS,
+  GenerationContent,
+  isGenerationContent,
+} from '@/constants/generation-content';
 import { rem } from '@/styles/theme-constants';
+
+const OWASP_CONTENT_HELP: Record<GenerationContent, string> = {
+  [GenerationContent.QUESTIONS]: 'One-shot attack prompts.',
+  [GenerationContent.CONVERSATIONS]:
+    'Attacks a simulated user carries out over several turns.',
+  [GenerationContent.BOTH]: 'A mix of one-shot prompts and conversations.',
+};
 
 export interface OwaspGenerateFooterState {
   onSave?: () => void;
@@ -112,8 +124,8 @@ export default function OwaspGenerateForm({
     Set<OwaspFramework>
   >(new Set());
   const [numTests, setNumTests] = React.useState(DEFAULT_TESTS);
-  const [testType, setTestType] = React.useState<TestTypeValue>(
-    TEST_TYPES.SINGLE_TURN
+  const [content, setContent] = React.useState<GenerationContent>(
+    DEFAULT_GENERATION_CONTENT
   );
   const [modelId, setModelId] = React.useState('');
   const [submitting, setSubmitting] = React.useState(false);
@@ -179,7 +191,7 @@ export default function OwaspGenerateForm({
     setSelectedKeys(new Set());
     setExpandedFrameworks(new Set());
     setNumTests(DEFAULT_TESTS);
-    setTestType(TEST_TYPES.SINGLE_TURN);
+    setContent(DEFAULT_GENERATION_CONTENT);
     setModelId('');
     setSubmitting(false);
     setError(undefined);
@@ -312,7 +324,7 @@ export default function OwaspGenerateForm({
             num_tests: numTests,
             name,
             model_id: modelId || undefined,
-            test_type: testType,
+            content,
           });
         })
       );
@@ -333,7 +345,7 @@ export default function OwaspGenerateForm({
     categoriesByFramework,
     numTests,
     modelId,
-    testType,
+    content,
     onSuccess,
   ]);
 
@@ -587,33 +599,30 @@ export default function OwaspGenerateForm({
           />
 
           <FormControl fullWidth sx={drawerOutlinedFieldSx}>
-            <InputLabel id={`${a11yId}-test-type`} shrink>
-              Test Type
+            <InputLabel id={`${a11yId}-content`} shrink>
+              Generate
             </InputLabel>
             <Select
-              labelId={`${a11yId}-test-type`}
-              value={testType}
-              onChange={e => setTestType(e.target.value as TestTypeValue)}
-              label="Test Type"
+              labelId={`${a11yId}-content`}
+              value={content}
+              onChange={e => {
+                if (isGenerationContent(e.target.value)) {
+                  setContent(e.target.value);
+                }
+              }}
+              label="Generate"
               disabled={submitting}
+              aria-describedby={`${a11yId}-content-help`}
             >
-              <MenuItem value={TEST_TYPES.SINGLE_TURN}>
-                <Tooltip
-                  title="Generates one-shot attack prompts"
-                  placement="right"
-                >
-                  <span>Single-Turn</span>
-                </Tooltip>
-              </MenuItem>
-              <MenuItem value={TEST_TYPES.MULTI_TURN}>
-                <Tooltip
-                  title="Generates multi-turn conversational attacks"
-                  placement="right"
-                >
-                  <span>Multi-Turn</span>
-                </Tooltip>
-              </MenuItem>
+              {GENERATION_CONTENT_OPTIONS.map(option => (
+                <MenuItem key={option.value} value={option.value}>
+                  {option.label}
+                </MenuItem>
+              ))}
             </Select>
+            <FormHelperText id={`${a11yId}-content-help`}>
+              {OWASP_CONTENT_HELP[content]}
+            </FormHelperText>
           </FormControl>
 
           <Box>

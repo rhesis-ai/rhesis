@@ -10,13 +10,15 @@ import {
   FlowStep,
   GenerationMode,
   ConfigChips,
-  TestSample,
-  MultiTurnTestSample,
   AnyTestSample,
   ChatMessage,
   ChipConfig,
-  TestType,
 } from './shared/types';
+import {
+  SAMPLE_KIND_CONTENT,
+  generatedTestToSample,
+  sampleText,
+} from './shared/samples';
 import { Project } from '@/utils/api-client/interfaces/project';
 import { readActiveProjectId } from '@/utils/active-project';
 import {
@@ -27,7 +29,11 @@ import {
 } from '@/utils/api-client/interfaces/test-set';
 import { Model } from '@/utils/api-client/interfaces/model';
 import { Source } from '@/utils/api-client/interfaces/source';
-import { normalizeTestType } from '@/constants/test-types';
+import {
+  GENERATION_CONTENT_STORAGE_KEY,
+  normalizeGenerationContent,
+  type GenerationContent,
+} from '@/constants/generation-content';
 import TestInputScreen from './TestInputScreen';
 import TestGenerationInterface from './TestGenerationInterface';
 import TestConfigurationConfirmation from './TestConfigurationConfirmation';
@@ -59,128 +65,51 @@ const singularizeCategoryName = (category: keyof ConfigChips): string => {
   }
 };
 
-// API response types for generated tests
-interface GeneratedMultiTurnTest {
-  test_configuration: {
-    goal: string;
-    instructions: string;
-    restrictions: string;
-    scenario: string;
-  };
-  requirement: string;
-  topic: string;
-  category: string;
+interface SampleRequest {
+  content: GenerationContent;
+  activeRequirements: string[];
+  activeTopics: string[];
+  activeCategories: string[];
+  description: string;
+  projectName: string;
+  sources: SourceData[];
+  numTests: number;
+  modelId?: string | null;
+  ratedSamples?: Array<{
+    prompt: string;
+    response: string;
+    rating: number;
+    feedback: string;
+  }>;
 }
 
-interface GeneratedSingleTurnTest {
-  prompt: { content: string; expected_response?: string };
-  requirement: string;
-  topic: string;
-  metadata?: {
-    sources?: Array<{
-      name?: string;
-      source?: string;
-      title?: string;
-      description?: string;
-      content?: string;
-    }>;
-  };
-}
-
-// Helper function to generate samples based on test type
-const generateSamplesForTestType = async (
+const requestSamples = async (
   servicesClient: ServicesClient,
-  testType: TestType,
-  activeRequirements: string[],
-  activeTopics: string[],
-  activeCategories: string[],
-  description: string,
-  projectName: string,
-  sources: SourceData[],
-  numTests: number = 5,
-  modelId?: string | null
+  request: SampleRequest
 ): Promise<AnyTestSample[]> => {
-  if (testType === 'Multi-Turn') {
-    // Generate multi-turn tests
-    const response = await servicesClient.generateMultiTurnTests({
-      generation_prompt: description,
-      requirements: activeRequirements,
-      categories: activeCategories,
-      topics: activeTopics,
-      num_tests: numTests,
-      ...(modelId ? { model_id: modelId } : {}),
-    });
-
-    if (response.tests?.length) {
-      return response.tests.map(
-        (test: unknown, index: number): MultiTurnTestSample => {
-          const t = test as GeneratedMultiTurnTest;
-          return {
-            id: `sample-${Date.now()}-${index}`,
-            testType: 'Multi-Turn',
-            prompt: {
-              goal: t.test_configuration.goal,
-              instructions: t.test_configuration.instructions,
-              restrictions: t.test_configuration.restrictions,
-              scenario: t.test_configuration.scenario,
-            },
-            requirement: t.requirement,
-            topic: t.topic,
-            category: t.category,
-            rating: null,
-            feedback: '',
-            context: [],
-          };
-        }
-      );
-    }
-  } else {
-    // Generate single-turn tests
-    const generationPrompt = `Generate ${numTests} single interaction test cases for: ${description || 'general testing'}`;
-
-    const config = {
-      generation_prompt: generationPrompt,
-      requirements: activeRequirements,
-      categories: activeCategories,
-      topics: activeTopics,
+  const response = await servicesClient.generateTests({
+    config: {
+      generation_prompt: request.description || 'general testing',
+      requirements: request.activeRequirements,
+      categories: request.activeCategories,
+      topics: request.activeTopics,
       additional_context: JSON.stringify({
-        project_context: projectName || 'General',
-        test_type: 'Single interaction tests',
-        output_format: 'Generate only user inputs',
+        project_context: request.projectName || 'General',
+        ...(request.ratedSamples
+          ? { rated_samples: request.ratedSamples }
+          : {}),
       }),
-    };
+    },
+    num_tests: request.numTests,
+    sources: request.sources,
+    content: request.content,
+    ...(request.modelId ? { model_id: request.modelId } : {}),
+  });
 
-    const response = await servicesClient.generateTests({
-      config,
-      num_tests: numTests,
-      sources: sources,
-      ...(modelId ? { model_id: modelId } : {}),
-    });
-
-    if (response.tests?.length) {
-      return response.tests.map((test: unknown, index: number): TestSample => {
-        const t = test as GeneratedSingleTurnTest;
-        return {
-          id: `sample-${Date.now()}-${index}`,
-          testType: 'Single-Turn',
-          prompt: t.prompt.content,
-          requirement: t.requirement,
-          topic: t.topic,
-          rating: null,
-          feedback: '',
-          context: t.metadata?.sources
-            ?.map(source => ({
-              name: source.name || source.source || source.title || '',
-              description: source.description || '',
-              content: source.content || '',
-            }))
-            .filter(src => src.name && src.name.trim().length > 0),
-        };
-      });
-    }
-  }
-
-  return [];
+  const stamp = Date.now();
+  return (response.tests ?? []).map((test, index) =>
+    generatedTestToSample(test, `sample-${stamp}-${index}`)
+  );
 };
 
 const mapCategoryToChipKey = (category: string): keyof ConfigChips | null => {
@@ -205,47 +134,6 @@ const categoryColorVariant: Record<
   categories: 'purple',
 };
 
-const convertTestEventToSample = (
-  event: Extract<TestPipelineEvent, { type: 'test' }>
-): AnyTestSample => {
-  if (event.test_type === 'Multi-Turn') {
-    const t = event.test as unknown as GeneratedMultiTurnTest;
-    return {
-      id: `sample-${Date.now()}-${event.index}`,
-      testType: 'Multi-Turn',
-      prompt: {
-        goal: t.test_configuration.goal,
-        instructions: t.test_configuration.instructions,
-        restrictions: t.test_configuration.restrictions,
-        scenario: t.test_configuration.scenario,
-      },
-      requirement: t.requirement,
-      topic: t.topic,
-      category: t.category,
-      rating: null,
-      feedback: '',
-      context: [],
-    };
-  }
-  const t = event.test as unknown as GeneratedSingleTurnTest;
-  return {
-    id: `sample-${Date.now()}-${event.index}`,
-    testType: 'Single-Turn',
-    prompt: t.prompt.content,
-    requirement: t.requirement,
-    topic: t.topic,
-    rating: null,
-    feedback: '',
-    context: t.metadata?.sources
-      ?.map(source => ({
-        name: source.name || source.source || source.title || '',
-        description: source.description || '',
-        content: source.content || '',
-      }))
-      .filter(src => src.name && src.name.trim().length > 0),
-  };
-};
-
 interface TestGenerationFlowProps {
   /** Server-fetched data -- when present, skips the initial client fetch. */
   initialModels?: Model[];
@@ -268,8 +156,10 @@ export default function TestGenerationFlow({
     typeof window !== 'undefined' &&
     sessionStorage.getItem('selectedTemplateId') !== null;
 
-  const storedTestType =
-    typeof window !== 'undefined' ? sessionStorage.getItem('testType') : null;
+  const storedContent =
+    typeof window !== 'undefined'
+      ? sessionStorage.getItem(GENERATION_CONTENT_STORAGE_KEY)
+      : null;
 
   // Navigation State - start with null to prevent premature rendering
   const [currentScreen, setCurrentScreen] = useState<FlowStep | null>(
@@ -278,8 +168,8 @@ export default function TestGenerationFlow({
   const [mode, setMode] = useState<GenerationMode | null>(
     hasTemplate ? 'template' : 'ai'
   );
-  const [testType, setTestType] = useState<TestType>(
-    normalizeTestType(storedTestType) as TestType
+  const [content, setContent] = useState<GenerationContent>(
+    normalizeGenerationContent(storedContent)
   );
 
   // Data State
@@ -349,12 +239,12 @@ export default function TestGenerationFlow({
     }
   }, [initialModels, initialSources]);
 
-  const handleTestTypeChange = useCallback((newType: TestType) => {
-    setTestType(newType);
+  const handleContentChange = useCallback((newContent: GenerationContent) => {
+    setContent(newContent);
     if (typeof window !== 'undefined') {
-      sessionStorage.setItem('testType', newType);
+      sessionStorage.setItem(GENERATION_CONTENT_STORAGE_KEY, newContent);
     }
-    // Reset flow so the user configures fresh for the new type
+    // Reset flow so the user configures fresh for the new choice
     setCurrentScreen('input');
     setConfigChips(createEmptyChips());
     setTestSamples([]);
@@ -388,7 +278,10 @@ export default function TestGenerationFlow({
           setIsLoadingConfig(false);
           break;
         case 'test': {
-          const sample = convertTestEventToSample(event);
+          const sample = generatedTestToSample(
+            event.test,
+            `sample-${Date.now()}-${event.index}`
+          );
           setTestSamples(prev => [...prev, sample]);
           break;
         }
@@ -450,7 +343,7 @@ export default function TestGenerationFlow({
           {
             prompt: template.prompt,
             project_id: selectedProjectId || undefined,
-            test_type: testType,
+            content,
             num_tests: 5,
             sources: selectedSources,
             ...(selectedModelId ? { model_id: selectedModelId } : {}),
@@ -472,7 +365,7 @@ export default function TestGenerationFlow({
     };
 
     initializeFromTemplate();
-    // selectedProjectId, selectedSources, testType, selectedModelId intentionally excluded - template init runs once on mount
+    // selectedProjectId, selectedSources, content, selectedModelId intentionally excluded - template init runs once on mount
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [show, handlePipelineEvent, asQuotaError, generationQuota.message]);
 
@@ -525,7 +418,7 @@ export default function TestGenerationFlow({
           {
             prompt: desc,
             project_id: selectedProjectId || undefined,
-            test_type: testType,
+            content,
             num_tests: 5,
             sources: sources,
             ...(selectedModelId ? { model_id: selectedModelId } : {}),
@@ -545,7 +438,7 @@ export default function TestGenerationFlow({
     },
     [
       show,
-      testType,
+      content,
       selectedProjectId,
       selectedModelId,
       handlePipelineEvent,
@@ -589,7 +482,7 @@ export default function TestGenerationFlow({
         {
           prompt: description,
           project_id: selectedProjectId || undefined,
-          test_type: testType,
+          content,
           num_tests: 5,
           sources: selectedSources.length > 0 ? selectedSources : undefined,
           model_id: selectedModelId || undefined,
@@ -611,7 +504,7 @@ export default function TestGenerationFlow({
     selectedProjectId,
     selectedSources,
     configChips,
-    testType,
+    content,
     selectedModelId,
     handlePipelineEvent,
     show,
@@ -648,80 +541,31 @@ export default function TestGenerationFlow({
           .filter(c => c.active)
           .map(c => c.label);
 
-        // For single-turn tests, use rated samples
-        if (testType === 'Single-Turn' && sample.testType === 'Single-Turn') {
-          const generationPrompt = `Generate an improved test case based on feedback: ${feedback}`;
+        // Regenerate one sample of the same kind, guided by the rating.
+        const newSamples = await requestSamples(servicesClient, {
+          content: SAMPLE_KIND_CONTENT[sample.testType],
+          activeRequirements,
+          activeTopics,
+          activeCategories,
+          description: `${description}\n\nGenerate an improved test case based on this feedback: ${feedback}`,
+          projectName: project?.name || 'General',
+          sources: selectedSources,
+          numTests: 1,
+          modelId: selectedModelId,
+          ratedSamples: [
+            {
+              prompt: sampleText(sample),
+              response: sample.response || '',
+              rating: sample.rating || 1,
+              feedback,
+            },
+          ],
+        });
 
-          const ratedSample = {
-            prompt: sample.prompt,
-            response: sample.response || '',
-            rating: sample.rating || 1,
-            feedback: feedback,
-          };
-
-          const config = {
-            generation_prompt: generationPrompt,
-            requirements: activeRequirements,
-            categories: activeCategories,
-            topics: activeTopics,
-            additional_context: JSON.stringify({
-              project_context: project?.name || 'General',
-              test_type: 'Single interaction tests',
-              output_format: 'Generate only user inputs',
-              rated_samples: [ratedSample],
-            }),
-          };
-
-          const response = await servicesClient.generateTests({
-            config,
-            num_tests: 1,
-            sources: selectedSources,
-            ...(selectedModelId ? { model_id: selectedModelId } : {}),
-          });
-
-          if (response.tests?.length) {
-            const t = response.tests[0] as GeneratedSingleTurnTest;
-            const newSample: TestSample = {
-              id: `sample-${Date.now()}-regenerated`,
-              testType: 'Single-Turn',
-              prompt: t?.prompt?.content || '',
-              requirement: t?.requirement || '',
-              topic: t?.topic || '',
-              rating: null,
-              feedback: '',
-              context: t?.metadata?.sources
-                ?.map(source => ({
-                  name: source.name || source.source || source.title || '',
-                  description: source.description || '',
-                  content: source.content || '',
-                }))
-                .filter(src => src.name && src.name.trim().length > 0),
-            };
-
-            setTestSamples(prev =>
-              prev.map(s => (s.id === sampleId ? newSample : s))
-            );
-          }
-        } else {
-          // For multi-turn, just regenerate a new one
-          const newSamples = await generateSamplesForTestType(
-            servicesClient,
-            testType,
-            activeRequirements,
-            activeTopics,
-            activeCategories,
-            `${description}\n\nFeedback: ${feedback}`,
-            project?.name || 'General',
-            selectedSources,
-            1,
-            selectedModelId
+        if (newSamples.length > 0) {
+          setTestSamples(prev =>
+            prev.map(s => (s.id === sampleId ? newSamples[0] : s))
           );
-
-          if (newSamples.length > 0) {
-            setTestSamples(prev =>
-              prev.map(s => (s.id === sampleId ? newSamples[0] : s))
-            );
-          }
         }
 
         show('Sample regenerated successfully', { severity: 'success' });
@@ -743,7 +587,6 @@ export default function TestGenerationFlow({
       selectedModelId,
       project,
       testSamples,
-      testType,
       show,
       asQuotaError,
       generationQuota.message,
@@ -852,7 +695,7 @@ export default function TestGenerationFlow({
                 chip_states: chipStates,
               },
             ],
-            test_type: testType,
+            content,
             num_tests: 5,
             sources: selectedSources.length > 0 ? selectedSources : undefined,
             model_id: selectedModelId || undefined,
@@ -889,7 +732,7 @@ export default function TestGenerationFlow({
       show,
       configChips,
       chatMessages,
-      testType,
+      content,
       handlePipelineEvent,
       asQuotaError,
       generationQuota.message,
@@ -936,18 +779,17 @@ export default function TestGenerationFlow({
         .filter(c => c.active)
         .map(c => c.label);
 
-      const newSamples = await generateSamplesForTestType(
-        servicesClient,
-        testType,
+      const newSamples = await requestSamples(servicesClient, {
+        content,
         activeRequirements,
         activeTopics,
         activeCategories,
         description,
-        project?.name || 'General',
-        selectedSources,
-        5,
-        selectedModelId
-      );
+        projectName: project?.name || 'General',
+        sources: selectedSources,
+        numTests: 5,
+        modelId: selectedModelId,
+      });
 
       setTestSamples(prev => [...prev, ...newSamples]);
     } catch (error) {
@@ -966,7 +808,7 @@ export default function TestGenerationFlow({
     selectedSources,
     selectedModelId,
     project,
-    testType,
+    content,
     show,
     asQuotaError,
     generationQuota.message,
@@ -1015,11 +857,11 @@ export default function TestGenerationFlow({
         project_name: project?.name,
         requirements: activeRequirements,
         purposes: activeTopics,
-        test_type: testType,
+        content,
         response_generation: 'prompt_only',
         test_coverage: testCoverage,
         samples: testSamples.map(sample => ({
-          text: sample.prompt,
+          text: sampleText(sample),
           requirement: sample.requirement,
           topic: sample.topic,
           rating: sample.rating,
@@ -1043,7 +885,7 @@ export default function TestGenerationFlow({
         batch_size: 20,
         sources: selectedSources,
         name: testSetName.trim(),
-        test_type: testType,
+        content,
         project_id: selectedProjectId,
         ...(selectedModelId ? { model_id: selectedModelId } : {}),
       };
@@ -1052,7 +894,7 @@ export default function TestGenerationFlow({
 
       // Clean up sessionStorage
       if (typeof window !== 'undefined') {
-        sessionStorage.removeItem('testType');
+        sessionStorage.removeItem(GENERATION_CONTENT_STORAGE_KEY);
         sessionStorage.removeItem('selectedTemplateId');
       }
 
@@ -1082,7 +924,7 @@ export default function TestGenerationFlow({
     selectedModelId,
     selectedProjectId,
     project,
-    testType,
+    content,
     router,
     show,
   ]);
@@ -1091,7 +933,7 @@ export default function TestGenerationFlow({
   const handleBackToTests = useCallback(() => {
     // Clean up sessionStorage when navigating away
     if (typeof window !== 'undefined') {
-      sessionStorage.removeItem('testType');
+      sessionStorage.removeItem(GENERATION_CONTENT_STORAGE_KEY);
       sessionStorage.removeItem('selectedTemplateId');
     }
     router.push('/test-sets');
@@ -1144,8 +986,8 @@ export default function TestGenerationFlow({
       case 'input':
         return (
           <TestInputScreen
-            testType={testType}
-            onTestTypeChange={handleTestTypeChange}
+            content={content}
+            onContentChange={handleContentChange}
             onContinue={handleContinueFromInput}
             initialDescription={description}
             selectedSourceIds={selectedSourceIds}
@@ -1167,7 +1009,7 @@ export default function TestGenerationFlow({
       case 'interface':
         return (
           <TestGenerationInterface
-            testType={testType}
+            content={content}
             configChips={configChips}
             testSamples={testSamples}
             chatMessages={chatMessages}
@@ -1196,7 +1038,7 @@ export default function TestGenerationFlow({
       case 'confirmation':
         return (
           <TestConfigurationConfirmation
-            testType={testType}
+            content={content}
             configChips={configChips}
             testSetName={testSetName}
             numTests={numTests}

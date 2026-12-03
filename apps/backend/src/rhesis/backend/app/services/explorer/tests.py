@@ -37,7 +37,6 @@ from rhesis.backend.app.services.test import create_test_set_associations
 from rhesis.backend.app.utils.crud_utils import (
     bulk_delete_by_ids,
     get_or_create_topic,
-    get_or_create_type_lookup,
 )
 
 logger = logging.getLogger(__name__)
@@ -172,17 +171,9 @@ def create_explorer_test_set(
     models.TestSet
         The created test set
     """
-    test_set_type_lookup = get_or_create_type_lookup(
-        db=db,
-        type_name="TestType",
-        type_value="Single-Turn",
-        organization_id=organization_id,
-        user_id=user_id,
-    )
     test_set_data = schemas.TestSetCreate(
         name=name,
         description=description,
-        test_set_type_id=test_set_type_lookup.id,
     )
     new_set = test_set_crud.create_test_set(
         db=db,
@@ -554,18 +545,10 @@ def export_regular_test_set_from_explorer(
     base_name = f"{db_source.name} (Exported)"
     new_name = crud_explorer.find_unused_test_set_name(db, organization_id, base_name)
 
-    test_set_type_lookup = get_or_create_type_lookup(
-        db=db,
-        type_name="TestType",
-        type_value="Single-Turn",
-        organization_id=organization_id,
-        user_id=user_id,
-    )
     test_set_data = schemas.TestSetCreate(
         name=new_name,
         description=db_source.description,
         attributes=None,
-        test_set_type_id=test_set_type_lookup.id,
     )
     new_set = test_set_crud.create_test_set(
         db=db,

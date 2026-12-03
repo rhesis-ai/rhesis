@@ -3,7 +3,7 @@
 Regression coverage for a missing `tests_generated` keyword argument on the
 `_build_task_result(...)` call inside this task: `_build_task_result` requires
 it with no default, so every invocation raised `TypeError` -- but only after
-`_save_test_set_to_database` had already committed a new test set row. The
+the save step had already committed a new test set row. The
 generic `except Exception` handler re-raised it as a plain `Exception`, which
 Celery's `autoretry_for = (Exception,)` retried up to 3 more times, each
 retry creating another orphaned test set before failing again the same way.
@@ -28,6 +28,7 @@ import pytest
 
 from rhesis.backend.app.quota import QuotaResource
 from rhesis.backend.jobs.test_set import generate_and_save_owasp_test_set
+from rhesis.sdk.synthesizers import Content
 
 _EXPECTED_RESULT_KEYS = {
     "test_set_id",
@@ -56,8 +57,9 @@ def _fake_db_test_set():
     return row
 
 
-def _run_task(*, num_tests_requested, tests_actually_generated, **kwargs):
+def _run_task(*, num_tests_requested, tests_actually_generated, save=None, **kwargs):
     """Run the real task body with generation/persistence mocked out."""
+    save = save or MagicMock(return_value=_fake_db_test_set())
     fake_sdk_test_set = MagicMock()
     fake_sdk_test_set.tests = [MagicMock() for _ in range(tests_actually_generated)]
 
@@ -79,10 +81,7 @@ def _run_task(*, num_tests_requested, tests_actually_generated, **kwargs):
             "rhesis.sdk.synthesizers.OWASPSynthesizer",
             return_value=mock_synthesizer,
         ),
-        patch(
-            "rhesis.backend.jobs.test_set._save_test_set_to_database",
-            return_value=_fake_db_test_set(),
-        ),
+        patch("rhesis.backend.jobs.test_set._save_to_new_test_set", save),
         # dispatch_accrual is fire-and-forget (queues a Celery message), but
         # these tests keep everything past the task boundary mocked -- see
         # module docstring -- so it's stubbed out here too rather than
@@ -115,6 +114,17 @@ class TestGenerateAndSaveOwaspTestSet:
 
         assert result["num_tests_generated"] == 3
         assert result["num_tests_requested"] == 10
+
+    def test_the_set_is_created_for_the_requested_content(self):
+        save = MagicMock(return_value=_fake_db_test_set())
+        _run_task(
+            num_tests_requested=2,
+            tests_actually_generated=2,
+            save=save,
+            content=Content.BOTH.value,
+        )
+
+        assert Content.BOTH in save.call_args.args
 
 
 @pytest.mark.unit
@@ -149,7 +159,7 @@ class TestOwaspTestSetDispatchesAccrual:
                 return_value=mock_synthesizer,
             ),
             patch(
-                "rhesis.backend.jobs.test_set._save_test_set_to_database",
+                "rhesis.backend.jobs.test_set._save_to_new_test_set",
                 return_value=_fake_db_test_set(),
             ),
             patch("rhesis.backend.app.services.usage.dispatch_accrual") as mock_dispatch,
@@ -172,7 +182,7 @@ class TestOwaspTestSetDispatchesAccrual:
 class TestPostSaveFailureIsolation:
     """Mechanism-level regression coverage (see module docstring).
 
-    Once `_save_test_set_to_database` has succeeded, nothing downstream may
+    Once the save step has succeeded, nothing downstream may
     propagate into the task's outer `except Exception` handler: that handler
     is what Celery's `autoretry_for = (Exception,)` (tasks/base.py) retries,
     and a retry here would re-run generation *and* re-save, producing a
@@ -204,7 +214,7 @@ class TestPostSaveFailureIsolation:
                 return_value=mock_synthesizer,
             ),
             patch(
-                "rhesis.backend.jobs.test_set._save_test_set_to_database",
+                "rhesis.backend.jobs.test_set._save_to_new_test_set",
                 return_value=db_test_set,
             ),
             patch(

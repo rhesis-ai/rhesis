@@ -29,10 +29,32 @@ def coverage(test_db: Session, test_organization, db_user, db_status):
     def lookup(type_name, value):
         return get_or_create_type_lookup(test_db, type_name, value, str(org_id), str(user_id))
 
-    def requirement(name, *, targets=(), multi_turn=False, reference=False):
-        req = models.Requirement(name=name, organization_id=org_id, user_id=user_id)
-        test_db.add(req)
-        test_db.flush()
+    def requirement(
+        name,
+        *,
+        targets=(),
+        multi_turn=False,
+        reference=False,
+        description="Its criteria",
+        source=False,
+    ):
+        """A requirement with one test under it; ``name=None`` adds a test with no requirement."""
+        req = None
+        if name is not None:
+            req = models.Requirement(
+                name=name, description=description, organization_id=org_id, user_id=user_id
+            )
+            test_db.add(req)
+            test_db.flush()
+        if source:
+            doc = models.Source(title=f"{name} source", organization_id=org_id, user_id=user_id)
+            test_db.add(doc)
+            test_db.flush()
+            test_db.execute(
+                models.requirement_source_association.insert().values(
+                    requirement_id=req.id, source_id=doc.id, organization_id=org_id, user_id=user_id
+                )
+            )
         for target in targets:
             metric = models.Metric(
                 config={"target": {"on": target}},
@@ -60,7 +82,7 @@ def coverage(test_db: Session, test_organization, db_user, db_status):
         test = models.Test(
             user_id=user_id,
             organization_id=org_id,
-            requirement_id=req.id,
+            requirement_id=req.id if req else None,
             test_type_id=lookup("TestType", test_type.value).id,
         )
         test_db.add(test)
@@ -137,3 +159,34 @@ class TestRequirementMetricCoverage:
         requirement("Mixed", targets=["conversation", "turn"])
 
         assert check().status == PreflightCheckStatus.PASSED
+
+    def test_tests_without_a_requirement_are_warned_about(self, coverage):
+        requirement, check = coverage
+        requirement("Covered", targets=["turn"])
+        requirement(None)
+
+        result = check()
+        assert result.status == PreflightCheckStatus.WARNING
+        assert "1 test(s) have no requirement" in result.message
+
+    def test_the_missing_metrics_warning_also_counts_tests_without_a_requirement(self, coverage):
+        requirement, check = coverage
+        requirement("Bare")
+        requirement(None)
+
+        result = check()
+        assert result.status == PreflightCheckStatus.WARNING
+        assert "Bare" in result.detail
+        assert "1 test(s) have no requirement" in result.detail
+
+    def test_a_requirement_with_no_description_and_no_source_is_warned_about(self, coverage):
+        requirement, check = coverage
+        requirement("Described", targets=["turn"])
+        requirement("Sourced", targets=["turn"], description="  ", source=True)
+        requirement("Name only", targets=["turn"], description=None)
+
+        result = check()
+        assert result.status == PreflightCheckStatus.WARNING
+        assert "1 requirement(s) have no description and no sources" in result.message
+        assert "Name only" in result.detail
+        assert "Sourced" not in result.detail
