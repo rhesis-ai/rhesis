@@ -18,8 +18,7 @@ def _create_test_set(name: str = "Association Test Set", num_tests: int = 1) -> 
     """Create a test set with the given number of tests via the bulk endpoint."""
     tests = [
         {
-            "category": "Safety",
-            "topic": "Content",
+            "topic": "Safety/Content",
             "requirement": f"Requirement{i}",
             "prompt": {"content": f"Test prompt {i}"},
         }

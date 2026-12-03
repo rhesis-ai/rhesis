@@ -7,7 +7,7 @@ import requests
 
 from rhesis.sdk.entities import trace as trace_module
 from rhesis.sdk.entities.trace import Span, Spans, Trace, Traces
-from rhesis.sdk.enums import TestType
+from rhesis.sdk.enums import TestOrigin, TestType
 from rhesis.sdk.errors import RhesisAPIError
 
 os.environ["RHESIS_BASE_URL"] = "http://test:8000"
@@ -1295,8 +1295,7 @@ class TestToTest:
         mock_client.return_value.send_request.return_value = {
             "test_type": "Multi-Turn",
             "requirement": "Answers refund questions",
-            "category": "Harmless",
-            "topic": "Refunds",
+            "topic": "Harmless/Refunds",
             "test_configuration": {"goal": "Learn the refund window", "scenario": "Shopper"},
         }
         trace = conversation_trace([("Refund window?", "30 days."), ("Exchanges?", "")])
@@ -1318,8 +1317,9 @@ class TestToTest:
         assert (test.requirement, test.category, test.topic) == (
             "Answers refund questions",
             "Harmless",
-            "Refunds",
+            "Harmless/Refunds",
         )
+        assert test.origin == TestOrigin.TRACE
         assert test.test_configuration.goal == "Learn the refund window"
         assert test.test_configuration.scenario == "Shopper"
         assert test.test_configuration.max_turns == 5
@@ -1349,6 +1349,8 @@ class TestToTest:
             ],
         }
         assert test.test_type == TestType.SINGLE_TURN
+        # An older backend drafts the category apart; it folds into the topic path
+        assert test.topic == "Harmless/Refunds"
         assert test.prompt.content == "Exchanges?"
         assert test.prompt.expected_response == "Within 14 days."
         assert test.test_configuration is None

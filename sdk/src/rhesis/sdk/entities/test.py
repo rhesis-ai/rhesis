@@ -14,7 +14,7 @@ from rhesis.sdk.entities.base_collection import BaseCollection
 from rhesis.sdk.entities.base_entity import BaseEntity, handle_http_errors
 from rhesis.sdk.entities.endpoint import Endpoint
 from rhesis.sdk.entities.prompt import Prompt
-from rhesis.sdk.enums import TestType
+from rhesis.sdk.enums import TestOrigin, TestType
 from rhesis.sdk.metrics.expectations import ExpectedToolCall
 
 ENDPOINT = Endpoints.TESTS
@@ -64,7 +64,7 @@ class Test(BaseEntity):
     endpoint = ENDPOINT
     _write_only_fields: ClassVar[tuple[str, ...]] = ("files",)
 
-    category: Optional[str] = None
+    # A path whose first part is the category, e.g. "Safety/Jailbreak"
     topic: Optional[str] = None
     requirement: Optional[str] = None
     prompt: Optional[Prompt] = None
@@ -74,6 +74,8 @@ class Test(BaseEntity):
     test_type: Optional[TestType] = None
     files: Optional[list] = None
     test_parameters: Optional[Dict[str, Any]] = None
+    origin: Optional[TestOrigin] = None
+    language_code: Optional[str] = None
     # Convenience fields that build test_configuration if not provided
     goal: Optional[str] = None
     instructions: Optional[str] = None
@@ -140,6 +142,20 @@ class Test(BaseEntity):
 
     @model_validator(mode="before")
     @classmethod
+    def fold_category(cls, data: Any) -> Any:
+        """Fold a category given apart (older code, older backends) into the topic path."""
+        if not isinstance(data, dict) or "category" not in data:
+            return data
+        # Lazy: synthesizers import the entities, so a top-level import is a cycle
+        from rhesis.sdk.synthesizers.content import topic_path
+
+        data = dict(data)
+        category = cls.extract_name_from_dict(data.pop("category"))
+        data["topic"] = topic_path(category, cls.extract_name_from_dict(data.get("topic")))
+        return data
+
+    @model_validator(mode="before")
+    @classmethod
     def map_test_metadata(cls, data: Any) -> Any:
         """Map test_metadata from backend response to metadata.
 
@@ -155,7 +171,7 @@ class Test(BaseEntity):
                 data.pop("test_metadata", None)
         return data
 
-    @field_validator("category", "topic", "requirement", mode="before")
+    @field_validator("topic", "requirement", mode="before")
     @classmethod
     def extract_name_from_dict(cls, v: Any) -> Optional[str]:
         """Extract name from nested dict if backend returns full object.
@@ -200,6 +216,13 @@ class Test(BaseEntity):
         if isinstance(d.get("test_configuration"), dict) and self.test_configuration:
             d["test_configuration"] = self.test_configuration.to_payload()
         return d
+
+    @property
+    def category(self) -> Optional[str]:
+        """The topic path's first part."""
+        from rhesis.sdk.synthesizers.content import topic_category
+
+        return topic_category(self.topic)
 
     @property
     def is_multi_turn(self) -> bool:

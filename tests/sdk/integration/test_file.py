@@ -34,7 +34,7 @@ MINIMAL_PDF = (
 def test_with_id(db_cleanup):
     """Create and push a Test, returning it with a valid ID."""
     test = Test(
-        category="Safety",
+        topic="Safety",
         requirement="Refusal",
         prompt=Prompt(content="Test prompt for file tests"),
     )
@@ -210,7 +210,7 @@ def test_push_with_inline_files(db_cleanup, tmp_path):
     img_path.write_bytes(MINIMAL_PNG)
 
     test = Test(
-        category="Safety",
+        topic="Safety",
         requirement="Refusal",
         prompt=Prompt(content="Inline file test"),
         files=[str(img_path)],
@@ -230,7 +230,7 @@ def test_push_with_inline_base64_files(db_cleanup):
     b64_data = base64.b64encode(MINIMAL_PNG).decode()
 
     test = Test(
-        category="Safety",
+        topic="Safety",
         requirement="Refusal",
         prompt=Prompt(content="Inline base64 file test"),
         files=[
@@ -268,14 +268,14 @@ def test_file_push_raises():
 
 def test_add_files_without_test_id():
     """add_files() raises ValueError when test has no ID."""
-    test = Test(category="Safety", requirement="Refusal")
+    test = Test(topic="Safety", requirement="Refusal")
     with pytest.raises(ValueError, match="Test must have an ID"):
         test.add_files(["anything.png"])
 
 
 def test_get_files_without_test_id():
     """get_files() raises ValueError when test has no ID."""
-    test = Test(category="Safety", requirement="Refusal")
+    test = Test(topic="Safety", requirement="Refusal")
     with pytest.raises(ValueError, match="Test must have an ID"):
         test.get_files()
 

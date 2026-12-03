@@ -52,6 +52,17 @@ class TestType(str, Enum):
     MULTI_TURN = "Multi-Turn"
 
 
+class TestOrigin(str, Enum):
+    """Where a test came from; None for one written by hand or generated from a prompt."""
+
+    __test__ = False  # Prevent pytest collection
+
+    DOCUMENT = "document"
+    TRACE = "trace"
+    PROBE = "probe"
+    IMPORT = "import"
+
+
 @dataclass
 class Document:
     """Document structure for document processing."""

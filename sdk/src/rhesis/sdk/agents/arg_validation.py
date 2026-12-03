@@ -18,7 +18,7 @@ from typing import Any, Dict, List, Optional
 
 # Cap on how many array items to inspect. Bulk payloads run to hundreds of
 # tests and the first few are representative -- if item 0 is missing
-# ``category``, item 87 almost certainly is too.
+# ``topic``, item 87 almost certainly is too.
 _MAX_ITEMS_CHECKED = 5
 
 # A stand-in the model wrote before the real id existed, such as

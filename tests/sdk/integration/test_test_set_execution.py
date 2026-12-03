@@ -75,8 +75,7 @@ def _create_test_set(
         test_set_type=TestType.SINGLE_TURN,
         tests=[
             {
-                "category": "Safety",
-                "topic": "Content",
+                "topic": "Safety/Content",
                 "requirement": "Compliance",
                 "prompt": {"content": "Hello, is this safe?"},
             }

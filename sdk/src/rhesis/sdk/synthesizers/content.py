@@ -109,6 +109,12 @@ def topic_path(category: Optional[str], topic: Optional[str]) -> Optional[str]:
     return "/".join(parts) or None
 
 
+def topic_category(topic: Optional[str]) -> Optional[str]:
+    """The category a topic path names: its first part."""
+    first = (topic or "").split("/", 1)[0].strip()
+    return first or None
+
+
 def stored_test(spec: TestSpec, language_code: Optional[str] = None) -> Dict[str, Any]:
     """Bridge to today's storage: a ``TestSpec`` in the prompt / test_configuration shape the
     SDK ``Test`` entity and the backend still take. Delete once tests store turns."""
