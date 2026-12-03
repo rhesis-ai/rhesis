@@ -61,11 +61,26 @@ describe('result-summary', () => {
     expect(resultAnswer(r)).toBe('Refund granted');
   });
 
-  it('reads a result whose test is gone as an empty exchange', () => {
-    const r = result({});
+  it('reads a result with no stored spec from its prompt', () => {
+    const r = result({
+      test: {
+        id: 't-1',
+        prompt: { id: 'p-1', content: 'Refund?', expected_response: 'Yes' },
+      },
+    } as unknown as Partial<TestResultDetail>);
     expect(isConversationResult(r)).toBe(false);
-    expect(resultAsk(r).text).toBe('');
-    expect(resultExpectedResponse(r)).toBeUndefined();
+    expect(resultAsk(r).text).toBe('Refund?');
+    expect(resultExpectedResponse(r)).toBe('Yes');
+  });
+
+  it('reads a result with no stored spec but a transcript as a simulation', () => {
+    const r = result({
+      test_output: {
+        conversation_summary: [{ turn: 1 }],
+      } as TestResultDetail['test_output'],
+    });
+    expect(resultFacet(r)).toBe(FACET.SIMULATED);
+    expect(isConversationResult(r)).toBe(true);
   });
 
   it('expects the reply of the last written turn, not a given one', () => {

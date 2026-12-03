@@ -34,10 +34,7 @@ import { TasksAndCommentsWrapper } from '@/components/tasks/TasksAndCommentsWrap
 import CopyToolCallsButton from '@/components/tests/CopyToolCallsButton';
 import { traceOfResult } from './result-trace';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
-import {
-  isConversationResult,
-  resultExpectedResponse,
-} from '@/utils/result-summary';
+import { isConversationResult } from '@/utils/result-summary';
 import {
   findStatusByCategory,
   getEffectiveTestResultStatus,
@@ -500,7 +497,6 @@ export default function TestResultDrawer({
             <TestDetailEvaluationTab
               test={conversationTest ?? test}
               metricsSource={metricsSource}
-              expectedResponse={resultExpectedResponse(test)}
               onAnnotateMetric={handleAnnotateMetric}
               projectId={test.project_id ?? projectId}
             />

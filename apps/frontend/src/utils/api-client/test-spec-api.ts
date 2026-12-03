@@ -24,7 +24,7 @@ export function specOfTest(
   };
 }
 
-/** The test as the result ran it; empty when the result's test is gone. */
+/** The test as the result ran it; empty when the result stored none. */
 export function specOfResult(
   result: Pick<TestResultDetail, 'test_spec'>
 ): TestSpec {

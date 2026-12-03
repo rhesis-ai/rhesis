@@ -149,7 +149,6 @@ export default function TestDetailConversationTab({
     null
   );
 
-  // Old results only have the live test, so they show no expectations rather than today's.
   const spec = useMemo(() => specOfResult(test), [test]);
   const singleExchange = !isConversationResult(test);
 

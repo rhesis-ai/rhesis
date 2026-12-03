@@ -45,7 +45,7 @@ import { firstRootOf } from '@/utils/conversation-from-spans';
 import { FACET_LABELS } from '@/constants/test-facets';
 import { SPEC_COPY } from '@/components/tests/spec-editor/strings';
 import { specOfResult } from '@/utils/api-client/test-spec-api';
-import { resultFacet } from '@/utils/result-summary';
+import { resultAsk, resultFacet, resultGoal } from '@/utils/result-summary';
 import {
   getEffectiveTestResultStatus,
   isPassedStatusName,
@@ -156,18 +156,16 @@ function AnnotateButton({
 /** What the test's checks were read from: its goal and restrictions, or the requirement. */
 function groupIntro(group: ResultCheckGroup, test: TestResultDetail) {
   if (group.key === 'test') {
-    const config = test.test_output?.test_configuration;
-    const prompt = test.test?.prompt?.content;
-    if (!config?.goal && !config?.restrictions && !prompt) return null;
+    const { goal, restrictions } = resultGoal(test);
+    const prompt = resultAsk(test).text;
+    if (!goal && !restrictions && !prompt) return null;
     return (
       <>
-        {config?.goal && <SectionText label="Goal">{config.goal}</SectionText>}
-        {config?.restrictions && (
-          <SectionText label="Restrictions">{config.restrictions}</SectionText>
+        {goal && <SectionText label="Goal">{goal}</SectionText>}
+        {restrictions && (
+          <SectionText label="Restrictions">{restrictions}</SectionText>
         )}
-        {!config?.goal && prompt && (
-          <SectionText label="Prompt">{prompt}</SectionText>
-        )}
+        {!goal && prompt && <SectionText label="Prompt">{prompt}</SectionText>}
       </>
     );
   }

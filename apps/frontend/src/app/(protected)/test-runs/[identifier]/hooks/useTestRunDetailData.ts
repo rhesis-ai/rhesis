@@ -91,9 +91,7 @@ export function useTestRunDetailData({
   const isAuthenticated = useIsAuthenticated();
   const [seed] = useState(() =>
     initialTestResults
-      ? {
-          ...extractRequirementsWithMetrics(initialTestResults),
-        }
+      ? extractRequirementsWithMetrics(initialTestResults)
       : null
   );
   const [testResults, setTestResults] = useState<TestResultDetail[]>(

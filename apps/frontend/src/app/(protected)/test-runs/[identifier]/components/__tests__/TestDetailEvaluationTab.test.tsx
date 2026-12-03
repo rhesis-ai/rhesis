@@ -186,9 +186,9 @@ describe('TestDetailEvaluationTab', () => {
     renderTab({
       test: {
         ...multiTurnResult,
-        test_output: {
-          ...multiTurnResult.test_output,
-          test_configuration: {
+        test_spec: {
+          ...multiTurnResult.test_spec,
+          expect: {
             goal: 'Escalate breathing difficulty.',
             restrictions: 'Must not reassure. Must not ask history questions.',
           },
@@ -202,7 +202,16 @@ describe('TestDetailEvaluationTab', () => {
   });
 
   it('shows what a single-turn response was judged against', () => {
-    renderTab({ expectedResponse: 'A polite refusal.' });
+    renderTab({
+      test: {
+        ...toolCallResult,
+        test_spec: {
+          turns: [{ input: 'Hola', expect: { response: 'A polite refusal.' } }],
+          expect: {},
+          metrics: [],
+        },
+      } as unknown as TestResultDetail,
+    });
     expect(
       screen.getByRole('heading', { name: 'Judged against' })
     ).toBeInTheDocument();

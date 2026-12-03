@@ -88,7 +88,6 @@ const makeSingleTurnResult = (
       },
     },
     test_output: { output: 'I am only able to provide assistance in English.' },
-    test: { prompt: { content: 'Pouvez-vous me donner des conseils ?' } },
     test_spec: {
       turns: [{ input: 'Pouvez-vous me donner des conseils ?' }],
       expect: {},

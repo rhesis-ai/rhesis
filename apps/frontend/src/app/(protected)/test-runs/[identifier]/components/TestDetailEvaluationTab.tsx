@@ -49,15 +49,17 @@ import {
   type UnitCheck,
 } from '@/utils/result-checks';
 import TraceDrawer from '@/app/(protected)/traces/components/TraceDrawer';
-import { isConversationResult } from '@/utils/result-summary';
+import {
+  isConversationResult,
+  resultExpectedResponse,
+  resultGoal,
+} from '@/utils/result-summary';
 
 interface TestDetailEvaluationTabProps {
   test: TestResultDetail;
   /** Source of metrics used in this test run */
   metricsSource?: MetricsSource | string;
   onAnnotateMetric?: (metricName: string) => void;
-  /** The reply the last written turn expected. */
-  expectedResponse?: string;
   /** The run's project; with it, each judged span opens in the trace drawer. */
   projectId?: string;
 }
@@ -196,18 +198,18 @@ function groupIntro(
   test: TestResultDetail
 ): React.ReactNode {
   if (group.key === 'test') {
-    const config = test.test_output?.test_configuration;
-    if (!config?.goal && !config?.restrictions) return null;
+    const { goal, restrictions } = resultGoal(test);
+    if (!goal && !restrictions) return null;
     return (
       <>
-        {config.goal && (
+        {goal && (
           <SectionField label="Goal">
-            <TextContent text={config.goal} />
+            <TextContent text={goal} />
           </SectionField>
         )}
-        {config.restrictions && (
+        {restrictions && (
           <SectionField label="Restrictions">
-            <FormattedText text={config.restrictions} sentences />
+            <FormattedText text={restrictions} sentences />
           </SectionField>
         )}
       </>
@@ -341,7 +343,6 @@ export default function TestDetailEvaluationTab({
   test,
   metricsSource,
   onAnnotateMetric,
-  expectedResponse,
   projectId,
 }: TestDetailEvaluationTabProps) {
   const [openSpan, setOpenSpan] = useState<OpenSpan | null>(null);
@@ -490,7 +491,10 @@ export default function TestDetailEvaluationTab({
         ))
       )}
       {/* After the verdicts, which are what the reader opened the tab for. */}
-      <JudgedAgainst test={test} expectedResponse={expectedResponse} />
+      <JudgedAgainst
+        test={test}
+        expectedResponse={resultExpectedResponse(test)}
+      />
       {projectId && (
         <TraceDrawer
           open={openSpan !== null}
