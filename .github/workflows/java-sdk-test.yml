@@ -19,7 +19,7 @@ name: "[Test] Java SDK"
 on:
   workflow_dispatch:
   pull_request:
-    branches: [ main ]
+    branches: [main, 'experimental/**']
     paths:
       - 'apps/backend/src/rhesis/backend/app/routers/**'
       - 'apps/backend/src/rhesis/backend/app/schemas/**'

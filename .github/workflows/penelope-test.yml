@@ -3,7 +3,7 @@ name: "[Test] Penelope"
 on:
   workflow_dispatch:
   pull_request:
-    branches: [ main ]
+    branches: [main, 'experimental/**']
     paths:
       - 'penelope/**'
       - 'sdk/**'

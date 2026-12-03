@@ -8,7 +8,7 @@ on:
       - 'tests/docker-compose.frontend.yml'
       - '.github/workflows/frontend-e2e-test.yml'
   pull_request:
-    branches: [main]
+    branches: [main, 'experimental/**']
     paths:
       - 'apps/frontend/**'
       - 'tests/docker-compose.frontend.yml'

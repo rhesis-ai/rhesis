@@ -3,7 +3,7 @@ name: "[Test] SDK"
 on:
   workflow_dispatch:
   pull_request:
-    branches: [ main ]
+    branches: [main, 'experimental/**']
     paths:
       - 'sdk/**'
       - 'packages/rhesis/**'

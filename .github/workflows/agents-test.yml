@@ -3,7 +3,7 @@ name: "[Test] Agents"
 on:
   workflow_dispatch:
   pull_request:
-    branches: [main]
+    branches: [main, 'experimental/**']
     paths:
       - 'agents/**'
       - 'sdk/**'

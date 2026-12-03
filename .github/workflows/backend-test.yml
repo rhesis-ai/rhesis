@@ -13,7 +13,7 @@ on:
       - 'tests/notifications/**'
       - '.github/workflows/backend-test.yml'
   pull_request:
-    branches: [ main ]
+    branches: [main, 'experimental/**']
     paths:
       - 'apps/backend/**'
       - 'ee/backend/**'
