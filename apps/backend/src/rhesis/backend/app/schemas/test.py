@@ -13,7 +13,11 @@ from rhesis.backend.app.schemas.references import (
     TypeLookupReference,
 )
 from rhesis.backend.app.schemas.user import UserReference
-from rhesis.sdk.spec import Expect, Simulation, TestMetric, Turn
+
+try:
+    from rhesis.sdk.spec import Expect, Simulation, TestMetric, Turn
+except ImportError:  # the migrate image and Polyphemus load schemas without the SDK
+    Expect = Simulation = TestMetric = Turn = Dict[str, Any]
 
 
 class TestTag(Base, ServerIdentity):

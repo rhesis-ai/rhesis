@@ -1,3 +1,5 @@
+from typing import Any, Dict, Optional
+
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
@@ -47,6 +49,23 @@ test_test_set_association = Table(
         )
     },
 )
+
+
+SIMULATION_FIELDS = ("instructions", "scenario", "min_turns", "max_turns")
+
+
+def simulation_of(test: Any) -> Optional[Dict[str, Any]]:
+    """A test's simulation in the API shape, or None when it doesn't simulate."""
+    if not test.simulate:
+        return None
+    values = {field: getattr(test, field) for field in SIMULATION_FIELDS}
+    return {key: value for key, value in values.items() if value is not None}
+
+
+def expect_of(test: Any) -> Dict[str, Any]:
+    """A test's test-level expectations in the API shape."""
+    values = {**(test.expect_data or {}), "goal": test.goal, "restrictions": test.restrictions}
+    return {key: value for key, value in values.items() if value is not None}
 
 
 class Test(
@@ -144,15 +163,11 @@ class Test(
     )
 
     @property
-    def simulation(self):
-        from rhesis.backend.app.services.test_spec import simulation_of
-
+    def simulation(self) -> Optional[Dict[str, Any]]:
         return simulation_of(self)
 
     @property
-    def expect(self):
-        from rhesis.backend.app.services.test_spec import expect_of
-
+    def expect(self) -> Dict[str, Any]:
         return expect_of(self)
 
     @hybrid_property

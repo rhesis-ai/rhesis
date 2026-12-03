@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
 from rhesis.backend.app.constants import TestType
+from rhesis.backend.app.models.test import SIMULATION_FIELDS, expect_of, simulation_of
 from rhesis.backend.app.schemas.multi_turn_test_config import (
     EXPECTED_TOOL_CALLS_KEY,
     EXPECTED_TOOL_CALLS_PER_TURN_KEY,
@@ -28,7 +29,6 @@ SPEC_FIELDS = ("turns", "simulation", "expect", "metrics")
 #: Fields of the old shape a payload may still carry.
 LEGACY_FIELDS = ("prompt", "prompt_id", "test_configuration", "test_type", "test_type_id")
 
-SIMULATION_FIELDS = ("instructions", "scenario", "min_turns", "max_turns")
 #: The test-level expect fields stored in the ``expect`` JSONB column; goal and restrictions
 #: have columns of their own.
 EXPECT_DATA_FIELDS = {"tool_calls", "contract"}
@@ -53,18 +53,6 @@ def build_spec(**fields: Any) -> TestSpec:
         return TestSpec(**fields)
     except ValidationError as e:
         raise SpecError(_described(e)) from e
-
-
-def simulation_of(test: Any) -> Optional[Dict[str, Any]]:
-    if not test.simulate:
-        return None
-    values = {field: getattr(test, field) for field in SIMULATION_FIELDS}
-    return {key: value for key, value in values.items() if value is not None}
-
-
-def expect_of(test: Any) -> Dict[str, Any]:
-    values = {**(test.expect_data or {}), "goal": test.goal, "restrictions": test.restrictions}
-    return {key: value for key, value in values.items() if value is not None}
 
 
 def spec_of(test: Any) -> TestSpec:
@@ -161,6 +149,12 @@ def spec_from_legacy(
         stored = (legacy_configuration(base) or {}) if base.simulation is not None else {}
         # Old clients send a whole config; a partial one keeps the stored values it leaves out.
         return _simulated_from_config({**stored, **(config or {})}, turns, base)
+    if not turns:
+        # Old clients could save a test with no prompt (one that only carries files); the old
+        # shape keeps that until it goes.
+        return TestSpec.model_construct(
+            turns=[], simulation=None, expect=base.expect, metrics=base.metrics
+        )
     return build_spec(turns=turns, expect=_dumped(base.expect), metrics=_dumped(base.metrics))
 
 

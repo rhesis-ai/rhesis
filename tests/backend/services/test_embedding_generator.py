@@ -163,9 +163,7 @@ class TestEmbeddingGenerator:
         """Test computing hash of a dictionary."""
         generator = EmbeddingGenerator(test_db)
         data = {"model": "text-embedding-3-small", "dimension": 768}
-        expected_hash = hashlib.sha256(
-            json.dumps(data, sort_keys=True).encode("utf-8")
-        ).hexdigest()
+        expected_hash = hashlib.sha256(json.dumps(data, sort_keys=True).encode("utf-8")).hexdigest()
 
         result = generator._compute_hash(data)
 
@@ -182,9 +180,7 @@ class TestEmbeddingGenerator:
 
         assert hash1 == hash2
 
-    def test_get_entity_success(
-        self, test_db, test_entity, test_org_id, authenticated_user_id
-    ):
+    def test_get_entity_success(self, test_db, test_entity, test_org_id, authenticated_user_id):
         """Test successfully retrieving an entity."""
         generator = EmbeddingGenerator(test_db)
 
@@ -386,14 +382,7 @@ class TestEmbeddingGenerator:
             model_id=str(embedding_model.id),
         )
 
-        # generate() commits, which expires test_entity (SQLAlchemy's default
-        # expire_on_commit) -- look up the prompt by its FK rather than through
-        # the now-unloaded relationship, since re-loading it is exactly the
-        # lazy-load the raiseload trip-wire fixture forbids.
-        from rhesis.backend.app.models import Prompt
-
-        prompt = test_db.query(Prompt).filter_by(id=test_entity.prompt_id).first()
-        prompt.content = "What is the capital of Spain?"
+        test_entity.turns = [{"input": "What is the capital of Spain?"}]
         test_db.commit()
         test_db.refresh(test_entity)
 

@@ -120,6 +120,14 @@ class TestCreateWithOldFields:
         assert [turn["input"] for turn in test["turns"]] == ["Hi"]
         assert test["turns"][0]["expect"]["response"] == "Hello"
 
+    def test_old_client_can_still_save_a_test_without_a_prompt(
+        self, authenticated_client: TestClient
+    ):
+        # Older SDKs create a test that only carries files this way.
+        test = _create(authenticated_client, {"test_type": "Single-Turn", "category": "SDK"})
+
+        assert test["turns"] == []
+
 
 class TestUpdate:
     def test_new_turns_replace_the_old(self, authenticated_client: TestClient):
