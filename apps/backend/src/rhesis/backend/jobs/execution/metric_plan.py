@@ -21,7 +21,8 @@ Plan shape::
       "test_order": [test_id, ...],          # every column, in grid order
       "applies": {test_id: [metric_ref, ...]},  # the metrics that judge each test
       "metric_backends": ["rhesis", "sdk"],  # distinct backends of metrics that need a model
-      "has_multi_turn": bool,
+      "has_multi_turn": bool,                # any test runs as a conversation
+      "has_simulated": bool,                 # any test simulates
       "left_out": [{"id", "name", "reason"}],  # metrics that can judge none of the tests
     }
 
@@ -31,7 +32,7 @@ cells for tests belonging to some other requirement, and (when two
 requirements carry a same-named metric) read that other requirement's
 verdicts as its own.
 
-``metric_backends`` and ``has_multi_turn`` are what
+``metric_backends``, ``has_multi_turn`` and ``has_simulated`` are what
 ``app/services/run_models.py`` reads to decide which models the run has to build.
 
 A metric's ``key`` and ``metric_ref`` are its id, or its name when it has none (the
@@ -56,6 +57,7 @@ from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
 from rhesis.backend.app.crud.test_run import get_ordered_tests_for_test_set
+from rhesis.backend.app.crud.test_set import simulating_test_set_ids
 from rhesis.backend.app.models.test_run import TestRun
 from rhesis.backend.app.models.test_set import TestSet
 from rhesis.backend.app.services.run_models import metric_backends
@@ -81,6 +83,7 @@ _EMPTY_PLAN: Dict[str, Any] = {
     "applies": {},
     "metric_backends": [],
     "has_multi_turn": False,
+    "has_simulated": False,
     "left_out": [],
 }
 
@@ -361,5 +364,6 @@ def _build_metric_plan(
         "applies": applies,
         "metric_backends": metric_backends(db, resolved_metrics),
         "has_multi_turn": bool(multi_turn_test_ids),
+        "has_simulated": bool(simulating_test_set_ids(db, [test_set.id])),
         "left_out": _left_out(judged_groups),
     }

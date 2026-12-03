@@ -71,15 +71,6 @@ def _template() -> jinja2.Template:
     return env.get_template(_TEMPLATE_NAME)
 
 
-def is_multi_turn_config(test_configuration: Optional[Mapping[str, Any]]) -> bool:
-    """Whether this config is a multi-turn test.
-
-    Presence of ``goal`` is how the rest of the codebase decides this -- see
-    ``schemas/validators.py``.
-    """
-    return isinstance(test_configuration, Mapping) and "goal" in test_configuration
-
-
 def interpret_test_configuration(
     test_configuration: Mapping[str, Any],
     *,

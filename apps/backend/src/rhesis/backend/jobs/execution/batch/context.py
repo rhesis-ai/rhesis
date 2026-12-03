@@ -20,7 +20,7 @@ from rhesis.backend.app.config.settings import (
     get_job_limit_settings,
 )
 from rhesis.backend.app.models.endpoint import Endpoint
-from rhesis.backend.app.models.test import Test
+from rhesis.backend.app.models.test import Test, runs_as_conversation
 from rhesis.backend.app.models.test_run import TestRun
 from rhesis.backend.app.models.test_set import TestSet
 from rhesis.backend.app.services.endpoint_report import unreported_targets
@@ -339,12 +339,12 @@ def _prefetch_tests(
 ) -> Tuple[Dict[str, Any], Set[str]]:
     """Each runnable test's data, and which tests have input files, in two queries.
 
-    A test that is gone or fails its prompt check is logged and left out, as before.
+    A test that is gone is logged and left out.
     """
     from rhesis.backend.app.crud.file import entity_ids_with_files
     from rhesis.backend.app.models.requirement import Requirement
     from rhesis.backend.app.utils.query_utils import QueryBuilder, include
-    from rhesis.backend.jobs.execution.executors.data import prompt_for_test
+    from rhesis.backend.jobs.execution.conversation import first_turn
 
     test_ids = [test.id for test in tests]
     if not test_ids:
@@ -355,11 +355,7 @@ def _prefetch_tests(
         .with_organization_filter(organization_id)
         .with_custom_filter(lambda q: q.filter(Test.id.in_(test_ids)))
         .with_related(
-            include(Test.prompt),
             include(Test.requirement, Requirement.metrics),
-            # test_type decides which executor each test gets; loaded before the
-            # tests are expunged.
-            include(Test.test_type),
             include(Test.category),
             include(Test.topic),
         )
@@ -372,11 +368,7 @@ def _prefetch_tests(
         if test is None:
             logger.error(f"Failed to pre-fetch test {test_id}: not found or deleted")
             continue
-        try:
-            prompt_content, expected_response = prompt_for_test(test)
-        except ValueError as e:
-            logger.error(f"Failed to pre-fetch test {test_id}: {e}")
-            continue
+        prompt_content, expected_response = first_turn(test)
         test_data[test_id] = {
             "test": test,
             "prompt_content": prompt_content,
@@ -518,8 +510,6 @@ def prefetch_execution_context(
 
     # Builds only the models this run uses (app/services/run_models.py). After the tests
     # and metrics are loaded, so one edited since dispatch still gets its model.
-    from rhesis.backend.jobs.execution.modes import is_multi_turn_test
-
     run_models = resolve_run_models(
         session,
         test_run,
@@ -529,7 +519,8 @@ def prefetch_execution_context(
             for config in _all_configs(metric_configs, per_test_metric_configs)
             if needs_model(config)
         ],
-        live_multi_turn=any(is_multi_turn_test(td["test"]) for td in test_data.values()),
+        live_conversational=any(runs_as_conversation(td["test"]) for td in test_data.values()),
+        live_simulates=any(td["test"].simulate for td in test_data.values()),
     )
     evaluation_text_model = _resolve_text_model(session, user_id, run_models.evaluation)
 

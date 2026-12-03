@@ -3,7 +3,7 @@ Synchronous DB persistence for batch test results.
 
 Writes deferred traces, creates the test-result record, ticks the job's progress
 counter in the same transaction, and signals conversation completion for
-multi-turn tests. Runs on the result writer's shared session, or a session of its own.
+conversations. Runs on the result writer's shared session, or a session of its own.
 """
 
 import logging
@@ -26,7 +26,7 @@ def persist_result(
     output: Dict[str, Any],
     metrics_results: Dict[str, Any],
     deferred_traces: list,
-    is_multi_turn: bool,
+    conversational: bool,
     db: Optional[Session] = None,
 ) -> None:
     """Write deferred traces, write test result, tick progress, commit.
@@ -57,7 +57,7 @@ def persist_result(
             output,
             metrics_results,
             deferred_traces,
-            is_multi_turn,
+            conversational,
         )
 
 
@@ -69,7 +69,7 @@ def _write(
     output: Dict[str, Any],
     metrics_results: Dict[str, Any],
     deferred_traces: list,
-    is_multi_turn: bool,
+    conversational: bool,
 ) -> None:
     from rhesis.backend.app.services.invokers.tracing import persist_deferred_trace
     from rhesis.backend.jobs.execution.executors.results import create_test_result_record
@@ -92,7 +92,7 @@ def _write(
 
         db.commit()
 
-        if is_multi_turn and deferred_traces:
+        if conversational and deferred_traces:
             _signal_conversation_complete(ctx, deferred_traces)
     except Exception:
         db.rollback()

@@ -32,7 +32,7 @@ async def evaluate_metrics(
     output: Dict[str, Any],
     prompt_content: str,
     expected_response: str,
-    is_multi_turn: bool,
+    conversational: bool,
     penelope_metrics: Dict[str, Any],
     on_emit: Optional[Callable[[str], None]] = None,
     deferred_traces: Sequence[Any] = (),
@@ -64,7 +64,7 @@ async def evaluate_metrics(
         for span in deferred.spans
     ]
     try:
-        if is_multi_turn:
+        if conversational:
             metrics_results.update(
                 await _evaluate_multi_turn_metrics(
                     ctx,
@@ -115,17 +115,19 @@ async def _evaluate_multi_turn_metrics(
     filtered_configs = list(metric_configs)
     instructions: Optional[str] = None
     contract: Optional[Dict[str, Any]] = None
-    if ctx.stored_outputs is None:
+    if ctx.stored_outputs is None and test.simulate:
+        # Penelope judged the goal during the run.
         filtered_configs = [
             mc for mc in filtered_configs if mc.class_name not in PENELOPE_EVALUATED_METRICS
         ]
     else:
-        # A re-score: Penelope is not running, so score the goal as it would.
+        # A re-score, or a script with no simulation: score the goal as Penelope would.
         usable, contract = stored_contract_for_rescore(test, output)
         if not usable:
             return {}
-        filtered_configs = with_default_goal_metric(filtered_configs)
-        instructions = test_config_data.get("instructions") or ""
+        if test.goal:
+            filtered_configs = with_default_goal_metric(filtered_configs)
+        instructions = test.instructions or ""
 
     if not filtered_configs:
         return {}

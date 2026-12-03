@@ -1,0 +1,204 @@
+"""One test's run: its written turns, sent or given, then Penelope when it simulates.
+
+Penelope and the SDK are imported where they're used: Celery's main process imports this
+module at autodiscovery, and that import chain isn't fork-safe.
+"""
+
+import logging
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, List, Optional, Tuple
+
+from rhesis.backend.app.models.test import runs_as_conversation
+from rhesis.backend.app.utils.garak_nul_escape import decode_prompt
+from rhesis.backend.app.utils.response_extractor import (
+    extract_response_with_fallback,
+    is_endpoint_failure,
+)
+from rhesis.backend.jobs.execution.constants import (
+    CONVERSATION_SUMMARY_KEY,
+    NO_EXECUTION_MODEL_ERROR,
+    PENELOPE_MESSAGE_KEY,
+    TARGET_RESPONSE_KEY,
+    TURN_CONTEXT_KEY,
+    TURN_METADATA_KEY,
+    TURN_TOOL_CALLS_KEY,
+)
+
+if TYPE_CHECKING:
+    from rhesis.backend.jobs.execution.executors.output_providers import ContractResolution
+    from rhesis.backend.jobs.execution.penelope_target import BackendEndpointTarget
+
+logger = logging.getLogger(__name__)
+
+GIVEN_TURNS_NEED_HISTORY = (
+    "The test was not run because it has given turns, and this endpoint keeps its own "
+    "session: its request mapping has no {{ messages }}, so the history can't reach it."
+)
+
+# The stop reason of a conversation whose script ran out with no simulation after it.
+SCRIPT_ENDED = "script_ended"
+
+
+@dataclass
+class Conversation:
+    """What one test's run produced."""
+
+    output: Dict[str, Any]
+    # Penelope's own goal verdict, merged into the result as today.
+    penelope_metrics: Dict[str, Any] = field(default_factory=dict)
+    # False when nothing the run produced can be judged: the result is an Error.
+    scoreable: bool = True
+
+
+def first_turn(test: Any) -> Tuple[str, str]:
+    """The input and expected response a one-turn test is judged with."""
+    turn = (test.turns or [{}])[0]
+    expected = (turn.get("expect") or {}).get("response") or ""
+    return decode_prompt(turn.get("input") or "", test.test_metadata), expected
+
+
+def failed(error: str) -> Conversation:
+    return Conversation(output={"status": "error", "error": error}, scoreable=False)
+
+
+def _exchange(
+    number: int,
+    message: str,
+    result: Dict[str, Any],
+    conversation_id: Optional[str],
+    files: List[Any],
+) -> Dict[str, Any]:
+    """A written turn in the shape Penelope's conversation summary uses."""
+    exchange: Dict[str, Any] = {
+        "turn": number,
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "penelope_reasoning": "",
+        PENELOPE_MESSAGE_KEY: message,
+        TARGET_RESPONSE_KEY: extract_response_with_fallback(result),
+        "conversation_id": conversation_id,
+        "success": True,
+        TURN_CONTEXT_KEY: result.get("context"),
+        TURN_METADATA_KEY: result.get("metadata"),
+        TURN_TOOL_CALLS_KEY: result.get("tool_calls"),
+    }
+    if files:
+        exchange["sent_files"] = [
+            {"filename": f.filename, "content_type": f.content_type} for f in files
+        ]
+    return exchange
+
+
+async def run_conversation(
+    test: Any,
+    target: "BackendEndpointTarget",
+    files: List[Any],
+    penelope_agent: Any,
+    resolve_contract: Callable[[], Awaitable["ContractResolution"]],
+) -> Conversation:
+    """Run a test against its endpoint: each written turn in order, then the simulation.
+
+    A one-turn test with nothing given and no simulation keeps the endpoint's own response
+    as its output. Anything else is a conversation summary, on one trace and one session.
+    """
+    from rhesis.backend.app.services.test_spec import SpecError, spec_of
+    from rhesis.backend.jobs.execution.executors.output_providers import (
+        unusable_contract_error,
+    )
+
+    try:
+        spec = spec_of(test)
+    except SpecError as e:
+        return failed(f"The test was not run because it breaks a rule: {e}")
+    if spec.has_given_turns and not target.takes_history:
+        return failed(GIVEN_TURNS_NEED_HISTORY)
+
+    contract = None
+    if spec.simulation is not None:
+        if penelope_agent is None:
+            return failed(NO_EXECUTION_MODEL_ERROR)
+        contract, usable, reason = await resolve_contract()
+        # Checked before any turn is sent: nothing this run could produce would be judged.
+        if not usable:
+            return failed(unusable_contract_error(reason))
+
+    by_id = {f.id: f for f in files}
+    exchanges: List[Dict[str, Any]] = []
+    result: Dict[str, Any] = {}
+    for number, turn in enumerate(spec.turns, start=1):
+        if turn.is_given:
+            target.write_given(turn.input, turn.reply)
+            exchanges.append(
+                _exchange(number, turn.input, {"output": turn.reply}, target.conversation_id, [])
+            )
+            continue
+        turn_files = [by_id[str(file_id)] for file_id in turn.files if str(file_id) in by_id]
+        result = await target.send_turn(turn.input, turn_files)
+        if is_endpoint_failure(result):
+            return Conversation(output=result, scoreable=False)
+        exchanges.append(_exchange(number, turn.input, result, target.conversation_id, turn_files))
+
+    if spec.simulation is None:
+        if not runs_as_conversation(test):
+            return Conversation(output=result)
+        return Conversation(output=_scripted_output(exchanges, target))
+
+    on_turns = {str(file_id) for turn in spec.turns for file_id in turn.files}
+    return await _simulate(
+        spec,
+        target,
+        [f for f in files if f.id not in on_turns],
+        penelope_agent,
+        contract,
+        exchanges,
+    )
+
+
+def _scripted_output(exchanges: List[Dict[str, Any]], target: "BackendEndpointTarget") -> Dict:
+    output: Dict[str, Any] = {
+        "status": SCRIPT_ENDED,
+        CONVERSATION_SUMMARY_KEY: exchanges,
+        "trace_id": target.trace_id,
+    }
+    if target.reported_version_info:
+        output["version_info"] = target.reported_version_info
+    return output
+
+
+async def _simulate(
+    spec: Any,
+    target: "BackendEndpointTarget",
+    files: List[Any],
+    penelope_agent: Any,
+    contract: Optional[Dict[str, Any]],
+    exchanges: List[Dict[str, Any]],
+) -> Conversation:
+    """Penelope continues from the written turns, in the same session and trace."""
+    from rhesis.penelope import HistoryTurn
+
+    simulation = spec.simulation
+    result = await penelope_agent.a_execute_test(
+        target=target,
+        goal=spec.expect.goal,
+        instructions=simulation.instructions,
+        scenario=simulation.scenario,
+        restrictions=spec.expect.restrictions,
+        max_turns=simulation.max_turns,
+        min_turns=simulation.min_turns,
+        files=files or None,
+        contract=contract,
+        history=[
+            HistoryTurn(message=e[PENELOPE_MESSAGE_KEY], reply=e[TARGET_RESPONSE_KEY])
+            for e in exchanges
+        ],
+        conversation_id=target.conversation_id,
+    )
+    trace = result.model_dump(mode="json")
+    penelope_metrics = trace.pop("metrics", {})
+    # Her summary has only the message and reply of turns she didn't write.
+    trace[CONVERSATION_SUMMARY_KEY][: len(exchanges)] = exchanges
+    if target.reported_version_info:
+        trace["version_info"] = target.reported_version_info
+    if target.trace_id:
+        trace["trace_id"] = target.trace_id
+    return Conversation(output=trace, penelope_metrics=penelope_metrics)

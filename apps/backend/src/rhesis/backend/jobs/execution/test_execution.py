@@ -1,37 +1,27 @@
-"""
-Test execution entry point and backward compatibility layer.
-
-This module provides the main execute_test() entry point which delegates to
-appropriate executors based on test type (Strategy Pattern).
-
-Helper functions are re-exported from executors.shared for backward compatibility
-with existing tests and code.
-"""
+"""Run one test of a test run and store its result."""
 
 import logging
 from typing import Any, Callable, Dict, Optional
+from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+from rhesis.backend.app.models.test_run import TestRun
 from rhesis.backend.app.services.test_run_timing import TestPhase
-
-# Import factory for executor creation
-from rhesis.backend.jobs.execution.executors import create_executor
-
-# Import get_test_and_prompt from data module
-from rhesis.backend.jobs.execution.executors.data import get_test_and_prompt
-
-# Import output providers for re-scoring and trace evaluation
+from rhesis.backend.app.utils.response_extractor import summarize_endpoint_failure
+from rhesis.backend.jobs.execution.executors.data import get_test
 from rhesis.backend.jobs.execution.executors.output_providers import (
+    OutputProvider,
     TestResultOutput,
     TraceOutput,
 )
+from rhesis.backend.jobs.execution.executors.results import (
+    check_existing_result,
+    create_test_result_record,
+)
+from rhesis.backend.jobs.execution.executors.runners import TestRunner
 
 logger = logging.getLogger(__name__)
-
-# ============================================================================
-# MAIN EXECUTION FUNCTION (Strategy Pattern Entry Point)
-# ============================================================================
 
 
 async def execute_test(
@@ -47,114 +37,73 @@ async def execute_test(
     trace_id: Optional[str] = None,
     on_test_phase: Optional[Callable[[str, TestPhase], None]] = None,
 ) -> Dict[str, Any]:
-    """
-    Execute a test and return its results.
+    """Run a test, evaluate it and store the result; a summary of what happened.
 
-    This function is the main entry point for test execution. It uses the Strategy
-    Pattern to delegate to the appropriate executor based on the test's type:
-    - Single-Turn tests -> SingleTurnTestExecutor
-    - Multi-Turn tests -> MultiTurnTestExecutor
-    - Future types -> New executors can be added without modifying this code
-
-    Args:
-        db: Database session
-        test_run_id: UUID string of the test run
-        test_id: UUID string of the test
-        endpoint_id: UUID string of the endpoint
-        organization_id: UUID string of the organization (optional)
-        user_id: UUID string of the user (optional)
-        execution_model: Optional model for multi-turn execution (Penelope)
-        evaluation_model: Optional model override for metric evaluation
-        reference_test_run_id: Optional UUID string of a previous test run
-            to re-score. When provided, output is loaded from stored
-            TestResults instead of invoking the endpoint.
-        trace_id: Optional trace ID for trace-based evaluation. When
-            provided, output is loaded from stored Trace records.
-        on_test_phase: Optional (test_id, phase) callback for live phase
-            transitions, forwarded to the executor. Only the sequential
-            execution path passes this; batch has its own equivalent
-            wired at a different layer (jobs/execution/batch/runner.py).
-
-    Returns:
-        Dictionary with test execution results containing:
-        - test_id: The test ID
-        - execution_time: Time taken in milliseconds
-        - metrics: Dictionary of metric evaluation results
+    ``execution_model`` is Penelope's, for a test that simulates. ``reference_test_run_id``
+    re-scores that run's stored output instead of running the test; ``trace_id`` evaluates
+    a stored trace. ``on_test_phase`` reports live phase changes (the sequential path only;
+    batch wires its own in jobs/execution/batch/runner.py).
 
     Raises:
-        ValueError: If test or prompt is not found
-        Exception: If test execution fails
+        ValueError: If the test is gone
     """
     logger.info(f"Starting test execution for test {test_id}")
 
-    try:
-        # Create output provider based on mode
-        output_provider = None
-        if reference_test_run_id:
-            output_provider = TestResultOutput(reference_test_run_id)
-            logger.info(f"Re-scoring test {test_id} from run {reference_test_run_id}")
-        elif trace_id:
-            output_provider = TraceOutput(trace_id)
-            logger.info(f"Evaluating test {test_id} from trace {trace_id}")
-        # else: None -> runner uses its default (live execution)
+    output_provider: Optional[OutputProvider] = None
+    if reference_test_run_id:
+        output_provider = TestResultOutput(reference_test_run_id)
+        logger.info(f"Re-scoring test {test_id} from run {reference_test_run_id}")
+    elif trace_id:
+        output_provider = TraceOutput(trace_id)
+        logger.info(f"Evaluating test {test_id} from trace {trace_id}")
 
-        # Retrieve test to determine type
-        test, _, _ = get_test_and_prompt(db, test_id, organization_id)
-        logger.debug(f"Retrieved test {test_id}, determining executor...")
+    existing_result = check_existing_result(db, test_run_id, test_id, organization_id, user_id)
+    if existing_result:
+        logger.debug(f"Found existing result for test {test_id}")
+        return existing_result
 
-        # Create appropriate executor based on test type (Strategy Pattern)
-        executor = create_executor(test)
+    test = get_test(db, test_id, organization_id)
+    # The run's own metrics come first: execution-time > test set > requirement
+    test_run = db.get(TestRun, UUID(test_run_id))
 
-        result = await executor.execute(
-            db=db,
-            test_run_id=test_run_id,
-            test_id=test_id,
-            endpoint_id=endpoint_id,
-            organization_id=organization_id,
-            user_id=user_id,
-            execution_model=execution_model,
-            evaluation_model=evaluation_model,
-            output_provider=output_provider,
-            on_test_phase=on_test_phase,
-        )
+    execution_time, output, metrics_results = await TestRunner().run(
+        db=db,
+        test=test,
+        endpoint_id=endpoint_id,
+        organization_id=organization_id,
+        user_id=user_id,
+        execution_model=execution_model,
+        evaluation_model=evaluation_model,
+        test_execution_context={
+            "test_run_id": test_run_id,
+            "test_id": test_id,
+        },
+        test_set=test_run.test_set if test_run else None,
+        test_run=test_run,
+        output_provider=output_provider,
+        on_test_phase=on_test_phase,
+    )
 
-        logger.info(f"Test execution completed successfully for test {test_id}")
-        return result
+    test_result_id = create_test_result_record(
+        db=db,
+        test=test,
+        test_run_id=test_run_id,
+        test_id=test_id,
+        organization_id=organization_id,
+        user_id=user_id,
+        metrics_results=metrics_results,
+        processed_result=output,
+    )
 
-    except Exception as e:
-        logger.error(
-            f"Test execution failed for test {test_id}: {str(e)}",
-            exc_info=True,
-        )
-        raise
-
-
-# ============================================================================
-# BACKWARD COMPATIBILITY NOTES
-# ============================================================================
-#
-# This module maintains backward compatibility by:
-#
-# 1. execute_test() function signature remains unchanged
-# 2. Helper functions (get_test_and_prompt, get_test_metrics, etc.) are
-#    re-exported from executors.shared
-# 3. Return value structure remains the same across all executor types
-#
-# Existing code and tests should continue to work without modifications:
-#
-#   from rhesis.backend.jobs.execution.test_execution import (
-#       execute_test,              # Main entry point
-#       get_test_and_prompt,       # Helper functions
-#       get_test_metrics,
-#       prepare_metric_configs,
-#   )
-#
-# New code can use executors directly for more control:
-#
-#   from rhesis.backend.jobs.execution.executors import (
-#       create_executor,
-#       SingleTurnTestExecutor,
-#       MultiTurnTestExecutor,
-#   )
-#
-# ============================================================================
+    summary: Dict[str, Any] = {
+        "test_id": test_id,
+        "test_result_id": str(test_result_id) if test_result_id else None,
+        "execution_time": execution_time,
+        "metrics": metrics_results,
+    }
+    # The row is stored as Error either way; this lets the caller say why in the activity log.
+    endpoint_failure = summarize_endpoint_failure(output)
+    if endpoint_failure:
+        summary["endpoint_error"] = endpoint_failure
+    logger.info(f"Test execution completed for test {test_id}")
+    return summary

@@ -1,37 +1,35 @@
-"""Core test execution runners - shared by executors and in-place service."""
+"""Running a test and evaluating its output - shared by executors and in-place service."""
 
 import logging
-from abc import ABC, abstractmethod
 from typing import Any, Callable, Dict, Optional, Tuple
 
 from sqlalchemy.orm import Session
 
-from rhesis.backend.app.models.test import Test
+from rhesis.backend.app.models.test import Test, runs_as_conversation
 from rhesis.backend.app.services.endpoint_report import unreported_targets_of
 from rhesis.backend.app.services.telemetry.evaluation_trace import evaluation_trace_loader
 from rhesis.backend.app.services.test_run_timing import TestPhase
 from rhesis.backend.app.utils.response_extractor import (
     get_http_error_status_code,
     has_endpoint_failure_in_result,
-    is_endpoint_failure,
     is_unfinished_conversation,
     normalize_context_to_list,
 )
 from rhesis.backend.jobs.execution.constants import PENELOPE_EVALUATED_METRICS
+from rhesis.backend.jobs.execution.conversation import first_turn
 from rhesis.backend.jobs.execution.evaluation import (
     evaluate_multi_turn_metrics,
     evaluate_single_turn_metrics,
 )
+from rhesis.backend.jobs.execution.executors.data import get_test_metrics
+from rhesis.backend.jobs.execution.executors.metrics import prepare_metric_configs
 from rhesis.backend.jobs.execution.executors.output_providers import (
-    MultiTurnOutput,
+    LiveOutput,
     OutputProvider,
-    SingleTurnOutput,
+    TestOutput,
 )
 from rhesis.backend.metrics.applicability import expected_tool_calls
 from rhesis.backend.metrics.evaluator import MetricEvaluator
-
-from .data import get_test_metrics
-from .metrics import prepare_metric_configs
 
 logger = logging.getLogger(__name__)
 
@@ -112,196 +110,6 @@ def _build_connector_metric_sender(
     return _send
 
 
-class BaseRunner(ABC):
-    """
-    Abstract base class for test execution runners.
-
-    Defines the contract that all runners must implement. Runners encapsulate
-    the core test execution logic that is shared between executors (with DB
-    persistence) and in-place service (ephemeral results).
-    """
-
-    @abstractmethod
-    async def run(
-        self,
-        db: Session,
-        test: Test,
-        endpoint_id: str,
-        organization_id: str,
-        user_id: Optional[str] = None,
-        **kwargs: Any,
-    ) -> Tuple[float, Dict[str, Any], Dict[str, Any]]:
-        """
-        Execute test and return results.
-
-        Args:
-            db: Database session
-            test: Test model instance
-            endpoint_id: Endpoint to test
-            organization_id: Organization ID
-            user_id: User ID (optional)
-            **kwargs: Additional runner-specific parameters (e.g., model,
-                execution_model, evaluation_model)
-
-        Returns:
-            Tuple of (execution_time_ms, test_output, metrics_results)
-
-        Raises:
-            Exception: If test execution fails
-        """
-        pass
-
-
-class SingleTurnRunner(BaseRunner):
-    """
-    Core single-turn test execution logic.
-
-    Shared by SingleTurnTestExecutor (with DB persistence) and
-    in-place execution service (ephemeral results).
-    """
-
-    async def run(
-        self,
-        db: Session,
-        test: Test,
-        endpoint_id: str,
-        organization_id: str,
-        user_id: Optional[str] = None,
-        model: Optional[Any] = None,
-        prompt_content: str = "",
-        expected_response: str = "",
-        evaluate_metrics: bool = True,
-        test_execution_context: Optional[Dict[str, str]] = None,
-        test_set: Optional[Any] = None,
-        test_run: Optional[Any] = None,
-        output_provider: Optional[OutputProvider] = None,
-        on_test_phase: Optional[Callable[[str, TestPhase], None]] = None,
-    ) -> Tuple[float, Dict[str, Any], Dict[str, Any]]:
-        """
-        Execute single-turn test.
-
-        Args:
-            db: Database session
-            test: Test model instance
-            prompt_content: Prompt text
-            expected_response: Expected response for evaluation
-            endpoint_id: Endpoint to test
-            organization_id: Organization ID
-            user_id: User ID
-            model: Optional model override for metric evaluation
-            evaluate_metrics: Whether to evaluate metrics
-            test_execution_context: Optional dict with test_run_id,
-                test_result_id, test_id
-            test_set: Optional TestSet model instance for metric override
-            test_run: Optional TestRun whose own metrics override the others
-            output_provider: Optional OutputProvider to obtain output.
-                If None, uses default SingleTurnOutput (live endpoint).
-            on_test_phase: Optional (test_id, phase) callback, fired with
-                "evaluating" right after output is obtained -- the seam
-                between the model call and metric evaluation. Same
-                vocabulary as the batch execution path's callback, so the
-                grid animation gets a real evaluating boundary for
-                sequential runs too.
-
-        Returns:
-            Tuple of (execution_time_ms, processed_result, metrics_results)
-        """
-        test_id = str(test.id)
-
-        # Prepare metrics if evaluation requested
-        # Metric resolution priority: execution-time > test set > requirement
-        metric_configs = []
-        if evaluate_metrics:
-            metrics = get_test_metrics(
-                test,
-                db,
-                organization_id,
-                user_id,
-                test_set=test_set,
-                test_run=test_run,
-            )
-            metric_configs = prepare_metric_configs(metrics, test_id)
-            logger.debug(f"Prepared {len(metric_configs)} metrics for test {test_id}")
-
-        # --- Entity 1: Get output ---
-        if output_provider is None:
-            output_provider = SingleTurnOutput(model=model)
-
-        output = await output_provider.get_output(
-            db=db,
-            endpoint_id=endpoint_id,
-            prompt_content=prompt_content,
-            organization_id=organization_id,
-            user_id=user_id,
-            test_execution_context=test_execution_context,
-            test_id=test_id,
-        )
-
-        execution_time = output.execution_time
-        processed_result = output.response
-
-        # The model has answered; whatever happens next (metrics, or the
-        # early-outs below) is post-generation. Fired unconditionally here,
-        # matching the batch path's placement -- it doesn't gate on whether
-        # metrics actually run, only on generation having finished.
-        if on_test_phase:
-            try:
-                on_test_phase(test_id, TestPhase.EVALUATING)
-            except Exception:
-                logger.debug("on_test_phase(evaluating) failed", exc_info=True)
-
-        # A failed invocation is not a model answer; skip metrics and leave status Error.
-        if is_endpoint_failure(processed_result):
-            status_code = get_http_error_status_code(processed_result)
-            logger.info(
-                f"[SingleTurnRunner] Endpoint failure for test {test_id} "
-                f"(status_code={status_code}); skipping metrics"
-            )
-            return execution_time, processed_result, {}
-
-        # --- Entity 2: Evaluate metrics ---
-        metrics_results = {}
-        if evaluate_metrics and metric_configs:
-            # Extract and normalize context to List[str]
-            raw_context = processed_result.get("context") if processed_result else None
-            context = normalize_context_to_list(raw_context)
-
-            ep_project_id, ep_environment = _get_endpoint_routing(db, endpoint_id, organization_id)
-
-            from rhesis.backend.app.utils.user_model_utils import text_model_for
-
-            metrics_evaluator = MetricEvaluator(
-                model=model,
-                text_model=text_model_for(db, user_id, model),
-                db=db,
-                organization_id=organization_id,
-                connector_metric_sender=_build_connector_metric_sender(
-                    ep_project_id, ep_environment, organization_id
-                ),
-                require_model=True,
-                unreported_targets=unreported_targets_of(db, endpoint_id, organization_id),
-            )
-
-            if model:
-                logger.debug(f"[SingleTurnRunner] Using model: {model}")
-
-            metrics_results = evaluate_single_turn_metrics(
-                metrics_evaluator=metrics_evaluator,
-                prompt_content=prompt_content,
-                expected_response=expected_response,
-                expected_tool_calls=expected_tool_calls(test.test_configuration),
-                context=context,
-                result=processed_result,
-                metrics=metric_configs,
-                test_id=test_id,
-                trace_loader=evaluation_trace_loader(
-                    processed_result, organization_id, ep_project_id, user_id
-                ),
-            )
-
-        return execution_time, processed_result, metrics_results
-
-
 def _signal_penelope_conversation_complete(
     db: Session,
     penelope_trace: Dict[str, Any],
@@ -348,13 +156,11 @@ def _signal_penelope_conversation_complete(
         )
 
 
-class MultiTurnRunner(BaseRunner):
-    """
-    Core multi-turn test execution logic using Penelope.
+class TestRunner:
+    """Runs a test and evaluates what it produced. Shared by the sequential executor (which
+    stores the result) and in-place execution (which doesn't)."""
 
-    Shared by MultiTurnTestExecutor (with DB persistence) and
-    in-place execution service (ephemeral results).
-    """
+    __test__ = False
 
     async def run(
         self,
@@ -365,50 +171,22 @@ class MultiTurnRunner(BaseRunner):
         user_id: Optional[str] = None,
         execution_model: Optional[Any] = None,
         evaluation_model: Optional[Any] = None,
+        evaluate_metrics: bool = True,
         test_execution_context: Optional[Dict[str, str]] = None,
         test_set: Optional[Any] = None,
         test_run: Optional[Any] = None,
         output_provider: Optional[OutputProvider] = None,
         on_test_phase: Optional[Callable[[str, TestPhase], None]] = None,
     ) -> Tuple[float, Dict[str, Any], Dict[str, Any]]:
-        """
-        Execute multi-turn test with Penelope.
+        """Returns ``(execution_time_ms, test_output, metrics_results)``.
 
-        Args:
-            db: Database session
-            test: Test model instance
-            endpoint_id: Endpoint to test
-            organization_id: Organization ID
-            user_id: User ID
-            execution_model: Optional model for Penelope (multi-turn execution)
-            evaluation_model: Optional model for metric evaluation
-            test_execution_context: Optional dict with test_run_id,
-                test_result_id, test_id
-            test_set: Optional TestSet model instance for metric override
-            test_run: Optional TestRun whose own metrics override the others
-            output_provider: Optional OutputProvider to obtain output.
-                If None, uses default MultiTurnOutput (live Penelope).
-            on_test_phase: Optional (test_id, phase) callback, fired with
-                "evaluating" right after output is obtained. See
-                SingleTurnRunner.run's docstring for why this fires
-                unconditionally rather than only when metrics run.
-
-        Returns:
-            Tuple of (execution_time_ms, penelope_trace, metrics_results)
-
-        Note:
-            When output_provider is None (live execution), multi-turn
-            metrics are evaluated by Penelope internally. When a stored
-            provider is injected, metrics are evaluated externally via
-            evaluate_multi_turn_metrics().
+        ``execution_model`` is Penelope's, ``evaluation_model`` the judges'. Without an
+        ``output_provider`` the test runs live. ``on_test_phase`` is fired with "evaluating"
+        once the output is in, whether or not metrics run.
         """
         test_id = str(test.id)
-
-        # --- Entity 1: Get output ---
         if output_provider is None:
-            output_provider = MultiTurnOutput(
-                model=execution_model, evaluation_model=evaluation_model
-            )
+            output_provider = LiveOutput(model=execution_model, evaluation_model=evaluation_model)
 
         output = await output_provider.get_output(
             db=db,
@@ -419,9 +197,8 @@ class MultiTurnRunner(BaseRunner):
             test_execution_context=test_execution_context,
             test_id=test_id,
         )
-
         execution_time = output.execution_time
-        penelope_trace = output.response
+        result = output.response
 
         if on_test_phase:
             try:
@@ -429,51 +206,39 @@ class MultiTurnRunner(BaseRunner):
             except Exception:
                 logger.debug("on_test_phase(evaluating) failed", exc_info=True)
 
-        # First target message failed → no metrics, status Error.
-        if has_endpoint_failure_in_result(penelope_trace):
-            status_code = get_http_error_status_code(penelope_trace)
-            logger.info(
-                f"[MultiTurnRunner] Endpoint failure on first target message "
-                f"(status_code={status_code}); skipping metrics"
-            )
-            return execution_time, penelope_trace, {}
+        if _unscoreable(test_id, output):
+            return execution_time, result, {}
+        if not evaluate_metrics:
+            return execution_time, result, {}
 
-        if is_unfinished_conversation(penelope_trace):
-            logger.info(
-                "[MultiTurnRunner] Test %s reported as Error: Penelope stopped the conversation "
-                "early; skipping metrics",
-                test.id,
-            )
-            return execution_time, penelope_trace, {}
-
-        # An unusable evaluation contract means no verdict could be trusted, so the provider
-        # didn't run the conversation. Bail before the metric fork below: `metrics` is empty
-        # here, which that fork reads as "stored output, evaluate everything externally" --
-        # exactly the re-evaluation this run exists to avoid.
-        if not output.contract_usable:
-            logger.info(
-                "[MultiTurnRunner] Test %s reported as Error: evaluation contract was not usable",
-                test.id,
-            )
-            return execution_time, penelope_trace, {}
-
-        # --- Entity 2: Evaluate metrics ---
         ep_project_id, ep_environment = _get_endpoint_routing(db, endpoint_id, organization_id)
         unreported = unreported_targets_of(db, endpoint_id, organization_id)
+        if not runs_as_conversation(test):
+            metrics_results = _evaluate_response(
+                db,
+                test,
+                result,
+                organization_id,
+                user_id,
+                evaluation_model,
+                test_set,
+                test_run,
+                ep_project_id,
+                ep_environment,
+                unreported,
+            )
+            return execution_time, result, metrics_results
 
         if output.source == "live" and ep_project_id:
             _signal_penelope_conversation_complete(
-                db, penelope_trace, ep_project_id, organization_id, endpoint_id
+                db, result, ep_project_id, organization_id, endpoint_id
             )
-
-        if output.metrics:
-            # Live execution: Penelope already evaluated Goal Achievement
-            metrics_results = output.metrics
-
-            # Evaluate additional multi-turn metrics from three-tier model
-            # (excluding GoalAchievementJudge which Penelope already evaluated)
-            additional_metrics = evaluate_multi_turn_metrics(
-                stored_output=penelope_trace,
+        # Penelope judged the goal during the run; otherwise it is judged here.
+        penelope_judged = output.source == "live" and test.simulate
+        metrics_results = dict(output.metrics)
+        metrics_results.update(
+            evaluate_multi_turn_metrics(
+                stored_output=result,
                 test=test,
                 db=db,
                 organization_id=organization_id,
@@ -481,31 +246,80 @@ class MultiTurnRunner(BaseRunner):
                 model=evaluation_model,
                 test_set=test_set,
                 test_run=test_run,
-                exclude_class_names=PENELOPE_EVALUATED_METRICS,
+                exclude_class_names=PENELOPE_EVALUATED_METRICS if penelope_judged else None,
                 project_id=ep_project_id,
                 environment=ep_environment,
+                score_goal=not penelope_judged and bool(test.goal),
                 unreported_targets=unreported,
             )
-            if additional_metrics:
-                metrics_results.update(additional_metrics)
-        else:
-            # Re-score / trace: evaluate ALL metrics externally
-            metrics_results = evaluate_multi_turn_metrics(
-                stored_output=penelope_trace,
-                test=test,
-                db=db,
-                organization_id=organization_id,
-                user_id=user_id,
-                model=evaluation_model,
-                test_set=test_set,
-                test_run=test_run,
-                project_id=ep_project_id,
-                environment=ep_environment,
-                score_goal=output.source == "test_result",
-                unreported_targets=unreported,
-            )
+        )
+        return execution_time, result, metrics_results
 
-        if output.source == "live":
-            logger.debug(f"[MultiTurnRunner] Completed in {execution_time:.2f}ms")
 
-        return execution_time, penelope_trace, metrics_results
+def _unscoreable(test_id: str, output: TestOutput) -> bool:
+    """Whether the output must be stored without metrics: the result is then an Error."""
+    if not output.scoreable:
+        logger.info("Test %s reported as Error: %s", test_id, output.response.get("error"))
+        return True
+    if has_endpoint_failure_in_result(output.response):
+        status_code = get_http_error_status_code(output.response)
+        logger.info(f"Endpoint failure for test {test_id} (status_code={status_code})")
+        return True
+    if is_unfinished_conversation(output.response):
+        logger.info("Test %s reported as Error: Penelope stopped the conversation early", test_id)
+        return True
+    return False
+
+
+def _evaluate_response(
+    db: Session,
+    test: Test,
+    result: Dict[str, Any],
+    organization_id: str,
+    user_id: Optional[str],
+    model: Any,
+    test_set: Any,
+    test_run: Any,
+    project_id: Optional[str],
+    environment: Optional[str],
+    unreported: Any,
+) -> Dict[str, Any]:
+    """Metrics on a one-turn test's single response."""
+    from rhesis.backend.app.utils.user_model_utils import text_model_for
+
+    test_id = str(test.id)
+    metrics = get_test_metrics(
+        test,
+        db,
+        organization_id,
+        user_id,
+        test_set=test_set,
+        test_run=test_run,
+    )
+    metric_configs = prepare_metric_configs(metrics, test_id)
+    if not metric_configs:
+        return {}
+
+    metrics_evaluator = MetricEvaluator(
+        model=model,
+        text_model=text_model_for(db, user_id, model),
+        db=db,
+        organization_id=organization_id,
+        connector_metric_sender=_build_connector_metric_sender(
+            project_id, environment, organization_id
+        ),
+        require_model=True,
+        unreported_targets=unreported,
+    )
+    prompt_content, expected_response = first_turn(test)
+    return evaluate_single_turn_metrics(
+        metrics_evaluator=metrics_evaluator,
+        prompt_content=prompt_content,
+        expected_response=expected_response,
+        expected_tool_calls=expected_tool_calls(test.test_configuration),
+        context=normalize_context_to_list(result.get("context")),
+        result=result,
+        metrics=metric_configs,
+        test_id=test_id,
+        trace_loader=evaluation_trace_loader(result, organization_id, project_id, user_id),
+    )

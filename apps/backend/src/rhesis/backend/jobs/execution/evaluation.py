@@ -50,12 +50,12 @@ def _record_discard_reason(stored_output: Dict[str, Any], reason: str) -> None:
     explain rather than just leave as an unexplained Error status.
 
     ``stored_output`` is the same dict object that becomes the persisted ``test_output`` --
-    ``MultiTurnRunner.run()`` passes it straight through to ``create_test_result_record`` --
+    ``TestRunner.run()`` passes it straight through to ``create_test_result_record`` --
     so mutating it here is how the reason reaches storage without widening this function's
     return type to a tuple, which every caller (including tests) would then need to unpack.
 
     Uses the same ``error`` key as the live path's synthetic response when a contract is
-    unusable before the conversation even runs (``output_providers.resolve_multi_turn_contract``
+    unusable before the conversation even runs (``output_providers.resolve_contract``
     callers): one field, one meaning, wherever a multi-turn result ends up Error because of the
     evaluation contract. Safe alongside ``response_extractor``'s HTTP-error detection, which
     additionally requires ``status_code >= 400`` -- an ``error`` string alone doesn't trip it.

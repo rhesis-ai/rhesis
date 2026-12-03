@@ -10,12 +10,12 @@ from typing import Any, Dict, List
 
 from sqlalchemy.orm import Session
 
+from rhesis.backend.app.models.test import runs_as_conversation
 from rhesis.backend.app.models.test_run import TestRun
 from rhesis.backend.app.services.run_models import resolve_run_models
 from rhesis.backend.app.services.test_run_timing import TestPhase
 from rhesis.backend.jobs.enums import ExecutionMode, RunStatus
 from rhesis.backend.jobs.execution.executors.data import get_live_metric_backends
-from rhesis.backend.jobs.execution.modes import is_multi_turn_test
 from rhesis.backend.jobs.execution.run import update_test_run_status
 from rhesis.backend.jobs.execution.shared import (
     RUN_TIME_LIMIT_ERROR,
@@ -141,10 +141,8 @@ def execute_tests_sequentially(
         on_test_phase: Optional callback(test_id, phase). Reports
             "generating" right before the test runs and "done" when it
             finishes, same as the batch path. "evaluating" is also reported,
-            but from inside execute_test's call chain (SingleTurnRunner.run /
-            MultiTurnRunner.run, not this loop) -- that's the real seam
-            between invocation and metric evaluation, just three call frames
-            deeper here than in batch.
+            but from inside execute_test's call chain (TestRunner.run, not
+            this loop): the seam between invocation and metric evaluation.
     """
     logger.info(f"Starting sequential execution for test run {test_run.id} with {len(tests)} tests")
 
@@ -167,7 +165,8 @@ def execute_tests_sequentially(
             str(test_run.organization_id) if test_run.organization_id else None,
             str(test_run.user_id) if test_run.user_id else None,
         ),
-        live_multi_turn=any(is_multi_turn_test(test) for test in tests),
+        live_conversational=any(runs_as_conversation(test) for test in tests),
+        live_simulates=any(test.simulate for test in tests),
     )
 
     # Cooperative cancellation: checked once per test, the only safe point in

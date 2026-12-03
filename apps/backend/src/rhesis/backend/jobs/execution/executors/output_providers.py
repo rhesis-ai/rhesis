@@ -2,8 +2,7 @@
 Output providers for test execution.
 
 Provides different strategies for obtaining test output:
-- SingleTurnOutput: Live invocation of an endpoint (single-turn tests)
-- MultiTurnOutput: Live Penelope conversation agent execution (multi-turn tests)
+- LiveOutput: the test's conversation with its endpoint, Penelope included when it simulates
 - TestResultOutput: Cached output from a previous TestResult (re-scoring)
 - TraceOutput: Output extracted from stored OpenTelemetry traces
 
@@ -15,18 +14,12 @@ import logging
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Any, Dict, NamedTuple, Optional
+from typing import Any, Dict, NamedTuple, Optional
 from uuid import UUID
-
-if TYPE_CHECKING:
-    pass
 
 from rhesis.backend.app.crud import test_result as test_result_crud
 from rhesis.backend.app.crud.telemetry import get_trace_by_id
-from rhesis.backend.app.dependencies import get_endpoint_service
-from rhesis.backend.app.services.endpoint.result_processing import process_endpoint_result
 from rhesis.backend.app.services.run_config import run_parameters
-from rhesis.backend.jobs.execution.constants import NO_EXECUTION_MODEL_ERROR
 
 logger = logging.getLogger(__name__)
 
@@ -57,49 +50,12 @@ def _load_run_params(db, test_execution_context: Optional[Dict[str, Any]]) -> Di
 class TestOutput:
     """Output from a test, regardless of how it was obtained."""
 
-    response: Dict[str, Any]  # Endpoint response or Penelope trace
+    response: Dict[str, Any]  # Endpoint response or conversation summary
     execution_time: float = 0.0  # ms; 0 for stored outputs
     metrics: Dict[str, Any] = field(default_factory=dict)  # Pre-evaluated (Penelope)
     source: str = "live"  # "live" | "test_result" | "trace"
-    # False only for a live multi-turn run whose evaluation contract could not be interpreted
-    # confidently. The conversation is then not run at all (nothing it produced could be
-    # scored), so this arrives with an empty `metrics` and an error `response`.
-    #
-    # Still a separate field rather than inferred from `metrics` being falsy: that already
-    # means "this is stored/trace output, evaluate externally", and callers fork on it, so an
-    # unusable-contract run would otherwise be routed into full external re-evaluation
-    # instead of Error. Callers must short-circuit to Error when this is False -- see
-    # `executors.runners.MultiTurnRunner.run`.
-    contract_usable: bool = True
-
-
-async def _invoke_with_retry(*, label: str, max_attempts: int, **invoke_kwargs) -> Any:
-    """Invoke the endpoint with the same retries as a batch run, minus the recovery rounds.
-
-    Transient failures (429, 503, a dropped connection) are retried with backoff. A
-    permanent failure, or the last transient one, comes back as its ErrorResponse so it
-    is reported like any endpoint error.
-    """
-    from rhesis.backend.app.services.invokers.common.errors import EndpointInvocationError
-    from rhesis.backend.jobs.execution.batch.context import (
-        DEFAULT_INVOKE_RETRY_MAX_WAIT,
-        DEFAULT_INVOKE_RETRY_MIN_WAIT,
-    )
-    from rhesis.backend.jobs.execution.batch.retry import invoke_with_retry
-
-    endpoint_service = get_endpoint_service()
-    try:
-        return await invoke_with_retry(
-            lambda: endpoint_service.invoke_endpoint(**invoke_kwargs),
-            max_attempts=max_attempts,
-            min_wait=DEFAULT_INVOKE_RETRY_MIN_WAIT,
-            max_wait=DEFAULT_INVOKE_RETRY_MAX_WAIT,
-            label=label,
-        )
-    except EndpointInvocationError as e:
-        if e.error_response is None:
-            raise
-        return e.error_response
+    # False when the run produced nothing to judge (see conversation.Conversation).
+    scoreable: bool = True
 
 
 class OutputProvider(ABC):
@@ -119,131 +75,6 @@ class OutputProvider(ABC):
         ...
 
 
-class SingleTurnOutput(OutputProvider):
-    """Live output for single-turn tests -- invokes the endpoint.
-
-    Uses EndpointService.invoke_endpoint() (from app.dependencies)
-    and process_endpoint_result() (from executors.results).
-    """
-
-    def __init__(self, model=None, invoke_attempts: Optional[int] = None):
-        """``invoke_attempts`` defaults to a run's; pass 1 when a client waits on the answer."""
-        from rhesis.backend.jobs.execution.batch.context import DEFAULT_INVOKE_MAX_ATTEMPTS
-
-        self.model = model
-        self.invoke_attempts = invoke_attempts or DEFAULT_INVOKE_MAX_ATTEMPTS
-
-    async def get_output(
-        self,
-        *,
-        db,
-        endpoint_id,
-        prompt_content,
-        organization_id,
-        user_id,
-        test_execution_context=None,
-        test_id=None,
-        params=None,
-        test_parameters=None,
-        **kwargs,
-    ) -> TestOutput:
-        start_time = datetime.now(timezone.utc)
-
-        input_data = {"input": prompt_content}
-
-        if params is None:
-            params = _load_run_params(db, test_execution_context)
-        if params:
-            input_data["experiment_parameters"] = params
-            input_data["params"] = params
-
-        if test_parameters is None and test_id:
-            from rhesis.backend.app.models.test import Test
-
-            test_obj = (
-                db.query(Test)
-                .filter(
-                    Test.id == test_id,
-                    Test.organization_id == organization_id,
-                )
-                .first()
-            )
-            test_parameters = (test_obj.test_parameters if test_obj else None) or {}
-        if test_parameters:
-            input_data["test_parameters"] = test_parameters
-
-        # Inject file data if the test has attached files
-        if test_id:
-            input_files = self._load_input_files(db, test_id, organization_id)
-            if input_files:
-                input_data["files"] = input_files
-
-        result = await _invoke_with_retry(
-            db=db,
-            endpoint_id=endpoint_id,
-            input_data=input_data,
-            organization_id=organization_id,
-            user_id=user_id,
-            test_execution_context=test_execution_context,
-            label=f"single_turn[{str(test_id)[:8]}]",
-            max_attempts=self.invoke_attempts,
-        )
-        execution_time = (datetime.now(timezone.utc) - start_time).total_seconds() * 1000
-
-        # Reuse existing result processing (ErrorResponse handling, output extraction)
-        processed = process_endpoint_result(result)
-        return TestOutput(response=processed, execution_time=execution_time)
-
-    @staticmethod
-    def _load_input_files(db, test_id, organization_id):
-        """Load files attached to a test and return them as FileReference metadata.
-
-        No bytes are loaded, no base64 encoding, no extraction — extraction was
-        performed at upload time and is available on ``File.extracted_text``.
-        """
-        from rhesis.backend.app.models.file import File
-        from rhesis.sdk.connector.types import FileReference
-
-        try:
-            files = (
-                db.query(File)
-                .filter(
-                    File.entity_id == test_id,
-                    File.entity_type == "Test",
-                    File.deleted_at.is_(None),
-                )
-                .order_by(File.position)
-                .all()
-            )
-
-            return [
-                FileReference(
-                    id=str(f.id),
-                    filename=f.filename,
-                    content_type=f.content_type,
-                    size_bytes=f.size_bytes,
-                    content_hash=f.content_hash or "",
-                    storage_path=f.storage_path,
-                    extracted_text=f.extracted_text,
-                )
-                for f in files
-                if f.storage_path  # only include files that have been migrated to storage
-            ]
-        except Exception as e:
-            # Promote to ERROR with full traceback: silently dropping
-            # attached files causes downstream tests to run without
-            # context the user expected to provide.  Returning [] keeps
-            # the test runnable; the operator must catch this in the logs.
-            logger.error(
-                "Failed to load input files for test %s — test will execute "
-                "WITHOUT its attached file context: %s",
-                test_id,
-                e,
-                exc_info=True,
-            )
-            return []
-
-
 class ContractResolution(NamedTuple):
     contract: Optional[Dict[str, Any]]
     usable: bool
@@ -252,76 +83,50 @@ class ContractResolution(NamedTuple):
 
 
 def unusable_contract_error(reason: str) -> str:
-    """The error an unscoreable multi-turn test reports instead of running."""
+    """The error a test that can't be scored reports instead of running."""
     return f"The test was not run because it could not be scored. {reason}".strip()
 
 
-def resolve_multi_turn_contract(
-    db, test, user_id: Optional[str], model: Any = None
-) -> ContractResolution:
-    """Resolve and validate the evaluation contract for a multi-turn test.
+def resolve_contract(db, test, user_id: Optional[str], model: Any = None) -> ContractResolution:
+    """The evaluation contract a simulated test runs with, interpreted on first use.
 
-    Interprets lazily (on first call for this test's current wording) and reuses the cached
-    result otherwise -- see ``services/test_interpretation.ensure_contract``. Shared by both
-    live execution paths (here, and ``batch/invocation.py``'s ``_run_multi_turn``) so there is
-    one place that decides what "usable" means, not two that could drift.
-
-    ``ensure_contract`` mutates ``test.test_metadata`` but does not commit -- by design, so it
-    works for the ephemeral, unpersisted ``test`` objects trial execution passes in (see its
-    own docstring). For a real ``Test`` row, that mutation still lands: every caller of this
-    function runs inside a request or Celery task scoped by ``get_tenant_db_session`` /
-    ``get_db_with_tenant_variables`` (the in-place execute endpoint, and the sequential/batch
-    Celery tasks), and that scope commits deferred writes on exit regardless of whether a
-    ``TestResult`` row is created. This function must not add its own commit: with several
-    calls possibly composing inside one request or task, a mid-flight commit here could land
-    ahead of unrelated pending writes on the same session and break the ordering that
-    ``get_db_with_tenant_variables`` is responsible for.
-
-    ``model`` is the run's evaluation model (its override included); without one the user's
+    ``ensure_contract`` sets it on the test without committing: the request or Celery task
+    scope around every caller commits it, and a commit here could land ahead of that scope's
+    other pending writes. ``model`` is the run's evaluation model; without one the user's
     default is resolved.
 
-    Returns ``(contract, usable, reason)``:
-      - ``contract`` is a plain dict ready for ``PenelopeAgent.execute_test(contract=...)``,
-        or ``None`` when there is nothing usable to pass -- Penelope then falls back to
-        scoring the raw ``goal`` exactly as it did before evaluation contracts existed.
-      - ``usable`` is False when the test could not be interpreted confidently enough to
-        score. Callers must then discard whatever metrics the run produces: a low-confidence
-        or uninterpretable test must report Error, never a Pass/Fail nobody should trust.
-
-    "Nothing to interpret" and "interpretation failed" are deliberately different answers.
-    A config with no ``goal`` was never a candidate for interpretation, so it returns
-    ``(None, True)`` and scores the legacy way -- matching what the re-score path in
-    ``evaluation.py`` does with a test that has no stored contract. Only an actual
-    interpretation attempt that came back unusable returns ``(None, False)``. Conflating the
-    two made a test report Error for the sole reason that it had nothing to interpret.
+    ``usable`` is False only when an interpretation came back too unsure to score: the test
+    then reports Error, never a verdict nobody should trust. A test that doesn't simulate has
+    nothing to interpret and is ``(None, True)``.
     """
+    from rhesis.backend.app.schemas.evaluation_contract import authored_fields
     from rhesis.backend.app.services.test_interpretation import (
         contract_usability,
         ensure_contract,
-        is_multi_turn_config,
     )
 
-    if not is_multi_turn_config(getattr(test, "test_configuration", None) or {}):
+    if authored_fields(test) is None:
         return ContractResolution(None, True)
 
     evaluation_contract = ensure_contract(db, test, user_id=user_id, model=model)
     usable, reason = contract_usability(evaluation_contract)
     if not usable:
-        logger.warning("[MultiTurn] Test %s has no usable evaluation contract: %s", test.id, reason)
+        logger.warning("Test %s has no usable evaluation contract: %s", test.id, reason)
         return ContractResolution(None, False, reason)
     return ContractResolution(evaluation_contract.model_dump(mode="json", exclude_none=True), True)
 
 
-class MultiTurnOutput(OutputProvider):
-    """Live output for multi-turn tests -- runs the Penelope conversation agent.
+class LiveOutput(OutputProvider):
+    """Live output: the test's conversation with its endpoint (see conversation.py)."""
 
-    Uses BackendEndpointTarget (from penelope_target) for endpoint integration
-    and PenelopeAgent (from rhesis.penelope) for conversation execution.
-    """
+    def __init__(self, model=None, evaluation_model=None, invoke_attempts: Optional[int] = None):
+        """``model`` is Penelope's; ``invoke_attempts`` defaults to a run's, pass 1 when a
+        client waits on the answer."""
+        from rhesis.backend.jobs.execution.batch.context import DEFAULT_INVOKE_MAX_ATTEMPTS
 
-    def __init__(self, model=None, evaluation_model=None):
         self.model = model
         self.evaluation_model = evaluation_model
+        self.invoke_attempts = invoke_attempts or DEFAULT_INVOKE_MAX_ATTEMPTS
 
     async def get_output(
         self,
@@ -335,111 +140,58 @@ class MultiTurnOutput(OutputProvider):
         params=None,
         **kwargs,
     ) -> TestOutput:
+        from rhesis.backend.app.crud.endpoint import get_endpoint
+        from rhesis.backend.app.services.invokers.tracing import persist_deferred_trace
+        from rhesis.backend.jobs.execution.conversation import run_conversation
+        from rhesis.backend.jobs.execution.executors.data import load_test_files
+        from rhesis.backend.jobs.execution.penelope_target import BackendEndpointTarget
+
         start_time = datetime.now(timezone.utc)
+        endpoint = get_endpoint(db, UUID(str(endpoint_id)), organization_id, None)
+        if endpoint is None:
+            raise ValueError(f"Endpoint {endpoint_id} not found or not accessible")
 
-        # Extract multi-turn configuration from test
-        test_config = test.test_configuration or {}
-        goal = test_config["goal"]
-        instructions = test_config.get("instructions")
-        scenario = test_config.get("scenario")
-        restrictions = test_config.get("restrictions")
-        context = test_config.get("context")
-        max_turns = test_config.get("max_turns") or 10
-        min_turns = test_config.get("min_turns")
-
-        if not self.model:
-            logger.error("[MultiTurn] No execution model for test %s, not running it", test.id)
-            return TestOutput(
-                response={"status": "error", "error": NO_EXECUTION_MODEL_ERROR},
-                execution_time=(datetime.now(timezone.utc) - start_time).total_seconds() * 1000,
-                metrics={},
-                contract_usable=False,
-            )
-
-        contract, contract_usable, unusable_reason = resolve_multi_turn_contract(
-            db, test, user_id, self.evaluation_model
+        target = BackendEndpointTarget(
+            endpoint=endpoint,
+            organization_id=organization_id,
+            user_id=user_id,
+            project_id=str(endpoint.project_id) if endpoint.project_id else None,
+            test_execution_context=test_execution_context,
+            invoke_max_attempts=self.invoke_attempts,
+            params=params if params is not None else _load_run_params(db, test_execution_context),
+            test_parameters=test.test_parameters,
         )
 
-        # Nothing this run could produce would be scoreable, so don't run it. Every verdict
-        # would be discarded downstream anyway; conducting the full conversation first would
-        # bill the org for target calls and judge tokens with a guaranteed-Error outcome.
-        if not contract_usable:
-            logger.info(
-                "[MultiTurn] Skipping conversation for test %s: evaluation contract is not "
-                "usable, so no verdict from this run could be trusted",
-                test.id,
-            )
-            return TestOutput(
-                response={
-                    "status": "error",
-                    "error": unusable_contract_error(unusable_reason),
-                },
-                execution_time=(datetime.now(timezone.utc) - start_time).total_seconds() * 1000,
-                metrics={},
-                contract_usable=False,
-            )
+        async def _resolve_contract() -> ContractResolution:
+            return resolve_contract(db, test, user_id, self.evaluation_model)
 
-        # Load files attached to the test (reuse SingleTurnOutput's static method)
-        input_files = SingleTurnOutput._load_input_files(db, test.id, organization_id)
+        conversation = await run_conversation(
+            test,
+            target,
+            load_test_files(db, test.id) if test.id else [],
+            self._penelope_agent() if test.simulate else None,
+            _resolve_contract,
+        )
+        for trace in target.deferred_traces:
+            persist_deferred_trace(db, trace)
+        return TestOutput(
+            response=conversation.output,
+            execution_time=(datetime.now(timezone.utc) - start_time).total_seconds() * 1000,
+            metrics=conversation.penelope_metrics,
+            scoreable=conversation.scoreable,
+        )
 
-        if params is None:
-            params = _load_run_params(db, test_execution_context)
-
-        test_parameters = test.test_parameters or {}
-
+    def _penelope_agent(self) -> Any:
+        if not self.model:
+            return None
         from rhesis.backend.app.utils.usage_tracking import stamp_usage_provenance
         from rhesis.backend.app.utils.user_model_utils import ensure_language_model
-        from rhesis.backend.jobs.execution.penelope_target import (
-            BackendEndpointTarget,
-        )
         from rhesis.penelope import PenelopeAgent
 
         # See the fuller note in batch/runner.py.
         agent = PenelopeAgent(model=ensure_language_model(self.model))
         stamp_usage_provenance(agent.model, metered=True)
-
-        target = BackendEndpointTarget(
-            db=db,
-            endpoint_id=endpoint_id,
-            organization_id=organization_id,
-            user_id=user_id,
-            test_execution_context=test_execution_context,
-            params=params,
-            test_parameters=test_parameters,
-        )
-
-        penelope_result = agent.execute_test(
-            target=target,
-            goal=goal,
-            instructions=instructions,
-            scenario=scenario,
-            restrictions=restrictions,
-            context=context,
-            max_turns=max_turns,
-            min_turns=min_turns,
-            files=input_files if input_files else None,
-            contract=contract,
-        )
-        execution_time = (datetime.now(timezone.utc) - start_time).total_seconds() * 1000
-
-        trace = penelope_result.model_dump(mode="json")
-        penelope_metrics = trace.pop("metrics", {})
-
-        # Lift the endpoint's reported version to the top of the trace so it sits at the
-        # same test_output key single-turn results use, and one query finds both.
-        if target.reported_version_info:
-            trace["version_info"] = target.reported_version_info
-        # Where the conversation's spans are, so metrics and re-scores read them.
-        if target.conversation_trace_id:
-            trace["trace_id"] = target.conversation_trace_id
-
-        # Penelope evaluates metrics internally -> return them with the output.
-        return TestOutput(
-            response=trace,
-            execution_time=execution_time,
-            metrics=penelope_metrics,
-            contract_usable=True,
-        )
+        return agent
 
 
 class TestResultOutput(OutputProvider):
@@ -662,44 +414,3 @@ class TraceOutput(OutputProvider):
             output_text = attrs["gen_ai.completion"]
 
         return input_text, output_text
-
-
-class MultiTurnTraceOutput(OutputProvider):
-    """Placeholder for multi-turn trace evaluation.
-
-    Multi-turn conversations share a ``conversation_id`` (stored as
-    ``ai.session.id`` in the span ``attributes`` JSONB column).
-    Each turn produces a separate trace; all traces in a conversation
-    must be collected and ordered to reconstruct the conversation.
-
-    This provider is **not yet fully implemented**.  When ready it
-    will:
-    1. Query all root spans where
-       ``attributes->>'ai.session.id' = <conversation_id>``.
-    2. Order them by ``start_time``.
-    3. Build a ``conversation_summary`` list suitable for
-       ``evaluate_multi_turn_metrics()``.
-
-    For now the class exists so callers can detect and handle the
-    multi-turn trace path without runtime errors.
-    """
-
-    def __init__(
-        self,
-        conversation_id: str,
-        project_id: Optional[str] = None,
-    ):
-        self.conversation_id = conversation_id
-        self.project_id = project_id
-
-    async def get_output(
-        self,
-        *,
-        db,
-        organization_id,
-        **kwargs,
-    ) -> TestOutput:
-        raise NotImplementedError(
-            "Multi-turn trace evaluation is not yet implemented. "
-            f"conversation_id={self.conversation_id}"
-        )
