@@ -653,7 +653,7 @@ class TestTestSetGeneration:
         assert result.name == "Generated Test Set"
         assert len(result.tests) == 1
 
-    def test_untyped_set_mixes_questions_and_conversations(
+    def test_a_set_mixes_questions_and_conversations(
         self, test_db: Session, authenticated_user_id, test_org_id
     ):
         result = test_set_service.bulk_create_test_set(
@@ -669,11 +669,7 @@ class TestTestSetGeneration:
             user_id=authenticated_user_id,
         )
 
-        assert result.test_set_type_id is None
-        kinds = {
-            test_db.get(models.TypeLookup, test.test_type_id).type_value for test in result.tests
-        }
-        assert kinds == {TestType.SINGLE_TURN.value, TestType.MULTI_TURN.value}
+        assert sorted(test.simulate for test in result.tests) == [False, True]
 
     def test_blank_labels_link_nothing_and_create_no_blank_rows(
         self, test_db: Session, authenticated_user_id, test_org_id

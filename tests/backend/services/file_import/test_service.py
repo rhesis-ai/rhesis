@@ -355,31 +355,16 @@ class TestImportServiceConfirm:
         ImportService.parse(result["import_id"], mapping, user_id=user_id)
         return ImportService.confirm(result["import_id"], db, org_id, user_id)
 
-    def test_questions_and_goals_confirm_into_one_untyped_set(
+    def test_questions_and_goals_confirm_into_one_set(
         self, test_db, test_org_id, authenticated_user_id
     ):
-        from rhesis.backend.app import models
-
         rows = [
             {"topic": "T", "requirement": "R", "prompt_content": "A question"},
             {"topic": "T", "requirement": "R", "goal": "A goal"},
         ]
         test_set = self._confirm(test_db, test_org_id, authenticated_user_id, rows)
 
-        assert test_set.test_set_type_id is None
-        kinds = {
-            test_db.get(models.TypeLookup, test.test_type_id).type_value for test in test_set.tests
-        }
-        assert kinds == {"Single-Turn", "Multi-Turn"}
-
-    def test_one_kind_types_the_set(self, test_db, test_org_id, authenticated_user_id):
-        from rhesis.backend.app import models
-
-        rows = [{"topic": "T", "requirement": "R", "goal": "A goal"}]
-        test_set = self._confirm(test_db, test_org_id, authenticated_user_id, rows)
-
-        set_type = test_db.get(models.TypeLookup, test_set.test_set_type_id)
-        assert set_type.type_value == "Multi-Turn"
+        assert sorted(test.simulate for test in test_set.tests) == [False, True]
 
 
 # ── ImportService.preview ────────────────────────────────────────

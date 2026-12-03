@@ -327,7 +327,7 @@ class TestDbTestToNode:
         from rhesis.backend.app import models
         from rhesis.backend.app.services.explorer.utils import _db_test_to_node
 
-        test = models.Test(id=uuid.uuid4(), test_configuration={"goal": "Get a refund"})
+        test = models.Test(id=uuid.uuid4(), simulate=True, goal="Get a refund")
 
         node = _db_test_to_node(test)
 
@@ -340,4 +340,4 @@ class TestDbTestToNode:
         from rhesis.backend.app import models
         from rhesis.backend.app.services.explorer.utils import _db_test_to_node
 
-        assert _db_test_to_node(models.Test(id=uuid.uuid4(), test_configuration={})) is None
+        assert _db_test_to_node(models.Test(id=uuid.uuid4())) is None
