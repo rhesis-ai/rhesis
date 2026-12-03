@@ -3,7 +3,7 @@ import { Table } from '@/components/Table'
 
 # Configure Telemetry: OTel GenAI Semantic Conventions
 
-If you're building a framework, orchestrator, or agent runtime, implement the [OpenTelemetry Semantic Conventions for GenAI](https://github.com/open-telemetry/semantic-conventions-genai) directly instead of coupling to the Rhesis SDK. Rhesis already ships a translation layer that consumes `gen_ai.*` spans and maps them into the Rhesis `ai.*` schema: this is exactly how the Microsoft Agent Framework and Pydantic AI integrations work today.
+If you're building a framework, orchestrator, or agent runtime, implement the [OpenTelemetry Semantic Conventions for GenAI](https://github.com/open-telemetry/semantic-conventions-genai) directly instead of coupling to the Rhesis SDK. Rhesis already ships a translation layer that consumes `gen_ai.*` spans and maps them into the Rhesis `ai.*` schema: this is how the Microsoft Agent Framework, Pydantic AI and Google ADK integrations work today.
 
 ## Who This Is For
 
