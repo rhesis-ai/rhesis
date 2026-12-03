@@ -12,7 +12,6 @@ from rhesis.backend.app.schemas.references import (
     RequirementReference,
 )
 from rhesis.backend.app.schemas.tag import TagRead
-from rhesis.sdk.spec import TestSpec
 
 
 # TestResult schemas
@@ -47,6 +46,9 @@ class _SpecChecked(TestResultBase):
     def _valid_spec(cls, value: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
         if value is None:
             return None
+        # Lazy: the migration chain check imports schemas without the SDK installed.
+        from rhesis.sdk.spec import TestSpec
+
         return TestSpec.model_validate(value).model_dump(mode="json", exclude_none=True)
 
 
