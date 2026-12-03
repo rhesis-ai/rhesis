@@ -4,6 +4,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Text,
+    inspect,
     select,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -98,6 +99,10 @@ class TestResult(
         Generate searchable text from test result fields for embeddings and full-text search.
         Extracts relevant information from test_output, status, and evaluator reasoning.
         """
+        return " ".join(filter(None, [self.searchable_base_text(), *self._metric_reasons()]))
+
+    def searchable_base_text(self) -> str:
+        """The searchable text without metric reasons, which live on metric_result rows."""
         content = []
 
         if self.status:
@@ -115,7 +120,6 @@ class TestResult(
             else:
                 content.append(str(self.test_output))
 
-        content.extend(self._metric_reasons())
         return " ".join(filter(None, content)).strip()
 
     def _metric_reasons(self) -> list:
@@ -123,7 +127,8 @@ class TestResult(
         from rhesis.backend.app.models.metric_result import MetricResult
 
         session = object_session(self)
-        if session is None or self.id is None:
+        # A row being inserted has no metric rows yet; they are added to its job as written.
+        if session is None or self.id is None or inspect(self).pending:
             return []
         # On the connection, not the session: this also runs inside a flush (embedding events).
         reasons = session.connection().scalars(

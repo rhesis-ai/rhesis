@@ -446,9 +446,16 @@ class EmbeddableMixin:
 _PENDING_EMBEDDING_JOBS_KEY = "pending_embedding_jobs"
 
 
-def queue_embedding(target) -> None:
-    """Capture ``target``'s searchable text again, for text built from rows written later."""
-    _queue_embedding_after_commit(target)
+def add_to_pending_embedding(
+    session: Session, entity_type: str, entity_id: str, parts: list
+) -> None:
+    """Rebuild a queued job's text from its base text and ``parts``: text the entity gets from
+    rows written after it was saved. Only for entities with ``searchable_base_text``."""
+    for job in session.info.get(_PENDING_EMBEDDING_JOBS_KEY, []):
+        if (job["entity_type"], job["entity_id"]) == (entity_type, entity_id) and (
+            "base_text" in job
+        ):
+            job["searchable_text"] = " ".join(filter(None, [job["base_text"], *parts])).strip()
 
 
 def _queue_embedding_after_commit(target) -> None:
@@ -515,6 +522,8 @@ def _queue_embedding_after_commit(target) -> None:
         "project_id": str(target.project_id) if getattr(target, "project_id", None) else None,
         "searchable_text": searchable_text,
     }
+    if hasattr(target, "searchable_base_text"):
+        job["base_text"] = target.searchable_base_text()
 
     pending = session.info.setdefault(_PENDING_EMBEDDING_JOBS_KEY, [])
     # The latest text of an entity wins: a later capture can see rows written since.

@@ -427,20 +427,19 @@ def store_metric_results(
     whole = replace_all or replaced is not None
     names = None if whole else {row_name(k, e) for k, e in stored_entries(metrics).items()}
     written = replace_results(db, subject.key, names, rows, replaced)
-    _reembed_test_result(db, subject.key.test_result_id)
+    _reembed_test_result(db, subject.key.test_result_id, rows)
     return written
 
 
-def _reembed_test_result(db: Session, test_result_id: Optional[UUID]) -> None:
-    """A test result's searchable text carries its metric reasons, which land after the row."""
+def _reembed_test_result(db: Session, test_result_id: Optional[UUID], rows: List[Dict]) -> None:
+    """A test result's embedding, queued when the row was saved and before its metric rows
+    existed, gains the reasons just written. No embedding pending, nothing to do."""
     if test_result_id is None:
         return
-    from rhesis.backend.app.models.mixins import queue_embedding
-    from rhesis.backend.app.models.test_result import TestResult
+    from rhesis.backend.app.models.mixins import add_to_pending_embedding
 
-    result = db.get(TestResult, test_result_id)
-    if result is not None:
-        queue_embedding(result)
+    reasons = [r["reason"] for r in rows if r.get("unit_index") is None and r.get("reason")]
+    add_to_pending_embedding(db, "TestResult", str(test_result_id), reasons)
 
 
 def owning_session(obj: Any) -> Optional[Session]:
