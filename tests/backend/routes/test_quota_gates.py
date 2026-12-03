@@ -415,30 +415,6 @@ class TestFlowResourceQuotaGate:
         assert body["error"] == "quota_exceeded"
         assert body["resource"] == QuotaResource.TEST_GENERATION.value
 
-    def test_generate_multiturn_tests_at_the_limit_returns_402(
-        self,
-        authenticated_client: TestClient,
-        test_db,
-        test_org_id,
-        clean_registry,
-        _bypass_model_validation,
-    ):
-        limit = 5
-        _install(
-            QuotaPolicy(limits={QuotaResource.TEST_GENERATION: limit}, overage=OveragePolicy.HARD)
-        )
-        increment_usage(test_db, test_org_id, QuotaResource.TEST_GENERATION, limit)
-
-        response = authenticated_client.post(
-            "/services/generate/multiturn-tests",
-            json={"generation_prompt": "Test a chatbot", "num_tests": 1},
-        )
-
-        assert response.status_code == status.HTTP_402_PAYMENT_REQUIRED, response.text
-        body = response.json()
-        assert body["error"] == "quota_exceeded"
-        assert body["resource"] == QuotaResource.TEST_GENERATION.value
-
     def test_generate_test_config_at_the_limit_returns_402(
         self,
         authenticated_client: TestClient,
@@ -468,9 +444,9 @@ class TestFlowResourceQuotaGate:
 def _generated_test(i: int) -> dict:
     return {
         "prompt": {"content": f"prompt {i}"},
+        "test_type": "Single-Turn",
         "requirement": "Accuracy",
-        "category": "Harmless",
-        "topic": "General",
+        "topic": "Harmless/General",
         "metadata": {"generated_by": "test"},
     }
 
@@ -537,6 +513,17 @@ class TestSyncGenerationAccrual:
 
         assert response.status_code == status.HTTP_200_OK, response.text
         assert _generation_used(test_db, test_org_id) == before + 4
+
+    def test_a_request_with_test_type_is_a_422(
+        self, authenticated_client: TestClient, _bypass_model_validation, fake_generation
+    ):
+        response = authenticated_client.post(
+            "/services/generate/tests",
+            json={"config": {"requirements": ["Accuracy"]}, "test_type": "Multi-Turn"},
+        )
+
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY, response.text
+        assert "test_type was replaced by content" in response.text
 
     def test_gives_back_what_was_not_generated(
         self,

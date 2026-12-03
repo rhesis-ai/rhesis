@@ -1193,10 +1193,11 @@ class TestToolParameterDocumentation:
         assert generate["properties"]["config"]["required"] == ["requirements"]
 
         bulk = by_name["create_test_set_bulk"].inputSchema
-        assert "test_set_type" in bulk["required"]
         assert "tests" in bulk["required"]
-        item_required = bulk["properties"]["tests"]["items"]["required"]
-        assert {"requirement", "category", "topic"} <= set(item_required)
+        # Untyped sets mix questions and conversations, and a test may carry no labels.
+        assert "test_set_type" not in bulk["required"]
+        item_required = bulk["properties"]["tests"]["items"].get("required", [])
+        assert not {"requirement", "category", "topic"} & set(item_required)
 
     def test_turn_type_fields_expose_their_allowed_values(self):
         """Bare `string` makes the model learn the two values from prose."""
@@ -1209,7 +1210,8 @@ class TestToolParameterDocumentation:
         assert self._enum_values(item) == expected
 
         generate = by_name["generate_test_set"].inputSchema["properties"]
-        assert self._enum_values(generate["test_type"]) == expected
+        assert "test_type" not in generate
+        assert self._enum_values(generate["content"]) == ["questions", "conversations", "both"]
 
     def test_project_id_is_not_required_for_generation(self):
         """It resolves from the request scope, so the agent need not send it."""

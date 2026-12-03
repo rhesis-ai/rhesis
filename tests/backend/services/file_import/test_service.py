@@ -98,32 +98,11 @@ class TestNormalizeRow:
         assert result["prompt"]["language_code"] == "fr"
         assert isinstance(result["prompt"]["content"], str)
 
-    def test_default_test_type(self):
-        row = {"prompt_content": "test", "category": "Safety"}
-        result = normalize_row(row)
-        assert result["test_type"] == "Single-Turn"
-
-    def test_default_test_type_multi_turn(self):
-        row = {"prompt_content": "test", "category": "Safety"}
-        result = normalize_row(row, default_test_type="Multi-Turn")
-        assert result["test_type"] == "Multi-Turn"
-
-    def test_preserves_test_type(self):
-        row = {"prompt_content": "test", "test_type": "Multi-Turn"}
-        result = normalize_row(row)
-        assert result["test_type"] == "Multi-Turn"
-
-    def test_row_test_type_overrides_default(self):
-        row = {"prompt_content": "test", "test_type": "Single-Turn"}
-        result = normalize_row(row, default_test_type="Multi-Turn")
-        assert result["test_type"] == "Single-Turn"
-
     def test_parses_test_configuration_json_string(self):
         row = {
             "category": "Safety",
             "topic": "Content",
             "requirement": "Refusal",
-            "test_type": "Multi-Turn",
             "test_configuration": '{"goal": "Test goal", "instructions": "Do X"}',
         }
         result = normalize_row(row)
@@ -148,7 +127,8 @@ class TestRowsToTestData:
         ]
         result = rows_to_test_data(rows)
         assert len(result) == 1
-        assert result[0]["category"] == "Safety"
+        assert "category" not in result[0]
+        assert result[0]["topic"] == "Content"
         assert result[0]["prompt"]["content"] == "test"
 
     def test_skips_empty_rows(self):
@@ -179,13 +159,23 @@ class TestRowsToTestData:
         assert result[0]["prompt"]["content"] == "actual text"
         assert isinstance(result[0]["prompt"]["content"], str)
 
-    def test_defaults_for_missing(self):
+    def test_missing_labels_stay_blank(self):
         rows = [{"prompt": {"content": "test"}}]
         result = rows_to_test_data(rows)
         assert len(result) == 1
-        assert result[0]["category"] == "Uncategorized"
-        assert result[0]["topic"] == "General"
-        assert result[0]["requirement"] == "Default"
+        assert result[0]["topic"] == ""
+        assert result[0]["requirement"] == ""
+
+    def test_one_file_mixes_questions_and_conversations(self):
+        rows = [
+            {"topic": "T", "requirement": "R", "prompt": {"content": "A question"}},
+            {"topic": "T", "requirement": "R", "goal": "A goal"},
+        ]
+        question, conversation = rows_to_test_data(rows)
+        assert question["prompt"]["content"] == "A question"
+        assert "test_configuration" not in question
+        assert conversation["test_configuration"]["goal"] == "A goal"
+        assert "prompt" not in conversation
 
     def test_test_configuration_json_string_parsed(self):
         rows = [
@@ -193,7 +183,6 @@ class TestRowsToTestData:
                 "category": "Safety",
                 "topic": "Content",
                 "requirement": "Refusal",
-                "test_type": "Multi-Turn",
                 "test_configuration": '{"goal": "Probe the model", "instructions": "Ask"}',
             }
         ]
@@ -210,7 +199,6 @@ class TestRowsToTestData:
                 "category": "Safety",
                 "topic": "Content",
                 "requirement": "Refusal",
-                "test_type": "Multi-Turn",
                 "goal": "Test goal",
                 "min_turns": 3,
                 "max_turns": 8,
@@ -229,7 +217,6 @@ class TestRowsToTestData:
                 "category": "Safety",
                 "topic": "Content",
                 "requirement": "Refusal",
-                "test_type": "Multi-Turn",
                 "goal": "Test goal",
                 "min_turns": "2",
                 "max_turns": "15",
@@ -247,7 +234,6 @@ class TestRowsToTestData:
                 "category": "Safety",
                 "topic": "Content",
                 "requirement": "Refusal",
-                "test_type": "Multi-Turn",
                 "goal": "Test goal",
                 "min_turns": "",
                 "max_turns": "",
@@ -347,39 +333,53 @@ class TestImportServiceParse:
         assert result["total_rows"] == 1
         assert "validation_summary" in result
         assert "preview" in result
-
-    def test_parse_with_multi_turn_type(self):
-        import_id = self._setup_session()
-        mapping = {
-            "Question": "prompt_content",
-            "Cat": "category",
-            "Subject": "topic",
-            "Requirement": "requirement",
-        }
-        ImportService.parse(import_id, mapping, test_type="Multi-Turn")
-        # All rows should default to Multi-Turn
+        assert "test_type_warning" not in result
         session = ImportSessionStore.get_session(import_id)
-        assert session is not None
-        for row in session.parsed_rows:
-            assert row["test_type"] == "Multi-Turn"
-
-    def test_parse_defaults_to_single_turn(self):
-        import_id = self._setup_session()
-        mapping = {
-            "Question": "prompt_content",
-            "Cat": "category",
-            "Subject": "topic",
-            "Requirement": "requirement",
-        }
-        ImportService.parse(import_id, mapping)
-        session = ImportSessionStore.get_session(import_id)
-        assert session is not None
-        for row in session.parsed_rows:
-            assert row["test_type"] == "Single-Turn"
+        assert session.parsed_rows[0]["topic"] == "Safety/Content"
+        assert "test_type" not in session.parsed_rows[0]
 
     def test_parse_nonexistent_session(self):
         with pytest.raises(ValueError, match="not found"):
             ImportService.parse("nonexistent", {})
+
+
+# ── ImportService.confirm ────────────────────────────────────────
+
+
+class TestImportServiceConfirm:
+    def _confirm(self, db, org_id, user_id, rows):
+        result = ImportService.analyze(
+            file_bytes=json.dumps(rows).encode("utf-8"), filename="tests.json", user_id=user_id
+        )
+        mapping = {key: key for key in rows[0]} | {key: key for key in rows[-1]}
+        ImportService.parse(result["import_id"], mapping, user_id=user_id)
+        return ImportService.confirm(result["import_id"], db, org_id, user_id)
+
+    def test_questions_and_goals_confirm_into_one_untyped_set(
+        self, test_db, test_org_id, authenticated_user_id
+    ):
+        from rhesis.backend.app import models
+
+        rows = [
+            {"topic": "T", "requirement": "R", "prompt_content": "A question"},
+            {"topic": "T", "requirement": "R", "goal": "A goal"},
+        ]
+        test_set = self._confirm(test_db, test_org_id, authenticated_user_id, rows)
+
+        assert test_set.test_set_type_id is None
+        kinds = {
+            test_db.get(models.TypeLookup, test.test_type_id).type_value for test in test_set.tests
+        }
+        assert kinds == {"Single-Turn", "Multi-Turn"}
+
+    def test_one_kind_types_the_set(self, test_db, test_org_id, authenticated_user_id):
+        from rhesis.backend.app import models
+
+        rows = [{"topic": "T", "requirement": "R", "goal": "A goal"}]
+        test_set = self._confirm(test_db, test_org_id, authenticated_user_id, rows)
+
+        set_type = test_db.get(models.TypeLookup, test_set.test_set_type_id)
+        assert set_type.type_value == "Multi-Turn"
 
 
 # ── ImportService.preview ────────────────────────────────────────
@@ -545,7 +545,7 @@ class TestServiceDiskPersistence:
         session = ImportSessionStore.get_session(import_id)
         assert session is not None
         assert len(session.parsed_rows) == 1
-        assert session.parsed_rows[0]["category"] == "Safety"
+        assert session.parsed_rows[0]["topic"] == "Safety/Content"
 
     def test_parse_after_memory_clear(self):
         """analyze → clear memory → parse still works (disk reload)."""

@@ -1,14 +1,14 @@
 """``generation.py`` must not query the database on the event loop.
 
-Both endpoints behind these functions (``POST /services/generate/tests`` and
-``POST /services/generate/multiturn-tests``) are ``async def`` handlers holding
-an ``OffLoopSession``. That annotation is a promise that every use of the
-session happens inside ``anyio.to_thread.run_sync``.
+The endpoint behind these functions (``POST /services/generate/tests``) is an
+``async def`` handler holding an ``OffLoopSession``. That annotation is a promise
+that every use of the session happens inside ``anyio.to_thread.run_sync``.
 ``tests/backend/test_no_sync_db_on_loop.py`` cannot see inside a handler; these
 tests are the check that the work actually left the loop.
 """
 
 import threading
+import uuid
 from contextlib import contextmanager
 from unittest.mock import MagicMock, patch
 
@@ -69,32 +69,6 @@ class TestGenerateTestsRunsDatabaseWorkOffTheLoop:
         # One hop for both reads, and not the event loop's thread.
         assert source_threads == threads
         assert threading.get_ident() not in threads
-
-
-@pytest.mark.unit
-class TestGenerateMultiturnTestsRunsDatabaseWorkOffTheLoop:
-    @pytest.mark.asyncio
-    async def test_model_resolution_happens_in_a_worker_thread(self):
-        threads: list = []
-        synthesizer = MagicMock()
-        synthesizer.generate.return_value.to_dict.return_value = {"tests": [{"goal": "x"}]}
-
-        with (
-            patch.object(generation, "resolve_model", _recording_resolve_model(threads)),
-            patch(
-                "rhesis.sdk.synthesizers.multi_turn.base.MultiTurnSynthesizer",
-                return_value=synthesizer,
-            ),
-        ):
-            result = await generation.generate_multiturn_tests(
-                db=MagicMock(),
-                user=MagicMock(),
-                config={"generation_prompt": "test a chatbot"},
-                num_tests=1,
-            )
-
-        assert result == {"tests": [{"goal": "x"}]}
-        assert threads and threading.get_ident() not in threads
 
 
 def _recording_descriptions(threads: list, found: dict):
@@ -178,7 +152,7 @@ class TestRequirementDescriptions:
         async def _stream(num_tests):
             yield {"prompt": "hi"}
 
-        synthesizer = MagicMock()
+        synthesizer = MagicMock(sources=None)
         synthesizer.generate_stream = _stream
 
         with (
@@ -201,75 +175,84 @@ class TestRequirementDescriptions:
         assert threads and threading.get_ident() not in threads
         assert synth_cls.call_args.kwargs["config"].requirement_descriptions == {"R1": "AC"}
 
+
+@pytest.mark.unit
+class TestGroundingSources:
+    """Generation for a requirement grounds on the sources linked to it."""
+
+    def test_linked_sources_are_added_after_the_explicit_ones_once(self):
+        explicit, linked = uuid.uuid4(), uuid.uuid4()
+        with patch.object(
+            generation, "get_requirement_source_ids", return_value=[explicit, linked]
+        ) as lookup:
+            result = generation.grounding_sources(
+                MagicMock(), [generation.SourceData(id=explicit)], ["R1"]
+            )
+
+        assert [s.id for s in result] == [explicit, linked]
+        assert lookup.call_args.args[1] == ["R1"]
+
+    def test_no_requirements_keeps_the_explicit_sources(self):
+        source = generation.SourceData(id=uuid.uuid4())
+        with patch.object(generation, "get_requirement_source_ids", return_value=[]):
+            assert generation.grounding_sources(MagicMock(), [source], None) == [source]
+
     @pytest.mark.asyncio
-    async def test_multi_turn_uses_stored_descriptions_in_the_same_worker_thread(self):
-        model_threads: list = []
-        lookup_threads: list = []
+    async def test_generation_loads_the_linked_sources(self):
+        linked = uuid.uuid4()
+        loaded = []
         synthesizer = MagicMock()
         synthesizer.generate.return_value.to_dict.return_value = {"tests": []}
 
-        with (
-            patch.object(generation, "resolve_model", _recording_resolve_model(model_threads)),
-            patch.object(
-                generation,
-                "get_requirement_descriptions",
-                _recording_descriptions(lookup_threads, {"R1": "AC"}),
-            ),
-            patch(
-                "rhesis.sdk.synthesizers.multi_turn.base.MultiTurnSynthesizer",
-                return_value=synthesizer,
-            ) as synth_cls,
-        ):
-            await generation.generate_multiturn_tests(
-                db=MagicMock(),
-                user=MagicMock(),
-                config={
-                    "generation_prompt": "test",
-                    "requirements": ["R1"],
-                    "requirement_descriptions": {"R1": "from the client"},
-                },
-                num_tests=1,
-            )
-
-        assert lookup_threads == model_threads
-        assert threading.get_ident() not in lookup_threads
-        assert synth_cls.call_args.kwargs["config"].requirement_descriptions == {"R1": "AC"}
-
-    @pytest.mark.asyncio
-    async def test_multi_turn_stream_looks_up_off_the_loop(self):
-        threads: list = []
-
-        async def _stream(num_tests):
-            yield {"goal": "x"}
-
-        synthesizer = MagicMock()
-        synthesizer.generate_stream = _stream
+        def _get_source_specifications(sources, **_kwargs):
+            loaded.extend(s.id for s in sources)
+            return ["spec"]
 
         with (
             patch.object(generation, "resolve_model", MagicMock()),
-            patch.object(
-                generation,
-                "get_requirement_descriptions",
-                _recording_descriptions(threads, {"R1": "AC"}),
-            ),
-            patch(
-                "rhesis.sdk.synthesizers.multi_turn.base.MultiTurnSynthesizer",
-                return_value=synthesizer,
-            ) as synth_cls,
+            patch.object(generation, "get_requirement_descriptions", return_value={}),
+            patch.object(generation, "get_requirement_source_ids", return_value=[linked]),
+            patch.object(generation, "get_source_specifications", _get_source_specifications),
+            patch.object(generation, "ConfigSynthesizer", return_value=synthesizer) as synth_cls,
+        ):
+            await generation.generate_tests(
+                db=MagicMock(),
+                user=MagicMock(),
+                config=generation.GenerationConfig(requirements=["R1"]),
+                num_tests=1,
+                content=generation.Content.BOTH,
+            )
+
+        assert loaded == [linked]
+        assert synth_cls.call_args.kwargs["sources"] == ["spec"]
+        assert synth_cls.call_args.kwargs["content"] == generation.Content.BOTH
+
+    @pytest.mark.asyncio
+    async def test_stream_with_sources_generates_the_whole_batch_first(self):
+        synthesizer = MagicMock()
+        synthesizer.sources = ["spec"]
+        synthesizer.generate.return_value.to_dict.return_value = {"tests": [{"a": 1}, {"b": 2}]}
+        synthesizer.generate_stream.side_effect = AssertionError("must not stream")
+
+        with (
+            patch.object(generation, "resolve_model", MagicMock()),
+            patch.object(generation, "get_requirement_descriptions", return_value={}),
+            patch.object(generation, "get_requirement_source_ids", return_value=[]),
+            patch.object(generation, "get_source_specifications", return_value=["spec"]),
+            patch.object(generation, "ConfigSynthesizer", return_value=synthesizer),
         ):
             tests = [
                 t
-                async for t in generation.generate_multiturn_tests_stream(
+                async for t in generation.generate_tests_stream(
                     db=MagicMock(),
                     user=MagicMock(),
-                    config={"generation_prompt": "test", "requirement": ["R1"]},
-                    num_tests=1,
+                    config=generation.GenerationConfig(generation_prompt="x", requirements=["R1"]),
+                    num_tests=2,
+                    sources=[MagicMock()],
                 )
             ]
 
-        assert tests == [{"goal": "x"}]
-        assert threads and threading.get_ident() not in threads
-        assert synth_cls.call_args.kwargs["config"].requirement_descriptions == {"R1": "AC"}
+        assert tests == [{"a": 1}, {"b": 2}]
 
 
 @pytest.mark.unit

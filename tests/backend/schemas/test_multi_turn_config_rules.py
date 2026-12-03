@@ -1,15 +1,13 @@
-"""The rules a saved multi-turn configuration meets, and the SDK's copy of them.
+"""The rules a saved multi-turn configuration meets.
 
-Generated multi-turn tests are checked in the SDK (``multi_turn_config_problem``)
-so one that would not save is dropped and regenerated; the parity test keeps that
-check in step with ``MultiTurnTestConfig``.
+Generated conversations are built into the SDK's ``TestSpec``, whose models carry the
+same rules; ``test_test_spec_parity.py`` keeps the two in step using ``CASES``.
 """
 
 import pytest
 from pydantic import ValidationError
 
 from rhesis.backend.app.schemas.multi_turn_test_config import MultiTurnTestConfig
-from rhesis.sdk.synthesizers.utils import multi_turn_config_problem
 
 CONFIG = {
     "goal": "Get a refund for a late order",
@@ -51,16 +49,3 @@ class TestMultiTurnTestConfigRules:
 
     def test_a_blank_optional_field_becomes_none(self):
         assert MultiTurnTestConfig(**{**CONFIG, "scenario": "  "}).scenario is None
-
-
-@pytest.mark.unit
-class TestTheSdkMirrorsTheRules:
-    @pytest.mark.parametrize("config", CASES)
-    def test_the_sdk_check_agrees_with_the_save_schema(self, config):
-        try:
-            MultiTurnTestConfig(**config)
-            saves = True
-        except ValidationError:
-            saves = False
-
-        assert (multi_turn_config_problem(config) is None) == saves

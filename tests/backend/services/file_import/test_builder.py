@@ -85,10 +85,8 @@ class TestParseTurnConfig:
 class TestRowsToTestDataTurnConfig:
     def _base_row(self, **extra):
         return {
-            "category": "Safety",
             "topic": "Content",
             "requirement": "Refusal",
-            "test_type": "Multi-Turn",
             "goal": "Test goal",
             **extra,
         }

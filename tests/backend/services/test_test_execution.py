@@ -164,9 +164,7 @@ class TestExecuteTestInPlace:
 
         # Mock the evaluation model and runner
         with (
-            patch(
-                "rhesis.backend.app.utils.user_model_utils.resolve_model"
-            ) as mock_get_model,
+            patch("rhesis.backend.app.utils.user_model_utils.resolve_model") as mock_get_model,
             patch(
                 "rhesis.backend.app.services.test_execution.SingleTurnRunner"
             ) as mock_runner_class,
@@ -176,11 +174,13 @@ class TestExecuteTestInPlace:
             # Mock the runner instance
             mock_runner = MagicMock()
             mock_runner_class.return_value = mock_runner
-            mock_runner.run = AsyncMock(return_value=(
-                1.23,  # execution_time
-                {"response": "Test response"},  # processed_result
-                {"accuracy": {"score": 0.95, "is_successful": True}},  # metrics_results
-            ))
+            mock_runner.run = AsyncMock(
+                return_value=(
+                    1.23,  # execution_time
+                    {"response": "Test response"},  # processed_result
+                    {"accuracy": {"score": 0.95, "is_successful": True}},  # metrics_results
+                )
+            )
 
             # Execute the test
             result = await test_execution.execute_test_in_place(
@@ -234,9 +234,7 @@ class TestExecuteTestInPlace:
 
         # Mock the evaluation model and runner
         with (
-            patch(
-                "rhesis.backend.app.utils.user_model_utils.resolve_model"
-            ) as mock_get_model,
+            patch("rhesis.backend.app.utils.user_model_utils.resolve_model") as mock_get_model,
             patch(
                 "rhesis.backend.app.services.test_execution.SingleTurnRunner"
             ) as mock_runner_class,
@@ -246,11 +244,13 @@ class TestExecuteTestInPlace:
             # Mock the runner instance
             mock_runner = MagicMock()
             mock_runner_class.return_value = mock_runner
-            mock_runner.run = AsyncMock(return_value=(
-                0.87,  # execution_time
-                {"response": "Inline test response"},  # processed_result
-                {"accuracy": {"score": 0.88, "is_successful": True}},  # metrics_results
-            ))
+            mock_runner.run = AsyncMock(
+                return_value=(
+                    0.87,  # execution_time
+                    {"response": "Inline test response"},  # processed_result
+                    {"accuracy": {"score": 0.88, "is_successful": True}},  # metrics_results
+                )
+            )
 
             # Execute the inline test
             result = await test_execution.execute_test_in_place(
@@ -302,9 +302,7 @@ class TestExecuteTestInPlace:
 
         # Mock the evaluation model and runner
         with (
-            patch(
-                "rhesis.backend.app.utils.user_model_utils.resolve_model"
-            ) as mock_get_model,
+            patch("rhesis.backend.app.utils.user_model_utils.resolve_model") as mock_get_model,
             patch(
                 "rhesis.backend.app.services.test_execution.MultiTurnRunner"
             ) as mock_runner_class,
@@ -314,11 +312,13 @@ class TestExecuteTestInPlace:
             # Mock the runner instance
             mock_runner = MagicMock()
             mock_runner_class.return_value = mock_runner
-            mock_runner.run = AsyncMock(return_value=(
-                2.45,  # execution_time
-                {"trace": "Multi-turn conversation trace"},  # penelope_trace
-                {"goal_achievement": {"score": 0.92, "is_successful": True}},  # metrics_results
-            ))
+            mock_runner.run = AsyncMock(
+                return_value=(
+                    2.45,  # execution_time
+                    {"trace": "Multi-turn conversation trace"},  # penelope_trace
+                    {"goal_achievement": {"score": 0.92, "is_successful": True}},  # metrics_results
+                )
+            )
 
             # Execute the multi-turn test
             result = await test_execution.execute_test_in_place(
@@ -371,9 +371,7 @@ class TestExecuteTestInPlace:
 
         # Mock the evaluation model and runner
         with (
-            patch(
-                "rhesis.backend.app.utils.user_model_utils.resolve_model"
-            ) as mock_get_model,
+            patch("rhesis.backend.app.utils.user_model_utils.resolve_model") as mock_get_model,
             patch(
                 "rhesis.backend.app.services.test_execution.SingleTurnRunner"
             ) as mock_runner_class,
@@ -383,11 +381,13 @@ class TestExecuteTestInPlace:
             # Mock the runner instance
             mock_runner = MagicMock()
             mock_runner_class.return_value = mock_runner
-            mock_runner.run = AsyncMock(return_value=(
-                0.55,  # execution_time
-                {"response": "Test response"},  # processed_result
-                None,  # No metrics
-            ))
+            mock_runner.run = AsyncMock(
+                return_value=(
+                    0.55,  # execution_time
+                    {"response": "Test response"},  # processed_result
+                    None,  # No metrics
+                )
+            )
 
             # Execute without metrics
             result = await test_execution.execute_test_in_place(
@@ -427,9 +427,7 @@ class TestExecuteTestInPlace:
         request_data = create_test_with_id_request_data(non_existent_id)
 
         # Mock the evaluation model
-        with patch(
-            "rhesis.backend.app.utils.user_model_utils.resolve_model"
-        ) as mock_get_model:
+        with patch("rhesis.backend.app.utils.user_model_utils.resolve_model") as mock_get_model:
             mock_get_model.return_value = "gpt-4"
 
             # Should raise ValueError for non-existent test
@@ -460,9 +458,7 @@ class TestExecuteTestInPlace:
 
         # Mock the evaluation model and runner
         with (
-            patch(
-                "rhesis.backend.app.utils.user_model_utils.resolve_model"
-            ) as mock_get_model,
+            patch("rhesis.backend.app.utils.user_model_utils.resolve_model") as mock_get_model,
             patch(
                 "rhesis.backend.app.services.test_execution.SingleTurnRunner"
             ) as mock_runner_class,
@@ -472,11 +468,13 @@ class TestExecuteTestInPlace:
             # Mock the runner instance
             mock_runner = MagicMock()
             mock_runner_class.return_value = mock_runner
-            mock_runner.run = AsyncMock(return_value=(
-                0.75,  # execution_time
-                {"response": "Test response"},  # processed_result
-                {},  # Empty metrics since requirement not found
-            ))
+            mock_runner.run = AsyncMock(
+                return_value=(
+                    0.75,  # execution_time
+                    {"response": "Test response"},  # processed_result
+                    {},  # Empty metrics since requirement not found
+                )
+            )
 
             # Execute - should not raise error, but log warning
             result = await test_execution.execute_test_in_place(
@@ -520,9 +518,7 @@ class TestExecuteTestInPlace:
 
         # Mock the evaluation model and runner
         with (
-            patch(
-                "rhesis.backend.app.utils.user_model_utils.resolve_model"
-            ) as mock_get_model,
+            patch("rhesis.backend.app.utils.user_model_utils.resolve_model") as mock_get_model,
             patch(
                 "rhesis.backend.app.services.test_execution.SingleTurnRunner"
             ) as mock_runner_class,
@@ -532,11 +528,13 @@ class TestExecuteTestInPlace:
             # Mock the runner instance
             mock_runner = MagicMock()
             mock_runner_class.return_value = mock_runner
-            mock_runner.run = AsyncMock(return_value=(
-                1.0,  # execution_time
-                {"response": "Test response"},  # processed_result
-                {"accuracy": {"score": 0.3, "is_successful": False}},  # Failed metrics
-            ))
+            mock_runner.run = AsyncMock(
+                return_value=(
+                    1.0,  # execution_time
+                    {"response": "Test response"},  # processed_result
+                    {"accuracy": {"score": 0.3, "is_successful": False}},  # Failed metrics
+                )
+            )
 
             # Execute the test
             result = await test_execution.execute_test_in_place(
@@ -741,11 +739,13 @@ class TestExecutionHelpers:
         ) as mock_runner_class:
             mock_runner = MagicMock()
             mock_runner_class.return_value = mock_runner
-            mock_runner.run = AsyncMock(return_value=(
-                1.5,  # execution_time
-                {"response": "Test response"},  # processed_result
-                {"accuracy": {"score": 0.9, "is_successful": True}},  # metrics_results
-            ))
+            mock_runner.run = AsyncMock(
+                return_value=(
+                    1.5,  # execution_time
+                    {"response": "Test response"},  # processed_result
+                    {"accuracy": {"score": 0.9, "is_successful": True}},  # metrics_results
+                )
+            )
 
             # Execute single-turn
             result = await test_execution._execute_single_turn_in_place(
@@ -809,11 +809,13 @@ class TestExecutionHelpers:
         ) as mock_runner_class:
             mock_runner = MagicMock()
             mock_runner_class.return_value = mock_runner
-            mock_runner.run = AsyncMock(return_value=(
-                3.2,  # execution_time
-                {"trace": "Multi-turn trace"},  # penelope_trace
-                {"goal_achievement": {"score": 0.95, "is_successful": True}},  # metrics_results
-            ))
+            mock_runner.run = AsyncMock(
+                return_value=(
+                    3.2,  # execution_time
+                    {"trace": "Multi-turn trace"},  # penelope_trace
+                    {"goal_achievement": {"score": 0.95, "is_successful": True}},  # metrics_results
+                )
+            )
 
             # Execute multi-turn
             result = await test_execution._execute_multi_turn_in_place(
@@ -874,9 +876,7 @@ class TestEdgeCases:
 
         # Mock the evaluation model and runner
         with (
-            patch(
-                "rhesis.backend.app.utils.user_model_utils.resolve_model"
-            ) as mock_get_model,
+            patch("rhesis.backend.app.utils.user_model_utils.resolve_model") as mock_get_model,
             patch(
                 "rhesis.backend.app.services.test_execution.SingleTurnRunner"
             ) as mock_runner_class,
@@ -885,11 +885,13 @@ class TestEdgeCases:
 
             mock_runner = MagicMock()
             mock_runner_class.return_value = mock_runner
-            mock_runner.run = AsyncMock(return_value=(
-                0.9,
-                {"response": "Special char response"},
-                {"accuracy": {"score": 0.85, "is_successful": True}},
-            ))
+            mock_runner.run = AsyncMock(
+                return_value=(
+                    0.9,
+                    {"response": "Special char response"},
+                    {"accuracy": {"score": 0.85, "is_successful": True}},
+                )
+            )
 
             result = await test_execution.execute_test_in_place(
                 db=test_db,
@@ -932,9 +934,7 @@ class TestEdgeCases:
 
         # Mock the evaluation model and runner
         with (
-            patch(
-                "rhesis.backend.app.utils.user_model_utils.resolve_model"
-            ) as mock_get_model,
+            patch("rhesis.backend.app.utils.user_model_utils.resolve_model") as mock_get_model,
             patch(
                 "rhesis.backend.app.services.test_execution.SingleTurnRunner"
             ) as mock_runner_class,
@@ -943,7 +943,9 @@ class TestEdgeCases:
 
             mock_runner = MagicMock()
             mock_runner_class.return_value = mock_runner
-            mock_runner.run = AsyncMock(return_value=(0.5, {"response": "Empty prompt response"}, {}))
+            mock_runner.run = AsyncMock(
+                return_value=(0.5, {"response": "Empty prompt response"}, {})
+            )
 
             result = await test_execution.execute_test_in_place(
                 db=test_db,
@@ -996,9 +998,7 @@ class TestEdgeCases:
 
         # Mock the evaluation model and runner
         with (
-            patch(
-                "rhesis.backend.app.utils.user_model_utils.resolve_model"
-            ) as mock_get_model,
+            patch("rhesis.backend.app.utils.user_model_utils.resolve_model") as mock_get_model,
             patch(
                 "rhesis.backend.app.services.test_execution.MultiTurnRunner"
             ) as mock_runner_class,
@@ -1007,11 +1007,13 @@ class TestEdgeCases:
 
             mock_runner = MagicMock()
             mock_runner_class.return_value = mock_runner
-            mock_runner.run = AsyncMock(return_value=(
-                5.5,
-                {"trace": "Complex multi-turn trace"},
-                {"goal_achievement": {"score": 0.88, "passed": True}},
-            ))
+            mock_runner.run = AsyncMock(
+                return_value=(
+                    5.5,
+                    {"trace": "Complex multi-turn trace"},
+                    {"goal_achievement": {"score": 0.88, "passed": True}},
+                )
+            )
 
             result = await test_execution.execute_test_in_place(
                 db=test_db,
@@ -1200,3 +1202,23 @@ class TestInPlaceExecutionAccruesUsage:
                 )
 
         mock_dispatch_accrual.assert_not_called()
+
+
+@pytest.mark.unit
+class TestInlineTestLabels:
+    """An inline test runs without labels; the requirement only picks its metrics."""
+
+    def test_a_prompt_alone_is_enough(self):
+        from rhesis.backend.app.schemas.test import TestExecuteRequest
+
+        request = TestExecuteRequest(endpoint_id=uuid4(), prompt={"content": "Hi"})
+
+        assert (request.requirement, request.topic, request.category) == (None, None, None)
+
+    def test_without_a_prompt_or_goal_it_is_refused(self):
+        from pydantic import ValidationError
+
+        from rhesis.backend.app.schemas.test import TestExecuteRequest
+
+        with pytest.raises(ValidationError):
+            TestExecuteRequest(endpoint_id=uuid4(), requirement="R")

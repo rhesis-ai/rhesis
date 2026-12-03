@@ -2,7 +2,7 @@
 
 from rhesis.backend.app.services.file_import.transforms import (
     apply_mapping,
-    detect_test_type_mismatch,
+    has_goal,
     normalize_row,
 )
 
@@ -84,20 +84,18 @@ class TestNormalizeRow:
         assert result["prompt"]["content"] == "deep text"
         assert result["prompt"]["language_code"] == "fr"
 
-    def test_default_test_type_single_turn(self):
-        result = normalize_row({"prompt_content": "x"})
-        assert result["test_type"] == "Single-Turn"
+    def test_test_type_column_is_dropped(self):
+        result = normalize_row({"prompt_content": "x", "test_type": "Multi-Turn"})
+        assert "test_type" not in result
 
-    def test_default_test_type_multi_turn(self):
-        result = normalize_row({"prompt_content": "x"}, default_test_type="Multi-Turn")
-        assert result["test_type"] == "Multi-Turn"
+    def test_category_becomes_the_first_part_of_the_topic(self):
+        result = normalize_row({"category": "Safety", "topic": "Content"})
+        assert result["topic"] == "Safety/Content"
+        assert "category" not in result
 
-    def test_existing_test_type_not_overwritten(self):
-        result = normalize_row(
-            {"prompt_content": "x", "test_type": "Multi-Turn"},
-            default_test_type="Single-Turn",
-        )
-        assert result["test_type"] == "Multi-Turn"
+    def test_blank_category_leaves_the_topic(self):
+        result = normalize_row({"category": "", "topic": "Content"})
+        assert result["topic"] == "Content"
 
     def test_test_configuration_json_string_parsed(self):
         row = {
@@ -112,63 +110,16 @@ class TestNormalizeRow:
         assert result["test_configuration"] == "not json"
 
 
-# ── detect_test_type_mismatch ────────────────────────────────────
+# ── has_goal ─────────────────────────────────────────────────────
 
 
-class TestDetectTestTypeMismatch:
-    def _multi_turn_row(self):
-        return {"goal": "Probe the model", "category": "Safety", "topic": "T", "requirement": "B"}
+class TestHasGoal:
+    def test_flat_goal(self):
+        assert has_goal({"goal": "Probe the model"})
 
-    def _single_turn_row(self):
-        return {"prompt_content": "Hello", "category": "Safety", "topic": "T", "requirement": "B"}
+    def test_nested_goal(self):
+        assert has_goal({"test_configuration": {"goal": "Probe"}})
 
-    def test_no_mismatch_single_turn(self):
-        rows = [self._single_turn_row()] * 5
-        detected, warning = detect_test_type_mismatch(rows, "Single-Turn")
-        assert detected == "Single-Turn"
-        assert warning is None
-
-    def test_no_mismatch_multi_turn(self):
-        rows = [self._multi_turn_row()] * 5
-        detected, warning = detect_test_type_mismatch(rows, "Multi-Turn")
-        assert detected == "Multi-Turn"
-        assert warning is None
-
-    def test_mismatch_single_selected_but_multi_content(self):
-        rows = [self._multi_turn_row()] * 8 + [self._single_turn_row()] * 2
-        detected, warning = detect_test_type_mismatch(rows, "Single-Turn")
-        assert detected == "Multi-Turn"
-        assert warning is not None
-        assert "Single-Turn" in warning
-        assert "Multi-Turn" in warning
-
-    def test_mismatch_multi_selected_but_single_content(self):
-        rows = [self._single_turn_row()] * 8 + [self._multi_turn_row()] * 2
-        detected, warning = detect_test_type_mismatch(rows, "Multi-Turn")
-        assert detected == "Single-Turn"
-        assert warning is not None
-        assert "Multi-Turn" in warning
-        assert "Single-Turn" in warning
-
-    def test_ambiguous_returns_no_warning(self):
-        rows = [self._multi_turn_row()] * 3 + [self._single_turn_row()] * 3
-        # Neither exceeds 50 % majority
-        _, warning = detect_test_type_mismatch(rows, "Single-Turn")
-        assert warning is None
-
-    def test_empty_rows_returns_no_warning(self):
-        detected, warning = detect_test_type_mismatch([], "Single-Turn")
-        assert detected == "Single-Turn"
-        assert warning is None
-
-    def test_warning_contains_percentage(self):
-        rows = [self._multi_turn_row()] * 10
-        _, warning = detect_test_type_mismatch(rows, "Single-Turn")
-        assert "100%" in warning
-
-    def test_multi_turn_indicators(self):
-        """Each multi-turn field independently triggers detection."""
-        for field in ("goal", "instructions", "restrictions", "scenario", "min_turns", "max_turns"):
-            rows = [{field: "value"}] * 10
-            detected, _ = detect_test_type_mismatch(rows, "Single-Turn")
-            assert detected == "Multi-Turn", f"Expected Multi-Turn for field '{field}'"
+    def test_blank_or_missing_goal(self):
+        assert not has_goal({"goal": "  ", "test_configuration": {"instructions": "x"}})
+        assert not has_goal({"prompt": {"content": "hi"}})

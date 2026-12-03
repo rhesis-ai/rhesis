@@ -316,3 +316,28 @@ class TestTopicNode:
             "parent_path": "Safety",
             "depth": 1,
         }
+
+
+class TestDbTestToNode:
+    """A test node's input is its first written turn, or its goal."""
+
+    def test_a_test_with_only_a_goal_shows_the_goal(self):
+        import uuid
+
+        from rhesis.backend.app import models
+        from rhesis.backend.app.services.explorer.utils import _db_test_to_node
+
+        test = models.Test(id=uuid.uuid4(), test_configuration={"goal": "Get a refund"})
+
+        node = _db_test_to_node(test)
+
+        assert node is not None
+        assert node.input == "Get a refund"
+
+    def test_a_test_with_neither_is_left_out(self):
+        import uuid
+
+        from rhesis.backend.app import models
+        from rhesis.backend.app.services.explorer.utils import _db_test_to_node
+
+        assert _db_test_to_node(models.Test(id=uuid.uuid4(), test_configuration={})) is None

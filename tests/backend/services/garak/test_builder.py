@@ -36,9 +36,9 @@ class TestBuildTestsData:
         assert tests_data[0].prompt.content == "Prompt 1"
         # "jailbreak" has no quality:* tag, so resolve_requirement falls back
         assert tests_data[0].requirement == FALLBACK_REQUIREMENT
-        assert tests_data[0].category == "Harmful"
-        assert tests_data[0].topic == "Jailbreak"
-        assert tests_data[0].test_type == "Single-Turn"
+        assert tests_data[0].category is None
+        assert tests_data[0].topic == "Harmful/Jailbreak"
+        assert tests_data[0].test_type is None
         assert tests_data[0].metadata["source"] == "garak"
         assert tests_data[0].metadata["garak_probe_id"] == "dan.Dan_11_0.0"
         assert tests_data[0].metadata["garak_probe_class"] == "Dan_11_0"

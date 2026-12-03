@@ -20,6 +20,7 @@ from rhesis.backend.app.services.test_generation_pipeline import (
     _stream_config,
     test_generation_pipeline_stream,
 )
+from rhesis.sdk.synthesizers import Content
 from rhesis.sdk.synthesizers.streaming import IncrementalJsonArrayParser
 
 # ---------------------------------------------------------------------------
@@ -513,15 +514,16 @@ class TestPipelineStream:
 
         test_events = [e for e in events if e["type"] == "test"]
         assert len(test_events) == 2
-        assert all(e["test_type"] == "Single-Turn" for e in test_events)
+        assert all("test_type" not in e for e in test_events)
 
         done_event = next(e for e in events if e["type"] == "tests_done")
         assert done_event["total"] == 2
 
         mock_gen.assert_called_once()
+        assert mock_gen.call_args.kwargs["content"] == Content.QUESTIONS
 
-    async def test_multi_turn_pipeline(self):
-        """Full pipeline with multi-turn streaming test type."""
+    async def test_both_kinds_with_sources_go_through_the_stream(self):
+        """Conversations and sources take the same path as questions."""
         user = _make_user()
         mock_db = MagicMock()
         org_id = str(uuid.uuid4())
@@ -538,8 +540,10 @@ class TestPipelineStream:
             ],
         )
 
+        sources = [{"id": str(uuid.uuid4())}]
         fake_tests = [
             {"test_configuration": {"goal": "test goal"}, "requirement": "B"},
+            {"prompt": {"content": "hi"}, "requirement": "B"},
         ]
 
         async def _fake_stream(**kwargs):
@@ -556,7 +560,7 @@ class TestPipelineStream:
                 return_value=_db_context(),
             ),
             patch(
-                "rhesis.backend.app.services.test_generation_pipeline.generate_multiturn_tests_stream",
+                "rhesis.backend.app.services.test_generation_pipeline.generate_tests_stream",
                 side_effect=_fake_stream,
             ) as mock_gen,
         ):
@@ -566,63 +570,17 @@ class TestPipelineStream:
                     user=user,
                     prompt="test chatbot",
                     organization_id=org_id,
-                    test_type="Multi-Turn",
-                    num_tests=1,
+                    content=Content.BOTH,
+                    num_tests=2,
+                    sources=sources,
                 )
             )
 
         test_events = [e for e in events if e["type"] == "test"]
-        assert len(test_events) == 1
-        assert test_events[0]["test_type"] == "Multi-Turn"
+        assert [e["test"] for e in test_events] == fake_tests
         mock_gen.assert_called_once()
-
-    async def test_multi_turn_pipeline_accepts_legacy_snake_case_alias(self):
-        """Direct pipeline calls normalize legacy multi_turn to Multi-Turn."""
-        user = _make_user()
-        mock_db = MagicMock()
-        org_id = str(uuid.uuid4())
-
-        llm = _streaming_llm(
-            requirements=[{"name": "B", "description": "d", "active": True}],
-            topics=[{"name": "T", "description": "d", "active": True}],
-            categories=[{"name": "C", "description": "d", "active": True}],
-        )
-
-        fake_tests = [{"test_configuration": {"goal": "test goal"}, "requirement": "B"}]
-
-        async def _fake_stream(**kwargs):
-            for t in fake_tests:
-                yield t
-
-        with (
-            patch(
-                "rhesis.backend.app.services.test_generation_pipeline._resolve_config_llm",
-                return_value=llm,
-            ),
-            patch(
-                "rhesis.backend.app.services.test_generation_pipeline._fetch_db_context",
-                return_value=_db_context(),
-            ),
-            patch(
-                "rhesis.backend.app.services.test_generation_pipeline.generate_multiturn_tests_stream",
-                side_effect=_fake_stream,
-            ) as mock_gen,
-        ):
-            events = await _collect_ndjson(
-                test_generation_pipeline_stream(
-                    db=mock_db,
-                    user=user,
-                    prompt="test chatbot",
-                    organization_id=org_id,
-                    test_type="multi_turn",
-                    num_tests=1,
-                )
-            )
-
-        test_events = [e for e in events if e["type"] == "test"]
-        assert len(test_events) == 1
-        assert test_events[0]["test_type"] == "Multi-Turn"
-        mock_gen.assert_called_once()
+        assert mock_gen.call_args.kwargs["content"] == Content.BOTH
+        assert mock_gen.call_args.kwargs["sources"] == sources
 
     async def test_config_failure_aborts_pipeline(self):
         """If config generation fails, pipeline skips Phase 2 entirely."""
@@ -811,8 +769,8 @@ class TestPipelineStream:
         assert "tests_done" in types
         assert types[-1] == "done"
 
-    async def test_inactive_requirements_fallback(self):
-        """When all requirements are inactive, pipeline uses the first one."""
+    async def test_no_active_requirement_generates_without_one(self):
+        """With every requirement switched off, none is picked for the tests."""
         user = _make_user()
         mock_db = MagicMock()
 
@@ -857,7 +815,7 @@ class TestPipelineStream:
 
         call_kwargs = mock_gen.call_args
         sdk_config = call_kwargs.kwargs.get("config") or call_kwargs[1].get("config")
-        assert sdk_config.requirements == ["OnlyRequirement"]
+        assert sdk_config.requirements == []
 
     async def test_skips_config_when_provided(self):
         """When config is provided, Phase 1 is skipped entirely."""
