@@ -328,7 +328,7 @@ def evaluate_multi_turn_metrics(
     user_id: Optional[str],
     model: Any,
     test_set: Any = None,
-    test_configuration: Any = None,
+    test_run: Any = None,
     exclude_class_names: Optional[Set[str]] = None,
     project_id: Optional[str] = None,
     environment: Optional[str] = None,
@@ -349,7 +349,7 @@ def evaluate_multi_turn_metrics(
         user_id: User ID (optional)
         model: LLM model for metric evaluation
         test_set: Optional TestSet model for metric override
-        test_configuration: Optional TestConfiguration for execution-time override
+        test_run: Optional TestRun whose own metrics override the others
         exclude_class_names: Optional set of metric class names to exclude
             (e.g., {"GoalAchievementJudge"} when Penelope already evaluated it)
         score_goal: Add Penelope's own Goal Achievement judge, for a re-score of a
@@ -383,7 +383,7 @@ def evaluate_multi_turn_metrics(
         organization_id,
         user_id,
         test_set=test_set,
-        test_configuration=test_configuration,
+        test_run=test_run,
     )
 
     # Exclude metrics already evaluated (e.g., by Penelope)

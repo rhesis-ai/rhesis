@@ -87,9 +87,6 @@ class Endpoint(Base, ActivityTrackableMixin, TagsMixin, ExampleDataMixin):
     project_id = Column(GUID(), ForeignKey("project.id"), nullable=False)
     project = relationship("Project", back_populates="endpoints")
 
-    # Test Configuration relationship
-    test_configurations = relationship("TestConfiguration", back_populates="endpoint")
-
     # Tracing control
     disable_tracing = Column(Boolean, nullable=False, server_default="false", default=False)
 

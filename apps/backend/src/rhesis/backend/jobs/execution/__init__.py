@@ -1,6 +1,5 @@
-"""Execution module for test configuration tasks."""
+"""Execution of a test run's tests."""
 
-from rhesis.backend.jobs.execution.config import get_test_configuration
 from rhesis.backend.jobs.execution.evaluation import (
     evaluate_multi_turn_metrics,
     evaluate_prompt_response,
@@ -17,7 +16,6 @@ from rhesis.backend.jobs.execution.run import (
 from rhesis.backend.jobs.execution.test_execution import execute_test
 
 __all__ = [
-    "get_test_configuration",
     "create_test_run",
     "update_test_run_status",
     "TestExecutionError",

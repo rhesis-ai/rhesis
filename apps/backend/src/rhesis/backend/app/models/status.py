@@ -25,7 +25,6 @@ class Status(Base, ProjectMixin, OrganizationAndUserMixin):
     prompts = relationship("Prompt", back_populates="status")
     test_sets = relationship("TestSet", back_populates="status")
     subscriptions = relationship("Subscription", back_populates="status")
-    test_configurations = relationship("TestConfiguration", back_populates="status")
     test_runs = relationship("TestRun", back_populates="status")
     test_results = relationship(
         "TestResult", foreign_keys="TestResult.status_id", back_populates="status"

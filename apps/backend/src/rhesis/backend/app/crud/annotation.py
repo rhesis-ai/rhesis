@@ -157,13 +157,17 @@ def _on_trace(trace_id: str):
 
 
 def _in_test_set(test_set_id: uuid.UUID):
-    """Annotations whose parent ran under a test configuration tied to the given test set."""
+    """Annotations whose parent ran in a run of the given test set."""
+    return _in_runs(models.TestRun.test_set_id == test_set_id)
+
+
+def _in_runs(run_filter):
     on_result = exists(
         select(models.TestResult.id).where(
             models.TestResult.id == models.Annotation.entity_id,
             models.Annotation.entity_type == EntityType.TEST_RESULT.value,
-            models.TestResult.test_configuration_id == models.TestConfiguration.id,
-            models.TestConfiguration.test_set_id == test_set_id,
+            models.TestResult.test_run_id == models.TestRun.id,
+            run_filter,
         )
     )
     on_trace = exists(
@@ -171,33 +175,15 @@ def _in_test_set(test_set_id: uuid.UUID):
             models.Trace.id == models.Annotation.entity_id,
             models.Annotation.entity_type == EntityType.TRACE.value,
             models.Trace.test_run_id == models.TestRun.id,
-            models.TestRun.test_configuration_id == models.TestConfiguration.id,
-            models.TestConfiguration.test_set_id == test_set_id,
+            run_filter,
         )
     )
     return or_(on_result, on_trace)
 
 
 def _in_endpoint(endpoint_id: uuid.UUID):
-    """Annotations whose parent ran under a test configuration tied to the given endpoint."""
-    on_result = exists(
-        select(models.TestResult.id).where(
-            models.TestResult.id == models.Annotation.entity_id,
-            models.Annotation.entity_type == EntityType.TEST_RESULT.value,
-            models.TestResult.test_configuration_id == models.TestConfiguration.id,
-            models.TestConfiguration.endpoint_id == endpoint_id,
-        )
-    )
-    on_trace = exists(
-        select(models.Trace.id).where(
-            models.Trace.id == models.Annotation.entity_id,
-            models.Annotation.entity_type == EntityType.TRACE.value,
-            models.Trace.test_run_id == models.TestRun.id,
-            models.TestRun.test_configuration_id == models.TestConfiguration.id,
-            models.TestConfiguration.endpoint_id == endpoint_id,
-        )
-    )
-    return or_(on_result, on_trace)
+    """Annotations whose parent ran in a run against the given endpoint."""
+    return _in_runs(models.TestRun.endpoint_id == endpoint_id)
 
 
 def _on_metric(metric: str):
@@ -471,12 +457,12 @@ def get_annotation_facets(
 
     Returns endpoints and metric names that actually appear in the org's
     annotations, so the filter drawer shows only relevant choices. Endpoints
-    are fetched through the test configuration join (bypassing project scope)
+    are fetched through the annotated entity's run (bypassing project scope)
     and metric names come from ``target_reference`` on metric annotations.
     """
     from rhesis.backend.app.scope import bypass_tenant_filter
 
-    # Endpoints linked to annotated entities via test_configuration.
+    # Endpoints linked to annotated entities through their run.
     # bypass_tenant_filter so the Endpoint rows (project-scoped) are visible
     # from the cross-project annotations page. organization_id is always
     # present in the predicate to maintain org isolation.
@@ -486,8 +472,8 @@ def get_annotation_facets(
             models.Endpoint.id.label("id"),
             models.Endpoint.name.label("name"),
         ).where(
-            models.TestConfiguration.endpoint_id == models.Endpoint.id,
-            models.TestResult.test_configuration_id == models.TestConfiguration.id,
+            models.TestRun.endpoint_id == models.Endpoint.id,
+            models.TestResult.test_run_id == models.TestRun.id,
             models.Annotation.entity_id == models.TestResult.id,
             models.Annotation.entity_type == EntityType.TEST_RESULT.value,
             models.Annotation.deleted_at.is_(None),
@@ -495,13 +481,12 @@ def get_annotation_facets(
             models.TestResult.deleted_at.is_(None),
         )
 
-        # Via Trace annotations (Trace -> TestRun -> TestConfiguration).
+        # Via Trace annotations (Trace -> TestRun).
         from_traces = select(
             models.Endpoint.id.label("id"),
             models.Endpoint.name.label("name"),
         ).where(
-            models.TestConfiguration.endpoint_id == models.Endpoint.id,
-            models.TestRun.test_configuration_id == models.TestConfiguration.id,
+            models.TestRun.endpoint_id == models.Endpoint.id,
             models.Trace.test_run_id == models.TestRun.id,
             models.Annotation.entity_id == models.Trace.id,
             models.Annotation.entity_type == EntityType.TRACE.value,

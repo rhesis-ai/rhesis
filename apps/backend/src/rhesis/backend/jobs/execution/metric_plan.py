@@ -60,7 +60,7 @@ from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
 from rhesis.backend.app.crud.test_run import get_ordered_tests_for_test_set
-from rhesis.backend.app.models.test_configuration import TestConfiguration
+from rhesis.backend.app.models.test_run import TestRun
 from rhesis.backend.app.models.test_set import TestSet
 from rhesis.backend.app.services.run_models import metric_backends
 from rhesis.backend.jobs.execution.constants import (
@@ -249,7 +249,7 @@ def _requirement_names(
 
 def build_metric_plan(
     db: Session,
-    test_config: TestConfiguration,
+    test_run: TestRun,
     test_set: TestSet,
     organization_id: str | None = None,
     user_id: str | None = None,
@@ -270,7 +270,7 @@ def build_metric_plan(
     """
     scope_before = db.info.get("_scope")
     try:
-        return _build_metric_plan(db, test_config, test_set, organization_id, user_id)
+        return _build_metric_plan(db, test_run, test_set, organization_id, user_id)
     finally:
         if scope_before is None:
             db.info.pop("_scope", None)
@@ -280,16 +280,20 @@ def build_metric_plan(
 
 def _build_metric_plan(
     db: Session,
-    test_config: TestConfiguration,
+    test_run: TestRun,
     test_set: TestSet,
     organization_id: Optional[str],
     user_id: Optional[str],
 ) -> Dict[str, Any]:
+    from rhesis.backend.app.services.run_config import only_test_ids
     from rhesis.backend.app.services.test_set import tagged_test_filter
 
     ordered = get_ordered_tests_for_test_set(
-        db, test_set.id, organization_id, tagged_test_filter(test_config.attributes)
+        db, test_set.id, organization_id, tagged_test_filter(test_run.run_config)
     )
+    only = only_test_ids(test_run)
+    if only is not None:
+        ordered = [row for row in ordered if uuid.UUID(row[0]) in only]
     test_order = [test_id for test_id, _, _ in ordered]
     if not ordered:
         return {**_EMPTY_PLAN, "test_order": test_order}
@@ -336,7 +340,7 @@ def _build_metric_plan(
                 organization_id=organization_id,
                 user_id=user_id,
                 test_set=test_set,
-                test_configuration=test_config,
+                test_run=test_run,
                 return_source=True,
             )
         sources.add(source)

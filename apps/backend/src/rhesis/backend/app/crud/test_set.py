@@ -41,7 +41,7 @@ def get_test_set(
 
 
 # Relationships serialized by TestSetDetailSchema. All many-to-one -- excludes
-# collection relationships (prompts, tests, metrics, test_configurations)
+# collection relationships (prompts, tests, metrics, test runs)
 # because those produce cartesian-product joins or lazy fan-out and none of
 # these endpoints serialize them. comments/tasks/files/tags ARE serialized
 # (via CountsMixin.counts / TagsMixin.tags) -- see with_default_derived_field_loads.
@@ -109,8 +109,7 @@ def get_test_sets(
             )
             subquery = (
                 subquery_builder.build()
-                .join(models.TestConfiguration)
-                .join(models.TestRun)
+                .join(models.TestRun, models.TestRun.test_set_id == models.TestSet.id)
                 .distinct()
                 .with_entities(models.TestSet.id)
                 .subquery()
@@ -330,15 +329,19 @@ def count_set_tests(
     without_output_in_run: uuid.UUID | None = None,
     *,
     match: "TagMatch | None" = None,
+    only_test_ids: Optional[Set[uuid.UUID]] = None,
 ) -> int:
     """Active tests in the set, only those carrying ``tests_tagged`` when given.
 
     ``match`` decides whether a test needs any of the tags or all of them.
     With ``without_output_in_run``, only the tests that run holds no stored output for.
+    With ``only_test_ids``, only those tests.
     """
     query = _active_set_tests(db, test_set_id, [func.count(models.Test.id)])
     if tests_tagged:
         query = query.filter(_tagged(tests_tagged, match))
+    if only_test_ids is not None:
+        query = query.filter(models.Test.id.in_(only_test_ids))
     if without_output_in_run is not None:
         with_output = select(models.TestResult.test_id).where(
             models.TestResult.test_run_id == without_output_in_run,

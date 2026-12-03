@@ -357,7 +357,7 @@ def get_has_comparison_runs(
     """Whether another test run exists on ``test_set_id`` -- gates the Compare FAB.
 
     Takes ``test_set_id`` from the caller (who already has it off the run detail
-    response's ``test_configuration.test_set.id``) rather than re-fetching the run,
+    response's ``test_set_id``) rather than re-fetching the run,
     so this costs exactly one query. See ``test_run_crud.has_sibling_test_runs``.
     """
     organization_id, _user_id = tenant_context
@@ -526,7 +526,7 @@ def cancel_test_run(
         # queued. We do NOT pass terminate=True because the worker uses a
         # thread pool — SIGTERM targets the whole process, not the thread.
         # Cancellation of an already-running batch relies on the early-exit
-        # check at the top of execute_test_configuration.
+        # check at the top of execute_test_run.
         celery_app.control.revoke(task_id)
 
     update_test_run_status(db, db_test_run, RunStatus.CANCELLED.value)
@@ -652,24 +652,16 @@ def get_test_run_traces(
     if db_test_run is None:
         raise HTTPException(status_code=404, detail="Test run not found")
 
-    # Get project_id from test run with proper null checks
-    if not db_test_run.test_configuration:
+    # Older runs carry no project_id of their own.
+    project_id = db_test_run.project_id or (
+        db_test_run.endpoint.project_id if db_test_run.endpoint else None
+    )
+    if not project_id:
         raise HTTPException(
             status_code=500,
-            detail=f"Test run {test_run_id} has no associated test configuration",
+            detail=f"Test run {test_run_id} has no associated project",
         )
-    if not db_test_run.test_configuration.endpoint:
-        raise HTTPException(
-            status_code=500,
-            detail=f"Test configuration for test run {test_run_id} has no associated endpoint",
-        )
-    if not db_test_run.test_configuration.endpoint.project_id:
-        raise HTTPException(
-            status_code=500,
-            detail=f"Endpoint for test run {test_run_id} has no associated project",
-        )
-
-    project_id = str(db_test_run.test_configuration.endpoint.project_id)
+    project_id = str(project_id)
 
     # Single DB query returns TraceRow(trace, span_count, total) per row
     rows = query_traces(

@@ -70,7 +70,7 @@ class Permission:
 
     - Test authoring (project-scoped): :class:`TestSet`, :class:`Test`
     - Test execution & results (project-scoped): :class:`TestRun`,
-      :class:`TestResult`, :class:`TestConfiguration`, :class:`Experiment`
+      :class:`TestResult`, :class:`TestRunSchedule`, :class:`Experiment`
     - Endpoints & connectors (project-scoped): :class:`Endpoint`
     - Metrics & models (project-scoped): :class:`Metric`, :class:`Model`
     - Collaboration (project-scoped): :class:`Comment`, :class:`Task`,
@@ -105,11 +105,12 @@ class Permission:
 
     # --- Test execution & results (project-scoped) --------------------------
 
-    class TestConfiguration(_PermissionEnum):
-        READ = "test_configuration:read"
-        CREATE = "test_configuration:create"
-        UPDATE = "test_configuration:update"
-        DELETE = "test_configuration:delete"
+    class TestRunSchedule(_PermissionEnum):
+        READ = "test_run_schedule:read"
+        CREATE = "test_run_schedule:create"
+        UPDATE = "test_run_schedule:update"
+        DELETE = "test_run_schedule:delete"
+        DELETE_OWN = "test_run_schedule:delete:own"
 
     class TestRun(_PermissionEnum):
         READ = "test_run:read"
@@ -431,6 +432,7 @@ class ResourceType(_PermissionEnum):
     TASK = "task"
     TEST_RESULT = "test_result"
     TEST_RUN = "test_run"
+    TEST_RUN_SCHEDULE = "test_run_schedule"
 
 
 # ---------------------------------------------------------------------------

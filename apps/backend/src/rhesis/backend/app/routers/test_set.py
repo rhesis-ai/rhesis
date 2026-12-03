@@ -624,7 +624,7 @@ def get_test_set_tests(
 def execute_test_set(
     test_set_identifier: str,
     endpoint_id: uuid.UUID,
-    test_configuration_attributes: schemas.TestSetExecutionRequest = None,
+    execution_request: schemas.TestSetExecutionRequest = None,
     db: Session = Depends(get_tenant_db_session),
     tenant_context=Depends(get_tenant_context),
     current_user: User = Depends(require_current_user_or_token),
@@ -644,56 +644,24 @@ def execute_test_set(
     - tests_tagged_match: "any" (default) or "all" of those tags.
     """
     try:
-        attributes = None
-        if test_configuration_attributes and test_configuration_attributes.execution_options:
-            attributes = test_configuration_attributes.execution_options
-
-        organization_id, user_id = tenant_context
-        metrics = run_metric_entries(
-            db,
-            organization_id,
-            test_configuration_attributes.metrics if test_configuration_attributes else None,
-        )
-
-        reference_test_run_id = None
-        execution_model_id = None
-        evaluation_model_id = None
-        if test_configuration_attributes:
-            reference_test_run_id = test_configuration_attributes.reference_test_run_id
-            execution_model_id = test_configuration_attributes.execution_model_id
-            evaluation_model_id = test_configuration_attributes.evaluation_model_id
-
-        experiment_id = None
-        experiment_version = None
-        experiment_environment = None
-        if test_configuration_attributes:
-            experiment_id = test_configuration_attributes.experiment_id
-            experiment_version = test_configuration_attributes.version
-            experiment_environment = test_configuration_attributes.environment
-
-        result = execute_test_set_on_endpoint(
+        organization_id, _ = tenant_context
+        request = execution_request or schemas.TestSetExecutionRequest()
+        return execute_test_set_on_endpoint(
             db=db,
             test_set_identifier=test_set_identifier,
             endpoint_id=endpoint_id,
             current_user=current_user,
-            test_configuration_attributes=attributes,
-            organization_id=organization_id,
-            user_id=user_id,
-            metrics=metrics,
-            reference_test_run_id=reference_test_run_id,
-            execution_model_id=execution_model_id,
-            evaluation_model_id=evaluation_model_id,
-            experiment_id=experiment_id,
-            experiment_version=experiment_version,
-            experiment_environment=experiment_environment,
-            tests_tagged=test_configuration_attributes.tests_tagged
-            if test_configuration_attributes
-            else (),
-            tests_tagged_match=test_configuration_attributes.tests_tagged_match
-            if test_configuration_attributes
-            else None,
+            execution_options=request.execution_options,
+            metrics=run_metric_entries(db, organization_id, request.metrics),
+            reference_test_run_id=request.reference_test_run_id,
+            execution_model_id=request.execution_model_id,
+            evaluation_model_id=request.evaluation_model_id,
+            experiment_id=request.experiment_id,
+            experiment_version=request.version,
+            experiment_environment=request.environment,
+            tests_tagged=request.tests_tagged,
+            tests_tagged_match=request.tests_tagged_match,
         )
-        return result
 
     except HTTPException:
         raise

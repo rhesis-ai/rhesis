@@ -28,14 +28,23 @@ class TestRun(
     CountsMixin,
 ):
     __tablename__ = "test_run"
-    __audit__ = AuditPolicy(plain=("attributes",))
-    __table_args__ = (Index("ix_test_run_org_created", "organization_id", "created_at"),)
+    __audit__ = AuditPolicy(plain=("attributes", "run_config"))
+    __table_args__ = (
+        Index("ix_test_run_org_created", "organization_id", "created_at"),
+        # Named apart from ix_test_run_schedule_id, the schedule table's own id index.
+        Index("ix_test_run_by_schedule", "schedule_id"),
+    )
 
     user_id = Column(GUID(), ForeignKey("user.id"), index=True)
     status_id = Column(GUID(), ForeignKey("status.id"), index=True)
-    test_configuration_id = Column(
-        GUID(), ForeignKey("test_configuration.id"), nullable=False, index=True
+    # Nullable: a re-score over production traces runs no endpoint and no test set.
+    endpoint_id = Column(GUID(), ForeignKey("endpoint.id"), nullable=True, index=True)
+    test_set_id = Column(GUID(), ForeignKey("test_set.id"), nullable=True, index=True)
+    schedule_id = Column(
+        GUID(), ForeignKey("test_run_schedule.id", ondelete="SET NULL"), nullable=True
     )
+    # The settings the run executes with (services/run_config.py); the worker reads only this.
+    run_config = Column(JSONB, nullable=True)
     # Optional FK to the experiment that resolved the parameters for this run.
     # ``ondelete='SET NULL'`` keeps run history intact when an experiment is
     # deleted -- the snapshot in ``attributes`` is still the source of truth
@@ -60,7 +69,9 @@ class TestRun(
 
     # Relationship to user
     user = relationship("User", foreign_keys=[user_id], back_populates="test_runs")
-    test_configuration = relationship("TestConfiguration", back_populates="test_runs")
+    endpoint = relationship("Endpoint")
+    test_set = relationship("TestSet")
+    schedule = relationship("TestRunSchedule")
     test_results = relationship("TestResult", back_populates="test_run")
     organization = relationship("Organization", back_populates="test_runs")
     experiment = relationship(

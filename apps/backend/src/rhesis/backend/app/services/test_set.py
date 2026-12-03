@@ -25,6 +25,7 @@ from rhesis.backend.app.models import Prompt, TestSet
 from rhesis.backend.app.models.organization import Organization
 from rhesis.backend.app.quota import QuotaResource
 from rhesis.backend.app.quota.enforcement import enforce_quota
+from rhesis.backend.app.services.run_config import RunConfigKey
 from rhesis.backend.app.services.test import bulk_create_test_set_associations, bulk_create_tests
 from rhesis.backend.app.services.test_spec import SpecError
 
@@ -617,9 +618,6 @@ def get_last_completed_test_run(
             soft-deleted test set (via test_set_crud.resolve_test_set).
     """
     from rhesis.backend.app.models.status import Status
-    from rhesis.backend.app.models.test_configuration import (
-        TestConfiguration,
-    )
     from rhesis.backend.app.models.test_run import TestRun
     from rhesis.backend.jobs.enums import RunStatus
 
@@ -633,15 +631,11 @@ def get_last_completed_test_run(
     # Find the most recent completed test run for this test set + endpoint
     test_run = (
         db.query(TestRun)
-        .join(
-            TestConfiguration,
-            TestRun.test_configuration_id == TestConfiguration.id,
-        )
         .join(Status, TestRun.status_id == Status.id)
         .options(contains_eager(TestRun.status))
         .filter(
-            TestConfiguration.test_set_id == db_test_set.id,
-            TestConfiguration.endpoint_id == uuid.UUID(str(endpoint_id)),
+            TestRun.test_set_id == db_test_set.id,
+            TestRun.endpoint_id == uuid.UUID(str(endpoint_id)),
             TestRun.organization_id == uuid.UUID(organization_id),
             Status.name == RunStatus.COMPLETED.value,
         )
@@ -757,15 +751,13 @@ def resolve_metrics_source(
     return MetricsSource.REQUIREMENT.value
 
 
-def create_test_set_configuration(
+def plan_test_set_run(
     db: Session,
     test_set_identifier: str,
     endpoint_id: uuid.UUID,
     current_user: models.User,
     *,
-    test_configuration_attributes: Dict[str, Any] | None = None,
-    organization_id: str | None = None,
-    user_id: str | None = None,
+    execution_options: Dict[str, Any] | None = None,
     metrics: List[Dict[str, Any]] | None = None,
     reference_test_run_id: uuid.UUID | None = None,
     execution_model_id: uuid.UUID | None = None,
@@ -776,16 +768,13 @@ def create_test_set_configuration(
     tests_tagged: Sequence[str] = (),
     tests_tagged_match: "TagMatch | None" = None,
     check_quota: bool = True,
-) -> tuple[models.TestSet, models.Endpoint, str]:
-    """Check a run's targets and options and create its configuration, without starting it.
+) -> tuple[models.TestSet, models.Endpoint, Dict[str, Any]]:
+    """Check a run's targets and options and build its ``run_config``, without creating it.
 
-    ``check_quota`` is off when the caller already checked the quota for a whole group.
-    Returns the test set, the endpoint and the configuration id. Commits nothing.
+    ``check_quota`` is off when the caller already checked the quota for a whole batch.
     """
-    logger.info(
-        f"Configuring test set execution for identifier: {test_set_identifier} "
-        f"and endpoint: {endpoint_id}, user: {current_user.id}"
-    )
+    from rhesis.backend.app.services.run_config import build_parameters_ref, build_run_config
+
     db_test_set, db_endpoint = resolve_execution_targets(
         db, test_set_identifier, endpoint_id, current_user, tests_tagged, tests_tagged_match
     )
@@ -797,51 +786,24 @@ def create_test_set_configuration(
             db_test_set.id,
             tests_tagged,
         )
-    # Only the checked ``tests_tagged`` argument sets the slice, never a key in execution_options.
-    test_configuration_attributes = {
-        k: v for k, v in (test_configuration_attributes or {}).items() if k != TESTS_TAGGED_KEY
-    }
-    if tests_tagged:
-        test_configuration_attributes[TESTS_TAGGED_KEY] = list(tests_tagged)
-        if tests_tagged_match is not None:
-            test_configuration_attributes[TESTS_TAGGED_MATCH_KEY] = str(tests_tagged_match.value)
-
-    # Validate reference test run if provided (output reuse / re-scoring)
     if reference_test_run_id:
-        _validate_reference_test_run(
+        validate_reference_test_run(
             db, reference_test_run_id, db_test_set, current_user, tests_tagged
         )
-        logger.info(f"Output reuse enabled: reference_test_run_id={reference_test_run_id}")
-
-    metrics_source = resolve_metrics_source(db, db_test_set.id, metrics)
-
-    parameters_ref: Dict[str, Any] | None = None
-    has_version = bool(experiment_version and str(experiment_version).strip())
-    if experiment_id is not None or has_version or experiment_environment is not None:
-        parameters_ref = {}
-        if experiment_id is not None:
-            parameters_ref["experiment_id"] = str(experiment_id)
-        if experiment_version:
-            parameters_ref["version"] = experiment_version
-        if experiment_environment is not None:
-            parameters_ref["environment"] = experiment_environment
-
-    test_config_id = _create_test_configuration(
-        db,
-        endpoint_id,
-        db_test_set.id,
-        current_user,
-        test_configuration_attributes,
-        organization_id,
-        user_id,
-        metrics,
-        metrics_source,
-        reference_test_run_id=reference_test_run_id,
+    run_config = build_run_config(
+        execution_options=execution_options,
+        metrics=metrics,
+        metrics_source=resolve_metrics_source(db, db_test_set.id, metrics),
+        tests_tagged=tests_tagged,
+        tests_tagged_match=tests_tagged_match,
         execution_model_id=execution_model_id,
         evaluation_model_id=evaluation_model_id,
-        parameters_ref=parameters_ref,
+        parameters_ref=build_parameters_ref(
+            experiment_id, experiment_version, experiment_environment
+        ),
+        reference_test_run_id=reference_test_run_id,
     )
-    return db_test_set, db_endpoint, test_config_id
+    return db_test_set, db_endpoint, run_config
 
 
 def execute_test_set_on_endpoint(
@@ -849,71 +811,28 @@ def execute_test_set_on_endpoint(
     test_set_identifier: str,
     endpoint_id: uuid.UUID,
     current_user: models.User,
-    test_configuration_attributes: Dict[str, Any] | None = None,
-    organization_id: str | None = None,
-    user_id: str | None = None,
-    metrics: List[Dict[str, Any]] | None = None,
-    reference_test_run_id: uuid.UUID | None = None,
-    execution_model_id: uuid.UUID | None = None,
-    evaluation_model_id: uuid.UUID | None = None,
-    experiment_id: uuid.UUID | None = None,
-    experiment_version: str | None = None,
-    experiment_environment: str | None = None,
-    tests_tagged: Sequence[str] = (),
-    tests_tagged_match: "TagMatch | None" = None,
+    **options: Any,
 ) -> Dict[str, Any]:
+    """Create a Queued run of a test set against an endpoint and dispatch it.
+
+    ``options`` are what :func:`plan_test_set_run` takes. Raises ``ValueError`` and
+    ``PermissionError`` for a run that can't start, and what ``start_run`` raises.
     """
-    Execute a test set against an endpoint by creating a test configuration
-    and submitting it for execution.
+    from rhesis.backend.app.services.test_run_launch import start_run
 
-    Args:
-        db: Database session
-        test_set_identifier: Test set identifier (UUID, nano_id, or slug)
-        endpoint_id: Endpoint UUID
-        current_user: Current authenticated user
-        test_configuration_attributes: Optional attributes for test configuration
-        organization_id: Organization ID for tenant context
-        user_id: User ID for tenant context
-        metrics: Optional list of execution-time metrics to override test set/requirement metrics.
-                 Each metric should have: id, name, and optionally scope.
-        reference_test_run_id: Optional UUID of a previous test run whose outputs
-                 should be reused instead of calling the endpoint (re-scoring).
-        tests_tagged: Run only the tests carrying these tags.
-        tests_tagged_match: Whether a test needs any of them or all of them.
-
-    Returns:
-        Dict containing execution status and metadata
-
-    Raises:
-        ValueError: For validation errors
-        PermissionError: For access control errors
-        RuntimeError: For execution errors
-    """
-    # A SAVEPOINT, so a refused run takes its configuration back with it.
+    # A SAVEPOINT, so a refused run leaves nothing behind.
     savepoint = db.begin_nested()
     try:
-        db_test_set, db_endpoint, test_config_id = create_test_set_configuration(
-            db,
-            test_set_identifier,
-            endpoint_id,
-            current_user,
-            test_configuration_attributes=test_configuration_attributes,
-            organization_id=organization_id,
-            user_id=user_id,
-            metrics=metrics,
-            reference_test_run_id=reference_test_run_id,
-            execution_model_id=execution_model_id,
-            evaluation_model_id=evaluation_model_id,
-            experiment_id=experiment_id,
-            experiment_version=experiment_version,
-            experiment_environment=experiment_environment,
-            tests_tagged=tests_tagged,
-            tests_tagged_match=tests_tagged_match,
+        db_test_set, db_endpoint, run_config = plan_test_set_run(
+            db, test_set_identifier, endpoint_id, current_user, **options
         )
-
-        # Submit for execution (creates test run with Queued status)
-        task_result, test_run_id, test_run_name = _submit_test_configuration_for_execution(
-            db, test_config_id, current_user
+        task_result, test_run = start_run(
+            db,
+            current_user,
+            check_quota=False,
+            test_set=db_test_set,
+            endpoint_id=db_endpoint.id,
+            run_config=run_config,
         )
     except Exception:
         # Still active means nothing was committed, so there is no run to keep it for.
@@ -921,7 +840,6 @@ def execute_test_set_on_endpoint(
             savepoint.rollback()
         raise
 
-    # Return success response
     response_data = {
         "status": "submitted",
         "message": f"Test set execution started for {db_test_set.name}",
@@ -929,23 +847,17 @@ def execute_test_set_on_endpoint(
         "test_set_name": db_test_set.name,
         "endpoint_id": str(endpoint_id),
         "endpoint_name": db_endpoint.name,
-        "test_configuration_id": test_config_id,
-        "test_run_id": test_run_id,
-        "test_run_name": test_run_name,
+        "test_run_id": str(test_run.id),
+        "test_run_name": test_run.name,
         "task_id": task_result.id,
     }
     logger.info(f"Successfully initiated test set execution: {response_data}")
     return response_data
 
 
-#: Where the tags a run filters its tests by live in ``test_configuration.attributes``.
-TESTS_TAGGED_KEY = "tests_tagged"
-TESTS_TAGGED_MATCH_KEY = "tests_tagged_match"
-
-
 def tagged_test_filter(attributes: Dict[str, Any] | None) -> List[str]:
     """The tags a run filters its tests by; empty means every test in the set."""
-    tags = (attributes or {}).get(TESTS_TAGGED_KEY)
+    tags = (attributes or {}).get(RunConfigKey.TESTS_TAGGED.value)
     return [t for t in tags if isinstance(t, str)] if isinstance(tags, list) else []
 
 
@@ -957,23 +869,29 @@ def tagged_test_match(attributes: Dict[str, Any] | None) -> "TagMatch":
     """
     from rhesis.backend.app.schemas.test_set import TagMatch
 
-    stored = (attributes or {}).get(TESTS_TAGGED_MATCH_KEY)
+    stored = (attributes or {}).get(RunConfigKey.TESTS_TAGGED_MATCH.value)
     return TagMatch.ALL if stored == TagMatch.ALL.value else TagMatch.ANY
 
 
 def run_tests_tagged(test_run: models.TestRun) -> List[str]:
-    """The tags a finished run filtered its tests by, from its own snapshot first.
+    """The tags a run filtered its tests by."""
+    return tagged_test_filter(test_run.run_config)
 
-    A schedule reuses one configuration for all its runs, so the live configuration
-    may have changed since this run started.
-    """
-    from rhesis.backend.app.services.run_config import RUN_CONFIG_KEY
 
-    run_config = (test_run.attributes or {}).get(RUN_CONFIG_KEY)
-    if isinstance(run_config, dict):
-        return tagged_test_filter(run_config)
-    config = test_run.test_configuration
-    return tagged_test_filter(config.attributes if config else None)
+def count_tests_for(db: Session, test_set_id: uuid.UUID, run_config: Dict[str, Any] | None) -> int:
+    """The tests a run with ``run_config`` would execute from the set."""
+    ids = (run_config or {}).get(RunConfigKey.ONLY_TEST_IDS.value)
+    return test_set_crud.count_set_tests(
+        db,
+        test_set_id,
+        tagged_test_filter(run_config),
+        match=tagged_test_match(run_config),
+        only_test_ids={uuid.UUID(str(i)) for i in ids} if ids else None,
+    )
+
+
+def count_run_tests(db: Session, test_run: models.TestRun) -> int:
+    return count_tests_for(db, test_run.test_set_id, test_run.run_config)
 
 
 def no_tagged_tests_message(test_set_name: str, tests_tagged: Sequence[str]) -> str:
@@ -1111,7 +1029,7 @@ def _validate_user_access(
         raise PermissionError("Access denied: endpoint belongs to different organization")
 
 
-def _validate_reference_test_run(
+def validate_reference_test_run(
     db: Session,
     reference_test_run_id: uuid.UUID,
     db_test_set: models.TestSet,
@@ -1136,11 +1054,8 @@ def _validate_reference_test_run(
     if not db_ref_run:
         raise ValueError(f"Reference test run not found: {reference_test_run_id}")
 
-    # Verify the reference run is for the same test set
-    if db_ref_run.test_configuration:
-        ref_test_set_id = str(db_ref_run.test_configuration.test_set_id)
-        if ref_test_set_id != str(db_test_set.id):
-            raise ValueError("Reference test run belongs to a different test set")
+    if db_ref_run.test_set_id and db_ref_run.test_set_id != db_test_set.id:
+        raise ValueError("Reference test run belongs to a different test set")
 
     missing = test_set_crud.count_set_tests(
         db, db_test_set.id, tests_tagged, without_output_in_run=db_ref_run.id
@@ -1155,138 +1070,3 @@ def _validate_reference_test_run(
         raise ValueError(
             f"The reused run has no output for {missing} of this run's tests. Use fresh outputs."
         )
-
-
-def _create_test_configuration(
-    db: Session,
-    endpoint_id: uuid.UUID,
-    test_set_id: uuid.UUID,
-    current_user: models.User,
-    test_configuration_attributes: Dict[str, Any] | None = None,
-    organization_id: str | None = None,
-    user_id: str | None = None,
-    metrics: List[Dict[str, Any]] | None = None,
-    metrics_source: str | None = None,
-    reference_test_run_id: uuid.UUID | None = None,
-    execution_model_id: uuid.UUID | None = None,
-    evaluation_model_id: uuid.UUID | None = None,
-    parameters_ref: Dict[str, Any] | None = None,
-    commit: bool = True,
-) -> str:
-    """Create test configuration and return its ID as string.
-
-    Args:
-        db: Database session
-        endpoint_id: Endpoint UUID
-        test_set_id: Test set UUID
-        current_user: Current authenticated user
-        test_configuration_attributes: Optional attributes for test config
-        organization_id: Organization ID for tenant context
-        user_id: User ID for tenant context
-        metrics: Optional list of execution-time metrics. When provided,
-                 these override test set and requirement metrics.
-        metrics_source: Source of metrics used for this execution.
-                       One of: "requirement", "test_set", "execution_time"
-        reference_test_run_id: Optional UUID of a previous test run whose
-                 outputs should be reused (re-scoring).
-
-    Returns:
-        Test configuration ID as string
-    """
-    from rhesis.backend.app import schemas
-    from rhesis.backend.app.crud import test_configuration as test_configuration_crud
-
-    logger.debug(
-        f"Creating test configuration for test_set_id={test_set_id}, "
-        f"endpoint_id={endpoint_id}, user_id={current_user.id}"
-    )
-
-    # Prepare attributes with execution options
-    attributes = {}
-    if test_configuration_attributes:
-        attributes.update(test_configuration_attributes)
-        logger.debug(
-            f"Adding execution options to test configuration: {test_configuration_attributes}"
-        )
-
-    # Add execution-time metrics if provided
-    if metrics:
-        attributes["metrics"] = metrics
-        logger.debug(f"Adding {len(metrics)} execution-time metrics to test configuration")
-
-    # Store the metrics source for later retrieval
-    if metrics_source:
-        attributes["metrics_source"] = metrics_source
-        logger.debug(f"Metrics source set to: {metrics_source}")
-
-    # Store reference_test_run_id for output reuse (re-scoring)
-    if reference_test_run_id:
-        attributes["reference_test_run_id"] = str(reference_test_run_id)
-        attributes["is_rescore"] = True
-        logger.debug(f"Output reuse enabled: reference_test_run_id={reference_test_run_id}")
-
-    # Store per-run model overrides
-    if execution_model_id:
-        attributes["execution_model_id"] = str(execution_model_id)
-        logger.debug(f"Execution model override: {execution_model_id}")
-    if evaluation_model_id:
-        attributes["evaluation_model_id"] = str(evaluation_model_id)
-        logger.debug(f"Evaluation model override: {evaluation_model_id}")
-
-    # Store experiment / label / version intent for queue-time resolution
-    if parameters_ref:
-        attributes["parameters_ref"] = parameters_ref
-        logger.debug("Stored parameters_ref on test configuration for run snapshot")
-
-    test_config = schemas.TestConfigurationCreate(
-        endpoint_id=endpoint_id,
-        test_set_id=test_set_id,
-        user_id=current_user.id,
-        organization_id=current_user.organization_id,
-        attributes=attributes if attributes else None,
-    )
-    logger.debug(f"Test configuration schema created: {test_config}")
-
-    # Create the test configuration
-    db_test_config = test_configuration_crud.create_test_configuration(
-        db=db,
-        test_configuration=test_config,
-        organization_id=organization_id,
-        user_id=user_id,
-        commit=commit,
-    )
-    # Access the ID immediately while we're still in the same transaction context
-    # This avoids any potential session expiration or RLS context issues
-    test_config_id = str(db_test_config.id)
-    logger.info(f"Created test configuration with ID: {test_config_id}")
-
-    # Return just the ID string instead of trying to access the object later
-    return test_config_id
-
-
-def _submit_test_configuration_for_execution(
-    db: Session,
-    test_config_id: str,
-    current_user: models.User,
-):
-    """Create a Queued test run and submit the task for background execution.
-
-    Returns:
-        Tuple of (celery_result, test_run_id_str, test_run_name)
-    """
-    from rhesis.backend.app.crud import test_configuration as test_configuration_crud
-    from rhesis.backend.app.services.test_configuration_execution import execute_configuration
-
-    db_test_config = test_configuration_crud.get_test_configuration(
-        db,
-        test_configuration_id=uuid.UUID(test_config_id),
-        organization_id=str(current_user.organization_id),
-        user_id=str(current_user.id),
-    )
-    if not db_test_config:
-        raise ValueError(f"Test configuration not found: {test_config_id}")
-
-    # execute_test_set_on_endpoint has already checked the quota.
-    result, test_run = execute_configuration(db, db_test_config, current_user, check_quota=False)
-    logger.info(f"Test configuration execution submitted with task ID: {result.id}")
-    return result, str(test_run.id), test_run.name

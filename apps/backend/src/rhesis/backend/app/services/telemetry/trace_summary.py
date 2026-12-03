@@ -51,9 +51,7 @@ def named_endpoint(db: Session, span: Optional[models.Trace]) -> Optional[models
 
 
 def _tested_endpoint(trace: models.Trace) -> Optional[models.Endpoint]:
-    result = trace.test_result
-    configuration = result.test_configuration if result else None
-    return configuration.endpoint if configuration else None
+    return trace.test_run.endpoint if trace.test_run else None
 
 
 def endpoint_names(db: Session, rows: List[TraceRow]) -> Dict[UUID, str]:

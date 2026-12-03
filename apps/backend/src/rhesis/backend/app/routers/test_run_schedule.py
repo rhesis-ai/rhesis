@@ -1,7 +1,6 @@
 """Test run schedules: run a test set later, once or on a timetable.
 
-A schedule is a test configuration with ``attributes["schedule"]``; its id is the
-configuration's. The logic is in ``services/test_run_schedule``.
+The logic is in ``services/test_run_schedule``.
 """
 
 from collections.abc import Iterator
@@ -38,7 +37,7 @@ from rhesis.backend.app.schemas.test_run_schedule import (
     TestRunScheduleDetail,
     TestRunScheduleOut,
 )
-from rhesis.backend.app.services.test_configuration_execution import RunSubmissionError
+from rhesis.backend.app.services.test_run_launch import RunSubmissionError
 from rhesis.backend.app.services.test_run_schedule import service, views
 from rhesis.backend.app.services.test_run_schedule.errors import (
     ScheduleConflict,
@@ -53,7 +52,7 @@ router = RhesisRouter(
     tags=["test_run_schedules"],
     responses={404: {"description": "Not found"}},
     dependencies=[Depends(require_current_user_or_token)],
-    resource="test_run",
+    resource="test_run_schedule",
 )
 
 
@@ -89,7 +88,9 @@ def _saved(db: Session, config) -> TestRunScheduleOut:
     return TestRunScheduleOut.model_validate(views.schedule_item(config))
 
 
-@router.post("/", response_model=list[TestRunScheduleOut], **capability(Permission.TestRun.EXECUTE))
+@router.post(
+    "/", response_model=list[TestRunScheduleOut], **capability(Permission.TestRunSchedule.CREATE)
+)
 def create_test_run_schedule(
     body: ScheduleCreate,
     db: Session = Depends(get_tenant_db_session),
@@ -137,14 +138,18 @@ def create_test_run_schedule(
         return [TestRunScheduleOut.model_validate(views.schedule_item(c)) for c in configs]
 
 
-@router.post("/preview", response_model=SchedulePreview, **capability(Permission.TestRun.READ))
+@router.post(
+    "/preview", response_model=SchedulePreview, **capability(Permission.TestRunSchedule.READ)
+)
 def preview_test_run_schedule(body: dict):
     """When a schedule would run, in plain words, with the next three times."""
     with _schedule_errors("preview schedule"):
         return views.preview(ScheduleSpecIn.model_validate(body))
 
 
-@router.get("/", response_model=list[TestRunScheduleOut], **capability(Permission.TestRun.READ))
+@router.get(
+    "/", response_model=list[TestRunScheduleOut], **capability(Permission.TestRunSchedule.READ)
+)
 def list_test_run_schedules(
     test_set_id: UUID | None = None,
     status: list[str] | None = Query(None),
@@ -154,7 +159,9 @@ def list_test_run_schedules(
     return views.list_items(db, _org(tenant_context), test_set_id=test_set_id, status_names=status)
 
 
-@router.get("/occurrences", response_model=OccurrencesOut, **capability(Permission.TestRun.READ))
+@router.get(
+    "/occurrences", response_model=OccurrencesOut, **capability(Permission.TestRunSchedule.READ)
+)
 def list_test_run_schedule_occurrences(
     # Aware only: a time without an offset can't be compared with stored UTC times.
     start: AwareDatetime = Query(..., alias="from"),
@@ -169,7 +176,9 @@ def list_test_run_schedule_occurrences(
 
 
 @router.get(
-    "/{schedule_id}", response_model=TestRunScheduleDetail, **capability(Permission.TestRun.READ)
+    "/{schedule_id}",
+    response_model=TestRunScheduleDetail,
+    **capability(Permission.TestRunSchedule.READ),
 )
 def read_test_run_schedule(
     schedule_id: UUID,
@@ -184,7 +193,9 @@ def read_test_run_schedule(
 
 
 @router.patch(
-    "/{schedule_id}", response_model=TestRunScheduleOut, **capability(Permission.TestRun.UPDATE)
+    "/{schedule_id}",
+    response_model=TestRunScheduleOut,
+    **capability(Permission.TestRunSchedule.UPDATE),
 )
 def update_test_run_schedule(
     schedule_id: UUID, body: ScheduleUpdate, db: Session = Depends(get_tenant_db_session)
@@ -210,7 +221,7 @@ def delete_test_run_schedule(
         require_object(
             request,
             current_user,
-            Permission.TestRun.DELETE_OWN,
+            Permission.TestRunSchedule.DELETE_OWN,
             config,
             db=db,
             detail="Not authorized to delete this schedule",
@@ -243,7 +254,7 @@ def run_test_run_schedule_now(
 @router.post(
     "/{schedule_id}/skip_next",
     response_model=TestRunScheduleOut,
-    **capability(Permission.TestRun.UPDATE),
+    **capability(Permission.TestRunSchedule.UPDATE),
 )
 def skip_next_test_run_schedule_run(
     schedule_id: UUID, db: Session = Depends(get_tenant_db_session)
@@ -257,7 +268,7 @@ def skip_next_test_run_schedule_run(
 @router.post(
     "/{schedule_id}/pause",
     response_model=TestRunScheduleOut,
-    **capability(Permission.TestRun.UPDATE),
+    **capability(Permission.TestRunSchedule.UPDATE),
 )
 def pause_test_run_schedule(schedule_id: UUID, db: Session = Depends(get_tenant_db_session)):
     with _schedule_errors("pause schedule"):
@@ -269,7 +280,7 @@ def pause_test_run_schedule(schedule_id: UUID, db: Session = Depends(get_tenant_
 @router.post(
     "/{schedule_id}/resume",
     response_model=TestRunScheduleOut,
-    **capability(Permission.TestRun.UPDATE),
+    **capability(Permission.TestRunSchedule.UPDATE),
 )
 def resume_test_run_schedule(schedule_id: UUID, db: Session = Depends(get_tenant_db_session)):
     with _schedule_errors("resume schedule"):
@@ -281,7 +292,7 @@ def resume_test_run_schedule(schedule_id: UUID, db: Session = Depends(get_tenant
 @router.post(
     "/{schedule_id}/take_over",
     response_model=TestRunScheduleOut,
-    **capability(Permission.TestRun.UPDATE),
+    **capability(Permission.TestRunSchedule.UPDATE),
 )
 def take_over_test_run_schedule(
     schedule_id: UUID,
@@ -299,7 +310,7 @@ def take_over_test_run_schedule(
 @router.patch(
     "/{schedule_id}/occurrences/{occurrence}",
     response_model=TestRunScheduleOut,
-    **capability(Permission.TestRun.UPDATE),
+    **capability(Permission.TestRunSchedule.UPDATE),
 )
 def edit_test_run_schedule_occurrence(
     schedule_id: UUID,
@@ -317,7 +328,7 @@ def edit_test_run_schedule_occurrence(
 @router.delete(
     "/{schedule_id}/occurrences/{occurrence}",
     response_model=TestRunScheduleOut,
-    **capability(Permission.TestRun.UPDATE),
+    **capability(Permission.TestRunSchedule.UPDATE),
 )
 def delete_test_run_schedule_occurrence(
     schedule_id: UUID,

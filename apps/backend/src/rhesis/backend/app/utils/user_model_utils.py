@@ -689,8 +689,8 @@ def resolve_default_hosted_model(
     function, which took neither and left MODEL_TOKENS display-only. Every
     real caller (checked directly rather than assumed) already has an
     organization id in scope even when it has no resolvable *user*: the
-    batch/sequential execution paths that hit this when a test config
-    carries no user still have `test_config.organization_id`. Which org to
+    batch/sequential execution paths that hit this when a test run
+    carries no user still have `test_run.organization_id`. Which org to
     *bill* still comes from the ambient context at emission time (see
     `rhesis.backend.app.usage_attribution`) -- this is only the pre-call
     check that a hosted call is allowed to happen at all.

@@ -21,7 +21,10 @@ class TestRunBase(Base):
     organization_id: Optional[UUID4] = None
     status_id: Optional[UUID4] = None
     attributes: Optional[dict] = None
-    test_configuration_id: UUID4
+    endpoint_id: Optional[UUID4] = None
+    test_set_id: Optional[UUID4] = None
+    schedule_id: Optional[UUID4] = None
+    run_config: Optional[Dict[str, Any]] = None
     experiment_id: Optional[UUID4] = None
     owner_id: Optional[UUID4] = None
     assignee_id: Optional[UUID4] = None
@@ -33,8 +36,6 @@ class TestRunCreate(TestRunBase):
 
 class TestRunUpdate(TestRunBase):
     user_id: Optional[UUID4] = None
-    test_configuration_id: Optional[UUID4] = None
-    pass
 
 
 class TestRun(TestRunBase, WithPermittedActions, ServerIdentity):
@@ -103,11 +104,9 @@ class TestSetReference(Base, ServerIdentity):
     model_config = ConfigDict(from_attributes=True)
 
 
-class TestConfigurationReference(Base, ServerIdentity):
+class ScheduleReference(Base, ServerIdentity):
     id: UUID4
-    attributes: Optional[Dict[str, Any]] = None
-    endpoint: Optional[EndpointReference] = None
-    test_set: Optional[TestSetReference] = None
+    name: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -119,4 +118,6 @@ class TestRunDetail(TestRun):
     tags: Optional[List[TagRead]] = None
     status: Optional[StatusReference] = None
     user: Optional[UserReference] = None
-    test_configuration: Optional[TestConfigurationReference] = None
+    endpoint: Optional[EndpointReference] = None
+    test_set: Optional[TestSetReference] = None
+    schedule: Optional[ScheduleReference] = None

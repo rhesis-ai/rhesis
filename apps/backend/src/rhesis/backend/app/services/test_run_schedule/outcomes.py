@@ -3,25 +3,22 @@
 import logging
 from datetime import datetime
 from typing import Any
-from uuid import UUID
 
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.auth.capabilities import Permission
 from rhesis.backend.app.auth.principal import resolve_principal
 from rhesis.backend.app.auth.rbac import authorize
-from rhesis.backend.app.crud.test_configuration import get_schedule, set_schedule
+from rhesis.backend.app.crud.test_run_schedule import get_schedule, set_schedule
 from rhesis.backend.app.crud.user import get_organization_users
 from rhesis.backend.app.models.enums import NotificationEventType
-from rhesis.backend.app.models.test_configuration import TestConfiguration
 from rhesis.backend.app.models.test_run import TestRun
+from rhesis.backend.app.models.test_run_schedule import ScheduleStatus, TestRunSchedule
 from rhesis.backend.app.schemas.test_run_batch import MAX_BATCH_RUNS
 from rhesis.backend.app.services.notification.catalog import RenderedNotification
 from rhesis.backend.app.services.notification.service import notify
 from rhesis.backend.app.services.test_run_schedule.service import (
-    PAUSED,
     schedule_of,
-    status_of,
 )
 
 logger = logging.getLogger(__name__)
@@ -60,21 +57,16 @@ def record_run_outcome(
     ``None`` for a run no schedule started, which keeps today's behaviour exactly.
     """
     attributes = test_run.attributes or {}
-    if attributes.get("trigger") != "schedule":
+    if attributes.get("trigger") != "schedule" or test_run.schedule_id is None:
         return None
-    batch_schedule_id = attributes.get("schedule_id")
-    config = get_schedule(
-        db,
-        UUID(batch_schedule_id) if batch_schedule_id else test_run.test_configuration_id,
-        for_update=True,
-    )
+    config = get_schedule(db, test_run.schedule_id, for_update=True)
     if config is None:  # deleted since the run started
         return None
     schedule = schedule_of(config)
     status = attributes.get("status") or summary.get("execution_status")
     total = summary.get("total_tests") or 0
     passed = summary.get("tests_passed", 0)
-    if batch_schedule_id and attributes.get("batch_id"):
+    if attributes.get("batch_id"):
         batch = _finished_batch(db, attributes["batch_id"], schedule)
         if batch is None:
             db.commit()  # releases the schedule's row lock
@@ -96,11 +88,13 @@ def record_run_outcome(
     if first_run and notify_setting != "never":
         schedule["first_run_notified"] = True
 
-    state = status_of(config)
-    paused_now = schedule["failure_streak"] >= FAILURE_STREAK_LIMIT and state != PAUSED
+    state = config.status
+    paused_now = (
+        schedule["failure_streak"] >= FAILURE_STREAK_LIMIT and state != ScheduleStatus.PAUSED
+    )
     if paused_now:
         schedule["paused_reason"] = "failure_streak"
-        state = PAUSED
+        state = ScheduleStatus.PAUSED
     set_schedule(db, config, schedule, state)
     db.commit()
     if paused_now:
@@ -159,7 +153,7 @@ def _run_title(name, status, rate, previous, first_run, dropped) -> str:
 
 def _send(
     db: Session,
-    config: TestConfiguration,
+    config: TestRunSchedule,
     event_type: NotificationEventType.TestRunSchedule,
     title: str,
     user_id,
@@ -191,7 +185,7 @@ def _send(
         logger.exception("Could not send %s for schedule %s", event_type, config.id)
 
 
-def notify_paused(db: Session, config: TestConfiguration, reason: str) -> None:
+def notify_paused(db: Session, config: TestRunSchedule, reason: str) -> None:
     name = schedule_of(config).get("name")
     why = PAUSE_REASONS.get(reason, "it could not run")
     _send(
@@ -204,7 +198,7 @@ def notify_paused(db: Session, config: TestConfiguration, reason: str) -> None:
     )
 
 
-def notify_missed(db: Session, config: TestConfiguration, occurrence: datetime) -> None:
+def notify_missed(db: Session, config: TestRunSchedule, occurrence: datetime) -> None:
     name = schedule_of(config).get("name")
     _send(
         db,
@@ -217,7 +211,7 @@ def notify_missed(db: Session, config: TestConfiguration, occurrence: datetime) 
     )
 
 
-def notify_quota_once(db: Session, config: TestConfiguration, schedule: dict) -> None:
+def notify_quota_once(db: Session, config: TestRunSchedule, schedule: dict) -> None:
     """Once per streak of quota skips; a run that goes through resets it."""
     if schedule.get("quota_skip_notified"):
         return
@@ -233,7 +227,7 @@ def notify_quota_once(db: Session, config: TestConfiguration, schedule: dict) ->
     )
 
 
-def notify_needs_owner(db: Session, config: TestConfiguration, creator_name: str) -> None:
+def notify_needs_owner(db: Session, config: TestRunSchedule, creator_name: str) -> None:
     """Tell everyone who could take the schedule over. Not the creator: they can't."""
     name = schedule_of(config).get("name")
     title = f"{name} needs a new owner: {creator_name} can no longer run tests here"
@@ -248,7 +242,7 @@ def notify_needs_owner(db: Session, config: TestConfiguration, creator_name: str
         )
 
 
-def editor_ids(db: Session, config: TestConfiguration) -> list:
+def editor_ids(db: Session, config: TestRunSchedule) -> list:
     """Active members of the organization who can change test runs in the project."""
     return [
         user.id

@@ -16,7 +16,6 @@ from rhesis.backend.app.schemas.tag import TagRead
 
 # TestResult schemas
 class TestResultBase(Base):
-    test_configuration_id: UUID4
     test_run_id: Optional[UUID4] = None
     prompt_id: Optional[UUID4] = None
     test_id: Optional[UUID4] = None
@@ -43,7 +42,7 @@ class TestResultCreate(TestResultBase):
 
 
 class TestResultUpdate(TestResultBase):
-    test_configuration_id: Optional[UUID4] = None
+    pass
 
 
 class TestResult(TestResultBase, WithPermittedActions, ServerIdentity):

@@ -31,7 +31,6 @@ from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import DetachedInstanceError
 
-from rhesis.backend.app import models
 from rhesis.backend.app.crud.project import get_project
 from rhesis.backend.app.models.experiment import Experiment
 from rhesis.backend.app.models.project import Project
@@ -672,12 +671,13 @@ class ParameterSnapshot:
 def apply_parameter_snapshot_to_run_attributes(
     db: Session,
     *,
-    test_config: models.TestConfiguration,
+    endpoint_id: Any,
+    run_config: dict[str, Any],
     attributes: dict[str, Any],
     organization_id: str,
     user_id: str,
 ) -> ParameterSnapshot:
-    """Resolve ``parameters_ref`` on the configuration and merge into run attrs.
+    """Resolve the run's ``parameters_ref`` and merge the result into its attributes.
 
     Called exactly once when a :class:`~rhesis.backend.app.models.test_run.TestRun`
     is created so the worker and connector read only the snapshot -- never
@@ -693,14 +693,13 @@ def apply_parameter_snapshot_to_run_attributes(
         ValueError: On resolver failures (missing project, bad ref, HTTP-style
             denial converted from :class:`fastapi.HTTPException`).
     """
-    cfg_attrs = test_config.attributes or {}
-    ref = cfg_attrs.get("parameters_ref")
+    ref = run_config.get("parameters_ref")
     if not ref or not isinstance(ref, dict):
         return ParameterSnapshot(attributes=attributes, experiment_id=None)
 
     from rhesis.backend.app.models.endpoint import Endpoint
 
-    endpoint = db.get(Endpoint, test_config.endpoint_id)
+    endpoint = db.get(Endpoint, endpoint_id)
     if endpoint is None or endpoint.project_id is None:
         raise ValueError("Cannot resolve parameters: endpoint or project missing")
 

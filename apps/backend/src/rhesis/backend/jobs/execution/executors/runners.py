@@ -173,7 +173,7 @@ class SingleTurnRunner(BaseRunner):
         evaluate_metrics: bool = True,
         test_execution_context: Optional[Dict[str, str]] = None,
         test_set: Optional[Any] = None,
-        test_configuration: Optional[Any] = None,
+        test_run: Optional[Any] = None,
         output_provider: Optional[OutputProvider] = None,
         on_test_phase: Optional[Callable[[str, TestPhase], None]] = None,
     ) -> Tuple[float, Dict[str, Any], Dict[str, Any]]:
@@ -193,8 +193,7 @@ class SingleTurnRunner(BaseRunner):
             test_execution_context: Optional dict with test_run_id,
                 test_result_id, test_id
             test_set: Optional TestSet model instance for metric override
-            test_configuration: Optional TestConfiguration for
-                execution-time metric override
+            test_run: Optional TestRun whose own metrics override the others
             output_provider: Optional OutputProvider to obtain output.
                 If None, uses default SingleTurnOutput (live endpoint).
             on_test_phase: Optional (test_id, phase) callback, fired with
@@ -219,7 +218,7 @@ class SingleTurnRunner(BaseRunner):
                 organization_id,
                 user_id,
                 test_set=test_set,
-                test_configuration=test_configuration,
+                test_run=test_run,
             )
             metric_configs = prepare_metric_configs(metrics, test_id)
             logger.debug(f"Prepared {len(metric_configs)} metrics for test {test_id}")
@@ -368,7 +367,7 @@ class MultiTurnRunner(BaseRunner):
         evaluation_model: Optional[Any] = None,
         test_execution_context: Optional[Dict[str, str]] = None,
         test_set: Optional[Any] = None,
-        test_configuration: Optional[Any] = None,
+        test_run: Optional[Any] = None,
         output_provider: Optional[OutputProvider] = None,
         on_test_phase: Optional[Callable[[str, TestPhase], None]] = None,
     ) -> Tuple[float, Dict[str, Any], Dict[str, Any]]:
@@ -386,8 +385,7 @@ class MultiTurnRunner(BaseRunner):
             test_execution_context: Optional dict with test_run_id,
                 test_result_id, test_id
             test_set: Optional TestSet model instance for metric override
-            test_configuration: Optional TestConfiguration for
-                execution-time metric override
+            test_run: Optional TestRun whose own metrics override the others
             output_provider: Optional OutputProvider to obtain output.
                 If None, uses default MultiTurnOutput (live Penelope).
             on_test_phase: Optional (test_id, phase) callback, fired with
@@ -482,7 +480,7 @@ class MultiTurnRunner(BaseRunner):
                 user_id=user_id,
                 model=evaluation_model,
                 test_set=test_set,
-                test_configuration=test_configuration,
+                test_run=test_run,
                 exclude_class_names=PENELOPE_EVALUATED_METRICS,
                 project_id=ep_project_id,
                 environment=ep_environment,
@@ -500,7 +498,7 @@ class MultiTurnRunner(BaseRunner):
                 user_id=user_id,
                 model=evaluation_model,
                 test_set=test_set,
-                test_configuration=test_configuration,
+                test_run=test_run,
                 project_id=ep_project_id,
                 environment=ep_environment,
                 score_goal=output.source == "test_result",

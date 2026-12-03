@@ -5,7 +5,7 @@ background task so that external MCP clients can trigger exploration and
 poll the result via ``GET /jobs/{task_id}``.
 
 Follows the same async/polling pattern as ``generate_and_save_test_set``
-and ``execute_test_configuration``.
+and ``execute_test_run``.
 """
 
 import json

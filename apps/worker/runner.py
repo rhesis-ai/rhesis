@@ -10,10 +10,10 @@ Usage:
 
 Examples:
     python runner.py rhesis.backend.jobs.count_test_sets --org=org123 --user=user456
-    python runner.py rhesis.backend.jobs.execute_test_configuration --test_configuration_id="uuid-here" --org=org123 --user=user456
+    python runner.py rhesis.backend.jobs.execute_test_run --test_run_id="uuid-here" --org=org123 --user=user456
     
     # For sequential execution, use longer timeout:
-    python runner.py rhesis.backend.jobs.execute_test_configuration --test_configuration_id="uuid-here" --org=org123 --user=user456 --timeout=300
+    python runner.py rhesis.backend.jobs.execute_test_run --test_run_id="uuid-here" --org=org123 --user=user456 --timeout=300
 """
 
 import argparse
@@ -43,18 +43,9 @@ def get_suggested_timeout(task_name: str, **kwargs) -> int:
     
     Sequential execution tasks need much longer timeouts than parallel tasks.
     """
-    # Test configuration execution might need longer timeouts
-    if 'execute_test_configuration' in task_name:
-        try:
-            # Try to check if we can detect sequential mode
-            # This is a best-effort check - we can't always know without DB access
-            test_config_id = kwargs.get('test_configuration_id')
-            if test_config_id:
-                # For test execution, suggest longer timeout
-                # Sequential execution could take 5-10x longer than parallel
-                return 300  # 5 minutes default for test execution
-        except Exception:
-            pass
+    # Sequential execution can take 5-10x longer than parallel.
+    if 'execute_test_run' in task_name and kwargs.get('test_run_id'):
+        return 300
     
     # Default timeout for other tasks
     return 30
@@ -140,7 +131,7 @@ def run_task(task_name: str, organization_id: str, user_id: str,
     print(f"Arguments: {json.dumps(kwargs, indent=2, default=str)}")
     
     # Special guidance for test execution tasks
-    if 'execute_test_configuration' in task_name:
+    if 'execute_test_run' in task_name:
         print("\n📋 Test Execution Task Detected:")
         print("   • Sequential execution will take longer than parallel")
         print("   • Use --timeout=300 or higher for sequential execution")

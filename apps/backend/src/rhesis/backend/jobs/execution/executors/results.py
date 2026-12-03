@@ -73,17 +73,13 @@ def serialize_for_json(obj: Any) -> Any:
 
 def check_existing_result(
     db: Session,
-    test_config_id: str,
     test_run_id: str,
     test_id: str,
     organization_id: str | None = None,
     user_id: str | None = None,
 ) -> Optional[Dict[str, Any]]:
-    """Check if a result already exists for this test configuration."""
-    filter_str = (
-        f"test_configuration_id eq {test_config_id} and "
-        f"test_run_id eq {test_run_id} and test_id eq {test_id}"
-    )
+    """The stored result of this test in this run, if it already has one."""
+    filter_str = f"test_run_id eq {test_run_id} and test_id eq {test_id}"
     existing_results = test_result_crud.get_test_results(
         db, limit=1, filter=filter_str, organization_id=organization_id, user_id=user_id
     )
@@ -238,7 +234,6 @@ def _no_metrics_applied(
 def create_test_result_record(
     db: Session,
     test: Test,
-    test_config_id: str,
     test_run_id: str,
     test_id: str,
     organization_id: Optional[str],
@@ -257,7 +252,6 @@ def create_test_result_record(
     Args:
         db: Database session
         test: Test model instance
-        test_config_id: UUID string of the test configuration
         test_run_id: UUID string of the test run
         test_id: UUID string of the test
         organization_id: UUID string of the organization (optional)
@@ -329,7 +323,6 @@ def create_test_result_record(
     output_files_data = processed_result.pop("output_files", None)
 
     test_result_data = {
-        "test_configuration_id": UUID(test_config_id),
         "test_run_id": UUID(test_run_id),
         "test_id": UUID(test_id),
         "prompt_id": test.prompt_id,
@@ -354,8 +347,7 @@ def create_test_result_record(
         )
         logger.debug(
             f"[TEST_RESULT] Successfully created test result with ID: {result_id} "
-            f"for test_id={test_id}, test_run_id={test_run_id}, "
-            f"test_config_id={test_config_id}"
+            f"for test_id={test_id}, test_run_id={test_run_id}"
         )
 
         # Store output files on the test result
@@ -379,7 +371,6 @@ def create_test_result_record(
             updated_count = linking_service.link_traces_for_test_result(
                 test_run_id=test_run_id,
                 test_id=test_id,
-                test_configuration_id=test_config_id,
                 test_result_id=str(result_id),
                 organization_id=organization_id,
             )

@@ -118,7 +118,6 @@ class TestSet(
 
     # Relationship to subscriptions
     status = relationship("Status", back_populates="test_sets")
-    test_configurations = relationship("TestConfiguration", back_populates="test_set")
     license_type = relationship(
         "TypeLookup", back_populates="test_sets", foreign_keys=[license_type_id]
     )

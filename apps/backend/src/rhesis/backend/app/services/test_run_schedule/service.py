@@ -1,8 +1,8 @@
 """Create and change test run schedules.
 
-A schedule is ``test_configuration.attributes["schedule"]`` plus the configuration's status
-(Scheduled, Paused, Finished). Functions here flush but don't commit, so the caller decides the
-transaction; ``run_now`` is the exception because starting a run commits.
+A schedule's ``timetable`` says when it runs and its ``run_config`` what each run gets.
+Functions here flush but don't commit, so the caller decides the transaction; ``run_now`` is
+the exception because starting a run commits.
 """
 
 from datetime import datetime, timedelta, timezone
@@ -14,14 +14,14 @@ from sqlalchemy.orm import Session
 from rhesis.backend.app.auth.capabilities import Permission
 from rhesis.backend.app.auth.principal import resolve_principal
 from rhesis.backend.app.auth.rbac import authorize
-from rhesis.backend.app.crud.test_configuration import (
+from rhesis.backend.app.crud import test_run_schedule as schedule_crud
+from rhesis.backend.app.crud.test_run_schedule import (
     count_schedule_runs,
     get_schedule,
     has_in_flight_run,
-    replace_run_settings,
     set_schedule,
 )
-from rhesis.backend.app.models.test_configuration import TestConfiguration
+from rhesis.backend.app.models.test_run_schedule import ScheduleStatus, TestRunSchedule
 from rhesis.backend.app.models.user import User
 from rhesis.backend.app.schemas.test_run_schedule import (
     SPEC_FIELDS,
@@ -30,21 +30,17 @@ from rhesis.backend.app.schemas.test_run_schedule import (
     ScheduleUpdate,
 )
 from rhesis.backend.app.schemas.test_set import TestSetExecutionRequest
-from rhesis.backend.app.services.run_metrics import run_metric_entries
-from rhesis.backend.app.services.test_configuration_execution import (
+from rhesis.backend.app.services.run_config import (
     build_parameters_ref,
-    execute_configuration,
+    build_run_config,
 )
+from rhesis.backend.app.services.run_metrics import run_metric_entries
 from rhesis.backend.app.services.test_run_schedule import timing
 from rhesis.backend.app.services.test_run_schedule.errors import (
     ScheduleConflict,
     ScheduleNotFound,
     ScheduleValidationError,
 )
-
-SCHEDULED = "Scheduled"
-PAUSED = "Paused"
-FINISHED = "Finished"
 
 # Same window the quota uses: an older Queued or Progress run is almost always a crashed one.
 IN_FLIGHT_RUN_WINDOW = timedelta(hours=24)
@@ -57,17 +53,6 @@ CREATOR_ACCESS = "creator_access"
 
 Scope = Literal["one", "following"]
 
-# Keys a schedule's run settings write on the configuration.
-_RUN_SETTING_KEYS = (
-    "metrics",
-    "metrics_source",
-    "execution_model_id",
-    "evaluation_model_id",
-    "parameters_ref",
-    "execution_mode",
-    "tests_tagged",
-)
-
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
@@ -76,21 +61,17 @@ def _now() -> datetime:
 # --- reading ----------------------------------------------------------------------------------
 
 
-def load_schedule(db: Session, config_id: UUID, *, for_update: bool = False) -> TestConfiguration:
+def load_schedule(db: Session, schedule_id: UUID, *, for_update: bool = False) -> TestRunSchedule:
     """``for_update`` for any change: it holds the row until commit."""
-    config = get_schedule(db, config_id, for_update=for_update)
+    config = get_schedule(db, schedule_id, for_update=for_update)
     if config is None:
         raise ScheduleNotFound("Schedule not found")
     return config
 
 
-def schedule_of(config: TestConfiguration) -> dict[str, Any]:
-    """A copy of the stored schedule, safe to change and write back."""
-    return dict((config.attributes or {}).get("schedule") or {})
-
-
-def status_of(config: TestConfiguration) -> str | None:
-    return config.status.name if config.status else None
+def schedule_of(config: TestRunSchedule) -> dict[str, Any]:
+    """A copy of the stored timetable, safe to change and write back."""
+    return dict(config.timetable or {})
 
 
 def timing_of(schedule: dict[str, Any]) -> timing.ScheduleTiming:
@@ -122,7 +103,7 @@ def _new_schedule(spec: ScheduleSpecIn) -> dict[str, Any]:
 
 
 def plan_next_run(
-    db: Session, config: TestConfiguration, schedule: dict, after: datetime, starting: int = 0
+    db: Session, config: TestRunSchedule, schedule: dict, after: datetime, starting: int = 0
 ) -> str:
     """Set ``next_run_at`` from ``after`` on and return the state that follows from it.
 
@@ -136,14 +117,14 @@ def plan_next_run(
             timing_of(schedule), after, schedule.get("exceptions") or []
         )
     schedule["next_run_at"] = timing.format_instant(upcoming.at) if upcoming else None
-    return SCHEDULED if upcoming else FINISHED
+    return ScheduleStatus.SCHEDULED if upcoming else ScheduleStatus.FINISHED
 
 
-def _replan(db: Session, config: TestConfiguration, schedule: dict) -> TestConfiguration:
+def _replan(db: Session, config: TestRunSchedule, schedule: dict) -> TestRunSchedule:
     """Recompute the next run from now. A paused schedule stays paused."""
     state = plan_next_run(db, config, schedule, _now())
-    if status_of(config) == PAUSED and state == SCHEDULED:
-        state = PAUSED
+    if config.status == ScheduleStatus.PAUSED and state == ScheduleStatus.SCHEDULED:
+        state = ScheduleStatus.PAUSED
     return set_schedule(db, config, schedule, state)
 
 
@@ -165,7 +146,7 @@ def _apply_spec(schedule: dict, spec: ScheduleSpecIn) -> None:
     )
 
 
-def _settings_attributes(
+def _run_config(
     db: Session,
     organization_id: Any,
     test_set_id: UUID | None,
@@ -175,8 +156,6 @@ def _settings_attributes(
     when its batch starts, and each set's own metrics apply unless metrics are given."""
     from rhesis.backend.app.schemas.test_set import MetricsSource
     from rhesis.backend.app.services.test_set import (
-        TESTS_TAGGED_KEY,
-        TESTS_TAGGED_MATCH_KEY,
         count_test_set_tests,
         no_tagged_tests_message,
         resolve_metrics_source,
@@ -184,42 +163,66 @@ def _settings_attributes(
 
     settings = settings or TestSetExecutionRequest()
     metrics = run_metric_entries(db, organization_id, settings.metrics)
-    attributes: dict[str, Any] = {
-        k: v
-        # The schema fills the mode in, so there is no default to repeat here.
-        for k, v in (settings.execution_options or {}).items()
-        if k != TESTS_TAGGED_KEY
-    }
-    if settings.tests_tagged:
-        if (
-            test_set_id
-            and count_test_set_tests(
-                db, test_set_id, settings.tests_tagged, match=settings.tests_tagged_match
-            )
-            == 0
-        ):
-            from rhesis.backend.app.crud.test_set import get_test_set_name
+    if (
+        settings.tests_tagged
+        and test_set_id
+        and count_test_set_tests(
+            db, test_set_id, settings.tests_tagged, match=settings.tests_tagged_match
+        )
+        == 0
+    ):
+        from rhesis.backend.app.crud.test_set import get_test_set_name
 
-            name = get_test_set_name(db, test_set_id) or "this test set"
-            raise ScheduleValidationError(no_tagged_tests_message(name, settings.tests_tagged))
-        attributes[TESTS_TAGGED_KEY] = settings.tests_tagged
-        attributes[TESTS_TAGGED_MATCH_KEY] = settings.tests_tagged_match.value
+        name = get_test_set_name(db, test_set_id) or "this test set"
+        raise ScheduleValidationError(no_tagged_tests_message(name, settings.tests_tagged))
     if test_set_id:
-        attributes["metrics_source"] = resolve_metrics_source(db, test_set_id, metrics)
-    elif metrics:
-        attributes["metrics_source"] = MetricsSource.EXECUTION_TIME.value
-    if metrics:
-        attributes["metrics"] = metrics
-    if settings.execution_model_id:
-        attributes["execution_model_id"] = str(settings.execution_model_id)
-    if settings.evaluation_model_id:
-        attributes["evaluation_model_id"] = str(settings.evaluation_model_id)
-    parameters_ref = build_parameters_ref(
-        settings.experiment_id, settings.version, settings.environment
+        metrics_source = resolve_metrics_source(db, test_set_id, metrics)
+    else:
+        metrics_source = MetricsSource.EXECUTION_TIME.value if metrics else None
+    return build_run_config(
+        execution_options=settings.execution_options,
+        metrics=metrics,
+        metrics_source=metrics_source,
+        tests_tagged=settings.tests_tagged,
+        tests_tagged_match=settings.tests_tagged_match,
+        execution_model_id=settings.execution_model_id,
+        evaluation_model_id=settings.evaluation_model_id,
+        parameters_ref=build_parameters_ref(
+            settings.experiment_id, settings.version, settings.environment
+        ),
     )
-    if parameters_ref:
-        attributes["parameters_ref"] = parameters_ref
-    return attributes
+
+
+def _new(
+    db: Session,
+    user: User,
+    *,
+    endpoint: Any,
+    spec: ScheduleSpecIn,
+    run_config: dict[str, Any],
+    test_set_id: UUID | None = None,
+    test_set_tag: str | None = None,
+) -> TestRunSchedule:
+    """Add a schedule with its first run planned."""
+    config = schedule_crud.create_schedule(
+        db,
+        TestRunSchedule(
+            organization_id=user.organization_id,
+            project_id=endpoint.project_id,
+            endpoint_id=endpoint.id,
+            test_set_id=test_set_id,
+            test_set_tag=test_set_tag,
+            user_id=user.id,
+            status=ScheduleStatus.SCHEDULED,
+            timetable={},
+            run_config=run_config,
+        ),
+    )
+    schedule = _new_schedule(spec)
+    state = plan_next_run(db, config, schedule, _now())
+    if state == ScheduleStatus.FINISHED:
+        raise ScheduleValidationError("This schedule has no future runs.")
+    return set_schedule(db, config, schedule, state)
 
 
 def _refuse_reuse(settings: TestSetExecutionRequest | None) -> None:
@@ -241,37 +244,22 @@ def create_schedule(
     spec: ScheduleSpecIn,
     run_settings: TestSetExecutionRequest | None = None,
     name_after_test_set: bool = False,
-) -> TestConfiguration:
-    """A new configuration for the test set and endpoint, carrying the schedule. No run yet."""
-    from rhesis.backend.app.crud.test_configuration import get_test_configuration
-    from rhesis.backend.app.services.test_set import (
-        _create_test_configuration,
-        resolve_execution_targets,
-    )
+) -> TestRunSchedule:
+    """A schedule for the test set and endpoint. No run yet."""
+    from rhesis.backend.app.services.test_set import resolve_execution_targets
 
     _refuse_reuse(run_settings)
     test_set, endpoint = resolve_execution_targets(db, str(test_set_id), endpoint_id, user)
-    attributes = _settings_attributes(db, user.organization_id, test_set.id, run_settings)
-    config_id = _create_test_configuration(
+    if name_after_test_set or not spec.name.strip():
+        spec = spec.model_copy(update={"name": test_set.name})
+    return _new(
         db,
-        endpoint.id,
-        test_set.id,
         user,
-        test_configuration_attributes=attributes,
-        organization_id=str(user.organization_id),
-        user_id=str(user.id),
-        commit=False,
+        endpoint=endpoint,
+        spec=spec,
+        run_config=_run_config(db, user.organization_id, test_set.id, run_settings),
+        test_set_id=test_set.id,
     )
-    config = get_test_configuration(
-        db, UUID(config_id), organization_id=str(user.organization_id), user_id=str(user.id)
-    )
-    schedule = _new_schedule(spec)
-    if name_after_test_set or not schedule["name"].strip():
-        schedule["name"] = test_set.name
-    state = plan_next_run(db, config, schedule, _now())
-    if state == FINISHED:
-        raise ScheduleValidationError("This schedule has no future runs.")
-    return set_schedule(db, config, schedule, state)
 
 
 def create_schedules_bulk(
@@ -282,7 +270,7 @@ def create_schedules_bulk(
     endpoint_id: UUID,
     spec: ScheduleSpecIn,
     run_settings: TestSetExecutionRequest | None = None,
-) -> list[TestConfiguration]:
+) -> list[TestRunSchedule]:
     """One schedule per test set, named after it. One that can't be created undoes them all."""
     try:
         return [
@@ -302,7 +290,7 @@ def create_schedules_bulk(
         raise
 
 
-def _batch_settings(
+def _batch_run_config(
     db: Session,
     user: User,
     test_set_tag: str,
@@ -311,12 +299,7 @@ def _batch_settings(
 ) -> dict[str, Any]:
     """Check a batch schedule's settings against the sets carrying the tag right now."""
     from rhesis.backend.app.schemas.test_run_batch import MAX_BATCH_RUNS
-    from rhesis.backend.app.services.test_run_batch import (
-        BATCH_SETTINGS_KEY,
-        BATCH_TAG_KEY,
-        batch_request,
-        resolve_batch_test_sets,
-    )
+    from rhesis.backend.app.services.test_run_batch import batch_request, resolve_batch_test_sets
 
     settings = settings or TestSetExecutionRequest()
     if settings.environment:
@@ -332,10 +315,7 @@ def _batch_settings(
             f"{len(resolved.test_sets)} test sets carry the tag {test_set_tag}; "
             f"a schedule can run at most {MAX_BATCH_RUNS}."
         )
-    return _settings_attributes(db, user.organization_id, None, settings) | {
-        BATCH_TAG_KEY: test_set_tag,
-        BATCH_SETTINGS_KEY: settings.model_dump(mode="json"),
-    }
+    return _run_config(db, user.organization_id, None, settings)
 
 
 def create_batch_schedule(
@@ -346,51 +326,39 @@ def create_batch_schedule(
     endpoint_id: UUID,
     spec: ScheduleSpecIn,
     run_settings: TestSetExecutionRequest | None = None,
-) -> TestConfiguration:
+) -> TestRunSchedule:
     """One schedule for every set carrying the tag. Each run time starts a batch of runs,
     one per set carrying the tag at that time."""
-    from rhesis.backend.app.crud.test_configuration import get_test_configuration
-    from rhesis.backend.app.services.test_set import _create_test_configuration
+    from rhesis.backend.app.crud.endpoint import get_endpoint
 
     _refuse_reuse(run_settings)
-    attributes = _batch_settings(db, user, test_set_tag, endpoint_id, run_settings)
-    config_id = _create_test_configuration(
+    run_config = _batch_run_config(db, user, test_set_tag, endpoint_id, run_settings)
+    endpoint = get_endpoint(
         db,
-        endpoint_id,
-        None,
-        user,
-        test_configuration_attributes=attributes,
+        endpoint_id=endpoint_id,
         organization_id=str(user.organization_id),
         user_id=str(user.id),
-        commit=False,
     )
-    config = get_test_configuration(
-        db, UUID(config_id), organization_id=str(user.organization_id), user_id=str(user.id)
+    if not spec.name.strip():
+        spec = spec.model_copy(update={"name": f"Sets tagged {test_set_tag}"})
+    return _new(
+        db, user, endpoint=endpoint, spec=spec, run_config=run_config, test_set_tag=test_set_tag
     )
-    schedule = _new_schedule(spec)
-    if not schedule["name"].strip():
-        schedule["name"] = f"Sets tagged {test_set_tag}"
-    state = plan_next_run(db, config, schedule, _now())
-    if state == FINISHED:
-        raise ScheduleValidationError("This schedule has no future runs.")
-    return set_schedule(db, config, schedule, state)
 
 
 # --- change -----------------------------------------------------------------------------------
 
 
 def update_schedule(
-    db: Session, config: TestConfiguration, update: ScheduleUpdate
-) -> TestConfiguration:
+    db: Session, config: TestRunSchedule, update: ScheduleUpdate
+) -> TestRunSchedule:
     """Change the schedule from now on. Runs that already happened keep their settings."""
-    from rhesis.backend.app.services.test_run_batch import batch_tag_of
-
-    if batch_tag_of(config) and update.test_set_id is not None:
+    if config.test_set_tag and update.test_set_id is not None:
         raise ScheduleValidationError(
             "A schedule for a set tag can't move to one test set. Create a new schedule instead."
         )
     if (
-        not batch_tag_of(config)
+        not config.test_set_tag
         and update.test_set_id is not None
         and update.test_set_id != config.test_set_id
     ):
@@ -408,41 +376,34 @@ def update_schedule(
     return _replan(db, config, schedule)
 
 
-def _apply_run_settings(db: Session, config: TestConfiguration, update: ScheduleUpdate) -> None:
+def _apply_run_settings(db: Session, config: TestRunSchedule, update: ScheduleUpdate) -> None:
     if "run_settings" not in update.model_fields_set and update.endpoint_id is None:
         return
     _refuse_reuse(update.run_settings)
     if update.endpoint_id is not None:
         _require_endpoint(db, config, update.endpoint_id)
-    attributes = None
     if "run_settings" in update.model_fields_set:
-        attributes = {
-            k: v for k, v in (config.attributes or {}).items() if k not in _RUN_SETTING_KEYS
-        }
-        attributes |= _new_settings(db, config, update)
-    replace_run_settings(db, config, attributes=attributes, endpoint_id=update.endpoint_id)
+        config.run_config = _new_run_config(db, config, update)
+    if update.endpoint_id is not None:
+        config.endpoint_id = update.endpoint_id
+    db.flush()
 
 
-def _new_settings(db: Session, config: TestConfiguration, update: ScheduleUpdate) -> dict:
-    from rhesis.backend.app.services.test_run_batch import batch_tag_of
-
-    tag = batch_tag_of(config)
-    if tag is None:
-        return _settings_attributes(
-            db, config.organization_id, config.test_set_id, update.run_settings
-        )
+def _new_run_config(db: Session, config: TestRunSchedule, update: ScheduleUpdate) -> dict:
+    if config.test_set_tag is None:
+        return _run_config(db, config.organization_id, config.test_set_id, update.run_settings)
     if config.user is None:
         raise ScheduleValidationError("This schedule has no owner. Take it over first.")
-    return _batch_settings(
+    return _batch_run_config(
         db,
         config.user,
-        tag,
+        config.test_set_tag,
         update.endpoint_id or config.endpoint_id,
         update.run_settings,
     )
 
 
-def _require_endpoint(db: Session, config: TestConfiguration, endpoint_id: UUID) -> None:
+def _require_endpoint(db: Session, config: TestRunSchedule, endpoint_id: UUID) -> None:
     """The new endpoint must be one the caller can see in this schedule's project."""
     from rhesis.backend.app.crud.endpoint import get_endpoint
     from rhesis.backend.app.utils.database_exceptions import ItemDeletedException
@@ -464,11 +425,11 @@ def _require_endpoint(db: Session, config: TestConfiguration, endpoint_id: UUID)
 
 def edit_occurrence(
     db: Session,
-    config: TestConfiguration,
+    config: TestRunSchedule,
     occurrence: datetime,
     scope: Scope,
     edit: OccurrenceEdit,
-) -> TestConfiguration:
+) -> TestRunSchedule:
     """A change made from one upcoming run: to that run only, or to it and the ones after."""
     schedule = schedule_of(config)
     current = _upcoming(schedule, occurrence)
@@ -488,11 +449,11 @@ def _upcoming(schedule: dict, occurrence: datetime) -> timing.Occurrence:
 
 def _move_one(
     db: Session,
-    config: TestConfiguration,
+    config: TestRunSchedule,
     schedule: dict,
     current: timing.Occurrence,
     edit: OccurrenceEdit,
-) -> TestConfiguration:
+) -> TestRunSchedule:
     if edit.model_fields_set - {"move_to"} or edit.move_to is None:
         raise ScheduleValidationError("Only the date and time can change for a single run.")
     move_to = edit.move_to.astimezone(timezone.utc)
@@ -523,11 +484,11 @@ def _with_exception(schedule: dict, current: timing.Occurrence, move_to: datetim
 
 def _change_following(
     db: Session,
-    config: TestConfiguration,
+    config: TestRunSchedule,
     schedule: dict,
     current: timing.Occurrence,
     edit: OccurrenceEdit,
-) -> TestConfiguration:
+) -> TestRunSchedule:
     if schedule.get("run_at"):
         raise ScheduleValidationError("A schedule that runs once has no following runs.")
     changes = edit.spec_changes()
@@ -594,8 +555,8 @@ def _cron_at_new_time(schedule: dict, current: timing.Occurrence, move_to: datet
 
 
 def delete_occurrence(
-    db: Session, config: TestConfiguration, occurrence: datetime, scope: Scope
-) -> TestConfiguration:
+    db: Session, config: TestRunSchedule, occurrence: datetime, scope: Scope
+) -> TestRunSchedule:
     """Skip one upcoming run, or end the schedule just before it."""
     schedule = schedule_of(config)
     current = _upcoming(schedule, occurrence)
@@ -622,7 +583,7 @@ def delete_occurrence(
     return _replan(db, config, schedule)
 
 
-def skip_next(db: Session, config: TestConfiguration) -> TestConfiguration:
+def skip_next(db: Session, config: TestRunSchedule) -> TestRunSchedule:
     schedule = schedule_of(config)
     next_run_at = timing.parse_instant(schedule.get("next_run_at"))
     if next_run_at is None:
@@ -636,18 +597,18 @@ def skip_next(db: Session, config: TestConfiguration) -> TestConfiguration:
 # --- state ------------------------------------------------------------------------------------
 
 
-def pause(db: Session, config: TestConfiguration, reason: str = "user") -> TestConfiguration:
-    if status_of(config) == FINISHED:
+def pause(db: Session, config: TestRunSchedule, reason: str = "user") -> TestRunSchedule:
+    if config.status == ScheduleStatus.FINISHED:
         raise ScheduleConflict("This schedule has finished. Give it a new date to run again.")
-    if status_of(config) == PAUSED and reason == "user":
+    if config.status == ScheduleStatus.PAUSED and reason == "user":
         # Already paused: keep the system's reason, or Resume would get past "needs a new owner".
         return config
     schedule = schedule_of(config)
     schedule["paused_reason"] = reason
-    return set_schedule(db, config, schedule, PAUSED)
+    return set_schedule(db, config, schedule, ScheduleStatus.PAUSED)
 
 
-def resume(db: Session, config: TestConfiguration) -> TestConfiguration:
+def resume(db: Session, config: TestRunSchedule) -> TestRunSchedule:
     """Run again from the next future time. Missed runs are not made up."""
     schedule = schedule_of(config)
     if schedule.get("paused_reason") == CREATOR_ACCESS:
@@ -658,14 +619,14 @@ def resume(db: Session, config: TestConfiguration) -> TestConfiguration:
 
 
 def _restart(
-    db: Session, config: TestConfiguration, schedule: dict, owner_id: UUID | None = None
-) -> TestConfiguration:
+    db: Session, config: TestRunSchedule, schedule: dict, owner_id: UUID | None = None
+) -> TestRunSchedule:
     schedule.update(paused_reason=None, failure_streak=0, quota_skip_notified=False)
     state = plan_next_run(db, config, schedule, _now())
     return set_schedule(db, config, schedule, state, owner_id=owner_id)
 
 
-def take_over(db: Session, config: TestConfiguration, user: User) -> TestConfiguration:
+def take_over(db: Session, config: TestRunSchedule, user: User) -> TestRunSchedule:
     """Make ``user`` the owner, after checking they can run it, and resume it if paused."""
     from rhesis.backend.jobs.execution.run import plan_run_for_user
 
@@ -674,36 +635,42 @@ def take_over(db: Session, config: TestConfiguration, user: User) -> TestConfigu
     )
     if not allowed:
         raise PermissionError("You need permission to run tests in this project to take it over.")
+    from rhesis.backend.jobs.execution.run import draft_run
+
+    draft = draft_run(
+        organization_id=config.organization_id,
+        user_id=user.id,
+        endpoint_id=config.endpoint_id,
+        test_set=config.test_set,
+        run_config=dict(config.run_config or {}),
+    )
     # Raises the model error that names the model the runs need and the caller can't use.
-    plan_run_for_user(db, config, user)
+    plan_run_for_user(db, draft, user)
     schedule = schedule_of(config)
-    if status_of(config) == SCHEDULED:
+    if config.status == ScheduleStatus.SCHEDULED:
         schedule.update(paused_reason=None)
-        return set_schedule(db, config, schedule, SCHEDULED, owner_id=user.id)
+        return set_schedule(db, config, schedule, ScheduleStatus.SCHEDULED, owner_id=user.id)
     return _restart(db, config, schedule, owner_id=user.id)
 
 
-def delete_schedule(db: Session, config: TestConfiguration) -> TestConfiguration:
-    """Remove the schedule. The configuration stays, because its runs point at it."""
-    return set_schedule(db, config, None, None)
+def delete_schedule(db: Session, config: TestRunSchedule) -> TestRunSchedule:
+    """Remove the schedule. The runs it started keep pointing at it."""
+    return schedule_crud.delete_schedule(db, config)
 
 
-def run_now(db: Session, config: TestConfiguration, user: User) -> dict[str, Any]:
+def run_now(db: Session, config: TestRunSchedule, user: User) -> dict[str, Any]:
     """Start a run (a batch, for a set tag) as ``user`` now. The schedule's times don't change."""
-    from rhesis.backend.app.services.test_run_batch import batch_tag_of, start_batch_run
+    from rhesis.backend.app.services.test_run_batch import start_schedule_runs
 
     if has_in_flight_run(db, config.id, _now() - IN_FLIGHT_RUN_WINDOW, IN_FLIGHT_STATUSES):
         raise ScheduleConflict("A run of this schedule is still going. Wait for it to finish.")
-    if batch_tag_of(config):
-        try:
-            batch = start_batch_run(db, config, user, trigger="manual")
-        except ValueError as exc:
-            raise ScheduleValidationError(str(exc)) from exc
-        first = batch["members"][0]
-        return {
-            "test_run_id": str(first["test_run_id"]),
-            "batch_id": batch["batch_id"],
-            "status": "submitted",
-        }
-    task, test_run = execute_configuration(db, config, user, trigger="manual")
-    return {"test_run_id": str(test_run.id), "task_id": task.id, "status": "submitted"}
+    try:
+        batch = start_schedule_runs(db, config, user, trigger="manual")
+    except ValueError as exc:
+        raise ScheduleValidationError(str(exc)) from exc
+    first = batch["members"][0]
+    return {
+        "test_run_id": str(first["test_run_id"]),
+        "batch_id": batch["batch_id"],
+        "status": "submitted",
+    }

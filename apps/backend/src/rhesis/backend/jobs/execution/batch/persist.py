@@ -91,7 +91,6 @@ def _write(
         create_test_result_record(
             db=db,
             test=test,
-            test_config_id=str(ctx.test_config.id),
             test_run_id=str(ctx.test_run.id),
             test_id=test_id,
             organization_id=ctx.organization_id,

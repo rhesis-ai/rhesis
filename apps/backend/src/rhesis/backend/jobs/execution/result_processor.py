@@ -236,40 +236,16 @@ def determine_overall_status(
     return overall_status, email_status, execution_status
 
 
-def get_test_context(test_configuration) -> Tuple[str, str, str, str]:
-    """
-    Extract test context information from test configuration.
-
-    Args:
-        test_configuration: The test configuration object
-
-    Returns:
-        Tuple of (test_set_name, endpoint_name, endpoint_id, project_name)
-    """
-    defaults = ("Unknown Test Set", "Unknown Endpoint", "N/A", "Unknown Project")
-
-    if not test_configuration:
-        return defaults
-
-    test_set_name = defaults[0]
-    endpoint_name = defaults[1]
-    endpoint_id = defaults[2]
-    project_name = defaults[3]
-
-    # Get test set information
-    if hasattr(test_configuration, "test_set") and test_configuration.test_set:
-        test_set_name = test_configuration.test_set.name
-
-    # Get endpoint information
-    if hasattr(test_configuration, "endpoint") and test_configuration.endpoint:
-        endpoint_name = test_configuration.endpoint.name
-        endpoint_id = str(test_configuration.endpoint.id)
-
-        # Get project information
-        if hasattr(test_configuration.endpoint, "project") and test_configuration.endpoint.project:
-            project_name = test_configuration.endpoint.project.name
-
-    return test_set_name, endpoint_name, endpoint_id, project_name
+def get_test_context(test_run: TestRun) -> Tuple[str, str, str, str]:
+    """The run's (test_set_name, endpoint_name, endpoint_id, project_name)."""
+    test_set, endpoint = test_run.test_set, test_run.endpoint
+    project = endpoint.project if endpoint is not None else None
+    return (
+        test_set.name if test_set is not None else "Unknown Test Set",
+        endpoint.name if endpoint is not None else "Unknown Endpoint",
+        str(endpoint.id) if endpoint is not None else "N/A",
+        project.name if project is not None else "Unknown Project",
+    )
 
 
 def calculate_execution_time(
@@ -591,10 +567,7 @@ class TestRunProcessor:
         )
 
         # Get test context information
-        test_configuration = test_run.test_configuration
-        test_set_name, endpoint_name, endpoint_id, project_name = get_test_context(
-            test_configuration
-        )
+        test_set_name, endpoint_name, endpoint_id, project_name = get_test_context(test_run)
 
         # Calculate execution time
         execution_time = calculate_execution_time(test_run, completion_time, self.logger_func)

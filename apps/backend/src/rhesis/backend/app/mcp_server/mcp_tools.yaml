@@ -30,7 +30,7 @@ tools:
     requires_confirmation: true
     description: >
       Create a new project to organize test suites. A project groups
-      related test sets, test configurations, and test runs.
+      related test sets, test runs and schedules.
     parameters:
       name:
         description: "REQUIRED. Project name (string)."
@@ -319,9 +319,7 @@ tools:
       or get_endpoint. CHAIN: after response use get_test_run for
       totals, then get_insights(entity=test_result,
       test_run_ids=[<test_run_id>], measures=[count,passed,failed,pass_rate]) and
-      list_test_results filtered by test_run_id. The backend auto-creates
-      the internal test configuration — do NOT create test configurations
-      manually. Response includes test_run_id, test_run_name and
+      list_test_results filtered by test_run_id. Response includes test_run_id, test_run_name and
       task_id — refer to the new run by test_run_name. To run only part
       of the set, pass tests_tagged: only tests carrying those tags run,
       any of them or all of them per tests_tagged_match
@@ -859,7 +857,7 @@ tools:
     path: /test_runs/{test_run_id}
     description: >
       Get details of a specific test run including its name, status,
-      timing, test configuration, endpoint, and test set information.
+      timing, run settings, endpoint, and test set information.
       The name is the run's own memorable label — use it, not the id,
       when naming the run to the user.
       The attributes field contains summary stats (total_tests,
@@ -2252,11 +2250,11 @@ tools:
       test_set_id:
         description: >
           UUID of a test set. Scopes to annotations whose parent entity
-          ran under a test configuration tied to that test set.
+          ran in a test run of that test set.
       endpoint_id:
         description: >
           UUID of an endpoint. Scopes to annotations whose parent entity
-          ran against a test configuration tied to that endpoint.
+          ran in a test run against that endpoint.
       trace_id:
         description: >
           The 32-char hex trace id. Returns every annotation on that trace,

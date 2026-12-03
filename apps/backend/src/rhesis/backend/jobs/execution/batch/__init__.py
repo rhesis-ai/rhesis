@@ -17,7 +17,6 @@ from typing import Any, Dict, List, Optional
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.models.test import Test
-from rhesis.backend.app.models.test_configuration import TestConfiguration
 from rhesis.backend.app.models.test_run import TestRun
 from rhesis.backend.jobs.enums import ExecutionMode, RunStatus
 from rhesis.backend.jobs.execution.batch.context import (
@@ -192,7 +191,6 @@ def _record_timeout_warnings(
 
 def execute_tests_as_batch(
     session: Session,
-    test_config: TestConfiguration,
     test_run: TestRun,
     tests: List[Test],
     reference_test_run_id: Optional[str] = None,
@@ -224,7 +222,6 @@ def execute_tests_as_batch(
     # Phase 1: Pre-fetch all shared data while we still have a DB session.
     ctx = prefetch_execution_context(
         session,
-        test_config,
         test_run,
         tests,
         reference_test_run_id=reference_test_run_id,
@@ -315,11 +312,10 @@ def execute_tests_as_batch(
         # call even if the test-run-cancel endpoint already set this directly.
         _mark_test_run_cancelled(ctx)
     if not skip_collection:
-        trigger_results_collection(test_config, str(test_run.id), results)
+        trigger_results_collection(test_run, results)
 
     return create_execution_result(
         test_run,
-        test_config,
         total_tests,
         ExecutionMode.PARALLEL,
         execution_time_total=wall_time_ms,

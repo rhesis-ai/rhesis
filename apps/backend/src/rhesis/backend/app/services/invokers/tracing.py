@@ -149,7 +149,6 @@ class EndpointAttributes:
     TEST_RUN_ID = TestContextConstants.SpanAttributes.TEST_RUN_ID
     TEST_RESULT_ID = TestContextConstants.SpanAttributes.TEST_RESULT_ID
     TEST_ID = TestContextConstants.SpanAttributes.TEST_ID
-    TEST_CONFIGURATION_ID = TestContextConstants.SpanAttributes.TEST_CONFIGURATION_ID
 
     # Conversation I/O - use constants from ConversationConstants.SpanAttributes
     CONVERSATION_INPUT = ConversationConstants.SpanAttributes.CONVERSATION_INPUT
@@ -280,7 +279,6 @@ def create_endpoint_attributes(
         context = TestExecutionContext(**test_execution_context)
         attrs[EndpointAttributes.TEST_RUN_ID] = str(context.test_run_id)
         attrs[EndpointAttributes.TEST_ID] = str(context.test_id)
-        attrs[EndpointAttributes.TEST_CONFIGURATION_ID] = str(context.test_configuration_id)
         if context.test_result_id:
             attrs[EndpointAttributes.TEST_RESULT_ID] = str(context.test_result_id)
 

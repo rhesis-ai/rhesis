@@ -10,10 +10,9 @@ from typing import Any, Dict
 
 from sqlalchemy.orm import Session
 
-from rhesis.backend.app.models.test_configuration import TestConfiguration
 from rhesis.backend.app.models.test_run import TestRun
+from rhesis.backend.app.services.run_config import only_test_ids
 from rhesis.backend.app.services.test_set import (
-    count_test_set_tests,
     filter_tests_by_tags,
     get_test_set,
     no_tagged_tests_message,
@@ -31,7 +30,6 @@ logger = logging.getLogger(__name__)
 
 def execute_test_cases(
     session: Session,
-    test_config: TestConfiguration,
     test_run: TestRun,
     reference_test_run_id: str | None = None,
     trace_id: str | None = None,
@@ -43,7 +41,6 @@ def execute_test_cases(
 
     Args:
         session: Database session
-        test_config: Test configuration model
         test_run: Test run model
         reference_test_run_id: Optional previous test run ID for re-scoring
         trace_id: Optional trace ID for trace-based evaluation
@@ -54,20 +51,22 @@ def execute_test_cases(
             why the sequential path only ever reports "generating")
     """
 
-    test_set = get_test_set(session, str(test_config.test_set_id), str(test_config.organization_id))
-    tests_tagged = tagged_test_filter(test_config.attributes)
-    match = tagged_test_match(test_config.attributes)
-    if count_test_set_tests(session, test_set.id, tests_tagged, match=match) == 0:
+    test_set = get_test_set(session, str(test_run.test_set_id), str(test_run.organization_id))
+    tests_tagged = tagged_test_filter(test_run.run_config)
+    match = tagged_test_match(test_run.run_config)
+    tests = filter_tests_by_tags(session, test_set.id, test_set.tests, tests_tagged, match=match)
+    only = only_test_ids(test_run)
+    if only is not None:
+        tests = [t for t in tests if t.id in only]
+    if not tests:
         if tests_tagged:
             raise TestExecutionError(no_tagged_tests_message(test_set.name, tests_tagged))
         raise TestExecutionError(
             "Cannot execute test set with 0 tests. Please add tests before executing."
         )
 
-    tests = filter_tests_by_tags(session, test_set.id, test_set.tests, tests_tagged, match=match)
-
-    execution_mode = get_execution_mode(test_config)
-    logger.info(f"Executing test configuration {test_config.id} in {execution_mode.value} mode")
+    execution_mode = get_execution_mode(test_run)
+    logger.info(f"Executing test run {test_run.id} in {execution_mode.value} mode")
 
     mode_label = "sequential" if execution_mode == ExecutionMode.SEQUENTIAL else "batch"
     if on_emit:
@@ -76,7 +75,6 @@ def execute_test_cases(
     if execution_mode == ExecutionMode.SEQUENTIAL:
         return execute_tests_sequentially(
             session,
-            test_config,
             test_run,
             tests,
             reference_test_run_id=reference_test_run_id,
@@ -88,7 +86,6 @@ def execute_test_cases(
     else:
         return execute_tests_as_batch(
             session,
-            test_config,
             test_run,
             tests,
             reference_test_run_id=reference_test_run_id,

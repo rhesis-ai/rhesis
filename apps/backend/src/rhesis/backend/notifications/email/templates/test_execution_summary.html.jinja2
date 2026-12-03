@@ -12,11 +12,11 @@
 {%- set clean = tests_failed == 0 and execution_errors == 0 %}
 
 {% if execution_status == 'Complete' %}
-{{ c.row_header('Test execution', accent='complete', lede='Your test configuration execution has finished.', label='Test run') }}
+{{ c.row_header('Test execution', accent='complete', lede='Your test run has finished.', label='Test run') }}
 {% elif execution_status == 'Partial' %}
-{{ c.row_header('Test execution', accent='partial', lede='Your test configuration execution has finished.', label='Test run') }}
+{{ c.row_header('Test execution', accent='partial', lede='Your test run has finished.', label='Test run') }}
 {% else %}
-{{ c.row_header('Test execution', accent='failed', lede='Your test configuration execution has finished.', label='Test run') }}
+{{ c.row_header('Test execution', accent='failed', lede='Your test run has finished.', label='Test run') }}
 {% endif %}
 
 {#- The headline number, in the site's light-weight stat treatment. -#}
@@ -32,7 +32,7 @@
 
 {% call c.row_card() %}
     {{ c.card_title('Execution details') }}
-    {%- set rows = [{'label': 'Test configuration', 'value': task_name, 'bold': True}] -%}
+    {%- set rows = [{'label': 'Test run', 'value': task_name, 'bold': True}] -%}
     {%- if project_name and project_name != 'N/A' -%}
     {%- set rows = rows + [{'label': 'Project', 'value': project_name}] -%}
     {%- endif -%}

@@ -8,7 +8,7 @@ a handful of batched queries rather than per row.
 import uuid
 from typing import Dict, List, Sequence
 
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, joinedload, load_only
 
 from rhesis.backend.app import models, schemas
 from rhesis.backend.app.constants import EntityType
@@ -66,7 +66,7 @@ def attach_context(
     if run_ids:
         rows = (
             db.query(models.TestRun)
-            .options(joinedload(models.TestRun.test_configuration))
+            .options(load_only(models.TestRun.id, models.TestRun.name, models.TestRun.test_set_id))
             .filter(models.TestRun.id.in_(run_ids))
             .all()
         )
@@ -108,8 +108,7 @@ def _run_context(parent, runs: Dict[uuid.UUID, models.TestRun]) -> schemas.Annot
         return ctx
     ctx.test_run_id = run.id
     ctx.test_run_name = run.name
-    if run.test_configuration:
-        ctx.test_set_id = run.test_configuration.test_set_id
+    ctx.test_set_id = run.test_set_id
     return ctx
 
 

@@ -83,7 +83,6 @@ class User(Base):
     subscriptions = relationship("Subscription", back_populates="user")
     prompt_templates = relationship("PromptTemplate", back_populates="user")
     prompts = relationship("Prompt", back_populates="user")
-    test_configurations = relationship("TestConfiguration", back_populates="user")
     test_results = relationship("TestResult", back_populates="user")
     test_sets = relationship("TestSet", foreign_keys="[TestSet.user_id]", back_populates="user")
     test_runs = relationship("TestRun", foreign_keys="[TestRun.user_id]", back_populates="user")

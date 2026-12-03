@@ -871,8 +871,7 @@ def _trace_detail(
     db: Session, organization_id: str, trace_id: str, project_id: str
 ) -> TraceDetailResponse:
     try:
-        # Fetch all spans for trace with eager loading of relationships, including
-        # the nested test_result.test_configuration.endpoint chain in the same query
+        # Fetch all spans for trace with eager loading of relationships
         spans = get_trace_by_id(
             db=db,
             trace_id=trace_id,
@@ -883,7 +882,7 @@ def _trace_detail(
                 "test_run",
                 "test_result",
                 "test",
-                "test_result.test_configuration.endpoint",
+                "test_run.endpoint",
                 "trace_metrics_status",
                 "annotations",
             ],
@@ -935,18 +934,10 @@ def _trace_detail(
         if first_span.project:
             project_obj = Project.model_validate(first_span.project)
 
-        # Endpoint (if available via test_result.test_configuration.endpoint)
+        # The endpoint the trace's test ran against, else the one its root span names
         endpoint_obj = None
-        if (
-            first_span.test_result
-            and hasattr(first_span.test_result, "test_configuration")
-            and first_span.test_result.test_configuration
-            and hasattr(first_span.test_result.test_configuration, "endpoint")
-            and first_span.test_result.test_configuration.endpoint
-        ):
-            endpoint_obj = Endpoint.model_validate(
-                first_span.test_result.test_configuration.endpoint
-            )
+        if first_span.test_run and first_span.test_run.endpoint:
+            endpoint_obj = Endpoint.model_validate(first_span.test_run.endpoint)
         elif (named := named_endpoint(db, first_root)) is not None:
             endpoint_obj = Endpoint.model_validate(named)
 

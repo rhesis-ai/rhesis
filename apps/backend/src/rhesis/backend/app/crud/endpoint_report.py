@@ -129,14 +129,10 @@ def newest_endpoint_traces(
     tested = (
         select(trace.trace_id, trace.start_time)
         .join(models.TestRun, trace.test_run_id == models.TestRun.id)
-        .join(
-            models.TestConfiguration,
-            models.TestRun.test_configuration_id == models.TestConfiguration.id,
-        )
         .where(
             *roots,
             trace.test_result_id.isnot(None),
-            models.TestConfiguration.endpoint_id == endpoint,
+            models.TestRun.endpoint_id == endpoint,
         )
     )
     if correlate is not None:

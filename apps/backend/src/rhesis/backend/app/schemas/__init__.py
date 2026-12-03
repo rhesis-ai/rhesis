@@ -195,14 +195,6 @@ from .test import (
     TestUpdate,
     UserReference,
 )
-from .test_configuration import (
-    TestConfiguration,
-    TestConfigurationBase,
-    TestConfigurationCreate,
-    TestConfigurationDetail,
-    TestConfigurationExecutionRequest,
-    TestConfigurationUpdate,
-)
 from .test_result import (
     TestResult,
     TestResultBase,
@@ -339,12 +331,6 @@ __all__ = [
     "PromptBase",
     "PromptCreate",
     "PromptUpdate",
-    "TestConfiguration",
-    "TestConfigurationBase",
-    "TestConfigurationCreate",
-    "TestConfigurationDetail",
-    "TestConfigurationUpdate",
-    "TestConfigurationExecutionRequest",
     "TestResult",
     "TestResultBase",
     "TestResultCreate",

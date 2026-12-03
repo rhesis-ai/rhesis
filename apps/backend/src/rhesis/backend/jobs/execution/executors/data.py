@@ -15,7 +15,7 @@ from rhesis.backend.jobs.execution.metrics_utils import get_requirement_metrics
 logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
-    from rhesis.backend.app.models.test_configuration import TestConfiguration
+    from rhesis.backend.app.models.test_run import TestRun
     from rhesis.backend.app.models.test_set import TestSet
 
 
@@ -104,7 +104,7 @@ def get_test_metrics(
     organization_id: Optional[str] = None,
     user_id: Optional[str] = None,
     test_set: Optional["TestSet"] = None,
-    test_configuration: Optional["TestConfiguration"] = None,
+    test_run: Optional["TestRun"] = None,
     return_source: Literal[False] = False,
 ) -> List: ...
 
@@ -116,7 +116,7 @@ def get_test_metrics(
     organization_id: Optional[str] = None,
     user_id: Optional[str] = None,
     test_set: Optional["TestSet"] = None,
-    test_configuration: Optional["TestConfiguration"] = None,
+    test_run: Optional["TestRun"] = None,
     *,
     return_source: Literal[True],
 ) -> Tuple[List, MetricSource]: ...
@@ -128,14 +128,14 @@ def get_test_metrics(
     organization_id: Optional[str] = None,
     user_id: Optional[str] = None,
     test_set: Optional["TestSet"] = None,
-    test_configuration: Optional["TestConfiguration"] = None,
+    test_run: Optional["TestRun"] = None,
     return_source: bool = False,
 ) -> "Union[List, Tuple[List, MetricSource]]":
     """
     Retrieve and validate metrics for a test.
 
     Metric resolution follows a 3-level override precedence:
-    1. Execution-time metrics from test_configuration.attributes["metrics"]
+    1. Execution-time metrics from the run's ``run_config["metrics"]``
        (highest priority - completely overrides other levels)
     2. Test set metrics - if test_set has associated metrics
     3. Requirement metrics - fallback to metrics defined on the test's requirement
@@ -146,7 +146,7 @@ def get_test_metrics(
     - Default requirement-level metrics as fallback
 
     Note that a configured priority level (e.g. execution-time metrics present in
-    test_configuration.attributes) can still fall through to a lower priority if it
+    the run's settings) can still fall through to a lower priority if it
     resolves to zero valid metrics (missing/invalid IDs, or every candidate filtered
     out for lacking a class_name). Callers that need to know which level actually won
     (e.g. to decide whether metrics are shared across a batch or vary per test) should
@@ -158,7 +158,7 @@ def get_test_metrics(
         organization_id: Organization ID for RLS policies
         user_id: User ID for RLS policies
         test_set: Optional TestSet model instance for metric override
-        test_configuration: Optional TestConfiguration for execution-time metric override
+        test_run: Optional TestRun whose own metrics override the others
         return_source: If True, return (metrics, source) where source is one of
             "execution_time", "test_set", "requirement", or "none".
 
@@ -171,15 +171,15 @@ def get_test_metrics(
 
     # CRITICAL: Set RLS session variables before accessing relationships
     # Without this, the requirement.metrics query will fail or return empty due to RLS policies.
-    # Carry the project (from the test, falling back to the test configuration) so the
+    # Carry the project (from the test, falling back to the run) so the
     # project-scoped metric queries stay visible under fail-closed RLS.
     from rhesis.backend.app.database import bind_scope_to_session
 
     project_id = ""
     if getattr(test, "project_id", None):
         project_id = str(test.project_id)
-    elif test_configuration is not None and getattr(test_configuration, "project_id", None):
-        project_id = str(test_configuration.project_id)
+    elif test_run is not None and getattr(test_run, "project_id", None):
+        project_id = str(test_run.project_id)
 
     if organization_id or user_id or project_id:
         try:
@@ -187,10 +187,9 @@ def get_test_metrics(
         except Exception as e:
             logger.error(f"Failed to set RLS session variables: {e}")
 
-    # Priority 1: Execution-time metrics from test_configuration.attributes["metrics"]
-    # These completely override all other metric configurations
-    if test_configuration and test_configuration.attributes:
-        config_metrics = test_configuration.attributes.get("metrics")
+    # Priority 1: the run's own metrics completely override all other metric configurations
+    if test_run is not None:
+        config_metrics = (test_run.run_config or {}).get("metrics")
         if config_metrics:
             # Extract metric IDs from the stored configuration
             metric_ids = [m.get("id") for m in config_metrics if m.get("id")]
@@ -252,14 +251,14 @@ def get_test_metrics(
 def get_live_metric_backends(
     db: Session,
     tests: List[Test],
-    test_configuration: Optional["TestConfiguration"],
+    test_run: Optional["TestRun"],
     organization_id: Optional[str] = None,
     user_id: Optional[str] = None,
 ) -> List[str]:
     """Backends of the metrics *tests* resolve to right now, one lookup per requirement."""
     from rhesis.backend.app.services.run_models import metric_backends
 
-    test_set = getattr(test_configuration, "test_set", None)
+    test_set = getattr(test_run, "test_set", None)
     metrics: List = []
     seen: set = set()
     for test in tests:
@@ -272,7 +271,7 @@ def get_live_metric_backends(
             organization_id,
             user_id,
             test_set=test_set,
-            test_configuration=test_configuration,
+            test_run=test_run,
             return_source=True,
         )
         metrics.extend(found)

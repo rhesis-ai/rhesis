@@ -4,7 +4,6 @@ The quota and job slots are checked for the whole batch, and every run is create
 models checked, its experiment resolved) before any is queued, so a refusal starts nothing.
 """
 
-import contextlib
 import logging
 import uuid
 from datetime import datetime
@@ -16,7 +15,6 @@ from sqlalchemy.orm import Session
 from rhesis.backend.app import models
 from rhesis.backend.app.crud import test_run as test_run_crud
 from rhesis.backend.app.crud import test_set as test_set_crud
-from rhesis.backend.app.crud.test_configuration import get_test_configuration
 from rhesis.backend.app.schemas.test_run_batch import (
     MAX_BATCH_RUNS,
     BatchExperiment,
@@ -24,8 +22,13 @@ from rhesis.backend.app.schemas.test_run_batch import (
 )
 from rhesis.backend.app.schemas.test_set import TestSetExecutionRequest
 from rhesis.backend.app.services.job_capacity import enforce_job_capacity
+from rhesis.backend.app.services.run_config import (
+    RunConfigKey,
+    build_parameters_ref,
+    build_run_config,
+)
 from rhesis.backend.app.services.run_metrics import run_metric_entries
-from rhesis.backend.app.services.test_configuration_execution import (
+from rhesis.backend.app.services.test_run_launch import (
     SUBMIT_FAILED_MESSAGE,
     RunTrigger,
     dispatch_run,
@@ -34,9 +37,11 @@ from rhesis.backend.app.services.test_configuration_execution import (
 from rhesis.backend.app.services.test_set import (
     NothingToRun,
     count_test_set_tests,
-    create_test_set_configuration,
     enforce_test_execution_quota,
     resolve_execution_targets,
+    resolve_metrics_source,
+    tagged_test_filter,
+    tagged_test_match,
 )
 
 logger = logging.getLogger(__name__)
@@ -129,12 +134,61 @@ def start_batch(
     *,
     trigger: RunTrigger | None = None,
     scheduled_for: datetime | None = None,
+) -> Dict[str, Any]:
+    """Start every run of the batch the request describes, or none."""
+    settings = request.run_settings
+    metrics = run_metric_entries(db, str(user.organization_id), settings.metrics)
+    shared = build_run_config(
+        execution_options=settings.execution_options,
+        metrics=metrics,
+        tests_tagged=settings.tests_tagged,
+        tests_tagged_match=settings.tests_tagged_match,
+        execution_model_id=settings.execution_model_id,
+        evaluation_model_id=settings.evaluation_model_id,
+        reference_test_run_id=settings.reference_test_run_id,
+    )
+    return _start(db, user, request, shared, trigger=trigger, scheduled_for=scheduled_for)
+
+
+def _member_run_config(
+    db: Session,
+    user: models.User,
+    shared: Dict[str, Any],
+    test_set: models.TestSet,
+    experiment: Optional[BatchExperiment],
+) -> Dict[str, Any]:
+    """One member's settings: the batch's, with its set's metrics and its experiment's version."""
+    from rhesis.backend.app.services.test_set import validate_reference_test_run
+
+    run_config = dict(shared)
+    run_config[RunConfigKey.METRICS_SOURCE.value] = resolve_metrics_source(
+        db, test_set.id, run_config.get(RunConfigKey.METRICS.value)
+    )
+    if experiment is not None:
+        run_config[RunConfigKey.PARAMETERS_REF.value] = {
+            **(shared.get(RunConfigKey.PARAMETERS_REF.value) or {}),
+            **build_parameters_ref(experiment.experiment_id, experiment.version),
+        }
+    reference = run_config.get(RunConfigKey.REFERENCE_TEST_RUN_ID.value)
+    if reference:
+        validate_reference_test_run(
+            db, uuid.UUID(reference), test_set, user, tagged_test_filter(run_config)
+        )
+    return run_config
+
+
+def _start(
+    db: Session,
+    user: models.User,
+    request: TestRunBatchCreate,
+    shared: Dict[str, Any],
+    *,
+    trigger: RunTrigger | None = None,
+    scheduled_for: datetime | None = None,
     schedule_id: uuid.UUID | None = None,
 ) -> Dict[str, Any]:
-    """Start every run of the batch, or none: every run is prepared before any is queued.
-
-    ``schedule_id`` marks the runs as started by that batch schedule.
-    """
+    """Start one run per set and experiment, sharing ``shared`` settings; every run is
+    prepared before any is queued. ``schedule_id`` marks them as that schedule's."""
     settings = request.run_settings
     test_sets, skipped = resolve_batch_test_sets(db, user, request)
     experiments: List[Optional[BatchExperiment]] = list(request.experiments) or [None]
@@ -156,44 +210,28 @@ def start_batch(
 
     is_batch = size > 1 or request.test_set_tag is not None
     batch_id = str(uuid.uuid4()) if is_batch else None
-    metrics = run_metric_entries(db, organization_id, settings.metrics)
 
     prepared = []
     # One SAVEPOINT for the whole batch: a member refused for its models or its experiment
-    # takes every configuration and run back with it.
+    # takes every run back with it.
     savepoint = db.begin_nested()
     try:
         for index, (test_set, experiment) in enumerate(product(test_sets, experiments)):
-            attributes = dict(settings.execution_options or {})
-            if batch_id:
-                attributes |= _batch_attributes(batch_id, size, index, request, skipped)
-            if schedule_id is not None:
-                attributes["schedule_id"] = str(schedule_id)
-            _, _, config_id = create_test_set_configuration(
-                db,
-                str(test_set.id),
-                request.endpoint_id,
-                user,
-                test_configuration_attributes=attributes,
-                organization_id=organization_id,
-                user_id=user_id,
-                metrics=metrics,
-                reference_test_run_id=settings.reference_test_run_id,
-                execution_model_id=settings.execution_model_id,
-                evaluation_model_id=settings.evaluation_model_id,
-                experiment_id=experiment.experiment_id if experiment else None,
-                experiment_version=experiment.version if experiment else None,
-                tests_tagged=settings.tests_tagged,
-                tests_tagged_match=settings.tests_tagged_match,
-                check_quota=False,
-            )
-            config = get_test_configuration(
-                db, uuid.UUID(config_id), organization_id=organization_id, user_id=user_id
+            attributes = (
+                _batch_attributes(batch_id, size, index, request, skipped) if batch_id else {}
             )
             test_run, celery_task_id = prepare_run(
-                db, config, user, trigger=trigger, scheduled_for=scheduled_for
+                db,
+                user,
+                test_set=test_set,
+                endpoint_id=request.endpoint_id,
+                run_config=_member_run_config(db, user, shared, test_set, experiment),
+                schedule_id=schedule_id,
+                attributes=attributes,
+                trigger=trigger,
+                scheduled_for=scheduled_for,
             )
-            prepared.append((test_set, experiment, config, test_run, celery_task_id))
+            prepared.append((test_set, experiment, test_run, celery_task_id))
     except Exception:
         if savepoint.is_active:
             savepoint.rollback()
@@ -212,11 +250,10 @@ def start_batch(
                 "test_set_name": test_set.name,
                 "experiment_id": experiment.experiment_id if experiment else None,
                 "version": experiment.version if experiment else None,
-                "test_configuration_id": config.id,
                 "test_run_id": test_run.id,
                 "test_run_name": test_run.name,
             }
-            for test_set, experiment, config, test_run, _ in prepared
+            for test_set, experiment, test_run, _ in prepared
         ],
     }
 
@@ -227,11 +264,11 @@ def _dispatch_all(db: Session, user: models.User, prepared: list) -> None:
     from rhesis.backend.jobs.enums import RunStatus
     from rhesis.backend.jobs.execution.run import update_test_run_status
 
-    for position, (_, _, config, test_run, celery_task_id) in enumerate(prepared):
+    for position, (_, _, test_run, celery_task_id) in enumerate(prepared):
         try:
-            dispatch_run(db, config, test_run, user, celery_task_id)
+            dispatch_run(db, test_run, user, celery_task_id)
         except Exception:
-            for _, _, _, waiting, _ in prepared[position + 1 :]:
+            for _, _, waiting, _ in prepared[position + 1 :]:
                 update_test_run_status(
                     db, waiting, RunStatus.FAILED.value, error=SUBMIT_FAILED_MESSAGE
                 )
@@ -239,21 +276,7 @@ def _dispatch_all(db: Session, user: models.User, prepared: list) -> None:
             raise
 
 
-# --- batch schedules --------------------------------------------------------------------------
-# A batch schedule is a configuration with no test set, carrying the set tag and the run
-# settings each fire starts its batch with.
-
-BATCH_TAG_KEY = "batch_set_tag"
-# The stored spelling stays "group_run_settings": every schedule already saved
-# carries that key, and renaming it here would leave their settings unread.
-BATCH_SETTINGS_KEY = "group_run_settings"
-
-
-def batch_tag_of(config: models.TestConfiguration) -> str | None:
-    """The set tag of a batch schedule's configuration, ``None`` for any other one."""
-    if config.test_set_id is not None:
-        return None
-    return (config.attributes or {}).get(BATCH_TAG_KEY)
+# --- schedules --------------------------------------------------------------------------------
 
 
 def batch_request(
@@ -274,24 +297,34 @@ def batch_request(
     )
 
 
-def start_batch_run(
+def start_schedule_runs(
     db: Session,
-    config: models.TestConfiguration,
+    schedule: models.TestRunSchedule,
     user: models.User,
     *,
     trigger: RunTrigger,
     scheduled_for: datetime | None = None,
 ) -> Dict[str, Any]:
-    """Start the batch a batch schedule runs, marked as the schedule's."""
-    settings = TestSetExecutionRequest.model_validate(
-        (config.attributes or {}).get(BATCH_SETTINGS_KEY) or {}
+    """Start what a schedule runs, marked as the schedule's: its test set's run, or a batch
+    over the sets carrying its tag. Each run gets a copy of the schedule's settings."""
+    run_config = dict(schedule.run_config or {})
+    request = TestRunBatchCreate(
+        test_set_ids=[schedule.test_set_id] if schedule.test_set_id else None,
+        test_set_tag=schedule.test_set_tag,
+        endpoint_id=schedule.endpoint_id,
+        run_settings=TestSetExecutionRequest(
+            tests_tagged=tagged_test_filter(run_config),
+            tests_tagged_match=tagged_test_match(run_config),
+        ),
     )
-    tag = batch_tag_of(config)
-    if tag is None:
-        raise ValueError(f"Schedule {config.id} has no set tag to run.")
-    request = batch_request(tag, config.endpoint_id, settings)
-    return start_batch(
-        db, user, request, trigger=trigger, scheduled_for=scheduled_for, schedule_id=config.id
+    return _start(
+        db,
+        user,
+        request,
+        run_config,
+        trigger=trigger,
+        scheduled_for=scheduled_for,
+        schedule_id=schedule.id,
     )
 
 
@@ -331,15 +364,9 @@ def _named(obj) -> Dict[str, Any] | None:
 
 def _schedule_refs(db: Session, runs: Iterable[models.TestRun]) -> Dict[str, Dict[str, Any]]:
     """The schedule behind each batch, looked up once for the whole page rather than per batch."""
-    from rhesis.backend.app.crud.test_configuration import schedule_names
+    from rhesis.backend.app.crud.test_run_schedule import schedule_names
 
-    ids = set()
-    for run in runs:
-        schedule_id = (run.attributes or {}).get("schedule_id")
-        if not schedule_id:
-            continue
-        with contextlib.suppress(ValueError, AttributeError, TypeError):
-            ids.add(uuid.UUID(str(schedule_id)))
+    ids = {run.schedule_id for run in runs if run.schedule_id is not None}
     # A schedule that was removed is left out; its runs stay.
     return {
         key: {"id": uuid.UUID(key), "name": name}
@@ -371,21 +398,20 @@ def _summaries(
         first = members[0]
         attributes = first.attributes or {}
         statuses = [run.status.name if run.status else None for run in members]
-        endpoint = first.test_configuration.endpoint if first.test_configuration else None
+        run_config = first.run_config or {}
         summaries.append(
             {
                 "batch_id": batch_id,
                 "created_at": created_at,
                 "test_set_tag": attributes.get("batch_set_tag"),
                 "skipped": attributes.get("batch_skipped") or [],
-                "tests_tagged": (attributes.get("run_config") or {}).get("tests_tagged") or [],
-                "tests_tagged_match": (attributes.get("run_config") or {}).get("tests_tagged_match")
-                or "any",
+                "tests_tagged": tagged_test_filter(run_config),
+                "tests_tagged_match": tagged_test_match(run_config).value,
                 "status": batch_status(statuses),
                 "run_count": len(members),
                 "runs_done": sum(1 for s in statuses if s and s not in RUNNING_STATUSES),
-                "endpoint": _named(endpoint),
-                "schedule": schedules.get(str(attributes.get("schedule_id"))),
+                "endpoint": _named(first.endpoint),
+                "schedule": schedules.get(str(first.schedule_id)),
                 "trigger": attributes.get("trigger") or "manual",
                 "scheduled_for": attributes.get("scheduled_for"),
                 "totals": _totals(members, stats, usage),
@@ -438,12 +464,11 @@ def list_batches(
 
 def _run_item(run: models.TestRun, stats: dict, usage: dict) -> Dict[str, Any]:
     attributes = run.attributes or {}
-    config = run.test_configuration
     return {
         "id": run.id,
         "name": run.name,
         "status": run.status.name if run.status else None,
-        "test_set": _named(config.test_set if config else None),
+        "test_set": _named(run.test_set),
         "experiment_id": run.experiment_id,
         "version": attributes.get("parameter_version"),
         "started_at": attributes.get("started_at"),
@@ -474,7 +499,7 @@ def _default_model_names(db: Session, run: models.TestRun) -> Dict[str, str | No
 
 
 def _settings(run: models.TestRun, defaults: Dict[str, str | None]) -> Dict[str, Any]:
-    run_config = (run.attributes or {}).get("run_config") or {}
+    run_config = run.run_config or {}
     return {
         "default_execution_model": defaults.get("execution"),
         "default_evaluation_model": defaults.get("evaluation"),
@@ -493,12 +518,7 @@ def _settings(run: models.TestRun, defaults: Dict[str, str | None]) -> Dict[str,
 
 def _batch_test_set_ids(runs: Sequence[models.TestRun]) -> List[uuid.UUID]:
     """The test sets a batch ran, in no particular order and each once."""
-    found = {}
-    for run in runs:
-        config = run.test_configuration
-        if config is not None and config.test_set_id is not None:
-            found[config.test_set_id] = None
-    return list(found)
+    return list({run.test_set_id: None for run in runs if run.test_set_id is not None})
 
 
 def get_batch(db: Session, batch_id: str, organization_id: str) -> Dict[str, Any] | None:
@@ -509,13 +529,12 @@ def get_batch(db: Session, batch_id: str, organization_id: str) -> Dict[str, Any
     created_at = min(run.created_at for run in runs)
     summaries, by_batch, stats, usage = _summaries(db, [(batch_id, created_at)], organization_id)
     summary = summaries[0]
-    attributes = runs[0].attributes or {}
     # A tag or a schedule names the series outright. Without one, the sets it ran
     # do: the comparison pairs runs by test set either way, so an earlier batch
     # over the same sets is just as comparable as one from the same tag.
     scope: Dict[str, Any] = {
         "test_set_tag": summary["test_set_tag"],
-        "schedule_id": attributes.get("schedule_id"),
+        "schedule_id": runs[0].schedule_id,
     }
     if not any(scope.values()):
         scope = {"test_set_ids": _batch_test_set_ids(runs)}

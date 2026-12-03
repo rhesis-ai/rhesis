@@ -570,7 +570,6 @@ def extract_file_content(file_input: FileInput) -> dict:
         "files": "{{ files }}",
         "rhesis": {
             "test_id": "{{ test_id | default(none) }}",
-            "test_configuration_id": "{{ test_configuration_id | default(none) }}",
             "test_run_id": "{{ test_run_id | default(none) }}",
         },
     },
@@ -620,7 +619,7 @@ async def chat(
         file_contents: Extracted file contents as list of dicts with
             'filename' and 'content' keys (legacy / direct HTTP path).
         rhesis: Optional dict with test execution context
-            (test_id, test_run_id, test_configuration_id).
+            (test_id, test_run_id).
 
     Returns:
         ChatResponse with message, session_id, context, and metadata
@@ -711,7 +710,7 @@ async def chat(
     if not isinstance(file_contents, list):
         file_contents = None
 
-    _RHESIS_ALLOWED_KEYS = {"test_id", "test_run_id", "test_configuration_id"}
+    _RHESIS_ALLOWED_KEYS = {"test_id", "test_run_id"}
     if not isinstance(rhesis, dict):
         rhesis = None
     else:

@@ -17,7 +17,6 @@ from sqlalchemy.orm import Session
 from rhesis.backend.app import schemas
 from rhesis.backend.app.config.settings import get_job_limit_settings
 from rhesis.backend.app.crud.test_run import update_test_run
-from rhesis.backend.app.models.test_configuration import TestConfiguration
 from rhesis.backend.app.models.test_run import TestRun
 from rhesis.backend.jobs.enums import ExecutionMode
 from rhesis.backend.jobs.execution.results import collect_results
@@ -144,7 +143,6 @@ def update_test_run_start(
 
 def create_execution_result(
     test_run: TestRun,
-    test_config: TestConfiguration,
     total_tests: int,
     execution_mode: ExecutionMode,
     **extra_data,
@@ -154,7 +152,6 @@ def create_execution_result(
 
     Args:
         test_run: TestRun object
-        test_config: TestConfiguration object
         total_tests: Total number of tests
         execution_mode: ExecutionMode enum
         **extra_data: Additional data to include
@@ -164,8 +161,7 @@ def create_execution_result(
     """
     result = {
         "test_run_id": str(test_run.id),
-        "test_configuration_id": str(test_config.id),
-        "test_set_id": str(test_config.test_set_id),
+        "test_set_id": str(test_run.test_set_id),
         "total_tests": total_tests,
         "execution_mode": execution_mode.value,
         **extra_data,
@@ -174,9 +170,7 @@ def create_execution_result(
     return result
 
 
-def trigger_results_collection(
-    test_config: TestConfiguration, test_run_id: str, results: List[Dict[str, Any]]
-) -> Any:
+def trigger_results_collection(test_run: TestRun, results: List[Dict[str, Any]]) -> Any:
     """
     Trigger results collection as a Celery task.
 
@@ -184,13 +178,13 @@ def trigger_results_collection(
     as parallel execution, including email notifications.
 
     Args:
-        test_config: TestConfiguration object
-        test_run_id: Test run ID
+        test_run: TestRun object
         results: List of test results
 
     Returns:
         Celery task result
     """
+    test_run_id = str(test_run.id)
     logger.info(f"Triggering results collection for test run {test_run_id}")
 
     # Create the collect_results task
@@ -201,11 +195,9 @@ def trigger_results_collection(
     ).set(
         # Pass context in headers so BaseJob.before_start can pick them up
         headers={
-            "organization_id": str(test_config.organization_id)
-            if test_config.organization_id
-            else None,
-            "user_id": str(test_config.user_id) if test_config.user_id else None,
-            "project_id": str(test_config.project_id) if test_config.project_id else None,
+            "organization_id": str(test_run.organization_id) if test_run.organization_id else None,
+            "user_id": str(test_run.user_id) if test_run.user_id else None,
+            "project_id": str(test_run.project_id) if test_run.project_id else None,
             "test_run_id": test_run_id,  # Pass test_run_id in headers
         }
     )

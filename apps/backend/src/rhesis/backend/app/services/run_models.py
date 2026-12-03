@@ -12,12 +12,11 @@ from sqlalchemy.orm import Session
 
 from rhesis.backend.app.config.settings import get_model_settings
 from rhesis.backend.app.crud.user import get_user_by_id
-from rhesis.backend.app.models.test_configuration import TestConfiguration
 from rhesis.backend.app.models.test_run import TestRun
 from rhesis.backend.app.models.type_lookup import TypeLookup
 from rhesis.backend.app.models.user import User
 from rhesis.backend.app.quota.enforcement import QuotaExceededError
-from rhesis.backend.app.services.run_config import record_resolved_evaluation_model
+from rhesis.backend.app.services.run_config import record_resolved_evaluation_model, run_config_of
 
 # Called through the module so tests that patch these at their source still apply.
 from rhesis.backend.app.utils import user_model_utils
@@ -96,9 +95,9 @@ def model_needs_from_plan(
     )
 
 
-def is_replay(test_config: TestConfiguration) -> bool:
+def is_replay(test_run: TestRun) -> bool:
     """True when the run scores a previous run's stored outputs instead of running live."""
-    return bool((test_config.attributes or {}).get("reference_test_run_id"))
+    return bool(run_config_of(test_run).get("reference_test_run_id"))
 
 
 def build_models(
@@ -129,15 +128,15 @@ def build_models(
 def check_run_models(
     db: Session,
     user: User,
-    test_config: TestConfiguration,
+    test_run: TestRun,
     metric_plan: Optional[Mapping[str, Any]],
 ) -> None:
     """Refuse a run before it is queued when a model it needs cannot be built."""
-    attrs = test_config.attributes or {}
+    attrs = run_config_of(test_run)
     build_models(
         db,
         user,
-        model_needs_from_plan(metric_plan, replay=is_replay(test_config)),
+        model_needs_from_plan(metric_plan, replay=is_replay(test_run)),
         evaluation_model_id=attrs.get("evaluation_model_id"),
         execution_model_id=attrs.get("execution_model_id"),
     )
@@ -181,7 +180,6 @@ def _build_for_worker(
 
 def resolve_run_models(
     session: Session,
-    test_config: TestConfiguration,
     test_run: TestRun,
     replay: bool = False,
     live_backends: Iterable[Optional[str]] = (),
@@ -192,15 +190,15 @@ def resolve_run_models(
     The plan is frozen at dispatch, so the worker also passes what it sees now
     (*live_backends*, *live_multi_turn*). A metric or test edited since can add a need.
     """
-    attrs = test_config.attributes or {}
-    is_replayed = replay or is_replay(test_config)
+    attrs = run_config_of(test_run)
+    is_replayed = replay or is_replay(test_run)
     planned = model_needs_from_plan((test_run.attributes or {}).get("metric_plan"), is_replayed)
     live = model_needs(live_backends, live_multi_turn, is_replayed)
     needs = RunModelNeeds(
         planned.evaluation or live.evaluation, planned.execution or live.execution
     )
-    organization_id = str(test_config.organization_id) if test_config.organization_id else None
-    user_id = str(test_config.user_id) if test_config.user_id else None
+    organization_id = str(test_run.organization_id) if test_run.organization_id else None
+    user_id = str(test_run.user_id) if test_run.user_id else None
     user = _run_user(session, user_id) if (needs.evaluation or needs.execution) else None
 
     evaluation = execution = None

@@ -8,7 +8,7 @@ from rhesis.backend.celery.queues import TASK_ROUTES
 redis_settings = get_redis_settings()
 job_limits = get_job_limit_settings()
 
-# execute_test_configuration stops itself at EXECUTION_TIME_LIMIT (see
+# execute_test_run stops itself at EXECUTION_TIME_LIMIT (see
 # jobs/execution/shared.run_deadline); the hard limit leaves room to wrap up.
 EXECUTION_HARD_LIMIT = job_limits.execution_time_limit + 300
 # Must outlast every job with a time limit (see broker_transport_options below), so it
@@ -88,7 +88,7 @@ CELERY_CONFIG = {
     "task_annotations": {
         # The time limits on this job and the two trace evaluations are inert under
         # --pool threads, which every layout uses for them; kept for other pools.
-        "rhesis.backend.jobs.execute_test_configuration": {
+        "rhesis.backend.jobs.execute_test_run": {
             "soft_time_limit": job_limits.execution_time_limit,
             "time_limit": EXECUTION_HARD_LIMIT,
         },
@@ -110,7 +110,7 @@ CELERY_CONFIG = {
     },
     # Task discovery
     "include": [
-        "rhesis.backend.jobs.test_configuration",
+        "rhesis.backend.jobs.test_run",
         "rhesis.backend.jobs.embedding.generate",
         "rhesis.backend.jobs.embedding.graph",
         "rhesis.backend.jobs.test_set",

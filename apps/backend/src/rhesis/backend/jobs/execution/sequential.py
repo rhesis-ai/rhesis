@@ -10,7 +10,6 @@ from typing import Any, Dict, List
 
 from sqlalchemy.orm import Session
 
-from rhesis.backend.app.models.test_configuration import TestConfiguration
 from rhesis.backend.app.models.test_run import TestRun
 from rhesis.backend.app.services.run_models import resolve_run_models
 from rhesis.backend.app.services.test_run_timing import TestPhase
@@ -80,9 +79,7 @@ def _rollback_after_failure(session: Session) -> None:
         logger.warning("Rollback after a failed test did not succeed", exc_info=True)
 
 
-def _record_time_limit_errors(
-    session: Session, test_config: TestConfiguration, test_run: TestRun, tests: List
-) -> None:
+def _record_time_limit_errors(session: Session, test_run: TestRun, tests: List) -> None:
     """Write an error row for each test the run deadline stopped or never started.
 
     Results are counted from rows, so without these a run cut short would read as
@@ -108,11 +105,10 @@ def _record_time_limit_errors(
             create_test_result_record(
                 db=session,
                 test=test,
-                test_config_id=str(test_config.id),
                 test_run_id=str(test_run.id),
                 test_id=str(test.id),
-                organization_id=str(test_config.organization_id),
-                user_id=str(test_config.user_id) if test_config.user_id else None,
+                organization_id=str(test_run.organization_id),
+                user_id=str(test_run.user_id) if test_run.user_id else None,
                 execution_time=0,
                 metrics_results={},
                 processed_result=error_test_output(RUN_TIME_LIMIT_ERROR),
@@ -125,7 +121,6 @@ def _record_time_limit_errors(
 
 def execute_tests_sequentially(
     session: Session,
-    test_config: TestConfiguration,
     test_run: TestRun,
     tests: List,
     reference_test_run_id: str | None = None,
@@ -138,7 +133,6 @@ def execute_tests_sequentially(
 
     Args:
         session: Database session
-        test_config: Test configuration model
         test_run: Test run model
         tests: List of test models to execute
         reference_test_run_id: Optional previous test run ID for re-scoring
@@ -165,15 +159,14 @@ def execute_tests_sequentially(
     # are read again here, so one edited since dispatch still gets its model.
     run_models = resolve_run_models(
         session,
-        test_config,
         test_run,
         replay=bool(reference_test_run_id or trace_id),
         live_backends=get_live_metric_backends(
             session,
             tests,
-            test_config,
-            str(test_config.organization_id) if test_config.organization_id else None,
-            str(test_config.user_id) if test_config.user_id else None,
+            test_run,
+            str(test_run.organization_id) if test_run.organization_id else None,
+            str(test_run.user_id) if test_run.user_id else None,
         ),
         live_multi_turn=any(is_multi_turn_test(test) for test in tests),
     )
@@ -216,7 +209,7 @@ def execute_tests_sequentially(
         try:
             # End the transaction the previous test left open: otherwise the connection
             # sits "idle in transaction" across the whole LLM call, blocking vacuum and
-            # holding a pool slot. expire_on_commit=False keeps test_config / test_run
+            # holding a pool slot. expire_on_commit=False keeps test_run
             # usable after. Inside the try: a commit that fails has to be contained to
             # this test like any other failure.
             session.commit()
@@ -225,14 +218,13 @@ def execute_tests_sequentially(
                 asyncio.wait_for(
                     execute_test(
                         db=session,
-                        test_config_id=str(test_config.id),
                         test_run_id=str(test_run.id),
                         test_id=str(test.id),
-                        endpoint_id=str(test_config.endpoint_id),
-                        organization_id=str(test_config.organization_id)
-                        if test_config.organization_id
+                        endpoint_id=str(test_run.endpoint_id),
+                        organization_id=str(test_run.organization_id)
+                        if test_run.organization_id
                         else None,
-                        user_id=str(test_config.user_id) if test_config.user_id else None,
+                        user_id=str(test_run.user_id) if test_run.user_id else None,
                         execution_model=run_models.execution,
                         evaluation_model=run_models.evaluation,
                         reference_test_run_id=reference_test_run_id,
@@ -270,7 +262,6 @@ def execute_tests_sequentially(
     cut_off = {r["test_id"] for r in results if r.get("error") == RUN_TIME_LIMIT_ERROR}
     _record_time_limit_errors(
         session,
-        test_config,
         test_run,
         [test for test in tests if str(test.id) in cut_off] + not_run,
     )
@@ -291,7 +282,6 @@ def execute_tests_sequentially(
 
         return create_execution_result(
             test_run,
-            test_config,
             len(tests),
             ExecutionMode.SEQUENTIAL,
             execution_time=execution_time,
@@ -306,7 +296,7 @@ def execute_tests_sequentially(
     # Trigger results collection as a proper Celery task to get the same
     # processing as parallel execution
     try:
-        collection_task = trigger_results_collection(test_config, str(test_run.id), results)
+        collection_task = trigger_results_collection(test_run, results)
         logger.info(f"Results collection task started: {collection_task.id}")
     except Exception as e:
         logger.error(f"Error triggering results collection: {str(e)}")
@@ -314,7 +304,6 @@ def execute_tests_sequentially(
     # Return standardized result using shared utility
     return create_execution_result(
         test_run,
-        test_config,
         len(tests),
         ExecutionMode.SEQUENTIAL,
         execution_time=execution_time,
