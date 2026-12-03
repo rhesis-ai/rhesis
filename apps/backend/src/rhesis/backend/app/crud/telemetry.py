@@ -100,6 +100,7 @@ from rhesis.backend.app.services.telemetry.providers import (
 from rhesis.backend.app.services.telemetry.span_types import classify_span_type
 from rhesis.backend.app.utils.crud_utils import bulk_update, clean_strings_recursive
 from rhesis.backend.app.utils.query_utils import QueryBuilder, include, resolve_chain
+from rhesis.sdk.spec import TurnSource
 from rhesis.telemetry.attributes import AIAttributes
 
 logger = logging.getLogger(__name__)
@@ -2183,6 +2184,12 @@ def get_trace_metrics_aggregated(
     if test_run_uuid:
         filters.append(run_trace_clause(UUID(organization_id), project_id, test_run_uuid))
 
+    # A given turn's span is written history: no call was made, so it has no latency.
+    filters.append(
+        T.attributes[TestExecutionContext.SpanAttributes.TURN_SOURCE].astext.is_distinct_from(
+            TurnSource.GIVEN
+        )
+    )
     base = db.query(T).filter(*filters).subquery()
 
     # Tokens, costs and models come from the stored per-trace rows of the traces in scope,
