@@ -173,7 +173,7 @@ def _rewrite_view(
             raise RuntimeError(f"{view}: no match for {pattern!r}")
     grantees = conn.execute(
         sa.text(
-            "SELECT grantee FROM information_schema.role_table_grants"
+            "SELECT DISTINCT grantee FROM information_schema.role_table_grants"
             " WHERE table_schema = 'public' AND table_name = :view"
             " AND privilege_type = 'SELECT' AND grantee <> CURRENT_USER"
         ),
