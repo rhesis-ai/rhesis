@@ -35,6 +35,7 @@ export const DEFAULT_DESCRIPTIONS: Record<string, string> = {
   requirement_metric_coverage: 'Checking requirement-metric associations',
   metric_compatibility: 'Checking metric-endpoint compatibility',
   metric_functionality: 'Verifying metric implementations',
+  judge_calls: 'Counting the judge calls the run makes',
 };
 
 /** Row order for the shared checks; anything unlisted is appended. */
@@ -51,6 +52,7 @@ export const PER_TEST_SET_CHECK_ORDER = [
   'requirement_metric_coverage',
   'metric_compatibility',
   'metric_functionality',
+  'judge_calls',
 ];
 
 export function checkDescription(check: CheckState): string | undefined {
