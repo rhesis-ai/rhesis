@@ -1,6 +1,8 @@
 import type { CellState } from '../verdict-model';
 import type { RunClockFrame } from '../run-clock';
 import {
+  barBand,
+  binState,
   cellHeight,
   paintStrip,
   shouldBin,
@@ -570,12 +572,14 @@ describe('bar heights in accessibility mode', () => {
     const [passed, failed, pending] = calls
       .filter(c => c.method === 'roundRect')
       .map(c => c.args as number[]);
-    // [x, y, w, h]: heights differ, and every bar ends at the bottom edge.
-    expect(failed[3]).toBe(20);
-    expect(passed[3]).toBe(10);
-    expect(pending[3]).toBe(5);
+    // [x, y, w, h]: heights differ, and every bar ends on the band's
+    // baseline -- which is inset from the canvas, to leave the ring room.
+    const bars = barBand(20);
+    expect(failed[3]).toBe(bars.height);
+    expect(passed[3]).toBe(bars.height / 2);
+    expect(pending[3]).toBe(bars.height / 4);
     for (const [, y, , h] of [passed, failed, pending]) {
-      expect(y + h).toBe(20);
+      expect(y + h).toBe(bars.bottom);
     }
   });
 
@@ -596,7 +600,8 @@ describe('bar heights in accessibility mode', () => {
     const rects = calls
       .filter(c => c.method === 'fillRect')
       .map(c => c.args as number[]);
-    expect(rects.map(r => r[3])).toEqual([20, 10]);
+    const band = barBand(20);
+    expect(rects.map(r => r[3])).toEqual([band.height, band.height / 2]);
   });
 
   it('keeps every bar full height when the mode is off', () => {
@@ -615,10 +620,146 @@ describe('bar heights in accessibility mode', () => {
     const heights = calls
       .filter(c => c.method === 'roundRect')
       .map(c => (c.args as number[])[3]);
-    expect(heights).toEqual([20, 20, 20]);
+    const full = barBand(20).height;
+    expect(heights).toEqual([full, full, full]);
   });
 
   it('never draws a bar shorter than 1px', () => {
     expect(cellHeight('pending', 2, true)).toBe(1);
+  });
+});
+
+describe('binState', () => {
+  const bin = (...cells: CellState[]) => binState(cells, 0, cells.length);
+
+  it('lets a failure win its bin outright, not on count', () => {
+    expect(bin('passed', 'passed', 'failed', 'passed')).toBe('failed');
+  });
+
+  it('shows an error when the bin holds no plain failure', () => {
+    expect(bin('passed', 'passed', 'error')).toBe('error');
+  });
+
+  it('prefers a judged failure to an error in the same bin', () => {
+    expect(bin('error', 'failed', 'passed')).toBe('failed');
+  });
+
+  it('falls back to the most common state when nothing failed', () => {
+    expect(bin('pending', 'passed', 'passed')).toBe('passed');
+  });
+});
+
+describe('a dense strip', () => {
+  /** More tests than the strip has pixels, which is when bins hold several. */
+  function paintDense(total: number, failures: number[], width: number) {
+    const cells: CellState[] = Array(total).fill('passed');
+    for (const i of failures) cells[i] = 'failed';
+    const { ctx } = fakeContext();
+    const fills: string[] = [];
+    Object.defineProperty(ctx, 'fillStyle', {
+      set(value: string) {
+        fills.push(value);
+      },
+      get: () => '',
+    });
+    paintStrip(ctx, {
+      width,
+      height: 13,
+      dpr: 1,
+      cells,
+      palette,
+      binned: true,
+      frame: runningFrame(),
+      reducedMotion: false,
+    });
+    return fills.filter(f => f === palette.failed.color).length;
+  }
+
+  it('still paints a failure that shares its pixel with passes', () => {
+    // Before failures won their bin, 1000 tests with three failures painted
+    // a wholly green strip while its own aria-label listed all three.
+    expect(paintDense(1000, [10, 300, 700], 230)).toBe(3);
+    expect(paintDense(600, [10, 300], 230)).toBe(2);
+  });
+});
+
+describe('the completion ring', () => {
+  function ringRect(height: number, cellIndex: number, cells: CellState[]) {
+    const { ctx, calls } = fakeContext();
+    paintStrip(ctx, {
+      width: 90,
+      height,
+      dpr: 1,
+      cells,
+      palette,
+      binned: false,
+      frame: completedFrame(0.2),
+      reducedMotion: false,
+    });
+    // One shape per cell, plus one ring per failure; the ring for a cell is
+    // traced right after that cell's own bar.
+    const shapes = calls
+      .filter(c => c.method === 'roundRect')
+      .map(c => c.args as number[]);
+    return shapes[cellIndex + 1];
+  }
+
+  it('stays inside the canvas, where it can actually be seen', () => {
+    const height = 13;
+    const [x, y, w, h] = ringRect(height, 1, ['passed', 'failed', 'passed']);
+    expect(y).toBeGreaterThan(0);
+    expect(y + h).toBeLessThan(height);
+    expect(x).toBeGreaterThanOrEqual(0);
+    expect(x + w).toBeLessThanOrEqual(90);
+  });
+
+  it('rings an errored test too, not only a judged failure', () => {
+    const { ctx, calls } = fakeContext();
+    paintStrip(ctx, {
+      width: 60,
+      height: 13,
+      dpr: 1,
+      cells: ['passed', 'error'],
+      palette,
+      binned: false,
+      frame: completedFrame(0.2),
+      reducedMotion: false,
+    });
+    // The error's own outline plus its ring.
+    expect(calls.filter(c => c.method === 'stroke')).toHaveLength(2);
+  });
+
+  it('widens a failure bin instead, where a ring would not fit', () => {
+    const cells: CellState[] = ['passed', 'failed'];
+    const { ctx, calls } = fakeContext();
+    paintStrip(ctx, {
+      width: 2,
+      height: 13,
+      dpr: 1,
+      cells,
+      palette,
+      binned: true,
+      frame: completedFrame(0.2),
+      reducedMotion: false,
+    });
+    const widths = calls
+      .filter(c => c.method === 'fillRect')
+      .map(c => (c.args as number[])[2]);
+    expect(widths).toContain(3);
+  });
+
+  it('leaves a settled strip alone once the ring has expired', () => {
+    const { ctx, calls } = fakeContext();
+    paintStrip(ctx, {
+      width: 60,
+      height: 13,
+      dpr: 1,
+      cells: ['passed', 'failed'],
+      palette,
+      binned: false,
+      frame: completedFrame(3),
+      reducedMotion: false,
+    });
+    expect(calls.filter(c => c.method === 'stroke')).toHaveLength(0);
   });
 });

@@ -82,13 +82,15 @@ export default function RunSummary({
         testIds,
         matrix?.test_started_ds ?? null,
         matrix?.test_generated_ds ?? null,
-        matrix?.test_resolved_ds ?? null
+        matrix?.test_resolved_ds ?? null,
+        isTerminal
       ),
     [
       testIds,
       matrix?.test_started_ds,
       matrix?.test_generated_ds,
       matrix?.test_resolved_ds,
+      isTerminal,
     ]
   );
 

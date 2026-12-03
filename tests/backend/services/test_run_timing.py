@@ -7,6 +7,7 @@ surviving intact -- a test can be cut off mid-run, and a Redis hiccup can
 drop an individual phase write.
 """
 
+import threading
 import time
 from unittest.mock import patch
 
@@ -175,6 +176,49 @@ class TestRecordPhaseAsync:
 
         assert timings.get("t1") is not None
         assert timings["t1"].started_ds is not None
+
+    def test_the_offset_is_the_transition_not_the_write(self):
+        """The moment stamped must be when the worker changed phase.
+
+        The pool has two threads and a run hands it transitions in bursts, so
+        a write can run well after the transition it describes. Reading the
+        clock inside the write would slide those tests rightward in the grid,
+        which is the one thing this timing exists to get right.
+        """
+        cache = _memory_cache()
+        cache.ensure_origin("run-1")
+
+        released = threading.Event()
+        real_record = cache.record_phase
+
+        def blocked_record(*args, **kwargs):
+            released.wait(2.0)
+            return real_record(*args, **kwargs)
+
+        with patch(
+            "rhesis.backend.app.services.test_run_timing.get_test_run_timing_cache",
+            return_value=cache,
+        ):
+            with patch.object(cache, "record_phase", side_effect=blocked_record):
+                record_phase_async("run-1", "t1", TestPhase.GENERATING)
+                # The write is stuck for half a second before it can run.
+                time.sleep(0.5)
+                released.set()
+
+            deadline = time.monotonic() + 2.0
+            timings = {}
+            while time.monotonic() < deadline:
+                _, timings = cache.get_run_timing("run-1")
+                if "t1" in timings:
+                    break
+                time.sleep(0.01)
+
+        # Dispatched immediately, so the offset belongs at the origin, not
+        # half a second later where the write happened to run.
+        assert timings["t1"].started_ds is not None
+        assert timings["t1"].started_ds <= 1, (
+            "the offset was stamped when the write ran, not when the phase changed"
+        )
 
     def test_a_scheduling_failure_is_swallowed(self):
         with patch(

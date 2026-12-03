@@ -231,6 +231,7 @@ describe('buildTimingMap', () => {
       startedAt: 10.5,
       generatedAt: 22,
       resolvedAt: 33,
+      endedAt: null,
     });
   });
 
@@ -240,6 +241,7 @@ describe('buildTimingMap', () => {
       startedAt: 1,
       generatedAt: null,
       resolvedAt: null,
+      endedAt: null,
     });
   });
 
@@ -319,5 +321,64 @@ describe('timelineDuration', () => {
 
   it('is zero for an empty map', () => {
     expect(timelineDuration(new Map())).toBe(0);
+  });
+});
+
+describe('buildTimingMap on a run that is over', () => {
+  const ids = ['t1', 't2'];
+
+  it('keeps a test that reported leaving generation', () => {
+    const map = buildTimingMap(ids, [0, 0], [10, null], [20, 30], true);
+    expect(map.has('t1')).toBe(true);
+    expect(map.has('t2')).toBe(true);
+  });
+
+  it('drops a test whose end was never reported', () => {
+    // The worker was killed or cancelled mid-generation, so nothing ever
+    // closed the phase. Kept, the cell pulses amber for good on a run that
+    // has plainly finished; dropped, it shows the outcome that was recorded.
+    const map = buildTimingMap(ids, [0, 5], [10, null], [20, null], true);
+    expect(map.has('t1')).toBe(true);
+    expect(map.has('t2')).toBe(false);
+  });
+
+  it('keeps it while the run is still going', () => {
+    const map = buildTimingMap(ids, [0, 5], [10, null], [20, null], false);
+    expect(map.has('t2')).toBe(true);
+  });
+
+  it('stamps every test with the run end', () => {
+    const map = buildTimingMap(ids, [0, 5], [10, 15], [20, 30], true);
+    expect(map.get('t1')?.endedAt).toBe(3);
+    expect(map.get('t2')?.endedAt).toBe(3);
+  });
+
+  it('leaves the run end unset while it is going', () => {
+    const map = buildTimingMap(ids, [0, 5], [10, 15], [20, 30], false);
+    expect(map.get('t1')?.endedAt).toBeNull();
+  });
+
+  it('settles a verdict that never arrived instead of pulsing amber', () => {
+    // A test that finished generating but whose verdict was never written:
+    // judges stop when the run does, so past the run's end the cell reads as
+    // "no verdict" rather than evaluating for good.
+    const timing = {
+      startedAt: 0,
+      generatedAt: 1,
+      resolvedAt: null,
+      endedAt: 5,
+    };
+    expect(cellState(timing, '.', 0, 1, 't1', 3)).toBe('evaluating');
+    expect(cellState(timing, '.', 0, 1, 't1', 6)).toBe('pending');
+  });
+
+  it('keeps evaluating while the run has not ended', () => {
+    const timing = {
+      startedAt: 0,
+      generatedAt: 1,
+      resolvedAt: null,
+      endedAt: null,
+    };
+    expect(cellState(timing, '.', 0, 1, 't1', 600)).toBe('evaluating');
   });
 });
