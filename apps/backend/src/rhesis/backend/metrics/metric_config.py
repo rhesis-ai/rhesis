@@ -1,7 +1,10 @@
 import dataclasses
 import inspect
 import logging
-from typing import Any, Callable, Dict, List, Optional, Tuple, Union
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple, Union
+from uuid import UUID
+
+from sqlalchemy.orm import Session
 
 from rhesis.backend.app.constants import MetricConfigKey
 from rhesis.backend.app.models.metric import Metric as MetricModel
@@ -17,6 +20,9 @@ from rhesis.sdk.metrics.utils import backend_config_to_sdk_config
 TARGET_KEY = MetricConfigKey.TARGET.value
 #: Keys of ``metric.config`` that are no setting of the metric: the target and its note.
 NOT_SETTINGS = (TARGET_KEY, MetricConfigKey.TARGET_NOTE.value)
+
+if TYPE_CHECKING:
+    from rhesis.sdk.spec import TestMetric
 
 logger = logging.getLogger(__name__)
 
@@ -175,10 +181,32 @@ def metric_model_to_config(metric: MetricModel) -> MetricConfig:
     if model_id := (str(metric.model_id) if metric.model_id else None):
         cfg.parameters = dict(cfg.parameters or {})
         cfg.parameters["model_id"] = model_id
-    if metric.model and metric.model.provider_type:
+    _set_judge_model(cfg, metric.model)
+    return cfg
+
+
+def _set_judge_model(cfg: MetricConfig, model: Any) -> None:
+    if model is not None and model.provider_type:
         cfg.parameters = dict(cfg.parameters or {})
-        cfg.parameters["provider"] = metric.model.provider_type.type_value
-        cfg.parameters["model"] = metric.model.model_name
+        cfg.parameters["provider"] = model.provider_type.type_value
+        cfg.parameters["model"] = model.model_name
+
+
+def config_of_test_metric(
+    metric: Union["TestMetric", Dict[str, Any]],
+    db: Session,
+    organization_id: Optional[str],
+) -> MetricConfig:
+    """A test's own metric as a MetricConfig, with its judge model resolved like a
+    project metric's: ``parameters.model_id`` gains ``provider`` and ``model`` from
+    the model row in the organization's scope."""
+    from rhesis.backend.app.crud.model import get_model
+    from rhesis.sdk.spec import TestMetric
+
+    cfg = TestMetric.model_validate(metric).to_metric_config()
+    model_id = (cfg.parameters or {}).get("model_id")
+    if model_id:
+        _set_judge_model(cfg, get_model(db, UUID(str(model_id)), organization_id))
     return cfg
 
 
