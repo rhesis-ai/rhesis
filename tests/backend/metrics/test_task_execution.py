@@ -9,8 +9,9 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from rhesis.backend.jobs.execution.conversation import first_turn
 from rhesis.backend.jobs.execution.evaluation import evaluate_prompt_response
-from rhesis.backend.jobs.execution.executors.data import get_test_and_prompt, get_test_metrics
+from rhesis.backend.jobs.execution.executors.data import get_test, get_test_metrics
 from rhesis.backend.jobs.execution.executors.metrics import prepare_metric_configs
 from rhesis.backend.metrics import Evaluator, MetricResult
 from tests.backend.fixtures.rls import scope_to_project
@@ -50,6 +51,7 @@ class TestTaskExecution:
 
         test = models.Test(
             prompt_id=test_prompt.id,
+            turns=[{"input": "What is 2+2?", "expect": {"response": "4"}}],
             requirement_id=test_requirement_with_metrics.id,
             organization_id=test_org_id,
             user_id=authenticated_user_id,
@@ -59,45 +61,34 @@ class TestTaskExecution:
         test_db.refresh(test)
         return test
 
-    def test_get_test_and_prompt(self, test_db, test_with_prompt, test_org_id):
-        """Test retrieving test and prompt."""
-        test, prompt_content, expected_response = get_test_and_prompt(
-            db=test_db, test_id=str(test_with_prompt.id), organization_id=test_org_id
-        )
+    def test_get_test(self, test_db, test_with_prompt, test_org_id):
+        """The test is loaded, and its first turn gives the input and expected response."""
+        test = get_test(db=test_db, test_id=str(test_with_prompt.id), organization_id=test_org_id)
 
-        assert test is not None
         assert test.id == test_with_prompt.id
-        assert prompt_content is not None
-        assert prompt_content == "What is 2+2?"
-        assert expected_response is not None
-        assert expected_response == "4"
+        assert first_turn(test) == ("What is 2+2?", "4")
 
-    def test_get_test_and_prompt_missing_test(self, test_db, test_org_id):
-        """Test get_test_and_prompt with non-existent test."""
+    def test_get_test_missing_test(self, test_db, test_org_id):
         from uuid import uuid4
 
         with pytest.raises(ValueError, match="not found"):
-            get_test_and_prompt(db=test_db, test_id=str(uuid4()), organization_id=test_org_id)
+            get_test(db=test_db, test_id=str(uuid4()), organization_id=test_org_id)
 
-    def test_get_test_and_prompt_no_prompt(
+    def test_first_turn_of_a_test_without_turns_is_empty(
         self, test_db, test_org_id, authenticated_user_id, test_requirement_with_metrics
     ):
-        """Test get_test_and_prompt when test has no prompt."""
         from rhesis.backend.app import models
 
-        # Create test without prompt
         test = models.Test(
-            prompt_id=None,
             requirement_id=test_requirement_with_metrics.id,
             organization_id=test_org_id,
             user_id=authenticated_user_id,
         )
         test_db.add(test)
         test_db.commit()
-        test_db.refresh(test)
 
-        with pytest.raises(ValueError, match="no associated prompt"):
-            get_test_and_prompt(db=test_db, test_id=str(test.id), organization_id=test_org_id)
+        loaded = get_test(db=test_db, test_id=str(test.id), organization_id=test_org_id)
+        assert first_turn(loaded) == ("", "")
 
     def test_get_test_metrics(self, test_db, test_with_prompt):
         """Test retrieving metrics from test's requirement."""

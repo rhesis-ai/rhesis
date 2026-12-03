@@ -7,9 +7,7 @@ import pytest
 
 from rhesis.backend.jobs.execution.batch.invocation import load_input_files_lazy
 
-_LOAD = (
-    "rhesis.backend.jobs.execution.executors.output_providers.SingleTurnOutput._load_input_files"
-)
+_LOAD = "rhesis.backend.jobs.execution.executors.data.load_test_files"
 
 
 def _ctx(tests_with_files):

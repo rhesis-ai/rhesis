@@ -57,7 +57,7 @@ class TestE2EFlow:
         return endpoint
 
     @pytest.fixture
-    def test_run(self, test_db, test_org_id, authenticated_user_id, test_endpoint):
+    def test_run(self, test_db, test_org_id, authenticated_user_id, test_config):
         """Create a test run."""
         from rhesis.backend.app import models
         from rhesis.backend.app.utils.crud_utils import get_or_create_status
@@ -72,7 +72,7 @@ class TestE2EFlow:
 
         test_run = models.TestRun(
             status_id=status.id,
-            endpoint_id=test_endpoint.id,
+            test_configuration_id=test_config.id,
             organization_id=test_org_id,
             user_id=authenticated_user_id,
         )
@@ -82,18 +82,44 @@ class TestE2EFlow:
         return test_run
 
     @pytest.fixture
-    def full_test_setup(self, test_db, db_test_with_prompt, test_endpoint, test_run):
+    def test_config(self, test_db, test_org_id, authenticated_user_id, test_endpoint):
+        """Create a test configuration."""
+        from rhesis.backend.app import models
+
+        test_config = models.TestConfiguration(
+            endpoint_id=test_endpoint.id, organization_id=test_org_id, user_id=authenticated_user_id
+        )
+        test_db.add(test_config)
+        test_db.commit()
+        test_db.refresh(test_config)
+        return test_config
+
+    @pytest.fixture
+    def test_with_turns(self, test_db, db_test_with_prompt):
+        """The prompt fixture's test, given the one turn a test now runs from."""
+        prompt = db_test_with_prompt.prompt
+        db_test_with_prompt.turns = [
+            {"input": prompt.content, "expect": {"response": prompt.expected_response}}
+        ]
+        test_db.commit()
+        test_db.refresh(db_test_with_prompt)
+        return db_test_with_prompt
+
+    @pytest.fixture
+    def full_test_setup(self, test_db, test_with_turns, test_endpoint, test_run, test_config):
         """Complete test setup with all components."""
         return {
             "db": test_db,
-            "test": db_test_with_prompt,
-            "test_id": str(db_test_with_prompt.id),
+            "test": test_with_turns,
+            "test_id": str(test_with_turns.id),
             "endpoint": test_endpoint,
             "endpoint_id": str(test_endpoint.id),
             "test_run": test_run,
             "test_run_id": str(test_run.id),
-            "organization_id": str(db_test_with_prompt.organization_id),
-            "user_id": str(db_test_with_prompt.user_id),
+            "test_config": test_config,
+            "test_config_id": str(test_config.id),
+            "organization_id": str(test_with_turns.organization_id),
+            "user_id": str(test_with_turns.user_id),
         }
 
     @pytest.mark.asyncio
@@ -120,6 +146,7 @@ class TestE2EFlow:
 
         result = await execute_test(
             db=full_test_setup["db"],
+            test_config_id=full_test_setup["test_config_id"],
             test_run_id=full_test_setup["test_run_id"],
             test_id=full_test_setup["test_id"],
             endpoint_id=full_test_setup["endpoint_id"],
@@ -169,6 +196,7 @@ class TestE2EFlow:
 
         result = await execute_test(
             db=full_test_setup["db"],
+            test_config_id=full_test_setup["test_config_id"],
             test_run_id=full_test_setup["test_run_id"],
             test_id=full_test_setup["test_id"],
             endpoint_id=full_test_setup["endpoint_id"],
@@ -198,6 +226,7 @@ class TestE2EFlow:
         try:
             result = await execute_test(
                 db=full_test_setup["db"],
+                test_config_id=full_test_setup["test_config_id"],
                 test_run_id=full_test_setup["test_run_id"],
                 test_id=full_test_setup["test_id"],
                 endpoint_id=full_test_setup["endpoint_id"],
@@ -232,6 +261,7 @@ class TestE2EFlow:
         # Should handle gracefully and still store result
         result = await execute_test(
             db=full_test_setup["db"],
+            test_config_id=full_test_setup["test_config_id"],
             test_run_id=full_test_setup["test_run_id"],
             test_id=full_test_setup["test_id"],
             endpoint_id=full_test_setup["endpoint_id"],
@@ -252,6 +282,7 @@ class TestE2EFlow:
 
         result = await execute_test(
             db=full_test_setup["db"],
+            test_config_id=full_test_setup["test_config_id"],
             test_run_id=full_test_setup["test_run_id"],
             test_id=full_test_setup["test_id"],
             endpoint_id=full_test_setup["endpoint_id"],
@@ -286,6 +317,7 @@ class TestE2EFlow:
 
         result = await execute_test(
             db=full_test_setup["db"],
+            test_config_id=full_test_setup["test_config_id"],
             test_run_id=full_test_setup["test_run_id"],
             test_id=full_test_setup["test_id"],
             endpoint_id=full_test_setup["endpoint_id"],
@@ -324,6 +356,7 @@ class TestE2EFlow:
 
         result = await execute_test(
             db=full_test_setup["db"],
+            test_config_id=full_test_setup["test_config_id"],
             test_run_id=full_test_setup["test_run_id"],
             test_id=full_test_setup["test_id"],
             endpoint_id=full_test_setup["endpoint_id"],
@@ -348,7 +381,8 @@ class TestE2EFlow:
         authenticated_user_id,
         test_endpoint,
         test_run,
-        db_test_with_prompt,
+        test_config,
+        test_with_turns,
     ):
         """
         CRITICAL INTEGRATION TEST: Full execute_test() flow without mocking the adapter.
@@ -401,9 +435,9 @@ class TestE2EFlow:
         )
 
         # Update test to use this requirement
-        db_test_with_prompt.requirement_id = requirement.id
+        test_with_turns.requirement_id = requirement.id
         test_db.commit()
-        test_db.refresh(db_test_with_prompt)
+        test_db.refresh(test_with_turns)
 
         # Mock only the endpoint invocation, NOT the adapter or metrics
         mock_invoke.return_value = {"output": "The answer is 42", "status_code": 200}
@@ -414,8 +448,9 @@ class TestE2EFlow:
         try:
             result = await execute_test(
                 db=test_db,
+                test_config_id=str(test_config.id),
                 test_run_id=str(test_run.id),
-                test_id=str(db_test_with_prompt.id),
+                test_id=str(test_with_turns.id),
                 endpoint_id=str(test_endpoint.id),
                 organization_id=str(test_org_id),
                 user_id=str(authenticated_user_id),

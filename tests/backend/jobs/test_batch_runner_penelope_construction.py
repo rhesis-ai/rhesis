@@ -11,6 +11,7 @@ sink's unstamped heuristic instead of being definitively attributed.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -39,14 +40,10 @@ async def test_string_execution_model_is_stamped_before_penelope_receives_it():
 
     ctx = _make_execution_context(
         execution_model="vertex_ai/gemini-2.5-flash",
-        test_data={"t1": {"test": MagicMock()}},
+        test_data={"t1": {"test": MagicMock(simulate=True)}},
     )
 
     with (
-        patch(
-            "rhesis.backend.jobs.execution.batch.runner.is_multi_turn_test",
-            return_value=True,
-        ),
         patch(
             "rhesis.backend.app.utils.user_model_utils.ensure_language_model",
             return_value=stamped_model,
@@ -67,17 +64,13 @@ async def test_string_execution_model_is_stamped_before_penelope_receives_it():
 @pytest.mark.asyncio
 async def test_no_execution_model_starts_no_penelope():
     """Penelope would build its own default: not the model the run chose. Each
-    multi-turn test reports an Error instead (see ``_run_multi_turn``)."""
+    simulated test reports an Error instead (see ``conversation.run_conversation``)."""
     ctx = _make_execution_context(
         execution_model=None,
-        test_data={"t1": {"test": MagicMock()}},
+        test_data={"t1": {"test": MagicMock(simulate=True)}},
     )
 
     with (
-        patch(
-            "rhesis.backend.jobs.execution.batch.runner.is_multi_turn_test",
-            return_value=True,
-        ),
         patch("rhesis.penelope.PenelopeAgent") as mock_agent_class,
         patch(
             "rhesis.backend.jobs.execution.batch.runner._run_gather",
@@ -91,21 +84,47 @@ async def test_no_execution_model_starts_no_penelope():
 
 
 @pytest.mark.asyncio
-async def test_a_multi_turn_test_without_penelope_reports_an_error():
-    from rhesis.backend.jobs.execution.batch.invocation import _run_multi_turn
+async def test_a_batch_with_no_simulated_test_starts_no_penelope():
+    ctx = _make_execution_context(
+        execution_model=MagicMock(),
+        test_data={"t1": {"test": MagicMock(simulate=False)}},
+    )
+
+    with (
+        patch("rhesis.penelope.PenelopeAgent") as mock_agent_class,
+        patch(
+            "rhesis.backend.jobs.execution.batch.runner._run_gather",
+            new=AsyncMock(return_value=[]),
+        ) as run_gather,
+    ):
+        await run_batch(ctx, ["t1"])
+
+    mock_agent_class.assert_not_called()
+    assert run_gather.call_args.args[3] is None
+
+
+@pytest.mark.asyncio
+async def test_a_simulated_test_without_penelope_reports_an_error():
+    from rhesis.backend.app.services.test_spec import spec_columns
+    from rhesis.backend.jobs.execution.batch.invocation import run_test
     from rhesis.backend.jobs.execution.constants import NO_EXECUTION_MODEL_ERROR
+    from rhesis.sdk.spec import Expect, Simulation, TestSpec
 
-    test = MagicMock()
-    test.test_configuration = {"goal": "Book a flight"}
+    spec = TestSpec(simulation=Simulation(), expect=Expect(goal="Book a flight"))
+    test = SimpleNamespace(test_metadata=None, test_parameters=None, **spec_columns(spec))
+    ctx = _make_execution_context(test_run=MagicMock(attributes={}))
 
-    with patch(
-        "rhesis.backend.jobs.execution.batch.invocation.resolve_contract_lazy"
-    ) as resolve_contract:
-        result = await _run_multi_turn(_make_execution_context(), test, "t1", {}, [], None)
+    with (
+        patch(
+            "rhesis.backend.jobs.execution.batch.invocation.resolve_contract_lazy"
+        ) as resolve_contract,
+        patch("rhesis.backend.jobs.execution.penelope_target.BackendEndpointTarget"),
+    ):
+        result = await run_test(ctx, test, "t1", {}, None)
 
     resolve_contract.assert_not_called()
     assert result["output"] == {"status": "error", "error": NO_EXECUTION_MODEL_ERROR}
-    assert result["contract_usable"] is False
+    assert result["scoreable"] is False
     assert result["penelope_metrics"] == {}
 
 
@@ -119,14 +138,10 @@ async def test_an_already_resolved_model_is_passed_through_unchanged():
 
     ctx = _make_execution_context(
         execution_model=resolved_model,
-        test_data={"t1": {"test": MagicMock()}},
+        test_data={"t1": {"test": MagicMock(simulate=True)}},
     )
 
     with (
-        patch(
-            "rhesis.backend.jobs.execution.batch.runner.is_multi_turn_test",
-            return_value=True,
-        ),
         patch("rhesis.penelope.PenelopeAgent") as mock_agent_class,
         patch(
             "rhesis.backend.jobs.execution.batch.runner._run_gather",

@@ -110,14 +110,10 @@ async def test_the_batch_evaluator_receives_the_pre_resolved_judges():
         execution_model=None,
         metric_configs=[_config(MODEL_A)],
         metric_models=pre_resolved,
-        test_data={"t1": {"test": MagicMock()}},
+        test_data={"t1": {"test": MagicMock(simulate=False)}},
     )
 
     with (
-        patch(
-            "rhesis.backend.jobs.execution.batch.runner.is_multi_turn_test",
-            return_value=False,
-        ),
         patch("rhesis.backend.metrics.evaluator.MetricEvaluator") as mock_evaluator,
         patch(
             "rhesis.backend.jobs.execution.batch.runner._run_gather",

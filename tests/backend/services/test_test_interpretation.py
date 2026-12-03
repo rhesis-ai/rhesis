@@ -22,7 +22,6 @@ from rhesis.backend.app.services.test_interpretation import (
     contract_usability,
     ensure_contract,
     interpret_test_configuration,
-    is_multi_turn_config,
 )
 
 _SERVICE = "rhesis.backend.app.services.test_interpretation"
@@ -74,16 +73,6 @@ def _stub_test(config=None, expect=None):
     test.topic = Mock()
     test.topic.name = "Prompt Injection"
     return test
-
-
-class TestIsMultiTurnConfig:
-    def test_goal_marks_multi_turn(self):
-        assert is_multi_turn_config({"goal": "x"})
-
-    def test_single_turn_and_missing_configs(self):
-        assert not is_multi_turn_config({"prompt": "x"})
-        assert not is_multi_turn_config({})
-        assert not is_multi_turn_config(None)
 
 
 class TestInterpretTestConfiguration:

@@ -7,15 +7,16 @@ Covers:
 - evaluate_multi_turn_metrics for conversational / re-score scenarios
 """
 
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from rhesis.backend.app.schemas.evaluation_contract import (
-    AUTHORED_FIELDS,
     CONTRACT_VERSION,
     EvaluationContract,
     authored_fields_digest,
     store_contract,
 )
+from rhesis.backend.app.services.test_spec import spec_columns
 from rhesis.backend.jobs.execution.constants import (
     CONVERSATION_SUMMARY_KEY,
     PENELOPE_MESSAGE_KEY,
@@ -29,6 +30,14 @@ from rhesis.backend.jobs.execution.evaluation import (
     evaluate_prompt_response,
     evaluate_single_turn_metrics,
 )
+from rhesis.sdk.spec import Expect, Simulation, TestSpec, Turn
+
+
+def _conversation_test(goal=None) -> SimpleNamespace:
+    """A scripted two-turn test as its columns hold it."""
+    spec = TestSpec(turns=[Turn(input="Hello"), Turn(input="Bye")], expect=Expect(goal=goal))
+    return SimpleNamespace(id="test-1", test_metadata=None, **spec_columns(spec))
+
 
 _ONE_TURN = {CONVERSATION_SUMMARY_KEY: [{PENELOPE_MESSAGE_KEY: "Hi", TARGET_RESPONSE_KEY: "Hello"}]}
 
@@ -143,9 +152,7 @@ class TestEvaluateMultiTurnMetrics:
             ]
         }
 
-        mock_test = MagicMock()
-        mock_test.test_configuration = {"goal": "Greet and check wellness"}
-        mock_test.id = "test-1"
+        mock_test = _conversation_test(goal="Greet and check wellness")
 
         mock_evaluator_instance = MagicMock()
         mock_evaluator_instance.evaluate.return_value = {
@@ -189,9 +196,7 @@ class TestEvaluateMultiTurnMetrics:
 
     def test_returns_empty_when_no_metrics(self):
         """Returns empty dict when no metric configs are resolved."""
-        mock_test = MagicMock()
-        mock_test.test_configuration = {"goal": "test"}
-        mock_test.id = "test-1"
+        mock_test = _conversation_test(goal="test")
 
         with (
             patch(
@@ -216,9 +221,7 @@ class TestEvaluateMultiTurnMetrics:
 
     def test_returns_empty_on_evaluation_error(self):
         """Returns empty dict when MetricEvaluator raises an exception."""
-        mock_test = MagicMock()
-        mock_test.test_configuration = {"goal": "test"}
-        mock_test.id = "test-1"
+        mock_test = _conversation_test(goal="test")
 
         mock_evaluator_instance = MagicMock()
         mock_evaluator_instance.evaluate.side_effect = RuntimeError("fail")
@@ -250,9 +253,7 @@ class TestEvaluateMultiTurnMetrics:
 
     def test_handles_empty_conversation(self):
         """An empty conversation_summary leaves nothing to score."""
-        mock_test = MagicMock()
-        mock_test.test_configuration = {"goal": "test"}
-        mock_test.id = "test-1"
+        mock_test = _conversation_test(goal="test")
 
         mock_evaluator_instance = MagicMock()
         mock_evaluator_instance.evaluate.return_value = {}
@@ -283,10 +284,8 @@ class TestEvaluateMultiTurnMetrics:
         mock_evaluator_instance.evaluate.assert_not_called()
 
     def test_missing_goal_defaults_to_empty(self):
-        """When test_configuration has no goal, the expectations carry none."""
-        mock_test = MagicMock()
-        mock_test.test_configuration = {}
-        mock_test.id = "test-1"
+        """When the test has no goal, the expectations carry none."""
+        mock_test = _conversation_test()
 
         mock_evaluator_instance = MagicMock()
         mock_evaluator_instance.evaluate.return_value = {}
@@ -336,9 +335,7 @@ class TestEvaluateMultiTurnMetrics:
             ]
         }
 
-        mock_test = MagicMock()
-        mock_test.test_configuration = {"goal": "test goal"}
-        mock_test.id = "test-1"
+        mock_test = _conversation_test(goal="test goal")
 
         captured_history = {}
 
@@ -380,7 +377,7 @@ class TestEvaluateMultiTurnMetrics:
         assert metadata_list[1] is None
 
     def test_assistant_context_in_messages(self):
-        """Per-turn retrieval context from conversation_summary propagates to AssistantMessage.context."""
+        """Per-turn retrieval context propagates to AssistantMessage.context."""
         from rhesis.sdk.metrics.conversational.types import ConversationHistory
 
         stored_output = {
@@ -398,9 +395,7 @@ class TestEvaluateMultiTurnMetrics:
             ]
         }
 
-        mock_test = MagicMock()
-        mock_test.test_configuration = {"goal": "test goal"}
-        mock_test.id = "test-1"
+        mock_test = _conversation_test(goal="test goal")
 
         captured_history = {}
 
@@ -456,8 +451,7 @@ class TestEvaluateMultiTurnMetrics:
             ]
         }
 
-        mock_test = MagicMock()
-        mock_test.test_configuration = {"goal": "retrieve policy info"}
+        mock_test = _conversation_test(goal="retrieve policy info")
         mock_test.id = "test-2"
 
         captured_history = {}
@@ -515,8 +509,7 @@ class TestEvaluateMultiTurnMetrics:
             ]
         }
 
-        mock_test = MagicMock()
-        mock_test.test_configuration = {"goal": "test tool calls"}
+        mock_test = _conversation_test(goal="test tool calls")
         mock_test.id = "test-tc"
 
         captured_history = {}
@@ -562,13 +555,14 @@ class TestEvaluateMultiTurnMetrics:
 
 def _simulated_test(config, contract):
     """A simulated test whose authored columns match ``config``, with ``contract`` stored."""
-    test = MagicMock()
-    test.test_configuration = config
-    test.simulate = True
-    for field in AUTHORED_FIELDS:
-        setattr(test, field, config.get(field))
+    spec = TestSpec(
+        simulation=Simulation(
+            instructions=config.get("instructions"), scenario=config.get("scenario")
+        ),
+        expect=Expect(goal=config.get("goal"), restrictions=config.get("restrictions")),
+    )
+    test = SimpleNamespace(id="test-1", test_metadata=None, **spec_columns(spec))
     test.expect_data = store_contract(None, contract)
-    test.id = "test-1"
     return test
 
 
@@ -620,7 +614,7 @@ class TestEvaluateMultiTurnMetricsContract:
             )
 
         assert result == {}
-        # The reason must reach the persisted trace, not just the logs -- MultiTurnRunner.run
+        # The reason must reach the persisted trace, not just the logs -- TestRunner.run
         # passes this same dict straight through to create_test_result_record as test_output.
         assert "out of date" in stored_output["error"]
 

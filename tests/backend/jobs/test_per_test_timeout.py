@@ -131,7 +131,11 @@ def _ctx_for(endpoint, attrs=None, test_ids=("test-1",)):
         **options,
     )
     ctx.test_data = {
-        tid: {"test": MagicMock(), "prompt_content": "", "expected_response": ""}
+        tid: {
+            "test": MagicMock(simulate=False, turns=[{"input": "hi"}]),
+            "prompt_content": "",
+            "expected_response": "",
+        }
         for tid in test_ids
     }
     return ctx
@@ -168,7 +172,6 @@ async def _run_single_test(ctx, invocation_seconds):
         return {"output": {"output": "done"}, "penelope_metrics": {}}
 
     with (
-        patch(f"{RUNNER}.is_multi_turn_test", return_value=False),
         patch(f"{RUNNER}.run_test", new=_slow_invocation),
         patch(f"{RUNNER}.evaluate_metrics", new=AsyncMock(return_value={})),
         patch("rhesis.backend.jobs.execution.batch.persist.persist_result"),
@@ -206,7 +209,6 @@ class TestASlowConnectorInvocationIsNotCutShort:
 
         ctx = _ctx_for(_endpoint(None, "REST"))
         with (
-            patch(f"{RUNNER}.is_multi_turn_test", return_value=False),
             patch(f"{RUNNER}.run_test", new=AsyncMock(side_effect=exc)),
         ):
             result = asyncio.run(_execute_single_test(ctx, "test-1", asyncio.Semaphore(1)))

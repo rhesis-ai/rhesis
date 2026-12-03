@@ -22,8 +22,17 @@ _RESOLVE = "rhesis.backend.app.utils.user_model_utils.resolve_model"
 _OWN_MODEL_BROKEN = ModelConfigurationError("API key not found for provider 'openai'")
 
 
-def _test_set_with_metric(test_db, organization, user, db_status, backend, multi_turn=False):
-    """A test set holding one test, scored by one metric of *backend*."""
+# The shapes a test takes, by its columns.
+_SHAPES = {
+    "one_turn": {"turns": [{"input": "Hi"}]},
+    "simulated": {"turns": [], "simulate": True, "goal": "Book a flight"},
+    "scripted": {"turns": [{"input": "Hi"}, {"input": "Book a flight"}]},
+}
+
+
+def _test_set_with_metric(test_db, organization, user, db_status, backend, shape="one_turn"):
+    """A test set holding one test of *shape*, scored by one metric of *backend*."""
+    multi_turn = shape != "one_turn"
     org_id, user_id = organization.id, user.id
     test_type = get_or_create_type_lookup(
         test_db,
@@ -59,7 +68,7 @@ def _test_set_with_metric(test_db, organization, user, db_status, backend, multi
         organization_id=org_id,
         status_id=db_status.id,
         test_type_id=test_type.id,
-        test_configuration={"goal": "Book a flight"} if multi_turn else None,
+        **_SHAPES[shape],
     )
     test_db.add_all([metric, test_set, test])
     test_db.flush()
@@ -99,7 +108,19 @@ def llm_metric_target(test_db, test_organization, db_user, db_status, db_endpoin
 @pytest.fixture
 def multi_turn_sdk_target(test_db, test_organization, db_user, db_status, db_endpoint, db_test_run):
     test_set = _test_set_with_metric(
-        test_db, test_organization, db_user, db_status, "sdk", multi_turn=True
+        test_db, test_organization, db_user, db_status, "sdk", shape="simulated"
+    )
+    db_test_configuration.test_set_id = test_set.id
+    test_db.commit()
+    return db_test_configuration
+
+
+@pytest.fixture
+def scripted_sdk_configuration(
+    test_db, test_organization, db_user, db_status, db_test_configuration
+):
+    test_set = _test_set_with_metric(
+        test_db, test_organization, db_user, db_status, "sdk", shape="scripted"
     )
     return _target(test_db, db_test_run, test_set, db_endpoint)
 
@@ -200,6 +221,37 @@ class TestExecuteTestSet:
 
         assert response.status_code == status.HTTP_200_OK, response.text
         assert [c.args[2] for c in resolve.call_args_list] == ["evaluation", "execution"]
+
+    def test_plan_records_that_a_test_simulates(
+        self, authenticated_client: TestClient, test_db, multi_turn_sdk_configuration
+    ):
+        with (
+            patch(_RESOLVE, return_value=MagicMock()),
+            patch("rhesis.backend.jobs.launch_job", return_value=MagicMock(id="task-1")),
+        ):
+            response = authenticated_client.post(
+                f"/test_configurations/{multi_turn_sdk_configuration.id}/execute"
+            )
+
+        plan = test_db.get(models.TestRun, response.json()["test_run_id"]).attributes["metric_plan"]
+        assert (plan["has_multi_turn"], plan["has_simulated"]) == (True, True)
+
+    def test_scripted_conversation_asks_only_for_the_evaluation_model(
+        self, authenticated_client: TestClient, test_db, scripted_sdk_configuration
+    ):
+        """It is judged as a conversation, but nothing drives it: no Penelope."""
+        with (
+            patch(_RESOLVE, return_value=MagicMock()) as resolve,
+            patch("rhesis.backend.jobs.launch_job", return_value=MagicMock(id="task-1")),
+        ):
+            response = authenticated_client.post(
+                f"/test_configurations/{scripted_sdk_configuration.id}/execute"
+            )
+
+        assert response.status_code == status.HTTP_200_OK, response.text
+        assert [c.args[2] for c in resolve.call_args_list] == ["evaluation"]
+        plan = test_db.get(models.TestRun, response.json()["test_run_id"]).attributes["metric_plan"]
+        assert (plan["has_multi_turn"], plan["has_simulated"]) == (True, False)
 
     def test_multi_turn_run_is_refused_when_the_execution_model_is_broken(
         self, authenticated_client: TestClient, multi_turn_sdk_target
@@ -346,6 +398,7 @@ def _single_turn_test(test_db, organization, user, db_status, backend):
         status_id=db_status.id,
         test_type_id=test_type.id,
         prompt_id=prompt.id,
+        turns=[{"input": prompt.content, "expect": {"response": prompt.expected_response}}],
         requirement_id=requirement.id,
     )
     test_db.add(test)
@@ -357,7 +410,7 @@ class TestExecuteSingleTest:
     """``POST /tests/execute`` runs one test in place, under the same rule."""
 
     def _execute(self, client, test, endpoint, evaluate_metrics=True):
-        with patch("rhesis.backend.app.services.test_execution.SingleTurnRunner") as runner_class:
+        with patch("rhesis.backend.app.services.test_execution.TestRunner") as runner_class:
             runner_class.return_value.run = AsyncMock(return_value=(1.0, {"output": "4"}, {}))
             response = client.post(
                 "/tests/execute",
@@ -385,7 +438,7 @@ class TestExecuteSingleTest:
 
         assert response.status_code == status.HTTP_200_OK, response.text
         resolve.assert_not_called()
-        assert run.call_args.kwargs["model"] is None
+        assert run.call_args.kwargs["evaluation_model"] is None
 
     def test_llm_metric_is_refused_when_the_evaluation_model_is_broken(
         self,
@@ -444,14 +497,14 @@ class TestExecuteSingleMultiTurnTest:
             organization_id=test_organization.id,
             status_id=db_status.id,
             test_type_id=test_type.id,
-            test_configuration={"goal": "Book a flight"},
+            **_SHAPES["simulated"],
         )
         test_db.add(test)
         test_db.commit()
         return test
 
     def _execute(self, client, test, endpoint):
-        with patch("rhesis.backend.app.services.test_execution.MultiTurnRunner") as runner_class:
+        with patch("rhesis.backend.app.services.test_execution.TestRunner") as runner_class:
             runner_class.return_value.run = AsyncMock(return_value=(1.0, {"turns": 1}, {}))
             response = client.post(
                 "/tests/execute",

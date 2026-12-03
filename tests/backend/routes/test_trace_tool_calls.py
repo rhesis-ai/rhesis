@@ -4,6 +4,7 @@ import json
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 from typing import List, Optional
 from unittest.mock import patch
 from uuid import UUID
@@ -19,18 +20,15 @@ from rhesis.backend.app.constants import ConversationSummaryKey
 from rhesis.backend.app.crud.project import create_project
 from rhesis.backend.app.crud.telemetry import create_trace_spans
 from rhesis.backend.app.schemas.telemetry import OTELSpanCreate
-from rhesis.backend.app.schemas.validators import validate_test_config_content
 from rhesis.backend.app.services.telemetry import evaluation_trace
 from rhesis.backend.app.services.telemetry.evaluation_trace import (
     stored_evaluation_trace,
     with_live_values,
 )
+from rhesis.backend.app.services.test_spec import build_spec, spec_columns
 from rhesis.backend.jobs.execution.evaluation import conversation_trace
-from rhesis.backend.metrics.applicability import (
-    expected_tool_calls,
-    expected_tool_calls_per_turn,
-)
-from rhesis.sdk.metrics import Expectations, ToolCallTrajectory
+from rhesis.backend.metrics.applicability import stated_expectations
+from rhesis.sdk.metrics import ToolCallTrajectory
 from rhesis.sdk.telemetry.reported_spans import reported_spans
 from tests.backend.fixtures.rls import as_project
 
@@ -299,9 +297,9 @@ class TestTraceToolCallsRoute:
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
 
-def _saved(config):
-    """The test configuration as an update stores it."""
-    return validate_test_config_content(config)
+def _saved(**spec):
+    """The test as a save stores it: its columns, read back as evaluation reads them."""
+    return SimpleNamespace(**spec_columns(build_spec(**spec)))
 
 
 def _strict(target):
@@ -337,13 +335,11 @@ class TestCopiedCallsPassTheRule:
         assert calls == [LOOKUP, REFUND]
         if not keep_arguments:
             calls = [{"name": call["name"]} for call in calls]
-        config = _saved({"expected_tool_calls": calls})
+        test = _saved(turns=[{"input": "Refund ORD-1", "expect": {"tool_calls": calls}}])
 
         stored = stored_evaluation_trace(test_db, trace_id, test_org_id, project)
         judged = with_live_values(stored, "Refund ORD-1", "Done.", tool_calls=[LOOKUP, REFUND])
-        result = _strict("run").evaluate(
-            trace=judged, expectations=Expectations(tool_calls=expected_tool_calls(config))
-        )
+        result = _strict("run").evaluate(trace=judged, expectations=stated_expectations(test))
 
         assert result.details["is_successful"], result.details["reason"]
 
@@ -372,13 +368,15 @@ class TestCopiedCallsPassTheRule:
         )
         per_turn = _get(authenticated_client, trace_id, project).json()["per_turn"]
         assert per_turn == [[LOOKUP], [], [REFUND, LOOKUP]]
-        config = _saved({"goal": "Get a refund", "expected_tool_calls_per_turn": per_turn})
+        test = _saved(
+            turns=[
+                {"input": f"Turn {i}", "expect": {"tool_calls": calls}}
+                for i, calls in enumerate(per_turn)
+            ],
+            expect={"goal": "Get a refund"},
+        )
 
         judged = _judged_conversation(test_db, trace_id, test_org_id, project, summary)
-        expectations = Expectations(
-            tool_calls=expected_tool_calls(config),
-            tool_calls_per_turn=expected_tool_calls_per_turn(config),
-        )
-        result = _strict(target).evaluate(trace=judged, expectations=expectations)
+        result = _strict(target).evaluate(trace=judged, expectations=stated_expectations(test))
 
         assert result.details["is_successful"], result.details["reason"]

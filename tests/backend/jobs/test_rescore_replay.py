@@ -1,15 +1,17 @@
 """A re-score judges a run's stored outputs again: it must not call the endpoint,
-and it scores Goal Achievement on multi-turn tests the way a live run does.
+and it scores Goal Achievement on simulated tests the way a live run does.
 
 The batch path used to receive ``reference_test_run_id`` and ignore it, so a
 Parallel re-score (every re-score started from the UI) re-ran every test live.
 """
 
 import asyncio
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from rhesis.backend.app.services.test_spec import spec_columns
 from rhesis.backend.jobs.execution.batch.context import ExecutionContext
 from rhesis.backend.jobs.execution.batch.evaluation import evaluate_metrics
 from rhesis.backend.jobs.execution.batch.invocation import run_test
@@ -19,6 +21,7 @@ from rhesis.backend.jobs.execution.constants import (
     TARGET_RESPONSE_KEY,
 )
 from rhesis.backend.jobs.execution.evaluation import with_default_goal_metric
+from rhesis.sdk.spec import Expect, Simulation, TestSpec
 
 _CONVERSATION = {
     CONVERSATION_SUMMARY_KEY: [{PENELOPE_MESSAGE_KEY: "Book a flight", TARGET_RESPONSE_KEY: "OK"}]
@@ -44,12 +47,11 @@ def _config(name: str, class_name: str) -> MagicMock:
     return mc
 
 
-def _multi_turn_test() -> MagicMock:
-    test = MagicMock()
-    test.id = "test-1"
-    test.test_configuration = {"goal": "Book a flight", "instructions": "Be polite"}
-    test.test_metadata = None
-    return test
+def _simulated_test() -> SimpleNamespace:
+    spec = TestSpec(
+        simulation=Simulation(instructions="Be polite"), expect=Expect(goal="Book a flight")
+    )
+    return SimpleNamespace(id="test-1", test_metadata=None, **spec_columns(spec))
 
 
 def _evaluator() -> MagicMock:
@@ -65,17 +67,11 @@ class TestBatchReplay:
     async def test_rescore_replays_the_stored_output_without_calling_the_endpoint(self):
         ctx = _ctx(reference_test_run_id="run-0", stored_outputs={"test-1": _CONVERSATION})
 
-        with (
-            patch(
-                "rhesis.backend.jobs.execution.batch.invocation._run_multi_turn",
-                new=AsyncMock(side_effect=AssertionError("endpoint called")),
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.batch.invocation._run_single_turn",
-                new=AsyncMock(side_effect=AssertionError("endpoint called")),
-            ),
+        with patch(
+            "rhesis.backend.jobs.execution.conversation.run_conversation",
+            new=AsyncMock(side_effect=AssertionError("endpoint called")),
         ):
-            result = await run_test(ctx, MagicMock(), "test-1", "", {}, True, [])
+            result = await run_test(ctx, _simulated_test(), "test-1", {})
 
         assert result["output"] == _CONVERSATION
         assert result["output"] is not _CONVERSATION
@@ -86,7 +82,7 @@ class TestBatchReplay:
         ctx = _ctx(reference_test_run_id="run-0", stored_outputs={})
 
         with pytest.raises(ValueError, match="No stored output"):
-            await run_test(ctx, MagicMock(), "test-1", "", {}, False, [])
+            await run_test(ctx, _simulated_test(), "test-1", {})
 
 
 class TestRescoreScoresTheGoal:
@@ -101,7 +97,7 @@ class TestRescoreScoresTheGoal:
         evaluator = _evaluator()
 
         await evaluate_metrics(
-            ctx, evaluator, _multi_turn_test(), "test-1", dict(_CONVERSATION), "", "", True, {}
+            ctx, evaluator, _simulated_test(), "test-1", dict(_CONVERSATION), "", "", True, {}
         )
 
         metrics, _, expectations = evaluator.a_evaluate.call_args.args
@@ -117,7 +113,7 @@ class TestRescoreScoresTheGoal:
         evaluator = _evaluator()
 
         await evaluate_metrics(
-            ctx, evaluator, _multi_turn_test(), "test-1", dict(_CONVERSATION), "", "", True, {}
+            ctx, evaluator, _simulated_test(), "test-1", dict(_CONVERSATION), "", "", True, {}
         )
 
         metrics = evaluator.a_evaluate.call_args.args[0]
@@ -136,7 +132,7 @@ class TestRescoreScoresTheGoal:
             return_value=(False, None),
         ):
             results = await evaluate_metrics(
-                ctx, evaluator, _multi_turn_test(), "test-1", dict(_CONVERSATION), "", "", True, {}
+                ctx, evaluator, _simulated_test(), "test-1", dict(_CONVERSATION), "", "", True, {}
             )
 
         assert results == {}
@@ -158,7 +154,7 @@ class TestRescoreScoresTheGoal:
         results = await evaluate_metrics(
             ctx,
             evaluator,
-            _multi_turn_test(),
+            _simulated_test(),
             "test-1",
             dict(_CONVERSATION),
             "",

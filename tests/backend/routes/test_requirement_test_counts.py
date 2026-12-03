@@ -2,8 +2,9 @@
 Tests for ``test_counts`` on the requirement read endpoints.
 
 The requirement cards show how many tests link to each requirement, split by
-single-/multi-turn. The count must match what the requirement's Linked tests
-tab lists, so hidden tests (soft-deleted, Explorer, metric-owned) stay out.
+single response / conversation (``Test.is_conversation``). The count must match what
+the requirement's Linked tests tab lists, so hidden tests (soft-deleted, Explorer,
+metric-owned) stay out.
 """
 
 import uuid
@@ -19,7 +20,7 @@ from rhesis.backend.app import models
 
 @pytest.fixture
 def count_scenario(test_db: Session, test_organization, db_user, db_status) -> dict:
-    """A requirement with 2 multi-turn, 1 single-turn, 1 untyped and 3 hidden tests."""
+    """A requirement with 2 conversations, 2 single-response and 3 hidden tests."""
     token = uuid.uuid4().hex[:8]
     org_id, user_id = test_organization.id, db_user.id
 
@@ -30,8 +31,6 @@ def count_scenario(test_db: Session, test_organization, db_user, db_status) -> d
 
     requirement = _row(models.Requirement, name=f"ZZCountReq-{token}")
     empty_requirement = _row(models.Requirement, name=f"ZZCountReqEmpty-{token}")
-    multi_turn = _row(models.TypeLookup, type_name="TestType", type_value="Multi-Turn")
-    single_turn = _row(models.TypeLookup, type_name="TestType", type_value="Single-Turn")
     metric = _row(
         models.Metric,
         name=f"ZZCountMetric-{token}",
@@ -43,13 +42,16 @@ def count_scenario(test_db: Session, test_organization, db_user, db_status) -> d
     def _test(**kwargs):
         return _row(models.Test, status_id=db_status.id, requirement_id=requirement.id, **kwargs)
 
-    _test(test_type_id=multi_turn.id)
-    _test(test_type_id=multi_turn.id)
-    _test(test_type_id=single_turn.id)
-    _test()
-    _test(test_type_id=multi_turn.id, deleted_at=datetime.now(timezone.utc))
-    _test(test_type_id=multi_turn.id, explorer_row=True)
-    _test(test_type_id=single_turn.id, metric_id=metric.id)
+    one_turn = [{"input": "Hi"}]
+    simulated = {"simulate": True, "goal": "Book a flight", "turns": []}
+    _test(**simulated)
+    _test(turns=[{"input": "Hi"}, {"input": "And then?"}])
+    _test(turns=one_turn)
+    # A JSON null reply is no reply: still one sent turn.
+    _test(turns=[{"input": "Hi", "reply": None}])
+    _test(**simulated, deleted_at=datetime.now(timezone.utc))
+    _test(**simulated, explorer_row=True)
+    _test(turns=one_turn, metric_id=metric.id)
     test_db.flush()
 
     return {"requirement_id": requirement.id, "empty_requirement_id": empty_requirement.id}
@@ -63,7 +65,7 @@ class TestRequirementTestCounts:
     def test_single_read_counts_visible_tests_by_type(
         self, authenticated_client: TestClient, count_scenario
     ):
-        """Untyped tests count as single-turn; hidden tests don't count."""
+        """One sent turn counts as single-turn; hidden tests don't count."""
         response = authenticated_client.get(f"/requirements/{count_scenario['requirement_id']}")
 
         assert response.status_code == status.HTTP_200_OK

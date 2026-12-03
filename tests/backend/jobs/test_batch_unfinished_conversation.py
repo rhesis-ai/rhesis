@@ -14,7 +14,9 @@ PASSING_GOAL = {"Goal Achievement": {"is_successful": True, "score": 1.0}}
 def _ctx():
     ctx = MagicMock()
     ctx.existing_result_ids = set()
-    ctx.test_data = {"test-1": {"test": MagicMock(), "prompt_content": "", "expected_response": ""}}
+    ctx.test_data = {
+        "test-1": {"test": MagicMock(simulate=True), "prompt_content": "", "expected_response": ""}
+    }
     ctx.input_files = {}
     ctx.result_writer = None
     ctx.per_test_timeout = 30
@@ -26,7 +28,6 @@ async def _run(status):
     output = {"status": status, "conversation_summary": [{"turn": 1, "success": True}]}
     evaluator = MagicMock()
     with (
-        patch(f"{RUNNER}.is_multi_turn_test", return_value=True),
         patch(
             f"{RUNNER}.run_test",
             new=AsyncMock(return_value={"output": output, "penelope_metrics": PASSING_GOAL}),

@@ -7,9 +7,13 @@ from pydantic import ValidationError
 
 from rhesis.backend.app.schemas.metric import MetricCreate
 from rhesis.backend.app.schemas.test import TestBulkCreate, TestCreate
-from rhesis.backend.jobs.execution.evaluation import conversation_expectations
-from rhesis.backend.jobs.execution.metric_plan import applying_metrics
-from rhesis.backend.metrics.applicability import applicable, applies, needs_model
+from rhesis.backend.jobs.execution.metric_plan import _cell_keys_for_test
+from rhesis.backend.metrics.applicability import (
+    applicable,
+    applies,
+    needs_model,
+    stated_expectations,
+)
 from rhesis.backend.metrics.evaluator import MetricEvaluator
 from rhesis.backend.metrics.inputs import ResponseTrace
 from rhesis.sdk.entities.trace import Trace
@@ -188,16 +192,27 @@ class TestEvaluation:
         assert MetricEvaluator().evaluate([trajectory()], response(), None) == {}
 
     def test_a_conversation_carries_its_expected_calls(self):
-        expectations = conversation_expectations(
-            {"goal": "Refund the order", "expected_tool_calls": EXPECTED}
+        test = SimpleNamespace(
+            turns=[],
+            expect_data={"tool_calls": EXPECTED},
+            goal="Refund the order",
+            restrictions=None,
         )
+        expectations = stated_expectations(test)
 
         assert [call.name for call in expectations.tool_calls] == ["lookup_order", "issue_refund"]
 
     def test_a_conversation_carries_its_calls_per_turn(self):
-        expectations = conversation_expectations(
-            {"goal": "Refund the order", "expected_tool_calls_per_turn": [EXPECTED[:1], None]}
+        test = SimpleNamespace(
+            turns=[
+                {"input": "Where is my order?", "expect": {"tool_calls": EXPECTED[:1]}},
+                {"input": "Refund it"},
+            ],
+            expect_data=None,
+            goal="Refund the order",
+            restrictions=None,
         )
+        expectations = stated_expectations(test)
 
         assert [call.name for call in expectations.turn_tool_calls(0)] == ["lookup_order"]
         assert expectations.turn_tool_calls(1) is None
@@ -216,16 +231,20 @@ class TestTheVerdictGrid:
         )
 
     def test_the_cell_is_not_applicable_without_expected_calls(self):
-        metrics = [
-            self._row("Tool Call Trajectory", "ToolCallTrajectory"),
-            self._row("helpfulness", "NumericJudge"),
+        keyed = [
+            (
+                "Tool Call Trajectory",
+                self._row("Tool Call Trajectory", "ToolCallTrajectory"),
+                False,
+            ),
+            ("helpfulness", self._row("helpfulness", "NumericJudge"), False),
         ]
 
-        without = applying_metrics(metrics, False, Expectations())
-        with_calls = applying_metrics(metrics, False, Expectations(tool_calls=EXPECTED))
+        without = _cell_keys_for_test(keyed, False, "t1", Expectations())
+        with_calls = _cell_keys_for_test(keyed, False, "t2", Expectations(tool_calls=EXPECTED))
 
-        assert without == ["helpfulness"]
-        assert sorted(with_calls) == ["Tool Call Trajectory", "helpfulness"]
+        assert list(without.values()) == ["helpfulness"]
+        assert sorted(with_calls.values()) == ["Tool Call Trajectory", "helpfulness"]
 
 
 class TestTheGridReadsExpectedResponses:
@@ -234,16 +253,8 @@ class TestTheGridReadsExpectedResponses:
     def _test(self, db, org_id, user_id, expected_response):
         from rhesis.backend.app import models
 
-        prompt = models.Prompt(
-            content="What is 2+2?",
-            expected_response=expected_response,
-            language_code="en",
-            organization_id=org_id,
-            user_id=user_id,
-        )
-        db.add(prompt)
-        db.flush()
-        test = models.Test(prompt_id=prompt.id, organization_id=org_id, user_id=user_id)
+        turn = {"input": "What is 2+2?", "expect": {"response": expected_response}}
+        test = models.Test(turns=[turn], organization_id=org_id, user_id=user_id)
         db.add(test)
         db.commit()
         return str(test.id)
@@ -261,12 +272,15 @@ class TestTheGridReadsExpectedResponses:
             class_name="ResponseRule",
             backend_type=SimpleNamespace(type_value="rhesis"),
         )
-        expectations = _expectations_by_test(test_db, [row], [with_answer, empty])
+        keyed = [("Exact Match", row, False)]
+
+        expectations = _expectations_by_test(test_db, keyed, [with_answer, empty])
 
         assert expectations[with_answer].response == "4"
         assert expectations[empty].response is None
-        assert applying_metrics([row], False, expectations[with_answer]) == ["Exact Match"]
-        assert applying_metrics([row], False, expectations[empty]) == []
+        kept = _cell_keys_for_test(keyed, False, with_answer, expectations[with_answer])
+        assert list(kept.values()) == ["Exact Match"]
+        assert _cell_keys_for_test(keyed, False, empty, expectations[empty]) == {}
 
 
 @pytest.mark.unit

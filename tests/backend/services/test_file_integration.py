@@ -12,12 +12,35 @@ from uuid import uuid4
 
 import pytest
 
-from rhesis.backend.jobs.execution.executors.output_providers import (
-    SingleTurnOutput,
-)
+from rhesis.backend.app import models
+from rhesis.backend.jobs.execution.executors.output_providers import LiveOutput
 from rhesis.backend.jobs.execution.executors.results import (
     _store_output_files,
 )
+from rhesis.sdk.connector.types import FileReference
+
+
+async def _run_live(test, files, response):
+    """LiveOutput.get_output with the endpoint, its service and the test's files mocked."""
+    service = AsyncMock()
+    service.invoke_endpoint.return_value = response
+    endpoint = MagicMock(id=uuid4(), project_id=None)
+    with (
+        patch("rhesis.backend.app.crud.endpoint.get_endpoint", return_value=endpoint),
+        patch(
+            "rhesis.backend.jobs.execution.penelope_target.get_endpoint_service",
+            return_value=service,
+        ),
+        patch("rhesis.backend.jobs.execution.executors.data.load_test_files", return_value=files),
+    ):
+        output = await LiveOutput().get_output(
+            db=MagicMock(),
+            test=test,
+            endpoint_id=str(endpoint.id),
+            organization_id=str(uuid4()),
+            user_id=str(uuid4()),
+        )
+    return output, service.invoke_endpoint.call_args.kwargs["input_data"]
 
 
 class TestFileExecutionIntegration:
@@ -25,55 +48,28 @@ class TestFileExecutionIntegration:
 
     @pytest.mark.asyncio
     async def test_input_files_reach_endpoint(self):
-        """Files attached to a test should be base64-encoded in input_data."""
-        provider = SingleTurnOutput()
-        test_id = uuid4()
+        """A file listed on the test's turn is sent with it, as a reference."""
+        file_id = uuid4()
+        reference = FileReference(
+            id=str(file_id),
+            filename="input.png",
+            content_type="image/png",
+            size_bytes=12,
+            content_hash="deadbeef",
+            storage_path="attachments/org/Test/tid/fid/original.png",
+        )
+        test = models.Test(
+            id=uuid4(),
+            simulate=False,
+            turns=[{"input": "describe this image", "files": [str(file_id)]}],
+        )
 
-        # Simulate files being loaded from DB
-        png_bytes = b"\x89PNG\r\n\x1a\ntest"
-        file_entries = [
-            {
-                "filename": "input.png",
-                "content_type": "image/png",
-                "data": base64.b64encode(png_bytes).decode("ascii"),
-            }
-        ]
+        output, input_data = await _run_live(
+            test, [reference], {"output": "response with file processed"}
+        )
 
-        with patch.object(SingleTurnOutput, "_load_input_files", return_value=file_entries):
-            mock_result = {"output": "response with file processed"}
-            with patch(
-                "rhesis.backend.jobs.execution.executors.output_providers.get_endpoint_service"
-            ) as mock_get_svc:
-                mock_svc = AsyncMock()
-                mock_svc.invoke_endpoint.return_value = mock_result
-                mock_get_svc.return_value = mock_svc
-
-                with patch(
-                    "rhesis.backend.jobs.execution.executors."
-                    "output_providers.process_endpoint_result",
-                    return_value=mock_result,
-                ):
-                    output = await provider.get_output(
-                        db=MagicMock(),
-                        endpoint_id=str(uuid4()),
-                        prompt_content="describe this image",
-                        organization_id=str(uuid4()),
-                        user_id=str(uuid4()),
-                        test_id=test_id,
-                    )
-
-                # Verify the endpoint received files
-                call_kwargs = mock_svc.invoke_endpoint.call_args[1]
-                input_data = call_kwargs["input_data"]
-                assert input_data["input"] == "describe this image"
-                assert len(input_data["files"]) == 1
-                assert input_data["files"][0]["filename"] == "input.png"
-
-                # Verify base64 roundtrip
-                decoded = base64.b64decode(input_data["files"][0]["data"])
-                assert decoded == png_bytes
-
-        # Verify the output is valid
+        assert input_data["input"] == "describe this image"
+        assert [f.filename for f in input_data["files"]] == ["input.png"]
         assert output.response["output"] == "response with file processed"
 
     def test_output_files_stored_on_test_result(self):
@@ -143,35 +139,9 @@ class TestFileExecutionIntegration:
 
     @pytest.mark.asyncio
     async def test_no_files_backward_compatible(self):
-        """Tests without files should work exactly as before."""
-        provider = SingleTurnOutput()
+        """Tests without files send only the input."""
+        test = models.Test(id=uuid4(), simulate=False, turns=[{"input": "hello"}])
 
-        with patch.object(SingleTurnOutput, "_load_input_files", return_value=[]):
-            mock_result = {"output": "plain text response"}
-            with patch(
-                "rhesis.backend.jobs.execution.executors.output_providers.get_endpoint_service"
-            ) as mock_get_svc:
-                mock_svc = AsyncMock()
-                mock_svc.invoke_endpoint.return_value = mock_result
-                mock_get_svc.return_value = mock_svc
+        _, input_data = await _run_live(test, [], {"output": "plain text response"})
 
-                with patch(
-                    "rhesis.backend.jobs.execution.executors."
-                    "output_providers.process_endpoint_result",
-                    return_value=mock_result,
-                ):
-                    await provider.get_output(
-                        db=MagicMock(),
-                        endpoint_id=str(uuid4()),
-                        prompt_content="hello",
-                        organization_id=str(uuid4()),
-                        user_id=str(uuid4()),
-                        test_id=uuid4(),
-                        test_parameters={},
-                    )
-
-                # Verify input_data has NO files key
-                call_kwargs = mock_svc.invoke_endpoint.call_args[1]
-                input_data = call_kwargs["input_data"]
-                assert input_data == {"input": "hello"}
-                assert "files" not in input_data
+        assert input_data == {"input": "hello"}
