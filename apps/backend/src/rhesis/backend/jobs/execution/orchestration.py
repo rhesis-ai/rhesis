@@ -64,7 +64,14 @@ def execute_test_cases(
             "Cannot execute test set with 0 tests. Please add tests before executing."
         )
 
-    tests = filter_tests_by_tags(session, test_set.id, test_set.tests, tests_tagged, match=match)
+    # Run them in the order the grid shows them. `test_set.tests` comes back in
+    # whatever order the join produced, while the metric plan's `test_order`
+    # snapshot is `ORDER BY Test.id`, so without this the live strip fills in
+    # scattered positions instead of sweeping across.
+    tests = sorted(
+        filter_tests_by_tags(session, test_set.id, test_set.tests, tests_tagged, match=match),
+        key=lambda test: str(test.id),
+    )
 
     execution_mode = get_execution_mode(test_config)
     logger.info(f"Executing test configuration {test_config.id} in {execution_mode.value} mode")
