@@ -12,7 +12,7 @@ category and a topic and ``get_or_create``s each one, which would file rows like
 
 import logging
 import uuid
-from typing import Dict, Iterable, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
@@ -210,7 +210,7 @@ def create_tuning_case(
     user_id: str,
     metric_id: uuid.UUID,
     content: str,
-    turns: list,
+    turns: List[Dict[str, Any]],
     metadata: MetricTuningCaseMetadata,
 ) -> models.Test:
     """Insert a tuning case: the prompt holding the case payload, then the test.
@@ -285,7 +285,7 @@ def update_tuning_case(
     db_test: models.Test,
     *,
     content: Optional[str] = None,
-    turns: Optional[list] = None,
+    turns: Optional[List[Dict[str, Any]]] = None,
     metadata: Optional[MetricTuningCaseMetadata] = None,
 ) -> models.Test:
     """Apply a partial update to a tuning case.

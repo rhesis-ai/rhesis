@@ -459,27 +459,22 @@ def resolve_test_entity_names(
     user_id: str,
     existing: Optional[models.Test] = None,
 ) -> Dict[str, Any]:
-    """Resolve string name fields to entity IDs for single-test create/update.
+    """Resolve string name fields to entity IDs for single-test create/update, and the test's
+    shape to its columns (see ``resolve_spec_fields``).
 
-    Handles the same name-resolution that the bulk endpoint does:
-    - ``category``, ``topic``, ``requirement`` → ``*_id`` via get-or-create
-    - ``prompt`` (dict) → ``prompt_id`` via :func:`create_prompt`
+    - ``category``, ``topic``, ``requirement`` → ``*_id`` via get-or-create, unless the
+      ``*_id`` is already set
+    - the first turn, or an old-shape ``prompt`` dict → ``prompt_id`` via :func:`create_prompt`
     - ``test_type`` (string) → ``test_type_id`` via get-or-create TypeLookup
 
-    String names take precedence only when the corresponding ``_id`` field
-    is not already set.
-
-    Args:
-        is_create: When True (default), auto-detects and defaults
-            ``test_type_id`` if not provided. When False (updates),
-            only resolves ``test_type`` if explicitly included in the
-            payload to avoid overwriting the existing value.
-
-    Returns the mutated *test_data* dict.
+    ``existing`` is the stored test on an update. Returns the mutated *test_data* dict.
     """
+    # The shape first, so a payload that breaks a rule creates nothing.
+    legacy = resolve_spec_fields(
+        db, test_data, organization_id, scope_project_id(db) or None, existing=existing
+    )
     defaults = load_defaults()
 
-    # Resolve category / topic / requirement names → _id
     entity_mapping = [
         ("category", models.Category, EntityType.CATEGORY),
         ("topic", models.Topic, EntityType.TOPIC),
@@ -499,28 +494,15 @@ def resolve_test_entity_names(
             )
             test_data[f"{field}_id"] = entity.id
 
-    # Resolve prompt dict → prompt_id (single-turn tests)
     prompt_data = test_data.pop("prompt", None)
-    if prompt_data and not test_data.get("prompt_id"):
-        prompt = create_prompt(
-            db=db,
-            prompt_data=prompt_data,
-            defaults=defaults,
-            organization_id=organization_id,
-            user_id=user_id,
-        )
-        if prompt:
-            test_data["prompt_id"] = prompt.id
-
-    legacy = resolve_spec_fields(
-        db, test_data, organization_id, scope_project_id(db) or None, existing=existing
-    )
     if legacy is not None:
-        prompt = create_prompt(db, legacy, defaults, organization_id, user_id) if legacy else None
+        prompt_data, test_data["prompt_id"] = legacy, None
+    if prompt_data and not test_data.get("prompt_id"):
+        prompt = create_prompt(db, prompt_data, defaults, organization_id, user_id)
         test_data["prompt_id"] = prompt.id if prompt else None
 
     test_type_value = test_data.pop("test_type", None)
-    if test_type_value and not test_data.get("test_type_id"):
+    if test_type_value:
         test_type = get_or_create_type_lookup(
             db=db,
             type_name="TestType",
@@ -699,7 +681,9 @@ def bulk_create_tests(
                 legacy = resolve_spec_fields(db, test_data_dict, organization_id, project_id)
             except SpecError as e:
                 raise SpecError(f"test[{i}]: {e}") from e
-            prompt_data = test_data_dict.pop("prompt", None) or legacy
+            prompt_data = test_data_dict.pop("prompt", None)
+            if legacy is not None:
+                prompt_data = legacy
             test_type = cache.get_or_create_type_lookup(
                 db=db,
                 type_name="TestType",

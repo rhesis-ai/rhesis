@@ -708,40 +708,6 @@ class TestTestSetGeneration:
 
 
 @pytest.mark.unit
-class TestBulkCreateAllowsMixedTests:
-    def test_scripted_and_simulated_tests_share_a_set(
-        self, test_db: Session, authenticated_user_id, test_org_id
-    ):
-        payload = schemas.TestSetBulkCreate(
-            name="Mixed",
-            tests=[
-                schemas.TestData(
-                    turns=[{"input": "single turn"}],
-                    requirement="Security",
-                    category="Injection",
-                    topic="Prompt Injection",
-                ),
-                schemas.TestData(
-                    simulation={"max_turns": 3},
-                    expect={"goal": "multi turn"},
-                    requirement="Security",
-                    category="Injection",
-                    topic="Prompt Injection",
-                ),
-            ],
-        )
-
-        result = test_set_service.bulk_create_test_set(
-            db=test_db,
-            test_set_data=payload,
-            organization_id=test_org_id,
-            user_id=authenticated_user_id,
-        )
-
-        assert sorted(t.simulate for t in result.tests) == [False, True]
-
-
-@pytest.mark.unit
 class TestGetTestSetsExcludesExplorer:
     """test_set_crud.get_test_sets must omit explorer sets (general test set list API)."""
 

@@ -12,6 +12,7 @@ from rhesis.backend.app.services.test_spec import (
     spec_from_legacy,
     spec_from_payload,
 )
+from rhesis.sdk.spec import TestMetric
 
 
 class TestSpecFromLegacy:
@@ -71,10 +72,36 @@ class TestSpecFromLegacy:
 
         assert spec.expect.goal == "h"
 
+    def test_old_shape_update_keeps_what_it_cannot_express(self):
+        existing = build_spec(
+            turns=[{"input": "Hi"}, {"input": "Given", "reply": "Ok"}, {"input": "Last"}],
+            simulation={"max_turns": 4},
+            expect={"goal": "g", "restrictions": "r"},
+        )
+
+        spec = spec_from_legacy({}, {"content": "Hello"}, existing)
+
+        assert [turn.input for turn in spec.turns] == ["Hello", "Given", "Last"]
+        assert spec.turns[1].reply == "Ok"
+        assert spec.simulation.max_turns == 4
+        assert spec.expect.restrictions == "r"
+
+    def test_partial_config_keeps_the_stored_values(self):
+        existing = build_spec(simulation={"max_turns": 4}, expect={"goal": "g"})
+
+        spec = spec_from_legacy({"test_configuration": {"max_turns": 6}}, None, existing)
+
+        assert spec.simulation.max_turns == 6
+        assert spec.expect.goal == "g"
+
 
 class TestSpecFromPayload:
-    def test_payload_without_shape_is_none(self):
-        assert spec_from_payload({"priority": 1}, None) is None
+    def test_update_without_shape_is_none(self):
+        assert spec_from_payload({"priority": 1}, None, build_spec(turns=[{"input": "a"}])) is None
+
+    def test_create_without_shape_breaks_the_rules(self):
+        with pytest.raises(SpecError):
+            spec_from_payload({"priority": 1}, None)
 
     def test_new_fields_win_over_old(self):
         spec = spec_from_payload(
@@ -101,6 +128,19 @@ class TestSpecFromPayload:
 
         assert spec.simulation is None
         assert spec.expect.goal is None
+
+    def test_metric_resent_without_id_keeps_its_id(self):
+        existing = build_spec(
+            turns=[{"input": "a"}], metrics=[{"name": "Own", "class_name": "NumericJudge"}]
+        )
+
+        spec = spec_from_payload(
+            {"metrics": [TestMetric(name="own", class_name="NumericJudge")]},
+            None,
+            existing,
+        )
+
+        assert spec.metrics[0].id == existing.metrics[0].id
 
 
 class TestLegacyFields:

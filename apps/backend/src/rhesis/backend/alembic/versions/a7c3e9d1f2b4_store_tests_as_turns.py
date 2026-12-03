@@ -57,7 +57,7 @@ _SIMULATION_TOOL_CALLS = """
                   WITH ORDINALITY AS pt(turn_calls, turn_ord),
                   jsonb_array_elements(
                       CASE WHEN jsonb_typeof(pt.turn_calls) = 'array'
-                           THEN pt.turn_calls ELSE '[]'::jsonb END
+                           THEN pt.turn_calls ELSE CAST('[]' AS jsonb) END
                   ) WITH ORDINALITY AS tc(call, call_ord)
          )
     END
@@ -67,11 +67,11 @@ _SIMULATED = (
     """
     UPDATE test t SET
         simulate = true,
-        turns = '[]'::jsonb,
-        goal = NULLIF(btrim(c.cfg ->> 'goal'), ''),
-        restrictions = NULLIF(btrim(c.cfg ->> 'restrictions'), ''),
-        instructions = NULLIF(btrim(c.cfg ->> 'instructions'), ''),
-        scenario = NULLIF(btrim(c.cfg ->> 'scenario'), ''),
+        turns = CAST('[]' AS jsonb),
+        goal = NULLIF(btrim(c.cfg ->> 'goal', E' \\t\\r\\n'), ''),
+        restrictions = NULLIF(btrim(c.cfg ->> 'restrictions', E' \\t\\r\\n'), ''),
+        instructions = NULLIF(btrim(c.cfg ->> 'instructions', E' \\t\\r\\n'), ''),
+        scenario = NULLIF(btrim(c.cfg ->> 'scenario', E' \\t\\r\\n'), ''),
         max_turns = """
     + _TURN_LIMIT.format(key="max_turns")
     + """,
@@ -83,7 +83,7 @@ _SIMULATED = (
     + """))
     FROM (SELECT id,
                  CASE WHEN jsonb_typeof(test_configuration) = 'object'
-                      THEN test_configuration ELSE '{}'::jsonb END AS cfg
+                      THEN test_configuration ELSE CAST('{}' AS jsonb) END AS cfg
           FROM test) c
     WHERE c.id = t.id AND """
     + _MULTI_TURN
@@ -103,14 +103,14 @@ _SCRIPTED = (
     """
     UPDATE test t SET
         turns = jsonb_build_array(jsonb_build_object(
-            'input', btrim(p.content),
+            'input', btrim(p.content, E' \\t\\r\\n'),
             'files', COALESCE((
                 SELECT jsonb_agg(CAST(f.id AS text) ORDER BY f.position, f.created_at)
                 FROM file f
                 WHERE f.entity_id = t.id AND f.entity_type = 'Test' AND f.deleted_at IS NULL
-            ), '[]'::jsonb),
+            ), CAST('[]' AS jsonb)),
             'expect', jsonb_strip_nulls(jsonb_build_object(
-                'response', NULLIF(btrim(p.expected_response), ''),
+                'response', NULLIF(btrim(p.expected_response, E' \\t\\r\\n'), ''),
                 'tool_calls', CASE WHEN jsonb_typeof(t.test_configuration -> 'expected_tool_calls')
                                         = 'array'
                                    THEN t.test_configuration -> 'expected_tool_calls' END
@@ -119,7 +119,7 @@ _SCRIPTED = (
         language_code = p.language_code
     FROM prompt p
     WHERE p.id = t.prompt_id
-      AND btrim(p.content) <> ''
+      AND btrim(p.content, E' \\t\\r\\n') <> ''
       AND t.metric_id IS NULL
       AND NOT """
     + _MULTI_TURN
@@ -132,15 +132,15 @@ _TUNING_CASES = (
     """
     UPDATE test t SET
         turns = jsonb_build_array(jsonb_build_object(
-            'input', btrim(c.payload ->> 'input'),
-            'reply', COALESCE(btrim(c.payload ->> 'output'), '')
+            'input', btrim(c.payload ->> 'input', E' \\t\\r\\n'),
+            'reply', COALESCE(btrim(c.payload ->> 'output', E' \\t\\r\\n'), '')
         ))
     FROM (SELECT p.id,
                  CASE WHEN p.content IS JSON OBJECT THEN CAST(p.content AS jsonb) END AS payload
           FROM prompt p) c
     WHERE c.id = t.prompt_id
       AND t.metric_id IS NOT NULL
-      AND COALESCE(btrim(c.payload ->> 'input'), '') <> ''
+      AND COALESCE(btrim(c.payload ->> 'input', E' \\t\\r\\n'), '') <> ''
       AND """
     + _IN_SCOPE
 )
@@ -157,7 +157,7 @@ _CONTRACT_TO_EXPECT = (
 _CONTRACT_TO_METADATA = (
     """
     UPDATE test t SET
-        test_metadata = COALESCE(t.test_metadata, '{}'::jsonb)
+        test_metadata = COALESCE(t.test_metadata, CAST('{}' AS jsonb))
             || jsonb_build_object('evaluation_contract', t.expect -> 'contract')
     WHERE jsonb_typeof(t.expect -> 'contract') = 'object' AND """
     + _IN_SCOPE
@@ -168,7 +168,7 @@ _SET_TYPE_BACK = """
     UPDATE test_set s SET test_set_type_id = (
         SELECT tl.id FROM type_lookup tl
         WHERE tl.organization_id = s.organization_id
-          AND tl.type_name = 'TestType'
+          AND tl.type_name = 'TestSetType'
           AND tl.type_value = CASE WHEN EXISTS (
                   SELECT 1 FROM test_test_set tts JOIN test t ON t.id = tts.test_id
                   WHERE tts.test_set_id = s.id AND t.simulate
@@ -191,7 +191,8 @@ def _each_scope(*statements: str) -> None:
 def upgrade() -> None:
     jsonb = postgresql.JSONB(astext_type=sa.Text())
     op.add_column(
-        "test", sa.Column("turns", jsonb, nullable=False, server_default=sa.text("'[]'::jsonb"))
+        "test",
+        sa.Column("turns", jsonb, nullable=False, server_default=sa.text("CAST('[]' AS jsonb)")),
     )
     op.add_column(
         "test", sa.Column("simulate", sa.Boolean(), nullable=False, server_default="false")
@@ -201,10 +202,12 @@ def upgrade() -> None:
     op.add_column("test", sa.Column("min_turns", sa.Integer(), nullable=True))
     op.add_column("test", sa.Column("max_turns", sa.Integer(), nullable=True))
     op.add_column(
-        "test", sa.Column("expect", jsonb, nullable=False, server_default=sa.text("'{}'::jsonb"))
+        "test",
+        sa.Column("expect", jsonb, nullable=False, server_default=sa.text("CAST('{}' AS jsonb)")),
     )
     op.add_column(
-        "test", sa.Column("metrics", jsonb, nullable=False, server_default=sa.text("'[]'::jsonb"))
+        "test",
+        sa.Column("metrics", jsonb, nullable=False, server_default=sa.text("CAST('[]' AS jsonb)")),
     )
     op.add_column("test", sa.Column("language_code", sa.String(), nullable=True))
     op.create_check_constraint("ck_test_turns_array", "test", "jsonb_typeof(turns) = 'array'")

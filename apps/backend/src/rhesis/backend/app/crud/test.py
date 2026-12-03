@@ -4,6 +4,7 @@ import uuid
 from typing import Any, Dict, List, Optional
 
 from sqlalchemy import func, or_, select
+from sqlalchemy import true as sa_true
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models, schemas
@@ -341,8 +342,30 @@ def get_scripted_tests_using_prompt(db: Session, prompt_id: uuid.UUID) -> List[m
         db.query(models.Test)
         .filter(
             models.Test.prompt_id == prompt_id,
+            models.Test.metric_id.is_(None),
             models.Test.simulate.is_(False),
             func.jsonb_array_length(models.Test.turns) <= 1,
         )
         .all()
     )
+
+
+def set_test_columns(db: Session, test: models.Test, columns: Dict[str, Any]) -> None:
+    for column, value in columns.items():
+        setattr(test, column, value)
+    db.flush()
+
+
+def test_metric_name_taken(db: Session, name: str) -> bool:
+    """Whether a test in scope has its own metric called ``name``, ignoring case."""
+    metric = func.jsonb_array_elements(models.Test.metrics).table_valued("value").alias("m")
+    return db.query(
+        select(models.Test.id)
+        .select_from(models.Test)
+        .join(metric, sa_true())
+        .where(
+            models.Test.deleted_at.is_(None),
+            func.lower(metric.c.value.op("->>")("name")) == name.lower(),
+        )
+        .exists()
+    ).scalar()

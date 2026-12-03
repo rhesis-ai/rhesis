@@ -456,7 +456,7 @@ def create_explorer_test(
     db_test = models.Test(
         topic_id=topic_id,
         prompt_id=prompt_id,
-        turns=[{"input": content.strip()}] if content and content.strip() else [],
+        turns=[{"input": (content or "").strip()}] if (content or "").strip() else [],
         test_metadata=(
             metadata.model_dump(mode="json", exclude_none=True) if metadata is not None else None
         ),
@@ -505,8 +505,9 @@ def update_explorer_test(
     if prompt_content is not None and db_test.prompt:
         db_test.prompt.content = prompt_content
         db.add(db_test.prompt)
-        if prompt_content.strip():
-            db_test.turns = [{**(db_test.turns or [{}])[0], "input": prompt_content.strip()}]
+        stripped = prompt_content.strip()
+        if stripped:
+            db_test.turns = [{**(db_test.turns or [{}])[0], "input": stripped}]
 
     if metadata is not None:
         dumped = metadata.model_dump(mode="json", exclude_none=True)

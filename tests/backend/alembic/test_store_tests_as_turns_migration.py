@@ -72,20 +72,21 @@ class _Seed:
             sa.text(sql), {"org_id": self.org_id, "user_id": self.user_id, **values}
         ).scalar()
 
-    def test_type(self, value):
+    def test_type(self, value, type_name="TestType"):
         existing = self.conn.execute(
             sa.text(
                 "SELECT id FROM type_lookup WHERE organization_id = CAST(:org_id AS uuid) "
-                "AND type_name = 'TestType' AND type_value = :value"
+                "AND type_name = :type_name AND type_value = :value"
             ),
-            {"org_id": self.org_id, "value": value},
+            {"org_id": self.org_id, "type_name": type_name, "value": value},
         ).scalar()
         return existing or self._insert(
             """
             INSERT INTO type_lookup (type_name, type_value, organization_id, user_id)
-            VALUES ('TestType', :value, CAST(:org_id AS uuid), CAST(:user_id AS uuid))
+            VALUES (:type_name, :value, CAST(:org_id AS uuid), CAST(:user_id AS uuid))
             RETURNING id
             """,
+            type_name=type_name,
             value=value,
         )
 
@@ -276,6 +277,13 @@ class TestUpgrade:
 
         assert _row(old_schema, test_id)["turns"] == [{"input": "What is 2+2?", "reply": "5"}]
 
+    def test_whitespace_only_prompt_is_left_without_turns(self, seed, old_schema):
+        test_id = seed.test("Single-Turn", prompt_id=seed.prompt(" \n\t"))
+
+        _migration.upgrade()
+
+        assert _row(old_schema, test_id)["turns"] == []
+
     def test_tuning_case_that_is_not_json_is_left_without_turns(self, seed, old_schema):
         test_id = seed.test(
             "Single-Turn", prompt_id=seed.prompt("not json"), metric_id=seed.metric()
@@ -300,16 +308,14 @@ class TestDowngrade:
         )
         scripted = seed.test("Single-Turn", prompt_id=seed.prompt("Hi"))
         mixed_set = seed.test_set_with([simulated, scripted])
+        multi_turn_set_type = seed.test_type("Multi-Turn", type_name="TestSetType")
         _migration.upgrade()
 
         _migration.downgrade()
 
         assert _row(old_schema, simulated)["test_metadata"] == {"evaluation_contract": contract}
-        set_type = old_schema.execute(
-            sa.text(
-                "SELECT tl.type_value FROM test_set s JOIN type_lookup tl "
-                "ON tl.id = s.test_set_type_id WHERE s.id = CAST(:id AS uuid)"
-            ),
+        set_type_id = old_schema.execute(
+            sa.text("SELECT test_set_type_id FROM test_set WHERE id = CAST(:id AS uuid)"),
             {"id": mixed_set},
         ).scalar()
-        assert set_type == "Multi-Turn"
+        assert set_type_id == multi_turn_set_type

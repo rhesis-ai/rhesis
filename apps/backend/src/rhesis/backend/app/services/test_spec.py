@@ -1,7 +1,7 @@
 """A test's shape on the backend: ``rhesis.sdk.spec.TestSpec`` read from and written to the
 test's columns.
 
-Every write path builds a ``TestSpec`` (which applies the spec rules), checks the one rule the
+Every API write path builds a ``TestSpec`` (which applies the spec rules), checks the one rule the
 SDK can't (a test metric's name can't be a project metric's), and stores it with
 ``spec_columns``. Clients still sending the old shape (``prompt``, ``test_configuration``,
 ``test_type``) go through ``spec_from_legacy``; the old columns are kept filled from the spec by
@@ -17,6 +17,10 @@ from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
 from rhesis.backend.app.constants import TestType
+from rhesis.backend.app.schemas.multi_turn_test_config import (
+    EXPECTED_TOOL_CALLS_KEY,
+    EXPECTED_TOOL_CALLS_PER_TURN_KEY,
+)
 from rhesis.sdk.spec import Expect, Simulation, TestMetric, TestSpec, Turn
 
 #: Fields of the new shape on a test payload.
@@ -29,8 +33,8 @@ SIMULATION_FIELDS = ("instructions", "scenario", "min_turns", "max_turns")
 #: have columns of their own.
 EXPECT_DATA_FIELDS = {"tool_calls", "contract"}
 
-EXPECTED_TOOL_CALLS = "expected_tool_calls"
-EXPECTED_TOOL_CALLS_PER_TURN = "expected_tool_calls_per_turn"
+#: Nothing yet: the base a create builds on.
+EMPTY_SPEC = TestSpec.model_construct(turns=[], simulation=None, expect=Expect(), metrics=[])
 
 
 class SpecError(ValueError):
@@ -95,26 +99,28 @@ def spec_columns(spec: TestSpec) -> Dict[str, Any]:
 def _flat_tool_calls(config: Mapping[str, Any]) -> Optional[List[Any]]:
     """A multi-turn config's expected calls: its own list, else its per-turn lists in order.
     A simulated turn has nowhere to hold its own calls, so per-turn lists join into one."""
-    calls = config.get(EXPECTED_TOOL_CALLS)
+    calls = config.get(EXPECTED_TOOL_CALLS_KEY)
     if calls is not None:
         return calls
-    per_turn = config.get(EXPECTED_TOOL_CALLS_PER_TURN)
+    per_turn = config.get(EXPECTED_TOOL_CALLS_PER_TURN_KEY)
     if not per_turn:
         return None
     return [call for turn in per_turn if turn for call in turn]
 
 
-def _simulated_from_config(config: Mapping[str, Any], existing: Optional[TestSpec]) -> TestSpec:
-    contract = existing.expect.contract if existing is not None else None
+def _simulated_from_config(
+    config: Mapping[str, Any], turns: List[Dict[str, Any]], base: TestSpec
+) -> TestSpec:
     return build_spec(
+        turns=turns,
         simulation={key: config[key] for key in SIMULATION_FIELDS if key in config},
         expect={
             "goal": config.get("goal"),
             "restrictions": config.get("restrictions"),
             "tool_calls": _flat_tool_calls(config),
-            "contract": contract,
+            "contract": base.expect.contract,
         },
-        metrics=existing.metrics if existing is not None else [],
+        metrics=_dumped(base.metrics),
     )
 
 
@@ -128,9 +134,9 @@ def _is_simulated(
         return TestType.get_value(test_type) == TestType.MULTI_TURN.value
     if config is not None and "goal" in config:
         return True
-    if config is not None or has_prompt:
-        return False
-    return existing is not None and existing.simulation is not None
+    if existing is not None and existing.simulation is not None:
+        return not has_prompt or bool(existing.turns)
+    return False
 
 
 def spec_from_legacy(
@@ -140,36 +146,39 @@ def spec_from_legacy(
 ) -> TestSpec:
     """The spec an old-shape payload describes, on top of ``existing`` for an update.
 
+    The old shape only reaches the first turn and the simulation, so everything else the
+    stored test has (later turns, given replies, test-level expectations, metrics) is kept.
     ``prompt`` is the payload's prompt row (or a mapping with ``content`` and
-    ``expected_response``), if it named one. A multi-turn payload becomes a simulation with no
-    turns; a single-turn one becomes one turn.
+    ``expected_response``), if it named one.
     """
+    base = existing or EMPTY_SPEC
     config = data.get("test_configuration")
     if not isinstance(config, Mapping):
+        # A config that was sent but isn't an object clears it; one left out keeps the stored.
         config = None if "test_configuration" not in data else {}
+    turns = _first_turn_updated(_dumped(base.turns), prompt, config)
     if _is_simulated(data.get("test_type"), config, prompt is not None, existing):
-        if config is None and existing is not None:
-            config = legacy_configuration(existing) or {}
-        return _simulated_from_config(config or {}, existing)
+        stored = (legacy_configuration(base) or {}) if base.simulation is not None else {}
+        # Old clients send a whole config; a partial one keeps the stored values it leaves out.
+        return _simulated_from_config({**stored, **(config or {})}, turns, base)
+    return build_spec(turns=turns, expect=_dumped(base.expect), metrics=_dumped(base.metrics))
 
-    first = existing.turns[0] if existing is not None and existing.turns else None
-    content = _field(prompt, "content") if prompt is not None else None
-    response = _field(prompt, "expected_response") if prompt is not None else None
-    if prompt is None and first is not None:
-        content, response = first.input, first.expect.response
-    tool_calls = config.get(EXPECTED_TOOL_CALLS) if config is not None else None
-    if config is None and first is not None:
-        tool_calls = first.expect.tool_calls
-    turns = []
-    if content is not None:
-        turns.append(
-            {
-                "input": content,
-                "files": first.files if first is not None else [],
-                "expect": {"response": response, "tool_calls": tool_calls},
-            }
-        )
-    return build_spec(turns=turns, metrics=existing.metrics if existing is not None else [])
+
+def _first_turn_updated(
+    turns: List[Dict[str, Any]], prompt: Optional[Any], config: Optional[Mapping[str, Any]]
+) -> List[Dict[str, Any]]:
+    """``turns`` with the first one taking the prompt and the config's expected calls."""
+    first = turns[0] if turns else {}
+    expect = dict(first.get("expect") or {})
+    if prompt is not None:
+        first["input"] = _field(prompt, "content")
+        expect["response"] = _field(prompt, "expected_response")
+    if config is not None and "goal" not in config:
+        expect["tool_calls"] = config.get(EXPECTED_TOOL_CALLS_KEY)
+    if first:
+        first["expect"] = expect
+        turns[:1] = [first]
+    return turns
 
 
 def _field(source: Any, name: str) -> Any:
@@ -181,24 +190,35 @@ def spec_from_payload(
     prompt: Optional[Any],
     existing: Optional[TestSpec] = None,
 ) -> Optional[TestSpec]:
-    """The spec a create or update payload asks for, or None when it doesn't touch the shape.
+    """The spec a create (``existing`` None) or update payload asks for, or None when an update
+    doesn't touch the shape.
 
     New fields win over old ones; a field left out of an update keeps its stored value.
     """
     if any(field in data for field in SPEC_FIELDS):
-        base = existing or TestSpec.model_construct(
-            turns=[], simulation=None, expect=Expect(), metrics=[]
-        )
+        base = existing or EMPTY_SPEC
         # An explicit null clears a field; only a simulation can be absent.
         return build_spec(
             turns=_dumped(data["turns"] or []) if "turns" in data else base.turns,
             simulation=_dumped(data["simulation"]) if "simulation" in data else base.simulation,
             expect=_dumped(data["expect"] or {}) if "expect" in data else base.expect,
-            metrics=_dumped(data["metrics"] or []) if "metrics" in data else base.metrics,
+            metrics=_kept_ids(_dumped(data["metrics"] or []), base.metrics)
+            if "metrics" in data
+            else base.metrics,
         )
     if any(field in data for field in LEGACY_FIELDS):
         return spec_from_legacy(data, prompt, existing)
-    return None
+    # A create must still describe a test; an update may leave the shape alone.
+    return build_spec() if existing is None else None
+
+
+def _kept_ids(metrics: List[Dict[str, Any]], stored: List[TestMetric]) -> List[Dict[str, Any]]:
+    """A metric sent without its id keeps the stored one of the same name: results key on it."""
+    ids = {metric.name.lower(): str(metric.id) for metric in stored}
+    for metric in metrics:
+        if "id" not in metric and str(metric.get("name", "")).lower() in ids:
+            metric["id"] = ids[metric["name"].lower()]
+    return metrics
 
 
 def _dumped(value: Any) -> Any:
@@ -234,6 +254,14 @@ def check_metric_names(
         )
 
 
+def check_project_metric_name(db: Session, name: Optional[str]) -> None:
+    """The reverse of ``check_metric_names``: a project metric can't take a test metric's name."""
+    from rhesis.backend.app.crud.test import test_metric_name_taken
+
+    if name and test_metric_name_taken(db, name):
+        raise SpecError(f"name: a test already has its own metric called '{name}'")
+
+
 def legacy_configuration(spec: TestSpec) -> Optional[Dict[str, Any]]:
     """The old ``test_configuration`` for ``spec``: the simulation for a simulated test, the
     first turn's expected tool calls for a scripted one."""
@@ -242,12 +270,12 @@ def legacy_configuration(spec: TestSpec) -> Optional[Dict[str, Any]]:
             "goal": spec.expect.goal,
             "restrictions": spec.expect.restrictions,
             **spec.simulation.model_dump(exclude_none=True),
-            EXPECTED_TOOL_CALLS: _dump_calls(spec.expect.tool_calls),
+            EXPECTED_TOOL_CALLS_KEY: _dump_calls(spec.expect.tool_calls),
         }
         return {key: value for key, value in values.items() if value is not None}
     first = spec.turns[0] if spec.turns else None
     calls = _dump_calls(first.expect.tool_calls) if first is not None else None
-    return {EXPECTED_TOOL_CALLS: calls} if calls is not None else None
+    return {EXPECTED_TOOL_CALLS_KEY: calls} if calls is not None else None
 
 
 def _dump_calls(calls: Optional[List[Any]]) -> Optional[List[Dict[str, Any]]]:
@@ -269,14 +297,16 @@ def legacy_prompt(spec: TestSpec) -> Optional[Dict[str, Any]]:
 
 
 def stored_spec(test: Any) -> TestSpec:
-    """The stored test as a base for an update, even when it breaks a rule today."""
+    """The stored test as a base for an update, even when it breaks a rule today (a simulated
+    test carried over without a goal), so the update can fix it."""
     try:
         return spec_of(test)
     except SpecError:
+        simulation = simulation_of(test)
         return TestSpec.model_construct(
             turns=[Turn.model_validate(turn) for turn in test.turns or []],
-            simulation=None,
-            expect=Expect(),
+            simulation=Simulation.model_validate(simulation) if simulation is not None else None,
+            expect=Expect.model_validate(expect_of(test)),
             metrics=[TestMetric.model_validate(metric) for metric in test.metrics or []],
         )
 
@@ -308,8 +338,6 @@ def resolve_spec_fields(
     spec = spec_from_payload(test_data, prompt, base)
     for field in SPEC_FIELDS:
         test_data.pop(field, None)
-    if spec is None and existing is None:
-        spec = build_spec()
     if spec is None:
         return None
     check_metric_names(db, spec, organization_id, project_id)
@@ -325,10 +353,7 @@ def resolve_spec_fields(
 def sync_tests_from_prompt(db: Session, prompt: Any) -> None:
     """Carry an edit made through ``/prompts`` onto the one-turn tests that use the prompt, as
     editing a prompt changed them before tests had turns."""
-    from rhesis.backend.app.crud.test import get_scripted_tests_using_prompt
+    from rhesis.backend.app.crud.test import get_scripted_tests_using_prompt, set_test_columns
 
     for test in get_scripted_tests_using_prompt(db, prompt.id):
-        spec = spec_from_legacy({}, prompt, stored_spec(test))
-        for column, value in spec_columns(spec).items():
-            setattr(test, column, value)
-    db.flush()
+        set_test_columns(db, test, spec_columns(spec_from_legacy({}, prompt, stored_spec(test))))

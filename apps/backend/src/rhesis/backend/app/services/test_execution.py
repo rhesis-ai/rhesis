@@ -23,7 +23,12 @@ from rhesis.backend.app.services.run_models import (
     metric_backends,
     model_needs,
 )
-from rhesis.backend.app.services.test_spec import SpecError, spec_columns, spec_from_legacy
+from rhesis.backend.app.services.test_spec import (
+    EMPTY_SPEC,
+    SpecError,
+    spec_columns,
+    spec_from_legacy,
+)
 from rhesis.backend.app.services.usage import dispatch_accrual
 from rhesis.backend.jobs.execution.executors.data import get_test_and_prompt, get_test_metrics
 from rhesis.backend.jobs.execution.executors.metrics import determine_status_from_metrics
@@ -244,7 +249,7 @@ def _inline_spec_columns(request_data: Dict[str, Any]) -> Dict[str, Any]:
         return spec_columns(spec_from_legacy(request_data, request_data.get("prompt")))
     except SpecError:
         # The executor reports the broken config itself, as it did before tests had a spec.
-        return {"simulate": False, "turns": [], "expect_data": {}, "metrics": []}
+        return spec_columns(EMPTY_SPEC)
 
 
 def _create_inplace_test(

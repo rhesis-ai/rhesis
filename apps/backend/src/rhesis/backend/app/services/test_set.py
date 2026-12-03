@@ -27,6 +27,7 @@ from rhesis.backend.app.models.organization import Organization
 from rhesis.backend.app.quota import QuotaResource
 from rhesis.backend.app.quota.enforcement import enforce_quota
 from rhesis.backend.app.services.test import bulk_create_test_set_associations, bulk_create_tests
+from rhesis.backend.app.services.test_spec import SpecError
 
 if TYPE_CHECKING:
     from rhesis.backend.app.schemas.test_set import TagMatch
@@ -372,9 +373,9 @@ def bulk_create_test_set(
             f"{'.'.join(str(part) for part in err['loc'])}: {err['msg']}" for err in e.errors()
         )
         raise ValueError(f"Invalid test set data: {problems}") from e
-    except IntegrityError:
-        # A constraint the caller tripped (duplicate name, bad reference). Left
-        # intact so the router's handle_database_exceptions can map it to a 4xx.
+    except (IntegrityError, SpecError):
+        # The caller's fault (a constraint or a broken test shape), left intact so the router
+        # can map it to a 4xx.
         raise
     except Exception as e:
         raise Exception(f"Failed to create test set: {str(e)}") from e

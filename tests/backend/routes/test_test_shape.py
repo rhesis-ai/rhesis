@@ -1,6 +1,8 @@
 """Every route that writes a test stores its turns, simulation, expectations and metrics,
 validates them with ``TestSpec``, and keeps the old fields filled for readers still on them."""
 
+import uuid
+
 import pytest
 from fastapi import status
 from fastapi.testclient import TestClient
@@ -107,6 +109,8 @@ class TestCreateWithTurns:
 
 
 class TestCreateWithOldFields:
+    """The adapter itself is covered in services/test_test_spec.py; this checks it is wired."""
+
     def test_prompt_becomes_one_turn(self, authenticated_client: TestClient):
         test = _create(
             authenticated_client,
@@ -115,16 +119,6 @@ class TestCreateWithOldFields:
 
         assert [turn["input"] for turn in test["turns"]] == ["Hi"]
         assert test["turns"][0]["expect"]["response"] == "Hello"
-
-    def test_goal_config_becomes_a_simulation(self, authenticated_client: TestClient):
-        test = _create(
-            authenticated_client,
-            {"test_type": "Multi-Turn", "test_configuration": {"goal": "Book", "max_turns": 3}},
-        )
-
-        assert test["turns"] == []
-        assert test["simulation"]["max_turns"] == 3
-        assert test["expect"]["goal"] == "Book"
 
 
 class TestUpdate:
@@ -156,6 +150,23 @@ class TestUpdate:
         response = authenticated_client.put(f"/tests/{test['id']}", json={"expect": {}})
 
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+
+    def test_a_simulated_test_without_a_goal_can_be_given_one(
+        self, authenticated_client: TestClient, test_db, test_org_id, authenticated_user_id
+    ):
+        # Carried over from before the rules: it simulates but has no goal.
+        test = models.Test(
+            organization_id=test_org_id, user_id=authenticated_user_id, simulate=True, max_turns=3
+        )
+        test_db.add(test)
+        test_db.commit()
+
+        response = authenticated_client.put(f"/tests/{test.id}", json={"expect": {"goal": "Book"}})
+        assert response.status_code == status.HTTP_200_OK, response.text
+
+        stored = authenticated_client.get(f"/tests/{test.id}").json()
+        assert stored["simulation"]["max_turns"] == 3
+        assert stored["expect"]["goal"] == "Book"
 
     def test_editing_the_prompt_edits_its_one_turn_test(self, authenticated_client: TestClient):
         test = _create(authenticated_client, {"turns": [{"input": "Before"}]})
@@ -198,3 +209,43 @@ class TestBulk:
 
         tests = authenticated_client.get(f"/test_sets/{response.json()['id']}/tests").json()
         assert sorted(test["simulation"] is not None for test in tests) == [False, True]
+
+
+class TestProjectMetricNames:
+    def test_project_metric_cannot_take_a_test_metric_name(self, authenticated_client: TestClient):
+        _create(
+            authenticated_client,
+            {**SCRIPTED, "metrics": [{"name": "Mentions the order", "class_name": "NumericJudge"}]},
+        )
+
+        response = authenticated_client.post(
+            "/metrics/",
+            json={
+                "name": "mentions the order",
+                "evaluation_prompt": "Does it?",
+                "score_type": "numeric",
+                "min_score": 0,
+                "max_score": 1,
+                "threshold": 0.5,
+            },
+        )
+
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+        assert "own metric" in response.text
+
+
+class TestSimulatingSets:
+    def test_only_sets_with_a_simulated_test_are_listed(
+        self, authenticated_client: TestClient, test_db
+    ):
+        from rhesis.backend.app.crud.test_set import simulating_test_set_ids
+
+        ids = {}
+        for name, tests in (("scripted", [SCRIPTED]), ("mixed", [SCRIPTED, SIMULATED])):
+            response = authenticated_client.post(
+                "/test_sets/bulk", json={"name": name, "tests": _bulk(*tests)}
+            )
+            assert response.status_code == status.HTTP_200_OK, response.text
+            ids[name] = uuid.UUID(response.json()["id"])
+
+        assert simulating_test_set_ids(test_db, list(ids.values())) == {ids["mixed"]}
