@@ -8,6 +8,7 @@ import TrialDrawer from '../../components/TrialDrawer';
 import { DeleteModal } from '@/components/common/DeleteModal';
 import { Fab, FabGroup } from '@/components/common/Fab';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
+import { specOfTest } from '@/utils/api-client/test-spec-api';
 import { useNotifications } from '@/components/common/NotificationContext';
 import { useRouter } from 'next/navigation';
 import { Can } from '@/components/common/Can';
@@ -63,12 +64,11 @@ export default function TestToTestSet({
       const testsClient = apiFactory.getTestsClient();
       const original = await testsClient.getTest(testId);
       const duplicate = await testsClient.createTest({
-        prompt_id: original.prompt_id,
+        ...specOfTest(original),
         requirement_id: original.requirement?.id,
         topic_id: original.topic?.id,
         category_id: original.category?.id,
         priority: original.priority,
-        test_type_id: original.test_type?.id,
       });
       notifications.show('Test duplicated', {
         severity: 'success',
