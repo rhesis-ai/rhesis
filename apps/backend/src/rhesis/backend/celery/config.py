@@ -126,7 +126,6 @@ CELERY_CONFIG = {
         "rhesis.backend.jobs.audit_retention",
         "rhesis.backend.jobs.model_prices",
         "rhesis.backend.jobs.test_run_schedules",
-        "rhesis.backend.jobs.metric_results",
     ],
     # Run by the single `celery beat` process (the chart's beat Deployment, the
     # compose `beat` service). The retention sweeps are no-ops until their
@@ -166,13 +165,6 @@ CELERY_CONFIG = {
         "refresh-model-prices": {
             "task": "rhesis.backend.jobs.model_prices.refresh_model_prices",
             "schedule": crontab(hour=2, minute=0),
-        },
-        # Writes metric_result rows for recent results whose row write failed. Idempotent;
-        # expires so a backlog runs once.
-        "metric-result-reconcile": {
-            "task": "rhesis.backend.jobs.metric_results.reconcile_metric_results",
-            "schedule": 3600.0,
-            "options": {"expires": 3300},
         },
         # Always on: a no-op unless the EE audit log is installed.
         "audit-log-purge": {

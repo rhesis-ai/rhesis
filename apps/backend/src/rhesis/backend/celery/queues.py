@@ -67,7 +67,6 @@ QUEUES: dict[str, tuple[str, list[str]]] = {
             _J + "test_run_schedules.dispatch_due_schedules",
             _J + "job_deadlines.sweep_overdue_jobs",
             "rhesis.backend.ee.audit.streaming.jobs.deliver_audit_streams",
-            _J + "metric_results.reconcile_metric_results",
         ],
     ),
 }
