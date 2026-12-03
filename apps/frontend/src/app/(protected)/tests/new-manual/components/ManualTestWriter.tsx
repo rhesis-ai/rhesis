@@ -33,6 +33,7 @@ import { visuallyHidden } from '@mui/utils';
 import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import BaseDrawer from '@/components/common/BaseDrawer';
+import { plural } from '@/components/common/run-drawer/run-drawer-format';
 import { drawerOutlinedFieldSx } from '@/components/common/drawerFormFieldSx';
 import { PageLayout } from '@/components/layout/PageLayout';
 import { Fab, FabAddIcon, FabGroup } from '@/components/common/Fab';
@@ -91,10 +92,6 @@ const LABEL_COLUMNS: { field: RowText; label: string }[] = [
   { field: 'topic', label: 'Topic *' },
   { field: 'requirement', label: 'Requirement *' },
 ];
-
-function plural(count: number, noun: string): string {
-  return `${count} ${noun}${count === 1 ? '' : 's'}`;
-}
 
 function LabelCell({
   value,
@@ -191,7 +188,7 @@ function SimulationCell({
           <TextField
             size="small"
             type="number"
-            label="Max turns"
+            label={SPEC_COPY.MAX_TURNS}
             value={row.maxTurns}
             onChange={e =>
               onChange({
@@ -304,34 +301,47 @@ export default function ManualTestWriter({
     topic: row.topic.trim(),
   });
 
-  /** Creates tests one by one, so each row's files can go on its first turn. */
+  /** Uploads a row's files and puts them on its first turn. */
+  const attachFiles = async (
+    factory: ApiClientFactory,
+    row: ManualRow,
+    testId: string
+  ) => {
+    const uploaded = await factory
+      .getFilesClient()
+      .uploadFiles(pendingFiles[row.id], testId, EntityType.TEST);
+    const spec = rowSpec(row);
+    // Files on no turn are the simulated user's to attach.
+    if (!spec.turns.length) return;
+    spec.turns[0].files = uploaded.map(file => file.id);
+    await saveTestSpec(testId, spec);
+  };
+
+  /**
+   * Creates tests one by one, so each row's files can go on its first turn. A row that
+   * fails doesn't stop the rest, so the tests already made still join the set.
+   */
   const createWithFiles = async (factory: ApiClientFactory) => {
-    const testsClient = factory.getTestsClient();
-    const filesClient = factory.getFilesClient();
     const ids: string[] = [];
-    let failures = 0;
+    let failedTests = 0;
+    let failedUploads = 0;
     for (const row of filledRows) {
-      const created = await testsClient.createTest(payload(row));
-      ids.push(created.id);
-      const files = pendingFiles[row.id];
-      if (!files?.length) continue;
+      let testId: string;
       try {
-        const uploaded = await filesClient.uploadFiles(
-          files,
-          created.id,
-          'Test'
-        );
-        const spec = rowSpec(row);
-        // Files on no turn are the simulated user's to attach.
-        if (spec.turns.length) {
-          spec.turns[0].files = uploaded.map(file => file.id);
-          await saveTestSpec(created.id, spec);
-        }
+        testId = (await factory.getTestsClient().createTest(payload(row))).id;
       } catch {
-        failures++;
+        failedTests++;
+        continue;
+      }
+      ids.push(testId);
+      if (!pendingFiles[row.id]?.length) continue;
+      try {
+        await attachFiles(factory, row, testId);
+      } catch {
+        failedUploads++;
       }
     }
-    return { ids, failures };
+    return { ids, failedTests, failedUploads };
   };
 
   const handleConfirmSave = async () => {
@@ -343,10 +353,14 @@ export default function ManualTestWriter({
         ? (await factory.getTestSetsClient().createTestSet({ name })).id
         : undefined;
       const hasFiles = filledRows.some(r => pendingFiles[r.id]?.length);
-      let failures = 0;
+      let created = filledRows.length;
+      const failed: string[] = [];
       if (hasFiles) {
         const result = await createWithFiles(factory);
-        failures = result.failures;
+        created = result.ids.length;
+        if (result.failedTests) failed.push(plural(result.failedTests, 'test'));
+        if (result.failedUploads)
+          failed.push(plural(result.failedUploads, 'file upload'));
         if (testSetId && result.ids.length) {
           await factory
             .getTestSetsClient()
@@ -359,9 +373,9 @@ export default function ManualTestWriter({
         });
       }
       notifications.show(
-        `Created ${plural(filledRows.length, 'test')}${name ? ' and a test set' : ''}` +
-          (failures ? ` (${plural(failures, 'file upload')} failed)` : ''),
-        { severity: failures ? 'warning' : 'success' }
+        `Created ${plural(created, 'test')}${name ? ' and a test set' : ''}` +
+          (failed.length ? `. Failed: ${failed.join(', ')}` : ''),
+        { severity: failed.length ? 'warning' : 'success' }
       );
       setShowSaveDrawer(false);
       router.push(testSetId ? `/test-sets/${testSetId}` : '/tests');

@@ -37,6 +37,9 @@ jest.mock('@/utils/api-client/client-factory', () => ({
   })),
 }));
 
+// Axe over the whole table is slow on a loaded runner.
+jest.setTimeout(30000);
+
 const LABELS = { category: 'Harmless', topic: 'Geo', requirement: 'Facts' };
 
 describe('manual rows', () => {

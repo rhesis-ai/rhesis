@@ -24,7 +24,7 @@ import ScienceOutlinedIcon from '@mui/icons-material/ScienceOutlined';
 import DataObjectIcon from '@mui/icons-material/DataObject';
 import Tooltip from '@mui/material/Tooltip';
 import { useSession } from 'next-auth/react';
-import { usePlaygroundChat } from '@/hooks/usePlaygroundChat';
+import { type ChatMessage, usePlaygroundChat } from '@/hooks/usePlaygroundChat';
 import JsonMonacoField from '@/app/(protected)/endpoints/[identifier]/components/JsonMonacoField';
 import { playgroundPanelSx } from './playgroundPanelSx';
 import { BORDER_RADIUS } from '@/styles/theme-constants';
@@ -38,7 +38,20 @@ import TraceDrawer from '@/app/(protected)/traces/components/TraceDrawer';
 import CreateTestFromConversationDrawer from '@/components/tests/CreateTestFromConversationDrawer';
 import { ConversationMessage } from '@/utils/api-client/interfaces/tests';
 import { stringifyMessageContent } from '@/utils/message-content';
+import { ASSISTANT } from '@/utils/spec-from-conversation';
 import { isAuthenticated } from '@/hooks/useIsAuthenticated';
+
+/** The messages a test can be saved from, without the failed sends. */
+function toConversationMessages(
+  messages: ChatMessage[]
+): ConversationMessage[] {
+  return messages
+    .filter(msg => !msg.isError)
+    .map(msg => ({
+      role: msg.role,
+      content: stringifyMessageContent(msg.content),
+    }));
+}
 
 interface PlaygroundChatProps {
   /** The endpoint ID to chat with */
@@ -295,14 +308,7 @@ export default function PlaygroundChat({
   const handleSaveConversation = useCallback(() => {
     if (messages.length < 2) return;
 
-    const conversationMessages = messages
-      .filter(msg => !msg.isError)
-      .map(msg => ({
-        role: msg.role,
-        content: stringifyMessageContent(msg.content),
-      }));
-
-    setTestDrawerMessages(conversationMessages);
+    setTestDrawerMessages(toConversationMessages(messages));
     setTestDrawerOpen(true);
   }, [messages]);
 
@@ -312,16 +318,8 @@ export default function PlaygroundChat({
       const index = messages.findIndex(m => m.id === messageId);
       if (index === -1) return;
       const end =
-        messages[index + 1]?.role === 'assistant' ? index + 2 : index + 1;
-      setTestDrawerMessages(
-        messages
-          .slice(0, end)
-          .filter(msg => !msg.isError)
-          .map(msg => ({
-            role: msg.role,
-            content: stringifyMessageContent(msg.content),
-          }))
-      );
+        messages[index + 1]?.role === ASSISTANT ? index + 2 : index + 1;
+      setTestDrawerMessages(toConversationMessages(messages.slice(0, end)));
       setTestDrawerOpen(true);
     },
     [messages]

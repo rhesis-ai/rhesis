@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   Box,
   CircularProgress,
@@ -25,6 +25,10 @@ import BaseFreesoloAutocomplete, {
 import BaseDrawer, {
   filterUniqueValidOptions,
 } from '@/components/common/BaseDrawer';
+import {
+  type LabelField,
+  missingLabels,
+} from '@/app/(protected)/tests/new-manual/components/manual-rows';
 import { SPEC_COPY } from '@/components/tests/spec-editor/strings';
 import { EntityType } from '@/types/entity-type';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
@@ -48,18 +52,16 @@ interface CreateTestFromConversationDrawerProps {
   onSuccess?: () => void;
 }
 
-type LabelField = 'requirement' | 'topic' | 'category';
-
 const KEEP_AS_OPTIONS: { value: KeepAs; label: string; hint: string }[] = [
   {
-    value: KEEP_AS.GIVEN,
-    label: 'Given history, then check the last reply',
-    hint: 'Earlier turns are handed to the endpoint as history; only the last is sent. Needs an endpoint that takes the message history.',
+    value: KEEP_AS.WRITTEN,
+    label: SPEC_COPY.KEEP_AS_WRITTEN,
+    hint: SPEC_COPY.KEEP_AS_WRITTEN_HINT,
   },
   {
-    value: KEEP_AS.WRITTEN,
-    label: 'Send every turn again',
-    hint: 'Each turn is sent in order; the last reply becomes the expected response.',
+    value: KEEP_AS.GIVEN,
+    label: SPEC_COPY.KEEP_AS_GIVEN,
+    hint: SPEC_COPY.KEEP_AS_GIVEN_HINT,
   },
 ];
 
@@ -87,9 +89,8 @@ export default function CreateTestFromConversationDrawer({
     topic: '',
     category: '',
   });
-  const [keepAs, setKeepAs] = useState<KeepAs>(
-    turns.length > 1 ? KEEP_AS.GIVEN : KEEP_AS.WRITTEN
-  );
+  // Given history needs an endpoint that takes it, so sending every turn is the safe default.
+  const [keepAs, setKeepAs] = useState<KeepAs>(KEEP_AS.WRITTEN);
   const [goal, setGoal] = useState('');
   const [simulate, setSimulate] = useState(false);
   const [options, setOptions] = useState<
@@ -146,13 +147,11 @@ export default function CreateTestFromConversationDrawer({
 
   const spec = specFromConversation(turns, { keepAs, goal, simulate });
 
-  const handleSave = useCallback(async () => {
+  const handleSave = async () => {
     setSaving(true);
     setError(undefined);
     try {
-      const missing = (Object.keys(labels) as LabelField[]).filter(
-        field => !labels[field].trim()
-      );
+      const missing = missingLabels(labels);
       if (missing.length) throw new Error(`Add a ${missing.join(', ')}`);
       const problems = specProblems(spec);
       if (problems.length) throw new Error(problems.join('; '));
@@ -167,7 +166,7 @@ export default function CreateTestFromConversationDrawer({
     } finally {
       setSaving(false);
     }
-  }, [labels, spec, onSuccess, onClose]);
+  };
 
   const labelField = (field: LabelField, label: string) => (
     <BaseFreesoloAutocomplete
@@ -221,7 +220,7 @@ export default function CreateTestFromConversationDrawer({
 
           <Divider />
           <SubsectionHeader headline={SPEC_COPY.TITLE} />
-          <List dense aria-label="The chosen turns">
+          <List dense aria-label={SPEC_COPY.CHOSEN_TURNS}>
             {turns.map((turn, i) => (
               // Display only; the turns never reorder here.
               // eslint-disable-next-line react/no-array-index-key
@@ -235,7 +234,7 @@ export default function CreateTestFromConversationDrawer({
           </List>
           {turns.length > 1 && (
             <FormControl>
-              <FormLabel id="keep-as-label">Keep the turns as</FormLabel>
+              <FormLabel id="keep-as-label">{SPEC_COPY.KEEP_AS}</FormLabel>
               <RadioGroup
                 aria-labelledby="keep-as-label"
                 value={keepAs}

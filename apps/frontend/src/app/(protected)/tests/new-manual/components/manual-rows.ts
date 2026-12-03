@@ -23,6 +23,15 @@ export interface ManualRow {
 /** The labels each row needs besides its shape. */
 export const LABEL_FIELDS = ['category', 'topic', 'requirement'] as const;
 
+export type LabelField = (typeof LABEL_FIELDS)[number];
+
+/** The labels left blank, in table order. */
+export function missingLabels(
+  labels: Record<LabelField, string>
+): LabelField[] {
+  return LABEL_FIELDS.filter(field => !labels[field].trim());
+}
+
 const TEXT_FIELDS = [
   'input',
   'expected',
@@ -74,7 +83,7 @@ export function rowSpec(row: ManualRow): TestSpec {
 
 /** What keeps a row from saving, in words for the table. */
 export function rowProblems(row: ManualRow): string[] {
-  const missing = LABEL_FIELDS.filter(field => !row[field].trim());
+  const missing = missingLabels(row);
   const problems = specProblems(rowSpec(row));
   return missing.length
     ? [...problems, `missing ${missing.join(', ')}`]

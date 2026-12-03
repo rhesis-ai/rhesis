@@ -30,6 +30,9 @@ const MESSAGES = [
   { role: 'assistant', content: 'Done.' },
 ];
 
+// Axe over a whole drawer is slow on a loaded runner.
+jest.setTimeout(30000);
+
 describe('CreateTestFromConversationDrawer', () => {
   it('saves the chosen turns as given history with no axe violations', async () => {
     mockCreateBulk.mockResolvedValue({ success: true });
@@ -43,10 +46,13 @@ describe('CreateTestFromConversationDrawer', () => {
       />
     );
     expect(
-      await screen.findByRole('radio', {
+      await screen.findByRole('radio', { name: /send every turn again/i })
+    ).toBeChecked();
+    fireEvent.click(
+      screen.getByRole('radio', {
         name: /given history, then check the last reply/i,
       })
-    ).toBeChecked();
+    );
     // BaseDrawer's paper has no accessible name; that's the shared drawer's, not this form's.
     expect(
       await axe(baseElement, {

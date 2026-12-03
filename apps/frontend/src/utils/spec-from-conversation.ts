@@ -1,6 +1,9 @@
 import type { ConversationMessage } from '@/utils/api-client/interfaces/tests';
-import type { TestSpec, Turn } from '@/utils/api-client/interfaces/test-spec';
-import { DEFAULT_MAX_TURNS } from '@/utils/api-client/interfaces/test-spec';
+import {
+  DEFAULT_MAX_TURNS,
+  type TestSpec,
+  type Turn,
+} from '@/utils/api-client/interfaces/test-spec';
 import { cleanSpec } from '@/utils/test-spec';
 
 /** How the chosen turns are kept in the new test. */
@@ -12,8 +15,8 @@ export const KEEP_AS = {
 } as const;
 export type KeepAs = (typeof KEEP_AS)[keyof typeof KEEP_AS];
 
-const USER = 'user';
-const ASSISTANT = 'assistant';
+export const USER = 'user';
+export const ASSISTANT = 'assistant';
 
 export interface ConversationTurn {
   input: string;
