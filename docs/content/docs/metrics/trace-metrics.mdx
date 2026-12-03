@@ -84,16 +84,22 @@ A trace is only evaluated with the metrics its project lists. A project with no 
 3. Select one or more metrics
 4. Use row selection + **Remove metrics** for bulk removal
 
-### 2b. Advanced project attributes (API / internal)
+### 2b. Which traces are evaluated
 
-The project stores its trace metrics in `attributes.trace_metrics`, either as a list of metric IDs or as a config object:
+Traces from a test run are never evaluated with the project's trace metrics; the run judges them with its own. Of the other traces, the project can evaluate only a share, and only the turns that meet a filter. Both apply to traces that arrive after the change, within a minute. A re-score ignores them. Set them in the project's **Trace Metrics** section.
+
+- **Sampling rate** evaluates that share of traces. Whether a trace is in the sample depends on its trace id, so every turn of a conversation is in it or out of it together.
+- **Filter** evaluates a turn only when its root span meets every condition. Conditions are written as in a [span target](/docs/metrics/targets#conditions): a field such as `span_name`, `status` or an attribute key, an operator and a value. A conversation's metrics run once any of its turns meets the filter.
+
+The project stores these in `attributes.trace_metrics`, either as a list of metric IDs or as a config object:
 
 <CodeBlock filename="project_attributes.json" language="json">
 {`{
   "trace_metrics": {
     "enabled": true,
     "metric_ids": ["uuid-1", "uuid-2"],
-    "sampling_rate": 1.0
+    "sampling_rate": 0.2,
+    "filter": [{"field": "customer.tier", "op": "==", "value": "gold"}]
   }
 }`}
 </CodeBlock>
@@ -102,7 +108,10 @@ The project stores its trace metrics in `attributes.trace_metrics`, either as a 
 | --- | --- | --- |
 | `enabled` | `true` | Set to `false` to pause trace evaluation for this project |
 | `metric_ids` | none | The metrics to evaluate traces with. Empty means no evaluation |
-| `sampling_rate` | `1.0` | Fraction of traces to evaluate (0.0 to 1.0) |
+| `sampling_rate` | `1.0` | 0.0 to 1.0 |
+| `filter` | none | A list of `{field, op, value}` conditions |
+
+A project update with a sampling rate outside 0 to 1 or a condition that can't be read is refused.
 
 ### 3. Deploy your endpoint
 

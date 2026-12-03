@@ -83,7 +83,7 @@ For those debugging at the protocol level, the `ExecuteTestMessage` payload sent
 - `parameter_version`: The sequential version identifier (e.g. `v3`) of the version being executed.
 - `parameter_experiment_id`: The UUID of the experiment.
 - `parameter_source`: The resolution method used (`"environment"`, `"experiment_id"`, or `"version"`). Older snapshots may still show `"label"`; treat it as `"environment"`.
-- `parameter_source_environment`: The environment name when resolution went through an environment (for example `"default"`). Legacy snapshots may use `parameter_source_label` instead.
+- `parameter_source_environment`: The environment name when resolution went through an environment (for example `"default"`).
 - `parameter_schema`: The full schema, allowing the SDK to validate the payload locally.
 
 Because the backend dispatcher copies `parameter_source` and `parameter_source_environment` from the run snapshot, the `ResolvedParameters.source_environment` inside your application reflects the environment (for example "via `default`") that was targeted at run-queue time.

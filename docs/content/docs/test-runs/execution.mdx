@@ -123,6 +123,21 @@ on the run's own page.
   alt="Configuration tab of a batch listing the test sets, tests, endpoint, metrics, models and execution mode"
 />
 
+### Running again
+
+**Run again** on a run's page starts a new run with the same test set, endpoint and settings.
+**Only failed and errored tests** keeps the tests that failed or could not run, as long as they
+are still in the set. For a run of an experiment, **Parameter versions** picks the versions this
+run used or the ones its experiment or environment points at now. **Change settings** opens the
+run drawer instead, to change metrics, tags or scoring first.
+
+**Run again** on a batch page starts a new batch with each run's settings. With **Only failed and
+errored tests**, a run with none is left out.
+
+The API takes `POST /test_runs/{id}/run-again` and `POST /test_runs/batches/{batch_id}/run-again`
+with `failures_only` and `parameter_versions` (`"run"` or `"current"`), and MCP has
+`run_test_run_again` and `run_test_run_batch_again`.
+
 ## Run against
 
 ### Endpoint
