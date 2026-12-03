@@ -564,6 +564,7 @@ def load_initial_data(db: Session, organization_id: str, user_id: str) -> Dict[s
                 "categories": item.get("categories"),  # New: categories for categorical metrics
                 "passing_categories": item.get("passing_categories"),  # New: passing categories
                 "config": item.get("config"),
+                "project_default": item.get("project_default", False),
                 "metric_type_id": metric_type.id,
                 "backend_type_id": backend_type.id,
                 "status_id": status.id,

@@ -57,6 +57,8 @@ class MetricBase(Base):
     # Settings of the metric's class, e.g. a trajectory metric's match mode, and under
     # "target" what the metric judges.
     config: Optional[Dict[str, Any]] = None
+    # Runs on every test of the project (of every project when the metric is org-wide).
+    project_default: bool = False
     organization_id: Optional[UUID4] = None
     user_id: Optional[UUID4] = None
 
@@ -399,6 +401,7 @@ class MetricUpdate(_ChecksConfig, MetricBase):
     evaluation_prompt: Optional[str] = None
     score_type: Optional[ScoreType] = None
     threshold_operator: Optional[ThresholdOperator] = None
+    project_default: Optional[bool] = None
 
     @model_validator(mode="after")
     def validate_score_type_fields(self) -> "MetricUpdate":
