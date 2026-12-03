@@ -451,10 +451,11 @@ export default function ComparisonView({
   const allComparisonTests: ComparisonTest[] = useMemo(() => {
     if (!baselineTestResults) return [];
 
-    // Match tests by prompt_id or by order
+    // Match tests by test_id or by order
     return currentTestResults.map((current, index) => {
       const baseline =
-        baselineTestResults.find(b => b.prompt_id === current.prompt_id) ||
+        (current.test_id &&
+          baselineTestResults.find(b => b.test_id === current.test_id)) ||
         baselineTestResults[index];
 
       return {
