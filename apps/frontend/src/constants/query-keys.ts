@@ -19,6 +19,9 @@ export const testRunKeys = createEntityKeys('test-runs');
 export const testRunBatchKeys = {
   all: () => ['test-run-batches'] as const,
   detail: (batchId: string) => ['test-run-batches', 'detail', batchId] as const,
+  /** One run's verdict grid, as the batch page's progress strips read it. */
+  runMatrix: (runId: string) =>
+    ['test-run-batches', 'run-matrix', runId] as const,
   /** Groups of the same tag or schedule started before ``before``. */
   earlier: (
     testSetTag: string | null,

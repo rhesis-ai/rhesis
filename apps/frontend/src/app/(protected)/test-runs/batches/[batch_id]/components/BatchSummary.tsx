@@ -22,6 +22,7 @@ import {
   totalsRate,
 } from '@/utils/test-run-batch-compare';
 import BatchKpis from './BatchKpis';
+import BatchProgress from './BatchProgress';
 import BatchRunsTable from './BatchRunsTable';
 
 const NONE = '';
@@ -114,6 +115,7 @@ export default function BatchSummary({ batch }: { batch: TestRunBatchDetail }) {
         batch={batch}
         baseline={baseline ? { batch: baseline, label: baselineLabel } : null}
       />
+      <BatchProgress batch={batch} />
       <SectionCard
         title="Runs in this batch"
         subtitle="Each test set ran once. Open a run to see its results, traces and annotations."

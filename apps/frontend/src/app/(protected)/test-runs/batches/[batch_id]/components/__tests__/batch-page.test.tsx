@@ -60,8 +60,31 @@ jest.mock('@/utils/api-client/client-factory', () => ({
     getTestRunsClient: () => ({
       listBatches: mockListBatches,
       getBatch: jest.fn().mockResolvedValue(null),
+      // No tests staged, so the progress strips render nothing here; they
+      // have their own suite.
+      getVerdictMatrix: jest.fn().mockResolvedValue({
+        test_status: '',
+        is_terminal: true,
+        version: 1,
+        project_id: null,
+        requirements: [],
+        rows: [],
+        test_started_ds: null,
+        test_generated_ds: null,
+        test_resolved_ds: null,
+        elapsed_ds: null,
+      }),
     }),
   })),
+}));
+
+jest.mock('@/contexts/WebSocketContext', () => ({
+  useWebSocketContext: () => ({
+    isConnected: false,
+    subscribe: () => () => {},
+    subscribeToChannel: jest.fn(),
+    unsubscribeFromChannel: jest.fn(),
+  }),
 }));
 
 describe('BatchSummary comparison', () => {
