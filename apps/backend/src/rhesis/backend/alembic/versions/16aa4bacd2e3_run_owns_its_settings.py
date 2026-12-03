@@ -16,7 +16,7 @@ settings, and a schedule was that row plus ``attributes.schedule``. Now:
   each ``test_run:*`` one they hold, which is what schedules were gated by.
 
 Revision ID: 16aa4bacd2e3
-Revises: c3d9e1f7a2b4
+Revises: a7c3e9d1f2b4
 Create Date: 2026-12-03
 """
 
@@ -31,7 +31,7 @@ from rhesis.backend.alembic.utils.tenant_scope import iter_tenant_scopes
 from rhesis.backend.app.models.guid import GUID
 
 revision: str = "16aa4bacd2e3"
-down_revision: Union[str, None] = "c3d9e1f7a2b4"
+down_revision: Union[str, None] = "a7c3e9d1f2b4"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

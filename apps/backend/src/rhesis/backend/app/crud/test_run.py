@@ -54,14 +54,12 @@ _TEST_RUN_RELATED_FIELDS = (
     include(models.TestRun.endpoint),
     include(models.TestRun.endpoint, models.Endpoint.project),
     include(models.TestRun.test_set),
-    include(models.TestRun.test_set, models.TestSet.test_set_type),
     include(
         models.TestRun.schedule,
         cols=[models.TestRunSchedule.id, models.TestRunSchedule.timetable],
     ),
-    # EndpointReference and ProjectReference both serialize `tags`, past get_item_detail's
-    # derived-field cascade, so both are loaded here rather than lazily per response.
-    include(models.TestRun.endpoint, models.Endpoint._tags_relationship, models.TaggedItem.tag),
+    # ProjectReference serializes `tags` two hops from TestRun, past get_item_detail's
+    # derived-field cascade (which covers the endpoint's tags), so it is loaded here.
     include(
         models.TestRun.endpoint,
         models.Endpoint.project,
