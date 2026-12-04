@@ -24,6 +24,7 @@ import DrawerResizeHandle, {
 export interface BaseDrawerProps {
   open: boolean;
   onClose: () => void;
+  /** Shown as the header, and names the dialog (also when `showHeader` is off). */
   title?: string;
   titleIcon?: React.ReactNode;
   children: React.ReactNode;
@@ -129,6 +130,7 @@ export default function BaseDrawer({
   const hasFooter = !!(closeButtonText || onSave || onDelete || error);
   const isFillLayout = contentLayout === 'fill';
   const paperRef = React.useRef<HTMLDivElement>(null);
+  const titleId = React.useId();
 
   // A failed save marks fields invalid but leaves focus on the button, so a
   // screen reader user hears nothing. Move focus to the first invalid field,
@@ -168,6 +170,12 @@ export default function BaseDrawer({
       ModalProps={{ keepMounted }}
       PaperProps={{
         ref: paperRef,
+        role: 'dialog',
+        'aria-modal': true,
+        // A drawer without a header still needs a name, so its title labels it directly.
+        ...(showHeader && title
+          ? { 'aria-labelledby': titleId }
+          : { 'aria-label': title }),
         sx: {
           // Full width on narrow viewports so the form reflows (WCAG 1.4.10).
           width: { xs: '100%', sm: paperWidth },
@@ -194,6 +202,7 @@ export default function BaseDrawer({
           <Stack direction="row" alignItems="center" spacing={1}>
             {titleIcon}
             <Typography
+              id={titleId}
               sx={{
                 fontSize: rem(23),
                 fontWeight: 700,
