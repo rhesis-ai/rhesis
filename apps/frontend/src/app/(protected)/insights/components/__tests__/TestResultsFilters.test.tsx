@@ -23,6 +23,7 @@ jest.mock('../InsightsFilterDrawer', () => ({
       statusIds: string[] | null;
       timeRange: '1m' | '7d';
       testRunIds: string[];
+      includeExperiments: boolean;
     }) => void;
   }) =>
     open ? (
@@ -37,6 +38,7 @@ jest.mock('../InsightsFilterDrawer', () => ({
               statusIds: null,
               timeRange: '1m',
               testRunIds: ['run-1'],
+              includeExperiments: false,
             })
           }
         >

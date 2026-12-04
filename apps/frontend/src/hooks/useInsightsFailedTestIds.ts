@@ -31,6 +31,7 @@ export function toInsightsFailedTestIdsScope(
     runFilterMode: filters.runFilterMode,
     timeRange: resolveInsightsTimeRange(filters.timeRange),
     testRunIds: [...filters.testRunIds].sort(),
+    includeExperiments: filters.includeExperiments,
     ...(filters.requirementId ? { requirementId: filters.requirementId } : {}),
     ...(filters.impactId ? { impactId: filters.impactId } : {}),
     ...(filters.requirementParentId
@@ -48,6 +49,7 @@ function toInsightsTestRunIdsScope(filters: InsightsRunContextFilters) {
     runFilterMode: filters.runFilterMode,
     timeRange: resolveInsightsTimeRange(filters.timeRange),
     testRunIds: [...filters.testRunIds].sort(),
+    includeExperiments: filters.includeExperiments,
   };
 }
 
@@ -60,6 +62,7 @@ export async function fetchInsightsQueryTestRunIds(
     runFilterMode: filters.runFilterMode,
     timeRange: resolveInsightsTimeRange(filters.timeRange),
     testRunIds: filters.testRunIds,
+    includeExperiments: filters.includeExperiments,
   };
 
   return queryClient.fetchQuery({
@@ -162,6 +165,7 @@ export function insightsOverallFailedScope(
     runFilterMode: filters.runFilterMode,
     timeRange: resolveInsightsTimeRange(filters.timeRange),
     testRunIds: filters.testRunIds,
+    includeExperiments: filters.includeExperiments,
     outcome,
   };
 }

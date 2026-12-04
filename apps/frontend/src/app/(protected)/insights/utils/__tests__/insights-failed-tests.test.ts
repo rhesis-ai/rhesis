@@ -15,10 +15,26 @@ describe('insights-failed-tests', () => {
         runFilterMode: 'timeRange',
         timeRange: '1m',
         testRunIds: [],
+        includeExperiments: false,
       })
     ).toBe(
       '/tests?failedFromInsights=1&endpointId=ep-1&runFilterMode=timeRange&timeRange=1m'
     );
+  });
+
+  it('carries includeExperiments through the tests URL', () => {
+    const url = buildInsightsFailedTestsUrl({
+      endpointId: 'ep-1',
+      runFilterMode: 'timeRange',
+      timeRange: '1m',
+      testRunIds: [],
+      includeExperiments: true,
+    });
+    expect(url).toContain('includeExperiments=1');
+    const parsed = parseInsightsFailedTestsSearchParams(
+      new URLSearchParams(url.split('?')[1])
+    );
+    expect(parsed?.includeExperiments).toBe(true);
   });
 
   it('builds tests URL with custom test run scope', () => {
@@ -28,6 +44,7 @@ describe('insights-failed-tests', () => {
         runFilterMode: 'testRuns',
         timeRange: '1m',
         testRunIds: ['run-1', 'run-2'],
+        includeExperiments: false,
       })
     ).toBe(
       '/tests?failedFromInsights=1&endpointId=ep-1&runFilterMode=testRuns&testRunIds=run-1%2Crun-2'
@@ -41,6 +58,7 @@ describe('insights-failed-tests', () => {
         runFilterMode: 'testRuns',
         timeRange: '1m',
         testRunIds: [],
+        includeExperiments: false,
       })
     ).toBe(
       '/tests?failedFromInsights=1&endpointId=ep-1&runFilterMode=testRuns&testRunIds='
@@ -56,6 +74,7 @@ describe('insights-failed-tests', () => {
       runFilterMode: 'testRuns',
       timeRange: 'always',
       testRunIds: [],
+      includeExperiments: false,
       outcome: 'failed',
     });
   });
@@ -68,6 +87,7 @@ describe('insights-failed-tests', () => {
           runFilterMode: 'timeRange',
           timeRange: '1m',
           testRunIds: [],
+          includeExperiments: false,
         },
         {
           requirementId: 'beh-1',
@@ -88,6 +108,7 @@ describe('insights-failed-tests', () => {
           runFilterMode: 'timeRange',
           timeRange: '1m',
           testRunIds: [],
+          includeExperiments: false,
         },
         {
           requirementId: 'beh-1',
@@ -111,6 +132,7 @@ describe('insights-failed-tests', () => {
       runFilterMode: 'testRuns',
       timeRange: 'always',
       testRunIds: ['run-1', 'run-2'],
+      includeExperiments: false,
       requirementId: 'b1',
       requirementName: 'Beh',
       metricName: 'm1',
@@ -129,6 +151,7 @@ describe('insights-failed-tests', () => {
       runFilterMode: 'timeRange',
       timeRange: '7d',
       testRunIds: [],
+      includeExperiments: false,
       outcome: 'failed',
     });
   });
@@ -172,6 +195,7 @@ describe('insights-failed-tests', () => {
           runFilterMode: 'timeRange',
           timeRange: '1m',
           testRunIds: [],
+          includeExperiments: false,
           requirementName: 'Safety',
           metricName: 'Toxicity',
         },
@@ -186,6 +210,7 @@ describe('insights-failed-tests', () => {
           runFilterMode: 'timeRange',
           timeRange: '1m',
           testRunIds: [],
+          includeExperiments: false,
           requirementName: 'Safety',
           metricName: 'Toxicity',
         },
@@ -203,6 +228,7 @@ describe('insights-failed-tests', () => {
           runFilterMode: 'timeRange',
           timeRange: '1m',
           testRunIds: [],
+          includeExperiments: false,
           requirementName: 'Safety',
           topicName: 'Claims',
           outcome: 'all',
@@ -218,6 +244,7 @@ describe('insights-failed-tests', () => {
           runFilterMode: 'testRuns',
           timeRange: '1m',
           testRunIds: ['run-1'],
+          includeExperiments: false,
           requirementName: 'Safety',
           metricName: 'Toxicity',
           outcome: 'all',

@@ -12,6 +12,7 @@ export const INSIGHTS_OUTCOME_ALL = 'all';
 export const INSIGHTS_RUN_FILTER_MODE_PARAM = 'runFilterMode';
 export const INSIGHTS_TIME_RANGE_PARAM = 'timeRange';
 export const INSIGHTS_TEST_RUN_IDS_PARAM = 'testRunIds';
+export const INSIGHTS_INCLUDE_EXPERIMENTS_PARAM = 'includeExperiments';
 
 /** @deprecated Legacy URL param — parsed for backward compatibility. */
 export const INSIGHTS_TEST_RUN_SCOPE_PARAM = 'testRunScope';
@@ -40,6 +41,7 @@ export interface InsightsFailedTestsFilter extends InsightsFailedTestsScope {
   runFilterMode: InsightsRunFilterMode;
   timeRange: InsightsTimeRange;
   testRunIds: string[];
+  includeExperiments: boolean;
 }
 
 /** The name of the column a drill-down came from, whichever kind it was. */
@@ -56,7 +58,11 @@ export function insightsScopeGroupName(
 
 export type InsightsRunContextFilters = Pick<
   InsightsFilters,
-  'endpointId' | 'runFilterMode' | 'timeRange' | 'testRunIds'
+  | 'endpointId'
+  | 'runFilterMode'
+  | 'timeRange'
+  | 'testRunIds'
+  | 'includeExperiments'
 >;
 
 export function buildInsightsFailedTestsUrl(
@@ -77,6 +83,9 @@ export function buildInsightsFailedTestsUrl(
   } else if (filters.runFilterMode === 'testRuns') {
     // Explicit empty list = all runs for the endpoint (parsed the same way).
     params.set(INSIGHTS_TEST_RUN_IDS_PARAM, filters.testRunIds.join(','));
+  }
+  if (filters.includeExperiments) {
+    params.set(INSIGHTS_INCLUDE_EXPERIMENTS_PARAM, '1');
   }
 
   if (scope?.requirementId) {
@@ -196,6 +205,8 @@ export function parseInsightsFailedTestsSearchParams(
   return {
     endpointId,
     ...runFilters,
+    includeExperiments:
+      searchParams.get(INSIGHTS_INCLUDE_EXPERIMENTS_PARAM) === '1',
     requirementId: searchParams.get('requirementId') || undefined,
     requirementName: searchParams.get('requirementName') || undefined,
     impactId: searchParams.get('impactId') || undefined,
@@ -357,5 +368,6 @@ export function insightsFailedFilterToRunContext(
     runFilterMode: filter.runFilterMode,
     timeRange: filter.timeRange,
     testRunIds: filter.testRunIds,
+    includeExperiments: filter.includeExperiments,
   };
 }

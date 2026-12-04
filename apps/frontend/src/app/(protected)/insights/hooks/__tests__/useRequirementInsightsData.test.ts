@@ -168,6 +168,7 @@ describe('useRequirementInsightsData', () => {
       runFilterMode: 'timeRange',
       timeRange: 'always',
       testRunIds: [],
+      includeExperiments: false,
     });
   });
 

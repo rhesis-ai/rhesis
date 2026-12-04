@@ -37,6 +37,8 @@ export interface InsightsFilters {
    * as one of two modes.
    */
   runFilterMode: InsightsRunFilterMode;
+  /** Off by default: experiment runs try out other parameters, not the endpoint as configured. */
+  includeExperiments: boolean;
 }
 
 export const DEFAULT_INSIGHTS_TIME_RANGE: InsightsTimeRange = 'always';
@@ -52,6 +54,7 @@ export const DEFAULT_INSIGHTS_FILTERS: InsightsFilters = {
   runFilterMode: 'timeRange',
   timeRange: DEFAULT_INSIGHTS_TIME_RANGE,
   testRunIds: [],
+  includeExperiments: false,
 };
 
 export const INSIGHTS_GROUP_BY_OPTIONS: {
@@ -126,6 +129,7 @@ export function normalizeInsightsFilters(
     timeRange,
     testRunIds,
     runFilterMode: testRunIds.length > 0 ? 'testRuns' : 'timeRange',
+    includeExperiments: filters.includeExperiments ?? false,
   };
 }
 

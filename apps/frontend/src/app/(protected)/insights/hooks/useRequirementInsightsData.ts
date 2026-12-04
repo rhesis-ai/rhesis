@@ -38,6 +38,7 @@ function fetchKey(filters: InsightsFilters): string {
     filters.runFilterMode,
     resolveInsightsTimeRange(filters.timeRange),
     filters.testRunIds,
+    filters.includeExperiments,
     filters.requirementIds,
     filters.statusIds,
     filters.impactIds,
@@ -114,6 +115,7 @@ export function useRequirementInsightsData(
             runFilterMode: filters.runFilterMode,
             timeRange: resolveInsightsTimeRange(filters.timeRange),
             testRunIds: filters.testRunIds,
+            includeExperiments: filters.includeExperiments,
           });
 
           if (!isCurrentRequest(requestId)) return;
@@ -154,6 +156,7 @@ export function useRequirementInsightsData(
     filters.runFilterMode,
     filters.timeRange,
     filters.testRunIds,
+    filters.includeExperiments,
     filters.requirementIds,
     filters.statusIds,
     filters.impactIds,
