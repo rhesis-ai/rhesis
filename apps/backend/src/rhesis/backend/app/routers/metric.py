@@ -44,6 +44,7 @@ from rhesis.backend.app.services.endpoint_report import (
     metric_target_warnings,
 )
 from rhesis.backend.app.services.metric_generation import build_generated_metric
+from rhesis.backend.app.services.metric_target_choices import metrics_for_target
 from rhesis.backend.app.services.metric_tuning import attach_tuning_case_counts
 from rhesis.backend.app.services.saved_target import (
     SavedTargetNotFound,
@@ -850,6 +851,28 @@ def read_metrics(
     attach_tuning_case_counts(db, results, organization_id)
 
     return results
+
+
+@router.get("/for-target", response_model=list[schemas.MetricDetail])
+def read_metrics_for_target(
+    on: str = Query(..., description="The target kind, such as tool_call"),
+    search: str | None = Query(None, description="Text the metric's name holds, any case"),
+    limit: int = Query(50, ge=1, le=100),
+    db: Session = Depends(get_tenant_db_session),
+    tenant_context=Depends(get_tenant_context),
+    current_user: User = Depends(require_current_user_or_token),
+):
+    """Metrics to give a target of kind ``on``: those that can judge it first, then the
+    rest, each by name."""
+    organization_id, user_id = tenant_context
+    return metrics_for_target(
+        db,
+        on,
+        search=search,
+        limit=limit,
+        organization_id=organization_id,
+        user_id=user_id,
+    )
 
 
 @router.get("/{metric_id}", response_model=schemas.MetricDetail)
