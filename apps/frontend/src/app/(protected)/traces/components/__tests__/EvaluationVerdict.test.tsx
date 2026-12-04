@@ -60,7 +60,7 @@ describe('EvaluationVerdict', () => {
     expect(screen.getByText('Not annotated')).toBeInTheDocument();
   });
 
-  it('records agreement as an annotation with the automated status', async () => {
+  it('records agreement as a resolved annotation with the automated status', async () => {
     const user = userEvent.setup();
     render(
       <EvaluationVerdict
@@ -77,6 +77,7 @@ describe('EvaluationVerdict', () => {
       expect(create).toHaveBeenCalledWith({
         statusId: 'fail-id',
         comments: AGREE_COMMENT,
+        resolved: true,
       })
     );
   });
