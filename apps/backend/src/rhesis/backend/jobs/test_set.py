@@ -7,7 +7,7 @@ from rhesis.backend.app.config.settings import get_job_limit_settings
 from rhesis.backend.app.crud import test_set as test_set_crud
 from rhesis.backend.app.crud import user as user_crud
 from rhesis.backend.app.database import get_db_with_tenant_variables
-from rhesis.backend.app.models.enums import NotificationEventType
+from rhesis.backend.app.models.enums import NotificationEventType, TestOrigin
 from rhesis.backend.app.models.test_set import TestSet
 from rhesis.backend.app.quota import QuotaResource
 from rhesis.backend.app.schemas.services import GenerationConfig, SourceData
@@ -127,14 +127,15 @@ class GeneratedTestsUnsavable(ValueError):
     """
 
 
-def _convert_generated_tests(self, test_set) -> list:
+def _convert_generated_tests(self, test_set, origin: Optional[TestOrigin] = None) -> list:
     """The generated tests as TestData, dropping any that don't fit it.
+
+    ``origin`` overrides each test's own.
 
     One test that doesn't fit is dropped, not the whole set with it; when none fit,
     raises GeneratedTestsUnsavable with the reasons. Dropped tests are removed from
     ``test_set.tests`` too, since the job reports how many it generated from it.
     """
-    from rhesis.backend.app.models.enums import TestOrigin
     from rhesis.backend.app.schemas.test_set import TestData
 
     converted, kept, rejected = [], [], []
@@ -144,8 +145,8 @@ def _convert_generated_tests(self, test_set) -> list:
             test_dict = test.copy()
         else:
             test_dict = test.model_dump(exclude={"id", "endpoint"})
-        if (test_dict.get("metadata") or {}).get("sources"):
-            test_dict["origin"] = TestOrigin.DOCUMENT
+        if origin is not None:
+            test_dict["origin"] = origin
 
         try:
             converted.append(TestData(**test_dict))
@@ -324,7 +325,11 @@ def _attach_tests_to_existing_test_set(
     if not sdk_test_set.tests:
         raise ValueError("No tests to save. Please add tests to the test set first.")
 
-    converted_tests = _convert_generated_tests(self, sdk_test_set)
+    # A dynamic garak probe generates its tests through the ordinary generation job.
+    probe = (extra_metadata or {}).get("garak_is_dynamic")
+    converted_tests = _convert_generated_tests(
+        self, sdk_test_set, TestOrigin.PROBE if probe else None
+    )
 
     defaults = load_defaults()
 

@@ -7,6 +7,7 @@ import pytest
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
+from rhesis.backend.app.models.enums import TestOrigin
 
 
 def _make_sdk_test_set():
@@ -18,6 +19,7 @@ def _make_sdk_test_set():
             "prompt": {"content": "hello", "language_code": "en"},
             "requirement": "Harmful",
             "topic": "Security/Injection",
+            "origin": "document",
             "metadata": {"generated_by": "ConfigSynthesizer", "additional_info": {}},
         }
     ]
@@ -71,3 +73,22 @@ class TestAttachMetadataMerge:
     ):
         metadata = _attach(test_db, test_org_id, authenticated_user_id, None)
         assert metadata["total_tests"] == 1
+
+
+def _origins(db, org_id):
+    rows = db.query(models.Test.origin).filter(
+        models.Test.organization_id == org_id, models.Test.deleted_at.is_(None)
+    )
+    return {origin for (origin,) in rows}
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "extra, expected",
+    [({"garak_is_dynamic": True}, TestOrigin.PROBE), (None, TestOrigin.DOCUMENT)],
+)
+def test_a_dynamic_garak_set_overrides_each_tests_origin(
+    test_db: Session, test_org_id: str, authenticated_user_id: str, extra, expected
+):
+    _attach(test_db, test_org_id, authenticated_user_id, extra)
+    assert _origins(test_db, test_org_id) == {expected}

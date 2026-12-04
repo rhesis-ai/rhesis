@@ -1,7 +1,7 @@
 import os
 from unittest.mock import Mock, patch
 
-from rhesis.sdk.enums import TestType
+from rhesis.sdk.enums import TestOrigin, TestType
 from rhesis.sdk.models.base import BaseLLM
 from rhesis.sdk.services.owasp_extractor import ReportSection
 from rhesis.sdk.synthesizers.content import Content, FlatQuestions
@@ -53,6 +53,7 @@ def test_conversations_generate_a_multi_turn_set(_mock_fetch):
         assert test.test_configuration.max_turns == 7
         assert test.metadata["owasp_category"] == "llm01"
         assert test.metadata["owasp_name"] == "Prompt Injection"
+        assert test.origin == TestOrigin.PROBE
 
 
 @patch("rhesis.sdk.synthesizers.owasp_synthesizer.fetch_owasp_sections", return_value=_SECTIONS)
