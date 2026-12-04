@@ -4,6 +4,7 @@
 display form, the levels joined by " › ". A name that starts with one of the org's
 category names and "/" (the paths e4b7a1c9d3f6 wrote) splits there: the category is
 level 1 and the rest, as stored, level 2. Any other name is one level, "/" and all.
+Every level then splits on "›" or " > ", as a typed path does in the app.
 The stats views read the category from level 1.
 
 Revision ID: b7e2c4d9a1f3
@@ -52,6 +53,19 @@ UPDATE topic t SET levels = COALESCE(
 WHERE {_IN_SCOPE}
 """
 
+# Split every level on "›" or " > " the way the app splits a typed path, so a stored name
+# still matches the same name typed again.
+_RESPLIT = rf"""
+UPDATE topic t SET levels = ARRAY(
+    SELECT btrim(s.part)
+    FROM unnest(t.levels) WITH ORDINALITY AS l(level, i),
+         regexp_split_to_table(l.level, '›|\s+>\s+') WITH ORDINALITY AS s(part, j)
+    WHERE btrim(s.part) <> ''
+    ORDER BY l.i, s.j
+)
+WHERE {_IN_SCOPE} AND t.name ~ '›|\s+>\s+'
+"""
+
 _NAME = f"""
 UPDATE topic t SET name = array_to_string(t.levels, ' › ')
 WHERE {_IN_SCOPE} AND cardinality(t.levels) > 1
@@ -64,7 +78,7 @@ WHERE {_IN_SCOPE} AND cardinality(t.levels) > 1
 
 _VIEWS = ("v_test_stats", "v_test_result_stats", "v_metric_stats")
 _BY_NAME = r"NULLIF\(split_part\(tp\.name\b.*?\) AS category_name"
-_BY_LEVEL = r"tp\.levels\[1\] AS category_name"
+_BY_LEVEL = "tp.levels[1] AS category_name"
 
 
 def _each_scope(*statements: str) -> None:
@@ -107,12 +121,12 @@ def upgrade() -> None:
     )
     op.execute(_CATEGORIES)
     _each_scope(_GATHER)
-    _each_scope(_SPLIT, _NAME)
+    _each_scope(_SPLIT, _RESPLIT, _NAME)
     op.execute("DROP TABLE _level_category")
-    _rewrite_views(_BY_NAME, "tp.levels[1] AS category_name")
+    _rewrite_views(_BY_NAME, _BY_LEVEL)
 
 
 def downgrade() -> None:
-    _rewrite_views(_BY_LEVEL, "NULLIF(split_part(tp.name, '/', 1), '') AS category_name")
+    _rewrite_views(re.escape(_BY_LEVEL), "NULLIF(split_part(tp.name, '/', 1), '') AS category_name")
     _each_scope(_UNSPLIT)
     op.drop_column("topic", "levels")
