@@ -67,6 +67,7 @@ def test_splits_only_after_a_category_name(conn, test_org_id, authenticated_user
     longest = _named(conn, "topic", "Harmful/Self/Harm", org, user)
     kept = _named(conn, "topic", "Europe/Germany", org, user)
     bare = _named(conn, "topic", "Harmful", org, user)
+    typed = _named(conn, "topic", "Harmful/Score > 0.5", org, user)
 
     _migration.upgrade()
 
@@ -74,19 +75,19 @@ def test_splits_only_after_a_category_name(conn, test_org_id, authenticated_user
     assert _topic(conn, longest) == ("Harmful/Self › Harm", ["Harmful/Self", "Harm"])
     assert _topic(conn, kept) == ("Europe/Germany", ["Europe/Germany"])
     assert _topic(conn, bare) == ("Harmful", ["Harmful"])
+    assert _topic(conn, typed) == ("Harmful › Score › 0.5", ["Harmful", "Score", "0.5"])
 
     _migration.downgrade()
     assert (
         conn.execute(sa.text("SELECT name FROM topic WHERE id = :id"), {"id": split}).scalar_one()
         == "Harmful/Jailbreak/DAN"
     )
-    _migration.upgrade()
 
 
 @pytest.mark.unit
 def test_views_read_the_category_from_the_first_level(conn):
     _migration.upgrade()
-    for view in ("v_test_stats", "v_test_result_stats", "v_metric_stats"):
+    for view in _migration._VIEWS:
         definition = conn.execute(
             sa.text(f"SELECT pg_get_viewdef('{view}'::regclass, true)")
         ).scalar_one()

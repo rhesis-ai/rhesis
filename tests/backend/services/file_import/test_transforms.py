@@ -93,6 +93,10 @@ class TestNormalizeRow:
         assert result["topic"] == "Safety › Content"
         assert "category" not in result
 
+    def test_category_goes_before_a_listed_topic(self):
+        result = normalize_row({"category": "Safety", "topic": ["Content", "Hate"]})
+        assert result["topic"] == "Safety › Content › Hate"
+
     def test_blank_category_leaves_the_topic(self):
         result = normalize_row({"category": "", "topic": "Content"})
         assert result["topic"] == "Content"
