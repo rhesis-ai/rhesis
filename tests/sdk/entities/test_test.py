@@ -127,7 +127,7 @@ def test_single_turn_with_prompt():
 
 
 def test_a_category_given_apart_folds_into_the_topic_path():
-    """Older code passes a category; it becomes the topic path's first part and is never sent."""
+    """Older code passes a category; it becomes the topic path's first level and is never sent."""
     test = Test(category="Safety", topic="Jailbreak", origin="trace", language_code="de")
 
     assert test.topic == "Safety › Jailbreak"
