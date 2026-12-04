@@ -2,7 +2,16 @@
 
 import * as React from 'react';
 import { useSession } from 'next-auth/react';
-import { FormControl, InputLabel, MenuItem, Select } from '@mui/material';
+import {
+  Box,
+  Checkbox,
+  FormControl,
+  InputLabel,
+  MenuItem,
+  Select,
+  Typography,
+} from '@mui/material';
+import { rem } from '@/styles/theme-constants';
 import { isAuthenticated } from '@/hooks/useIsAuthenticated';
 import {
   FilterDrawerShell,
@@ -46,6 +55,7 @@ export type InsightsDrawerFilters = Pick<
   | 'statusIds'
   | 'timeRange'
   | 'testRunIds'
+  | 'includeExperiments'
 >;
 
 export const EMPTY_INSIGHTS_DRAWER_FILTERS: InsightsDrawerFilters = {
@@ -55,6 +65,7 @@ export const EMPTY_INSIGHTS_DRAWER_FILTERS: InsightsDrawerFilters = {
   statusIds: null,
   timeRange: DEFAULT_INSIGHTS_TIME_RANGE,
   testRunIds: [],
+  includeExperiments: false,
 };
 
 export function hasActiveInsightsDrawerFilters(
@@ -65,7 +76,8 @@ export function hasActiveInsightsDrawerFilters(
     isOptionalFilterActive(f.requirementIds) ||
     isOptionalFilterActive(f.impactIds) ||
     isOptionalFilterActive(f.statusIds) ||
-    isRunFilterActive(f)
+    isRunFilterActive(f) ||
+    f.includeExperiments
   );
 }
 
@@ -85,10 +97,21 @@ export function countActiveInsightsDrawerFilters(
   if (isRunFilterActive(f)) {
     count += 1;
   }
+  if (f.includeExperiments) {
+    count += 1;
+  }
   return count;
 }
 
 const selectSx = filterDrawerSelectSx;
+
+const experimentCheckboxSx = {
+  p: '9px',
+  mr: 0,
+  '& .MuiSvgIcon-root': {
+    fontSize: rem(20),
+  },
+} as const;
 
 interface InsightsFilterDrawerProps {
   open: boolean;
@@ -182,7 +205,9 @@ export default function InsightsFilterDrawer({
       try {
         const allRuns = await fetchTestRunsForEndpoint(
           draft.endpointId,
-          resolveInsightsTimeRange(draft.timeRange)
+          resolveInsightsTimeRange(draft.timeRange),
+          undefined,
+          draft.includeExperiments
         );
 
         if (cancelled) return;
@@ -219,7 +244,14 @@ export default function InsightsFilterDrawer({
     return () => {
       cancelled = true;
     };
-  }, [open, status, draft.endpointId, draft.timeRange, setDraft]);
+  }, [
+    open,
+    status,
+    draft.endpointId,
+    draft.timeRange,
+    draft.includeExperiments,
+    setDraft,
+  ]);
 
   const handleCheckedRequirementIdsChange = React.useCallback(
     (checkedIds: string[]) => {
@@ -262,6 +294,13 @@ export default function InsightsFilterDrawer({
       }));
     },
     [allImpactIds, setDraft]
+  );
+
+  const handleIncludeExperimentsChange = React.useCallback(
+    (includeExperiments: boolean) => {
+      setDraft(prev => ({ ...prev, includeExperiments }));
+    },
+    [setDraft]
   );
 
   const handleTimeRangeChange = React.useCallback(
@@ -318,6 +357,27 @@ export default function InsightsFilterDrawer({
         onTimeRangeChange={handleTimeRangeChange}
         disabled={!draft.endpointId}
       />
+
+      <FilterSection title="Experiments">
+        <Box sx={{ display: 'flex', alignItems: 'center', minHeight: 38 }}>
+          <Checkbox
+            checked={draft.includeExperiments}
+            disabled={!draft.endpointId}
+            onChange={e => handleIncludeExperimentsChange(e.target.checked)}
+            sx={experimentCheckboxSx}
+            inputProps={{ 'aria-label': 'Include experiment runs' }}
+          />
+          <Typography
+            sx={{
+              fontSize: rem(14),
+              lineHeight: rem(22),
+              color: theme => theme.palette.greyscale.title,
+            }}
+          >
+            Include experiment runs
+          </Typography>
+        </Box>
+      </FilterSection>
 
       <InsightsTestRunFilterSection
         options={testRunOptions}

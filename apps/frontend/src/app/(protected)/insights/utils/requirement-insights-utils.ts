@@ -193,10 +193,14 @@ const INSIGHTS_RUN_FIELDS = ['id', 'name', 'created_at'];
 export async function fetchTestRunsForEndpoint(
   endpointId: string,
   timeRange?: InsightsTimeRange,
-  factory: ApiClientFactory = new ApiClientFactory()
+  factory: ApiClientFactory = new ApiClientFactory(),
+  includeExperiments = false
 ): Promise<Pick<TestRun, 'id' | 'name' | 'created_at'>[]> {
   const client = factory.getTestRunsClient();
   const filterParts = [buildEndpointRunFilter(endpointId)];
+  if (!includeExperiments) {
+    filterParts.push('experiment_id eq null');
+  }
   if (timeRange) {
     const timeFilter = buildTestRunTimeFilter(timeRange);
     if (timeFilter) {
@@ -258,10 +262,16 @@ export async function findEndpointIdsWithRuns(
 
 export async function fetchTestRunIdsForEndpoint(
   endpointId: string,
-  timeRange?: InsightsTimeRange,
+  timeRange: InsightsTimeRange | undefined,
+  includeExperiments: boolean,
   factory?: ApiClientFactory
 ): Promise<string[]> {
-  const runs = await fetchTestRunsForEndpoint(endpointId, timeRange, factory);
+  const runs = await fetchTestRunsForEndpoint(
+    endpointId,
+    timeRange,
+    factory,
+    includeExperiments
+  );
   return runs.map(run => run.id);
 }
 
@@ -289,7 +299,11 @@ export function assertInsightsTestRunIdsWithinLimit(
 export async function resolveInsightsQueryTestRunIds(
   filters: Pick<
     InsightsFilters,
-    'endpointId' | 'runFilterMode' | 'timeRange' | 'testRunIds'
+    | 'endpointId'
+    | 'runFilterMode'
+    | 'timeRange'
+    | 'testRunIds'
+    | 'includeExperiments'
   >,
   factory?: ApiClientFactory
 ): Promise<string[]> {
@@ -299,6 +313,7 @@ export async function resolveInsightsQueryTestRunIds(
     testRunIds = await fetchTestRunIdsForEndpoint(
       filters.endpointId,
       resolveInsightsTimeRange(filters.timeRange),
+      filters.includeExperiments,
       factory
     );
   } else if (filters.testRunIds.length > 0) {
@@ -307,6 +322,7 @@ export async function resolveInsightsQueryTestRunIds(
     testRunIds = await fetchTestRunIdsForEndpoint(
       filters.endpointId,
       undefined,
+      filters.includeExperiments,
       factory
     );
   }
