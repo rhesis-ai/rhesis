@@ -15,17 +15,17 @@ import DialogTitle from '@mui/material/DialogTitle';
 import Link from '@mui/material/Link';
 import Skeleton from '@mui/material/Skeleton';
 import Stack from '@mui/material/Stack';
-import Table from '@mui/material/Table';
-import TableBody from '@mui/material/TableBody';
-import TableCell from '@mui/material/TableCell';
-import TableHead from '@mui/material/TableHead';
-import TableRow from '@mui/material/TableRow';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
+import type { GridColDef } from '@mui/x-data-grid';
 import { PageLayout } from '@/components/layout/PageLayout';
 import EditableSectionCard from '@/components/common/EditableSection';
 import { SectionCard } from '@/components/common/SectionCard';
+import BaseDataGrid from '@/components/common/BaseDataGrid';
+import ViewField from '@/components/common/ViewField';
+import { drawerOutlinedFieldSx } from '@/components/common/drawerFormFieldSx';
+import { linkedDataGridRowSx } from '@/components/common/GridToolbar';
 import { Fab, FabGroup } from '@/components/common/Fab';
 import { Can, useCan } from '@/components/common/Can';
 import AccessDenied from '@/components/common/AccessDenied';
@@ -71,7 +71,7 @@ import {
   TargetDefinition,
 } from '@/app/(protected)/metrics/components/SavedTargetParts';
 import { tracesHrefForTarget } from '@/app/(protected)/traces/components/target-filters';
-import { BORDER_RADIUS } from '@/styles/theme-constants';
+import { BORDER_RADIUS, SECTION_SPACING } from '@/styles/theme-constants';
 
 const NO_CHOICES: never[] = [];
 const NO_USAGES: SavedTargetUsage[] = [];
@@ -121,6 +121,35 @@ function EditWarning({ metrics }: { metrics: SavedTargetUsage[] }) {
     </Alert>
   );
 }
+
+const USAGE_COLUMNS: GridColDef<SavedTargetUsage>[] = [
+  {
+    field: 'name',
+    headerName: 'Metric',
+    flex: 2,
+    minWidth: 200,
+    renderCell: ({ row }) => (
+      <Link component={NextLink} href={metricHref(String(row.id))}>
+        {row.name}
+      </Link>
+    ),
+  },
+  {
+    field: 'backend_type',
+    headerName: 'Backend',
+    flex: 1,
+    minWidth: 120,
+    valueGetter: (_value, row) =>
+      row.backend_type ? backendLabel(row.backend_type) : '-',
+  },
+  {
+    field: 'pass_rule_summary',
+    headerName: 'Pass rule',
+    flex: 2,
+    minWidth: 200,
+    valueGetter: (_value, row) => row.pass_rule_summary ?? '-',
+  },
+];
 
 interface Details {
   name: string;
@@ -286,7 +315,7 @@ export default function SavedTargetView({ id }: { id: string }) {
         >
           {({ draft, setDraft, isEditing }) =>
             isEditing ? (
-              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+              <Stack spacing={SECTION_SPACING.inSequence}>
                 <EditWarning metrics={usages} />
                 <MetricTargetBuilder
                   choices={registry}
@@ -296,9 +325,9 @@ export default function SavedTargetView({ id }: { id: string }) {
                   savedSummary={saved.target_summary}
                   definitionOnly
                 />
-              </Box>
+              </Stack>
             ) : (
-              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+              <Stack spacing={SECTION_SPACING.inSequence}>
                 <Box
                   sx={{
                     p: 2,
@@ -327,7 +356,7 @@ export default function SavedTargetView({ id }: { id: string }) {
                 >
                   Show the spans it picks
                 </Link>
-              </Box>
+              </Stack>
             )
           }
         </EditableSectionCard>
@@ -340,10 +369,12 @@ export default function SavedTargetView({ id }: { id: string }) {
         >
           {({ draft, setDraft, isEditing }) =>
             isEditing ? (
-              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+              <Stack spacing={SECTION_SPACING.betweenFields}>
                 <TextField
                   label="Name"
                   required
+                  fullWidth
+                  sx={drawerOutlinedFieldSx}
                   value={draft.name}
                   onChange={e => setDraft({ ...draft, name: e.target.value })}
                   helperText="Names are unique in this project."
@@ -353,23 +384,28 @@ export default function SavedTargetView({ id }: { id: string }) {
                   label="Description"
                   multiline
                   minRows={2}
+                  fullWidth
+                  sx={drawerOutlinedFieldSx}
                   value={draft.description}
                   onChange={e =>
                     setDraft({ ...draft, description: e.target.value })
                   }
                 />
-              </Box>
+              </Stack>
             ) : (
-              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-                <Typography variant="body1">
-                  {saved.description || 'No description.'}
-                </Typography>
-                {saved.updated_at && (
-                  <Typography variant="body2" color="text.secondary">
-                    Updated {new Date(saved.updated_at).toLocaleString()}
-                  </Typography>
-                )}
-              </Box>
+              <Stack spacing={SECTION_SPACING.betweenFields}>
+                <ViewField label="Name" value={saved.name} />
+                <ViewField
+                  label="Description"
+                  value={saved.description || undefined}
+                  multiline
+                  helperText={
+                    saved.updated_at
+                      ? `Updated ${new Date(saved.updated_at).toLocaleString()}`
+                      : undefined
+                  }
+                />
+              </Stack>
             )
           }
         </EditableSectionCard>
@@ -379,33 +415,15 @@ export default function SavedTargetView({ id }: { id: string }) {
           subtitle="Each one keeps its own pass rule and judge."
         >
           {usages.length ? (
-            <Table size="small" aria-label="Metrics using this target">
-              <TableHead>
-                <TableRow>
-                  <TableCell>Metric</TableCell>
-                  <TableCell>Backend</TableCell>
-                  <TableCell>Pass rule</TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {usages.map(m => (
-                  <TableRow key={m.id}>
-                    <TableCell>
-                      <Link
-                        component={NextLink}
-                        href={metricHref(String(m.id))}
-                      >
-                        {m.name}
-                      </Link>
-                    </TableCell>
-                    <TableCell>
-                      {m.backend_type ? backendLabel(m.backend_type) : '-'}
-                    </TableCell>
-                    <TableCell>{m.pass_rule_summary ?? '-'}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+            <BaseDataGrid
+              rows={usages}
+              columns={USAGE_COLUMNS}
+              getRowId={row => row.id}
+              disablePaperWrapper
+              contentInset={false}
+              disableRowSelectionOnClick
+              sx={linkedDataGridRowSx}
+            />
           ) : (
             <Typography variant="body2" color="text.secondary">
               No metric uses it yet. Pick it in a metric&apos;s Target section

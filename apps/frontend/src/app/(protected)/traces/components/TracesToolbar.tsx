@@ -15,6 +15,7 @@ import GridToolbar, {
 import { SkeletonSlot } from '@/components/loading/SkeletonMode';
 import type { TraceView } from './trace-filter-params';
 import { RESCORE_TRACES_LABEL } from './rescore-scope';
+import { tertiaryButtonSx } from '@/components/common/tertiaryButtonSx';
 
 const VIEW_TABS: ToolbarPillTab[] = [
   { label: 'Traces', value: 'traces' },
@@ -90,6 +91,7 @@ export default function TracesToolbar() {
                 size="small"
                 startIcon={<ReplayIcon />}
                 onClick={onRescore}
+                sx={tertiaryButtonSx}
               >
                 {RESCORE_TRACES_LABEL}
               </Button>
