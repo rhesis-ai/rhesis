@@ -44,6 +44,7 @@ from rhesis.sdk.metrics.targets import (
     preset_of,
     span_kind_value,
 )
+from rhesis.sdk.telemetry.reported_spans import REPORTED_METADATA_PREFIX
 from rhesis.telemetry.attributes import AIAttributes
 
 logger = logging.getLogger(__name__)
@@ -414,7 +415,7 @@ def _noun(kinds: Sequence[str], plural: bool = True) -> str:
     return f"{', '.join(f'`{k}`' for k in kinds)} {span}" if kinds else span
 
 
-# The last part of a key that names an agent in reported metadata (``…metadata.agent``).
+# The last part of a reported metadata key that names an agent (``…metadata.agent``).
 _AGENT_KEY_PART = "agent"
 
 
@@ -489,7 +490,9 @@ class _Reader:
 
     @staticmethod
     def _is_agent_key(key: str) -> bool:
-        return key.rsplit(".", 1)[-1] == _AGENT_KEY_PART and "." in key
+        return (
+            key.startswith(REPORTED_METADATA_PREFIX) and key.rsplit(".", 1)[-1] == _AGENT_KEY_PART
+        )
 
     def _agent_keys(self) -> List[str]:
         keys = {
