@@ -41,6 +41,7 @@ import {
   CachedContent,
   useSkeletonMode,
 } from '@/components/loading/SkeletonMode';
+import { LIST_PAGE_PARAM } from '@/hooks/usePaginatedList';
 
 interface TracesClientProps {
   currentUserId?: string;
@@ -200,17 +201,24 @@ export default function TracesClient({
   const listEnabled = !skeleton && !projectLoading && !!scopedProjectId;
   const onListError = useCallback(() => setErrorDismissed(false), []);
 
+  // Only the list on show keeps its page in the URL, so Back returns to it.
+  const pageParamFor = (listView: TraceView) =>
+    !fixedTestRunId && !skeleton && view === listView
+      ? LIST_PAGE_PARAM
+      : undefined;
   const traces = useList(tracesDescriptor, {
     filters: traceFilters,
     enabled: listEnabled && view === 'traces',
     initialData,
     initialTotalCount,
     onError: onListError,
+    pageParam: pageParamFor('traces'),
   });
   const spans = useList(spansDescriptor, {
     filters: spanFilters,
     enabled: listEnabled && view === 'spans',
     onError: onListError,
+    pageParam: pageParamFor('spans'),
   });
   const active = view === 'spans' ? spans : traces;
   const { totalCount, refresh } = active;

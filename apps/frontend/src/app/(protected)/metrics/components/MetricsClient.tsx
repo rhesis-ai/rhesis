@@ -29,6 +29,7 @@ import MetricsDirectoryTab, {
   type FilterState,
   type FilterOptions,
 } from './MetricsDirectoryTab';
+import { LIST_PAGE_PARAM } from '@/hooks/usePaginatedList';
 
 /** Filter options that are fixed rather than resolved from the backend. */
 const STATIC_FILTER_OPTIONS = {
@@ -105,7 +106,7 @@ export default function MetricsClientComponent({
     enabled: !skeleton,
     initialData,
     initialTotalCount,
-    pageParam: 'page',
+    pageParam: LIST_PAGE_PARAM,
     onError: () => {
       notifications.show('Failed to load metrics data', {
         severity: 'error',
