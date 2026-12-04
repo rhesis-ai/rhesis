@@ -228,7 +228,7 @@ class TestExecuteRequest(TestShape):
 
     # Labels of an inline test; the requirement picks the metrics it runs
     requirement: Optional[str] = None
-    topic: Optional[str] = None
+    topic: Optional[TopicPath] = None
 
     # Optional: Explicitly specify test type (otherwise auto-detected)
     test_type: Optional[str] = None  # "Single-Turn" or "Multi-Turn"

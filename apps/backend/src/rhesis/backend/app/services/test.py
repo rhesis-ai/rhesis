@@ -454,7 +454,7 @@ def resolve_test_entity_names(
     ):
         # An older client changing only the category swaps the stored path's first level.
         stored = db.query(models.Topic.levels).filter(models.Topic.id == existing.topic_id).scalar()
-        test_data["topic"] = stored[1:] if stored else None
+        test_data["topic"] = [test_data.pop("category").strip(), *(stored or [])[1:]]
     fold_category(test_data)
 
     entity_mapping = [
