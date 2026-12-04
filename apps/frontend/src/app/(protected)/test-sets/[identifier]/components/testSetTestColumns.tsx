@@ -8,6 +8,7 @@ import {
 } from '@/app/(protected)/tests/components/test-grid-helpers';
 import { isMultiTurnTest } from '@/constants/test-types';
 import type { Tag } from '@/utils/api-client/interfaces/tag';
+import { formatTopic } from '@/utils/topic-path';
 
 export function getTestSetTestColumns(testSetType?: string): GridColDef[] {
   return [
@@ -36,9 +37,9 @@ export function getTestSetTestColumns(testSetType?: string): GridColDef[] {
       headerName: 'Topic',
       flex: 1,
       minWidth: 120,
-      valueGetter: (_value, row) => row.topic?.name || '',
+      valueGetter: (_value, row) => formatTopic(row.topic),
       renderCell: params => {
-        const topicName = params.row.topic?.name;
+        const topicName = formatTopic(params.row.topic);
         if (!topicName) return null;
         return <GridBadge label={topicName} />;
       },

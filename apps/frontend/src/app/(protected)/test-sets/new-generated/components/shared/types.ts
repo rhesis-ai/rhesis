@@ -60,7 +60,7 @@ export interface TestSample {
   prompt: string;
   response?: string;
   requirement: string;
-  // Full topic path; its first part is the category.
+  // Full topic path; its first level is the category.
   topic: string;
   rating: number | null; // 1-5 or null
   feedback: string;

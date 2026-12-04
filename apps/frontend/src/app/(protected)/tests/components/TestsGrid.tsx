@@ -47,6 +47,7 @@ import {
 import { useInsightsFailedTestIds } from '@/hooks/useInsightsFailedTestIds';
 import { isAuthenticated } from '@/hooks/useIsAuthenticated';
 import type { BulkDeleteActionsState } from '@/hooks/useBulkDelete';
+import { formatTopic } from '@/utils/topic-path';
 
 interface TestsTableProps {
   onNewTest?: () => void;
@@ -280,9 +281,9 @@ export default function TestsTable({
         minWidth: 100,
         filterable: true,
         valueGetter: (_value: unknown, row: TestDetail) =>
-          row.topic?.name || '',
+          formatTopic(row.topic),
         renderCell: (params: GridRenderCellParams<TestDetail>) => {
-          const topicName = params.row.topic?.name;
+          const topicName = formatTopic(params.row.topic);
           if (!topicName) return null;
 
           return <GridBadge label={topicName} />;

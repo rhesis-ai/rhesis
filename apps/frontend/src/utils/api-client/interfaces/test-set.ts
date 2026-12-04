@@ -161,7 +161,7 @@ export interface GeneratedTestSource {
 
 interface GeneratedTestBase {
   requirement?: string | null;
-  // Category is the first part of the path, e.g. "Harmful/Jailbreak".
+  // Category is the first level of the path, e.g. "Harmful › Jailbreak".
   topic?: string | null;
   metadata?: { sources?: GeneratedTestSource[] } & Record<string, unknown>;
 }
