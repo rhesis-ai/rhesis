@@ -651,6 +651,8 @@ def _resolve_metric_model(
             from rhesis.backend.app.utils.user_model_utils import (
                 _enforce_model_token_quota,
                 _is_hosted_model,
+                _is_rhesis_system_model,
+                _try_platform_key_model,
             )
 
             provider = model_record.provider_type.type_value
@@ -677,6 +679,19 @@ def _resolve_metric_model(
                 # Raises QuotaExceededError, re-raised below: falling back to the
                 # default judge would keep spending on hosted inference.
                 _enforce_model_token_quota(db, organization_id)
+            if _is_rhesis_system_model(provider, api_key):
+                # Same as the default-model path: a key saved for the org, not only
+                # the RHESIS_API_KEY env var, authenticates the hosted Rhesis model.
+                platform_llm = _try_platform_key_model(
+                    db,
+                    organization_id,
+                    "rhesis",
+                    model_record.model_name or "default",
+                    "language",
+                    metered=True,
+                )
+                if platform_llm is not None:
+                    return platform_llm
             llm = stamp_usage_provenance(
                 get_model(
                     provider=provider,
