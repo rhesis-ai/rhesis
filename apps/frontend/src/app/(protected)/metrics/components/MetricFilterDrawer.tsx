@@ -209,7 +209,13 @@ export default function MetricFilterDrawer({
                 <Box
                   role="group"
                   aria-labelledby="metric-filter-saved"
-                  sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}
+                  sx={{
+                    display: 'flex',
+                    gap: 1,
+                    flexWrap: 'wrap',
+                    // A long name is cut, not pushed past the drawer's edge.
+                    '& > button': { maxWidth: '100%' },
+                  }}
                   data-testid="metric-filter-saved-targets"
                 >
                   {filterOptions.savedTarget.map(t => {
@@ -220,6 +226,7 @@ export default function MetricFilterDrawer({
                         component="button"
                         aria-pressed={active}
                         onClick={() => toggleMulti('savedTarget', String(t.id))}
+                        title={t.name}
                         sx={filterChipSx(active)}
                       >
                         <Box
@@ -228,11 +235,22 @@ export default function MetricFilterDrawer({
                             display: 'inline-flex',
                             alignItems: 'center',
                             gap: 0.5,
-                            '& svg': { fontSize: rem(16) },
+                            minWidth: 0,
+                            maxWidth: '100%',
+                            '& svg': { fontSize: rem(16), flexShrink: 0 },
                           }}
                         >
                           <BookmarkBorderIcon aria-hidden />
-                          {t.name}
+                          <Box
+                            component="span"
+                            sx={{
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            {t.name}
+                          </Box>
                         </Box>
                       </Box>
                     );
