@@ -25,7 +25,7 @@ export interface BaseDrawerProps {
   open: boolean;
   onClose: () => void;
   /** Shown as the header, and names the dialog (also when `showHeader` is off). */
-  title?: string;
+  title: string;
   titleIcon?: React.ReactNode;
   children: React.ReactNode;
   loading?: boolean;

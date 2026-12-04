@@ -83,7 +83,12 @@ describe('BaseDrawer', () => {
 
   it('renders without header when showHeader is false', () => {
     render(
-      <BaseDrawer open={true} onClose={mockOnClose} showHeader={false}>
+      <BaseDrawer
+        open={true}
+        onClose={mockOnClose}
+        title="T"
+        showHeader={false}
+      >
         <div>Test Content</div>
       </BaseDrawer>
     );
