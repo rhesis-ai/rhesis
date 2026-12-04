@@ -118,6 +118,8 @@ import type { ExecutionMetric } from '@/utils/api-client/interfaces/run-config';
 import type { MetricTarget } from '@/utils/api-client/interfaces/metric';
 import type { SelectedMetricChoice } from '@/components/common/SelectMetricsDialog';
 import { useQueryClient } from '@tanstack/react-query';
+import { useTestFacets } from '@/hooks/useLookups';
+import { anySimulates } from '@/utils/api-client/test-spec-api';
 import { scheduleKeys } from '@/constants/query-keys';
 
 // ---------------------------------------------------------------------------
@@ -129,7 +131,6 @@ type OriginalMetric = ExecutionMetric;
 export interface RerunConfig {
   testSetId: string;
   testSetName: string;
-  testSetType?: string;
   endpointId: string;
   endpointName: string;
   projectId?: string;
@@ -346,9 +347,8 @@ export default function RunDrawer(props: RunDrawerProps) {
   const [selectedTestSets, setSelectedTestSets] = useState<TestSet[]>([]);
   const [seedingTestSets, setSeedingTestSets] = useState(false);
 
-  // ---- Test set info (for metrics/multi-turn) ----
+  // ---- Test set info (for metrics) ----
   const [testSetName, setTestSetName] = useState<string | null>(null);
-  const [testSetType, setTestSetType] = useState<string | null>(null);
   const [testSetMetrics, setTestSetMetrics] = useState<TestSetMetric[]>([]);
 
   // ---- Execution mode ----
@@ -586,7 +586,6 @@ export default function RunDrawer(props: RunDrawerProps) {
         const testSet = await client.getTestSet(testSetId);
         if (!mounted) return;
         setTestSetName(testSet?.name ?? null);
-        setTestSetType(testSet?.test_set_type?.type_value || null);
 
         const metrics = await client.getTestSetMetrics(testSetId);
         if (!mounted) return;
@@ -600,7 +599,6 @@ export default function RunDrawer(props: RunDrawerProps) {
       } catch {
         if (mounted) {
           setTestSetName(UNKNOWN_TEST_SET_NAME);
-          setTestSetType(null);
           setTestSetMetrics([]);
           setMetricMode(METRIC_MODE.REQUIREMENT);
         }
@@ -1539,21 +1537,15 @@ export default function RunDrawer(props: RunDrawerProps) {
       !schedulePreviewError
     : canExecute;
 
-  // Effective test set type for multi-turn detection
-  const effectiveTestSetType = useMemo(() => {
-    if (testSetType) return testSetType;
-    if (mode === 'rerunTestRun') return rerunConfig?.testSetType ?? null;
-    // Read from the multi picker, which is what `newTestRun` fills in now. Only
-    // one set gives a type to go on: several may disagree, and which sets a tag
-    // matches is not known until the run starts.
-    if (selectedTestSets.length === 1) {
-      return selectedTestSets[0].test_set_type?.type_value || null;
-    }
-    return null;
-  }, [testSetType, mode, selectedTestSets, rerunConfig]);
-
-  // Single-turn test sets leave out conversation metrics in the picker.
-  const metricTestType = effectiveTestSetType ?? undefined;
+  // The one set this run covers, when there is one, to read its facets from.
+  const facetSetId =
+    singleTestSetId ??
+    (selectedTestSets.length === 1 ? String(selectedTestSets[0].id) : null);
+  const { data: setFacets } = useTestFacets(
+    facetSetId ?? undefined,
+    open && !!facetSetId
+  );
+  const simulates = facetSetId ? anySimulates(setFacets) : undefined;
 
   // -----------------------------------------------------------------------
   // Section summaries (shown while a section is folded)
@@ -1741,12 +1733,9 @@ export default function RunDrawer(props: RunDrawerProps) {
         ? 'Re-score outputs from the latest test run'
         : 'No previous test run available';
 
-  // With more than one set there is no single type to read, and any of them may
-  // be multi-turn, so offer the field rather than hide it on a guess.
-  const showExecutionModel =
-    effectiveTestSetType === 'Multi-Turn' ||
-    mode === 'createFromGrid' ||
-    severalSetsWillRun;
+  // Only a simulated test needs the model. With several sets, a tag, or facets not yet
+  // loaded there is nothing to read, so the field shows rather than hide on a guess.
+  const showExecutionModel = severalSetsWillRun || simulates !== false;
 
   // -----------------------------------------------------------------------
   // Title and save button
@@ -1901,7 +1890,6 @@ export default function RunDrawer(props: RunDrawerProps) {
               selectedMetrics={selectedMetrics}
               onAddMetric={handleAddMetric}
               onRemoveMetric={handleRemoveMetric}
-              testType={metricTestType}
               onTargetChange={runTargets ? handleMetricTargetChange : undefined}
               unjudgeable={unjudgeable}
             />

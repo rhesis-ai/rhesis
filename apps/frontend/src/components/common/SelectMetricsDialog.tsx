@@ -34,7 +34,6 @@ import {
   formatMetricTarget,
   getMetricTarget,
   getMetricTargetIcon,
-  metricRunsOnTestType,
 } from '@/utils/metric-targets';
 import BaseDrawer from '@/components/common/BaseDrawer';
 import FormSectionDivider from '@/components/common/FormSectionDivider';
@@ -103,8 +102,6 @@ interface SelectMetricsDialogProps {
   excludeMetricIds?: UUID[];
   title?: string;
   subtitle?: string;
-  /** Test type the metrics will run on; leaves out metrics that can't run on it. */
-  testType?: string;
   /** Presentation shell — drawer is used on project detail configuration sections. */
   variant?: 'dialog' | 'drawer';
 }
@@ -116,7 +113,6 @@ export default function SelectMetricsDialog({
   excludeMetricIds = [],
   title = 'Add Metric',
   subtitle = 'Select a metric to add',
-  testType,
   variant = 'dialog',
 }: SelectMetricsDialogProps) {
   const searchRef = React.useRef<HTMLInputElement>(null);
@@ -141,15 +137,13 @@ export default function SelectMetricsDialog({
         sort_order: 'asc',
       });
 
-      setAllMetrics(
-        fetched.filter(metric => metricRunsOnTestType(metric, testType))
-      );
+      setAllMetrics(fetched);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to fetch metrics');
     } finally {
       setIsLoading(false);
     }
-  }, [testType]);
+  }, []);
 
   // Callers pass a new array each render, so the list is filtered here rather
   // than refetched whenever it changes.

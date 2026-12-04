@@ -106,7 +106,6 @@ const makeTests = (count: number) =>
   Array.from({ length: count }, () => makeResult());
 
 const defaultProps = {
-  prompts: {},
   requirements: [],
   testRunId: u(1),
   onTestResultUpdate: jest.fn(),

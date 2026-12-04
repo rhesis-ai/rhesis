@@ -4,7 +4,6 @@ import ForumOutlinedIcon from '@mui/icons-material/ForumOutlined';
 import AccountTreeOutlinedIcon from '@mui/icons-material/AccountTreeOutlined';
 import TuneOutlinedIcon from '@mui/icons-material/TuneOutlined';
 import { getSpanTypeInfo } from '@/constants/span-types';
-import { TEST_TYPES } from '@/constants/test-types';
 import type {
   MetricConfig,
   MetricTarget,
@@ -127,28 +126,6 @@ export function formatMetricTarget(
     choices?.find(c => c.on === target.on)?.label ??
     (target.on === METRIC_TARGET.SPAN ? SPAN_TARGET_CHOICE.label : target.on);
   return target.name ? `${label} (${target.name})` : label;
-}
-
-/**
- * Whether a metric runs on tests of this type. A conversation metric never
- * runs on single-turn tests, and a metric that needs a reference answer never
- * runs on multi-turn tests, which have none. Unknown types show everything.
- */
-export function metricRunsOnTestType(
-  metric: {
-    config?: MetricConfig | null;
-    ground_truth_required?: boolean | null;
-  },
-  testType: string | null | undefined
-): boolean {
-  const type = testType?.toLowerCase();
-  if (type === TEST_TYPES.MULTI_TURN.toLowerCase()) {
-    return !metric.ground_truth_required;
-  }
-  if (type !== TEST_TYPES.SINGLE_TURN.toLowerCase()) {
-    return true;
-  }
-  return getMetricTarget(metric)?.on !== METRIC_TARGET.CONVERSATION;
 }
 
 /**

@@ -76,7 +76,6 @@ interface MetricsFieldProps {
   selectedMetrics: SelectedMetric[];
   onAddMetric: (metric: SelectedMetricChoice) => void;
   onRemoveMetric: (id: UUID) => void;
-  testType?: string;
   /** A re-score: each metric can judge another target in this run only. */
   onTargetChange?: (id: UUID, target: MetricTarget | undefined) => void;
   /** Per metric id, why the chosen endpoint can't give it anything to judge. */
@@ -90,7 +89,6 @@ export function MetricsField({
   selectedMetrics,
   onAddMetric,
   onRemoveMetric,
-  testType,
   onTargetChange,
   unjudgeable = {},
 }: MetricsFieldProps) {
@@ -223,7 +221,6 @@ export function MetricsField({
             excludeMetricIds={selectedMetrics.map(m => m.id)}
             title="Add Metric to Execution"
             subtitle="Select a metric to use for this test run"
-            testType={testType}
             variant="drawer"
           />
         </Box>

@@ -1,3 +1,4 @@
+import type { Facet } from '@/utils/api-client/interfaces/test-spec';
 import { UUID } from 'crypto';
 import { Prompt } from './prompt';
 import { Tag } from './tag';
@@ -180,4 +181,6 @@ export interface TestFacets {
   requirements: string[];
   topics: string[];
   test_types: string[];
+  /** Which facets the tests in scope have. */
+  facets: Facet[];
 }

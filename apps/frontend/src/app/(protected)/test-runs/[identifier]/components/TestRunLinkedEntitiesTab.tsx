@@ -29,7 +29,6 @@ interface TestRunLinkedEntitiesTabProps {
   totalTests: number;
   testRunId: string;
   loading?: boolean;
-  prompts: Record<string, { content: string; name?: string }>;
   requirements: Array<{
     id: string;
     name: string;
@@ -42,7 +41,6 @@ interface TestRunLinkedEntitiesTabProps {
   currentUserPicture?: string;
   initialSelectedTestId?: string;
   initialDetailTab?: string;
-  testSetType?: string;
   project?: { icon?: string; useCase?: string; name?: string };
   projectId?: string;
   projectName?: string;
@@ -66,7 +64,6 @@ export default function TestRunLinkedEntitiesTab({
   totalTests,
   testRunId,
   loading = false,
-  prompts,
   requirements,
   onTestResultUpdate,
   currentUserId,
@@ -74,7 +71,6 @@ export default function TestRunLinkedEntitiesTab({
   currentUserPicture,
   initialSelectedTestId,
   initialDetailTab,
-  testSetType,
   project,
   projectId,
   projectName,
@@ -121,7 +117,6 @@ export default function TestRunLinkedEntitiesTab({
 
       <TestsTableView
         tests={filteredTests}
-        prompts={prompts}
         requirements={requirements}
         testRunId={testRunId}
         loading={loading}
@@ -131,7 +126,6 @@ export default function TestRunLinkedEntitiesTab({
         currentUserPicture={currentUserPicture}
         initialSelectedTestId={initialSelectedTestId}
         initialDetailTab={initialDetailTab}
-        testSetType={testSetType}
         project={project}
         projectId={projectId}
         projectName={projectName}

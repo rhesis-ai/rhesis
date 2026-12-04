@@ -29,14 +29,13 @@ import {
   applyTestDrawerFiltersToModel,
 } from '@/app/(protected)/tests/components/test-filter-model';
 import { getTestDisplayContent } from '@/app/(protected)/tests/components/test-grid-helpers';
-import { getTestSetTestColumns } from './testSetTestColumns';
+import { TEST_SET_TEST_COLUMNS } from './testSetTestColumns';
 import { isAuthenticated } from '@/hooks/useIsAuthenticated';
 
 interface AssignTestsDrawerProps {
   open: boolean;
   onClose: () => void;
   testSetId: string;
-  testSetType?: string;
   onAssign: (tests: TestDetail[]) => Promise<void>;
 }
 
@@ -44,7 +43,6 @@ export default function AssignTestsDrawer({
   open,
   onClose,
   testSetId,
-  testSetType,
   onAssign,
 }: AssignTestsDrawerProps) {
   const router = useRouter();
@@ -184,11 +182,6 @@ export default function AssignTestsDrawer({
     []
   );
 
-  const columns = useMemo(
-    () => getTestSetTestColumns(testSetType),
-    [testSetType]
-  );
-
   const availableFiltered = useMemo(() => {
     // Don't hand the grid any rows until we know which tests are already
     // linked -- a loading overlay is translucent, so rows that are about to
@@ -220,7 +213,7 @@ export default function AssignTestsDrawer({
         onClose={onClose}
         title="Assign tests"
         rows={availableFiltered}
-        columns={columns}
+        columns={TEST_SET_TEST_COLUMNS}
         loading={loading || !linkedIdsLoaded}
         getRowId={row => String(row.id)}
         onAssign={handleAssign}

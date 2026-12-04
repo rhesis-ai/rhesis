@@ -52,17 +52,16 @@ import {
   getEvaluationContent,
   getExecutionErrorTooltip,
   getFailedMetricNames,
-  getGoalContent,
   getTestResultDisplayStatus,
   truncateText,
 } from './test-run-results-grid-utils';
 import { resultHasAnyHumanAnnotation } from './result-annotations';
+import { resultAsk } from '@/utils/result-summary';
 import { EntityType } from '@/types/entity-type';
 import { rem } from '@/styles/theme-constants';
 
 interface TestsTableViewProps {
   tests: TestResultDetail[];
-  prompts: Record<string, { content: string; name?: string }>;
   requirements: Array<{
     id: string;
     name: string;
@@ -78,7 +77,6 @@ interface TestsTableViewProps {
   initialSelectedTestId?: string;
   /** Drawer tab key when opening via deep-link (e.g. "annotations"). */
   initialDetailTab?: string;
-  testSetType?: string;
   project?: { icon?: string; useCase?: string; name?: string };
   /** The run's project; with it, a judged unit opens on its span in the trace drawer. */
   projectId?: string;
@@ -90,7 +88,6 @@ interface TestsTableViewProps {
 
 export default function TestsTableView({
   tests,
-  prompts,
   requirements,
   testRunId,
   loading = false,
@@ -100,15 +97,12 @@ export default function TestsTableView({
   currentUserPicture,
   initialSelectedTestId,
   initialDetailTab,
-  testSetType,
   project,
   projectId,
   projectName,
   metricsSource,
   embedded = false,
 }: TestsTableViewProps) {
-  const isMultiTurn =
-    testSetType?.toLowerCase().includes('multi-turn') || false;
   const theme = useTheme();
   const [paginationModel, setPaginationModel] = useState<GridPaginationModel>({
     page: 0,
@@ -337,12 +331,12 @@ export default function TestsTableView({
     return [
       {
         field: 'goal',
-        headerName: isMultiTurn ? 'Goal' : 'Prompt',
+        headerName: 'Test',
         flex: 1,
         minWidth: 240,
         sortable: false,
         disableColumnMenu: true,
-        valueGetter: (_, row) => getGoalContent(row, prompts, isMultiTurn),
+        valueGetter: (_, row) => resultAsk(row).text || 'N/A',
         renderCell: params => (
           <Tooltip title={String(params.value ?? '')} enterDelay={500}>
             <Typography variant="body2" sx={cellTextSx}>
@@ -360,10 +354,9 @@ export default function TestsTableView({
         disableColumnMenu: true,
         align: 'center',
         headerAlign: 'center',
-        valueGetter: (_, row) =>
-          getTestResultDisplayStatus(row, isMultiTurn).label,
+        valueGetter: (_, row) => getTestResultDisplayStatus(row).label,
         renderCell: params => {
-          const status = getTestResultDisplayStatus(params.row, isMultiTurn);
+          const status = getTestResultDisplayStatus(params.row);
           const badge = (
             <GridBadge
               label={status.label}
@@ -535,7 +528,7 @@ export default function TestsTableView({
         ),
         renderCell: params => {
           const test = params.row;
-          const status = getTestResultDisplayStatus(test, isMultiTurn);
+          const status = getTestResultDisplayStatus(test);
           const failedMetrics = getFailedMetricNames(test);
 
           return (
@@ -756,8 +749,6 @@ export default function TestsTableView({
       },
     ];
   }, [
-    isMultiTurn,
-    prompts,
     theme,
     isConfirmingAnnotation,
     openTestDrawer,
@@ -799,14 +790,12 @@ export default function TestsTableView({
         onClose={handleCloseDrawer}
         test={selectedTest}
         loading={false}
-        prompts={prompts}
         testRunId={testRunId}
         onTestResultUpdate={handleTestResultUpdateInDrawer}
         currentUserId={currentUserId}
         currentUserName={currentUserName}
         currentUserPicture={currentUserPicture}
         initialTab={initialTab}
-        testSetType={testSetType}
         project={project}
         projectId={projectId}
         projectName={projectName}

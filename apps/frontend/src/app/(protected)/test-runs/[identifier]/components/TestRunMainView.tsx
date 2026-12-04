@@ -57,6 +57,7 @@ import TestRunAnnotationsTab from './TestRunAnnotationsTab';
 import TestResultDrawer, { TEST_RESULT_DRAWER_TAB } from './TestResultDrawer';
 import { PAGE_HEADERS, directoryCrumb } from '@/constants/page-headers';
 import { runTestsTagged } from '@/utils/test-run-utils';
+import { resultAsk } from '@/utils/result-summary';
 
 interface TabPanelProps {
   children?: React.ReactNode;
@@ -157,7 +158,6 @@ export default function TestRunMainView({
 
   const {
     testResults: loadedTestResults,
-    prompts,
     requirements,
     availableMetrics,
     loading,
@@ -218,24 +218,14 @@ export default function TestRunMainView({
     if (filter.searchQuery) {
       const query = filter.searchQuery.toLowerCase();
       filtered = filtered.filter(test => {
-        const promptContent = (
-          (test.prompt_id && prompts[test.prompt_id]
-            ? prompts[test.prompt_id].content
-            : test.test?.prompt?.content) || ''
-        ).toLowerCase();
-        const goalContent =
-          test.test_output?.test_configuration?.goal?.toLowerCase() || '';
+        const askContent = resultAsk(test).text.toLowerCase();
         const evaluationContent = [
           getTestEvaluationSummary(test),
           ...getTestEvaluationDetails(test),
         ]
           .join(' ')
           .toLowerCase();
-        return (
-          promptContent.includes(query) ||
-          goalContent.includes(query) ||
-          evaluationContent.includes(query)
-        );
+        return askContent.includes(query) || evaluationContent.includes(query);
       });
     }
 
@@ -320,7 +310,7 @@ export default function TestRunMainView({
     }
 
     return filtered;
-  }, [testResults, filter, prompts, requirements]);
+  }, [testResults, filter, requirements]);
 
   const handleFilterChange = useCallback((newFilter: FilterState) => {
     setFilter(newFilter);
@@ -644,7 +634,6 @@ export default function TestRunMainView({
           hasInconclusive={hasInconclusive}
           testRunId={testRunId}
           loading={loading}
-          prompts={prompts}
           requirements={requirements}
           onTestResultUpdate={handleTestResultUpdate}
           currentUserId={currentUserId}
@@ -652,7 +641,6 @@ export default function TestRunMainView({
           currentUserPicture={currentUserPicture}
           initialSelectedTestId={initialSelectedTestId}
           initialDetailTab={initialDetailTab}
-          testSetType={testRun.test_set?.test_set_type?.type_value}
           project={testRun.endpoint?.project}
           projectId={testRun.project_id ?? undefined}
           projectName={testRun.endpoint?.project?.name}
@@ -684,14 +672,12 @@ export default function TestRunMainView({
           open={openedResult !== null}
           onClose={() => setOpenedResultId(null)}
           test={openedResult}
-          prompts={prompts}
           testRunId={testRunId}
           onTestResultUpdate={handleTestResultUpdate}
           currentUserId={currentUserId}
           currentUserName={currentUserName}
           currentUserPicture={currentUserPicture}
           initialTab={TEST_RESULT_DRAWER_TAB.annotations}
-          testSetType={testRun.test_set?.test_set_type?.type_value}
           project={testRun.endpoint?.project}
           projectId={testRun.project_id ?? undefined}
           projectName={testRun.endpoint?.project?.name}
@@ -712,7 +698,6 @@ export default function TestRunMainView({
         data={{
           testSetId: testRun.test_set?.id || '',
           testSetName: testRun.test_set?.name || 'Unknown',
-          testSetType: testRun.test_set?.test_set_type?.type_value,
           endpointId: testRun.endpoint?.id || '',
           endpointName: testRun.endpoint?.name || 'Unknown',
           projectId: testRun.endpoint?.project?.id,

@@ -34,11 +34,12 @@ import TestFilterDrawer, {
 import { useCan } from '@/components/common/Can';
 import { Capability } from '@/constants/capabilities';
 import {
+  facetColumn,
   getTestContentValue,
   renderTestContentCell,
 } from './test-grid-helpers';
 import { formatDate } from '@/utils/date';
-import { TEST_TYPE_PILL_TABS } from '@/constants/test-types';
+import { FACET_PILL_TABS } from '@/constants/test-facets';
 import { buildTestIdsODataFilter } from './test-filter-model';
 import {
   formatInsightsFailedTestsBanner,
@@ -61,16 +62,15 @@ interface TestsTableProps {
 }
 
 export interface TestsBulkActionsState extends BulkDeleteActionsState {
-  assignDisabled: boolean;
   onAssign: () => void;
 }
 
-// A pill click wins over the drawer's own testType value (the pill is applied
-// after drawer filters).
+// A pill click wins over the drawer's own facet (the pill is applied after drawer
+// filters).
 function toFilters(state: EntityGridFilterState<TestFilters>) {
   return {
     search: state.search,
-    testType: state.pill || state.drawer.testType,
+    facet: state.pill || state.drawer.facet,
     requirement: state.drawer.requirement,
     topic: state.drawer.topic,
     tagsPresence: state.drawer.tags,
@@ -90,21 +90,10 @@ const drawerAdapter: EntityGridDrawerAdapter<TestFilters> = {
       onApply={props.onApply}
     />
   ),
-  // If the drawer sets a test type, sync the pill tab too.
+  // If the drawer sets a facet, sync the pill tab too.
   pillFromApply: (applied, previous) =>
-    applied.testType ? applied.testType : !previous.testType ? '' : undefined,
+    applied.facet ? applied.facet : !previous.facet ? '' : undefined,
 };
-
-function selectedTestTypes(selectedTests: TestDetail[]) {
-  const typeValues = new Set(
-    selectedTests.map(t => t.test_type?.type_value ?? null)
-  );
-  return {
-    isMixed: typeValues.size > 1,
-    commonTypeValue:
-      typeValues.size === 1 ? ([...typeValues][0] ?? undefined) : undefined,
-  };
-}
 
 export default function TestsTable({
   onNewTest,
@@ -171,12 +160,8 @@ export default function TestsTable({
 
   // ── Bulk assign ─────────────────────────────────────────────────────────────
   const buildBulkActions = useCallback(
-    (
-      base: BulkDeleteActionsState,
-      ctx: EntityGridSelectionContext<TestDetail>
-    ): TestsBulkActionsState => ({
+    (base: BulkDeleteActionsState): TestsBulkActionsState => ({
       ...base,
-      assignDisabled: selectedTestTypes(ctx.selectedRows).isMixed,
       onAssign: () => setTestSetDrawerOpen(true),
     }),
     []
@@ -288,21 +273,7 @@ export default function TestsTable({
           return <GridBadge label={topicName} />;
         },
       },
-      {
-        field: 'test_type.type_value',
-        headerName: 'Test Type',
-        flex: 1.2,
-        minWidth: 90,
-        filterable: true,
-        valueGetter: (_value: unknown, row: TestDetail) =>
-          row.test_type?.type_value || '',
-        renderCell: (params: GridRenderCellParams<TestDetail>) => {
-          const testType = params.row.test_type?.type_value;
-          if (!testType) return null;
-
-          return <GridBadge label={testType} />;
-        },
-      },
+      { ...facetColumn, flex: 1.2, minWidth: 90 } as GridColDef,
       {
         field: 'created_at',
         headerName: 'Created',
@@ -470,7 +441,7 @@ export default function TestsTable({
           card
           icon={ScienceIcon}
           title="No test yet"
-          description="Create your first test to start evaluating your AI endpoints. Tests let you measure quality, safety, and reliability across single-turn and multi-turn interactions."
+          description="Create your first test to start evaluating your AI endpoints. Tests let you measure quality, safety, and reliability across single exchanges and full conversations."
           actionLabel={canCreate ? 'Create test' : undefined}
           onAction={canCreate ? onNewTest : undefined}
           actionDisabled={disableAddButton}
@@ -483,7 +454,7 @@ export default function TestsTable({
       enabled={insightsFilterReady}
       banner={insightsBanner}
       searchPlaceholder="Search tests…"
-      pills={{ tabs: TEST_TYPE_PILL_TABS, inDrawer: true }}
+      pills={{ tabs: FACET_PILL_TABS, inDrawer: true }}
       drawer={drawerAdapter}
       selectionLabel="Select tests"
       showExport={canExport}
@@ -508,9 +479,6 @@ export default function TestsTable({
               open={testSetDrawerOpen}
               onClose={() => setTestSetDrawerOpen(false)}
               onSelect={makeTestSetsAssign(ctx)}
-              testTypeValue={
-                selectedTestTypes(ctx.selectedRows).commonTypeValue
-              }
             />
           </>
         )

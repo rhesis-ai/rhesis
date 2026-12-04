@@ -146,6 +146,7 @@ function convertOperatorToOData(
       if (typeof value === 'string') {
         return `tolower(${odataField}) eq tolower('${escapeODataValue(value)}')`;
       }
+      if (typeof value === 'boolean') return `${odataField} eq ${value}`;
       return `${odataField} eq '${escapeODataValue(value)}'`;
 
     case 'not':

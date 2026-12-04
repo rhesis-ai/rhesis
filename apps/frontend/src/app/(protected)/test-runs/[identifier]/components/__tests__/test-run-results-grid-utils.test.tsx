@@ -23,8 +23,7 @@ describe('getTestResultDisplayStatus', () => {
           is_successful: null,
           reason: "The endpoint can't report tool calls.",
         },
-      }),
-      false
+      })
     );
 
     expect(status.label).toBe('Not applicable');
@@ -38,14 +37,11 @@ describe('getTestResultDisplayStatus', () => {
   });
 
   it('keeps an endpoint error an error, though no metric applied', () => {
-    const status = getTestResultDisplayStatus(
-      {
-        ...result({ 'Refund policy': { not_applicable: true } }),
-        execution: 'error',
-        verdict: null,
-      } as TestResultDetail,
-      false
-    );
+    const status = getTestResultDisplayStatus({
+      ...result({ 'Refund policy': { not_applicable: true } }),
+      execution: 'error',
+      verdict: null,
+    } as TestResultDetail);
 
     expect(status.notApplicable).toBeUndefined();
     expect(status.label).not.toBe('Not applicable');
@@ -56,8 +52,7 @@ describe('getTestResultDisplayStatus', () => {
       result({
         'Refund policy': { not_applicable: true, is_successful: null },
         Politeness: { is_successful: true },
-      }),
-      false
+      })
     );
 
     expect(status.notApplicable).toBeUndefined();

@@ -1,15 +1,13 @@
 'use client';
 
 import * as React from 'react';
-import { Autocomplete, Box, TextField } from '@mui/material';
+import { Autocomplete, TextField } from '@mui/material';
 import {
   FilterDrawerShell,
   FilterSection,
-  filterChipSx,
   filterDrawerTextFieldSx,
 } from '@/components/common/FilterDrawer';
 import { filterUniqueValidOptions } from '@/components/common/BaseDrawer';
-import { TEST_TYPE_FILTER_OPTIONS } from '@/constants/test-types';
 import { ENTITY_TYPES } from '@/utils/api-client/config';
 import { EntityType } from '@/types/entity-type';
 import { useStatuses, useUsers, useTags } from '@/hooks/useLookups';
@@ -22,8 +20,6 @@ import {
 } from '@/components/common/presence-filter';
 
 export interface TestSetFilters {
-  /** test_set_type/type_value equals */
-  testSetType: string;
   /** status/name contains */
   status: string;
   /** user/name contains */
@@ -36,7 +32,6 @@ export interface TestSetFilters {
 }
 
 export const EMPTY_TEST_SET_FILTERS: TestSetFilters = {
-  testSetType: '',
   status: '',
   creator: '',
   tag: '',
@@ -45,7 +40,6 @@ export const EMPTY_TEST_SET_FILTERS: TestSetFilters = {
 
 export function hasActiveTestSetFilters(f: TestSetFilters): boolean {
   return (
-    f.testSetType !== '' ||
     f.status !== '' ||
     f.creator !== '' ||
     f.tag !== '' ||
@@ -55,7 +49,6 @@ export function hasActiveTestSetFilters(f: TestSetFilters): boolean {
 
 export function countActiveTestSetFilters(f: TestSetFilters): number {
   return (
-    (f.testSetType !== '' ? 1 : 0) +
     (f.status !== '' ? 1 : 0) +
     (f.creator !== '' ? 1 : 0) +
     (f.tag !== '' ? 1 : 0) +
@@ -154,27 +147,6 @@ export default function TestSetFilterDrawer({
       onApply={handleApply}
       title="Filter"
     >
-      <FilterSection title="Test Set Type">
-        <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-          {TEST_TYPE_FILTER_OPTIONS.map(opt => (
-            <Box
-              key={opt.value}
-              component="button"
-              type="button"
-              onClick={() =>
-                setDraft(prev => ({
-                  ...prev,
-                  testSetType: prev.testSetType === opt.value ? '' : opt.value,
-                }))
-              }
-              sx={filterChipSx(draft.testSetType === opt.value)}
-            >
-              {opt.label}
-            </Box>
-          ))}
-        </Box>
-      </FilterSection>
-
       {renderAutocomplete('Status', 'status', statusOptions, 'Select status…')}
       {renderAutocomplete(
         'Creator',

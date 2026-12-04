@@ -34,6 +34,7 @@ import { TasksAndCommentsWrapper } from '@/components/tasks/TasksAndCommentsWrap
 import CopyToolCallsButton from '@/components/tests/CopyToolCallsButton';
 import { traceOfResult } from './result-trace';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
+import { isConversationResult } from '@/utils/result-summary';
 import {
   findStatusByCategory,
   getEffectiveTestResultStatus,
@@ -69,17 +70,12 @@ interface TestResultDrawerProps {
   onClose: () => void;
   test: TestResultDetail | null;
   loading?: boolean;
-  prompts: Record<
-    string,
-    { content: string; name?: string; expected_response?: string }
-  >;
   testRunId: string;
   onTestResultUpdate: (updatedTest: TestResultDetail) => void;
   currentUserId: string;
   currentUserName: string;
   currentUserPicture?: string;
   initialTab?: number;
-  testSetType?: string; // e.g., "Multi-turn" or "Single-turn"
   project?: { icon?: string; useCase?: string; name?: string };
   /** The run's project; with it, a judged unit opens on its span in the trace drawer. */
   projectId?: string;
@@ -160,14 +156,12 @@ export default function TestResultDrawer({
   onClose,
   test,
   loading = false,
-  prompts,
   testRunId,
   onTestResultUpdate,
   currentUserId,
   currentUserName,
   currentUserPicture,
   initialTab = 0,
-  testSetType,
   project,
   projectId,
   projectName,
@@ -183,8 +177,7 @@ export default function TestResultDrawer({
   const isConfirmingRef = useRef(false);
   const theme = useTheme();
 
-  const isMultiTurn =
-    testSetType?.toLowerCase().includes('multi-turn') || false;
+  const isConversation = !!test && isConversationResult(test);
 
   const TAB = TEST_RESULT_DRAWER_TAB;
 
@@ -224,7 +217,7 @@ export default function TestResultDrawer({
   }, [test, TAB.annotations]);
 
   // `test` comes from a results-grid fetch, which strips
-  // test_output.conversation_summary (the full multi-turn transcript --
+  // test_output.conversation_summary (the full conversation transcript --
   // dead weight on a grid that never renders it). Fetch the one result this
   // drawer is actually showing when it needs that transcript. Skipped when
   // `test` already carries it (a caller that fetched the single result
@@ -246,7 +239,7 @@ export default function TestResultDrawer({
 
   React.useEffect(() => {
     const testId = test?.id;
-    if (!open || !testId || !isMultiTurn || !needsTranscript) return;
+    if (!open || !testId || !isConversation || !needsTranscript) return;
     if (test?.test_output?.conversation_summary) return;
     // Compared by id, not truthiness: on a swap to another result the reset above
     // has not landed yet, and a bare null-check would read the outgoing result's
@@ -271,7 +264,7 @@ export default function TestResultDrawer({
     open,
     test?.id,
     test?.test_output?.conversation_summary,
-    isMultiTurn,
+    isConversation,
     needsTranscript,
     fetchedTest,
   ]);
@@ -487,10 +480,9 @@ export default function TestResultDrawer({
           <TabPanel value={activeTab} index={TAB.conversation}>
             <TestDetailConversationTab
               test={conversationTest ?? test}
-              testSetType={testSetType}
               project={project}
               projectName={projectName}
-              onAnnotateTurn={isMultiTurn ? handleAnnotateTurn : undefined}
+              onAnnotateTurn={handleAnnotateTurn}
               onConfirmAutomatedAnnotation={handleConfirmAutomatedAnnotation}
               isConfirmingAnnotation={isConfirmingAnnotation}
               metricsSource={metricsSource}
@@ -505,14 +497,8 @@ export default function TestResultDrawer({
             <TestDetailEvaluationTab
               test={conversationTest ?? test}
               metricsSource={metricsSource}
-              expectedResponse={
-                (test.prompt_id &&
-                  prompts[test.prompt_id]?.expected_response) ||
-                test.test?.prompt?.expected_response
-              }
               onAnnotateMetric={handleAnnotateMetric}
               projectId={test.project_id ?? projectId}
-              testSetType={testSetType}
             />
           </TabPanel>
 

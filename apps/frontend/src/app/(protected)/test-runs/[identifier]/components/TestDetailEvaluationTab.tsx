@@ -49,19 +49,19 @@ import {
   type UnitCheck,
 } from '@/utils/result-checks';
 import TraceDrawer from '@/app/(protected)/traces/components/TraceDrawer';
-import { isMultiTurnTestResult } from '@/utils/conversation-from-spans';
+import {
+  isConversationResult,
+  resultExpectedResponse,
+  resultGoal,
+} from '@/utils/result-summary';
 
 interface TestDetailEvaluationTabProps {
   test: TestResultDetail;
   /** Source of metrics used in this test run */
   metricsSource?: MetricsSource | string;
   onAnnotateMetric?: (metricName: string) => void;
-  /** Only a single-turn result's prompt carries an expected response. */
-  expectedResponse?: string;
   /** The run's project; with it, each judged span opens in the trace drawer. */
   projectId?: string;
-  /** "Multi-turn" or "Single-turn", which the result alone may not show. */
-  testSetType?: string;
 }
 
 /** A judged span to open in the trace drawer. */
@@ -198,18 +198,18 @@ function groupIntro(
   test: TestResultDetail
 ): React.ReactNode {
   if (group.key === 'test') {
-    const config = test.test_output?.test_configuration;
-    if (!config?.goal && !config?.restrictions) return null;
+    const { goal, restrictions } = resultGoal(test);
+    if (!goal && !restrictions) return null;
     return (
       <>
-        {config.goal && (
+        {goal && (
           <SectionField label="Goal">
-            <TextContent text={config.goal} />
+            <TextContent text={goal} />
           </SectionField>
         )}
-        {config.restrictions && (
+        {restrictions && (
           <SectionField label="Restrictions">
-            <FormattedText text={config.restrictions} sentences />
+            <FormattedText text={restrictions} sentences />
           </SectionField>
         )}
       </>
@@ -226,7 +226,7 @@ function groupIntro(
   );
 }
 
-/** A single-turn response is judged against these; the prompt and response are the conversation. */
+/** One exchange is judged against these; the question and reply are the conversation. */
 function JudgedAgainst({
   test,
   expectedResponse,
@@ -343,17 +343,13 @@ export default function TestDetailEvaluationTab({
   test,
   metricsSource,
   onAnnotateMetric,
-  expectedResponse,
   projectId,
-  testSetType,
 }: TestDetailEvaluationTabProps) {
   const [openSpan, setOpenSpan] = useState<OpenSpan | null>(null);
-  // A single-turn result has one trace, so a unit or citation without its own sits in
+  // One exchange has one trace, so a unit or citation without its own sits in
   // it, and one without a span id opens it at its root. A conversation's other turns may
   // have traces of their own, so there nothing is guessed.
-  const singleTrace = isMultiTurnTestResult(test, testSetType)
-    ? undefined
-    : test.trace_id;
+  const singleTrace = isConversationResult(test) ? undefined : test.trace_id;
   const traceOf = (unit: UnitCheck) => unit.traceId ?? singleTrace ?? undefined;
   const canOpenUnit = (unit: UnitCheck) => !!traceOf(unit);
   const handleOpenUnit = projectId
@@ -495,7 +491,10 @@ export default function TestDetailEvaluationTab({
         ))
       )}
       {/* After the verdicts, which are what the reader opened the tab for. */}
-      <JudgedAgainst test={test} expectedResponse={expectedResponse} />
+      <JudgedAgainst
+        test={test}
+        expectedResponse={resultExpectedResponse(test)}
+      />
       {projectId && (
         <TraceDrawer
           open={openSpan !== null}

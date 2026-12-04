@@ -38,20 +38,6 @@ function truncateText(text: string, maxLength: number) {
   return `${text.substring(0, maxLength)}...`;
 }
 
-export function getGoalContent(
-  test: TestResultDetail,
-  prompts: Record<string, { content: string; name?: string }>,
-  isMultiTurn: boolean
-): string {
-  if (isMultiTurn) {
-    return test.test_output?.test_configuration?.goal || 'N/A';
-  }
-  if (test.prompt_id && prompts[test.prompt_id]) {
-    return prompts[test.prompt_id].content;
-  }
-  return test.test?.prompt?.content || 'N/A';
-}
-
 export function getEvaluationContent(test: TestResultDetail): string {
   return getTestEvaluationSummary(test) || '—';
 }
@@ -64,10 +50,9 @@ export function getFailedMetricNames(test: TestResultDetail): string[] {
 }
 
 export function getTestResultDisplayStatus(
-  test: TestResultDetail,
-  isMultiTurn: boolean
+  test: TestResultDetail
 ): TestResultDisplayStatus {
-  if (isMultiTurn && test.test_output?.goal_evaluation) {
+  if (test.test_output?.goal_evaluation) {
     const allMetrics = applicableMetrics(test.test_metrics?.metrics);
     const allMetricValues = Object.values(allMetrics);
     const hasTestMetrics = allMetricValues.length > 0;

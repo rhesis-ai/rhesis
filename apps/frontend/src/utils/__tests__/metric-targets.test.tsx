@@ -4,7 +4,6 @@ import {
   getMetricTargetIcon,
   isTargetOnValue,
   isTargetShape,
-  metricRunsOnTestType,
   offeredTargets,
   offeredTargetsWithCustom,
   SPAN_TARGET_CHOICE,
@@ -32,27 +31,6 @@ const CHOICES: MetricTargetChoice[] = [
     span_kind: 'tool.invoke',
   },
 ];
-
-describe('metricRunsOnTestType', () => {
-  const conversation = { config: { target: { on: 'conversation' } } };
-  const turn = { config: { target: { on: 'turn' } } };
-
-  it('leaves conversation metrics out of single-turn tests', () => {
-    expect(metricRunsOnTestType(conversation, 'Single-Turn')).toBe(false);
-    expect(metricRunsOnTestType(turn, 'Single-Turn')).toBe(true);
-  });
-
-  it('runs every metric on multi-turn tests or when the type is unknown', () => {
-    expect(metricRunsOnTestType(conversation, 'Multi-Turn')).toBe(true);
-    expect(metricRunsOnTestType(conversation, undefined)).toBe(true);
-  });
-
-  it('leaves metrics needing a reference answer out of multi-turn tests', () => {
-    const reference = { ...turn, ground_truth_required: true };
-    expect(metricRunsOnTestType(reference, 'Multi-Turn')).toBe(false);
-    expect(metricRunsOnTestType(reference, 'Single-Turn')).toBe(true);
-  });
-});
 
 describe('formatMetricTarget', () => {
   it('uses the registry label and adds the name', () => {

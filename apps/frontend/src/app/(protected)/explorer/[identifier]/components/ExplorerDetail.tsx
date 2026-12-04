@@ -81,8 +81,6 @@ import { useEndpointOptions, type EndpointOption } from '@/hooks/useEndpoints';
 import type { MetricDetail } from '@/utils/api-client/interfaces/metric';
 import SuggestionsDialog from './SuggestionsDialog';
 import { ScoreMetricsTooltip } from './scoreMetricsTooltip';
-import { metricRunsOnTestType } from '@/utils/metric-targets';
-import { TEST_TYPES } from '@/constants/test-types';
 import { isAuthenticated } from '@/hooks/useIsAuthenticated';
 import { rem } from '@/styles/theme-constants';
 
@@ -2116,11 +2114,8 @@ export default function ExplorerDetail({
         if (cancelled) return;
         const list = res?.data ?? [];
         const metricsList = Array.isArray(list) ? list : [];
-        // Explorer tests are single-turn, so conversation metrics can't run on them.
-        const singleTurnMetrics = metricsList.filter(metric =>
-          metricRunsOnTestType(metric, TEST_TYPES.SINGLE_TURN)
-        );
-        setMetrics(singleTurnMetrics);
+        // A one-turn test is still a conversation, so every metric can run on it.
+        setMetrics(metricsList);
       })
       .catch(() => {
         if (!cancelled) setMetrics([]);
@@ -3778,7 +3773,7 @@ export default function ExplorerDetail({
               renderInput={params => (
                 <TextField
                   {...params}
-                  label="Metric (single-turn)"
+                  label="Metric"
                   placeholder="Select metric"
                 />
               )}

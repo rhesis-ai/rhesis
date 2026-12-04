@@ -27,7 +27,6 @@ import { NotificationSection } from '@/constants/notifications';
 import { formatDate } from '@/utils/date';
 import { useCan } from '@/components/common/Can';
 import { Capability } from '@/constants/capabilities';
-import { TEST_TYPE_PILL_TABS } from '@/constants/test-types';
 import { isAuthenticated } from '@/hooks/useIsAuthenticated';
 import type { BulkDeleteActionsState } from '@/hooks/useBulkDelete';
 import { testSetsList } from './list';
@@ -53,12 +52,9 @@ export interface TestSetsBulkActionsState extends BulkDeleteActionsState {
   onRun: () => void;
 }
 
-// A pill click wins over the drawer's own testSetType value (the pill is
-// applied after drawer filters).
 function toFilters(state: EntityGridFilterState<TestSetFilters>) {
   return {
     search: state.search,
-    testSetType: state.pill || state.drawer.testSetType,
     status: state.drawer.status,
     creator: state.drawer.creator,
     tag: state.drawer.tag,
@@ -79,14 +75,6 @@ const drawerAdapter: EntityGridDrawerAdapter<TestSetFilters> = {
       onApply={props.onApply}
     />
   ),
-  // Applying a type in the drawer syncs the pill; clearing it resets the pill
-  // only when no drawer type was active before.
-  pillFromApply: (applied, previous) =>
-    applied.testSetType
-      ? applied.testSetType
-      : !previous.testSetType
-        ? ''
-        : undefined,
 };
 
 // The grid renders a flattened projection of the test set, not the entity
@@ -95,7 +83,6 @@ function mapRows(testSets: TestSet[]): GridRowModel[] {
   return testSets.map(testSet => ({
     id: testSet.id,
     name: testSet.name,
-    testSetType: testSet.test_set_type?.type_value || '',
     requirements: testSet.attributes?.metadata?.requirements || [],
     categories: testSet.attributes?.metadata?.categories || [],
     totalTests: testSet.attributes?.metadata?.total_tests || 0,
@@ -187,17 +174,6 @@ export default function TestSetsGrid({
         renderCell: params => (
           <ChipContainer items={params.row.categories || []} />
         ),
-      },
-      {
-        field: 'testSetType',
-        headerName: 'Type',
-        flex: 1,
-        minWidth: 90,
-        filterable: true,
-        sortable: false,
-        valueGetter: (_, row) => row.testSetType || '',
-        renderCell: params =>
-          params.value ? <GridBadge label={params.value} /> : null,
       },
       {
         field: 'created_at',
@@ -404,7 +380,6 @@ export default function TestSetsGrid({
       refreshTrigger={refreshTrigger}
       mapRows={mapRows}
       searchPlaceholder="Search test sets…"
-      pills={{ tabs: TEST_TYPE_PILL_TABS, inDrawer: true }}
       drawer={drawerAdapter}
       selectionLabel="Select test sets"
       getRowUrl={row => `/test-sets/${row.id}`}

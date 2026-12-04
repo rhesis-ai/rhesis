@@ -118,7 +118,6 @@ Consider adding to the action menu:
 ```typescript
 interface TestsTableViewProps {
   tests: TestResultDetail[];
-  prompts: Record<string, { content: string; name?: string }>;
   requirements: Array<{
     id: string;
     name: string;

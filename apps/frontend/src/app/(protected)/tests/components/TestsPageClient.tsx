@@ -47,8 +47,8 @@ export default function TestsPageClient({
   const notifications = useNotifications();
   const [fileImportDrawerOpen, setFileImportDrawerOpen] = React.useState(false);
   const [bulkActions, setBulkActions] = React.useState<
-    Pick<TestsBulkActionsState, 'visible' | 'assignDisabled'>
-  >({ visible: false, assignDisabled: false });
+    Pick<TestsBulkActionsState, 'visible'>
+  >({ visible: false });
   const bulkHandlersRef = React.useRef<
     Pick<TestsBulkActionsState, 'onAssign' | 'onDelete'>
   >({
@@ -58,10 +58,7 @@ export default function TestsPageClient({
 
   const handleBulkActionsChange = React.useCallback(
     (actions: TestsBulkActionsState) => {
-      setBulkActions({
-        visible: actions.visible,
-        assignDisabled: actions.assignDisabled,
-      });
+      setBulkActions({ visible: actions.visible });
       bulkHandlersRef.current = {
         onAssign: actions.onAssign,
         onDelete: actions.onDelete,
@@ -158,14 +155,9 @@ export default function TestsPageClient({
                 <Can capability={Capability.TestSet.UPDATE}>
                   <Fab
                     icon={<CategoryIcon sx={{ fontSize: rem(28) }} />}
-                    tooltip={
-                      bulkActions.assignDisabled
-                        ? 'Select tests with the same test type'
-                        : 'Assign to Test Set'
-                    }
+                    tooltip="Assign to Test Set"
                     aria-label="Assign to Test Set"
                     onClick={() => bulkHandlersRef.current.onAssign()}
-                    disabled={bulkActions.assignDisabled}
                   />
                 </Can>
                 <Can capability={Capability.Test.DELETE}>

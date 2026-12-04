@@ -54,8 +54,16 @@ import {
 import { scaledVh } from '@/styles/viewport-scaling';
 import { getEffectiveTestResultStatus } from '@/utils/test-result-status';
 import { applicableMetrics, passRate } from '@/constants/outcomes';
+import {
+  isConversationResult,
+  resultAnswer,
+  resultAsk,
+} from '@/utils/result-summary';
 import RunUsageLines from './RunUsageLines';
 import { useTestRunUsage } from '../hooks/useTestRunUsage';
+
+const NOTHING_WRITTEN = 'Nothing written';
+const NO_RESPONSE = 'No response available';
 
 interface RunExperimentInfo {
   experiment_id?: string;
@@ -80,14 +88,12 @@ interface ComparisonViewProps {
   >;
   onClose: () => void;
   onLoadBaseline: (testRunId: string) => Promise<TestResultDetail[]>;
-  prompts: Record<string, { content: string; name?: string }>;
   requirements: Array<{
     id: string;
     name: string;
     description?: string;
     metrics: Array<{ name: string; description?: string }>;
   }>;
-  testSetType?: string;
   project?: { icon?: string; useCase?: string; name?: string };
   projectName?: string;
   initialBaselineId?: string;
@@ -385,9 +391,7 @@ export default function ComparisonView({
   availableTestRuns,
   onClose,
   onLoadBaseline,
-  prompts,
   requirements,
-  testSetType,
   project,
   projectName,
   initialBaselineId,
@@ -407,10 +411,6 @@ export default function ComparisonView({
     'all' | 'improved' | 'regressed' | 'unchanged'
   >('all');
   const [searchQuery, setSearchQuery] = useState('');
-
-  // Determine if this is a multi-turn test
-  const isMultiTurn =
-    testSetType?.toLowerCase().includes('multi-turn') || false;
 
   // Load baseline data when selection changes
   React.useEffect(() => {
@@ -451,10 +451,11 @@ export default function ComparisonView({
   const allComparisonTests: ComparisonTest[] = useMemo(() => {
     if (!baselineTestResults) return [];
 
-    // Match tests by prompt_id or by order
+    // Match tests by test_id or by order
     return currentTestResults.map((current, index) => {
       const baseline =
-        baselineTestResults.find(b => b.prompt_id === current.prompt_id) ||
+        (current.test_id &&
+          baselineTestResults.find(b => b.test_id === current.test_id)) ||
         baselineTestResults[index];
 
       return {
@@ -489,31 +490,14 @@ export default function ComparisonView({
       // Search filter
       if (searchQuery) {
         const query = searchQuery.toLowerCase();
-        // For multi-turn tests, search in goal and evaluation
-        if (isMultiTurn) {
-          const goalContent =
-            test.current.test_output?.test_configuration?.goal?.toLowerCase() ||
-            '';
-          const evaluationContent =
-            test.current.test_output?.goal_evaluation?.reason?.toLowerCase() ||
-            '';
-          return (
-            goalContent.includes(query) || evaluationContent.includes(query)
-          );
-        }
-        // For single-turn tests, search in prompt and response
-        const promptContent =
-          test.current.prompt_id && prompts[test.current.prompt_id]
-            ? prompts[test.current.prompt_id].content.toLowerCase()
-            : '';
-        const responseContent =
-          test.current.test_output?.output?.toLowerCase() || '';
-        return promptContent.includes(query) || responseContent.includes(query);
+        return [resultAsk(test.current).text, resultAnswer(test.current)].some(
+          text => text.toLowerCase().includes(query)
+        );
       }
 
       return true;
     });
-  }, [allComparisonTests, statusFilter, searchQuery, prompts, isMultiTurn]);
+  }, [allComparisonTests, statusFilter, searchQuery]);
 
   // Calculate statistics (from all tests, not filtered)
   const stats = useMemo(() => {
@@ -549,36 +533,6 @@ export default function ComparisonView({
     // percentages printed either side of it. Rounding happens where it is shown.
     return passRate(passed, failed);
   }, [currentTestResults]);
-
-  const _getPromptSnippet = (
-    test: TestResultDetail,
-    maxLength: number = 80
-  ): string => {
-    // For multi-turn tests, show goal instead of prompt
-    if (isMultiTurn) {
-      const goal = test.test_output?.test_configuration?.goal;
-      if (!goal) {
-        return `Test #${test.id.slice(0, 8)}`;
-      }
-      if (goal.length <= maxLength) {
-        return goal;
-      }
-      return goal.slice(0, maxLength).trim() + '...';
-    }
-
-    // For single-turn tests, show prompt
-    const promptId = test.prompt_id;
-    if (!promptId || !prompts[promptId]) {
-      return `Test #${test.id.slice(0, 8)}`;
-    }
-
-    const promptContent = prompts[promptId].content;
-    if (promptContent.length <= maxLength) {
-      return promptContent;
-    }
-
-    return promptContent.slice(0, maxLength).trim() + '...';
-  };
 
   if (loading && !baselineTestResults) {
     return (
@@ -962,28 +916,14 @@ export default function ComparisonView({
                 const { passed: currentPassedCount, total: currentTotalCount } =
                   metricCounts(currentMetrics);
 
-                // Get content based on test type
-                const contentLabel = isMultiTurn ? 'Goal' : 'Prompt';
-                const promptContent = isMultiTurn
-                  ? test.current.test_output?.test_configuration?.goal ||
-                    'No goal available'
-                  : test.current.prompt_id && prompts[test.current.prompt_id]
-                    ? prompts[test.current.prompt_id].content
-                    : 'No prompt available';
-
-                // Get responses/evaluations based on test type
-                const _responseLabel = isMultiTurn
-                  ? 'Overall Evaluation'
-                  : 'Response';
-                const baselineResponse = isMultiTurn
-                  ? test.baseline?.test_output?.goal_evaluation?.reason ||
-                    'No evaluation available'
-                  : test.baseline?.test_output?.output ||
-                    'No response available';
-                const currentResponse = isMultiTurn
-                  ? test.current.test_output?.goal_evaluation?.reason ||
-                    'No evaluation available'
-                  : test.current.test_output?.output || 'No response available';
+                const { label: contentLabel, text: askText } = resultAsk(
+                  test.current
+                );
+                const promptContent = askText || NOTHING_WRITTEN;
+                const baselineResponse =
+                  (test.baseline && resultAnswer(test.baseline)) || NO_RESPONSE;
+                const currentResponse =
+                  resultAnswer(test.current) || NO_RESPONSE;
 
                 return (
                   <Paper
@@ -1255,15 +1195,7 @@ export default function ComparisonView({
               {allComparisonTests.findIndex(t => t.id === selectedTestId) + 1}:
             </Box>{' '}
             <Box component="span" sx={{ fontWeight: 400 }}>
-              {selectedTest
-                ? isMultiTurn
-                  ? selectedTest.current.test_output?.test_configuration
-                      ?.goal || 'No goal available'
-                  : selectedTest.current.prompt_id &&
-                      prompts[selectedTest.current.prompt_id]
-                    ? prompts[selectedTest.current.prompt_id].content
-                    : 'No prompt available'
-                : ''}
+              {selectedTest ? resultAsk(selectedTest.current).text : ''}
             </Box>
           </Typography>
         </Box>
@@ -1273,8 +1205,8 @@ export default function ComparisonView({
         >
           {selectedTest && (
             <Box>
-              {isMultiTurn ? (
-                /* Multi-turn: side-by-side ConversationHistory */
+              {isConversationResult(selectedTest.current) ? (
+                /* A conversation: side-by-side ConversationHistory */
                 <Grid
                   container
                   spacing={0}
@@ -1496,7 +1428,7 @@ export default function ComparisonView({
                   </Grid>
                 </Grid>
               ) : (
-                /* Single-turn: Figma "Detail Test Compare Popup" layout */
+                /* One exchange: the ask and each run's reply side by side */
                 <Box
                   sx={{ display: 'flex', flexDirection: 'column', gap: '40px' }}
                 >
@@ -1602,8 +1534,9 @@ export default function ComparisonView({
                       </Typography>
                       <RunResponseBox
                         response={
-                          selectedTest.baseline?.test_output?.output ||
-                          'No response available'
+                          (selectedTest.baseline &&
+                            resultAnswer(selectedTest.baseline)) ||
+                          NO_RESPONSE
                         }
                       />
                     </Box>
@@ -1627,8 +1560,7 @@ export default function ComparisonView({
                       </Typography>
                       <RunResponseBox
                         response={
-                          selectedTest.current.test_output?.output ||
-                          'No response available'
+                          resultAnswer(selectedTest.current) || NO_RESPONSE
                         }
                       />
                     </Box>

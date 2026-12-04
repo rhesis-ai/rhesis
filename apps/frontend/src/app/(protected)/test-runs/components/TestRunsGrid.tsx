@@ -251,24 +251,6 @@ export default function TestRunsGrid({
         },
       },
       {
-        field: 'test_set_type',
-        headerName: 'Type',
-        width: 120,
-        flex: 0,
-        minWidth: 90,
-        filterable: true,
-        valueGetter: (_, row) => {
-          return row.test_set?.test_set_type?.type_value || '';
-        },
-        renderCell: params => {
-          const testSetType = params.row.test_set?.test_set_type?.type_value;
-
-          if (!testSetType) return null;
-
-          return <GridBadge label={testSetType} />;
-        },
-      },
-      {
         field: 'experiment',
         headerName: 'Experiment',
         flex: 1,

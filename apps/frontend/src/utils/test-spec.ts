@@ -128,6 +128,22 @@ function metricProblems(metrics: TestMetric[]): string[] {
   return problems;
 }
 
+/** What the test asks, as the tests API names it: a scripted test's first input, a simulation's goal. */
+export function askOf(
+  spec: Pick<TestSpec, 'turns' | 'simulation' | 'expect'>
+): string {
+  const first = spec.turns[0]?.input;
+  const goal = spec.expect.goal;
+  return (spec.simulation ? goal || first : first || goal) || '';
+}
+
+/** One written exchange and nothing more: the result reads as a single question and reply. */
+export function isSingleExchange(
+  spec: Pick<TestSpec, 'turns' | 'simulation'>
+): boolean {
+  return !spec.simulation && spec.turns.length <= 1;
+}
+
 /** Every rule `spec` breaks, worded as the SDK words them. */
 export function specProblems(spec: TestSpec): string[] {
   const problems: string[] = [];
