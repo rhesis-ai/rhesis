@@ -17,7 +17,6 @@ from alembic import op
 from sqlalchemy.orm import Session
 
 from rhesis.backend.alembic.utils.metric_sync import (
-    remove_metrics_from_organizations,
     sync_metrics_to_organizations,
 )
 
@@ -110,11 +109,5 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    _sync(
-        lambda session: remove_metrics_from_organizations(
-            session=session,
-            metric_names=[GOAL_ACHIEVEMENT["name"]],
-            class_names=[GOAL_ACHIEVEMENT_CLASS],
-        )
-    )
+    # Goal Achievement rows stay: an org may have had its own before this upgrade.
     op.drop_column("metric", "project_default")

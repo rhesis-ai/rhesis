@@ -69,7 +69,8 @@ class ScopedMetric:
         """The metric's id, as plans and results key on it."""
         if self.row is not None:
             return str(self.row.id)
-        return str((self.test_metric or {}).get("id"))
+        # The validated config carries the id TestMetric fills in when the stored dict has none.
+        return str(getattr(self.test_config, "id", None) or (self.test_metric or {}).get("id"))
 
     @property
     def name(self) -> str:

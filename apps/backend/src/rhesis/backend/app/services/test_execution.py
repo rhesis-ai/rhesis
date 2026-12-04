@@ -161,7 +161,8 @@ def _model_needs(
     backends = []
     if evaluate_metrics and not test.simulate:
         scopes = MetricScopes(db, organization_id, user_id)
-        backends = metric_backends(db, (s.subject for s in scopes.for_test(test)))
+        applying = scopes.applying(test, runs_as_conversation(test))
+        backends = metric_backends(db, (s.subject for s in applying))
     return model_needs(backends, runs_as_conversation(test), bool(test.simulate))
 
 

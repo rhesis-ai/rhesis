@@ -24,9 +24,8 @@ from rhesis.backend.app.models.test import Test, runs_as_conversation
 from rhesis.backend.app.models.test_run import TestRun
 from rhesis.backend.app.models.test_set import TestSet
 from rhesis.backend.app.services.endpoint_report import unreported_targets
-from rhesis.backend.app.services.run_models import resolve_run_models
+from rhesis.backend.app.services.run_models import metric_backends, resolve_run_models
 from rhesis.backend.jobs.execution.shared import PER_TEST_TIMEOUT_ERROR
-from rhesis.backend.metrics.applicability import needs_model
 from rhesis.sdk.metrics import MetricConfig
 
 logger = logging.getLogger(__name__)
@@ -415,6 +414,8 @@ def prefetch_execution_context(
     # Each test's MetricConfigs, built before the session closes: async evaluation runs
     # after session.close(), where detached Metric rows would raise on lazy loads.
     per_test_metric_configs: Dict[str, List[MetricConfig]] = {}
+    # The metrics that can judge some test, by ref: their backends decide the models built.
+    judging: Dict[str, Any] = {}
     try:
         from rhesis.backend.app.services.metric_scope import MetricScopes
 
@@ -422,6 +423,8 @@ def prefetch_execution_context(
         for td in test_data.values():
             test = td["test"]
             per_test_metric_configs[str(test.id)] = scopes.configs(test)
+            for scoped in scopes.applying(test, runs_as_conversation(test)):
+                judging.setdefault(scoped.ref, scoped.subject)
     except Exception as e:
         logger.warning(f"Failed to pre-fetch metrics: {e}")
     finally:
@@ -434,11 +437,7 @@ def prefetch_execution_context(
         session,
         test_run,
         replay=bool(reference_test_run_id),
-        live_backends=[
-            getattr(config.backend, "value", config.backend)
-            for config in _all_configs(per_test_metric_configs)
-            if needs_model(config)
-        ],
+        live_backends=metric_backends(session, judging.values()),
         live_conversational=any(runs_as_conversation(td["test"]) for td in test_data.values()),
         live_simulates=any(td["test"].simulate for td in test_data.values()),
     )

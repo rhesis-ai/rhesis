@@ -88,6 +88,9 @@ def _scopes(configs):
     """Metric scopes that give every test ``configs``."""
     scopes = MagicMock()
     scopes.configs.return_value = configs
+    scopes.applying.return_value = [
+        SimpleNamespace(ref=str(i), subject=config) for i, config in enumerate(configs)
+    ]
     return scopes
 
 
