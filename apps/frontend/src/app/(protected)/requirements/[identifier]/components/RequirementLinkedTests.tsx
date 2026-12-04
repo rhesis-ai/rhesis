@@ -28,6 +28,7 @@ import {
   renderTestContentCell,
 } from '@/app/(protected)/tests/components/test-grid-helpers';
 import { TEST_TYPE_PILL_TABS } from '@/constants/test-types';
+import { formatTopic } from '@/utils/topic-path';
 
 interface RequirementLinkedTestsProps {
   requirement: RequirementWithMetrics;
@@ -106,7 +107,7 @@ export default function RequirementLinkedTests({
         headerName: 'Topic',
         width: 140,
         valueGetter: (_value: unknown, row: TestDetail) =>
-          row.topic?.name ?? '',
+          formatTopic(row.topic),
         renderCell: (params: GridRenderCellParams) =>
           typeof params.value === 'string' && params.value ? (
             <GridBadge size="detail" label={params.value} />

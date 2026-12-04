@@ -30,7 +30,7 @@ def insights_filters(
         None, description="Filter by the requirement's parent requirement IDs"
     ),
     categories: Optional[List[str]] = Query(
-        None, description="Filter by the first part of the topic path"
+        None, description="Filter by the first level of the topic path"
     ),
     topic_ids: Optional[List[UUID]] = Query(None, description="Filter by topic IDs"),
     status_ids: Optional[List[UUID]] = Query(

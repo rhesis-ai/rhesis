@@ -32,6 +32,7 @@ export interface TypeLookup {
 export interface Topic {
   id: UUID;
   name: string;
+  levels?: string[];
 }
 
 export interface Requirement {
@@ -169,7 +170,7 @@ export interface ConversationToTestRequest {
 export interface ConversationTestExtractionResponse {
   test_type: TestTypeValue;
   requirement: string;
-  // A topic path; its first part is the category
+  // A topic path; its first level is the category
   topic: string;
   prompt_content?: string;
   expected_response?: string;

@@ -15,7 +15,7 @@ from rhesis.backend.app.crud.trace_usage import refresh_trace_usage
 from rhesis.backend.app.database import temporary_project_scope
 from tests.backend.fixtures.metric_results import result_with_metrics, write_pending_metric_rows
 
-BILLING, CLAIMS, GREETINGS = "Harmless/Billing", "Harmful/Claims", "Harmless/Greetings"
+BILLING, CLAIMS, GREETINGS = "Harmless › Billing", "Harmful › Claims", "Harmless › Greetings"
 
 # (requirement, topic path, verdict in run A, verdict in run B); None = errored
 TESTS = [
@@ -251,7 +251,7 @@ class TestInsightsRegistry:
         rows = query("metric", ["metric", "topic"], ["pass_rate"], metric_names=["Fluency"])
         assert _by(rows, "topic")[CLAIMS]["pass_rate"] == 25.0
 
-    def test_category_is_the_first_part_of_the_topic_path(self, query):
+    def test_category_is_the_first_level_of_the_topic_path(self, query):
         rows = query("test_result", ["category"], ["count", "passed", "failed", "pass_rate"])
         assert _by(rows, "category") == {
             "Harmful": {
@@ -271,7 +271,7 @@ class TestInsightsRegistry:
         }
 
     @pytest.mark.parametrize("entity, count", [("test_result", 4), ("metric", 8), ("test", 3)])
-    def test_categories_filter_matches_the_topic_path(self, query, entity, count):
+    def test_categories_filter_matches_the_first_level(self, query, entity, count):
         (row,) = query(entity, [], ["count"], categories=["Harmful"])
         assert row["count"] == count
 

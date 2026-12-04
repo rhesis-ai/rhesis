@@ -12,7 +12,8 @@ import EditableSection from '@/components/common/EditableSection';
 import { useCan } from '@/components/common/Can';
 import { Capability } from '@/constants/capabilities';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
-import { TestDetail } from '@/utils/api-client/interfaces/tests';
+import { TestDetail, Topic } from '@/utils/api-client/interfaces/tests';
+import { formatTopic } from '@/utils/topic-path';
 import { useNotifications } from '@/components/common/NotificationContext';
 import { useRouter } from 'next/navigation';
 import { UUID } from 'crypto';
@@ -89,9 +90,9 @@ export default function TestMetadataCard({
 
   const topics: TestDetailOption[] = React.useMemo(
     () =>
-      (topicsData ?? []).map((t: { id: UUID; name: string }) => ({
+      (topicsData ?? []).map((t: Topic) => ({
         id: t.id,
-        name: t.name,
+        name: formatTopic(t),
       })),
     [topicsData]
   );
@@ -100,7 +101,7 @@ export default function TestMetadataCard({
     requirement_id: (test.requirement?.id ?? null) as UUID | null,
     requirement_name: test.requirement?.name ?? '',
     topic_id: (test.topic?.id ?? null) as UUID | null,
-    topic_name: test.topic?.name ?? '',
+    topic_name: formatTopic(test.topic),
     language_code: test.language_code ?? '',
   };
 
@@ -201,7 +202,7 @@ export default function TestMetadataCard({
                       topic_name: val.name,
                     }));
                   } else if (typeof val === 'string') {
-                    const match = topics.find(t => t.name === val);
+                    const match = topics.find(t => t.name === formatTopic(val));
                     setDraft(d => ({
                       ...d,
                       topic_id: match?.id ?? null,

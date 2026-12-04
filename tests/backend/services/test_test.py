@@ -51,14 +51,17 @@ def create_bulk_test_data(**overrides):
 
 @pytest.mark.unit
 class TestFoldCategory:
-    """A category sent apart (older clients) becomes the topic path's first part."""
+    """A category sent apart (older clients) becomes the topic path's first level."""
 
     @pytest.mark.parametrize(
         "data, topic",
         [
             ({"category": "Harmful"}, "Harmful"),
-            ({"category": "Harmful", "topic": "Jailbreak"}, "Harmful/Jailbreak"),
-            ({"category": "Harmful", "topic": "Harmful/Jailbreak"}, "Harmful/Jailbreak"),
+            ({"category": "Harmful", "topic": "Jailbreak"}, "Harmful › Jailbreak"),
+            ({"category": "Harmful", "topic": "Harmful › Jailbreak"}, "Harmful › Jailbreak"),
+            ({"category": "Harmful", "topic": ["Harmful", "Jailbreak"]}, "Harmful › Jailbreak"),
+            ({"topic": "Harmful > Jailbreak"}, "Harmful › Jailbreak"),
+            ({"category": "Harmful", "topic": "Jailbreak/DAN"}, "Harmful › Jailbreak/DAN"),
             ({"topic": "Jailbreak"}, "Jailbreak"),
         ],
     )
@@ -135,9 +138,9 @@ class TestBulkCreateTests:
                 assert test_obj.prompt_id is not None
                 assert test_obj.topic_id is not None
                 assert test_obj.requirement_id is not None
-                # The category sent apart is the topic path's first part.
-                topic = test_db.query(models.Topic.name).filter_by(id=test_obj.topic_id).scalar()
-                assert topic.split("/")[0] in categories
+                # The category sent apart is the topic path's first level.
+                levels = test_db.query(models.Topic.levels).filter_by(id=test_obj.topic_id).scalar()
+                assert levels[0] in categories
 
     def test_bulk_create_tests_with_test_set_id(
         self,

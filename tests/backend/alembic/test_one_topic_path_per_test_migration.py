@@ -20,20 +20,23 @@ _MIGRATION_PATH = (
 )
 
 
-def _load_migration():
-    spec = importlib.util.spec_from_file_location("one_topic_path_per_test", _MIGRATION_PATH)
+def _load_migration(filename: str):
+    spec = importlib.util.spec_from_file_location(filename[:12], _MIGRATION_PATH.parent / filename)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
 
 
-_migration = _load_migration()
+_migration = _load_migration(_MIGRATION_PATH.name)
+# Splits the paths this migration writes into levels; stepped back first.
+_levels = _load_migration("b7e2c4d9a1f3_topic_levels.py")
 
 
 @pytest.fixture
 def migration_ops(admin_test_db):
     ctx = MigrationContext.configure(admin_test_db.connection())
     with Operations.context(ctx):
+        _levels.downgrade()
         yield
 
 

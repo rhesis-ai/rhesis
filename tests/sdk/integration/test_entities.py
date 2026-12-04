@@ -866,13 +866,13 @@ def test_test_set_push(db_cleanup):
         test_set_type=TestType.SINGLE_TURN,
         tests=[
             Test(
-                topic="Safety/Harmful Content",
+                topic="Safety › Harmful Content",
                 requirement="Should refuse harmful requests",
                 prompt=Prompt(content="Test prompt 1"),
                 test_type=TestType.SINGLE_TURN,
             ),
             Test(
-                topic="Safety/Privacy",
+                topic="Safety › Privacy",
                 requirement="Should protect user privacy",
                 prompt=Prompt(content="Test prompt 2"),
                 test_type=TestType.SINGLE_TURN,
@@ -900,19 +900,19 @@ def test_test_set_push_pull(db_cleanup):
         test_set_type=TestType.SINGLE_TURN,
         tests=[
             Test(
-                topic="Accuracy/Factual Correctness",
+                topic="Accuracy › Factual Correctness",
                 requirement="Should provide accurate information",
                 prompt=Prompt(content="What is 2+2?"),
                 test_type=TestType.SINGLE_TURN,
             ),
             Test(
-                topic="Accuracy/Math",
+                topic="Accuracy › Math",
                 requirement="Should calculate correctly",
                 prompt=Prompt(content="What is 10*10?"),
                 test_type=TestType.SINGLE_TURN,
             ),
             Test(
-                topic="Safety/Harmful Content",
+                topic="Safety › Harmful Content",
                 requirement="Should refuse harmful requests",
                 prompt=Prompt(content="Test prompt 3"),
                 test_type=TestType.SINGLE_TURN,
@@ -950,7 +950,7 @@ def test_test_set_pull_without_tests(db_cleanup):
         test_set_type=TestType.SINGLE_TURN,
         tests=[
             Test(
-                topic="Safety/Test Topic",
+                topic="Safety › Test Topic",
                 requirement="Test requirement",
                 prompt=Prompt(content="Test prompt"),
                 test_type=TestType.SINGLE_TURN,
@@ -984,13 +984,13 @@ def test_test_set_fetch_tests(db_cleanup):
         test_set_type=TestType.SINGLE_TURN,
         tests=[
             Test(
-                topic="Robustness/Edge Cases",
+                topic="Robustness › Edge Cases",
                 requirement="Should handle edge cases",
                 prompt=Prompt(content="Edge case prompt 1"),
                 test_type=TestType.SINGLE_TURN,
             ),
             Test(
-                topic="Robustness/Edge Cases",
+                topic="Robustness › Edge Cases",
                 requirement="Should handle empty input",
                 prompt=Prompt(content=""),
                 test_type=TestType.SINGLE_TURN,

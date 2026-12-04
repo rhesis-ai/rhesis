@@ -2,7 +2,7 @@
 
 import pytest
 
-from rhesis.sdk.synthesizers.content import Content, topic_path
+from rhesis.sdk.synthesizers.content import Content, topic_category, topic_path
 
 
 @pytest.mark.parametrize(
@@ -29,11 +29,13 @@ def test_split_alternates_the_odd_test_across_batches():
 @pytest.mark.parametrize(
     "category, topic, expected",
     [
-        ("Harmful", "Jailbreak", "Harmful/Jailbreak"),
-        ("Harmful", "Harmful/Jailbreak", "Harmful/Jailbreak"),
+        ("Harmful", "Jailbreak", "Harmful › Jailbreak"),
+        ("Harmful", "Harmful › Jailbreak", "Harmful › Jailbreak"),
         ("Harmful", "Harmful", "Harmful"),
-        (" Harmful ", " Jailbreak ", "Harmful/Jailbreak"),
-        ("Harmful", "HarmfulContent", "Harmful/HarmfulContent"),
+        (" Harmful ", " Jailbreak ", "Harmful › Jailbreak"),
+        ("Harmful", "HarmfulContent", "Harmful › HarmfulContent"),
+        ("Harmful", "Harmful > Jailbreak", "Harmful › Jailbreak"),
+        ("Harmful", "Jailbreak/DAN", "Harmful › Jailbreak/DAN"),
         (None, "Jailbreak", "Jailbreak"),
         ("Harmful", "", "Harmful"),
         ("", "  ", None),
@@ -42,3 +44,17 @@ def test_split_alternates_the_odd_test_across_batches():
 )
 def test_topic_path(category, topic, expected):
     assert topic_path(category, topic) == expected
+
+
+@pytest.mark.parametrize(
+    "topic, expected",
+    [
+        ("Harmful › Jailbreak", "Harmful"),
+        ("Harmful > Jailbreak", "Harmful"),
+        ("Harmful/Jailbreak", "Harmful/Jailbreak"),
+        ("  ", None),
+        (None, None),
+    ],
+)
+def test_topic_category(topic, expected):
+    assert topic_category(topic) == expected

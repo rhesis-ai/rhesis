@@ -176,7 +176,7 @@ class GeneratedTestConfiguration(BaseModel):
 
 class Test(BaseModel):
     """A generated test: a question (``prompt``) or a conversation (``test_configuration``).
-    ``topic`` is a path whose first part was the category."""
+    ``topic`` is a path whose first level was the category."""
 
     prompt: Optional[TestPrompt] = None
     test_configuration: Optional[GeneratedTestConfiguration] = None

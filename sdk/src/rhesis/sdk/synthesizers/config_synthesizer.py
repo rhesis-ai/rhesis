@@ -26,7 +26,7 @@ class GenerationConfig(BaseModel):
     # Requirement name -> what it requires (e.g. its acceptance criteria). A name alone
     # gets generic tests; the description is what the tests should exercise.
     requirement_descriptions: Optional[Dict[str, str]] = None
-    # The first part of each test's topic path.
+    # The first level of each test's topic path.
     categories: Optional[List[str]] = None
     topics: Optional[List[str]] = None
 

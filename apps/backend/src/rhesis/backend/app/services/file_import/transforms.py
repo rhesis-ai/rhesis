@@ -7,7 +7,7 @@ import json
 import logging
 from typing import Any, Dict, List
 
-from rhesis.sdk.synthesizers.content import topic_path
+from rhesis.sdk.synthesizers.content import TOPIC_SEPARATOR, topic_path
 
 logger = logging.getLogger(__name__)
 
@@ -46,14 +46,16 @@ def normalize_row(row: Dict[str, Any]) -> Dict[str, Any]:
 
     Converts prompt_content/expected_response/language_code into a
     nested ``prompt`` dict if they aren't already nested, and folds a
-    category column into the topic path as its first part.
+    category column into the topic path as its first level.
     """
     result = dict(row)
     # A row's shape says what it is; a type column is ignored.
     result.pop("test_type", None)
     category = result.pop("category", None)
     if category:
-        result["topic"] = topic_path(str(category), str(result.get("topic") or ""))
+        topic = result.get("topic")
+        typed = TOPIC_SEPARATOR.join(map(str, topic)) if isinstance(topic, list) else topic
+        result["topic"] = topic_path(str(category), str(typed or ""))
 
     # If we have flat prompt fields, build the nested prompt object
     prompt_content = result.pop("prompt_content", None)

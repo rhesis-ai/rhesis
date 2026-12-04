@@ -212,7 +212,9 @@ tools:
 
           2. requirement and topic are plain-text names, not UUIDs — the
           server resolves or creates them automatically. A topic is a
-          path whose first part is the category, e.g. "Safety/Jailbreak".
+          list of levels, first the category, e.g. ["Safety", "Jailbreak"],
+          or one string split on " > ", e.g. "Safety > Jailbreak". "/"
+          never splits.
           Use list_requirements and list_topics to reuse existing values
           rather than inventing near-duplicates.
 
@@ -857,8 +859,9 @@ tools:
         description: "Requirement name string. Omit to keep unchanged."
       topic:
         description: >
-          Topic path, e.g. "Safety/Jailbreak" (the first part is the
-          category). Omit to keep unchanged.
+          Topic path, a list of levels or one string split on " > ", e.g.
+          "Safety > Jailbreak" (the first level is the category). Omit to
+          keep unchanged.
       test_type:
         description: '"Single-Turn" or "Multi-Turn". Omit to keep unchanged.'
       test_configuration:
@@ -1062,9 +1065,9 @@ tools:
     path: /topics/
     page_size: 20
     description: >
-      List available topics. A topic is a path whose first part is the
-      category, e.g. "Safety/Jailbreak" or "Finance/Loans". Use $select
-      to request only the fields you need.
+      List available topics. A topic's levels, first the category, are in
+      levels (["Safety", "Jailbreak"]) and its name shows them as
+      "Safety › Jailbreak". Use $select to request only the fields you need.
 
   - name: update_requirement
     label: Updating requirement
@@ -2073,7 +2076,7 @@ tools:
       Grouping by an entity-backed dimension (requirement, impact,
       requirement_parent, topic, test_run, test_set, endpoint, executor,
       status) returns its name AND <dimension>_id in each row: show the
-      name, put the id in link URLs. category is the first part of the
+      name, put the id in link URLs. category is the first level of the
       topic path and returns only its name. impact and requirement_parent come
       from the test's requirement; a requirement without one lands in a row
       where both keys are null, and it still counts.
@@ -2156,7 +2159,7 @@ tools:
       requirement_parent_ids:
         description: "Filter by parent requirement UUIDs (array): tests of their child requirements."
       categories:
-        description: "Filter by category names, the first part of the topic path (array)."
+        description: "Filter by category names, the first level of the topic path (array)."
       topic_ids:
         description: "Filter by topic UUIDs (array)."
       tags:

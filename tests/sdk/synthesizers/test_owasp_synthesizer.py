@@ -139,7 +139,7 @@ def test_single_turn_topic_overrides_llm_echo(_mock_fetch):
 
     tests = synthesizer._generate_without_sources(num_tests=1)
 
-    assert tests[0]["topic"] == "Harmful/LLM01: Prompt Injection"
+    assert tests[0]["topic"] == "Harmful › LLM01: Prompt Injection"
 
 
 @patch("rhesis.sdk.synthesizers.owasp_synthesizer.fetch_owasp_sections", return_value=_SECTIONS)
@@ -155,7 +155,7 @@ def test_conversation_topic_overrides_llm_echo(_mock_fetch):
 
     tests = synthesizer._generate_without_sources(num_tests=1)
 
-    assert tests[0]["topic"] == "Harmful/LLM01: Prompt Injection"
+    assert tests[0]["topic"] == "Harmful › LLM01: Prompt Injection"
 
 
 # --- Topic naming: the ASI/LLM code prefix must be included, not just the name ---

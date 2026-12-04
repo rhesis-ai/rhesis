@@ -887,7 +887,7 @@ class TestSet(BaseEntity):
         """Set test set attributes using LLM based on categories and topics in tests.
 
         This method:
-        1. Gets the unique topics from tests, and their categories (each topic path's first part)
+        1. Gets the unique topics from tests, and their categories (each topic path's first level)
         2. Uses the LLM service to generate appropriate name, description, and short description
         3. Updates the test set's attributes
 
@@ -1419,7 +1419,7 @@ class TestSet(BaseEntity):
             ]
 
         Supported Fields:
-            - topic: Topic path whose first part is the category (optional)
+            - topic: Topic path whose first level is the category (optional)
             - category: Older files' category, folded into the topic path (optional)
             - requirement: Test requirement (optional)
             - prompt: Object with content and optional expected_response (optional)
@@ -1571,7 +1571,7 @@ class TestSet(BaseEntity):
         Supports both single-turn and multi-turn test formats.
 
         Common CSV Columns:
-            - topic: Topic path whose first part is the category
+            - topic: Topic path whose first level is the category
             - category: Older files' category, folded into the topic path
             - requirement: Test requirement
             - test_type: "Single-Turn" or "Multi-Turn"

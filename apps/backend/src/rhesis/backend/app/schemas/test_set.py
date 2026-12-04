@@ -11,6 +11,7 @@ from rhesis.backend.app.schemas.base import Base, BulkIds, ServerIdentity
 from rhesis.backend.app.schemas.references import StatusReference
 from rhesis.backend.app.schemas.tag import Tag, TagRead
 from rhesis.backend.app.schemas.test import TestShape
+from rhesis.backend.app.schemas.topic import TopicPath
 from rhesis.backend.app.schemas.user import UserReference
 
 
@@ -96,10 +97,10 @@ class TestPrompt(BaseModel):
 
 class TestData(TestShape):
     prompt: Optional[TestPrompt] = None  # Optional for Multi-Turn tests
-    # Blank links none. A category sent apart becomes the topic path's first part.
+    # Blank links none. A category sent apart becomes the topic path's first level.
     requirement: Optional[str] = None
     category: SkipJsonSchema[Optional[str]] = None
-    topic: Optional[str] = None
+    topic: Optional[TopicPath] = None
     # Typed as the enum so the two legal values appear in the OpenAPI schema.
     # The before-validator keeps accepting loose casing from existing clients.
     test_type: Optional[TestType] = None

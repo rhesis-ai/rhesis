@@ -35,7 +35,7 @@ Always check what already exists on the platform before proposing new entities. 
 
 ## Topics
 
-`create_test_set_bulk` auto-creates topics by name. A topic is a path whose first part is the category, e.g. `Safety/Jailbreak`. Just use the plain-text path in the test objects — no need to pre-create it.
+`create_test_set_bulk` auto-creates topics by name. A topic is a path whose first level is the category, e.g. `Safety > Jailbreak`. Just use the plain-text path in the test objects — no need to pre-create it.
 
 ## Naming conventions
 
