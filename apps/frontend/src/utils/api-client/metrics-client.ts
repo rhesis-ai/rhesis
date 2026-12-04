@@ -105,6 +105,23 @@ export class MetricsClient extends BaseApiClient {
     );
   }
 
+  /**
+   * Metrics to give a target of kind *on*, those that can judge it first, each
+   * group by name; *search* narrows them by name.
+   */
+  async getMetricsForTarget(params: {
+    on: string;
+    search?: string;
+    limit?: number;
+  }): Promise<MetricDetail[]> {
+    const query = new URLSearchParams({ on: params.on });
+    if (params.search) query.set('search', params.search);
+    if (params.limit !== undefined) query.set('limit', String(params.limit));
+    return this.fetch<MetricDetail[]>(
+      `${API_ENDPOINTS.metrics}/for-target?${query.toString()}`
+    );
+  }
+
   /** With *targetWarnings*, also the target keys no recent span carries. */
   async getMetric(id: UUID, targetWarnings = false): Promise<MetricDetail> {
     const query = targetWarnings ? '?target_warnings=true' : '';
