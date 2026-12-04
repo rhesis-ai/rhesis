@@ -47,11 +47,10 @@ class TestTestOutput:
     """Tests for the TestOutput dataclass."""
 
     def test_default_values(self):
-        """TestOutput defaults: execution_time=0, metrics={}, source='live', scoreable."""
+        """TestOutput defaults: execution_time=0, source='live', scoreable."""
         output = TestOutput(response={"output": "hello"})
         assert output.response == {"output": "hello"}
         assert output.execution_time == 0.0
-        assert output.metrics == {}
         assert output.source == "live"
         assert output.scoreable is True
 
@@ -60,12 +59,10 @@ class TestTestOutput:
         output = TestOutput(
             response={"output": "hello"},
             execution_time=42.5,
-            metrics={"accuracy": 0.9},
             source="test_result",
             scoreable=False,
         )
         assert output.execution_time == 42.5
-        assert output.metrics == {"accuracy": 0.9}
         assert output.source == "test_result"
         assert output.scoreable is False
 
@@ -441,7 +438,7 @@ def _penelope(summary=None, metrics=None):
 
 class TestLiveOutputSimulation:
     @pytest.mark.asyncio
-    async def test_runs_penelope_and_returns_output_with_metrics(self):
+    async def test_runs_penelope_and_drops_her_goal_verdict(self):
         agent_class, agent = _penelope(
             [{PENELOPE_MESSAGE_KEY: "Hi", TARGET_RESPONSE_KEY: "Hello"}],
             {"goal_achieved": True},
@@ -454,7 +451,6 @@ class TestLiveOutputSimulation:
         ):
             output = await _get_output(LiveOutput(model=MagicMock()), _simulated())
 
-        assert output.metrics == {"goal_achieved": True}
         assert output.scoreable is True
         assert "metrics" not in output.response
         assert output.source == "live"
@@ -478,7 +474,6 @@ class TestLiveOutputSimulation:
         service.invoke_endpoint.assert_not_awaited()
         assert output.response == {"status": "error", "error": NO_EXECUTION_MODEL_ERROR}
         assert output.scoreable is False
-        assert output.metrics == {}
 
     @pytest.mark.asyncio
     async def test_a_test_that_does_not_simulate_builds_no_penelope(self):
@@ -523,7 +518,6 @@ class TestLiveOutputSimulation:
         assert resolve.call_args.args[3] is evaluation_model
         assert "too ambiguous" in output.response["error"]
         assert output.response["status"] == "error"
-        assert output.metrics == {}
 
     @pytest.mark.asyncio
     async def test_string_model_is_stamped_before_penelope_receives_it(self):

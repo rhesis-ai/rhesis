@@ -5,7 +5,7 @@ module at autodiscovery, and that import chain isn't fork-safe.
 """
 
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
@@ -45,10 +45,10 @@ class Conversation:
     """What one test's run produced."""
 
     output: Dict[str, Any]
-    # Penelope's own goal verdict, merged into the result as today.
-    penelope_metrics: Dict[str, Any] = field(default_factory=dict)
     # False when nothing the run produced can be judged: the result is an Error.
     scoreable: bool = True
+    # The contract resolved for the simulation, which the test's prefetched copy may lack.
+    contract: Optional["ContractResolution"] = None
 
 
 def first_turn(test: Any) -> Tuple[str, str]:
@@ -113,14 +113,14 @@ async def run_conversation(
     if spec.has_given_turns and not target.takes_history:
         return failed(GIVEN_TURNS_NEED_HISTORY)
 
-    contract = None
+    resolution = None
     if spec.simulation is not None:
         if penelope_agent is None:
             return failed(NO_EXECUTION_MODEL_ERROR)
-        contract, usable, reason = await resolve_contract()
+        resolution = await resolve_contract()
         # Checked before any turn is sent: nothing this run could produce would be judged.
-        if not usable:
-            return failed(unusable_contract_error(reason))
+        if not resolution.usable:
+            return failed(unusable_contract_error(resolution.reason))
 
     by_id = {str(f.id): f for f in files}
     on_turns = {str(file_id) for turn in spec.turns for file_id in turn.files}
@@ -149,7 +149,10 @@ async def run_conversation(
             return Conversation(output=result)
         return Conversation(output=_scripted_output(exchanges, target))
 
-    return await _simulate(spec, target, unlisted, penelope_agent, contract, exchanges)
+    conversation = await _simulate(
+        spec, target, unlisted, penelope_agent, resolution.contract, exchanges
+    )
+    return replace(conversation, contract=resolution)
 
 
 def _failed_turn(
@@ -202,11 +205,12 @@ async def _simulate(
         conversation_id=target.conversation_id,
     )
     trace = result.model_dump(mode="json")
-    penelope_metrics = trace.pop("metrics", {})
+    # Her goal verdict decided when to stop; the run's own Goal Achievement metric scores it.
+    trace.pop("metrics", None)
     # Her summary has only the message and reply of turns she didn't write.
     trace[CONVERSATION_SUMMARY_KEY][: len(exchanges)] = exchanges
     if target.reported_version_info:
         trace["version_info"] = target.reported_version_info
     if target.trace_id:
         trace["trace_id"] = target.trace_id
-    return Conversation(output=trace, penelope_metrics=penelope_metrics)
+    return Conversation(output=trace)

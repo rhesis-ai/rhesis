@@ -840,9 +840,13 @@ class TestCheckMetricCompatibility:
         endpoint.response_mapping = {}
         ts_id = uuid4()
 
-        result = await check_metric_compatibility(
-            _off_loop(db), endpoint, ts_id, "define_custom", selected_metrics=[], publish=False
-        )
+        with (
+            patch("rhesis.backend.app.services.preflight.checks.get_item_detail"),
+            patch("rhesis.backend.app.services.preflight.checks.set_metric_rows", return_value=[]),
+        ):
+            result = await check_metric_compatibility(
+                _off_loop(db), endpoint, ts_id, "define_custom", selected_metrics=[], publish=False
+            )
 
         assert result.status == PreflightCheckStatus.SKIPPED
 
@@ -941,15 +945,17 @@ class TestCheckMetricCompatibility:
             m.context_required = m.ground_truth_required = False
             return m
 
-        test_set = MagicMock()
-        test_set.metrics = [metric("Resolved", "conversation"), metric("Helpful", "turn")]
         endpoint = MagicMock()
         endpoint.response_mapping = {"output": "$.output"}
 
         with (
             patch(
                 "rhesis.backend.app.services.preflight.checks.get_item_detail",
-                return_value=test_set,
+                return_value=MagicMock(),
+            ),
+            patch(
+                "rhesis.backend.app.services.preflight.checks.set_metric_rows",
+                return_value=[metric("Resolved", "conversation"), metric("Helpful", "turn")],
             ),
             patch(
                 "rhesis.backend.app.services.preflight.checks._metric_target_issues",

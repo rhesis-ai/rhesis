@@ -10,13 +10,13 @@ from fastapi.testclient import TestClient
 from rhesis.backend.app import models
 from rhesis.backend.app.constants import RunMetricKey
 from rhesis.backend.app.schemas.test_set import ExecutionMetric
+from rhesis.backend.app.services.metric_scope import MetricScopes
 from rhesis.backend.app.services.run_metrics import (
     InvalidRunTarget,
     apply_run_targets,
     run_metric_entries,
     run_targets,
 )
-from rhesis.backend.jobs.execution.executors.data import get_test_metrics
 from rhesis.backend.metrics.applicability import metric_target
 from rhesis.backend.metrics.metric_config import metric_model_to_config
 
@@ -149,18 +149,12 @@ class TestTheRunReadsItsTarget:
             {"id": str(other.id), "name": other.name},
         ]
         test_run = MagicMock(run_config={"metrics": entries}, project_id=None)
-        test = MagicMock(id=uuid.uuid4(), project_id=None, requirement_id=None)
+        test = MagicMock(id=uuid.uuid4(), project_id=None, requirement_id=None, metrics=[])
+        scopes = MetricScopes(
+            test_db, str(test_organization.id), str(db_user.id), test_run=test_run
+        )
 
-        loaded = {
-            str(m.id): m
-            for m in get_test_metrics(
-                test,
-                test_db,
-                str(test_organization.id),
-                str(db_user.id),
-                test_run=test_run,
-            )
-        }
+        loaded = {s.ref: s.row for s in scopes.for_test(test)}
 
         assert metric_target(loaded[str(judge.id)]) == "retrieval"
         assert metric_target(loaded[str(other.id)]) == "turn"

@@ -1,8 +1,8 @@
-"""The requirement-metric coverage preflight check, against a real Postgres.
+"""The metric coverage preflight check, against a real Postgres.
 
-A requirement counts as covered only when it has a metric whose scope fits
-its tests: a multi-turn test under a requirement with only single-turn
-metrics goes unscored exactly like one under a requirement with none.
+A test counts as covered when a metric of any scope (the project's defaults, the set's, its
+requirement's or its own) fits it: a multi-turn test whose only metrics are single-turn goes
+unscored exactly like one with none.
 """
 
 import pytest
@@ -13,7 +13,7 @@ from rhesis.backend.app.crud.metric import get_test_set_requirement_metrics
 from rhesis.backend.app.schemas.preflight import PreflightCheckStatus
 from rhesis.backend.app.services.preflight.checks import (
     _ground_truth_counts,
-    _requirement_metric_coverage,
+    _scope_metric_coverage,
 )
 from rhesis.backend.app.utils.crud_utils import get_or_create_type_lookup
 
@@ -26,6 +26,10 @@ def coverage(test_db: Session, test_organization, db_user, db_status):
         name="Coverage Test Set", user_id=user_id, organization_id=org_id, status_id=db_status.id
     )
     test_db.add(test_set)
+    # Each case says which defaults it has.
+    test_db.query(models.Metric).filter(models.Metric.organization_id == org_id).update(
+        {"project_default": False}
+    )
     test_db.flush()
 
     def lookup(type_name, value):
@@ -103,9 +107,41 @@ def coverage(test_db: Session, test_organization, db_user, db_status):
         test_db.commit()
 
     def check():
-        return _requirement_metric_coverage(test_db, test_set.id, str(org_id))
+        return _scope_metric_coverage(test_db, test_set.id, str(org_id))
+
+    def goal_default():
+        test_db.query(models.Metric).filter(
+            models.Metric.organization_id == org_id,
+            models.Metric.class_name == "GoalAchievementJudge",
+        ).update({"project_default": True})
+        test_db.commit()
+
+    def set_metric(target):
+        metric = models.Metric(
+            config={"target": {"on": target}},
+            name="Set metric",
+            class_name="AccuracyMetric",
+            score_type="numeric",
+            evaluation_prompt="Evaluate",
+            backend_type_id=lookup("BackendType", "rhesis").id,
+            organization_id=org_id,
+            user_id=user_id,
+        )
+        test_db.add(metric)
+        test_db.flush()
+        test_db.execute(
+            models.test_set_metric_association.insert().values(
+                test_set_id=test_set.id,
+                metric_id=metric.id,
+                organization_id=org_id,
+                user_id=user_id,
+            )
+        )
+        test_db.commit()
 
     check.test_set_id = test_set.id
+    check.goal_default = goal_default
+    check.set_metric = set_metric
     return requirement, check
 
 
@@ -138,7 +174,7 @@ class TestRequirementMetricCoverage:
 
         result = check()
         assert result.status == PreflightCheckStatus.WARNING
-        assert "1 of 2" in result.message
+        assert "1 of 2 test(s)" in result.message
         assert "Bare" in result.detail
         assert "Covered" not in result.detail
         # The run doesn't skip these tests, it runs them unscored.
@@ -168,16 +204,17 @@ class TestRequirementMetricCoverage:
 
         assert check().status == PreflightCheckStatus.PASSED
 
-    def test_tests_without_a_requirement_are_warned_about(self, coverage):
+    def test_a_test_without_a_requirement_or_metric_is_warned_about(self, coverage):
         requirement, check = coverage
         requirement("Covered", targets=["turn"])
         requirement(None)
 
         result = check()
         assert result.status == PreflightCheckStatus.WARNING
-        assert "1 test(s) have no requirement" in result.message
+        assert "1 of 2 test(s)" in result.message
+        assert "1 test(s) with no requirement" in result.detail
 
-    def test_the_missing_metrics_warning_also_counts_tests_without_a_requirement(self, coverage):
+    def test_the_warning_names_requirements_and_counts_tests_without_one(self, coverage):
         requirement, check = coverage
         requirement("Bare")
         requirement(None)
@@ -185,7 +222,22 @@ class TestRequirementMetricCoverage:
         result = check()
         assert result.status == PreflightCheckStatus.WARNING
         assert "Bare" in result.detail
-        assert "1 test(s) have no requirement" in result.detail
+        assert "1 test(s) with no requirement" in result.detail
+
+    def test_a_set_metric_covers_every_test_it_fits(self, coverage):
+        requirement, check = coverage
+        requirement("Bare")
+        requirement(None)
+        check.set_metric("turn")
+
+        assert check().status == PreflightCheckStatus.PASSED
+
+    def test_the_goal_default_covers_a_conversation_with_a_goal(self, coverage):
+        requirement, check = coverage
+        requirement("Simulated", multi_turn=True)
+        check.goal_default()
+
+        assert check().status == PreflightCheckStatus.PASSED
 
     def test_a_requirement_with_no_description_and_no_source_is_warned_about(self, coverage):
         requirement, check = coverage

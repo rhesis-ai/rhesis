@@ -365,11 +365,10 @@ class TestE2EFlow:
         CRITICAL INTEGRATION TEST: Full execute_test() flow without mocking the adapter.
 
         This test exercises the COMPLETE production path:
-        1. Database test with real metrics → get_test_metrics()
-        2. Dict validation → prepare_metric_configs()
-        3. Evaluator accepts dicts
-        4. Adapter converts dicts to SDK metrics (NOT MOCKED!)
-        5. SDK metric creation with real factory
+        1. Database test with real metrics → metrics_of_test()
+        2. Evaluator accepts the configs
+        3. Adapter converts them to SDK metrics (NOT MOCKED!)
+        4. SDK metric creation with real factory
 
         This would have caught the MetricConfig.from_dict() bug because it
         exercises the exact production code path that was failing.
@@ -420,7 +419,7 @@ class TestE2EFlow:
         mock_invoke.return_value = {"output": "The answer is 42", "status_code": 200}
 
         # Execute test - this goes through the FULL production path
-        # Including: get_test_metrics → prepare_metric_configs →
+        # Including: metrics_of_test →
         #            evaluator → adapter → SDK metric creation
         try:
             result = await execute_test(

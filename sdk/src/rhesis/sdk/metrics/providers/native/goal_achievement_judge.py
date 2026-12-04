@@ -209,6 +209,9 @@ class GoalAchievementJudge(ConversationalJudge, NumericEvaluationMixin):
     passing custom values for evaluation_prompt, evaluation_steps, or reasoning.
     """
 
+    # A test without a goal has nothing for it to judge.
+    TEST_NEEDS = ("goal",)
+
     @property
     def is_goal_achievement_metric(self) -> bool:
         """

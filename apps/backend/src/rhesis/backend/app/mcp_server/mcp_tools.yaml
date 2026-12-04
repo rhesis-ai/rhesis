@@ -652,9 +652,10 @@ tools:
     description: >
       List metrics associated with a test set. ENTITY: TestSet → Metric.
       PREREQUISITES: test_set_identifier from list_test_sets or
-      get_test_set. CHAIN: call before execute_test_set to see which
-      metrics will run (set-level overrides vs requirement defaults). Empty
-      list means requirement-linked metrics apply per test. Complement with
+      get_test_set. CHAIN: call before execute_test_set. Lists only the
+      set's own metrics: a run also uses the project's default metrics
+      (list_metrics, project_default), each test's requirement's metrics and
+      the test's own, unless metrics are picked for the run. Complement with
       get_metric_requirements on individual metrics.
     parameters:
       test_set_identifier:
@@ -1194,7 +1195,7 @@ tools:
     method: GET
     path: /metrics/
     default_query:
-      $select: "id,name,description,score_type,threshold,class_name,config,target_summary"
+      $select: "id,name,description,score_type,threshold,class_name,config,target_summary,project_default"
     page_size: 20
     description: >
       List available metrics for evaluating test results. ENTITY: Metric.
@@ -1202,7 +1203,8 @@ tools:
       for full evaluation_prompt before update_metric or improve_metric.
       A class_name of FieldRule, ResponseRule or ToolCallTrajectory marks a
       rule, a metric with no model whose config holds its settings (see
-      create_metric).
+      create_metric). project_default true marks a default metric, which
+      runs on every test of the project it belongs to, or of every project.
       By default excludes evaluation_prompt — use get_metric for the
       full prompt. Link to requirements via add_requirement_to_metric.
 
@@ -1557,6 +1559,12 @@ tools:
           score_type is "categorical" and must contain at least one
           string, each of which also appears in "categories"; omit for
           numeric metrics.
+      project_default:
+        description: >
+          true to run the metric on every test of its project (of every
+          project, when it belongs to none), next to the requirement, set
+          and test metrics. Default false. Goal Achievement is a default
+          from the start.
 
   - name: generate_metric
     label: Generating metric
@@ -1654,6 +1662,10 @@ tools:
         description: "Pass/fail threshold (number). Omit to keep unchanged."
       threshold_operator:
         description: 'Comparison operator: "=", "<", ">", "<=", ">=", "!=". Omit to keep.'
+      project_default:
+        description: >
+          true to run the metric on every test of its project, false to stop
+          (Goal Achievement included). Omit to keep.
       class_name:
         description: >
           Send the metric's current class_name (from get_metric) together

@@ -22,6 +22,7 @@ from rhesis.backend.app.services.preflight.checks import (
     check_evaluation_model,
     check_execution_model,
     check_given_turns,
+    check_judge_calls,
     check_metric_compatibility,
     check_metric_functionality,
     check_requirement_metric_coverage,
@@ -32,6 +33,7 @@ from rhesis.backend.app.services.preflight.constants import (
     CHECK_EVALUATION_MODEL,
     CHECK_EXECUTION_MODEL,
     CHECK_GIVEN_TURNS,
+    CHECK_JUDGE_CALLS,
     CHECK_METRIC_COMPATIBILITY,
     CHECK_METRIC_FUNCTIONALITY,
     CHECK_REQUIREMENT_METRIC_COVERAGE,
@@ -460,6 +462,23 @@ async def run_preflight_checks_multi(
                     test_set_name=ts_label,
                     endpoint=endpoint,
                     resolved_metrics=metrics_by_test_set.get(ts_id),
+                ),
+            )
+        )
+
+        tasks.append(
+            (
+                _make_composite_key(CHECK_JUDGE_CALLS, ts_id_str),
+                check_judge_calls(
+                    off_loop,
+                    ts_id,
+                    metric_mode,
+                    selected_metrics,
+                    organization_id,
+                    replay=scoring_target != "fresh",
+                    correlation_id=correlation_id,
+                    publish=publish,
+                    test_set_name=ts_label,
                 ),
             )
         )

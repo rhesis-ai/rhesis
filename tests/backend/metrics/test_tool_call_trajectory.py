@@ -7,7 +7,6 @@ from pydantic import ValidationError
 
 from rhesis.backend.app.schemas.metric import MetricCreate
 from rhesis.backend.app.schemas.test import TestBulkCreate, TestCreate
-from rhesis.backend.jobs.execution.metric_plan import applying_metrics
 from rhesis.backend.metrics.applicability import (
     applicable,
     applies,
@@ -236,11 +235,11 @@ class TestTheVerdictGrid:
             self._row("helpfulness", "NumericJudge"),
         ]
 
-        without = applying_metrics(metrics, False, Expectations())
-        with_calls = applying_metrics(metrics, False, Expectations(tool_calls=EXPECTED))
+        without = applicable(metrics, Expectations(), False)
+        with_calls = applicable(metrics, Expectations(tool_calls=EXPECTED), False)
 
-        assert without == ["helpfulness"]
-        assert sorted(with_calls) == ["Tool Call Trajectory", "helpfulness"]
+        assert [m.name for m in without] == ["helpfulness"]
+        assert sorted(m.name for m in with_calls) == ["Tool Call Trajectory", "helpfulness"]
 
 
 class TestTheGridReadsExpectedResponses:
@@ -258,7 +257,8 @@ class TestTheGridReadsExpectedResponses:
     def test_only_a_test_with_an_expected_response_keeps_the_cell(
         self, test_db, test_org_id, authenticated_user_id
     ):
-        from rhesis.backend.jobs.execution.metric_plan import _expectations_by_test
+        from rhesis.backend.app import models
+        from rhesis.backend.metrics.applicability import stated_expectations
 
         with_answer = self._test(test_db, test_org_id, authenticated_user_id, "4")
         empty = self._test(test_db, test_org_id, authenticated_user_id, "")
@@ -268,12 +268,16 @@ class TestTheGridReadsExpectedResponses:
             class_name="ResponseRule",
             backend_type=SimpleNamespace(type_value="rhesis"),
         )
-        expectations = _expectations_by_test(test_db, [row], [with_answer, empty])
+        # As the plan reads them.
+        expectations = {
+            str(t.id): stated_expectations(t)
+            for t in test_db.query(models.Test).filter(models.Test.id.in_([with_answer, empty]))
+        }
 
         assert expectations[with_answer].response == "4"
         assert expectations[empty].response is None
-        assert applying_metrics([row], False, expectations[with_answer]) == ["Exact Match"]
-        assert applying_metrics([row], False, expectations[empty]) == []
+        assert applicable([row], expectations[with_answer], False) == [row]
+        assert applicable([row], expectations[empty], False) == []
 
 
 @pytest.mark.unit

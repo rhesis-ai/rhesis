@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from rhesis.backend.app.models.test import Test, runs_as_conversation
 from rhesis.backend.app.services.endpoint_report import unreported_targets_of
+from rhesis.backend.app.services.metric_scope import metrics_of_test
 from rhesis.backend.app.services.telemetry.evaluation_trace import evaluation_trace_loader
 from rhesis.backend.app.services.test_run_timing import TestPhase
 from rhesis.backend.app.utils.response_extractor import (
@@ -15,14 +16,11 @@ from rhesis.backend.app.utils.response_extractor import (
     is_unfinished_conversation,
     normalize_context_to_list,
 )
-from rhesis.backend.jobs.execution.constants import PENELOPE_EVALUATED_METRICS
 from rhesis.backend.jobs.execution.conversation import first_turn
 from rhesis.backend.jobs.execution.evaluation import (
     evaluate_multi_turn_metrics,
     evaluate_single_turn_metrics,
 )
-from rhesis.backend.jobs.execution.executors.data import get_test_metrics
-from rhesis.backend.jobs.execution.executors.metrics import prepare_metric_configs
 from rhesis.backend.jobs.execution.executors.output_providers import (
     LiveOutput,
     OutputProvider,
@@ -202,25 +200,18 @@ class TestRunner:
 
         if output.source == "live" and ep_project_id:
             _signal_conversation_complete(result, ep_project_id, organization_id)
-        # Penelope judged the goal during the run; otherwise it is judged here.
-        penelope_judged = output.source == "live" and test.simulate
-        metrics_results = dict(output.metrics)
-        metrics_results.update(
-            evaluate_multi_turn_metrics(
-                stored_output=result,
-                test=test,
-                db=db,
-                organization_id=organization_id,
-                user_id=user_id,
-                model=evaluation_model,
-                test_set=test_set,
-                test_run=test_run,
-                exclude_class_names=PENELOPE_EVALUATED_METRICS if penelope_judged else None,
-                project_id=ep_project_id,
-                environment=ep_environment,
-                score_goal=not penelope_judged and bool(test.goal),
-                unreported_targets=unreported,
-            )
+        metrics_results = evaluate_multi_turn_metrics(
+            stored_output=result,
+            test=test,
+            db=db,
+            organization_id=organization_id,
+            user_id=user_id,
+            model=evaluation_model,
+            test_set=test_set,
+            test_run=test_run,
+            project_id=ep_project_id,
+            environment=ep_environment,
+            unreported_targets=unreported,
         )
         return execution_time, result, metrics_results
 
@@ -257,15 +248,7 @@ def _evaluate_response(
     from rhesis.backend.app.utils.user_model_utils import text_model_for
 
     test_id = str(test.id)
-    metrics = get_test_metrics(
-        test,
-        db,
-        organization_id,
-        user_id,
-        test_set=test_set,
-        test_run=test_run,
-    )
-    metric_configs = prepare_metric_configs(metrics, test_id)
+    metric_configs = metrics_of_test(test, db, organization_id, user_id, test_set, test_run)
     if not metric_configs:
         return {}
 

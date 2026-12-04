@@ -5,7 +5,6 @@ from rhesis.backend.jobs.execution.evaluation import (
     evaluate_prompt_response,
     evaluate_single_turn_metrics,
 )
-from rhesis.backend.jobs.execution.metrics_utils import get_requirement_metrics
 from rhesis.backend.jobs.execution.orchestration import execute_test_cases
 from rhesis.backend.jobs.execution.results import collect_results
 from rhesis.backend.jobs.execution.run import (
@@ -24,6 +23,5 @@ __all__ = [
     "evaluate_prompt_response",
     "evaluate_single_turn_metrics",
     "evaluate_multi_turn_metrics",
-    "get_requirement_metrics",
     "execute_test",
 ]

@@ -94,6 +94,9 @@ class Metric(
     # Settings of the metric's class, passed to it when it is built (e.g. a trajectory
     # metric's match mode), and under "target" what the metric judges.
     config = Column(JSONB)
+    # Runs on every test of the metric's project, or of every project when it is org-wide, next
+    # to the requirement, set and test metrics.
+    project_default = Column(Boolean, nullable=False, server_default="false")
 
     # Foreign keys
     metric_type_id = Column(GUID(), ForeignKey("type_lookup.id"))

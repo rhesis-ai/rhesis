@@ -199,15 +199,19 @@ def _add_metric(
     # Revisions from before metric.config existed sync too.
     if metric_item.get("config") and "config" in columns:
         metric_data["config"] = metric_item["config"]
-    if "metric_scope" not in columns:
+    if metric_item.get("project_default") and "project_default" in columns:
+        metric_data["project_default"] = True
+    if "metric_scope" not in columns and set(models.Metric.__table__.columns.keys()) <= columns:
         metric = models.Metric(**metric_data)
         session.add(metric)
         session.flush()
         return metric
 
-    # Revisions from before metric_scope was dropped require it, and the model no longer
-    # has it, so the row is inserted into the table as it is at that revision.
-    metric_data["metric_scope"] = metric_item.get("metric_scope") or _scope_of(metric_item)
+    # At a revision whose table differs from the model, the row is inserted into the table as
+    # it is then: the ORM would name later columns, if only to read their defaults back.
+    # Revisions from before metric_scope was dropped require it.
+    if "metric_scope" in columns:
+        metric_data["metric_scope"] = metric_item.get("metric_scope") or _scope_of(metric_item)
     metric_data["nano_id"] = models.Metric.nano_id.default.arg(None)
     table = sa.Table("metric", sa.MetaData(), autoload_with=session.connection())
     inserted = session.execute(

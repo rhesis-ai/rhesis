@@ -5,6 +5,7 @@ the execution and the evaluation model for every run. They now share
 ``app/services/run_models.py``.
 """
 
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
@@ -80,6 +81,16 @@ def _run(plan, replay=False):
     return run
 
 
+_SCOPES = "rhesis.backend.app.services.metric_scope.MetricScopes"
+
+
+def _scopes(configs):
+    """Metric scopes that give every test ``configs``."""
+    scopes = MagicMock()
+    scopes.configs.return_value = configs
+    return scopes
+
+
 @pytest.mark.unit
 class TestBatchPrefetchBuildsOnlyNeededModels:
     @pytest.mark.parametrize("plan, replay, purposes", CASES)
@@ -97,10 +108,7 @@ class TestBatchPrefetchBuildsOnlyNeededModels:
                 "rhesis.backend.jobs.execution.batch.context._prefetch_tests",
                 side_effect=_prefetched,
             ),
-            patch(
-                "rhesis.backend.jobs.execution.executors.data.get_test_metrics",
-                return_value=([], "none"),
-            ),
+            patch(_SCOPES, return_value=_scopes([])),
             patch(
                 "rhesis.backend.app.crud.test_result.get_stored_outputs_for_run", return_value={}
             ),
@@ -168,7 +176,7 @@ class TestMetricEditedAfterDispatch:
         test = _test(id=uuid4(), requirement_id=None)
         endpoint = MagicMock()
         endpoint.project_id = None
-        judge_metric = MagicMock()
+        judge_metric = MagicMock(backend="rhesis", parameters={})
 
         with (
             patch("rhesis.backend.app.database.bind_scope_to_session"),
@@ -179,18 +187,7 @@ class TestMetricEditedAfterDispatch:
                 "rhesis.backend.jobs.execution.batch.context._prefetch_tests",
                 side_effect=_prefetched,
             ),
-            patch(
-                "rhesis.backend.jobs.execution.executors.data.get_test_metrics",
-                return_value=([judge_metric], "test_set"),
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.executors.metrics.prepare_metric_configs",
-                return_value=[judge_metric],
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.batch.context.metric_model_to_config",
-                return_value=MagicMock(backend="rhesis", parameters={}),
-            ),
+            patch(_SCOPES, return_value=_scopes([judge_metric])),
             patch(_RESOLVE, side_effect=_resolve_by_purpose) as resolve,
             patch(_GET_USER, return_value=MagicMock()),
             patch(_RECORD),
@@ -247,10 +244,7 @@ class TestMetricEditedAfterDispatch:
                 "rhesis.backend.jobs.execution.batch.context._prefetch_tests",
                 side_effect=_prefetched,
             ),
-            patch(
-                "rhesis.backend.jobs.execution.executors.data.get_test_metrics",
-                return_value=([], "none"),
-            ),
+            patch(_SCOPES, return_value=_scopes([])),
             patch(_RESOLVE, side_effect=_resolve_by_purpose) as resolve,
             patch(_GET_USER, return_value=MagicMock()),
             patch(_RECORD),
@@ -289,19 +283,14 @@ class TestMetricEditedAfterDispatch:
         assert passed["evaluation_model"] == "evaluation-model"
         assert passed["execution_model"] == "execution-model"
 
-    def test_live_backends_are_read_once_per_requirement(self):
+    def test_live_backends_read_every_tests_metrics(self):
         from rhesis.backend.jobs.execution.executors.data import get_live_metric_backends
 
-        tests = [
-            MagicMock(requirement_id="req-a"),
-            MagicMock(requirement_id="req-a"),
-            MagicMock(requirement_id="req-b"),
-        ]
+        scopes = MagicMock()
+        scopes.for_test.side_effect = lambda test: [SimpleNamespace(subject=test.metric)]
+        tests = [MagicMock(metric="metric-a"), MagicMock(metric="metric-b")]
         with (
-            patch(
-                "rhesis.backend.jobs.execution.executors.data.get_test_metrics",
-                side_effect=[(["metric-a"], "requirement"), (["metric-b"], "requirement")],
-            ) as get_metrics,
+            patch(_SCOPES, return_value=scopes),
             patch(
                 "rhesis.backend.app.services.run_models.metric_backends",
                 return_value=["rhesis", "sdk"],
@@ -309,24 +298,8 @@ class TestMetricEditedAfterDispatch:
         ):
             result = get_live_metric_backends(MagicMock(), tests, MagicMock(), "org-1", "user-1")
 
-        assert get_metrics.call_count == 2
-        assert backends.call_args.args[1] == ["metric-a", "metric-b"]
+        assert list(backends.call_args.args[1]) == ["metric-a", "metric-b"]
         assert result == ["rhesis", "sdk"]
-
-    def test_shared_metrics_are_read_once_for_the_whole_run(self):
-        from rhesis.backend.jobs.execution.executors.data import get_live_metric_backends
-
-        tests = [MagicMock(requirement_id="req-a"), MagicMock(requirement_id="req-b")]
-        with (
-            patch(
-                "rhesis.backend.jobs.execution.executors.data.get_test_metrics",
-                return_value=(["metric-a"], "test_set"),
-            ) as get_metrics,
-            patch("rhesis.backend.app.services.run_models.metric_backends", return_value=["sdk"]),
-        ):
-            get_live_metric_backends(MagicMock(), tests, MagicMock())
-
-        assert get_metrics.call_count == 1
 
 
 @pytest.mark.asyncio

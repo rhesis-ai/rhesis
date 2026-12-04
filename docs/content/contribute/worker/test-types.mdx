@@ -139,13 +139,15 @@ test = Test(
 
 ### Metric Evaluation
 
-Metrics are evaluated by Penelope during execution:
+Penelope judges the goal after each turn to decide when to stop, but her verdict is not recorded.
+After the conversation, the test's metrics judge it like any other metric, including the
+**Goal Achievement** default:
 
-- **Goal Achievement**: Primary metric — compliance with the evaluation contract when one was
-  derived, otherwise whether the raw goal was achieved
+- **Goal Achievement**: compliance with the evaluation contract when one was derived, otherwise
+  whether the raw goal was achieved
 - **Criteria Evaluation**: Individual required/prohibited criteria checked independently, each
   with its own evaluation. One unmet criterion fails the test
-- **Confidence Score**: How confident Penelope is in the evaluation
+- **Confidence Score**: How confident the judge is in the evaluation
 - **Evidence**: Conversation excerpts supporting the evaluation
 
 The complete Penelope trace is stored, including:
@@ -179,14 +181,7 @@ The complete Penelope trace is stored, including:
     "reasoning": "...",
     "evidence": [...]
   },
-  "execution_stats": {...},
-  "metrics": {
-    "Goal Achievement": {
-      "score": 1.0,
-      "is_successful": true,
-      "confidence": 1.0
-    }
-  }
+  "execution_stats": {...}
 }`}
 </CodeBlock>
 

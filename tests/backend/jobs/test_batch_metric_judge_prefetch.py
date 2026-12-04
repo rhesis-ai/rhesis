@@ -55,13 +55,12 @@ class TestResolveMetricJudgeModels:
             "rhesis.backend.metrics.strategies.local._resolve_metric_model",
             side_effect=lambda mid, *a: f"model-for-{mid}",
         ) as resolve:
-            resolved = _resolve_metric_judge_models(session, "org-1", configs, {})
+            resolved = _resolve_metric_judge_models(session, "org-1", {"t1": configs})
 
         assert resolved == {MODEL_A: f"model-for-{MODEL_A}", MODEL_B: f"model-for-{MODEL_B}"}
         assert resolve.call_count == 2
 
-    def test_covers_per_test_configs_too(self):
-        """Requirement-mapped metrics (P3) live in per_test_metric_configs, not the shared list."""
+    def test_covers_every_test(self):
         session = MagicMock()
 
         with patch(
@@ -71,7 +70,6 @@ class TestResolveMetricJudgeModels:
             resolved = _resolve_metric_judge_models(
                 session,
                 "org-1",
-                [],
                 {"test-1": [_config(MODEL_A)], "test-2": [_config(MODEL_B)]},
             )
 
@@ -86,7 +84,7 @@ class TestResolveMetricJudgeModels:
             "rhesis.backend.metrics.strategies.local._resolve_metric_model",
             return_value=None,
         ):
-            resolved = _resolve_metric_judge_models(session, "org-1", [_config(MODEL_A)], {})
+            resolved = _resolve_metric_judge_models(session, "org-1", {"t1": [_config(MODEL_A)]})
 
         assert resolved == {MODEL_A: None}
         assert MODEL_A in resolved
@@ -95,7 +93,7 @@ class TestResolveMetricJudgeModels:
         session = MagicMock()
 
         with patch("rhesis.backend.metrics.strategies.local._resolve_metric_model") as resolve:
-            resolved = _resolve_metric_judge_models(session, "org-1", [_config(None)], {})
+            resolved = _resolve_metric_judge_models(session, "org-1", {"t1": [_config(None)]})
 
         assert resolved == {}
         resolve.assert_not_called()
@@ -108,7 +106,7 @@ async def test_the_batch_evaluator_receives_the_pre_resolved_judges():
     pre_resolved = {MODEL_A: MagicMock(name="judge")}
     ctx = _make_execution_context(
         execution_model=None,
-        metric_configs=[_config(MODEL_A)],
+        per_test_metric_configs={"t1": [_config(MODEL_A)]},
         metric_models=pre_resolved,
         test_data={"t1": {"test": MagicMock(simulate=False)}},
     )

@@ -179,10 +179,19 @@ def _has_expectation(expectations: Optional[Expectations], field: str) -> bool:
     return any(calls is not None for calls in per_turn or ())
 
 
+def lacks_what_it_needs(metric: Any, expectations: Optional[Expectations]) -> bool:
+    """Whether a test leaves the metric out for lacking what it needs (a goal, for the goal
+    judge). A trace outside any test (no expectations) lacks nothing."""
+    needs = getattr(metric_class(metric), "TEST_NEEDS", ())
+    return expectations is not None and any(not getattr(expectations, f, None) for f in needs)
+
+
 def applies(metric: Any, expectations: Optional[Expectations], conversation: bool = False) -> bool:
     """Whether the metric can judge a test with these expectations; ``conversation`` says
     whether the test is one."""
     if missing_expectation(metric, expectations) is not None:
+        return False
+    if lacks_what_it_needs(metric, expectations):
         return False
     return fits(metric, conversation)
 

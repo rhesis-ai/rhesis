@@ -125,7 +125,6 @@ async def test_a_simulated_test_without_penelope_reports_an_error():
     resolve_contract.assert_not_called()
     assert result["output"] == {"status": "error", "error": NO_EXECUTION_MODEL_ERROR}
     assert result["scoreable"] is False
-    assert result["penelope_metrics"] == {}
 
 
 @pytest.mark.asyncio

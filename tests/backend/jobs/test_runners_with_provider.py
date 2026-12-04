@@ -99,8 +99,7 @@ class TestOneResponse:
         stored = provider(response={"output": "4", "context": "doc"}, source="test_result")
         with (
             no_endpoint_lookups(),
-            patch(f"{RUNNERS}.get_test_metrics", return_value=[{"name": "accuracy"}]),
-            patch(f"{RUNNERS}.prepare_metric_configs", return_value=[{"name": "accuracy"}]),
+            patch(f"{RUNNERS}.metrics_of_test", return_value=[{"name": "accuracy"}]),
             patch(f"{RUNNERS}.MetricEvaluator"),
             patch("rhesis.backend.app.utils.user_model_utils.text_model_for"),
             patch(
@@ -122,8 +121,7 @@ class TestOneResponse:
         stored = provider(response={"output": "4"}, source="test_result")
         with (
             no_endpoint_lookups(),
-            patch(f"{RUNNERS}.get_test_metrics", return_value=[]),
-            patch(f"{RUNNERS}.prepare_metric_configs", return_value=[]),
+            patch(f"{RUNNERS}.metrics_of_test", return_value=[]),
             patch(f"{RUNNERS}.evaluate_single_turn_metrics") as evaluate,
         ):
             _, _, metrics = await run(one_turn_test(), stored)
@@ -151,47 +149,22 @@ class TestConversation:
         kwargs = evaluate.call_args.kwargs
         assert kwargs["stored_output"] == summary
         assert kwargs["model"] == "gpt-4"
-        # Penelope isn't running, so the re-score scores the goal itself.
-        assert kwargs["score_goal"] is True
-        assert kwargs["exclude_class_names"] is None
         assert trace == summary
         assert metrics == {"relevance": {"score": 0.7}}
 
-    async def test_live_simulation_keeps_penelope_metrics_and_merges_more(self):
-        live = provider(
-            response={CONVERSATION_SUMMARY_KEY: []},
-            execution_time=2500,
-            metrics={"Goal Achievement": {"is_successful": True, "score": 0.95}},
-            source="live",
-        )
+    async def test_a_live_simulation_is_judged_by_its_metrics_alone(self):
+        live = provider(response={CONVERSATION_SUMMARY_KEY: []}, execution_time=2500, source="live")
         with (
             no_endpoint_lookups(),
             patch(
                 f"{RUNNERS}.evaluate_multi_turn_metrics",
-                return_value={"Tone Judge": {"is_successful": False, "score": 0.3}},
-            ) as evaluate,
+                return_value={"Goal Achievement": {"is_successful": False, "score": 0.3}},
+            ),
         ):
             _, _, metrics = await run(simulated_test(), live)
 
-        kwargs = evaluate.call_args.kwargs
-        assert kwargs["exclude_class_names"] == {"GoalAchievementJudge"}
-        assert kwargs["score_goal"] is False
-        assert metrics == {
-            "Goal Achievement": {"is_successful": True, "score": 0.95},
-            "Tone Judge": {"is_successful": False, "score": 0.3},
-        }
-
-    async def test_live_script_has_no_goal_to_score(self):
-        live = provider(response={CONVERSATION_SUMMARY_KEY: [], "status": "script_ended"})
-        with (
-            no_endpoint_lookups(),
-            patch(f"{RUNNERS}.evaluate_multi_turn_metrics", return_value={}) as evaluate,
-        ):
-            await run(scripted_conversation_test(), live)
-
-        kwargs = evaluate.call_args.kwargs
-        assert kwargs["exclude_class_names"] is None
-        assert kwargs["score_goal"] is False
+        # Penelope's own goal verdict is not merged in: the Goal Achievement metric judges.
+        assert metrics == {"Goal Achievement": {"is_successful": False, "score": 0.3}}
 
     async def test_live_conversation_signals_its_trace_complete(self):
         output = {CONVERSATION_SUMMARY_KEY: [], "trace_id": "a" * 32}
@@ -226,7 +199,6 @@ class TestUnscoreable:
     async def test_unscoreable_output_skips_every_metric(self, source):
         output = provider(
             response={"status": "error", "error": "could not be scored"},
-            metrics={"goal_achievement": {"is_successful": True, "score": 1.0}},
             source=source,
             scoreable=False,
         )
@@ -236,25 +208,21 @@ class TestUnscoreable:
         assert metrics == {}
         evaluate.assert_not_called()
 
-    async def test_scoreable_output_keeps_metrics(self):
-        output = provider(
-            response={CONVERSATION_SUMMARY_KEY: []},
-            metrics={"goal_achievement": {"is_successful": True, "score": 1.0}},
-            source="live",
-        )
+    async def test_scoreable_output_is_judged(self):
+        output = provider(response={CONVERSATION_SUMMARY_KEY: []}, source="live")
+        judged = {"Tone": {"is_successful": True, "score": 1.0}}
         with (
             no_endpoint_lookups(),
-            patch(f"{RUNNERS}.evaluate_multi_turn_metrics", return_value={}),
+            patch(f"{RUNNERS}.evaluate_multi_turn_metrics", return_value=judged),
         ):
             _, _, metrics = await run(simulated_test(), output)
 
-        assert metrics == {"goal_achievement": {"is_successful": True, "score": 1.0}}
+        assert metrics == judged
 
     async def test_conversation_penelope_stopped_early_is_not_scored(self):
         """#3014: Penelope ended the run with status "error"; its partial transcript isn't."""
         output = provider(
             response={"status": "error", CONVERSATION_SUMMARY_KEY: [{"turn": 1}]},
-            metrics={"goal_achievement": {"is_successful": True, "score": 1.0}},
             source="live",
         )
         with patch(f"{RUNNERS}.evaluate_multi_turn_metrics") as evaluate:

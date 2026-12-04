@@ -315,7 +315,6 @@ class TestRunnerSkipsHttpErrorMetrics:
                 response=trace,
                 execution_time=42.0,
                 source="live",
-                metrics={"Goal Achievement": {"is_successful": False}},
             )
         )
 
@@ -344,7 +343,6 @@ class TestBatchEvaluateMetricsSkipsHttpError:
     @pytest.mark.asyncio
     async def test_returns_empty_on_http_error(self):
         ctx = MagicMock()
-        ctx.metric_configs = [MagicMock()]
         evaluator = MagicMock()
         evaluator.a_evaluate = AsyncMock(return_value={"metric": {"is_successful": False}})
 
@@ -363,7 +361,6 @@ class TestBatchEvaluateMetricsSkipsHttpError:
             prompt_content="hello",
             expected_response="",
             conversational=False,
-            penelope_metrics={"goal": {"is_successful": True}},
         )
 
         evaluator.a_evaluate.assert_not_called()
@@ -372,7 +369,6 @@ class TestBatchEvaluateMetricsSkipsHttpError:
     @pytest.mark.asyncio
     async def test_returns_empty_on_multi_turn_first_message_http_error(self):
         ctx = MagicMock()
-        ctx.metric_configs = [MagicMock()]
         evaluator = MagicMock()
         evaluator.a_evaluate = AsyncMock(return_value={"metric": {"is_successful": False}})
 
@@ -385,7 +381,6 @@ class TestBatchEvaluateMetricsSkipsHttpError:
             prompt_content="",
             expected_response="",
             conversational=True,
-            penelope_metrics={"Goal Achievement": {"is_successful": False}},
         )
 
         evaluator.a_evaluate.assert_not_called()

@@ -169,7 +169,7 @@ async def _run_single_test(ctx, invocation_seconds):
 
     async def _slow_invocation(*args, **kwargs):
         await asyncio.sleep(invocation_seconds)
-        return {"output": {"output": "done"}, "penelope_metrics": {}}
+        return {"output": {"output": "done"}}
 
     with (
         patch(f"{RUNNER}.run_test", new=_slow_invocation),

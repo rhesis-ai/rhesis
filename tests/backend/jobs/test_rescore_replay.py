@@ -20,7 +20,6 @@ from rhesis.backend.jobs.execution.constants import (
     PENELOPE_MESSAGE_KEY,
     TARGET_RESPONSE_KEY,
 )
-from rhesis.backend.jobs.execution.evaluation import with_default_goal_metric
 from rhesis.sdk.spec import Expect, Simulation, TestSpec
 
 _CONVERSATION = {
@@ -75,7 +74,6 @@ class TestBatchReplay:
 
         assert result["output"] == _CONVERSATION
         assert result["output"] is not _CONVERSATION
-        assert result["penelope_metrics"] == {}
 
     @pytest.mark.asyncio
     async def test_missing_stored_output_fails_the_test(self):
@@ -85,42 +83,41 @@ class TestBatchReplay:
             await run_test(ctx, _simulated_test(), "test-1", {})
 
 
-class TestRescoreScoresTheGoal:
+class TestTheGoalIsAnOrdinaryMetric:
+    @pytest.mark.parametrize("stored", [{"test-1": _CONVERSATION}, None], ids=["rescore", "live"])
     @pytest.mark.asyncio
-    async def test_rescore_uses_penelopes_judge_not_the_listed_one(self):
-        listed_goal = _config("Booking Goal", "GoalAchievementJudge")
+    async def test_the_listed_goal_metric_runs_with_instructions(self, stored):
+        goal = _config("Booking Goal", "GoalAchievementJudge")
         accuracy = _config("Accuracy", "ConversationalJudge")
-        ctx = _ctx(
-            stored_outputs={"test-1": _CONVERSATION},
-            per_test_metric_configs={"test-1": [listed_goal, accuracy]},
-        )
+        ctx = _ctx(stored_outputs=stored, per_test_metric_configs={"test-1": [goal, accuracy]})
         evaluator = _evaluator()
 
         await evaluate_metrics(
-            ctx, evaluator, _simulated_test(), "test-1", dict(_CONVERSATION), "", "", True, {}
+            ctx, evaluator, _simulated_test(), "test-1", dict(_CONVERSATION), "", "", True
         )
 
         metrics, _, expectations = evaluator.a_evaluate.call_args.args
+        # Its own settings, not a copy of Penelope's judge or verdict.
         assert [(m.name, m.class_name) for m in metrics] == [
+            ("Booking Goal", "GoalAchievementJudge"),
             ("Accuracy", "ConversationalJudge"),
-            ("Goal Achievement", "GoalAchievementJudge"),
         ]
         assert expectations.instructions == "Be polite"
 
     @pytest.mark.asyncio
-    async def test_rescore_scores_the_goal_even_with_no_listed_metrics(self):
+    async def test_no_metrics_scores_nothing(self):
         ctx = _ctx(stored_outputs={"test-1": _CONVERSATION}, per_test_metric_configs={"x": []})
         evaluator = _evaluator()
 
-        await evaluate_metrics(
-            ctx, evaluator, _simulated_test(), "test-1", dict(_CONVERSATION), "", "", True, {}
+        results = await evaluate_metrics(
+            ctx, evaluator, _simulated_test(), "test-1", dict(_CONVERSATION), "", "", True
         )
 
-        metrics = evaluator.a_evaluate.call_args.args[0]
-        assert [m.name for m in metrics] == ["Goal Achievement"]
+        assert results == {}
+        evaluator.a_evaluate.assert_not_called()
 
     @pytest.mark.asyncio
-    async def test_rescore_with_unusable_contract_scores_nothing(self):
+    async def test_unusable_contract_scores_nothing(self):
         ctx = _ctx(
             stored_outputs={"test-1": _CONVERSATION},
             per_test_metric_configs={"test-1": [_config("Accuracy", "ConversationalJudge")]},
@@ -132,49 +129,8 @@ class TestRescoreScoresTheGoal:
             return_value=(False, None),
         ):
             results = await evaluate_metrics(
-                ctx, evaluator, _simulated_test(), "test-1", dict(_CONVERSATION), "", "", True, {}
+                ctx, evaluator, _simulated_test(), "test-1", dict(_CONVERSATION), "", "", True
             )
 
         assert results == {}
         evaluator.a_evaluate.assert_not_called()
-
-    @pytest.mark.asyncio
-    async def test_live_run_leaves_the_goal_to_penelope(self):
-        ctx = _ctx(
-            per_test_metric_configs={
-                "test-1": [
-                    _config("Booking Goal", "GoalAchievementJudge"),
-                    _config("Accuracy", "ConversationalJudge"),
-                ]
-            }
-        )
-        evaluator = _evaluator()
-        penelope = {"Goal Achievement": {"is_successful": False}}
-
-        results = await evaluate_metrics(
-            ctx,
-            evaluator,
-            _simulated_test(),
-            "test-1",
-            dict(_CONVERSATION),
-            "",
-            "",
-            True,
-            penelope,
-        )
-
-        metrics = evaluator.a_evaluate.call_args.args[0]
-        assert [m.name for m in metrics] == ["Accuracy"]
-        assert results["Goal Achievement"] == {"is_successful": False}
-
-
-def test_default_goal_metric_replaces_a_listed_one():
-    configs = with_default_goal_metric(
-        [_config("Booking Goal", "GoalAchievementJudge"), _config("Accuracy", "NumericJudge")]
-    )
-
-    assert [(c.name, c.class_name) for c in configs] == [
-        ("Accuracy", "NumericJudge"),
-        ("Goal Achievement", "GoalAchievementJudge"),
-    ]
-    assert configs[-1].threshold == 0.7

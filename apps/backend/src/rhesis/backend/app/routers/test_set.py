@@ -783,7 +783,8 @@ def get_test_set_metrics(
         TestSetMetricSource.TEST_SET,
         description=(
             "test_set: the metrics configured on the set. requirements: the metrics of its "
-            "tests' requirements, which a run without set metrics judges."
+            "tests' requirements. A run without picked metrics uses both, with the project's "
+            "defaults and each test's own."
         ),
     ),
     db: Session = Depends(get_tenant_db_session),
@@ -792,11 +793,8 @@ def get_test_set_metrics(
     """
     Get metrics associated with a test set.
 
-    When a test set has associated metrics, those metrics override the default
-    requirement-level metrics during test execution.
-
-    If no metrics are associated, the test set will use the metrics defined
-    on each test's requirement during execution.
+    A run uses the set's metrics together with the project's defaults, each test's
+    requirement's metrics and the test's own, unless metrics are picked for the run.
 
     Args:
         test_set_identifier: The test set identifier (UUID, nano_id, or slug)

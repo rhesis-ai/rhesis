@@ -159,15 +159,10 @@ class TestEvaluateMultiTurnMetrics:
             "goal_achievement": {"score": 0.8, "is_successful": True}
         }
 
-        # get_test_metrics and prepare_metric_configs are imported locally
-        # inside the function, so patch at their source modules
+        # metrics_of_test is imported inside the function, so it is patched at its source
         with (
             patch(
-                "rhesis.backend.jobs.execution.executors.data.get_test_metrics",
-                return_value=[{"name": "goal_achievement"}],
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.executors.metrics.prepare_metric_configs",
+                "rhesis.backend.app.services.metric_scope.metrics_of_test",
                 return_value=[{"name": "goal_achievement"}],
             ),
             patch(
@@ -200,11 +195,7 @@ class TestEvaluateMultiTurnMetrics:
 
         with (
             patch(
-                "rhesis.backend.jobs.execution.executors.data.get_test_metrics",
-                return_value=[],
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.executors.metrics.prepare_metric_configs",
+                "rhesis.backend.app.services.metric_scope.metrics_of_test",
                 return_value=[],
             ),
         ):
@@ -228,11 +219,7 @@ class TestEvaluateMultiTurnMetrics:
 
         with (
             patch(
-                "rhesis.backend.jobs.execution.executors.data.get_test_metrics",
-                return_value=[{"name": "m1"}],
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.executors.metrics.prepare_metric_configs",
+                "rhesis.backend.app.services.metric_scope.metrics_of_test",
                 return_value=[{"name": "m1"}],
             ),
             patch(
@@ -260,11 +247,7 @@ class TestEvaluateMultiTurnMetrics:
 
         with (
             patch(
-                "rhesis.backend.jobs.execution.executors.data.get_test_metrics",
-                return_value=[{"name": "m1"}],
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.executors.metrics.prepare_metric_configs",
+                "rhesis.backend.app.services.metric_scope.metrics_of_test",
                 return_value=[{"name": "m1"}],
             ),
             patch(
@@ -292,11 +275,7 @@ class TestEvaluateMultiTurnMetrics:
 
         with (
             patch(
-                "rhesis.backend.jobs.execution.executors.data.get_test_metrics",
-                return_value=[{"name": "m1"}],
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.executors.metrics.prepare_metric_configs",
+                "rhesis.backend.app.services.metric_scope.metrics_of_test",
                 return_value=[{"name": "m1"}],
             ),
             patch(
@@ -348,11 +327,7 @@ class TestEvaluateMultiTurnMetrics:
 
         with (
             patch(
-                "rhesis.backend.jobs.execution.executors.data.get_test_metrics",
-                return_value=[{"name": "m1"}],
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.executors.metrics.prepare_metric_configs",
+                "rhesis.backend.app.services.metric_scope.metrics_of_test",
                 return_value=[{"name": "m1"}],
             ),
             patch(
@@ -408,11 +383,7 @@ class TestEvaluateMultiTurnMetrics:
 
         with (
             patch(
-                "rhesis.backend.jobs.execution.executors.data.get_test_metrics",
-                return_value=[{"name": "m1"}],
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.executors.metrics.prepare_metric_configs",
+                "rhesis.backend.app.services.metric_scope.metrics_of_test",
                 return_value=[{"name": "m1"}],
             ),
             patch(
@@ -465,11 +436,7 @@ class TestEvaluateMultiTurnMetrics:
 
         with (
             patch(
-                "rhesis.backend.jobs.execution.executors.data.get_test_metrics",
-                return_value=[{"name": "m1"}],
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.executors.metrics.prepare_metric_configs",
+                "rhesis.backend.app.services.metric_scope.metrics_of_test",
                 return_value=[{"name": "m1"}],
             ),
             patch(
@@ -523,11 +490,7 @@ class TestEvaluateMultiTurnMetrics:
 
         with (
             patch(
-                "rhesis.backend.jobs.execution.executors.data.get_test_metrics",
-                return_value=[{"name": "m1"}],
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.executors.metrics.prepare_metric_configs",
+                "rhesis.backend.app.services.metric_scope.metrics_of_test",
                 return_value=[{"name": "m1"}],
             ),
             patch(
@@ -596,11 +559,7 @@ class TestEvaluateMultiTurnMetricsContract:
 
         with (
             patch(
-                "rhesis.backend.jobs.execution.executors.data.get_test_metrics",
-                return_value=[{"name": "goal_achievement"}],
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.executors.metrics.prepare_metric_configs",
+                "rhesis.backend.app.services.metric_scope.metrics_of_test",
                 return_value=[{"name": "goal_achievement"}],
             ),
         ):
@@ -637,11 +596,7 @@ class TestEvaluateMultiTurnMetricsContract:
 
         with (
             patch(
-                "rhesis.backend.jobs.execution.executors.data.get_test_metrics",
-                return_value=[{"name": "goal_achievement"}],
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.executors.metrics.prepare_metric_configs",
+                "rhesis.backend.app.services.metric_scope.metrics_of_test",
                 return_value=[{"name": "goal_achievement"}],
             ),
             patch(
@@ -679,11 +634,7 @@ class TestEvaluateMultiTurnMetricsContract:
 
         with (
             patch(
-                "rhesis.backend.jobs.execution.executors.data.get_test_metrics",
-                return_value=[{"name": "goal_achievement"}],
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.executors.metrics.prepare_metric_configs",
+                "rhesis.backend.app.services.metric_scope.metrics_of_test",
                 return_value=[{"name": "goal_achievement"}],
             ),
         ):
@@ -765,11 +716,7 @@ class TestWhatTheEvaluatorReceives:
 
         with (
             patch(
-                "rhesis.backend.jobs.execution.executors.data.get_test_metrics",
-                return_value=[{"name": "goal_achievement"}],
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.executors.metrics.prepare_metric_configs",
+                "rhesis.backend.app.services.metric_scope.metrics_of_test",
                 return_value=[{"name": "goal_achievement"}],
             ),
             patch(

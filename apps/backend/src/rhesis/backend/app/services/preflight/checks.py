@@ -3,17 +3,15 @@
 import asyncio
 import functools
 import logging
-from typing import Any, Awaitable, Callable, Dict, List, Optional, Set
+from typing import Any, Awaitable, Callable, Dict, List, Optional
 from uuid import UUID
 
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.constants import MappedField, MetricConfigKey
-from rhesis.backend.app.crud.metric import get_test_set_requirement_metrics
 from rhesis.backend.app.crud.requirement import (
     get_requirement_names,
-    get_scorable_metrics_by_requirement,
     get_ungrounded_requirement_ids,
 )
 from rhesis.backend.app.crud.test_run import get_ordered_tests_for_test_set
@@ -39,11 +37,19 @@ from rhesis.backend.app.services.endpoint_report import (
     full_endpoint_report,
 )
 from rhesis.backend.app.services.invokers.conversation.tracker import ConversationTracker
+from rhesis.backend.app.services.judge_calls import JudgeCallEstimate, estimate_judge_calls
+from rhesis.backend.app.services.metric_scope import (
+    MetricScope,
+    MetricScopes,
+    scope_kept,
+    set_metric_rows,
+)
 from rhesis.backend.app.services.preflight.constants import (
     CHECK_ENDPOINT_CONNECTIVITY,
     CHECK_EVALUATION_MODEL,
     CHECK_EXECUTION_MODEL,
     CHECK_GIVEN_TURNS,
+    CHECK_JUDGE_CALLS,
     CHECK_METRIC_COMPATIBILITY,
     CHECK_METRIC_FUNCTIONALITY,
     CHECK_REQUIREMENT_METRIC_COVERAGE,
@@ -249,7 +255,9 @@ def _resolve_check_metrics(
     selected_metrics: Optional[list],
     organization_id: str,
 ) -> List[Metric]:
-    """The metrics a check should validate, for the caller's metric mode."""
+    """The metric rows a check should validate: the run's picks, or else every shared scope's
+    (project defaults, the set's, its requirements'). Tests' own metrics are checked when
+    they run."""
     if metric_mode == "define_custom" and selected_metrics:
         metric_ids = [m.id for m in selected_metrics]
         metrics = db.query(Metric).filter(Metric.id.in_(metric_ids)).all()
@@ -257,11 +265,8 @@ def _resolve_check_metrics(
         apply_run_targets(metrics, checked_run_targets(metrics, targets))
         return metrics
 
-    if metric_mode == "use_test_set":
-        test_set = get_item_detail(db, TestSet, test_set_id, organization_id=organization_id)
-        return list(test_set.metrics) if test_set else []
-
-    return get_test_set_requirement_metrics(db, test_set_id)
+    test_set = get_item_detail(db, TestSet, test_set_id, organization_id=organization_id)
+    return set_metric_rows(db, organization_id, test_set) if test_set else []
 
 
 def _fitting_metrics(metrics: List[Metric], kinds: List[bool]) -> List[Metric]:
@@ -275,6 +280,105 @@ def _test_kinds(db: Session, test_set_id: UUID) -> List[bool]:
     conversation. An empty set counts as single-response."""
     kinds = {conversation for _, _, conversation in get_ordered_tests_for_test_set(db, test_set_id)}
     return sorted(kinds) or [False]
+
+
+def _judge_call_estimate(
+    db: Session,
+    test_set_id: UUID,
+    metric_mode: str,
+    selected_metrics: Optional[list],
+    organization_id: str,
+    replay: bool,
+) -> Optional[JudgeCallEstimate]:
+    test_set = get_item_detail(db, TestSet, test_set_id, organization_id=organization_id)
+    if test_set is None:
+        return None
+    picked = None
+    if metric_mode == "define_custom" and selected_metrics:
+        picked = _resolve_check_metrics(
+            db, test_set_id, metric_mode, selected_metrics, organization_id
+        )
+    return estimate_judge_calls(db, organization_id, test_set, picked, replay)
+
+
+#: Where judge calls come from, as the estimate's detail says it.
+_CALL_SOURCES = {
+    MetricScope.RUN: "the metrics picked for this run",
+    MetricScope.PROJECT: "project defaults",
+    MetricScope.TEST_SET: "the test set's metrics",
+    MetricScope.REQUIREMENT: "requirement metrics",
+    MetricScope.TEST: "the tests' own metrics",
+}
+
+
+def judge_calls_message(estimate: JudgeCallEstimate) -> str:
+    return f"About {estimate.calls} judge call(s)"
+
+
+#: Said when the run picked its metrics, as picks replace some scopes and not others.
+PICKS_REPLACE = (
+    " The picked metrics replace the project defaults, the test set's and the requirements'"
+    " metrics. Each test's own metrics still run."
+)
+
+
+def judge_calls_detail(estimate: JudgeCallEstimate) -> str:
+    """Where the calls come from."""
+    parts = [
+        f"{calls} from {_CALL_SOURCES[MetricScope(scope)]}"
+        for scope, calls in estimate.by_scope.items()
+    ]
+    if estimate.goal_stops:
+        parts.append(f"up to {estimate.goal_stops} from Penelope's goal judge on simulated turns")
+    detail = ", ".join(parts) + "."
+    if MetricScope.RUN.value in estimate.by_scope:
+        detail += PICKS_REPLACE
+    return detail[0].upper() + detail[1:]
+
+
+async def check_judge_calls(
+    db: PreflightDbGate,
+    test_set_id: UUID,
+    metric_mode: str,
+    selected_metrics: Optional[list],
+    organization_id: str,
+    replay: bool,
+    correlation_id: Optional[str] = None,
+    publish: bool = True,
+    test_set_name: Optional[str] = None,
+) -> PreflightCheckResult:
+    """About how many judge calls the run makes; informational, it never fails the run."""
+    check_id = CHECK_JUDGE_CALLS
+    ts_id_str = str(test_set_id) if test_set_name else None
+    try:
+        estimate = await db.run(
+            _judge_call_estimate,
+            test_set_id,
+            metric_mode,
+            selected_metrics,
+            organization_id,
+            replay,
+        )
+        if estimate is None or not estimate.calls:
+            result = _make_result(check_id, PreflightCheckStatus.SKIPPED, "No judge calls")
+        else:
+            result = _make_result(
+                check_id,
+                PreflightCheckStatus.PASSED,
+                judge_calls_message(estimate),
+                judge_calls_detail(estimate),
+            )
+    except InvalidRunTarget as e:
+        result = _refused_target(check_id, e)
+    except Exception as e:
+        logger.warning(f"Could not estimate judge calls: {e}")
+        result = _make_result(
+            check_id, PreflightCheckStatus.SKIPPED, "Could not estimate judge calls", str(e)
+        )
+
+    _apply_test_set_fields(result, ts_id_str, test_set_name)
+    await _publish_result(result, correlation_id, publish)
+    return result
 
 
 async def check_test_set_not_empty(
@@ -1137,51 +1241,6 @@ def _custom_metric_coverage(db: Session, selected_metrics: Optional[list]) -> Pr
     )
 
 
-def _test_set_metric_coverage(
-    db: Session, test_set_id: UUID, organization_id: str
-) -> PreflightCheckResult:
-    check_id = CHECK_REQUIREMENT_METRIC_COVERAGE
-    test_set = get_item_detail(db, TestSet, test_set_id, organization_id=organization_id)
-    if not test_set:
-        return _make_result(check_id, PreflightCheckStatus.FAILED, "Test set not found")
-
-    if not test_set.metrics:
-        return _make_result(
-            check_id,
-            PreflightCheckStatus.WARNING,
-            "Test set has no metrics configured",
-            "Add metrics to the test set or switch to requirement metrics.",
-        )
-
-    metric_names = [m.name for m in test_set.metrics if m.name]
-    return _make_result(
-        check_id,
-        PreflightCheckStatus.PASSED,
-        f"Test set has {len(test_set.metrics)} metric(s)",
-        ", ".join(metric_names) if metric_names else None,
-    )
-
-
-def _requirements_without_scorable_metrics(
-    db: Session, scopes_by_requirement: Dict[str, Set[bool]]
-) -> List[str]:
-    """Requirements with a test that none of their own metrics can score.
-
-    Scope matters, not just presence: a requirement whose only metrics are
-    single-response leaves its conversations just as unscored as one with no
-    metrics at all.
-    """
-    metrics_by_requirement = get_scorable_metrics_by_requirement(db, scopes_by_requirement)
-    return [
-        requirement_id
-        for requirement_id, scopes in scopes_by_requirement.items()
-        if not all(
-            _fitting_metrics(metrics_by_requirement.get(requirement_id, []), [conversation])
-            for conversation in scopes
-        )
-    ]
-
-
 def _names(requirement_map: Dict[str, str], ids: List[str]) -> str:
     """Up to ten requirement names, then how many more."""
     names = [requirement_map[rid] for rid in ids]
@@ -1189,62 +1248,59 @@ def _names(requirement_map: Dict[str, str], ids: List[str]) -> str:
     return text + (f" and {len(names) - 10} more" if len(names) > 10 else "")
 
 
-def _requirement_metric_coverage(
+def _unscored_tests(
+    db: Session, test_set: TestSet, organization_id: str
+) -> tuple[List[tuple], Dict[Optional[str], int]]:
+    """The set's tests, and per requirement (None: no requirement) how many no metric of
+    any scope can score."""
+    ordered = get_ordered_tests_for_test_set(db, test_set.id, organization_id)
+    tests = {
+        str(t.id): t
+        for t in db.query(Test).filter(Test.id.in_([UUID(test_id) for test_id, _, _ in ordered]))
+    }
+    scopes = MetricScopes(db, organization_id, test_set=test_set)
+    unscored: Dict[Optional[str], int] = {}
+    with scope_kept(db):
+        for test_id, requirement_id, conversation in ordered:
+            test = tests.get(test_id)
+            if test is not None and not scopes.applying(test, conversation):
+                unscored[requirement_id] = unscored.get(requirement_id, 0) + 1
+    return ordered, unscored
+
+
+def _scope_metric_coverage(
     db: Session, test_set_id: UUID, organization_id: str
 ) -> PreflightCheckResult:
+    """Whether every test has a metric that can score it, from any scope: the project's
+    defaults, the set's, its requirement's or its own."""
     check_id = CHECK_REQUIREMENT_METRIC_COVERAGE
-    scopes_by_requirement: Dict[str, Set[bool]] = {}
-    without_requirement = 0
-    for _, requirement_id, conversation in get_ordered_tests_for_test_set(
-        db, test_set_id, organization_id
-    ):
-        if requirement_id:
-            scopes_by_requirement.setdefault(requirement_id, set()).add(conversation)
-        else:
-            without_requirement += 1
+    test_set = get_item_detail(db, TestSet, test_set_id, organization_id=organization_id)
+    if not test_set:
+        return _make_result(check_id, PreflightCheckStatus.FAILED, "Test set not found")
 
-    requirement_map = get_requirement_names(db, scopes_by_requirement)
-    scopes_by_requirement = {
-        rid: scopes for rid, scopes in scopes_by_requirement.items() if rid in requirement_map
-    }
-
-    if not scopes_by_requirement:
+    ordered, unscored = _unscored_tests(db, test_set, organization_id)
+    requirement_ids = [rid for rid in unscored if rid]
+    requirement_map = get_requirement_names(db, requirement_ids) if requirement_ids else {}
+    if unscored:
+        where = []
+        named = [rid for rid in requirement_ids if rid in requirement_map]
+        if named:
+            where.append(f"tests of {_names(requirement_map, named)}")
+        if unscored.get(None):
+            where.append(f"{unscored[None]} test(s) with no requirement")
         return _make_result(
             check_id,
             PreflightCheckStatus.WARNING,
-            "No requirements found in test set",
-            "Tests in this set have no associated requirements.",
+            f"{sum(unscored.values())} of {len(ordered)} test(s) have no metric to score them",
+            f"No metric fits {' and '.join(where) or 'some tests'}. These tests will still run "
+            "but won't get a pass/fail verdict and will appear unscored in the run summary. "
+            "Add a metric that fits them (single response or conversation) to the test set, "
+            "the requirement or the test.",
         )
 
-    no_requirement = (
-        f" {without_requirement} test(s) have no requirement, so no metric covers them either."
-        if without_requirement
-        else ""
-    )
-    missing = _requirements_without_scorable_metrics(db, scopes_by_requirement)
-    if missing:
-        return _make_result(
-            check_id,
-            PreflightCheckStatus.WARNING,
-            f"{len(missing)} of {len(scopes_by_requirement)} requirement(s) have tests no "
-            "metric can score",
-            f"No metric fits the tests of: {_names(requirement_map, missing)}. These tests will "
-            "still run but won't get a pass/fail verdict and will appear unscored in the run "
-            "summary. Add a metric of the right scope (single response or conversation) "
-            "to score them." + no_requirement,
-        )
-
-    if without_requirement:
-        return _make_result(
-            check_id,
-            PreflightCheckStatus.WARNING,
-            f"{without_requirement} test(s) have no requirement, so no metric covers them",
-            "These tests will still run but won't get a pass/fail verdict. Give them a "
-            "requirement with metrics, or run the set with its own metrics.",
-        )
-
-    ungrounded = get_ungrounded_requirement_ids(db, scopes_by_requirement)
+    ungrounded = get_ungrounded_requirement_ids(db, {r for _, r, _ in ordered if r})
     if ungrounded:
+        requirement_map = get_requirement_names(db, ungrounded)
         return _make_result(
             check_id,
             PreflightCheckStatus.WARNING,
@@ -1256,8 +1312,7 @@ def _requirement_metric_coverage(
     return _make_result(
         check_id,
         PreflightCheckStatus.PASSED,
-        f"All {len(scopes_by_requirement)} requirement(s) have metrics",
-        ", ".join(n for n in requirement_map.values() if n) or None,
+        f"All {len(ordered)} test(s) have a metric that can score them",
     )
 
 
@@ -1271,9 +1326,7 @@ def _metric_coverage_result(
     """Whether the configured metric mode actually covers the test set."""
     if metric_mode == "define_custom":
         return _custom_metric_coverage(db, selected_metrics)
-    if metric_mode == "use_test_set":
-        return _test_set_metric_coverage(db, test_set_id, organization_id)
-    return _requirement_metric_coverage(db, test_set_id, organization_id)
+    return _scope_metric_coverage(db, test_set_id, organization_id)
 
 
 async def check_requirement_metric_coverage(

@@ -12,7 +12,7 @@ metrics uniformly regardless of how the output was obtained.
 
 import logging
 from abc import ABC, abstractmethod
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Dict, NamedTuple, Optional
 from uuid import UUID
@@ -52,7 +52,6 @@ class TestOutput:
 
     response: Dict[str, Any]  # Endpoint response or conversation summary
     execution_time: float = 0.0  # ms; 0 for stored outputs
-    metrics: Dict[str, Any] = field(default_factory=dict)  # Pre-evaluated (Penelope)
     source: str = "live"  # "live" | "test_result" | "trace"
     # False when the run produced nothing to judge (see conversation.Conversation).
     scoreable: bool = True
@@ -178,7 +177,6 @@ class LiveOutput(OutputProvider):
         return TestOutput(
             response=conversation.output,
             execution_time=(datetime.now(timezone.utc) - start_time).total_seconds() * 1000,
-            metrics=conversation.penelope_metrics,
             scoreable=conversation.scoreable,
         )
 

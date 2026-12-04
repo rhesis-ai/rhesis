@@ -125,9 +125,9 @@ async def run_test(
     )
     return {
         "output": conversation.output,
-        "penelope_metrics": conversation.penelope_metrics,
         "deferred_traces": target.deferred_traces,
         "scoreable": conversation.scoreable,
+        "contract": conversation.contract,
     }
 
 
@@ -138,4 +138,4 @@ def _replay_stored_output(ctx: ExecutionContext, test_id: str) -> Dict[str, Any]
         raise ValueError(f"No stored output for test {test_id} in run {ctx.reference_test_run_id}")
     # Copied: scoring may record a discard reason on it, and a recovery round must
     # replay the original.
-    return {"output": copy.deepcopy(stored), "penelope_metrics": {}, "deferred_traces": []}
+    return {"output": copy.deepcopy(stored), "deferred_traces": []}

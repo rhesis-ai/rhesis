@@ -49,10 +49,11 @@ class RunModels:
 
 
 def metric_backends(db: Session, metrics: Iterable[Any]) -> List[str]:
-    """Distinct backend names of the ``Metric`` rows that judge with a model, read in one
-    query. A code metric that needs none (the tool call trajectory) is left out.
+    """Distinct backend names of the metrics that judge with a model: ``Metric`` rows, whose
+    backends are read in one query, and ``MetricConfig``s (a test's own metrics), which carry
+    theirs. A code metric that needs none (the tool call trajectory) is left out.
 
-    Read by id because callers do not eager-load ``Metric.backend_type``.
+    Rows are read by id because callers do not eager-load ``Metric.backend_type``.
     """
     metrics = list(metrics)
     type_ids = {getattr(m, "backend_type_id", None) for m in metrics} - {None}
@@ -63,8 +64,11 @@ def metric_backends(db: Session, metrics: Iterable[Any]) -> List[str]:
     )
     backends = set()
     for metric in metrics:
-        # A backend that could not be read is not known to be an SDK one.
-        backend = values.get(getattr(metric, "backend_type_id", None), DEFAULT_METRIC_BACKEND)
+        backend = getattr(metric, "backend", None)
+        if hasattr(metric, "backend_type_id") or backend is None:
+            # A backend that could not be read is not known to be an SDK one.
+            backend = values.get(getattr(metric, "backend_type_id", None), DEFAULT_METRIC_BACKEND)
+        backend = getattr(backend, "value", backend)
         if needs_model({"backend": backend, "class_name": getattr(metric, "class_name", None)}):
             backends.add(backend)
     return sorted(backends)

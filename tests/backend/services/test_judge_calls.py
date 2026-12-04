@@ -1,0 +1,124 @@
+"""The judge call estimate the run drawer shows before a run starts."""
+
+import uuid
+
+import pytest
+
+from rhesis.backend.app import models
+from rhesis.backend.app.services.judge_calls import JudgeCallEstimate, estimate_judge_calls
+from rhesis.backend.app.services.preflight.checks import judge_calls_detail, judge_calls_message
+
+
+def _metric(db, org_id, user_id, name, target="turn"):
+    metric = models.Metric(
+        name=name,
+        class_name="NumericJudge",
+        evaluation_prompt="Evaluate",
+        score_type="numeric",
+        threshold=0.5,
+        config={"target": {"on": target}},
+        organization_id=org_id,
+        user_id=user_id,
+    )
+    db.add(metric)
+    db.flush()
+    return metric
+
+
+@pytest.fixture
+def judged_set(test_db, test_organization, db_user, db_status):
+    """One single-turn test with a metric of its own, one simulated test with a goal."""
+    org_id, user_id = test_organization.id, db_user.id
+    test_set = models.TestSet(
+        name="Estimate", organization_id=org_id, user_id=user_id, status_id=db_status.id
+    )
+    test_db.add(test_set)
+    test_db.flush()
+    turn_metric = _metric(test_db, org_id, user_id, "Helpful")
+    test_db.execute(
+        models.test_set_metric_association.insert().values(
+            test_set_id=test_set.id,
+            metric_id=turn_metric.id,
+            organization_id=org_id,
+            user_id=user_id,
+        )
+    )
+    own = {
+        "id": str(uuid.uuid4()),
+        "name": "Tone",
+        "class_name": "NumericJudge",
+        "backend": "rhesis",
+        "evaluation_prompt": "Is the tone right?",
+        "score_type": "numeric",
+        "threshold": 0.5,
+    }
+    one_turn = models.Test(
+        turns=[{"input": "Hi"}], metrics=[own], organization_id=org_id, user_id=user_id
+    )
+    simulated = models.Test(
+        simulate=True, goal="Book a flight", max_turns=3, organization_id=org_id, user_id=user_id
+    )
+    test_db.add_all([one_turn, simulated])
+    test_db.flush()
+    for test in (one_turn, simulated):
+        test_db.execute(
+            models.test_test_set_association.insert().values(
+                test_id=test.id, test_set_id=test_set.id, organization_id=org_id, user_id=user_id
+            )
+        )
+    test_db.flush()
+    return test_set
+
+
+@pytest.mark.integration
+class TestEstimate:
+    def test_every_scope_and_penelopes_goal_judge_count(
+        self, test_db, test_organization, judged_set
+    ):
+        estimate = estimate_judge_calls(test_db, str(test_organization.id), judged_set)
+
+        # Helpful: once on the response, and on each of the 3 simulated turns.
+        assert estimate.by_scope["test_set"] == 1 + 3
+        assert estimate.by_scope["test"] == 1
+        # Goal Achievement, the seeded default: once, on the conversation with a goal.
+        assert estimate.by_scope["project"] == 1
+        # Penelope judges the goal on each simulated turn to decide when to stop.
+        assert estimate.goal_stops == 3
+        assert estimate.calls == 4 + 1 + 1 + 3
+
+    def test_a_rescore_runs_no_penelope(self, test_db, test_organization, judged_set):
+        estimate = estimate_judge_calls(test_db, str(test_organization.id), judged_set, replay=True)
+
+        assert estimate.goal_stops == 0
+
+    def test_picks_replace_the_shared_scopes_and_test_metrics_still_count(
+        self, test_db, test_organization, db_user, judged_set
+    ):
+        picked = _metric(test_db, test_organization.id, db_user.id, "Picked", "conversation")
+
+        estimate = estimate_judge_calls(
+            test_db, str(test_organization.id), judged_set, picked=[picked]
+        )
+
+        assert estimate.by_scope == {"run": 1, "test": 1}
+
+
+@pytest.mark.unit
+class TestWording:
+    def test_says_what_picks_replace_and_that_test_metrics_still_run(self):
+        estimate = JudgeCallEstimate(by_scope={"run": 4, "test": 2})
+
+        assert judge_calls_message(estimate) == "About 6 judge call(s)"
+        assert judge_calls_detail(estimate) == (
+            "4 from the metrics picked for this run, 2 from the tests' own metrics."
+            " The picked metrics replace the project defaults, the test set's and the"
+            " requirements' metrics. Each test's own metrics still run."
+        )
+
+    def test_names_penelopes_goal_judge(self):
+        estimate = JudgeCallEstimate(by_scope={"project": 1}, goal_stops=10)
+
+        assert judge_calls_message(estimate) == "About 11 judge call(s)"
+        assert judge_calls_detail(estimate) == (
+            "1 from project defaults, up to 10 from Penelope's goal judge on simulated turns."
+        )

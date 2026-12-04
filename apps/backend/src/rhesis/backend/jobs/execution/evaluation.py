@@ -13,7 +13,7 @@ Functions:
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence, Set, Tuple, Union
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence, Tuple, Union
 
 from sqlalchemy.orm import Session
 
@@ -21,8 +21,6 @@ from rhesis.backend.app.models.test import Test
 from rhesis.backend.app.utils.response_extractor import extract_response_with_fallback
 from rhesis.backend.jobs.execution.constants import (
     CONVERSATION_SUMMARY_KEY,
-    PENELOPE_EVALUATED_METRICS,
-    PENELOPE_GOAL_METRIC_KEY,
     PENELOPE_MESSAGE_KEY,
     TARGET_RESPONSE_KEY,
     TURN_CONTEXT_KEY,
@@ -270,36 +268,6 @@ def stored_contract_for_rescore(
     return True, contract_dict
 
 
-def default_goal_metric_config() -> MetricConfig:
-    """The judge Penelope builds for itself on a live run, keyed the way it stores it."""
-    from rhesis.sdk.metrics import MetricConfig
-    from rhesis.sdk.metrics.providers.native.goal_achievement_judge import (
-        DEFAULT_GOAL_ACHIEVEMENT_THRESHOLD,
-    )
-
-    return MetricConfig(
-        class_name="GoalAchievementJudge",
-        backend="rhesis",
-        name=PENELOPE_GOAL_METRIC_KEY,
-        score_type="numeric",
-        metric_type="conversational",
-        threshold=DEFAULT_GOAL_ACHIEVEMENT_THRESHOLD,
-    )
-
-
-def with_default_goal_metric(metric_configs: List[Any]) -> List[Any]:
-    """Score the goal the way a live run does when Penelope is not running.
-
-    A live run ignores any Goal Achievement metric a requirement lists and uses
-    Penelope's own judge, so a re-score of the same conversation does the same.
-    """
-    return [
-        mc
-        for mc in metric_configs
-        if getattr(mc, "class_name", None) not in PENELOPE_EVALUATED_METRICS
-    ] + [default_goal_metric_config()]
-
-
 def evaluate_multi_turn_metrics(
     stored_output: Dict[str, Any],
     test: Test,
@@ -309,17 +277,13 @@ def evaluate_multi_turn_metrics(
     model: Any,
     test_set: Any = None,
     test_run: Any = None,
-    exclude_class_names: Optional[Set[str]] = None,
     project_id: Optional[str] = None,
     environment: Optional[str] = None,
-    score_goal: bool = False,
     unreported_targets: Optional[Dict[str, str]] = None,
 ) -> Dict[str, Any]:
-    """Evaluate conversational metrics on a stored Penelope trace or conversation.
+    """Evaluate conversational metrics on a conversation, live or stored.
 
     The multi-turn counterpart to evaluate_single_turn_metrics().
-    Used when re-scoring (TestResultOutput) or evaluating traces (TraceOutput)
-    where Penelope is not running and metrics need standalone evaluation.
 
     Args:
         stored_output: The stored Penelope trace or conversation data
@@ -328,52 +292,23 @@ def evaluate_multi_turn_metrics(
         organization_id: Organization ID for multi-tenant safety
         user_id: User ID (optional)
         model: LLM model for metric evaluation
-        test_set: Optional TestSet model for metric override
-        test_run: Optional TestRun whose own metrics override the others
-        exclude_class_names: Optional set of metric class names to exclude
-            (e.g., {"GoalAchievementJudge"} when Penelope already evaluated it)
-        score_goal: Add Penelope's own Goal Achievement judge, for a re-score of a
-            test run, where Penelope is not running
+        test_set: The TestSet the test runs in, whose metrics judge it
+        test_run: The TestRun, whose picked metrics replace the shared scopes
         unreported_targets: The targets the endpoint's settings rule out, with their hints
 
     Returns:
         Dictionary of metric evaluation results
     """
-    from rhesis.backend.jobs.execution.executors.data import (
-        get_test_metrics,
-    )
-    from rhesis.backend.jobs.execution.executors.metrics import (
-        prepare_metric_configs,
-    )
+    from rhesis.backend.app.services.metric_scope import metrics_of_test
 
-    # GoalAchievementJudge's prompt has a mandatory-instructions block a live run always
-    # includes; omitting it here would let a re-score score the same conversation
-    # differently from the live run that originally produced it.
-    instructions = test.instructions or ""
-
-    usable, contract_dict = stored_contract_for_rescore(test, stored_output)
-    if not usable:
+    metric_configs = metrics_of_test(test, db, organization_id, user_id, test_set, test_run)
+    if not metric_configs:
         return {}
 
-    # Resolve metrics (execution-time > test set > requirement)
-    metrics = get_test_metrics(
-        test,
-        db,
-        organization_id,
-        user_id,
-        test_set=test_set,
-        test_run=test_run,
-    )
-
-    # Exclude metrics already evaluated (e.g., by Penelope)
-    if exclude_class_names:
-        metrics = [m for m in metrics if m.class_name not in exclude_class_names]
-
-    metric_configs = prepare_metric_configs(metrics, str(test.id))
-    if score_goal:
-        metric_configs = with_default_goal_metric(metric_configs)
-
-    if not metric_configs:
+    # The goal judge reads the test's instructions and its stored contract, on a live run
+    # and a re-score alike, so both score the same conversation the same way.
+    usable, contract_dict = stored_contract_for_rescore(test, stored_output)
+    if not usable:
         return {}
 
     from rhesis.backend.app.utils.user_model_utils import text_model_for
@@ -401,7 +336,7 @@ def evaluate_multi_turn_metrics(
         results = metrics_evaluator.evaluate(
             metric_configs,
             trace,
-            stated_expectations(test, instructions, contract_dict),
+            stated_expectations(test, test.instructions or "", contract_dict),
         )
     except Exception as e:
         logger.warning(f"Error evaluating multi-turn metrics: {str(e)}")
