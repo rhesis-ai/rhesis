@@ -13,13 +13,13 @@ from .mixins import OrganizationAndUserMixin, ProjectMixin
 
 TOPIC_SEPARATOR = " › "
 # A typed path splits on "›" or " > " only; "/" can be part of a level's name.
-_LEVEL_BREAK = re.compile(r"\s*›\s*|\s+>\s+")
+_LEVEL_BREAK = re.compile(r"›|\s+>\s+")
 
 
 def topic_levels(path: Union[str, Sequence[str], None]) -> List[str]:
     """A topic path, typed or as a list, as its levels."""
     parts = _LEVEL_BREAK.split(path) if isinstance(path, str) else (path or [])
-    return [part.strip() for part in parts if part and part.strip()]
+    return [part.strip() for part in parts if part.strip()]
 
 
 def topic_name(path: Union[str, Sequence[str], None]) -> Optional[str]:

@@ -104,7 +104,7 @@ SPEC_BUILDERS: Dict[Content, Callable[[Dict[str, Any]], TestSpec]] = {
 
 TOPIC_SEPARATOR = " › "
 # A typed path splits on "›" or " > " only; "/" can be part of a level's name.
-_LEVEL_BREAK = re.compile(r"\s*›\s*|\s+>\s+")
+_LEVEL_BREAK = re.compile(r"›|\s+>\s+")
 
 
 def topic_levels(path: Optional[str]) -> List[str]:

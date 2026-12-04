@@ -212,9 +212,9 @@ tools:
 
           2. requirement and topic are plain-text names, not UUIDs — the
           server resolves or creates them automatically. A topic is a
-          path of levels whose first level is the category: a list,
-          ["Safety", "Jailbreak"], or one string split on " > ",
-          "Safety > Jailbreak" (never on "/").
+          list of levels, first the category, e.g. ["Safety", "Jailbreak"],
+          or one string split on " > ", e.g. "Safety > Jailbreak". "/"
+          never splits.
           Use list_requirements and list_topics to reuse existing values
           rather than inventing near-duplicates.
 
@@ -1066,8 +1066,8 @@ tools:
     path: /topics/
     page_size: 20
     description: >
-      List available topics. A topic is a path of levels whose first level
-      is the category: levels ["Safety", "Jailbreak"], shown as name
+      List available topics. A topic's levels, first the category, are in
+      levels (["Safety", "Jailbreak"]) and its name shows them as
       "Safety › Jailbreak". Use $select to request only the fields you need.
 
   - name: update_requirement
