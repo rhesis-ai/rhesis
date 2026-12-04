@@ -128,6 +128,42 @@ def get_metrics(
     )
 
 
+def get_metric_target_traits(db: Session, search: str | None = None) -> List[Any]:
+    """Every live metric whose name holds ``search`` (any case), by name, with only the
+    columns that decide which targets it can take."""
+    query = db.query(
+        models.Metric.id,
+        models.Metric.name,
+        models.Metric.class_name,
+        models.Metric.ground_truth_required,
+        models.Metric.evaluation_examples,
+        models.Metric.score_type,
+    ).filter(models.Metric.deleted_at.is_(None))
+    if search and search.strip():
+        query = query.filter(models.Metric.name.icontains(search.strip(), autoescape=True))
+    return query.order_by(models.Metric.name, models.Metric.id).all()
+
+
+def get_metrics_in_order(
+    db: Session, metric_ids: List[UUID], organization_id: str, user_id: str | None = None
+) -> List[models.Metric]:
+    """The metrics among ``metric_ids`` with what MetricDetail serializes, in that order."""
+    if not metric_ids:
+        return []
+    found = get_items_detail(
+        db,
+        models.Metric,
+        0,
+        len(metric_ids),
+        related_fields=_METRIC_RELATED_FIELDS,
+        organization_id=organization_id,
+        user_id=user_id,
+        extra_filter=lambda q: q.filter(models.Metric.id.in_(metric_ids)),
+    )
+    by_id = {metric.id: metric for metric in found}
+    return [by_id[i] for i in metric_ids if i in by_id]
+
+
 def _preprocess_metric_data(
     db: Session,
     metric: Union[schemas.MetricCreate, schemas.MetricUpdate],

@@ -32,6 +32,27 @@ describe('BaseDrawer', () => {
     expect(await screen.findByRole('textbox', { name: 'Name' })).toHaveFocus();
   });
 
+  it('is a dialog named by its title', () => {
+    render(
+      <BaseDrawer open onClose={jest.fn()} title="New Test Set">
+        <div />
+      </BaseDrawer>
+    );
+    expect(
+      screen.getByRole('dialog', { name: 'New Test Set' })
+    ).toBeInTheDocument();
+  });
+
+  it('names a headerless drawer by its title', () => {
+    render(
+      <BaseDrawer open onClose={jest.fn()} title="Trace" showHeader={false}>
+        <div />
+      </BaseDrawer>
+    );
+    expect(screen.getByRole('dialog', { name: 'Trace' })).toBeInTheDocument();
+    expect(screen.queryByText('Trace')).not.toBeInTheDocument();
+  });
+
   it('announces a drawer error', () => {
     render(
       <BaseDrawer open onClose={jest.fn()} title="T" error="Could not save">
@@ -62,7 +83,12 @@ describe('BaseDrawer', () => {
 
   it('renders without header when showHeader is false', () => {
     render(
-      <BaseDrawer open={true} onClose={mockOnClose} showHeader={false}>
+      <BaseDrawer
+        open={true}
+        onClose={mockOnClose}
+        title="T"
+        showHeader={false}
+      >
         <div>Test Content</div>
       </BaseDrawer>
     );

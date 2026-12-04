@@ -451,3 +451,44 @@ class TestEvaluateSpansLikeThis:
             AIAttributes.FUNCTION_ARGS,
             GEN_AI_TOOL_CALL_ARGS,
         } <= set(body["left_out"])
+
+
+@pytest.mark.integration
+class TestMetricsForATarget:
+    """ "Add to a metric" lists the metrics that can judge the spans first, searched by name."""
+
+    def _create(self, client: TestClient, name: str, **extra) -> dict:
+        response = client.post(METRICS, json=_metric(name, **extra))
+        assert response.status_code == status.HTTP_200_OK, response.text
+        return response.json()
+
+    def test_metrics_that_can_judge_it_come_first(self, authenticated_client, in_project):
+        conversation = self._create(
+            authenticated_client,
+            "Alpha refund conversation",
+            class_name="GoalAchievementJudge",
+            backend_type="rhesis",
+        )
+        judge = self._create(authenticated_client, "Zeta refund policy")
+        assert "tool_call" not in conversation["supported_targets"]
+        assert "tool_call" in judge["supported_targets"]
+
+        response = authenticated_client.get(
+            f"{METRICS}for-target", params={"on": "tool_call", "search": "REFUND"}
+        )
+
+        assert response.status_code == status.HTTP_200_OK, response.text
+        assert [m["name"] for m in response.json()] == [
+            "Zeta refund policy",
+            "Alpha refund conversation",
+        ]
+
+    def test_search_matches_the_name_literally(self, authenticated_client, in_project):
+        self._create(authenticated_client, "Refund 100% policy")
+        self._create(authenticated_client, "Refund 1000 policy")
+
+        response = authenticated_client.get(
+            f"{METRICS}for-target", params={"on": "tool_call", "search": "100%"}
+        )
+
+        assert [m["name"] for m in response.json()] == ["Refund 100% policy"]

@@ -4,7 +4,8 @@ import * as React from 'react';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import useMediaQuery from '@mui/material/useMediaQuery';
-import { useTheme } from '@mui/material/styles';
+import { alpha, useTheme } from '@mui/material/styles';
+import { BORDER_RADIUS, rem } from '@/styles/theme-constants';
 
 export interface Segment<T extends string> {
   value: T;
@@ -22,9 +23,10 @@ interface SegmentedControlProps<T extends string> {
 }
 
 /**
- * One choice of a few, as joined buttons. Exclusive and required: pressing the
- * chosen segment keeps it. Its height and selected colour come from the theme's
- * small ToggleButton, so it lines up with small fields next to it. Joined
+ * One choice of a few, as joined buttons in the look of PrimarySegmentedPills.
+ * Exclusive and required: pressing the chosen segment keeps it. It stays a
+ * ToggleButtonGroup, so each segment is a pressed or unpressed button. Its
+ * height is the control height, so it lines up with fields next to it. Joined
  * buttons can't wrap, so below `sm` the segments stack at full width.
  */
 export default function SegmentedControl<T extends string>({
@@ -52,25 +54,44 @@ export default function SegmentedControl<T extends string>({
       sx={{
         // Never wider than its container: the segments wrap instead.
         flexWrap: narrow ? undefined : 'wrap',
+        border: 1,
+        borderColor: 'primary.main',
+        // A pill can't hold stacked segments; a rounded box can.
+        borderRadius: narrow ? BORDER_RADIUS.md : BORDER_RADIUS.pill,
+        overflow: 'hidden',
         '& .MuiToggleButton-root': {
-          px: 1.75,
-          gap: 1,
+          px: 2,
+          py: 1,
+          gap: 0.5,
+          m: 0,
+          border: 0,
+          borderRadius: 0,
           textTransform: 'none',
-          typography: 'body2',
-          fontWeight: 'medium',
+          fontSize: rem(14),
+          fontWeight: 700,
+          lineHeight: rem(22),
+          color: 'primary.main',
           justifyContent: narrow ? 'flex-start' : 'center',
           whiteSpace: 'nowrap',
+          transition: 'background-color 0.15s, color 0.15s',
+          '&:hover': { bgcolor: t => alpha(t.palette.primary.main, 0.06) },
+          '&.Mui-focusVisible': {
+            outline: '2px solid',
+            outlineColor: 'primary.main',
+            outlineOffset: -2,
+            zIndex: 1,
+          },
         },
-        '& .MuiToggleButton-root:not(.Mui-selected)': { color: 'text.primary' },
-        // An outline as well as the colours, so the chosen one never shows by colour alone.
-        '& .MuiToggleButton-root.Mui-selected': {
-          bgcolor: 'action.selected',
+        '& .MuiToggleButton-root + .MuiToggleButton-root': {
+          [narrow ? 'borderTop' : 'borderLeft']: 1,
           borderColor: 'primary.main',
-          zIndex: 1,
         },
-        '& .MuiSvgIcon-root': {
-          fontSize: t => t.typography.h6.fontSize,
+        '& .MuiToggleButton-root.Mui-selected': {
+          bgcolor: 'primary.main',
+          color: 'primary.contrastText',
+          '&:hover': { bgcolor: 'primary.dark' },
         },
+        '& .MuiSvgIcon-root': { fontSize: rem(20) },
       }}
     >
       {segments.map(segment => (

@@ -50,6 +50,7 @@ describe('actionLabel', () => {
     expect(actionLabel('endpoint.updated')).toBe('Endpoint updated');
     expect(actionLabel('test_set.exported')).toBe('Test Set exported');
     expect(actionLabel('member.updated')).toBe('Member updated');
+    expect(actionLabel('saved_target.updated')).toBe('Saved Target updated');
   });
 
   it('uses the role editor names, so the two screens agree', () => {
@@ -136,6 +137,9 @@ describe('resourceUrl', () => {
     expect(resourceUrl(makeEvent())).toBe('/endpoints/r1');
     expect(resourceUrl(makeEvent({ action: 'source.updated' }))).toBe(
       '/knowledge/r1'
+    );
+    expect(resourceUrl(makeEvent({ action: 'saved_target.updated' }))).toBe(
+      '/metrics/targets/r1'
     );
   });
 

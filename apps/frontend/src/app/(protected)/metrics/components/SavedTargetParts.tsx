@@ -17,11 +17,18 @@ import type { SavedTarget } from '@/utils/api-client/interfaces/saved-target';
 import { conditionWords, type TargetDraft } from '@/utils/metric-target-draft';
 import { getMetricTargetIcon } from '@/utils/metric-targets';
 import { BORDER_RADIUS } from '@/styles/theme-constants';
-import TargetSummaryText from '@/app/(protected)/metrics/components/TargetSummaryText';
+import TargetSummaryText, {
+  summaryPlainText,
+} from '@/app/(protected)/metrics/components/TargetSummaryText';
 import {
   PRIMARY_ON_GREY,
   TARGET_BUTTON_SX,
+  TARGET_HEIGHT_SX,
 } from '@/app/(protected)/metrics/components/target-button-sx';
+import { tertiaryButtonSx } from '@/components/common/tertiaryButtonSx';
+
+/** The "Use a saved target" menu's widest, in theme spacing units. */
+const SAVED_TARGET_MENU_WIDTH = 50;
 
 /** The metrics directory. */
 export const METRICS_HREF = '/metrics';
@@ -265,7 +272,7 @@ export function UseSavedTargetButton({
         aria-controls={anchor ? `${id}-menu` : undefined}
         onClick={e => setAnchor(e.currentTarget)}
         data-testid="use-saved-target"
-        sx={TARGET_BUTTON_SX}
+        sx={[tertiaryButtonSx, TARGET_HEIGHT_SX]}
       >
         Use a saved target
       </Button>
@@ -279,11 +286,20 @@ export function UseSavedTargetButton({
             'aria-labelledby': `${id}-button`,
             disabledItemsFocusable: true,
           },
+          // A long summary would stretch the menu; each line is cut instead.
+          paper: {
+            sx: { maxWidth: theme => theme.spacing(SAVED_TARGET_MENU_WIDTH) },
+          },
         }}
       >
         {targets.map(t => {
           const takes = offered.includes(String(t.target.on));
           const current = String(t.id) === followingId;
+          const note = current
+            ? 'this metric follows it'
+            : takes
+              ? usageWords(t.metric_count)
+              : "this metric can't judge these";
           return (
             <MenuItem
               key={t.id}
@@ -293,23 +309,27 @@ export function UseSavedTargetButton({
                 onPick(t);
               }}
               data-testid="saved-target-option"
-              sx={{ flexDirection: 'column', alignItems: 'flex-start' }}
+              // The lines are cut on screen; the full text shows on hover.
+              title={[
+                t.name,
+                t.target_summary && summaryPlainText(t.target_summary),
+                note,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+              sx={{ flexDirection: 'column', alignItems: 'stretch' }}
             >
-              <Typography variant="body2" sx={{ fontWeight: 'medium' }}>
+              <Typography variant="body2" noWrap sx={{ fontWeight: 'medium' }}>
                 {t.name}
               </Typography>
-              <Typography variant="caption" color="text.secondary">
+              <Typography variant="caption" color="text.secondary" noWrap>
                 {t.target_summary && (
                   <>
                     <TargetSummaryText summary={t.target_summary} />
                     {' · '}
                   </>
                 )}
-                {current
-                  ? 'this metric follows it'
-                  : takes
-                    ? usageWords(t.metric_count)
-                    : "this metric can't judge these"}
+                {note}
               </Typography>
             </MenuItem>
           );

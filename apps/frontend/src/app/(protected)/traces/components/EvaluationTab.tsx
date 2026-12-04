@@ -150,7 +150,11 @@ function AnnotateButton({
         size="small"
         aria-label={label}
         onClick={onClick}
-        sx={{ p: 0.25, color: 'text.secondary' }}
+        sx={{
+          p: 0.25,
+          color: 'primary.main',
+          '&:hover': { color: 'primary.dark' },
+        }}
       >
         <RateReviewIcon sx={{ fontSize: theme => theme.spacing(2) }} />
       </IconButton>

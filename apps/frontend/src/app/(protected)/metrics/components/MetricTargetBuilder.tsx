@@ -97,6 +97,7 @@ import {
   TargetDefinition,
   UseSavedTargetButton,
 } from '@/app/(protected)/metrics/components/SavedTargetParts';
+import { sectionEditButtonSx } from '@/components/common/SectionCardActions';
 
 /** The draft's target in the API's words, and its pass rule said apart. */
 export interface TargetSummary {
@@ -635,8 +636,9 @@ export default function MetricTargetBuilder({
         <Button
           ref={addButton}
           size="small"
+          variant="outlined"
           startIcon={<AddIcon />}
-          sx={TARGET_BUTTON_SX}
+          sx={sectionEditButtonSx}
           onClick={() =>
             update({
               conditions: [

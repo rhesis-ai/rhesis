@@ -260,8 +260,8 @@ export const savedTargetKeys = {
   proposal: (projectId: string, spanDbId: string) =>
     ['saved-targets', projectId, 'proposal', spanDbId] as const,
   /** The metrics "Add to a metric" offers. */
-  metricChoices: (projectId: string) =>
-    ['saved-targets', projectId, 'metric-choices'] as const,
+  metricChoices: (projectId: string, on: string, search: string) =>
+    ['saved-targets', projectId, 'metric-choices', on, search] as const,
 };
 
 // Per project: the attribute keys recent spans carry, for target conditions.

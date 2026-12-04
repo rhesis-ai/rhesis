@@ -611,6 +611,7 @@ export default function TestResultDrawer({
       onClose={onClose}
       width="75%"
       resizable
+      title="Test result"
       showHeader={false}
       closeButtonText=""
     >

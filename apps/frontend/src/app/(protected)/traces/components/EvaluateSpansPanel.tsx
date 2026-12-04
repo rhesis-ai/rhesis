@@ -13,8 +13,9 @@ import Divider from '@mui/material/Divider';
 import FormControlLabel from '@mui/material/FormControlLabel';
 import IconButton from '@mui/material/IconButton';
 import Link from '@mui/material/Link';
-import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
+import MenuList from '@mui/material/MenuList';
+import Popover from '@mui/material/Popover';
 import Skeleton from '@mui/material/Skeleton';
 import Typography from '@mui/material/Typography';
 import AddIcon from '@mui/icons-material/Add';
@@ -22,6 +23,8 @@ import BookmarkAddOutlinedIcon from '@mui/icons-material/BookmarkAddOutlined';
 import CloseIcon from '@mui/icons-material/Close';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import { useMetricTargetOptions } from '@/hooks/useLookups';
+import { useDebouncedSearch } from '@/hooks/useDebouncedSearch';
+import { SearchPill } from '@/components/common/SearchPill';
 import {
   TARGET_PREVIEW_TRACES,
   useMetricTargetPreview,
@@ -70,6 +73,7 @@ import { newMetricHref } from '@/app/(protected)/metrics/new/components/new-metr
 
 /** How many of the project's metrics "Add to a metric" offers. */
 const METRICS_OFFERED = 50;
+const METRIC_SEARCH_LABEL = 'Search metrics';
 
 /**
  * The target the ticked conditions make, as the API composes the proposed one:
@@ -177,20 +181,26 @@ export default function EvaluateSpansPanel({
     : undefined;
   const summary = preview.targetStale ? null : preview.data?.target_summary;
 
+  const [menu, setMenu] = React.useState<HTMLElement | null>(null);
+  const [metricSearch, setMetricSearch] = React.useState('');
+  const searchTerm = useDebouncedSearch(metricSearch);
+  const targetOn = target?.on ?? '';
   const metrics = useQuery({
-    queryKey: savedTargetKeys.metricChoices(projectId),
+    queryKey: savedTargetKeys.metricChoices(projectId, targetOn, searchTerm),
     queryFn: () =>
       new ApiClientFactory(undefined, projectId || undefined)
         .getMetricsClient()
-        .getMetrics({
-          skip: 0,
+        .getMetricsForTarget({
+          on: targetOn,
+          search: searchTerm || undefined,
           limit: METRICS_OFFERED,
-          sort_by: 'name',
-          sort_order: 'asc',
         }),
-    enabled: canUpdate && !!projectId,
+    enabled: canUpdate && !!projectId && !!targetOn && !!menu,
+    placeholderData: previous => previous,
   });
-  const [menu, setMenu] = React.useState<HTMLElement | null>(null);
+  const offered = metrics.data ?? [];
+  const searchRef = React.useRef<HTMLDivElement>(null);
+  const listRef = React.useRef<HTMLUListElement>(null);
   const [saveOpen, setSaveOpen] = React.useState(false);
   const [replaced, setReplaced] = React.useState<Replaced | null>(null);
   const [failure, setFailure] = React.useState<string | null>(null);
@@ -220,8 +230,13 @@ export default function EvaluateSpansPanel({
     !metric.supported_targets ||
     metric.supported_targets.includes(target.on);
 
-  const replaceTarget = async (metric: MetricDetail) => {
+  const closeMenu = () => {
     setMenu(null);
+    setMetricSearch('');
+  };
+
+  const replaceTarget = async (metric: MetricDetail) => {
+    closeMenu();
     if (!target) return;
     setFailure(null);
     try {
@@ -520,69 +535,108 @@ export default function EvaluateSpansPanel({
           </>
         )}
       </Box>
-      <Menu
-        id={`${id}-menu`}
+      <Popover
         anchorEl={menu}
         open={!!menu}
-        onClose={() => setMenu(null)}
+        onClose={closeMenu}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
         slotProps={{
-          list: {
-            'aria-labelledby': `${id}-add`,
-            disabledItemsFocusable: true,
+          transition: {
+            onEntered: () => searchRef.current?.querySelector('input')?.focus(),
           },
         }}
       >
-        {canCreate && (
-          <MenuItem
-            onClick={() => {
-              setMenu(null);
-              if (!target) return;
-              router.push(
-                newMetricHref(
-                  match ? { savedTargetId: String(match.id) } : { target }
-                )
-              );
+        {canUpdate && (
+          <Box
+            ref={searchRef}
+            sx={{ p: 1.5, pb: 1 }}
+            onKeyDown={e => {
+              if (e.key !== 'ArrowDown') return;
+              e.preventDefault();
+              listRef.current
+                ?.querySelector<HTMLElement>('[role="menuitem"]')
+                ?.focus();
             }}
-            data-testid="evaluate-new-metric"
           >
-            <AddIcon fontSize="small" sx={{ mr: 1 }} />A new metric
-          </MenuItem>
+            <SearchPill
+              value={metricSearch}
+              onChange={setMetricSearch}
+              placeholder={METRIC_SEARCH_LABEL}
+              width="100%"
+            />
+          </Box>
         )}
-        {canCreate && canUpdate && (metrics.data?.data.length ?? 0) > 0 && (
-          <Divider />
-        )}
-        {canUpdate &&
-          (metrics.data?.data ?? []).map(metric => {
-            const already =
-              definitionKey(metric.config?.target) === key && !!target;
-            const fits = takes(metric);
-            return (
+        {(canCreate || offered.length > 0) && (
+          <MenuList
+            ref={listRef}
+            id={`${id}-menu`}
+            aria-labelledby={`${id}-add`}
+            disabledItemsFocusable
+            onKeyDown={e => {
+              if (e.key === 'Tab') closeMenu();
+            }}
+          >
+            {canCreate && (
               <MenuItem
-                key={metric.id}
-                disabled={already || !fits}
-                onClick={() => replaceTarget(metric)}
-                data-testid="evaluate-existing-metric"
-                sx={{ flexDirection: 'column', alignItems: 'flex-start' }}
+                onClick={() => {
+                  closeMenu();
+                  if (!target) return;
+                  router.push(
+                    newMetricHref(
+                      match ? { savedTargetId: String(match.id) } : { target }
+                    )
+                  );
+                }}
+                data-testid="evaluate-new-metric"
               >
-                <Typography variant="body2">{metric.name}</Typography>
-                <Typography variant="caption" color="text.secondary">
-                  {already ? (
-                    'Already judges these spans'
-                  ) : !fits ? (
-                    "Can't judge these spans"
-                  ) : (
-                    <>
-                      Replaces its target:{' '}
-                      <TargetSummaryText
-                        summary={metric.target_summary_short ?? 'its own'}
-                      />
-                    </>
-                  )}
-                </Typography>
+                <AddIcon fontSize="small" sx={{ mr: 1 }} />A new metric
               </MenuItem>
-            );
-          })}
-      </Menu>
+            )}
+            {canCreate && canUpdate && offered.length > 0 && <Divider />}
+            {canUpdate &&
+              offered.map(metric => {
+                const already =
+                  definitionKey(metric.config?.target) === key && !!target;
+                const fits = takes(metric);
+                return (
+                  <MenuItem
+                    key={metric.id}
+                    disabled={already || !fits}
+                    onClick={() => replaceTarget(metric)}
+                    data-testid="evaluate-existing-metric"
+                    sx={{ flexDirection: 'column', alignItems: 'flex-start' }}
+                  >
+                    <Typography variant="body2">{metric.name}</Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      {already ? (
+                        'Already judges these spans'
+                      ) : !fits ? (
+                        "Can't judge these spans"
+                      ) : (
+                        <>
+                          Replaces its target:{' '}
+                          <TargetSummaryText
+                            summary={metric.target_summary_short ?? 'its own'}
+                          />
+                        </>
+                      )}
+                    </Typography>
+                  </MenuItem>
+                );
+              })}
+          </MenuList>
+        )}
+        {canUpdate && searchTerm && metrics.isSuccess && !offered.length && (
+          <Typography
+            variant="body2"
+            color="text.secondary"
+            role="status"
+            sx={{ px: 2, pb: 1.5 }}
+          >
+            No metric is named like “{searchTerm}”.
+          </Typography>
+        )}
+      </Popover>
       <SaveTargetDrawer
         open={saveOpen}
         onClose={() => setSaveOpen(false)}

@@ -177,6 +177,7 @@ const RESOURCE_ROUTES: Record<string, string> = {
   project: '/projects',
   report: '/reports',
   requirement: '/requirements',
+  saved_target: '/metrics/targets',
   source: '/knowledge',
   task: '/tasks',
   test: '/tests',

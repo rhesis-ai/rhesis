@@ -59,7 +59,7 @@ jest.mock('@/components/common/Can', () => ({
 }));
 
 const mockRescoreProps = jest.fn();
-jest.mock('../RescoreTracesDialog', () => ({
+jest.mock('../RescoreTracesDrawer', () => ({
   __esModule: true,
   default: (props: any) => {
     mockRescoreProps(props);

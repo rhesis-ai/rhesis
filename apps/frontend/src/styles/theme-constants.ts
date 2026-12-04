@@ -135,6 +135,12 @@ export const BACKDROP_COLORS = {
   filter: 'rgba(0, 101, 140, 0.8)',
 } as const;
 
+/** JSON and code token colours, each at least 4.5:1 on paper and on the grey code surfaces. */
+export const SYNTAX_COLORS = {
+  light: { string: '#a31515', number: '#07754d', keyword: '#0070c1' },
+  dark: { string: '#ce9178', number: '#b5cea8', keyword: '#569cd6' },
+} as const;
+
 /** Font size for monospace / code blocks (px). */
 export const CODE_FONT_SIZE = 13;
 

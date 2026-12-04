@@ -89,6 +89,7 @@ export function useAnnotationMutations(
       comments?: string;
       target?: AnnotationTargetInput;
       requirementId?: string | null;
+      resolved?: boolean;
     }) => {
       if (!entityId) throw new Error('No entity to annotate.');
       const annotation = await new ApiClientFactory()
@@ -99,6 +100,7 @@ export function useAnnotationMutations(
           status_id: input.statusId,
           comments: input.comments,
           target: input.target,
+          resolved: input.resolved,
           ...(input.requirementId
             ? { requirement_id: input.requirementId }
             : {}),

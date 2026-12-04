@@ -14,8 +14,8 @@ class SavedTarget(Base, ProjectMixin, OrganizationAndUserMixin):
     each metric keeps its own."""
 
     __tablename__ = "saved_target"
-    # Saved targets are edited with the metric capabilities.
-    __audit__ = AuditPolicy(resource="metric", plain=("description", "target"), label="name")
+    # Its own audit resource, though the metric capabilities guard it (AUDIT_ONLY_ACTIONS).
+    __audit__ = AuditPolicy(resource="saved_target", plain=("description", "target"), label="name")
     __table_args__ = (
         Index(
             "uq_saved_target_project_name",

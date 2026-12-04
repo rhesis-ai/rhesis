@@ -16,7 +16,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Sequence
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from jinja2 import Environment, FileSystemLoader
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -44,6 +44,7 @@ from rhesis.sdk.metrics.targets import (
     preset_of,
     span_kind_value,
 )
+from rhesis.sdk.telemetry.reported_spans import REPORTED_METADATA_PREFIX
 from rhesis.telemetry.attributes import AIAttributes
 
 logger = logging.getLogger(__name__)
@@ -414,6 +415,10 @@ def _noun(kinds: Sequence[str], plural: bool = True) -> str:
     return f"{', '.join(f'`{k}`' for k in kinds)} {span}" if kinds else span
 
 
+# The last part of a reported metadata key that names an agent (``…metadata.agent``).
+_AGENT_KEY_PART = "agent"
+
+
 class _Reader:
     """Checks the model's phrases against the catalogue for one target kind."""
 
@@ -446,9 +451,57 @@ class _Reader:
         notes: List[str] = []
         conditions = [self._condition(c, notes) for c in phrase.conditions]
         within = self._within(phrase.within.strip()) if phrase.within.strip() else None
+        conditions, within = self._one_agent_reading(conditions, within, notes)
         if not conditions and within is None:
             raise _Unmapped("It maps onto no field the traces carry")
         return _Checked(phrase.phrase, conditions, within, notes)
+
+    def _one_agent_reading(
+        self, conditions: List[Condition], within: Optional[str], notes: List[str]
+    ) -> Tuple[List[Condition], Optional[str]]:
+        """An agent that runs as agent spans and is also reported in metadata is read one way,
+        as inside it, whichever the model chose; a note says what that leaves out."""
+        if self.on not in PER_SPAN:
+            return conditions, within
+        named = [
+            c
+            for c in conditions
+            if c.op is ConditionOp.EQ
+            and self._is_agent_key(c.field)
+            and str(c.value) in self.catalogue.agents
+            and str(c.value) == (within or str(c.value))
+        ]
+        if within is None and len(named) == 1:
+            within = str(named[0].value)
+        if within is None:
+            return conditions, within
+        conditions = [c for c in conditions if c not in named]
+        reported = [
+            key
+            for key in self._agent_keys()
+            if within in (self.catalogue.merged(self.kinds, key) or _Field()).values
+        ]
+        if reported:
+            notes.append(
+                f"`{within}` runs as an agent in these traces, so this reads as inside it; "
+                f"steps that only report it in {_quoted(reported)} aren't picked"
+            )
+        return conditions, within
+
+    @staticmethod
+    def _is_agent_key(key: str) -> bool:
+        return (
+            key.startswith(REPORTED_METADATA_PREFIX) and key.rsplit(".", 1)[-1] == _AGENT_KEY_PART
+        )
+
+    def _agent_keys(self) -> List[str]:
+        keys = {
+            key
+            for kind in self.kinds
+            for key in (self.catalogue.kinds.get(kind) or _Kind()).fields
+            if self._is_agent_key(key)
+        }
+        return sorted(keys)
 
     def _within(self, agent: str) -> str:
         if self.on not in PER_SPAN:

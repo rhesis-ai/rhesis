@@ -119,6 +119,26 @@ class TestChangesByAPerson:
             {"field": "name", "kind": "value", "before": "Old", "after": "New"}
         ]
 
+    def test_saved_target_edit_is_its_own_resource(
+        self, audit_db, test_org_id, authenticated_user_id
+    ):
+        saved = models.SavedTarget(
+            name="Refund tool calls",
+            target={"on": "turn"},
+            organization_id=test_org_id,
+            user_id=authenticated_user_id,
+        )
+        audit_db.add(saved)
+        audit_db.flush()
+        _as_person(audit_db, authenticated_user_id)
+
+        saved.description = "Refunds only"
+        audit_db.flush()
+
+        (row,) = _rows(audit_db, test_org_id)
+        assert row["action"] == "saved_target.updated"
+        assert row["resource_label"] == "Refund tool calls"
+
     def test_deleting_three_tests_writes_three_rows(
         self, audit_db, test_org_id, authenticated_user_id
     ):

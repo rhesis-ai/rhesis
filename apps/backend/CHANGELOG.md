@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Metrics for a target**: `GET /metrics/for-target?on=&search=&limit=` lists metrics whose name holds `search` (any case), the ones that can judge `on` first, each group by name. "Add to a metric" uses it.
+- **Saved targets in the audit log**: saved target changes are recorded as `saved_target.created`, `saved_target.updated` and `saved_target.deleted` instead of `metric.*`. The metric permissions still guard them, so a refused request reads `metric.*`.
+- **Trace agreements resolved**: a migration resolves existing "Agreed with the automated result." annotations on traces, as `resolved: true` on create now does for new ones.
 - **Describe a target**: `POST /metrics/targets/describe` reads a target from a description with the caller's generation model, against the project's latest traces or one endpoint's. Every condition is checked against what those traces carry, and phrases it can't map come back in `not_mapped` with the reason. It returns the per-phrase readings and the preview, saves nothing, and needs permission to create or update metrics. The MCP server adds `describe_target`. A metric's `config.target_note` keeps the description as a note, never part of the target; a new target sent without a note drops the stored one.
 - **Reported metadata on reported spans**: an endpoint's reported child spans carry its `rhesis.reported.metadata.*` keys too, so a step target can filter by them.
 - **Endpoint names in MCP**: the `list_endpoints` description tells agents to match a name on its main words and to list without a filter before saying an endpoint doesn't exist.

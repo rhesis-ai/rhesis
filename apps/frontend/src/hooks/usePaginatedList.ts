@@ -50,6 +50,9 @@ export interface UsePaginatedListOptions<T> {
   pageParam?: string;
 }
 
+/** The search param a list page keeps its page in. */
+export const LIST_PAGE_PARAM = 'page';
+
 /** The 0-based page a `?page=` value asks for; 0 when missing or invalid. */
 export function pageFromParam(value: string | null | undefined): number {
   const page = Number(value);
