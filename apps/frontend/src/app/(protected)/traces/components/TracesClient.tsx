@@ -10,7 +10,7 @@ import { TracesToolbarContext } from './TracesToolbar';
 import TraceDrawer from './TraceDrawer';
 import TraceFilterDrawer from './TraceFilterDrawer';
 import TraceMetricsSummary from './TraceMetricsSummary';
-import RescoreTracesDialog from './RescoreTracesDialog';
+import RescoreTracesDrawer from './RescoreTracesDrawer';
 import { rescoreScope } from './rescore-scope';
 import { useCan } from '@/components/common/Can';
 import { Capability } from '@/constants/capabilities';
@@ -509,7 +509,7 @@ export default function TracesClient({
           />
 
           {offersRescore && rescoreOpen && (
-            <RescoreTracesDialog
+            <RescoreTracesDrawer
               open
               onClose={() => setRescoreOpen(false)}
               request={rescore.request}

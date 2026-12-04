@@ -4,12 +4,7 @@ import * as React from 'react';
 import {
   Alert,
   Box,
-  Button,
   CircularProgress,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
   FormControlLabel,
   FormGroup,
   FormLabel,
@@ -17,6 +12,7 @@ import {
   LinearProgress,
   Typography,
 } from '@mui/material';
+import BaseDrawer from '@/components/common/BaseDrawer';
 import {
   useRescoreJob,
   useRescorePreview,
@@ -32,12 +28,11 @@ import {
 import type { Job, JobStatus } from '@/utils/api-client/interfaces/job';
 import { RESCORE_TRACES_LABEL } from './rescore-scope';
 
-const TITLE_ID = 'rescore-traces-title';
 const COMPLETED: JobStatus = 'completed';
 /** Keys of the job's `job_metadata` counting traces so far. */
 const COUNT = { RESCORED: 'rescored', FAILED: 'failed' } as const;
 
-interface RescoreTracesDialogProps {
+interface RescoreTracesDrawerProps {
   open: boolean;
   onClose: () => void;
   /** The traces to re-score: by id, or the filters (without `dry_run`). */
@@ -154,13 +149,13 @@ function MetricChoice({
 }
 
 /** Two steps: the dry run's counts, then the job's progress. */
-export default function RescoreTracesDialog({
+export default function RescoreTracesDrawer({
   open,
   onClose,
   request,
   scopeNote,
   onFinished,
-}: RescoreTracesDialogProps) {
+}: RescoreTracesDrawerProps) {
   const [queued, setQueued] = React.useState<TraceRescoreResponse | null>(null);
   // Ids left out of the re-score; every metric the dry run lists is in by default.
   const [skipped, setSkipped] = React.useState<Set<string>>(new Set());
@@ -207,15 +202,24 @@ export default function RescoreTracesDialog({
   const nothing = preview.data?.traces === 0;
 
   return (
-    <Dialog
+    <BaseDrawer
       open={open}
       onClose={close}
-      fullWidth
-      maxWidth="sm"
-      aria-labelledby={TITLE_ID}
+      title={RESCORE_TRACES_LABEL}
+      closeButtonText={queued ? 'Close' : 'Cancel'}
+      onSave={queued ? undefined : confirm}
+      saveButtonText="Re-score"
+      loadingText="Starting…"
+      loading={start.isPending}
+      saveDisabled={!preview.data || nothing || chosen.size === 0}
+      error={
+        start.error
+          ? getApiErrorMessage(start.error, 'Could not start the re-score')
+          : undefined
+      }
+      keepMounted={false}
     >
-      <DialogTitle id={TITLE_ID}>{RESCORE_TRACES_LABEL}</DialogTitle>
-      <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
         {scopeNote && !queued && (
           <Typography variant="body2" color="text.secondary">
             {scopeNote}
@@ -244,11 +248,6 @@ export default function RescoreTracesDialog({
             <MetricChoice metrics={metrics} chosen={chosen} onToggle={toggle} />
           </>
         )}
-        {start.error && (
-          <Alert severity="error">
-            {getApiErrorMessage(start.error, 'Could not start the re-score')}
-          </Alert>
-        )}
         {queued && !queued.job_id && (
           <Alert severity="info">
             The re-score started. Its progress shows on the Jobs page.
@@ -262,21 +261,7 @@ export default function RescoreTracesDialog({
         {queued?.job_id && !job.error && (
           <Progress job={job.data} queued={queued.traces} />
         )}
-      </DialogContent>
-      <DialogActions>
-        <Button onClick={close}>{queued ? 'Close' : 'Cancel'}</Button>
-        {!queued && (
-          <Button
-            variant="contained"
-            onClick={confirm}
-            disabled={
-              !preview.data || nothing || chosen.size === 0 || start.isPending
-            }
-          >
-            Re-score
-          </Button>
-        )}
-      </DialogActions>
-    </Dialog>
+      </Box>
+    </BaseDrawer>
   );
 }

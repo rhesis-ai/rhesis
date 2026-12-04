@@ -8,7 +8,7 @@ import {
 import '@testing-library/jest-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { axe } from 'jest-axe';
-import RescoreTracesDialog from '../RescoreTracesDialog';
+import RescoreTracesDrawer from '../RescoreTracesDrawer';
 
 const mockRescore = jest.fn();
 const mockGetJob = jest.fn();
@@ -59,7 +59,7 @@ function render(onFinished = jest.fn()) {
   });
   const view = baseRender(
     <QueryClientProvider client={client}>
-      <RescoreTracesDialog
+      <RescoreTracesDrawer
         open
         onClose={jest.fn()}
         request={REQUEST}
@@ -89,7 +89,7 @@ async function confirm() {
   fireEvent.click(screen.getByRole('button', { name: 'Re-score' }));
 }
 
-describe('RescoreTracesDialog', () => {
+describe('RescoreTracesDrawer', () => {
   it('shows the dry run counts first and changes nothing', async () => {
     mockRescore.mockResolvedValue(COUNTS);
     const { container } = render();
