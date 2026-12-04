@@ -586,6 +586,20 @@ class TestCreateInplaceTest:
         assert inline_test.requirement is None
         assert inline_test.requirement_id is None
 
+    def test_an_inline_topic_is_given_as_levels(
+        self, test_db: Session, authenticated_user_id, test_org_id, test_organization
+    ):
+        request_data = create_single_turn_request_data(topic=["Harmful", "Jailbreak/DAN"])
+
+        inline_test = test_execution._create_inplace_test(
+            request_data=request_data,
+            organization_id=test_org_id,
+            user_id=authenticated_user_id,
+            db=test_db,
+        )
+
+        assert inline_test.topic == "Harmful › Jailbreak/DAN"
+
     def test_create_inline_multi_turn_test(
         self, test_db: Session, authenticated_user_id, test_org_id, test_organization, db_status
     ):
@@ -1037,6 +1051,15 @@ class TestInlineTestLabels:
         request = TestExecuteRequest(endpoint_id=uuid4(), prompt={"content": "Hi"})
 
         assert (request.requirement, request.topic) == (None, None)
+
+    def test_the_topic_is_a_list_or_a_typed_path(self):
+        from rhesis.backend.app.schemas.test import TestExecuteRequest
+
+        prompt = {"content": "Hi"}
+        as_list = TestExecuteRequest(endpoint_id=uuid4(), prompt=prompt, topic=["A", "B"])
+        typed = TestExecuteRequest(endpoint_id=uuid4(), prompt=prompt, topic="A > B")
+
+        assert (as_list.topic, typed.topic) == (["A", "B"], "A > B")
 
     def test_without_a_prompt_or_goal_it_is_refused(self):
         from pydantic import ValidationError

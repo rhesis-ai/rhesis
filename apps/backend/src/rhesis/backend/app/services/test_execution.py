@@ -16,6 +16,7 @@ from rhesis.backend.app import models
 from rhesis.backend.app.constants import TestResultStatus
 from rhesis.backend.app.crud import test as test_crud
 from rhesis.backend.app.models.test import runs_as_conversation
+from rhesis.backend.app.models.topic import topic_name
 from rhesis.backend.app.quota import QuotaResource
 from rhesis.backend.app.services.run_models import (
     RunModelNeeds,
@@ -236,7 +237,7 @@ def _create_inplace_test(
             self.test_configuration = request_data.get("test_configuration")
             # Set requirement as the actual model object (with metrics relationship)
             self.requirement = requirement_obj
-            self.topic = request_data.get("topic")
+            self.topic = topic_name(request_data.get("topic"))
             tp = request_data.get("test_parameters")
             self.test_parameters = tp if isinstance(tp, dict) else {}
             # For compatibility, set IDs
