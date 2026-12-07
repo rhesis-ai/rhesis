@@ -17,14 +17,14 @@ Every rendered span keeps its header line; field text is what gets cut.
 
 import json
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from pydantic import BaseModel, Field
 
 from rhesis.sdk.entities.trace import _REPORTED, _SPAN_SOURCE, Span, Trace
 from rhesis.sdk.metrics.targets import TARGETS, _name
 from rhesis.sdk.telemetry.reported_spans import REPORTED_METADATA_PREFIX, UNSTORED_ATTRIBUTE
-from rhesis.telemetry.attributes import AIAttributes
+from rhesis.telemetry.attributes import AIAttributes, code_location
 
 #: The most characters of a whole trace's text, about 10k tokens.
 TRACE_TEXT_MAX_CHARS = 40_000
@@ -71,6 +71,11 @@ _SHOWN_ATTRIBUTES: Dict[str, Tuple[str, ...]] = {
         AIAttributes.GUARDRAIL_RESULT,
     ),
 }
+
+#: Notes on spans by span id, such as "fail Refund policy". Given, even empty, it turns on the
+#: compact view for coding agents: code locations, and effects as one line per change.
+Marks = Mapping[str, Sequence[str]]
+_MISSING = "(none)"
 
 _STATUS_OK = "OK"
 _STATUS_ERROR = "ERROR"
@@ -250,12 +255,41 @@ def _tokens(span: Span) -> Optional[str]:
     return "tokens " + ", ".join(p for p in parts if p)
 
 
-def _header(numbered: NumberedSpan) -> str:
+def _header(numbered: NumberedSpan, marks: Optional[Marks] = None) -> str:
     span = numbered.span
-    kind, name = _one_line(span.kind), _one_line(_name(span) or "")
-    parts = [f"[{numbered.index}] {kind}" + (f" {name}" if name and name != kind else "")]
-    parts += [p for p in (_duration(span), _status(span), _one_line(_tokens(span) or "")) if p]
-    return _indent(numbered.depth) + "  ".join(parts)
+    if marks is not None and span.kind in _EFFECT_KINDS:
+        parts = [_effect_header(numbered)]
+    else:
+        kind, name = _one_line(span.kind), _one_line(_name(span) or "")
+        parts = [f"[{numbered.index}] {kind}" + (f" {name}" if name and name != kind else "")]
+        parts += [p for p in (_duration(span), _status(span), _one_line(_tokens(span) or "")) if p]
+        if marks is not None:
+            parts.append(_one_line(code_location(span.attributes) or ""))
+    if marks is not None and span.span_id in marks:
+        parts.append("<< " + _one_line("; ".join(marks[span.span_id])))
+    return _indent(numbered.depth) + "  ".join(p for p in parts if p)
+
+
+_EFFECT_KINDS = (AIAttributes.OPERATION_EFFECT, AIAttributes.OPERATION_EFFECT_CHANGE)
+
+
+def _effect_value(span: Span, key: str) -> str:
+    value = span.attributes.get(key)
+    return _one_line(_as_text(value)) if value not in (None, "") else _MISSING
+
+
+def _effect_header(numbered: NumberedSpan) -> str:
+    """An effect as "[6] effect refunds  2 changes", a change as one line of its key and
+    values: "[7] orders/A17.refunds: 0 -> 2"."""
+    span, index = numbered.span, numbered.index
+    if span.kind == AIAttributes.OPERATION_EFFECT:
+        changes = span.attributes.get(AIAttributes.EFFECT_CHANGES) or 0
+        name = _one_line(_name(span) or "")
+        return f"[{index}] effect {name}  {changes} change{'' if changes == 1 else 's'}"
+    key = _effect_value(span, AIAttributes.EFFECT_KEY)
+    before = _effect_value(span, AIAttributes.EFFECT_BEFORE)
+    after = _effect_value(span, AIAttributes.EFFECT_AFTER)
+    return f"[{index}] {key}: {before} -> {after}"
 
 
 def _metadata(span: Span) -> Optional[str]:
@@ -301,8 +335,11 @@ class _Block:
         return _indent(self.numbered.depth) + _INDENT * 2
 
 
-def _block(numbered: NumberedSpan) -> _Block:
-    block = _Block(numbered, [_header(numbered)], _fields(numbered.span))
+def _block(numbered: NumberedSpan, marks: Optional[Marks] = None) -> _Block:
+    # In the compact view an effect's header says all its fields would.
+    compact_effect = marks is not None and numbered.span.kind in _EFFECT_KINDS
+    fields = [] if compact_effect else _fields(numbered.span)
+    block = _Block(numbered, [_header(numbered, marks)], fields)
     block.header += [f"{block.prefix}{k}: {v}" for k, v in _attribute_lines(numbered.span)]
     return block
 
@@ -345,12 +382,12 @@ def _kept(numbered: List[NumberedSpan], keep: int) -> Tuple[List, List, List]:
 
 
 def _choose_spans(
-    numbered: List[NumberedSpan], max_chars: int
+    numbered: List[NumberedSpan], max_chars: int, marks: Optional[Marks] = None
 ) -> Tuple[List[_Block], List[_Block], List[NumberedSpan]]:
     """The spans shown before and after the gap, and those left out. Fewer are shown when
     their headers alone would pass ``max_chars``."""
     keep = min(len(numbered), MAX_RENDERED_SPANS)
-    blocks = {id(n): _block(n) for n in numbered}
+    blocks = {id(n): _block(n, marks) for n in numbered}
     while True:
         head, gap, tail = _kept(numbered, keep)
         before, after = [blocks[id(n)] for n in head], [blocks[id(n)] for n in tail]
@@ -390,10 +427,14 @@ def _indented(text: str, prefix: str) -> str:
     return text.replace("\n", "\n" + prefix + _INDENT)
 
 
-def render_trace(trace: Trace, max_chars: int = TRACE_TEXT_MAX_CHARS) -> TraceText:
-    """``trace`` as numbered text for a judge, within ``max_chars`` characters."""
+def render_trace(
+    trace: Trace, max_chars: int = TRACE_TEXT_MAX_CHARS, marks: Optional[Marks] = None
+) -> TraceText:
+    """``trace`` as numbered text for a judge, within ``max_chars`` characters. With
+    ``marks``, the compact view for a coding agent: the same numbers, plus code locations,
+    effects one line per change, and each marked span's notes after ``<<``."""
     numbered = numbered_spans(trace)
-    before, after, gap = _choose_spans(numbered, max_chars)
+    before, after, gap = _choose_spans(numbered, max_chars, marks)
     gap_line = _gap_line(gap)
     blocks = before + after
     shared = _shared_out(blocks, max_chars - _fixed_size(blocks, gap_line))

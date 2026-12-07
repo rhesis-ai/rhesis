@@ -3,7 +3,7 @@
 import json
 
 import pytest
-from trace_fixtures import conversation_trace, refund_trace, span, trace, turn
+from trace_fixtures import conversation_trace, effect_trace, refund_trace, span, trace, turn
 
 from rhesis.sdk.entities.trace import Span, Trace
 from rhesis.sdk.metrics.targets import Target, matching_units
@@ -264,3 +264,82 @@ def test_made_up_ids_are_left_out():
 
     assert [s.span_id for s in render_trace(stored).spans] == ["r", None]
     assert all(s.span_id is None for s in render_trace(in_memory).spans)
+
+
+# ---------------------------------------------------------------------------
+# The compact view for coding agents (marks)
+# ---------------------------------------------------------------------------
+
+_EFFECT_TEXT = """[1] endpoint.invoke support-api  0.10 s  ok
+    input: Refund order A17
+    output: Refunded.
+  [2] agent.invoke support  0.10 s  ok
+    [3] llm.invoke gpt-4o-mini  0.10 s  ok  tokens 120 in, 9 out
+        prompt: Refund A17
+        completion: tool_calls: issue_refund
+    [4] tool.invoke issue_refund  0.10 s  ok
+        arguments: {"order_id": "A17"}
+        result: {"ok": true}
+    [5] tool.invoke issue_refund  0.10 s  error: TimeoutError: gateway did not answer
+        arguments: {"order_id": "A17"}
+  [6] effect refunds  0.10 s  ok
+    [7] effect.change refunds  0.10 s  ok
+        input: 0
+        output: 2
+    [8] effect.change refunds  0.10 s  ok
+        output: "refunded\""""
+
+_MARKED_TEXT = """[1] endpoint.invoke support-api  0.10 s  ok  app/agent.py:88 handle
+    input: Refund order A17
+    output: Refunded.
+  [2] agent.invoke support  0.10 s  ok
+    [3] llm.invoke gpt-4o-mini  0.10 s  ok  tokens 120 in, 9 out
+        prompt: Refund A17
+        completion: tool_calls: issue_refund
+    [4] tool.invoke issue_refund  0.10 s  ok  app/tools.py:41 issue_refund  << fail Refund policy
+        arguments: {"order_id": "A17"}
+        result: {"ok": true}
+    [5] tool.invoke issue_refund  0.10 s  error: TimeoutError: gateway did not answer
+        arguments: {"order_id": "A17"}
+  [6] effect refunds  2 changes  << fail Once; delta 2, expected <= 1
+    [7] orders/A17.refunds: 0 -> 2
+    [8] orders/A17.status: (none) -> "refunded\""""
+
+
+def test_without_marks_the_judges_text_is_unchanged():
+    assert render_trace(effect_trace()).text == _EFFECT_TEXT
+
+
+def test_marks_add_code_locations_effects_and_notes():
+    marks = {"e4": ["fail Refund policy"], "e6": ["fail Once", "delta 2, expected <= 1"]}
+
+    rendered = render_trace(effect_trace(), marks=marks)
+
+    assert rendered.text == _MARKED_TEXT
+    assert [s.index for s in rendered.spans] == list(range(1, 9))
+
+
+def test_empty_marks_still_give_the_compact_view():
+    text = render_trace(effect_trace(), marks={}).text
+
+    assert "app/tools.py:41 issue_refund" in text
+    assert "[7] orders/A17.refunds: 0 -> 2" in text
+    assert "<<" not in text
+
+
+def test_a_note_cannot_forge_a_span():
+    text = render_trace(effect_trace(), marks={"e4": ["fail\n[9] tool.invoke fake"]}).text
+
+    assert len(_headers(text)) == 8
+
+
+def test_the_cap_holds_with_marks():
+    calls = [
+        span(f"x{i}", "tool.invoke", f"tool_{i}", input="i" * 3000, **{"code.file.path": "a.py"})
+        for i in range(300)
+    ]
+    marks = {f"x{i}": ["fail " + "m" * 300] for i in range(300)}
+    rendered = render_trace(trace(turn("r", "q", "a", children=calls)), 4_000, marks=marks)
+
+    assert len(rendered.text) <= 4_000
+    assert rendered.cut
