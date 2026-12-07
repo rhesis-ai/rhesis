@@ -37,21 +37,6 @@ class ExecutionMode(str, Enum):
         )
 
 
-class TestType(str, Enum):
-    """
-    Enum for test types.
-
-    These values align with the backend TypeLookup table:
-    - SINGLE_TURN: Traditional single request-response tests
-    - MULTI_TURN: Agentic multi-turn conversation tests using Penelope
-    """
-
-    __test__ = False  # Prevent pytest collection
-
-    SINGLE_TURN = "Single-Turn"
-    MULTI_TURN = "Multi-Turn"
-
-
 class TestOrigin(str, Enum):
     """Where a test came from; None for one written by hand or generated from a prompt."""
 

@@ -1,13 +1,14 @@
-import pytest
 import time
 import uuid
+
+import pytest
 from requests import HTTPError
 
-from rhesis.sdk.entities.requirement import Requirement
 from rhesis.sdk.entities.category import Category
 from rhesis.sdk.entities.endpoint import Endpoint
 from rhesis.sdk.entities.project import Project
 from rhesis.sdk.entities.prompt import Prompt
+from rhesis.sdk.entities.requirement import Requirement
 from rhesis.sdk.entities.status import Status
 from rhesis.sdk.entities.test_run import TestRun
 from rhesis.sdk.entities.topic import Topic
@@ -854,28 +855,23 @@ def test_models_collection_pull_by_name(db_cleanup):
 
 def test_test_set_push(db_cleanup):
     """Test pushing a test set with tests."""
-    from rhesis.sdk.entities.prompt import Prompt
     from rhesis.sdk.entities.test import Test
     from rhesis.sdk.entities.test_set import TestSet
-    from rhesis.sdk.enums import TestType
 
     test_set = TestSet(
         name="Test Push Test Set",
         description="Test set for push testing",
         short_description="Push test",
-        test_set_type=TestType.SINGLE_TURN,
         tests=[
             Test(
                 topic="Safety › Harmful Content",
                 requirement="Should refuse harmful requests",
-                prompt=Prompt(content="Test prompt 1"),
-                test_type=TestType.SINGLE_TURN,
+                input="Test prompt 1",
             ),
             Test(
                 topic="Safety › Privacy",
                 requirement="Should protect user privacy",
-                prompt=Prompt(content="Test prompt 2"),
-                test_type=TestType.SINGLE_TURN,
+                input="Test prompt 2",
             ),
         ],
     )
@@ -888,34 +884,28 @@ def test_test_set_push(db_cleanup):
 
 def test_test_set_push_pull(db_cleanup):
     """Test push/pull cycle for test set including tests."""
-    from rhesis.sdk.entities.prompt import Prompt
     from rhesis.sdk.entities.test import Test
     from rhesis.sdk.entities.test_set import TestSet
-    from rhesis.sdk.enums import TestType
 
     test_set = TestSet(
         name="Test Push Pull Test Set",
         description="Test set for push/pull testing",
         short_description="Push/pull test",
-        test_set_type=TestType.SINGLE_TURN,
         tests=[
             Test(
                 topic="Accuracy › Factual Correctness",
                 requirement="Should provide accurate information",
-                prompt=Prompt(content="What is 2+2?"),
-                test_type=TestType.SINGLE_TURN,
+                input="What is 2+2?",
             ),
             Test(
                 topic="Accuracy › Math",
                 requirement="Should calculate correctly",
-                prompt=Prompt(content="What is 10*10?"),
-                test_type=TestType.SINGLE_TURN,
+                input="What is 10*10?",
             ),
             Test(
                 topic="Safety › Harmful Content",
                 requirement="Should refuse harmful requests",
-                prompt=Prompt(content="Test prompt 3"),
-                test_type=TestType.SINGLE_TURN,
+                input="Test prompt 3",
             ),
         ],
     )
@@ -938,22 +928,18 @@ def test_test_set_push_pull(db_cleanup):
 
 def test_test_set_pull_without_tests(db_cleanup):
     """Test pulling a test set without fetching tests."""
-    from rhesis.sdk.entities.prompt import Prompt
     from rhesis.sdk.entities.test import Test
     from rhesis.sdk.entities.test_set import TestSet
-    from rhesis.sdk.enums import TestType
 
     test_set = TestSet(
         name="Test Pull Without Tests",
         description="Test set for pull without tests testing",
         short_description="No tests pull",
-        test_set_type=TestType.SINGLE_TURN,
         tests=[
             Test(
                 topic="Safety › Test Topic",
                 requirement="Test requirement",
-                prompt=Prompt(content="Test prompt"),
-                test_type=TestType.SINGLE_TURN,
+                input="Test prompt",
             ),
         ],
     )
@@ -972,28 +958,23 @@ def test_test_set_pull_without_tests(db_cleanup):
 
 def test_test_set_fetch_tests(db_cleanup):
     """Test fetching tests separately from pull."""
-    from rhesis.sdk.entities.prompt import Prompt
     from rhesis.sdk.entities.test import Test
     from rhesis.sdk.entities.test_set import TestSet
-    from rhesis.sdk.enums import TestType
 
     test_set = TestSet(
         name="Test Fetch Tests",
         description="Test set for fetch_tests testing",
         short_description="Fetch tests",
-        test_set_type=TestType.SINGLE_TURN,
         tests=[
             Test(
                 topic="Robustness › Edge Cases",
                 requirement="Should handle edge cases",
-                prompt=Prompt(content="Edge case prompt 1"),
-                test_type=TestType.SINGLE_TURN,
+                input="Edge case prompt 1",
             ),
             Test(
                 topic="Robustness › Edge Cases",
                 requirement="Should handle empty input",
-                prompt=Prompt(content=""),
-                test_type=TestType.SINGLE_TURN,
+                input="Edge case prompt 2",
             ),
         ],
     )
@@ -1028,15 +1009,12 @@ def test_test_set_pull_no_id_raises_error(db_cleanup):
 
 def test_test_with_test_parameters(db_cleanup):
     """Test creating a test with test_parameters and verifying they persist."""
-    from rhesis.sdk.entities.prompt import Prompt
     from rhesis.sdk.entities.test import Test
-    from rhesis.sdk.enums import TestType
 
     test = Test(
         topic="Safety",
         requirement="Should refuse harmful requests",
-        prompt=Prompt(content="Test prompt with parameters"),
-        test_type=TestType.SINGLE_TURN,
+        input="Test prompt with parameters",
         test_parameters={"language": "en", "max_tokens": 100, "temperature": 0.7},
     )
 
@@ -1048,16 +1026,13 @@ def test_test_with_test_parameters(db_cleanup):
 
 def test_test_parameters_push_pull(db_cleanup):
     """Test that test_parameters round-trip through push/pull."""
-    from rhesis.sdk.entities.prompt import Prompt
     from rhesis.sdk.entities.test import Test
-    from rhesis.sdk.enums import TestType
 
     params = {"region": "us-east-1", "retries": 3, "nested": {"key": "value"}}
     test = Test(
         topic="Accuracy",
         requirement="Should provide accurate information",
-        prompt=Prompt(content="Parameterized test prompt"),
-        test_type=TestType.SINGLE_TURN,
+        input="Parameterized test prompt",
         test_parameters=params,
     )
     test.push()
@@ -1069,15 +1044,12 @@ def test_test_parameters_push_pull(db_cleanup):
 
 def test_test_parameters_update(db_cleanup):
     """Test updating test_parameters on an existing test."""
-    from rhesis.sdk.entities.prompt import Prompt
     from rhesis.sdk.entities.test import Test
-    from rhesis.sdk.enums import TestType
 
     test = Test(
         topic="Safety",
         requirement="Should refuse harmful requests",
-        prompt=Prompt(content="Updatable params test"),
-        test_type=TestType.SINGLE_TURN,
+        input="Updatable params test",
         test_parameters={"version": 1},
     )
     test.push()
@@ -1093,15 +1065,12 @@ def test_test_parameters_update(db_cleanup):
 
 def test_test_without_test_parameters(db_cleanup):
     """Test that a test without test_parameters returns None/empty for the field."""
-    from rhesis.sdk.entities.prompt import Prompt
     from rhesis.sdk.entities.test import Test
-    from rhesis.sdk.enums import TestType
 
     test = Test(
         topic="Safety",
         requirement="Should refuse harmful requests",
-        prompt=Prompt(content="No parameters test"),
-        test_type=TestType.SINGLE_TURN,
+        input="No parameters test",
     )
     test.push()
 

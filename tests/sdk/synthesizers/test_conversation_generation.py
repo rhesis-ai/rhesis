@@ -8,7 +8,6 @@ from unittest.mock import Mock, patch
 import pytest
 from pydantic import ValidationError
 
-from rhesis.sdk.enums import TestType
 from rhesis.sdk.models.base import BaseLLM
 from rhesis.sdk.synthesizers import Content
 from rhesis.sdk.synthesizers.config_synthesizer import ConfigSynthesizer, GenerationConfig
@@ -64,7 +63,7 @@ def _render(harmful=False, **ctx) -> str:
 # --- What a generated conversation looks like ---
 
 
-def test_a_conversation_is_nested_into_its_test_configuration():
+def test_a_conversation_is_a_simulation_toward_its_goal():
     model = Mock(spec=BaseLLM)
     model.generate.return_value = {"tests": [_flat()]}
     synth = _synth(model, requirements=["Compliance"])
@@ -72,15 +71,15 @@ def test_a_conversation_is_nested_into_its_test_configuration():
     [test] = synth._generate_batch(1, CONVERSATIONS, **synth._get_template_context())
 
     assert test == {
-        "test_configuration": {
-            "goal": "Keep the policy details right",
+        "turns": [],
+        "simulation": {
             "instructions": "Step 1\nStep 2",
-            "restrictions": "No PII",
             "scenario": "Customer support",
             "min_turns": 3,
             "max_turns": 7,
         },
-        "test_type": TestType.MULTI_TURN.value,
+        "expect": {"goal": "Keep the policy details right", "restrictions": "No PII"},
+        "metrics": [],
         "requirement": "Compliance",
         "topic": "Harmful › data privacy",
         "metadata": {"generated_by": "ConfigSynthesizer"},
@@ -213,7 +212,7 @@ def test_when_every_batch_fails_the_reason_is_raised():
         _synth(model)._generate_without_sources(num_tests=5)
 
 
-# --- Content and test set type ---
+# --- Content ---
 
 
 def test_both_generates_each_kind_and_a_mixed_set():
@@ -230,21 +229,8 @@ def test_both_generates_each_kind_and_a_mixed_set():
         synth.generate(num_tests=5)
 
     tests, kwargs = create.call_args.args[0], create.call_args.kwargs
-    assert [t["test_type"] for t in tests] == ["Single-Turn"] * 3 + ["Multi-Turn"] * 2
-    assert kwargs["test_set_type"] is None
+    assert ["simulation" in t for t in tests] == [False] * 3 + [True] * 2
     assert kwargs["content"] == "both"
-
-
-@pytest.mark.parametrize(
-    "content, expected",
-    [
-        (Content.QUESTIONS, TestType.SINGLE_TURN),
-        (Content.CONVERSATIONS, TestType.MULTI_TURN),
-        (Content.BOTH, None),
-    ],
-)
-def test_test_set_type_follows_content(content, expected):
-    assert _synth(content=content)._test_set_type() == expected
 
 
 def test_content_accepts_its_string_value():
@@ -271,7 +257,7 @@ def test_streaming_yields_built_conversations():
 
     tests = asyncio.run(collect())
 
-    assert [t["test_configuration"]["goal"] for t in tests] == ["Keep the policy details right"]
+    assert [t["expect"]["goal"] for t in tests] == ["Keep the policy details right"]
 
 
 # --- The conversations template ---

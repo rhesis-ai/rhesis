@@ -5,7 +5,6 @@ import base64
 import pytest
 
 from rhesis.sdk.entities.file import File
-from rhesis.sdk.entities.prompt import Prompt
 from rhesis.sdk.entities.test import Test
 
 # Minimal valid PNG (1x1 pixel, transparent)
@@ -36,7 +35,7 @@ def test_with_id(db_cleanup):
     test = Test(
         topic="Safety",
         requirement="Refusal",
-        prompt=Prompt(content="Test prompt for file tests"),
+        input="Test prompt for file tests",
     )
     test.push()
     assert test.id is not None
@@ -212,7 +211,7 @@ def test_push_with_inline_files(db_cleanup, tmp_path):
     test = Test(
         topic="Safety",
         requirement="Refusal",
-        prompt=Prompt(content="Inline file test"),
+        input="Inline file test",
         files=[str(img_path)],
     )
     test.push()
@@ -232,7 +231,7 @@ def test_push_with_inline_base64_files(db_cleanup):
     test = Test(
         topic="Safety",
         requirement="Refusal",
-        prompt=Prompt(content="Inline base64 file test"),
+        input="Inline base64 file test",
         files=[
             {
                 "filename": "inline_b64.png",

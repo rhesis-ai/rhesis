@@ -5,7 +5,6 @@ from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, Field, field_serializer, field_validator, model_validator
 
 from rhesis.sdk.agents.constants import InternalTool, ToolMeta
-from rhesis.sdk.enums import TestType
 from rhesis.sdk.metrics.providers.native.configs import JudgeInput
 from rhesis.sdk.metrics.targets import TARGETS, Target, TargetKind, preset_of
 from rhesis.sdk.synthesizers.content import Content
@@ -49,9 +48,13 @@ def _target_schema(schema: Dict[str, Any]) -> None:
 _INTERNAL_FIELDS: frozenset = frozenset({"completed", "linked_metrics", "actual_tests"})
 
 
+#: The old test type that stood for conversations, read from plans saved before ``content``.
+_OLD_CONVERSATION_TYPE = "multi-turn"
+
+
 def content_of_test_type(test_type: Any) -> Content:
     """The content an old test type stands for: Multi-Turn tests are conversations."""
-    multi = str(test_type).casefold() == TestType.MULTI_TURN.value.casefold()
+    multi = str(test_type).casefold() == _OLD_CONVERSATION_TYPE
     return Content.CONVERSATIONS if multi else Content.QUESTIONS
 
 

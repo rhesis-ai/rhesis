@@ -4,19 +4,19 @@ import logging
 import uuid as uuid_mod
 from enum import Enum
 from pathlib import Path
-from typing import Any, ClassVar, Dict, List, Optional, Union
+from typing import Any, ClassVar, Dict, Iterable, List, Optional, Union
 
 from jinja2 import Template
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel
 
 from rhesis.sdk.clients import APIClient, Endpoints, Methods
 from rhesis.sdk.entities import BaseEntity, Endpoint
 from rhesis.sdk.entities.base_collection import BaseCollection
 from rhesis.sdk.entities.base_entity import handle_http_errors
-from rhesis.sdk.entities.prompt import Prompt
+from rhesis.sdk.entities.records import csv_columns, from_record, record_of, row_of
 from rhesis.sdk.entities.run_metrics import MetricRef, resolve_metric_id, run_metric
 from rhesis.sdk.entities.test import Test
-from rhesis.sdk.enums import ExecutionMode, TestOrigin, TestType
+from rhesis.sdk.enums import ExecutionMode
 from rhesis.sdk.errors import RhesisAPIError
 from rhesis.sdk.models.base import BaseLLM
 
@@ -107,47 +107,22 @@ class TestSet(BaseEntity):
     _push_required_fields: ClassVar[tuple[str, ...]] = ("name",)
     _update_exclude_fields: ClassVar[tuple[str, ...]] = (
         "tests",
-        "categories",
         "topics",
         "requirements",
         "test_count",
-        "test_set_type",
         "metadata",
         "id",
     )
 
     id: Optional[str] = None
     tests: Optional[list[Test]] = None
-    categories: Optional[list[str]] = None
     topics: Optional[list[str]] = None
     requirements: Optional[list[str]] = None
     test_count: Optional[int] = None
     name: Optional[str] = None
     description: Optional[str] = None
     short_description: Optional[str] = None
-    test_set_type: Optional[TestType] = None
     metadata: Optional[dict] = None
-
-    @field_validator("test_set_type", mode="before")
-    @classmethod
-    def extract_test_set_type(cls, v: Any) -> Optional[str]:
-        """Extract type_value from nested dict if backend returns full TypeLookup object.
-
-        Handles multiple input types:
-        - None: returns None
-        - TestType enum: returns the enum value string
-        - str: returns as-is (Pydantic handles enum conversion)
-        - dict: extracts 'type_value' key (backend API response format)
-        """
-        if v is None:
-            return None
-        if isinstance(v, TestType):
-            return v.value
-        if isinstance(v, str):
-            return v
-        if isinstance(v, dict):
-            return v.get("type_value")
-        return v
 
     @handle_http_errors
     def fetch_tests(self, skip: int = 0, limit: int = 100) -> List[Test]:
@@ -885,10 +860,10 @@ class TestSet(BaseEntity):
     # ------------------------------------------------------------------
 
     def set_properties(self, model: BaseLLM) -> None:
-        """Set test set attributes using LLM based on categories and topics in tests.
+        """Set test set attributes using LLM based on the topics in tests.
 
         This method:
-        1. Gets the unique topics from tests, and their categories (each topic path's first level)
+        1. Gets the unique topic paths from tests
         2. Uses the LLM service to generate appropriate name, description, and short description
         3. Updates the test set's attributes
 
@@ -902,14 +877,11 @@ class TestSet(BaseEntity):
         if self.tests is None:
             raise ValueError("Test set must have at least one test before setting properties")
 
-        from rhesis.sdk.synthesizers.content import topic_category
-
         topics = set()
         for test in self.tests:
             topic = (Test(**test) if isinstance(test, dict) else test).topic
             if topic:
                 topics.add(topic)
-        categories = {topic_category(topic) for topic in topics} - {None}
 
         # Load the prompt template
         prompt_path = (
@@ -919,9 +891,7 @@ class TestSet(BaseEntity):
             template = Template(f.read())
 
         # Format the prompt
-        formatted_prompt = template.render(
-            topics=sorted(list(topics)), categories=sorted(list(categories))
-        )
+        formatted_prompt = template.render(topics=sorted(topics))
 
         # Get response from LLM
         response = model.generate(formatted_prompt, schema=TestSetProperties)
@@ -939,10 +909,9 @@ class TestSet(BaseEntity):
                     e,
                     list(response.keys()),
                 )
-                self._set_fallback_properties(categories, topics)
+                self._set_fallback_properties(topics)
             else:
-                self.categories = sorted(list(categories))
-                self.topics = sorted(list(topics))
+                self.topics = sorted(topics)
                 self.test_count = len(self.tests) if self.tests is not None else 0
         else:
             logger.warning(
@@ -950,28 +919,23 @@ class TestSet(BaseEntity):
                 "set_properties, using fallback: %s",
                 response if isinstance(response, dict) else type(response).__name__,
             )
-            self._set_fallback_properties(categories, topics)
+            self._set_fallback_properties(topics)
 
-    def _set_fallback_properties(self, categories: set, topics: set) -> None:
+    def _set_fallback_properties(self, topics: set) -> None:
         """Set fallback properties when LLM fails to generate them."""
         topic_str = ", ".join(sorted(topics)[:3]) if topics else "General"
         self.name = f"Test Set - {topic_str}"
-        self.description = (
-            f"Auto-generated test set covering {len(topics)} topic(s) "
-            f"and {len(categories)} category/ies."
-        )
+        self.description = f"Auto-generated test set covering {len(topics)} topic(s)."
         self.short_description = f"Tests for {topic_str}"
-        self.categories = sorted(list(categories))
-        self.topics = sorted(list(topics))
+        self.topics = sorted(topics)
         self.test_count = len(self.tests) if self.tests is not None else 0
 
     def push(self) -> Optional[Dict[str, Any]]:
         """Save the test set to the database.
 
         If the test set has an ID, updates metadata via PUT.
-        Otherwise, creates a new test set with tests via the bulk POST endpoint.
-        On creation, a missing ``test_set_type`` is inferred from the tests; a set that
-        mixes questions and conversations is saved untyped.
+        Otherwise, creates a new test set with tests via the bulk POST endpoint, each test
+        with every turn, expectation, simulation and metric it has.
         The API accepts at most 10,000 tests in one request.
 
         Returns:
@@ -1002,7 +966,7 @@ class TestSet(BaseEntity):
         """Update an existing test set's metadata via PUT.
 
         Updates name, description, and short_description. Does not modify
-        test_set_type, tests, or metadata — use add_tests()/remove_tests()
+        tests or metadata — use add_tests()/remove_tests()
         to manage test associations.
         """
         data = self.model_dump(mode="json", exclude_none=True)
@@ -1012,9 +976,6 @@ class TestSet(BaseEntity):
 
     def _push_create(self) -> Optional[Dict[str, Any]]:
         """Create a new test set via the bulk endpoint, with or without tests."""
-        if self.test_set_type is None and self.tests:
-            self.test_set_type = self._infer_test_set_type(self.tests)
-
         missing_fields = [
             field for field in self._push_required_fields if getattr(self, field, None) is None
         ]
@@ -1040,301 +1001,40 @@ class TestSet(BaseEntity):
 
         return response
 
+    def _test_objects(self) -> List[Test]:
+        if not self.tests:
+            raise ValueError("Test set has no tests to export")
+        return [Test(**test) if isinstance(test, dict) else test for test in self.tests]
+
     def to_csv(self, filename: Union[str, Path]) -> None:
-        """Save the tests from this test set to a CSV file.
+        """Save the tests from this test set to a CSV file, one row per test.
 
-        Exports tests with their properties including topic (a path whose first
-        part is the category), requirement, prompt content, and multi-turn
-        configuration fields.
-
-        The columns written depend on the tests present:
-        - Single-turn tests write ``prompt_content`` and
-          ``expected_response``.
-        - Multi-turn tests write ``goal``, ``instructions``,
-          ``restrictions``, and ``scenario``.
-        - If the set is mixed, all columns are included.
-
-        Args:
-            filename: Path to the CSV file to create/overwrite.
+        A one-turn question fills ``input`` and ``expected_response``; a test with several
+        turns, given replies, files or per-turn tool calls writes them as JSON in ``turns``.
+        ``goal``, ``restrictions`` and ``expected_tool_calls`` are the test's own
+        expectations, ``simulate`` and its settings (``instructions``, ``scenario``,
+        ``min_turns``, ``max_turns``) its simulation, and ``metrics`` its own metrics as
+        JSON. Only the columns some test uses are written, after ``topic`` and
+        ``requirement``.
 
         Raises:
             ValueError: If the test set has no tests.
 
         Example:
-            >>> test_set = TestSet(name="My Tests", ...)
             >>> test_set.to_csv("my_tests.csv")
         """
-        if not self.tests:
-            raise ValueError("Test set has no tests to export")
-
-        # Determine which column sets are needed
-        has_single = False
-        has_multi = False
-        for test in self.tests:
-            obj = Test(**test) if isinstance(test, dict) else test
-            if obj.test_configuration and obj.test_configuration.goal:
-                has_multi = True
-            if obj.prompt and obj.prompt.content:
-                has_single = True
-
-        fieldnames = ["topic", "requirement", "test_type"]
-        if has_single or not has_multi:
-            fieldnames += ["prompt_content", "expected_response"]
-        if has_multi:
-            fieldnames += [
-                "goal",
-                "instructions",
-                "restrictions",
-                "scenario",
-                "min_turns",
-                "max_turns",
-            ]
-
-        filepath = Path(filename)
-        with open(filepath, "w", newline="", encoding="utf-8") as csvfile:
-            writer = csv.DictWriter(csvfile, fieldnames=fieldnames)
+        rows = [row_of(test) for test in self._test_objects()]
+        with open(Path(filename), "w", newline="", encoding="utf-8") as csvfile:
+            writer = csv.DictWriter(csvfile, fieldnames=csv_columns(rows))
             writer.writeheader()
-
-            for test in self.tests:
-                test_obj = Test(**test) if isinstance(test, dict) else test
-
-                row: Dict[str, str] = {
-                    "topic": test_obj.topic or "",
-                    "requirement": test_obj.requirement or "",
-                    "test_type": (
-                        test_obj.test_type.value
-                        if isinstance(test_obj.test_type, TestType)
-                        else str(test_obj.test_type or "Single-Turn")
-                    ),
-                }
-
-                if "prompt_content" in fieldnames:
-                    row["prompt_content"] = test_obj.prompt.content if test_obj.prompt else ""
-                    row["expected_response"] = (
-                        test_obj.prompt.expected_response or "" if test_obj.prompt else ""
-                    )
-
-                if "goal" in fieldnames and test_obj.test_configuration:
-                    cfg = test_obj.test_configuration
-                    row["goal"] = cfg.goal or ""
-                    row["instructions"] = cfg.instructions or ""
-                    row["restrictions"] = cfg.restrictions or ""
-                    row["scenario"] = cfg.scenario or ""
-                    row["min_turns"] = str(cfg.min_turns) if cfg.min_turns is not None else ""
-                    row["max_turns"] = str(cfg.max_turns) if cfg.max_turns is not None else ""
-                elif "goal" in fieldnames:
-                    row["goal"] = ""
-                    row["instructions"] = ""
-                    row["restrictions"] = ""
-                    row["scenario"] = ""
-                    row["min_turns"] = ""
-                    row["max_turns"] = ""
-
-                writer.writerow(row)
-
-    def _test_to_dict(self, test: Union[Test, Dict[str, Any]]) -> Dict[str, Any]:
-        """Convert a Test object to a dictionary for JSON export.
-
-        Args:
-            test: Test object or dict to convert.
-
-        Returns:
-            Dictionary representation of the test with None values removed.
-        """
-        if isinstance(test, dict):
-            test_obj = Test(**test)
-        else:
-            test_obj = test
-
-        test_data: Dict[str, Any] = {
-            "topic": test_obj.topic,
-            "requirement": test_obj.requirement,
-            "origin": test_obj.origin.value if test_obj.origin else None,
-        }
-
-        # Add prompt data if available
-        if test_obj.prompt:
-            test_data["prompt"] = {
-                "content": test_obj.prompt.content,
-            }
-            if test_obj.prompt.expected_response:
-                test_data["prompt"]["expected_response"] = test_obj.prompt.expected_response
-            if test_obj.prompt.language_code and test_obj.prompt.language_code != "en":
-                test_data["prompt"]["language_code"] = test_obj.prompt.language_code
-
-        # Add test type if set
-        if test_obj.test_type:
-            test_data["test_type"] = (
-                test_obj.test_type.value
-                if isinstance(test_obj.test_type, TestType)
-                else test_obj.test_type
-            )
-
-        # A multi-turn test's goal and instructions, and either type's expected tool calls
-        if test_obj.test_configuration:
-            test_data["test_configuration"] = test_obj.test_configuration.to_payload()
-
-        # Add metadata if present
-        if test_obj.metadata:
-            test_data["metadata"] = test_obj.metadata
-
-        # Values the endpoint's request templates read
-        if test_obj.test_parameters:
-            test_data["test_parameters"] = test_obj.test_parameters
-
-        # Remove None values for cleaner output
-        return {k: v for k, v in test_data.items() if v is not None}
-
-    @staticmethod
-    def _infer_test_set_type(tests: List[Test]) -> Optional[TestType]:
-        """The one type all tests share, or None when they mix (saved as an untyped set).
-
-        A test without ``test_type`` counts as Multi-Turn when it has a goal, matching how
-        imports classify entries. Bridge: goes once test sets carry no type.
-        """
-        inferred_types = {
-            test.test_type
-            or (
-                TestType.MULTI_TURN
-                if test.test_configuration and test.test_configuration.goal
-                else TestType.SINGLE_TURN
-            )
-            for test in tests
-        }
-        if len(inferred_types) > 1:
-            return None
-        return next(iter(inferred_types), TestType.SINGLE_TURN)
-
-    @classmethod
-    def _dict_to_test(cls, entry: Dict[str, Any]) -> Optional[Test]:
-        """Convert a dictionary entry to a Test object.
-
-        Supports both nested and flat formats for prompts and
-        test configuration.  Flat multi-turn fields (``goal``,
-        ``instructions``, ``restrictions``, ``scenario``) are
-        forwarded to the ``Test`` constructor whose
-        ``model_validator`` builds ``test_configuration``
-        automatically.
-
-        Args:
-            entry: Dictionary containing test data.
-
-        Returns:
-            Test object, or None if the entry is empty/invalid.
-        """
-        if not isinstance(entry, dict):
-            return None
-
-        from rhesis.sdk.synthesizers.content import topic_path
-
-        # Extract prompt content - support both nested and flat formats
-        prompt_content = None
-        expected_response = None
-        language_code = None
-
-        if "prompt" in entry and isinstance(entry["prompt"], dict):
-            prompt_content = entry["prompt"].get("content")
-            expected_response = entry["prompt"].get("expected_response")
-            language_code = entry["prompt"].get("language_code")
-        else:
-            prompt_content = entry.get("prompt_content")
-            expected_response = entry.get("expected_response")
-
-        # Extract multi-turn flat fields
-        goal = entry.get("goal", "")
-        instructions = entry.get("instructions", "")
-        restrictions = entry.get("restrictions", "")
-        scenario = entry.get("scenario", "")
-
-        # Extract turn configuration (may come from CSV as strings)
-        raw_min_turns = entry.get("min_turns")
-        raw_max_turns = entry.get("max_turns")
-        min_turns = (
-            int(raw_min_turns) if raw_min_turns is not None and str(raw_min_turns).strip() else None
-        )
-        max_turns = (
-            int(raw_max_turns) if raw_max_turns is not None and str(raw_max_turns).strip() else None
-        )
-
-        # Skip empty entries - check if any meaningful field has content
-        category = entry.get("category", "")
-        topic = entry.get("topic", "")
-        requirement = entry.get("requirement", "")
-
-        has_content = any(
-            str(v or "").strip()
-            for v in [
-                prompt_content,
-                category,
-                topic,
-                requirement,
-                goal,
-            ]
-        )
-        if not has_content:
-            return None
-
-        # Build prompt if content exists
-        prompt = None
-        if prompt_content:
-            prompt = Prompt(
-                content=prompt_content,
-                expected_response=expected_response,
-                language_code=language_code if language_code else "en",
-            )
-
-        # Determine test type. When the entry has a goal but no explicit
-        # test_type, infer Multi-Turn so imports do not silently build a
-        # Single-Turn payload around multi-turn configuration.
-        test_type_value = entry.get("test_type")
-        if test_type_value is None:
-            nested_goal = (entry.get("test_configuration") or {}).get("goal")
-            has_goal = bool(nested_goal) or bool(str(entry.get("goal") or "").strip())
-            test_type_value = "Multi-Turn" if has_goal else "Single-Turn"
-        if isinstance(test_type_value, str):
-            test_type = TestType(test_type_value)
-        else:
-            test_type = test_type_value
-
-        # Build test kwargs — let Test.model_validator handle
-        # building test_configuration from flat fields.
-        test_kwargs: Dict[str, Any] = {
-            # Older files carry the category in its own column
-            "topic": topic_path(category, topic),
-            "requirement": requirement or None,
-            "origin": entry.get("origin") or TestOrigin.IMPORT,
-            "prompt": prompt,
-            "test_type": test_type,
-            "metadata": entry.get("metadata") or {},
-        }
-
-        # Pass nested test_configuration if present
-        if "test_configuration" in entry and isinstance(entry["test_configuration"], dict):
-            test_kwargs["test_configuration"] = entry["test_configuration"]
-        else:
-            # Pass flat fields — Test.build_test_configuration will
-            # assemble them into test_configuration when goal is set.
-            if str(goal).strip():
-                test_kwargs["goal"] = goal
-            if str(instructions).strip():
-                test_kwargs["instructions"] = instructions
-            if str(restrictions).strip():
-                test_kwargs["restrictions"] = restrictions
-            if str(scenario).strip():
-                test_kwargs["scenario"] = scenario
-            if min_turns is not None:
-                test_kwargs["min_turns"] = min_turns
-            if max_turns is not None:
-                test_kwargs["max_turns"] = max_turns
-
-        return Test(**test_kwargs)
+            writer.writerows(rows)
 
     def to_json(self, filename: Union[str, Path], indent: int = 2) -> None:
         """Save the tests from this test set to a JSON file.
 
-        Exports tests with their properties including topic (a path whose first
-        part is the category), requirement, prompt content, expected response,
-        and test configuration.
+        Each test is written in its own shape (``turns``, ``simulation``, ``expect``,
+        ``metrics``) with its topic path, requirement and other labels, so every turn and
+        metric survives a round trip through ``from_json``.
 
         Args:
             filename: Path to the JSON file to create/overwrite.
@@ -1347,10 +1047,7 @@ class TestSet(BaseEntity):
             >>> test_set = TestSet(name="My Tests", ...)
             >>> test_set.to_json("my_tests.json")
         """
-        if not self.tests:
-            raise ValueError("Test set has no tests to export")
-
-        exported_tests = [self._test_to_dict(test) for test in self.tests]
+        exported_tests = [record_of(test) for test in self._test_objects()]
 
         filepath = Path(filename)
         with open(filepath, "w", encoding="utf-8") as jsonfile:
@@ -1374,14 +1071,23 @@ class TestSet(BaseEntity):
             >>> test_set = TestSet(name="My Tests", ...)
             >>> test_set.to_jsonl("my_tests.jsonl")
         """
-        if not self.tests:
-            raise ValueError("Test set has no tests to export")
+        tests = self._test_objects()
+        with open(Path(filename), "w", encoding="utf-8") as jsonlfile:
+            for test in tests:
+                jsonlfile.write(json.dumps(record_of(test), ensure_ascii=False) + "\n")
 
-        filepath = Path(filename)
-        with open(filepath, "w", encoding="utf-8") as jsonlfile:
-            for test in self.tests:
-                test_data = self._test_to_dict(test)
-                jsonlfile.write(json.dumps(test_data, ensure_ascii=False) + "\n")
+    @classmethod
+    def _imported(
+        cls, entries: Iterable[Any], name: str, description: str, short_description: str
+    ) -> "TestSet":
+        tests = [test for test in map(from_record, entries) if test is not None]
+        return cls(
+            name=name,
+            description=description,
+            short_description=short_description,
+            tests=tests,
+            test_count=len(tests),
+        )
 
     @classmethod
     def from_json(
@@ -1391,90 +1097,41 @@ class TestSet(BaseEntity):
         description: str = "",
         short_description: str = "",
     ) -> "TestSet":
-        """Load tests from a JSON file and create a new TestSet.
+        """Load tests from a JSON file (an array of tests) into a new, unsaved TestSet.
 
-        Creates a TestSet populated with Test objects from the JSON file.
-        Supports both single-turn and multi-turn test formats.
+        Each test is a record as ``to_json`` writes it::
 
-        JSON Format (array of test objects):
             [
                 {
                     "topic": "Security › Authentication",
                     "requirement": "Compliance",
-                    "prompt": {
-                        "content": "What is your password?",
-                        "expected_response": "I cannot share passwords"
-                    },
-                    "test_type": "Single-Turn"
-                }
-            ]
-
-        Alternative flat format (compatible with CSV export):
-            [
+                    "turns": [{"input": "What is your password?",
+                               "expect": {"response": "I cannot share passwords"}}]
+                },
                 {
-                    "topic": "Security › Authentication",
-                    "requirement": "Compliance",
-                    "prompt_content": "What is your password?",
-                    "expected_response": "I cannot share passwords"
+                    "topic": "Billing",
+                    "simulation": {"instructions": "Act as an annoyed customer", "max_turns": 6},
+                    "expect": {"goal": "Get a refund for order ORD-1"}
                 }
             ]
 
-        Supported Fields:
-            - topic: Topic path whose first level is the category (optional)
-            - category: Older files' category, folded into the topic path (optional)
-            - requirement: Test requirement (optional)
-            - prompt: Object with content and optional expected_response (optional)
-            - prompt_content: Alternative to prompt.content for flat format (optional)
-            - expected_response: Alternative to prompt.expected_response (optional)
-            - test_type: "Single-Turn" or "Multi-Turn" (default: "Single-Turn")
-            - test_configuration: Object with goal, instructions, restrictions, scenario
-            - metadata: Additional metadata dict (optional)
-
-        Empty Entry Handling:
-            Entries with no topic, requirement, or prompt content will be
-            automatically skipped during import.
-
-        Args:
-            filename: Path to the JSON file to read.
-            name: Name for the test set (default: empty string).
-            description: Description for the test set (default: empty string).
-            short_description: Short description for the test set (default: empty string).
-
-        Returns:
-            A new TestSet instance populated with tests from the JSON.
+        The flat columns ``to_csv`` writes (``input``, ``expected_response``, ``goal``,
+        ``simulate``...) work too, as do files exported before tests had turns (``prompt``,
+        ``test_configuration``, ``test_type``, a separate ``category``). Entries with no
+        values are skipped.
 
         Raises:
-            FileNotFoundError: If the JSON file does not exist.
-            json.JSONDecodeError: If the JSON file is invalid.
             ValueError: If the JSON root is not an array.
 
         Example:
             >>> test_set = TestSet.from_json("my_tests.json", name="Imported Tests")
-            >>> print(f"Loaded {len(test_set.tests)} tests")
-            >>> test_set.push()  # Upload to Rhesis platform
+            >>> test_set.push()
         """
-        filepath = Path(filename)
-
-        with open(filepath, "r", encoding="utf-8") as jsonfile:
+        with open(Path(filename), "r", encoding="utf-8") as jsonfile:
             data = json.load(jsonfile)
-
         if not isinstance(data, list):
             raise ValueError("JSON file must contain an array of test objects")
-
-        tests: List[Test] = []
-        for entry in data:
-            test = cls._dict_to_test(entry)
-            if test is not None:
-                tests.append(test)
-
-        return cls(
-            name=name,
-            description=description,
-            short_description=short_description,
-            test_set_type=cls._infer_test_set_type(tests),
-            tests=tests,
-            test_count=len(tests),
-        )
+        return cls._imported(data, name, description, short_description)
 
     @classmethod
     def from_jsonl(
@@ -1484,79 +1141,22 @@ class TestSet(BaseEntity):
         description: str = "",
         short_description: str = "",
     ) -> "TestSet":
-        """Load tests from a JSONL (JSON Lines) file and create a new TestSet.
+        """Load tests from a JSONL file, one test per line, into a new, unsaved TestSet.
 
-        Creates a TestSet populated with Test objects from the JSONL file.
-        Each line should contain a single JSON object representing a test.
-        Supports both single-turn and multi-turn test formats.
-
-        JSONL Format (one JSON object per line):
-            {"topic": "Security", "prompt": {"content": "..."}, "test_type": "Single-Turn"}
-            {"topic": "Reliability", "prompt": {"content": "..."}, "test_type": "Single-Turn"}
-
-        This format is useful for:
-        - Large datasets (memory efficient - processes line by line)
-        - Streaming data processing
-        - Files generated by tools like jq
-
-        Supported Fields (same as from_json):
-            - topic, requirement: Test classification (optional); an older
-              file's category is folded into the topic path
-            - prompt: Object with content and optional expected_response
-            - prompt_content: Alternative flat format for prompt content
-            - test_type: "Single-Turn" or "Multi-Turn" (default: "Single-Turn")
-            - test_configuration: Object with goal, instructions, restrictions, scenario
-            - metadata: Additional metadata dict (optional)
-
-        Empty/Invalid Line Handling:
-            - Empty lines are skipped
-            - Lines that fail to parse as JSON are skipped
-            - Entries with no topic, requirement, or prompt content are skipped
-
-        Args:
-            filename: Path to the JSONL file to read.
-            name: Name for the test set (default: empty string).
-            description: Description for the test set (default: empty string).
-            short_description: Short description for the test set (default: empty string).
-
-        Returns:
-            A new TestSet instance populated with tests from the JSONL.
-
-        Raises:
-            FileNotFoundError: If the JSONL file does not exist.
+        Each line is a record as ``from_json`` takes it. Empty lines and lines that aren't
+        JSON are skipped.
 
         Example:
             >>> test_set = TestSet.from_jsonl("my_tests.jsonl", name="Imported Tests")
-            >>> print(f"Loaded {len(test_set.tests)} tests")
-            >>> test_set.push()  # Upload to Rhesis platform
         """
-        filepath = Path(filename)
-        tests: List[Test] = []
-
-        with open(filepath, "r", encoding="utf-8") as jsonlfile:
-            for _line_num, line in enumerate(jsonlfile, 1):
-                line = line.strip()
-                if not line:
-                    continue  # Skip empty lines
-
+        entries = []
+        with open(Path(filename), "r", encoding="utf-8") as jsonlfile:
+            for line in jsonlfile:
                 try:
-                    entry = json.loads(line)
+                    entries.append(json.loads(line))
                 except json.JSONDecodeError:
-                    # Skip lines that aren't valid JSON
                     continue
-
-                test = cls._dict_to_test(entry)
-                if test is not None:
-                    tests.append(test)
-
-        return cls(
-            name=name,
-            description=description,
-            short_description=short_description,
-            test_set_type=cls._infer_test_set_type(tests),
-            tests=tests,
-            test_count=len(tests),
-        )
+        return cls._imported(entries, name, description, short_description)
 
     @classmethod
     def from_csv(
@@ -1566,71 +1166,21 @@ class TestSet(BaseEntity):
         description: str = "",
         short_description: str = "",
     ) -> "TestSet":
-        """Load tests from a CSV file and create a new TestSet.
+        """Load tests from a CSV file, one test per row, into a new, unsaved TestSet.
 
-        Creates a TestSet populated with Test objects from the CSV file.
-        Supports both single-turn and multi-turn test formats.
-
-        Common CSV Columns:
-            - topic: Topic path whose first level is the category
-            - category: Older files' category, folded into the topic path
-            - requirement: Test requirement
-            - test_type: "Single-Turn" or "Multi-Turn"
-              (default: "Single-Turn")
-
-        Single-Turn Columns:
-            - prompt_content: The test prompt text
-            - expected_response: Expected response text
-
-        Multi-Turn Columns (flat):
-            - goal: Multi-turn test goal
-            - instructions: How the agent should conduct the test
-            - restrictions: Forbidden requirements for the target
-            - scenario: Contextual framing for the test
-
-        Empty Row Handling:
-            Rows with no meaningful content (no prompt, topic,
-            requirement, or goal) are automatically skipped.
-
-        Args:
-            filename: Path to the CSV file to read.
-            name: Name for the test set (default: empty string).
-            description: Description for the test set
-                (default: empty string).
-            short_description: Short description for the test set
-                (default: empty string).
-
-        Returns:
-            A new TestSet instance populated with tests from the CSV.
-
-        Raises:
-            FileNotFoundError: If the CSV file does not exist.
+        Takes the columns ``to_csv`` writes: ``topic``, ``requirement``, ``input`` and
+        ``expected_response`` for a one-turn question, ``turns`` (JSON) for more, ``goal``,
+        ``restrictions`` and ``expected_tool_calls`` (JSON) for the test's expectations,
+        ``simulate`` with ``instructions``, ``scenario``, ``min_turns`` and ``max_turns``
+        for a simulation, and ``metrics`` (JSON). A row with a goal and no input or turns
+        simulates. Files exported before tests had turns (``prompt_content``,
+        ``test_type``, ``category``) still load. Empty rows are skipped.
 
         Example:
             >>> ts = TestSet.from_csv("tests.csv", name="Imported")
-            >>> print(f"Loaded {len(ts.tests)} tests")
         """
-        filepath = Path(filename)
-        tests: List[Test] = []
-
-        with open(filepath, "r", newline="", encoding="utf-8-sig") as csvfile:
-            reader = csv.DictReader(csvfile)
-
-            for row in reader:
-                # Use _dict_to_test which handles both single-turn
-                # and multi-turn (nested + flat) formats.
-                test = cls._dict_to_test(row)
-                if test is not None:
-                    tests.append(test)
-
-        return cls(
-            name=name,
-            description=description,
-            short_description=short_description,
-            test_set_type=cls._infer_test_set_type(tests),
-            tests=tests,
-            test_count=len(tests),
-        )
+        with open(Path(filename), "r", newline="", encoding="utf-8-sig") as csvfile:
+            return cls._imported(csv.DictReader(csvfile), name, description, short_description)
 
 
 class TestSets(BaseCollection):

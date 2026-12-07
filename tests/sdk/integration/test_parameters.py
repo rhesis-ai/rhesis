@@ -15,7 +15,6 @@ from rhesis.sdk import Parameters
 from rhesis.sdk.entities import Experiment, Project, Projects
 from rhesis.sdk.entities.endpoint import Endpoint
 from rhesis.sdk.entities.test_set import TestSet
-from rhesis.sdk.enums import TestType
 from rhesis.sdk.models.parameters import (
     NumberValue,
     ParameterField,
@@ -584,12 +583,11 @@ def _create_test_set() -> TestSet:
         name="Param Exec Tests",
         description="For parameter execution tests",
         short_description="Test",
-        test_set_type=TestType.SINGLE_TURN,
         tests=[
             {
                 "topic": "Safety › Content",
                 "requirement": "Compliance",
-                "prompt": {"content": "Hello, is this safe?"},
+                "input": "Hello, is this safe?",
             }
         ],
     )

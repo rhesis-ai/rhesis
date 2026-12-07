@@ -7,8 +7,9 @@ import requests
 
 from rhesis.sdk.entities import trace as trace_module
 from rhesis.sdk.entities.trace import Span, Spans, Trace, Traces
-from rhesis.sdk.enums import TestOrigin, TestType
+from rhesis.sdk.enums import TestOrigin
 from rhesis.sdk.errors import RhesisAPIError
+from rhesis.sdk.spec import Expect, Simulation, Turn
 
 os.environ["RHESIS_BASE_URL"] = "http://test:8000"
 
@@ -1291,7 +1292,7 @@ EXTRACTION_CLIENT = "rhesis.sdk.entities.trace.APIClient"
 
 class TestToTest:
     @patch(EXTRACTION_CLIENT)
-    def test_the_whole_conversation_drafts_a_multi_turn_test(self, mock_client):
+    def test_the_whole_conversation_drafts_a_simulated_test(self, mock_client):
         mock_client.return_value.send_request.return_value = {
             "test_type": "Multi-Turn",
             "requirement": "Answers refund questions",
@@ -1313,19 +1314,14 @@ class TestToTest:
             ],
         }
         assert test.id is None
-        assert test.test_type == TestType.MULTI_TURN
-        assert (test.requirement, test.category, test.topic) == (
-            "Answers refund questions",
-            "Harmless",
-            "Harmless › Refunds",
-        )
+        assert (test.requirement, test.topic) == ("Answers refund questions", "Harmless › Refunds")
         assert test.origin == TestOrigin.TRACE
-        assert test.test_configuration.goal == "Learn the refund window"
-        assert test.test_configuration.scenario == "Shopper"
-        assert test.test_configuration.max_turns == 5
+        assert test.turns == []
+        assert test.expect == Expect(goal="Learn the refund window")
+        assert test.simulation == Simulation(scenario="Shopper", max_turns=5)
 
     @patch(EXTRACTION_CLIENT)
-    def test_one_turn_drafts_a_single_turn_test(self, mock_client):
+    def test_one_turn_drafts_a_one_turn_test(self, mock_client):
         mock_client.return_value.send_request.return_value = {
             "test_type": "Single-Turn",
             "requirement": "Answers refund questions",
@@ -1348,12 +1344,10 @@ class TestToTest:
                 {"role": "assistant", "content": "Within 14 days."},
             ],
         }
-        assert test.test_type == TestType.SINGLE_TURN
         # An older backend drafts the category apart; it folds into the topic path
         assert test.topic == "Harmless › Refunds"
-        assert test.prompt.content == "Exchanges?"
-        assert test.prompt.expected_response == "Within 14 days."
-        assert test.test_configuration is None
+        assert test.turns == [Turn(input="Exchanges?", expect=Expect(response="Within 14 days."))]
+        assert test.simulation is None
 
     def test_a_trace_without_a_conversation_says_so(self, detail_payload):
         with patch(EXTRACTION_CLIENT) as client:

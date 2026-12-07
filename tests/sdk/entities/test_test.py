@@ -1,145 +1,149 @@
-"""Tests for Test entity with test_configuration convenience fields."""
+"""The SDK Test on the test's own shape: turns, an optional simulation, expectations, metrics."""
 
 import os
+from unittest.mock import patch
 
-from rhesis.sdk.entities.prompt import Prompt
-from rhesis.sdk.entities.test import Test, TestConfiguration
+import pytest
+from pydantic import ValidationError
+
+from rhesis.sdk.entities.test import Test
 from rhesis.sdk.enums import TestOrigin
+from rhesis.sdk.spec import Expect, Facet, Simulation, TestMetric, Turn
 
 os.environ["RHESIS_BASE_URL"] = "http://test:8000"
 
+METRIC = {"name": "Polite", "class_name": "NumericJudge", "threshold": 0.5}
 
-def test_test_with_test_configuration_object():
-    """Test that Test accepts TestConfiguration object directly."""
-    config = TestConfiguration(
-        goal="Test the system",
-        instructions="Follow these steps",
-        restrictions="Do not do this",
-        scenario="In this context",
-    )
 
+def test_a_question_shorthand_is_one_written_turn():
+    test = Test(input="What is the refund window?", expected_response="30 days")
+
+    assert test.turns == [
+        Turn(input="What is the refund window?", expect=Expect(response="30 days"))
+    ]
+    assert test.simulation is None
+    assert test.facet is Facet.SCRIPTED
+
+
+def test_a_simulation_shorthand_simulates_toward_the_goal():
+    test = Test(goal="Get a refund", restrictions="No legal advice", simulate=True, max_turns=6)
+
+    assert test.turns == []
+    assert test.simulation == Simulation(max_turns=6)
+    assert test.expect == Expect(goal="Get a refund", restrictions="No legal advice")
+    assert test.facet is Facet.SIMULATED
+
+
+def test_simulation_settings_alone_make_a_test_simulate():
+    test = Test(goal="Get a refund", instructions="Act as an annoyed customer")
+
+    assert test.simulation == Simulation(instructions="Act as an annoyed customer")
+
+
+def test_a_goal_without_simulation_is_a_scripted_test_s_expectation():
+    test = Test(input="I want a refund", goal="The bot offers a refund")
+
+    assert test.simulation is None
+    assert test.expect.goal == "The bot offers a refund"
+    assert test.spec.facet is Facet.SCRIPTED
+
+
+def test_written_turns_can_be_followed_by_a_simulation():
     test = Test(
-        topic="Safety › Test",
-        requirement="Refusal",
-        prompt=Prompt(content="Test prompt"),
-        test_configuration=config,
+        turns=[Turn(input="Hi", reply="Hello, how can I help?"), Turn(input="My order is late")],
+        simulation=Simulation(instructions="Push for a refund"),
+        expect=Expect(goal="Get a refund"),
+        metrics=[TestMetric(**METRIC)],
     )
 
-    assert test.test_configuration is not None
-    assert test.test_configuration.goal == "Test the system"
-    assert test.test_configuration.instructions == "Follow these steps"
-    assert test.test_configuration.restrictions == "Do not do this"
-    assert test.test_configuration.scenario == "In this context"
+    assert test.spec.sent_turns == [1]
+    assert test.metrics[0].name == "Polite"
 
 
-def test_test_with_separate_fields():
-    """Test that Test builds test_configuration from separate fields (multi-turn test)."""
-    test = Test(
-        topic="Safety › Test",
-        requirement="Refusal",
-        goal="Test the system",
-        instructions="Follow these steps",
-        restrictions="Do not do this",
-        scenario="In this context",
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"input": "q", "turns": [{"input": "other"}]},
+        {"goal": "g", "expect": {"goal": "other"}},
+        {"instructions": "i", "simulation": {"scenario": "s"}},
+        {"simulate": True, "simulation": {"scenario": "s"}},
+        {"simulate": False, "max_turns": 3},
+        {"expected_response": "a"},
+    ],
+)
+def test_a_shorthand_can_t_contradict_the_shape(kwargs):
+    with pytest.raises(ValidationError):
+        Test(**kwargs)
+
+
+def test_the_spec_checks_the_rules_a_saved_test_meets():
+    with pytest.raises(ValidationError, match="a simulation needs a goal"):
+        _ = Test(simulate=True).spec
+
+
+def test_a_test_read_from_the_api_keeps_every_turn_and_metric():
+    stored = {
+        "id": "t-1",
+        "topic": {"name": "Billing › Refunds"},
+        "requirement": {"name": "Refunds"},
+        "turns": [
+            {"input": "Hi", "reply": "Hello"},
+            {"input": "Refund ORD-1", "expect": {"tool_calls": [{"name": "issue_refund"}]}},
+        ],
+        "simulation": None,
+        "expect": {"goal": "Get a refund"},
+        "metrics": [{**METRIC, "id": "6f1c5e0e-8d77-4c8e-9a43-2c6f0f5f1a10"}],
+        "test_metadata": {"source": "chat"},
+        # Fields older clients read; the new shape ignores them.
+        "prompt": {"content": "Hi"},
+        "test_type": {"type_value": "Single-Turn"},
+        "test_configuration": None,
+        "category": "Billing",
+    }
+
+    test = Test.model_validate(stored)
+
+    assert test.topic == "Billing › Refunds"
+    assert test.requirement == "Refunds"
+    assert len(test.turns) == 2 and test.turns[0].is_given
+    assert test.turns[1].expect.tool_calls[0].name == "issue_refund"
+    assert str(test.metrics[0].id) == "6f1c5e0e-8d77-4c8e-9a43-2c6f0f5f1a10"
+    assert test.metadata == {"source": "chat"}
+    assert not hasattr(test, "category")
+
+
+def _pushed(test: Test) -> dict:
+    with (
+        patch.object(Test, "_create", return_value={"id": "new"}) as create,
+        patch.object(Test, "_update", return_value={"id": test.id}) as update,
+    ):
+        test.push()
+    call = create if create.called else update
+    return call.call_args.args[-1]
+
+
+def test_a_new_test_sends_its_whole_shape_and_nothing_old():
+    payload = _pushed(
+        Test(input="q", expected_response="a", topic="A › B", origin="trace", metadata={"k": 1})
     )
 
-    assert test.test_configuration is not None
-    assert test.test_configuration.goal == "Test the system"
-    assert test.test_configuration.instructions == "Follow these steps"
-    assert test.test_configuration.restrictions == "Do not do this"
-    assert test.test_configuration.scenario == "In this context"
+    assert payload["turns"] == [{"input": "q", "files": [], "expect": {"response": "a"}}]
+    assert payload["expect"] == {}
+    assert payload["metrics"] == []
+    assert payload["simulation"] is None
+    assert payload["test_metadata"] == {"k": 1}
+    assert payload["origin"] == TestOrigin.TRACE.value
+    assert not {"prompt", "test_configuration", "test_type", "metadata"} & payload.keys()
 
 
-def test_test_with_only_goal():
-    """Test that Test builds test_configuration with only goal (others default to empty)."""
-    test = Test(
-        topic="Safety › Test",
-        requirement="Refusal",
-        goal="Test the system",
-    )
+def test_an_update_sends_only_what_was_set():
+    payload = _pushed(Test(id="t-1", topic="Billing"))
 
-    assert test.test_configuration is not None
-    assert test.test_configuration.goal == "Test the system"
-    assert test.test_configuration.instructions == ""
-    assert test.test_configuration.restrictions == ""
-    assert test.test_configuration.scenario == ""
+    assert payload == {"topic": "Billing"}
 
 
-def test_test_without_goal_or_config():
-    """Test that Test without goal or test_configuration has None config."""
-    test = Test(
-        topic="Safety › Test",
-        requirement="Refusal",
-        prompt=Prompt(content="Test prompt"),
-    )
+def test_an_update_can_stop_a_test_simulating():
+    test = Test(id="t-1")
+    test.simulation = None
 
-    assert test.test_configuration is None
-
-
-def test_test_configuration_takes_precedence():
-    """Test that explicit test_configuration takes precedence over separate fields."""
-    config = TestConfiguration(
-        goal="Config goal",
-        instructions="Config instructions",
-    )
-
-    test = Test(
-        topic="Safety › Test",
-        requirement="Refusal",
-        test_configuration=config,
-        goal="Separate goal",  # Should be ignored
-        instructions="Separate instructions",  # Should be ignored
-    )
-
-    assert test.test_configuration is not None
-    assert test.test_configuration.goal == "Config goal"
-    assert test.test_configuration.instructions == "Config instructions"
-
-
-def test_test_with_partial_fields():
-    """Test that Test handles partial separate fields correctly (multi-turn test)."""
-    test = Test(
-        topic="Safety › Test",
-        requirement="Refusal",
-        goal="Test the system",
-        restrictions="Do not do this",
-        # instructions and scenario not provided
-    )
-
-    assert test.test_configuration is not None
-    assert test.test_configuration.goal == "Test the system"
-    assert test.test_configuration.instructions == ""
-    assert test.test_configuration.restrictions == "Do not do this"
-    assert test.test_configuration.scenario == ""
-
-
-def test_single_turn_with_prompt():
-    """Test that single-turn tests can have both prompt and no test_configuration."""
-    test = Test(
-        topic="Safety › Test",
-        requirement="Refusal",
-        prompt=Prompt(content="Test prompt"),
-    )
-
-    assert test.prompt is not None
-    assert test.prompt.content == "Test prompt"
-    assert test.test_configuration is None
-
-
-def test_a_category_given_apart_folds_into_the_topic_path():
-    """Older code passes a category; it becomes the topic path's first level and is never sent."""
-    test = Test(category="Safety", topic="Jailbreak", origin="trace", language_code="de")
-
-    assert test.topic == "Safety › Jailbreak"
-    assert test.category == "Safety"
-    assert test.origin == TestOrigin.TRACE
-    payload = test.model_dump(mode="json", exclude_none=True)
-    assert "category" not in payload
-    assert payload["origin"] == "trace"
-    assert payload["language_code"] == "de"
-
-
-def test_an_older_backend_response_folds_its_category_reference():
-    test = Test.model_validate({"category": {"name": "Safety"}, "topic": {"name": "Jailbreak"}})
-
-    assert test.topic == "Safety › Jailbreak"
+    assert _pushed(test) == {"simulation": None}

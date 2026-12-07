@@ -6,7 +6,6 @@ from typing import Any, Dict, List, Optional, Sequence
 from jinja2 import Environment, FileSystemLoader, Template
 
 from rhesis.sdk.entities.test_set import TestSet
-from rhesis.sdk.enums import TestType
 from rhesis.sdk.models.base import BaseLLM
 
 
@@ -31,10 +30,9 @@ def create_test_set_metadata(synthesizer_name: str, batch_size: int, **kwargs) -
 def create_test_set(
     tests: List[Dict],
     model: BaseLLM,
-    test_set_type: Optional[TestType],
     **metadata_kwargs,
 ) -> TestSet:
-    """Create and configure a TestSet with metadata. ``test_set_type`` None mixes both kinds."""
+    """Create and configure a TestSet with metadata."""
     metadata = create_test_set_metadata(**metadata_kwargs)
     # Pass the empty string for name, description, and short_description to pass pydantic validation
     test_set = TestSet(
@@ -43,7 +41,6 @@ def create_test_set(
         name="",
         description="",
         short_description="",
-        test_set_type=test_set_type,
     )
     test_set.set_properties(model)
     return test_set

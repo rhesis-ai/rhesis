@@ -10,7 +10,6 @@ from typing import Any, Callable, Dict, List, Optional, Type
 
 from pydantic import BaseModel, Field
 
-from rhesis.sdk.enums import TestType
 from rhesis.sdk.spec.models import MAX_TURNS, Expect, Simulation, TestSpec, Turn
 
 
@@ -126,23 +125,9 @@ def topic_category(topic: Optional[str]) -> Optional[str]:
     return next(iter(topic_levels(topic)), None)
 
 
-def stored_test(spec: TestSpec, language_code: Optional[str] = None) -> Dict[str, Any]:
-    """Bridge to today's storage: a ``TestSpec`` in the prompt / test_configuration shape the
-    SDK ``Test`` entity and the backend still take. Delete once tests store turns."""
-    if spec.simulation is not None:
-        simulation = spec.simulation
-        config = {
-            "goal": spec.expect.goal,
-            "instructions": simulation.instructions or "",
-            "restrictions": spec.expect.restrictions or "",
-            "scenario": simulation.scenario or "",
-            "max_turns": simulation.max_turns,
-        }
-        if simulation.min_turns is not None:
-            config["min_turns"] = simulation.min_turns
-        return {"test_configuration": config, "test_type": TestType.MULTI_TURN.value}
-    turn = spec.turns[0]
-    prompt = {"content": turn.input, "expected_response": turn.expect.response}
+def generated_test(spec: TestSpec, language_code: Optional[str] = None) -> Dict[str, Any]:
+    """A generated ``TestSpec`` as the fields of a test, ready for ``Test`` or the API."""
+    test = spec.model_dump(mode="json", exclude_none=True)
     if language_code:
-        prompt["language_code"] = language_code
-    return {"prompt": prompt, "test_type": TestType.SINGLE_TURN.value}
+        test["language_code"] = language_code
+    return test

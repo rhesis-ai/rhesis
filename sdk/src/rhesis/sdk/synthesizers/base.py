@@ -9,14 +9,14 @@ from jinja2 import Template
 from pydantic import ValidationError
 
 from rhesis.sdk.entities.test_set import TestSet
-from rhesis.sdk.enums import TestOrigin, TestType
+from rhesis.sdk.enums import TestOrigin
 from rhesis.sdk.models import get_model
 from rhesis.sdk.models.base import BaseLLM
 from rhesis.sdk.synthesizers.content import (
     SCHEMAS,
     SPEC_BUILDERS,
     Content,
-    stored_test,
+    generated_test,
     topic_path,
 )
 from rhesis.sdk.synthesizers.utils import (
@@ -532,7 +532,7 @@ class TestSetSynthesizer(ABC):
             )
             tests.append(
                 {
-                    **stored_test(spec, flat.get("prompt_language_code")),
+                    **generated_test(spec, flat.get("prompt_language_code")),
                     "requirement": requirement,
                     "topic": topic,
                     "metadata": {"generated_by": self._get_synthesizer_name()},
@@ -586,13 +586,6 @@ class TestSetSynthesizer(ABC):
 
         return self._process_batch_response(response, num_tests, 0, kind, kwargs)
 
-    def _test_set_type(self) -> Optional[TestType]:
-        """Bridge to today's typed sets: None when the set mixes both kinds."""
-        return {
-            Content.QUESTIONS: TestType.SINGLE_TURN,
-            Content.CONVERSATIONS: TestType.MULTI_TURN,
-        }.get(self.content)
-
     def generate(
         self,
         num_tests: int = 5,
@@ -634,7 +627,6 @@ class TestSetSynthesizer(ABC):
         test_set = create_test_set(
             tests,
             model=self.model,
-            test_set_type=self._test_set_type(),
             synthesizer_name=self._get_synthesizer_name(),
             batch_size=self.batch_size,
             num_tests=len(tests),
