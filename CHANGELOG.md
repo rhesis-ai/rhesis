@@ -16,7 +16,7 @@ This is the main changelog for the entire Rhesis repository. For detailed compon
 ### Upgrading a self-hosted deployment
 
 1. The upgrade needs PostgreSQL 15 or later. The bundled database runs 16. If you run your own database on 14 or earlier, upgrade it first, or the migration that adds the `metric_result` table fails. The migration also copies every stored metric result into that table, so it takes longer on a large database. It copies in batches and doesn't block writes, so no manual step is needed.
-2. Upgrade the Rhesis SDK in apps connected through its connector, so their multi-turn conversations link to the right endpoint.
+2. Upgrade the Rhesis SDK in apps connected through its connector to 0.24.0 or later, so their multi-turn conversations link to the right endpoint and their turns can be judged one by one.
 3. Let queued and running test runs finish before upgrading. The worker task that runs them is renamed, so a run queued by the previous release is not picked up.
 4. Remove `test_configuration_id` from any endpoint request mapping that uses it. It is no longer filled in. Use `test_run_id` and `test_id` instead.
 

@@ -31,12 +31,10 @@ Each thing a target picks is judged as its own trace: the span and everything un
 
 ## Which tests a metric runs on
 
-- `conversation` runs on tests with more than one turn: simulated tests and scripted tests with several turns. It never runs on a **question** (one written turn).
-- Every other target runs on every test.
+- Every target runs on every test. A **question** (one written turn) is a conversation of one turn, so a `conversation` metric judges it too.
 - On a conversation, `turn` judges every turn on its own. The metric fails when a turn fails ("2 of 3 turns passed").
-- A metric with `ground_truth_required` is left out of simulated tests, which have no reference answer, and can't take the `conversation` target.
-
-**Rule:** every requirement on a test set that holds questions needs at least one linked metric whose target is not `conversation`. Otherwise nothing judges those tests.
+- Each turn is held to its own expected response and tool calls, found by its place in the test. A metric with `ground_truth_required` is not applicable to a test with no expected response on any turn, and can't take the `conversation` target.
+- On an SDK connector endpoint whose app runs rhesis-sdk older than 0.24.0, a metric on each turn of a conversation is **not judged** (no verdict, the reason names the version). Upgrade the app's SDK.
 
 ---
 

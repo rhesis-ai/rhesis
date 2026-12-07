@@ -16,9 +16,9 @@ Then it keeps the metrics that can judge the test:
 
 | Test | Runs | Left out |
 |---|---|---|
-| Question (scripted, one written turn) | Every target except `conversation` | `conversation` metrics |
+| Question (scripted, one written turn) | Every target | None |
 | Scripted, several written turns | Every target. `turn` judges each turn on its own | None |
-| Simulated (a simulated user works toward a goal) | Every target. `turn` judges each turn on its own | Metrics with `ground_truth_required` (a simulated turn has no reference answer) |
+| Simulated (a simulated user works toward a goal) | Every target. `turn` judges each turn on its own | Metrics with `ground_truth_required`, unless a written turn has an expected response |
 
 A per-span target (`tool_call`, `retrieval`, ...) that matches nothing in a test's trace is reported as **not applicable** for that test, with the reason. A test whose metrics are all not applicable is Inconclusive.
 
@@ -82,9 +82,8 @@ If not, add a `turn` metric for that requirement or move it to a set of conversa
 
 | Mistake | What happens |
 |---|---|
-| Set with questions, every linked metric targets `conversation` | No metric runs on the questions; they get no scores |
 | Context-retention FR judged only by a `turn` metric | Each reply is judged on its own; nothing checks retention across the thread |
-| Reference-answer metric (`ground_truth_required`) on a set of conversations | Left out of every simulated test |
+| Reference-answer metric (`ground_truth_required`) on a set of conversations | Not applicable to every test with no expected response |
 | Per-span target on an endpoint that reports no such spans | Not applicable on every test |
 
 ## Creation order reminder
