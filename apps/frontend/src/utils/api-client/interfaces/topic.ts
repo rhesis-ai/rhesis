@@ -10,6 +10,7 @@ export type TopicUpdate = Partial<TopicBase>;
 
 export interface Topic extends TopicBase {
   id: UUID;
+  levels?: string[];
 }
 
 export interface TopicsQueryParams {

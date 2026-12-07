@@ -31,6 +31,7 @@ import {
 import { FACET_PILL_TABS } from '@/constants/test-facets';
 import { specOfTest } from '@/utils/api-client/test-spec-api';
 import { facetOf } from '@/utils/test-spec';
+import { formatTopic } from '@/utils/topic-path';
 
 interface RequirementLinkedTestsProps {
   requirement: RequirementWithMetrics;
@@ -105,7 +106,7 @@ export default function RequirementLinkedTests({
         headerName: 'Topic',
         width: 140,
         valueGetter: (_value: unknown, row: TestDetail) =>
-          row.topic?.name ?? '',
+          formatTopic(row.topic),
         renderCell: (params: GridRenderCellParams) =>
           typeof params.value === 'string' && params.value ? (
             <GridBadge size="detail" label={params.value} />

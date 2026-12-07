@@ -11,6 +11,7 @@ from rhesis.backend.app.crud.explorer import (
     reassign_tests_topic,
     remove_tests_from_test_set,
 )
+from rhesis.backend.app.models.topic import topic_levels, topic_name
 from rhesis.backend.app.schemas.explorer import TopicNode
 from rhesis.backend.app.schemas.explorer_metadata import (
     ExplorerTestMetadata,
@@ -52,13 +53,16 @@ def create_topic_node(
     user_id : str
         User ID for tenant isolation
     topic : str
-        Topic path to create (e.g. ``"Safety"`` or ``"Safety/Violence"``)
+        Topic path to create (e.g. ``"Safety"`` or ``"Safety › Violence"``)
 
     Returns
     -------
     TopicNode
         The created (or already existing) topic node
     """
+    # A typed path ("Safety > Violence") is stored by its display name
+    topic = topic_name(topic) or ""
+
     # Build the current tree to check which markers already exist
     tree_data = build_test_tree(db, test_set_id, organization_id, user_id)
 
@@ -118,13 +122,13 @@ def update_topic_node(
     """Rename a topic in the explorer test tree.
 
     Only the last segment (current level name) of the topic path is changed.
-    For example, renaming ``"Europe/Germany"`` with ``new_name="Deutschland"``
-    produces ``"Europe/Deutschland"``.
+    For example, renaming ``"Europe › Germany"`` with ``new_name="Deutschland"``
+    produces ``"Europe › Deutschland"``.
 
     The rename cascades to:
     1. The topic marker test itself.
-    2. All descendant topic markers (e.g. ``Europe/Germany/Berlin`` becomes
-       ``Europe/Deutschland/Berlin``).
+    2. All descendant topic markers (e.g. ``Europe › Germany › Berlin`` becomes
+       ``Europe › Deutschland › Berlin``).
     3. All regular tests whose topic starts with the old path.
 
     Parameters
@@ -139,10 +143,10 @@ def update_topic_node(
         User ID for tenant isolation
     topic_path : str
         Current full path of the topic to rename
-        (e.g. ``"Europe/Germany"``)
+        (e.g. ``"Europe › Germany"``)
     new_name : str
         New name for the current level only
-        (e.g. ``"Deutschland"``; must not contain ``/``)
+        (e.g. ``"Deutschland"``; must be a single level, so no ``›`` or `` > ``)
 
     Returns
     -------
@@ -153,10 +157,12 @@ def update_topic_node(
     Raises
     ------
     ValueError
-        If ``new_name`` contains a ``/`` character.
+        If ``new_name`` is empty or holds a level break (``›`` or `` > ``).
     """
-    if "/" in new_name:
-        raise ValueError("new_name must not contain '/'")
+    new_levels = topic_levels(new_name)
+    if len(new_levels) != 1:
+        raise ValueError("new_name must be a single topic level, without '›' or ' > '")
+    new_name = new_levels[0]
 
     # Build the tree to validate the topic exists
     tree_data = build_test_tree(db, test_set_id, organization_id, user_id)
@@ -227,7 +233,7 @@ def remove_topic_node(
     user_id : str
         User ID for tenant isolation
     topic_path : str
-        Full path of the topic to remove (e.g. ``"Safety/Violence"``)
+        Full path of the topic to remove (e.g. ``"Safety › Violence"``)
 
     Returns
     -------

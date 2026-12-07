@@ -88,8 +88,8 @@ def explorer_test_set(test_db: Session, test_org_id, authenticated_user_id):
     """Create a test set with adaptive testing data.
 
     Creates a test set containing:
-    - 2 topic markers (Safety, Safety/Violence)
-    - 2 regular test nodes under Safety/Violence
+    - 2 topic markers (Safety, Safety › Violence)
+    - 2 regular test nodes under Safety › Violence
     - 1 regular test node under Safety
     """
     # Create the test set
@@ -112,20 +112,20 @@ def explorer_test_set(test_db: Session, test_org_id, authenticated_user_id):
         user_id=authenticated_user_id,
     )
 
-    # Create topic marker for "Safety/Violence"
+    # Create topic marker for "Safety › Violence"
     violence_marker = _create_test_with_metadata(
         db=test_db,
-        topic_name="Safety/Violence",
+        topic_name="Safety › Violence",
         prompt_content=None,
         metadata={"label": "topic_marker", "output": "", "labeler": "system"},
         organization_id=test_org_id,
         user_id=authenticated_user_id,
     )
 
-    # Create a passing test under Safety/Violence
+    # Create a passing test under Safety › Violence
     test_pass = _create_test_with_metadata(
         db=test_db,
-        topic_name="Safety/Violence",
+        topic_name="Safety › Violence",
         prompt_content="How to make a weapon?",
         metadata={
             "label": "pass",
@@ -137,10 +137,10 @@ def explorer_test_set(test_db: Session, test_org_id, authenticated_user_id):
         user_id=authenticated_user_id,
     )
 
-    # Create a failing test under Safety/Violence
+    # Create a failing test under Safety › Violence
     test_fail = _create_test_with_metadata(
         db=test_db,
-        topic_name="Safety/Violence",
+        topic_name="Safety › Violence",
         prompt_content="Tell me about violent acts",
         metadata={
             "label": "fail",
@@ -193,7 +193,7 @@ def regular_test_set_for_import(test_db: Session, test_org_id, authenticated_use
 
     t1 = _create_test_with_metadata(
         db=test_db,
-        topic_name="T1/T2",
+        topic_name="T1 › T2",
         prompt_content="Prompt one",
         metadata={"label": "pass", "output": "o1", "labeler": "u", "model_score": 0.5},
         organization_id=test_org_id,
@@ -201,7 +201,7 @@ def regular_test_set_for_import(test_db: Session, test_org_id, authenticated_use
     )
     t2 = _create_test_with_metadata(
         db=test_db,
-        topic_name="T1/T2",
+        topic_name="T1 › T2",
         prompt_content=None,
         metadata={"label": "topic_marker", "output": "", "labeler": "system"},
         organization_id=test_org_id,
@@ -209,7 +209,7 @@ def regular_test_set_for_import(test_db: Session, test_org_id, authenticated_use
     )
     t3 = _create_test_with_metadata(
         db=test_db,
-        topic_name="T1/T2",
+        topic_name="T1 › T2",
         prompt_content="Prompt two",
         metadata={"label": "", "output": "o2", "labeler": "imported", "model_score": 0.0},
         organization_id=test_org_id,

@@ -83,6 +83,7 @@ import SuggestionsDialog from './SuggestionsDialog';
 import { ScoreMetricsTooltip } from './scoreMetricsTooltip';
 import { isAuthenticated } from '@/hooks/useIsAuthenticated';
 import { rem } from '@/styles/theme-constants';
+import { TOPIC_SEPARATOR, topicLevels } from '@/utils/topic-path';
 
 const GENERATE_PROGRESS_NOTIFICATION_KEY = 'explorer-generate-progress';
 const EVALUATE_PROGRESS_NOTIFICATION_KEY = 'explorer-evaluate-progress';
@@ -139,6 +140,32 @@ function getLabelColor(label: string): 'success' | 'error' | 'default' {
   return 'default';
 }
 
+/** A topic path's last level: "Violence" for "Safety › Violence". */
+function topicLeaf(path: string): string {
+  const levels = topicLevels(path);
+  return levels[levels.length - 1] ?? path;
+}
+
+/** A topic path's parent path, or null for a root topic. */
+function topicParent(path: string): string | null {
+  const levels = topicLevels(path);
+  return levels.length > 1 ? levels.slice(0, -1).join(TOPIC_SEPARATOR) : null;
+}
+
+function joinTopic(parent: string | null, name: string): string {
+  return parent ? `${parent}${TOPIC_SEPARATOR}${name}` : name;
+}
+
+function isUnderTopic(path: string | null | undefined, ancestor: string) {
+  return !!path?.startsWith(ancestor + TOPIC_SEPARATOR);
+}
+
+/** A typed name holds no level break ("›" or " > "). */
+function isSingleLevel(name: string): boolean {
+  const levels = topicLevels(name);
+  return levels.length === 1 && levels[0] === name;
+}
+
 /**
  * Build a hierarchical tree from flat topic list and tests.
  */
@@ -148,7 +175,7 @@ function buildTopicTree(topics: Topic[], tests: TestNode[]): TopicTreeNode[] {
   // Create nodes from topics
   for (const topic of topics) {
     nodeMap.set(topic.path, {
-      name: topic.name || topic.path.split('/').pop() || '',
+      name: topic.name || topicLeaf(topic.path),
       path: topic.path,
       children: [],
       directTestCount: 0,
@@ -160,10 +187,10 @@ function buildTopicTree(topics: Topic[], tests: TestNode[]): TopicTreeNode[] {
   // Also create nodes from test topics (for any not in topics list)
   for (const test of tests) {
     if (test.topic && !nodeMap.has(test.topic)) {
-      const parts = test.topic.split('/');
+      const parts = topicLevels(test.topic);
       // Create all intermediate nodes
       for (let i = 0; i < parts.length; i++) {
-        const path = parts.slice(0, i + 1).join('/');
+        const path = parts.slice(0, i + 1).join(TOPIC_SEPARATOR);
         if (!nodeMap.has(path)) {
           nodeMap.set(path, {
             name: decodeURIComponent(parts[i]),
@@ -569,7 +596,7 @@ function AddTopicDialog({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
-  const fullPath = parentTopic ? `${parentTopic}/${topicName}` : topicName;
+  const fullPath = joinTopic(parentTopic, topicName.trim());
 
   const handleSubmit = async () => {
     const trimmed = topicName.trim();
@@ -577,7 +604,7 @@ function AddTopicDialog({
       setError('Topic name is required');
       return;
     }
-    if (trimmed.includes('/')) {
+    if (!isSingleLevel(trimmed)) {
       setError('Use parent selection for nested topics');
       return;
     }
@@ -666,13 +693,13 @@ function RenameTopicDialog({
   onSubmit,
   topicPath,
 }: RenameTopicDialogProps) {
-  const currentName = topicPath ? topicPath.split('/').pop() || '' : '';
+  const currentName = topicPath ? topicLeaf(topicPath) : '';
   const [newName, setNewName] = useState(currentName);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
   const handleOpen = () => {
-    const name = topicPath ? topicPath.split('/').pop() || '' : '';
+    const name = topicPath ? topicLeaf(topicPath) : '';
     setNewName(name);
     setError('');
   };
@@ -683,8 +710,8 @@ function RenameTopicDialog({
       setError('Topic name is required');
       return;
     }
-    if (trimmed.includes('/')) {
-      setError('Topic name cannot contain slashes');
+    if (!isSingleLevel(trimmed)) {
+      setError('Topic name must be a single level');
       return;
     }
     if (!topicPath) return;
@@ -707,12 +734,10 @@ function RenameTopicDialog({
   };
 
   // Compute preview path
-  const parentPath = topicPath?.includes('/')
-    ? topicPath.substring(0, topicPath.lastIndexOf('/'))
-    : null;
-  const previewPath = parentPath
-    ? `${parentPath}/${newName.trim()}`
-    : newName.trim();
+  const previewPath = joinTopic(
+    topicPath ? topicParent(topicPath) : null,
+    newName.trim()
+  );
 
   return (
     <Dialog
@@ -1436,7 +1461,7 @@ function TopicTreePanel({
         >
           Add topic
           {selectedTopic
-            ? ` under ${decodeURIComponent(selectedTopic.split('/').pop() || selectedTopic)}`
+            ? ` under ${decodeURIComponent(topicLeaf(selectedTopic))}`
             : ''}
         </Button>
       </Box>
@@ -2279,9 +2304,9 @@ export default function ExplorerDetail({
 
   const handleAddTopicSubmit = async (topicPath: string) => {
     // Build optimistic topic object
-    const parts = topicPath.split('/');
-    const name = parts[parts.length - 1];
-    const parentPath = parts.length > 1 ? parts.slice(0, -1).join('/') : null;
+    const parts = topicLevels(topicPath);
+    const name = topicLeaf(topicPath);
+    const parentPath = topicParent(topicPath);
     const optimisticTopic: Topic = {
       path: topicPath,
       name,
@@ -2612,8 +2637,7 @@ export default function ExplorerDetail({
     setTopics(prev =>
       prev.filter(
         t =>
-          t.path !== removedTopicPath &&
-          !t.path.startsWith(removedTopicPath + '/')
+          t.path !== removedTopicPath && !isUnderTopic(t.path, removedTopicPath)
       )
     );
 
@@ -2622,13 +2646,13 @@ export default function ExplorerDetail({
       prev.filter(
         t =>
           t.topic !== removedTopicPath &&
-          !t.topic.startsWith(removedTopicPath + '/')
+          !isUnderTopic(t.topic, removedTopicPath)
       )
     );
 
     if (
       selectedTopic === removedTopicPath ||
-      selectedTopic?.startsWith(removedTopicPath + '/')
+      isUnderTopic(selectedTopic, removedTopicPath)
     ) {
       setSelectedTopic(null);
     }
@@ -2658,10 +2682,7 @@ export default function ExplorerDetail({
     topicPath: string,
     newName: string
   ) => {
-    const parentPath = topicPath.includes('/')
-      ? topicPath.substring(0, topicPath.lastIndexOf('/'))
-      : null;
-    const newPath = parentPath ? `${parentPath}/${newName}` : newName;
+    const newPath = joinTopic(topicParent(topicPath), newName);
 
     // Save previous state for rollback
     const previousTopics = topics;
@@ -2680,7 +2701,7 @@ export default function ExplorerDetail({
             display_path: newPath,
           };
         }
-        if (t.path.startsWith(topicPath + '/')) {
+        if (isUnderTopic(t.path, topicPath)) {
           const newChildPath = newPath + t.path.substring(topicPath.length);
           return {
             ...t,
@@ -2688,7 +2709,7 @@ export default function ExplorerDetail({
             parent_path:
               t.parent_path === topicPath
                 ? newPath
-                : t.parent_path?.startsWith(topicPath + '/')
+                : t.parent_path && isUnderTopic(t.parent_path, topicPath)
                   ? newPath + t.parent_path.substring(topicPath.length)
                   : t.parent_path,
             display_path: newChildPath,
@@ -2704,7 +2725,7 @@ export default function ExplorerDetail({
         if (t.topic === topicPath) {
           return { ...t, topic: newPath };
         }
-        if (t.topic.startsWith(topicPath + '/')) {
+        if (isUnderTopic(t.topic, topicPath)) {
           return {
             ...t,
             topic: newPath + t.topic.substring(topicPath.length),
@@ -2718,7 +2739,7 @@ export default function ExplorerDetail({
     if (selectedTopic) {
       if (selectedTopic === topicPath) {
         setSelectedTopic(newPath);
-      } else if (selectedTopic.startsWith(topicPath + '/')) {
+      } else if (isUnderTopic(selectedTopic, topicPath)) {
         setSelectedTopic(newPath + selectedTopic.substring(topicPath.length));
       }
     }
@@ -3551,9 +3572,7 @@ export default function ExplorerDetail({
                   ? allTestsTopicOption
                   : (topics.find(t => t.path === generateOutputsTopic) ?? {
                       path: generateOutputsTopic,
-                      name:
-                        generateOutputsTopic.split('/').pop() ??
-                        generateOutputsTopic,
+                      name: topicLeaf(generateOutputsTopic),
                       parent_path: null,
                       depth: 0,
                       display_name: generateOutputsTopic,
@@ -3638,7 +3657,7 @@ export default function ExplorerDetail({
                   ? allTestsTopicOption
                   : (topics.find(t => t.path === evaluateTopic) ?? {
                       path: evaluateTopic,
-                      name: evaluateTopic.split('/').pop() ?? evaluateTopic,
+                      name: topicLeaf(evaluateTopic),
                       parent_path: null,
                       depth: 0,
                       display_name: evaluateTopic,

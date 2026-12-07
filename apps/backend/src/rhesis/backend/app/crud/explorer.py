@@ -17,6 +17,7 @@ from rhesis.backend.app import models
 # tuple, and this module only owns the Explorer slice.
 from rhesis.backend.app.crud.test_set import _TEST_SET_RELATED_FIELDS
 from rhesis.backend.app.models.test import test_test_set_association
+from rhesis.backend.app.models.topic import topic_levels
 from rhesis.backend.app.schemas.explorer_metadata import (
     ExplorerAdaptiveSettings,
     ExplorerTestMetadata,
@@ -364,10 +365,9 @@ def get_tests_under_topic(
 ) -> List[models.Test]:
     """Load every test in a test set whose topic is ``topic_path`` or a descendant.
 
-    Descendants are matched on the topic name prefix (``topic_path + "/"``), since
-    Explorer stores the full path in ``Topic.name``. The topic is eager-loaded via
-    ``contains_eager`` on the join the filter already needs, so callers can read
-    ``test.topic.name`` without another round trip.
+    Descendants are the topics whose ``levels`` start with the path's levels. The topic is
+    eager-loaded via ``contains_eager`` on the join the filter already needs, so callers can
+    read ``test.topic.name`` without another round trip.
 
     Parameters
     ----------
@@ -378,13 +378,16 @@ def get_tests_under_topic(
     organization_id : str
         Organization ID for tenant isolation
     topic_path : str
-        Full topic path, e.g. ``"Safety/Violence"``
+        Full topic path, e.g. ``"Safety › Violence"``
 
     Returns
     -------
     list of models.Test
         Tests under the topic and all of its subtopics, topic markers included.
     """
+    levels = topic_levels(topic_path)
+    if not levels:
+        return []
     return (
         db.query(models.Test)
         .join(
@@ -397,7 +400,7 @@ def get_tests_under_topic(
             test_test_set_association.c.test_set_id == test_set_id,
             models.Test.organization_id == organization_id,
         )
-        .filter((models.Topic.name == topic_path) | (models.Topic.name.like(topic_path + "/%")))
+        .filter(models.Topic.levels[1 : len(levels)] == levels)
         .all()
     )
 

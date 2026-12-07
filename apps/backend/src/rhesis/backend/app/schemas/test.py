@@ -12,6 +12,7 @@ from rhesis.backend.app.schemas.references import (
     TopicReference,
     TypeLookupReference,
 )
+from rhesis.backend.app.schemas.topic import TopicPath
 from rhesis.backend.app.schemas.user import UserReference
 
 try:
@@ -62,9 +63,9 @@ class TestPromptCreate(BaseModel):
 
 
 class TestCreate(TestBase, TestShape):
-    # Older clients send a category apart; it becomes the topic path's first part.
+    # Older clients send a category apart; it becomes the topic path's first level.
     category: SkipJsonSchema[Optional[str]] = None
-    topic: Optional[str] = None
+    topic: Optional[TopicPath] = None
     requirement: Optional[str] = None
     prompt: Optional[TestPromptCreate] = None
     test_type: Optional[str] = None
@@ -87,7 +88,7 @@ class TestCreate(TestBase, TestShape):
 class TestUpdate(TestBase, TestShape):
     prompt_id: Optional[UUID4] = None
     category: SkipJsonSchema[Optional[str]] = None
-    topic: Optional[str] = None
+    topic: Optional[TopicPath] = None
     requirement: Optional[str] = None
     prompt: Optional[TestPromptCreate] = None
     test_type: Optional[str] = None
@@ -137,7 +138,7 @@ class TestBulkCreate(TestShape):
     prompt: Optional[TestPromptCreate] = None  # Optional for Multi-Turn tests
     requirement: Optional[str] = None
     category: SkipJsonSchema[Optional[str]] = None
-    topic: Optional[str] = None
+    topic: Optional[TopicPath] = None
     origin: Optional[TestOrigin] = None
     test_configuration: Optional[Dict[str, Any]] = None
     test_parameters: Optional[Dict[str, Any]] = None
@@ -227,7 +228,7 @@ class TestExecuteRequest(TestShape):
 
     # Labels of an inline test; the requirement picks the metrics it runs
     requirement: Optional[str] = None
-    topic: Optional[str] = None
+    topic: Optional[TopicPath] = None
 
     # Optional: Explicitly specify test type (otherwise auto-detected)
     test_type: Optional[str] = None  # "Single-Turn" or "Multi-Turn"
@@ -325,7 +326,7 @@ class ConversationTestExtractionResponse(BaseModel):
 
     test_type: str  # "Single-Turn" or "Multi-Turn"
     requirement: str
-    # A topic path; its first part is what used to be the category.
+    # A topic path; its first level is what used to be the category.
     topic: str
     # Single-turn fields
     prompt_content: Optional[str] = None

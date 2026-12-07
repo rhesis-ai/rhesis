@@ -48,14 +48,22 @@ const sampleTests: TestDetail[] = [
     created_at: '',
     updated_at: '',
     requirement: { id: uuid(101), name: 'Helpful' },
-    topic: { id: uuid(301), name: 'Support/Refunds' },
+    topic: {
+      id: uuid(301),
+      name: 'Support › Refunds',
+      levels: ['Support', 'Refunds'],
+    },
   },
   {
     id: uuid(2),
     created_at: '',
     updated_at: '',
     requirement: { id: uuid(101), name: 'Helpful' },
-    topic: { id: uuid(302), name: 'Billing/Invoices' },
+    topic: {
+      id: uuid(302),
+      name: 'Billing › Invoices',
+      levels: ['Billing', 'Invoices'],
+    },
   },
   {
     id: uuid(3),

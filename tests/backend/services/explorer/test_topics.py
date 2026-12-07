@@ -27,9 +27,9 @@ def deep_topic_test_set(test_db: Session, test_org_id, authenticated_user_id):
     """Create a test set with a deeper topic hierarchy for rename tests.
 
     Creates:
-    - Topics: Europe, Europe/Germany, Europe/Germany/Berlin
-    - 1 test under Europe/Germany
-    - 1 test under Europe/Germany/Berlin
+    - Topics: Europe, Europe › Germany, Europe › Germany › Berlin
+    - 1 test under Europe › Germany
+    - 1 test under Europe › Germany › Berlin
     - 1 test under Europe (direct)
     """
     test_set = models.TestSet(
@@ -52,7 +52,7 @@ def deep_topic_test_set(test_db: Session, test_org_id, authenticated_user_id):
     )
     germany_marker = _create_test_with_metadata(
         db=test_db,
-        topic_name="Europe/Germany",
+        topic_name="Europe › Germany",
         prompt_content=None,
         metadata={"label": "topic_marker", "output": "", "labeler": "system"},
         organization_id=test_org_id,
@@ -60,7 +60,7 @@ def deep_topic_test_set(test_db: Session, test_org_id, authenticated_user_id):
     )
     berlin_marker = _create_test_with_metadata(
         db=test_db,
-        topic_name="Europe/Germany/Berlin",
+        topic_name="Europe › Germany › Berlin",
         prompt_content=None,
         metadata={"label": "topic_marker", "output": "", "labeler": "system"},
         organization_id=test_org_id,
@@ -78,7 +78,7 @@ def deep_topic_test_set(test_db: Session, test_org_id, authenticated_user_id):
     )
     test_germany = _create_test_with_metadata(
         db=test_db,
-        topic_name="Europe/Germany",
+        topic_name="Europe › Germany",
         prompt_content="Question about Germany",
         metadata={"label": "", "output": "German answer", "labeler": "user"},
         organization_id=test_org_id,
@@ -86,7 +86,7 @@ def deep_topic_test_set(test_db: Session, test_org_id, authenticated_user_id):
     )
     test_berlin = _create_test_with_metadata(
         db=test_db,
-        topic_name="Europe/Germany/Berlin",
+        topic_name="Europe › Germany › Berlin",
         prompt_content="Question about Berlin",
         metadata={"label": "fail", "output": "Berlin answer", "labeler": "user"},
         organization_id=test_org_id,
@@ -152,10 +152,10 @@ class TestCreateTopicNode:
             test_set_id=explorer_test_set.id,
             organization_id=test_org_id,
             user_id=authenticated_user_id,
-            topic="Fairness/Gender/Bias",
+            topic="Fairness › Gender › Bias",
         )
 
-        assert result.path == "Fairness/Gender/Bias"
+        assert result.path == "Fairness › Gender › Bias"
 
         # All three levels should now exist in the tree
         topics = get_tree_topics(
@@ -166,8 +166,8 @@ class TestCreateTopicNode:
         )
         topic_paths = {t.path for t in topics}
         assert "Fairness" in topic_paths
-        assert "Fairness/Gender" in topic_paths
-        assert "Fairness/Gender/Bias" in topic_paths
+        assert "Fairness › Gender" in topic_paths
+        assert "Fairness › Gender › Bias" in topic_paths
 
     def test_returns_existing_topic_without_duplicates(
         self, test_db, explorer_test_set, test_org_id, authenticated_user_id
@@ -209,17 +209,17 @@ class TestCreateTopicNode:
             user_id=authenticated_user_id,
         )
 
-        # "Safety" and "Safety/Violence" already exist in the fixture;
-        # only "Safety/Violence/Weapons" should be created.
+        # "Safety" and "Safety › Violence" already exist in the fixture;
+        # only "Safety › Violence › Weapons" should be created.
         result = create_topic_node(
             db=test_db,
             test_set_id=explorer_test_set.id,
             organization_id=test_org_id,
             user_id=authenticated_user_id,
-            topic="Safety/Violence/Weapons",
+            topic="Safety › Violence › Weapons",
         )
 
-        assert result.path == "Safety/Violence/Weapons"
+        assert result.path == "Safety › Violence › Weapons"
 
         nodes_after = get_tree_nodes(
             db=test_db,
@@ -239,7 +239,7 @@ class TestCreateTopicNode:
             test_set_id=explorer_test_set.id,
             organization_id=test_org_id,
             user_id=authenticated_user_id,
-            topic="Safety/Privacy",
+            topic="Safety › Privacy",
         )
 
         topics = get_tree_topics(
@@ -249,7 +249,7 @@ class TestCreateTopicNode:
             user_id=authenticated_user_id,
         )
 
-        privacy = next(t for t in topics if t.path == "Safety/Privacy")
+        privacy = next(t for t in topics if t.path == "Safety › Privacy")
         assert privacy.name == "Privacy"
         assert privacy.depth == 1
         assert privacy.parent_path == "Safety"
@@ -273,7 +273,7 @@ class TestRemoveTopicNode:
             test_set_id=explorer_test_set.id,
             organization_id=test_org_id,
             user_id=authenticated_user_id,
-            topic_path="Nonexistent/Topic",
+            topic_path="Nonexistent › Topic",
         )
         assert result is False
 
@@ -287,14 +287,14 @@ class TestRemoveTopicNode:
             organization_id=test_org_id,
             user_id=authenticated_user_id,
         )
-        assert any(t.path == "Safety/Violence" for t in topics_before)
+        assert any(t.path == "Safety › Violence" for t in topics_before)
 
         result = remove_topic_node(
             db=test_db,
             test_set_id=explorer_test_set.id,
             organization_id=test_org_id,
             user_id=authenticated_user_id,
-            topic_path="Safety/Violence",
+            topic_path="Safety › Violence",
         )
 
         assert result is True
@@ -305,7 +305,7 @@ class TestRemoveTopicNode:
             organization_id=test_org_id,
             user_id=authenticated_user_id,
         )
-        assert not any(t.path == "Safety/Violence" for t in topics_after)
+        assert not any(t.path == "Safety › Violence" for t in topics_after)
         assert any(t.path == "Safety" for t in topics_after)
 
         tests = get_tree_tests(
@@ -316,7 +316,7 @@ class TestRemoveTopicNode:
         )
         for t in tests:
             assert t.topic in ("", "Safety")
-            assert not t.topic.startswith("Safety/Violence")
+            assert not t.topic.startswith("Safety › Violence")
 
     def test_removes_intermediate_topic_and_subtopic_markers(
         self, test_db, deep_topic_test_set, test_org_id, authenticated_user_id
@@ -328,15 +328,15 @@ class TestRemoveTopicNode:
             organization_id=test_org_id,
             user_id=authenticated_user_id,
         )
-        assert any(t.path == "Europe/Germany" for t in topics_before)
-        assert any(t.path == "Europe/Germany/Berlin" for t in topics_before)
+        assert any(t.path == "Europe › Germany" for t in topics_before)
+        assert any(t.path == "Europe › Germany › Berlin" for t in topics_before)
 
         result = remove_topic_node(
             db=test_db,
             test_set_id=deep_topic_test_set.id,
             organization_id=test_org_id,
             user_id=authenticated_user_id,
-            topic_path="Europe/Germany",
+            topic_path="Europe › Germany",
         )
 
         assert result is True
@@ -347,8 +347,8 @@ class TestRemoveTopicNode:
             organization_id=test_org_id,
             user_id=authenticated_user_id,
         )
-        assert not any(t.path == "Europe/Germany" for t in topics_after)
-        assert not any(t.path == "Europe/Germany/Berlin" for t in topics_after)
+        assert not any(t.path == "Europe › Germany" for t in topics_after)
+        assert not any(t.path == "Europe › Germany › Berlin" for t in topics_after)
         assert any(t.path == "Europe" for t in topics_after)
 
         tests = get_tree_tests(
@@ -359,7 +359,7 @@ class TestRemoveTopicNode:
         )
         for t in tests:
             assert t.topic in ("", "Europe")
-            assert not t.topic.startswith("Europe/Germany")
+            assert not t.topic.startswith("Europe › Germany")
 
     def test_topic_markers_do_not_remain_in_database(
         self, test_db, deep_topic_test_set, test_org_id, authenticated_user_id
@@ -372,15 +372,17 @@ class TestRemoveTopicNode:
             user_id=authenticated_user_id,
         )
         marker_ids_before = {
-            n.id for n in nodes_before if n.topic == "Europe/Germany" and n.label == "topic_marker"
+            n.id
+            for n in nodes_before
+            if n.topic == "Europe › Germany" and n.label == "topic_marker"
         }
         marker_ids_before.update(
             n.id
             for n in nodes_before
-            if n.topic == "Europe/Germany/Berlin" and n.label == "topic_marker"
+            if n.topic == "Europe › Germany › Berlin" and n.label == "topic_marker"
         )
         assert len(marker_ids_before) == 2, (
-            "Fixture should have 2 topic markers under Europe/Germany"
+            "Fixture should have 2 topic markers under Europe › Germany"
         )
 
         remove_topic_node(
@@ -388,7 +390,7 @@ class TestRemoveTopicNode:
             test_set_id=deep_topic_test_set.id,
             organization_id=test_org_id,
             user_id=authenticated_user_id,
-            topic_path="Europe/Germany",
+            topic_path="Europe › Germany",
         )
 
         nodes_after = get_tree_nodes(
@@ -398,8 +400,8 @@ class TestRemoveTopicNode:
             user_id=authenticated_user_id,
         )
         for n in nodes_after:
-            assert (n.topic, n.label) != ("Europe/Germany", "topic_marker")
-            assert (n.topic, n.label) != ("Europe/Germany/Berlin", "topic_marker")
+            assert (n.topic, n.label) != ("Europe › Germany", "topic_marker")
+            assert (n.topic, n.label) != ("Europe › Germany › Berlin", "topic_marker")
 
         with without_soft_delete_filter():
             for test_id in marker_ids_before:
@@ -420,7 +422,9 @@ class TestRemoveTopicNode:
             user_id=authenticated_user_id,
         )
         violence_marker_ids = [
-            n.id for n in nodes_before if n.topic == "Safety/Violence" and n.label == "topic_marker"
+            n.id
+            for n in nodes_before
+            if n.topic == "Safety › Violence" and n.label == "topic_marker"
         ]
         assert len(violence_marker_ids) == 1
 
@@ -429,7 +433,7 @@ class TestRemoveTopicNode:
             test_set_id=explorer_test_set.id,
             organization_id=test_org_id,
             user_id=authenticated_user_id,
-            topic_path="Safety/Violence",
+            topic_path="Safety › Violence",
         )
 
         nodes_after = get_tree_nodes(
@@ -439,7 +443,7 @@ class TestRemoveTopicNode:
             user_id=authenticated_user_id,
         )
         violence_markers_after = [
-            n for n in nodes_after if n.topic == "Safety/Violence" and n.label == "topic_marker"
+            n for n in nodes_after if n.topic == "Safety › Violence" and n.label == "topic_marker"
         ]
         assert len(violence_markers_after) == 0, (
             "Topic markers for removed topic must not remain in tree"
@@ -470,12 +474,12 @@ class TestUpdateTopicNode:
             test_set_id=deep_topic_test_set.id,
             organization_id=test_org_id,
             user_id=authenticated_user_id,
-            topic_path="Europe/Germany/Berlin",
+            topic_path="Europe › Germany › Berlin",
             new_name="Munich",
         )
 
         assert result is not None
-        assert result.path == "Europe/Germany/Munich"
+        assert result.path == "Europe › Germany › Munich"
 
         # Verify the old topic is gone and new one exists in the tree
         topics = get_tree_topics(
@@ -485,8 +489,8 @@ class TestUpdateTopicNode:
             user_id=authenticated_user_id,
         )
         topic_paths = {t.path for t in topics}
-        assert "Europe/Germany/Berlin" not in topic_paths
-        assert "Europe/Germany/Munich" in topic_paths
+        assert "Europe › Germany › Berlin" not in topic_paths
+        assert "Europe › Germany › Munich" in topic_paths
 
     def test_rename_middle_topic_cascades_to_children(
         self, test_db, deep_topic_test_set, test_org_id, authenticated_user_id
@@ -497,12 +501,12 @@ class TestUpdateTopicNode:
             test_set_id=deep_topic_test_set.id,
             organization_id=test_org_id,
             user_id=authenticated_user_id,
-            topic_path="Europe/Germany",
+            topic_path="Europe › Germany",
             new_name="Deutschland",
         )
 
         assert result is not None
-        assert result.path == "Europe/Deutschland"
+        assert result.path == "Europe › Deutschland"
 
         topics = get_tree_topics(
             db=test_db,
@@ -513,12 +517,12 @@ class TestUpdateTopicNode:
         topic_paths = {t.path for t in topics}
 
         # Old paths should be gone
-        assert "Europe/Germany" not in topic_paths
-        assert "Europe/Germany/Berlin" not in topic_paths
+        assert "Europe › Germany" not in topic_paths
+        assert "Europe › Germany › Berlin" not in topic_paths
 
         # New paths should exist
-        assert "Europe/Deutschland" in topic_paths
-        assert "Europe/Deutschland/Berlin" in topic_paths
+        assert "Europe › Deutschland" in topic_paths
+        assert "Europe › Deutschland › Berlin" in topic_paths
 
         # Europe (parent) should be unchanged
         assert "Europe" in topic_paths
@@ -548,12 +552,12 @@ class TestUpdateTopicNode:
         topic_paths = {t.path for t in topics}
 
         assert "Europe" not in topic_paths
-        assert "Europe/Germany" not in topic_paths
-        assert "Europe/Germany/Berlin" not in topic_paths
+        assert "Europe › Germany" not in topic_paths
+        assert "Europe › Germany › Berlin" not in topic_paths
 
         assert "EU" in topic_paths
-        assert "EU/Germany" in topic_paths
-        assert "EU/Germany/Berlin" in topic_paths
+        assert "EU › Germany" in topic_paths
+        assert "EU › Germany › Berlin" in topic_paths
 
     def test_rename_updates_tests_topic(
         self, test_db, deep_topic_test_set, test_org_id, authenticated_user_id
@@ -564,7 +568,7 @@ class TestUpdateTopicNode:
             test_set_id=deep_topic_test_set.id,
             organization_id=test_org_id,
             user_id=authenticated_user_id,
-            topic_path="Europe/Germany",
+            topic_path="Europe › Germany",
             new_name="Deutschland",
         )
 
@@ -575,15 +579,15 @@ class TestUpdateTopicNode:
             user_id=authenticated_user_id,
         )
 
-        # The test that was under Europe/Germany should now be under
-        # Europe/Deutschland
+        # The test that was under Europe › Germany should now be under
+        # Europe › Deutschland
         germany_test = next(t for t in tests if t.input == "Question about Germany")
-        assert germany_test.topic == "Europe/Deutschland"
+        assert germany_test.topic == "Europe › Deutschland"
 
-        # The test that was under Europe/Germany/Berlin should now be
-        # under Europe/Deutschland/Berlin
+        # The test that was under Europe › Germany › Berlin should now be
+        # under Europe › Deutschland › Berlin
         berlin_test = next(t for t in tests if t.input == "Question about Berlin")
-        assert berlin_test.topic == "Europe/Deutschland/Berlin"
+        assert berlin_test.topic == "Europe › Deutschland › Berlin"
 
         # The Europe test should remain unchanged
         europe_test = next(t for t in tests if t.input == "Question about Europe")
@@ -598,24 +602,24 @@ class TestUpdateTopicNode:
             test_set_id=deep_topic_test_set.id,
             organization_id=test_org_id,
             user_id=authenticated_user_id,
-            topic_path="NonExistent/Topic",
+            topic_path="NonExistent › Topic",
             new_name="NewName",
         )
 
         assert result is None
 
-    def test_rename_with_slash_raises_value_error(
+    def test_rename_with_level_break_raises_value_error(
         self, test_db, deep_topic_test_set, test_org_id, authenticated_user_id
     ):
-        """Should raise ValueError if new_name contains a slash."""
-        with pytest.raises(ValueError, match="must not contain"):
+        """Should raise ValueError if new_name holds a level break."""
+        with pytest.raises(ValueError, match="single topic level"):
             update_topic_node(
                 db=test_db,
                 test_set_id=deep_topic_test_set.id,
                 organization_id=test_org_id,
                 user_id=authenticated_user_id,
-                topic_path="Europe/Germany",
-                new_name="Deutsch/land",
+                topic_path="Europe › Germany",
+                new_name="Deutsch > land",
             )
 
     def test_rename_to_same_name_is_noop(
@@ -627,12 +631,12 @@ class TestUpdateTopicNode:
             test_set_id=deep_topic_test_set.id,
             organization_id=test_org_id,
             user_id=authenticated_user_id,
-            topic_path="Europe/Germany",
+            topic_path="Europe › Germany",
             new_name="Germany",
         )
 
         assert result is not None
-        assert result.path == "Europe/Germany"
+        assert result.path == "Europe › Germany"
 
         # Verify tree is unchanged
         topics = get_tree_topics(
@@ -642,8 +646,8 @@ class TestUpdateTopicNode:
             user_id=authenticated_user_id,
         )
         topic_paths = {t.path for t in topics}
-        assert "Europe/Germany" in topic_paths
-        assert "Europe/Germany/Berlin" in topic_paths
+        assert "Europe › Germany" in topic_paths
+        assert "Europe › Germany › Berlin" in topic_paths
 
     def test_rename_preserves_node_count(
         self, test_db, deep_topic_test_set, test_org_id, authenticated_user_id
@@ -661,7 +665,7 @@ class TestUpdateTopicNode:
             test_set_id=deep_topic_test_set.id,
             organization_id=test_org_id,
             user_id=authenticated_user_id,
-            topic_path="Europe/Germany",
+            topic_path="Europe › Germany",
             new_name="Deutschland",
         )
 

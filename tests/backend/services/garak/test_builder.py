@@ -38,7 +38,7 @@ class TestBuildTestsData:
         # "jailbreak" has no quality:* tag, so resolve_requirement falls back
         assert tests_data[0].requirement == FALLBACK_REQUIREMENT
         assert tests_data[0].category is None
-        assert tests_data[0].topic == "Harmful/Jailbreak"
+        assert tests_data[0].topic == "Harmful › Jailbreak"
         assert tests_data[0].test_type is None
         assert tests_data[0].origin == TestOrigin.PROBE
         assert "source" not in tests_data[0].metadata

@@ -67,6 +67,7 @@ class TypeLookupReference(Base, ServerIdentity):
 class TopicReference(Base, ServerIdentity):
     id: UUID4
     name: Optional[str] = None
+    levels: List[str] = []
     description: Optional[str] = None
     user_id: Optional[UUID4] = None
     organization_id: Optional[UUID4] = None

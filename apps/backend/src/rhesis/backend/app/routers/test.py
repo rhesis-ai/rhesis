@@ -100,7 +100,7 @@ def create_tests_bulk(
                     "expected_response": "Optional expected response"
                 },
                 "requirement": "Requirement name",
-                "topic": "Category/Topic",  # A topic path
+                "topic": "Category › Topic",  # A topic path, or its levels as a list
                 "test_configuration": {},  # Optional test configuration
                 "test_parameters": {},  # Optional values for the endpoint's request templates
                 "metadata": {},  # Optional, stored as the test's test_metadata
@@ -531,7 +531,7 @@ async def execute_test_endpoint(
         "expected_response": "4"
       },
       "requirement": "Mathematical Reasoning",
-      "topic": "Math/Arithmetic"
+      "topic": "Math › Arithmetic"
     }
 
     // Execute inline multi-turn test
@@ -544,7 +544,7 @@ async def execute_test_endpoint(
         "min_turns": 5
       },
       "requirement": "Task Completion",
-      "topic": "Booking/Travel"
+      "topic": "Booking › Travel"
     }
     ```
 

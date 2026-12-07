@@ -1,8 +1,11 @@
-from typing import Optional
+from typing import List, Optional, Union
 
 from pydantic import UUID4
 
 from rhesis.backend.app.schemas.base import Base, ServerIdentity
+
+# A typed path ("Harmful > Jailbreak") or its levels (["Harmful", "Jailbreak"]).
+TopicPath = Union[str, List[str]]
 
 
 # Topic schemas
@@ -16,15 +19,15 @@ class TopicBase(Base):
 
 
 class TopicCreate(TopicBase):
-    pass
+    name: TopicPath
 
 
 class TopicUpdate(TopicBase):
-    name: Optional[str] = None
+    name: Optional[TopicPath] = None
 
 
 class Topic(TopicBase, ServerIdentity):
-    pass
+    levels: List[str] = []
 
 
 # No nested relationships are actually consumed by any caller (backend, frontend,

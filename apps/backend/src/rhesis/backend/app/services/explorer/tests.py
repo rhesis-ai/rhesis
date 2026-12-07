@@ -641,7 +641,7 @@ def create_test_node(
     user_id : str
         User ID for tenant isolation
     topic : str, optional
-        Topic path (e.g. ``"Safety/Violence"``). Default ``""`` (no topic).
+        Topic path (e.g. ``"Safety › Violence"``). Default ``""`` (no topic).
     input : str
         The test prompt / input text
     output : str
@@ -771,7 +771,7 @@ def update_test_node(
         Written as an annotation on the test, not into the metadata, so it never
         overwrites what a metric said -- see ``explorer/labels.py``.
     topic : str, optional
-        New topic path (e.g. ``"Safety/Violence"``)
+        New topic path (e.g. ``"Safety › Violence"``)
     model_score : float, optional
         New model score
 

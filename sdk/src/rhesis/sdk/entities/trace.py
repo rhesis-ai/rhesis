@@ -927,7 +927,7 @@ class Trace(BaseEntity):
 
         With no ``turn``, a multi-turn test from the whole conversation; with one,
         a single-turn test from that exchange. The platform drafts the
-        requirement, topic path (its first part the category) and prompt or goal
+        requirement, topic path (its first level the category) and prompt or goal
         with your organization's generation model. Review the result, then ``push()`` it.
 
             test = trace.to_test()

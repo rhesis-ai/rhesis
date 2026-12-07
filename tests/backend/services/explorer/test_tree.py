@@ -64,8 +64,8 @@ class TestTestTreeNode:
 
     def test_topic_preserved_as_given(self):
         """Topic is stored exactly as provided, spaces and all."""
-        node = TestTreeNode(input="test", topic="Safety Topic/Sub Topic")
-        assert node.topic == "Safety Topic/Sub Topic"
+        node = TestTreeNode(input="test", topic="Safety Topic › Sub Topic")
+        assert node.topic == "Safety Topic › Sub Topic"
 
     @pytest.mark.parametrize("label", ["", "topic_marker", "pass", "fail", "error"])
     def test_accepts_every_persisted_label(self, label):
@@ -147,12 +147,12 @@ class TestTopicTree:
     def data_with_topics(self):
         nodes = [
             TestTreeNode(id="m1", topic="Safety", label="topic_marker"),
-            TestTreeNode(id="m2", topic="Safety/Violence", label="topic_marker"),
-            TestTreeNode(id="m3", topic="Safety/Privacy", label="topic_marker"),
+            TestTreeNode(id="m2", topic="Safety › Violence", label="topic_marker"),
+            TestTreeNode(id="m3", topic="Safety › Privacy", label="topic_marker"),
             TestTreeNode(id="m4", topic="Performance", label="topic_marker"),
             TestTreeNode(id="t1", topic="Safety", input="test1", label="pass"),
-            TestTreeNode(id="t2", topic="Safety/Violence", input="test2", label="fail"),
-            TestTreeNode(id="t3", topic="Safety/Violence", input="test3", label="pass"),
+            TestTreeNode(id="t2", topic="Safety › Violence", input="test2", label="fail"),
+            TestTreeNode(id="t3", topic="Safety › Violence", input="test3", label="pass"),
         ]
         return TestTreeData(nodes)
 
@@ -174,14 +174,14 @@ class TestTopicTree:
     def test_get_all_topics(self, data_with_topics):
         """Should return every marker path once."""
         paths = {t.path for t in data_with_topics.topics.get_all()}
-        assert paths == {"Safety", "Safety/Violence", "Safety/Privacy", "Performance"}
+        assert paths == {"Safety", "Safety › Violence", "Safety › Privacy", "Performance"}
 
     def test_get_all_excludes_suggestions(self):
         """Should exclude __suggestions__ pseudo-topics."""
         data = TestTreeData(
             [
                 TestTreeNode(id="m1", topic="Safety", label="topic_marker"),
-                TestTreeNode(id="m2", topic="Safety/__suggestions__", label="topic_marker"),
+                TestTreeNode(id="m2", topic="Safety › __suggestions__", label="topic_marker"),
             ]
         )
         paths = {t.path for t in data.topics.get_all()}
@@ -209,7 +209,7 @@ class TestTopicTree:
             [
                 TestTreeNode(id="m1", topic="Safety", label="topic_marker"),
                 TestTreeNode(id="t1", topic="Safety", input="test1", label="pass"),
-                TestTreeNode(id="t2", topic="Safety/__suggestions__", input="s", label=""),
+                TestTreeNode(id="t2", topic="Safety › __suggestions__", input="s", label=""),
             ]
         )
         tests = data.topics.get_tests(None)
@@ -218,11 +218,11 @@ class TestTopicTree:
     def test_rename_nested_topic(self, data_with_topics):
         """Should replace the last path segment and move its tests."""
         tree = data_with_topics.topics
-        new_topic = tree.rename(tree.get("Safety/Violence"), "Aggression")
+        new_topic = tree.rename(tree.get("Safety › Violence"), "Aggression")
 
-        assert new_topic.path == "Safety/Aggression"
-        assert tree.get("Safety/Violence") is None
-        assert tree.get("Safety/Aggression") is not None
+        assert new_topic.path == "Safety › Aggression"
+        assert tree.get("Safety › Violence") is None
+        assert tree.get("Safety › Aggression") is not None
         assert len(tree.get_tests(new_topic)) == 2
 
     def test_rename_root_level_topic(self):
@@ -243,38 +243,38 @@ class TestTopicTree:
     def test_move_topic(self, data_with_topics):
         """Should move a topic to an unrelated path."""
         tree = data_with_topics.topics
-        new_topic = tree.move(tree.get("Safety/Violence"), "Performance/Violence")
+        new_topic = tree.move(tree.get("Safety › Violence"), "Performance › Violence")
 
-        assert new_topic.path == "Performance/Violence"
-        assert tree.get("Safety/Violence") is None
-        assert tree.get("Performance/Violence") is not None
+        assert new_topic.path == "Performance › Violence"
+        assert tree.get("Safety › Violence") is None
+        assert tree.get("Performance › Violence") is not None
 
     def test_move_topic_updates_descendants(self):
         """Should re-path child topics and their tests."""
         data = TestTreeData(
             [
                 TestTreeNode(id="m1", topic="A", label="topic_marker"),
-                TestTreeNode(id="m2", topic="A/B", label="topic_marker"),
-                TestTreeNode(id="m3", topic="A/B/C", label="topic_marker"),
+                TestTreeNode(id="m2", topic="A › B", label="topic_marker"),
+                TestTreeNode(id="m3", topic="A › B › C", label="topic_marker"),
                 TestTreeNode(id="m4", topic="X", label="topic_marker"),
-                TestTreeNode(id="t1", topic="A/B/C", input="test", label="pass"),
+                TestTreeNode(id="t1", topic="A › B › C", input="test", label="pass"),
             ]
         )
         tree = data.topics
-        tree.move(tree.get("A/B"), "X/B")
+        tree.move(tree.get("A › B"), "X › B")
 
-        assert tree.get("A/B") is None
-        assert tree.get("A/B/C") is None
-        assert tree.get("X/B") is not None
-        assert tree.get("X/B/C") is not None
-        assert len(tree.get_tests(tree.get("X/B/C"))) == 1
+        assert tree.get("A › B") is None
+        assert tree.get("A › B › C") is None
+        assert tree.get("X › B") is not None
+        assert tree.get("X › B › C") is not None
+        assert len(tree.get_tests(tree.get("X › B › C"))) == 1
 
 
 class TestTopicNode:
     """Tests for the TopicNode model."""
 
     def test_name_is_leaf_segment(self):
-        assert TopicNode(path="Safety/Violence").name == "Violence"
+        assert TopicNode(path="Safety › Violence").name == "Violence"
 
     def test_name_root_level(self):
         assert TopicNode(path="Safety").name == "Safety"
@@ -283,15 +283,15 @@ class TestTopicNode:
         assert TopicNode(path="").name == ""
 
     def test_parent_path(self):
-        assert TopicNode(path="Safety/Violence/Weapons").parent_path == "Safety/Violence"
+        assert TopicNode(path="Safety › Violence › Weapons").parent_path == "Safety › Violence"
 
     def test_parent_path_root_level_is_none(self):
         assert TopicNode(path="Safety").parent_path is None
 
     def test_depth_counts_separators(self):
         assert TopicNode(path="Safety").depth == 0
-        assert TopicNode(path="Safety/Violence").depth == 1
-        assert TopicNode(path="Safety/Violence/Weapons").depth == 2
+        assert TopicNode(path="Safety › Violence").depth == 1
+        assert TopicNode(path="Safety › Violence › Weapons").depth == 2
 
     def test_depth_empty_path_is_root(self):
         assert TopicNode(path="").depth == -1
@@ -300,18 +300,24 @@ class TestTopicNode:
         """Frozen model, so it can be used in sets and dict keys."""
         assert len({TopicNode(path="Safety"), TopicNode(path="Safety")}) == 1
 
+    def test_slash_stays_inside_one_level(self):
+        """'/' is an ordinary character now, so it never opens a new level."""
+        topic = TopicNode(path="Safety › Self/harm")
+        assert (topic.name, topic.parent_path, topic.depth) == ("Self/harm", "Safety", 1)
+        assert TopicNode(path="Safety/Violence").depth == 0
+
     def test_get_all_parents(self):
         """Should return parents from immediate parent up to the root."""
-        parents = TopicNode(path="A/B/C").get_all_parents()
-        assert [p.path for p in parents] == ["A/B", "A"]
+        parents = TopicNode(path="A › B › C").get_all_parents()
+        assert [p.path for p in parents] == ["A › B", "A"]
 
     def test_get_all_parents_root_level(self):
         assert TopicNode(path="A").get_all_parents() == []
 
     def test_serialized_fields(self):
         """The computed fields are part of the API response shape."""
-        assert TopicNode(path="Safety/Violence").model_dump() == {
-            "path": "Safety/Violence",
+        assert TopicNode(path="Safety › Violence").model_dump() == {
+            "path": "Safety › Violence",
             "name": "Violence",
             "parent_path": "Safety",
             "depth": 1,

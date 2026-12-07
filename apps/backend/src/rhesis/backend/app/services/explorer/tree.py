@@ -7,6 +7,7 @@ persistence lives in the service modules and ``crud``.
 
 from typing import Iterator, List, Optional
 
+from rhesis.backend.app.models.topic import TOPIC_SEPARATOR
 from rhesis.backend.app.schemas.explorer import TestTreeNode, TopicNode
 
 
@@ -96,7 +97,7 @@ class TopicTree:
                 tests.append(node)
             elif recursive:
                 # Include topic and all descendants
-                if node.topic == topic_path or node.topic.startswith(topic_path + "/"):
+                if node.topic == topic_path or node.topic.startswith(topic_path + TOPIC_SEPARATOR):
                     tests.append(node)
             else:
                 # Direct children only
@@ -112,10 +113,8 @@ class TopicTree:
 
         Updates all nodes under this topic.
         """
-        if "/" in topic.path:
-            new_path = topic.path.rsplit("/", 1)[0] + "/" + new_name
-        else:
-            new_path = new_name
+        parent = topic.parent_path
+        new_path = f"{parent}{TOPIC_SEPARATOR}{new_name}" if parent else new_name
 
         return self.move(topic, new_path)
 
@@ -129,7 +128,7 @@ class TopicTree:
         for node in self._data:
             if node.topic == old_path:
                 node.topic = new_path
-            elif node.topic.startswith(old_path + "/"):
+            elif node.topic.startswith(old_path + TOPIC_SEPARATOR):
                 node.topic = new_path + node.topic[len(old_path) :]
 
         return self._get_or_create_topic(new_path)

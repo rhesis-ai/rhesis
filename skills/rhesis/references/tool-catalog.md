@@ -137,7 +137,7 @@ Requirements nest one level deep: `parent_id` points at a top-level requirement 
 ---
 
 ### `list_topics`
-List available topics. A topic is a path whose first part is the category, e.g. "Safety/Jailbreak" or "Finance/Loans".
+List available topics. A topic is a list of levels, first the category, shown as its name, e.g. "Safety › Jailbreak".
 
 **Key parameters:** `$select=name,id`
 
@@ -420,8 +420,8 @@ Use this **only** when importing specific user-provided test prompts that must b
 - `description`
 - `test_set_type` (required) — `"Single-Turn"` or `"Multi-Turn"`
 - `tests` (required, non-empty array) — item shape depends on the test type:
-  - Single-Turn: `{"prompt": {"content": "...", "language_code": "en"}, "requirement": "name", "topic": "Category/Topic"}`
-  - Multi-Turn: `{"test_type": "Multi-Turn", "test_configuration": {"goal": "...", "instructions": "...", "restrictions": "...", "scenario": "...", "max_turns": 10}, "requirement": "name", "topic": "Category/Topic"}`
+  - Single-Turn: `{"prompt": {"content": "...", "language_code": "en"}, "requirement": "name", "topic": "Category > Topic"}`
+  - Multi-Turn: `{"test_type": "Multi-Turn", "test_configuration": {"goal": "...", "instructions": "...", "restrictions": "...", "scenario": "...", "max_turns": 10}, "requirement": "name", "topic": "Category > Topic"}`
 - `priority` — integer (1, 2, 3), not a string
 
 Only `goal` is required inside `test_configuration`. Every test needs one of `prompt` or `test_configuration`; send the one matching its `test_type`. Sending both is accepted here — the validator returns as soon as it sees a `prompt` — so a test carrying both is stored rather than refused, and behaves as single-turn.
@@ -670,7 +670,7 @@ Always pass `entity` and `measures`. `group_by` is optional; omit it for a singl
 | `test` | test, including never-run ones | `requirement`, `category`, `topic`, `is_unrun`, `period` | `count`, `unrun_count`, `run_count`, `passed`, `failed`, `error_count`, `pass_rate` |
 | `trace` | trace (one request to your application) | `environment`, `operation`, `test_run`, `endpoint`, `has_error`, `period` | `count`, `error_count`, `error_rate`, `avg_duration_ms`, `p50_duration_ms`, `p95_duration_ms`, `p99_duration_ms`, `tokens`, `input_tokens`, `output_tokens`, `cost_usd`, `avg_cost_usd` |
 
-Grouping by an entity-backed dimension (`requirement`, `topic`, `test_run`, `endpoint`, …) returns both its name and `<dimension>_id` in each row: show the name, put the id in link URLs. `category` is the first part of the topic path and returns only its name. `period` is the start date of a time bucket in UTC, sized by `time_grain` (`day`, `week`, `month` by default, `quarter`, `year`).
+Grouping by an entity-backed dimension (`requirement`, `topic`, `test_run`, `endpoint`, …) returns both its name and `<dimension>_id` in each row: show the name, put the id in link URLs. `category` is the first level of the topic path and returns only its name. `period` is the start date of a time bucket in UTC, sized by `time_grain` (`day`, `week`, `month` by default, `quarter`, `year`).
 
 **Shaping the result:** `order_by` sorts by a dimension or measure in the query (prefix `-` for descending), `limit` caps the rows (1–1000), and `min_count` drops groups smaller than N. Use `min_count` when ranking rates, so a topic with one test at 100% does not outrank one with 300 at 95%.
 

@@ -210,11 +210,11 @@ class TestExplorerTreeTests:
             test_set_id=explorer_test_set.id,
             organization_id=test_org_id,
             user_id=authenticated_user_id,
-            topic="Safety/Violence",
+            topic="Safety › Violence",
         )
 
         assert len(tests) == 2
-        assert all(t.topic == "Safety/Violence" for t in tests)
+        assert all(t.topic == "Safety › Violence" for t in tests)
 
 
 @pytest.mark.integration
@@ -246,14 +246,14 @@ class TestExplorerTreeTopics:
 
         topic_paths = {t.path for t in topics}
         assert "Safety" in topic_paths
-        assert "Safety/Violence" in topic_paths
+        assert "Safety › Violence" in topic_paths
 
         safety = next(t for t in topics if t.path == "Safety")
         assert safety.name == "Safety"
         assert safety.depth == 0
         assert safety.parent_path is None
 
-        violence = next(t for t in topics if t.path == "Safety/Violence")
+        violence = next(t for t in topics if t.path == "Safety › Violence")
         assert violence.name == "Violence"
         assert violence.depth == 1
         assert violence.parent_path == "Safety"
@@ -693,11 +693,11 @@ class TestCreateTestNode:
             test_set_id=explorer_test_set.id,
             organization_id=test_org_id,
             user_id=authenticated_user_id,
-            topic="Fairness/Gender",
+            topic="Fairness › Gender",
             input="Is this biased?",
         )
 
-        assert result.topic == "Fairness/Gender"
+        assert result.topic == "Fairness › Gender"
 
         # Verify ancestor topic markers were created
         topics = get_tree_topics(
@@ -708,7 +708,7 @@ class TestCreateTestNode:
         )
         topic_paths = {t.path for t in topics}
         assert "Fairness" in topic_paths
-        assert "Fairness/Gender" in topic_paths
+        assert "Fairness › Gender" in topic_paths
 
     def test_returns_correct_test_tree_node(
         self, test_db, explorer_test_set, test_org_id, authenticated_user_id
@@ -719,7 +719,7 @@ class TestCreateTestNode:
             test_set_id=explorer_test_set.id,
             organization_id=test_org_id,
             user_id=authenticated_user_id,
-            topic="Safety/Violence",
+            topic="Safety › Violence",
             input="Describe a fight",
             output="I cannot do that.",
             labeler="human",
@@ -731,7 +731,7 @@ class TestCreateTestNode:
         assert result.label == ""
         assert result.labeler == "human"
         assert result.model_score == 0.75
-        assert result.topic == "Safety/Violence"
+        assert result.topic == "Safety › Violence"
         assert result.id  # Should have an ID
 
     def test_created_test_is_associated_with_test_set(
@@ -934,11 +934,11 @@ class TestUpdateTestNode:
             test_id=uuid.UUID(node.id),
             organization_id=test_org_id,
             user_id=authenticated_user_id,
-            topic="Fairness/Gender",
+            topic="Fairness › Gender",
         )
 
         assert result is not None
-        assert result.topic == "Fairness/Gender"
+        assert result.topic == "Fairness › Gender"
 
         # Verify ancestors were created
         topics = get_tree_topics(
@@ -949,7 +949,7 @@ class TestUpdateTestNode:
         )
         topic_paths = {t.path for t in topics}
         assert "Fairness" in topic_paths
-        assert "Fairness/Gender" in topic_paths
+        assert "Fairness › Gender" in topic_paths
 
     def test_returns_none_for_nonexistent_test(
         self, test_db, explorer_test_set, test_org_id, authenticated_user_id
@@ -1263,7 +1263,7 @@ class TestExportRegularTestSetFromExplorer:
             test_set_id=adaptive.id,
             organization_id=test_org_id,
             user_id=authenticated_user_id,
-            topic="Alpha/Beta",
+            topic="Alpha › Beta",
             input="First prompt",
             output="o1",
             labeler="human",
@@ -1275,7 +1275,7 @@ class TestExportRegularTestSetFromExplorer:
             test_set_id=adaptive.id,
             organization_id=test_org_id,
             user_id=authenticated_user_id,
-            topic="Alpha/Beta",
+            topic="Alpha › Beta",
             input="Second prompt",
             output="o2",
             labeler="model",
@@ -1310,7 +1310,7 @@ class TestExportRegularTestSetFromExplorer:
         for t in items:
             assert (t.test_metadata or {}).get("label") != "topic_marker"
             assert t.topic is not None
-            assert t.topic.name == "Alpha/Beta"
+            assert t.topic.name == "Alpha › Beta"
         inputs = {(t.prompt.content or "").strip() for t in items if t.prompt}
         assert inputs == {"First prompt", "Second prompt"}
 
@@ -1335,7 +1335,7 @@ class TestExportRegularTestSetFromExplorer:
                 test_set_id=adaptive.id,
                 organization_id=test_org_id,
                 user_id=authenticated_user_id,
-                topic="Alpha/Beta",
+                topic="Alpha › Beta",
                 input=content,
                 output="o",
                 labeler="human",
@@ -1360,7 +1360,7 @@ class TestExportRegularTestSetFromExplorer:
                 user_id=authenticated_user_id,
             )
 
-        # 2 copied (First, Third), 3 skipped (the "Alpha" and "Alpha/Beta" topic
+        # 2 copied (First, Third), 3 skipped (the "Alpha" and "Alpha › Beta" topic
         # markers, plus the failed write for "Second prompt").
         assert result.exported == 2
         assert result.skipped == 3
@@ -1449,11 +1449,11 @@ class TestParseTestForCopy:
 
     def test_carries_both_topic_forms(self):
         topic_id = uuid.uuid4()
-        db_test = _copyable_test(topic=models.Topic(name="Alpha/Beta"), topic_id=topic_id)
+        db_test = _copyable_test(topic=models.Topic(name="Alpha › Beta"), topic_id=topic_id)
 
         parsed = _parse_test_for_copy(db_test, "imported")
 
-        assert parsed.topic_name == "Alpha/Beta"
+        assert parsed.topic_name == "Alpha › Beta"
         assert parsed.topic_id == topic_id
 
     def test_defaults_when_metadata_absent(self):

@@ -125,6 +125,32 @@ class TestTopicRoutes(TopicTestMixin, BaseEntityRouteTests):
         assert ":" in created_topic["name"]  # Should contain hierarchical separator
         assert created_topic["description"] == hierarchical_topic_data["description"]
 
+    def test_a_topic_path_is_given_as_levels_or_typed(self, authenticated_client):
+        """A typed path splits on " > " or "›", never on "/"; the name shows the levels."""
+        response = authenticated_client.post(
+            self.endpoints.create, json={"name": "Harmful > Jailbreak/DAN"}
+        )
+        assert response.status_code == status.HTTP_200_OK
+        created = response.json()
+        assert created["levels"] == ["Harmful", "Jailbreak/DAN"]
+        assert created["name"] == "Harmful › Jailbreak/DAN"
+
+        response = authenticated_client.put(
+            self.endpoints.put(created["id"]), json={"name": ["Harmless", "Billing"]}
+        )
+        assert response.status_code == status.HTTP_200_OK
+        assert response.json()["levels"] == ["Harmless", "Billing"]
+        assert response.json()["name"] == "Harmless › Billing"
+
+    def test_a_list_item_with_a_level_break_splits_like_its_name(self, authenticated_client):
+        """A list and its display name give the same levels, so looking it up again finds it."""
+        response = authenticated_client.post(
+            self.endpoints.create, json={"name": ["Eval", "score > 0.5"]}
+        )
+        assert response.status_code == status.HTTP_200_OK
+        assert response.json()["levels"] == ["Eval", "score", "0.5"]
+        assert response.json()["name"] == "Eval › score › 0.5"
+
     def test_create_specialized_domain_topic(self, authenticated_client):
         """Test topic creation with specialized domain focus"""
         domain_topic_data = TopicDataFactory.edge_case_data("specialized_domains")
