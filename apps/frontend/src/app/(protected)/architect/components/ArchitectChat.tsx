@@ -18,6 +18,10 @@ import {
   ChatAttachments,
 } from '@/hooks/useArchitectChat';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
+import {
+  GenerationContent,
+  normalizeGenerationContent,
+} from '@/constants/generation-content';
 import ArchitectMessageBubble from './ArchitectMessageBubble';
 import PlanDisplay from './PlanDisplay';
 import ArchitectChatInput, {
@@ -45,10 +49,19 @@ interface PlanSpec {
   completed?: boolean;
   reuse_status?: string;
   num_tests?: number;
+  content?: string;
   test_type?: string;
   requirements?: string[];
   requirement?: string;
   metrics?: string[];
+}
+
+/** A planned set's content; plans saved before it existed say test_type. */
+function planContent(ts: PlanSpec): GenerationContent {
+  if (ts.content) return normalizeGenerationContent(ts.content);
+  return ts.test_type?.toLowerCase().startsWith('multi')
+    ? GenerationContent.CONVERSATIONS
+    : GenerationContent.QUESTIONS;
 }
 
 function planDataToMarkdown(data: Record<string, unknown>): string {
@@ -77,7 +90,7 @@ function planDataToMarkdown(data: Record<string, unknown>): string {
     for (const ts of testSets) {
       const box = ts.completed ? '[x]' : '[ ]';
       lines.push(
-        `- ${box} **${ts.name}** — ${ts.num_tests ?? 15} ${ts.test_type ?? 'Single-Turn'} tests`
+        `- ${box} **${ts.name}** — ${ts.num_tests ?? 15} tests (${planContent(ts)})`
       );
       if (ts.requirements?.length)
         lines.push(`  Requirements: ${ts.requirements.join(', ')}`);
