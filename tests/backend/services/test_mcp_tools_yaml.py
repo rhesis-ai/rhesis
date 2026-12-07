@@ -1865,7 +1865,8 @@ class TestSessionHeaderDispatch:
 
 
 class TestAgentCycleTools:
-    """connect_agent, check_agent, run_agent and get_run_summary (contract 6 and 7)."""
+    """connect_agent, check_agent, run_agent, get_run_summary and the evidence and compare
+    tools (contract 6, 7, 9 and 10)."""
 
     def _built(self):
         from rhesis.backend.app.main import app
@@ -1880,6 +1881,9 @@ class TestAgentCycleTools:
             ("check_agent", "GET", "/connector/check"),
             ("run_agent", "POST", "/dev_sessions/{session_id}/runs"),
             ("get_run_summary", "GET", "/test_runs/{test_run_id}/summary"),
+            ("list_failure_groups", "GET", "/test_runs/{test_run_id}/failure_groups"),
+            ("get_trace_compact", "GET", "/telemetry/traces/{trace_id}/compact"),
+            ("compare_runs", "POST", "/test_runs/{test_run_id}/comparisons"),
         ],
     )
     def test_the_tool_resolves_against_its_route(self, name, method, path):
@@ -1897,3 +1901,19 @@ class TestAgentCycleTools:
         props = tools["run_agent"].inputSchema["properties"]
         assert {"dry_run", "repeats", "function", "test_set_id", "max_cost_usd"} <= set(props)
         assert set(tools["run_agent"].inputSchema["required"]) == {"session_id", "test_set_id"}
+
+    def test_failure_groups_page_by_ten(self):
+        _, operations = self._built()
+        assert operations["list_failure_groups"]["page_size"] == 10
+
+    def test_get_trace_compact_takes_focus_and_size(self):
+        tools, _ = self._built()
+        schema = tools["get_trace_compact"].inputSchema
+        assert {"focus_span_id", "turn", "max_tokens"} <= set(schema["properties"])
+        assert {"trace_id", "project_id"} <= set(schema["required"])
+
+    def test_compare_runs_takes_the_baseline(self):
+        tools, _ = self._built()
+        schema = tools["compare_runs"].inputSchema
+        assert {"baseline", "metric_ids"} <= set(schema["properties"])
+        assert "baseline" not in schema.get("required", [])

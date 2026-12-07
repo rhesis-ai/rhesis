@@ -3906,11 +3906,90 @@ tools:
     description: >
       A run in a few hundred tokens. While it goes: status, done and of.
       When it ends: the code it ran on, how many conversations passed every
-      check, passed and of per metric (worst first), errors, warnings with
-      fixes, and url, the page to give the developer.
+      check, passed and of per metric (worst first), the top 5 failure
+      groups (each with a key, what failed, where in the code, and one
+      sample trace_id and span_id), effects, errors, warnings with fixes,
+      and url, the page to give the developer. Read failing traces with
+      get_trace_compact, not get_trace.
     parameters:
       test_run_id:
         description: "REQUIRED. The test_run_id run_agent returned."
+
+  - name: list_failure_groups
+    label: Reading failure groups
+    method: GET
+    path: /test_runs/{test_run_id}/failure_groups
+    page_size: 10
+    requires_confirmation: false
+    description: >
+      A run's failures grouped by cause, most failing first. A group shares
+      the metric, what was judged (on: a tool call, an effect, the
+      conversation), the agent, the error class and a rule's expected value.
+      Its key is stable across runs, so after a change you can say "group
+      7c1e2a90 is gone". Each group has count, tests, what (a rule's measured
+      and expected value, an effect's change, or the judge's reason), where
+      (file:line function) and 3 samples with trace_id and span_id. With
+      key: that one group with 10 samples and each sample's reason. Tests
+      that errored form groups of kind execution_error.
+    parameters:
+      test_run_id:
+        description: "REQUIRED. The test run."
+      key:
+        description: "A group's key, for that group with 10 samples."
+
+  - name: get_trace_compact
+    label: Reading trace
+    method: GET
+    path: /telemetry/traces/{trace_id}/compact
+    requires_confirmation: false
+    description: >
+      One trace as numbered text, at most max_tokens (default 4,000). The
+      numbers are the judges' own, so [6] in a judge's reason is [6] here.
+      Each span shows its kind, name, time, status, code location and its
+      inputs and outputs, cut to fit. Failing judged spans end with "<< fail
+      <metric>", effects list their changes, and a results block gives each
+      metric's verdict. span ids maps the marked numbers to span ids. Use
+      focus_span_id (a failure sample's span_id) to read only the turn
+      holding that span. Prefer this to get_trace for reading a failure.
+    parameters:
+      trace_id:
+        description: "REQUIRED. A sample's trace_id."
+      project_id:
+        description: "REQUIRED. The trace's project id."
+      focus_span_id:
+        description: "Read only the turn holding this span."
+      turn:
+        description: "Read only this turn of a conversation, from 1."
+      max_tokens:
+        description: "Size limit, 1,000 to 12,000 (default 4,000)."
+
+  - name: compare_runs
+    label: Comparing runs
+    method: POST
+    path: /test_runs/{test_run_id}/comparisons
+    requires_confirmation: false
+    description: >
+      Is a run better or worse than its baseline, beyond the noise? Pairs
+      the runs by test, takes each test's pass rate over its repeats, and
+      runs a paired sign-flip test per metric. verdict is better, worse,
+      not_distinguishable or too_few_tests (fewer than 6 matched tests can
+      never show a change). Per metric: before, after, delta, noise (a
+      change that did nothing stays within plus or minus noise 95% of the
+      time) and p. The overall verdict uses Holm's correction across
+      metrics. Also flipped tests, effect rule failures before and after,
+      cost and seconds per conversation, and runs_needed: what would settle
+      a close call. baseline auto takes a merged run (not local, clean
+      checkout of main), else the session's previous run on other code, and
+      says which in baseline.kind. Local runs never become a merged
+      baseline. Tell the developer the verdict in the method's terms and
+      give them url.
+    parameters:
+      test_run_id:
+        description: "REQUIRED. The run after the change."
+      baseline:
+        description: "auto (default), merged, previous, or a run id."
+      metric_ids:
+        description: "Compare only these metrics. Default: every metric in both runs."
 
   # ── Background Jobs ─────────────────────────────────────
   - name: get_job_status
