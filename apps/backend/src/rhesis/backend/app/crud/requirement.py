@@ -287,27 +287,6 @@ def get_requirement_source_ids(db: Session, names: Iterable[str]) -> List[uuid.U
     return [source_id for (source_id,) in rows.all()]
 
 
-def get_scorable_metrics_by_requirement(
-    db: Session, requirement_ids: Iterable[str]
-) -> Dict[str, List[models.Metric]]:
-    """Each requirement's metrics that can actually run (those with a ``class_name``)."""
-    ids = [uuid.UUID(str(r)) for r in requirement_ids]
-    if not ids:
-        return {}
-    association = models.requirement_metric_association
-    rows = (
-        db.query(association.c.requirement_id, models.Metric)
-        .join(models.Metric, models.Metric.id == association.c.metric_id)
-        .filter(association.c.requirement_id.in_(ids))
-        .filter(models.Metric.class_name.isnot(None))
-        .all()
-    )
-    by_requirement: Dict[str, List[models.Metric]] = {}
-    for requirement_id, metric in rows:
-        by_requirement.setdefault(str(requirement_id), []).append(metric)
-    return by_requirement
-
-
 def get_parent_ids(db: Session, requirement_ids: Iterable[uuid.UUID]) -> Dict[str, Optional[str]]:
     """``{requirement_id: parent_id}`` for the given ids; unknown or deleted ids are left out."""
     ids = [uuid.UUID(str(r)) for r in requirement_ids]

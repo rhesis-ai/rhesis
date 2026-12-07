@@ -30,7 +30,7 @@ async def _run(status):
     with (
         patch(
             f"{RUNNER}.run_test",
-            new=AsyncMock(return_value={"output": output, "penelope_metrics": PASSING_GOAL}),
+            new=AsyncMock(return_value={"output": output}),
         ),
         patch(f"{RUNNER}.evaluate_metrics", new=AsyncMock(return_value=PASSING_GOAL)) as evaluate,
         patch("rhesis.backend.jobs.execution.batch.persist.persist_result") as persist,

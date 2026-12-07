@@ -27,7 +27,6 @@ async def _fake_run_test(ctx, test, test_id, prompt_content, *_args, **_kwargs):
     await asyncio.sleep(0.001)
     return {
         "output": {"input": prompt_content, "response": f"ok {test_id[:8]}"},
-        "penelope_metrics": {},
         "deferred_traces": [],
     }
 

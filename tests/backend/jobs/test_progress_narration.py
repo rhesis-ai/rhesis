@@ -459,7 +459,6 @@ class TestMetricLevelNarration:
                     "prompt",
                     "expected",
                     False,
-                    {},
                     on_emit=lambda m: emit_calls.append(m),
                 )
             )

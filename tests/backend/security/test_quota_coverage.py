@@ -358,7 +358,7 @@ class TestMetricJudgeModelIsGated:
             parameters={"model_id": blocked_id},
         )
         with patch.object(local, "_resolve_metric_model", side_effect=_exceeded()):
-            resolved = _resolve_metric_judge_models(Mock(), "org", [config], {})
+            resolved = _resolve_metric_judge_models(Mock(), "org", {"t1": [config]})
         assert isinstance(resolved[blocked_id], QuotaExceededError)
 
         other = MetricConfig(class_name="NumericJudge", backend="rhesis", name="default judged")

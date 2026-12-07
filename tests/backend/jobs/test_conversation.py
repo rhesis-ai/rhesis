@@ -304,7 +304,6 @@ class TestSimulation:
         assert summary[1][PENELOPE_MESSAGE_KEY] == "Refund?"
         assert conversation.output["trace_id"] == "t" * 32
         assert "metrics" not in conversation.output
-        assert conversation.penelope_metrics == {"Goal Achievement": {"is_successful": True}}
 
     async def test_no_penelope_agent_fails(self):
         target = FakeTarget()

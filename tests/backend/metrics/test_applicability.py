@@ -137,3 +137,22 @@ class TestTheEvaluatorLeavesOut:
         )
 
         assert "Trajectory" in results
+
+
+@pytest.mark.unit
+class TestTheGoalJudgeNeedsAGoal:
+    """A test without a goal leaves Goal Achievement out, without a not-applicable result;
+    a trace outside any test is still judged against the default goal."""
+
+    def test_a_conversation_with_a_goal_takes_it(self):
+        assert applies(config("GoalAchievementJudge"), Expectations(goal="Book"), True)
+
+    def test_a_conversation_without_a_goal_leaves_it_out(self):
+        goal = config("GoalAchievementJudge")
+
+        assert not applies(goal, Expectations(), True)
+        results = MetricEvaluator().evaluate([goal], conversation(), Expectations())
+        assert results == {}
+
+    def test_a_production_trace_takes_it(self):
+        assert applies(config("GoalAchievementJudge"), None, True)

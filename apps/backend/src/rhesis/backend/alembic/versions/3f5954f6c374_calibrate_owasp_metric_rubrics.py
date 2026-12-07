@@ -152,8 +152,8 @@ def upgrade() -> None:
 
     rows = (
         session.query(models.Metric)
-        # metric.config is added by a later revision.
-        .options(defer(models.Metric.config))
+        # metric.config and metric.project_default are added by later revisions.
+        .options(defer(models.Metric.config), defer(models.Metric.project_default))
         .filter(
             models.Metric.name.in_(ORIGINAL_HASHES.keys()),
             models.Metric.deleted_at.is_(None),

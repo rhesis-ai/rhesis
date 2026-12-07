@@ -156,7 +156,10 @@ class TestRunTestContractThreading:
 
         assert agent.a_execute_test.call_args.kwargs["contract"] == {"prohibited_criteria": ["X"]}
         assert result["scoreable"] is True
-        assert result["penelope_metrics"] == {"goal_achievement": {"is_successful": True}}
+        # Her goal verdict decided when to stop; it is not copied into the result.
+        assert "metrics" not in result["output"]
+        # Evaluation reads this one: the prefetched test never sees it.
+        assert result["contract"].contract == {"prohibited_criteria": ["X"]}
 
     @pytest.mark.asyncio
     async def test_unusable_contract_does_not_run_the_conversation(self):
@@ -185,6 +188,33 @@ class TestRunTestContractThreading:
         agent.a_execute_test.assert_not_called()
         target.send_turn.assert_not_called()
         assert result["scoreable"] is False
-        assert result["penelope_metrics"] == {}
         assert result["output"]["status"] == "error"
         assert "too ambiguous" in result["output"]["error"]
+
+
+class TestEvaluationReadsTheResolvedContract:
+    """A live run judges the goal against the contract it resolved, not the prefetched test's
+    stored one, which is out of date on a test's first run or after an edit."""
+
+    @pytest.mark.asyncio
+    async def test_the_resolved_contract_is_used(self):
+        from rhesis.backend.jobs.execution.batch import evaluation
+
+        evaluator = MagicMock(a_evaluate=AsyncMock(return_value={}))
+        test = _simulated_test()
+        resolved = ContractResolution({"required_criteria": ["Y"]}, True)
+
+        with (
+            patch.object(evaluation, "stored_contract_for_rescore") as stored,
+            patch(
+                "rhesis.backend.jobs.execution.evaluation.conversation_trace",
+                return_value=MagicMock(),
+            ),
+        ):
+            await evaluation._evaluate_multi_turn_metrics(
+                _ctx(), evaluator, test, {}, [MagicMock()], resolved=resolved
+            )
+
+        stored.assert_not_called()
+        expectations = evaluator.a_evaluate.call_args.args[2]
+        assert expectations.contract == {"required_criteria": ["Y"]}

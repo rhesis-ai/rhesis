@@ -52,7 +52,11 @@ def test_settings_are_left_out_before_the_column_exists(test_db, test_org_id):
     """Older revisions sync the live initial_data.json, which has settings already."""
     name = f"trajectory-{uuid.uuid4()}"
     with patch.object(metric_sync, "sa_inspect") as inspect:
-        inspect.return_value.get_columns.return_value = [{"name": "name"}]
+        inspect.return_value.get_columns.return_value = [
+            {"name": column}
+            for column in models.Metric.__table__.columns.keys()
+            if column not in ("config", "project_default")
+        ]
         metric_sync.sync_metrics_to_organizations(
             test_db, metric_definitions=[definition(name)], verbose=False
         )

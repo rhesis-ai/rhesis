@@ -4,6 +4,7 @@ CHECK_ENDPOINT_CONNECTIVITY = "endpoint_connectivity"
 CHECK_EVALUATION_MODEL = "evaluation_model"
 CHECK_EXECUTION_MODEL = "execution_model"
 CHECK_GIVEN_TURNS = "given_turns"
+CHECK_JUDGE_CALLS = "judge_calls"
 CHECK_REQUIREMENT_METRIC_COVERAGE = "requirement_metric_coverage"
 CHECK_METRIC_COMPATIBILITY = "metric_compatibility"
 CHECK_METRIC_FUNCTIONALITY = "metric_functionality"
@@ -21,6 +22,7 @@ PER_TEST_SET_CHECKS = {
     CHECK_REQUIREMENT_METRIC_COVERAGE,
     CHECK_METRIC_COMPATIBILITY,
     CHECK_METRIC_FUNCTIONALITY,
+    CHECK_JUDGE_CALLS,
 }
 
 LABELS = {
@@ -32,4 +34,5 @@ LABELS = {
     CHECK_METRIC_COMPATIBILITY: "Metric-Endpoint Compatibility",
     CHECK_METRIC_FUNCTIONALITY: "Metric Functionality",
     CHECK_TEST_SET_NOT_EMPTY: "Test Set Has Tests",
+    CHECK_JUDGE_CALLS: "Judge Calls",
 }

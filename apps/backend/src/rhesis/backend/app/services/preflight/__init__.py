@@ -5,6 +5,7 @@ from .constants import (
     CHECK_EVALUATION_MODEL,
     CHECK_EXECUTION_MODEL,
     CHECK_GIVEN_TURNS,
+    CHECK_JUDGE_CALLS,
     CHECK_METRIC_COMPATIBILITY,
     CHECK_METRIC_FUNCTIONALITY,
     CHECK_REQUIREMENT_METRIC_COVERAGE,
@@ -16,6 +17,7 @@ from .constants import (
 from .orchestrator import compute_summary, run_preflight_checks_multi
 
 __all__ = [
+    "CHECK_JUDGE_CALLS",
     "CHECK_REQUIREMENT_METRIC_COVERAGE",
     "CHECK_ENDPOINT_CONNECTIVITY",
     "CHECK_EVALUATION_MODEL",

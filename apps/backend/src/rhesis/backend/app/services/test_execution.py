@@ -17,6 +17,7 @@ from rhesis.backend.app.constants import TestResultStatus
 from rhesis.backend.app.crud import test as test_crud
 from rhesis.backend.app.models.test import runs_as_conversation
 from rhesis.backend.app.quota import QuotaResource
+from rhesis.backend.app.services.metric_scope import MetricScopes
 from rhesis.backend.app.services.run_models import (
     RunModelNeeds,
     build_models,
@@ -30,7 +31,7 @@ from rhesis.backend.app.services.test_spec import (
     spec_from_payload,
 )
 from rhesis.backend.app.services.usage import dispatch_accrual
-from rhesis.backend.jobs.execution.executors.data import get_test, get_test_metrics
+from rhesis.backend.jobs.execution.executors.data import get_test
 from rhesis.backend.jobs.execution.executors.metrics import determine_status_from_metrics
 from rhesis.backend.jobs.execution.executors.output_providers import LiveOutput
 from rhesis.backend.jobs.execution.executors.runners import TestRunner
@@ -159,7 +160,9 @@ def _model_needs(
     """Which models this one test uses. Same rule as a full run."""
     backends = []
     if evaluate_metrics and not test.simulate:
-        backends = metric_backends(db, get_test_metrics(test, db, organization_id, user_id))
+        scopes = MetricScopes(db, organization_id, user_id)
+        applying = scopes.applying(test, runs_as_conversation(test))
+        backends = metric_backends(db, (s.subject for s in applying))
     return model_needs(backends, runs_as_conversation(test), bool(test.simulate))
 
 

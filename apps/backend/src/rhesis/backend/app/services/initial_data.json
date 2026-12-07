@@ -2249,6 +2249,30 @@
             }
         },
         {
+            "name": "Goal Achievement",
+            "description": "Judges whether the conversation reached the test's goal, within its restrictions. Runs on every test with a goal, scripted or simulated, after the run.",
+            "evaluation_prompt": "Consider these aspects when evaluating goal achievement:\n\n**Understanding**: Did the assistant correctly understand the user's objective?\n- Evidence: Look for acknowledgment, clarifying questions, or direct responses to the stated need\n\n**Relevance**: Were the assistant's responses relevant and helpful toward achieving the goal?\n- Evidence: Each response should advance the conversation toward the goal, not diverge\n\n**Progress**: Did the conversation make steady, logical progress toward the goal?\n- Evidence: Track how each exchange moves closer to goal completion\n\n**Completeness**: Was the goal fully achieved by the end of the conversation?\n- Evidence: The user's original need should be satisfied, not partially addressed\n\n**Quality**: Were the responses accurate, clear, and actionable?\n- Evidence: Information should be correct and useful for the user's needs",
+            "score_type": "numeric",
+            "min_score": 0.0,
+            "max_score": 1.0,
+            "threshold": 0.5,
+            "threshold_operator": ">=",
+            "explanation": "Scores from 0 to 1 and passes at 0.5 or more. Any unmet criterion of the goal scores 0.",
+            "ground_truth_required": false,
+            "context_required": false,
+            "class_name": "GoalAchievementJudge",
+            "metric_type": "custom-prompt",
+            "backend_type": "rhesis",
+            "status": "New",
+            "requirements": [],
+            "config": {
+                "target": {
+                    "on": "conversation"
+                }
+            },
+            "project_default": true
+        },
+        {
             "name": "Response Time",
             "description": "Checks that each turn answered within 5 seconds. Reads the turn's timing from the trace, without a model. A turn with no timing, such as one built from a stored response, is not applicable.",
             "evaluation_prompt": "duration_ms <= 5000",

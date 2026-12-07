@@ -155,64 +155,36 @@ experiment version starts its own test run. Leave it empty to run without an exp
 
 ### Metrics Source
 
-Metrics define how test responses are evaluated. Rhesis supports a flexible hierarchy that allows
-you to configure metrics at different levels.
+Metrics define how test responses are evaluated. Unless you pick metrics for the run, each test is
+judged by every metric that reaches it:
 
-When executing a test set, you can choose from three metrics sources:
+| Scope | Where it comes from |
+|-------|---------------------|
+| **Project defaults** | Metrics marked as a project default. They run on every test of their project, or of every project when they belong to none. Every organization starts with **Goal Achievement** as one, which judges each test that has a goal. |
+| **Test set** | Metrics added to the test set. |
+| **Requirement** | Metrics linked to the test's requirement. |
+| **Test** | Metrics set on the test itself. |
 
-| Source | Description |
-|--------|-------------|
-| **Requirement Metrics** | Use default metrics defined on each test's requirement. This is the standard configuration. |
-| **Test Set Metrics** | Use metrics configured on the test set. Overrides requirement-level defaults. |
-| **Custom Metrics** | Define specific metrics for this execution only. Completely overrides other levels. |
+A metric that reaches a test from more than one scope runs once. A metric that can't judge a test,
+such as a conversation metric on a single-turn test, leaves that test out. To stop a default from
+running, edit the metric and turn off its project default, or delete it.
 
-Rhesis resolves which metrics to use based on a priority hierarchy. When a test execution starts, the system checks for metrics at each level in order, using the first level that has metrics configured.
+The **Requirement Metrics** and **Test Set Metrics** options both run these scopes.
 
-The priority order ensures maximum flexibility: you can define sensible defaults at the requirement level, customize them for specific test sets, and still override everything for individual executions when needed.
+#### Picking Metrics for One Run
 
-<div style={{display: 'flex', justifyContent: 'center'}}>
-
-```mermaid
-%%{init: {'flowchart': {'nodeSpacing': 30, 'rankSpacing': 50}}}%%
-graph TB
-    P1["&nbsp;&nbsp;&nbsp;1. Execution-time Metrics&nbsp;&nbsp;&nbsp;<br/>Highest Priority"]
-    P2["&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;2. Test Set Metrics&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<br/>Medium Priority"]
-    P3["&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;3. Requirement Metrics&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<br/>Lowest Priority"]
-
-    P1 --> P2
-    P2 --> P3
-
-    style P1 fill:#4caf50,color:#fff
-    style P2 fill:#ff9800,color:#fff
-    style P3 fill:#9c27b0,color:#fff
-```
-
-</div>
-
-<Callout type="warning">
-  There is no merging between levels. If execution-time metrics are specified, they completely replace test set and requirement metrics.
-</Callout>
-
-#### Defining Custom Metrics
-
-To use custom metrics for a single execution:
+To judge one run with metrics of your choice:
 
 1. In the **Metrics Source** dropdown, select **Custom Metrics**
 2. Click **Add metric** to open the metric selection dialog
 3. Select the metrics you want to use
 4. Only metrics applicable to your test set type (Single-Turn or Multi-Turn) are shown
 
-<Callout type="info">
-  Custom execution-time metrics are not saved to the test set. They only apply to the current test run.
-</Callout>
+Picked metrics replace the project defaults, test set and requirement metrics for that run. Each
+test's own metrics still run. Picked metrics are not saved to the test set.
 
-#### When to Use Each Level
-
-| Level | Use Case |
-|-------|----------|
-| **Requirement Metrics** | Standard testing with default evaluation criteria per requirement type |
-| **Test Set Metrics** | Specialized test sets like Garak security tests with custom detectors |
-| **Execution-time Metrics** | Quick experiments, A/B testing evaluation criteria, one-off validations |
+Before the run starts, the preflight checks estimate how many judge calls it makes and which scopes
+they come from.
 
 ### Evaluation Model
 

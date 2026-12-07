@@ -24,10 +24,8 @@ from rhesis.backend.app.models.test import Test, runs_as_conversation
 from rhesis.backend.app.models.test_run import TestRun
 from rhesis.backend.app.models.test_set import TestSet
 from rhesis.backend.app.services.endpoint_report import unreported_targets
-from rhesis.backend.app.services.run_models import resolve_run_models
+from rhesis.backend.app.services.run_models import metric_backends, resolve_run_models
 from rhesis.backend.jobs.execution.shared import PER_TEST_TIMEOUT_ERROR
-from rhesis.backend.metrics.applicability import needs_model
-from rhesis.backend.metrics.metric_config import metric_model_to_config
 from rhesis.sdk.metrics import MetricConfig
 
 logger = logging.getLogger(__name__)
@@ -215,11 +213,7 @@ class ExecutionContext:
     # What evaluation work that writes text uses: the evaluation model, or the generation
     # model when that is a decision model (see user_model_utils.text_model_for).
     evaluation_text_model: Any = None
-    # SDK MetricConfig objects built while the DB session is open (ORM-safe after close).
-    # Shared list used when all tests share the same metrics (Priority 1/2).
-    metric_configs: List[MetricConfig] = field(default_factory=list)
-    # Per-test metric configs for requirement-mapped metrics (Priority 3) where each
-    # test may have a different requirement with different metrics.
+    # Each test's MetricConfigs, built while the DB session is open (ORM-safe after close).
     per_test_metric_configs: Dict[str, List[MetricConfig]] = field(default_factory=dict)
     # Judge models for metrics that configure their own `model_id`, resolved while the
     # session is open because metric evaluation runs after it closes. A `None` value
@@ -260,32 +254,22 @@ class ExecutionContext:
     deadline_exceeded: bool = False
 
     def get_metric_configs_for_test(self, test_id: str) -> List[MetricConfig]:
-        """Return metric configs for a specific test.
-
-        Uses per-test configs when available (requirement-mapped metrics),
-        otherwise falls back to the shared list (test_set / execution-time).
-        """
-        if self.per_test_metric_configs:
-            return self.per_test_metric_configs.get(test_id, [])
-        return self.metric_configs
+        return self.per_test_metric_configs.get(test_id, [])
 
     @property
     def has_metrics(self) -> bool:
         """True if any test has metric configs to evaluate."""
-        return bool(self.metric_configs) or bool(self.per_test_metric_configs)
+        return any(self.per_test_metric_configs.values())
 
 
-def _all_configs(
-    metric_configs: List[MetricConfig], per_test_metric_configs: Dict[str, List[MetricConfig]]
-) -> List[MetricConfig]:
-    """Every metric config in the batch, shared and per-test."""
-    return [*metric_configs, *(c for configs in per_test_metric_configs.values() for c in configs)]
+def _all_configs(per_test_metric_configs: Dict[str, List[MetricConfig]]) -> List[MetricConfig]:
+    """Every metric config in the batch."""
+    return [c for configs in per_test_metric_configs.values() for c in configs]
 
 
 def _resolve_metric_judge_models(
     session: Session,
     organization_id: Optional[str],
-    metric_configs: List[MetricConfig],
     per_test_metric_configs: Dict[str, List[MetricConfig]],
 ) -> Dict[str, Any]:
     """Resolve every distinct per-metric judge `model_id` in the batch, once each.
@@ -299,7 +283,7 @@ def _resolve_metric_judge_models(
     from rhesis.backend.metrics.strategies.local import _resolve_metric_model
 
     resolved: Dict[str, Any] = {}
-    for config in _all_configs(metric_configs, per_test_metric_configs):
+    for config in _all_configs(per_test_metric_configs):
         model_id = (config.parameters or {}).get("model_id")
         if not model_id or model_id in resolved:
             continue
@@ -387,7 +371,6 @@ def prefetch_execution_context(
     from rhesis.backend.app.crud import endpoint as endpoint_crud
     from rhesis.backend.app.database import bind_scope_to_session
     from rhesis.backend.app.services.test_set import get_test_set
-    from rhesis.backend.jobs.execution.executors.data import get_test_metrics
 
     organization_id = str(test_run.organization_id) if test_run.organization_id else ""
     user_id = str(test_run.user_id) if test_run.user_id else None
@@ -425,87 +408,28 @@ def prefetch_execution_context(
     attrs = test_run.run_config or {}
 
     # Every test with what execution reads, in one query; the per-test checks below and
-    # get_test_metrics use these instances instead of loading each test again.
+    # the metric scopes use these instances instead of loading each test again.
     test_data, tests_with_files = _prefetch_tests(session, tests, organization_id)
 
-    # Pre-fetch metrics: convert ORM -> MetricConfig before session closes.  Async
-    # evaluation runs after session.close(); detached Metric rows would raise on
-    # lazy loads (e.g. backend_type) in metric_model_to_config.
-    #
-    # Metric resolution follows a 3-level priority (see executors/data.py):
-    #   P1 execution-time, P2 test-set, P3 requirement.
-    # P1 and P2 come from shared config (the run's run_config / test_set.metrics)
-    # and resolve identically for every test, so a single resolution is correct — but
-    # only when one of them actually wins. get_test_metrics() can fall through past a
-    # *configured* P1/P2 to P3 if it resolves to zero valid metrics (missing/invalid IDs,
-    # or every candidate filtered out for lacking a class_name), and that fallback can
-    # differ per test. So resolve the sample test first and branch on the priority that
-    # actually won, not on whether P1/P2 config is merely present.
-    metric_configs: List[MetricConfig] = []
+    # Each test's MetricConfigs, built before the session closes: async evaluation runs
+    # after session.close(), where detached Metric rows would raise on lazy loads.
     per_test_metric_configs: Dict[str, List[MetricConfig]] = {}
-
+    # The metrics that can judge some test, by ref: their backends decide the models built.
+    judging: Dict[str, Any] = {}
     try:
-        from rhesis.backend.jobs.execution.executors.metrics import (
-            prepare_metric_configs,
-        )
+        from rhesis.backend.app.services.metric_scope import MetricScopes
 
-        def _convert_metrics(metric_models, label):
-            configs = []
-            for m in metric_models:
-                try:
-                    configs.append(metric_model_to_config(m))
-                except Exception as conv_err:
-                    logger.warning(
-                        f"Failed to convert metric {getattr(m, 'id', '?')} "
-                        f"to MetricConfig for {label}: {conv_err}"
-                    )
-            return configs
-
-        sample_test = tests[0] if tests else None
-        if sample_test:
-            sample_metrics, sample_source = get_test_metrics(
-                sample_test,
-                session,
-                organization_id,
-                user_id,
-                test_set=test_set,
-                test_run=test_run,
-                return_source=True,
-            )
-        else:
-            sample_metrics, sample_source = [], "none"
-
-        if sample_source in ("execution_time", "test_set"):
-            # P1 / P2 actually won: shared config, safe to reuse for every test.
-            models = prepare_metric_configs(sample_metrics, str(sample_test.id))
-            metric_configs = _convert_metrics(models, f"test {sample_test.id}")
-        else:
-            # P3 (or no metrics at all) — resolution can differ per test since each
-            # test may belong to a different requirement. Cache by requirement_id so tests
-            # sharing a requirement don't each re-query get_requirement_metrics() (N+1).
-            metrics_by_requirement_id: Dict[Any, List] = {
-                sample_test.requirement_id: sample_metrics
-            }
-            for test in tests:
-                tid = str(test.id)
-                if test is sample_test:
-                    metrics = sample_metrics
-                elif test.requirement_id in metrics_by_requirement_id:
-                    metrics = metrics_by_requirement_id[test.requirement_id]
-                else:
-                    metrics = get_test_metrics(
-                        test,
-                        session,
-                        organization_id,
-                        user_id,
-                        test_set=test_set,
-                        test_run=test_run,
-                    )
-                    metrics_by_requirement_id[test.requirement_id] = metrics
-                models = prepare_metric_configs(metrics, tid)
-                per_test_metric_configs[tid] = _convert_metrics(models, f"test {tid}")
+        scopes = MetricScopes(session, organization_id, user_id, test_set, test_run)
+        for td in test_data.values():
+            test = td["test"]
+            per_test_metric_configs[str(test.id)] = scopes.configs(test)
+            for scoped in scopes.applying(test, runs_as_conversation(test)):
+                judging.setdefault(scoped.ref, scoped.subject)
     except Exception as e:
         logger.warning(f"Failed to pre-fetch metrics: {e}")
+    finally:
+        # Resolving a test's metrics binds its project; the run's scope stays bound.
+        bind_scope_to_session(session, organization_id, user_id or "", project_id)
 
     # Builds only the models this run uses (app/services/run_models.py). After the tests
     # and metrics are loaded, so one edited since dispatch still gets its model.
@@ -513,11 +437,7 @@ def prefetch_execution_context(
         session,
         test_run,
         replay=bool(reference_test_run_id),
-        live_backends=[
-            getattr(config.backend, "value", config.backend)
-            for config in _all_configs(metric_configs, per_test_metric_configs)
-            if needs_model(config)
-        ],
+        live_backends=metric_backends(session, judging.values()),
         live_conversational=any(runs_as_conversation(td["test"]) for td in test_data.values()),
         live_simulates=any(td["test"].simulate for td in test_data.values()),
     )
@@ -527,9 +447,7 @@ def prefetch_execution_context(
     # evaluation happens after session.close(), so a `model_id` left unresolved here
     # cannot be honoured later and the metric would quietly fall back to the default
     # judge instead of the model the user picked.
-    metric_models = _resolve_metric_judge_models(
-        session, organization_id, metric_configs, per_test_metric_configs
-    )
+    metric_models = _resolve_metric_judge_models(session, organization_id, per_test_metric_configs)
 
     # Batch check existing results
     existing_result_ids: Set[str] = set()
@@ -595,7 +513,6 @@ def prefetch_execution_context(
         execution_model=run_models.execution,
         evaluation_model=run_models.evaluation,
         evaluation_text_model=evaluation_text_model,
-        metric_configs=metric_configs,
         per_test_metric_configs=per_test_metric_configs,
         metric_models=metric_models,
         test_data=test_data,

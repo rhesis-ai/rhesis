@@ -155,8 +155,10 @@ class TestModelChecksFollowRunNeeds:
         "check_test_set_not_empty",
         "check_requirement_metric_coverage",
         "check_metric_compatibility",
+        "check_judge_calls",
         "_connectivity_branch",
     )
+    CHECKS = "rhesis.backend.app.services.preflight.checks"
 
     async def _run(self, stack, backends, is_multi_turn=False, scoring_target="fresh"):
         from rhesis.backend.app.services.preflight.orchestrator import (
@@ -165,6 +167,9 @@ class TestModelChecksFollowRunNeeds:
 
         passed = MagicMock(status=PreflightCheckStatus.PASSED)
         stack.enter_context(patch(f"{self.ORCH}.get_item_detail", return_value=_endpoint()))
+        # The set's metric rows, which a MagicMock session can't query.
+        stack.enter_context(patch(f"{self.CHECKS}.get_item_detail", return_value=MagicMock()))
+        stack.enter_context(patch(f"{self.CHECKS}.set_metric_rows", return_value=[]))
         for name in self.OTHER_CHECKS:
             stack.enter_context(
                 patch(f"{self.ORCH}.{name}", new_callable=AsyncMock, return_value=passed)

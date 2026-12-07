@@ -13,20 +13,6 @@ TURN_CONTEXT_KEY = "context"
 TURN_METADATA_KEY = "metadata"
 TURN_TOOL_CALLS_KEY = "tool_calls"
 
-# Metric class names that Penelope evaluates internally.
-# These must be excluded from the post-execution metric pass to avoid
-# double-counting.
-PENELOPE_EVALUATED_METRICS = frozenset({"GoalAchievementJudge"})
-
-# The test_metrics key Penelope stores its goal verdict under on every live
-# simulated test: its default judge's name, "goal_achievement", title-cased
-# by rhesis.penelope.context. Present whether or not any requirement has one.
-PENELOPE_GOAL_METRIC_KEY = "Goal Achievement"
-
-# Row key of the metric plan's built-in Goal Achievement row. Not a metric
-# name, so it can't collide with a real metric keyed "Goal Achievement".
-BUILTIN_GOAL_ROW_KEY = "builtin:goal_achievement"
-
 __all__ = [
     "CONVERSATION_SUMMARY_KEY",
     "PENELOPE_MESSAGE_KEY",
@@ -34,9 +20,6 @@ __all__ = [
     "TURN_CONTEXT_KEY",
     "TURN_METADATA_KEY",
     "TURN_TOOL_CALLS_KEY",
-    "PENELOPE_EVALUATED_METRICS",
-    "PENELOPE_GOAL_METRIC_KEY",
-    "BUILTIN_GOAL_ROW_KEY",
 ]
 
 #: Reported on a simulated test the run had no execution model for. Penelope would

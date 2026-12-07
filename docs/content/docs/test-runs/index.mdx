@@ -175,7 +175,7 @@ Use filters to focus on specific changes:
 
 ## Test Run Metrics
 
-Each test result records the metrics it was evaluated against. Which metrics run is resolved from a priority hierarchy (execution-time → test set → requirement) configured when you start the run. See [Test Execution](/docs/test-runs/execution#test-run-metrics) for how to set metrics at each level.
+Each test result records the metrics it was evaluated against: the project's default metrics, the test set's, the requirement's and the test's own, or the metrics picked for the run. See [Test Execution](/docs/test-runs/execution#metrics-source) for how each scope is set.
 
 The **Metrics** tab of a result lists every metric with its verdict and the reason the judge gave. Filter to **Passed** or **Failed** to narrow a long list.
 

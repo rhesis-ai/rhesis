@@ -193,11 +193,6 @@ def _unscoreable_output(
     return False, None
 
 
-def _judges_own_goal(test: Any) -> bool:
-    """A goal with no simulation: Penelope doesn't judge it, so the run does."""
-    return bool(test.goal) and not test.simulate
-
-
 async def _run_gather(
     ctx: ExecutionContext,
     test_ids: List[str],
@@ -581,7 +576,6 @@ async def _execute_single_test(
         start_time = time.monotonic()
         deferred_traces: list = []
         output: Dict[str, Any] = {}
-        penelope_metrics: Dict[str, Any] = {}
         metrics_results: Dict[str, Any] = {}
 
         per_test_limit = asyncio.timeout(ctx.per_test_timeout)
@@ -592,7 +586,6 @@ async def _execute_single_test(
                 async with per_test_limit:
                     result = await coro
                 output = result.get("output", {})
-                penelope_metrics = result.get("penelope_metrics", {})
                 deferred_traces = result.get("deferred_traces", deferred_traces)
                 scoreable = result.get("scoreable", True)
                 if on_test_phase:
@@ -624,10 +617,7 @@ async def _execute_single_test(
             unscoreable, endpoint_failure = _unscoreable_output(test_id, output, scoreable, on_emit)
             if unscoreable:
                 metrics_results = {}
-            elif evaluator and (
-                ctx.get_metric_configs_for_test(test_id)
-                or (conversational and (ctx.stored_outputs is not None or _judges_own_goal(test)))
-            ):
+            elif evaluator and ctx.get_metric_configs_for_test(test_id):
                 metrics_results = await evaluate_metrics(
                     ctx,
                     evaluator,
@@ -637,12 +627,12 @@ async def _execute_single_test(
                     prompt_content,
                     expected_response,
                     conversational,
-                    penelope_metrics,
                     on_emit=on_emit,
                     deferred_traces=deferred_traces,
+                    contract=result.get("contract"),
                 )
             else:
-                metrics_results = dict(penelope_metrics)
+                metrics_results = {}
 
             execution_time = (time.monotonic() - start_time) * 1000
 
@@ -697,4 +687,3 @@ async def _execute_single_test(
                     logger.debug("on_test_phase(done) failed", exc_info=True)
             deferred_traces.clear()
             output.clear()
-            penelope_metrics.clear()
