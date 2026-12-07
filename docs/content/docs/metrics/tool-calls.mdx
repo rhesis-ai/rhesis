@@ -40,19 +40,25 @@ Through the API, `GET /telemetry/traces/{trace_id}/tool_calls?project_id=…` re
 
 ### From code or the API
 
-A test lists the calls it expects in `test_configuration.expected_tool_calls`, in order. Each call has a `name`, and optionally `arguments` with only the keys that matter. Both single-turn and multi-turn tests can carry them; on a multi-turn test they cover the whole conversation.
+A test lists the calls it expects in order: a written turn on its `expect.tool_calls`, the whole conversation on the test's `expect.tool_calls`. Each call has a `name`, and optionally `arguments` with only the keys that matter.
 
 <CodeBlock filename="tool_tests.py" language="python">
-{`from rhesis.sdk.entities import Prompt, Test, TestSet
+{`from rhesis.sdk.entities import Test, TestSet
+from rhesis.sdk.spec import Expect, Turn
 
 test = Test(
-    category="Refunds",
-    topic="Late orders",
+    topic="Refunds › Late orders",
     requirement="Follows the refund process",
-    prompt=Prompt(content="My order 42 arrived late, I want my money back."),
-    expected_tool_calls=[
-        {"name": "lookup_order", "arguments": {"order_id": 42}},
-        {"name": "issue_refund"},
+    turns=[
+        Turn(
+            input="My order 42 arrived late, I want my money back.",
+            expect=Expect(
+                tool_calls=[
+                    {"name": "lookup_order", "arguments": {"order_id": 42}},
+                    {"name": "issue_refund"},
+                ]
+            ),
+        )
     ],
 )
 

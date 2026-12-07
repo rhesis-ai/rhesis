@@ -47,7 +47,7 @@ synthesizer = PromptSynthesizer(
 test_set = synthesizer.generate(num_tests=20)
 
 for test in test_set.tests:
-    print(test.prompt.content)`}
+    print(test.turns[0].input)`}
 </CodeBlock>
 
 ### Synthesizer
