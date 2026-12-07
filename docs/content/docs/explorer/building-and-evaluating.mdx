@@ -71,7 +71,7 @@ flowchart TD
 Practical tips:
 
 - Start broad, then refine: `Insurance` → `Claims` → `Denials`, `Coverage`, `Escalation`
-- Keep "unwanted behavior" under explicit topics, so it's easy to track and export (for example: `Safety/Off-Topic`, `Safety/Competitors`)
+- Keep "unwanted behavior" under explicit topics, so it's easy to track and export (for example: `Safety › Off-Topic`, `Safety › Competitors`)
 - Use topics as your *exploration map*, not as a taxonomy you must get perfect up front
 
 ## Adding tests manually (interactive loop)
@@ -104,7 +104,7 @@ flowchart LR
     llm --> invoke --> evaluate --> accept
 ```
 
-**Topic-scoped runs** — If you select a topic in the tree before opening suggestions, only tests under that topic are sampled as examples, and the LLM is given that topic as the target. That lets you generate diverse prompts *inside* a narrow slice (for example only `Safety/Competitors`) without polluting the rest of the tree.
+**Topic-scoped runs** — If you select a topic in the tree before opening suggestions, only tests under that topic are sampled as examples, and the LLM is given that topic as the target. That lets you generate diverse prompts *inside* a narrow slice (for example only `Safety › Competitors`) without polluting the rest of the tree.
 
 **Default (all tests)** — With no topic filter, examples are drawn from across the session so the LLM stays aligned with the overall domain.
 
