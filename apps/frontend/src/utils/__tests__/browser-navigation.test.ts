@@ -6,6 +6,7 @@ describe('isSafeRedirect', () => {
     'http://127.0.0.1:53682/callback',
     'http://localhost:8080/platform/cloud_link/callback',
     'http://[::1]:9/cb',
+    'http://[::1]:53682/callback?code=1&state=x',
   ])('allows %s', url => {
     expect(isSafeRedirect(url)).toBe(true);
   });
@@ -16,6 +17,7 @@ describe('isSafeRedirect', () => {
     'data:text/html,hi',
     'cursor://anysphere.cursor/oauth',
     'http://evil.example/cb',
+    'http://[::2]:9/cb',
     'https://user:pw@tools.example/cb',
     '/relative',
     '',

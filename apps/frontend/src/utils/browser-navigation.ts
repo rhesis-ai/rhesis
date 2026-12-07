@@ -1,3 +1,4 @@
+// URL.hostname keeps the brackets on IPv6 ("[::1]"); the backend's urlsplit drops them.
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
 
 /**
