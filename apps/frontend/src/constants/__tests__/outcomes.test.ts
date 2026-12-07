@@ -5,6 +5,7 @@ import {
   applicableMetrics,
   passRate,
   runPassRate,
+  resultsPassRate,
   getReviewBand,
   STATUS_LABEL,
   type Outcome,
@@ -147,6 +148,20 @@ describe('runPassRate', () => {
   it('returns null without stats or judged tests', () => {
     expect(runPassRate(undefined)).toBeNull();
     expect(runPassRate({ passed: 0, failed: 0, errors: 0 })).toBeNull();
+  });
+});
+
+describe('resultsPassRate', () => {
+  it('counts errors as failed and leaves cancelled and inconclusive out', () => {
+    expect(
+      resultsPassRate([
+        { execution: 'ok', verdict: 'pass' },
+        { execution: 'ok', verdict: 'fail' },
+        { execution: 'error', verdict: null },
+        { execution: 'cancelled', verdict: null },
+        { execution: 'ok', verdict: 'inconclusive' },
+      ])
+    ).toBeCloseTo(33.33, 1);
   });
 });
 

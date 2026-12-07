@@ -39,7 +39,7 @@ import {
 import { BORDER_RADIUS } from '@/styles/theme';
 import { formatDate } from '@/utils/date';
 import { isAuthenticated } from '@/hooks/useIsAuthenticated';
-import { passRate } from '@/constants/outcomes';
+import { runPassRate } from '@/constants/outcomes';
 import { rem } from '@/styles/theme-constants';
 
 interface ExperimentRunsTabProps {
@@ -377,7 +377,7 @@ function RunSummaryContent({
   const passed = run.stats?.passed ?? 0;
   const failed = run.stats?.failed ?? 0;
   const errors = run.stats?.errors ?? 0;
-  const rate = passRate(passed, failed + errors);
+  const rate = runPassRate(run.stats);
   const passRateStr = rate === null ? null : rate.toFixed(1);
   const version =
     typeof run.attributes?.parameter_version === 'string'

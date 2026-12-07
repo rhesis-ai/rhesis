@@ -53,7 +53,7 @@ import {
 } from '@/styles/theme-constants';
 import { scaledVh } from '@/styles/viewport-scaling';
 import { getEffectiveTestResultStatus } from '@/utils/test-result-status';
-import { applicableMetrics, passRate } from '@/constants/outcomes';
+import { applicableMetrics, resultsPassRate } from '@/constants/outcomes';
 import RunUsageLines from './RunUsageLines';
 import { useTestRunUsage } from '../hooks/useTestRunUsage';
 
@@ -442,9 +442,7 @@ export default function ComparisonView({
   const baselinePassRate = useMemo(() => {
     if (!baselineTestResults || baselineTestResults.length === 0)
       return undefined;
-    const passed = baselineTestResults.filter(isTestPassed).length;
-    const failed = baselineTestResults.length - passed;
-    return passRate(passed, failed) ?? undefined;
+    return resultsPassRate(baselineTestResults) ?? undefined;
   }, [baselineTestResults]);
 
   // Create all comparison data (unfiltered for statistics)
@@ -542,12 +540,10 @@ export default function ComparisonView({
 
   // Calculate current run pass rate
   const currentPassRate = useMemo(() => {
-    const passed = currentTestResults.filter(isTestPassed).length;
-    const failed = currentTestResults.length - passed;
     // Kept exact. Rounding here and not on the baseline made the delta subtract
     // a rounded figure from an unrounded one, so it could disagree with the two
     // percentages printed either side of it. Rounding happens where it is shown.
-    return passRate(passed, failed);
+    return resultsPassRate(currentTestResults);
   }, [currentTestResults]);
 
   const _getPromptSnippet = (
