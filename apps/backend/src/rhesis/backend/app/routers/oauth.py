@@ -43,9 +43,7 @@ from rhesis.backend.app.services.oauth_server import (
 from rhesis.backend.app.utils.rate_limit import (
     OAUTH_AUTHORIZE_LIMIT,
     OAUTH_TOKEN_LIMIT,
-    OAUTH_TOKEN_PER_CLIENT_LIMIT,
     get_real_ip,
-    hit_post_parse_limit,
     limiter,
 )
 
@@ -248,12 +246,6 @@ async def token(request: Request, db: OffLoopSession = Depends(get_off_loop_db_s
     issuer = _issuer(request)
     try:
         form = _token_request(await _read_form(request))
-        # Per client and address: one client id is shared by every user of an agent.
-        hit_post_parse_limit(
-            OAUTH_TOKEN_PER_CLIENT_LIMIT,
-            namespace="oauth-token:client",
-            key=f"{form.client_id}|{get_real_ip(request)}",
-        )
         if form.grant_type == OAuthGrantType.AUTHORIZATION_CODE.value:
             payload = await oauth_server.consume_code(form)
             body = await anyio.to_thread.run_sync(

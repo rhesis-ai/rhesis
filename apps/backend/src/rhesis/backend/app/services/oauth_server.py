@@ -28,6 +28,7 @@ from sqlalchemy.orm import Session
 from rhesis.backend.app.auth.constants import (
     LOCAL_INSTANCE_ISSUED_FOR,
     LOCAL_INSTANCE_KEY_DAYS,
+    LOCAL_INSTANCE_ROUTES,
     OAUTH_CODE_TTL_SECONDS,
     OAUTH_PKCE_METHOD,
     OAUTH_REFRESH_CLIENT_PREFIX,
@@ -72,12 +73,6 @@ _CODE_PREFIX = "oauth_code:"
 # RFC 7636 4.1: 43-128 characters from the unreserved set.
 _PKCE_VALUE = re.compile(r"^[A-Za-z0-9\-._~]{43,128}$")
 LOCAL_INSTANCE_TOKEN_NAME = "Local Rhesis instance"
-#: The routes a local instance calls on the cloud with its platform key.
-CLOUD_LINK_ROUTES: tuple[tuple[str, str], ...] = (
-    ("POST", "/services/generate/content"),
-    ("POST", "/services/generate/embedding"),
-    ("GET", "/users/settings"),
-)
 
 
 class OAuthFailure(Exception):
@@ -372,7 +367,7 @@ def _local_instance_token(db: Session, user: User, routes: Iterable) -> dict:
         db,
         user,
         LOCAL_INSTANCE_TOKEN_NAME,
-        scopes=_route_capabilities(routes, CLOUD_LINK_ROUTES),
+        scopes=_route_capabilities(routes, LOCAL_INSTANCE_ROUTES),
         issued_for=LOCAL_INSTANCE_ISSUED_FOR,
         expires_at=datetime.now(timezone.utc) + timedelta(days=LOCAL_INSTANCE_KEY_DAYS),
     )

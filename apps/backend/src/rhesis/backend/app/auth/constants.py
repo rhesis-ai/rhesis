@@ -58,6 +58,16 @@ OAUTH_REFRESH_CLIENT_PREFIX = "oauth:"
 #: ``token.issued_for`` of a local instance's cloud-link key; the next link replaces it.
 LOCAL_INSTANCE_ISSUED_FOR = "local_instance"
 LOCAL_INSTANCE_KEY_DAYS = 90
+#: Everything a local instance calls on the cloud with that key: the default model and
+#: the key check. Authentication refuses the key anywhere else, since a capability such
+#: as service:create would also cover test generation and MCP queries.
+LOCAL_INSTANCE_ROUTES: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("POST", "/services/generate/content"),
+        ("POST", "/services/generate/embedding"),
+        ("GET", "/users/settings"),
+    }
+)
 OAUTH_CODE_TTL_SECONDS = 60
 OAUTH_PKCE_METHOD = "S256"
 OAUTH_RESPONSE_TYPE = "code"

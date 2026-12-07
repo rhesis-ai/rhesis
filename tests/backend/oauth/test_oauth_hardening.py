@@ -13,8 +13,6 @@ from rhesis.backend.app.auth.token_utils import create_session_token
 from rhesis.backend.app.models.token import Token
 from tests.backend.fixtures.fake_redis import fake_redis_manager
 from tests.backend.oauth.test_oauth import (
-    CLI,
-    FORM,
     LOCAL,
     _approve,
     _authorize_params,
@@ -117,24 +115,60 @@ def test_a_new_cloud_link_replaces_the_old_key(client, issuer, redis, person, te
     assert len(live) == 1
     assert live[0].expires_at is not None
     assert live[0].expires_at > datetime.now(timezone.utc)
-    assert _whoami(client, keys[0]).status_code == 401
-    # The new key authenticates (its scopes then refuse this route: 403, not 401).
-    assert _whoami(client, keys[1]).status_code != 401
+    assert _whoami_settings(client, keys[0]) == 401
+    assert _whoami_settings(client, keys[1]) == 200
 
 
 # ---------------------------------------------------------------------------
-# 3. The per-client token limit is per client and address
+# 3. The token endpoint is limited per address only; one client id is shared by every
+#    user of an agent, so a per-client bucket either never triggers or locks them all out.
 
 
-def test_token_limit_key_includes_the_address(client, issuer, monkeypatch):
+def test_token_endpoint_has_no_per_client_bucket():
     from rhesis.backend.app.routers import oauth as oauth_router
 
-    seen = []
-    monkeypatch.setattr(
-        oauth_router, "hit_post_parse_limit", lambda *a, **kw: seen.append(kw["key"])
+    assert not hasattr(oauth_router, "hit_post_parse_limit")
+
+
+# ---------------------------------------------------------------------------
+# Gap 2: the cloud-link key reaches only what a local instance needs
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("POST", "/services/generate/tests"),
+        ("POST", "/services/generate/test_pipeline"),
+        ("POST", "/services/mcp/query"),
+        ("GET", "/users/"),
+        ("POST", "/mcp/"),
+    ],
+)
+def test_cloud_link_key_is_refused_beyond_its_routes(client, issuer, redis, person, method, path):
+    code, verifier, params = _approve(
+        client,
+        person,
+        client_id=LOCAL,
+        redirect_uri="http://localhost:8080/platform/cloud_link/callback",
     )
-    client.post("/oauth/token", data={"grant_type": "password", "client_id": CLI}, headers=FORM)
-    assert seen == [f"{CLI}|testclient"]
+    key = _exchange(client, code, verifier, params).json()["access_token"]
+    response = client.request(method, path, json={}, headers={"Authorization": f"Bearer {key}"})
+    assert response.status_code == 401
+
+
+def test_cloud_link_key_reaches_the_key_check(client, issuer, redis, person):
+    code, verifier, params = _approve(
+        client,
+        person,
+        client_id=LOCAL,
+        redirect_uri="http://localhost:8080/platform/cloud_link/callback",
+    )
+    key = _exchange(client, code, verifier, params).json()["access_token"]
+    assert _whoami_settings(client, key) == 200
+
+
+def _whoami_settings(client, key) -> int:
+    return client.get("/users/settings", headers={"Authorization": f"Bearer {key}"}).status_code
 
 
 # ---------------------------------------------------------------------------

@@ -102,6 +102,26 @@ class TestOverHttp:
         key = _exchange(client, code, verifier, params).json()["access_token"]
         auth = {"Authorization": f"Bearer {key}"}
         assert client.get("/users/settings", headers=auth).status_code == 200
-        assert client.get("/projects/", headers=auth).status_code == 403
-        assert client.get("/test_sets/", headers=auth).status_code == 403
-        assert client.post("/tokens/", json={"name": "x"}, headers=auth).status_code == 403
+        # Refused before scopes are looked at: the key only works on its own routes.
+        assert client.get("/projects/", headers=auth).status_code == 401
+        assert client.get("/test_sets/", headers=auth).status_code == 401
+        assert client.post("/tokens/", json={"name": "x"}, headers=auth).status_code == 401
+
+
+def test_the_cloud_link_allowlist_covers_the_model_routes():
+    from types import SimpleNamespace
+
+    from rhesis.backend.app.auth.constants import LOCAL_INSTANCE_ISSUED_FOR
+    from rhesis.backend.app.auth.user_utils import _route_allowed_for_key
+
+    def request(method, path):
+        return SimpleNamespace(method=method, url=SimpleNamespace(path=path))
+
+    for path in ("/services/generate/content", "/services/generate/embedding"):
+        assert _route_allowed_for_key(request("POST", path), LOCAL_INSTANCE_ISSUED_FOR)
+    assert not _route_allowed_for_key(
+        request("POST", "/services/generate/tests"), LOCAL_INSTANCE_ISSUED_FOR
+    )
+    # A websocket's stand-in request has no URL: refused.
+    assert not _route_allowed_for_key(SimpleNamespace(), LOCAL_INSTANCE_ISSUED_FOR)
+    assert _route_allowed_for_key(request("GET", "/projects/"), None)

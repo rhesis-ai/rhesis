@@ -240,7 +240,6 @@ AUTH_REFRESH_LIMIT = "600/hour"
 
 # OAuth authorization server (browser sign-in for coding agents and the CLI)
 OAUTH_TOKEN_LIMIT = "60/minute;600/hour"  # per IP
-OAUTH_TOKEN_PER_CLIENT_LIMIT = "120/minute"  # per client_id, after the body is parsed
 OAUTH_AUTHORIZE_LIMIT = "30/minute"  # consent preview and decision, per IP
 ENROLLMENT_REDEEM_LIMIT = "20/minute;100/hour"  # per IP
 

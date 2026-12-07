@@ -11,6 +11,8 @@ from sqlalchemy.orm import Session
 
 from rhesis.backend.app.auth.client_token_hook import get_client_token_check
 from rhesis.backend.app.auth.constants import (
+    LOCAL_INSTANCE_ISSUED_FOR,
+    LOCAL_INSTANCE_ROUTES,
     UNAUTHORIZED_MESSAGE,
     AuthenticationMethod,
     AuthProviderType,
@@ -298,6 +300,16 @@ class _ApiTokenAuth(NamedTuple):
     scopes: Optional[frozenset]
     token_id: str
     token_hint: Optional[str]
+    issued_for: Optional[str] = None
+
+
+def _route_allowed_for_key(request, issued_for: Optional[str]) -> bool:
+    """A local instance's cloud-link key works on its own few routes and nowhere else."""
+    if issued_for != LOCAL_INSTANCE_ISSUED_FOR:
+        return True
+    url = getattr(request, "url", None)
+    method = getattr(request, "method", None)
+    return url is not None and (method, url.path) in LOCAL_INSTANCE_ROUTES
 
 
 def _load_user_for_api_token(token_value: str) -> Optional[_ApiTokenAuth]:
@@ -322,6 +334,7 @@ def _load_user_for_api_token(token_value: str) -> Optional[_ApiTokenAuth]:
             scopes=None if scopes is None else frozenset(scopes),
             token_id=str(token.id),
             token_hint=token.token_obfuscated,
+            issued_for=getattr(token, "issued_for", None),
         )
 
 
@@ -468,6 +481,8 @@ async def _resolve_authenticated_user(
     # Try bearer token
     if credentials.credentials.startswith("rh-"):
         resolved = await anyio.to_thread.run_sync(_load_user_for_api_token, credentials.credentials)
+        if resolved and not _route_allowed_for_key(request, resolved.issued_for):
+            return None
         if resolved:
             user = resolved.user
             _store_api_token_state(request, resolved.project_id, resolved.scopes)
