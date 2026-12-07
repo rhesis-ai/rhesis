@@ -145,7 +145,9 @@ class TestSessionHeader:
         assert caught.value.status_code == 409
         assert caught.value.detail["code"] == "session_ended"
 
-    @pytest.mark.parametrize("header", ["not-a-uuid", str(uuid.uuid4())])
+    @pytest.mark.parametrize(
+        "header", ["not-a-uuid", str(uuid.uuid4())], ids=["malformed", "unknown"]
+    )
     def test_an_unknown_session_is_404(self, test_db, member, project, header):
         with pytest.raises(HTTPException) as caught:
             session_project_context(_request(), member, header, db=test_db)
