@@ -6,7 +6,7 @@ import type {
   TestRunSchedule,
 } from '@/utils/api-client/interfaces/test-run-schedule';
 import type { TestRunDetail } from '@/utils/api-client/interfaces/test-run';
-import { passRate } from '@/constants/outcomes';
+import { runPassRate } from '@/constants/outcomes';
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
@@ -113,12 +113,7 @@ function runCard(run: TestRunDetail): WeekCard | null {
     at: scheduledFor,
     original: scheduledFor,
     runId: String(run.id),
-    passRate: run.stats
-      ? passRate(
-          run.stats.passed,
-          (run.stats as { failed?: number }).failed ?? 0
-        )
-      : null,
+    passRate: runPassRate(run.stats),
   };
 }
 

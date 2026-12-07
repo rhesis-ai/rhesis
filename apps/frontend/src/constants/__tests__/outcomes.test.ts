@@ -4,6 +4,7 @@ import {
   allMetricsPassed,
   applicableMetrics,
   passRate,
+  runPassRate,
   getReviewBand,
   STATUS_LABEL,
   type Outcome,
@@ -131,6 +132,21 @@ describe('applicableMetrics', () => {
 
   it('reads a missing map as empty', () => {
     expect(applicableMetrics(undefined)).toEqual({});
+  });
+});
+
+describe('runPassRate', () => {
+  it('counts errored tests as failed', () => {
+    expect(runPassRate({ passed: 6, failed: 0, errors: 4 })).toBe(60);
+  });
+
+  it('treats missing counts as zero', () => {
+    expect(runPassRate({ passed: 3 })).toBe(100);
+  });
+
+  it('returns null without stats or judged tests', () => {
+    expect(runPassRate(undefined)).toBeNull();
+    expect(runPassRate({ passed: 0, failed: 0, errors: 0 })).toBeNull();
   });
 });
 

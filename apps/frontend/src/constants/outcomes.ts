@@ -142,6 +142,18 @@ export function passRate(passed: number, failed: number): number | null {
   return (passed / resolved) * 100;
 }
 
+/**
+ * A whole run's pass rate, from its list stats. An errored test counts as
+ * failed, matching the run detail page's pass rate (the backend's
+ * `kpis.pass_rate`), so a run with errors never shows 100% in a list.
+ */
+export function runPassRate(
+  stats: { passed: number; failed?: number; errors?: number } | null | undefined
+): number | null {
+  if (!stats) return null;
+  return passRate(stats.passed, (stats.failed ?? 0) + (stats.errors ?? 0));
+}
+
 // ---------------------------------------------------------------------------
 // Pass-rate banding
 // ---------------------------------------------------------------------------

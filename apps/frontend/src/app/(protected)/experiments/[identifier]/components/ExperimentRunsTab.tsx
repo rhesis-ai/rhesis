@@ -377,7 +377,7 @@ function RunSummaryContent({
   const passed = run.stats?.passed ?? 0;
   const failed = run.stats?.failed ?? 0;
   const errors = run.stats?.errors ?? 0;
-  const rate = passRate(passed, failed);
+  const rate = passRate(passed, failed + errors);
   const passRateStr = rate === null ? null : rate.toFixed(1);
   const version =
     typeof run.attributes?.parameter_version === 'string'

@@ -31,7 +31,7 @@ import TestRunFilterDrawer, {
   EMPTY_TEST_RUN_FILTERS,
   countActiveTestRunFilters,
 } from './TestRunFilterDrawer';
-import { passRate } from '@/constants/outcomes';
+import { runPassRate } from '@/constants/outcomes';
 import { formatDate } from '@/utils/date';
 import { useCurrency } from '@/contexts/CurrencyContext';
 import { usageColumns, USAGE_COLUMNS_HIDDEN_BY_DEFAULT } from './usage-columns';
@@ -220,11 +220,7 @@ export default function TestRunsGrid({
         headerAlign: 'right',
         sortable: false,
         filterable: false,
-        valueGetter: (_, row) => {
-          const stats = row.stats;
-          if (!stats) return null;
-          return passRate(stats.passed, stats.failed);
-        },
+        valueGetter: (_, row) => runPassRate(row.stats),
         renderCell: params => {
           const value = params.value as number | null;
           if (value === null || value === undefined) {
