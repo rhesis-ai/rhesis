@@ -227,7 +227,7 @@ def endpoint_sdk_version(endpoint: Any) -> Optional[str]:
 
 def unstamped_reason(sdk_version: Optional[str]) -> str:
     """Why a turn metric isn't judged on a test run's trace with no turn stamps."""
-    # Only a connector app writes its own turns; released SDKs before 0.24.0 report no version.
+    # Only a connector app writes its own turns; released SDKs without stamps report no version.
     runs = f"rhesis-sdk {sdk_version}" if sdk_version else "an older rhesis-sdk"
     return (
         f"Not judged: this trace has no turn stamps. The endpoint runs {runs}; "

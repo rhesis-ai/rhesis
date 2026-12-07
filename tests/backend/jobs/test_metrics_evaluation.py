@@ -306,7 +306,7 @@ class TestNotJudgedWithoutTurnStamps:
         assert evaluator.a_evaluate.call_args.args[0] == [self.TURN, self.WHOLE]
 
     def test_without_an_sdk_version_the_reason_names_the_minimum(self):
-        # Released SDKs before 0.24.0 register no usable version.
+        # Released SDKs without turn stamps register no usable version.
         result, _ = self._run(_unstamped_conversation(), Expectations(), sdk_version=None)
 
         reason = result[self.TURN.name]["reason"]
