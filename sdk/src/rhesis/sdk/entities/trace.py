@@ -1005,10 +1005,10 @@ class RescoredMetric(BaseModel):
 
 
 class TraceRescore(BaseModel):
-    """What a re-score covers, and its job once queued (``None`` on a dry run).
+    """What a re-score covers, and its run and job once started (``None`` on a dry run).
 
-    Follow the job with ``task_id`` (``GET /jobs/by-celery-id/{task_id}``) or ``job_id``
-    (``GET /jobs/detail/{job_id}``, with ``progress_current`` of ``progress_total``)."""
+    The re-score is a test run (``test_run_id``); follow it with ``task_id``
+    (``GET /jobs/by-celery-id/{task_id}``) or ``job_id``."""
 
     model_config = ConfigDict(extra="ignore")
 
@@ -1019,6 +1019,7 @@ class TraceRescore(BaseModel):
     metrics: List[RescoredMetric] = Field(default_factory=list)
     job_id: Optional[str] = None
     task_id: Optional[str] = None
+    test_run_id: Optional[str] = None
 
 
 class Traces(BaseCollection):
@@ -1190,16 +1191,15 @@ class Traces(BaseCollection):
         limit: int = MAX_RESCORE_TRACES,
         dry_run: bool = False,
     ) -> TraceRescore:
-        """Judge stored traces again with the project's trace metrics, overwriting their
-        stored results.
+        """Start a re-score: a new test run that judges stored traces again and keeps their
+        old results, with reviewers' overrides carried onto the new ones.
 
-        Each metric is judged on its saved target: to re-score with a new target, change
-        the metric's target first. A re-scored metric's old results are removed from every
-        turn and the conversation, and a reviewer's verdict stays. Pick traces with
-        ``trace_ids`` or the filters (newest first); at most 500, and ``matched`` says how
-        many matched. ``metrics`` takes a list of names or ids of the project's trace
-        metrics, every one when left out. ``dry_run`` only counts. A project runs one
-        re-score at a time.
+        ``test_run_id`` re-scores that test run, its results judged as their tests read
+        when they ran; ``metrics`` then picks the metrics (every scope's when left out).
+        Otherwise production traces are judged with the project's trace metrics, each on its
+        saved target: pick them with ``trace_ids`` or the filters (newest first); at most
+        500, and ``matched`` says how many matched. ``metrics`` takes a list of names or ids
+        of the project's trace metrics, every one when left out. ``dry_run`` only counts.
 
             Traces.rescore(project_id=p, since="2026-11-01", dry_run=True)
             Traces.rescore(project_id=p, trace_ids=[t.trace_id], metrics=["Answer Relevancy"])

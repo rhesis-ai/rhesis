@@ -52,7 +52,7 @@ class TestRunTargets:
         assert body["metrics"] == [
             {"id": METRIC_ID, "name": "Answer Relevancy", "target": "retrieval"}
         ]
-        assert body["reference_test_run_id"] == RUN_ID
+        assert mock_request.call_args.kwargs["url"].endswith(f"/test_runs/{RUN_ID}/rescore")
 
     @patch("requests.request")
     def test_a_target_object_is_sent_as_its_config(self, mock_request, test_set, endpoint):
@@ -113,12 +113,12 @@ class TestTracesRescore:
     def test_metrics_by_name_and_chosen_traces(self, mock_request):
         mock_request.side_effect = [
             _response([{"id": METRIC_ID, "name": "Answer Relevancy"}]),
-            _response({**self.RESPONSE, "job_id": "j-1", "task_id": "t-1"}),
+            _response({**self.RESPONSE, "job_id": "j-1", "task_id": "t-1", "test_run_id": "r-1"}),
         ]
 
         found = Traces.rescore(project_id="p-1", trace_ids=["abc"], metrics=["Answer Relevancy"])
 
-        assert (found.job_id, found.task_id) == ("j-1", "t-1")
+        assert (found.job_id, found.task_id, found.test_run_id) == ("j-1", "t-1", "r-1")
         body = _bodies(mock_request)[-1]
         assert body["metric_ids"] == [METRIC_ID]
         assert body["trace_ids"] == ["abc"]
@@ -129,7 +129,7 @@ class TestTracesRescore:
             Traces.rescore(project_id="p-1", metrics="Answer Relevancy")
 
     @patch("requests.request")
-    def test_a_test_run_filter(self, mock_request):
+    def test_a_test_run(self, mock_request):
         mock_request.return_value = _response(self.RESPONSE)
 
         Traces.rescore(project_id="p-1", test_run_id="run-1", dry_run=True)

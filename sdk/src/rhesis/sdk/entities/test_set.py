@@ -257,7 +257,6 @@ class TestSet(BaseEntity):
         *,
         mode: Union[str, ExecutionMode] = ExecutionMode.PARALLEL,
         metrics: Optional[List[Union[Dict[str, Any], str]]] = None,
-        reference_test_run_id: Optional[str] = None,
         execution_model_id: Optional[str] = None,
         evaluation_model_id: Optional[str] = None,
         experiment_id: Optional[str] = None,
@@ -275,8 +274,6 @@ class TestSet(BaseEntity):
         }
         if metrics:
             body["metrics"] = self._resolve_metrics(metrics)
-        if reference_test_run_id:
-            body["reference_test_run_id"] = reference_test_run_id
         if execution_model_id:
             body["execution_model_id"] = execution_model_id
         if evaluation_model_id:
@@ -489,19 +486,16 @@ class TestSet(BaseEntity):
         endpoint: Endpoint,
         run: Optional[Union[str, Any]] = None,
         *,
-        mode: Union[str, ExecutionMode] = ExecutionMode.PARALLEL,
         metrics: Optional[List[Union[Dict[str, Any], str]]] = None,
         evaluation_model_id: Optional[str] = None,
     ) -> Optional[Dict[str, Any]]:
-        """Re-score outputs from an existing test run.
-
-        Re-evaluates metrics on stored outputs without calling the
-        endpoint again.
+        """Re-score a test run: a new run that judges its traces again, without calling the
+        endpoint. The old run's results stay, and reviewers' overrides carry over.
 
         Args:
-            endpoint: The endpoint the original run was executed
-                against.
-            run: The test run whose outputs to re-score.  Accepts:
+            endpoint: The endpoint the original run was executed against, to find the
+                latest run when *run* is ``None``.
+            run: The test run to re-score.  Accepts:
 
                 - A ``TestRun`` instance
                 - A string test run ID (UUID)
@@ -509,16 +503,14 @@ class TestSet(BaseEntity):
                   ``TestRuns`` collection)
                 - ``None`` (default) -- uses the latest completed run
 
-            mode: Execution mode -- ``ExecutionMode.PARALLEL`` (default),
-                ``ExecutionMode.SEQUENTIAL``, or ``"parallel"`` / ``"sequential"``.
-            metrics: Optional list of metrics for re-scoring, as for
-                ``execute``. A ``"target"`` judges the metric on another
-                target in this re-score only; the metric keeps its own.
+            metrics: Optional list of metrics to judge with, as for ``execute``; every
+                scope's when left out. A ``"target"`` judges the metric on another target
+                in this re-score only; the metric keeps its own.
             evaluation_model_id: Optional model ID to override the default
                 evaluation model (LLM as Judge) for re-scoring.
 
         Returns:
-            Dict containing the execution submission response.
+            Dict with the new ``test_run_id``, its ``task_id`` and the ``source_run_id``.
 
         Raises:
             ValueError: If test set ID is not set or no completed
@@ -552,17 +544,15 @@ class TestSet(BaseEntity):
         else:
             run_id = self._resolve_run_id(run)
 
-        body = self._build_execution_body(
-            mode=mode,
-            metrics=metrics,
-            reference_test_run_id=run_id,
-            evaluation_model_id=evaluation_model_id,
-        )
-        client = APIClient()
-        return client.send_request(
-            endpoint=self.endpoint,
+        body: Dict[str, Any] = {}
+        if metrics:
+            body["metrics"] = self._resolve_metrics(metrics)
+        if evaluation_model_id:
+            body["evaluation_model_id"] = evaluation_model_id
+        return APIClient().send_request(
+            endpoint=Endpoints.TEST_RUNS,
             method=Methods.POST,
-            url_params=f"{self.id}/execute/{endpoint.id}",
+            url_params=f"{run_id}/rescore",
             data=body,
         )
 
