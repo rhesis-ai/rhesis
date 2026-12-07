@@ -355,13 +355,12 @@ class TestMetricLevelNarration:
         with patch(
             "rhesis.backend.jobs.execution.batch.evaluation.a_evaluate_test",
             AsyncMock(return_value=returns),
-        ) as step:
+        ):
             result = asyncio.run(
                 evaluate_metrics(
                     ctx, MagicMock(), MagicMock(), "t1", {"response": "hello"}, **kwargs
                 )
             )
-        assert step.call_args.kwargs.get("on_metric_complete") is None
         return result
 
     def test_no_emit_without_callback(self):

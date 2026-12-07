@@ -44,10 +44,6 @@ async def evaluate_metrics(
         )
         return {}
 
-    # No per-metric on_emit narration here: at 4-7 metrics/test this was
-    # producing ~28,000 ActivityLogged events (each opening its own DB
-    # session) for a single 4,000-test run. The batch-level progress line in
-    # runner.py's _tracked already narrates per-test completion.
     unsaved_spans = [
         span
         for deferred in deferred_traces
@@ -63,7 +59,8 @@ async def evaluate_metrics(
             organization_id=ctx.organization_id,
             project_id=str(ctx.endpoint.project_id) if ctx.endpoint.project_id else None,
             user_id=ctx.user_id,
-            in_run=True,
+            # A re-score replays outputs recorded before turns may have been stamped.
+            in_run=ctx.stored_outputs is None,
             sdk_version=endpoint_sdk_version(ctx.endpoint),
             unsaved_spans=unsaved_spans,
             resolved=contract,

@@ -461,7 +461,9 @@ def add_left_out_metrics(db: Session, test_run_id: str, entries: List[Dict[str, 
     run = models.TestRun
     row_id = uuid.UUID(str(test_run_id))
     stored = db.execute(
-        select(run.attributes["left_out_metrics"]).where(run.id == row_id).with_for_update()
+        select(run.attributes["left_out_metrics"])
+        .where(run.id == row_id)
+        .with_for_update(key_share=True)
     ).scalar()
     merged = list(stored or [])
     known = {entry.get("id") or entry.get("name") for entry in merged}

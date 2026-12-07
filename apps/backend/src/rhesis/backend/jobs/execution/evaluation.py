@@ -227,13 +227,12 @@ def endpoint_sdk_version(endpoint: Any) -> Optional[str]:
 
 def unstamped_reason(sdk_version: Optional[str]) -> str:
     """Why a turn metric isn't judged on a test run's trace with no turn stamps."""
-    if sdk_version:
-        runs = f"The endpoint runs rhesis-sdk {sdk_version}; turn metrics need"
-    else:
-        runs = "Turn metrics need a trace recorded with"
+    if not sdk_version:
+        # Recorded before turns were stamped, such as an older run being re-scored.
+        return "Not judged: this trace has no turn stamps. Run the test again to record them."
     return (
-        f"Not judged: this trace has no turn stamps. {runs} rhesis-sdk "
-        f"{MIN_TURN_STAMP_SDK_VERSION} or later."
+        f"Not judged: this trace has no turn stamps. The endpoint runs rhesis-sdk "
+        f"{sdk_version}; turn metrics need {MIN_TURN_STAMP_SDK_VERSION} or later."
     )
 
 
@@ -246,9 +245,11 @@ def _judgeable(
 ) -> Tuple[List[Any], Dict[str, Any]]:
     """The metrics to judge, and not-judged results for those a test run's conversation
     can't place its turns for. One response is one turn, so it is never checked."""
-    if not (in_run and isinstance(trace, Trace)) or trace.turns_stamped:
-        return metrics, {}
-    if not trace.is_conversation:
+    if (
+        not (in_run and isinstance(trace, Trace))
+        or trace.turns_stamped
+        or not trace.is_conversation
+    ):
         return metrics, {}
     return without_turn_stamps(metrics, expectations, unstamped_reason(sdk_version))
 
@@ -265,6 +266,7 @@ def evaluate_trace(
     """Judge ``metrics`` on ``trace`` against ``expectations`` (None for production).
     ``in_run`` marks a test run's trace, whose conversation must stamp its turns."""
     metrics, not_judged = _judgeable(metrics, trace, expectations, in_run, sdk_version)
+    # Every metric not judged leaves nothing to evaluate.
     results = evaluator.evaluate(metrics, trace, expectations) if metrics else {}
     return {**not_judged, **results}
 
@@ -277,15 +279,10 @@ async def a_evaluate_trace(
     *,
     in_run: bool = False,
     sdk_version: Optional[str] = None,
-    on_metric_complete: Any = None,
 ) -> Dict[str, Any]:
     """Async ``evaluate_trace``."""
     metrics, not_judged = _judgeable(metrics, trace, expectations, in_run, sdk_version)
-    results = {}
-    if metrics:
-        results = await evaluator.a_evaluate(
-            metrics, trace, expectations, on_metric_complete=on_metric_complete
-        )
+    results = await evaluator.a_evaluate(metrics, trace, expectations) if metrics else {}
     return {**not_judged, **results}
 
 
@@ -324,7 +321,6 @@ async def a_evaluate_test(
     sdk_version: Optional[str] = None,
     unsaved_spans: Sequence[Any] = (),
     resolved: Optional[ContractResolution] = None,
-    on_metric_complete: Any = None,
 ) -> Dict[str, Any]:
     """Judge a test's output on its trace, held to the test's expectations by place.
 
@@ -335,9 +331,11 @@ async def a_evaluate_test(
     metrics = _with_probe_notes(metrics, decode_notes(test.test_metadata))
     if not metrics:
         return {}
+    contract = None
     if resolved is not None:
         contract = resolved.contract
-    else:
+    elif test.simulate:
+        # Only a simulation resolves a contract, so only its stored one can be current.
         usable, contract = stored_contract_for_rescore(test, output)
         if not usable:
             return {}
@@ -354,7 +352,6 @@ async def a_evaluate_test(
         stated_expectations(test, contract),
         in_run=in_run,
         sdk_version=sdk_version,
-        on_metric_complete=on_metric_complete,
     )
 
 

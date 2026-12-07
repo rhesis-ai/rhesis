@@ -196,7 +196,8 @@ class TestRunner:
                 organization_id=organization_id,
                 project_id=project_id,
                 user_id=user_id,
-                in_run=bool(test_execution_context),
+                # A replayed output was recorded before turns may have been stamped.
+                in_run=bool(test_execution_context) and output.source == "live",
                 sdk_version=endpoint_sdk_version(endpoint),
             )
         except Exception as e:

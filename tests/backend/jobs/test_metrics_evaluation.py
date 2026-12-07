@@ -305,11 +305,12 @@ class TestNotJudgedWithoutTurnStamps:
 
         assert evaluator.a_evaluate.call_args.args[0] == [self.TURN, self.WHOLE]
 
-    def test_without_a_known_version_the_reason_names_the_minimum(self):
+    def test_without_an_sdk_version_the_reason_says_to_run_again(self):
+        # A REST endpoint's run from before turns were stamped, being re-scored.
         result, _ = self._run(_unstamped_conversation(), Expectations(), sdk_version=None)
 
         reason = result[self.TURN.name]["reason"]
-        assert reason.startswith("Not judged") and MIN_TURN_STAMP_SDK_VERSION in reason
+        assert reason.startswith("Not judged") and "Run the test again" in reason
 
 
 def test_the_endpoints_sdk_version_comes_from_its_connection():

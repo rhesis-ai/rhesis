@@ -1132,7 +1132,7 @@ def _metric_functionality_metrics(
         return None, _make_result(
             check_id,
             PreflightCheckStatus.WARNING,
-            "No metrics apply to the tests in this set",
+            "No metrics to check",
             f"None of the {len(metrics)} resolved metric(s) names a metric class.",
         )
 

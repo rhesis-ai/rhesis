@@ -122,12 +122,20 @@ class TestOneResponse:
         assert evaluate.call_args.kwargs["in_run"] is False
         assert metrics == judged
 
-    async def test_a_runs_test_is_checked_for_turn_stamps(self):
+    async def test_a_runs_live_test_is_checked_for_turn_stamps(self):
+        live = provider(response={"output": "4"}, source="live")
+        with judging() as evaluate:
+            await run(one_turn_test(), live, test_execution_context={"test_run_id": "r"})
+
+        assert evaluate.call_args.kwargs["in_run"] is True
+
+    async def test_a_replayed_output_is_not(self):
+        # Recorded before turns may have been stamped: its turns keep their order.
         stored = provider(response={"output": "4"}, source="test_result")
         with judging() as evaluate:
             await run(one_turn_test(), stored, test_execution_context={"test_run_id": "r"})
 
-        assert evaluate.call_args.kwargs["in_run"] is True
+        assert evaluate.call_args.kwargs["in_run"] is False
 
     async def test_no_metric_configs_is_no_metrics(self):
         stored = provider(response={"output": "4"}, source="test_result")

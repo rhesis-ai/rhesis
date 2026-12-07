@@ -277,6 +277,14 @@ def with_live_values(
     return trace
 
 
+def _summary_place(turn: Dict[str, Any], number: int) -> int:
+    """A summary entry's 0-based place: its 1-based ``turn``, else its position."""
+    try:
+        return int(turn.get(ConversationSummaryKey.TURN)) - 1
+    except (TypeError, ValueError):
+        return number - 1
+
+
 def with_conversation_summary(trace: Trace, summary: Sequence[Any]) -> Trace:
     """Put each turn's full input and output on its root, and read the trace as a conversation.
 
@@ -285,18 +293,18 @@ def with_conversation_summary(trace: Trace, summary: Sequence[Any]) -> Trace:
     no entry matches, or an unstamped one, keeps its stored texts. The failed attempts of a
     retried turn are dropped (``Trace._turn_places`` keeps one root per stamp).
     """
-    texts = {}
-    for number, turn in enumerate(summary, start=1):
-        if isinstance(turn, dict):
-            texts[(turn.get(ConversationSummaryKey.TURN) or number) - 1] = turn
+    stamped = trace.turns_stamped
+    texts = {
+        _summary_place(turn, number): turn
+        for number, turn in enumerate(summary, start=1)
+        if stamped and isinstance(turn, dict)
+    }
     places = trace._turn_places()
-    if trace.turns_stamped:
+    if stamped:
         kept = {id(root) for _, root in places}
         trace.root_spans = [
             root for root in trace.root_spans if turn_stamp(root) is None or id(root) in kept
         ]
-    else:
-        texts = {}
     for place, root in places:
         turn = texts.get(place)
         if turn is not None:

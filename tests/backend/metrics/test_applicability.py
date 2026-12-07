@@ -109,3 +109,19 @@ class TestTheGoalJudgeNeedsAGoal:
 
     def test_a_production_trace_takes_it(self):
         assert applies(config("GoalAchievementJudge"), None)
+
+
+@pytest.mark.unit
+class TestAReferenceAnswerMetric:
+    """A metric needing a reference answer applies only where some turn gives one."""
+
+    def test_is_not_applicable_without_an_expected_response(self):
+        reference = config(requires_ground_truth=True)
+
+        assert not applies(reference, Expectations(goal="Book"))
+        assert applies(reference, Expectations(turns=[TurnExpectations(response="Booked")]))
+
+    def test_its_row_flag_counts(self):
+        row = {"class_name": "NumericJudge", "backend": "rhesis", "ground_truth_required": True}
+
+        assert not applies(row, Expectations())

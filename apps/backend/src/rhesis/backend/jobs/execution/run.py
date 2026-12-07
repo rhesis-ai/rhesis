@@ -127,9 +127,6 @@ def create_test_run(
     )
     if metric_plan is not None:
         run_attributes["metric_plan"] = metric_plan
-        # The plan isn't served; what it left out is, for the Configuration tab.
-        if metric_plan.get("left_out"):
-            run_attributes["left_out_metrics"] = metric_plan["left_out"]
 
     return test_run_crud.create_test_run(
         session,

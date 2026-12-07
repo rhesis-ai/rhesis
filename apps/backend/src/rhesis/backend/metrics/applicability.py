@@ -14,6 +14,7 @@ from sqlalchemy import inspect as sa_inspect
 
 from rhesis.backend.app.constants import MetricEntryKey
 from rhesis.backend.app.models.metric import Metric as MetricModel
+from rhesis.telemetry.constants import TestExecutionContext
 
 # Imported by run_models, which core installs load without the SDK.
 if TYPE_CHECKING:
@@ -25,35 +26,26 @@ _NATIVE_BACKENDS = ("rhesis", "custom")
 
 
 def stated_expectations(test: Any, contract: Optional[Dict[str, Any]] = None) -> "Expectations":
-    """What a test expects, read from its columns as ``TestSpec.expectations`` reads a spec:
-    each written turn's reply and tool calls by place, and the test's goal, restrictions,
-    instructions and tool calls. ``contract`` is what the goal judge reads besides. Tolerant
-    of rows that break a spec rule, which ``spec_of`` refuses."""
+    """``TestSpec.expectations`` read from the test's columns, tolerating rows that break a
+    spec rule. ``contract`` is what the goal judge reads besides."""
     from rhesis.sdk.metrics import Expectations, TurnExpectations
 
-    turns = []
-    for turn in test.turns or []:
-        expect = turn.get("expect") or {}
+    turns = [
         # An empty expected response is none, as is an empty goal.
-        turns.append(
-            TurnExpectations(
-                response=expect.get("response") or None, tool_calls=expect.get("tool_calls")
-            )
+        TurnExpectations(
+            response=(turn.get("expect") or {}).get("response") or None,
+            tool_calls=(turn.get("expect") or {}).get("tool_calls"),
         )
-    scripted = not getattr(test, "simulate", False)
-    tool_calls = (test.expect_data or {}).get("tool_calls")
-    if tool_calls is None and scripted and turns:
-        if all(turn.tool_calls is not None for turn in turns):
-            tool_calls = [call for turn in turns for call in turn.tool_calls]
-    said = any(turn.response is not None or turn.tool_calls is not None for turn in turns)
-    return Expectations(
-        response=turns[0].response if scripted and len(turns) == 1 else None,
+        for turn in test.turns or []
+    ]
+    return Expectations.of_test(
+        turns,
+        scripted=not getattr(test, "simulate", False),
+        tool_calls=(test.expect_data or {}).get("tool_calls"),
         goal=test.goal or None,
         instructions=getattr(test, "instructions", None) or None,
         restrictions=test.restrictions or None,
         contract=contract,
-        tool_calls=tool_calls,
-        turns=turns if said else None,
     )
 
 
@@ -137,9 +129,24 @@ def _builtin_class(metric: Any) -> Any:
         return None
 
 
+def _compares_with_response(metric: Any) -> bool:
+    """A reference-answer metric: its row or class needs the expected response."""
+    cls = _builtin_class(metric)
+    # A class can need one whatever its row says (DeepEval's contextual recall).
+    if getattr(cls, "requires_ground_truth", False) is True:
+        return True
+    if isinstance(metric, dict):
+        return bool(metric.get("ground_truth_required") or metric.get("requires_ground_truth"))
+    if isinstance(metric, MetricModel):
+        return bool(metric.ground_truth_required)
+    return getattr(metric, "requires_ground_truth", False) is True
+
+
 def missing_expectation(metric: Any, expectations: Optional[Expectations]) -> Optional[str]:
     """The first expectation the metric compares with that the test doesn't give, if any."""
-    required = getattr(metric_class(metric), "REQUIRED_EXPECTATIONS", ())
+    required = list(getattr(metric_class(metric), "REQUIRED_EXPECTATIONS", ()))
+    if "response" not in required and _compares_with_response(metric):
+        required.append("response")
     return next((f for f in required if not _has_expectation(expectations, f)), None)
 
 
@@ -280,7 +287,7 @@ def without_text(metrics: List[Any]) -> tuple[List[Any], Dict[str, Dict[str, Any
 
 #: Targets judged once on the whole trace, which need no turn placed.
 _WHOLE_TRACE_TARGETS = ("conversation", "run")
-_TURN_INDEX = "rhesis.turn.index"
+_TURN_INDEX = TestExecutionContext.SpanAttributes.TURN_INDEX
 
 
 def reads_turns(metric: Any, expectations: Optional[Expectations]) -> bool:
