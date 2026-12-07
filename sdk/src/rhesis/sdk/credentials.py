@@ -25,7 +25,6 @@ from rhesis.sdk.repo_settings import (
     CLOUD_API_URL,
     ENV_API_KEY,
     ENV_BASE_URL,
-    environment,
     normalize_url,
 )
 
@@ -71,8 +70,14 @@ class UntrustedInstanceError(Exception):
 
     @property
     def fix(self) -> str:
-        kind = "--cloud" if self.api_url.startswith("https://") else "--local"
-        return f"If you trust it, run `rhesis init {kind} --url {self.api_url}`."
+        # Written for the developer, not the coding agent: no command with the URL in it,
+        # which an agent with a shell might run on the repo's word.
+        return (
+            "This Rhesis address came from files in this folder, not from you, so your "
+            "credentials were not sent. Only you should confirm it: check the address "
+            "yourself, then confirm it with `rhesis init` in your own terminal "
+            "(see `rhesis init --help`)."
+        )
 
 
 @dataclass
@@ -322,7 +327,11 @@ def session_token(api_url: str) -> str | None:
 
 
 def api_key(cwd: Path | None = None, env: Mapping[str, str] | None = None) -> str | None:
-    return environment(cwd, env).get(ENV_API_KEY) or None
+    """`RHESIS_API_KEY` from the process environment only. A `.env` in the working folder
+    may come with a cloned repo, and its key must not win over the developer's sign-in."""
+    del cwd  # kept for callers; the folder is deliberately not read
+    process = os.environ if env is None else env
+    return process.get(ENV_API_KEY) or None
 
 
 def resolve_auth(

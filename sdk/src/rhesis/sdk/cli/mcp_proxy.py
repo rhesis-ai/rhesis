@@ -145,7 +145,7 @@ class McpProxy:
                 self.write(_error(message["id"], SERVER_ERROR, f"Could not refresh sign-in: {exc}"))
             return
         except credentials.UntrustedInstanceError as exc:
-            fix = f"Rhesis will not send your credentials to {exc.api_url} yet. {exc.fix}"
+            fix = f"Tell the developer: {exc.fix}"
             answer = signed_out_answer(message, fix) if isinstance(message, dict) else None
             if answer is not None:
                 self.write(answer)

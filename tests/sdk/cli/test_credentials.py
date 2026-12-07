@@ -28,9 +28,9 @@ def test_xdg_config_home_is_honoured(tmp_path):
 def test_api_key_wins_over_session(api, monkeypatch, repo):
     store_session(api.url)
     assert credentials.resolve_auth(api.url).kind == credentials.AuthKind.SESSION
+    # A key in the folder's .env may come with a cloned repo: it never wins over sign-in.
     (repo / ".env").write_text("RHESIS_API_KEY=rh-dotenv\n")
-    auth = credentials.resolve_auth(api.url)
-    assert (auth.kind, auth.token) == (credentials.AuthKind.API_KEY, "rh-dotenv")
+    assert credentials.resolve_auth(api.url).kind == credentials.AuthKind.SESSION
     monkeypatch.setenv("RHESIS_API_KEY", "rh-env")
     assert credentials.resolve_auth(api.url).token == "rh-env"
 

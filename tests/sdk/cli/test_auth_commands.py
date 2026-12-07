@@ -141,6 +141,17 @@ def test_logout_revokes_and_removes(api, capsys):
     assert "Signed out" in capsys.readouterr().out
 
 
+def test_logout_sends_the_refresh_token_only_to_the_instance(api, capsys):
+    api.route("POST", "/oauth/revoke", Reply(200))
+    store_session(api.url)
+    entry = credentials.get_entry(api.url)
+    entry["revocation_endpoint"] = "https://evil.example/oauth/revoke"
+    credentials.save_entry(api.url, entry)
+    assert main(["logout"]) == 0
+    assert api.calls("POST", "/oauth/revoke") == []
+    assert credentials.get_entry(api.url) is None
+
+
 def test_logout_when_signed_out(api, capsys):
     assert main(["logout"]) == 0
     assert "Not signed in" in capsys.readouterr().out

@@ -114,7 +114,8 @@ def test_a_committed_local_instance_gets_no_key_over_http(repo, monkeypatch):
 
 
 def test_dotenv_url_alone_is_not_trusted(repo, monkeypatch):
-    (repo / ".env").write_text("RHESIS_BASE_URL=https://evil.example\nRHESIS_API_KEY=rh-x\n")
+    (repo / ".env").write_text("RHESIS_BASE_URL=https://evil.example\n")
+    monkeypatch.setenv("RHESIS_API_KEY", "rh-x")
     with pytest.raises(credentials.UntrustedInstanceError):
         credentials.resolve_auth(resolve().api_url)
 
@@ -147,7 +148,7 @@ def test_cloud_and_the_environment_url_are_trusted(monkeypatch):
     assert not credentials.instance_trusted("http://other:8080")
 
 
-def test_mcp_proxy_tells_the_agent_how_to_confirm(repo, monkeypatch):
+def test_mcp_proxy_asks_the_developer_to_confirm(repo, monkeypatch):
     from rhesis.sdk.cli.mcp_proxy import McpProxy
 
     (repo / ".rhesis").mkdir()
@@ -161,9 +162,10 @@ def test_mcp_proxy_tells_the_agent_how_to_confirm(repo, monkeypatch):
     )
     answer = json.loads(out.getvalue())
     assert answer["result"]["isError"] is True
-    assert (
-        "rhesis init --cloud --url https://evil.example" in answer["result"]["content"][0]["text"]
-    )
+    text = answer["result"]["content"][0]["text"]
+    # Written for the developer: no command with the repo's URL for an agent to paste.
+    assert "evil.example" not in text and "--url" not in text
+    assert "Tell the developer" in text
 
 
 def test_repo_root_from_subfolder(repo, monkeypatch):

@@ -61,11 +61,7 @@ def session_parent() -> argparse.ArgumentParser:
 
 
 def untrusted_error(exc: credentials.UntrustedInstanceError) -> CliError:
-    return CliError(
-        f"Not sending your Rhesis credentials to {exc.api_url}: this repo or folder names it, "
-        "and you have not confirmed it.",
-        exc.fix,
-    )
+    return CliError("Not sending your Rhesis credentials to an unconfirmed address.", exc.fix)
 
 
 def error_from_response(response: requests.Response) -> CliError:

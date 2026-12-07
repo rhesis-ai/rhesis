@@ -160,6 +160,9 @@ def login(
     except credentials.AuthServerError as exc:
         raise CliError(f"Could not finish sign-in: {exc}.", "Run `rhesis login` again.") from exc
     entry = credentials.entry_from_token_response(body, client_id, token_endpoint=token_endpoint)
+    revocation_endpoint = metadata.get("revocation_endpoint")
+    if revocation_endpoint and credentials.same_origin(revocation_endpoint, api_url):
+        entry["revocation_endpoint"] = revocation_endpoint
     email = _fetch_email(api_url, entry["access_token"])
     if email:
         entry["email"] = email
@@ -191,16 +194,21 @@ def cmd_logout(args: argparse.Namespace) -> None:
         )
         return
     revoked = False
-    if entry.get("refresh_token"):
+    endpoint = entry.get("revocation_endpoint")
+    # Like refresh: the refresh token only goes where login found it, on the instance itself.
+    if (
+        entry.get("refresh_token")
+        and endpoint
+        and credentials.same_origin(endpoint, settings.api_url)
+    ):
         try:
-            metadata = credentials.discover(settings.api_url)
             response = requests.post(
-                metadata["revocation_endpoint"],
+                endpoint,
                 data={"token": entry["refresh_token"], "client_id": entry.get("client_id", "")},
                 timeout=credentials.HTTP_TIMEOUT_S,
             )
             revoked = response.ok
-        except (credentials.AuthServerError, requests.RequestException, KeyError):
+        except requests.RequestException:
             revoked = False
     credentials.remove_entry(settings.api_url)
     note = (
