@@ -189,7 +189,7 @@ def test_signed_in_apps_cannot_create_api_keys(client, issuer, redis, person):
     "path",
     [
         "/organizations/{org}/auth-clients",
-        "/organizations/{org}/auth-clients/" + str(uuid.uuid4()) + "/rotate",
+        "/organizations/{org}/auth-clients/00000000-0000-4000-8000-000000000001/rotate",
     ],
 )
 def test_signed_in_apps_cannot_make_api_client_secrets(client, issuer, redis, person, path):
