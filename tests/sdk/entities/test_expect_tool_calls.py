@@ -2,6 +2,8 @@
 
 from unittest.mock import patch
 
+import pytest
+
 from rhesis.sdk.entities import Prompt, Test
 from rhesis.sdk.entities.trace import Span, Trace
 from rhesis.sdk.enums import TestType
@@ -159,6 +161,22 @@ class TestExpectToolCalls:
         assert test.model_dump()["test_configuration"] == {
             "expected_tool_calls": [{"name": "lookup_order"}]
         }
+
+    def test_a_test_without_a_goal_refuses_calls_after_the_first_turn(self):
+        # Its calls would all land on its first turn.
+        test = Test(prompt=Prompt(content="Refund ORD-1"), test_type=TestType.SINGLE_TURN)
+
+        with pytest.raises(ValueError, match="after its first turn"):
+            test.expect_tool_calls(conversation([LOOKUP], [REFUND]))
+
+        assert test.test_configuration is None
+
+    def test_a_test_without_a_goal_takes_a_conversation_with_calls_on_turn_one_only(self):
+        test = Test(prompt=Prompt(content="Refund ORD-1"))
+
+        test.expect_tool_calls(conversation([LOOKUP], []))
+
+        assert test.model_dump()["test_configuration"] == {"expected_tool_calls": [LOOKUP]}
 
     def test_a_multi_turn_test_gets_a_list_per_turn_and_keeps_its_goal(self):
         test = Test(goal="Get a refund", expected_tool_calls=[{"name": "old"}])

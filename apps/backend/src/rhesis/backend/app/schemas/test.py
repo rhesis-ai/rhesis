@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Union
 
-from pydantic import UUID4, BaseModel, ConfigDict, Field, field_validator
+from pydantic import UUID4, BaseModel, ConfigDict, Field, computed_field, field_validator
 from pydantic.json_schema import SkipJsonSchema
 
 from rhesis.backend.app.models.enums import TestOrigin
@@ -131,6 +131,13 @@ class TestDetail(Test):
     topic: Optional[TopicReference] = None
     requirement: Optional[RequirementReference] = None
     tags: Optional[List[TestTag]] = []
+
+    # Bridge until the release PR: SDK 0.23.1 won't push a pulled test without a category.
+    @computed_field
+    @property
+    def category(self) -> Optional[str]:
+        """The topic path's first level."""
+        return self.topic.levels[0] if self.topic is not None and self.topic.levels else None
 
 
 # Bulk creation models

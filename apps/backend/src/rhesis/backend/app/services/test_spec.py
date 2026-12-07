@@ -28,6 +28,8 @@ from rhesis.sdk.spec import Expect, Simulation, TestMetric, TestSpec, Turn
 SPEC_FIELDS = ("turns", "simulation", "expect", "metrics")
 #: Fields of the old shape a payload may still carry.
 LEGACY_FIELDS = ("prompt", "prompt_id", "test_configuration", "test_type", "test_type_id")
+#: Old-shape fields that describe the test, so a payload can't send them beside the new shape.
+LEGACY_SHAPE_FIELDS = ("prompt", "test_configuration", "test_type")
 
 #: The test-level expect fields stored in the ``expect`` JSONB column; goal and restrictions
 #: have columns of their own.
@@ -99,6 +101,9 @@ def _flat_tool_calls(config: Mapping[str, Any]) -> Optional[List[Any]]:
 def _simulated_from_config(
     config: Mapping[str, Any], turns: List[Dict[str, Any]], base: TestSpec
 ) -> TestSpec:
+    if not str(config.get("goal") or "").strip():
+        # Named in the caller's shape: it never sent ``expect``.
+        raise SpecError("test_configuration.goal is required for a multi-turn test")
     return build_spec(
         turns=turns,
         simulation={key: config[key] for key in SIMULATION_FIELDS if key in config},
@@ -146,9 +151,7 @@ def spec_from_legacy(
         config = None if "test_configuration" not in data else {}
     turns = _first_turn_updated(_dumped(base.turns), prompt, config)
     if _is_simulated(data.get("test_type"), config, prompt is not None, existing):
-        stored = (legacy_configuration(base) or {}) if base.simulation is not None else {}
-        # Old clients send a whole config; a partial one keeps the stored values it leaves out.
-        return _simulated_from_config({**stored, **(config or {})}, turns, base)
+        return _simulated_from_config(_merged_config(base, config or {}), turns, base)
     if not turns:
         # Old clients could save a test with no prompt (one that only carries files); the old
         # shape keeps that until it goes.
@@ -156,6 +159,15 @@ def spec_from_legacy(
             turns=[], simulation=None, expect=base.expect, metrics=base.metrics
         )
     return build_spec(turns=turns, expect=_dumped(base.expect), metrics=_dumped(base.metrics))
+
+
+def _merged_config(base: TestSpec, config: Mapping[str, Any]) -> Dict[str, Any]:
+    """Old clients send a whole config; a partial one keeps the stored values it leaves out."""
+    stored = (legacy_configuration(base) or {}) if base.simulation is not None else {}
+    if EXPECTED_TOOL_CALLS_PER_TURN_KEY in config and EXPECTED_TOOL_CALLS_KEY not in config:
+        # The stored joined list would win over the per-turn lists sent to replace it.
+        stored.pop(EXPECTED_TOOL_CALLS_KEY, None)
+    return {**stored, **config}
 
 
 def _first_turn_updated(
@@ -187,8 +199,10 @@ def spec_from_payload(
     """The spec a create (``existing`` None) or update payload asks for, or None when an update
     doesn't touch the shape.
 
-    New fields win over old ones; a field left out of an update keeps its stored value.
+    A payload is in one shape: new fields beside old ones are refused. A field left out of an
+    update keeps its stored value.
     """
+    _check_one_shape(data)
     if any(field in data for field in SPEC_FIELDS):
         base = existing or EMPTY_SPEC
         # An explicit null clears a field; only a simulation can be absent.
@@ -204,6 +218,16 @@ def spec_from_payload(
         return spec_from_legacy(data, prompt, existing)
     # A create must still describe a test; an update may leave the shape alone.
     return build_spec() if existing is None else None
+
+
+def _check_one_shape(data: Mapping[str, Any]) -> None:
+    new = [field for field in SPEC_FIELDS if field in data]
+    old = [field for field in LEGACY_SHAPE_FIELDS if data.get(field) is not None]
+    if new and old:
+        raise SpecError(
+            f"{', '.join(old)}: the old test shape can't be sent with {', '.join(new)}; "
+            "describe the test with turns, simulation, expect and metrics only"
+        )
 
 
 def _kept_ids(metrics: List[Dict[str, Any]], stored: List[TestMetric]) -> List[Dict[str, Any]]:

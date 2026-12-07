@@ -52,3 +52,28 @@ class TestTestRunResponsesLeaveOutMetricPlan:
         test_db.expire_all()
         stored = test_db.get(models.TestRun, test_run.id).attributes
         assert stored == {"task_id": "task-1", "note": "x", "metric_plan": PLAN}
+
+
+class TestOldSdkReadsParametersFromAttributes:
+    """SDK 0.23.1's ``experiment_summary`` reads the resolved parameters from ``attributes``;
+    they live in ``run_config`` now, so reads copy them back."""
+
+    def test_detail_mirrors_the_parameter_keys(self, client: TestClient, test_db: Session):
+        test_run, token = _run_with_plan(test_db, "parameters")
+        resolved = {
+            "parameters": {"temperature": 0.2},
+            "parameter_version": "v3",
+            "parameter_experiment_id": "11111111-1111-4111-8111-111111111111",
+            "parameter_source": "environment",
+            "parameter_source_environment": "production",
+            "parameter_experiment_name": "Tone",
+        }
+        test_run.run_config = {**resolved, "parameter_schema": {"fields": []}}
+        test_db.commit()
+
+        detail = client.get(f"/test_runs/{test_run.id}", headers=_auth(token))
+
+        assert detail.status_code == 200
+        assert detail.json()["attributes"] == {"task_id": "task-1", **resolved}
+        test_db.expire_all()
+        assert "parameters" not in test_db.get(models.TestRun, test_run.id).attributes
