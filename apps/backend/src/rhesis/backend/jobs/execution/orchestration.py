@@ -10,7 +10,9 @@ from typing import Any, Dict
 
 from sqlalchemy.orm import Session
 
+from rhesis.backend.app.models.test import Test
 from rhesis.backend.app.models.test_run import TestRun
+from rhesis.backend.app.schemas.explorer_metadata import TOPIC_MARKER_LABEL
 from rhesis.backend.app.services.run_config import only_test_ids
 from rhesis.backend.app.services.test_set import (
     filter_tests_by_tags,
@@ -26,6 +28,11 @@ from rhesis.backend.jobs.execution.run import TestExecutionError
 from rhesis.backend.jobs.execution.sequential import execute_tests_sequentially
 
 logger = logging.getLogger(__name__)
+
+
+def _is_topic_marker(test: Test) -> bool:
+    metadata = test.test_metadata
+    return isinstance(metadata, dict) and metadata.get("label") == TOPIC_MARKER_LABEL
 
 
 def execute_test_cases(
@@ -55,6 +62,8 @@ def execute_test_cases(
     tests_tagged = tagged_test_filter(test_run.run_config)
     match = tagged_test_match(test_run.run_config)
     tests = filter_tests_by_tags(session, test_set.id, test_set.tests, tests_tagged, match=match)
+    # The explorer's topic markers hold its tree, not something to send.
+    tests = [t for t in tests if not _is_topic_marker(t)]
     only = only_test_ids(test_run)
     if only is not None:
         tests = [t for t in tests if t.id in only]

@@ -718,3 +718,21 @@ class TestSetExplorerTestMetadata:
 
     def test_an_empty_batch_is_a_no_op(self, test_db: Session):
         set_explorer_test_metadata(test_db, [])
+
+
+@pytest.mark.unit
+def test_a_run_counts_tests_but_not_topic_markers(
+    test_db: Session, test_org_id: str, authenticated_user_id: str
+):
+    from rhesis.backend.app.services.test_set import count_tests_for
+
+    test_set = _create_test_set(
+        test_db, f"Count {uuid.uuid4().hex[:8]}", test_org_id, authenticated_user_id
+    )
+    _create_test(
+        test_db, test_set, test_org_id, authenticated_user_id, metadata={"label": "topic_marker"}
+    )
+    _create_test(test_db, test_set, test_org_id, authenticated_user_id, metadata={"label": "pass"})
+    _create_test(test_db, test_set, test_org_id, authenticated_user_id)
+
+    assert count_tests_for(test_db, test_set.id, None) == 2

@@ -887,6 +887,7 @@ def count_tests_for(db: Session, test_set_id: uuid.UUID, run_config: Dict[str, A
         tagged_test_filter(run_config),
         match=tagged_test_match(run_config),
         only_test_ids={uuid.UUID(str(i)) for i in ids} if ids else None,
+        runnable=True,
     )
 
 

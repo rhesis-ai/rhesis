@@ -160,6 +160,34 @@ class TestOrchestrationPassthrough:
         call_kwargs = mock_sequential.call_args.kwargs
         assert call_kwargs["reference_test_run_id"] == "ref-run-2"
 
+    def test_explorer_topic_markers_are_not_run(self):
+        """The explorer's topic markers hold its tree; only real tests are sent."""
+        marker = MagicMock(test_metadata={"label": "topic_marker"})
+        real = MagicMock(test_metadata={"label": "pass"})
+
+        with (
+            patch("rhesis.backend.jobs.execution.orchestration.get_test_set"),
+            patch(
+                "rhesis.backend.jobs.execution.orchestration.filter_tests_by_tags",
+                return_value=[marker, real],
+            ),
+            patch("rhesis.backend.jobs.execution.orchestration.only_test_ids", return_value=None),
+            patch(
+                "rhesis.backend.jobs.execution.orchestration.get_execution_mode",
+            ) as mock_mode,
+            patch(
+                "rhesis.backend.jobs.execution.orchestration.execute_tests_as_batch",
+                return_value={"total_tests": 1},
+            ) as mock_batch,
+        ):
+            from rhesis.backend.jobs.enums import ExecutionMode
+            from rhesis.backend.jobs.execution.orchestration import execute_test_cases
+
+            mock_mode.return_value = ExecutionMode.PARALLEL
+            execute_test_cases(session=MagicMock(), test_run=MagicMock(run_config={}))
+
+        assert mock_batch.call_args.args[2] == [real]
+
     def test_empty_test_set_raises_execution_error(self):
         """execute_test_cases raises TestExecutionError when the set has no tests."""
         mock_test_set = MagicMock()
