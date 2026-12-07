@@ -208,7 +208,8 @@ class TestExecutor:
             # Extract test execution context (internal parameter, not for user function)
             # Store in context variable so tracer can access it
             test_context = inputs.pop(TestContextConstants.CONTEXT_KEY, None)
-            if test_context and not disable_tracing:
+            # Set even with tracing off, so current_test() still tells agent code its test.
+            if test_context:
                 logger.debug(
                     f"Test context for {function_name}: "
                     f"run={test_context.get(TestContextConstants.Fields.TEST_RUN_ID)}"

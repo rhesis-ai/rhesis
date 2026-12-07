@@ -7,6 +7,7 @@ import uuid
 from collections.abc import Callable, Coroutine
 from typing import Any
 
+from rhesis.sdk.code_state import empty_state, read_code_state
 from rhesis.sdk.config import backend_headers
 from rhesis.sdk.connector.connection import WebSocketConnection
 from rhesis.sdk.connector.executor import TestExecutor
@@ -29,6 +30,14 @@ from rhesis.sdk.connector.types import ConnectionState, Environment, MessageType
 from rhesis.sdk.telemetry import Tracer
 
 logger = logging.getLogger(__name__)
+
+
+async def _code_state() -> dict[str, Any]:
+    """The process's git state, read off the event loop. Never raises."""
+    try:
+        return await asyncio.to_thread(read_code_state)
+    except Exception as e:
+        return empty_state(f"could not read the code state: {e}")
 
 
 class ConnectorManager:
@@ -295,6 +304,7 @@ class ConnectorManager:
             environment=self.environment,
             functions=functions,
             metrics=metrics,
+            code=await _code_state(),
         )
 
         try:
@@ -500,6 +510,7 @@ class ConnectorManager:
             error=error,
             duration_ms=duration_ms,
             trace_id=trace_id,
+            code=await _code_state(),
         )
 
         if await self._outbox.send(message.model_dump()):

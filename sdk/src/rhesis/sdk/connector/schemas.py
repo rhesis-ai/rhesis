@@ -48,6 +48,8 @@ class RegisterMessage(BaseModel):
     metrics: List["MetricMetadata"] = Field(default_factory=list)
     # Ask the backend to acknowledge each result; older backends ignore this.
     result_ack: bool = True
+    # The process's git state (rhesis.sdk.code_state); older backends ignore it.
+    code: Optional[Dict[str, Any]] = None
 
 
 # Field of the "registered" reply: each registered function's endpoint id, by function name.
@@ -105,6 +107,8 @@ class TestResultMessage(BaseModel):
     error: Optional[str] = None
     duration_ms: float
     trace_id: Optional[str] = None  # 32-char hex trace ID for linking to traces
+    # The git state the test ran on, so a run notices code that changed under it.
+    code: Optional[Dict[str, Any]] = None
 
 
 class MetricMetadata(BaseModel):

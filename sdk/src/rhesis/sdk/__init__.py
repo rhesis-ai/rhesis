@@ -1,6 +1,7 @@
 from rhesis.sdk.clients import CONNECTOR_DISABLED, DisabledClient, RhesisClient
 from rhesis.sdk.config import SDK_VERSION, api_key, base_url, project_id
 from rhesis.sdk.context import EndpointContext
+from rhesis.sdk.current_test import CurrentTest, current_test
 from rhesis.sdk.decorators import (
     ObserverBuilder,
     bind_context,
@@ -47,4 +48,6 @@ __all__ = [
     "get_test_parameters",
     "Parameters",
     "EndpointContext",
+    "CurrentTest",
+    "current_test",
 ]
