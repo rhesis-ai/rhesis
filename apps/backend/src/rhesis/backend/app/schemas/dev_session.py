@@ -181,11 +181,31 @@ class DevSessionDetail(DevSessionRead):
     plan: Optional[dict] = None
     events: List[str] = Field(default_factory=list, description="The last 20, oldest first")
     event_count: int = 0
-    runs: List[dict] = Field(default_factory=list)
-    comparisons: List[dict] = Field(default_factory=list)
     items: Dict[str, Dict[str, int]] = Field(
         default_factory=dict, description="Counts by role, then entity type"
     )
+
+
+class PageRepo(RepoRef):
+    web_url: Optional[str] = None
+
+
+class DevSessionPage(DevSessionRead):
+    """Everything one session did, for its page (``page.session_page``). Runs and
+    comparisons keep the shapes ``get_run_summary`` and ``compare_runs`` return."""
+
+    request: str
+    project: ProjectRef
+    repo: PageRepo
+    spent_usd: float
+    budget_stop: Optional[dict] = None
+    read: Optional[dict] = None
+    plan: Optional[dict] = None
+    runs: List[dict] = Field(default_factory=list)
+    comparisons: List[dict] = Field(default_factory=list)
+    changes: List[dict] = Field(default_factory=list)
+    notes: List[dict] = Field(default_factory=list)
+    items: List[dict] = Field(default_factory=list)
 
 
 class DevSessionEventCreated(BaseModel):

@@ -170,7 +170,8 @@ def _item_counts(db: Session, session_id) -> dict[str, dict[str, int]]:
 
 
 def session_detail(db: Session, session: DevSession) -> dict:
-    """What ``get_session`` returns. Runs and comparisons fill in once they exist."""
+    """What ``get_session`` returns. Runs and comparisons are in the events; the page
+    lists them all."""
     events = dev_session_crud.recent_events(db, session.id, RECENT_EVENTS)
     project = project_crud.find_project(db, str(session.project_id))
     return {

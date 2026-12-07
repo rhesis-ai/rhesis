@@ -43,6 +43,7 @@ from rhesis.backend.app.schemas.dev_session import (
     DevSessionDetail,
     DevSessionEventCreate,
     DevSessionEventCreated,
+    DevSessionPage,
     DevSessionRead,
     DevSessionStart,
     DevSessionStarted,
@@ -51,6 +52,7 @@ from rhesis.backend.app.schemas.dev_session import (
 from rhesis.backend.app.services.dev_run import start
 from rhesis.backend.app.services.dev_session import service
 from rhesis.backend.app.services.dev_session.errors import DevSessionProblem
+from rhesis.backend.app.services.dev_session.page import session_page
 from rhesis.backend.app.services.dev_session.repo import (
     create_repo_project,
     link_repo,
@@ -209,6 +211,21 @@ def read_dev_session(
         request, db, current_user, session_id, Permission.DevSession.READ
     ) as session:
         return DevSessionDetail.model_validate(service.session_detail(db, session))
+
+
+@router.get("/{session_id}/page", response_model=DevSessionPage)
+def read_dev_session_page(
+    session_id: uuid.UUID,
+    request: Request,
+    db: Session = Depends(get_tenant_db_session),
+    current_user: User = Depends(require_current_user_or_token),
+):
+    """The session for its page: plan, every run with its failure groups, comparisons,
+    code changes and everything it made."""
+    with _in_session_project(
+        request, db, current_user, session_id, Permission.DevSession.READ
+    ) as session:
+        return DevSessionPage.model_validate(session_page(db, session))
 
 
 @router.patch("/{session_id}", response_model=DevSessionRead)

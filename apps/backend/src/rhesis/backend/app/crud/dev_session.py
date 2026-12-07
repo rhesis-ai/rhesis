@@ -84,6 +84,44 @@ def recent_events(db: Session, session_id: uuid.UUID, limit: int) -> list[DevSes
     return list(reversed(rows))
 
 
+def events_of_kinds(
+    db: Session, session_id: uuid.UUID, kinds: Iterable[str], limit: int
+) -> list[DevSessionEvent]:
+    """The session's events of *kinds*, oldest first, at most the last *limit*."""
+    rows = db.scalars(
+        select(DevSessionEvent)
+        .where(
+            DevSessionEvent.dev_session_id == session_id,
+            DevSessionEvent.kind.in_(list(kinds)),
+            DevSessionEvent.deleted_at.is_(None),
+        )
+        .order_by(DevSessionEvent.created_at.desc(), DevSessionEvent.id.desc())
+        .limit(limit)
+    ).all()
+    return list(reversed(rows))
+
+
+def session_items(db: Session, session_id: uuid.UUID) -> list[DevSessionItem]:
+    """Everything the session created or used, oldest first."""
+    rows = db.scalars(
+        select(DevSessionItem)
+        .where(DevSessionItem.dev_session_id == session_id, DevSessionItem.deleted_at.is_(None))
+        .order_by(DevSessionItem.created_at, DevSessionItem.id)
+    ).all()
+    return list(rows)
+
+
+def names_by_id(db: Session, model: type, ids: Iterable[uuid.UUID]) -> dict[str, str]:
+    """``{id: name}`` for the rows of *model* (one with a ``name``) that still exist."""
+    ids = list(ids)
+    if not ids:
+        return {}
+    rows = db.execute(
+        select(model.id, model.name).where(model.id.in_(ids), model.deleted_at.is_(None))
+    ).all()
+    return {str(row_id): name or "" for row_id, name in rows}
+
+
 def count_events(db: Session, session_id: uuid.UUID) -> int:
     return (
         db.scalar(

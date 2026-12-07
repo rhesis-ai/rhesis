@@ -205,7 +205,7 @@ class TestRead:
         assert body["status"] == "active"
         assert body["project"]["id"] == started["project"]["id"]
         assert body["repo"]["key"].startswith("github.com/acme/")
-        assert body["events"] == [] and body["runs"] == [] and body["comparisons"] == []
+        assert body["events"] == [] and "runs" not in body
         assert "dev_session:update" in body["permitted_actions"]
 
     def test_an_unknown_session_is_404_with_a_fix(self, authenticated_client, org_scope):

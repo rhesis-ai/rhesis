@@ -3769,8 +3769,8 @@ tools:
     requires_confirmation: false
     description: >
       Read a session: its status, budget, plan, the last 20 timeline
-      entries (one line each), runs, comparisons, and how many things of
-      each type it created or used. Use it to pick up a session after a
+      entries (one line each, runs and comparisons among them with their
+      ids), and how many things of each type it created or used. Use it to pick up a session after a
       break. Long material is on the session page (url); link to it rather
       than repeating it.
     parameters:
