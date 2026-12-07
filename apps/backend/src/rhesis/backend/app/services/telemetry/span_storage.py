@@ -71,8 +71,10 @@ def enrich_traces(db: Session, existing: List[models.Trace], new_rows: List[mode
         except Exception:
             logger.warning(f"Enrichment failed for trace {trace_id}", exc_info=True)
             continue
-        for row in new_spans:
-            row.processed_at = now
+        # Stored spans are stamped only when an earlier batch's enrichment failed.
+        for row in spans:
+            if row.processed_at is None:
+                row.processed_at = now
         test_run_id = next((span.test_run_id for span in spans if span.test_run_id), None)
         enrichments.append((trace_id, spans[0].project_id, test_run_id, enriched))
     if enrichments:
