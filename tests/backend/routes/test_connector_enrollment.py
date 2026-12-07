@@ -122,3 +122,28 @@ def test_a_scoped_credential_enrolls_a_scoped_key():
 )
 def test_normalise_code(raw, expected):
     assert enrollment.normalise_code(raw) == expected
+
+
+def test_create_for_another_language_adds_otlp_and_the_bridge(
+    authenticated_client, redis, project
+):
+    response = authenticated_client.post(
+        "/connector/enrollments?runtime=other", headers={"X-Project-Id": str(project.id)}
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["command"].endswith(f"--code {body['code']} --otlp")
+    assert "OTEL_EXPORTER_OTLP_ENDPOINT" in body["env"]
+    assert body["otlp"]["env"]["OTEL_EXPORTER_OTLP_ENDPOINT"].endswith("/telemetry")
+    assert body["otlp"]["env"]["OTEL_RESOURCE_ATTRIBUTES"] == "deployment.environment=local"
+    assert body["bridge"]["file"] == "rhesis_bridge.py"
+    compile(body["bridge"]["code"], "rhesis_bridge.py", "exec")
+    assert "@endpoint()" in body["bridge"]["code"]
+    assert "client.connect()" in body["bridge"]["code"]
+
+
+def test_create_for_python_leaves_out_the_other_language_parts(
+    authenticated_client, redis, project
+):
+    body = _create(authenticated_client, project).json()
+    assert "otlp" not in body and "bridge" not in body

@@ -1,4 +1,5 @@
-"""One-use codes that connect a local agent process to its project (``connect_agent``)."""
+"""Connecting a local agent: one-use codes for its key (``connect_agent``) and the check
+that it is connected (``check_agent``)."""
 
 from __future__ import annotations
 
@@ -6,7 +7,7 @@ from functools import partial
 from typing import Optional
 
 import anyio
-from fastapi import Depends, HTTPException, Request, status
+from fastapi import Depends, HTTPException, Query, Request, status
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
@@ -20,11 +21,20 @@ from rhesis.backend.app.dependencies import (
     get_off_loop_tenant_session,
     get_project_context,
 )
+from rhesis.backend.app.models.enums import EndpointEnvironment
 from rhesis.backend.app.models.project import Project
 from rhesis.backend.app.models.user import User
 from rhesis.backend.app.routers.base import RhesisRouter
 from rhesis.backend.app.services import oauth_server
 from rhesis.backend.app.services.connector import enrollment
+from rhesis.backend.app.services.connector.manager import connection_manager
+from rhesis.backend.app.services.dev_run import check
+from rhesis.backend.app.services.dev_run.code_version import read_agent
+from rhesis.backend.app.services.dev_run.guidance import (
+    AgentRuntime,
+    bridge_guidance,
+    otlp_guidance,
+)
 from rhesis.backend.app.utils.rate_limit import ENROLLMENT_REDEEM_LIMIT, limiter
 
 router = RhesisRouter(prefix="/connector", tags=["connector"], resource="connector")
@@ -41,6 +51,9 @@ class EnrollmentCreated(BaseModel):
     expires_in_s: int
     command: str
     env: list[str]
+    # Only for an agent not written in Python: exporter settings and the bridge file.
+    otlp: Optional[dict] = None
+    bridge: Optional[dict] = None
 
 
 class RedeemRequest(BaseModel):
@@ -54,6 +67,7 @@ def _load_project(db, project_id: str) -> Optional[Project]:
 @router.post(
     "/enrollments",
     response_model=EnrollmentCreated,
+    response_model_exclude_none=True,
     **capability(Permission.Token.CREATE),
 )
 async def create_enrollment(
@@ -61,8 +75,12 @@ async def create_enrollment(
     db: OffLoopSession = Depends(get_off_loop_tenant_session),
     project_id: Optional[str] = Depends(get_project_context),
     current_user: User = Depends(require_current_user_or_token),
+    runtime: AgentRuntime = Query(AgentRuntime.PYTHON),
 ):
-    """A code that `rhesis connect` trades for this project's agent key, once, within 10 minutes."""
+    """A code that `rhesis connect` trades for this project's agent key, once, within 10 minutes.
+
+    With ``runtime=other`` the answer also carries the OTLP settings and the bridge file.
+    """
     project = await anyio.to_thread.run_sync(_load_project, db, project_id) if project_id else None
     if project is None:
         raise HTTPException(
@@ -78,11 +96,62 @@ async def create_enrollment(
         created = await enrollment.create(current_user, project, scopes, oauth_grant_of(request))
     except TokenStoreUnavailableError:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=_UNAVAILABLE)
+    if runtime == AgentRuntime.PYTHON:
+        return EnrollmentCreated(
+            code=created.code,
+            expires_in_s=created.expires_in_s,
+            command=created.command,
+            env=list(enrollment.ENV_KEYS),
+        )
+    base_url = oauth_server.issuer_for(request.url.scheme, request.url.netloc)
+    base_url = base_url or f"{request.url.scheme}://{request.url.netloc}"
+    otlp = otlp_guidance(base_url)
     return EnrollmentCreated(
         code=created.code,
         expires_in_s=created.expires_in_s,
-        command=created.command,
-        env=list(enrollment.ENV_KEYS),
+        command=f"{created.command} --otlp",
+        env=[*enrollment.ENV_KEYS, *otlp["env"]],
+        otlp=otlp,
+        bridge=bridge_guidance(),
+    )
+
+
+@router.get("/check", **capability(Permission.Endpoint.READ))
+async def check_agent(
+    db: OffLoopSession = Depends(get_off_loop_tenant_session),
+    project_id: Optional[str] = Depends(get_project_context),
+    current_user: User = Depends(require_current_user_or_token),
+    function: Optional[str] = Query(None, max_length=255),
+    environment: EndpointEnvironment = Query(EndpointEnvironment.LOCAL),
+):
+    """Whether the developer's agent is connected, its functions, whether traces arrive,
+    the code it runs, whether models are ready, and the fix for each problem."""
+    project = await anyio.to_thread.run_sync(_load_project, db, project_id) if project_id else None
+    if project is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={
+                "code": "no_project",
+                "message": "Checking an agent needs a project.",
+                "fix": "Pass session_id from start_session.",
+            },
+        )
+    env = environment.value
+    statuses = await connection_manager.environment_statuses(str(project.id), [env])
+    served, _ = await connection_manager.served_names(str(project.id), env)
+    agent = await read_agent(str(project.id), env)
+    return await anyio.to_thread.run_sync(
+        partial(
+            check.check_agent,
+            db,
+            current_user,
+            project,
+            env,
+            connected=bool(statuses and statuses[0].connected),
+            served=set(served),
+            agent=agent,
+            function=function,
+        )
     )
 
 
