@@ -1,0 +1,104 @@
+"""`rhesis connect` and `rhesis link-cloud`."""
+
+import json
+import stat
+
+from dotenv import dotenv_values
+
+from rhesis.sdk.cli import main
+from rhesis.sdk.cli.connect_commands import write_env_values
+from tests.sdk.cli.conftest import Reply, store_session
+
+SECRET = "rh-agent-secret-key"
+
+
+def redeem_ok(api):
+    body = {
+        "api_key": SECRET,
+        "base_url": "https://api.example.test",
+        "project_id": "p-1",
+        "project_name": "support-agent",
+    }
+    api.route("POST", "/connector/enrollments/redeem", Reply(body=body))
+
+
+def test_connect_writes_ignored_env_in_place(api, repo, capsys):
+    redeem_ok(api)
+    (repo / ".gitignore").write_text(".env\n")
+    (repo / ".env").write_text("OPENAI_API_KEY=sk-x\nexport RHESIS_API_KEY=old\n# note\n")
+    assert main(["connect", "--code", "RH-7Q4M-2KXD"]) == 0
+
+    call = api.calls("POST", "/connector/enrollments/redeem")[0]
+    assert call.json == {"code": "RH-7Q4M-2KXD"}
+    assert "authorization" not in call.headers
+    text = (repo / ".env").read_text()
+    assert text.splitlines()[0] == "OPENAI_API_KEY=sk-x"
+    assert "# note" in text
+    assert dotenv_values(repo / ".env") == {
+        "OPENAI_API_KEY": "sk-x",
+        "RHESIS_API_KEY": SECRET,
+        "RHESIS_BASE_URL": "https://api.example.test",
+        "RHESIS_PROJECT_ID": "p-1",
+    }
+    captured = capsys.readouterr()
+    assert SECRET not in captured.out + captured.err
+    assert "RHESIS_API_KEY" in captured.out and ".env" in captured.out
+    assert not (repo / ".env.rhesis").exists()
+
+
+def test_connect_uses_fallback_when_env_not_ignored(api, repo, capsys):
+    redeem_ok(api)
+    (repo / ".env").write_text("OTHER=1\n")
+    assert main(["connect", "--code", "c", "--json"]) == 0
+    assert (repo / ".env").read_text() == "OTHER=1\n"
+    fallback = repo / ".env.rhesis"
+    assert dotenv_values(fallback)["RHESIS_API_KEY"] == SECRET
+    assert stat.S_IMODE(fallback.stat().st_mode) == 0o600
+    exclude = (repo / ".git" / "info" / "exclude").read_text().splitlines()
+    assert "/.env.rhesis" in exclude
+    out = capsys.readouterr().out
+    assert SECRET not in out
+    summary = json.loads(out)
+    assert summary["env_file"] == ".env.rhesis"
+    assert summary["keys"] == ["RHESIS_API_KEY", "RHESIS_BASE_URL", "RHESIS_PROJECT_ID"]
+
+
+def test_connect_outside_git_repo(api, tmp_path, monkeypatch):
+    redeem_ok(api)
+    folder = tmp_path / "plain"
+    folder.mkdir()
+    monkeypatch.chdir(folder)
+    assert main(["connect", "--code", "c", "--env-file", "agent.env"]) == 0
+    assert dotenv_values(folder / "agent.env")["RHESIS_PROJECT_ID"] == "p-1"
+
+
+def test_connect_expired_code(api, capsys):
+    detail = {"code": "code_expired", "message": "This code has expired.", "fix": "Ask again."}
+    api.route("POST", "/connector/enrollments/redeem", Reply(410, {"detail": detail}))
+    assert main(["connect", "--code", "c"]) == 1
+    err = capsys.readouterr().err
+    assert "This code has expired." in err and "Fix: Ask again." in err
+
+
+def test_write_env_values_quotes_when_needed(tmp_path):
+    path = tmp_path / ".env"
+    write_env_values(path, {"A": "plain-value", "B": "has space"})
+    assert path.read_text() == 'A=plain-value\nB="has space"\n'
+
+
+def test_link_cloud(api, repo, capsys, monkeypatch):
+    opened = []
+    monkeypatch.setattr("webbrowser.open", opened.append)
+    store_session(api.url)
+    url = "https://app.rhesis.ai/oauth/authorize?client_id=x"
+    api.route("POST", "/platform/cloud_link/start", Reply(body={"authorize_url": url}))
+    assert main(["link-cloud"]) == 0  # 127.0.0.1 counts as local
+    assert opened == [url]
+    assert url in capsys.readouterr().out
+    call = api.calls("POST", "/platform/cloud_link/start")[0]
+    assert call.headers["authorization"] == "Bearer at-1"
+
+
+def test_link_cloud_refuses_cloud(api_key, capsys):
+    assert main(["link-cloud"]) == 1
+    assert "rhesis init --local" in capsys.readouterr().err

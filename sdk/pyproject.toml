@@ -47,6 +47,8 @@ Repository = "https://github.com/rhesis-ai/rhesis"
 Documentation = "https://rhesis-sdk.readthedocs.io"
 "Bug Tracker" = "https://github.com/rhesis-ai/rhesis/issues"
 
+[project.scripts]
+rhesis = "rhesis.sdk.cli:main"
 
 [project.optional-dependencies]
 huggingface = [

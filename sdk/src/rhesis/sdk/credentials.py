@@ -1,0 +1,252 @@
+"""The `rhesis login` session store and the auth every CLI command and `rhesis mcp` use.
+
+Sessions live in `~/.config/rhesis/credentials.json` (or under `$XDG_CONFIG_HOME`), mode 0600,
+keyed by API URL. Auth order: `RHESIS_API_KEY` from the environment or the working directory's
+`.env`, else the stored session.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+import time
+from contextlib import contextmanager
+from dataclasses import dataclass
+from enum import Enum
+from pathlib import Path
+from typing import Any, Iterator, Mapping
+
+import requests
+
+from rhesis.sdk.repo_settings import ENV_API_KEY, environment, normalize_url
+
+try:
+    import fcntl
+except ImportError:  # Windows
+    fcntl = None  # type: ignore[assignment]
+
+REFRESH_MARGIN_S = 60
+HTTP_TIMEOUT_S = 15
+DISCOVERY_PATH = "/.well-known/oauth-authorization-server"
+CLI_CLIENT_PATH = "/oauth/clients/cli.json"
+
+
+class AuthKind(str, Enum):
+    API_KEY = "api_key"
+    SESSION = "session"
+
+
+class GrantType(str, Enum):
+    AUTHORIZATION_CODE = "authorization_code"
+    REFRESH_TOKEN = "refresh_token"
+
+
+class NotSignedInError(Exception):
+    """No API key and no usable stored session."""
+
+
+class AuthServerError(Exception):
+    """The authorization server could not be reached or refused a request."""
+
+
+@dataclass
+class Auth:
+    kind: AuthKind
+    token: str
+
+    @property
+    def header(self) -> dict[str, str]:
+        return {"Authorization": f"Bearer {self.token}"}
+
+
+def config_dir() -> Path:
+    base = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
+    return Path(base) / "rhesis"
+
+
+def credentials_path() -> Path:
+    return config_dir() / "credentials.json"
+
+
+def _lock_path() -> Path:
+    return credentials_path().with_name("credentials.json.lock")
+
+
+def _read_all() -> dict[str, Any]:
+    try:
+        data = json.loads(credentials_path().read_text())
+    except (FileNotFoundError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _write_all(data: Mapping[str, Any]) -> None:
+    path = credentials_path()
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".credentials-", suffix=".tmp")
+    try:
+        os.chmod(tmp, 0o600)
+        with os.fdopen(fd, "w") as fh:
+            json.dump(data, fh, indent=2)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+
+
+@contextmanager
+def store_lock() -> Iterator[None]:
+    """Exclusive lock across processes around read-modify-write of the store."""
+    lock = _lock_path()
+    lock.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with open(lock, "a+") as fh:
+        if fcntl is not None:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            if fcntl is not None:
+                fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+
+
+def get_entry(api_url: str) -> dict[str, Any] | None:
+    entry = _read_all().get(normalize_url(api_url))
+    return entry if isinstance(entry, dict) else None
+
+
+def save_entry(api_url: str, entry: Mapping[str, Any]) -> None:
+    with store_lock():
+        data = _read_all()
+        data[normalize_url(api_url)] = dict(entry)
+        _write_all(data)
+
+
+def remove_entry(api_url: str) -> dict[str, Any] | None:
+    with store_lock():
+        data = _read_all()
+        entry = data.pop(normalize_url(api_url), None)
+        if entry is not None:
+            _write_all(data)
+        return entry
+
+
+def entry_from_token_response(
+    body: Mapping[str, Any], client_id: str, previous: Mapping[str, Any] | None = None
+) -> dict[str, Any]:
+    entry = dict(previous or {})
+    entry.update(
+        access_token=body["access_token"],
+        refresh_token=body.get("refresh_token") or entry.get("refresh_token"),
+        expires_at=int(time.time()) + int(body.get("expires_in") or 900),
+        client_id=client_id,
+    )
+    return entry
+
+
+def discover(api_url: str) -> dict[str, Any]:
+    url = normalize_url(api_url) + DISCOVERY_PATH
+    try:
+        response = requests.get(url, timeout=HTTP_TIMEOUT_S)
+    except requests.RequestException as exc:
+        raise AuthServerError(f"Could not reach {normalize_url(api_url)}: {exc}") from exc
+    if response.status_code != 200:
+        raise AuthServerError(
+            f"{normalize_url(api_url)} does not offer browser sign-in "
+            f"(HTTP {response.status_code} from {DISCOVERY_PATH})."
+        )
+    return response.json()
+
+
+def token_request(token_endpoint: str, form: Mapping[str, str]) -> dict[str, Any]:
+    try:
+        response = requests.post(
+            token_endpoint,
+            data=dict(form),
+            headers={"Accept": "application/json"},
+            timeout=HTTP_TIMEOUT_S,
+        )
+    except requests.RequestException as exc:
+        raise AuthServerError(f"Could not reach the token endpoint: {exc}") from exc
+    try:
+        body = response.json()
+    except ValueError:
+        body = {}
+    if response.status_code != 200 or "access_token" not in body:
+        error = body.get("error") if isinstance(body, dict) else None
+        raise AuthServerError(error or f"HTTP {response.status_code}")
+    return body
+
+
+def _expiring(entry: Mapping[str, Any]) -> bool:
+    return float(entry.get("expires_at") or 0) - time.time() < REFRESH_MARGIN_S
+
+
+def refresh_session(api_url: str, stale_access_token: str | None = None) -> str:
+    """Refresh the stored session and return a fresh access token.
+
+    Refresh tokens rotate and reusing an old one revokes the whole family, so the refresh runs
+    under the store lock and is skipped when another process already did it. With
+    `stale_access_token` (after a 401) it refreshes unless the stored token already changed.
+    """
+    api_url = normalize_url(api_url)
+    with store_lock():
+        data = _read_all()
+        entry = data.get(api_url)
+        if not isinstance(entry, dict) or not entry.get("access_token"):
+            raise NotSignedInError()
+        if stale_access_token is not None:
+            if entry["access_token"] != stale_access_token:
+                return entry["access_token"]
+        elif not _expiring(entry):
+            return entry["access_token"]
+        if not entry.get("refresh_token"):
+            raise NotSignedInError()
+        metadata = discover(api_url)
+        try:
+            body = token_request(
+                metadata["token_endpoint"],
+                {
+                    "grant_type": GrantType.REFRESH_TOKEN.value,
+                    "refresh_token": entry["refresh_token"],
+                    "client_id": entry["client_id"],
+                },
+            )
+        except AuthServerError as exc:
+            if str(exc) in ("invalid_grant", "invalid_client"):
+                data.pop(api_url, None)
+                _write_all(data)
+                raise NotSignedInError() from exc
+            raise
+        data[api_url] = entry_from_token_response(body, entry["client_id"], entry)
+        _write_all(data)
+        return data[api_url]["access_token"]
+
+
+def session_token(api_url: str) -> str | None:
+    """A usable access token from the stored session, refreshed when nearly expired."""
+    entry = get_entry(api_url)
+    if not entry or not entry.get("access_token"):
+        return None
+    if not _expiring(entry):
+        return entry["access_token"]
+    try:
+        return refresh_session(api_url)
+    except NotSignedInError:
+        return None
+
+
+def api_key(cwd: Path | None = None, env: Mapping[str, str] | None = None) -> str | None:
+    return environment(cwd, env).get(ENV_API_KEY) or None
+
+
+def resolve_auth(
+    api_url: str, cwd: Path | None = None, env: Mapping[str, str] | None = None
+) -> Auth | None:
+    key = api_key(cwd, env)
+    if key:
+        return Auth(AuthKind.API_KEY, key)
+    token = session_token(api_url)
+    return Auth(AuthKind.SESSION, token) if token else None
