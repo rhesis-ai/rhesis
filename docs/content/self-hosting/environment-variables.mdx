@@ -399,7 +399,7 @@ the worker.
 
 ## Trace ingest limits
 
-Both trace ingest routes (`POST /telemetry/traces` from the SDK and, with the Enterprise Edition, `POST /telemetry/v1/traces` over OTLP) queue spans on the `trace-ingest` Celery queue, and a worker stores them. These limits protect the API and the queue. A request over a size limit gets `413`; over the organization rate, `429`; when the process or the queue is busy, `503`. `429` and `503` carry `Retry-After`.
+Both trace ingest routes (`POST /telemetry/traces` from the SDK and `POST /telemetry/v1/traces` over OTLP) queue spans on the `trace-ingest` Celery queue, and a worker stores them. These limits protect the API and the queue. A request over a size limit gets `413`; over the organization rate, `429`; when the process or the queue is busy, `503`. `429` and `503` carry `Retry-After`.
 
 | Variable | Description | Default |
 |---|---|---|

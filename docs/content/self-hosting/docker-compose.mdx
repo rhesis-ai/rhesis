@@ -184,7 +184,6 @@ Two features need their own secret — set it in `.env.docker` (see [Enterprise 
 | Role-Based Access Control | `rbac` | — | [Roles & Permissions](/docs/organizations/roles) |
 | Single Sign-On | `sso` | `SSO_ENCRYPTION_KEY` | [Single Sign-On](/docs/organizations/sso) |
 | API Clients | `api_clients` | `AUDIT_HASH_KEY` | [API Clients](/docs/organizations/api-clients) |
-| OTLP trace ingest | `otlp_ingest` | — | [OTLP](/docs/tracing/otlp) |
 
 <Callout type="warning">
 Keep `SSO_ENCRYPTION_KEY` stable once set — like `DB_ENCRYPTION_KEY`, changing it makes already-stored SSO credentials undecryptable.
