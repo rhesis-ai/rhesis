@@ -112,7 +112,9 @@ function storedExchange(test: TestResultDetail): ConversationTurn[] {
       timestamp: '',
       session_id: '',
       penelope_reasoning: '',
-      penelope_message: specOfResult(test).turns[0]?.input ?? '',
+      // Results stored before tests were turns have no test_spec.
+      penelope_message:
+        specOfResult(test).turns[0]?.input || test.test?.prompt?.content || '',
       // `||`, not `??`: an empty-string output is what a rejected call leaves behind.
       target_response:
         test.test_output?.output ||
