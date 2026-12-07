@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from rhesis.backend.app.config.settings import get_rhesis_settings
 from rhesis.backend.app.quota import hosted_pricing
 from rhesis.backend.app.services.dev_run import estimate
 from rhesis.backend.app.services.dev_run.run_usage import price_usage
@@ -12,7 +13,7 @@ from rhesis.backend.app.services.dev_run.run_usage import price_usage
 
 def _cloud_cost(input_tokens, output_tokens):
     return hosted_pricing.listed_cost_usd(
-        hosted_pricing.RHESIS_CLOUD_MODEL, input_tokens, output_tokens
+        get_rhesis_settings().cloud_model, input_tokens, output_tokens
     )
 
 
@@ -20,7 +21,16 @@ def _cloud_cost(input_tokens, output_tokens):
 class TestPricedAs:
     @pytest.mark.parametrize("name", ["rhesis/rhesis", "rhesisllm/rhesis", "rhesis/default"])
     def test_rhesis_provider_spellings_map_to_the_cloud_model(self, name):
-        assert hosted_pricing.priced_as(name) == hosted_pricing.RHESIS_CLOUD_MODEL
+        assert hosted_pricing.priced_as(name) == get_rhesis_settings().cloud_model
+
+    def test_the_cloud_model_comes_from_the_environment(self, monkeypatch):
+        monkeypatch.setenv("RHESIS_CLOUD_MODEL", "openai/gpt-4o-mini")
+        get_rhesis_settings.cache_clear()
+        try:
+            assert hosted_pricing.priced_as("rhesis/rhesis") == "openai/gpt-4o-mini"
+        finally:
+            monkeypatch.undo()
+            get_rhesis_settings.cache_clear()
 
     @pytest.mark.parametrize("name", ["openai/gpt-4o", "rhesis", "unknown/model"])
     def test_other_names_are_left_alone(self, name):

@@ -14,7 +14,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional, Set, Tuple
 
-from rhesis.backend.app.config.settings import get_model_settings
+from rhesis.backend.app.config.settings import get_model_settings, get_rhesis_settings
 from rhesis.sdk.models.defaults import parse_model_id
 from rhesis.sdk.models.providers.native import DEFAULT_MODEL, RhesisLLM
 
@@ -22,9 +22,6 @@ logger = logging.getLogger(__name__)
 
 _unpriced_warned: Set[str] = set()
 
-#: The model the Rhesis cloud serves the ``rhesis`` provider with: its
-#: DEFAULT_*_MODEL in charts/rhesis/values-prd.yaml. Keep the two in step.
-RHESIS_CLOUD_MODEL = "vertex_ai/gemini-3.1-flash-lite"
 # "rhesis/..." from model_name_for; "rhesisllm/..." from the usage sink, since
 # RhesisLLM sets no PROVIDER and is named by its class.
 _RHESIS_PROVIDERS = frozenset({parse_model_id(DEFAULT_MODEL)[0], RhesisLLM.__name__.lower()})
@@ -34,7 +31,9 @@ def priced_as(model_name: str) -> str:
     """The model whose price applies to *model_name*: a ``rhesis`` provider model is
     priced as the cloud model behind it, anything else as itself."""
     provider, _, rest = model_name.partition("/")
-    return RHESIS_CLOUD_MODEL if rest and provider.lower() in _RHESIS_PROVIDERS else model_name
+    if rest and provider.lower() in _RHESIS_PROVIDERS:
+        return get_rhesis_settings().cloud_model
+    return model_name
 
 
 def default_model_names() -> Set[str]:
