@@ -76,10 +76,13 @@ class FakeEvent:
 class FakeUsage:
     """Stands in for ``google.genai`` usage metadata: a pydantic model, not a dict."""
 
-    def __init__(self, prompt: int, candidates: int, total: int) -> None:
+    def __init__(
+        self, prompt: int, candidates: int, total: int, thoughts: Optional[int] = None
+    ) -> None:
         self.prompt_token_count = prompt
         self.candidates_token_count = candidates
         self.total_token_count = total
+        self.thoughts_token_count = thoughts
 
     def model_dump(self, mode: str = "python") -> dict:
         return {
@@ -496,6 +499,14 @@ class TestMetadata:
         assert metadata["input_tokens"] == 30
         assert metadata["output_tokens"] == 11
         assert metadata["total_tokens"] == 41
+
+    def test_thinking_tokens_count_as_output(self):
+        runner = FakeRunner({"*": [[FakeEvent("answer", usage=FakeUsage(10, 5, 22, thoughts=7))]]})
+        target = GoogleADKTarget(runner, "adk-bot")
+        metadata = target.send_message("hi").metadata
+        assert metadata["input_tokens"] == 10
+        assert metadata["output_tokens"] == 12
+        assert metadata["total_tokens"] == 22
 
     def test_tools_and_agents_are_recorded(self):
         runner = FakeRunner(
