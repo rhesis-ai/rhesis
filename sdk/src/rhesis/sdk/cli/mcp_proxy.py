@@ -37,7 +37,7 @@ def _sign_in_tool() -> dict[str, Any]:
     }
 
 
-def signed_out_answer(message: dict[str, Any]) -> dict[str, Any] | None:
+def signed_out_answer(message: dict[str, Any], fix: str = SIGN_IN_FIX) -> dict[str, Any] | None:
     """The answer to a message while there are no credentials; None for notifications."""
     if "id" not in message or "method" not in message:
         return None
@@ -52,11 +52,11 @@ def signed_out_answer(message: dict[str, Any]) -> dict[str, Any] | None:
     elif method == "tools/list":
         result = {"tools": [_sign_in_tool()]}
     elif method == "tools/call":
-        result = {"isError": True, "content": [{"type": "text", "text": SIGN_IN_FIX}]}
+        result = {"isError": True, "content": [{"type": "text", "text": fix}]}
     elif method == "ping":
         result = {}
     else:
-        return _error(message["id"], SERVER_ERROR, SIGN_IN_FIX)
+        return _error(message["id"], SERVER_ERROR, fix)
     return {"jsonrpc": "2.0", "id": message["id"], "result": result}
 
 
@@ -143,6 +143,12 @@ class McpProxy:
         except credentials.AuthServerError as exc:
             if is_request:
                 self.write(_error(message["id"], SERVER_ERROR, f"Could not refresh sign-in: {exc}"))
+            return
+        except credentials.UntrustedInstanceError as exc:
+            fix = f"Rhesis will not send your credentials to {exc.api_url} yet. {exc.fix}"
+            answer = signed_out_answer(message, fix) if isinstance(message, dict) else None
+            if answer is not None:
+                self.write(answer)
             return
         if auth is None:
             answer = signed_out_answer(message) if isinstance(message, dict) else None

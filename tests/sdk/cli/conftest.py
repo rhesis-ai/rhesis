@@ -161,6 +161,7 @@ def store_session(api_url: str, access: str = "at-1", refresh: str = "rt-1", ttl
             "refresh_token": refresh,
             "expires_at": int(time.time()) + ttl,
             "client_id": f"{api_url}/oauth/clients/cli.json",
+            "token_endpoint": f"{api_url}/oauth/token",
             "email": "dev@example.com",
         },
     )

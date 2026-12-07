@@ -115,24 +115,19 @@ def _parse_instance(value: Any) -> InstanceKind | None:
         return None
 
 
-def _api_url(
-    cwd: Path, root: Path, local: Mapping[str, Any], env: Mapping[str, str] | None
-) -> str | None:
-    """Where credentials get sent, so never from a file someone else committed.
+def _api_url(cwd: Path, local: Mapping[str, Any], env: Mapping[str, str] | None) -> str | None:
+    """The instance to talk to. The shared (committed) file never names it.
 
-    A cloned repo could otherwise point `rhesis mcp` at its own server and collect the
-    developer's `RHESIS_API_KEY`. The shared settings file never sets it; `.env` and the
-    local file only when git does not track them.
+    A URL from a file is not enough to send credentials there: `credentials.resolve_auth`
+    only sends them to the cloud, to a URL from the process environment, or to one the
+    developer confirmed with `rhesis init` (kept in their home folder, not the repo).
     """
     process = os.environ if env is None else env
-    if process.get(ENV_BASE_URL):
-        return process[ENV_BASE_URL]
-    dotenv = cwd / ".env"
-    if not is_git_tracked(dotenv) and read_dotenv(cwd).get(ENV_BASE_URL):
-        return read_dotenv(cwd)[ENV_BASE_URL]
-    if not is_git_tracked(root / SETTINGS_DIR / LOCAL_FILE):
-        return local.get(SettingKey.API_URL.value)
-    return None
+    return (
+        process.get(ENV_BASE_URL)
+        or read_dotenv(cwd).get(ENV_BASE_URL)
+        or local.get(SettingKey.API_URL.value)
+    )
 
 
 def resolve(cwd: Path | None = None, env: Mapping[str, str] | None = None) -> RepoSettings:
@@ -150,7 +145,7 @@ def resolve(cwd: Path | None = None, env: Mapping[str, str] | None = None) -> Re
 
     file_instance = _parse_instance(pick(SettingKey.INSTANCE))
     instance = file_instance or InstanceKind.CLOUD
-    api_url = _api_url(cwd, root, local, env) or DEFAULT_API_URLS[instance]
+    api_url = _api_url(cwd, local, env) or DEFAULT_API_URLS[instance]
     return RepoSettings(
         instance=instance,
         api_url=normalize_url(api_url),
@@ -189,13 +184,6 @@ def _git(root: Path, *args: str) -> subprocess.CompletedProcess[str] | None:
 def is_git_repo(folder: Path) -> bool:
     result = _git(folder, "rev-parse", "--is-inside-work-tree")
     return result is not None and result.returncode == 0 and result.stdout.strip() == "true"
-
-
-def is_git_tracked(path: Path) -> bool:
-    if not path.exists():
-        return False
-    result = _git(path.parent, "ls-files", "--error-unmatch", "--", path.name)
-    return result is not None and result.returncode == 0
 
 
 def is_git_ignored(path: Path) -> bool:

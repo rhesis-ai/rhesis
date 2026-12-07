@@ -2,7 +2,8 @@
 
 Sessions live in `~/.config/rhesis/credentials.json` (or under `$XDG_CONFIG_HOME`), mode 0600,
 keyed by API URL. Auth order: `RHESIS_API_KEY` from the environment or the working directory's
-`.env`, else the stored session.
+`.env`, else the stored session. Either is sent only to a trusted instance (`instance_trusted`).
+On Windows the store is locked with `msvcrt`; elsewhere with `fcntl`.
 """
 
 from __future__ import annotations
@@ -16,15 +17,26 @@ from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 from typing import Any, Iterator, Mapping
+from urllib.parse import urlsplit
 
 import requests
 
-from rhesis.sdk.repo_settings import ENV_API_KEY, environment, normalize_url
+from rhesis.sdk.repo_settings import (
+    CLOUD_API_URL,
+    ENV_API_KEY,
+    ENV_BASE_URL,
+    environment,
+    normalize_url,
+)
 
 try:
     import fcntl
 except ImportError:  # Windows
     fcntl = None  # type: ignore[assignment]
+try:
+    import msvcrt
+except ImportError:  # everything but Windows
+    msvcrt = None  # type: ignore[assignment]
 
 REFRESH_MARGIN_S = 60
 HTTP_TIMEOUT_S = 15
@@ -48,6 +60,19 @@ class NotSignedInError(Exception):
 
 class AuthServerError(Exception):
     """The authorization server could not be reached or refused a request."""
+
+
+class UntrustedInstanceError(Exception):
+    """Credentials would go to an instance the developer never confirmed."""
+
+    def __init__(self, api_url: str):
+        super().__init__(api_url)
+        self.api_url = api_url
+
+    @property
+    def fix(self) -> str:
+        kind = "--cloud" if self.api_url.startswith("https://") else "--local"
+        return f"If you trust it, run `rhesis init {kind} --url {self.api_url}`."
 
 
 @dataclass
@@ -105,11 +130,56 @@ def store_lock() -> Iterator[None]:
     with open(lock, "a+") as fh:
         if fcntl is not None:
             fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+        elif msvcrt is not None:
+            fh.seek(0)
+            # LK_LOCK retries for about 10 s, then raises; a refresh never takes that long.
+            msvcrt.locking(fh.fileno(), msvcrt.LK_LOCK, 1)
         try:
             yield
         finally:
             if fcntl is not None:
                 fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            elif msvcrt is not None:
+                fh.seek(0)
+                msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+
+
+def _trust_path() -> Path:
+    return config_dir() / "instances.json"
+
+
+def trusted_instances() -> set[str]:
+    try:
+        data = json.loads(_trust_path().read_text())
+    except (FileNotFoundError, ValueError):
+        return set()
+    urls = data.get("trusted") if isinstance(data, dict) else None
+    return (
+        {normalize_url(u) for u in urls if isinstance(u, str)} if isinstance(urls, list) else set()
+    )
+
+
+def trust_instance(api_url: str) -> None:
+    """Remember that the developer confirmed this instance (`rhesis init`)."""
+    with store_lock():
+        urls = trusted_instances() | {normalize_url(api_url)}
+        path = _trust_path()
+        fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".instances-", suffix=".tmp")
+        with os.fdopen(fd, "w") as fh:
+            json.dump({"trusted": sorted(urls)}, fh, indent=2)
+        os.replace(tmp, path)
+
+
+def instance_trusted(api_url: str, env: Mapping[str, str] | None = None) -> bool:
+    """Credentials only go to the cloud, to the process environment's own URL, or to an
+    instance confirmed in this developer's home folder; never to one a repo named."""
+    api_url = normalize_url(api_url)
+    if api_url == CLOUD_API_URL:
+        return True
+    process = os.environ if env is None else env
+    if process.get(ENV_BASE_URL) and normalize_url(process[ENV_BASE_URL]) == api_url:
+        return True
+    return api_url in trusted_instances()
 
 
 def get_entry(api_url: str) -> dict[str, Any] | None:
@@ -134,7 +204,10 @@ def remove_entry(api_url: str) -> dict[str, Any] | None:
 
 
 def entry_from_token_response(
-    body: Mapping[str, Any], client_id: str, previous: Mapping[str, Any] | None = None
+    body: Mapping[str, Any],
+    client_id: str,
+    previous: Mapping[str, Any] | None = None,
+    token_endpoint: str | None = None,
 ) -> dict[str, Any]:
     entry = dict(previous or {})
     entry.update(
@@ -143,7 +216,14 @@ def entry_from_token_response(
         expires_at=int(time.time()) + int(body.get("expires_in") or 900),
         client_id=client_id,
     )
+    if token_endpoint:
+        entry["token_endpoint"] = token_endpoint
     return entry
+
+
+def same_origin(url: str, other: str) -> bool:
+    a, b = urlsplit(url), urlsplit(other)
+    return (a.scheme, a.netloc) == (b.scheme, b.netloc)
 
 
 def discover(api_url: str) -> dict[str, Any]:
@@ -202,12 +282,15 @@ def refresh_session(api_url: str, stale_access_token: str | None = None) -> str:
                 return entry["access_token"]
         elif not _expiring(entry):
             return entry["access_token"]
-        if not entry.get("refresh_token"):
+        token_endpoint = entry.get("token_endpoint")
+        # The refresh token only goes where login got it, on the instance's own origin.
+        if not entry.get("refresh_token") or not token_endpoint:
             raise NotSignedInError()
-        metadata = discover(api_url)
+        if not same_origin(token_endpoint, api_url):
+            raise NotSignedInError()
         try:
             body = token_request(
-                metadata["token_endpoint"],
+                token_endpoint,
                 {
                     "grant_type": GrantType.REFRESH_TOKEN.value,
                     "refresh_token": entry["refresh_token"],
@@ -245,6 +328,12 @@ def api_key(cwd: Path | None = None, env: Mapping[str, str] | None = None) -> st
 def resolve_auth(
     api_url: str, cwd: Path | None = None, env: Mapping[str, str] | None = None
 ) -> Auth | None:
+    """The credentials for *api_url*; raises UntrustedInstanceError rather than send them
+    to an instance the developer never confirmed."""
+    if not instance_trusted(api_url, env):
+        if api_key(cwd, env) or get_entry(api_url):
+            raise UntrustedInstanceError(normalize_url(api_url))
+        return None
     key = api_key(cwd, env)
     if key:
         return Auth(AuthKind.API_KEY, key)

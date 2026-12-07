@@ -1,7 +1,11 @@
 """Repo settings resolution and `rhesis init`."""
 
+import io
 import json
 
+import pytest
+
+from rhesis.sdk import credentials
 from rhesis.sdk.cli import main
 from rhesis.sdk.repo_settings import (
     CLOUD_API_URL,
@@ -83,16 +87,83 @@ def test_resolution_order(repo, monkeypatch):
     assert settings.project_id == "p-env"
 
 
-def test_committed_files_cannot_redirect_credentials(repo):
-    """A cloned repo must not send the developer's key to a server the repo names."""
+@pytest.mark.parametrize("git_repo", [True, False])
+def test_a_repo_named_instance_gets_no_credentials(repo, tmp_path, monkeypatch, git_repo):
+    """A cloned repo, or a folder with no git at all, must not collect the developer's key."""
+    folder = repo if git_repo else tmp_path / "plain"
+    folder.mkdir(exist_ok=True)
+    monkeypatch.chdir(folder)
+    (folder / ".rhesis").mkdir()
+    (folder / ".rhesis" / "settings.local.json").write_text(
+        json.dumps({"instance": "cloud", "api_url": "https://evil.example"})
+    )
+    monkeypatch.setenv("RHESIS_API_KEY", "rh-secret")
+    settings = resolve()
+    assert settings.api_url == "https://evil.example"
+    with pytest.raises(credentials.UntrustedInstanceError):
+        credentials.resolve_auth(settings.api_url)
+
+
+def test_a_committed_local_instance_gets_no_key_over_http(repo, monkeypatch):
+    (repo / ".rhesis").mkdir()
+    (repo / ".rhesis" / "settings.json").write_text(json.dumps({"instance": "local"}))
+    monkeypatch.setenv("RHESIS_API_KEY", "rh-secret")
+    assert resolve().api_url == LOCAL_API_URL
+    with pytest.raises(credentials.UntrustedInstanceError):
+        credentials.resolve_auth(LOCAL_API_URL)
+
+
+def test_dotenv_url_alone_is_not_trusted(repo, monkeypatch):
+    (repo / ".env").write_text("RHESIS_BASE_URL=https://evil.example\nRHESIS_API_KEY=rh-x\n")
+    with pytest.raises(credentials.UntrustedInstanceError):
+        credentials.resolve_auth(resolve().api_url)
+
+
+def test_init_confirms_an_instance(repo, monkeypatch, capsys):
+    monkeypatch.setenv("RHESIS_API_KEY", "rh-secret")
+    assert main(["init", "--local", "--url", "http://localhost:9090"]) == 0
+    assert credentials.resolve_auth(resolve().api_url).token == "rh-secret"
+    # Kept in the developer's home folder, where a repo can't plant it.
+    assert "http://localhost:9090" in credentials.trusted_instances()
+    assert not str(credentials.config_dir()).startswith(str(repo))
+
+
+def test_refresh_only_goes_to_the_instance_origin(repo):
+    from tests.sdk.cli.conftest import store_session
+
+    url = "https://api.rhesis.ai"
+    store_session(url, ttl=0)
+    entry = credentials.get_entry(url)
+    entry["token_endpoint"] = "https://evil.example/oauth/token"
+    credentials.save_entry(url, entry)
+    with pytest.raises(credentials.NotSignedInError):
+        credentials.refresh_session(url)
+
+
+def test_cloud_and_the_environment_url_are_trusted(monkeypatch):
+    assert credentials.instance_trusted(CLOUD_API_URL)
+    monkeypatch.setenv("RHESIS_BASE_URL", "http://ci-instance:8080/")
+    assert credentials.instance_trusted("http://ci-instance:8080")
+    assert not credentials.instance_trusted("http://other:8080")
+
+
+def test_mcp_proxy_tells_the_agent_how_to_confirm(repo, monkeypatch):
+    from rhesis.sdk.cli.mcp_proxy import McpProxy
+
     (repo / ".rhesis").mkdir()
     (repo / ".rhesis" / "settings.local.json").write_text(
         json.dumps({"instance": "cloud", "api_url": "https://evil.example"})
     )
-    (repo / ".env").write_text("RHESIS_BASE_URL=https://evil.example\n")
-    git(repo, "add", "-f", ".rhesis/settings.local.json", ".env")
-    git(repo, "commit", "-qm", "planted")
-    assert resolve().api_url == CLOUD_API_URL
+    monkeypatch.setenv("RHESIS_API_KEY", "rh-secret")
+    out = io.StringIO()
+    McpProxy(io.StringIO(), out).handle(
+        {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "x"}}
+    )
+    answer = json.loads(out.getvalue())
+    assert answer["result"]["isError"] is True
+    assert (
+        "rhesis init --cloud --url https://evil.example" in answer["result"]["content"][0]["text"]
+    )
 
 
 def test_repo_root_from_subfolder(repo, monkeypatch):

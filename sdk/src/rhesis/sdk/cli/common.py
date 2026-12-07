@@ -60,6 +60,14 @@ def session_parent() -> argparse.ArgumentParser:
     return parent
 
 
+def untrusted_error(exc: credentials.UntrustedInstanceError) -> CliError:
+    return CliError(
+        f"Not sending your Rhesis credentials to {exc.api_url}: this repo or folder names it, "
+        "and you have not confirmed it.",
+        exc.fix,
+    )
+
+
 def error_from_response(response: requests.Response) -> CliError:
     try:
         body = response.json()
@@ -90,6 +98,8 @@ class Api:
             auth = credentials.resolve_auth(self.settings.api_url)
         except credentials.AuthServerError as exc:
             raise CliError(f"Could not refresh your sign-in: {exc}", FIX_LOGIN) from exc
+        except credentials.UntrustedInstanceError as exc:
+            raise untrusted_error(exc) from exc
         if auth is None:
             raise CliError(f"Not signed in to {self.settings.api_url}.", FIX_LOGIN)
         return auth

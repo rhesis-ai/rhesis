@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 from typing import Any
 
+from rhesis.sdk import credentials
 from rhesis.sdk.cli.common import CliError, print_json, print_lines
 from rhesis.sdk.repo_settings import (
     DEFAULT_API_URLS,
@@ -47,6 +48,9 @@ def cmd_init(args: argparse.Namespace) -> None:
             values[SettingKey.SESSION_ID] = None
         values[SettingKey.PROJECT_ID] = args.project
     path = update_local(root, values)
+    if instance is not None:
+        # Running init is the developer saying this instance may have their credentials.
+        credentials.trust_instance(values[SettingKey.API_URL])
     settings = resolve()
     if args.json:
         print_json(settings.to_dict())

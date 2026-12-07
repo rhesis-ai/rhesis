@@ -19,7 +19,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 import requests
 
 from rhesis.sdk import credentials
-from rhesis.sdk.cli.common import Api, CliError, api_parent, output
+from rhesis.sdk.cli.common import Api, CliError, api_parent, output, untrusted_error
 from rhesis.sdk.repo_settings import resolve
 
 LOGIN_TIMEOUT_S = 300
@@ -101,11 +101,19 @@ def login(
     timeout_s: float = LOGIN_TIMEOUT_S,
 ) -> dict[str, Any]:
     """Run the browser sign-in and store the session. Returns the stored entry."""
+    if not credentials.instance_trusted(api_url):
+        raise untrusted_error(credentials.UntrustedInstanceError(api_url))
     try:
         metadata = credentials.discover(api_url)
     except credentials.AuthServerError as exc:
         raise CliError(str(exc), "Check `rhesis init --show` names the right instance.") from exc
     issuer = metadata["issuer"].rstrip("/")
+    token_endpoint = metadata["token_endpoint"]
+    if not credentials.same_origin(token_endpoint, api_url):
+        raise CliError(
+            f"{api_url} names a token endpoint on another server.",
+            "Check `rhesis init --show` names the right instance.",
+        )
     client_id = issuer + credentials.CLI_CLIENT_PATH
     verifier, challenge = _pkce_pair()
     state = secrets.token_urlsafe(24)
@@ -140,7 +148,7 @@ def login(
     code = _check_callback(server.params, state, issuer)
     try:
         body = credentials.token_request(
-            metadata["token_endpoint"],
+            token_endpoint,
             {
                 "grant_type": credentials.GrantType.AUTHORIZATION_CODE.value,
                 "code": code,
@@ -151,7 +159,7 @@ def login(
         )
     except credentials.AuthServerError as exc:
         raise CliError(f"Could not finish sign-in: {exc}.", "Run `rhesis login` again.") from exc
-    entry = credentials.entry_from_token_response(body, client_id)
+    entry = credentials.entry_from_token_response(body, client_id, token_endpoint=token_endpoint)
     email = _fetch_email(api_url, entry["access_token"])
     if email:
         entry["email"] = email
