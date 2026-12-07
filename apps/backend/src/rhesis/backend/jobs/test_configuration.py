@@ -9,6 +9,7 @@ from uuid import UUID
 from rhesis.backend.app.crud.test_run import get_test_run
 from rhesis.backend.app.database import get_db_with_tenant_variables
 from rhesis.backend.app.quota import QuotaResource
+from rhesis.backend.app.services.dev_run.run_usage import bind_run_usage
 from rhesis.backend.app.services.usage import dispatch_accrual
 from rhesis.backend.celery.core import app
 from rhesis.backend.jobs.base import SilentJob
@@ -249,15 +250,17 @@ def execute_test_configuration(self, test_configuration_id: str, test_run_id: st
             on_test_phase = _make_on_test_phase(
                 self, test_run, org_id, user_id, project_id, total_tests
             )
-            result = execute_test_cases(
-                db,
-                test_config,
-                test_run,
-                reference_test_run_id=reference_test_run_id,
-                on_progress=self.set_progress,
-                on_emit=self.emit,
-                on_test_phase=on_test_phase,
-            )
+            # Tallies the run's own Penelope and judge calls for its cost.
+            with bind_run_usage(str(test_run.id)):
+                result = execute_test_cases(
+                    db,
+                    test_config,
+                    test_run,
+                    reference_test_run_id=reference_test_run_id,
+                    on_progress=self.set_progress,
+                    on_emit=self.emit,
+                    on_test_phase=on_test_phase,
+                )
             self.emit("Execution complete")
 
             # Accrue TEST_EXECUTIONS for the count actually processed by this

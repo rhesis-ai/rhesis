@@ -11,6 +11,7 @@ from rhesis.backend.app.crud.test_run import get_test_run
 from rhesis.backend.app.database import get_db_with_tenant_variables
 from rhesis.backend.app.models.enums import NotificationEventType
 from rhesis.backend.app.outcomes import run_pass_rate
+from rhesis.backend.app.services.dev_run.finalize import finalize_run
 from rhesis.backend.app.services.test_run_schedule.outcomes import record_run_outcome
 from rhesis.backend.celery.core import app
 from rhesis.backend.jobs.base import EmailEnabledJob, email_notification, in_app_notification
@@ -117,6 +118,7 @@ def collect_results(self, *args, **kwargs) -> Dict[str, Any]:
             summary_data = processor.process_test_run_results(
                 db, test_run, test_run_id, completion_time
             )
+            finalize_run(db, test_run, summary_data)
 
             passed = summary_data.get("tests_passed", 0)
             failed = summary_data.get("tests_failed", 0)
