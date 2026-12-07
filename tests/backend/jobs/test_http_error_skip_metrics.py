@@ -287,7 +287,7 @@ class TestRunnerSkipsHttpErrorMetrics:
 
         evaluate_mock = MagicMock()
         with patch(
-            "rhesis.backend.jobs.execution.executors.runners.evaluate_single_turn_metrics",
+            "rhesis.backend.jobs.execution.executors.runners.a_evaluate_test",
             evaluate_mock,
         ):
             exec_time, result, metrics = await TestRunner().run(
@@ -320,7 +320,7 @@ class TestRunnerSkipsHttpErrorMetrics:
 
         evaluate_mock = MagicMock(return_value={"Extra": {"is_successful": False}})
         with patch(
-            "rhesis.backend.jobs.execution.executors.runners.evaluate_multi_turn_metrics",
+            "rhesis.backend.jobs.execution.executors.runners.a_evaluate_test",
             evaluate_mock,
         ):
             exec_time, result, metrics = await TestRunner().run(
@@ -358,9 +358,6 @@ class TestBatchEvaluateMetricsSkipsHttpError:
                 "message": "Service Unavailable",
                 "output": "Service Unavailable",
             },
-            prompt_content="hello",
-            expected_response="",
-            conversational=False,
         )
 
         evaluator.a_evaluate.assert_not_called()
@@ -378,9 +375,6 @@ class TestBatchEvaluateMetricsSkipsHttpError:
             test=MagicMock(),
             test_id="test-1",
             output=_multi_turn_trace_with_first_http_error(405),
-            prompt_content="",
-            expected_response="",
-            conversational=True,
         )
 
         evaluator.a_evaluate.assert_not_called()

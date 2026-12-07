@@ -44,6 +44,7 @@ from rhesis.backend.app.services.telemetry.trace_metrics_config import (
     project_trace_metrics_config,
 )
 from rhesis.backend.celery.core import app
+from rhesis.backend.jobs.execution.evaluation import evaluate_trace
 from rhesis.backend.metrics.applicability import without_text
 from rhesis.backend.metrics.inputs import ResponseTrace, TraceLoader
 from rhesis.sdk.entities.trace import Trace
@@ -126,7 +127,9 @@ def _judge(
 ) -> Dict[str, Any]:
     """One phase's results as stored on the span: the metrics and how long they took."""
     start_time = time.time()
-    results = merge_metric_results(evaluator.evaluate(metric_configs, trace), invalid_metrics)
+    results = merge_metric_results(
+        evaluate_trace(evaluator, metric_configs, trace), invalid_metrics
+    )
     return {
         "execution_time": round((time.time() - start_time) * 1000, 1),
         "metrics": results,

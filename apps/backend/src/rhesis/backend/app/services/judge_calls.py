@@ -74,7 +74,7 @@ def estimate_judge_calls(
             test = tests.get(test_id)
             if test is None:
                 continue
-            for s in scopes.applying(test, conversation):
+            for s in scopes.applying(test):
                 by_scope[s.scope.value] += _calls(s.subject, test, conversation)
             if test.simulate and not replay:
                 goal_stops += _turns(test)

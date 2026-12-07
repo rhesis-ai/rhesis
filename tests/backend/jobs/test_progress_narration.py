@@ -10,7 +10,7 @@ Mocking follows each module's own existing test harness
 
 import asyncio
 from contextlib import contextmanager
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -347,121 +347,31 @@ class TestMetricLevelNarration:
     The batch-level "Test N/M" line in runner.py is the only narration left.
     """
 
-    def test_no_emit_without_callback(self):
+    def _evaluate(self, returns, **kwargs):
         from rhesis.backend.jobs.execution.batch.evaluation import evaluate_metrics
 
         ctx = MagicMock()
         ctx.get_metric_configs_for_test.return_value = ["cfg"]
-
-        evaluator = MagicMock()
-
-        async def _fake_a_evaluate(**kwargs):
-            assert kwargs.get("on_metric_complete") is None
-            return {}
-
-        evaluator.a_evaluate = _fake_a_evaluate
-
-        test = MagicMock()
-        test.test_configuration = {}
-        test.test_metadata = {}
-
-        async def _fake_single_turn(
-            _ctx,
-            ev,
-            _test,
-            _output,
-            _prompt,
-            _expected,
-            _configs,
-            on_metric_complete=None,
-            unsaved_spans=(),
-        ):
-            return await ev.a_evaluate(
-                input_text=_prompt,
-                output_text="resp",
-                expected_output=_expected,
-                context=[],
-                metrics=_configs,
-                on_metric_complete=on_metric_complete,
-            )
-
         with patch(
-            "rhesis.backend.jobs.execution.batch.evaluation._evaluate_single_turn_metrics",
-            side_effect=_fake_single_turn,
-        ):
+            "rhesis.backend.jobs.execution.batch.evaluation.a_evaluate_test",
+            AsyncMock(return_value=returns),
+        ) as step:
             result = asyncio.run(
                 evaluate_metrics(
-                    ctx,
-                    evaluator,
-                    test,
-                    "t1",
-                    {"response": "hello"},
-                    "prompt",
-                    "expected",
-                    False,
-                    {},
+                    ctx, MagicMock(), MagicMock(), "t1", {"response": "hello"}, **kwargs
                 )
             )
-        assert result == {}
+        assert step.call_args.kwargs.get("on_metric_complete") is None
+        return result
+
+    def test_no_emit_without_callback(self):
+        assert self._evaluate({}) == {}
 
     def test_on_emit_present_still_gets_no_per_metric_callback(self):
         """Passing on_emit no longer wires it into a per-metric callback."""
-        from rhesis.backend.jobs.execution.batch.evaluation import evaluate_metrics
-
-        ctx = MagicMock()
-        ctx.get_metric_configs_for_test.return_value = ["cfg"]
-
-        evaluator = MagicMock()
-
-        async def _fake_a_evaluate(**kwargs):
-            assert kwargs.get("on_metric_complete") is None
-            return {"Toxicity": {}}
-
-        evaluator.a_evaluate = _fake_a_evaluate
-
-        test = MagicMock()
-        test.test_configuration = {}
-        test.test_metadata = {}
-
         emit_calls = []
 
-        async def _fake_single_turn(
-            _ctx,
-            ev,
-            _test,
-            _output,
-            _prompt,
-            _expected,
-            _configs,
-            on_metric_complete=None,
-            unsaved_spans=(),
-        ):
-            return await ev.a_evaluate(
-                input_text=_prompt,
-                output_text="resp",
-                expected_output=_expected,
-                context=[],
-                metrics=_configs,
-                on_metric_complete=on_metric_complete,
-            )
-
-        with patch(
-            "rhesis.backend.jobs.execution.batch.evaluation._evaluate_single_turn_metrics",
-            side_effect=_fake_single_turn,
-        ):
-            result = asyncio.run(
-                evaluate_metrics(
-                    ctx,
-                    evaluator,
-                    test,
-                    "t1",
-                    {"response": "hello"},
-                    "prompt",
-                    "expected",
-                    False,
-                    on_emit=lambda m: emit_calls.append(m),
-                )
-            )
+        result = self._evaluate({"Toxicity": {}}, on_emit=emit_calls.append)
 
         assert result == {"Toxicity": {}}
         assert emit_calls == []

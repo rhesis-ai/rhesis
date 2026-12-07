@@ -18,7 +18,11 @@ _CONVERSATION_INPUT = "rhesis.conversation.input"
 
 def _one_turn(trace: Trace) -> Trace:
     """The trace of the response's own turn. The turns of a conversation share a trace id, so a
-    stored trace can hold others; the first turn is the one the response's output came from."""
+    stored trace can hold others; the first turn is the one the response's output came from,
+    and of a retried turn, the attempt that answered."""
+    if trace.turns_stamped:
+        trace.root_spans = trace._turn_roots()[:1]
+        return trace
     turns = [root for root in trace.root_spans if root.attributes.get(_CONVERSATION_INPUT)]
     if len(turns) > 1:
         others = {id(root) for root in turns[1:]}

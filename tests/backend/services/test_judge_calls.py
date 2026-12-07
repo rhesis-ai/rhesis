@@ -100,7 +100,8 @@ class TestEstimate:
             test_db, str(test_organization.id), judged_set, picked=[picked]
         )
 
-        assert estimate.by_scope == {"run": 1, "test": 1}
+        # A conversation metric judges the one-turn test too: a conversation of one turn.
+        assert estimate.by_scope == {"run": 2, "test": 1}
 
 
 @pytest.mark.unit

@@ -557,8 +557,6 @@ async def _execute_single_test(
             }
 
         test = td["test"]
-        prompt_content = td["prompt_content"]
-        expected_response = td["expected_response"]
 
         conversational = runs_as_conversation(test)
 
@@ -624,9 +622,6 @@ async def _execute_single_test(
                     test,
                     test_id,
                     output,
-                    prompt_content,
-                    expected_response,
-                    conversational,
                     on_emit=on_emit,
                     deferred_traces=deferred_traces,
                     contract=result.get("contract"),

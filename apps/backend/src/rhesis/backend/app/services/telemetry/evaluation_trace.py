@@ -10,11 +10,11 @@ import json
 import logging
 import secrets
 from datetime import datetime, timezone
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Sequence
 
 from rhesis.telemetry.attributes import AIAttributes
 from rhesis.telemetry.constants import ConversationContext
-from rhesis.telemetry.schemas import OTELSpan, StatusCode
+from rhesis.telemetry.schemas import OTELSpan
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.constants import ConversationSummaryKey, EnrichedDataKeys
@@ -24,7 +24,13 @@ from rhesis.backend.app.services.invokers.tracing import EndpointAttributes
 from rhesis.backend.app.services.telemetry.enrichment.core import span_cost_usd
 from rhesis.backend.app.services.telemetry.ingest_pending import wait_until_stored
 from rhesis.backend.app.services.telemetry.span_types import classify_span_type
-from rhesis.sdk.entities.trace import FROM_CONVERSATION, TRACE_SOURCE_ATTRIBUTE, Span, Trace
+from rhesis.sdk.entities.trace import (
+    FROM_CONVERSATION,
+    TRACE_SOURCE_ATTRIBUTE,
+    Span,
+    Trace,
+    turn_stamp,
+)
 from rhesis.sdk.telemetry.reported_spans import (
     UNSTORED_ATTRIBUTE,
     reported_attributes,
@@ -34,6 +40,11 @@ from rhesis.sdk.telemetry.reported_spans import (
 logger = logging.getLogger(__name__)
 
 ConversationAttributes = ConversationContext.SpanAttributes
+#: A conversation summary entry's texts and the turn root attributes they fill.
+_SUMMARY_TEXTS = (
+    (ConversationSummaryKey.MESSAGE, ConversationAttributes.CONVERSATION_INPUT),
+    (ConversationSummaryKey.RESPONSE, ConversationAttributes.CONVERSATION_OUTPUT),
+)
 
 
 def _node(
@@ -266,60 +277,35 @@ def with_live_values(
     return trace
 
 
-def _is_turn(span: Span) -> bool:
-    return bool(
-        span.attributes.get(ConversationAttributes.CONVERSATION_INPUT)
-        or span.attributes.get(ConversationAttributes.CONVERSATION_OUTPUT)
-    )
-
-
-def with_conversation_values(trace: Trace, turns: Sequence[Tuple[str, str]]) -> Trace:
+def with_conversation_summary(trace: Trace, summary: Sequence[Any]) -> Trace:
     """Put each turn's full input and output on its root, and read the trace as a conversation.
 
-    ``turns`` are the conversation's ``(input, output)`` pairs as it recorded them, in order; the
-    stored copies are cut at ``MAX_IO_LENGTH``. A failed attempt the conversation retried is left
-    out. When the turns can't be paired with the spans, the stored values stay.
+    The texts come from a test result's ``conversation_summary``: entry ``turn`` n goes on the
+    turn root stamped ``n - 1``, since the stored copies are cut at ``MAX_IO_LENGTH``. A root
+    no entry matches, or an unstamped one, keeps its stored texts. The failed attempts of a
+    retried turn are dropped (``Trace._turn_places`` keeps one root per stamp).
     """
-    roots = [root for root in trace.root_spans if _is_turn(root)]
-    if len(roots) > len(turns):
-        answered = [root for root in roots if root.status_code != StatusCode.ERROR.value]
-        if len(answered) == len(turns):
-            kept = {id(root) for root in answered}
-            trace.root_spans = [
-                root for root in trace.root_spans if not _is_turn(root) or id(root) in kept
-            ]
-            roots = answered
-    if len(roots) == len(turns):
-        for root, (input_text, output_text) in zip(roots, turns, strict=True):
-            if input_text:
-                root.attributes[ConversationAttributes.CONVERSATION_INPUT] = input_text
-            if output_text:
-                root.attributes[ConversationAttributes.CONVERSATION_OUTPUT] = output_text
+    texts = {}
+    for number, turn in enumerate(summary, start=1):
+        if isinstance(turn, dict):
+            texts[(turn.get(ConversationSummaryKey.TURN) or number) - 1] = turn
+    places = trace._turn_places()
+    if trace.turns_stamped:
+        kept = {id(root) for _, root in places}
+        trace.root_spans = [
+            root for root in trace.root_spans if turn_stamp(root) is None or id(root) in kept
+        ]
     else:
-        logger.info(
-            "Trace %s has %d turns and its conversation %d; keeping the stored turn texts",
-            trace.trace_id,
-            len(roots),
-            len(turns),
-        )
-    # One turn of a multi-turn test is still a conversation.
-    for root in roots:
+        texts = {}
+    for place, root in places:
+        turn = texts.get(place)
+        if turn is not None:
+            for key, attribute in _SUMMARY_TEXTS:
+                if turn.get(key):
+                    root.attributes[attribute] = turn[key]
+        # One turn of a multi-turn test is still a conversation.
         root.attributes[TRACE_SOURCE_ATTRIBUTE] = FROM_CONVERSATION
     return trace
-
-
-def with_conversation_summary(trace: Trace, summary: Sequence[Any]) -> Trace:
-    """``with_conversation_values`` with the turns read from a multi-turn test result's
-    ``conversation_summary``: the stored trace the way its evaluation reads it."""
-    turns = [
-        (
-            turn.get(ConversationSummaryKey.MESSAGE) or "",
-            turn.get(ConversationSummaryKey.RESPONSE) or "",
-        )
-        for turn in summary
-        if isinstance(turn, dict)
-    ]
-    return with_conversation_values(trace, turns)
 
 
 def evaluation_trace_loader(

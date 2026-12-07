@@ -314,6 +314,13 @@ class ConversationSummaryKey(StrEnum):
     SUMMARY = "conversation_summary"
     MESSAGE = "penelope_message"
     RESPONSE = "target_response"
+    TURN = "turn"
+    """The 1-based number of the turn in the test, continuing through simulated turns."""
+
+
+#: The first rhesis-sdk that stamps a test run's turns (``rhesis.turn.index``) in an SDK
+#: endpoint's trace. Turn metrics on an older SDK's conversations are not judged.
+MIN_TURN_STAMP_SDK_VERSION = "0.24.0"
 
 
 class EndpointTraceTier(StrEnum):

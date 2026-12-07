@@ -20,7 +20,7 @@ Plan shape::
       "metric_backends": ["rhesis", "sdk"],  # distinct backends of metrics that need a model
       "has_multi_turn": bool,                # any test runs as a conversation
       "has_simulated": bool,                 # any test simulates
-      "left_out": [{"id", "name", "reason"}],  # metrics that can judge none of the tests
+      "left_out": [{"id", "name", "reason"}],  # metrics some test's verdict leaves out
     }
 
 Each group holds the metrics of one scope (``MetricScope``) that judge some test: the run's
@@ -53,7 +53,6 @@ from rhesis.backend.app.services.metric_scope import (
     scope_kept,
 )
 from rhesis.backend.app.services.run_models import metric_backends
-from rhesis.backend.metrics.applicability import misfit_reason
 
 
 class PlanSource(str, Enum):
@@ -103,35 +102,6 @@ def _plan_metrics(metrics: List[Any], scope: MetricScope) -> List[Dict[str, Any]
         }
         for metric, name in zip(metrics, names, strict=True)
     ]
-
-
-def _left_out_reason(metric: Any, multi_turn: List[bool]) -> Optional[str]:
-    """Why the metric judges none of tests of these kinds, each reason once; None when it
-    judges one."""
-    reasons = [misfit_reason(metric, multi) for multi in multi_turn]
-    return None if None in reasons else " ".join(dict.fromkeys(reasons))
-
-
-def _left_out(groups: List[Tuple[List[Any], List[bool]]]) -> List[Dict[str, Any]]:
-    """The metrics no test of the run can be judged by, once each, and why."""
-    judged: set = set()
-    left_out: Dict[str, Dict[str, Any]] = {}
-    for metrics, multi_turn in groups:
-        for metric in metrics:
-            ref = metric_ref(metric)
-            reason = _left_out_reason(metric, multi_turn)
-            if reason is None:
-                judged.add(ref)
-            else:
-                left_out.setdefault(
-                    ref,
-                    {
-                        "id": str(metric.id) if metric.id else None,
-                        "name": metric.name or metric.class_name,
-                        "reason": reason,
-                    },
-                )
-    return [entry for ref, entry in left_out.items() if ref not in judged]
 
 
 def _requirement_names(
@@ -200,20 +170,20 @@ class _Grid:
         self.groups: Dict[Tuple[MetricScope, Optional[str]], Dict[str, Any]] = {}
         self.applies: Dict[str, List[str]] = {}
         self.judging: Dict[str, Any] = {}
-        # Project defaults run wherever they fit, so one that fits no test isn't reported.
-        self.chosen: List[Tuple[List[Any], List[bool]]] = []
+        # Whether a scope besides the project's defaults gives some test a metric.
+        self.chosen = False
 
     def _group(self, scope: MetricScope, requirement_id: Optional[str]) -> Dict[str, Any]:
         return self.groups.setdefault((scope, requirement_id), {"metrics": {}, "test_ids": []})
 
-    def place(self, test_id: str, requirement_id: Optional[str], conversation: bool, test, scopes):
+    def place(self, test_id: str, requirement_id: Optional[str], test, scopes):
         """Put the test under each group with a metric that judges it; one nothing judges
         goes under its requirement, so it still shows in the grid."""
         if test is None:
             self._group(MetricScope.REQUIREMENT, requirement_id)["test_ids"].append(test_id)
             return
         refs = []
-        for s in scopes.applying(test, conversation):
+        for s in scopes.applying(test):
             group = self._group(
                 s.scope, requirement_id if s.scope is MetricScope.REQUIREMENT else None
             )
@@ -226,9 +196,8 @@ class _Grid:
             self.applies[test_id] = refs
         else:
             self._group(MetricScope.REQUIREMENT, requirement_id)["test_ids"].append(test_id)
-        shared = [s.subject for s in scopes.for_test(test) if s.scope is not MetricScope.PROJECT]
-        if shared:
-            self.chosen.append((shared, [conversation]))
+        if any(s.scope is not MetricScope.PROJECT for s in scopes.for_test(test)):
+            self.chosen = True
 
     def payload(self, requirement_names: Dict[str, str]) -> List[Dict[str, Any]]:
         keys = sorted(
@@ -260,8 +229,8 @@ def _build_metric_plan(
     }
     scopes = MetricScopes(db, organization_id, user_id, test_set, test_run)
     grid = _Grid()
-    for test_id, requirement_id, conversation in ordered:
-        grid.place(test_id, requirement_id, conversation, tests.get(test_id), scopes)
+    for test_id, requirement_id, _ in ordered:
+        grid.place(test_id, requirement_id, tests.get(test_id), scopes)
 
     requirement_ids = sorted({r for _, r in grid.groups if r is not None})
     return {
@@ -278,5 +247,6 @@ def _build_metric_plan(
         "metric_backends": metric_backends(db, grid.judging.values()),
         "has_multi_turn": any(conversation for _, _, conversation in ordered),
         "has_simulated": any(test.simulate for test in tests.values()),
-        "left_out": _left_out(grid.chosen),
+        # Filled as results are saved: metrics a test's trace couldn't be judged by.
+        "left_out": [],
     }

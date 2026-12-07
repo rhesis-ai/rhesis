@@ -180,23 +180,12 @@ class TestRequirementMetricCoverage:
         # The run doesn't skip these tests, it runs them unscored.
         assert "won't get a pass/fail verdict" in result.detail
 
-    def test_a_conversation_metric_does_not_cover_a_single_turn_test(self, coverage):
+    def test_a_conversation_metric_covers_a_single_turn_test(self, coverage):
+        # A one-turn test is a conversation of one turn.
         requirement, check = coverage
         requirement("Single with conversation metric", targets=["conversation"])
 
-        result = check()
-        assert result.status == PreflightCheckStatus.WARNING
-        assert "Single with conversation metric" in result.detail
-
-    def test_a_reference_metric_does_not_cover_a_conversation(self, coverage):
-        requirement, check = coverage
-        requirement(
-            "Multi with reference metric", targets=["turn"], multi_turn=True, reference=True
-        )
-
-        result = check()
-        assert result.status == PreflightCheckStatus.WARNING
-        assert "Multi with reference metric" in result.detail
+        assert check().status == PreflightCheckStatus.PASSED
 
     def test_one_fitting_metric_is_enough(self, coverage):
         requirement, check = coverage

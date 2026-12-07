@@ -255,16 +255,14 @@ class MetricScopes:
                 add(ScopedMetric(MetricScope.TEST, test_metric=metric, test_config=config))
         return list(found.values())
 
-    def applying(self, test: Any, conversation: bool) -> List[ScopedMetric]:
+    def applying(self, test: Any) -> List[ScopedMetric]:
         """The metrics of ``for_test`` that can judge ``test``, as the evaluator picks them."""
         from rhesis.backend.metrics.applicability import applicable, stated_expectations
 
         scoped = self.for_test(test)
         fit = {
             id(subject)
-            for subject in applicable(
-                [s.subject for s in scoped], stated_expectations(test), conversation
-            )
+            for subject in applicable([s.subject for s in scoped], stated_expectations(test))
         }
         return [s for s in scoped if id(s.subject) in fit]
 
