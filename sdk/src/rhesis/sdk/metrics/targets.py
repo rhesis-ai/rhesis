@@ -33,9 +33,11 @@ from rhesis.sdk.entities.trace import (
     _REPORTED,
     _SPAN_SOURCE,
     TRACE_SOURCE_ATTRIBUTE,
+    TURN_INDEX_ATTRIBUTE,
     Span,
     Trace,
     _documents,
+    turn_stamp,
 )
 from rhesis.sdk.metrics.arguments import judged_input_output, judging_unit
 from rhesis.sdk.metrics.base import MetricResult, ThresholdOperator
@@ -48,7 +50,7 @@ from rhesis.sdk.metrics.conditions import (
     span_status,
 )
 from rhesis.sdk.metrics.constants import THRESHOLD_OPERATOR_MAP
-from rhesis.sdk.metrics.expectations import Expectations
+from rhesis.sdk.metrics.expectations import Expectations, TurnExpectations
 from rhesis.telemetry.attributes import AIAttributes
 from rhesis.telemetry.constants import ConversationContext
 
@@ -81,7 +83,6 @@ class ExpectationName(StrEnum):
 
     RESPONSE = "response"
     TOOL_CALLS = "tool_calls"
-    TOOL_CALLS_PER_TURN = "tool_calls_per_turn"
 
 
 class ResultKey(StrEnum):
@@ -859,11 +860,14 @@ class Unit:
     trace: Trace
     name: Optional[str]
     turn: Optional[int] = None
-    """For a turn: its place in the conversation, 0 for the first."""
+    """For a turn: its place in the test (its ``rhesis.turn.index``), 0 for the first. An
+    unstamped trace's turns are placed by position."""
     turns: Optional[int] = None
     """For a turn: how many turns the conversation has."""
     agent: Optional[str] = None
     """The innermost agent the unit's span runs inside, if any."""
+    place: Optional[int] = None
+    """The place of the turn the unit sits in, read from its root's stamp; a turn's own."""
 
 
 def _text(value: Any) -> str:
@@ -915,9 +919,12 @@ def _subtree(trace: Trace, span: Span, number: int) -> Trace:
     return unit
 
 
-def field_value(span: Span, field: str) -> Any:
+def field_value(span: Span, field: str, turn: Optional[Span] = None) -> Any:
     """What a condition on ``field`` reads from ``span``; None when the span hasn't it. A
-    reported span carries no timing or status."""
+    reported span carries no timing or status. The turn's stamp is read from ``turn``, the
+    root of the turn the span sits in, since only the root carries it."""
+    if turn is not None and field.removeprefix(ATTRIBUTE_PREFIX) == TURN_INDEX_ATTRIBUTE:
+        span = turn
     if field == SpecialField.KIND:
         return span.kind
     if field == SpecialField.NAME:
@@ -943,8 +950,10 @@ def _numbered(trace: Trace):
             number += 1
 
 
-def _meets(span: Span, conditions: Optional[Sequence[Condition]]) -> bool:
-    return all(c.met_by(field_value(span, c.field)) for c in conditions or ())
+def _meets(
+    span: Span, conditions: Optional[Sequence[Condition]], turn: Optional[Span] = None
+) -> bool:
+    return all(c.met_by(field_value(span, c.field, turn)) for c in conditions or ())
 
 
 def _event_value(span: Span, name: str) -> Any:
@@ -1015,9 +1024,9 @@ def _unit(
 
 def _turns(trace: Trace, target: Target) -> List[Unit]:
     units = []
-    roots = trace._turn_roots()
+    places = trace._turn_places()
     numbers = {id(span): number for number, span, _, _ in _numbered(trace)}
-    for turn, root in enumerate(roots):
+    for turn, root in places:
         if not _meets(root, target.where):
             continue
         user = _turn_input(root)
@@ -1033,7 +1042,8 @@ def _turns(trace: Trace, target: Target) -> List[Unit]:
                 numbers[id(root)],
                 name=None,
                 turn=turn,
-                turns=len(roots),
+                turns=len(places),
+                place=turn,
             )
         )
     return units
@@ -1045,7 +1055,7 @@ def _spans(trace: Trace, target: Target) -> List[Unit]:
     found = [
         (number, span, root, agents)
         for number, span, root, agents in _numbered(trace)
-        if (target.within is None or target.within in agents) and _meets(span, target.where)
+        if (target.within is None or target.within in agents) and _meets(span, target.where, root)
     ]
     # A call the endpoint both recorded and reported counts once: where a kind was recorded,
     # its reported spans are left out.
@@ -1062,7 +1072,18 @@ def _spans(trace: Trace, target: Target) -> List[Unit]:
                 input = _turn_input(root)
         agent = (agents[-1] if agents else None) or None
         units.append(
-            _unit(span, root, input, output, target, trace, number, name=_name(span), agent=agent)
+            _unit(
+                span,
+                root,
+                input,
+                output,
+                target,
+                trace,
+                number,
+                name=_name(span),
+                agent=agent,
+                place=turn_stamp(root),
+            )
         )
     return units
 
@@ -1317,24 +1338,30 @@ async def a_judge_units(
 def unit_expectations(
     target: Target, expectations: Optional[Expectations], unit: Optional[Unit] = None
 ) -> Optional[Expectations]:
-    """What one unit is held to. A span answers neither for the test's expected response nor
-    its expected tool calls. A turn answers for its own expected tool calls: its entry in
-    ``tool_calls_per_turn``, or the test's list when the test has one turn. The goal,
-    instructions and restrictions always apply."""
+    """What one unit is held to. Expectations placed by turn (``turns``) are looked up by the
+    unit's place: a turn is held to that turn's expected response and tool calls, and a span
+    to those of the turn it sits in. Unplaced ones are about each answer: a turn keeps the
+    expected response, and the tool calls when the trace has that one turn; a span keeps
+    neither. The conversation and the run keep the test's own. The goal, instructions and
+    restrictions always apply."""
     if expectations is None or target.on not in PER_UNIT:
         return expectations
-    if target.on is not TargetKind.TURN:
-        dropped = (*WHOLE_TEST_EXPECTATIONS, ExpectationName.TOOL_CALLS_PER_TURN)
-        return expectations.model_copy(update=dict.fromkeys(dropped))
-    turn = unit.turn if unit is not None else None
-    if expectations.tool_calls_per_turn is not None:
-        calls = expectations.turn_tool_calls(turn) if turn is not None else None
-    elif unit is not None and unit.turns == 1:
-        calls = expectations.tool_calls
+    if expectations.turns is not None:
+        own = expectations.turn(unit.place if unit is not None else None)
+    elif target.on is TargetKind.TURN:
+        one_turn = unit is not None and unit.turns == 1
+        own = TurnExpectations(
+            response=expectations.response,
+            tool_calls=expectations.tool_calls if one_turn else None,
+        )
     else:
-        calls = None
+        own = TurnExpectations()
     return expectations.model_copy(
-        update={ExpectationName.TOOL_CALLS: calls, ExpectationName.TOOL_CALLS_PER_TURN: None}
+        update={
+            ExpectationName.RESPONSE: own.response,
+            ExpectationName.TOOL_CALLS: own.tool_calls,
+            "turns": None,
+        }
     )
 
 

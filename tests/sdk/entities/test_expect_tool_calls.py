@@ -8,7 +8,7 @@ from rhesis.sdk.entities import Prompt, Test
 from rhesis.sdk.entities.trace import Span, Trace
 from rhesis.sdk.enums import TestType
 from rhesis.sdk.metrics import ToolCallTrajectory
-from rhesis.sdk.metrics.expectations import Expectations, ExpectedToolCall
+from rhesis.sdk.metrics.expectations import Expectations, ExpectedToolCall, TurnExpectations
 
 LOOKUP = {"name": "lookup_order", "arguments": {"order_id": "ORD-1"}}
 REFUND = {"name": "issue_refund", "arguments": {"order_id": "ORD-1", "amount": 40}}
@@ -222,9 +222,13 @@ class TestTheRulePassesOnTheSameTrace:
     def saved(self, test, trace):
         test.expect_tool_calls(trace)
         config = test.test_configuration
+        per_turn = config.expected_tool_calls_per_turn
+        if per_turn is None:
+            return Expectations(tool_calls=config.expected_tool_calls)
+        # As a scripted test's spec reads: each turn's calls by place, and the run their join.
         return Expectations(
-            tool_calls=config.expected_tool_calls,
-            tool_calls_per_turn=config.expected_tool_calls_per_turn,
+            tool_calls=[call for calls in per_turn for call in calls],
+            turns=[TurnExpectations(tool_calls=calls) for calls in per_turn],
         )
 
     def test_a_single_turn_trace(self):
@@ -243,7 +247,7 @@ class TestTheRulePassesOnTheSameTrace:
             (mixed_conversation(), [[LOOKUP], [REFUND]]),
         ):
             expectations = self.saved(Test(goal="Get a refund"), trace)
-            assert [written(turn) for turn in expectations.tool_calls_per_turn] == per_turn
+            assert [written(turn.tool_calls) for turn in expectations.turns] == per_turn
 
             for target in ("turn", "conversation", "run"):
                 result = self.strict(target).evaluate(trace=trace, expectations=expectations)

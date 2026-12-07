@@ -217,8 +217,8 @@ def _expected_text(expectations: Optional[Expectations]) -> Optional[str]:
         return None
     if expectations.tool_calls is not None:
         return json.dumps(_calls(expectations.tool_calls), indent=2, default=str)
-    per_turn = expectations.tool_calls_per_turn
-    if not per_turn:
+    per_turn = [turn.tool_calls for turn in expectations.turns or ()]
+    if not any(calls is not None for calls in per_turn):
         return None
     turns = {
         f"turn {turn}": _calls(calls) if calls is not None else "any"

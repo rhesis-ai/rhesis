@@ -1,7 +1,7 @@
-"""Expected tool calls per turn: each turn of a conversation held to its own calls."""
+"""Expectations by place: each turn held to its own, found by its ``rhesis.turn.index``."""
 
-from rhesis.sdk.entities.trace import Trace
-from rhesis.sdk.metrics import Expectations, ToolCallTrajectory
+from rhesis.sdk.entities.trace import TURN_INDEX_ATTRIBUTE, Trace
+from rhesis.sdk.metrics import Expectations, ToolCallTrajectory, TurnExpectations
 from rhesis.sdk.metrics.targets import (
     Target,
     TargetKind,
@@ -14,109 +14,130 @@ REFUND = {"name": "issue_refund"}
 CANCEL = {"name": "cancel_order"}
 
 
-def conversation(*replies):
-    """A conversation whose turn i made the tool calls in ``replies[i]``."""
+def conversation(*replies, stamps=None):
+    """A conversation whose turn i made the tool calls in ``replies[i]``, its roots stamped
+    with ``stamps`` when given."""
     messages = []
     for index, calls in enumerate(replies):
         messages.append({"role": "user", "content": f"message {index + 1}"})
         messages.append({"role": "assistant", "content": f"reply {index + 1}", "tool_calls": calls})
-    return Trace.from_conversation(messages)
+    trace = Trace.from_conversation(messages)
+    for root, stamp in zip(trace.root_spans, stamps or (), strict=False):
+        root.attributes[TURN_INDEX_ATTRIBUTE] = stamp
+    return trace
 
 
-class TestExpectations:
-    def test_the_conversation_expects_its_turns_calls_in_order(self):
-        expectations = Expectations(tool_calls_per_turn=[[LOOKUP], [], [REFUND]])
+def placed(*per_turn, **fields):
+    return Expectations(turns=[TurnExpectations(tool_calls=calls) for calls in per_turn], **fields)
 
-        assert [call.name for call in expectations.tool_calls] == ["lookup_order", "issue_refund"]
 
-    def test_a_turn_left_open_leaves_the_conversation_open(self):
-        # Joining would make turn 2 expect no calls, which the test never said.
-        assert Expectations(tool_calls_per_turn=[[LOOKUP], None, [REFUND]]).tool_calls is None
+def held_to(trace, expectations, on=TargetKind.TURN):
+    target = Target(on=on)
+    return [unit_expectations(target, expectations, unit) for unit in matching_units(trace, target)]
 
-    def test_a_list_of_its_own_wins(self):
-        expectations = Expectations(tool_calls=[CANCEL], tool_calls_per_turn=[[LOOKUP]])
 
-        assert [call.name for call in expectations.tool_calls] == ["cancel_order"]
+class TestTurnsByStamp:
+    def test_turns_are_ordered_and_numbered_by_their_stamps(self):
+        trace = conversation([LOOKUP], [REFUND], stamps=[1, 0])
 
-    def test_no_turn_saying_anything_says_nothing(self):
-        assert Expectations(tool_calls_per_turn=[None, None]).tool_calls is None
+        units = matching_units(trace, Target(on=TargetKind.TURN))
 
-    def test_a_turn_reads_its_own_entry(self):
-        expectations = Expectations(tool_calls_per_turn=[[LOOKUP], None])
+        assert [(unit.turn, unit.output) for unit in units] == [(0, "reply 2"), (1, "reply 1")]
+        assert trace.turns_stamped
 
-        assert [call.name for call in expectations.turn_tool_calls(0)] == ["lookup_order"]
-        assert expectations.turn_tool_calls(1) is None
-        assert expectations.turn_tool_calls(5) is None
+    def test_a_retried_turn_counts_once_as_the_attempt_that_answered(self):
+        trace = conversation([CANCEL], [LOOKUP], [REFUND], stamps=[0, 0, 1])
+        trace.root_spans[0].status_code = "ERROR"
+
+        units = matching_units(trace, Target(on=TargetKind.TURN))
+
+        assert [(unit.turn, unit.output) for unit in units] == [(0, "reply 2"), (1, "reply 3")]
+        assert [call["name"] for call in trace.tool_calls] == ["lookup_order", "issue_refund"]
+
+    def test_an_unstamped_trace_keeps_its_turns_by_position(self):
+        trace = conversation([LOOKUP], [REFUND])
+
+        assert not trace.turns_stamped
+        assert [unit.turn for unit in matching_units(trace, Target(on=TargetKind.TURN))] == [0, 1]
 
 
 class TestUnitExpectations:
     def test_each_turn_is_held_to_its_own_calls(self):
-        trace = conversation([LOOKUP], [REFUND], [])
-        target = Target(on=TargetKind.TURN)
-        expectations = Expectations(tool_calls_per_turn=[[LOOKUP], [REFUND], []])
+        trace = conversation([LOOKUP], [REFUND], [], stamps=[0, 1, 2])
 
-        held_to = [
-            unit_expectations(target, expectations, unit) for unit in matching_units(trace, target)
-        ]
+        found = held_to(trace, placed([LOOKUP], [REFUND], []))
 
-        assert [[c.name for c in e.tool_calls] for e in held_to] == [
+        assert [[c.name for c in e.tool_calls] for e in found] == [
             ["lookup_order"],
             ["issue_refund"],
             [],
         ]
-        assert all(e.tool_calls_per_turn is None for e in held_to)
+        assert all(e.turns is None for e in found)
 
-    def test_a_turn_the_test_says_nothing_about_has_no_calls_to_match(self):
-        trace = conversation([LOOKUP], [REFUND])
-        target = Target(on=TargetKind.TURN)
-        [_, second] = matching_units(trace, target)
-
-        held_to = unit_expectations(target, Expectations(tool_calls_per_turn=[[LOOKUP]]), second)
-
-        assert held_to.tool_calls is None
-
-    def test_one_turn_is_held_to_the_tests_list(self):
-        trace = conversation([LOOKUP])
-        target = Target(on=TargetKind.TURN)
-        [unit] = matching_units(trace, target)
-
-        held_to = unit_expectations(target, Expectations(tool_calls=[LOOKUP]), unit)
-
-        assert [call.name for call in held_to.tool_calls] == ["lookup_order"]
-
-    def test_a_turn_of_a_conversation_isnt_held_to_the_whole_conversations_list(self):
-        trace = conversation([LOOKUP], [REFUND])
-        target = Target(on=TargetKind.TURN)
-        [first, _] = matching_units(trace, target)
-
-        assert (
-            unit_expectations(target, Expectations(tool_calls=[LOOKUP]), first).tool_calls is None
+    def test_a_given_turn_keeps_its_place(self):
+        # Turn 0 was given history with nothing to expect; turn 1's expectations stay its own.
+        trace = conversation([], [REFUND], stamps=[0, 1])
+        expectations = Expectations(
+            turns=[TurnExpectations(), TurnExpectations(response="Refunded.", tool_calls=[REFUND])]
         )
 
-    def test_a_span_answers_for_no_tool_calls(self):
-        target = Target(on=TargetKind.TOOL_CALL)
-        expectations = Expectations(tool_calls_per_turn=[[LOOKUP]])
+        first, second = held_to(trace, expectations)
 
-        held_to = unit_expectations(target, expectations)
+        assert (first.response, first.tool_calls) == (None, None)
+        assert second.response == "Refunded."
+        assert [call.name for call in second.tool_calls] == ["issue_refund"]
 
-        assert held_to.tool_calls is None and held_to.tool_calls_per_turn is None
+    def test_a_turn_the_test_says_nothing_about_has_no_calls_to_match(self):
+        trace = conversation([LOOKUP], [REFUND], stamps=[0, 1])
+
+        assert held_to(trace, placed([LOOKUP]))[1].tool_calls is None
+
+    def test_a_span_is_held_to_the_turn_it_sits_in(self):
+        trace = conversation([LOOKUP], [REFUND], stamps=[0, 1])
+
+        found = held_to(trace, placed([LOOKUP], [REFUND]), on=TargetKind.TOOL_CALL)
+
+        assert [[c.name for c in e.tool_calls] for e in found] == [
+            ["lookup_order"],
+            ["issue_refund"],
+        ]
+
+    def test_the_conversation_is_held_to_the_tests_own(self):
+        trace = conversation([LOOKUP], [REFUND], stamps=[0, 1])
+        expectations = placed([LOOKUP], [REFUND], tool_calls=[CANCEL])
+
+        [whole] = held_to(trace, expectations, on=TargetKind.CONVERSATION)
+
+        assert [call.name for call in whole.tool_calls] == ["cancel_order"]
+
+    def test_unplaced_expectations_hold_one_turn_to_the_tests_list(self):
+        trace = conversation([LOOKUP])
+
+        [unit] = held_to(trace, Expectations(tool_calls=[LOOKUP], response="Done."))
+
+        assert [call.name for call in unit.tool_calls] == ["lookup_order"]
+        assert unit.response == "Done."
+
+    def test_unplaced_calls_hold_no_turn_of_a_conversation(self):
+        trace = conversation([LOOKUP], [REFUND])
+
+        assert held_to(trace, Expectations(tool_calls=[LOOKUP]))[0].tool_calls is None
 
 
 def test_the_turn_that_misses_its_calls_fails_the_conversation():
-    trace = conversation([LOOKUP], [CANCEL], [])
-    expectations = Expectations(tool_calls_per_turn=[[LOOKUP], [REFUND], []])
+    trace = conversation([LOOKUP], [CANCEL], [], stamps=[0, 1, 2])
 
     result = ToolCallTrajectory(match="exact").evaluate(
-        trace=trace, expectations=expectations, target="turn"
+        trace=trace, expectations=placed([LOOKUP], [REFUND], []), target="turn"
     )
 
     assert result.details["is_successful"] is False
     assert [row["is_successful"] for row in result.details["spans"]] == [True, False, True]
 
 
-def test_the_whole_run_compares_every_turns_calls_in_order():
-    trace = conversation([LOOKUP], [REFUND])
-    expectations = Expectations(tool_calls_per_turn=[[LOOKUP], [REFUND]])
+def test_the_whole_run_compares_the_tests_calls():
+    trace = conversation([LOOKUP], [REFUND], stamps=[0, 1])
+    expectations = placed([LOOKUP], [REFUND], tool_calls=[LOOKUP, REFUND])
 
     result = ToolCallTrajectory(match="exact").evaluate(
         trace=trace, expectations=expectations, target="run"

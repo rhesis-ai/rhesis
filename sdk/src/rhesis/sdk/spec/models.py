@@ -21,7 +21,7 @@ from rhesis.sdk.metrics.base import (
     ScoreType,
     ThresholdOperator,
 )
-from rhesis.sdk.metrics.expectations import ExpectedToolCall
+from rhesis.sdk.metrics.expectations import Expectations, ExpectedToolCall, TurnExpectations
 from rhesis.sdk.metrics.targets import Target
 
 MAX_TURNS = 50
@@ -239,6 +239,31 @@ class TestSpec(BaseModel):
     def has_given_turns(self) -> bool:
         """Whether the endpoint must take the message history to run this test."""
         return any(turn.is_given for turn in self.turns)
+
+    def expectations(self) -> Expectations:
+        """What metrics compare the test's trace with, by place: each written turn's reply and
+        tool calls, and the test's goal, restrictions, contract and tool calls. A scripted
+        test's whole run is also held to its one turn's reply, and to its turns' tool calls
+        joined when every turn lists them."""
+        turns = [
+            TurnExpectations(response=turn.expect.response, tool_calls=turn.expect.tool_calls)
+            for turn in self.turns
+        ]
+        scripted = self.simulation is None
+        tool_calls = self.expect.tool_calls
+        if tool_calls is None and scripted and turns:
+            if all(turn.tool_calls is not None for turn in turns):
+                tool_calls = [call for turn in turns for call in turn.tool_calls]
+        said = any(turn.response is not None or turn.tool_calls is not None for turn in turns)
+        return Expectations(
+            response=turns[0].response if scripted and len(turns) == 1 else None,
+            goal=self.expect.goal,
+            instructions=self.simulation.instructions if self.simulation else None,
+            restrictions=self.expect.restrictions,
+            contract=self.expect.contract,
+            tool_calls=tool_calls,
+            turns=turns if said else None,
+        )
 
 
 def _turn_problems(index: int, turn: Turn) -> List[str]:

@@ -36,6 +36,7 @@ from rhesis.sdk.entities.test_run import TestRun
 from rhesis.sdk.enums import TestOrigin, TestType
 from rhesis.sdk.errors import RhesisAPIError
 from rhesis.sdk.metrics.expectations import ExpectedToolCall
+from rhesis.telemetry.constants import TestExecutionContext
 
 if TYPE_CHECKING:
     from rhesis.sdk.entities.annotation import Annotation, Verdict
@@ -151,6 +152,23 @@ _REPORTED = "reported"
 TRACE_SOURCE_ATTRIBUTE = "rhesis.trace.source"
 FROM_RESPONSE = "response"
 FROM_CONVERSATION = "conversation"
+TURN_INDEX_ATTRIBUTE = TestExecutionContext.SpanAttributes.TURN_INDEX
+
+
+def turn_stamp(span: Span) -> Optional[int]:
+    """The turn's place in its test (0 for the first) that a test run stamps on the turn's
+    root span; None on an unstamped span."""
+    value = span.attributes.get(TURN_INDEX_ATTRIBUTE)
+    if isinstance(value, bool):
+        return None
+    try:
+        return int(value) if value is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _failed(span: Span) -> bool:
+    return (span.status_code or "").lower().endswith("error")
 
 
 def _parsed(value: Any) -> Any:
@@ -735,17 +753,40 @@ class Trace(BaseEntity):
         root = self._root()
         return _metadata(root) if root else {}
 
-    def _turn_roots(self) -> List[Span]:
-        """The root span of each turn: those carrying a conversation input or output, else
-        the first root."""
+    @property
+    def turns_stamped(self) -> bool:
+        """Whether the turns carry their place in the test (``rhesis.turn.index``), as a test
+        run's do from rhesis-sdk 0.24.0. Production traces and older SDKs' carry none."""
+        return self._root() is not None and any(
+            turn_stamp(span) is not None for span in self.root_spans
+        )
+
+    def _turn_places(self) -> List[Tuple[int, Span]]:
+        """Each turn's place and root span, in order.
+
+        Stamped turns are keyed by their stamp: one root per place, the last that didn't fail
+        when a turn was retried. Otherwise the turns are the roots carrying a conversation
+        input or output (else the first root), placed by position."""
         if not self._root():
             return []
+        stamped: Dict[int, Span] = {}
+        for span in self.root_spans:
+            place = turn_stamp(span)
+            kept = stamped.get(place)
+            if place is not None and (kept is None or _failed(kept) or not _failed(span)):
+                stamped[place] = span
+        if stamped:
+            return sorted(stamped.items(), key=lambda item: item[0])
         turns = [
             span
             for span in self.root_spans
             if span.attributes.get(_CONVERSATION_INPUT) or span.attributes.get(_CONVERSATION_OUTPUT)
         ]
-        return turns or self.root_spans[:1]
+        return list(enumerate(turns or self.root_spans[:1]))
+
+    def _turn_roots(self) -> List[Span]:
+        """The root span of each turn, in order; see ``_turn_places``."""
+        return [root for _, root in self._turn_places()]
 
     @property
     def is_conversation(self) -> bool:

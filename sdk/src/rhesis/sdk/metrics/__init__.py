@@ -30,7 +30,7 @@ from rhesis.sdk.metrics.conversational import (
     ToolMessage,
     UserMessage,
 )
-from rhesis.sdk.metrics.expectations import Expectations, ExpectedToolCall
+from rhesis.sdk.metrics.expectations import Expectations, ExpectedToolCall, TurnExpectations
 from rhesis.sdk.metrics.factory import MetricFactory
 
 if TYPE_CHECKING:
@@ -169,6 +169,7 @@ __all__ = [
     "MetricResult",
     "Expectations",
     "ExpectedToolCall",
+    "TurnExpectations",
     "UnsupportedModelType",
     "Target",
     "TargetKind",

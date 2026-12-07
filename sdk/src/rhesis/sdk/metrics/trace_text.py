@@ -112,7 +112,7 @@ class NumberedSpan:
 
 def numbered_spans(trace: Trace) -> List[NumberedSpan]:
     """Every span of ``trace`` with its number, depth first from the trace's first number."""
-    turn_roots = {id(root): turn for turn, root in enumerate(trace._turn_roots(), start=1)}
+    turn_roots = {id(root): place + 1 for place, root in trace._turn_places()}
     found: List[NumberedSpan] = []
 
     def walk(span: Span, depth: int, turn: Optional[int]) -> None:
