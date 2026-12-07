@@ -92,3 +92,28 @@ def test_views_read_the_category_from_the_first_level(conn):
             sa.text(f"SELECT pg_get_viewdef('{view}'::regclass, true)")
         ).scalar_one()
         assert "levels[1] AS category_name" in definition
+
+
+@pytest.mark.unit
+def test_trims_names_and_splits_explorer_topics(conn, test_org_id, authenticated_user_id):
+    org, user = test_org_id, authenticated_user_id
+    _named(conn, "category", "Harmful ", org, user)
+    under_padded = _named(conn, "topic", "Harmful/Jailbreak ", org, user)
+    padded = _named(conn, "topic", " Refunds ", org, user)
+    explored = _named(conn, "topic", "Safety/Competitors/Pricing", org, user)
+    conn.execute(
+        sa.text(
+            "INSERT INTO test (id, organization_id, user_id, topic_id, explorer_row) "
+            "VALUES (:id, :org, :user, :topic, true)"
+        ),
+        {"id": uuid.uuid4(), "org": org, "user": user, "topic": explored},
+    )
+
+    _migration.upgrade()
+
+    assert _topic(conn, under_padded) == ("Harmful › Jailbreak", ["Harmful", "Jailbreak"])
+    assert _topic(conn, padded) == ("Refunds", ["Refunds"])
+    assert _topic(conn, explored) == (
+        "Safety › Competitors › Pricing",
+        ["Safety", "Competitors", "Pricing"],
+    )

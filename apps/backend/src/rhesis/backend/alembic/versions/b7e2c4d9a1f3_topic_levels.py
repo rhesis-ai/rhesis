@@ -3,7 +3,8 @@
 ``topic.levels`` holds the path (``{Harmful,Jailbreak}``); ``topic.name`` becomes its
 display form, the levels joined by " › ". A name that starts with one of the org's
 category names and "/" (the paths e4b7a1c9d3f6 wrote) splits there: the category is
-level 1 and the rest, as stored, level 2. Any other name is one level, "/" and all.
+level 1 and the rest, as stored, level 2. An explorer topic splits on every "/". Any
+other name is one level, "/" and all.
 Every level then splits on "›" or " > ", as a typed path does in the app.
 The stats views read the category from level 1.
 
@@ -36,20 +37,26 @@ _CATEGORIES = "CREATE TEMP TABLE _level_category (organization_id uuid, name tex
 
 _GATHER = f"""
 INSERT INTO _level_category
-SELECT t.organization_id, t.name FROM category t
-WHERE {_IN_SCOPE} AND COALESCE(t.name, '') <> ''
+SELECT t.organization_id, btrim(t.name) FROM category t
+WHERE {_IN_SCOPE} AND COALESCE(btrim(t.name), '') <> ''
 """
 
+# The explorer always meant "/" as a level break, so its topics split on every "/".
 _SPLIT = f"""
-UPDATE topic t SET levels = COALESCE(
-    (SELECT ARRAY[c.name, substr(t.name, length(c.name) + 2)]
-     FROM _level_category c
-     WHERE c.organization_id = t.organization_id
-       AND length(t.name) > length(c.name) + 1
-       AND left(t.name, length(c.name) + 1) = c.name || '/'
-     ORDER BY length(c.name) DESC LIMIT 1),
-    CASE WHEN COALESCE(t.name, '') = '' THEN '{{}}'::text[] ELSE ARRAY[t.name] END
-)
+UPDATE topic t SET levels = CASE
+    WHEN COALESCE(btrim(t.name), '') = '' THEN '{{}}'::text[]
+    WHEN EXISTS (SELECT 1 FROM test x WHERE x.topic_id = t.id AND x.explorer_row) THEN ARRAY(
+        SELECT btrim(p.part) FROM unnest(string_to_array(t.name, '/')) WITH ORDINALITY AS p(part, i)
+        WHERE btrim(p.part) <> '' ORDER BY p.i)
+    ELSE COALESCE(
+        (SELECT ARRAY[c.name, btrim(substr(btrim(t.name), length(c.name) + 2))]
+         FROM _level_category c
+         WHERE c.organization_id = t.organization_id
+           AND length(btrim(t.name)) > length(c.name) + 1
+           AND left(btrim(t.name), length(c.name) + 1) = c.name || '/'
+         ORDER BY length(c.name) DESC LIMIT 1),
+        ARRAY[btrim(t.name)])
+END
 WHERE {_IN_SCOPE}
 """
 
@@ -68,7 +75,8 @@ WHERE {_IN_SCOPE} AND t.name ~ '›|\s+>\s+'
 
 _NAME = f"""
 UPDATE topic t SET name = array_to_string(t.levels, ' › ')
-WHERE {_IN_SCOPE} AND cardinality(t.levels) > 1
+WHERE {_IN_SCOPE} AND cardinality(t.levels) > 0
+  AND t.name IS DISTINCT FROM array_to_string(t.levels, ' › ')
 """
 
 _UNSPLIT = f"""
