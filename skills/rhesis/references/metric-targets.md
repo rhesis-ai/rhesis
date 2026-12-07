@@ -212,8 +212,8 @@ To score the path an agent took when several paths are acceptable, reuse the see
 
 ## Trying another target on results you already have
 
-- **A test run.** Re-score it and give the metric a target for that run only. In `execute_test_set` with `reference_test_run_id`, each entry of `metrics` takes `target`, such as `{"id": "...", "name": "Answer Relevancy", "target": "retrieval"}`. The metric keeps its saved target, so compare the two runs before changing it.
-- **Production traces.** These keep each metric's saved target. Change it with `update_metric`, then call `rescore_traces` (with `dry_run` first). Old results of the re-scored metrics are removed from every turn and the conversation, and reviewers' verdicts stay.
+- **A test run.** Re-score it with `rescore` and `test_run_id`, giving the metric a target for that re-score only: each entry of `metrics` takes `target`, such as `{"id": "...", "name": "Answer Relevancy", "target": "retrieval"}`. The metric keeps its saved target, so compare the two runs before changing it.
+- **Production traces.** These keep each metric's saved target. Change it with `update_metric`, then call `rescore` with the traces or a window (with `dry_run` first). The re-score is a new run, so the old results stay to compare with, and reviewers' verdicts carry over to the new results.
 
 ---
 

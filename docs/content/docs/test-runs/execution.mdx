@@ -89,9 +89,8 @@ With a second tag, a **Match** control appears: **Any tag** runs the tests carry
 **All tags** only the tests carrying every one. With several test sets, the field offers every tag
 any of them carries, and a set left with nothing to run is named and left out of the batch.
 
-A re-run starts with the same tags picked. **Reuse Outputs** needs an output in the earlier run for
-every test this run includes, so it is refused when this run picks tests outside that run's tags,
-or tests added since. The run's **Configuration** tab lists the tags under **Tests**.
+A re-run starts with the same tags picked. **Reuse Outputs** judges the earlier run's results again,
+whatever tags are picked. The run's **Configuration** tab lists the tags under **Tests**.
 
 ### The batch page
 
@@ -129,8 +128,8 @@ on the run's own page.
 **Only failed and errored tests** keeps the tests that failed or could not run, as long as they
 are still in the set. For a run of an experiment, **Parameter versions** picks the versions this
 run used or the ones its experiment or environment points at now. **Change settings** opens the
-run drawer instead, to change metrics, tags or scoring first. A re-score can't be run again yet;
-re-score the run it scored instead.
+run drawer instead, to change metrics, tags or scoring first. **Run again** on a re-score judges
+the same traces again, with the same metrics and judge.
 
 **Run again** on a batch page starts a new batch with each run's settings. With **Only failed and
 errored tests**, a run with none is left out.
@@ -200,9 +199,14 @@ The scoring target controls whether the execution calls your endpoint or re-uses
 | Target | Description | Best For |
 |--------|-------------|----------|
 | **Fresh Outputs** | Calls the endpoint and scores the new responses. This is the default behavior. | Standard test runs, regression testing |
-| **Reuse Outputs** | Re-scores outputs from the latest completed test run without calling the endpoint. Only metrics are re-evaluated. | Trying different metrics, metric tuning, cost-free re-evaluation |
+| **Reuse Outputs** | Re-scores the latest completed test run: a new run judges its traces again without calling the endpoint. | Trying different metrics, metric tuning, cost-free re-evaluation |
 
 When you select **Reuse Outputs**, Rhesis looks up the most recent completed test run for the selected test set and endpoint combination. An info panel shows the referenced run's name, date, pass rate, and test count, with a link to view the original run.
+
+A re-score is a new run, and the run it judges keeps its results, so you can compare the two. Each
+result is judged as its test read when it ran, so editing a test since doesn't change what is
+asked of it. A reviewer's verdict on a metric carries over to the new result for that metric. The
+result marks it, in the warning colour when the new judge reached the other verdict.
 
 <Callout type="info">
   **Reuse Outputs** needs a completed test run of this test set on the selected endpoint, so it is offered when you start from the test set's page or re-run a test run. Otherwise, and for schedules, the option is disabled.
@@ -301,7 +305,7 @@ You can re-run a test from the test run detail view:
    - Models start from your current defaults, not the original run's
 4. Click **Re-run Tests** to start a new execution
 
-When re-running with **Reuse Outputs** selected as the scoring target, the outputs from the test run you are currently viewing are reused. This lets you quickly re-evaluate the same responses with different metrics or configurations.
+When re-running with **Reuse Outputs** selected as the scoring target, the test run you are currently viewing is re-scored.
 
 <Callout type="default">
   Re-running creates a new test run with the same test set and endpoint. This is useful for regression testing, validating fixes, or re-scoring existing outputs with updated metrics.

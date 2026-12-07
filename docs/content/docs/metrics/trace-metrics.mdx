@@ -127,7 +127,7 @@ The Traces dashboard includes an **Evaluation** column showing the overall statu
 
 ### Trace Drawer
 
-In the trace drawer, each span that a metric judged has a verdict badge in the span tree and the sequence view. A badge counts only the results that judged that span: a per-span metric's verdict on it, and on a turn's root span the metrics run on that turn. A conversation's results, a test result's own results and a per-span metric's combined verdict are about the whole trace, so they don't badge a span. The badge shows the worst of the span's verdicts, in the order fail, inconclusive, pass, not applicable. Pass is green and fail is red. Inconclusive and not applicable are grey, with their own icons, since neither is a pass or a fail. A span shows not applicable only when no metric found anything to judge on it. On a trace from a test run, each metric's badges come from the newest test result that judged the trace, so a re-scored run replaces the run it re-scored.
+In the trace drawer, each span that a metric judged has a verdict badge in the span tree and the sequence view. A badge counts only the results that judged that span: a per-span metric's verdict on it, and on a turn's root span the metrics run on that turn. A conversation's results, a test result's own results and a per-span metric's combined verdict are about the whole trace, so they don't badge a span. The badge shows the worst of the span's verdicts, in the order fail, inconclusive, pass, not applicable. Pass is green and fail is red. Inconclusive and not applicable are grey, with their own icons, since neither is a pass or a fail. A span shows not applicable only when no metric found anything to judge on it. Each metric's badges come from the newest result that judged the trace, so a re-score shows over the results it judged again, unless only an older result carries a reviewer's verdict.
 
 Select a span and open its **Evaluation** tab to see the results.
 
@@ -195,31 +195,31 @@ Traces are judged once, when they arrive. To judge stored traces again, for exam
 changing a metric's target, click **Re-score traces** above the traces table. It is offered on
 the active project, to members who can update its traces.
 
-The re-score takes the newest traces that match the table's project, environment, time range and
-test run filters, up to 500. Search and the other filters don't narrow it, and the dialog names
-any of them that are set. It first shows what the re-score covers: how many traces, and of how
-many matching ones when there are more than 500, with their turns and conversations, and which
-metrics. Confirm to start it, and the dialog shows its progress.
+The re-score takes the newest production traces that match the table's project, environment and
+time range, up to 500; traces a test run produced are left out. With the test run filter set, it
+re-scores that run instead, as **Reuse Outputs** does from the run drawer. Search and the other
+filters don't narrow it, and the dialog names any of them that are set. It first shows what the
+re-score covers: how many traces, and of how many matching ones when there are more than 500, with
+their turns and conversations, and which metrics. Confirm to start it, and the dialog shows its
+progress and links its run.
 
+- A re-score is a new test run. The traces' earlier results stay, and the trace view shows the
+  newest result for each metric.
 - Each metric is judged on its saved target. To re-score with a new target, change the target on
   the metric first, then re-score.
-- Each turn and the conversation are judged first, and then their new results replace the old
-  ones. Once a trace is done, a re-scored metric's results in phases that no longer judge it are
-  removed, so a metric moved from **Each turn** to **The conversation** leaves no turn results
-  behind.
-- Results are matched to their metric by its id, so a renamed metric's old results are replaced,
-  and another metric with the same name keeps its own.
-- The results of metrics you don't re-score stay as they are.
-- A reviewer's verdict on a metric or on the whole trace stays on top of the new results.
-- A project runs one re-score at a time.
-- If the organization reaches its model token limit, the re-score stops and says how many traces
-  it finished. A trace it stopped in keeps its old results wherever no new one was written.
-- When it ends, the dialog says how many traces were re-scored and how many could not be.
+- A reviewer's verdict on a metric carries over to the new result for the same metric and turn,
+  and the result says when the new automated verdict disagrees with it.
+- The window's end is fixed when it starts, so **Run again** on the re-score judges the same
+  traces.
+- The trace's own verdict in the traces table still comes from live scoring.
+- If the organization reaches its model token limit, the re-score stops and its run reads
+  **Partial**.
 
-The API takes `POST /telemetry/rescore` with `trace_ids` or the filters `since`, `until`,
-`environment` and `test_run_id`, and `dry_run` to count without changing anything; `matched` says
-how many traces matched before the limit. The SDK has `Traces.rescore()` and MCP has
-`rescore_traces`. Re-scoring needs permission to update traces in the project it names.
+The API takes `POST /telemetry/rescore` with `trace_ids`, or the filters `since`, `until`,
+`environment` and `filter` (target conditions a turn must meet), or `test_run_id`, and `dry_run`
+to count without starting anything; `matched` says how many traces matched before the limit. The
+response names the new run in `test_run_id`. The SDK has `Traces.rescore()` and MCP has `rescore`.
+Re-scoring needs permission to update traces in the project it names.
 
 ## Using Trace Metrics with Test Metrics
 
