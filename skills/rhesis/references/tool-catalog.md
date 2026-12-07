@@ -156,7 +156,45 @@ returned `command` (`rhesis connect --code ...`) in the agent's folder. It write
 `.env.rhesis` when `.env` is not git-ignored, so the key never passes through you. The code works
 once, for 10 minutes.
 
-**Returns:** `code`, `expires_in_s`, `command`, `env` (the variable names written).
+**Key parameters:** `runtime` (`"python"`, the default, or `"other"` for an agent in another
+language).
+
+**Returns:** `code`, `expires_in_s`, `command`, `env` (the variable names written). With
+`runtime: "other"` also `otlp` (the exporter settings the command writes) and `bridge` (`file`,
+`code`, `run`: a small Python file that lets Rhesis call the agent's local HTTP server).
+
+### `check_agent`
+Check that the developer's agent is connected before running it. Do what each problem's `fix`
+says, then check again. Run nothing until `state` is `"connected"` and `instance.model_ready` is
+true. CLI: `rhesis check`.
+
+**Key parameters:** `function`, `environment` (default `"local"`).
+
+**Returns:** `state`, `instance`, `project`, `functions` (`name`, `endpoint_id`, `connected`),
+`probes`, `traces` (`arriving`, `last_seen_s`, `source`), `code` (`sha`, `dirty`, `on_main`),
+`problems` (`code`, `message`, `fix`).
+
+### `run_agent`
+Run a test set on the developer's local agent as it is on disk. Call it with `dry_run: true`
+first and tell the developer the cost and time. Each test plays `repeats` times inside one run.
+Runs are tagged local and never become the project's baseline. CLI: `rhesis run`.
+
+**Key parameters:** `session_id`, `test_set_id`, `function` (or `endpoint_id`), `repeats` (1 to
+10, default 3), `dry_run`, `max_cost_usd`, `metrics`, `tests_tagged`.
+
+**Returns:** with `dry_run`, the estimate (`conversations`, `cost_usd`, `minutes`, `basis`,
+`budget`, `execution`); else `test_run_id`, `task_id`, `status`, `estimate`, `url`. Errors
+`over_budget`, `no_budget`, `not_connected`, `function_not_found`.
+
+### `get_run_summary`
+A run in a few hundred tokens. Poll it after `run_agent` until `run.status` is no longer
+`"queued"` or `"progress"`. CLI: `rhesis summary`.
+
+**Key parameters:** `test_run_id`.
+
+**Returns:** while running `run` (`id`, `status`, `done`, `of`) and `url`; when done `run`
+(`code`, `tests`, `repeats`, `minutes`, `cost_usd`), `verdict`, `metrics` (`name`, `passed`,
+`of`), `errors`, `not_judged`, `warnings` (`code`, `count`, `fix`), `url`.
 
 ---
 

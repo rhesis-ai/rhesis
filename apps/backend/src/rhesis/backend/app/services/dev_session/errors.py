@@ -1,8 +1,8 @@
-from typing import Any, Optional
+from typing import Any, Optional, Union
 
 from fastapi import HTTPException
 
-from rhesis.backend.app.constants import DevSessionError
+from rhesis.backend.app.constants import DevRunError, DevSessionError
 
 
 class DevSessionProblem(Exception):
@@ -11,7 +11,7 @@ class DevSessionProblem(Exception):
     def __init__(
         self,
         status_code: int,
-        code: DevSessionError,
+        code: Union[DevSessionError, DevRunError],
         message: str,
         fix: str,
         extra: Optional[dict[str, Any]] = None,

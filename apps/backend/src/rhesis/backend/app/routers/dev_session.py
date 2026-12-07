@@ -38,6 +38,7 @@ from rhesis.backend.app.models.user import User
 from rhesis.backend.app.quota import QuotaResource
 from rhesis.backend.app.quota.enforcement import enforce_quota
 from rhesis.backend.app.routers.base import RhesisRouter
+from rhesis.backend.app.schemas.dev_run import RunAgentRequest
 from rhesis.backend.app.schemas.dev_session import (
     DevSessionDetail,
     DevSessionEventCreate,
@@ -47,6 +48,7 @@ from rhesis.backend.app.schemas.dev_session import (
     DevSessionStarted,
     DevSessionUpdate,
 )
+from rhesis.backend.app.services.dev_run import start
 from rhesis.backend.app.services.dev_session import service
 from rhesis.backend.app.services.dev_session.errors import DevSessionProblem
 from rhesis.backend.app.services.dev_session.repo import (
@@ -57,6 +59,7 @@ from rhesis.backend.app.services.dev_session.repo import (
 )
 from rhesis.backend.app.services.dev_session.scope import locate_session
 from rhesis.backend.app.services.instance_readiness import instance_readiness
+from rhesis.backend.app.utils.execution_validation import handle_execution_error
 
 router = RhesisRouter(
     prefix=DEV_SESSION_ROUTE_PREFIX,
@@ -228,6 +231,30 @@ def update_dev_session(
         except DevSessionProblem as problem:
             raise problem.http() from problem
         return DevSessionRead.model_validate(session)
+
+
+@router.post("/{session_id}/runs", **capability(Permission.TestRun.EXECUTE))
+def run_agent(
+    session_id: uuid.UUID,
+    payload: RunAgentRequest,
+    request: Request,
+    db: Session = Depends(get_tenant_db_session),
+    current_user: User = Depends(require_current_user_or_token),
+):
+    """Run a test set on the developer's local agent, tagged local, with repeats. With
+    dry_run, only the cost and time estimate. Refused over the session's budget."""
+    with _in_session_project(
+        request, db, current_user, session_id, Permission.DevSession.UPDATE
+    ) as session:
+        _require_own(request, db, current_user, session)
+        try:
+            return start.run_agent(db, current_user, session, payload)
+        except DevSessionProblem as problem:
+            raise problem.http() from problem
+        except HTTPException:
+            raise
+        except Exception as error:
+            raise handle_execution_error(error, operation="run the agent") from error
 
 
 @router.post(

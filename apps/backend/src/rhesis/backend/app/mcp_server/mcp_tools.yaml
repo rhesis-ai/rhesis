@@ -3828,7 +3828,79 @@ tools:
       writes RHESIS_API_KEY, RHESIS_BASE_URL and RHESIS_PROJECT_ID into the
       agent's .env (or .env.rhesis when .env is not git-ignored), so the key
       never passes through you. The code works once and for 10 minutes.
-      Then start the agent with that environment.
+      Then start the agent with that environment and RHESIS_ENVIRONMENT=local.
+      For an agent not written in Python, pass runtime "other": the answer
+      adds otlp (exporter settings, which the command writes too) and bridge
+      (a small Python file that lets Rhesis call the agent's local HTTP
+      server; write it as bridge.file and start it with bridge.run).
+      CHAIN: then call check_agent.
+    parameters:
+      runtime:
+        description: '"python" (default) or "other" for an agent in another language.'
+
+  - name: check_agent
+    label: Checking agent
+    method: GET
+    path: /connector/check
+    requires_confirmation: false
+    description: >
+      Check that the developer's agent is connected before running it.
+      Returns state ("connected", "partly_connected" or "not_connected"),
+      the functions the running process serves, whether traces arrive, the
+      code it runs on (git sha and changed files), whether this instance has
+      a working model, and problems, each with a fix. Do what the fix says,
+      then check again. Run nothing until state is "connected" and
+      instance.model_ready is true.
+    parameters:
+      function:
+        description: "The @endpoint function you will run. Omit to list all."
+      environment:
+        description: '"local" (default) for an agent on this machine.'
+
+  - name: run_agent
+    label: Running agent
+    method: POST
+    path: /dev_sessions/{session_id}/runs
+    requires_confirmation: false
+    description: >
+      Run a test set on the developer's local agent, as it is on disk. Call
+      it with dry_run=true first: the answer is the estimate (conversations,
+      cost_usd low and high, minutes, budget left and whether it fits). Tell
+      the developer the cost and time before the first real run. A real run
+      returns test_run_id at once; poll get_run_summary until status is not
+      "progress" or "queued". Each test plays repeats times inside one run
+      (default 3; use 1 for a first small check). Runs are tagged local: they
+      compare with each other but never become the project's baseline.
+      Errors: over_budget (ask the developer to raise the budget), no_budget
+      (set it with update_session after the developer approves), not_connected
+      (call check_agent).
+    parameters:
+      session_id:
+        description: "REQUIRED. The session id from start_session."
+      test_set_id:
+        description: "REQUIRED. The test set to run."
+      function:
+        description: "The @endpoint function name. Or endpoint_id."
+      repeats:
+        description: "How many times each test plays, 1 to 10 (default 3)."
+      dry_run:
+        description: "true returns only the estimate; nothing runs or is spent."
+      max_cost_usd:
+        description: "Refuse when the estimate's high end is above this."
+
+  - name: get_run_summary
+    label: Reading run summary
+    method: GET
+    path: /test_runs/{test_run_id}/summary
+    requires_confirmation: false
+    description: >
+      A run in a few hundred tokens. While it goes: status, done and of.
+      When it ends: the code it ran on, how many conversations passed every
+      check, passed and of per metric (worst first), errors, warnings with
+      fixes, and url, the page to give the developer.
+    parameters:
+      test_run_id:
+        description: "REQUIRED. The test_run_id run_agent returned."
 
   # ── Background Jobs ─────────────────────────────────────
   - name: get_job_status

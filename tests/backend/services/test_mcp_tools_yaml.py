@@ -1751,6 +1751,7 @@ class TestSessionTools:
         "get_session",
         "update_session",
         "log_session",
+        "run_agent",
     }
 
     def _cfg(self, name):
@@ -1861,3 +1862,38 @@ class TestSessionHeaderDispatch:
     def test_a_session_tool_keeps_it_in_the_path(self, monkeypatch):
         body = self._call(monkeypatch, "get_session", {"session_id": "s-2"})
         assert body == {"id": "s-2", "session": None}
+
+
+class TestAgentCycleTools:
+    """connect_agent, check_agent, run_agent and get_run_summary (contract 6 and 7)."""
+
+    def _built(self):
+        from rhesis.backend.app.main import app
+        from rhesis.backend.app.mcp_server.tools import build_tools_and_operations
+
+        tools, operations = build_tools_and_operations(app)
+        return {t.name: t for t in tools}, operations
+
+    @pytest.mark.parametrize(
+        "name,method,path",
+        [
+            ("check_agent", "GET", "/connector/check"),
+            ("run_agent", "POST", "/dev_sessions/{session_id}/runs"),
+            ("get_run_summary", "GET", "/test_runs/{test_run_id}/summary"),
+        ],
+    )
+    def test_the_tool_resolves_against_its_route(self, name, method, path):
+        tools, operations = self._built()
+        assert name in tools
+        assert operations[name]["method"] == method
+        assert operations[name]["path"] == path
+
+    def test_connect_agent_takes_the_runtime(self):
+        tools, _ = self._built()
+        assert "runtime" in tools["connect_agent"].inputSchema["properties"]
+
+    def test_run_agent_exposes_dry_run_and_repeats(self):
+        tools, _ = self._built()
+        props = tools["run_agent"].inputSchema["properties"]
+        assert {"dry_run", "repeats", "function", "test_set_id", "max_cost_usd"} <= set(props)
+        assert set(tools["run_agent"].inputSchema["required"]) == {"session_id", "test_set_id"}

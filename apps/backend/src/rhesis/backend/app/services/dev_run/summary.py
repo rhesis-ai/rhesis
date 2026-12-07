@@ -1,0 +1,166 @@
+"""``get_run_summary``: one run in under 1,500 tokens (contract 9.4).
+
+Progress while the run goes; when it ends, the code it ran on, per-metric pass counts,
+errors and warnings, with a link. Failure groups come with Phase E (part 7).
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from typing import Any, Dict, List, Optional
+
+from sqlalchemy.orm import Session
+
+from rhesis.backend.app.config.settings import get_frontend_settings
+from rhesis.backend.app.constants import RunOrigin, RunWarning
+from rhesis.backend.app.crud.test_run import get_usage_statistics_for_runs
+from rhesis.backend.app.models.code_version import AgentSurface, CodeVersion
+from rhesis.backend.app.models.test_result import TestResult
+from rhesis.backend.app.models.test_run import TestRun
+from rhesis.backend.app.outcomes import Execution, Verdict
+from rhesis.backend.app.services.dev_run.code_version import code_summary
+from rhesis.backend.app.services.dev_run.estimate import run_seconds
+from rhesis.backend.app.services.dev_run.finalize import RHESIS_USAGE_KEY, WARNINGS_KEY
+from rhesis.backend.app.services.dev_session.service import session_url
+from rhesis.backend.jobs.enums import RunStatus
+
+MAX_METRICS = 8
+_SURFACE_ID = 6
+_FINISHED = {
+    RunStatus.COMPLETED.value,
+    RunStatus.PARTIAL.value,
+    RunStatus.FAILED.value,
+    RunStatus.CANCELLED.value,
+}
+_WARNING_FIXES = {
+    RunWarning.NO_CODE_VERSION: (
+        "Upgrade rhesis-sdk in the agent and run from its git repository, so runs record "
+        "their code. Such a run can be compared but never be a baseline."
+    ),
+    RunWarning.CODE_CHANGED_DURING_RUN: (
+        "Do not edit or restart the agent while a run goes; run again to measure one version."
+    ),
+    RunWarning.RHESIS_USAGE_MISSING: (
+        "The Rhesis-side cost of this run was not recorded; its cost_usd counts the agent only."
+    ),
+}
+
+
+def run_url(test_run: TestRun) -> str:
+    if test_run.dev_session_id:
+        return f"{session_url(test_run.dev_session_id)}?run={test_run.id}"
+    return f"{get_frontend_settings().url.rstrip('/')}/test-runs/{test_run.id}"
+
+
+def _status(test_run: TestRun) -> str:
+    attributes = test_run.attributes or {}
+    return attributes.get("status") or (test_run.status.name if test_run.status else "Queued")
+
+
+def _results(db: Session, test_run: TestRun) -> List[TestResult]:
+    return (
+        db.query(TestResult)
+        .filter(TestResult.test_run_id == test_run.id, TestResult.deleted_at.is_(None))
+        .all()
+    )
+
+
+def _metric_counts(results: List[TestResult]) -> List[Dict[str, Any]]:
+    passed: Dict[str, int] = defaultdict(int)
+    judged: Dict[str, int] = defaultdict(int)
+    for result in results:
+        if result.execution != Execution.OK.value:
+            continue
+        for name, entry in ((result.test_metrics or {}).get("metrics") or {}).items():
+            if not isinstance(entry, dict) or entry.get("is_successful") is None:
+                continue
+            judged[name] += 1
+            passed[name] += 1 if entry["is_successful"] else 0
+    rows = [{"name": name, "passed": passed[name], "of": judged[name]} for name in judged]
+    # Worst first: the metrics the developer needs to read come first.
+    return sorted(rows, key=lambda row: (row["passed"] / row["of"], row["name"]))
+
+
+def _cost(db: Session, test_run: TestRun) -> Optional[float]:
+    usage = get_usage_statistics_for_runs(db, [test_run.id], str(test_run.organization_id))
+    agent = float(usage.get(str(test_run.id), {}).get("total_cost_usd") or 0.0)
+    rhesis = ((test_run.attributes or {}).get(RHESIS_USAGE_KEY) or {}).get("cost_usd") or 0.0
+    total = agent + float(rhesis)
+    return round(total, 4) if total else None
+
+
+def _minutes(attributes: Dict[str, Any]) -> Optional[float]:
+    seconds = run_seconds(attributes)
+    return round(seconds / 60, 1) if seconds is not None else None
+
+
+def _warnings(test_run: TestRun, results: List[TestResult]) -> List[Dict[str, Any]]:
+    attributes = test_run.attributes or {}
+    codes = [RunWarning(code) for code in attributes.get(WARNINGS_KEY, [])]
+    if test_run.origin == RunOrigin.LOCAL.value:
+        if test_run.code_version_id is None:
+            codes.append(RunWarning.NO_CODE_VERSION)
+        if RHESIS_USAGE_KEY not in attributes:
+            codes.append(RunWarning.RHESIS_USAGE_MISSING)
+    return [
+        {"code": code.value, "count": len(results), "fix": _WARNING_FIXES[code]}
+        for code in dict.fromkeys(codes)
+    ]
+
+
+def _code(db: Session, test_run: TestRun) -> Optional[Dict[str, Any]]:
+    code_version_id = test_run.code_version_id
+    code = code_summary(db.get(CodeVersion, code_version_id) if code_version_id else None)
+    if code is None:
+        return None
+    code.pop("on_main", None)
+    surface = db.get(AgentSurface, test_run.surface_id) if test_run.surface_id else None
+    if surface is not None:
+        code["surface"] = surface.fingerprint[:_SURFACE_ID]
+    return code
+
+
+def _prune(value: Dict[str, Any]) -> Dict[str, Any]:
+    """Leave out null and empty fields, which keeps the common case small."""
+    return {k: v for k, v in value.items() if v is not None and v != []}
+
+
+def run_summary(db: Session, test_run: TestRun) -> Dict[str, Any]:
+    attributes = test_run.attributes or {}
+    status = _status(test_run)
+    results = _results(db, test_run)
+    if status not in _FINISHED:
+        return {
+            "run": {
+                "id": str(test_run.id),
+                "status": status.lower(),
+                "done": len(results),
+                "of": attributes.get("total_tests", 0),
+            },
+            "url": run_url(test_run),
+        }
+    passed = sum(1 for r in results if r.verdict == Verdict.PASS.value)
+    metrics = _metric_counts(results)
+    run = _prune(
+        {
+            "id": str(test_run.id),
+            "status": status.lower(),
+            "origin": test_run.origin,
+            "code": _code(db, test_run),
+            "tests": attributes.get("tests") or len({r.test_id for r in results}),
+            "repeats": attributes.get("repeats", 1),
+            "minutes": _minutes(attributes),
+            "cost_usd": _cost(db, test_run),
+        }
+    )
+    summary = {
+        "run": run,
+        "verdict": f"{passed} of {len(results)} conversations passed every check",
+        "metrics": metrics[:MAX_METRICS],
+        "more_metrics": len(metrics) - MAX_METRICS if len(metrics) > MAX_METRICS else None,
+        "errors": sum(1 for r in results if r.execution == Execution.ERROR.value),
+        "not_judged": sum(1 for r in results if r.verdict == Verdict.INCONCLUSIVE.value),
+        "warnings": _warnings(test_run, results),
+        "url": run_url(test_run),
+    }
+    return _prune(summary)

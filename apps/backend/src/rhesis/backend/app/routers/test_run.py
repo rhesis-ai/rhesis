@@ -31,6 +31,7 @@ from rhesis.backend.app.schemas.test_run_batch import (
     TestRunBatchSummary,
 )
 from rhesis.backend.app.services import test_run as services_test_run
+from rhesis.backend.app.services.dev_run.summary import run_summary
 from rhesis.backend.app.services.run_metrics import InvalidRunTarget, run_metric_entries
 from rhesis.backend.app.services.telemetry.trace_summary import trace_summaries
 from rhesis.backend.app.services.test_run import (
@@ -346,6 +347,31 @@ def read_test_run(
     if db_test_run is None:
         raise HTTPException(status_code=404, detail="Test run not found")
     return db_test_run
+
+
+@router.get("/{test_run_id}/summary")
+def read_test_run_summary(
+    test_run_id: UUID,
+    db: Session = Depends(get_tenant_db_session),
+    tenant_context=Depends(get_tenant_context),
+    current_user: User = Depends(require_current_user_or_token),
+):
+    """A run in under 1,500 tokens for a coding agent: progress while it goes, then the code
+    it ran on, pass counts per metric, errors, warnings and a link."""
+    organization_id, user_id = tenant_context
+    db_test_run = test_run_crud.get_test_run(
+        db, test_run_id=test_run_id, organization_id=organization_id, user_id=user_id
+    )
+    if db_test_run is None:
+        raise HTTPException(
+            status_code=404,
+            detail={
+                "code": "run_not_found",
+                "message": "No test run with this id in a project you can read.",
+                "fix": "Pass the test_run_id run_agent returned, with the same session_id.",
+            },
+        )
+    return run_summary(db, db_test_run)
 
 
 @router.get("/{test_run_id}/requirements", response_model=List[schemas.Requirement])
