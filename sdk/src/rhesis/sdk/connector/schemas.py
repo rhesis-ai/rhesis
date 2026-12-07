@@ -56,6 +56,9 @@ class RegisterMessage(BaseModel):
 # Left out when the backend couldn't read them; the SDK then keeps the ids it has.
 REGISTERED_ENDPOINT_IDS = "endpoint_ids"
 
+# Field of the "connected" message: the oldest SDK the platform registers.
+CONNECTED_MIN_SDK_VERSION = "min_sdk_version"
+
 
 class ExecuteTestMessage(BaseModel):
     """Message sent from backend to SDK to execute a test."""
