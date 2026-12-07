@@ -5,17 +5,19 @@ import { axe } from 'jest-axe';
 import CreateTestFromConversationDrawer from '../CreateTestFromConversationDrawer';
 
 const mockCreateBulk = jest.fn();
+const EXTRACTED = {
+  requirement: 'Accounts',
+  topic: 'Support/Address',
+  test_configuration: { goal: 'The address is changed' },
+};
+let mockExtraction: typeof EXTRACTED = EXTRACTED;
 
 jest.mock('@/utils/api-client/client-factory', () => ({
   ApiClientFactory: jest.fn().mockImplementation(() => ({
     getRequirementClient: () => ({ getRequirements: async () => [] }),
     getTopicClient: () => ({ getTopics: async () => [] }),
     getTestsClient: () => ({
-      extractTestFromConversation: async () => ({
-        requirement: 'Accounts',
-        topic: 'Support/Address',
-        test_configuration: { goal: 'The address is changed' },
-      }),
+      extractTestFromConversation: async () => mockExtraction,
       createTestsBulk: mockCreateBulk,
     }),
   })),
@@ -32,6 +34,11 @@ const MESSAGES = [
 jest.setTimeout(30000);
 
 describe('CreateTestFromConversationDrawer', () => {
+  beforeEach(() => {
+    mockExtraction = EXTRACTED;
+    mockCreateBulk.mockReset();
+  });
+
   it('saves the chosen turns as given history with no axe violations', async () => {
     mockCreateBulk.mockResolvedValue({ success: true });
     const onSuccess = jest.fn();
@@ -69,5 +76,26 @@ describe('CreateTestFromConversationDrawer', () => {
       topic: 'Support/Address',
       origin: 'trace',
     });
+  });
+
+  it('saves without a requirement when no project requirement fits', async () => {
+    mockExtraction = { ...EXTRACTED, requirement: '' };
+    mockCreateBulk.mockResolvedValue({ success: true });
+    const onSuccess = jest.fn();
+    render(
+      <CreateTestFromConversationDrawer
+        open
+        onClose={jest.fn()}
+        messages={MESSAGES}
+        onSuccess={onSuccess}
+      />
+    );
+    await screen.findByRole('radio', { name: /send every turn again/i });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Create Test' }));
+    await waitFor(() => expect(onSuccess).toHaveBeenCalled());
+    const [test] = mockCreateBulk.mock.calls[0][0].tests;
+    expect(test.requirement).toBeUndefined();
+    expect(test.topic).toBe('Support/Address');
   });
 });

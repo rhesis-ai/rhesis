@@ -44,6 +44,9 @@ import {
 } from '@/utils/spec-from-conversation';
 import { specProblems } from '@/utils/test-spec';
 
+// Saving never invents a requirement: it's suggested only from the project's own.
+const OPTIONAL_LABELS: ReadonlySet<LabelField> = new Set(['requirement']);
+
 interface CreateTestFromConversationDrawerProps {
   open: boolean;
   onClose: () => void;
@@ -148,14 +151,23 @@ export default function CreateTestFromConversationDrawer({
     setSaving(true);
     setError(undefined);
     try {
-      const missing = missingLabels(labels);
+      const missing = missingLabels(labels).filter(
+        field => !OPTIONAL_LABELS.has(field)
+      );
       if (missing.length) throw new Error(`Add a ${missing.join(', ')}`);
       const problems = specProblems(spec);
       if (problems.length) throw new Error(problems.join('; '));
       const response = await new ApiClientFactory()
         .getTestsClient()
         .createTestsBulk({
-          tests: [{ ...spec, ...labels, origin: TEST_ORIGIN.TRACE }],
+          tests: [
+            {
+              ...spec,
+              topic: labels.topic,
+              requirement: labels.requirement || undefined,
+              origin: TEST_ORIGIN.TRACE,
+            },
+          ],
         });
       if (!response.success) throw new Error(response.message);
       onSuccess?.();
@@ -179,7 +191,7 @@ export default function CreateTestFromConversationDrawer({
         setLabels(prev => ({ ...prev, [field]: textOf(value) }))
       }
       label={label}
-      required
+      required={!OPTIONAL_LABELS.has(field)}
     />
   );
 
