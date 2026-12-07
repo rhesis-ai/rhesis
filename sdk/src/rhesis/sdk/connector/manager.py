@@ -2,12 +2,13 @@
 
 import asyncio
 import logging
+import re
 import threading
 import uuid
 from collections.abc import Callable, Coroutine
 from typing import Any
 
-from rhesis.sdk.config import backend_headers
+from rhesis.sdk.config import SDK_VERSION, backend_headers
 from rhesis.sdk.connector.connection import WebSocketConnection
 from rhesis.sdk.connector.executor import TestExecutor
 from rhesis.sdk.connector.outbox import ResultOutbox
@@ -17,6 +18,7 @@ from rhesis.sdk.connector.registry import (
     MetricRegistry,
 )
 from rhesis.sdk.connector.schemas import (
+    CONNECTED_MIN_SDK_VERSION,
     REGISTERED_ENDPOINT_IDS,
     ExecuteMetricMessage,
     ExecuteTestMessage,
@@ -29,6 +31,23 @@ from rhesis.sdk.connector.types import ConnectionState, Environment, MessageType
 from rhesis.sdk.telemetry import Tracer
 
 logger = logging.getLogger(__name__)
+
+_RELEASE = re.compile(r"(\d+)\.(\d+)\.(\d+)")
+
+
+def _release(version: Any) -> tuple[int, ...] | None:
+    match = _RELEASE.match(version) if isinstance(version, str) else None
+    return tuple(int(part) for part in match.groups()) if match else None
+
+
+def warn_if_outdated(minimum: Any, running: str = SDK_VERSION) -> None:
+    """Warn when the platform's oldest registered SDK is newer than this one."""
+    needed, own = _release(minimum), _release(running)
+    if needed is not None and own is not None and own < needed:
+        logger.warning(
+            f"rhesis-sdk {running} is older than {minimum}, the oldest version this platform "
+            f"registers. Update it: pip install -U 'rhesis-sdk>={minimum}'"
+        )
 
 
 class ConnectorManager:
@@ -326,6 +345,7 @@ class ConnectorManager:
                 self._connection_id = cid
             self._organization_id = message.get("organization_id")
             self._user_id = message.get("user_id")
+            warn_if_outdated(message.get(CONNECTED_MIN_SDK_VERSION))
             # Registration then names this project, which the backend checks it against.
             if not self.project_id and message.get("project_id"):
                 self.project_id = message["project_id"]

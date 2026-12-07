@@ -53,6 +53,7 @@ from rhesis.backend.app.services.connector.schemas import (
     RegisterMessage,
     WebSocketConnectionContext,
 )
+from rhesis.backend.app.services.connector.sdk_version import needs_sdk_update, sdk_update_reason
 from rhesis.backend.app.services.connector.session import DbSessionFactory, resolve_session
 
 # Registering syncs endpoints and metrics into the project: the same permission
@@ -116,7 +117,8 @@ def _may_register(context: WebSocketConnectionContext, project_id, db: Session) 
 def _register_scope(context: WebSocketConnectionContext, message: Dict[str, Any]) -> tuple:
     """The (project_id, environment) a register frame binds to.
 
-    The project is the API key's. A frame may name it, but only to confirm it.
+    The project is the API key's. A frame may name it, but only to confirm it. An SDK below
+    the minimum is refused with the version to install.
     """
     project_id = context.token_project_id
     if not project_id:
@@ -128,6 +130,8 @@ def _register_scope(context: WebSocketConnectionContext, message: Dict[str, Any]
     environment = str(message.get("environment") or EndpointEnvironment.DEVELOPMENT.value).lower()
     if environment not in {e.value for e in EndpointEnvironment}:
         raise RegistrationRejected(f"Unknown environment '{environment[:40]}'.")
+    if needs_sdk_update(message.get("sdk_version")):
+        raise RegistrationRejected(sdk_update_reason(message.get("sdk_version")))
     return project_id, environment
 
 

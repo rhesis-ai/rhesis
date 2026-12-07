@@ -120,6 +120,9 @@ export interface Endpoint {
   // What the endpoint can report, from its settings.
   capabilities: EndpointCapabilities;
 
+  // The rhesis-sdk version an SDK endpoint's app must update to; unset when it is current.
+  sdk_update_to?: string | null;
+
   // Invocation timeout in seconds (null/undefined = system default per connection type)
   timeout_seconds?: number | null;
 

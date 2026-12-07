@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from rhesis.backend.app.auth.principal import AuthKind, Principal
 from rhesis.backend.app.auth.user_utils import authenticate_websocket, require_current_user_or_token
+from rhesis.backend.app.constants import MIN_TURN_STAMP_SDK_VERSION
 from rhesis.backend.app.crud import execution_trace as execution_trace_crud
 from rhesis.backend.app.database import get_db_with_tenant_variables
 from rhesis.backend.app.dependencies import (
@@ -39,6 +40,7 @@ from rhesis.backend.app.services.connector.manager import (
     connection_manager,
 )
 from rhesis.backend.app.services.connector.schemas import (
+    CONNECTED_MIN_SDK_VERSION,
     WebSocketConnectionContext,
 )
 from rhesis.backend.app.services.websocket.credential_liveness import credential_from_bearer
@@ -180,6 +182,7 @@ async def websocket_endpoint(
                 "organization_id": context.organization_id,
                 "user_id": context.user_id,
                 "project_id": context.token_project_id,
+                CONNECTED_MIN_SDK_VERSION: MIN_TURN_STAMP_SDK_VERSION,
             }
         )
 

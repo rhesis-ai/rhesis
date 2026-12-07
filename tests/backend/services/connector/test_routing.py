@@ -324,7 +324,8 @@ async def test_a_bad_register_frame_keeps_the_routes():
     )
 
     response = await manager._handle_register_message(
-        "travel", {"type": "register", "environment": ENV, "functions": "nope"}
+        "travel",
+        {"type": "register", "environment": ENV, "sdk_version": "1.0.0", "functions": "nope"},
     )
 
     assert response["status"] == "error"

@@ -256,6 +256,7 @@ Use the connector when the functions under test live in your codebase and you wa
 Functions not appearing as `Active`:
 
 - `"Connection rejected by server: This API key has no project"` means the key is organization-level. Create an API key with a project selected; the connector registers in that project.
+- `"rhesis-sdk 0.23.1 is too old. Install rhesis-sdk 0.24.0 or later"` means the platform no longer registers that SDK version. Run `pip install -U rhesis-sdk` and restart the app. The endpoint's page shows the version the app last registered with.
 - `"project_id does not match the API key's project"` means `project_id` or `RHESIS_PROJECT_ID` names another project than the key. Remove it, or use a key from that project.
 - Confirm functions use the `@endpoint()` decorator, then restart the app to re-register.
 - `"RhesisClient not initialized"` means the `RhesisClient` instance must be created before the decorator runs.

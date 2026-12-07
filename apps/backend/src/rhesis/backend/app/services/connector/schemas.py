@@ -72,6 +72,9 @@ class RegisterMessage(BaseModel):
 # Field of the "registered" reply: each registered function's endpoint id, by function name.
 REGISTERED_ENDPOINT_IDS = "endpoint_ids"
 
+# Field of the "connected" message: the oldest SDK the platform registers.
+CONNECTED_MIN_SDK_VERSION = "min_sdk_version"
+
 
 class ExecuteTestMessage(BaseModel):
     """Message sent to SDK to execute a test."""

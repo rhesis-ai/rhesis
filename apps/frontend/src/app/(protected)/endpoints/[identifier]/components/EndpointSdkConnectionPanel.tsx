@@ -10,6 +10,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
+import type { Theme } from '@mui/material/styles';
 import BaseTable from '@/components/common/BaseTable';
 import SectionCard from '@/components/common/SectionCard';
 import ViewField from '@/components/common/ViewField';
@@ -25,6 +26,12 @@ function formatParamType(type?: string): string {
     .replace(/builtins\./g, '');
 }
 
+const NOT_REPORTED = 'Not reported';
+const SDK_UPDATE_COMMAND = 'pip install -U rhesis-sdk';
+const codeFont = {
+  fontFamily: (theme: Theme) => theme.typography.fontFamilyCode,
+};
+
 type ParameterRow = {
   name: string;
   type: string;
@@ -33,6 +40,7 @@ type ParameterRow = {
 
 export default function EndpointSdkConnectionPanel() {
   const { endpoint } = useEndpointDetailContext();
+  const sdkVersion = endpoint.endpoint_metadata?.sdk_connection?.sdk_version;
 
   const parameterRows = useMemo((): ParameterRow[] => {
     const parameters = endpoint.endpoint_metadata?.function_schema?.parameters;
@@ -72,16 +80,31 @@ export default function EndpointSdkConnectionPanel() {
               </Grid>
             )}
 
-            {endpoint.endpoint_metadata.sdk_connection?.sdk_version && (
+            {(sdkVersion || endpoint.sdk_update_to) && (
               <Grid size={{ xs: 12, md: 6 }}>
                 <ViewField
                   label="SDK Version"
-                  value={endpoint.endpoint_metadata.sdk_connection.sdk_version}
+                  value={sdkVersion || NOT_REPORTED}
                   bgcolor="transparent"
-                  inputSx={{
-                    fontFamily: theme => theme.typography.fontFamilyCode,
-                  }}
+                  inputSx={codeFont}
                 />
+              </Grid>
+            )}
+
+            {endpoint.sdk_update_to && (
+              <Grid size={12}>
+                <Alert severity="warning">
+                  <Typography variant="subtitle2" component="p">
+                    Update to rhesis-sdk {endpoint.sdk_update_to}
+                  </Typography>
+                  <Typography variant="body2">
+                    The platform no longer registers this app&apos;s SDK
+                    version. Update it and restart the app:{' '}
+                    <Box component="code" sx={codeFont}>
+                      {SDK_UPDATE_COMMAND}
+                    </Box>
+                  </Typography>
+                </Alert>
               </Grid>
             )}
 
