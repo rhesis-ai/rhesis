@@ -19,6 +19,11 @@ class RunAgentRequest(BaseModel):
     repeats: int = Field(3, ge=1, le=MAX_RUN_REPEATS)
     metrics: Optional[List[ExecutionMetric]] = None
     tests_tagged: List[str] = Field(default_factory=list)
+    probes: Optional[List[str]] = Field(
+        None,
+        description="Probes to read before and after each test. Default: every probe the "
+        "agent registered; [] for none.",
+    )
     dry_run: bool = False
     max_cost_usd: Optional[float] = Field(None, gt=0)
 
@@ -57,6 +62,7 @@ class RunEstimate(BaseModel):
     minutes: Range
     basis: str
     budget: BudgetFit
+    probes: List[str] = Field(default_factory=list)
     execution: str
 
 

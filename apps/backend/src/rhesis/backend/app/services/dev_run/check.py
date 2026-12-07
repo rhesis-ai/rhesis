@@ -154,6 +154,14 @@ def _code_problems(connected: bool, agent: Optional[Dict[str, Any]]) -> List[Dic
     return []
 
 
+def _probes(agent: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    return [
+        {"name": p["name"], "partitioned": bool(p.get("partitioned"))}
+        for p in (agent or {}).get("probes") or []
+        if p.get("name")
+    ]
+
+
 def _state(connected: bool, functions: List[Dict[str, Any]]) -> CheckState:
     if not connected:
         return CheckState.NOT_CONNECTED
@@ -189,7 +197,7 @@ def check_agent(
         "project": {"id": str(project.id), "name": project.name},
         "environment": environment,
         "functions": functions,
-        "probes": [],
+        "probes": _probes(agent) if connected else [],
         "traces": traces,
         "code": code,
         "problems": problems,

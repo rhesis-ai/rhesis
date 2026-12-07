@@ -1,8 +1,9 @@
 """Which SDK connections serve each project, function and metric.
 
 A route is a string. ``{project_id}:{environment}`` is live while any connection
-registered there is up. ``{project_key}:function:{name}`` and
-``{project_key}:metric:{name}`` name one function or metric in it. Each route maps
+registered there is up. ``{project_key}:function:{name}``,
+``{project_key}:metric:{name}`` and ``{project_key}:probe:{name}`` name one function,
+metric or probe in it. Each route maps
 to the connections that serve it, newest registration last; the newest one gets
 the calls, and the next one takes over when it leaves. Redis mirrors every route
 as ``ws:routing:{route}`` -> the replica holding its newest connection.
@@ -21,6 +22,7 @@ ROUTE_HEARTBEAT_SECONDS = 10
 class RouteKind(str, Enum):
     FUNCTION = "function"
     METRIC = "metric"
+    PROBE = "probe"
 
 
 class ParsedRoute(NamedTuple):

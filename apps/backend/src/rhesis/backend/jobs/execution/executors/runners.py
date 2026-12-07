@@ -7,6 +7,13 @@ from typing import Any, Callable, Dict, Optional, Tuple
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.models.test import Test
+from rhesis.backend.app.services.dev_run.effects import (
+    PROBES_KEY,
+    ProbeTarget,
+    finish_effects,
+    probe_target,
+    start_effects,
+)
 from rhesis.backend.app.services.endpoint_report import unreported_targets_of
 from rhesis.backend.app.services.telemetry.evaluation_trace import evaluation_trace_loader
 from rhesis.backend.app.services.test_run_timing import TestPhase
@@ -110,6 +117,20 @@ def _build_connector_metric_sender(
         )
 
     return _send
+
+
+def _effects_target(
+    db: Session,
+    test_configuration: Any,
+    endpoint_id: str,
+    organization_id: str,
+    user_id: Optional[str],
+) -> Optional[ProbeTarget]:
+    """Where the run's probes are read, or None when it reads none."""
+    if not (getattr(test_configuration, "attributes", None) or {}).get(PROBES_KEY):
+        return None
+    project_id, environment = _get_endpoint_routing(db, endpoint_id, organization_id)
+    return probe_target(test_configuration, project_id, environment, organization_id, user_id)
 
 
 class BaseRunner(ABC):
@@ -225,8 +246,12 @@ class SingleTurnRunner(BaseRunner):
             logger.debug(f"Prepared {len(metric_configs)} metrics for test {test_id}")
 
         # --- Entity 1: Get output ---
+        # Probes read state around live calls only; a re-score replays a stored output.
+        effects = None
         if output_provider is None:
             output_provider = SingleTurnOutput(model=model)
+            target = _effects_target(db, test_configuration, endpoint_id, organization_id, user_id)
+            effects = await start_effects(target, test_execution_context)
 
         output = await output_provider.get_output(
             db=db,
@@ -237,6 +262,7 @@ class SingleTurnRunner(BaseRunner):
             test_execution_context=test_execution_context,
             test_id=test_id,
         )
+        await finish_effects(effects, output.response)
 
         execution_time = output.execution_time
         processed_result = output.response
@@ -407,10 +433,13 @@ class MultiTurnRunner(BaseRunner):
         test_id = str(test.id)
 
         # --- Entity 1: Get output ---
+        effects = None
         if output_provider is None:
             output_provider = MultiTurnOutput(
                 model=execution_model, evaluation_model=evaluation_model
             )
+            target = _effects_target(db, test_configuration, endpoint_id, organization_id, user_id)
+            effects = await start_effects(target, test_execution_context)
 
         output = await output_provider.get_output(
             db=db,
@@ -421,6 +450,7 @@ class MultiTurnRunner(BaseRunner):
             test_execution_context=test_execution_context,
             test_id=test_id,
         )
+        await finish_effects(effects, output.response)
 
         execution_time = output.execution_time
         penelope_trace = output.response

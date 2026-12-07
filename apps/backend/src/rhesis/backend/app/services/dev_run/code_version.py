@@ -144,14 +144,19 @@ def _agent_key(project_id: str, environment: str) -> str:
 
 
 async def remember_agent(
-    project_id: str, environment: str, sdk_version: str, code: Optional[dict]
+    project_id: str,
+    environment: str,
+    sdk_version: str,
+    code: Optional[dict],
+    probes: Optional[List[dict]] = None,
 ) -> None:
-    """Keep the SDK version and code state the newest registration in project:env sent."""
+    """Keep the SDK version, code state and probes the newest registration in project:env
+    sent."""
     from rhesis.backend.app.services.connector.redis_client import redis_manager
 
     if not redis_manager.is_available:
         return
-    value = {"sdk_version": sdk_version, "code": code, "at": time.time()}
+    value = {"sdk_version": sdk_version, "code": code, "probes": probes or [], "at": time.time()}
     try:
         await redis_manager.client.set(
             _agent_key(project_id, environment), json.dumps(value), ex=STATE_TTL_SECONDS

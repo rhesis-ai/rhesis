@@ -1323,6 +1323,10 @@ tools:
         (query as input, documents as output), "model_call", "agent",
         "guardrail": each span of that kind. These presets also take "name",
         only the tool, agent or model with that name.
+      - "effect": each change a probe found in the agent's state (one key,
+        "ai.effect.before" and "ai.effect.after", "ai.effect.delta" when both
+        are numbers). "name" picks the probe. A test with no change has none,
+        so the metric is not applicable there, never a pass.
       - "span": each span its "where" conditions pick, of any kind. It needs
         at least one condition and takes no "name". The presets are short
         forms of it.
@@ -3871,9 +3875,13 @@ tools:
       "progress" or "queued". Each test plays repeats times inside one run
       (default 3; use 1 for a first small check). Runs are tagged local: they
       compare with each other but never become the project's baseline.
+      Every probe the agent registered (@probe) reads its state before and
+      after each test; the changes become effect spans that rules can target
+      with on "effect". A probe that is not partitioned makes the run go one
+      test at a time; the estimate's execution says so.
       Errors: over_budget (ask the developer to raise the budget), no_budget
       (set it with update_session after the developer approves), not_connected
-      (call check_agent).
+      (call check_agent), probe_not_found.
     parameters:
       session_id:
         description: "REQUIRED. The session id from start_session."
@@ -3887,6 +3895,8 @@ tools:
         description: "true returns only the estimate; nothing runs or is spent."
       max_cost_usd:
         description: "Refuse when the estimate's high end is above this."
+      probes:
+        description: "Probe names to read. Default: every registered probe; [] for none."
 
   - name: get_run_summary
     label: Reading run summary

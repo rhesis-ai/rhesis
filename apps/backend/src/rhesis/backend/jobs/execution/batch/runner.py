@@ -10,6 +10,12 @@ import logging
 import time
 from typing import Any, Dict, List, Optional
 
+from rhesis.backend.app.services.dev_run.effects import (
+    ProbeTarget,
+    finish_effects,
+    probe_target,
+    start_effects,
+)
 from rhesis.backend.app.services.invokers.common.errors import PERMANENT_TARGET_ERROR_TYPES
 from rhesis.backend.app.services.test_run_timing import TestPhase
 from rhesis.backend.app.utils.response_extractor import (
@@ -521,6 +527,18 @@ async def _save_result(ctx: ExecutionContext, *args: Any) -> None:
     await _persist_to_completion(persist_result, ctx, *args)
 
 
+def _effects_target(ctx: ExecutionContext) -> Optional[ProbeTarget]:
+    if ctx.stored_outputs is not None:
+        return None
+    return probe_target(
+        ctx.test_config,
+        ctx.project_id,
+        ctx.endpoint.environment if ctx.endpoint else None,
+        ctx.organization_id,
+        ctx.user_id,
+    )
+
+
 async def _execute_single_test(
     ctx: ExecutionContext,
     test_id: str,
@@ -583,6 +601,8 @@ async def _execute_single_test(
         metrics_results: Dict[str, Any] = {}
 
         per_test_limit = asyncio.timeout(ctx.per_test_timeout)
+        # Probes read state around live calls only, outside the test's own time limit.
+        effects = await start_effects(_effects_target(ctx), test_execution_context)
         try:
             # --- Run the test ---
             try:
@@ -599,6 +619,7 @@ async def _execute_single_test(
                 async with per_test_limit:
                     result = await coro
                 output = result.get("output", {})
+                await finish_effects(effects, output)
                 penelope_metrics = result.get("penelope_metrics", {})
                 deferred_traces = result.get("deferred_traces", deferred_traces)
                 # Absent for single-turn tests, which have no evaluation contract concept.

@@ -22,7 +22,9 @@ from rhesis.backend.app.services.connector.calls import CallTrackingMixin
 from rhesis.backend.app.services.connector.handler import message_handler
 from rhesis.backend.app.services.connector.pending import (
     EXECUTE_METRIC,
+    EXECUTE_PROBE,
     METRIC,
+    PROBE,
     TEST,
     PendingCall,
     compare_and_delete,
@@ -45,11 +47,14 @@ from rhesis.backend.app.services.connector.routes import (
     routes_for,
 )
 from rhesis.backend.app.services.connector.schemas import (
+    ConnectorMessageType,
     EnvironmentConnectionStatus,
     ExecuteMetricMessage,
+    ExecuteProbeMessage,
     ExecuteTestMessage,
     FunctionMetadata,
     MetricMetadata,
+    ProbeMetadata,
     RegisterMessage,
     WebSocketConnectionContext,
 )
@@ -172,7 +177,7 @@ class ConnectionManager(CallTrackingMixin):
         # dispatched here. Calls are also recorded in Redis (``ws:call:*``) so any
         # replica can accept their result. The scope check in CallTrackingMixin is
         # the tenant boundary against result injection.
-        self._pending: Dict[str, Dict[str, PendingCall]] = {TEST: {}, METRIC: {}}
+        self._pending: Dict[str, Dict[str, PendingCall]] = {TEST: {}, METRIC: {}, PROBE: {}}
         self._last_prune = 0.0
         # Connections whose SDK asked for result acks in its register message.
         self._ack_connections: set = set()
@@ -437,16 +442,19 @@ class ConnectionManager(CallTrackingMixin):
         project_key: str,
         functions: List[FunctionMetadata],
         metrics: List[MetricMetadata],
+        probes: List[ProbeMetadata] = (),
     ) -> None:
-        """Route the project and each registered function and metric to this connection.
+        """Route the project and each registered function, metric and probe to this connection.
 
         The newest registration of a name gets its calls. Other connections keep
         their routes and take a name back when this one leaves. A register frame
         replaces what this connection registered before in the project.
         """
         function_names = {f.name for f in functions}
-        other_routes = {project_key} | routes_for(
-            project_key, RouteKind.METRIC, {m.name for m in metrics}
+        other_routes = (
+            {project_key}
+            | routes_for(project_key, RouteKind.METRIC, {m.name for m in metrics})
+            | routes_for(project_key, RouteKind.PROBE, {p.name for p in probes})
         )
         wanted = other_routes | routes_for(project_key, RouteKind.FUNCTION, function_names)
         dropped = {
@@ -841,6 +849,14 @@ class ConnectionManager(CallTrackingMixin):
         if event is None:
             self._metric_results.pop(metric_run_id, None)
 
+    def _resolve_probe_result(
+        self, probe_run_id: str, result: Dict[str, Any], publish: bool = True
+    ) -> None:
+        """Hand a probe result to the worker waiting on it. Probes are only called from
+        workers, so there is never a local waiter."""
+        if publish and redis_manager.is_available:
+            self._track_background_task(self._publish_rpc_response(probe_run_id, result))
+
     def get_metric_result(self, metric_run_id: str) -> Optional[Dict[str, Any]]:
         """Get metric result if available (non-destructive)."""
         return self._metric_results.get(metric_run_id)
@@ -971,9 +987,19 @@ class ConnectionManager(CallTrackingMixin):
                 continue
             if parsed.kind == RouteKind.METRIC:
                 metrics.add(parsed.name)
-            elif parsed.environment == environment.lower():
+            elif parsed.kind == RouteKind.FUNCTION and parsed.environment == environment.lower():
                 functions.add(parsed.name)
         return functions, metrics
+
+    async def served_probes(self, project_id: str, environment: str) -> set:
+        """Probe names some connection serves in project:env."""
+        return {
+            parsed.name
+            for route in await self.live_routes(project_id)
+            if (parsed := parse_route(project_id, route)) is not None
+            and parsed.kind == RouteKind.PROBE
+            and parsed.environment == environment.lower()
+        }
 
     async def environment_statuses(
         self, project_id: str, environments: List[str]
@@ -1070,6 +1096,7 @@ class ConnectionManager(CallTrackingMixin):
                 "environment": environment,
             }
         functions, metrics = registration.functions, registration.metrics
+        probes = registration.probes
 
         with resolve_session(db, db_factory) as session:
             await self._authorize_registration(
@@ -1080,6 +1107,7 @@ class ConnectionManager(CallTrackingMixin):
                 self.get_connection_key(project_id, environment),
                 functions,
                 metrics,
+                probes,
             )
             await self._register_metric_routing(
                 connection_id=connection_id,
@@ -1091,7 +1119,11 @@ class ConnectionManager(CallTrackingMixin):
             from rhesis.backend.app.services.dev_run.code_version import remember_agent
 
             await remember_agent(
-                project_id, environment, registration.sdk_version, registration.code
+                project_id,
+                environment,
+                registration.sdk_version,
+                registration.code,
+                [probe.model_dump() for probe in probes],
             )
             response = await message_handler.handle_register_message(
                 project_id=project_id,
@@ -1148,7 +1180,7 @@ class ConnectionManager(CallTrackingMixin):
             msg_environment,
         )
 
-        if message_type == "register":
+        if message_type == ConnectorMessageType.REGISTER:
             response = await self._handle_register_message(
                 connection_id=connection_id,
                 message=message,
@@ -1165,7 +1197,7 @@ class ConnectionManager(CallTrackingMixin):
                 response["result_ack"] = True
             return response
 
-        elif message_type == "test_result":
+        elif message_type == ConnectorMessageType.TEST_RESULT:
             test_run_id = message.get("test_run_id")
             ack = None
             if test_run_id:
@@ -1184,14 +1216,21 @@ class ConnectionManager(CallTrackingMixin):
             )
             return ack
 
-        elif message_type == "metric_result":
+        elif message_type == ConnectorMessageType.METRIC_RESULT:
             metric_run_id = message.get("metric_run_id")
             if not metric_run_id:
                 return None
             _, ack = await self._accept_result(METRIC, metric_run_id, connection_id, message)
             return ack
 
-        elif message_type == "pong":
+        elif message_type == ConnectorMessageType.PROBE_RESULT:
+            probe_run_id = message.get("probe_run_id")
+            if not probe_run_id:
+                return None
+            _, ack = await self._accept_result(PROBE, probe_run_id, connection_id, message)
+            return ack
+
+        elif message_type == ConnectorMessageType.PONG:
             await message_handler.handle_pong_message(msg_project_id, msg_environment)
             return None
 
@@ -1419,6 +1458,9 @@ class ConnectionManager(CallTrackingMixin):
         project_id = request.get("project_id")
         environment = request.get("environment")
         key = self.get_connection_key(project_id, environment)
+        if request_type == EXECUTE_PROBE:
+            await self._forward_probe_to_sdk(request, key)
+            return
         is_metric = request_type == EXECUTE_METRIC
         route = name_route(key, RouteKind.METRIC if is_metric else RouteKind.FUNCTION, name)
         routed_conn_id = self._serving_connection(route)
@@ -1506,6 +1548,34 @@ class ConnectionManager(CallTrackingMixin):
             call_name=metric_name,
             is_metric=True,
         )
+
+    async def _forward_probe_to_sdk(self, request: Dict[str, Any], key: str) -> None:
+        """Forward a probe read to the connection serving the probe in project:env."""
+        request_id = request.get("request_id")
+        name = request.get("probe_name", "")
+        route = name_route(key, RouteKind.PROBE, name)
+        conn_id = self._serving_connection(route)
+        if not conn_id:
+            await self._publish_error_response(
+                request_id, key, f"No connection serves probe {name}"
+            )
+            return
+        self._register_call(
+            PROBE, request_id, conn_id, request.get("timeout"), project_key=key, route=route
+        )
+        message = ExecuteProbeMessage(
+            probe_run_id=request_id,
+            probe_name=name,
+            phase=request.get("phase", ""),
+            context=request.get("context") or {},
+        )
+        try:
+            await self._connections[conn_id].send_json(message.model_dump())
+        except Exception as e:
+            self._release_pending(PROBE, request_id)
+            logger.error(f"Error forwarding probe request {request_id}: {e}")
+            await self._drop_stale_connection(conn_id)
+            await self._publish_error_response(request_id, conn_id, f"Failed to forward probe: {e}")
 
     async def _forward_message_to_sdk(
         self,

@@ -76,7 +76,22 @@ def _result(metrics, verdict="fail", execution="ok"):
     )
 
 
-def _completed_summary(monkeypatch, metric_names, results_per_metric=30):
+EFFECTS = [
+    {"probe": "refunds", "tests_changed": 10, "keys_changed": 17},
+    {"probe": "outbound_emails", "tests_changed": 4, "keys_changed": 4},
+]
+PROBE_WARNING = {
+    "code": "probe_failed",
+    "probe": "outbound_emails",
+    "count": 3,
+    "error": "ConnectionError: No connection serves probe outbound_emails in p:local",
+    "fix": summary_module._PROBE_FIX,
+}
+
+
+def _completed_summary(
+    monkeypatch, metric_names, results_per_metric=30, effects=(), probe_warnings=()
+):
     results = [
         _result({name: {"is_successful": i % 3 != 0} for name in metric_names})
         for i in range(results_per_metric)
@@ -99,12 +114,18 @@ def _completed_summary(monkeypatch, metric_names, results_per_metric=30):
     monkeypatch.setattr(summary_module, "_results", lambda db, test_run: results)
     monkeypatch.setattr(summary_module, "_cost", lambda db, test_run: 0.41)
     monkeypatch.setattr(summary_module, "_code", lambda db, test_run: code)
+    monkeypatch.setattr(summary_module, "_effects", lambda db, test_run: list(effects))
+    monkeypatch.setattr(
+        summary_module, "_probe_warnings", lambda db, test_run: list(probe_warnings)
+    )
     return summary_module.run_summary(SimpleNamespace(), run)
 
 
 def test_the_summary_at_its_caps_is_under_1500_tokens(count, monkeypatch):
     names = [f"Metric number {i} with a fairly long descriptive name" for i in range(12)]
-    summary = _completed_summary(monkeypatch, names)
+    summary = _completed_summary(
+        monkeypatch, names, effects=EFFECTS, probe_warnings=[PROBE_WARNING]
+    )
     assert len(summary["metrics"]) == summary_module.MAX_METRICS
     assert summary["more_metrics"] == 4
     assert count(summary) < 1500

@@ -171,7 +171,7 @@ true. CLI: `rhesis check`.
 **Key parameters:** `function`, `environment` (default `"local"`).
 
 **Returns:** `state`, `instance`, `project`, `functions` (`name`, `endpoint_id`, `connected`),
-`probes`, `traces` (`arriving`, `last_seen_s`, `source`), `code` (`sha`, `dirty`, `on_main`),
+`probes` (`name`, `partitioned`), `traces` (`arriving`, `last_seen_s`, `source`), `code` (`sha`, `dirty`, `on_main`),
 `problems` (`code`, `message`, `fix`).
 
 ### `run_agent`
@@ -180,11 +180,13 @@ first and tell the developer the cost and time. Each test plays `repeats` times 
 Runs are tagged local and never become the project's baseline. CLI: `rhesis run`.
 
 **Key parameters:** `session_id`, `test_set_id`, `function` (or `endpoint_id`), `repeats` (1 to
-10, default 3), `dry_run`, `max_cost_usd`, `metrics`, `tests_tagged`.
+10, default 3), `dry_run`, `max_cost_usd`, `metrics`, `tests_tagged`, `probes` (default every
+probe the agent registered, `[]` for none; a probe that is not partitioned runs the tests one at a
+time).
 
 **Returns:** with `dry_run`, the estimate (`conversations`, `cost_usd`, `minutes`, `basis`,
-`budget`, `execution`); else `test_run_id`, `task_id`, `status`, `estimate`, `url`. Errors
-`over_budget`, `no_budget`, `not_connected`, `function_not_found`.
+`budget`, `probes`, `execution`); else `test_run_id`, `task_id`, `status`, `estimate`, `url`.
+Errors `over_budget`, `no_budget`, `not_connected`, `function_not_found`, `probe_not_found`.
 
 ### `get_run_summary`
 A run in a few hundred tokens. Poll it after `run_agent` until `run.status` is no longer
@@ -194,7 +196,8 @@ A run in a few hundred tokens. Poll it after `run_agent` until `run.status` is n
 
 **Returns:** while running `run` (`id`, `status`, `done`, `of`) and `url`; when done `run`
 (`code`, `tests`, `repeats`, `minutes`, `cost_usd`), `verdict`, `metrics` (`name`, `passed`,
-`of`), `errors`, `not_judged`, `warnings` (`code`, `count`, `fix`), `url`.
+`of`), `effects` (`probe`, `tests_changed`, `keys_changed`), `errors`, `not_judged`, `warnings`
+(`code`, `count`, `fix`; `probe_failed` also names the `probe` and its `error`), `url`.
 
 ---
 

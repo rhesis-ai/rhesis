@@ -26,6 +26,7 @@ from typing import (
 from uuid import UUID
 
 from sqlalchemy import (
+    Integer,
     String,
     Text,
     and_,
@@ -302,6 +303,38 @@ def get_first_root_id(db: Session, trace_id: str) -> Optional[UUID]:
         .first()
     )
     return row[0] if row else None
+
+
+def first_root_span_id(db: Session, trace_id: str) -> Optional[str]:
+    """The OTEL span id of the trace's first root span, if one is stored."""
+    row = (
+        db.query(models.Trace.span_id)
+        .filter(models.Trace.trace_id == trace_id, models.Trace.parent_span_id.is_(None))
+        .order_by(asc(models.Trace.start_time), asc(models.Trace.id))
+        .first()
+    )
+    return row[0] if row else None
+
+
+def effect_totals(db: Session, test_run_id: Any) -> List[Tuple[str, int, int]]:
+    """Per probe of a run: tests with at least one change, and changes in all."""
+    probe = models.Trace.attributes[AIAttributes.EFFECT_PROBE].astext
+    changes = cast(models.Trace.attributes[AIAttributes.EFFECT_CHANGES].astext, Integer)
+    rows = (
+        db.query(
+            probe,
+            func.count().filter(changes > 0),
+            func.coalesce(func.sum(changes), 0),
+        )
+        .filter(
+            models.Trace.test_run_id == test_run_id,
+            models.Trace.span_type == AIAttributes.OPERATION_EFFECT,
+        )
+        .group_by(probe)
+        .order_by(probe)
+        .all()
+    )
+    return [(name, int(tests), int(total)) for name, tests, total in rows]
 
 
 # ============================================================================

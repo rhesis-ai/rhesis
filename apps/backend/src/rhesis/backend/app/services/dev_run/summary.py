@@ -13,6 +13,8 @@ from sqlalchemy.orm import Session
 
 from rhesis.backend.app.config.settings import get_frontend_settings
 from rhesis.backend.app.constants import RunOrigin, RunWarning
+from rhesis.backend.app.crud.probe_read import failed_reads
+from rhesis.backend.app.crud.telemetry import effect_totals
 from rhesis.backend.app.crud.test_run import get_usage_statistics_for_runs
 from rhesis.backend.app.models.code_version import AgentSurface, CodeVersion
 from rhesis.backend.app.models.test_result import TestResult
@@ -44,6 +46,11 @@ _WARNING_FIXES = {
         "The Rhesis-side cost of this run was not recorded; its cost_usd counts the agent only."
     ),
 }
+_PROBE_FIX = (
+    "Keep the agent running for the whole run and make the probe return a JSON object of "
+    "this test's state (read by ctx.tag); call check_agent to see its probes."
+)
+_ERROR_CHARS = 120
 
 
 def run_url(test_run: TestRun) -> str:
@@ -108,6 +115,27 @@ def _warnings(test_run: TestRun, results: List[TestResult]) -> List[Dict[str, An
     ]
 
 
+def _probe_warnings(db: Session, test_run: TestRun) -> List[Dict[str, Any]]:
+    """One ``probe_failed`` warning per probe with a failed read; the tests ran anyway."""
+    return [
+        {
+            "code": RunWarning.PROBE_FAILED.value,
+            "probe": row["probe"],
+            "count": row["tests"],
+            "error": (row["error"] or "")[:_ERROR_CHARS],
+            "fix": _PROBE_FIX,
+        }
+        for row in failed_reads(db, test_run.id)
+    ]
+
+
+def _effects(db: Session, test_run: TestRun) -> List[Dict[str, Any]]:
+    return [
+        {"probe": probe, "tests_changed": tests, "keys_changed": changes}
+        for probe, tests, changes in effect_totals(db, test_run.id)
+    ]
+
+
 def _code(db: Session, test_run: TestRun) -> Optional[Dict[str, Any]]:
     code_version_id = test_run.code_version_id
     code = code_summary(db.get(CodeVersion, code_version_id) if code_version_id else None)
@@ -158,9 +186,10 @@ def run_summary(db: Session, test_run: TestRun) -> Dict[str, Any]:
         "verdict": f"{passed} of {len(results)} conversations passed every check",
         "metrics": metrics[:MAX_METRICS],
         "more_metrics": len(metrics) - MAX_METRICS if len(metrics) > MAX_METRICS else None,
+        "effects": _effects(db, test_run),
         "errors": sum(1 for r in results if r.execution == Execution.ERROR.value),
         "not_judged": sum(1 for r in results if r.verdict == Verdict.INCONCLUSIVE.value),
-        "warnings": _warnings(test_run, results),
+        "warnings": _warnings(test_run, results) + _probe_warnings(db, test_run),
         "url": run_url(test_run),
     }
     return _prune(summary)

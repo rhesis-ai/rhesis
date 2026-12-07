@@ -114,15 +114,25 @@ def test_set(authenticated_client, session):
     return response.json()
 
 
-def _connected(monkeypatch, served=("handle",), code=CODE):
+def _connected(monkeypatch, served=("handle",), code=CODE, probes=(), served_probes=None):
     async def served_names(project_id, environment):
         return set(served), set()
 
+    async def probes_served(project_id, environment):
+        return {p["name"] for p in probes} if served_probes is None else set(served_probes)
+
     async def read_agent(project_id, environment):
-        return {"sdk_version": "0.24.0", "code": code} if served else None
+        if not served:
+            return None
+        return {"sdk_version": "0.24.0", "code": code, "probes": list(probes)}
 
     monkeypatch.setattr(start_module.connection_manager, "served_names", served_names)
+    monkeypatch.setattr(start_module.connection_manager, "served_probes", probes_served)
     monkeypatch.setattr(start_module, "read_agent", read_agent)
+
+
+REFUNDS = {"name": "refunds", "description": "Refunds per order", "partitioned": False}
+EMAILS = {"name": "emails", "description": "", "partitioned": True}
 
 
 def _run(client, session, **body):
@@ -248,6 +258,91 @@ class TestRunAgent:
         assert {("TestRun", "created"), ("Endpoint", "used"), ("TestSet", "used")} <= roles
 
 
+class TestRunProbes:
+    def test_estimate_lists_probes_and_says_why_it_runs_one_at_a_time(
+        self, authenticated_client, session, agent, test_set, monkeypatch
+    ):
+        _connected(monkeypatch, probes=(REFUNDS, EMAILS))
+        response = _run(authenticated_client, session, test_set_id=test_set["id"], dry_run=True)
+
+        estimate = response.json()
+        assert estimate["probes"] == ["refunds", "emails"]
+        assert estimate["execution"] == "sequential, because probe refunds is not partitioned"
+
+    def test_partitioned_probes_keep_tests_parallel(
+        self, authenticated_client, session, agent, test_set, monkeypatch
+    ):
+        _connected(monkeypatch, probes=(REFUNDS, EMAILS))
+        response = _run(
+            authenticated_client,
+            session,
+            test_set_id=test_set["id"],
+            dry_run=True,
+            probes=["emails"],
+        )
+
+        estimate = response.json()
+        assert estimate["probes"] == ["emails"]
+        assert estimate["execution"].startswith("parallel")
+
+    def test_an_unknown_probe_names_the_registered_ones(
+        self, authenticated_client, session, agent, test_set, monkeypatch
+    ):
+        _connected(monkeypatch, probes=(REFUNDS,))
+        response = _run(
+            authenticated_client, session, test_set_id=test_set["id"], dry_run=True, probes=["x"]
+        )
+
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY, response.text
+        detail = response.json()["detail"]
+        assert detail["code"] == "probe_not_found"
+        assert "Registered: refunds" in detail["message"] and "@probe" in detail["fix"]
+
+    def test_the_run_reads_its_probes_one_test_at_a_time(
+        self, authenticated_client, session, agent, test_set, monkeypatch
+    ):
+        _connected(monkeypatch, probes=(REFUNDS,))
+        captured = {}
+
+        def execute(db, test_set_id, endpoint_id, user, **kwargs):
+            captured.update(kwargs)
+            return {"test_run_id": uuid.uuid4(), "task_id": "task-1"}
+
+        monkeypatch.setattr(start_module, "execute_test_set_on_endpoint", execute)
+        response = _run(authenticated_client, session, test_set_id=test_set["id"])
+
+        assert response.status_code == status.HTTP_200_OK, response.text
+        attributes = captured["test_configuration_attributes"]
+        assert attributes["probes"] == ["refunds"]
+        assert attributes["execution_mode"] == "Sequential"
+
+    def test_no_probes_runs_parallel(
+        self, authenticated_client, session, agent, test_set, monkeypatch
+    ):
+        _connected(monkeypatch, probes=(REFUNDS,))
+        captured = {}
+
+        def execute(db, test_set_id, endpoint_id, user, **kwargs):
+            captured.update(kwargs)
+            return {"test_run_id": uuid.uuid4(), "task_id": "task-1"}
+
+        monkeypatch.setattr(start_module, "execute_test_set_on_endpoint", execute)
+        response = _run(authenticated_client, session, test_set_id=test_set["id"], probes=[])
+
+        assert response.status_code == status.HTTP_200_OK, response.text
+        attributes = captured["test_configuration_attributes"]
+        assert "probes" not in attributes and "execution_mode" not in attributes
+
+    def test_a_probe_no_process_serves_is_refused(
+        self, authenticated_client, session, agent, test_set, monkeypatch
+    ):
+        _connected(monkeypatch, probes=(REFUNDS,), served_probes=())
+        response = _run(authenticated_client, session, test_set_id=test_set["id"])
+
+        assert response.status_code == status.HTTP_409_CONFLICT, response.text
+        assert "probe refunds" in response.json()["detail"]["message"]
+
+
 class TestCheckAgent:
     def _check(self, client, session, monkeypatch, connected, served, code=CODE):
         from rhesis.backend.app.routers import connector_enrollment as router_module
@@ -261,7 +356,7 @@ class TestCheckAgent:
             return set(served), set()
 
         async def read_agent(project_id, env):
-            return {"sdk_version": "0.24.0", "code": code}
+            return {"sdk_version": "0.24.0", "code": code, "probes": [REFUNDS]}
 
         manager = router_module.connection_manager
         monkeypatch.setattr(manager, "environment_statuses", statuses)
@@ -277,7 +372,7 @@ class TestCheckAgent:
         assert response.status_code == status.HTTP_200_OK, response.text
         body = response.json()
         assert body["state"] == "not_connected"
-        assert body["code"] is None
+        assert body["code"] is None and body["probes"] == []
         assert [p["code"] for p in body["problems"]] == [CheckProblem.NO_CONNECTION.value]
         assert "RHESIS_ENVIRONMENT=local" in body["problems"][0]["fix"]
 
@@ -296,6 +391,7 @@ class TestCheckAgent:
             "on_main": False,
         }
         assert {p["code"] for p in body["problems"]} == {CheckProblem.NO_TRACES.value}
+        assert body["probes"] == [{"name": "refunds", "partitioned": False}]
 
     def test_an_old_sdk_is_named(self, authenticated_client, session, monkeypatch):
         response = self._check(

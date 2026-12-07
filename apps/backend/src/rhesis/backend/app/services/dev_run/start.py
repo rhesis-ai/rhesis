@@ -16,6 +16,7 @@ from rhesis.backend.app.constants import (
     DevRunError,
     DevSessionStatus,
     EntityType,
+    ExecutionMode,
     RunOrigin,
     SessionEventKind,
     SessionItemRole,
@@ -32,6 +33,7 @@ from rhesis.backend.app.schemas.dev_run import RunAgentRequest, RunEstimate, Run
 from rhesis.backend.app.services.connector.manager import connection_manager
 from rhesis.backend.app.services.dev_run.check import function_name_of, registered_functions
 from rhesis.backend.app.services.dev_run.code_version import read_agent, upsert_code_version
+from rhesis.backend.app.services.dev_run.effects import PROBES_KEY
 from rhesis.backend.app.services.dev_run.estimate import RunShape, estimate_run
 from rhesis.backend.app.services.dev_run.origin import DEV_RUN_KEY, dev_run_attributes
 from rhesis.backend.app.services.dev_session.errors import DevSessionProblem, session_ended
@@ -45,6 +47,8 @@ from rhesis.backend.app.services.test_set import (
 from rhesis.backend.jobs.execution.batch.context import DEFAULT_BATCH_CONCURRENCY
 
 LOCAL = EndpointEnvironment.LOCAL.value
+#: test_configuration.attributes key the execution reads (jobs/execution/modes.py).
+EXECUTION_MODE_KEY = "execution_mode"
 _FIX_CONNECT = (
     "Add @endpoint to the agent's entry function, start the agent with RHESIS_ENVIRONMENT=local "
     "and the keys rhesis connect wrote, then call check_agent."
@@ -127,20 +131,49 @@ def _metric_count(db: Session, test_set: TestSet, request: RunAgentRequest) -> i
     return max(count, 1)
 
 
+def choose_probes(agent: Dict[str, Any], requested: Optional[list]) -> list[Dict[str, Any]]:
+    """The probes the run reads: those asked for, else every one the agent registered."""
+    registered = {p["name"]: p for p in agent.get("probes") or [] if p.get("name")}
+    if requested is None:
+        return list(registered.values())
+    unknown = [name for name in requested if name not in registered]
+    if unknown:
+        listed = f" Registered: {', '.join(sorted(registered))}." if registered else ""
+        raise _problem(
+            422,
+            DevRunError.PROBE_NOT_FOUND,
+            f"The agent registered no probe named {', '.join(unknown)}.{listed}",
+            "Decorate the function with @probe in the agent, restart it, then call "
+            "check_agent; or leave probes out to read every registered probe.",
+        )
+    return [registered[name] for name in dict.fromkeys(requested)]
+
+
+def execution_text(probes: list[Dict[str, Any]]) -> tuple[bool, str]:
+    """Whether the run goes one test at a time, and the estimate's sentence saying why."""
+    shared = [p["name"] for p in probes if not p.get("partitioned")]
+    if shared:
+        return True, f"sequential, because probe {', '.join(shared)} is not partitioned"
+    return False, f"parallel, up to {DEFAULT_BATCH_CONCURRENCY} conversations at a time"
+
+
 def plan_estimate(
-    db: Session, user: User, session: DevSession, request: RunAgentRequest
-) -> tuple[Endpoint, TestSet, RunEstimate]:
+    db: Session, user: User, session: DevSession, request: RunAgentRequest, agent: Dict[str, Any]
+) -> tuple[Endpoint, TestSet, RunEstimate, bool]:
+    """The run's endpoint, test set and estimate, and whether it must go one test at a time."""
     endpoint = resolve_endpoint(db, session, request)
     test_set, tests = _resolve_tests(db, session, request)
+    probes = choose_probes(agent, request.probes)
+    sequential, execution = execution_text(probes)
     shape = RunShape(
         tests=tests,
         repeats=request.repeats,
         metrics=_metric_count(db, test_set, request),
-        concurrency=DEFAULT_BATCH_CONCURRENCY,
+        concurrency=1 if sequential else DEFAULT_BATCH_CONCURRENCY,
     )
-    execution = f"parallel, up to {DEFAULT_BATCH_CONCURRENCY} conversations at a time"
     estimate = estimate_run(db, user, session, endpoint, shape, execution, request.dry_run)
-    return endpoint, test_set, estimate
+    estimate.probes = [p["name"] for p in probes]
+    return endpoint, test_set, estimate, sequential
 
 
 def _refuse_over_budget(db: Session, session: DevSession, estimate: RunEstimate, cap) -> None:
@@ -183,14 +216,18 @@ def _refuse_over_budget(db: Session, session: DevSession, estimate: RunEstimate,
     )
 
 
-def _require_served(project_id: str, function: Optional[str]) -> None:
+def _require_served(project_id: str, function: Optional[str], probes: list) -> None:
     served, _ = anyio.from_thread.run(connection_manager.served_names, project_id, LOCAL)
-    if function in served:
+    missing = [] if function in served else [repr(function)]
+    if probes:
+        served_probes = anyio.from_thread.run(connection_manager.served_probes, project_id, LOCAL)
+        missing += [f"probe {name}" for name in probes if name not in served_probes]
+    if not missing:
         return
     raise _problem(
         409,
         DevRunError.NOT_CONNECTED,
-        f"No agent process serves {function!r} in environment local right now.",
+        f"No agent process serves {', '.join(missing)} in environment local right now.",
         "Start the agent, then call check_agent; run again once it says connected.",
     )
 
@@ -223,15 +260,15 @@ def run_agent(
     checks."""
     if session.status != DevSessionStatus.ACTIVE.value:
         raise session_ended(session.status)
-    endpoint, test_set, estimate = plan_estimate(db, user, session, request)
+    project_id = str(session.project_id)
+    agent = anyio.from_thread.run(read_agent, project_id, LOCAL) or {}
+    endpoint, test_set, estimate, sequential = plan_estimate(db, user, session, request, agent)
     if request.dry_run:
         return estimate.model_dump()
     _refuse_over_budget(db, session, estimate, request.max_cost_usd)
-    project_id = str(session.project_id)
     function = function_name_of(endpoint)
-    _require_served(project_id, function)
+    _require_served(project_id, function, estimate.probes)
 
-    agent = anyio.from_thread.run(read_agent, project_id, LOCAL) or {}
     code_version = upsert_code_version(
         db, agent.get("code"), str(session.organization_id), project_id
     )
@@ -241,6 +278,10 @@ def run_agent(
             RunOrigin.LOCAL, session.id, code_version, estimate.cost_usd.high
         ),
     }
+    if estimate.probes:
+        attributes[PROBES_KEY] = estimate.probes
+    if sequential:
+        attributes[EXECUTION_MODE_KEY] = ExecutionMode.SEQUENTIAL.value
     started = execute_test_set_on_endpoint(
         db,
         str(test_set.id),

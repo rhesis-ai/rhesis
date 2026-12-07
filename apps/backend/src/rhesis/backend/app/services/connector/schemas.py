@@ -5,12 +5,23 @@
 
 import uuid
 from dataclasses import dataclass, field
+from enum import Enum
 from typing import TYPE_CHECKING, Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, Field, computed_field, model_validator
 
 if TYPE_CHECKING:
     from rhesis.backend.app.auth.principal import Principal
+
+
+class ConnectorMessageType(str, Enum):
+    """``type`` of the messages an SDK sends the backend."""
+
+    REGISTER = "register"
+    TEST_RESULT = "test_result"
+    METRIC_RESULT = "metric_result"
+    PROBE_RESULT = "probe_result"
+    PONG = "pong"
 
 
 @dataclass(frozen=True)
@@ -51,6 +62,15 @@ class MetricMetadata(BaseModel):
     metadata: Dict[str, Any] = Field(default_factory=dict)
 
 
+class ProbeMetadata(BaseModel):
+    """A probe the SDK registered: it reads state before and after each test."""
+
+    name: str = Field(..., max_length=128)
+    description: str = Field("", max_length=500)
+    # Reads only the current test's state, so a run may keep its tests parallel.
+    partitioned: bool = False
+
+
 class RegisterMessage(BaseModel):
     """Message received from SDK to register functions and metrics.
 
@@ -64,6 +84,7 @@ class RegisterMessage(BaseModel):
     sdk_version: str
     functions: List[FunctionMetadata]
     metrics: List[MetricMetadata] = Field(default_factory=list)
+    probes: List[ProbeMetadata] = Field(default_factory=list)
     # The SDK keeps each result until acknowledged. Released SDKs warn on unknown
     # message types, so only connections that ask for acks get them.
     result_ack: bool = False
@@ -124,6 +145,27 @@ class ExecuteMetricMessage(BaseModel):
     inputs: Dict[str, Any]
 
 
+class ExecuteProbeMessage(BaseModel):
+    """Message sent to SDK to read one probe's state for one test."""
+
+    type: str = "execute_probe"
+    probe_run_id: str
+    probe_name: str
+    phase: str
+    context: Dict[str, Any] = Field(default_factory=dict)
+
+
+class ProbeResultMessage(BaseModel):
+    """Message received from SDK with the state a probe read."""
+
+    type: str = "probe_result"
+    probe_run_id: str
+    status: str  # "success" or "error"
+    state: Optional[Dict[str, Any]] = None
+    error: Optional[str] = None
+    duration_ms: float = 0.0
+
+
 class TestResultMessage(BaseModel):
     """Message received from SDK with test results."""
 
@@ -160,6 +202,7 @@ class ResultAckMessage(BaseModel):
     type: str = "result_ack"
     test_run_id: Optional[str] = None
     metric_run_id: Optional[str] = None
+    probe_run_id: Optional[str] = None
 
 
 class EnvironmentConnectionStatus(BaseModel):

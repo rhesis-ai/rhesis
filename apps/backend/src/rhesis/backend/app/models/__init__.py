@@ -25,6 +25,7 @@ from .oauth_grant import OAuthGrant
 from .organization import Organization
 
 # Import models with dependencies
+from .probe_read import ProbeRead
 from .project import Project
 from .project_membership import ProjectMembership
 from .prompt import Prompt
@@ -122,6 +123,7 @@ __all__ = [
     "SavedTarget",
     "ReportResult",
     "Organization",
+    "ProbeRead",
     "Project",
     "ProjectMembership",
     "Task",

@@ -1,5 +1,6 @@
 """What a finished run records for the development cycle: Rhesis-side usage, the code it
-ran on, what its models were sent, and a line on its session's timeline."""
+ran on, what its models were sent, its probe reads' results, and a line on its session's
+timeline."""
 
 from __future__ import annotations
 
@@ -10,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from rhesis.backend.app.constants import EntityType, RunWarning, SessionEventKind
 from rhesis.backend.app.crud import dev_session as dev_session_crud
+from rhesis.backend.app.crud.probe_read import link_probe_reads
 from rhesis.backend.app.models.code_version import CodeVersion
 from rhesis.backend.app.models.dev_session import DevSession
 from rhesis.backend.app.models.test_run import TestRun
@@ -86,6 +88,7 @@ def finalize_run(db: Session, test_run: TestRun, summary: Optional[Dict[str, Any
                 attributes[RHESIS_USAGE_KEY] = usage
             _settle_code_version(db, test_run, attributes)
             attach_surface(db, test_run)
+            link_probe_reads(db, test_run.id)
             test_run.attributes = attributes
             if test_run.dev_session_id:
                 _log_run(db, test_run, summary or {})

@@ -238,6 +238,7 @@ class RunWarning(str, Enum):
     NO_CODE_VERSION = "no_code_version"
     CODE_CHANGED_DURING_RUN = "code_changed_during_run"
     RHESIS_USAGE_MISSING = "rhesis_usage_missing"
+    PROBE_FAILED = "probe_failed"
 
 
 class DevRunError(str, Enum):
@@ -252,6 +253,14 @@ class DevRunError(str, Enum):
     NOT_CONNECTED = "not_connected"
     RUN_NOT_FOUND = "run_not_found"
     INVALID_REQUEST = "invalid_request"
+    PROBE_NOT_FOUND = "probe_not_found"
+
+
+class ProbePhase(str, Enum):
+    """When a probe read its state: before or after the test's calls."""
+
+    BEFORE = "before"
+    AFTER = "after"
 
 
 #: Most repeats one run may ask for.
