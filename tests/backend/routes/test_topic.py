@@ -142,6 +142,15 @@ class TestTopicRoutes(TopicTestMixin, BaseEntityRouteTests):
         assert response.json()["levels"] == ["Harmless", "Billing"]
         assert response.json()["name"] == "Harmless › Billing"
 
+    def test_a_list_item_with_a_level_break_splits_like_its_name(self, authenticated_client):
+        """A list and its display name give the same levels, so looking it up again finds it."""
+        response = authenticated_client.post(
+            self.endpoints.create, json={"name": ["Eval", "score > 0.5"]}
+        )
+        assert response.status_code == status.HTTP_200_OK
+        assert response.json()["levels"] == ["Eval", "score", "0.5"]
+        assert response.json()["name"] == "Eval › score › 0.5"
+
     def test_create_specialized_domain_topic(self, authenticated_client):
         """Test topic creation with specialized domain focus"""
         domain_topic_data = TopicDataFactory.edge_case_data("specialized_domains")

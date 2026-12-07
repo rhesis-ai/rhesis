@@ -18,7 +18,9 @@ _LEVEL_BREAK = re.compile(r"›|\s+>\s+")
 
 def topic_levels(path: Union[str, Sequence[str], None]) -> List[str]:
     """A topic path, typed or as a list, as its levels."""
-    parts = _LEVEL_BREAK.split(path) if isinstance(path, str) else (path or [])
+    items = [path] if isinstance(path, str) else (path or [])
+    # A list item is split too, so a list and its display name give the same levels.
+    parts = [part for item in items for part in _LEVEL_BREAK.split(item)]
     return [part.strip() for part in parts if part.strip()]
 
 
