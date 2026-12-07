@@ -6,6 +6,7 @@ import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
+import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import BookmarkBorderIcon from '@mui/icons-material/BookmarkBorder';
 import BookmarkIcon from '@mui/icons-material/Bookmark';
@@ -300,38 +301,48 @@ export function UseSavedTargetButton({
             : takes
               ? usageWords(t.metric_count)
               : "this metric can't judge these";
+          const fullText = [
+            t.name,
+            t.target_summary && summaryPlainText(t.target_summary),
+            note,
+          ]
+            .filter(Boolean)
+            .join(' · ');
           return (
-            <MenuItem
+            // The lines are cut on screen; the full text shows on hover and on focus.
+            <Tooltip
               key={t.id}
-              disabled={!takes || current}
-              onClick={() => {
-                setAnchor(null);
-                onPick(t);
-              }}
-              data-testid="saved-target-option"
-              // The lines are cut on screen; the full text shows on hover.
-              title={[
-                t.name,
-                t.target_summary && summaryPlainText(t.target_summary),
-                note,
-              ]
-                .filter(Boolean)
-                .join(' · ')}
-              sx={{ flexDirection: 'column', alignItems: 'stretch' }}
+              title={fullText}
+              placement="right"
+              describeChild
             >
-              <Typography variant="body2" noWrap sx={{ fontWeight: 'medium' }}>
-                {t.name}
-              </Typography>
-              <Typography variant="caption" color="text.secondary" noWrap>
-                {t.target_summary && (
-                  <>
-                    <TargetSummaryText summary={t.target_summary} />
-                    {' · '}
-                  </>
-                )}
-                {note}
-              </Typography>
-            </MenuItem>
+              <MenuItem
+                disabled={!takes || current}
+                onClick={() => {
+                  setAnchor(null);
+                  onPick(t);
+                }}
+                data-testid="saved-target-option"
+                sx={{ flexDirection: 'column', alignItems: 'stretch' }}
+              >
+                <Typography
+                  variant="body2"
+                  noWrap
+                  sx={{ fontWeight: 'medium' }}
+                >
+                  {t.name}
+                </Typography>
+                <Typography variant="caption" color="text.secondary" noWrap>
+                  {t.target_summary && (
+                    <>
+                      <TargetSummaryText summary={t.target_summary} />
+                      {' · '}
+                    </>
+                  )}
+                  {note}
+                </Typography>
+              </MenuItem>
+            </Tooltip>
           );
         })}
       </Menu>

@@ -17,7 +17,7 @@ const target = {
 } as unknown as SavedTarget;
 
 describe('UseSavedTargetButton', () => {
-  it('cuts a long name and summary to one line each and keeps the full text', async () => {
+  it('cuts a long name and summary to one line each and shows the full text on focus', async () => {
     const { baseElement } = render(
       <UseSavedTargetButton
         targets={[target]}
@@ -31,12 +31,13 @@ describe('UseSavedTargetButton', () => {
     );
 
     const option = await screen.findByRole('menuitem');
-    expect(option.getAttribute('title')).toContain(
-      'issue_refund or cancel_order'
-    );
-    expect(option.getAttribute('title')).toContain(target.name);
-    expect(option.getAttribute('title')).toContain('used by 3 metrics');
-    expect(option.getAttribute('title')).not.toContain('`');
+    fireEvent.focus(option);
+    const tooltip = await screen.findByRole('tooltip');
+    expect(tooltip).toHaveTextContent('issue_refund or cancel_order');
+    expect(tooltip).toHaveTextContent(target.name);
+    expect(tooltip).toHaveTextContent('used by 3 metrics');
+    expect(tooltip.textContent).not.toContain('`');
+    expect(option).toHaveAccessibleDescription(tooltip.textContent ?? '');
     expect(option.querySelectorAll('.MuiTypography-noWrap')).toHaveLength(2);
     // A bare component has no page landmarks to sit in.
     expect(
