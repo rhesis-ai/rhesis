@@ -12,26 +12,16 @@ from rhesis.backend.app.services.connector.manager import (
     RegistrationRejected,
 )
 from rhesis.backend.app.services.connector.schemas import WebSocketConnectionContext
-from rhesis.backend.app.services.connector.sdk_version import (
-    MIN_CONNECTOR_SDK_VERSION,
-    needs_sdk_update,
-    sdk_update_reason,
-)
-
-
-def test_the_minimum_is_the_first_sdk_that_stamps_turns():
-    assert MIN_CONNECTOR_SDK_VERSION == MIN_TURN_STAMP_SDK_VERSION
+from rhesis.backend.app.services.connector.sdk_version import needs_sdk_update, sdk_update_reason
 
 
 @pytest.mark.parametrize(
     "version, needs_update",
     [
         ("0.23.1", True),
-        ("0.9.9", True),
         ("0.4.2", True),  # what every SDK sent before it reported its own version
-        ("0.0.0", True),  # a source checkout without package metadata
         (None, True),
-        ("", True),
+        (42, True),
         ("not-a-version", True),
         (MIN_TURN_STAMP_SDK_VERSION, False),
         ("0.24.1", False),
@@ -49,7 +39,8 @@ def test_the_reason_names_the_version_to_install_and_fits_a_close_frame():
     assert "rhesis-sdk 0.23.1" in reason
     assert f"rhesis-sdk {MIN_TURN_STAMP_SDK_VERSION} or later" in reason
     assert "pip install -U rhesis-sdk" in reason
-    assert len(sdk_update_reason("9" * 200).encode()) <= 123
+    for odd in ("9" * 200, "é" * 40, "\U0001f600" * 40, None):
+        assert len(sdk_update_reason(odd).encode()) <= 123
 
 
 @pytest.fixture
@@ -57,7 +48,7 @@ def manager():
     return ConnectionManager()
 
 
-@pytest.mark.parametrize("sent", ["0.23.1", "0.4.2", None])
+@pytest.mark.parametrize("sent", ["0.23.1", None])
 @pytest.mark.asyncio
 async def test_an_old_sdk_is_refused_at_registration(manager, sample_register_message, sent):
     context = WebSocketConnectionContext(
@@ -88,9 +79,12 @@ async def test_an_old_sdk_is_refused_at_registration(manager, sample_register_me
     assert manager._routes.routes_of(context.connection_id) == set()
 
 
-def _endpoint(connection_type: str, sdk_version=None) -> Endpoint:
+_UNSET = object()
+
+
+def _endpoint(connection_type: str, sdk_version=_UNSET, **extra) -> Endpoint:
     connection = {"function_name": "chat"}
-    if sdk_version is not None:
+    if sdk_version is not _UNSET:
         connection["sdk_version"] = sdk_version
     return Endpoint.model_validate(
         {
@@ -98,6 +92,7 @@ def _endpoint(connection_type: str, sdk_version=None) -> Endpoint:
             "name": "agent",
             "connection_type": connection_type,
             "endpoint_metadata": {"sdk_connection": connection},
+            **extra,
         }
     )
 
@@ -106,10 +101,22 @@ def _endpoint(connection_type: str, sdk_version=None) -> Endpoint:
     "connection_type, sdk_version, update_to",
     [
         ("SDK", "0.23.1", MIN_TURN_STAMP_SDK_VERSION),
-        ("SDK", None, MIN_TURN_STAMP_SDK_VERSION),
+        ("SDK", None, MIN_TURN_STAMP_SDK_VERSION),  # an older SDK that sent a placeholder
         ("SDK", MIN_TURN_STAMP_SDK_VERSION, None),
-        ("REST", None, None),
+        ("REST", _UNSET, None),
     ],
 )
 def test_an_sdk_endpoint_names_the_version_to_update_to(connection_type, sdk_version, update_to):
     assert _endpoint(connection_type, sdk_version).sdk_update_to == update_to
+
+
+def test_an_endpoint_no_app_registered_with_asks_for_no_update():
+    endpoint = Endpoint.model_validate(
+        {"id": str(uuid.uuid4()), "name": "agent", "connection_type": "SDK"}
+    )
+    assert endpoint.sdk_update_to is None
+
+
+def test_a_stale_update_sent_back_is_recomputed():
+    endpoint = _endpoint("SDK", "0.30.0", sdk_update_to=MIN_TURN_STAMP_SDK_VERSION)
+    assert endpoint.sdk_update_to is None

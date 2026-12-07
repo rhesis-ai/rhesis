@@ -12,6 +12,7 @@ from pydantic import (
 )
 
 from rhesis.backend.app.config.settings import get_job_limit_settings
+from rhesis.backend.app.constants import MIN_TURN_STAMP_SDK_VERSION
 from rhesis.backend.app.models.enums import (
     EndpointAuthType,
     EndpointConfigSource,
@@ -385,16 +386,16 @@ class Endpoint(Base, ServerIdentity):
 
     @model_validator(mode="after")
     def _read_sdk_update(self) -> "Endpoint":
-        from rhesis.backend.app.services.connector.sdk_version import (
-            MIN_CONNECTOR_SDK_VERSION,
-            needs_sdk_update,
-        )
+        from rhesis.backend.app.services.connector.sdk_version import needs_sdk_update
 
-        if self.connection_type != EndpointConnectionType.SDK:
-            return self
         connection = self.endpoint_metadata.sdk_connection if self.endpoint_metadata else None
-        if needs_sdk_update(connection.sdk_version if connection else None):
-            self.sdk_update_to = MIN_CONNECTOR_SDK_VERSION
+        # Only an app that registered: an SDK endpoint made before any app connected has none.
+        outdated = (
+            self.connection_type == EndpointConnectionType.SDK
+            and connection is not None
+            and needs_sdk_update(connection.sdk_version)
+        )
+        self.sdk_update_to = MIN_TURN_STAMP_SDK_VERSION if outdated else None
         return self
 
     @model_validator(mode="before")

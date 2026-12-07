@@ -130,10 +130,8 @@ def _register_scope(context: WebSocketConnectionContext, message: Dict[str, Any]
     environment = str(message.get("environment") or EndpointEnvironment.DEVELOPMENT.value).lower()
     if environment not in {e.value for e in EndpointEnvironment}:
         raise RegistrationRejected(f"Unknown environment '{environment[:40]}'.")
-    sdk_version = message.get("sdk_version")
-    sdk_version = sdk_version if isinstance(sdk_version, str) else None
-    if needs_sdk_update(sdk_version):
-        raise RegistrationRejected(sdk_update_reason(sdk_version))
+    if needs_sdk_update(message.get("sdk_version")):
+        raise RegistrationRejected(sdk_update_reason(message.get("sdk_version")))
     return project_id, environment
 
 
