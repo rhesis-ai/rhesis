@@ -49,9 +49,25 @@ class TestSpecFromLegacy:
 
         assert [call.name for call in spec.expect.tool_calls] == ["a", "b"]
 
-    def test_multi_turn_type_without_goal_breaks_the_rules(self):
-        with pytest.raises(SpecError, match="goal"):
+    def test_multi_turn_type_without_goal_names_the_old_field(self):
+        with pytest.raises(SpecError, match=r"^test_configuration\.goal is required"):
             spec_from_legacy({"test_type": "Multi-Turn"}, None)
+
+    def test_per_turn_calls_sent_alone_replace_the_stored_list(self):
+        existing = build_spec(simulation={}, expect={"goal": "g", "tool_calls": [{"name": "a"}]})
+
+        spec = spec_from_legacy(
+            {
+                "test_configuration": {
+                    "expected_tool_calls_per_turn": [[{"name": "b"}], [{"name": "c"}]]
+                }
+            },
+            None,
+            existing,
+        )
+
+        assert [call.name for call in spec.expect.tool_calls] == ["b", "c"]
+        assert spec.expect.goal == "g"
 
     def test_update_with_a_new_prompt_keeps_metrics_and_files(self):
         existing = build_spec(
@@ -103,13 +119,28 @@ class TestSpecFromPayload:
         with pytest.raises(SpecError):
             spec_from_payload({"priority": 1}, None)
 
-    def test_new_fields_win_over_old(self):
+    @pytest.mark.parametrize(
+        "data",
+        [
+            {
+                "turns": [{"input": "New"}],
+                "test_type": "Multi-Turn",
+                "test_configuration": {"goal": "g"},
+            },
+            {"turns": [{"input": "New"}], "prompt": {"content": "Old"}},
+            {"expect": {"goal": "g"}, "test_type": "Single-Turn"},
+        ],
+    )
+    def test_both_shapes_together_are_refused(self, data):
+        # One would silently lose the other (a goal, a prompt).
+        with pytest.raises(SpecError, match="old test shape"):
+            spec_from_payload(data, data.get("prompt"))
+
+    def test_an_unset_old_field_beside_the_new_shape_is_fine(self):
         spec = spec_from_payload(
-            {"turns": [{"input": "New"}], "test_configuration": {"goal": "g"}},
-            {"content": "Old"},
+            {"turns": [{"input": "New"}], "prompt": None, "test_type": None}, None
         )
 
-        assert spec.simulation is None
         assert spec.turns[0].input == "New"
 
     def test_left_out_fields_keep_their_stored_value(self):
