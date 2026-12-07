@@ -178,3 +178,13 @@ def test_two_processes_refresh_once(api):
     assert outputs == ["at-2", "at-2"]
     assert server.counter == 1
     assert server.revoked is False
+
+
+def test_same_issuer_treats_loopback_spellings_as_one_server():
+    from rhesis.sdk.credentials import same_issuer
+
+    assert same_issuer("http://localhost:8080", "http://127.0.0.1:8080/")
+    assert same_issuer("https://api.rhesis.ai", "https://api.rhesis.ai/")
+    assert not same_issuer("http://localhost:8080", "http://127.0.0.1:8081")
+    assert not same_issuer("http://localhost:8080", "http://evil.example:8080")
+    assert not same_issuer("https://api.rhesis.ai", "https://api.rhesis.ai.evil.example")

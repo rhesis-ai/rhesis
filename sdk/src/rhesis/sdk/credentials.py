@@ -231,6 +231,19 @@ def same_origin(url: str, other: str) -> bool:
     return (a.scheme, a.netloc) == (b.scheme, b.netloc)
 
 
+_LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+
+
+def same_issuer(issuer: str, other: str) -> bool:
+    """Equal issuers; on this machine `localhost` and `127.0.0.1` name the same server, and
+    a local instance's issuer follows whichever spelling the request used."""
+    a, b = urlsplit(issuer.rstrip("/")), urlsplit(other.rstrip("/"))
+    if (a.scheme, a.netloc) == (b.scheme, b.netloc):
+        return True
+    loopback = a.hostname in _LOOPBACK_HOSTS and b.hostname in _LOOPBACK_HOSTS
+    return loopback and a.scheme == b.scheme and a.port == b.port
+
+
 def discover(api_url: str) -> dict[str, Any]:
     url = normalize_url(api_url) + DISCOVERY_PATH
     try:

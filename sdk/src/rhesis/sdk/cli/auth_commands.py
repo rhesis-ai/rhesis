@@ -76,7 +76,7 @@ def _check_callback(params: dict[str, str] | None, state: str, issuer: str) -> s
         raise CliError("Sign-in was cancelled in the browser.", "Run `rhesis login` and approve.")
     if params.get("error"):
         raise CliError(f"Sign-in failed: {params['error']}.", "Run `rhesis login` again.")
-    if params.get("iss") and params["iss"].rstrip("/") != issuer.rstrip("/"):
+    if params.get("iss") and not credentials.same_issuer(params["iss"], issuer):
         raise CliError("Sign-in answer came from another server.", "Run `rhesis login` again.")
     if not params.get("code"):
         raise CliError("Sign-in answer had no code.", "Run `rhesis login` again.")
