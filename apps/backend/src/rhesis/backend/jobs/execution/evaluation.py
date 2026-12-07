@@ -324,8 +324,8 @@ async def a_evaluate_test(
 ) -> Dict[str, Any]:
     """Judge a test's output on its trace, held to the test's expectations by place.
 
-    ``resolved`` is the contract the run resolved, if any; otherwise the stored one is read,
-    and a stale or unusable one leaves the test unscored. ``unsaved_spans`` are spans the run
+    ``resolved`` is the contract the run resolved, if any; otherwise a simulated test's stored
+    one is read, and a stale or unusable one leaves the test unscored. A scripted test has none. ``unsaved_spans`` are spans the run
     hasn't written yet, which the trace includes until it has.
     """
     metrics = _with_probe_notes(metrics, decode_notes(test.test_metadata))
