@@ -190,7 +190,11 @@ export async function proxy(request: NextRequest) {
     // For users accessing protected routes without any authentication,
     // redirect to home page which has the unified login experience
     const homeUrl = new URL('/', request.url);
-    homeUrl.searchParams.set(RETURN_TO_PARAM, pathname);
+    // Keep the query: the OAuth consent page needs its full request back.
+    homeUrl.searchParams.set(
+      RETURN_TO_PARAM,
+      `${pathname}${request.nextUrl.search}`
+    );
     homeUrl.searchParams.set('session_expired', 'true');
     return NextResponse.redirect(homeUrl);
   }

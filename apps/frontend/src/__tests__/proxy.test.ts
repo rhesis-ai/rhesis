@@ -157,6 +157,21 @@ describe('proxy middleware', () => {
       expect(mockGetFreshAccessToken).not.toHaveBeenCalled();
     });
 
+    it('keeps the query string in return_to', async () => {
+      mockGetToken.mockResolvedValue(null);
+      const query = '?client_id=https%3A%2F%2Fapp.example%2Fc.json&state=a%26b';
+
+      const response = await proxy(makeRequest(`/oauth/authorize${query}`));
+
+      const returnTo = redirectUrl(response).searchParams.get('return_to');
+      expect(returnTo).toBe(`/oauth/authorize${query}`);
+      const back = new URL(returnTo ?? '', ORIGIN);
+      expect(back.searchParams.get('client_id')).toBe(
+        'https://app.example/c.json'
+      );
+      expect(back.searchParams.get('state')).toBe('a&b');
+    });
+
     it('reads the session cookie under the exact NextAuth cookie name', async () => {
       mockGetToken.mockResolvedValue(null);
 

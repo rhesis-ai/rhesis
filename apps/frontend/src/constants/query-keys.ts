@@ -213,6 +213,11 @@ export const platformKeyKeys = {
   all: () => ['platform-rhesis-key'] as const,
 };
 
+/** The current user's signed-in apps (OAuth grants). */
+export const oauthGrantKeys = {
+  all: () => ['oauth-grants'] as const,
+};
+
 // Token and cost totals for one test run's traces, scoped by project because
 // the metrics endpoint is.
 export const testRunUsageKeys = {

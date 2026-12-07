@@ -58,6 +58,10 @@ jest.mock('../CreateTokenDrawer', () => ({
   default: () => null,
 }));
 jest.mock('../TokenDisplay', () => ({ __esModule: true, default: () => null }));
+jest.mock('../SignedInAppsSection', () => ({
+  __esModule: true,
+  default: () => null,
+}));
 jest.mock('@/hooks/useBulkActionsBridge', () => ({
   useBulkActionsBridge: () => ({
     bulkActionsVisible: true,
