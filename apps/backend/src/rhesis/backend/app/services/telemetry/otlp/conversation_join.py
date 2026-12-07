@@ -20,6 +20,7 @@ from collections import defaultdict
 from datetime import datetime
 from typing import Dict, Iterable, List, Optional
 
+from rhesis.telemetry.schemas import OTELSpan
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.constants import AISpanAttributes
@@ -33,7 +34,6 @@ from rhesis.backend.app.crud.telemetry import (
 )
 from rhesis.backend.app.services.cache import RedisBackedCache
 from rhesis.backend.app.services.redis_constants import RedisDatabase
-from rhesis.telemetry.schemas import OTELSpan
 
 logger = logging.getLogger(__name__)
 

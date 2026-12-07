@@ -9,17 +9,16 @@ public API.
 
 Run it (from apps/backend, against ``./rh dev backend`` + ``./rh dev worker``)::
 
+    LIVE=$PWD/../../tests/backend/services/telemetry/otlp/live
     docker run --rm -d --name rhesis-otelcol -p 4318:4318 \\
       -e RHESIS_OTLP_ENDPOINT=http://host.docker.internal:8220/telemetry \\
       -e RHESIS_API_TOKEN=rh-local-token \\
-      -v $PWD/../../tests/backend/ee/otlp/live/otelcol.yaml:/etc/otelcol/config.yaml \\
+      -v $LIVE/otelcol.yaml:/etc/otelcol/config.yaml \\
       otel/opentelemetry-collector-contrib:0.114.0 --config /etc/otelcol/config.yaml
 
     RHESIS_E2E_BASE_URL=http://localhost:8220 RHESIS_E2E_TOKEN=rh-local-token \\
     RHESIS_E2E_PROJECT_ID=<project uuid> \\
-      uv run pytest ../../tests/backend/ee/otlp/live -p no:xdist -v
-
-The organization needs the ``otlp_ingest`` feature (an Enterprise licence).
+      uv run pytest $LIVE -p no:xdist -v
 """
 
 import json

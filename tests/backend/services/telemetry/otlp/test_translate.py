@@ -11,19 +11,19 @@ from rhesis.telemetry.schemas import OTELSpan
 
 from rhesis.backend.app.config.settings import get_trace_ingest_settings
 from rhesis.backend.app.services.telemetry.ingest import DROPPED_ATTRIBUTES, apply_span_limits
-from rhesis.backend.ee.otlp import translate as translate_module
-from rhesis.backend.ee.otlp.decode import (
+from rhesis.backend.app.services.telemetry.otlp import translate as translate_module
+from rhesis.backend.app.services.telemetry.otlp.decode import (
     OTLPDecodeError,
     OTLPEncoding,
     OTLPPayloadTooLarge,
     OTLPUnsupportedMediaType,
     decode_request,
 )
-from rhesis.backend.ee.otlp.translate import (
+from rhesis.backend.app.services.telemetry.otlp.translate import (
     attribute_value,
     translate_request,
 )
-from tests.backend.ee.otlp import fixtures as fx
+from tests.backend.services.telemetry.otlp import fixtures as fx
 
 LIMIT = 32 * 1024 * 1024
 

@@ -14,7 +14,7 @@ from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import (
     ExportTraceServiceResponse,
 )
 
-from rhesis.backend.ee.otlp.decode import OTLPEncoding
+from rhesis.backend.app.services.telemetry.otlp.decode import OTLPEncoding
 
 _GRPC_CODE_FOR_HTTP = {
     400: code_pb2.INVALID_ARGUMENT,

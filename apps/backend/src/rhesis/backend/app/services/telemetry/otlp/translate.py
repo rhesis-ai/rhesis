@@ -17,7 +17,6 @@ from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTrace
 from opentelemetry.proto.common.v1.common_pb2 import AnyValue, KeyValue
 from opentelemetry.proto.trace.v1.trace_pb2 import Span, Status
 from pydantic import ValidationError
-
 from rhesis.telemetry import genai
 from rhesis.telemetry.attributes import AIAttributes
 from rhesis.telemetry.schemas import OTELSpan, SpanEvent, SpanKind, SpanLink, StatusCode

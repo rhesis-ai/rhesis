@@ -28,12 +28,12 @@ from rhesis.backend.app.services.telemetry.ingest import (
     SpanStorageError,
     UnstorableSpans,
 )
-from rhesis.backend.ee.otlp import conversation_join
-from rhesis.backend.ee.otlp.translate import translate_request
+from rhesis.backend.app.services.telemetry.otlp import conversation_join
+from rhesis.backend.app.services.telemetry.otlp.translate import translate_request
 from rhesis.backend.jobs.telemetry import ingest as ingest_jobs
-from tests.backend.ee.otlp import fixtures as fx
 from tests.backend.fixtures.database import TestingSessionLocal
 from tests.backend.fixtures.rls import scope_to_project
+from tests.backend.services.telemetry.otlp import fixtures as fx
 
 URL = "/telemetry/v1/traces"
 
@@ -399,14 +399,13 @@ class TestErrors:
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert rpc_status(response).code == 3  # INVALID_ARGUMENT
 
-    def test_not_licensed_is_not_found(self, authenticated_client, monkeypatch, db_project):
+    def test_needs_no_licensed_feature(self, authenticated_client, monkeypatch, db_project):
         monkeypatch.setattr(FeatureRegistry, "is_available", classmethod(lambda *_a: False))
         trace = fx.research_run(project_id=str(db_project.id))
 
         response = post(authenticated_client, fx.protobuf_body(trace.spans))
 
-        assert response.status_code == status.HTTP_404_NOT_FOUND
-        assert rpc_status(response).code == 5  # NOT_FOUND
+        assert response.status_code == status.HTTP_200_OK
 
     def test_backstop_answers_429_with_retry_after(
         self, authenticated_client, monkeypatch, db_project

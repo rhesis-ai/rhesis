@@ -19,9 +19,9 @@ from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTrace
 from opentelemetry.proto.common.v1.common_pb2 import AnyValue, KeyValue
 
 from rhesis.backend.app.config.settings import get_trace_ingest_settings
+from rhesis.backend.app.routers import telemetry_otlp as otlp_router
 from rhesis.backend.app.services.telemetry.ingest import IngestJob
-from rhesis.backend.ee.otlp import router as otlp_router
-from tests.backend.ee.otlp import fixtures as fx
+from tests.backend.services.telemetry.otlp import fixtures as fx
 
 SEED = 20261125
 CASES = 300

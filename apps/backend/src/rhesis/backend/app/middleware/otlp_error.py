@@ -1,6 +1,6 @@
 """Answer every OTLP ingest failure the way OTLP/HTTP clients expect.
 
-Errors on ``POST /telemetry/v1/traces`` can come from anywhere: auth and feature
+Errors on ``POST /telemetry/v1/traces`` can come from anywhere: auth
 dependencies, the quota backstop's global handler, FastAPI's validation handler.
 They all produce the app's usual JSON. This middleware rewrites those into a
 ``google.rpc.Status`` in the request's encoding, and turns the backstop's 402
@@ -15,8 +15,12 @@ from typing import Optional
 
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from rhesis.backend.ee.otlp.decode import OTLPEncoding, OTLPUnsupportedMediaType, encoding_for
-from rhesis.backend.ee.otlp.responses import encode_status
+from rhesis.backend.app.services.telemetry.otlp.decode import (
+    OTLPEncoding,
+    OTLPUnsupportedMediaType,
+    encoding_for,
+)
+from rhesis.backend.app.services.telemetry.otlp.responses import encode_status
 
 OTLP_TRACES_PATH = "/telemetry/v1/traces"
 _RETRYABLE = {429, 502, 503, 504}

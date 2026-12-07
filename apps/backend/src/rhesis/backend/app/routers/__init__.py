@@ -1,6 +1,7 @@
 # Import existing routers
 from rhesis.backend.app.routers.email_events import router as email_events_router
 from rhesis.backend.app.routers.saved_target import router as saved_target_router
+from rhesis.backend.app.routers.telemetry_otlp import router as telemetry_otlp_router
 
 from .annotations import router as annotations_router
 from .architect import router as architect_router
@@ -130,6 +131,7 @@ routers = sorted(
         comment_router,
         connector_router,
         telemetry_router,
+        telemetry_otlp_router,
         test_set_router,
         test_configuration_router,
         test_run_schedule_router,

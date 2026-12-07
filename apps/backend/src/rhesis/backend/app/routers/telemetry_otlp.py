@@ -1,4 +1,4 @@
-"""OTLP/HTTP trace ingest: ``POST /telemetry/v1/traces`` (Enterprise).
+"""OTLP/HTTP trace ingest: ``POST /telemetry/v1/traces``.
 
 Lets an agent instrumented with the OpenTelemetry GenAI semantic conventions
 send traces with any standard OTLP exporter (OTel Collector, Grafana Alloy, an
@@ -13,7 +13,6 @@ from typing import List, Optional
 
 from fastapi import Depends, Request, Response
 
-from rhesis.backend.app.auth.feature_gates import require_feature
 from rhesis.backend.app.auth.quota_gates import require_backstop
 from rhesis.backend.app.auth.user_utils import require_current_user_or_token
 from rhesis.backend.app.config.settings import TraceIngestSettings
@@ -21,7 +20,6 @@ from rhesis.backend.app.dependencies import (
     get_project_context,
     get_tenant_context,
 )
-from rhesis.backend.app.features import FeatureName
 from rhesis.backend.app.models.user import User
 from rhesis.backend.app.quota import QuotaResource
 from rhesis.backend.app.routers import telemetry_intake as intake
@@ -32,9 +30,8 @@ from rhesis.backend.app.services.telemetry.ingest import (
     TooManySpans,
     apply_span_limits,
 )
-from rhesis.backend.app.utils.rate_limit import limiter
-from rhesis.backend.ee.otlp.conversation_join import PRE_STORE_HOOK
-from rhesis.backend.ee.otlp.decode import (
+from rhesis.backend.app.services.telemetry.otlp.conversation_join import PRE_STORE_HOOK
+from rhesis.backend.app.services.telemetry.otlp.decode import (
     OTLPDecodeError,
     OTLPEncoding,
     OTLPPayloadTooLarge,
@@ -43,8 +40,12 @@ from rhesis.backend.ee.otlp.decode import (
     encoding_for,
     parse_request,
 )
-from rhesis.backend.ee.otlp.responses import error_response, export_response
-from rhesis.backend.ee.otlp.translate import TranslatedRequest, translate_request
+from rhesis.backend.app.services.telemetry.otlp.responses import error_response, export_response
+from rhesis.backend.app.services.telemetry.otlp.translate import (
+    TranslatedRequest,
+    translate_request,
+)
+from rhesis.backend.app.utils.rate_limit import limiter
 from rhesis.telemetry.schemas import OTELSpan
 
 logger = logging.getLogger(__name__)
@@ -57,7 +58,7 @@ def _request_encoding(request: Request) -> OTLPEncoding:
         return OTLPEncoding.PROTOBUF
 
 
-# Errors raised before or around the handler (auth, feature gate, quota backstop)
+# Errors raised before or around the handler (auth, quota backstop)
 # are rewritten as OTLP statuses by OTLPErrorMiddleware.
 router = RhesisRouter(prefix="/telemetry", tags=["telemetry"], resource="telemetry")
 
@@ -183,7 +184,6 @@ async def ingest_otlp_traces(
     tenant_context=Depends(get_tenant_context),
     scope_project_id: Optional[str] = Depends(get_project_context),
     current_user: User = Depends(require_current_user_or_token),
-    _feature=Depends(require_feature(FeatureName.OTLP_INGEST, hold_session=False)),
     _backstop: None = Depends(require_backstop(QuotaResource.TRACING_SPANS)),
 ) -> Response:
     """Accept an OTLP ``ExportTraceServiceRequest`` (protobuf or JSON, optionally gzip).
