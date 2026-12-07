@@ -15,10 +15,12 @@ def test_sets(m: Migration) -> None:
         payload = clean(
             ts, allowed, frozenset({"attributes", "slug", "test_set_type_id", "priority"})
         )
-        set_type = ts.get("test_set_type") or {}
-        payload["test_set_type_id"] = m.type_lookup(
-            set_type.get("type_name", "TestSetType"), set_type.get("type_value", "Single-Turn")
-        )
+        if "test_set_type_id" in allowed:
+            # Only older targets have set types; a newer source's sets have none.
+            set_type = ts.get("test_set_type") or {}
+            payload["test_set_type_id"] = m.type_lookup(
+                set_type.get("type_name", "TestSetType"), set_type.get("type_value", "Single-Turn")
+            )
         sid = m.upsert_named("test set", ts, payload, existing, "/test_sets/")
         _link_tests(m, ts, sid)
         _link_metrics(m, ts, sid)

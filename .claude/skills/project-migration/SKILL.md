@@ -31,8 +31,13 @@ requests, and can't resume after a failure.
   file storage path and hash).
 - **Topics** used by the tests.
 - **Every test in the project,** including tests that belong to no set, multi-turn tests, and
-  older tests with no project that sit in one of its sets. Each test keeps its prompt,
-  `test_parameters`, `test_metadata`, `test_configuration`, `origin` and `language_code`.
+  older tests with no project that sit in one of its sets. Each test keeps its turns,
+  simulation, expectations and test metrics (or, on an older instance, its prompt and
+  `test_configuration`), plus `test_parameters`, `test_metadata`, `origin` and `language_code`.
+  From an older instance, a test's category becomes the first level of its topic.
+- **Schedules** of the copied test sets, created paused: endpoint secrets aren't copied, so
+  resume them on the target once the endpoint works. Finished schedules and schedules that
+  run only tagged tests are skipped with a note.
 - **Test sets.** A test that sits in several sets stays one test.
 - **Links.** Requirement→metric, requirement→source (with its note), test set→test and test
   set→metric.
@@ -49,7 +54,9 @@ requests, and can't resume after a failure.
   name and `class_name`.
 - **History and ownership.** Test runs, results, traces, annotations, tags, files, project
   members, owners and assignees. Every record ends up owned by the target key's user.
-- **A metric's judge model** (`model_id`). Copied metrics use the target org's default model.
+- **A metric's judge model** (`model_id`), for project and test metrics. Copied metrics use the
+  target org's default model.
+- **Files on a test's turns.** The run says how many it dropped.
 
 ## Runbook
 

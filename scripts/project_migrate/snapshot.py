@@ -39,6 +39,7 @@ def take_snapshot(src: Api, log: Callable[[str], None] = print) -> dict:
     base = f"/projects/{src.project_id}"
     parameter_schema = _optional(lambda: src.get(f"{base}/parameters/schema"))
     experiments = _experiments(src, log)
+    schedules = _schedules(src, test_sets)
     environments = _optional(lambda: src.get(f"{base}/parameters/environments"))
     metrics += _referenced_project_metrics(src, requirements, test_sets, metrics)
     org_metrics = _referenced_org_metrics(src, requirements, test_sets)
@@ -65,6 +66,7 @@ def take_snapshot(src: Api, log: Callable[[str], None] = print) -> dict:
         "environments": environments,
         "tests": tests,
         "test_sets": test_sets,
+        "schedules": schedules,
     }
 
 
@@ -138,6 +140,18 @@ def _experiments(src: Api, log: Callable[[str], None]) -> list[dict] | None:
     return [src.get(f"/experiments/{row['id']}") for row in rows]
 
 
+def _schedules(src: Api, test_sets: list[dict]) -> list[dict] | None:
+    """The sets' run schedules with their run settings. None on a source without schedules.
+    A schedule that runs every set with a tag isn't tied to a set; set tags aren't copied."""
+    out: list[dict] = []
+    for ts in test_sets:
+        rows = _optional(lambda ts=ts: src.get("/test_run_schedules/", test_set_id=ts["id"]))
+        if rows is None:
+            return None
+        out += [src.get(f"/test_run_schedules/{row['id']}") for row in rows]
+    return out
+
+
 def _linked_metrics(requirements: list[dict], test_sets: list[dict]) -> list[dict]:
     linked = [m for r in requirements for m in (r.get("metrics") or [])]
     return linked + [m for ts in test_sets for m in ts["_metrics"]]
@@ -175,5 +189,6 @@ def summary(snap: dict) -> str:
         f"custom_metrics={len(snap['metrics'])} sources={len(snap.get('sources', []))} "
         f"experiments={len(snap.get('experiments') or [])} "
         f"tests={len(snap['tests'])} "
-        f"(in sets: {len(in_sets)}) test_sets={len(snap['test_sets'])}"
+        f"(in sets: {len(in_sets)}) test_sets={len(snap['test_sets'])} "
+        f"schedules={len(snap.get('schedules') or [])}"
     )
