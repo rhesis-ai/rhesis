@@ -12,8 +12,10 @@ This skill teaches your agent how to explore an AI endpoint's capabilities, desi
 
 ## Prerequisites
 
-- A Rhesis account at [app.rhesis.ai](https://app.rhesis.ai) (or a self-hosted backend)
-- An API token — generate one at [app.rhesis.ai/tokens](https://app.rhesis.ai/tokens)
+- A Rhesis account at [app.rhesis.ai](https://app.rhesis.ai), or Rhesis running on your machine
+- `uv` installed: the MCP server runs as `uvx --from rhesis-sdk rhesis mcp`
+- Sign in through the browser on first use, or run `rhesis login`. An API token from
+  [app.rhesis.ai/tokens](https://app.rhesis.ai/tokens) in `RHESIS_API_KEY` also works
 
 ---
 
@@ -28,10 +30,11 @@ and one copy silently shadows the other.
 /plugin install rhesis@rhesis-ai
 ```
 
-The install prompts for your API token and stores it in your OS keychain, so there is nothing to
-place by hand. Generate a token at [app.rhesis.ai/tokens](https://app.rhesis.ai/tokens).
+The install asks for an optional API token. Leave it empty to sign in through the browser
+instead: the first tool call answers with the `rhesis login` command to run. A token you enter is
+stored in your OS keychain.
 
-If you skipped the prompt, set it later with:
+To set or change the token later:
 
 ```
 /plugin configure rhesis@rhesis-ai
@@ -75,7 +78,8 @@ operation it performs is a call to this server.
 If instead you are asked to authenticate a connector named "Rhesis AI", the plugin's server is not
 connected — see [Troubleshooting](#troubleshooting).
 
-For a self-hosted backend, also set `RHESIS_MCP_URL=http://localhost:8080/mcp/`.
+For Rhesis on your machine, run `uvx --from rhesis-sdk rhesis init --local` in the repo. The
+choice is kept per repo in `.rhesis/settings.local.json`.
 
 ---
 
@@ -129,12 +133,38 @@ After clicking, edit `.cursor/mcp.json` to replace `YOUR_RHESIS_API_KEY` with yo
 
 ### Other agents (Codex, Gemini CLI, OpenCode, etc.)
 
-Add the Rhesis MCP server to your agent's MCP config file. The connection details are:
+Add a stdio MCP server to your agent's MCP config that runs:
 
-- **URL:** `https://api.rhesis.ai/mcp/` (or `http://localhost:8080/mcp/` for self-hosted)
-- **Auth header:** `Authorization: Bearer <your-api-token>`
+```bash
+uvx --from rhesis-sdk rhesis mcp
+```
 
-Refer to your agent's documentation for the exact config file location and format.
+It reads the instance and project from the repo's `.rhesis/` settings (`rhesis init`) and your
+sign-in from `rhesis login`, so the config holds no key and no URL. Codex, for example, takes it
+in `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.rhesis]
+command = "uvx"
+args = ["--from", "rhesis-sdk", "rhesis", "mcp"]
+```
+
+An agent whose MCP client supports OAuth can instead connect to `https://api.rhesis.ai/mcp/`
+directly and sign in through the browser.
+
+### Agents without skills support
+
+Paste this into the repo's `AGENTS.md` (or the file your agent reads) so it finds the workflow:
+
+```markdown
+## Testing and changing the agent with Rhesis
+
+To test, fix or measure a change to the agent in this repo, follow
+https://github.com/rhesis-ai/skills/blob/main/skills/rhesis/references/dev-cycle.md.
+Use the Rhesis MCP tools when they are available; otherwise run the same steps with the
+`rhesis` CLI (`uvx --from rhesis-sdk rhesis --help`). Ask the developer once to approve the
+plan and budget, state the cost before every run, and give them the session page link.
+```
 
 ---
 
@@ -155,6 +185,14 @@ The skill guides the full workflow:
 5. **Execute** — runs the tests when you're ready
 6. **Analyze** — presents pass/fail summary, failure patterns, and links
 
+For an agent whose code is in the repo, the skill runs the whole development cycle: it reads the
+code, proposes checks and a budget for one approval, runs the agent on your machine, reads the
+failures, changes the code and compares the runs against noise. All of it is on one session page.
+
+```
+"The refund flow sometimes refunds twice. Fix it, and prove it."
+```
+
 You can also use it for direct operations without the full workflow:
 
 ```
@@ -173,6 +211,7 @@ You can also use it for direct operations without the full workflow:
 | `skills/rhesis/SKILL.md` | Skill instructions — loaded by all compatible agents |
 | `skills/rhesis/.mcp.json` | MCP server config bundled with the Claude Code plugin |
 | `skills/rhesis/references/workflow-index.md` | Router — read first, points at everything below |
+| `skills/rhesis/references/dev-cycle.md` | Build or change an agent from its code, with the MCP tools or the `rhesis` CLI |
 | `skills/rhesis/references/tool-catalog.md` | Every MCP tool with parameters and common mistakes |
 | `skills/rhesis/references/odata-patterns.md` | `$filter`, `$select`, navigation properties, batched lookups |
 | `skills/rhesis/references/exploration-strategies.md` | Domain probing, capability mapping, boundary discovery |

@@ -24,6 +24,7 @@ Details: `phases/creation.md`, `entity-model.md`, `metric-targets.md`, `metric-a
 | Named endpoint + explore/test | `phases/discovery.md` | `exploration-strategies.md` → `phases/planning.md` | Spec workflow |
 | Pasted PRD / spec / FRs | `spec-workflow.md` | `use-case-bracketfeld.md` (target shape) → `metric-targets.md` | `explore_endpoint` unless user asks |
 | "Run tests" / "analyze" / "compare runs" / Insights summarize | `phases/execution.md` → `phases/analysis.md` | `result-analysis.md`, `insights-summary.md` (Insights handoff) | New plan |
+| Agent code in the repo + "test my agent" / "fix it and prove it" | `dev-cycle.md` | `dev-first-run.md`, `dev-reading-code.md`, `dev-instrument.md`, `metric-targets.md` | Four-path menu, exploration |
 | Single action ("list test sets", "fix metric X") | `phases/direct-requests.md` | `tool-catalog.md` if needed | Full phases |
 | "Who changed X?" / "what changed since …" / audit log | `audit-log.md` | `odata-patterns.md` | Full phases, menu |
 | Entity / OData / tool questions | `entity-model.md` | `odata-patterns.md`, `tool-catalog.md` | — |
@@ -39,7 +40,8 @@ Details: `phases/creation.md`, `entity-model.md`, `metric-targets.md`, `metric-a
 | Endpoint name + "test" / "explore" | Exploration (Quick unless they said comprehensive) |
 | Test run id, "compare runs", "last run", "summarize insights" | Run / analyze |
 | "Audit log", "who changed", "who deleted", "what changed since" | Audit log review (`audit-log.md`) |
-| OpenAPI, `AGENTS.md`, agent code in repo | Quick exploration of implied endpoint |
+| Agent code in the repo, "test my agent", "fix it and prove it" | Build or change an agent (`dev-cycle.md`) |
+| OpenAPI or a hosted endpoint only | Quick exploration of implied endpoint |
 | None of the above | Four-path menu below |
 
 ## Four-path menu (ambiguous start)
@@ -88,6 +90,10 @@ Skip the menu when intent is already clear. Spec and run/analyze paths skip expl
 | `phases/execution.md` | Running tests |
 | `phases/analysis.md` | Results and comparison |
 | `phases/direct-requests.md` | One-off commands |
+| `dev-cycle.md` | Build or change an agent from its code: the loop, verdicts, stop rules |
+| `dev-reading-code.md` | What to read in the code and how it becomes checks, scenarios and probes |
+| `dev-instrument.md` | `@endpoint`, `@probe`, tags, frameworks, agents not written in Python |
+| `dev-first-run.md` | Cloud or local per repo, sign-in, models on a local instance |
 | `audit-log.md` | Who changed what: audit log questions and filters |
 | `odata-patterns.md` | `$filter`, `$select`, batch lookups |
 | `result-analysis.md` | Stats modes and presentation |

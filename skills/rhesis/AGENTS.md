@@ -18,8 +18,9 @@ on every push to `main` that touches `skills/rhesis/**`. See root `AGENTS.md` fo
 ## Keeping the tool catalog honest
 
 `references/tool-catalog.md` is hand-maintained against the MCP server's tool definitions in
-`apps/backend/src/rhesis/backend/app/mcp_server/mcp_tools.yaml`. There is no generator and no
-automated check — when you add, rename, or remove a tool there, update the catalog in the same PR.
+`apps/backend/src/rhesis/backend/app/mcp_server/mcp_tools.yaml`. There is no generator.
+`tests/backend/services/test_mcp_tools_yaml.py` fails when a tool has no `### \`name\`` heading in
+the catalog, so add, rename or remove the entry in the same PR as the tool.
 
 ## Checking your work
 

@@ -1,0 +1,53 @@
+# First run in a repo: instance, sign-in, models
+
+## Where the choice is kept
+
+`rhesis init` writes `.rhesis/settings.local.json` at the repo root and keeps it out of git
+(through `.git/info/exclude`). It holds this developer's choice:
+
+```json
+{"instance": "cloud", "api_url": "https://api.rhesis.ai", "project_id": "…", "project_name": "support-agent", "session_id": "…"}
+```
+
+- `.rhesis/settings.json` is optional and shared. A team may commit it. It never sets the URL.
+- `RHESIS_BASE_URL` and `RHESIS_PROJECT_ID` in the environment win over both files.
+- `rhesis init --show` prints what is in effect. `configured: false` means nobody chose yet:
+  ask the one question. Otherwise use what is there.
+- `rhesis session start` stores the session and the project, so later commands need no ids.
+- The CLI and `rhesis mcp` read these files on every call, so switching needs no restart.
+
+## Cloud
+
+`rhesis init --cloud`. Sign in on first use. A new account has the default Rhesis model, so
+Penelope and the judges run with no provider key, within the account's usage limits.
+
+## Local
+
+1. The developer starts Rhesis on their machine (`./rh start` in a clone of the Rhesis repo).
+2. `rhesis init --local` (add `--url http://localhost:8080` when it runs elsewhere). Only an
+   instance confirmed this way, or `RHESIS_BASE_URL` in the environment, receives credentials.
+3. It needs a working model. `start_session` and `check_agent` report `no_model` when there is
+   none. Offer the two fixes from the answer:
+   - Sign in to the developer's Rhesis cloud account: open the Models page link in the fix, or
+     run `rhesis link-cloud`. The local instance then uses the cloud account's models.
+   - Add their own provider on the Models page.
+
+## Sign-in
+
+- An MCP client that supports OAuth opens a browser consent page on the first tool call.
+- Any other agent: run `rhesis login` (it opens the browser, or prints the link with
+  `--no-browser`). The session is stored for the CLI and `rhesis mcp`. `rhesis whoami` shows who
+  is signed in.
+- `RHESIS_API_KEY` in the environment still works and wins over the stored sign-in.
+- Never ask the developer to paste a key into the chat, and never print one. The agent's own key
+  reaches its `.env` through `rhesis connect`.
+
+## When something is missing
+
+| Answer | Do |
+|---|---|
+| "Not signed in" or 401 | `rhesis login`, then retry |
+| "Not sending your Rhesis credentials to an unconfirmed address" | `rhesis init --local --url <url>` with the developer's OK |
+| `ambiguous_project` | Ask which project, then `start_session(..., project_id=...)` |
+| `no_model` | The two fixes above |
+| `not_connected` | Start the agent with the env `rhesis connect` wrote, then `check_agent` |
