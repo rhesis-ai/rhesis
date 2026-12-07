@@ -5,13 +5,9 @@ import {
   decodeJwtUser,
   getFreshAccessToken,
 } from './auth';
-import {
-  DEFAULT_AUTHENTICATED_PATH,
-  isPublicPath,
-  ONBOARDING_PATH,
-} from './constants/paths';
+import { isPublicPath, ONBOARDING_PATH } from './constants/paths';
 import { publicEnv } from '@/config/runtime-config';
-import { RETURN_TO_PARAM } from '@/utils/return-to';
+import { RETURN_TO_PARAM, safeReturnTo } from '@/utils/return-to';
 import {
   getServerBackendUrl,
   shouldUseSecureCookies,
@@ -241,11 +237,18 @@ export async function proxy(request: NextRequest) {
 
   let response: NextResponse;
   if (!organizationId && pathname !== ONBOARDING_PATH) {
-    response = NextResponse.redirect(new URL(ONBOARDING_PATH, request.url));
-  } else if (pathname === ONBOARDING_PATH && organizationId) {
-    response = NextResponse.redirect(
-      new URL(DEFAULT_AUTHENTICATED_PATH, request.url)
+    // Carry the target through onboarding, e.g. an OAuth consent request.
+    const onboardingUrl = new URL(ONBOARDING_PATH, request.url);
+    onboardingUrl.searchParams.set(
+      RETURN_TO_PARAM,
+      safeReturnTo(`${pathname}${request.nextUrl.search}`)
     );
+    response = NextResponse.redirect(onboardingUrl);
+  } else if (pathname === ONBOARDING_PATH && organizationId) {
+    const returnTo = safeReturnTo(
+      request.nextUrl.searchParams.get(RETURN_TO_PARAM)
+    );
+    response = NextResponse.redirect(new URL(returnTo, request.url));
   } else {
     response = NextResponse.next();
   }

@@ -236,12 +236,81 @@ describe('proxy middleware', () => {
       expect(redirectUrl(response).pathname).toBe(DEFAULT_AUTHENTICATED_PATH);
     });
 
+    it('carries the requested page to onboarding in return_to', async () => {
+      authenticatedState({ organizationId: null });
+
+      const response = await proxy(makeRequest('/endpoints'));
+
+      expect(redirectUrl(response).searchParams.get('return_to')).toBe(
+        '/endpoints'
+      );
+    });
+
+    it('sends onboarded users on to a safe return_to', async () => {
+      authenticatedState();
+
+      const response = await proxy(
+        makeRequest(`${ONBOARDING_PATH}?return_to=%2Ftests%3Ftab%3Druns`)
+      );
+
+      const url = redirectUrl(response);
+      expect(url.origin).toBe(ORIGIN);
+      expect(`${url.pathname}${url.search}`).toBe('/tests?tab=runs');
+    });
+
+    it.each([
+      '//evil.com',
+      'https://evil.com',
+      '/\\evil.com',
+      'javascript:alert(1)',
+    ])(
+      'drops unsafe return_to %s and lands on the default page',
+      async unsafe => {
+        authenticatedState();
+        const query = new URLSearchParams({ return_to: unsafe });
+
+        const response = await proxy(
+          makeRequest(`${ONBOARDING_PATH}?${query}`)
+        );
+
+        const url = redirectUrl(response);
+        expect(url.origin).toBe(ORIGIN);
+        expect(url.pathname).toBe(DEFAULT_AUTHENTICATED_PATH);
+      }
+    );
+
     it('lets users without an organization reach the onboarding page', async () => {
       authenticatedState({ organizationId: null });
 
       const response = await proxy(makeRequest(ONBOARDING_PATH));
 
       expect(isPassThrough(response)).toBe(true);
+    });
+  });
+
+  describe('OAuth consent through onboarding', () => {
+    const consent =
+      '/oauth/authorize?client_id=https%3A%2F%2Fapp.example%2Fc.json&state=a%26b';
+
+    it('returns a new user to the consent page after onboarding', async () => {
+      // Signed in without an organization: the consent request goes to onboarding.
+      authenticatedState({ organizationId: null });
+      const toOnboarding = redirectUrl(await proxy(makeRequest(consent)));
+      expect(toOnboarding.pathname).toBe(ONBOARDING_PATH);
+      expect(toOnboarding.searchParams.get('return_to')).toBe(consent);
+
+      // Onboarding finished: the same onboarding URL now leads to consent.
+      authenticatedState();
+      const back = redirectUrl(
+        await proxy(
+          makeRequest(`${toOnboarding.pathname}${toOnboarding.search}`)
+        )
+      );
+      expect(`${back.pathname}${back.search}`).toBe(consent);
+      expect(back.searchParams.get('client_id')).toBe(
+        'https://app.example/c.json'
+      );
+      expect(back.searchParams.get('state')).toBe('a&b');
     });
   });
 
