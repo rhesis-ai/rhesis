@@ -6,6 +6,21 @@ operation objects (path/query params + request body fields).
 
 from typing import Any, Dict, List
 
+#: The generic argument that ties a call to a dev session (sent as X-Rhesis-Session).
+SESSION_ARGUMENT = "session_id"
+SESSION_ARGUMENT_SCHEMA = {
+    "type": "string",
+    "format": "uuid",
+    "description": (
+        "The session this call belongs to. Pass it on every call during a session; "
+        "it sets the project and groups what you create."
+    ),
+}
+#: Tools a session does not apply to: they work across projects, or start the session.
+SESSIONLESS_TOOLS = frozenset(
+    {"list_projects", "get_project", "create_project", "get_job_status", "start_session"}
+)
+
 
 def resolve_ref(ref: str, openapi_schema: dict) -> dict:
     """Resolve a ``$ref`` like ``#/components/schemas/Foo``."""
@@ -46,11 +61,15 @@ def build_input_schema(
     operation: dict,
     openapi_schema: dict,
     yaml_param_overrides: Dict[str, dict],
+    *,
+    session_argument: bool = False,
 ) -> dict:
     """Build a combined JSON Schema for an MCP tool from OpenAPI.
 
     Merges path params, query params, and request body fields into
-    a single flat ``{"type": "object", "properties": ...}`` schema.
+    a single flat ``{"type": "object", "properties": ...}`` schema. With
+    *session_argument*, adds the optional ``session_id`` unless the route already
+    takes one (the session tools, where it is the path parameter).
     """
     properties: Dict[str, Any] = {}
     required: List[str] = []
@@ -122,6 +141,9 @@ def build_input_schema(
             if desc:
                 prop["description"] = desc
             properties[param_name] = prop
+
+    if session_argument and SESSION_ARGUMENT not in properties:
+        properties[SESSION_ARGUMENT] = dict(SESSION_ARGUMENT_SCHEMA)
 
     input_schema: Dict[str, Any] = {
         "type": "object",

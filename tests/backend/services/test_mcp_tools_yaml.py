@@ -1,6 +1,7 @@
 """Tests that mcp_tools.yaml contains expected tools and valid structure."""
 
 import importlib.util
+import json
 import re
 from pathlib import Path
 from typing import ClassVar
@@ -1738,3 +1739,125 @@ class TestSavedTargetTools:
 
         assert "suggested_name" in TargetPreview.model_fields
         assert "suggested_name" in self._cfg("preview_target")["description"]
+
+
+@pytest.mark.unit
+class TestSessionTools:
+    """start_session, get_session, update_session and log_session, and the session_id every
+    other tool takes (contract 4.1)."""
+
+    SESSION_TOOLS: ClassVar[set[str]] = {
+        "start_session",
+        "get_session",
+        "update_session",
+        "log_session",
+    }
+
+    def _cfg(self, name):
+        return {tc["name"]: tc for tc in load_tool_configs()}[name]
+
+    def _built(self, **kwargs):
+        from rhesis.backend.app.main import app
+        from rhesis.backend.app.mcp_server.tools import build_tools_and_operations
+
+        tools, _ = build_tools_and_operations(app, **kwargs)
+        return {t.name: t for t in tools}
+
+    @pytest.mark.parametrize("name", sorted(SESSION_TOOLS))
+    def test_the_tool_resolves_against_a_real_route(self, name):
+        assert name in self._built(), f"{name} absent — path likely matches no route"
+
+    @pytest.mark.parametrize("name", sorted(SESSION_TOOLS))
+    def test_session_tools_run_without_confirmation(self, name):
+        assert self._cfg(name)["requires_confirmation"] is False
+
+    def test_every_tool_but_the_sessionless_ones_takes_an_optional_session(self):
+        from rhesis.backend.app.mcp_server.schema import SESSIONLESS_TOOLS
+
+        for name, tool in self._built().items():
+            props = tool.inputSchema["properties"]
+            if name in SESSIONLESS_TOOLS:
+                assert "session_id" not in props, name
+                continue
+            assert "session_id" in props, name
+            if name not in self.SESSION_TOOLS:
+                assert "session_id" not in tool.inputSchema.get("required", []), name
+
+    def test_the_session_tools_require_their_session(self):
+        by_name = self._built()
+        for name in self.SESSION_TOOLS - {"start_session"}:
+            assert "session_id" in by_name[name].inputSchema["required"], name
+
+    def test_start_session_requires_the_request_and_the_repo(self):
+        required = self._built()["start_session"].inputSchema["required"]
+        assert {"request", "repo"} <= set(required)
+
+    def test_the_architect_gets_no_session_argument(self):
+        by_name = self._built(session_argument=False)
+        assert "session_id" not in by_name["list_test_sets"].inputSchema["properties"]
+        assert "session_id" in by_name["get_session"].inputSchema["properties"]
+
+    def test_the_session_argument_is_described(self):
+        build_input_schema = _load_schema_module().build_input_schema
+        schema = build_input_schema({"parameters": []}, {}, {}, session_argument=True)
+        assert "sets the project" in schema["properties"]["session_id"]["description"]
+        assert "session_id" not in schema.get("required", [])
+
+
+@pytest.mark.unit
+class TestSessionHeaderDispatch:
+    """handle_call_tool turns session_id into X-Rhesis-Session, except for the session tools,
+    whose route takes the id in its path."""
+
+    def _call(self, monkeypatch, name, arguments):
+        import asyncio
+
+        import mcp.types as mcp_types
+        from fastapi import FastAPI, Request
+        from mcp.server.lowlevel.server import request_ctx
+        from mcp.shared.context import RequestContext
+
+        from rhesis.backend.app.mcp_server import server as mcp_server
+
+        app = FastAPI()
+
+        @app.get("/test_sets/")
+        def list_sets(request: Request):
+            return [{"session": request.headers.get("x-rhesis-session")}]
+
+        @app.get("/dev_sessions/{session_id}")
+        def get_one(session_id: str, request: Request):
+            return {"id": session_id, "session": request.headers.get("x-rhesis-session")}
+
+        monkeypatch.setattr(mcp_server, "_visible_tool_names", lambda request, ops: frozenset(ops))
+        handler = mcp_server._create_mcp_server(app).request_handlers[mcp_types.CallToolRequest]
+        call = mcp_types.CallToolRequest(
+            method="tools/call",
+            params=mcp_types.CallToolRequestParams(name=name, arguments=arguments),
+        )
+        request = Request({"type": "http", "method": "POST", "path": "/mcp", "headers": []})
+
+        async def run():
+            context = RequestContext(
+                request_id=1, meta=None, session=None, lifespan_context=None, request=request
+            )
+            token = request_ctx.set(context)
+            try:
+                return await handler(call)
+            finally:
+                request_ctx.reset(token)
+
+        return json.loads(asyncio.run(run()).root.content[0].text)
+
+    def test_the_argument_becomes_the_header(self, monkeypatch):
+        body = self._call(monkeypatch, "list_test_sets", {"session_id": "s-1"})
+        assert "s-1" in json.dumps(body)
+
+    def test_no_argument_no_header(self, monkeypatch):
+        body = self._call(monkeypatch, "list_test_sets", {})
+        assert "s-1" not in json.dumps(body)
+        assert '"session": null' in json.dumps(body)
+
+    def test_a_session_tool_keeps_it_in_the_path(self, monkeypatch):
+        body = self._call(monkeypatch, "get_session", {"session_id": "s-2"})
+        assert body == {"id": "s-2", "session": None}

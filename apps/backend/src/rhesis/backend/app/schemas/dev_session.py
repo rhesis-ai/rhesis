@@ -1,0 +1,192 @@
+"""Dev session requests and responses. Responses are sized for an agent's context: the
+page has the long material."""
+
+from datetime import datetime
+from typing import ClassVar, Dict, List, Optional
+
+from pydantic import UUID4, BaseModel, ConfigDict, Field
+
+from rhesis.backend.app.auth.capabilities import ResourceType
+from rhesis.backend.app.constants import ApprovalMode, DevSessionStatus, SessionEventKind
+from rhesis.backend.app.schemas.affordances import WithPermittedActions
+
+_MAX_BUDGET_USD = 100_000
+_MAX_IDS = 100
+_MAX_FILES = 200
+
+Budget = Optional[float]
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+# --- Requests ----------------------------------------------------------------------------
+
+
+class RepoIn(_Strict):
+    name: str = Field(min_length=1, max_length=200, description="The repository's folder name")
+    remote_url: Optional[str] = Field(
+        default=None,
+        max_length=2048,
+        description="`git remote get-url origin`, without credentials",
+    )
+
+
+class DevSessionStart(_Strict):
+    request: str = Field(min_length=1, max_length=20_000, description="The developer's words")
+    repo: RepoIn
+    title: Optional[str] = Field(default=None, max_length=200)
+    project_id: Optional[UUID4] = Field(default=None, description="Skip matching the repo")
+    budget_usd: Budget = Field(default=None, ge=0, le=_MAX_BUDGET_USD)
+    approval_mode: ApprovalMode = ApprovalMode.PLAN
+
+
+class PlanFlow(_Strict):
+    name: str = Field(max_length=200)
+    risk: str = Field(max_length=16)
+    why: Optional[str] = Field(default=None, max_length=500)
+
+
+class PlanProbe(_Strict):
+    name: str = Field(max_length=128)
+    reads: Optional[str] = Field(default=None, max_length=500)
+
+
+class FirstCheck(_Strict):
+    conversations: int = Field(ge=0, le=10_000)
+    estimate_usd: Optional[float] = Field(default=None, ge=0)
+
+
+class SessionPlan(_Strict):
+    summary: str = Field(max_length=2_000)
+    flows: List[PlanFlow] = Field(default_factory=list, max_length=20)
+    requirement_ids: List[UUID4] = Field(default_factory=list, max_length=_MAX_IDS)
+    metric_ids: List[UUID4] = Field(default_factory=list, max_length=_MAX_IDS)
+    test_set_ids: List[UUID4] = Field(default_factory=list, max_length=_MAX_IDS)
+    probes: List[PlanProbe] = Field(default_factory=list, max_length=20)
+    first_check: Optional[FirstCheck] = None
+
+
+class DevSessionUpdate(_Strict):
+    title: Optional[str] = Field(default=None, min_length=1, max_length=200)
+    plan: Optional[SessionPlan] = None
+    budget_usd: Budget = Field(default=None, ge=0, le=_MAX_BUDGET_USD)
+    approved: Optional[bool] = Field(
+        default=None, description="With budget_usd: the developer approved the plan and budget"
+    )
+    approval_mode: Optional[ApprovalMode] = None
+    status: Optional[DevSessionStatus] = Field(
+        default=None, description="kept ends the session; discarded also deletes what it made"
+    )
+
+
+class DevSessionEventCreate(_Strict):
+    kind: SessionEventKind
+    data: dict = Field(description="Shape per kind: see the tool description")
+
+
+class ReadFile(_Strict):
+    path: str = Field(max_length=1024)
+    why: Optional[str] = Field(default=None, max_length=500)
+
+
+class ReadEventData(_Strict):
+    files: List[ReadFile] = Field(default_factory=list, max_length=_MAX_FILES)
+    summary: Optional[str] = Field(default=None, max_length=2_000)
+
+
+class ChangeEventData(_Strict):
+    files: List[str] = Field(default_factory=list, max_length=_MAX_FILES)
+    summary: Optional[str] = Field(default=None, max_length=2_000)
+    sha: Optional[str] = Field(default=None, max_length=64)
+
+
+class NoteEventData(_Strict):
+    text: str = Field(min_length=1, max_length=4_000)
+
+
+class ApprovalEventData(_Strict):
+    approved: str = Field(default="plan and budget", max_length=200)
+    budget_usd: Budget = Field(default=None, ge=0, le=_MAX_BUDGET_USD)
+
+
+# --- Responses ---------------------------------------------------------------------------
+
+
+class StartedProject(BaseModel):
+    id: UUID4
+    name: str
+    created: bool
+
+
+class Problem(BaseModel):
+    code: str
+    message: str
+    fix: str
+
+
+class InstanceState(BaseModel):
+    kind: str
+    model_ready: bool
+    problems: List[Problem] = Field(default_factory=list)
+
+
+class DevSessionStarted(BaseModel):
+    session_id: UUID4
+    url: str
+    project: StartedProject
+    instance: InstanceState
+    budget_usd: Budget = None
+    approval_mode: str
+
+
+class DevSessionRead(WithPermittedActions):
+    """A session in a list: its header only."""
+
+    __resource_type__: ClassVar[Optional[str]] = ResourceType.DEV_SESSION
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID4
+    user_id: UUID4
+    project_id: UUID4
+    title: str
+    status: str
+    approval_mode: str
+    budget_usd: Budget = None
+    created_at: datetime
+    ended_at: Optional[datetime] = None
+
+
+class ProjectRef(BaseModel):
+    id: UUID4
+    name: str
+
+
+class RepoRef(BaseModel):
+    name: str
+    key: Optional[str] = None
+
+
+class DevSessionDetail(DevSessionRead):
+    """One session for the agent: about 750 tokens for a typical session and under 1,500 with
+    every part at its cap (``service.session_detail``). Events are one line each."""
+
+    project_id: UUID4 = Field(exclude=True)  # project.id says it
+    url: str
+    request: str
+    project: ProjectRef
+    repo: RepoRef
+    plan: Optional[dict] = None
+    events: List[str] = Field(default_factory=list, description="The last 20, oldest first")
+    event_count: int = 0
+    runs: List[dict] = Field(default_factory=list)
+    comparisons: List[dict] = Field(default_factory=list)
+    items: Dict[str, Dict[str, int]] = Field(
+        default_factory=dict, description="Counts by role, then entity type"
+    )
+
+
+class DevSessionEventCreated(BaseModel):
+    event_id: UUID4

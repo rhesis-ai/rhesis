@@ -82,6 +82,8 @@ from enum import Enum
 from sqlalchemy import and_, event, or_
 from sqlalchemy.orm import Mapper, Session, with_loader_criteria
 
+from rhesis.backend.app.constants import DEV_SESSION_INFO_KEY
+
 logger = logging.getLogger(__name__)
 
 # Tables force-excluded from auto_filter despite matching column presence.
@@ -418,6 +420,17 @@ def setup_scope_listeners():
                 target.user_id = scope.user_id
             if "project_id" in col_names and getattr(target, "project_id", None) is None:
                 target.project_id = scope.project_id
+
+    # Listener 3: what a request made under a dev session (X-Rhesis-Session) becomes the
+    # session's items. after_flush, so the new rows have their ids.
+    @event.listens_for(Session, "after_flush")
+    def record_dev_session_items(session, flush_context):
+        if _kill_switch_active() or not session.info.get(DEV_SESSION_INFO_KEY):
+            return
+        from rhesis.backend.app.services.dev_session.capture import record_new_rows
+
+        scope = _scope_from_session(session)
+        record_new_rows(session, scope.organization_id, scope.project_id)
 
     _listeners_registered = True
     logger.info("Scope event listeners registered (auto-filter + auto-stamp)")

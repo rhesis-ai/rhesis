@@ -30,6 +30,9 @@ class EntityType(Enum):
     TRACE = "Trace"
     ARCHITECT_SESSION = "ArchitectSession"
     ANNOTATION = "Annotation"
+    DEV_SESSION = "DevSession"
+    SAVED_TARGET = "SavedTarget"
+    TAG = "Tag"
 
     @classmethod
     def get_value(cls, entity_type):
@@ -145,6 +148,78 @@ REQUIREMENT_LIST_KEY = "requirements"
 REPORT_ROUTE_PREFIX = "/reports"
 REPORT_RESOURCE_NAME = "report"
 REPORT_TAG = "reports"
+
+DEV_SESSION_ROUTE_PREFIX = "/dev_sessions"
+DEV_SESSION_RESOURCE_NAME = "dev_session"
+DEV_SESSION_TAG = "dev_sessions"
+#: Names the dev session a call belongs to; the MCP server sets it from a tool's session_id.
+DEV_SESSION_HEADER = "X-Rhesis-Session"
+#: ``db.info`` key naming the session a request's new rows are recorded under.
+DEV_SESSION_INFO_KEY = "_dev_session"
+
+
+class DevSessionStatus(str, Enum):
+    ACTIVE = "active"
+    KEPT = "kept"
+    DISCARDED = "discarded"
+
+
+class ApprovalMode(str, Enum):
+    """When Claude asks before acting: once for plan and budget, or before each create or run."""
+
+    PLAN = "plan"
+    EACH_CREATE = "each_create"
+    EACH_RUN = "each_run"
+
+
+class SessionItemRole(str, Enum):
+    CREATED = "created"
+    USED = "used"
+
+
+class SessionEventKind(str, Enum):
+    READ = "read"
+    PLAN = "plan"
+    APPROVAL = "approval"
+    RUN = "run"
+    COMPARISON = "comparison"
+    CHANGE = "change"
+    NOTE = "note"
+    BUDGET_STOP = "budget_stop"
+
+
+#: The kinds a client may log; the others are written by the backend.
+CLIENT_SESSION_EVENT_KINDS = frozenset(
+    {
+        SessionEventKind.READ,
+        SessionEventKind.CHANGE,
+        SessionEventKind.NOTE,
+        SessionEventKind.APPROVAL,
+    }
+)
+
+
+class InstanceKind(str, Enum):
+    CLOUD = "cloud"
+    LOCAL = "local"
+
+
+class CheckProblem(str, Enum):
+    """Codes of the problems a readiness check reports, each with a message and a fix."""
+
+    NO_MODEL = "no_model"
+
+
+class DevSessionError(str, Enum):
+    """``detail.code`` of the errors the dev session routes return."""
+
+    AMBIGUOUS_PROJECT = "ambiguous_project"
+    PROJECT_NOT_ACCESSIBLE = "project_not_accessible"
+    SESSION_NOT_FOUND = "session_not_found"
+    SESSION_ENDED = "session_ended"
+    SESSION_PROJECT_MISMATCH = "session_project_mismatch"
+    INVALID_STATUS_CHANGE = "invalid_status_change"
+    INVALID_EVENT_KIND = "invalid_event_kind"
 
 
 # Error messages

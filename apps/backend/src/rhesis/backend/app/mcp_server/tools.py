@@ -23,7 +23,7 @@ from rhesis.backend.app.auth.rbac import effective_permissions, enforced_capabil
 from rhesis.backend.app.crud.organization import get_organization
 from rhesis.backend.app.database import get_db_with_tenant_variables
 from rhesis.backend.app.features import FeatureRegistry
-from rhesis.backend.app.mcp_server.schema import build_input_schema
+from rhesis.backend.app.mcp_server.schema import SESSIONLESS_TOOLS, build_input_schema
 from rhesis.backend.app.models.organization import Organization
 
 logger = logging.getLogger(__name__)
@@ -50,8 +50,13 @@ def _routes_by_operation(fastapi_app: Any) -> Dict[Tuple[str, str], APIRoute]:
 def build_tools_and_operations(
     fastapi_app: Any,
     tool_configs: Optional[List[dict]] = None,
+    *,
+    session_argument: bool = True,
 ) -> tuple[List[mcp_types.Tool], Dict[str, dict]]:
     """Build MCP Tool objects and an operation map from YAML + OpenAPI.
+
+    *session_argument* adds the optional ``session_id`` to every tool but
+    ``SESSIONLESS_TOOLS``; the Architect, which has its own project, turns it off.
 
     Returns:
         (tools_list, operation_map) where operation_map is keyed by
@@ -94,7 +99,12 @@ def build_tools_and_operations(
         raw_overrides = tc.get("parameters", {}) or {}
         yaml_param_overrides = {k: v or {} for k, v in raw_overrides.items()}
 
-        input_schema = build_input_schema(operation, openapi_schema, yaml_param_overrides)
+        input_schema = build_input_schema(
+            operation,
+            openapi_schema,
+            yaml_param_overrides,
+            session_argument=session_argument and name not in SESSIONLESS_TOOLS,
+        )
 
         # When a tool declares page_size, the server controls pagination.
         # Remove 'limit' from the LLM-visible schema so the agent can

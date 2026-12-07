@@ -17,6 +17,7 @@ from rhesis.backend.app.auth.principal import (
     AuthKind,
 )
 from rhesis.backend.app.auth.user_utils import require_current_user_or_token
+from rhesis.backend.app.constants import DEV_SESSION_HEADER
 from rhesis.backend.app.database import get_db, get_db_with_tenant_variables
 from rhesis.backend.app.models.organization import Organization
 from rhesis.backend.app.models.user import User
@@ -177,6 +178,58 @@ def assert_project_access(
     return str(project_id)
 
 
+def _same_project(left: str, right: str) -> bool:
+    try:
+        return uuid.UUID(left) == uuid.UUID(right)
+    except ValueError:
+        return False
+
+
+def session_project_context(
+    request: Request,
+    current_user: User,
+    session_header: str,
+    explicit_project_id: Optional[str] = None,
+    db: Session | None = None,
+) -> str:
+    """The project of the active dev session named by ``X-Rhesis-Session``.
+
+    The session must be in the caller's organization, active, and in a project the caller
+    belongs to. A project-bound token or an ``X-Project-Id`` naming another project is a
+    403. Marks the request so ``get_tenant_db_session`` records new rows under the session.
+    """
+    from rhesis.backend.app.services.dev_session.errors import (
+        DevSessionProblem,
+        session_not_found,
+        session_project_mismatch,
+    )
+    from rhesis.backend.app.services.dev_session.scope import active_session_project
+
+    try:
+        session_id = uuid.UUID(session_header)
+    except ValueError:
+        raise session_not_found().http() from None
+    if not current_user.organization_id:
+        raise HTTPException(status_code=403, detail="User must be associated with an organization")
+    organization_id, user_id = str(current_user.organization_id), str(current_user.id)
+
+    try:
+        if db is not None:
+            project_id = active_session_project(db, organization_id, user_id, session_id)
+        else:
+            with get_db_with_tenant_variables(organization_id, user_id, "") as session:
+                project_id = active_session_project(session, organization_id, user_id, session_id)
+    except DevSessionProblem as problem:
+        raise problem.http() from problem
+
+    if explicit_project_id and not _same_project(explicit_project_id, project_id):
+        raise session_project_mismatch().http()
+    # Also refuses a token bound to another project, as an X-Project-Id mismatch is.
+    assert_project_access(request, current_user, project_id, db)
+    request.state.dev_session_id = str(session_id)
+    return project_id
+
+
 def get_project_context(
     request: Request,
     current_user: User = Depends(require_current_user_or_token),
@@ -203,7 +256,9 @@ def get_project_context(
       1. ``X-Project-Id`` request header (explicit override)
       2. ``token.project_id`` from the API token used for authentication
          (stored on ``request.state.api_token_project_id`` by the auth layer)
-      3. ``None`` — request is not scoped to a specific project
+      3. The project of the dev session named by ``X-Rhesis-Session`` (see
+         :func:`session_project_context`); 1 and 2 must name the same project
+      4. ``None`` — request is not scoped to a specific project
 
     When both an explicit header and a project-scoped token are present, the
     values must match — a project-scoped token cannot be used to access a
@@ -235,6 +290,11 @@ def get_project_context(
     # 1. Prefer explicit header (FastAPI already parsed it via the Header() annotation)
     explicit_project_id = x_project_id or request.headers.get("X-Project-Id")
     token_project_id = getattr(request.state, REQUEST_STATE_API_TOKEN_PROJECT_ID, None)
+
+    # 3. A dev session names its project too; it must agree with 1 and 2.
+    session_header = request.headers.get(DEV_SESSION_HEADER)
+    if session_header:
+        return session_project_context(request, current_user, session_header, explicit_project_id)
 
     # 2. Fall back to the project bound to the API token
     project_id_str = explicit_project_id or token_project_id
@@ -345,12 +405,16 @@ async def bind_usage_attribution(tenant_context: tuple = Depends(get_tenant_cont
 
 
 def _request_tenant_db_session(
+    request: Request,
     tenant_context: tuple = Depends(get_tenant_context),
     project_id: Optional[str] = Depends(get_project_context),
 ):
+    from rhesis.backend.app.services.dev_session.scope import bind_dev_session
+
     organization_id, user_id = tenant_context
 
     with get_db_with_tenant_variables(organization_id, user_id, project_id or "") as db:
+        bind_dev_session(db, getattr(request.state, "dev_session_id", None))
         yield db
 
 

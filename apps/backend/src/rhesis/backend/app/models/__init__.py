@@ -7,6 +7,7 @@ from .base import Base
 from .category import Category
 from .chunk import Chunk
 from .comment import Comment
+from .dev_session import DevSession, DevSessionEvent, DevSessionItem
 from .embedding import Embedding
 from .endpoint import Endpoint
 from .execution_trace import ExecutionTrace
@@ -81,6 +82,9 @@ __all__ = [
     "Category",
     "Chunk",
     "Comment",
+    "DevSession",
+    "DevSessionEvent",
+    "DevSessionItem",
     "Embedding",
     "Endpoint",
     "Experiment",

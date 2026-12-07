@@ -2,6 +2,7 @@
 from rhesis.backend.app.routers.connector_enrollment import (
     router as connector_enrollment_router,
 )
+from rhesis.backend.app.routers.dev_session import router as dev_session_router
 from rhesis.backend.app.routers.email_events import router as email_events_router
 from rhesis.backend.app.routers.oauth import router as oauth_router
 from rhesis.backend.app.routers.saved_target import router as saved_target_router
@@ -162,6 +163,7 @@ routers = sorted(
         metric_router,
         metric_tuning_router,
         saved_target_router,
+        dev_session_router,
         model_router,
         notification_router,
         task_router,

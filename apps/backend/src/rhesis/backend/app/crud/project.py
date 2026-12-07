@@ -11,6 +11,7 @@ import logging
 import uuid
 from typing import List, Optional
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
 from rhesis.backend.app import models, schemas
@@ -202,6 +203,36 @@ def create_project(
 ) -> models.Project:
     """Create project."""
     return create_item(db, models.Project, project, organization_id, user_id)
+
+
+def find_projects_for_repo(
+    db: Session, *, key: Optional[str], name: str
+) -> tuple[List[models.Project], List[models.Project]]:
+    """The org's live projects whose ``attributes.repo.key`` is *key*, and those named *name*
+    (case-insensitive). Membership is checked by the caller, so a match it cannot open is
+    reported rather than duplicated."""
+    live = db.query(models.Project).filter(
+        models.Project.deleted_at.is_(None), models.Project.is_active.is_(True)
+    )
+    by_key: List[models.Project] = []
+    if key:
+        by_key = (
+            live.filter(models.Project.attributes["repo"]["key"].astext == key)
+            .order_by(models.Project.created_at)
+            .all()
+        )
+    by_name = (
+        live.filter(func.lower(models.Project.name) == name.lower())
+        .order_by(models.Project.created_at)
+        .all()
+    )
+    return by_key, by_name
+
+
+def set_project_repo(db: Session, project: models.Project, repo: dict) -> None:
+    """Store the repository a project was matched to, so the next match is by key."""
+    project.attributes = {**(project.attributes or {}), "repo": repo}
+    db.flush()
 
 
 def update_project(

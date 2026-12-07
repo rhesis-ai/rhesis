@@ -3720,6 +3720,116 @@ tools:
           "desc" (default, newest first) or "asc". Rows are always ordered by
           occurred_at.
 
+  # ── Sessions (building or changing an agent from its code) ──
+  - name: start_session
+    label: Starting session
+    method: POST
+    path: /dev_sessions/
+    requires_confirmation: false
+    description: >
+      Start a session: one piece of work for one request from the developer,
+      such as "test the refund flow of my support agent". Call it first when
+      you work on an agent from its code. Rhesis finds the project from the
+      repository (by its git remote, then by its name) or makes one named
+      after it. The response has session_id, the session page url, the
+      project, and instance: whether this Rhesis instance has a working
+      model (model_ready). When model_ready is false, give the developer the
+      fix in instance.problems before planning any run.
+      CHAIN: pass session_id on every later call; it sets the project and
+      groups what you create. Give the developer the url, not project ids.
+      An error with code ambiguous_project lists candidates: ask the
+      developer which one, then call again with project_id.
+    parameters:
+      request:
+        description: "REQUIRED. The developer's request, in their words."
+      repo:
+        description: >
+          REQUIRED. {"name": top-level folder name, "remote_url": output of
+          `git remote get-url origin`, or omit when there is none}. Strip any
+          credentials from the URL first.
+      title:
+        description: "Short title. Omit to use the request's first line."
+      project_id:
+        description: "Use this project instead of matching the repository."
+      budget_usd:
+        description: "The spending limit the developer gave, in USD. Omit if they gave none yet."
+      approval_mode:
+        description: >
+          "plan" (default: one approval of plan and budget), "each_create"
+          (ask before each thing you create) or "each_run" (ask before each run).
+
+  - name: get_session
+    label: Reading session
+    method: GET
+    path: /dev_sessions/{session_id}
+    requires_confirmation: false
+    description: >
+      Read a session: its status, budget, plan, the last 20 timeline
+      entries (one line each), runs, comparisons, and how many things of
+      each type it created or used. Use it to pick up a session after a
+      break. Long material is on the session page (url); link to it rather
+      than repeating it.
+    parameters:
+      session_id:
+        description: "REQUIRED. The session id from start_session."
+
+  - name: update_session
+    label: Updating session
+    method: PATCH
+    path: /dev_sessions/{session_id}
+    requires_confirmation: false
+    description: >
+      Change a session. Send only what changes: plan (records a plan entry on
+      the timeline), budget_usd, approval_mode, title, or status. Send
+      approved=true with budget_usd once the developer approved the plan and
+      budget. status "kept" ends the session and keeps everything it made;
+      "discarded" ends it and deletes what it created (tests, test sets,
+      metrics, requirements, targets, runs, tags) to the recycle bin, and
+      leaves alone what it only used. Only discard when the developer asks.
+    parameters:
+      session_id:
+        description: "REQUIRED. The session id from start_session."
+      plan:
+        description: >
+          {"summary": what the agent does in up to three lines, "flows":
+          [{"name", "risk": "high"|"medium"|"low", "why"}], "requirement_ids",
+          "metric_ids", "test_set_ids", "probes": [{"name", "reads"}],
+          "first_check": {"conversations", "estimate_usd"}}.
+      status:
+        description: '"kept" or "discarded". Both end the session.'
+
+  - name: log_session
+    label: Logging to session
+    method: POST
+    path: /dev_sessions/{session_id}/events
+    requires_confirmation: false
+    description: >
+      Add an entry to the session's timeline, which the developer reads on
+      the session page. kind and data: "read" {"files": [{"path", "why"}],
+      "summary": three lines on what the agent does}; "change" {"files":
+      ["app/tools.py"], "summary", "sha": the commit or omit}; "note"
+      {"text"}; "approval" {"approved": "plan and budget", "budget_usd"}.
+      Log what you read before planning, and each code change before the
+      next run. Runs and comparisons are logged by Rhesis.
+    parameters:
+      session_id:
+        description: "REQUIRED. The session id from start_session."
+      kind:
+        description: '"read", "change", "note" or "approval".'
+
+  - name: connect_agent
+    label: Connecting agent
+    method: POST
+    path: /connector/enrollments
+    requires_confirmation: false
+    description: >
+      Get a one-use code that connects the developer's agent to the
+      session's project. Run the returned command in the agent's folder: it
+      writes RHESIS_API_KEY, RHESIS_BASE_URL and RHESIS_PROJECT_ID into the
+      agent's .env (or .env.rhesis when .env is not git-ignored), so the key
+      never passes through you. The code works once and for 10 minutes.
+      Then start the agent with that environment.
+
   # ── Background Jobs ─────────────────────────────────────
   - name: get_job_status
     label: Checking job status

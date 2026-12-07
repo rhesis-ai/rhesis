@@ -26,7 +26,9 @@ from starlette.types import Receive, Scope, Send
 from rhesis.backend.app.auth.principal import resolve_principal_from_request
 from rhesis.backend.app.auth.token_utils import get_secret_key
 from rhesis.backend.app.auth.user_utils import get_authenticated_user_with_context
+from rhesis.backend.app.constants import DEV_SESSION_HEADER
 from rhesis.backend.app.dependencies import get_project_context
+from rhesis.backend.app.mcp_server.schema import SESSION_ARGUMENT
 from rhesis.backend.app.mcp_server.tools import (
     annotate_write_count,
     apply_query_overrides,
@@ -197,6 +199,12 @@ def _create_mcp_server(fastapi_app: Any) -> MCPServer:
         if project_value:
             headers["X-Project-Id"] = project_value
         headers.update(in_process_headers(Channel.MCP, request))
+        # The session tools take the id in their path and find its project themselves,
+        # which also lets them read a session that has ended.
+        if f"{{{SESSION_ARGUMENT}}}" not in op["path"]:
+            session_value = arguments.pop(SESSION_ARGUMENT, None)
+            if session_value:
+                headers[DEV_SESSION_HEADER] = str(session_value)
 
         # 1. Path params: pop from arguments, substitute in URL
         path = op["path"]

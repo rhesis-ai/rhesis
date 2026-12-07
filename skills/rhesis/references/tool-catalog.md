@@ -102,6 +102,64 @@ See `references/exploration-strategies.md` for strategy details.
 
 ---
 
+## Sessions
+
+A session is one piece of work for one request, such as testing a flow of an agent you are
+changing in its code. Every tool except `list_projects`, `get_project`, `create_project`,
+`get_job_status` and `start_session` takes an optional `session_id`. Pass it on every call
+during a session. It sets the project, so you never pass a project, and it groups what you
+create so the developer can keep or discard it in one step.
+
+### `start_session`
+Start a session. Rhesis finds the project from the repository: first by its git remote, then by
+a project with the same name, else it makes one named after the repository.
+
+**Key parameters:** `request` (the developer's words), `repo` (`{"name", "remote_url"}`, with
+credentials stripped), optional `project_id`, `budget_usd`, `approval_mode` (`plan`,
+`each_create` or `each_run`)
+
+**Returns:** `session_id`, `url` (the session page; give the developer this link), `project`
+(`id`, `name`, `created`), `instance` (`kind`, `model_ready`, `problems`), `budget_usd`,
+`approval_mode`.
+
+When `model_ready` is false, `problems` holds a `no_model` entry with the fix: sign in to Rhesis
+cloud from the Models page, or add a provider there. Pass it on before planning a run. An
+`ambiguous_project` error lists the candidates; ask which one and call again with `project_id`.
+
+---
+
+### `get_session`
+Read a session: status, budget, plan, the last 20 timeline entries (one line each), runs,
+comparisons, and counts of what it created or used. Use it to pick up a session after a break.
+
+---
+
+### `update_session`
+Change the plan, budget, approval mode or title, or end the session. Send `approved=true` with
+`budget_usd` once the developer approved the plan and budget. `status` ends it: `kept` keeps
+everything; `discarded` moves what the session created to the recycle bin and leaves what it
+only used. Discard only when the developer asks.
+
+---
+
+### `log_session`
+Add a timeline entry the developer reads on the session page.
+
+**Kinds:** `read` (`files` with `path` and `why`, `summary`), `change` (`files`, `summary`,
+`sha`), `note` (`text`), `approval` (`approved`, `budget_usd`). Runs and comparisons are logged
+by Rhesis.
+
+### `connect_agent`
+Get a one-use code that connects the developer's agent to the session's project. Run the
+returned `command` (`rhesis connect --code ...`) in the agent's folder. It writes
+`RHESIS_API_KEY`, `RHESIS_BASE_URL` and `RHESIS_PROJECT_ID` into the agent's `.env`, or into
+`.env.rhesis` when `.env` is not git-ignored, so the key never passes through you. The code works
+once, for 10 minutes.
+
+**Returns:** `code`, `expires_in_s`, `command`, `env` (the variable names written).
+
+---
+
 ## Core listing
 
 ### `list_projects`
