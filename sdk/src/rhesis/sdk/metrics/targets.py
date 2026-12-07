@@ -222,7 +222,10 @@ TARGETS: Dict[TargetKind, TargetPreset] = {
         "after, and the difference when both are numbers.",
         span_kind=AIAttributes.OPERATION_EFFECT_CHANGE,
         noun=("change", "changes"),
-        hint="Add a probe with @probe and run with it.",
+        hint=(
+            "That is expected when the conversation changed nothing. If it should have, add a "
+            "probe with @probe and run with it."
+        ),
     ),
 }
 """The presets, the targets offered as choices. ``span`` is not one: it is what they are

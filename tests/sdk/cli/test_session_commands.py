@@ -97,15 +97,23 @@ def test_update(api, api_key, repo, capsys):
 def test_log_kinds(api, api_key, repo):
     _store_session(repo)
     api.route("POST", "/dev_sessions/s-1/events", Reply(201, {"event_id": "e-1"}))
-    assert main(["session", "log", "--kind", "read", "--file", "a.py", "--summary", "S"]) == 0
-    assert main(["session", "log", "--kind", "change", "--file", "a.py", "--file", "b.py"]) == 0
+    read = ["--kind", "read", "--file", "a.py=entry point", "--file", "b.py", "--summary", "S"]
+    assert main(["session", "log", *read]) == 0
+    change = ["--kind", "change", "--file", "a.py", "--file", "b.py", "--sha", "abc1234"]
+    assert main(["session", "log", *change]) == 0
     assert main(["session", "log", "--kind", "note", "--text", "hello"]) == 0
     assert main(["session", "log", "--kind", "approval", "--budget", "3"]) == 0
     assert main(["session", "log", "--kind", "note"]) == 1
     bodies = [c.json for c in api.calls("POST", "/dev_sessions/s-1/events")]
     assert bodies == [
-        {"kind": "read", "data": {"files": [{"path": "a.py"}], "summary": "S"}},
-        {"kind": "change", "data": {"files": ["a.py", "b.py"], "summary": None, "sha": None}},
+        {
+            "kind": "read",
+            "data": {
+                "files": [{"path": "a.py", "why": "entry point"}, {"path": "b.py"}],
+                "summary": "S",
+            },
+        },
+        {"kind": "change", "data": {"files": ["a.py", "b.py"], "summary": None, "sha": "abc1234"}},
         {"kind": "note", "data": {"text": "hello"}},
         {"kind": "approval", "data": {"approved": "plan and budget", "budget_usd": 3.0}},
     ]

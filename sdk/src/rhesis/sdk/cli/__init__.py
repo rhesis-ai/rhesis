@@ -15,6 +15,7 @@ from rhesis.sdk.cli import (
     init_command,
     mcp_proxy,
     session_commands,
+    tool_command,
 )
 from rhesis.sdk.cli.common import CliError, report_error
 from rhesis.sdk.repo_settings import SettingsError
@@ -33,6 +34,7 @@ def build_parser() -> argparse.ArgumentParser:
     connect_commands.register(sub)
     agent_commands.register(sub)
     evidence_commands.register(sub)
+    tool_command.register(sub)
     mcp_proxy.register(sub)
     return parser
 

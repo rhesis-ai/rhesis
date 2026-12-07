@@ -160,15 +160,21 @@ def cmd_update(args: argparse.Namespace) -> None:
     output(args, result, f"Updated session {session_id}: {', '.join(body)}.")
 
 
+def _read_file(entry: str) -> dict[str, str]:
+    """``path=why`` from ``--file``, where the reason is optional."""
+    path, _, why = entry.partition("=")
+    return {"path": path, "why": why} if why else {"path": path}
+
+
 def _event_data(args: argparse.Namespace) -> dict[str, Any]:
     kind = EventKind(args.kind)
     if kind == EventKind.READ:
-        data: dict[str, Any] = {"files": [{"path": path} for path in args.file]}
+        data: dict[str, Any] = {"files": [_read_file(entry) for entry in args.file]}
         if args.summary:
             data["summary"] = args.summary
         return data
     if kind == EventKind.CHANGE:
-        return {"files": list(args.file), "summary": args.summary, "sha": None}
+        return {"files": list(args.file), "summary": args.summary, "sha": args.sha}
     if kind == EventKind.NOTE:
         if not args.text:
             raise CliError(
@@ -221,7 +227,13 @@ def register(sub: argparse._SubParsersAction) -> None:
     p = commands.add_parser("log", parents=parents, help="add an event to a session")
     p.add_argument("id", nargs="?")
     p.add_argument("--kind", required=True, choices=_values(EventKind))
-    p.add_argument("--file", action="append", default=[], help="a file read or changed")
+    p.add_argument(
+        "--file",
+        action="append",
+        default=[],
+        help="a file read or changed; for read, PATH=WHY gives the reason",
+    )
+    p.add_argument("--sha", help="the commit holding the change, once there is one")
     p.add_argument("--summary")
     p.add_argument("--text")
     p.add_argument("--budget", type=float, help="approved budget in USD (approval only)")
