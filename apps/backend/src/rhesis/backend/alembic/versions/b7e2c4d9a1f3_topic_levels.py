@@ -9,7 +9,7 @@ Every level then splits on "›" or " > ", as a typed path does in the app.
 The stats views read the category from level 1.
 
 Revision ID: b7e2c4d9a1f3
-Revises: e4b7a1c9d3f6
+Revises: 8c1f4a2e9d73
 Create Date: 2026-12-03
 """
 
@@ -23,7 +23,7 @@ from sqlalchemy.dialects import postgresql
 from rhesis.backend.alembic.utils.tenant_scope import iter_tenant_scopes
 
 revision: str = "b7e2c4d9a1f3"
-down_revision: Union[str, None] = "e4b7a1c9d3f6"
+down_revision: Union[str, None] = "8c1f4a2e9d73"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
