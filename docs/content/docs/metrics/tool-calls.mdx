@@ -40,7 +40,7 @@ Through the API, `GET /telemetry/traces/{trace_id}/tool_calls?project_id=…` re
 
 ### From code or the API
 
-A test lists the calls it expects in order: a written turn on its `expect.tool_calls`, the whole conversation on the test's `expect.tool_calls`. Each call has a `name`, and optionally `arguments` with only the keys that matter.
+A test lists the calls it expects in order: each written turn's in `turn.expect.tool_calls`, the whole conversation's in the test's own `expect.tool_calls`. Each call has a `name`, and optionally `arguments` with only the keys that matter.
 
 <CodeBlock filename="tool_tests.py" language="python">
 {`from rhesis.sdk.entities import Test, TestSet
@@ -69,7 +69,7 @@ Through the API and MCP, send the same list as `test_configuration.expected_tool
 
 ### Expecting calls turn by turn
 
-A multi-turn test can list the calls it expects in each turn with `expected_tool_calls_per_turn` (in the SDK, each written turn's `expect.tool_calls`): one entry per turn, the first for turn 1, each a list like `expected_tool_calls`, or `null` where the test says nothing about that turn. With the target "Each turn", the metric compares each turn's calls with that turn's entry, found by the turn's place in the test, and a turn without one is not applicable. With "The conversation" or "The whole run", it compares every call of the conversation with all the entries in order, unless the test also gives `expected_tool_calls`.
+A test can list the calls it expects in each written turn, in that turn's `expect.tool_calls` (`expected_tool_calls_per_turn` in the older API shape), or leave a turn without a list where it says nothing about it. With the target "Each turn", the metric compares each turn's calls with its turn's list, found by the turn's place in the test, and a turn without one is not applicable. With "The conversation" or "The whole run", it compares every call of the conversation with the turns' lists joined in order, unless the test also gives its own `expect.tool_calls`.
 
 When a turn's endpoint both records its calls and reports them in its response, the recorded ones count. A reported call has no id to match it with a recorded one, and is usually the same call, so a turn with any recorded call counts only its recorded calls. A turn that mixes traced tools with calls that appear only in the response therefore counts only the traced ones; trace every tool, or none, to have them all compared. That is decided turn by turn, so a turn that only reported its calls still counts them when another turn recorded its own.
 
