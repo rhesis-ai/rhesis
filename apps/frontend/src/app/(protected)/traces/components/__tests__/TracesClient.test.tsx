@@ -164,7 +164,6 @@ describe('TracesClient re-score', () => {
         initialFilters={{
           timeRange: 'all',
           environment: 'production',
-          testRunId: 'run-3',
           endpointId: 'ep-1',
         }}
       />
@@ -176,10 +175,9 @@ describe('TracesClient re-score', () => {
     expect(request).toEqual({
       project_id: 'proj-1',
       environment: 'production',
-      test_run_id: 'run-3',
     });
     expect(scopeNote).toBe(
-      'Takes the newest traces matching this project, environment production and the test run. ' +
+      'Takes the newest production traces matching this project and environment production. ' +
         "It doesn't apply the endpoint filter."
     );
   });

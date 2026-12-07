@@ -19,10 +19,14 @@ import {
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline';
 import RateReviewIcon from '@mui/icons-material/RateReview';
-import { TestResultDetail } from '@/utils/api-client/interfaces/test-results';
+import type {
+  MetricResult,
+  TestResultDetail,
+} from '@/utils/api-client/interfaces/test-results';
 import type { MetricsSource } from '@/utils/api-client/interfaces/run-config';
 import StatusChip from '@/components/common/StatusChip';
 import AnnotationIndicator from '@/components/annotations/AnnotationIndicator';
+import CarriedReviewIndicator from '@/components/annotations/CarriedReviewIndicator';
 import { STATUS_LABEL } from '@/constants/outcomes';
 import { getEndpointFailure } from '@/utils/endpoint-failure';
 import { getConversationStopReason } from '@/utils/conversation-stopped-early';
@@ -101,16 +105,23 @@ function AnnotateButton({ onClick }: { onClick: () => void }) {
 function MetricActions({
   metric,
   annotation,
-  overruled,
+  result,
   onAnnotateMetric,
 }: {
   metric: string;
   annotation?: AnnotationSummaryEntry;
-  overruled: boolean;
+  result?: MetricResult;
   onAnnotateMetric?: (metricName: string) => void;
 }) {
+  const overruled = !!result?.override;
   return (
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+      {!annotation && result?.override?.carried_from && (
+        <CarriedReviewIndicator
+          override={result.override}
+          verdict={result.is_successful}
+        />
+      )}
       {annotation && (
         <AnnotationIndicator
           verdict={annotationVerdict(annotation)}
@@ -309,7 +320,7 @@ function CheckGroupCard({
           <MetricActions
             metric={group.metric}
             annotation={annotations.get(group.metric)}
-            overruled={!!groupMetric?.override}
+            result={groupMetric}
             onAnnotateMetric={onAnnotateMetric}
           />
         )
@@ -321,7 +332,7 @@ function CheckGroupCard({
               <MetricActions
                 metric={check.metric}
                 annotation={annotations.get(check.metric)}
-                overruled={!!check.result?.override}
+                result={check.result}
                 onAnnotateMetric={onAnnotateMetric}
               />
             )

@@ -1,7 +1,8 @@
 /** The most traces one re-score covers; mirrors `MAX_RESCORE_TRACES` in the backend. */
 export const MAX_RESCORE_TRACES = 500;
 
-/** `POST /telemetry/rescore`: traces by id, or the newest matching the filters. */
+/** `POST /telemetry/rescore`: a test run, or production traces by id or the newest
+ * matching the filters. */
 export interface TraceRescoreRequest {
   project_id: string;
   trace_ids?: string[];
@@ -19,7 +20,7 @@ export interface RescoredMetric {
   name: string;
 }
 
-/** What a re-score covers; `job_id` is set once it is queued. */
+/** What a re-score covers; its run and job are set once it starts. */
 export interface TraceRescoreResponse {
   /** The newest matching traces, up to the limit. */
   traces: number;
@@ -30,4 +31,5 @@ export interface TraceRescoreResponse {
   metrics: RescoredMetric[];
   job_id: string | null;
   task_id: string | null;
+  test_run_id: string | null;
 }

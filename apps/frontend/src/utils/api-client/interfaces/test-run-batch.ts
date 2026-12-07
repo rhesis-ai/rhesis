@@ -7,7 +7,7 @@ export interface TestRunBatchCreate {
   endpoint_id: string;
   /** Each test set runs once per entry; empty runs each set once. */
   experiments?: { experiment_id: string; version: string }[];
-  run_settings?: ScheduleRunSettings & { reference_test_run_id?: string };
+  run_settings?: ScheduleRunSettings;
 }
 
 export interface TestRunBatchMember {

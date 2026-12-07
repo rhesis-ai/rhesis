@@ -59,6 +59,8 @@ export interface StoredMetricResult {
   /** The spans a judge reading the trace cited; absent on older results. */
   relevant_spans?: RelevantSpan[] | null;
   has_override: boolean;
+  /** True when a re-score carried a reviewer's verdict here and its judge disagrees. */
+  override_disagrees?: boolean;
   test_result_id?: string | null;
   test_run_id?: string | null;
   environment?: string | null;

@@ -37,6 +37,18 @@ export interface ExecutionMetric {
 }
 
 /** The settings a run executed with, stored on the run as `run_config`. */
+/** What a re-score judged again: a test run's traces, or a production window. */
+export interface RunRescore {
+  source_run_id?: string;
+  window?: {
+    environment?: string;
+    from?: string;
+    to?: string;
+    trace_ids?: string[];
+    limit?: number;
+  };
+}
+
 export interface RunConfig {
   execution_mode?: 'Parallel' | 'Sequential';
   metrics?: ExecutionMetric[];
@@ -47,8 +59,8 @@ export interface RunConfig {
   tests_tagged?: string[];
   tests_tagged_match?: string;
   parameters_ref?: Record<string, string>;
-  reference_test_run_id?: string;
-  is_rescore?: boolean;
+  /** Set on a re-score: the run or production window it judged again. */
+  rescore?: RunRescore;
   only_test_ids?: string[];
   /** The experiment parameters the run resolved when it was created. */
   parameters?: Record<string, unknown>;

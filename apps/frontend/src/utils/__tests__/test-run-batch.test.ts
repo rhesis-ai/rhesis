@@ -1,5 +1,6 @@
 import {
   executeBatchedTestRuns,
+  rescoreTestRun,
   resolveSingleCreatedRun,
   watchRunHref,
   type BatchRunOutcome,
@@ -166,16 +167,58 @@ describe('executeBatchedTestRuns', () => {
       testSetIds: ['ts-1'],
       endpointId: 'ep-1',
       selectedExperiments: [],
-      baseAttributes: { reference_test_run_id: 'run-0' },
+      baseAttributes: { execution_mode: 'Parallel' },
     });
 
     expect(startBatch.mock.calls[0][0]).toMatchObject({
       test_set_ids: ['ts-1'],
-      run_settings: { reference_test_run_id: 'run-0' },
+      run_settings: { execution_options: { execution_mode: 'Parallel' } },
     });
     expect(outcome).toMatchObject({
       batch_id: '',
       members: [{ experiment: null }],
     });
+  });
+});
+
+describe('rescoreTestRun', () => {
+  it('re-scores the run with the picks and judge, as a one-run outcome', async () => {
+    const rescore = jest.fn().mockResolvedValue({
+      test_run_id: 'run-2',
+      test_run_name: 'Again',
+      task_id: 't-1',
+      source_run_id: 'run-1',
+    });
+    const metrics = [{ id: 'm-1', name: 'Accuracy', target: 'retrieval' }];
+
+    const outcome = await rescoreTestRun({
+      testRunsClient: { rescore } as unknown as TestRunsClient,
+      sourceRunId: 'run-1',
+      testSetId: 'ts-1',
+      baseAttributes: {
+        metrics,
+        evaluation_model_id: 'model-1',
+        execution_mode: 'Parallel',
+      },
+    });
+
+    expect(rescore).toHaveBeenCalledWith('run-1', {
+      metrics,
+      evaluation_model_id: 'model-1',
+    });
+    expect(outcome.members.map(m => m.result.test_run_id)).toEqual(['run-2']);
+  });
+
+  it('sends no picks when every scope judges', async () => {
+    const rescore = jest.fn().mockResolvedValue({ test_run_id: 'run-2' });
+
+    await rescoreTestRun({
+      testRunsClient: { rescore } as unknown as TestRunsClient,
+      sourceRunId: 'run-1',
+      testSetId: 'ts-1',
+      baseAttributes: {},
+    });
+
+    expect(rescore).toHaveBeenCalledWith('run-1', {});
   });
 });

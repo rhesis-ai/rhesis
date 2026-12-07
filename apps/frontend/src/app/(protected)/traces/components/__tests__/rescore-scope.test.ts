@@ -5,7 +5,9 @@ describe('rescoreScope', () => {
     const { request, note } = rescoreScope('p-1', { timeRange: 'all' }, {}, '');
 
     expect(request).toEqual({ project_id: 'p-1' });
-    expect(note).toBe('Takes the newest traces matching this project.');
+    expect(note).toBe(
+      'Takes the newest production traces matching this project.'
+    );
   });
 
   it('takes the time range and names every filter it leaves out', () => {
@@ -29,8 +31,22 @@ describe('rescoreScope', () => {
       until: '2026-11-02T00:00:00Z',
     });
     expect(note).toBe(
-      'Takes the newest traces matching this project and the time range. ' +
+      'Takes the newest production traces matching this project and the time range. ' +
         "It doesn't apply the search, evaluation status and agents filters."
+    );
+  });
+
+  it('re-scores the test run the page is filtered by', () => {
+    const { request, note } = rescoreScope(
+      'p-1',
+      { timeRange: 'all', environment: 'production', testRunId: 'run-3' },
+      {},
+      ''
+    );
+
+    expect(request).toEqual({ project_id: 'p-1', test_run_id: 'run-3' });
+    expect(note).toBe(
+      'Re-scores the test run: a new run judges its results again.'
     );
   });
 });
