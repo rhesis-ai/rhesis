@@ -23,7 +23,7 @@ from rhesis.backend.app.models.test import Test
 from rhesis.backend.app.models.test_configuration import TestConfiguration
 from rhesis.backend.app.models.test_run import TestRun
 from rhesis.backend.app.models.user import User
-from rhesis.backend.app.quota.hosted_pricing import cost_usd
+from rhesis.backend.app.quota.hosted_pricing import cost_usd, priced_as
 from rhesis.backend.app.schemas.dev_run import BudgetFit, CostRange, Range, RunEstimate
 from rhesis.backend.app.services.dev_run.finalize import RHESIS_USAGE_KEY
 from rhesis.backend.app.services.dev_run.origin import ESTIMATE_KEY
@@ -128,8 +128,8 @@ def last_run_history(
 def rhesis_cost(db: Session, user: User, shape: RunShape) -> Range:
     """Penelope's turns plus the judges, priced on this user's models."""
     low_turns, high_turns = shape.turns()
-    penelope = cost_usd(model_name_for(db, user, "execution"), *PENELOPE_TOKENS)
-    judge = cost_usd(model_name_for(db, user, "evaluation"), *JUDGE_TOKENS)
+    penelope = cost_usd(priced_as(model_name_for(db, user, "execution")), *PENELOPE_TOKENS)
+    judge = cost_usd(priced_as(model_name_for(db, user, "evaluation")), *JUDGE_TOKENS)
     share = shape.multi_turn_share()
     per_low = share * low_turns * penelope + shape.metrics * judge
     per_high = share * high_turns * penelope + shape.metrics * judge

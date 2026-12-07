@@ -14,7 +14,7 @@ from contextlib import contextmanager
 from typing import Any, Dict, Iterator, Optional, Union
 from uuid import UUID
 
-from rhesis.backend.app.quota.hosted_pricing import listed_cost_usd
+from rhesis.backend.app.quota.hosted_pricing import listed_cost_usd, priced_as
 from rhesis.backend.app.services.cache import RedisBackedCache
 from rhesis.backend.app.services.redis_constants import RedisDatabase
 from rhesis.backend.app.usage_attribution import current_usage_run, run_usage_attribution
@@ -101,7 +101,7 @@ def price_usage(models: Dict[str, Dict[str, int]]) -> Dict[str, Any]:
     total_cost = 0.0
     for model in sorted(models):
         counts = models[model]
-        cost = listed_cost_usd(model, counts["input_tokens"], counts["output_tokens"])
+        cost = listed_cost_usd(priced_as(model), counts["input_tokens"], counts["output_tokens"])
         if cost is None:
             unpriced.append(model)
         priced[model] = {**counts, "cost_usd": round(cost, 6) if cost is not None else None}
