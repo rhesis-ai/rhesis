@@ -21,41 +21,17 @@ from rhesis.backend.app.auth.token_utils import (
     get_jwt_algorithm,
     get_secret_key,
 )
-from rhesis.backend.app.config.settings import get_auth_settings
 from rhesis.backend.app.models.oauth_grant import OAuthGrant
 from rhesis.backend.app.models.refresh_token import RefreshToken
 from rhesis.backend.app.models.token import Token
 from tests.backend.fixtures.fake_redis import fake_redis_manager
 from tests.backend.fixtures.test_setup import create_test_organization_and_user
+from tests.backend.oauth.conftest import ISSUER
 
-ISSUER = "http://testserver"
 CLI = f"{ISSUER}{CLI_CLIENT_PATH}"
 LOCAL = f"{ISSUER}{LOCAL_INSTANCE_CLIENT_PATH}"
 REDIRECT = "http://127.0.0.1:53682/callback"
 FORM = {"Content-Type": "application/x-www-form-urlencoded"}
-
-
-@pytest.fixture
-def issuer(monkeypatch):
-    monkeypatch.setattr(get_auth_settings(), "public_api_url", ISSUER)
-    return ISSUER
-
-
-@pytest.fixture
-def redis():
-    with fake_redis_manager() as fake:
-        yield fake
-
-
-@pytest.fixture
-def person(test_db):
-    """A user signed in to the app (a session JWT with no azp), with their own org."""
-    suffix = uuid.uuid4().hex[:8]
-    _, user, _ = create_test_organization_and_user(
-        test_db, f"OAuth Org {suffix}", f"oauth_{suffix}@rhesis-test.com", "OAuth User"
-    )
-    test_db.commit()
-    return user
 
 
 def _session_headers(user) -> dict:
@@ -186,6 +162,7 @@ class TestConsent:
         body = response.json()
         assert body["client"] == {
             "id": CLI,
+            "host": "testserver",
             "name": "Rhesis CLI",
             "uri": "https://docs.rhesis.ai",
             "first_party": True,
@@ -538,15 +515,22 @@ class TestTokenChecks:
 
 
 class TestScopes:
-    def test_read_scope_narrows_the_principal(self, client, issuer, redis, person):
-        code, verifier, params = _approve(client, person, scope="read")
-        tokens = _exchange(client, code, verifier, params).json()
-        assert tokens["scope"] == "read"
-        assert _claims(tokens["access_token"])["scope"] == "read"
+    @pytest.mark.parametrize("scope", ["read", "read full"])
+    def test_read_is_not_offered_until_core_enforces_it(self, client, issuer, person, scope):
+        params, _ = _authorize_params(scope=scope)
+        response = client.post(
+            "/oauth/authorize/preview", json=params, headers=_session_headers(person)
+        )
+        assert "error=invalid_scope" in response.json()["redirect_to"]
 
-    def test_full_and_read_collapse_to_full(self, client, issuer, redis, person):
-        code, verifier, params = _approve(client, person, scope="read full")
-        assert _exchange(client, code, verifier, params).json()["scope"] == "full"
+    def test_discovery_does_not_advertise_read(self, client, issuer):
+        assert (
+            "read"
+            not in client.get("/.well-known/oauth-authorization-server").json()["scopes_supported"]
+        )
+        assert client.get("/.well-known/oauth-protected-resource").json()["scopes_supported"] == [
+            "full"
+        ]
 
     @pytest.mark.asyncio
     async def test_read_token_sets_read_only_capabilities(self, person):

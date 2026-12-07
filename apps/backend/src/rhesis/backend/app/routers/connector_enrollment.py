@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 from rhesis.backend.app.auth.capabilities import Permission, capability
 from rhesis.backend.app.auth.principal import resolve_principal_from_request
 from rhesis.backend.app.auth.used_token_store import TokenStoreUnavailableError
-from rhesis.backend.app.auth.user_utils import require_current_user_or_token
+from rhesis.backend.app.auth.user_utils import oauth_grant_of, require_current_user_or_token
 from rhesis.backend.app.dependencies import (
     OffLoopSession,
     get_off_loop_db_session,
@@ -75,7 +75,7 @@ async def create_enrollment(
         )
     scopes = enrollment.token_scopes(resolve_principal_from_request(current_user, request))
     try:
-        created = await enrollment.create(current_user, project, scopes)
+        created = await enrollment.create(current_user, project, scopes, oauth_grant_of(request))
     except TokenStoreUnavailableError:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=_UNAVAILABLE)
     return EnrollmentCreated(

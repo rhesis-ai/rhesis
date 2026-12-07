@@ -18,7 +18,7 @@ import re
 import secrets
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Iterable, Optional
 from urllib.parse import urlencode, urlsplit
 
@@ -26,6 +26,8 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.auth.constants import (
+    LOCAL_INSTANCE_ISSUED_FOR,
+    LOCAL_INSTANCE_KEY_DAYS,
     OAUTH_CODE_TTL_SECONDS,
     OAUTH_PKCE_METHOD,
     OAUTH_REFRESH_CLIENT_PREFIX,
@@ -86,6 +88,8 @@ class OAuthFailure(Exception):
         self.error = error
         self.description = description
         self.redirectable = redirectable
+        # Known once the client is; the consent page only redirects on its own for ours.
+        self.first_party = False
 
 
 # ---------------------------------------------------------------------------
@@ -118,7 +122,7 @@ def protected_resource_metadata(issuer: str) -> dict:
     return {
         "resource": f"{issuer}/mcp",
         "authorization_servers": [issuer],
-        "scopes_supported": [OAuthScope.FULL.value, OAuthScope.READ.value],
+        "scopes_supported": [OAuthScope.FULL.value],
         "bearer_methods_supported": ["header"],
         "resource_name": "Rhesis",
     }
@@ -135,7 +139,7 @@ def authorization_server_metadata(issuer: str, frontend_url: str) -> dict:
         "code_challenge_methods_supported": [OAUTH_PKCE_METHOD],
         "token_endpoint_auth_methods_supported": ["none"],
         "revocation_endpoint_auth_methods_supported": ["none"],
-        "scopes_supported": [s.value for s in OAuthScope],
+        "scopes_supported": [OAuthScope.FULL.value, OAuthScope.MODELS.value],
         "client_id_metadata_document_supported": True,
         "authorization_response_iss_parameter_supported": True,
     }
@@ -219,6 +223,16 @@ async def validate_authorize(request: AuthorizeRequest, issuer: str) -> ValidAut
         raise OAuthFailure(OAuthError.INVALID_CLIENT, str(exc)) from exc
     if not redirect_uri_allowed(client, request.redirect_uri):
         raise OAuthFailure(OAuthError.INVALID_REQUEST, "redirect_uri is not registered")
+    try:
+        return _validate_request(request, client, issuer)
+    except OAuthFailure as failure:
+        failure.first_party = client.first_party
+        raise
+
+
+def _validate_request(
+    request: AuthorizeRequest, client: OAuthClient, issuer: str
+) -> ValidAuthorize:
     if request.response_type != OAUTH_RESPONSE_TYPE:
         raise OAuthFailure(OAuthError.UNSUPPORTED_RESPONSE_TYPE, redirectable=True)
     if request.code_challenge_method != OAUTH_PKCE_METHOD or not _PKCE_VALUE.match(
@@ -348,12 +362,19 @@ def _route_capabilities(routes: Iterable, wanted: Iterable[tuple[str, str]]) -> 
 
 
 def _local_instance_token(db: Session, user: User, routes: Iterable) -> dict:
-    """An ``rh-`` key a local instance stores as its platform key: model routes only."""
+    """An ``rh-`` key a local instance stores as its platform key: model routes only.
+
+    It expires, and a new link replaces the old key, because without EE RBAC its scopes
+    are not enforced and it is as strong as the user's own key.
+    """
+    token_crud.revoke_issued_tokens(db, LOCAL_INSTANCE_ISSUED_FOR, user.id)
     value = token_crud.mint_api_token(
         db,
         user,
         LOCAL_INSTANCE_TOKEN_NAME,
         scopes=_route_capabilities(routes, CLOUD_LINK_ROUTES),
+        issued_for=LOCAL_INSTANCE_ISSUED_FOR,
+        expires_at=datetime.now(timezone.utc) + timedelta(days=LOCAL_INSTANCE_KEY_DAYS),
     )
     return {"access_token": value, "token_type": "Bearer", "scope": OAuthScope.MODELS.value}
 

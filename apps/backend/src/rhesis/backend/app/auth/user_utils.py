@@ -260,6 +260,14 @@ def client_token_current(organization_id: str, client_id: str, issued_at: int) -
         return check(db, organization_id, client_id, issued_at)
 
 
+#: The browser sign-in grant behind the request's access token, when there is one.
+REQUEST_STATE_OAUTH_GRANT = "oauth_grant_id"
+
+
+def oauth_grant_of(request) -> Optional[str]:
+    return getattr(request.state, REQUEST_STATE_OAUTH_GRANT, None)
+
+
 def oauth_grant_allows(payload: dict) -> bool:
     """Whether a browser sign-in token's grant still stands. Runs in a worker thread.
 
@@ -506,6 +514,8 @@ async def _resolve_authenticated_user(
                 setattr(request.state, REQUEST_STATE_AUTH_KIND, AuthKind.TOKEN)
                 # azp is the EE API client's client_id.
                 record_credential(request, ActorType.API_CLIENT, str(payload["azp"]))
+                if payload.get("grant"):
+                    setattr(request.state, REQUEST_STATE_OAUTH_GRANT, str(payload["grant"]))
                 project_claim = payload.get("project")
                 if project_claim:
                     setattr(request.state, REQUEST_STATE_API_TOKEN_PROJECT_ID, str(project_claim))
@@ -568,6 +578,21 @@ async def require_current_user_or_token(
     if not user:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated")
     return user
+
+
+async def refuse_signed_in_apps(
+    request: Request, current_user: User = Depends(require_current_user_or_token)
+) -> User:
+    """Dependency: an app signed in by browser may not mint ``rh-`` keys.
+
+    A key outlives the sign-in, so revoking the app would leave the key working.
+    """
+    if oauth_grant_of(request):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Apps signed in through the browser cannot create API keys.",
+        )
+    return current_user
 
 
 async def require_current_user_or_token_without_context(

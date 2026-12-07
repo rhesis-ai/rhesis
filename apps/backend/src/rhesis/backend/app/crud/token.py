@@ -22,6 +22,7 @@ from rhesis.backend.app import models, schemas
 from rhesis.backend.app.utils.crud_utils import (
     bulk_delete,
     bulk_delete_by_ids,
+    bulk_update,
     create_item,
     delete_item,
     get_item,
@@ -169,11 +170,13 @@ def mint_api_token(
     *,
     project_id: uuid.UUID | None = None,
     scopes: List[str] | None = None,
+    issued_for: str | None = None,
+    expires_at: datetime | None = None,
 ) -> str:
     """Create an ``rh-`` token for *user* and return its value, the only time it is seen.
 
     For keys handed to software rather than typed by a person: an enrolled agent, a
-    local instance's cloud link.
+    local instance's cloud link. ``issued_for`` lets ``revoke_issued_tokens`` find them.
     """
     from rhesis.backend.app.auth.token_utils import generate_api_token
     from rhesis.backend.app.utils.encryption import hash_token
@@ -190,11 +193,28 @@ def mint_api_token(
             organization_id=user.organization_id,
             project_id=project_id,
             scopes=scopes,
+            issued_for=issued_for,
+            expires_at=expires_at,
         ),
         organization_id=str(user.organization_id),
         user_id=str(user.id),
     )
     return value
+
+
+def revoke_issued_tokens(db: Session, issued_for: str, user_id: uuid.UUID | None = None) -> int:
+    """Soft delete every live key minted for *issued_for* (of one user, when given)."""
+    criteria = [models.Token.issued_for == issued_for, models.Token.deleted_at.is_(None)]
+    if user_id is not None:
+        criteria.append(models.Token.user_id == user_id)
+    ids = bulk_update(
+        db,
+        models.Token,
+        criteria,
+        {models.Token.deleted_at: datetime.now(timezone.utc)},
+        synchronize_session=False,
+    )
+    return len(ids)
 
 
 def update_token(

@@ -60,9 +60,18 @@ def get_active_user_grant(db: Session, user_id: uuid.UUID, grant_id: uuid.UUID):
     )
 
 
+def grant_issued_for(grant_id) -> str:
+    """``token.issued_for`` of agent keys enrolled through this grant."""
+    return f"{OAUTH_REFRESH_CLIENT_PREFIX}{grant_id}"
+
+
 def revoke_grant(db: Session, grant: OAuthGrant) -> None:
-    """End a grant: its access tokens fail on their next request, its refresh tokens now."""
+    """End a grant: its access tokens fail on their next request, its refresh tokens and
+    the agent keys enrolled through it now."""
+    from rhesis.backend.app.crud.token import revoke_issued_tokens
+
     grant.revoke()
+    revoke_issued_tokens(db, grant_issued_for(grant.id))
     bulk_update(
         db,
         RefreshToken,

@@ -32,7 +32,9 @@ _MAX_DOCUMENT_BYTES = 16 * 1024
 _CACHE_TTL_SECONDS = 300
 _CACHE_MAX_ENTRIES = 256
 
-_SIGN_IN_SCOPES = frozenset({OAuthScope.FULL, OAuthScope.READ})
+# `read` is not offered until core enforces token scopes; without EE RBAC it would
+# read as a promise the server doesn't keep.
+_SIGN_IN_SCOPES = frozenset({OAuthScope.FULL})
 
 
 class OAuthClientError(Exception):
@@ -180,6 +182,8 @@ def _client_from_document(client_id: str, document: dict) -> OAuthClient:
         or not all(isinstance(u, str) for u in redirect_uris)
     ):
         raise OAuthClientError("client metadata document lists no redirect_uris")
+    if not all(is_safe_redirect_uri(u) for u in redirect_uris):
+        raise OAuthClientError("redirect_uris must be https, or http on localhost")
     name = document.get("client_name")
     uri = document.get("client_uri")
     return OAuthClient(
@@ -214,18 +218,32 @@ def _is_loopback(parts) -> bool:
     return parts.scheme == "http" and (parts.hostname or "") in LOOPBACK_HOSTS
 
 
+def is_safe_redirect_uri(uri: str) -> bool:
+    """https anywhere, or http on loopback; nothing a browser would run or hand to an app.
+
+    Private-use schemes (``cursor://``) are refused: the agents we support use loopback,
+    and an app scheme can't be told apart from ``javascript:`` by its look alone.
+    """
+    if not isinstance(uri, str) or not uri or "#" in uri or any(ord(c) < 0x21 for c in uri):
+        return False
+    try:
+        parts = urlsplit(uri)
+        parts.port  # noqa: B018 - raises on a malformed port
+    except ValueError:
+        return False
+    if parts.username or parts.password or not parts.hostname:
+        return False
+    return parts.scheme == "https" or _is_loopback(parts)
+
+
 def redirect_uri_allowed(client: OAuthClient, redirect_uri: str) -> bool:
     """Exact match, except a loopback URI may use any port (RFC 8252 7.3)."""
-    if not redirect_uri or "#" in redirect_uri:
+    if not is_safe_redirect_uri(redirect_uri):
         return False
     if redirect_uri in client.redirect_uris:
         return True
-    try:
-        asked = urlsplit(redirect_uri)
-        asked.port  # noqa: B018 - raises on a malformed port
-    except ValueError:
-        return False
-    if not _is_loopback(asked) or asked.username or asked.password:
+    asked = urlsplit(redirect_uri)
+    if not _is_loopback(asked):
         return False
     for registered in client.redirect_uris:
         known = urlsplit(registered)

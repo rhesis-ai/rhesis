@@ -10,7 +10,10 @@ from sqlalchemy.orm import Session
 
 from rhesis.backend.app.auth.principal import AuthKind, resolve_principal_from_request
 from rhesis.backend.app.auth.token_utils import generate_api_token
-from rhesis.backend.app.auth.user_utils import require_current_user_or_token
+from rhesis.backend.app.auth.user_utils import (
+    refuse_signed_in_apps,
+    require_current_user_or_token,
+)
 
 # Imported as a module, not by name: the route handlers below are called
 # create_token, update_token, delete_token, ... too, and a bare function
@@ -44,7 +47,7 @@ router = RhesisRouter(
 )
 
 
-@router.post("/", response_model=TokenCreateResponse)
+@router.post("/", response_model=TokenCreateResponse, dependencies=[Depends(refuse_signed_in_apps)])
 @handle_database_exceptions(
     entity_name="token", custom_unique_message="Token with this name already exists"
 )
@@ -358,7 +361,11 @@ def update_token(
     return db_token
 
 
-@router.post("/{token_id}/refresh", response_model=TokenCreateResponse)
+@router.post(
+    "/{token_id}/refresh",
+    response_model=TokenCreateResponse,
+    dependencies=[Depends(refuse_signed_in_apps)],
+)
 def refresh_token(
     request: Request,
     token_id: uuid.UUID,

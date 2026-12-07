@@ -15,7 +15,9 @@ from sqlalchemy.orm import Session
 
 from rhesis.backend.app.auth.principal import AuthKind, Principal
 from rhesis.backend.app.auth.used_token_store import consume_one_use, store_one_use
+from rhesis.backend.app.crud import oauth_grant as grant_crud
 from rhesis.backend.app.crud import token as token_crud
+from rhesis.backend.app.crud.oauth_grant import grant_issued_for
 from rhesis.backend.app.models.project import Project
 from rhesis.backend.app.models.user import User
 
@@ -62,7 +64,10 @@ def token_scopes(principal: Principal) -> Optional[list[str]]:
     return None
 
 
-async def create(user: User, project: Project, scopes: Optional[list[str]]) -> Enrollment:
+async def create(
+    user: User, project: Project, scopes: Optional[list[str]], grant_id: Optional[str] = None
+) -> Enrollment:
+    """``grant_id``: the browser sign-in asking, so revoking it revokes the agent's key too."""
     code = _new_code()
     payload = {
         "user_id": str(user.id),
@@ -70,6 +75,7 @@ async def create(user: User, project: Project, scopes: Optional[list[str]]) -> E
         "project_id": str(project.id),
         "project_name": project.name,
         "scopes": scopes,
+        "grant_id": grant_id,
     }
     await store_one_use(_PREFIX, code, payload, ENROLLMENT_TTL_SECONDS)
     return Enrollment(code=code, expires_in_s=ENROLLMENT_TTL_SECONDS)
@@ -87,6 +93,14 @@ async def claim(raw_code: str) -> dict:
     return payload
 
 
+def _grant_active(db: Session, grant_id: str, user_id) -> bool:
+    try:
+        grant = grant_crud.get_grant(db, uuid.UUID(grant_id))
+    except ValueError:
+        return False
+    return grant is not None and grant.is_active and grant.user_id == user_id
+
+
 def mint_agent_key(db: Session, payload: dict) -> dict:
     """The project-bound key for the agent process, returned once."""
     user = db.query(User).filter(User.id == uuid.UUID(payload["user_id"])).first()
@@ -100,12 +114,20 @@ def mint_agent_key(db: Session, payload: dict) -> dict:
             "The person who asked for this code can no longer add agents.",
             "Ask your coding agent for a new code.",
         )
+    grant_id = payload.get("grant_id")
+    if grant_id and not _grant_active(db, grant_id, user.id):
+        raise EnrollmentError(
+            "enrollment_invalid",
+            "The app that asked for this code was signed out.",
+            "Sign in again, then ask your coding agent for a new code.",
+        )
     value = token_crud.mint_api_token(
         db,
         user,
         f"Agent in {payload['project_name']}",
         project_id=uuid.UUID(payload["project_id"]),
         scopes=payload.get("scopes"),
+        issued_for=grant_issued_for(grant_id) if grant_id else None,
     )
     return {
         "api_key": value,

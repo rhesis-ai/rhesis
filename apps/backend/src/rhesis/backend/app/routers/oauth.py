@@ -12,7 +12,7 @@ import uuid
 from datetime import datetime
 from functools import partial
 from typing import Optional
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urlsplit
 
 import anyio
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -149,13 +149,19 @@ async def authorize_preview(
         valid = await oauth_server.validate_authorize(params.to_request(), issuer)
     except OAuthFailure as failure:
         if failure.redirectable:
+            # The page sends the browser back on its own only for first-party clients;
+            # for others it shows the error with a link.
             return {
-                "redirect_to": oauth_server.error_redirect(params.to_request(), failure, issuer)
+                "redirect_to": oauth_server.error_redirect(params.to_request(), failure, issuer),
+                "error": failure.error.value,
+                "first_party": failure.first_party,
             }
         return _consent_error(failure)
     return {
         "client": {
             "id": valid.client.client_id,
+            # Where the client's document lives: the one name a client can't choose.
+            "host": urlsplit(valid.client.client_id).netloc,
             "name": valid.client.name,
             "uri": valid.client.uri,
             "first_party": valid.client.first_party,
@@ -242,8 +248,11 @@ async def token(request: Request, db: OffLoopSession = Depends(get_off_loop_db_s
     issuer = _issuer(request)
     try:
         form = _token_request(await _read_form(request))
+        # Per client and address: one client id is shared by every user of an agent.
         hit_post_parse_limit(
-            OAUTH_TOKEN_PER_CLIENT_LIMIT, namespace="oauth-token:client", key=form.client_id
+            OAUTH_TOKEN_PER_CLIENT_LIMIT,
+            namespace="oauth-token:client",
+            key=f"{form.client_id}|{get_real_ip(request)}",
         )
         if form.grant_type == OAuthGrantType.AUTHORIZATION_CODE.value:
             payload = await oauth_server.consume_code(form)

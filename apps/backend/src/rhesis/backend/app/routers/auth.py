@@ -1851,7 +1851,8 @@ def logout(
             secret_key = get_secret_key()
             payload = verify_jwt_token(session_token, secret_key)
             user_info = payload.get("user", {})
-            user_id = user_info.get("id")
+            # Only a person's own sign-in may sign them out everywhere, never an app's token.
+            user_id = None if "azp" in payload else user_info.get("id")
 
             if user_id:
                 logger.info(f"Logout called for user {user_id} via JWT token")

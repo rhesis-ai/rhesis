@@ -55,6 +55,9 @@ class OAuthError(str, Enum):
 
 #: Refresh-token rows minted for an OAuth grant carry ``client_id = "oauth:<grant id>"``.
 OAUTH_REFRESH_CLIENT_PREFIX = "oauth:"
+#: ``token.issued_for`` of a local instance's cloud-link key; the next link replaces it.
+LOCAL_INSTANCE_ISSUED_FOR = "local_instance"
+LOCAL_INSTANCE_KEY_DAYS = 90
 OAUTH_CODE_TTL_SECONDS = 60
 OAUTH_PKCE_METHOD = "S256"
 OAUTH_RESPONSE_TYPE = "code"

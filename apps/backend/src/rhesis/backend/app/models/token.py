@@ -48,6 +48,10 @@ class Token(Base, OrganizationMixin):
     # on owner downgrade without needing a DB update).
     scopes = Column(JSONB, nullable=True)
 
+    # Set when software, not a person, got the key: "oauth:<grant id>" (revoked with that
+    # browser sign-in) or "local_instance" (replaced by the next cloud link).
+    issued_for = Column(String(64), nullable=True, index=True)
+
     # Relationship to user
     user = relationship("User", back_populates="tokens")
 
