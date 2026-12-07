@@ -145,6 +145,7 @@ class TestConnectorWebSocket:
     def test_connected_names_the_keys_project_and_rejection_closes(
         self, authenticated_client: TestClient, mock_connection_manager, mock_authenticate_websocket
     ):
+        from rhesis.backend.app.constants import MIN_TURN_STAMP_SDK_VERSION
         from rhesis.backend.app.services.connector.manager import (
             PROJECT_MISMATCH_REASON,
             RegistrationRejected,
@@ -158,7 +159,9 @@ class TestConnectorWebSocket:
         )
 
         with authenticated_client.websocket_connect("/connector/ws") as ws:
-            assert ws.receive_json()["project_id"] == str(project_id)
+            connected = ws.receive_json()
+            assert connected["project_id"] == str(project_id)
+            assert connected["min_sdk_version"] == MIN_TURN_STAMP_SDK_VERSION
             ws.send_text(json.dumps({"type": "register", "project_id": str(uuid.uuid4())}))
             with pytest.raises(WebSocketDisconnect) as closed:
                 ws.receive_json()

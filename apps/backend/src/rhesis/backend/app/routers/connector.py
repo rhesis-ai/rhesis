@@ -39,8 +39,10 @@ from rhesis.backend.app.services.connector.manager import (
     connection_manager,
 )
 from rhesis.backend.app.services.connector.schemas import (
+    CONNECTED_MIN_SDK_VERSION,
     WebSocketConnectionContext,
 )
+from rhesis.backend.app.services.connector.sdk_version import MIN_CONNECTOR_SDK_VERSION
 from rhesis.backend.app.services.websocket.credential_liveness import credential_from_bearer
 from rhesis.backend.app.services.websocket.membership import watch_membership
 from rhesis.backend.app.utils.rate_limit import PROBE_RATE_LIMIT
@@ -180,6 +182,7 @@ async def websocket_endpoint(
                 "organization_id": context.organization_id,
                 "user_id": context.user_id,
                 "project_id": context.token_project_id,
+                CONNECTED_MIN_SDK_VERSION: MIN_CONNECTOR_SDK_VERSION,
             }
         )
 

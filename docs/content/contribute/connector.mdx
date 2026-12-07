@@ -47,8 +47,8 @@ graph LR
 **Initial Connection**:
 1. Target app starts → SDK initializes `RhesisClient` with an API key and `environment`
 2. SDK opens an authenticated WebSocket connection to the backend (`/connector/ws`). The connection's project is the API key's project; a key without one is closed with code 1008
-3. Backend sends `connected` with the key's `project_id`
-4. SDK sends a `register` message with function metadata and `environment`, binding the connection to the key's project and that environment. A `project_id` that differs from the key's, or a project the key's owner can't access, closes the socket with 1008
+3. Backend sends `connected` with the key's `project_id` and `min_sdk_version`
+4. SDK sends a `register` message with function metadata and `environment`, binding the connection to the key's project and that environment. A `project_id` that differs from the key's, or a project the key's owner can't access, closes the socket with 1008. An `sdk_version` below `min_sdk_version`, or none the backend can read, closes it with 1008 too, and the reason names the version to install.
 5. Backend routes the project and environment, and each registered function and metric, to this connection, and creates endpoint records. Several connections can serve one project and environment: each function goes to the newest connection that registered it, and to the next one when that one disconnects
 
 **Test Execution Flow**:
@@ -171,7 +171,7 @@ if await rpc_client.is_connected(project_id, environment):
 | Type | Direction | Purpose |
 |---|---|---|
 | `register` | SDK → backend | Registers functions/metrics and binds the key's project and an `environment` |
-| `connected` | backend → SDK | Sent immediately on connect, before registration; carries the key's `project_id` |
+| `connected` | backend → SDK | Sent immediately on connect, before registration; carries the key's `project_id` and `min_sdk_version`, the oldest SDK it registers |
 | `execute_test` | backend → SDK | Requests function execution |
 | `test_result` | SDK → backend | Returns execution result |
 | `execute_metric` | backend → SDK | Requests metric evaluation |
