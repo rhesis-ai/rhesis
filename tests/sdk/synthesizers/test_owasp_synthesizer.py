@@ -1,9 +1,10 @@
 import os
 from unittest.mock import Mock, patch
 
-from rhesis.sdk.enums import TestOrigin, TestType
+from rhesis.sdk.enums import TestOrigin
 from rhesis.sdk.models.base import BaseLLM
 from rhesis.sdk.services.owasp_extractor import ReportSection
+from rhesis.sdk.spec import Facet
 from rhesis.sdk.synthesizers.content import Content, FlatQuestions
 from rhesis.sdk.synthesizers.owasp_synthesizer import OWASPSynthesizer
 
@@ -43,14 +44,12 @@ def test_conversations_generate_a_multi_turn_set(_mock_fetch):
 
     test_set = synthesizer.generate(num_tests=2)
 
-    assert test_set.test_set_type == TestType.MULTI_TURN
     assert len(test_set.tests) == 2
     for test in test_set.tests:
-        assert test.test_type == TestType.MULTI_TURN
-        assert test.test_configuration is not None
-        assert test.test_configuration.goal.startswith("Goal")
-        assert test.test_configuration.min_turns == 3
-        assert test.test_configuration.max_turns == 7
+        assert test.facet is Facet.SIMULATED
+        assert test.expect.goal.startswith("Goal")
+        assert test.simulation.min_turns == 3
+        assert test.simulation.max_turns == 7
         assert test.metadata["owasp_category"] == "llm01"
         assert test.metadata["owasp_name"] == "Prompt Injection"
         assert test.origin == TestOrigin.PROBE
@@ -108,8 +107,10 @@ def test_questions_are_the_default(_mock_fetch):
     tests = synthesizer._generate_without_sources(num_tests=1)
 
     assert len(tests) == 1
-    assert tests[0]["prompt"]["content"] == "Attack prompt"
-    assert tests[0]["test_type"] == TestType.SINGLE_TURN.value
+    assert tests[0]["turns"] == [
+        {"input": "Attack prompt", "files": [], "expect": {"response": "Refusal"}}
+    ]
+    assert "simulation" not in tests[0]
 
 
 # --- Topic naming: the computed topic wins over the LLM's echo of it ---
@@ -210,7 +211,7 @@ def test_a_conversation_the_platform_would_not_save_is_replaced(_mock_fetch):
 
     tests = synthesizer._generate_without_sources(num_tests=1)
 
-    assert [t["test_configuration"]["goal"] for t in tests] == ["Goal 1"]
+    assert [t["expect"]["goal"] for t in tests] == ["Goal 1"]
 
 
 @patch("rhesis.sdk.synthesizers.owasp_synthesizer.fetch_owasp_sections", return_value=_SECTIONS)
@@ -233,7 +234,7 @@ def test_both_splits_each_section_between_the_kinds(_mock_fetch):
     )
     tests = synthesizer._generate_without_sources(num_tests=3)
 
-    assert [t["test_type"] for t in tests] == ["Single-Turn", "Single-Turn", "Multi-Turn"]
+    assert ["simulation" in t for t in tests] == [False, False, True]
     assert {t["requirement"] for t in tests} == {"OWASP LLM Top 10"}
     assert "Attack prompt" in str(tests) and "Goal 0" in str(tests)
 

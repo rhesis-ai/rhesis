@@ -2,6 +2,7 @@ import { UUID } from 'crypto';
 import { Status } from './status';
 import { Tag } from './tag';
 import type { MetricTarget } from './metric';
+import type { Expect, Simulation, Turn } from './test-spec';
 import type { GenerationContent } from '@/constants/generation-content';
 
 export type PriorityLevel = 'Low' | 'Medium' | 'High' | 'Urgent';
@@ -158,30 +159,16 @@ interface GeneratedTestBase {
   metadata?: { sources?: GeneratedTestSource[] } & Record<string, unknown>;
 }
 
-/** A generated question: one turn with an expected answer. */
-export interface GeneratedQuestion extends GeneratedTestBase {
-  test_type: 'Single-Turn';
-  prompt: {
-    content: string;
-    expected_response?: string | null;
-    language_code?: string;
-  };
+/**
+ * A generated test in the test's own shape: a question is one written turn with
+ * its expected answer, a conversation a goal and a simulation.
+ */
+export interface GeneratedTest extends GeneratedTestBase {
+  turns?: Turn[];
+  simulation?: Simulation | null;
+  expect?: Expect;
+  language_code?: string | null;
 }
-
-/** A generated conversation: a goal a simulated user works toward. */
-export interface GeneratedConversation extends GeneratedTestBase {
-  test_type: 'Multi-Turn';
-  test_configuration: {
-    goal: string;
-    instructions?: string;
-    restrictions?: string;
-    scenario?: string;
-    min_turns?: number | null;
-    max_turns?: number;
-  };
-}
-
-export type GeneratedTest = GeneratedQuestion | GeneratedConversation;
 
 /**
  * Response for sampling (synchronous)

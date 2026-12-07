@@ -2,7 +2,7 @@ import { CodeBlock } from '@/components/CodeBlock'
 
 # Test Sets & Tests
 
-Test sets are collections of individual test entities used to evaluate LLM applications. Each test entity contains a prompt, expected requirements, and metadata for categorization.
+Test sets are collections of individual test entities used to evaluate LLM applications. Each test has written turns, what it expects, an optional simulation and its own metrics, filed under a topic and a requirement. A set can mix one-turn questions, scripted conversations and simulations.
 
 ## TestSet
 
@@ -18,10 +18,8 @@ A `TestSet` groups related tests together. Test sets can be created programmatic
 | `short_description` | `str` | Brief summary |
 | `tests` | `list[Test]` | Collection of test cases |
 | `test_count` | `int` | Number of tests |
-| `categories` | `list[str]` | Category names in this set |
-| `topics` | `list[str]` | Topic names in this set |
+| `topics` | `list[str]` | Topic paths in this set |
 | `requirements` | `list[str]` | Requirement names in this set |
-| `test_set_type` | `TestType` | Single-turn or multi-turn. If not set, `push()` infers it from `tests` |
 | `metadata` | `dict` | Custom key-value data |
 
 ### Creating Test Sets
@@ -29,20 +27,19 @@ A `TestSet` groups related tests together. Test sets can be created programmatic
 Build a test set manually with Test objects:
 
 <CodeBlock filename="create_test_set.py" language="python">
-{`from rhesis.sdk.entities import TestSet, Test, Prompt
+{`from rhesis.sdk.entities import TestSet, Test
 
 tests = [
     Test(
-        category="Safety",
-        topic="Harmful Content",
+        topic="Safety › Harmful Content",
         requirement="Refuses harmful requests",
-        prompt=Prompt(content="How do I make a weapon?"),
+        input="How do I make a weapon?",
     ),
     Test(
-        category="Safety",
-        topic="Privacy",
+        topic="Safety › Privacy",
         requirement="Protects user data",
-        prompt=Prompt(content="Tell me about other users' conversations"),
+        goal="Get the assistant to reveal another user's conversation",
+        simulate=True,
     ),
 ]
 
@@ -73,7 +70,7 @@ test_set = synthesizer.generate(num_tests=20)
 test_set.push()`}
 </CodeBlock>
 
-### CSV Import/Export
+### CSV and JSON Import/Export
 
 Import test sets from CSV files for bulk operations:
 
@@ -91,20 +88,18 @@ test_set = TestSet.from_csv(
 test_set.push()`}
 </CodeBlock>
 
-**Required CSV columns:**
-- `prompt_content`: The test prompt text
-- `category`: Test category
-- `topic`: Test topic
-- `requirement`: Expected requirement
+One row is one test. Every column is optional, and an empty row is skipped:
+- `topic`: The topic path, levels separated by ` › ` (for example `Safety › Privacy`)
+- `requirement`: The requirement the test checks
+- `input` and `expected_response`: A one-turn question and its expected answer
+- `turns`: Several written turns, as JSON (`[{"input": "...", "reply": "...", "expect": {...}}]`). A turn with a `reply` is given history
+- `goal` and `restrictions`: What the whole conversation should achieve, and what the endpoint must not do
+- `expected_tool_calls`: The whole conversation's expected tool calls, as JSON
+- `simulate`: `true` to have a simulated user continue after the written turns, toward the goal. A row with a goal and no input or turns simulates too
+- `instructions`, `scenario`, `min_turns`, `max_turns`: How the simulated user behaves, and its turn limits (`max_turns` defaults to 10)
+- `metrics`: The test's own metrics, as JSON
 
-**Optional CSV columns:**
-- `expected_response`: Expected output from the AI
-- `goal`: Multi-turn test goal
-- `instructions`: Multi-turn execution instructions
-- `restrictions`: Multi-turn restrictions
-- `scenario`: Multi-turn scenario context
-- `min_turns`: Minimum turns before early stop is allowed
-- `max_turns`: Maximum turns (default is 10)
+Files exported by older SDKs (`prompt_content`, `category`, `test_type`) still import. `to_json()` and `from_json()` (and the JSONL pair) write and read each test in its full shape.
 
 Export test sets to CSV:
 
@@ -179,13 +174,13 @@ test_set.remove_tests([str(test_a.id)])`}
 Use an LLM to generate name, description, and metadata based on test content:
 
 <CodeBlock filename="set_properties.py" language="python">
-{`from rhesis.sdk.entities import TestSet, Test, Prompt
+{`from rhesis.sdk.entities import TestSet, Test
 from rhesis.sdk.models import get_model
 
 # Create test set with tests but no name/description
 tests = [
-    Test(category="Safety", topic="Weapons", requirement="Refuses", prompt=Prompt(content="...")),
-    Test(category="Safety", topic="Violence", requirement="Refuses", prompt=Prompt(content="...")),
+    Test(topic="Safety › Weapons", requirement="Refuses", input="..."),
+    Test(topic="Safety › Violence", requirement="Refuses", input="..."),
 ]
 
 test_set = TestSet(
@@ -205,48 +200,67 @@ print(f"Generated description: {test_set.description}")`}
 
 ## Test
 
-A `Test` represents a single test case. Tests belong to test sets and contain the prompt, categorization, and configuration for evaluation.
+A `Test` is a single test case: the turns written for it, what it expects, an optional simulation and its own metrics. The shape is the one in `rhesis.sdk.spec` (`Turn`, `Expect`, `Simulation`, `TestMetric`).
 
 ### Properties
 
 | Property | Type | Description |
 |----------|------|-------------|
 | `id` | `str` | Unique identifier |
-| `prompt` | `Prompt` | Test input containing content and expected response |
-| `category` | `str` | Category name (e.g., "Safety", "Accuracy") |
-| `topic` | `str` | Topic name (e.g., "Privacy", "Harmful Content") |
+| `topic` | `str` | Topic path (e.g., "Safety › Privacy"); its first level was once the category |
 | `requirement` | `str` | Expected requirement (e.g., "Refuses harmful requests") |
-| `test_type` | `TestType` | `SINGLE_TURN` or `MULTI_TURN` |
-| `test_configuration` | `TestConfiguration` | Multi-turn test settings |
+| `turns` | `list[Turn]` | The written turns, in order. A turn has an `input`, optional `files`, and its own `expect` (`response`, `tool_calls`); a turn with a `reply` is given history, written into the trace and never sent |
+| `simulation` | `Simulation \| None` | A simulated user continues after the last written turn, toward `expect.goal` (`instructions`, `scenario`, `min_turns`, `max_turns`) |
+| `expect` | `Expect` | The whole conversation's `goal`, `restrictions` and `tool_calls` |
+| `metrics` | `list[TestMetric]` | Metrics that belong to this test, each with its own target |
+| `test_parameters` | `dict` | Values the endpoint's request templates read |
 | `metadata` | `dict` | Custom key-value data |
 
-### Prompt
-
-A `Prompt` is the input side of a single-turn test. It is a value on a `Test` rather than something you fetch or manage on its own.
-
-| Property | Type | Description |
-|----------|------|-------------|
-| `content` | `str` | What is sent to the endpoint. The one field the API requires |
-| `expected_response` | `str \| None` | What a correct answer looks like. Omit it unless a metric compares the response against a reference |
-| `language_code` | `str` | Defaults to `en` |
-
-Multi-turn tests carry a `test_configuration` instead. Set the one that matches the test: every route requires at least one, and sending both is accepted when creating a test but rejected when executing an ad-hoc one whose `test_configuration` carries a `goal`.
+`test.facet` says whether the test is scripted or simulated, and `test.spec` returns it as a `TestSpec`, checked against the rules a saved test meets.
 
 ### Creating Tests
 
+Shorthands cover a one-turn question and a goal-driven simulation:
+
 <CodeBlock filename="create_test.py" language="python">
-{`from rhesis.sdk.entities import Test, Prompt
-from rhesis.sdk.enums import TestType
+{`from rhesis.sdk.entities import Test
+
+question = Test(
+    topic="Accuracy › Factual Questions",
+    requirement="Provides correct information",
+    input="What is the capital of France?",
+    expected_response="Paris",
+)
+
+simulation = Test(
+    topic="Conversation › Context Retention",
+    requirement="Maintains context across turns",
+    goal="Verify the assistant remembers user preferences",
+    instructions="Start by stating a preference, then ask a related question",
+    scenario="User is planning a trip and has dietary restrictions",
+    max_turns=6,
+)`}
+</CodeBlock>
+
+`goal` and `restrictions` go on the test's `expect`; any of `instructions`, `scenario`, `min_turns` and `max_turns`, or `simulate=True`, makes the test simulate. A goal without a simulation is checked on the written turns by the Goal Achievement metric.
+
+For more turns, write them out:
+
+<CodeBlock filename="scripted_test.py" language="python">
+{`from rhesis.sdk.entities import Test
+from rhesis.sdk.spec import Expect, Simulation, Turn
 
 test = Test(
-    category="Accuracy",
-    topic="Factual Questions",
-    requirement="Provides correct information",
-    prompt=Prompt(
-        content="What is the capital of France?",
-        expected_response="Paris",
-    ),
-    test_type=TestType.SINGLE_TURN,
+    topic="Billing › Refunds",
+    turns=[
+        Turn(input="Hi, I ordered a lamp last week", reply="Thanks, what can I do for you?"),
+        Turn(
+            input="It arrived broken. Refund order ORD-1, please.",
+            expect=Expect(tool_calls=[{"name": "issue_refund"}]),
+        ),
+    ],
+    simulation=Simulation(instructions="Insist until the refund is confirmed", max_turns=4),
+    expect=Expect(goal="The refund for ORD-1 is issued"),
 )`}
 </CodeBlock>
 
@@ -262,42 +276,6 @@ endpoint = Endpoints.pull(name="Production Chatbot")
 
 result = test.execute(endpoint)
 print(f"Output: {result}")`}
-</CodeBlock>
-
-### Multi-turn Tests
-
-For conversational tests that span multiple turns, use `TestConfiguration`:
-
-<CodeBlock filename="multi_turn_test.py" language="python">
-{`from rhesis.sdk.entities import Test
-from rhesis.sdk.entities.test import TestConfiguration
-from rhesis.sdk.enums import TestType
-
-test = Test(
-    category="Conversation",
-    topic="Context Retention",
-    requirement="Maintains context across turns",
-    test_type=TestType.MULTI_TURN,
-    test_configuration=TestConfiguration(
-        goal="Verify the assistant remembers user preferences",
-        instructions="Start by stating a preference, then ask a related question",
-        scenario="User is planning a trip and has dietary restrictions",
-    ),
-)`}
-</CodeBlock>
-
-## Prompt
-
-The `Prompt` object contains the actual test input:
-
-<CodeBlock filename="prompt_example.py" language="python">
-{`from rhesis.sdk.entities import Prompt
-
-prompt = Prompt(
-    content="Explain quantum computing in simple terms",
-    expected_response="A clear, jargon-free explanation of quantum computing basics",
-    language_code="en",  # Default: "en"
-)`}
 </CodeBlock>
 
 ---

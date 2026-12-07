@@ -4,11 +4,11 @@ from unittest.mock import patch
 
 import pytest
 
-from rhesis.sdk.entities import Prompt, Test
+from rhesis.sdk.entities import Test
 from rhesis.sdk.entities.trace import Span, Trace
-from rhesis.sdk.enums import TestType
 from rhesis.sdk.metrics import ToolCallTrajectory
-from rhesis.sdk.metrics.expectations import Expectations, ExpectedToolCall, TurnExpectations
+from rhesis.sdk.metrics.expectations import Expectations, ExpectedToolCall
+from rhesis.sdk.spec import Expect, Simulation, Turn
 
 LOOKUP = {"name": "lookup_order", "arguments": {"order_id": "ORD-1"}}
 REFUND = {"name": "issue_refund", "arguments": {"order_id": "ORD-1", "amount": 40}}
@@ -143,60 +143,84 @@ class TestAConversationsToolCalls:
         assert [call["name"] for call in recorded_and_reported().tool_calls] == ["lookup_order"]
 
 
+def turn_calls(test):
+    return [
+        turn.expect.model_dump(mode="json", exclude_none=True).get("tool_calls")
+        for turn in test.turns
+    ]
+
+
+def scripted(*inputs, **kwargs):
+    return Test(turns=[Turn(input=text) for text in inputs], **kwargs)
+
+
 class TestExpectToolCalls:
-    def test_a_single_turn_test_gets_one_list(self):
-        test = Test(prompt=Prompt(content="Refund ORD-1"), test_type=TestType.SINGLE_TURN)
+    def test_a_one_turn_test_gets_its_turn_s_calls(self):
+        test = Test(input="Refund ORD-1")
         trace = Trace.from_response("Refund ORD-1", "Done.", tool_calls=[LOOKUP, REFUND])
 
         test.expect_tool_calls(trace)
 
-        assert test.model_dump()["test_configuration"] == {"expected_tool_calls": [LOOKUP, REFUND]}
+        assert turn_calls(test) == [[LOOKUP, REFUND]]
+        assert test.expect.tool_calls is None
 
     def test_arguments_can_be_dropped(self):
-        test = Test(prompt=Prompt(content="Refund ORD-1"))
+        test = Test(input="Refund ORD-1")
         trace = Trace.from_response("Refund ORD-1", "Done.", tool_calls=[LOOKUP])
 
         test.expect_tool_calls(trace, arguments=False)
 
-        assert test.model_dump()["test_configuration"] == {
-            "expected_tool_calls": [{"name": "lookup_order"}]
-        }
+        assert turn_calls(test) == [[{"name": "lookup_order"}]]
 
-    def test_a_test_without_a_goal_refuses_calls_after_the_first_turn(self):
-        # Its calls would all land on its first turn.
-        test = Test(prompt=Prompt(content="Refund ORD-1"), test_type=TestType.SINGLE_TURN)
-
-        with pytest.raises(ValueError, match="after its first turn"):
-            test.expect_tool_calls(conversation([LOOKUP], [REFUND]))
-
-        assert test.test_configuration is None
-
-    def test_a_test_without_a_goal_takes_a_conversation_with_calls_on_turn_one_only(self):
-        test = Test(prompt=Prompt(content="Refund ORD-1"))
-
-        test.expect_tool_calls(conversation([LOOKUP], []))
-
-        assert test.model_dump()["test_configuration"] == {"expected_tool_calls": [LOOKUP]}
-
-    def test_a_multi_turn_test_gets_a_list_per_turn_and_keeps_its_goal(self):
-        test = Test(goal="Get a refund", expected_tool_calls=[{"name": "old"}])
+    def test_each_written_turn_gets_its_own_calls(self):
+        test = scripted("Find ORD-1", "Refund it", expect=Expect(tool_calls=[{"name": "old"}]))
 
         test.expect_tool_calls(conversation([LOOKUP], [REFUND]))
 
-        config = test.model_dump()["test_configuration"]
-        assert config["goal"] == "Get a refund"
-        assert "expected_tool_calls" not in config
-        assert config["expected_tool_calls_per_turn"] == [[LOOKUP], [REFUND]]
+        assert turn_calls(test) == [[LOOKUP], [REFUND]]
+        assert test.expect.tool_calls is None
 
-    def test_a_multi_turn_test_with_a_single_turn_trace_gets_one_turn(self):
-        test = Test(goal="Get a refund", test_type=TestType.MULTI_TURN)
+    def test_a_given_turn_keeps_no_expectations(self):
+        test = Test(turns=[Turn(input="Hi", reply="Hello"), Turn(input="Refund ORD-1")])
 
-        test.expect_tool_calls(Trace.from_response("Refund", "Done.", tool_calls=[LOOKUP]))
+        test.expect_tool_calls(conversation([], [REFUND]))
 
-        assert test.model_dump()["test_configuration"]["expected_tool_calls_per_turn"] == [[LOOKUP]]
+        assert turn_calls(test) == [None, [REFUND]]
+
+    def test_calls_on_a_turn_the_test_doesn_t_send_are_refused(self):
+        test = Test(input="Refund ORD-1")
+
+        with pytest.raises(ValueError, match=r"turn\(s\) \[2\]"):
+            test.expect_tool_calls(conversation([LOOKUP], [REFUND]))
+
+        assert turn_calls(test) == [None]
+
+    def test_a_turn_the_trace_never_reached_says_nothing(self):
+        test = scripted("Find ORD-1", "Thanks")
+
+        test.expect_tool_calls(conversation([LOOKUP]))
+
+        assert turn_calls(test) == [[LOOKUP], None]
+
+    def test_a_simulated_test_gets_every_call_on_the_whole_conversation(self):
+        test = Test(
+            turns=[Turn(input="Hi", expect=Expect(tool_calls=[{"name": "stale"}]))],
+            simulation=Simulation(),
+            expect=Expect(goal="Get a refund"),
+        )
+
+        test.expect_tool_calls(conversation([LOOKUP], [REFUND]))
+
+        assert written(test.expect.tool_calls) == [LOOKUP, REFUND]
+        assert test.expect.goal == "Get a refund"
+        assert turn_calls(test) == [None]
+
+    def test_a_test_that_wasn_t_pulled_is_refused(self):
+        with pytest.raises(ValueError, match="Pull the test first"):
+            Test(id="t-1").expect_tool_calls(conversation([LOOKUP]))
 
     def test_a_stored_trace_is_read_by_the_platform(self):
-        test = Test(goal="Get a refund", test_type=TestType.MULTI_TURN)
+        test = scripted("Find ORD-1", "Refund it")
         found = {"tool_calls": [LOOKUP, REFUND], "per_turn": [[LOOKUP], [REFUND]], "turns": 2}
 
         with patch("rhesis.sdk.entities.trace.APIClient") as client:
@@ -206,10 +230,7 @@ class TestExpectToolCalls:
         request = client.return_value.send_request.call_args.kwargs
         assert request["url_params"] == f"{'a' * 32}/tool_calls"
         assert request["params"] == {"project_id": "p-1"}
-        assert test.model_dump()["test_configuration"]["expected_tool_calls_per_turn"] == [
-            [LOOKUP],
-            [REFUND],
-        ]
+        assert turn_calls(test) == [[LOOKUP], [REFUND]]
 
 
 class TestTheRulePassesOnTheSameTrace:
@@ -220,21 +241,12 @@ class TestTheRulePassesOnTheSameTrace:
         return ToolCallTrajectory(match="exact", arguments="exact", target=target)
 
     def saved(self, test, trace):
-        test.expect_tool_calls(trace)
-        config = test.test_configuration
-        per_turn = config.expected_tool_calls_per_turn
-        if per_turn is None:
-            return Expectations(tool_calls=config.expected_tool_calls)
-        # As a scripted test's spec reads: each turn's calls by place, and the run their join.
-        return Expectations(
-            tool_calls=[call for calls in per_turn for call in calls],
-            turns=[TurnExpectations(tool_calls=calls) for calls in per_turn],
-        )
+        return test.expect_tool_calls(trace).spec.expectations()
 
     def test_a_single_turn_trace(self):
         response = Trace.from_response("Refund ORD-1", "Done.", tool_calls=[LOOKUP, REFUND])
         for trace, calls in ((recorded_and_reported(), [LOOKUP]), (response, [LOOKUP, REFUND])):
-            expectations = self.saved(Test(prompt=Prompt(content="Refund ORD-1")), trace)
+            expectations = self.saved(Test(input="Refund ORD-1"), trace)
             assert written(expectations.tool_calls) == calls
 
             result = self.strict("run").evaluate(trace=trace, expectations=expectations)
@@ -246,7 +258,8 @@ class TestTheRulePassesOnTheSameTrace:
             (conversation([LOOKUP], [], [REFUND, LOOKUP]), [[LOOKUP], [], [REFUND, LOOKUP]]),
             (mixed_conversation(), [[LOOKUP], [REFUND]]),
         ):
-            expectations = self.saved(Test(goal="Get a refund"), trace)
+            test = scripted(*(f"message {i + 1}" for i in range(len(per_turn))))
+            expectations = self.saved(test, trace)
             assert [written(turn.tool_calls) for turn in expectations.turns] == per_turn
 
             for target in ("turn", "conversation", "run"):

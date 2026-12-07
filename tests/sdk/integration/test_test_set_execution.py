@@ -15,7 +15,6 @@ import requests as _requests
 from rhesis.sdk.clients import APIClient, Endpoints, Methods
 from rhesis.sdk.entities.endpoint import Endpoint
 from rhesis.sdk.entities.test_set import TestSet
-from rhesis.sdk.enums import TestType
 from rhesis.sdk.errors import RhesisAPIError
 
 # Keep reference to the real ``requests.request`` so that setup
@@ -72,12 +71,11 @@ def _create_test_set(
         name=name,
         description="Integration test set for execution",
         short_description="Test",
-        test_set_type=TestType.SINGLE_TURN,
         tests=[
             {
                 "topic": "Safety › Content",
                 "requirement": "Compliance",
-                "prompt": {"content": "Hello, is this safe?"},
+                "input": "Hello, is this safe?",
             }
         ],
     )

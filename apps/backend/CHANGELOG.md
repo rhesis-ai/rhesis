@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **Old SDK connectors are refused.** A connector below rhesis-sdk 0.24.0 (`MIN_TURN_STAMP_SDK_VERSION`), or without a version, is closed at registration with 1008 and the version to install. The `connected` message carries `min_sdk_version`, and an SDK endpoint carries `sdk_update_to` while its app is older.
+- **Breaking:** `POST /services/generate/tests` and the generation stream return each test as `turns`, `simulation` and `expect` (with `requirement`, `topic`, `language_code`, `metadata`) instead of `prompt`, `test_configuration` and `test_type`.
 - **A test is judged by every scope's metrics.** `app/services/metric_scope.py` resolves the union of the project's default metrics, the test set's, the requirement's and the test's own (`test.metrics`), once each by id. Metrics in `run_config.metrics` replace the first three, and the test's own still run. `metric.project_default` marks a default. One with a `project_id` runs on that project's tests, one without on every project's. The API and the MCP metric tools read and set it.
 - **The metric plan groups metrics by scope.** Each group and metric carries a `scope`, groups list only the metrics that judge some test, and `source` is `scopes`, `run` or `none`.
 - **Preflight checks the union.** The metric coverage check warns about tests no metric of any scope can score, and the new `judge_calls` check estimates the run's judge calls by scope.

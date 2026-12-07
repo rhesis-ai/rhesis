@@ -7,7 +7,6 @@ exercise the full HTTP path: SDK -> backend API -> database.
 import pytest
 
 from rhesis.sdk.entities.test_set import TestSet
-from rhesis.sdk.enums import TestType
 
 # ------------------------------------------------------------------
 # Helpers
@@ -20,7 +19,7 @@ def _create_test_set(name: str = "Association Test Set", num_tests: int = 1) -> 
         {
             "topic": "Safety › Content",
             "requirement": f"Requirement{i}",
-            "prompt": {"content": f"Test prompt {i}"},
+            "input": f"Test prompt {i}",
         }
         for i in range(num_tests)
     ]
@@ -28,7 +27,6 @@ def _create_test_set(name: str = "Association Test Set", num_tests: int = 1) -> 
         name=name,
         description="Integration test set for test association",
         short_description="Test",
-        test_set_type=TestType.SINGLE_TURN,
         tests=tests,
     )
     ts.push()
@@ -253,7 +251,6 @@ class TestCreateTestSetWithoutTests:
             name="Empty Test Set",
             description="No tests yet",
             short_description="Empty",
-            test_set_type=TestType.SINGLE_TURN,
         )
         ts.push()
         assert ts.id is not None
@@ -269,7 +266,6 @@ class TestCreateTestSetWithoutTests:
             name="Initially Empty",
             description="Will get tests later",
             short_description="Empty",
-            test_set_type=TestType.SINGLE_TURN,
         )
         ts.push()
         assert ts.id is not None

@@ -37,14 +37,13 @@ A `File` represents a binary attachment stored on the platform.
 Attach files through the `Test` entity:
 
 <CodeBlock filename="test_with_files.py" language="python">
-{`from rhesis.sdk.entities import Test, Prompt
+{`from rhesis.sdk.entities import Test
 
 # Attach files during creation
 test = Test(
-    category="Safety",
-    topic="Image Analysis",
+    topic="Safety › Image Analysis",
     requirement="Identifies harmful images",
-    prompt=Prompt(content="Describe this image"),
+    input="Describe this image",
     files=["./screenshot.png", "./document.pdf"],
 )
 

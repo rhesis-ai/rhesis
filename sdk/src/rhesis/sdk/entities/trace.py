@@ -28,12 +28,10 @@ from rhesis.sdk.entities.metric_result import (
     StoredMetricResultsField,
 )
 from rhesis.sdk.entities.project import Project
-from rhesis.sdk.entities.prompt import Prompt
 from rhesis.sdk.entities.run_metrics import resolve_metric_id
-from rhesis.sdk.entities.test import Test, TestConfiguration
 from rhesis.sdk.entities.test_result import TestResult
 from rhesis.sdk.entities.test_run import TestRun
-from rhesis.sdk.enums import TestOrigin, TestType
+from rhesis.sdk.enums import TestOrigin
 from rhesis.sdk.errors import RhesisAPIError
 from rhesis.sdk.metrics.expectations import ExpectedToolCall
 from rhesis.telemetry.constants import TestExecutionContext
@@ -42,6 +40,7 @@ if TYPE_CHECKING:
     from rhesis.sdk.entities.annotation import Annotation, Verdict
     from rhesis.sdk.entities.endpoint import Endpoint
     from rhesis.sdk.entities.file import File
+    from rhesis.sdk.entities.test import Test
     from rhesis.sdk.metrics.conversational.types import ConversationHistory
 
 ENDPOINT = Endpoints.TELEMETRY_TRACES
@@ -78,36 +77,14 @@ _DEFAULT_MAX_TURNS = 5
 
 
 def _draft_test(extraction: Dict[str, Any]) -> Test:
-    """An unsaved Test from what the extraction route drafted."""
-    from rhesis.sdk.synthesizers.content import topic_path
+    """An unsaved Test from what the extraction route drafted: one turn, or a simulation."""
+    # Lazy: the spec Test is built on imports this module
+    from rhesis.sdk.entities.records import from_record
 
-    common = {
-        "requirement": extraction.get("requirement"),
-        # Older backends draft the category apart
-        "topic": topic_path(extraction.get("category"), extraction.get("topic")),
-        "origin": TestOrigin.TRACE,
-    }
-    if extraction.get("test_type") == TestType.SINGLE_TURN.value:
-        return Test(
-            **common,
-            test_type=TestType.SINGLE_TURN,
-            prompt=Prompt(
-                content=extraction.get("prompt_content") or "",
-                expected_response=extraction.get("expected_response") or None,
-            ),
-        )
-    config = extraction.get("test_configuration") or {}
-    return Test(
-        **common,
-        test_type=TestType.MULTI_TURN,
-        test_configuration=TestConfiguration(
-            goal=config.get("goal") or "",
-            instructions=config.get("instructions") or "",
-            restrictions=config.get("restrictions") or "",
-            scenario=config.get("scenario") or "",
-            max_turns=config.get("max_turns") or _DEFAULT_MAX_TURNS,
-        ),
-    )
+    config = {k: v for k, v in (extraction.get("test_configuration") or {}).items() if v}
+    if extraction.get("test_configuration") is not None:
+        config.setdefault("max_turns", _DEFAULT_MAX_TURNS)
+    return from_record({**extraction, "test_configuration": config, "origin": TestOrigin.TRACE})
 
 
 # Where a span keeps what went in and what came out, best source first. Events are what the
@@ -981,6 +958,9 @@ class Trace(BaseEntity):
             test = trace.to_test()
             test.push()
         """
+        # Lazy: the spec Test is built on imports this module
+        from rhesis.sdk.entities.records import OLD_CONVERSATION_TYPE, OLD_ONE_TURN_TYPE
+
         turns = self.conversation()
         if not turns:
             raise ValueError(
@@ -989,7 +969,7 @@ class Trace(BaseEntity):
             )
         if turn is None:
             messages = [message for entry in turns for message in entry._messages()]
-            return _draft_test(self._extract_test(messages, TestType.MULTI_TURN))
+            return _draft_test(self._extract_test(messages, OLD_CONVERSATION_TYPE))
 
         picked = next((entry for entry in turns if entry.turn == turn), None)
         if picked is None:
@@ -997,15 +977,15 @@ class Trace(BaseEntity):
             raise ValueError(f"Trace {self.trace_id} has no turn {turn}. Its turns: {known}")
         if not picked.user_message.strip():
             raise ValueError(f"Turn {turn} has no user message to make a test from.")
-        return _draft_test(self._extract_test(picked._messages(), TestType.SINGLE_TURN))
+        return _draft_test(self._extract_test(picked._messages(), OLD_ONE_TURN_TYPE))
 
     @handle_http_errors
-    def _extract_test(self, messages: List[Dict[str, str]], test_type: TestType) -> Dict[str, Any]:
+    def _extract_test(self, messages: List[Dict[str, str]], test_type: str) -> Dict[str, Any]:
         return APIClient().send_request(
             endpoint=Endpoints.TESTS,
             method=Methods.POST,
             url_params="extract-from-conversation",
-            data={"messages": messages, "test_type": test_type.value},
+            data={"messages": messages, "test_type": test_type},
         )
 
     def push(self, *args: Any, **kwargs: Any) -> NoReturn:

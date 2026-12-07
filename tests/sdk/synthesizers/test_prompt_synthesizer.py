@@ -129,21 +129,21 @@ def test_generate_batch_returns_nested_structure():
     result = synthesizer._generate_batch(2, Content.QUESTIONS, generation_prompt="Generate tests")
 
     assert len(result) == 2
-    # Nested prompt structure preserved
-    assert result[0]["prompt"]["content"] == "User query A"
-    assert result[0]["prompt"]["expected_response"] == "Expected A"
-    assert result[0]["prompt"]["language_code"] == "en"
+    # One written turn with its expected answer
+    assert result[0]["turns"] == [
+        {"input": "User query A", "files": [], "expect": {"response": "Expected A"}}
+    ]
+    assert result[0]["language_code"] == "en"
     assert result[0]["requirement"] is None
     assert "category" not in result[0]
     assert result[0]["topic"] == "category one › topic one"
-    assert result[0]["test_type"] == "Single-Turn"
+    assert "simulation" not in result[0]
     assert result[0]["metadata"]["generated_by"] == "PromptSynthesizer"
 
-    assert result[1]["prompt"]["content"] == "User query B"
-    assert result[1]["prompt"]["expected_response"] == "Expected B"
-    assert result[1]["prompt"]["language_code"] == "pl"
+    assert result[1]["turns"][0]["input"] == "User query B"
+    assert result[1]["turns"][0]["expect"] == {"response": "Expected B"}
+    assert result[1]["language_code"] == "pl"
     assert result[1]["topic"] == "category two › topic two"
-    assert result[1]["test_type"] == "Single-Turn"
     assert result[1]["metadata"]["generated_by"] == "PromptSynthesizer"
 
 
@@ -174,9 +174,9 @@ def test_generate_without_sources_small_batch():
     assert mock_model.generate_batch.call_count == 1
 
     item0 = result[0]
-    assert item0["prompt"]["content"] == "Test prompt 1"
-    assert item0["prompt"]["expected_response"] == "Response 1"
-    assert item0["prompt"]["language_code"] == "en"
+    assert item0["turns"][0]["input"] == "Test prompt 1"
+    assert item0["turns"][0]["expect"] == {"response": "Response 1"}
+    assert item0["language_code"] == "en"
     assert item0["topic"] == "test category 1 › test topic 1"
     assert item0["metadata"]["generated_by"] == "PromptSynthesizer"
 

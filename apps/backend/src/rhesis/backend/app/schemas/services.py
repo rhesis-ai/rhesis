@@ -15,6 +15,7 @@ from pydantic import (
 )
 from pydantic.json_schema import SkipJsonSchema
 
+from rhesis.backend.app.schemas.test import TestShape
 from rhesis.sdk.synthesizers.content import Content
 
 
@@ -144,12 +145,6 @@ class TestSetGenerationRequest(GenerateTestsRequest):
     description: Optional[str] = None
 
 
-class TestPrompt(BaseModel):
-    content: str
-    expected_response: Optional[str] = None
-    language_code: str = "en"
-
-
 class SourceInfo(BaseModel):
     source: str
     name: str
@@ -163,26 +158,13 @@ class TestMetadata(BaseModel):
     sources: Optional[List[SourceInfo]] = None
 
 
-class GeneratedTestConfiguration(BaseModel):
-    """A generated conversation's goal and how the simulated user plays it."""
+class Test(TestShape):
+    """A generated test in the test's own shape: one written turn for a question, a goal and
+    a simulation for a conversation. ``topic`` is a path whose first level was the category."""
 
-    goal: str
-    instructions: str = ""
-    restrictions: str = ""
-    scenario: str = ""
-    min_turns: Optional[int] = None
-    max_turns: Optional[int] = None
-
-
-class Test(BaseModel):
-    """A generated test: a question (``prompt``) or a conversation (``test_configuration``).
-    ``topic`` is a path whose first level was the category."""
-
-    prompt: Optional[TestPrompt] = None
-    test_configuration: Optional[GeneratedTestConfiguration] = None
-    test_type: str
     requirement: Optional[str] = None
     topic: Optional[str] = None
+    language_code: Optional[str] = None
     metadata: TestMetadata
 
 

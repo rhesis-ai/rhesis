@@ -52,19 +52,22 @@ export function generatedTestToSample(
     context: toContext(test.metadata?.sources),
   };
 
-  if (test.test_type === 'Multi-Turn') {
-    const config = test.test_configuration;
+  if (test.simulation) {
     return {
       ...base,
       testType: 'Multi-Turn',
       prompt: {
-        goal: config.goal,
-        instructions: config.instructions ?? '',
-        restrictions: config.restrictions ?? '',
-        scenario: config.scenario ?? '',
+        goal: test.expect?.goal ?? '',
+        instructions: test.simulation.instructions ?? '',
+        restrictions: test.expect?.restrictions ?? '',
+        scenario: test.simulation.scenario ?? '',
       },
     };
   }
 
-  return { ...base, testType: 'Single-Turn', prompt: test.prompt.content };
+  return {
+    ...base,
+    testType: 'Single-Turn',
+    prompt: test.turns?.[0]?.input ?? '',
+  };
 }

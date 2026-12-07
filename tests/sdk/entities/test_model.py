@@ -102,9 +102,7 @@ class TestSetDefaultExecution:
         _, kwargs = mock_request.call_args
         assert kwargs["method"] == "PATCH"
         assert "settings" in kwargs["url"]
-        assert kwargs["json"] == {
-            "models": {"execution": {"model_id": "model-123"}}
-        }
+        assert kwargs["json"] == {"models": {"execution": {"model_id": "model-123"}}}
 
     def test_set_default_execution_without_id_raises(self):
         """ValueError when model has no ID."""

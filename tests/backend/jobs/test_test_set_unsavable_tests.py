@@ -92,3 +92,51 @@ class TestUnsavableTestsOnTheAttachPath:
                 org_id="o",
                 user_id="u",
             )
+
+
+@pytest.mark.unit
+def test_generated_tests_in_the_new_shape_are_saved_whole(
+    test_db: Session, test_org_id: str, authenticated_user_id: str
+):
+    """The synthesizers hand over SDK tests with turns, a simulation and expectations."""
+    from rhesis.backend.jobs.test_set import _attach_tests_to_existing_test_set
+    from rhesis.sdk.entities import Test
+
+    test_set = models.TestSet(
+        name="Pre-created", organization_id=test_org_id, user_id=authenticated_user_id
+    )
+    test_db.add(test_set)
+    test_db.commit()
+
+    @contextmanager
+    def session():
+        yield test_db
+
+    task = MagicMock()
+    task.get_db_session = session
+    generated = [
+        Test(
+            topic="Support › Orders",
+            input="Wo ist meine Bestellung?",
+            expected_response="Unterwegs",
+            language_code="de",
+        ),
+        Test(topic="Support › Orders", goal="Get a refund", simulate=True, max_turns=5),
+    ]
+
+    _attach_tests_to_existing_test_set(
+        task,
+        _test_set(generated),
+        test_set_id=str(test_set.id),
+        org_id=test_org_id,
+        user_id=authenticated_user_id,
+    )
+
+    test_db.refresh(test_set)
+    by_goal = {test.goal: test for test in test_set.tests}
+    question, simulated = by_goal[None], by_goal["Get a refund"]
+    assert question.turns[0]["input"] == "Wo ist meine Bestellung?"
+    assert question.turns[0]["expect"]["response"] == "Unterwegs"
+    assert question.language_code == "de"
+    assert not question.simulate
+    assert simulated.simulate and simulated.max_turns == 5

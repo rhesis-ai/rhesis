@@ -251,7 +251,7 @@ def test_test_add_files(mock_post):
     b64_data = base64.b64encode(b"data").decode()
     test = Test(
         id="test-123",
-        category="safety",
+        topic="safety",
         requirement="jailbreak",
     )
     files = test.add_files(
@@ -285,7 +285,7 @@ def test_test_get_files(mock_request):
 
     test = Test(
         id="test-123",
-        category="safety",
+        topic="safety",
         requirement="jailbreak",
     )
     files = test.get_files()
@@ -327,7 +327,7 @@ def test_test_push_with_files(mock_request, mock_post, tmp_path):
     test_file.write_bytes(b"fake-image")
 
     test = Test(
-        category="safety",
+        topic="safety",
         requirement="jailbreak",
         files=[str(test_file)],
     )
@@ -383,14 +383,14 @@ def test_test_result_get_files(mock_request):
 
 def test_test_add_files_requires_id():
     """Test.add_files() raises ValueError without an ID."""
-    test = Test(category="safety", requirement="jailbreak")
+    test = Test(topic="safety", requirement="jailbreak")
     with pytest.raises(ValueError, match="Test must have an ID"):
         test.add_files(["photo.jpg"])
 
 
 def test_test_get_files_requires_id():
     """Test.get_files() raises ValueError without an ID."""
-    test = Test(category="safety", requirement="jailbreak")
+    test = Test(topic="safety", requirement="jailbreak")
     with pytest.raises(ValueError, match="Test must have an ID"):
         test.get_files()
 

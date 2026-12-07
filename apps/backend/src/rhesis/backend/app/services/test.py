@@ -1144,10 +1144,16 @@ def _extract_multi_turn_test(
         raise ValueError("Synthesizer failed to generate a test from the conversation")
 
     test_dict = generated_tests[0]
+    expect = test_dict.get("expect") or {}
 
     return schemas.ConversationTestExtractionResponse(
         test_type="Multi-Turn",
         requirement=_existing_requirement(db, model, conversation_text),
         topic=test_dict["topic"] or "",
-        test_configuration=test_dict.get("test_configuration"),
+        # The drawer and older SDKs read the draft in the old configuration's shape.
+        test_configuration={
+            **(test_dict.get("simulation") or {}),
+            "goal": expect.get("goal"),
+            "restrictions": expect.get("restrictions"),
+        },
     )

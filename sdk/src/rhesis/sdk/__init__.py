@@ -15,7 +15,7 @@ from rhesis.sdk.decorators._state import (
     get_parameters,
     get_test_parameters,
 )
-from rhesis.sdk.enums import ExecutionMode, TestType
+from rhesis.sdk.enums import ExecutionMode
 from rhesis.sdk.errors import RhesisAPIError
 from rhesis.sdk.parameters import Parameters
 from rhesis.sdk.telemetry.tracer import end_conversation
@@ -29,7 +29,6 @@ __all__ = [
     "project_id",
     "__version__",
     "ExecutionMode",
-    "TestType",
     "RhesisAPIError",
     "RhesisClient",
     "DisabledClient",

@@ -2,10 +2,9 @@
 
 ## Instructions:
 
-Create a concise and descriptive name for a test set based on the following topics and categories. Also create a description and short description.
+Create a concise and descriptive name for a test set based on the following topics. Also create a description and short description.
 
 Topics: {{topics}}
-Categories: {{categories}}
 
 Requirements:
 1. Name should be 2-5 words

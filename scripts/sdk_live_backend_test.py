@@ -125,7 +125,6 @@ def run_test_set() -> None:
     import rhesis.sdk
     from rhesis.sdk.clients import Endpoints as Routes
     from rhesis.sdk.entities import Endpoint, TestRun, TestSet
-    from rhesis.sdk.enums import TestType
 
     print(f"rhesis-sdk {rhesis.sdk.__version__} from {rhesis.sdk.__file__}")
     if "site-packages" not in rhesis.sdk.__file__:
@@ -152,14 +151,8 @@ def run_test_set() -> None:
             name=f"Nightly SDK run {uuid.uuid4().hex[:8]}",
             description="Nightly SDK run against a live backend",
             short_description="Nightly",
-            test_set_type=TestType.SINGLE_TURN,
             tests=[
-                {
-                    "category": "Nightly",
-                    "topic": "Echo",
-                    "requirement": "Echo",
-                    "prompt": {"content": p},
-                }
+                {"topic": "Nightly › Echo", "requirement": "Echo", "input": p}
                 for p in PROMPTS
             ],
         )
