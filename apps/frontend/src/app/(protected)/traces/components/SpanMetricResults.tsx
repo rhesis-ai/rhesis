@@ -12,6 +12,7 @@ import {
   type ResultSource,
 } from '@/constants/metric-results';
 import type { StoredMetricResult } from '@/utils/api-client/interfaces/metric-results';
+import CarriedReviewIndicator from '@/components/annotations/CarriedReviewIndicator';
 import type { SpanNode } from '@/utils/api-client/interfaces/telemetry';
 import {
   measuredText,
@@ -90,6 +91,12 @@ function ResultRow({
             sx={{ height: theme => theme.spacing(2.5) }}
           />
           <NeutralVerdictText verdict={result.verdict} />
+          {result.override?.carried_from && (
+            <CarriedReviewIndicator
+              override={result.override}
+              verdict={result.is_successful ?? null}
+            />
+          )}
           {details.length > 0 && (
             <Typography
               variant="caption"

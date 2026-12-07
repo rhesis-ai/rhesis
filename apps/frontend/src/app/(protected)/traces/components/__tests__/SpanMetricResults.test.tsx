@@ -148,6 +148,26 @@ describe('SpanMetricResults', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
+  it('marks a review a re-score carried over, flagged when its judge disagrees', async () => {
+    const { container } = render(
+      <SpanMetricResults
+        span={node('s', [
+          row({
+            id: 'a',
+            unit_span_id: 's',
+            is_successful: true,
+            has_override: true,
+            override: { original_value: false, carried_from: 'old-row' },
+          }),
+        ])}
+      />
+    );
+    expect(
+      screen.getByRole('img', { name: /This run's judge disagrees with it/ })
+    ).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
   it('has no axe violations', async () => {
     const { container } = render(
       <SpanMetricResults
