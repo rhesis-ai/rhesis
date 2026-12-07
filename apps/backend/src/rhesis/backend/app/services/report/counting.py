@@ -8,8 +8,9 @@ When a test ran in several picked runs, the report's rule decides what counts:
   pass); an errored result counts only when no run judged the test.
 
 Under ``all`` and ``worst`` a test whose verdict differed between runs is
-inconsistent. Pass rate is pass / (pass + fail), as in Insights: inconclusive,
-errored and unrun results don't move it.
+inconsistent. Pass rate is pass / (pass + fail + errored), as on the run page:
+an errored result counts as failed, while inconclusive and unrun results don't
+move it.
 """
 
 import uuid
@@ -144,7 +145,7 @@ def _row(info: RequirementInfo, level: int, tally: Tally, has_tests: bool) -> di
         "passed": tally.passed,
         "failed": tally.failed,
         "errored": tally.errored,
-        "pass_rate": pass_rate(tally.passed, tally.failed),
+        "pass_rate": pass_rate(tally.passed, tally.failed + tally.errored),
         "inconsistent": len(tally.inconsistent),
     }
 
@@ -217,7 +218,7 @@ def totals(
         "failed": tally.failed,
         "inconclusive": tally.inconclusive,
         "errored": tally.errored,
-        "pass_rate": pass_rate(tally.passed, tally.failed),
+        "pass_rate": pass_rate(tally.passed, tally.failed + tally.errored),
         "requirements_tested": sum(1 for row in tree if row["coverage"] == "tested"),
         "requirements_total": len(tree),
         "inconsistent": len(inconsistent),

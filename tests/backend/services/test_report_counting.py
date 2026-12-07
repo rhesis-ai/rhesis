@@ -41,7 +41,7 @@ def _row(
     )
 
 
-def test_pass_rate_ignores_everything_but_pass_and_fail():
+def test_pass_rate_is_passed_over_judged():
     assert pass_rate(3, 1) == 75.0
     assert pass_rate(0, 0) is None
 
@@ -81,16 +81,18 @@ def test_tree_nests_children_and_sorts_lowest_pass_rate_first():
     names = [(r["name"], r["level"]) for r in tree]
     assert names == [
         ("Orphan", 0),
+        ("Solo", 0),
         ("Parent", 0),
         ("Weak", 1),
         ("Strong", 1),
-        ("Solo", 0),
         ("Untested", 0),
     ]
     by_name = {r["name"]: r for r in tree}
     assert by_name["Parent"]["tests"] == 3
     assert by_name["Parent"]["pass_rate"] == pytest.approx(66.67)
     assert by_name["Solo"]["coverage"] == "errored_only"
+    # An errored result counts as failed.
+    assert by_name["Solo"]["pass_rate"] == 0.0
     assert by_name["Untested"]["coverage"] == "no_tests"
 
 
