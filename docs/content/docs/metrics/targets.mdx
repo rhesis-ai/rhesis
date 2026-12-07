@@ -25,7 +25,7 @@ A metric's **target** says what it judges in a test's trace: each turn, the whol
 
 Each thing a target picks is judged as a trace of its own: the span and everything under it. A metric that reads the trace gets that, not the whole test's trace. On an agent, it holds the agent's own model and tool calls; on a turn, that turn's spans.
 
-A span or a turn is held to the test's goal, instructions and restrictions. A span is not held to the test's expected response or expected tool calls, which describe the whole response. A turn is held to its own expected tool calls: its entry in `expected_tool_calls_per_turn` on a multi-turn test, or the test's `expected_tool_calls` on a single-turn test. So a metric that needs a reference answer can't take a per-span target, and the [Tool Call Trajectory](/docs/metrics/tool-calls) metric takes `turn`, `conversation` or `run`.
+Every unit is held to the test's goal, instructions and restrictions. The expected response and tool calls are looked up by place. A turn is held to what that written turn expects, found by the turn's place in the test (`rhesis.turn.index`, which a test run stamps on each turn), so a given turn earlier in the script doesn't shift them. A span is held to what the turn it sits in expects. The conversation and the whole run are held to the test's own expected tool calls; a scripted test without them is held to its turns' calls in order, when every turn lists them, and a one-turn test to its turn's expected response. A simulated test only has expected tool calls for the whole conversation, since Penelope decides what each of her turns says. A metric that needs a reference answer can't take a per-span target, and the [Tool Call Trajectory](/docs/metrics/tool-calls) metric takes `turn`, `conversation` or `run`.
 
 Otherwise a metric can take the targets that fit what it reads. A judge reads input and output, so it can judge turns and any kind of span. A [code metric](/docs/metrics/code-metrics) that declares `trace` can take every target. A conversational metric judges the conversation. A target the metric can't take is refused when it is saved, with the choices it can take. Each metric the API returns lists its `supported_targets`. `GET /metrics/targets` returns `targets`, every choice with its label, `span_kind`, and `noun` and `noun_plural` ("tool call", "tool calls"; null for a target judged once). It also returns what a span target is built from: `operators` and `special_fields` for its conditions, and `readers` and `event_prefix` for its `read` (see [Span targets](#span-targets)). A core install, which runs no metrics, gets empty lists and a `null` `event_prefix`.
 
@@ -242,12 +242,13 @@ Every family is held to the expectations a unit answers for, as described under 
 
 ## Which tests a metric runs on
 
-- A `conversation` target runs only on multi-turn tests. It never runs on single-turn tests.
-- Every other target runs on single-turn and multi-turn tests alike.
-- On a multi-turn test, `turn` judges every turn of the conversation on its own. The metric fails when a turn fails, and the result reads "2 of 3 turns passed".
-- A metric that needs a reference answer (`ground_truth_required`) is left out of multi-turn tests, since a conversation has no reference answer. For the same reason it can't take the `conversation` target.
+- Every target runs on every test. A one-turn test is a conversation of one turn, so a `conversation` metric judges it too.
+- On a test with several turns, `turn` judges every turn on its own. The metric fails when a turn fails, and the result reads "2 of 3 turns passed".
+- A metric that compares with an expected response or expected tool calls is not applicable to a test that gives none, on any turn.
 
-So every requirement on a Single-Turn test set needs at least one linked metric whose target isn't `conversation`, or its tests have nothing to judge them.
+### Turns without stamps
+
+A test run stamps each turn's root span with its place in the test. An app connected through the SDK writes its own root spans, and rhesis-sdk older than 0.24.0 doesn't stamp them, so a conversation's turns can't be placed. On such a test, a metric that judges turns, picks spans by their turn, or holds a span to its turn's expectations is **not judged**: its result has no verdict and a reason naming the app's SDK version and the version it needs, and the run's Configuration tab lists it as left out. It never counts as a failure, and the test's verdict comes from its other metrics. Metrics on the conversation and the whole run still run. Upgrade the SDK in the app to judge them. Production traces aren't stamped and keep their turns in order.
 
 On live traces, the target decides when the metric runs. See [Trace Metrics](/docs/metrics/trace-metrics).
 
