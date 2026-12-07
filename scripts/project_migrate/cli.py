@@ -24,7 +24,7 @@ from project_migrate.api import Abort, Api, HttpError
 from project_migrate.engine import Migration, Report
 from project_migrate.snapshot import FORMAT_VERSION, summary, take_snapshot
 from project_migrate.state import State
-from project_migrate.steps import cases, config, experiments, project, sets
+from project_migrate.steps import cases, config, experiments, project, schedules, sets
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 # Gitignored and shared by every worktree. Snapshots hold customer test data: never commit them.
@@ -43,6 +43,7 @@ STEPS: list[Callable[[Migration], None]] = [
     config.topics,
     cases.tests,
     sets.test_sets,
+    schedules.schedules,
 ]
 
 

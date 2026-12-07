@@ -3,38 +3,11 @@
 import json
 
 import pytest
-from conftest import World
+from conftest import SOURCE_TESTS, World, assert_in_sync, by_name, target_test
 from fake_rhesis import Crash, FakeRhesis
 from project_migrate.api import Abort, Api, HttpError
 from project_migrate.cli import build_parser, count_table, load_snapshot
 from project_migrate.state import State
-
-SOURCE_TESTS = 10  # 9 with a prompt, plus one multi-turn test without
-PROMPTED_TESTS = 9
-
-
-def assert_in_sync(world: World, snap: dict) -> None:
-    """The same check `verify` makes: nothing left to do, and nothing duplicated."""
-    report = world.run(snap, dry=True)
-    assert report.pending_work() == 0, report.render()
-    tests = world.rows("tests")
-    prompts = world.rows("prompts")
-    assert len(tests) == SOURCE_TESTS
-    assert len(prompts) == PROMPTED_TESTS, "orphan or duplicate prompts"
-    assert len({t["prompt_id"] for t in tests if t.get("prompt_id")}) == PROMPTED_TESTS
-    # 2 project metrics plus the org-level custom one, copied into the project.
-    for table, n in (("endpoints", 2), ("requirements", 3), ("metrics", 3), ("test_sets", 2)):
-        names = [r["name"] for r in world.rows(table)]
-        assert len(names) == n == len(set(names)), table
-
-
-def target_test(world: World, content: str) -> dict:
-    prompt = next(p for p in world.rows("prompts") if p["content"] == content)
-    return next(t for t in world.rows("tests") if t.get("prompt_id") == prompt["id"])
-
-
-def by_name(world: World, table: str, name: str) -> dict:
-    return next(r for r in world.rows(table) if r["name"] == name)
 
 
 def test_fresh_copy_matches_source(world):

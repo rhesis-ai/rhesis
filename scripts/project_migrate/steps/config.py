@@ -170,6 +170,28 @@ def requirement_metric_links(m: Migration) -> None:
                 )
 
 
+# How a target with topic paths joins the levels into a topic's name.
+TOPIC_SEPARATOR = " › "
+
+
+def folds_category(m: Migration) -> bool:
+    """A target without categories holds a test's category as its topic path's first level."""
+    return "category_id" not in m.props("TestCreate")
+
+
+def topic_of(m: Migration, test: dict) -> dict | None:
+    """The topic a source test maps to: its own, or with a category folded in, the path
+    [category, topic] (or [category] alone) under an id made of both."""
+    topic, category = test.get("topic"), test.get("category")
+    if not category or not folds_category(m):
+        return topic
+    levels = [category["name"], *([topic["name"]] if topic else [])]
+    return {
+        "id": f"{category['id']}/{topic['id'] if topic else ''}",
+        "name": TOPIC_SEPARATOR.join(levels),
+    }
+
+
 def topics(m: Migration) -> None:
     # Prefer one in the target project, else an org-wide one (no project).
     idx: dict[str, list[dict]] = {}
@@ -180,7 +202,7 @@ def topics(m: Migration) -> None:
         idx[name] = sorted(rows, key=lambda r: r.get("project_id") is None)[:1]
     seen: set[str] = set()
     for t in m.snap["tests"]:
-        src = t.get("topic")
+        src = topic_of(m, t)
         if not src or src["id"] in seen:
             continue
         seen.add(src["id"])

@@ -100,10 +100,15 @@ class Migration:
 
     # ---- target schema ----------------------------------------------------------------------
 
-    def props(self, schema: str) -> set[str]:
-        """Fields the target's create schema accepts. The target may run an older version."""
+    def schema_names(self) -> set[str]:
+        """The target's API schemas. The target may run an older version."""
         if not self.schemas:
             self.schemas = self.dst.get("/openapi.json")["components"]["schemas"]
+        return set(self.schemas)
+
+    def props(self, schema: str) -> set[str]:
+        """Fields the target's create schema accepts."""
+        self.schema_names()
         return set(self.schemas[schema]["properties"])
 
     def type_lookup(self, type_name: str, type_value: str) -> str:
@@ -132,7 +137,9 @@ class Migration:
             return f"DRY-{self.placeholders}"
         for _ in range(UNCLEAR_RETRIES):
             try:
-                return self.dst.request("POST", path, body=payload)["id"]
+                created = self.dst.request("POST", path, body=payload)
+                # Some create routes answer with a list of what they made.
+                return (created[0] if isinstance(created, list) else created)["id"]
             except AmbiguousWrite as e:
                 self.log(f"  unclear create for {kind} ({e}); checking target")
                 self.dst.clock.sleep(UNCLEAR_WAIT_SECONDS)

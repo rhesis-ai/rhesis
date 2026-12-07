@@ -106,17 +106,72 @@ def name_of(obj: Any) -> str | None:
     return obj.get("name") if isinstance(obj, dict) else None
 
 
-def test_fingerprint(test: dict, prompt: dict | None) -> str:
-    """Natural key of a test, for matching when the state file has no entry for it."""
+# The text fields of a multi-turn config, which the backend strips, storing a blank one as none.
+CONFIG_TEXT_FIELDS = ("goal", "instructions", "restrictions", "scenario")
+# A simulation's turn limit when the config leaves it out (rhesis.sdk.spec DEFAULT_MAX_TURNS).
+DEFAULT_MAX_TURNS = 10
+
+
+def normalize_config(config: Any) -> Any:
+    """A test_configuration as the backend stores it, so an old source's blank fields and null
+    turn limit don't count as a change forever."""
+    if not isinstance(config, dict):
+        return config or None
+    out = {k: _without_nulls(v) for k, v in config.items() if v is not None}
+    for k in CONFIG_TEXT_FIELDS:
+        if isinstance(out.get(k), str):
+            out[k] = out[k].strip()
+            if not out[k]:
+                del out[k]
+    if "goal" in out:
+        out.setdefault("max_turns", DEFAULT_MAX_TURNS)
+    return out or None
+
+
+def _without_nulls(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {k: _without_nulls(v) for k, v in value.items() if v is not None}
+    if isinstance(value, list):
+        return [_without_nulls(v) for v in value]
+    return value
+
+
+def _pruned(value: Any) -> Any:
+    """`value` without nulls, empty lists and empty dicts, at any depth."""
+    if isinstance(value, dict):
+        out = {k: _pruned(v) for k, v in value.items()}
+        return {k: v for k, v in out.items() if v not in (None, [], {})}
+    if isinstance(value, list):
+        return [_pruned(v) for v in value]
+    return value
+
+
+def written_turns(test: dict, prompt: dict | None) -> list:
+    """A test's written turns, comparable across versions: an older instance's test has its
+    prompt as its one turn, with the config's expected calls. Files are left out; they aren't
+    copied."""
+    if test.get("turns"):
+        return [_pruned({**t, "files": None}) for t in test["turns"]]
+    if not prompt:
+        return []
+    config = test.get("test_configuration") or {}
+    expect = {"response": prompt.get("expected_response")}
+    if "goal" not in config:
+        expect["tool_calls"] = config.get("expected_tool_calls")
+    return [_pruned({"input": prompt.get("content"), "expect": expect})]
+
+
+def test_fingerprint(test: dict, prompt: dict | None, topic: str | None = None) -> str:
+    """Natural key of a test, for matching when the state file has no entry for it. `topic`
+    overrides the test's own topic name, for a category folded into the path."""
     blob = json.dumps(
         [
-            (prompt or {}).get("content"),
-            (prompt or {}).get("expected_response"),
+            written_turns(test, prompt),
             name_of(test.get("requirement")),
-            name_of(test.get("topic")),
+            topic if topic is not None else name_of(test.get("topic")),
             test.get("test_parameters") or None,
             test.get("test_metadata") or None,
-            test.get("test_configuration") or None,
+            normalize_config(test.get("test_configuration")),
         ],
         sort_keys=True,
         ensure_ascii=False,
