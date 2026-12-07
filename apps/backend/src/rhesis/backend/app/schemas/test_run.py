@@ -13,6 +13,20 @@ from rhesis.backend.app.schemas.references import (
 )
 from rhesis.backend.app.schemas.tag import TagRead
 from rhesis.backend.app.schemas.user import UserReference
+from rhesis.backend.app.services.run_config import RunConfigKey
+
+#: The run_config keys SDK 0.23.1 reads from a run's attributes.
+SDK_PARAMETER_KEYS = tuple(
+    key.value
+    for key in (
+        RunConfigKey.PARAMETERS,
+        RunConfigKey.PARAMETER_VERSION,
+        RunConfigKey.PARAMETER_EXPERIMENT_ID,
+        RunConfigKey.PARAMETER_SOURCE,
+        RunConfigKey.PARAMETER_SOURCE_ENVIRONMENT,
+        RunConfigKey.PARAMETER_EXPERIMENT_NAME,
+    )
+)
 
 
 # TestRun schemas
@@ -59,8 +73,14 @@ class TestRun(TestRunBase, WithPermittedActions, ServerIdentity):
     def _without_metric_plan(self, attributes: Optional[dict]) -> Optional[dict]:
         # The worker's metric plan is internal and tens of KB per run; it stays in the database.
         if attributes and "metric_plan" in attributes:
-            return {key: value for key, value in attributes.items() if key != "metric_plan"}
-        return attributes
+            attributes = {key: value for key, value in attributes.items() if key != "metric_plan"}
+        # Bridge until the release PR: SDK 0.23.1's experiment_summary reads these here.
+        mirrored = {
+            key: self.run_config[key]
+            for key in SDK_PARAMETER_KEYS
+            if self.run_config and key in self.run_config
+        }
+        return {**(attributes or {}), **mirrored} if mirrored else attributes
 
 
 class TestRunBulkDeleteRequest(BaseModel):
