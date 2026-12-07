@@ -906,8 +906,8 @@ def count_test_set_tests(
     *,
     match: "TagMatch | None" = None,
 ) -> int:
-    """Count active tests in a test set, or only those carrying ``tests_tagged``."""
-    return test_set_crud.count_set_tests(db, test_set_id, tests_tagged, match=match)
+    """Count the tests a run would execute from the set, or only those carrying ``tests_tagged``."""
+    return test_set_crud.count_set_tests(db, test_set_id, tests_tagged, match=match, runnable=True)
 
 
 def filter_tests_by_tags(
