@@ -254,6 +254,12 @@ class DevRunError(str, Enum):
     RUN_NOT_FOUND = "run_not_found"
     INVALID_REQUEST = "invalid_request"
     PROBE_NOT_FOUND = "probe_not_found"
+    RUN_NOT_FINISHED = "run_not_finished"
+    NO_BASELINE = "no_baseline"
+    NO_MERGED_BASELINE = "no_merged_baseline"
+    BASELINE_NOT_COMPARABLE = "baseline_not_comparable"
+    TRACE_NOT_FOUND = "trace_not_found"
+    GROUP_NOT_FOUND = "group_not_found"
 
 
 class ProbePhase(str, Enum):
@@ -261,6 +267,37 @@ class ProbePhase(str, Enum):
 
     BEFORE = "before"
     AFTER = "after"
+
+
+class ComparisonVerdict(str, Enum):
+    """What ``compare_runs`` concludes, overall and per metric."""
+
+    BETTER = "better"
+    WORSE = "worse"
+    NOT_DISTINGUISHABLE = "not_distinguishable"
+    TOO_FEW_TESTS = "too_few_tests"
+
+
+class BaselineKind(str, Enum):
+    """How a comparison's baseline was chosen. ``auto`` picks merged, else previous."""
+
+    AUTO = "auto"
+    MERGED = "merged"
+    PREVIOUS = "previous"
+    EXPLICIT = "explicit"
+
+
+class ComparisonMethod(str, Enum):
+    """Stored with each comparison, so old results stay readable if the method changes."""
+
+    SIGN_FLIP_V1 = "sign_flip_v1"
+
+
+class FailureKind(str, Enum):
+    """What a failure group is made of: failing metric results or tests that errored."""
+
+    METRIC = "metric"
+    EXECUTION_ERROR = "execution_error"
 
 
 #: Most repeats one run may ask for.

@@ -11,6 +11,7 @@ from rhesis.backend.app.auth.capabilities import Permission, capability
 from rhesis.backend.app.auth.quota_gates import require_job_capacity, require_quota
 from rhesis.backend.app.auth.rbac import require_object
 from rhesis.backend.app.auth.user_utils import require_current_user_or_token
+from rhesis.backend.app.constants import DevRunError
 from rhesis.backend.app.crud import test_run as test_run_crud
 from rhesis.backend.app.crud.telemetry import query_traces
 from rhesis.backend.app.dependencies import (
@@ -22,6 +23,7 @@ from rhesis.backend.app.models.organization import Organization
 from rhesis.backend.app.models.user import User
 from rhesis.backend.app.quota import QuotaResource
 from rhesis.backend.app.routers.base import RhesisRouter
+from rhesis.backend.app.schemas.dev_run import CompareRunsRequest
 from rhesis.backend.app.schemas.telemetry import TraceListResponse, TraceSource
 from rhesis.backend.app.schemas.test_run_batch import (
     TestRunBatchCreate,
@@ -31,7 +33,11 @@ from rhesis.backend.app.schemas.test_run_batch import (
     TestRunBatchSummary,
 )
 from rhesis.backend.app.services import test_run as services_test_run
+from rhesis.backend.app.services.dev_run.compare import compare as compare_runs
+from rhesis.backend.app.services.dev_run.failures import PAGE_SIZE as FAILURE_PAGE_SIZE
+from rhesis.backend.app.services.dev_run.failures import run_failure_groups
 from rhesis.backend.app.services.dev_run.summary import run_summary
+from rhesis.backend.app.services.dev_session.errors import DevSessionProblem
 from rhesis.backend.app.services.run_metrics import InvalidRunTarget, run_metric_entries
 from rhesis.backend.app.services.telemetry.trace_summary import trace_summaries
 from rhesis.backend.app.services.test_run import (
@@ -349,15 +355,8 @@ def read_test_run(
     return db_test_run
 
 
-@router.get("/{test_run_id}/summary")
-def read_test_run_summary(
-    test_run_id: UUID,
-    db: Session = Depends(get_tenant_db_session),
-    tenant_context=Depends(get_tenant_context),
-    current_user: User = Depends(require_current_user_or_token),
-):
-    """A run in under 1,500 tokens for a coding agent: progress while it goes, then the code
-    it ran on, pass counts per metric, errors, warnings and a link."""
+def _dev_run(db: Session, test_run_id: UUID, tenant_context) -> models.TestRun:
+    """The run for the coding-agent tools, or their 404."""
     organization_id, user_id = tenant_context
     db_test_run = test_run_crud.get_test_run(
         db, test_run_id=test_run_id, organization_id=organization_id, user_id=user_id
@@ -366,12 +365,60 @@ def read_test_run_summary(
         raise HTTPException(
             status_code=404,
             detail={
-                "code": "run_not_found",
+                "code": DevRunError.RUN_NOT_FOUND.value,
                 "message": "No test run with this id in a project you can read.",
                 "fix": "Pass the test_run_id run_agent returned, with the same session_id.",
             },
         )
-    return run_summary(db, db_test_run)
+    return db_test_run
+
+
+@router.get("/{test_run_id}/summary")
+def read_test_run_summary(
+    test_run_id: UUID,
+    db: Session = Depends(get_tenant_db_session),
+    tenant_context=Depends(get_tenant_context),
+    current_user: User = Depends(require_current_user_or_token),
+):
+    """A run in under 1,500 tokens for a coding agent: progress while it goes, then the code
+    it ran on, pass counts per metric, the top failure groups, warnings and a link."""
+    return run_summary(db, _dev_run(db, test_run_id, tenant_context))
+
+
+@router.get("/{test_run_id}/failure_groups")
+def read_test_run_failure_groups(
+    test_run_id: UUID,
+    key: Optional[str] = Query(None, max_length=16, description="One group, with 10 samples"),
+    skip: int = Query(0, ge=0),
+    limit: int = Query(FAILURE_PAGE_SIZE, ge=1, le=50),
+    db: Session = Depends(get_tenant_db_session),
+    tenant_context=Depends(get_tenant_context),
+    current_user: User = Depends(require_current_user_or_token),
+):
+    """A run's failures grouped by cause, most failing first, with sample trace and span ids.
+    With ``key``, that one group with up to 10 samples and each sample's reason."""
+    db_test_run = _dev_run(db, test_run_id, tenant_context)
+    try:
+        return run_failure_groups(db, db_test_run, key=key, skip=skip, limit=limit)
+    except DevSessionProblem as problem:
+        raise problem.http() from problem
+
+
+@router.post("/{test_run_id}/comparisons", **capability(Permission.TestRun.READ))
+def compare_test_run(
+    test_run_id: UUID,
+    body: CompareRunsRequest,
+    db: Session = Depends(get_tenant_db_session),
+    tenant_context=Depends(get_tenant_context),
+    current_user: User = Depends(require_current_user_or_token),
+):
+    """Compare a run with a baseline against noise: better, worse, not distinguishable, or
+    too few tests, per metric and overall, with flipped tests and effect changes."""
+    db_test_run = _dev_run(db, test_run_id, tenant_context)
+    try:
+        return compare_runs(db, db_test_run, body.baseline, body.metric_ids)
+    except DevSessionProblem as problem:
+        raise problem.http() from problem
 
 
 @router.get("/{test_run_id}/requirements", response_model=List[schemas.Requirement])

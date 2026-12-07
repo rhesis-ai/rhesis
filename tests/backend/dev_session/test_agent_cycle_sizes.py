@@ -8,11 +8,12 @@ from types import SimpleNamespace
 import pytest
 
 from rhesis.backend.app import models
-from rhesis.backend.app.constants import RunOrigin
+from rhesis.backend.app.constants import FailureKind, RunOrigin
 from rhesis.backend.app.models.project import Project
 from rhesis.backend.app.schemas.dev_run import BudgetFit, CostRange, Range, RunEstimate
 from rhesis.backend.app.services.dev_run import check as check_module
 from rhesis.backend.app.services.dev_run import summary as summary_module
+from rhesis.backend.app.services.dev_run.failures import Failure, Group, group_view
 from rhesis.backend.app.services.instance_readiness import no_model_problem
 
 pytestmark = pytest.mark.unit
@@ -118,7 +119,34 @@ def _completed_summary(
     monkeypatch.setattr(
         summary_module, "_probe_warnings", lambda db, test_run: list(probe_warnings)
     )
+    monkeypatch.setattr(summary_module, "_failures", lambda db, test_run: _capped_groups())
     return summary_module.run_summary(SimpleNamespace(), run)
+
+
+def _capped_groups():
+    """Five groups as the summary shows them, each at the longest what and where."""
+    groups = []
+    for i in range(summary_module.MAX_GROUPS + 2):
+        failure = Failure(
+            kind=FailureKind.METRIC,
+            test_id=str(uuid.uuid4()),
+            repeat=2,
+            test_result_id=str(uuid.uuid4()),
+            metric=f"Metric number {i} with a fairly long descriptive name",
+            target="tool_call",
+            span_name="issue_refund_after_lookup",
+            reason="The agent issued two refunds for the order; " * 10,
+            trace_id=uuid.uuid4().hex,
+            span_id=uuid.uuid4().hex[:16],
+            error="TimeoutError",
+            where="app/tools/payments/refunds.py:141 issue_refund_after_lookup",
+        )
+        groups.append(Group(failure.key(), [failure] * 7))
+    shown = groups[: summary_module.MAX_GROUPS]
+    views = [
+        group_view(g, None, samples=1, what_chars=summary_module.GROUP_WHAT_CHARS) for g in shown
+    ]
+    return views, len(groups) - len(shown)
 
 
 def test_the_summary_at_its_caps_is_under_1500_tokens(count, monkeypatch):
@@ -128,6 +156,8 @@ def test_the_summary_at_its_caps_is_under_1500_tokens(count, monkeypatch):
     )
     assert len(summary["metrics"]) == summary_module.MAX_METRICS
     assert summary["more_metrics"] == 4
+    assert len(summary["failures"]) == summary_module.MAX_GROUPS
+    assert summary["more_groups"] == 2
     assert count(summary) < 1500
 
 
@@ -151,3 +181,34 @@ def test_a_running_summary_reports_progress(monkeypatch):
     summary = summary_module.run_summary(SimpleNamespace(), run)
     assert summary["run"]["status"] == "progress"
     assert (summary["run"]["done"], summary["run"]["of"]) == (12, 30)
+
+
+def _verdict_of(results):
+    return summary_module._verdict(results)
+
+
+class TestNothingJudged:
+    def test_says_nothing_was_judged_and_why(self):
+        results = [
+            models.TestResult(execution="ok", verdict="inconclusive", test_metrics={}),
+            models.TestResult(
+                execution="ok", verdict="inconclusive", test_metrics={"no_metrics_applied": True}
+            ),
+            models.TestResult(execution="error", verdict=None, test_metrics={}),
+        ]
+        assert _verdict_of(results) == (
+            "Nothing was judged: of 3 conversations, 1 errored, 1 had no metric to judge "
+            "them, 1 got only not applicable or inconclusive results. Add metrics to the "
+            "test set and run again."
+        )
+
+    def test_all_errored(self):
+        results = [models.TestResult(execution="error", test_metrics={})] * 3
+        assert _verdict_of(results) == "Nothing was judged: of 3 conversations, 3 errored."
+
+    def test_one_judged_result_gives_the_count(self):
+        results = [
+            models.TestResult(execution="ok", verdict="pass", test_metrics={}),
+            models.TestResult(execution="error", test_metrics={}),
+        ]
+        assert _verdict_of(results) == "1 of 2 conversations passed every check"

@@ -65,6 +65,8 @@ from rhesis.backend.app.schemas.telemetry import (
     TraceToolCalls,
     TraceType,
 )
+from rhesis.backend.app.services.dev_run import compact_trace
+from rhesis.backend.app.services.dev_session.errors import DevSessionProblem
 from rhesis.backend.app.services.metric_results import attach_trace_results
 from rhesis.backend.app.services.project_membership import list_other_member_projects
 from rhesis.backend.app.services.telemetry.admission import InflightSlot, IngestRejected
@@ -791,6 +793,38 @@ def get_trace(
         request, current_user, db, tenant_context, project_id, scope_project_id
     ) as effective_project_id:
         return _trace_detail(db, tenant_context[0], trace_id, effective_project_id)
+
+
+@router.get("/traces/{trace_id}/compact")
+def get_trace_compact(
+    request: Request,
+    trace_id: str,
+    project_id: str = Query(..., description="Project ID"),
+    focus_span_id: Optional[str] = Query(None, max_length=16),
+    turn: Optional[int] = Query(None, ge=1),
+    max_tokens: int = Query(compact_trace.DEFAULT_TOKENS, ge=1_000, le=12_000),
+    current_user: User = Depends(require_current_user_or_token),
+    db: Session = Depends(get_tenant_db_session),
+    tenant_context=Depends(get_tenant_context),
+    scope_project_id: Optional[str] = Depends(get_project_context),
+) -> dict:
+    """One trace as numbered text for a coding agent, within ``max_tokens``: the judges'
+    numbering, failing spans marked, code locations, effects and each metric's verdict."""
+    with _requested_project(
+        request, current_user, db, tenant_context, project_id, scope_project_id
+    ) as effective_project_id:
+        try:
+            return compact_trace.compact_trace(
+                db,
+                trace_id,
+                tenant_context[0],
+                effective_project_id,
+                focus_span_id=focus_span_id,
+                turn=turn,
+                max_tokens=max_tokens,
+            )
+        except DevSessionProblem as problem:
+            raise problem.http() from problem
 
 
 @router.get("/traces/{trace_id}/tool_calls", response_model=TraceToolCalls)

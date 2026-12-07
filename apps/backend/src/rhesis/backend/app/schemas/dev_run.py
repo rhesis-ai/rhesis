@@ -72,3 +72,16 @@ class RunStarted(BaseModel):
     status: str
     estimate: RunEstimate
     url: str
+
+
+class CompareRunsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    baseline: str = Field(
+        "auto",
+        max_length=64,
+        description="auto (merged, else previous), merged, previous, or a run id.",
+    )
+    metric_ids: Optional[List[str]] = Field(
+        None, description="Compare only these metrics. Default: every metric in both runs."
+    )

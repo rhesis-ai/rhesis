@@ -1,13 +1,13 @@
 """``get_run_summary``: one run in under 1,500 tokens (contract 9.4).
 
-Progress while the run goes; when it ends, the code it ran on, per-metric pass counts,
-errors and warnings, with a link. Failure groups come with Phase E (part 7).
+Progress while the run goes; when it ends, the code it ran on, per-metric pass counts, the
+top failure groups, effects, errors and warnings, with a link.
 """
 
 from __future__ import annotations
 
 from collections import defaultdict
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from sqlalchemy.orm import Session
 
@@ -22,11 +22,16 @@ from rhesis.backend.app.models.test_run import TestRun
 from rhesis.backend.app.outcomes import Execution, Verdict
 from rhesis.backend.app.services.dev_run.code_version import code_summary
 from rhesis.backend.app.services.dev_run.estimate import run_seconds
+from rhesis.backend.app.services.dev_run.failures import failure_groups, group_view
 from rhesis.backend.app.services.dev_run.finalize import RHESIS_USAGE_KEY, WARNINGS_KEY
 from rhesis.backend.app.services.dev_session.service import session_url
 from rhesis.backend.jobs.enums import RunStatus
 
 MAX_METRICS = 8
+MAX_GROUPS = 5
+# Shorter than list_failure_groups', and samples without the test's text (the compact
+# trace names it), so five groups fit beside eight metrics.
+GROUP_WHAT_CHARS = 100
 _SURFACE_ID = 6
 _FINISHED = {
     RunStatus.COMPLETED.value,
@@ -153,6 +158,40 @@ def _prune(value: Dict[str, Any]) -> Dict[str, Any]:
     return {k: v for k, v in value.items() if v is not None and v != []}
 
 
+def _failures(db: Session, test_run: TestRun) -> Tuple[List[Dict[str, Any]], Optional[int]]:
+    groups = failure_groups(db, test_run.id)
+    shown = groups[:MAX_GROUPS]
+    more = len(groups) - MAX_GROUPS if len(groups) > MAX_GROUPS else None
+    views = [group_view(group, None, samples=1, what_chars=GROUP_WHAT_CHARS) for group in shown]
+    return views, more
+
+
+def _verdict(results: List[TestResult]) -> str:
+    """How many conversations passed every check; when none was judged, why not."""
+    if any(r.verdict in (Verdict.PASS.value, Verdict.FAIL.value) for r in results):
+        passed = sum(1 for r in results if r.verdict == Verdict.PASS.value)
+        return f"{passed} of {len(results)} conversations passed every check"
+    if not results:
+        return "Nothing was judged: the run has no results."
+    errors = sum(1 for r in results if r.execution == Execution.ERROR.value)
+    no_metrics = sum(
+        1
+        for r in results
+        if r.execution != Execution.ERROR.value and (r.test_metrics or {}).get("no_metrics_applied")
+    )
+    rest = len(results) - errors - no_metrics
+    reasons = [
+        f"{errors} errored" if errors else None,
+        f"{no_metrics} had no metric to judge them" if no_metrics else None,
+        f"{rest} got only not applicable or inconclusive results" if rest else None,
+    ]
+    line = f"Nothing was judged: of {len(results)} conversations, "
+    line += ", ".join(r for r in reasons if r) + "."
+    if no_metrics:
+        line += " Add metrics to the test set and run again."
+    return line
+
+
 def run_summary(db: Session, test_run: TestRun) -> Dict[str, Any]:
     attributes = test_run.attributes or {}
     status = _status(test_run)
@@ -167,8 +206,8 @@ def run_summary(db: Session, test_run: TestRun) -> Dict[str, Any]:
             },
             "url": run_url(test_run),
         }
-    passed = sum(1 for r in results if r.verdict == Verdict.PASS.value)
     metrics = _metric_counts(results)
+    failures, more_groups = _failures(db, test_run)
     run = _prune(
         {
             "id": str(test_run.id),
@@ -183,9 +222,11 @@ def run_summary(db: Session, test_run: TestRun) -> Dict[str, Any]:
     )
     summary = {
         "run": run,
-        "verdict": f"{passed} of {len(results)} conversations passed every check",
+        "verdict": _verdict(results),
         "metrics": metrics[:MAX_METRICS],
         "more_metrics": len(metrics) - MAX_METRICS if len(metrics) > MAX_METRICS else None,
+        "failures": failures,
+        "more_groups": more_groups,
         "effects": _effects(db, test_run),
         "errors": sum(1 for r in results if r.execution == Execution.ERROR.value),
         "not_judged": sum(1 for r in results if r.verdict == Verdict.INCONCLUSIVE.value),

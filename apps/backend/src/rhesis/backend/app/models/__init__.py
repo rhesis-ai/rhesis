@@ -31,6 +31,7 @@ from .project_membership import ProjectMembership
 from .prompt import Prompt
 from .prompt_template import PromptTemplate
 from .refresh_token import RefreshToken
+from .run_comparison import RunComparison
 from .report import (
     Report,
     ReportResult,
@@ -119,6 +120,7 @@ __all__ = [
     "Token",
     "OAuthGrant",
     "RefreshToken",
+    "RunComparison",
     "Report",
     "SavedTarget",
     "ReportResult",
