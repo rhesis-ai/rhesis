@@ -272,7 +272,7 @@ export class ExplorerClient extends BaseApiClient {
   /**
    * Delete a topic. Subtopics are removed; tests under the topic are moved to the parent.
    * @param testSetId The test set identifier
-   * @param topicPath The topic path to delete (e.g. "Safety/Violence")
+   * @param topicPath The topic path to delete (e.g. "Safety › Violence")
    */
   async deleteTopic(testSetId: string, topicPath: string): Promise<void> {
     const basePath = this.getBasePath(testSetId);
