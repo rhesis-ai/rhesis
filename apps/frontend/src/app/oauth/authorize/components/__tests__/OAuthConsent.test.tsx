@@ -20,6 +20,7 @@ jest.mock('@/utils/api-client/client-factory', () => ({
 }));
 
 jest.mock('@/utils/browser-navigation', () => ({
+  ...jest.requireActual('@/utils/browser-navigation'),
   navigateTo: (url: string) => mockNavigate(url),
 }));
 
@@ -35,6 +36,7 @@ const REQUEST = {
 const FIRST_PARTY = {
   client: {
     id: REQUEST.client_id,
+    host: 'api.rhesis.ai',
     name: 'Rhesis CLI',
     uri: 'https://rhesis.ai',
     first_party: true,
@@ -46,12 +48,13 @@ const FIRST_PARTY = {
 const THIRD_PARTY = {
   client: {
     id: 'https://tools.example/client.json',
+    host: 'tools.example',
     name: 'Example Tool',
     uri: null,
     first_party: false,
   },
   redirect_uri: 'https://tools.example/callback',
-  scopes: ['read'],
+  scopes: ['full'],
 };
 
 /** A 400 as `BaseApiClient` throws it. */
@@ -121,10 +124,59 @@ describe('OAuthConsent', () => {
     renderConsent();
 
     expect(await screen.findByText(/not made by Rhesis/)).toBeInTheDocument();
+    // The client's own host, and where it sends you back.
+    expect(screen.getAllByText('tools.example')).toHaveLength(2);
+  });
+
+  it("names the client's host", async () => {
+    mockPreview.mockResolvedValue(FIRST_PARTY);
+    renderConsent();
+
+    expect(await screen.findByText('api.rhesis.ai')).toBeInTheDocument();
+  });
+
+  it('shows a third-party error with a link instead of redirecting', async () => {
+    const target = 'https://tools.example/callback?error=invalid_scope';
+    mockPreview.mockResolvedValue({
+      redirect_to: target,
+      error: 'invalid_scope',
+      first_party: false,
+    });
+    renderConsent();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'made a request Rhesis cannot accept'
+    );
     expect(
-      screen.getByText('Read everything you can see in your organization')
-    ).toBeInTheDocument();
-    expect(screen.getByText('tools.example')).toBeInTheDocument();
+      screen.getByRole('link', { name: /Tell tools.example/ })
+    ).toHaveAttribute('href', target);
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it.each(['javascript:alert(1)', 'data:text/html,x', 'http://evil.example/'])(
+    'never sends the browser to %s',
+    async target => {
+      mockPreview.mockResolvedValue({ redirect_to: target, first_party: true });
+      renderConsent();
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'not safe to open'
+      );
+      expect(screen.queryByRole('link')).not.toBeInTheDocument();
+      expect(mockNavigate).not.toHaveBeenCalled();
+    }
+  );
+
+  it('refuses an unsafe redirect after the decision', async () => {
+    mockPreview.mockResolvedValue(FIRST_PARTY);
+    mockDecide.mockResolvedValue({ redirect_to: 'javascript:alert(1)' });
+    renderConsent();
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Allow' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'not safe to open'
+    );
+    expect(mockNavigate).not.toHaveBeenCalled();
   });
 
   it('shows a bad client or redirect URI and never redirects', async () => {
@@ -148,7 +200,7 @@ describe('OAuthConsent', () => {
 
   it('follows a redirect the preview asks for', async () => {
     const target = `${REQUEST.redirect_uri}?error=invalid_scope&state=xyz`;
-    mockPreview.mockResolvedValue({ redirect_to: target });
+    mockPreview.mockResolvedValue({ redirect_to: target, first_party: true });
     renderConsent();
 
     await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith(target));
@@ -219,6 +271,16 @@ describe('OAuthConsent', () => {
       expect(await axe(container)).toHaveNoViolations();
     });
 
+    it('has no violations on a third-party error with a link', async () => {
+      mockPreview.mockResolvedValue({
+        redirect_to: 'https://tools.example/callback?error=invalid_scope',
+        first_party: false,
+      });
+      const { container } = renderConsent(theme);
+      await screen.findByRole('link');
+      expect(await axe(container)).toHaveNoViolations();
+    });
+
     it('has no violations on a preview error', async () => {
       mockPreview.mockRejectedValue(badRequest('Unknown client.'));
       const { container } = renderConsent(theme);
@@ -240,6 +302,7 @@ describe('OAuthConsent', () => {
     it('has no violations while redirecting', async () => {
       mockPreview.mockResolvedValue({
         redirect_to: `${REQUEST.redirect_uri}?error=invalid_scope`,
+        first_party: true,
       });
       const { container } = renderConsent(theme);
       await waitFor(() => expect(mockNavigate).toHaveBeenCalled());

@@ -6,6 +6,7 @@ import {
   Box,
   Button,
   CircularProgress,
+  Link,
   Stack,
   Typography,
 } from '@mui/material';
@@ -21,7 +22,7 @@ import {
   OAUTH_SCOPE_DESCRIPTIONS,
   isOAuthScope,
 } from '@/constants/oauth';
-import { navigateTo } from '@/utils/browser-navigation';
+import { isSafeRedirect, navigateTo } from '@/utils/browser-navigation';
 import { oauthErrorMessage } from '@/utils/oauth-errors';
 
 const PREVIEW_FALLBACK =
@@ -29,9 +30,14 @@ const PREVIEW_FALLBACK =
 const DECISION_FALLBACK =
   'We could not finish this sign-in. Check your connection and try again.';
 
+const UNSAFE_REDIRECT =
+  'This app asked to send you to an address that is not safe to open.';
+const CLIENT_REQUEST_ERROR =
+  'The app that sent you here made a request Rhesis cannot accept.';
+
 type ConsentState =
   | { kind: 'loading' }
-  | { kind: 'error'; message: string }
+  | { kind: 'error'; message: string; returnTo?: string }
   | { kind: 'ready'; preview: AuthorizePreview }
   | { kind: 'redirecting'; host: string | null };
 
@@ -89,11 +95,21 @@ export default function OAuthConsent({ request }: OAuthConsentProps) {
       .then(response => {
         if (cancelled) return;
         if (isAuthorizeRedirect(response)) {
+          const safe = isSafeRedirect(response.redirect_to);
+          // Only our own clients get sent back without a click.
+          if (response.first_party && safe) {
+            setState({
+              kind: 'redirecting',
+              host: hostOf(response.redirect_to),
+            });
+            navigateTo(response.redirect_to);
+            return;
+          }
           setState({
-            kind: 'redirecting',
-            host: hostOf(response.redirect_to),
+            kind: 'error',
+            message: safe ? CLIENT_REQUEST_ERROR : UNSAFE_REDIRECT,
+            returnTo: safe ? response.redirect_to : undefined,
           });
-          navigateTo(response.redirect_to);
           return;
         }
         setState({ kind: 'ready', preview: response });
@@ -118,6 +134,10 @@ export default function OAuthConsent({ request }: OAuthConsentProps) {
       const { redirect_to } = await new ApiClientFactory()
         .getOAuthClient()
         .decideAuthorize(request, approve);
+      if (!isSafeRedirect(redirect_to)) {
+        setState({ kind: 'error', message: UNSAFE_REDIRECT });
+        return;
+      }
       setState({ kind: 'redirecting', host: hostOf(redirect_to) });
       navigateTo(redirect_to);
     } catch (error) {
@@ -156,6 +176,13 @@ export default function OAuthConsent({ request }: OAuthConsentProps) {
         <Typography sx={body}>
           Go back to the app you came from and start the sign-in again.
         </Typography>
+        {state.returnTo && (
+          <Typography sx={body}>
+            <Link href={state.returnTo} rel="noopener noreferrer">
+              Tell {hostOf(state.returnTo) ?? 'the app'} the sign-in failed
+            </Link>
+          </Typography>
+        )}
       </Stack>
     );
   }
@@ -169,6 +196,12 @@ export default function OAuthConsent({ request }: OAuthConsentProps) {
       <Box>
         <Typography component="h2" sx={heading}>
           Allow {client.name} to use your account?
+        </Typography>
+        <Typography sx={{ ...body, wordBreak: 'break-all' }}>
+          From{' '}
+          <Box component="strong" sx={{ wordBreak: 'break-all' }}>
+            {client.host}
+          </Box>
         </Typography>
         {client.uri && (
           <Typography sx={{ ...subheading, wordBreak: 'break-all' }}>

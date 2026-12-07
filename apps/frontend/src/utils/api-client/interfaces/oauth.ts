@@ -5,6 +5,8 @@ export type AuthorizeRequest = Partial<Record<AuthorizeRequestParam, string>>;
 
 export interface OAuthClientInfo {
   id: string;
+  /** Host of the client's id: the one name a client can't choose for itself. */
+  host: string;
   name: string;
   uri: string | null;
   first_party: boolean;
@@ -17,9 +19,14 @@ export interface AuthorizePreview {
   scopes: string[];
 }
 
-/** Send the browser here now: a code, or an error the client should get. */
+/**
+ * A code, or an error the client should get. From preview, the page goes there on
+ * its own only for first-party clients; for others it shows the error and a link.
+ */
 export interface AuthorizeRedirect {
   redirect_to: string;
+  error?: string;
+  first_party?: boolean;
 }
 
 export type AuthorizePreviewResponse = AuthorizePreview | AuthorizeRedirect;
