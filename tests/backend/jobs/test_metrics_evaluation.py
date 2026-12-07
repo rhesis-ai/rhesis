@@ -305,12 +305,13 @@ class TestNotJudgedWithoutTurnStamps:
 
         assert evaluator.a_evaluate.call_args.args[0] == [self.TURN, self.WHOLE]
 
-    def test_without_an_sdk_version_the_reason_says_to_run_again(self):
-        # A REST endpoint's run from before turns were stamped, being re-scored.
+    def test_without_an_sdk_version_the_reason_names_the_minimum(self):
+        # Released SDKs before 0.24.0 register no usable version.
         result, _ = self._run(_unstamped_conversation(), Expectations(), sdk_version=None)
 
         reason = result[self.TURN.name]["reason"]
-        assert reason.startswith("Not judged") and "Run the test again" in reason
+        assert "an older rhesis-sdk" in reason and MIN_TURN_STAMP_SDK_VERSION in reason
+        assert "Run the test again" not in reason
 
 
 def test_the_endpoints_sdk_version_comes_from_its_connection():
