@@ -8,6 +8,7 @@ from typing import Sequence
 
 from rhesis.sdk import __version__
 from rhesis.sdk.cli import (
+    agent_commands,
     auth_commands,
     connect_commands,
     init_command,
@@ -29,6 +30,7 @@ def build_parser() -> argparse.ArgumentParser:
     init_command.register(sub)
     session_commands.register(sub)
     connect_commands.register(sub)
+    agent_commands.register(sub)
     mcp_proxy.register(sub)
     return parser
 

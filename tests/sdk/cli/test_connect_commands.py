@@ -39,6 +39,7 @@ def test_connect_writes_ignored_env_in_place(api, repo, capsys):
         "RHESIS_API_KEY": SECRET,
         "RHESIS_BASE_URL": "https://api.example.test",
         "RHESIS_PROJECT_ID": "p-1",
+        "RHESIS_ENVIRONMENT": "local",
     }
     captured = capsys.readouterr()
     assert SECRET not in captured.out + captured.err
@@ -60,7 +61,12 @@ def test_connect_uses_fallback_when_env_not_ignored(api, repo, capsys):
     assert SECRET not in out
     summary = json.loads(out)
     assert summary["env_file"] == ".env.rhesis"
-    assert summary["keys"] == ["RHESIS_API_KEY", "RHESIS_BASE_URL", "RHESIS_PROJECT_ID"]
+    assert summary["keys"] == [
+        "RHESIS_API_KEY",
+        "RHESIS_BASE_URL",
+        "RHESIS_PROJECT_ID",
+        "RHESIS_ENVIRONMENT",
+    ]
 
 
 def test_connect_outside_git_repo(api, tmp_path, monkeypatch):
@@ -102,3 +108,26 @@ def test_link_cloud(api, repo, capsys, monkeypatch):
 def test_link_cloud_refuses_cloud(api_key, capsys):
     assert main(["link-cloud"]) == 1
     assert "rhesis init --local" in capsys.readouterr().err
+
+
+def test_connect_without_a_code_asks_for_one_then_redeems(api, repo, capsys):
+    store_session(api.url)
+    redeem_ok(api)
+    api.route("POST", "/connector/enrollments", Reply(body={"code": "RH-AAAA-BBBB"}))
+    (repo / ".gitignore").write_text(".env\n")
+    assert main(["connect"]) == 0
+    assert api.calls("POST", "/connector/enrollments")[0].headers["authorization"] == "Bearer at-1"
+    assert api.calls("POST", "/connector/enrollments/redeem")[0].json == {"code": "RH-AAAA-BBBB"}
+    assert dotenv_values(repo / ".env")["RHESIS_API_KEY"] == SECRET
+
+
+def test_connect_otlp_writes_the_exporter_with_the_key(api, repo, capsys):
+    redeem_ok(api)
+    (repo / ".gitignore").write_text(".env\n")
+    assert main(["connect", "--code", "c", "--otlp"]) == 0
+    values = dotenv_values(repo / ".env")
+    assert values["OTEL_EXPORTER_OTLP_ENDPOINT"] == "https://api.example.test/telemetry"
+    assert values["OTEL_EXPORTER_OTLP_HEADERS"] == f"Authorization=Bearer%20{SECRET}"
+    assert values["OTEL_RESOURCE_ATTRIBUTES"] == "deployment.environment=local"
+    captured = capsys.readouterr()
+    assert SECRET not in captured.out + captured.err
