@@ -21,6 +21,7 @@ from uuid import UUID
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.orm import Session
 
+from rhesis.backend.app import models
 from rhesis.backend.app.constants import (
     RESULT_VERDICT_RANK,
     MetricEntryKey,
@@ -29,12 +30,13 @@ from rhesis.backend.app.constants import (
     ResultVerdict,
 )
 from rhesis.backend.app.crud.metric_result import (
-    MetricMatch,
     SubjectKey,
     fill_test_result_trace,
     metric_ids_by_name,
     metric_names_by_id,
     metric_rows,
+    overridden_rows,
+    production_subject,
     replace_results,
     results_for_test_results,
     results_for_trace,
@@ -62,6 +64,9 @@ TURN_TARGET = "turn"
 #: Key of a reviewer's override inside a stored metric entry, and what it kept.
 OVERRIDE_KEY = "override"
 ORIGINAL_VALUE_KEY = "original_value"
+ORIGINAL_ERROR_KEY = "original_error"
+#: An override a re-score copied from an earlier row: that row's id.
+CARRIED_FROM_KEY = "carried_from"
 #: Key of the metrics dict inside a test result's ``test_metrics`` in the API.
 METRICS_KEY = "metrics"
 #: Longest span id a row stores (OpenTelemetry span ids are 16 hex characters).
@@ -408,25 +413,22 @@ def store_metric_results(
     *,
     by_name: bool = False,
     replace_all: bool = False,
-    replaced: Optional[MetricMatch] = None,
 ) -> int:
     """Replace the rows of every metric in ``metrics`` on ``subject``, in the caller's
     transaction. A row's metric id is the one the evaluator stamped on its entry, else the
     one ``metric_ids`` gives for its name; ``by_name`` looks up the rest by name, for results
     that never passed through the evaluator. ``replace_all`` drops the subject's rows of
-    metrics no longer in ``metrics`` too; ``replaced`` (a re-score) drops those metrics'
-    rows. Returns the rows written."""
+    metrics no longer in ``metrics`` too. Returns the rows written."""
     metrics = metrics or {}
-    if not metrics and not replace_all and replaced is None:
+    if not metrics and not replace_all:
         return 0
     metric_ids = dict(metric_ids or {})
     if by_name:
         metric_ids = {**_ids_by_name(db, metrics), **metric_ids}
     span_rows = _resolve_span_rows(db, subject, metrics)
     rows = build_rows(subject, metrics, metric_ids, span_rows, trust_stamped=not by_name)
-    whole = replace_all or replaced is not None
-    names = None if whole else {row_name(k, e) for k, e in stored_entries(metrics).items()}
-    written = replace_results(db, subject.key, names, rows, replaced)
+    names = None if replace_all else {row_name(k, e) for k, e in stored_entries(metrics).items()}
+    written = replace_results(db, subject.key, names, rows)
     _reembed_test_result(db, subject.key.test_result_id, rows)
     return written
 
@@ -563,12 +565,17 @@ def test_result_subject(
 
 
 def store_test_result_rows(
-    db: Session, subject: Optional[Subject], metrics: Mapping[str, Any]
+    db: Session,
+    subject: Optional[Subject],
+    metrics: Mapping[str, Any],
+    trace_id: Optional[str] = None,
 ) -> int:
-    """Rows for a test result, once its traces are linked so the rows can name its trace."""
+    """Rows for a test result, once its traces are linked so the rows can name its trace.
+    A re-score's result names the trace it judged, as the trace stays linked to the run
+    that produced it."""
     if subject is None or not metrics:
         return 0
-    trace_id = first_trace_id_of_test_result(db, subject.key.test_result_id)
+    trace_id = trace_id or first_trace_id_of_test_result(db, subject.key.test_result_id)
     return store_metric_results(db, replace(subject, trace_id=trace_id), metrics)
 
 
@@ -596,24 +603,59 @@ def store_trace_rows(
     subject_span_id: Optional[str],
     metrics: Mapping[str, Any],
     configs: Iterable[Any],
-    replaced: Optional[MetricMatch] = None,
+    test_run_id: Optional[UUID] = None,
 ) -> int:
-    """Rows for one production evaluation. ``anchor`` is the root span row the results hang
-    off: the turn's root, or for conversation-phase results (``subject_span_id`` None) the
-    first root of the trace. ``replaced`` (a re-score of some metrics) replaces only those
-    metrics' rows; otherwise every row of the subject is replaced."""
+    """Rows for one production evaluation, replacing every row of its subject. ``anchor`` is
+    the root span row the results hang off: the turn's root, or for conversation-phase
+    results (``subject_span_id`` None) the first root of the trace. ``test_run_id`` is a
+    re-score's run, which writes rows of its own beside live scoring's and carries their
+    reviewers' overrides."""
+    if test_run_id is not None:
+        carry_overrides(
+            metrics,
+            overridden_rows(
+                db,
+                models.MetricResult.test_result_id.is_(None),
+                *production_subject(anchor.project_id, anchor.trace_id, subject_span_id),
+            ),
+        )
     subject = Subject(
-        key=SubjectKey.for_trace(anchor.project_id, anchor.trace_id, subject_span_id),
+        key=SubjectKey.for_trace(anchor.project_id, anchor.trace_id, subject_span_id, test_run_id),
         organization_id=anchor.organization_id,
         project_id=anchor.project_id,
         occurred_at=anchor.start_time,
+        test_run_id=test_run_id,
         trace_id=anchor.trace_id,
         span_row_id=anchor.id,
         environment=anchor.environment,
     )
-    return store_metric_results(
-        db, subject, metrics, metric_ids_of(configs), replace_all=True, replaced=replaced
-    )
+    return store_metric_results(db, subject, metrics, metric_ids_of(configs), replace_all=True)
+
+
+def carry_overrides(metrics: Mapping[str, Any], earlier: Iterable[Any]) -> None:
+    """Put each reviewer's override from ``earlier`` combined rows on the same metric's entry
+    in a re-score's ``metrics``, marked as carried from that row. The entry's own verdict
+    becomes the override's original value, so a reader can tell when it disagrees."""
+    earlier = list(earlier)
+    by_id = {str(row.metric_id): row for row in earlier if row.metric_id}
+    by_name = {row.metric_name: row for row in earlier}
+    for key, entry in stored_entries(metrics).items():
+        if entry.get(MetricEntryKey.NOT_APPLICABLE):
+            continue
+        metric_id = entry.get(MetricEntryKey.METRIC_ID)
+        row = by_id.get(str(metric_id)) if metric_id else by_name.get(row_name(key, entry))
+        if row is None or not row.override:
+            continue
+        override = {
+            k: v for k, v in row.override.items() if k not in (ORIGINAL_ERROR_KEY, CARRIED_FROM_KEY)
+        }
+        override[ORIGINAL_VALUE_KEY] = _verdict(entry.get(MetricEntryKey.IS_SUCCESSFUL))
+        override[CARRIED_FROM_KEY] = str(row.id)
+        error = entry.pop(MetricEntryKey.ERROR.value, None)
+        if error is not None:
+            override[ORIGINAL_ERROR_KEY] = error
+        entry[OVERRIDE_KEY] = override
+        entry[MetricEntryKey.IS_SUCCESSFUL.value] = row.is_successful
 
 
 def _nodes(roots: Iterable[Any]) -> Iterator[Any]:

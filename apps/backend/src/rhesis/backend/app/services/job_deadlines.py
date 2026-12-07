@@ -18,7 +18,6 @@ from typing import Dict, Optional
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.config.settings import get_job_limit_settings
-from rhesis.backend.app.constants import JobType
 
 logger = logging.getLogger(__name__)
 
@@ -38,10 +37,6 @@ CPU_JOB_TIME_LIMITS: Dict[str, tuple[int, int]] = {
 }
 
 
-# A production re-score stops itself here (500 traces, a few judges each).
-TRACE_RESCORE_TIME_LIMIT = 2 * 60 * 60
-
-
 def job_time_limits() -> Dict[str, int]:
     """Seconds each job type with a time limit may run, keyed by job type."""
     limits = get_job_limit_settings()
@@ -51,7 +46,6 @@ def job_time_limits() -> Dict[str, int]:
         "generate_and_save_test_set": limits.generation_time_limit,
         "generate_and_save_owasp_test_set": limits.generation_time_limit,
         "run_metric_tuning": limits.metric_tuning_time_limit,
-        JobType.TRACE_RESCORE.value: TRACE_RESCORE_TIME_LIMIT,
         "sync_garak_test_set": limits.garak_sync_time_limit,
         **{job_type: hard for job_type, (_, hard) in CPU_JOB_TIME_LIMITS.items()},
     }

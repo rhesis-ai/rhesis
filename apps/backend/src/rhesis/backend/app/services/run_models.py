@@ -16,7 +16,11 @@ from rhesis.backend.app.models.test_run import TestRun
 from rhesis.backend.app.models.type_lookup import TypeLookup
 from rhesis.backend.app.models.user import User
 from rhesis.backend.app.quota.enforcement import QuotaExceededError
-from rhesis.backend.app.services.run_config import record_resolved_evaluation_model, run_config_of
+from rhesis.backend.app.services.run_config import (
+    RunConfigKey,
+    record_resolved_evaluation_model,
+    run_config_of,
+)
 
 # Called through the module so tests that patch these at their source still apply.
 from rhesis.backend.app.utils import user_model_utils
@@ -104,8 +108,8 @@ def model_needs_from_plan(
 
 
 def is_replay(test_run: TestRun) -> bool:
-    """True when the run scores a previous run's stored outputs instead of running live."""
-    return bool(run_config_of(test_run).get("reference_test_run_id"))
+    """True when the run judges stored traces again instead of running live."""
+    return bool(run_config_of(test_run).get(RunConfigKey.RESCORE.value))
 
 
 def build_models(
@@ -140,6 +144,9 @@ def check_run_models(
     metric_plan: Optional[Mapping[str, Any]],
 ) -> None:
     """Refuse a run before it is queued when a model it needs cannot be built."""
+    if test_run.test_set_id is None and is_replay(test_run):
+        # A production re-score judges with the project's models, as live scoring does.
+        return
     attrs = run_config_of(test_run)
     build_models(
         db,

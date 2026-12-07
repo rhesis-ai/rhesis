@@ -344,11 +344,7 @@ async def run_batch(
     # Create a single PenelopeAgent for the batch (model + metrics are shared;
     # per-test state is created fresh inside a_execute_test).
     penelope_agent = None
-    # A re-score replays stored conversations, so it starts no Penelope and has no
-    # execution model (see app/services/run_models.py).
-    simulates = ctx.stored_outputs is None and any(
-        ctx.test_data[tid]["test"].simulate for tid in test_ids if tid in ctx.test_data
-    )
+    simulates = any(ctx.test_data[tid]["test"].simulate for tid in test_ids if tid in ctx.test_data)
     if simulates and not ctx.execution_model:
         # Each simulated test reports this as an Error (see conversation.run_conversation).
         logger.error("[BATCH] No execution model was built, so simulated tests will not run")

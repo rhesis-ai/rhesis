@@ -436,6 +436,7 @@ class MetricEntryKey(str, Enum):
     """The id of the metric that produced the entry, stamped by the evaluator."""
     RELEVANT_SPANS = "relevant_spans"
     """The spans a judge reading the trace cited, each ``{index, span_id, kind, name}``."""
+    ERROR = "error"
 
 
 class MetricConfigKey(str, Enum):
@@ -456,12 +457,6 @@ class RunMetricKey(str, Enum):
     NAME = "name"
     TARGET = "target"
     """What the metric judges in this run only, in place of its saved target."""
-
-
-class JobType(StrEnum):
-    """``job.job_type`` of the jobs that code looks up by type."""
-
-    TRACE_RESCORE = "telemetry.rescore.rescore_traces"
 
 
 class JudgeClass(str, Enum):

@@ -1,7 +1,6 @@
-"""How a batch runs one test: its conversation with the endpoint, or a stored output."""
+"""How a batch runs one test: its conversation with the endpoint."""
 
 import asyncio
-import copy
 import logging
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
@@ -97,10 +96,7 @@ async def run_test(
     test_execution_context: Dict[str, str],
     penelope_agent: Any = None,
 ) -> Dict[str, Any]:
-    """Run a test against the run's endpoint, or replay a re-score's stored output."""
-    if ctx.stored_outputs is not None:
-        return _replay_stored_output(ctx, test_id)
-
+    """Run a test against the run's endpoint."""
     from rhesis.backend.jobs.execution.conversation import run_conversation
     from rhesis.backend.jobs.execution.penelope_target import BackendEndpointTarget
 
@@ -129,13 +125,3 @@ async def run_test(
         "scoreable": conversation.scoreable,
         "contract": conversation.contract,
     }
-
-
-def _replay_stored_output(ctx: ExecutionContext, test_id: str) -> Dict[str, Any]:
-    """A re-score's output: the reference run's stored one, with no endpoint call."""
-    stored = ctx.stored_outputs.get(test_id) if ctx.stored_outputs else None
-    if stored is None:
-        raise ValueError(f"No stored output for test {test_id} in run {ctx.reference_test_run_id}")
-    # Copied: scoring may record a discard reason on it, and a recovery round must
-    # replay the original.
-    return {"output": copy.deepcopy(stored), "deferred_traces": []}

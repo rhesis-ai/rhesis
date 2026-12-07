@@ -1607,38 +1607,46 @@ class TestEndpointReportTools:
 
 
 @pytest.mark.unit
-class TestRescoreTracesTool:
-    """Re-scoring overwrites stored results, so it is confirmed and dry-run first."""
+class TestRescoreTool:
+    """A re-score starts a run over stored traces, so it is confirmed and dry-run first."""
 
     def _cfg(self):
-        return {tc["name"]: tc for tc in load_tool_configs()}["rescore_traces"]
+        return {tc["name"]: tc for tc in load_tool_configs()}["rescore"]
 
     def test_it_resolves_and_needs_confirmation(self):
         from rhesis.backend.app.main import app
         from rhesis.backend.app.mcp_server.tools import build_tools_and_operations
 
         tools, operations = build_tools_and_operations(app)
-        tool = {t.name: t for t in tools}["rescore_traces"]
-        assert operations["rescore_traces"]["method"] == "POST"
+        tool = {t.name: t for t in tools}["rescore"]
+        assert operations["rescore"]["method"] == "POST"
         assert self._cfg()["requires_confirmation"] is True
-        assert {"project_id", "trace_ids", "metric_ids", "dry_run"} <= set(
-            tool.inputSchema["properties"]
-        )
+        assert {
+            "project_id",
+            "test_run_id",
+            "trace_ids",
+            "filter",
+            "metric_ids",
+            "evaluation_model_id",
+            "dry_run",
+        } <= set(tool.inputSchema["properties"])
+        assert "rescore_traces" not in operations
 
-    def test_a_run_rescore_takes_a_target_per_metric(self):
+    def test_execute_takes_a_target_per_metric_and_no_reused_outputs(self):
         from rhesis.backend.app.main import app
         from rhesis.backend.app.mcp_server.tools import build_tools_and_operations
 
         tools, _ = build_tools_and_operations(app)
         props = {t.name: t for t in tools}["execute_test_set"].inputSchema["properties"]
-        assert {"metrics", "reference_test_run_id"} <= set(props)
+        assert "metrics" in props
+        assert "reference_test_run_id" not in props
         execute = {tc["name"]: tc for tc in load_tool_configs()}["execute_test_set"]
         assert "in this run only" in " ".join(execute["description"].split())
 
-    def test_it_says_targets_change_first_and_reviews_stay(self):
+    def test_it_says_old_results_stay_and_overrides_carry(self):
         description = " ".join(self._cfg()["description"].split())
-        assert "update_metric first" in description
-        assert "reviewer's verdict" in description
+        assert "keeps the old results" in description
+        assert "override is carried" in description
         assert "dry_run true first" in description
         assert "get_job_status" in description
 

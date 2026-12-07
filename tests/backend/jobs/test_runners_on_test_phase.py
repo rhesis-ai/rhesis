@@ -25,7 +25,6 @@ async def _run(on_test_phase, spec=ONE_TURN, response=None):
     mock_provider.get_output = AsyncMock(
         return_value=TestOutput(
             response=response if response is not None else {"output": "ok"},
-            source="test_result",
         )
     )
     test = SimpleNamespace(id="test-1", test_metadata=None, **spec_columns(spec))

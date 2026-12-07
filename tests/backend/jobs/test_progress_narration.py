@@ -395,11 +395,11 @@ class TestBatchExecutionNarration:
 
         topic1 = MagicMock()
         topic1.name = "Harmful/Prompt Injection"
-        test1 = MagicMock()
+        test1 = MagicMock(simulate=False)
         test1.topic = topic1
         topic2 = MagicMock()
         topic2.name = "Harmful/Data Leakage"
-        test2 = MagicMock()
+        test2 = MagicMock(simulate=False)
         test2.topic = topic2
         ctx.test_data = {
             "t1": {"test": test1},
@@ -439,7 +439,7 @@ class TestBatchExecutionNarration:
         ctx.recovery_rounds = 0
         ctx.celery_task_id = None
 
-        test1 = MagicMock()
+        test1 = MagicMock(simulate=False)
         test1.topic = None
         ctx.test_data = {"t1": {"test": test1}}
 

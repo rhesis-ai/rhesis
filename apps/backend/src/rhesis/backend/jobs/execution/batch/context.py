@@ -182,9 +182,6 @@ def timeout_warnings(ctx: "ExecutionContext", test_count: int) -> List[str]:
                 else "It was set by per_test_timeout in the run's execution options."
             )
         )
-    if ctx.stored_outputs is not None:
-        # A re-score replays stored outputs and never calls the endpoint.
-        return warnings
     waves = math.ceil(test_count / max(ctx.batch_concurrency, 1))
     worst_case = waves * ctx.per_test_timeout
     if ctx.per_test_timeout > DEFAULT_PER_TEST_TIMEOUT and worst_case > limits.execution_time_limit:
@@ -235,10 +232,6 @@ class ExecutionContext:
     # The targets the endpoint's settings rule out, with their hints; see
     # endpoint_report.unreported_targets.
     unreported_targets: Dict[str, str] = field(default_factory=dict)
-    reference_test_run_id: Optional[str] = None
-    # A re-score's stored test_output per test, replayed instead of calling the endpoint.
-    stored_outputs: Optional[Dict[str, Dict[str, Any]]] = None
-    trace_id: Optional[str] = None
     invoke_max_attempts: int = DEFAULT_INVOKE_MAX_ATTEMPTS
     invoke_retry_min_wait: float = DEFAULT_INVOKE_RETRY_MIN_WAIT
     invoke_retry_max_wait: float = DEFAULT_INVOKE_RETRY_MAX_WAIT
@@ -358,8 +351,6 @@ def prefetch_execution_context(
     session: Session,
     test_run: TestRun,
     tests: List[Test],
-    reference_test_run_id: Optional[str] = None,
-    trace_id: Optional[str] = None,
 ) -> ExecutionContext:
     """Pre-fetch all shared data in a single session before async execution."""
     from rhesis.backend.app.crud import endpoint as endpoint_crud
@@ -430,7 +421,6 @@ def prefetch_execution_context(
     run_models = resolve_run_models(
         session,
         test_run,
-        replay=bool(reference_test_run_id),
         live_backends=metric_backends(session, judging.values()),
         live_conversational=any(runs_as_conversation(td["test"]) for td in test_data.values()),
         live_simulates=any(td["test"].simulate for td in test_data.values()),
@@ -459,12 +449,6 @@ def prefetch_execution_context(
         existing_result_ids = {str(r.test_id) for r in existing}
     except Exception as e:
         logger.warning(f"Failed to batch-check existing results: {e}")
-
-    stored_outputs = None
-    if reference_test_run_id:
-        from rhesis.backend.app.crud.test_result import get_stored_outputs_for_run
-
-        stored_outputs = get_stored_outputs_for_run(session, reference_test_run_id, organization_id)
 
     # Build connector metric sender
     connector_metric_sender = None
@@ -514,8 +498,5 @@ def prefetch_execution_context(
         existing_result_ids=existing_result_ids,
         connector_metric_sender=connector_metric_sender,
         unreported_targets=unreported,
-        reference_test_run_id=reference_test_run_id,
-        stored_outputs=stored_outputs,
-        trace_id=trace_id,
         **execution_options,
     )

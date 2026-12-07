@@ -221,7 +221,9 @@ class TestEvaluateTurnTraceMetrics:
         assert mock_load.call_args.args[1] == ORG_ID
         mock_turn.assert_called_once()
         # The results and the verdict go on the turn's root span.
-        rows_db, anchor, turn_metrics, configs = mock_turn.call_args.args
+        rows_db, anchor, turn_metrics, configs, run_id = mock_turn.call_args.args
+        # Live scoring, not a re-score's run.
+        assert run_id is None
         assert (rows_db, anchor) == (db, root)
         assert turn_metrics["metrics"] == eval_results
         assert [c.id for c in configs] == [mock_metric.id]
@@ -684,11 +686,12 @@ class TestEvaluateTurnWithRootSpanId:
 
 
 FETCH_METRICS = "rhesis.backend.app.services.telemetry.evaluation_context.get_metrics_by_ids"
+RESCORE_RUN_ID = "7c3a1f0e-1d2b-4c5d-8e9f-0a1b2c3d4e5f"
 
 
 @pytest.mark.unit
-class TestForcedEvaluation:
-    """A re-score judges chosen metrics again, read fresh, and merges them in."""
+class TestRescoreEvaluation:
+    """A re-score judges chosen metrics again, read fresh, as rows of its own run."""
 
     def _run(self, project, root, metrics):
         db = _db_mock_turn(project, root, _mock_status_row())
@@ -719,12 +722,12 @@ class TestForcedEvaluation:
                 PROJECT_ID,
                 ORG_ID,
                 root_span_id=SPAN_DB_ID,
-                force=True,
+                rescore_run_id=RESCORE_RUN_ID,
                 metric_ids=["m1-id"],
             )
         return out, cached, fetched, record, schedule
 
-    def test_force_judges_an_evaluated_turn_again(self):
+    def test_it_judges_an_evaluated_turn_again(self):
         root = _mock_root_span(
             conversation_id="conv-1",
             trace_metrics_processed_at="2026-11-30T00:00:00Z",
@@ -738,11 +741,11 @@ class TestForcedEvaluation:
         # Fresh, not from the project's cache, so a target changed a moment ago counts.
         cached.assert_not_called()
         assert fetched.call_args.args[2] == ["m1-id"]
-        assert record.call_args.kwargs["rescored"].ids == frozenset({"m1-id"})
+        assert str(record.call_args.args[4]) == RESCORE_RUN_ID
         # The re-score judges the conversation itself.
         schedule.assert_not_called()
 
-    def test_force_runs_when_the_projects_evaluation_is_off(self):
+    def test_it_runs_when_the_projects_evaluation_is_off(self):
         project = _mock_project({"metric_ids": ["m1-id"], "enabled": False, "sampling_rate": 0})
 
         out, *_ = self._run(project, _mock_root_span(), [_mock_metric_model()])
@@ -817,7 +820,7 @@ class TestEvaluateConversationTraceMetrics:
         assert out["status"] == "success"
         assert out["trace_id"] == TRACE_ID
         mock_conv.assert_called_once()
-        _, anchor, conversation_metrics, _ = mock_conv.call_args.args
+        _, anchor, conversation_metrics, _, _ = mock_conv.call_args.args
         # Written to the first root only, not copied onto every span.
         assert anchor is span1
         assert conversation_metrics["metrics"] == eval_results

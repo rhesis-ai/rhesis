@@ -4,7 +4,7 @@
 - metrics: metric configs and status
 - results: storing results
 - runners: running a test and evaluating its output (shared with in-place execution)
-- output_providers: where the output comes from (live, a stored result, a trace)
+- output_providers: where the output comes from
 """
 
 from rhesis.backend.jobs.execution.executors.data import get_test
@@ -13,8 +13,6 @@ from rhesis.backend.jobs.execution.executors.output_providers import (
     LiveOutput,
     OutputProvider,
     TestOutput,
-    TestResultOutput,
-    TraceOutput,
 )
 from rhesis.backend.jobs.execution.executors.results import (
     check_existing_result,
@@ -27,8 +25,6 @@ __all__ = [
     "OutputProvider",
     "TestOutput",
     "LiveOutput",
-    "TestResultOutput",
-    "TraceOutput",
     "get_test",
     "determine_status_from_metrics",
     "check_existing_result",

@@ -192,8 +192,6 @@ def execute_tests_as_batch(
     session: Session,
     test_run: TestRun,
     tests: List[Test],
-    reference_test_run_id: Optional[str] = None,
-    trace_id: Optional[str] = None,
     on_progress=None,
     on_emit=None,
     on_test_phase=None,
@@ -219,13 +217,7 @@ def execute_tests_as_batch(
     )
 
     # Phase 1: Pre-fetch all shared data while we still have a DB session.
-    ctx = prefetch_execution_context(
-        session,
-        test_run,
-        tests,
-        reference_test_run_id=reference_test_run_id,
-        trace_id=trace_id,
-    )
+    ctx = prefetch_execution_context(session, test_run, tests)
     # Capture the Celery task ID for cooperative cancellation in the async loop.
     ctx.celery_task_id = (test_run.attributes or {}).get("task_id")
     ctx.deadline = deadline

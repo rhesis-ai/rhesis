@@ -1,7 +1,7 @@
 """Stored metric results as the API returns them: on a trace's spans and on test results."""
 
 from datetime import datetime
-from typing import Any, List, Optional
+from typing import Any, Dict, List, Optional
 
 from pydantic import UUID4, BaseModel, ConfigDict, ValidationError, computed_field, field_validator
 
@@ -78,6 +78,10 @@ class MetricResultRead(BaseModel):
     expected: Optional[Any] = None
     relevant_spans: Optional[List[RelevantSpanRead]] = None
     has_override: bool = False
+    automated_success: Optional[bool] = None
+    #: A reviewer's change: ``original_value``, who and when, and ``carried_from`` (the row it
+    #: was copied from) when a re-score carried it.
+    override: Optional[Dict[str, Any]] = None
     test_result_id: Optional[UUID4] = None
     test_run_id: Optional[UUID4] = None
     environment: Optional[str] = None
@@ -87,6 +91,13 @@ class MetricResultRead(BaseModel):
     @classmethod
     def _tolerate_bad_citations(cls, value: Any) -> Optional[List[RelevantSpanRead]]:
         return valid_relevant_spans(value)
+
+    @computed_field
+    @property
+    def override_disagrees(self) -> bool:
+        """A reviewer's verdict a re-score carried here, which its own judge didn't reach."""
+        carried = bool(self.override and self.override.get("carried_from"))
+        return carried and self.automated_success != self.is_successful
 
     @computed_field
     @property

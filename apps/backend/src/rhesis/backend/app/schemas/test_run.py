@@ -46,7 +46,8 @@ class TestRunBase(Base):
 
 
 class TestRunCreate(TestRunBase):
-    pass
+    # A run with no test set (a production re-score) names its project; others take the scope's.
+    project_id: Optional[UUID4] = None
 
 
 class TestRunUpdate(TestRunBase):
@@ -162,6 +163,11 @@ class RunAgainOut(BaseModel):
     test_run_id: UUID4
     test_run_name: Optional[str] = None
     task_id: Optional[str] = None
+
+
+class RescoreOut(RunAgainOut):
+    #: The run whose traces the re-score judges again.
+    source_run_id: UUID4
 
 
 class BatchRunAgainOut(BaseModel):

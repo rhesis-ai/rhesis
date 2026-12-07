@@ -282,7 +282,7 @@ class TestRunnerSkipsHttpErrorMetrics:
         }
         mock_provider = MagicMock()
         mock_provider.get_output = AsyncMock(
-            return_value=TestOutput(response=http_error, execution_time=12.5, source="live")
+            return_value=TestOutput(response=http_error, execution_time=12.5)
         )
 
         evaluate_mock = MagicMock()
@@ -314,7 +314,6 @@ class TestRunnerSkipsHttpErrorMetrics:
             return_value=TestOutput(
                 response=trace,
                 execution_time=42.0,
-                source="live",
             )
         )
 

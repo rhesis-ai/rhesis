@@ -1,12 +1,5 @@
-"""
-Integration tests for test set execution with output reuse (re-scoring)
-and the last-run lookup endpoint.
-
-These tests verify:
-- execute endpoint accepts reference_test_run_id and stores it in config
-- last-run endpoint returns the most recent run for a test set + endpoint
-- validation rejects invalid reference run IDs
-"""
+"""Starting a re-score of a test run, the execute route refusing the old reuse field, and the
+last-run lookup the run drawer re-scores from."""
 
 import uuid
 from unittest.mock import MagicMock, patch
@@ -14,11 +7,8 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from rhesis.backend.app import models
-from rhesis.backend.app.services.test_set import (
-    execute_test_set_on_endpoint,
-    get_last_completed_test_run,
-    validate_reference_test_run,
-)
+from rhesis.backend.app.services.rescore import InvalidRescore, rescore_test_run
+from rhesis.backend.app.services.test_set import get_last_completed_test_run
 from tests.backend.fixtures.rls import scope_to_project
 
 _DISPATCH = "rhesis.backend.app.services.test_run_launch.dispatch_run"
@@ -185,74 +175,64 @@ def db_reference_output(test_db, test_org_id, authenticated_user_id, db_test_set
     return result
 
 
-# ---------------------------------------------------------------------------
-# Tests: validate_reference_test_run
-# ---------------------------------------------------------------------------
+def _user(run):
+    user = MagicMock()
+    user.organization_id = run.organization_id
+    user.id = run.user_id
+    return user
 
 
-class TestValidateReferenceTestRun:
-    """Tests for the reference test run validation logic."""
-
-    def test_valid_reference_run(
-        self,
-        test_db,
-        db_test_set,
-        db_test_run,
-        db_reference_output,
+@patch(_PLAN_MODELS, return_value={})
+@patch(_DISPATCH, return_value=MagicMock(id="task-1"))
+class TestRescoreATestRun:
+    def test_a_new_run_records_the_run_it_judges(
+        self, _dispatch, _plan, test_db, db_test_run, db_reference_output
     ):
-        """Validation passes when reference run exists and matches
-        the same test set and organization."""
-        # Create a mock user with matching org
-        user = MagicMock()
-        user.organization_id = db_test_run.organization_id
-        user.id = db_test_run.user_id
+        picks = [{"id": str(uuid.uuid4()), "name": "Accuracy"}]
+        judge = uuid.uuid4()
+        db_test_run.run_config = {"tests_tagged": ["smoke"], "execution_mode": "Sequential"}
 
-        # Should not raise
-        validate_reference_test_run(test_db, db_test_run.id, db_test_set, user)
-
-    def test_reference_run_without_outputs(self, test_db, db_test_set, db_test_run):
-        """A run holding no output for the set's tests can't be reused."""
-        user = MagicMock()
-        user.organization_id = db_test_run.organization_id
-        user.id = db_test_run.user_id
-
-        with pytest.raises(ValueError, match="no output for 1 of this run's tests"):
-            validate_reference_test_run(test_db, db_test_run.id, db_test_set, user)
-
-    def test_nonexistent_reference_run(self, test_db, db_test_set):
-        """Validation raises ValueError for a non-existent run ID."""
-        user = MagicMock()
-        user.organization_id = db_test_set.organization_id
-        user.id = db_test_set.user_id
-
-        with pytest.raises(ValueError, match="Reference test run not found"):
-            validate_reference_test_run(test_db, uuid.uuid4(), db_test_set, user)
-
-    def test_reference_run_wrong_test_set(
-        self,
-        test_db,
-        test_org_id,
-        authenticated_user_id,
-        db_test_run,
-        db_endpoint,
-    ):
-        """Validation raises ValueError when the reference run belongs
-        to a different test set."""
-        # Create a second test set
-        other_test_set = models.TestSet(
-            name=f"Other Test Set {uuid.uuid4().hex[:8]}",
-            organization_id=test_org_id,
-            user_id=authenticated_user_id,
+        task, run = rescore_test_run(
+            test_db, _user(db_test_run), db_test_run, metrics=picks, evaluation_model_id=judge
         )
-        test_db.add(other_test_set)
-        test_db.flush()
 
-        user = MagicMock()
-        user.organization_id = test_org_id
-        user.id = authenticated_user_id
+        assert task.id == "task-1"
+        assert run.run_config == {
+            "metrics": picks,
+            "metrics_source": "execution_time",
+            "evaluation_model_id": str(judge),
+            "rescore": {"source_run_id": str(db_test_run.id)},
+            "tests_tagged": ["smoke"],
+        }
+        assert (run.test_set_id, run.endpoint_id) == (
+            db_test_run.test_set_id,
+            db_test_run.endpoint_id,
+        )
+        assert run.attributes["total_tests"] == 1
 
-        with pytest.raises(ValueError, match="different test set"):
-            validate_reference_test_run(test_db, db_test_run.id, other_test_set, user)
+    def test_a_run_without_results_is_refused(self, _dispatch, _plan, test_db, db_test_run):
+        with pytest.raises(InvalidRescore, match="no results"):
+            rescore_test_run(test_db, _user(db_test_run), db_test_run)
+
+    def test_the_route_answers_with_both_runs(
+        self, _dispatch, _plan, authenticated_client, db_test_run, db_reference_output
+    ):
+        response = authenticated_client.post(f"/test_runs/{db_test_run.id}/rescore", json={})
+
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["source_run_id"] == str(db_test_run.id)
+        assert body["test_run_id"] != str(db_test_run.id)
+
+
+def test_execute_refuses_the_old_reuse_field(authenticated_client, db_test_set, db_endpoint):
+    response = authenticated_client.post(
+        f"/test_sets/{db_test_set.id}/execute/{db_endpoint.id}",
+        json={"reference_test_run_id": str(uuid.uuid4())},
+    )
+
+    assert response.status_code == 422
+    assert "rescore" in response.text
 
 
 # ---------------------------------------------------------------------------
@@ -367,105 +347,3 @@ class TestLastRunEndpoint:
             f"/test_sets/{db_test_set.id}/last-run/{db_endpoint.id}"
         )
         assert response.status_code == 404
-
-
-# ---------------------------------------------------------------------------
-# Tests: execute with reference_test_run_id via service
-# ---------------------------------------------------------------------------
-
-
-class TestExecuteWithReuse:
-    """Tests for execute_test_set_on_endpoint with reference_test_run_id."""
-
-    @patch(_PLAN_MODELS, return_value={})
-    @patch(_DISPATCH)
-    def test_execute_stores_reference_in_run_config(
-        self,
-        mock_dispatch,
-        _mock_plan,
-        test_db,
-        test_org_id,
-        authenticated_user_id,
-        db_test_set,
-        db_endpoint,
-        db_test_run,
-        db_reference_output,
-    ):
-        """When reference_test_run_id is provided, it is stored in the
-        run's run_config along with is_rescore=True."""
-        mock_dispatch.return_value = MagicMock(id=str(uuid.uuid4()))
-
-        # Build a mock user
-        user = MagicMock()
-        user.id = uuid.UUID(authenticated_user_id)
-        user.organization_id = uuid.UUID(test_org_id)
-
-        result = execute_test_set_on_endpoint(
-            db=test_db,
-            test_set_identifier=str(db_test_set.id),
-            endpoint_id=db_endpoint.id,
-            current_user=user,
-            reference_test_run_id=db_test_run.id,
-        )
-
-        assert result["status"] == "submitted"
-
-        run = test_db.get(models.TestRun, uuid.UUID(result["test_run_id"]))
-        assert run.run_config.get("reference_test_run_id") == str(db_test_run.id)
-        assert run.run_config.get("is_rescore") is True
-
-    @patch(_PLAN_MODELS, return_value={})
-    @patch(_DISPATCH)
-    def test_execute_without_reference(
-        self,
-        mock_dispatch,
-        _mock_plan,
-        test_db,
-        test_org_id,
-        authenticated_user_id,
-        db_test_set,
-        db_endpoint,
-    ):
-        """Normal execution without reference_test_run_id does not set
-        is_rescore."""
-        mock_dispatch.return_value = MagicMock(id=str(uuid.uuid4()))
-
-        user = MagicMock()
-        user.id = uuid.UUID(authenticated_user_id)
-        user.organization_id = uuid.UUID(test_org_id)
-
-        result = execute_test_set_on_endpoint(
-            db=test_db,
-            test_set_identifier=str(db_test_set.id),
-            endpoint_id=db_endpoint.id,
-            current_user=user,
-        )
-
-        assert result["status"] == "submitted"
-
-        run = test_db.get(models.TestRun, uuid.UUID(result["test_run_id"]))
-        assert "reference_test_run_id" not in run.run_config
-        assert "is_rescore" not in run.run_config
-
-    def test_execute_with_invalid_reference_run(
-        self,
-        test_db,
-        test_org_id,
-        authenticated_user_id,
-        db_test_set,
-        db_endpoint,
-    ):
-        """Execution with a non-existent reference_test_run_id raises
-        ValueError."""
-        user = MagicMock()
-        user.id = uuid.UUID(authenticated_user_id)
-        user.organization_id = uuid.UUID(test_org_id)
-
-        with pytest.raises(ValueError, match="Reference test run not found"):
-            execute_test_set_on_endpoint(
-                db=test_db,
-                test_set_identifier=str(db_test_set.id),
-                endpoint_id=db_endpoint.id,
-                current_user=user,
-                reference_test_run_id=uuid.uuid4(),
-            )

@@ -285,14 +285,6 @@ def settle_after_evaluation(
     db.flush()
 
 
-def settle_after_removal(db: Session, db_trace: models.Trace) -> None:
-    """Set a span's verdict after a re-score removed some of its results: from what is left,
-    or back to not evaluated when nothing is. A whole-trace verdict stays on top."""
-    recalculate_overall_status(db_trace)
-    _keep_trace_verdict(db, db_trace, latest_verdict_annotations(db, db_trace))
-    db.flush()
-
-
 def _keep_trace_verdict(
     db: Session,
     db_trace: models.Trace,

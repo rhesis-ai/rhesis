@@ -25,10 +25,8 @@ class RunConfigKey(str, Enum):
     TESTS_TAGGED = "tests_tagged"
     TESTS_TAGGED_MATCH = "tests_tagged_match"
     PARAMETERS_REF = "parameters_ref"
-    REFERENCE_TEST_RUN_ID = "reference_test_run_id"
-    IS_RESCORE = "is_rescore"
     ONLY_TEST_IDS = "only_test_ids"
-    # What a re-score judged again: a source run or a production window.
+    # What a re-score judges again: a source run or a production window (services/rescore.py).
     RESCORE = "rescore"
     # What parameters_ref resolved to when the run was created.
     PARAMETERS = "parameters"
@@ -72,7 +70,6 @@ def build_run_config(
     execution_model_id: Any = None,
     evaluation_model_id: Any = None,
     parameters_ref: Optional[Dict[str, str]] = None,
-    reference_test_run_id: Any = None,
 ) -> Dict[str, Any]:
     """One run's settings. Keys whose value is empty are left out."""
     config: Dict[str, Any] = {
@@ -94,9 +91,6 @@ def build_run_config(
         config[RunConfigKey.EVALUATION_MODEL_ID.value] = str(evaluation_model_id)
     if parameters_ref:
         config[RunConfigKey.PARAMETERS_REF.value] = parameters_ref
-    if reference_test_run_id:
-        config[RunConfigKey.REFERENCE_TEST_RUN_ID.value] = str(reference_test_run_id)
-        config[RunConfigKey.IS_RESCORE.value] = True
     return config
 
 

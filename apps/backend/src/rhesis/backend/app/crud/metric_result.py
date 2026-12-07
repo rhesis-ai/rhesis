@@ -9,7 +9,7 @@ import uuid
 from dataclasses import dataclass
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
-from sqlalchemy import and_, cast, false, func, insert, literal, not_, or_, select
+from sqlalchemy import and_, cast, func, insert, literal, or_, select
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Session
 
@@ -24,12 +24,14 @@ class SubjectKey:
 
     A production key is ``(project_id, trace_id, subject_span_id)``: the turn's root span id,
     or None for the conversation-phase results of the whole trace. The project is part of it
-    because a trace id is unique only within one."""
+    because a trace id is unique only within one. ``test_run_id`` is a re-score's run;
+    live scoring has none."""
 
     test_result_id: Optional[uuid.UUID] = None
     trace_id: Optional[str] = None
     subject_span_id: Optional[str] = None
     project_id: Optional[uuid.UUID] = None
+    test_run_id: Optional[uuid.UUID] = None
 
     @classmethod
     def for_test_result(cls, test_result_id: uuid.UUID) -> "SubjectKey":
@@ -37,25 +39,41 @@ class SubjectKey:
 
     @classmethod
     def for_trace(
-        cls, project_id: Any, trace_id: str, subject_span_id: Optional[str]
+        cls,
+        project_id: Any,
+        trace_id: str,
+        subject_span_id: Optional[str],
+        test_run_id: Optional[uuid.UUID] = None,
     ) -> "SubjectKey":
-        return cls(trace_id=trace_id, subject_span_id=subject_span_id, project_id=project_id)
+        return cls(
+            trace_id=trace_id,
+            subject_span_id=subject_span_id,
+            project_id=project_id,
+            test_run_id=test_run_id,
+        )
 
     def criteria(self) -> List[Any]:
         table = models.MetricResult
         if self.test_result_id:
             return [table.test_result_id == self.test_result_id]
-        subject = (
-            table.subject_span_id.is_(None)
-            if self.subject_span_id is None
-            else table.subject_span_id == self.subject_span_id
-        )
         return [
-            *live_scoring(),
-            table.project_id == self.project_id,
-            table.trace_id == self.trace_id,
-            subject,
+            table.test_result_id.is_(None),
+            table.test_run_id.is_(None)
+            if self.test_run_id is None
+            else table.test_run_id == self.test_run_id,
+            *production_subject(self.project_id, self.trace_id, self.subject_span_id),
         ]
+
+
+def production_subject(project_id: Any, trace_id: str, subject_span_id: Optional[str]):
+    table = models.MetricResult
+    return [
+        table.project_id == project_id,
+        table.trace_id == trace_id,
+        table.subject_span_id.is_(None)
+        if subject_span_id is None
+        else table.subject_span_id == subject_span_id,
+    ]
 
 
 def live_scoring() -> List[Any]:
@@ -64,71 +82,21 @@ def live_scoring() -> List[Any]:
     return [table.test_result_id.is_(None), table.test_run_id.is_(None)]
 
 
-@dataclass(frozen=True)
-class MetricMatch:
-    """Which metrics' results a re-score replaces: by metric id, and by name only for rows
-    and entries stored without an id. A renamed metric is still found by its id, and of two
-    metrics sharing a name only the re-scored one is."""
-
-    ids: frozenset = frozenset()
-    names: frozenset = frozenset()
-
-    def criteria(self) -> Any:
-        table = models.MetricResult
-        return or_(
-            table.metric_id.in_([uuid.UUID(str(i)) for i in self.ids]),
-            and_(table.metric_id.is_(None), table.metric_name.in_([n for n in self.names if n])),
-        )
-
-
-def delete_trace_rows_of_metrics(
-    db: Session,
-    project_id: Any,
-    trace_id: str,
-    match: MetricMatch,
-    keep: Iterable[Optional[str]],
-) -> None:
-    """Delete the ``match`` metrics' production rows of a trace, except on the subjects in
-    ``keep`` (a turn's root span id, or None for the conversation)."""
-    table = models.MetricResult
-    kept = list(keep)
-    spans = [s for s in kept if s is not None]
-    keep_subject = or_(
-        table.subject_span_id.in_(spans),
-        table.subject_span_id.is_(None) if None in kept else false(),
-    )
-    bulk_delete(
-        db,
-        table,
-        [
-            *live_scoring(),
-            table.project_id == project_id,
-            table.trace_id == trace_id,
-            match.criteria(),
-            not_(keep_subject),
-        ],
-        synchronize_session=False,
-    )
-
-
 def replace_results(
     db: Session,
     key: SubjectKey,
     metric_names: Optional[Iterable[str]],
     rows: Sequence[Dict[str, Any]],
-    match: Optional[MetricMatch] = None,
 ) -> int:
     """Replace the stored rows of ``metric_names`` on ``key`` with ``rows``, in the caller's
-    transaction; ``None`` replaces every row on ``key``, or with ``match`` every row of those
-    metrics (same-named others kept). Every row carries its own ``organization_id`` and
-    ``project_id``: a Core insert skips the stamping listener. Returns the rows written."""
+    transaction; ``None`` replaces every row on ``key``. Every row carries its own
+    ``organization_id`` and ``project_id``: a Core insert skips the stamping listener.
+    Returns the rows written."""
     names = None if metric_names is None else sorted(set(metric_names))
     if names != []:
         criteria = key.criteria()
         if names is not None:
             criteria.append(models.MetricResult.metric_name.in_(names))
-        if match is not None:
-            criteria.append(match.criteria())
         bulk_delete(db, models.MetricResult, criteria, synchronize_session=False)
     if rows:
         db.execute(insert(models.MetricResult), list(rows))
@@ -167,13 +135,15 @@ def _metric_key(table):
 
 
 def _evaluation(table):
-    """Which evaluation wrote a row: its test result, or live scoring."""
-    return func.coalesce(table.test_result_id, _LIVE_GROUP)
+    """Which evaluation wrote a row: its test result, a production re-score's run, or live
+    scoring."""
+    return func.coalesce(table.test_result_id, table.test_run_id, _LIVE_GROUP)
 
 
 def _newest_evaluations(project_id: uuid.UUID, trace_id: str):
     """``(metric key, evaluation)`` of the newest live evaluation of ``trace_id`` with each
-    metric: a later run or re-score supersedes an earlier one."""
+    metric, by when it was written: a later run or re-score supersedes an earlier one, unless
+    only the earlier one carries a reviewer's override."""
     table = models.MetricResult
     key = _metric_key(table)
     statement = (
@@ -184,9 +154,33 @@ def _newest_evaluations(project_id: uuid.UUID, trace_id: str):
             table.level == MetricResultLevel.METRIC.value,
         )
         .distinct(key)
-        .order_by(key, table.occurred_at.desc(), _evaluation(table).desc())
+        .order_by(
+            key,
+            table.has_override.desc(),
+            table.created_at.desc(),
+            table.occurred_at.desc(),
+            _evaluation(table).desc(),
+        )
     )
     return _live_rows(statement).subquery()
+
+
+def overridden_rows(db: Session, *criteria: Any) -> List[Any]:
+    """The newest combined row with a reviewer's override for each metric among the live rows
+    matching ``criteria``: what a re-score carries onto its own rows."""
+    table = models.MetricResult
+    key = _metric_key(table)
+    statement = (
+        select(table)
+        .where(
+            *criteria,
+            table.level == MetricResultLevel.METRIC.value,
+            table.has_override.is_(True),
+        )
+        .distinct(key)
+        .order_by(key, table.created_at.desc())
+    )
+    return list(db.execute(_live_rows(statement)).scalars())
 
 
 def results_for_trace(db: Session, project_id: uuid.UUID, trace_id: str) -> List[Any]:

@@ -10,6 +10,7 @@ from rhesis.backend.app import models
 from rhesis.backend.app.outcomes import Execution, Verdict
 from rhesis.backend.app.schemas.test_run import ParameterVersions
 from rhesis.backend.app.services.job_capacity import enforce_job_capacity
+from rhesis.backend.app.services.rescore import InvalidRescore, rescore_again, rescore_of
 from rhesis.backend.app.services.run_config import (
     RESOLVED_PARAMETER_KEYS,
     RunConfigKey,
@@ -74,21 +75,9 @@ def run_again_config(
     return run_config
 
 
-def is_rescore(test_run: models.TestRun) -> bool:
-    run_config = run_config_of(test_run)
-    return bool(
-        run_config.get(RunConfigKey.IS_RESCORE.value)
-        or run_config.get(RunConfigKey.RESCORE.value)
-        or run_config.get(RunConfigKey.REFERENCE_TEST_RUN_ID.value)
-    )
-
-
 def _check_runnable(test_run: models.TestRun) -> None:
-    # TODO(3c): re-score the same saved traces instead, from run_config["rescore"].
-    if is_rescore(test_run):
-        raise NothingToRunAgain(
-            "This run is a re-score, which can't be run again yet. Re-score the run it scored."
-        )
+    if rescore_of(test_run) is not None:
+        raise NothingToRunAgain("A batch can't hold a re-score; run the re-score again on its own.")
     if not test_run.test_set_id or not test_run.endpoint_id:
         raise NothingToRunAgain("This run has no test set and endpoint to run again.")
     if any(
@@ -105,7 +94,14 @@ def run_again(
     failures_only: bool = False,
     versions: ParameterVersions = ParameterVersions.RUN,
 ) -> Dict[str, Any]:
-    """Start a new run with ``test_run``'s settings."""
+    """Start a new run with ``test_run``'s settings. A re-score judges the same traces again;
+    ``failures_only`` and ``versions`` don't apply to it."""
+    if rescore_of(test_run) is not None:
+        try:
+            result, new_run = rescore_again(db, user, test_run)
+        except InvalidRescore as e:
+            raise NothingToRunAgain(str(e)) from e
+        return {"test_run_id": new_run.id, "test_run_name": new_run.name, "task_id": result.id}
     _check_runnable(test_run)
     run_config = run_again_config(db, test_run, failures_only=failures_only, versions=versions)
     if run_config is None:

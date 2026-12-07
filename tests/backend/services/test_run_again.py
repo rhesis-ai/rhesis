@@ -162,17 +162,51 @@ class TestRunAgain:
         with pytest.raises(NothingToRunAgain, match="deleted"):
             run_again(test_db, user, run)
 
-    @pytest.mark.parametrize(
-        "rescore",
-        [
-            {"reference_test_run_id": str(uuid.uuid4()), "is_rescore": True},
-            {"rescore": {"source_run_id": str(uuid.uuid4())}},
-        ],
-    )
-    def test_a_rescore_is_refused(self, test_db, owner, run, rescore):
+    def test_a_rescore_judges_the_same_runs_traces_again(self, test_db, owner, run):
         _, user, _ = owner
-        run.run_config = rescore
-        with pytest.raises(NothingToRunAgain, match="re-score"):
+        source, _ = _make_run_with_test_set(test_db, *owner[:2])
+        _results(test_db, source, [("ok", "pass")])
+        picks = [{"id": str(uuid.uuid4()), "name": "Accuracy"}]
+        judge = str(uuid.uuid4())
+        run.run_config = {
+            "metrics": picks,
+            "evaluation_model_id": judge,
+            "evaluation_model_name": "gpt",
+            "rescore": {"source_run_id": str(source.id)},
+        }
+        new_run = SimpleNamespace(id=uuid.uuid4(), name="again")
+        with (
+            patch(f"{LAUNCH}.start_run", return_value=(MagicMock(id="task"), new_run)) as start,
+            patch("rhesis.backend.app.services.test_set.enforce_test_execution_quota"),
+        ):
+            out = run_again(test_db, user, run, failures_only=True)
+
+        assert out["test_run_id"] == new_run.id
+        config = start.call_args.kwargs["run_config"]
+        assert config["rescore"] == {"source_run_id": str(source.id)}
+        assert (config["metrics"], config["evaluation_model_id"]) == (picks, judge)
+        assert start.call_args.kwargs["test_set"].id == source.test_set_id
+
+    def test_a_window_rescore_judges_the_same_window(self, test_db, owner, run):
+        _, user, _ = owner
+        window = {"environment": "production", "to": "2026-12-01T00:00:00Z", "limit": 500}
+        picks = [{"id": str(uuid.uuid4()), "name": "Tone"}]
+        run.run_config = {"metrics": picks, "rescore": {"window": window}}
+        with patch(
+            f"{LAUNCH}.start_run",
+            return_value=(MagicMock(id="task"), SimpleNamespace(id=1, name="w")),
+        ) as start:
+            run_again(test_db, user, run)
+
+        kwargs = start.call_args.kwargs
+        assert kwargs["run_config"]["rescore"]["window"]["to"].startswith("2026-12-01")
+        assert kwargs["run_config"]["metrics"] == picks
+        assert (kwargs["test_set"], kwargs["project_id"]) == (None, run.project_id)
+
+    def test_a_rescore_of_a_deleted_run_is_refused(self, test_db, owner, run):
+        _, user, _ = owner
+        run.run_config = {"rescore": {"source_run_id": str(uuid.uuid4())}}
+        with pytest.raises(NothingToRunAgain, match="deleted"):
             run_again(test_db, user, run)
 
     def test_a_run_without_its_endpoint_is_refused(self, test_db, owner, run):
@@ -239,6 +273,12 @@ class TestBatchAgain:
 
         assert len(out["members"]) == 1
         assert launch.prepare.call_args.kwargs["run_config"]["only_test_ids"] == failed
+
+    def test_a_batch_holding_a_rescore_is_refused(self, test_db, owner, run, launch):
+        _, user, _ = owner
+        run.run_config = {"rescore": {"source_run_id": str(uuid.uuid4())}}
+        with pytest.raises(NothingToRunAgain, match="re-score"):
+            run_batch_again(test_db, user, [run])
 
     def test_nothing_failed_anywhere_is_refused(self, test_db, owner, run, launch):
         _, user, _ = owner

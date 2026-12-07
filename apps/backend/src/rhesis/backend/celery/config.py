@@ -118,7 +118,6 @@ CELERY_CONFIG = {
         "rhesis.backend.jobs.architect.chat",
         "rhesis.backend.jobs.telemetry.evaluate",
         "rhesis.backend.jobs.telemetry.ingest",
-        "rhesis.backend.jobs.telemetry.rescore",
         "rhesis.backend.jobs.retention",
         "rhesis.backend.jobs.job_deadlines",
         "rhesis.backend.jobs.trace_retention",

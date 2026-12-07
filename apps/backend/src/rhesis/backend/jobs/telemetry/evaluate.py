@@ -9,6 +9,7 @@ whole as its turn arrives. ``judged_in_phase`` holds the rule.
 
 import logging
 import time
+import uuid
 from typing import Any, Dict, List, Optional
 
 from celery.exceptions import SoftTimeLimitExceeded
@@ -32,7 +33,6 @@ from rhesis.backend.app.services.telemetry.evaluation_results import (
     mark_skipped_at_token_limit,
     record_conversation_results,
     record_turn_results,
-    rescore_match,
 )
 from rhesis.backend.app.services.telemetry.evaluation_trace import load_evaluation_trace
 from rhesis.backend.app.services.telemetry.span_metrics import has_turn_results
@@ -59,6 +59,10 @@ CONVERSATION_OUTPUT_KEY = "rhesis.conversation.output"
 CONVERSATION_ENDED_KEY = ConversationContext.SpanAttributes.CONVERSATION_ENDED
 
 
+def _run_id(rescore_run_id: Optional[str]) -> Optional[uuid.UUID]:
+    return uuid.UUID(rescore_run_id) if rescore_run_id else None
+
+
 def _turn_root_span(db: Session, trace_id: str, root_span_id: Optional[str]):
     """The root span a turn evaluation targets: *root_span_id*, else the latest one."""
     query = db.query(models.Trace).filter(models.Trace.parent_span_id.is_(None))
@@ -82,15 +86,15 @@ def _conversation_root_spans(db: Session, trace_id: str) -> List[models.Trace]:
 
 
 def _load_evaluation_config(
-    db: Session, trace_id: str, organization_id: str, project_id: str, force: bool = False
+    db: Session, trace_id: str, organization_id: str, project_id: str, rescoring: bool = False
 ) -> Optional[Dict[str, Any]]:
     """The project's trace metrics config, or None when evaluation is off (or sampled out).
-    A forced evaluation (a re-score someone asked for) is neither switched off nor sampled."""
+    A re-score someone asked for is neither switched off nor sampled."""
     config = project_trace_metrics_config(db, organization_id, project_id)
     if config is None:
         logger.warning(f"Project {project_id} not found for trace {trace_id}")
         return None
-    if not force and not evaluates(config, trace_id):
+    if not rescoring and not evaluates(config, trace_id):
         return None
     return config
 
@@ -143,7 +147,7 @@ def evaluate_turn_trace_metrics(
     project_id: str,
     organization_id: str,
     root_span_id: Optional[str] = None,
-    force: bool = False,
+    rescore_run_id: Optional[str] = None,
     metric_ids: Optional[List[str]] = None,
 ) -> dict:
     """Evaluate the trace metrics one stored turn can be judged with.
@@ -160,16 +164,17 @@ def evaluate_turn_trace_metrics(
             a race where the ``trace_id``-based fallback query picks
             up a newer turn in the same conversation.  ``None`` falls
             back to the latest root span.
-        force: Judge the turn again even if it was evaluated, and leave the conversation
-            to the caller (a re-score runs it itself).
-        metric_ids: Judge only these metrics, and keep the span's results of the others.
+        rescore_run_id: A re-score's run: judge the turn again even if it was evaluated,
+            store the results as that run's, and leave the conversation to the caller.
+        metric_ids: Judge only these metrics.
     """
     db: Session = SessionLocal()
+    rescoring = rescore_run_id is not None
 
     try:
         bind_scope_to_session(db, organization_id, "", project_id)
 
-        config = _load_evaluation_config(db, trace_id, organization_id, project_id, force)
+        config = _load_evaluation_config(db, trace_id, organization_id, project_id, rescoring)
         if config is None:
             return {"status": "skipped", "trace_id": trace_id}
 
@@ -178,7 +183,7 @@ def evaluate_turn_trace_metrics(
             logger.warning(f"No root span found for trace {trace_id}")
             return {"status": "no_root_span", "trace_id": trace_id}
 
-        if not force and _already_evaluated(db, root_span):
+        if not rescoring and _already_evaluated(db, root_span):
             logger.debug(
                 f"Turn metrics already evaluated for span {root_span.id} "
                 f"(trace {trace_id}), skipping"
@@ -189,8 +194,8 @@ def evaluate_turn_trace_metrics(
         output_text = (root_span.attributes or {}).get(CONVERSATION_OUTPUT_KEY, "")
 
         has_conversation = bool(root_span.conversation_id)
-        # A forced evaluation's caller judges the conversation itself.
-        schedules_conversation = has_conversation and not force
+        # A re-score judges the conversation itself.
+        schedules_conversation = has_conversation and not rescoring
         # The app marked this turn the conversation's last (``end_conversation`` in the SDK).
         conversation_ended = bool((root_span.attributes or {}).get(CONVERSATION_ENDED_KEY))
         metric_configs, invalid_metrics = project_metric_configs(
@@ -214,7 +219,8 @@ def evaluate_turn_trace_metrics(
             evaluator = build_evaluator(db, project_id, trace_id, organization_id)
         except QuotaExceededError as e:
             logger.info(f"Skipping trace {trace_id} evaluation: {e}")
-            mark_skipped_at_token_limit(db, organization_id, [root_span])
+            if not rescoring:
+                mark_skipped_at_token_limit(db, organization_id, [root_span])
             if schedules_conversation:
                 _schedule_debounced_conversation_eval(
                     db, trace_id, project_id, organization_id, conversation_ended
@@ -238,8 +244,9 @@ def evaluate_turn_trace_metrics(
                 invalid_metrics = {**invalid_metrics, **untextual}
         turn_metrics = _judge(evaluator, metric_configs, invalid_metrics, trace)
 
-        rescored = None if metric_ids is None else rescore_match(db, metric_ids)
-        if not record_turn_results(db, root_span, turn_metrics, metric_configs, rescored=rescored):
+        if not record_turn_results(
+            db, root_span, turn_metrics, metric_configs, _run_id(rescore_run_id)
+        ):
             return {"status": "no_root_span", "trace_id": trace_id}
 
         logger.info(
@@ -287,7 +294,7 @@ def evaluate_conversation_trace_metrics(
     trace_id: str,
     project_id: str,
     organization_id: str,
-    force: bool = False,
+    rescore_run_id: Optional[str] = None,
     metric_ids: Optional[List[str]] = None,
 ) -> dict:
     """Evaluate a conversation's whole-trace metrics once it has gone quiet (debounced).
@@ -297,16 +304,19 @@ def evaluate_conversation_trace_metrics(
     targeting ``conversation`` or ``run``.
 
     Args:
-        force: Judge it even when the project's evaluation is off or samples it out.
-        metric_ids: Judge only these metrics, and keep the trace's results of the others.
+        rescore_run_id: A re-score's run: judge it even when the project's evaluation is off
+            or samples it out, and store the results as that run's.
+        metric_ids: Judge only these metrics.
     """
     db: Session = SessionLocal()
-    conversation_judged(trace_id, project_id, organization_id)
+    rescoring = rescore_run_id is not None
+    if not rescoring:
+        conversation_judged(trace_id, project_id, organization_id)
 
     try:
         bind_scope_to_session(db, organization_id, "", project_id)
 
-        config = _load_evaluation_config(db, trace_id, organization_id, project_id, force)
+        config = _load_evaluation_config(db, trace_id, organization_id, project_id, rescoring)
         if config is None:
             return {"status": "skipped", "trace_id": trace_id}
 
@@ -320,8 +330,8 @@ def evaluate_conversation_trace_metrics(
         root_spans = _conversation_root_spans(db, trace_id)
         if not root_spans:
             return {"status": "no_spans", "trace_id": trace_id}
-        # A test run judges its conversations with its own metrics; a re-score may ask.
-        if not force and produced_by_test_run(root_spans[0]):
+        # A test run judges its conversations with its own metrics.
+        if produced_by_test_run(root_spans[0]):
             return {"status": "test_run", "trace_id": trace_id}
 
         trace = load_evaluation_trace(trace_id, organization_id, project_id)
@@ -333,7 +343,8 @@ def evaluate_conversation_trace_metrics(
             evaluator = build_evaluator(db, project_id, trace_id, organization_id)
         except QuotaExceededError as e:
             logger.info(f"Skipping conversation {trace_id} evaluation: {e}")
-            mark_skipped_at_token_limit(db, organization_id, root_spans)
+            if not rescoring:
+                mark_skipped_at_token_limit(db, organization_id, root_spans)
             return {"status": "quota_exceeded", "trace_id": trace_id}
 
         # End the read transaction so the connection goes back to the pool for the
@@ -342,9 +353,8 @@ def evaluate_conversation_trace_metrics(
         conversation_metrics = _judge(evaluator, metric_configs, invalid_metrics, trace)
 
         # The first root is the conversation's one home for its results and verdict.
-        rescored = None if metric_ids is None else rescore_match(db, metric_ids)
         if not record_conversation_results(
-            db, root_spans[0], conversation_metrics, metric_configs, rescored=rescored
+            db, root_spans[0], conversation_metrics, metric_configs, _run_id(rescore_run_id)
         ):
             return {"status": "no_spans", "trace_id": trace_id}
 

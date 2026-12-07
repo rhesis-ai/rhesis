@@ -59,12 +59,6 @@ class TestBuildRunConfig:
             "evaluation_model_id": str(evaluation_model_id),
         }
 
-    def test_reference_run_marks_a_rescore(self):
-        reference = uuid.uuid4()
-        config = build_run_config(reference_test_run_id=reference)
-
-        assert config == {"reference_test_run_id": str(reference), "is_rescore": True}
-
     def test_metrics_source_and_parameters_ref(self):
         metrics = [{"id": "m1", "name": "Metric"}]
         config = build_run_config(

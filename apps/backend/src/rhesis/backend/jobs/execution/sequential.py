@@ -122,8 +122,6 @@ def execute_tests_sequentially(
     session: Session,
     test_run: TestRun,
     tests: List,
-    reference_test_run_id: str | None = None,
-    trace_id: str | None = None,
     on_progress=None,
     on_emit=None,
     on_test_phase=None,
@@ -134,8 +132,6 @@ def execute_tests_sequentially(
         session: Database session
         test_run: Test run model
         tests: List of test models to execute
-        reference_test_run_id: Optional previous test run ID for re-scoring
-        trace_id: Optional trace ID for trace-based evaluation
         on_progress: Optional callback(current, total) to update job progress
         on_emit: Optional callback(message) to write activity log entries
         on_test_phase: Optional callback(test_id, phase). Reports
@@ -157,7 +153,6 @@ def execute_tests_sequentially(
     run_models = resolve_run_models(
         session,
         test_run,
-        replay=bool(reference_test_run_id or trace_id),
         live_backends=get_live_metric_backends(
             session,
             tests,
@@ -225,8 +220,6 @@ def execute_tests_sequentially(
                         user_id=str(test_run.user_id) if test_run.user_id else None,
                         execution_model=run_models.execution,
                         evaluation_model=run_models.evaluation,
-                        reference_test_run_id=reference_test_run_id,
-                        trace_id=trace_id,
                         on_test_phase=on_test_phase,
                     ),
                     timeout=remaining,

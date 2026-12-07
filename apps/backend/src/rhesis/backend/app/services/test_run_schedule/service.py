@@ -225,13 +225,6 @@ def _new(
     return set_schedule(db, config, schedule, state)
 
 
-def _refuse_reuse(settings: TestSetExecutionRequest | None) -> None:
-    if settings and settings.reference_test_run_id:
-        raise ScheduleValidationError(
-            "Scheduled runs always call the endpoint, so they can't reuse earlier outputs."
-        )
-
-
 # --- create -----------------------------------------------------------------------------------
 
 
@@ -248,7 +241,6 @@ def create_schedule(
     """A schedule for the test set and endpoint. No run yet."""
     from rhesis.backend.app.services.test_set import resolve_execution_targets
 
-    _refuse_reuse(run_settings)
     test_set, endpoint = resolve_execution_targets(db, str(test_set_id), endpoint_id, user)
     if name_after_test_set or not spec.name.strip():
         spec = spec.model_copy(update={"name": test_set.name})
@@ -331,7 +323,6 @@ def create_batch_schedule(
     one per set carrying the tag at that time."""
     from rhesis.backend.app.crud.endpoint import get_endpoint
 
-    _refuse_reuse(run_settings)
     run_config = _batch_run_config(db, user, test_set_tag, endpoint_id, run_settings)
     endpoint = get_endpoint(
         db,
@@ -379,7 +370,6 @@ def update_schedule(
 def _apply_run_settings(db: Session, config: TestRunSchedule, update: ScheduleUpdate) -> None:
     if "run_settings" not in update.model_fields_set and update.endpoint_id is None:
         return
-    _refuse_reuse(update.run_settings)
     if update.endpoint_id is not None:
         _require_endpoint(db, config, update.endpoint_id)
     if "run_settings" in update.model_fields_set:

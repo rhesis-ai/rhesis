@@ -94,6 +94,33 @@ def _build_connector_metric_sender(
     return _send
 
 
+def evaluator_for(
+    db: Session,
+    endpoint: Optional[Any],
+    organization_id: str,
+    user_id: Optional[str],
+    evaluation_model: Any,
+) -> MetricEvaluator:
+    """The evaluator a test's metrics run in: the run's judge, and the tested endpoint's
+    connector for SDK metrics."""
+    from rhesis.backend.app.utils.user_model_utils import text_model_for
+
+    project_id = str(endpoint.project_id) if endpoint and endpoint.project_id else None
+    return MetricEvaluator(
+        model=evaluation_model,
+        text_model=text_model_for(db, user_id, evaluation_model),
+        db=db,
+        organization_id=organization_id,
+        connector_metric_sender=_build_connector_metric_sender(
+            project_id, endpoint.environment if endpoint else None, organization_id
+        ),
+        require_model=True,
+        unreported_targets=unreported_targets_of(db, endpoint.id, organization_id)
+        if endpoint
+        else {},
+    )
+
+
 def _signal_conversation_complete(
     output: Dict[str, Any], project_id: str, organization_id: str
 ) -> None:
@@ -168,25 +195,12 @@ class TestRunner:
 
         endpoint = _endpoint(db, endpoint_id, organization_id)
         project_id = str(endpoint.project_id) if endpoint and endpoint.project_id else None
-        environment = endpoint.environment if endpoint else None
-        if runs_as_conversation(test) and output.source == "live" and project_id:
+        if runs_as_conversation(test) and project_id:
             _signal_conversation_complete(result, project_id, organization_id)
         metrics = metrics_of_test(test, db, organization_id, user_id, test_set, test_run)
         if not metrics:
             return execution_time, result, {}
-        from rhesis.backend.app.utils.user_model_utils import text_model_for
-
-        evaluator = MetricEvaluator(
-            model=evaluation_model,
-            text_model=text_model_for(db, user_id, evaluation_model),
-            db=db,
-            organization_id=organization_id,
-            connector_metric_sender=_build_connector_metric_sender(
-                project_id, environment, organization_id
-            ),
-            require_model=True,
-            unreported_targets=unreported_targets_of(db, endpoint_id, organization_id),
-        )
+        evaluator = evaluator_for(db, endpoint, organization_id, user_id, evaluation_model)
         try:
             metrics_results = await a_evaluate_test(
                 evaluator,
@@ -196,8 +210,7 @@ class TestRunner:
                 organization_id=organization_id,
                 project_id=project_id,
                 user_id=user_id,
-                # A replayed output was recorded before turns may have been stamped.
-                in_run=bool(test_execution_context) and output.source == "live",
+                in_run=bool(test_execution_context),
                 sdk_version=endpoint_sdk_version(endpoint),
             )
         except Exception as e:

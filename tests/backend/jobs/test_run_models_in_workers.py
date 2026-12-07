@@ -6,16 +6,14 @@ the execution and the evaluation model for every run. They now share
 """
 
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 import pytest
 
 from rhesis.backend.jobs.execution.batch.context import (
-    ExecutionContext,
     prefetch_execution_context,
 )
-from rhesis.backend.jobs.execution.batch.runner import run_batch
 from rhesis.backend.jobs.execution.sequential import execute_tests_sequentially
 
 
@@ -41,14 +39,13 @@ SCRIPTED = {"metric_backends": ["sdk"], "has_multi_turn": True, "has_simulated":
 # Saved before has_simulated existed: every conversation simulated.
 OLD_MULTI_TURN = {"metric_backends": ["sdk"], "has_multi_turn": True}
 
-# plan, replay, purposes built
+# plan, purposes built
 CASES = [
-    pytest.param(SDK_ONLY, False, [], id="sdk-only"),
-    pytest.param(LLM_METRIC, False, ["evaluation"], id="llm-metric"),
-    pytest.param(SIMULATED, False, ["evaluation", "execution"], id="simulated"),
-    pytest.param(SIMULATED, True, ["evaluation"], id="simulated-rescore"),
-    pytest.param(SCRIPTED, False, ["evaluation"], id="scripted-conversation"),
-    pytest.param(OLD_MULTI_TURN, False, ["evaluation", "execution"], id="old-plan"),
+    pytest.param(SDK_ONLY, [], id="sdk-only"),
+    pytest.param(LLM_METRIC, ["evaluation"], id="llm-metric"),
+    pytest.param(SIMULATED, ["evaluation", "execution"], id="simulated"),
+    pytest.param(SCRIPTED, ["evaluation"], id="scripted-conversation"),
+    pytest.param(OLD_MULTI_TURN, ["evaluation", "execution"], id="old-plan"),
 ]
 
 
@@ -68,10 +65,10 @@ def _expected(purposes):
     }
 
 
-def _run(plan, replay=False):
+def _run(plan):
     run = MagicMock()
     run.id = uuid4()
-    run.run_config = {"reference_test_run_id": "run-0"} if replay else {}
+    run.run_config = {}
     run.organization_id = uuid4()
     run.user_id = uuid4()
     run.project_id = None
@@ -96,8 +93,8 @@ def _scopes(configs):
 
 @pytest.mark.unit
 class TestBatchPrefetchBuildsOnlyNeededModels:
-    @pytest.mark.parametrize("plan, replay, purposes", CASES)
-    def test_prefetch(self, plan, replay, purposes):
+    @pytest.mark.parametrize("plan, purposes", CASES)
+    def test_prefetch(self, plan, purposes):
         test = _test(id=uuid4(), requirement_id=None)
         endpoint = MagicMock()
         endpoint.project_id = None
@@ -112,19 +109,11 @@ class TestBatchPrefetchBuildsOnlyNeededModels:
                 side_effect=_prefetched,
             ),
             patch(_SCOPES, return_value=_scopes([])),
-            patch(
-                "rhesis.backend.app.crud.test_result.get_stored_outputs_for_run", return_value={}
-            ),
             patch(_RESOLVE, side_effect=_resolve_by_purpose) as resolve,
             patch(_GET_USER, return_value=MagicMock()),
             patch(_RECORD),
         ):
-            ctx = prefetch_execution_context(
-                MagicMock(),
-                _run(plan, replay),
-                [test],
-                reference_test_run_id="run-0" if replay else None,
-            )
+            ctx = prefetch_execution_context(MagicMock(), _run(plan), [test])
 
         assert sorted(c.args[2] for c in resolve.call_args_list) == purposes
         expected = _expected(purposes)
@@ -134,8 +123,8 @@ class TestBatchPrefetchBuildsOnlyNeededModels:
 
 @pytest.mark.unit
 class TestSequentialBuildsOnlyNeededModels:
-    @pytest.mark.parametrize("plan, replay, purposes", CASES)
-    def test_sequential(self, plan, replay, purposes):
+    @pytest.mark.parametrize("plan, purposes", CASES)
+    def test_sequential(self, plan, purposes):
         passed = {}
 
         async def _fake_execute(**kwargs):
@@ -157,12 +146,7 @@ class TestSequentialBuildsOnlyNeededModels:
             patch(_GET_USER, return_value=MagicMock()),
             patch(_RECORD),
         ):
-            execute_tests_sequentially(
-                MagicMock(),
-                _run(plan, replay),
-                [_test(id="t1")],
-                reference_test_run_id="run-0" if replay else None,
-            )
+            execute_tests_sequentially(MagicMock(), _run(plan), [_test(id="t1")])
 
         assert sorted(c.args[2] for c in resolve.call_args_list) == purposes
         expected = _expected(purposes)
@@ -303,32 +287,3 @@ class TestMetricEditedAfterDispatch:
 
         assert list(backends.call_args.args[1]) == ["metric-a", "metric-b"]
         assert result == ["rhesis", "sdk"]
-
-
-@pytest.mark.asyncio
-async def test_a_batch_rescore_of_simulated_tests_starts_no_penelope():
-    """A re-score has no execution model, and Penelope would build its own default."""
-    ctx = ExecutionContext(
-        test_run=MagicMock(),
-        test_set=MagicMock(),
-        endpoint=MagicMock(),
-        organization_id="org-1",
-        user_id="user-1",
-        recovery_rounds=0,
-        execution_model=None,
-        stored_outputs={"t1": {"conversation_summary": []}},
-        test_data={"t1": {"test": _test(simulate=True)}},
-    )
-
-    with (
-        patch("rhesis.penelope.PenelopeAgent") as agent_class,
-        patch(
-            "rhesis.backend.jobs.execution.batch.runner._run_gather",
-            new=AsyncMock(return_value=[]),
-        ) as run_gather,
-    ):
-        await run_batch(ctx, ["t1"])
-
-    agent_class.assert_not_called()
-    # penelope_agent is the fourth positional argument of _run_gather.
-    assert run_gather.call_args.args[3] is None

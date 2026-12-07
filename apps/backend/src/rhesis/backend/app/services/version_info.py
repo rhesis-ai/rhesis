@@ -51,14 +51,12 @@ def apply_version_snapshot_to_run_attributes(
     from rhesis.backend.app.models.endpoint import Endpoint
     from rhesis.backend.app.models.test_run import TestRun
 
-    # A rescore replays stored outputs without calling the endpoint, so the endpoint's
-    # *current* version never produced them. Carry the reference run's record forward.
-    ref_run_id = run_config.get("reference_test_run_id")
-    if run_config.get("is_rescore") and ref_run_id:
-        try:
-            ref = db.get(TestRun, uuid.UUID(str(ref_run_id)))
-        except (ValueError, TypeError):
-            ref = None
+    # A re-score judges stored traces without calling the endpoint, so the endpoint's
+    # *current* version never produced them. Carry the source run's record forward.
+    rescore = run_config.get("rescore")
+    if rescore:
+        source_run_id = rescore.get("source_run_id")
+        ref = db.get(TestRun, uuid.UUID(str(source_run_id))) if source_run_id else None
         ref_attrs = ref.attributes if ref is not None and isinstance(ref.attributes, dict) else {}
         carried = _clean(ref_attrs.get(VERSION_INFO_KEY))
         if carried is not None:

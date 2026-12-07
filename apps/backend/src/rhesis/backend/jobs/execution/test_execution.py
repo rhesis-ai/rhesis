@@ -10,11 +10,6 @@ from rhesis.backend.app.models.test_run import TestRun
 from rhesis.backend.app.services.test_run_timing import TestPhase
 from rhesis.backend.app.utils.response_extractor import summarize_endpoint_failure
 from rhesis.backend.jobs.execution.executors.data import get_test
-from rhesis.backend.jobs.execution.executors.output_providers import (
-    OutputProvider,
-    TestResultOutput,
-    TraceOutput,
-)
 from rhesis.backend.jobs.execution.executors.results import (
     check_existing_result,
     create_test_result_record,
@@ -33,29 +28,18 @@ async def execute_test(
     user_id: Optional[str] = None,
     execution_model: Optional[Any] = None,
     evaluation_model: Optional[Any] = None,
-    reference_test_run_id: Optional[str] = None,
-    trace_id: Optional[str] = None,
     on_test_phase: Optional[Callable[[str, TestPhase], None]] = None,
 ) -> Dict[str, Any]:
     """Run a test, evaluate it and store the result; a summary of what happened.
 
-    ``execution_model`` is Penelope's, for a test that simulates. ``reference_test_run_id``
-    re-scores that run's stored output instead of running the test; ``trace_id`` evaluates
-    a stored trace. ``on_test_phase`` reports live phase changes (the sequential path only;
-    batch wires its own in jobs/execution/batch/runner.py).
+    ``execution_model`` is Penelope's, for a test that simulates. ``on_test_phase`` reports
+    live phase changes (the sequential path only; batch wires its own in
+    jobs/execution/batch/runner.py).
 
     Raises:
         ValueError: If the test is gone
     """
     logger.info(f"Starting test execution for test {test_id}")
-
-    output_provider: Optional[OutputProvider] = None
-    if reference_test_run_id:
-        output_provider = TestResultOutput(reference_test_run_id)
-        logger.info(f"Re-scoring test {test_id} from run {reference_test_run_id}")
-    elif trace_id:
-        output_provider = TraceOutput(trace_id)
-        logger.info(f"Evaluating test {test_id} from trace {trace_id}")
 
     existing_result = check_existing_result(db, test_run_id, test_id, organization_id, user_id)
     if existing_result:
@@ -80,7 +64,6 @@ async def execute_test(
         },
         test_set=test_run.test_set if test_run else None,
         test_run=test_run,
-        output_provider=output_provider,
         on_test_phase=on_test_phase,
     )
 

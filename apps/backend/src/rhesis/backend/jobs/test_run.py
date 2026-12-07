@@ -6,12 +6,13 @@ from uuid import UUID
 from rhesis.backend.app.crud.test_run import get_test_run
 from rhesis.backend.app.database import get_db_with_tenant_variables
 from rhesis.backend.app.quota import QuotaResource
-from rhesis.backend.app.services.run_config import run_config_of
+from rhesis.backend.app.services.rescore import rescore_of
 from rhesis.backend.app.services.usage import dispatch_accrual
 from rhesis.backend.celery.core import app
 from rhesis.backend.jobs.base import SilentJob
 from rhesis.backend.jobs.enums import RunStatus
 from rhesis.backend.jobs.execution.orchestration import execute_test_cases
+from rhesis.backend.jobs.execution.rescore import execute_rescore
 from rhesis.backend.jobs.execution.run import TestExecutionError, update_test_run_status
 from rhesis.backend.jobs.utils import (
     create_task_result,
@@ -125,7 +126,8 @@ def execute_test_run(self, test_run_id: str):
 
                 self.log_with_context("info", f"Test run {test_run_id} no longer exists")
                 raise Ignore()
-            if test_run.test_set_id is None:
+            rescore = rescore_of(test_run)
+            if rescore is None and test_run.test_set_id is None:
                 raise ValueError(f"Test run {test_run_id} has no test set")
 
             # The run may have been cancelled while sitting in the queue.
@@ -156,14 +158,18 @@ def execute_test_run(self, test_run_id: str):
             on_test_phase = _make_on_test_phase(
                 self, test_run, org_id, user_id, project_id, total_tests
             )
-            result = execute_test_cases(
-                db,
-                test_run,
-                reference_test_run_id=run_config_of(test_run).get("reference_test_run_id"),
-                on_progress=self.set_progress,
-                on_emit=self.emit,
-                on_test_phase=on_test_phase,
-            )
+            if rescore is not None:
+                result = execute_rescore(
+                    db, test_run, rescore, on_progress=self.set_progress, on_emit=self.emit
+                )
+            else:
+                result = execute_test_cases(
+                    db,
+                    test_run,
+                    on_progress=self.set_progress,
+                    on_emit=self.emit,
+                    on_test_phase=on_test_phase,
+                )
             self.emit("Execution complete")
 
             # Accrued for the tests this run actually processed, not the set's live count.

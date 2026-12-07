@@ -29,6 +29,7 @@ def prepare_run(
     test_set: Any,
     endpoint_id: Any,
     run_config: Dict[str, Any],
+    project_id: Any = None,
     schedule_id: uuid.UUID | None = None,
     attributes: Dict[str, Any] | None = None,
     trigger: RunTrigger | None = None,
@@ -48,6 +49,7 @@ def prepare_run(
         test_set=test_set,
         run_config=run_config,
         schedule_id=schedule_id,
+        project_id=project_id,
     )
     # Metrics are resolved here, so this is where the run's models can be checked.
     metric_plan = plan_run_for_user(db, draft, user)

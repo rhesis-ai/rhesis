@@ -39,9 +39,6 @@ class TestRunBatchCreate(BaseModel):
         if (self.test_set_ids is None) == (self.test_set_tag is None):
             raise ValueError("Send either test_set_ids or test_set_tag.")
         settings = self.run_settings
-        # Outputs belong to one test set's run, so reuse needs exactly that one set.
-        if settings.reference_test_run_id and len(self.test_set_ids or []) != 1:
-            raise ValueError("Reusing outputs needs exactly one test set in test_set_ids.")
         if settings.experiment_id or settings.version or settings.environment:
             raise ValueError("Pick experiments with experiments, not run_settings.")
         return self

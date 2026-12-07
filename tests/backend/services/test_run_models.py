@@ -284,7 +284,7 @@ class TestCheckRunModels:
         ]
 
     def test_a_rescore_of_multi_turn_tests_needs_no_execution_model(self):
-        config = _config({"reference_test_run_id": "run-0", "is_rescore": True})
+        config = _config({"rescore": {"source_run_id": "run-0"}})
         with patch(_RESOLVE) as resolve:
             check_run_models(MagicMock(), MagicMock(), config, _plan([], has_multi_turn=True))
 

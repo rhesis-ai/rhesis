@@ -759,7 +759,6 @@ def plan_test_set_run(
     *,
     execution_options: Dict[str, Any] | None = None,
     metrics: List[Dict[str, Any]] | None = None,
-    reference_test_run_id: uuid.UUID | None = None,
     execution_model_id: uuid.UUID | None = None,
     evaluation_model_id: uuid.UUID | None = None,
     experiment_id: uuid.UUID | None = None,
@@ -786,10 +785,6 @@ def plan_test_set_run(
             db_test_set.id,
             tests_tagged,
         )
-    if reference_test_run_id:
-        validate_reference_test_run(
-            db, reference_test_run_id, db_test_set, current_user, tests_tagged
-        )
     run_config = build_run_config(
         execution_options=execution_options,
         metrics=metrics,
@@ -801,7 +796,6 @@ def plan_test_set_run(
         parameters_ref=build_parameters_ref(
             experiment_id, experiment_version, experiment_environment
         ),
-        reference_test_run_id=reference_test_run_id,
     )
     return db_test_set, db_endpoint, run_config
 
@@ -1050,46 +1044,3 @@ def _validate_user_access(
             f"cannot access endpoint {db_endpoint.id} from org {db_endpoint.organization_id}"
         )
         raise PermissionError("Access denied: endpoint belongs to different organization")
-
-
-def validate_reference_test_run(
-    db: Session,
-    reference_test_run_id: uuid.UUID,
-    db_test_set: models.TestSet,
-    current_user: models.User,
-    tests_tagged: Sequence[str] = (),
-) -> None:
-    """Validate that the reference test run exists, belongs to the same
-    organization, is associated with the same test set, and ran every test
-    this run will reuse outputs for.
-
-    Raises:
-        ValueError: If validation fails
-    """
-    from rhesis.backend.app.crud.test_run import get_test_run
-
-    db_ref_run = get_test_run(
-        db,
-        test_run_id=reference_test_run_id,
-        organization_id=str(current_user.organization_id),
-        user_id=str(current_user.id),
-    )
-    if not db_ref_run:
-        raise ValueError(f"Reference test run not found: {reference_test_run_id}")
-
-    if db_ref_run.test_set_id and db_ref_run.test_set_id != db_test_set.id:
-        raise ValueError("Reference test run belongs to a different test set")
-
-    missing = test_set_crud.count_set_tests(
-        db, db_test_set.id, tests_tagged, without_output_in_run=db_ref_run.id
-    )
-    if missing:
-        ref_tags = run_tests_tagged(db_ref_run)
-        if ref_tags:
-            raise ValueError(
-                f"The reused run only ran the tests tagged {', '.join(ref_tags)}. "
-                "Run those tags, or use fresh outputs."
-            )
-        raise ValueError(
-            f"The reused run has no output for {missing} of this run's tests. Use fresh outputs."
-        )
