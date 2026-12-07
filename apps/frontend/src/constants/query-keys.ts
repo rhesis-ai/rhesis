@@ -59,6 +59,8 @@ export const endpointKeys = {
 export const metricKeys = createEntityKeys('metrics');
 export const sourceKeys = createEntityKeys('sources');
 export const taskKeys = createEntityKeys('tasks');
+/** Coding agent sessions and their pages. */
+export const devSessionKeys = createEntityKeys('dev-sessions');
 export const jobKeys = {
   ...createEntityKeys('jobs'),
   /** A job's log entries, keyed by cursor so a poll does not clobber earlier pages. */

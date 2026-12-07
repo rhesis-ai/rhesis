@@ -41,6 +41,12 @@ export const PAGE_HEADERS = {
       'View pass rates by requirement, impact or parent requirement, broken down by metric and topic. Filter by time range or pick specific test runs in the filter drawer.',
     href: '/insights',
   },
+  sessions: {
+    title: 'Sessions',
+    description:
+      'What a coding agent did for each request: its plan, the runs on your code, what failed, and whether each change helped.',
+    href: '/sessions',
+  },
   jobs: {
     title: 'Jobs',
     description:

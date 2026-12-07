@@ -24,6 +24,7 @@ export const API_ENDPOINTS = {
   testResults: '/test_results',
   testConfigurations: '/test_configurations',
   testRunSchedules: '/test_run_schedules',
+  devSessions: '/dev_sessions',
   prompts: '/prompts',
   statuses: '/statuses',
   tags: '/tags',
