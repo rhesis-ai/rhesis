@@ -127,11 +127,9 @@ export function applicableMetrics<T extends { not_applicable?: boolean }>(
  * The one pass-rate formula, as a percentage (0-100), or null when there is
  * nothing to rate.
  *
- * Mirrors the backend's `pass_rate_of_executed`: the denominator is what
- * actually resolved to pass or fail. An errored, inconclusive, or unrun
- * subject is excluded rather than counted as a failure, so the rate answers
- * "of the things we could judge, how many passed" instead of silently
- * changing meaning with the number of unrun items.
+ * The denominator is what the caller passes as failed plus passed. Over
+ * metric verdicts that leaves errored, inconclusive and unrun subjects out;
+ * over whole runs use `runPassRate`, which counts an errored test as failed.
  *
  * Returns null (not 0) for an empty denominator so callers must decide how
  * "no data" renders instead of showing a misleading 0%.

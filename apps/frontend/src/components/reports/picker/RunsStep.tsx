@@ -19,6 +19,7 @@ import { format } from 'date-fns';
 import BaseDataGrid from '@/components/common/BaseDataGrid';
 import RunStatusChip from '@/components/reports/RunStatusChip';
 import { formatPassRate } from '@/components/reports/ReportSection';
+import { runPassRate } from '@/constants/outcomes';
 import { PAGE_LIMIT } from '@/components/reports/picker/useReportPickerData';
 import { runExperimentLabel } from '@/components/reports/experiment';
 import { versionLabel } from '@/components/reports/version';
@@ -44,10 +45,7 @@ export const RUN_SOURCES: Record<
 type Params = GridRenderCellParams<TestRunDetail>;
 
 function passRate(run: TestRunDetail): string {
-  const total = run.stats?.total ?? 0;
-  return formatPassRate(
-    total ? ((run.stats?.passed ?? 0) * 100) / total : null
-  );
+  return formatPassRate(runPassRate(run.stats));
 }
 
 const EXPERIMENT_COLUMN: GridColDef = {
