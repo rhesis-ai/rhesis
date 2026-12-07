@@ -205,8 +205,11 @@ When you select **Reuse Outputs**, Rhesis looks up the most recent completed tes
 
 A re-score is a new run, and the run it judges keeps its results, so you can compare the two. Each
 result is judged as its test read when it ran, so editing a test since doesn't change what is
-asked of it. A reviewer's verdict on a metric carries over to the new result for that metric. The
-result marks it, in the warning colour when the new judge reached the other verdict.
+asked of it. A reviewer's verdict on a metric carries over to the new result for that metric, and
+goes from it again if the reviewer takes it off the earlier result. The result marks it, in the
+warning colour when the new judge reached the other verdict. A conversation recorded before turns
+were stamped leaves its turn metrics not judged, with a reason saying so: run the test again to
+judge them.
 
 <Callout type="info">
   **Reuse Outputs** needs a completed test run of this test set on the selected endpoint, so it is offered when you start from the test set's page or re-run a test run. Otherwise, and for schedules, the option is disabled.

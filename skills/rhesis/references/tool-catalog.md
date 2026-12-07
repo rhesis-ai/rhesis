@@ -900,8 +900,9 @@ Start a re-score: a new test run that judges stored traces again without calling
 
 **Key parameters:**
 - `project_id` (required)
-- `test_run_id`, a test run to re-score, with `metrics` (`{id, name, target}`, a target for this re-score only) or `metric_ids` to pick metrics, and `evaluation_model_id` for the judge
+- `test_run_id`, a test run to re-score, with `metrics` (`{id, name, target}`, a target for this re-score only) or `metric_ids` to pick metrics
 - or production traces: `trace_ids` (at most 500), or `since`, `until`, `environment`, `filter` (newest traces first, up to `limit`; `matched` says how many matched), with `metric_ids` from the project's trace metrics
+- `evaluation_model_id`, the judge; the project's evaluation model (or the run's default judge) when left out
 - `dry_run`, counts only
 
 **CHAIN:** `rescore(dry_run=true)` → tell the user the counts → `rescore` → poll `get_job_status` with `task_id` → `get_test_run` and `list_test_results` for the new run, or `get_trace` for production traces.

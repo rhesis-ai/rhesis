@@ -207,8 +207,10 @@ progress and links its run.
   newest result for each metric.
 - Each metric is judged on its saved target. To re-score with a new target, change the target on
   the metric first, then re-score.
+- The project's evaluation model judges, unless the request names another (`evaluation_model_id`).
 - A reviewer's verdict on a metric carries over to the new result for the same metric and turn,
-  and the result says when the new automated verdict disagrees with it.
+  and the result says when the new automated verdict disagrees with it. Taking the verdict off
+  the earlier result takes it off the copies too.
 - The window's end is fixed when it starts, so **Run again** on the re-score judges the same
   traces.
 - The trace's own verdict in the traces table still comes from live scoring.
@@ -216,7 +218,8 @@ progress and links its run.
   **Partial**.
 
 The API takes `POST /telemetry/rescore` with `trace_ids`, or the filters `since`, `until`,
-`environment` and `filter` (target conditions a turn must meet), or `test_run_id`, and `dry_run`
+`environment` and `filter` (target conditions a turn must meet), or `test_run_id`, an optional
+`evaluation_model_id`, and `dry_run`
 to count without starting anything; `matched` says how many traces matched before the limit. The
 response names the new run in `test_run_id`. The SDK has `Traces.rescore()` and MCP has `rescore`.
 Re-scoring needs permission to update traces in the project it names.
