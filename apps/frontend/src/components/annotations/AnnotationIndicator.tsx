@@ -46,7 +46,7 @@ export default function AnnotationIndicator({
   if (verdict === null) {
     return (
       <Tooltip title={ANNOTATION_COPY.indicatorNone}>
-        <Box sx={{ display: 'flex', alignItems: 'center' }}>
+        <Box role="img" sx={{ display: 'flex', alignItems: 'center' }}>
           <CircleOutlinedIcon
             fontSize="small"
             sx={{ color: 'action.disabled', opacity: emptyOpacity }}
@@ -65,7 +65,8 @@ export default function AnnotationIndicator({
 
   return (
     <Tooltip title={tooltipFor(verdict, annotator, comment)}>
-      <Box sx={{ display: 'flex', alignItems: 'center' }}>
+      {/* The tooltip names the box, which only an image role may carry. */}
+      <Box role="img" sx={{ display: 'flex', alignItems: 'center' }}>
         <Icon fontSize="small" sx={{ color }} />
       </Box>
     </Tooltip>

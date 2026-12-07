@@ -103,9 +103,9 @@ class Trace(
     links = Column(JSONB, nullable=False, default=list)
     resource = Column(JSONB, nullable=False, default=dict)
 
-    # Processing metadata
+    # Processing metadata. The trace's enrichment is stored once, on its trace_usage row;
+    # ``enriched_data`` reads it from there (models/trace_usage.py).
     processed_at = Column(DateTime(timezone=True), nullable=True)
-    enriched_data = Column(JSONB, default=dict)
 
     # Trace metrics evaluation
     trace_metrics = Column(JSONB, nullable=True)

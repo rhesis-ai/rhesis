@@ -394,10 +394,9 @@ export default function AnnotationsPanel({
               return (
                 <Box
                   key={annotation.id}
-                  sx={{
-                    ...(compact ? { px: 2, py: 1.5 } : { px: 3, py: 2 }),
-                    opacity: annotation.resolved ? 0.7 : 1,
-                  }}
+                  // Not dimmed when resolved: the Resolved chip says so, and dimming
+                  // took the card's text under AA contrast.
+                  sx={compact ? { px: 2, py: 1.5 } : { px: 3, py: 2 }}
                 >
                   <Box
                     sx={{
@@ -442,12 +441,11 @@ export default function AnnotationsPanel({
                           size="small"
                           label="Resolved"
                           variant="outlined"
+                          color="success"
                           sx={theme => ({
                             height: theme.spacing(3),
                             fontSize: theme.typography.caption.fontSize,
                             borderRadius: BORDER_RADIUS.pill,
-                            borderColor: 'success.main',
-                            color: 'success.main',
                           })}
                         />
                       )}

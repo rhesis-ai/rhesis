@@ -3,7 +3,7 @@
 Built as the SDK's ``Trace`` with its span tree loaded, the same shape the trace detail route
 returns, so a metric sees what a user sees through the API. Annotations and tags are left
 out: no metric reads them, and loading them costs a query per span. Each span's cost comes
-from the trace's enrichment, which every row carries, so it costs nothing to read.
+from the trace's enrichment, read once through the first row.
 """
 
 import json
@@ -76,7 +76,7 @@ def _node(
 
 
 def _span_costs(rows: Sequence[Any]) -> Dict[str, Optional[float]]:
-    # Enrichment is trace-level and written onto every span; until it has run, costs are unknown.
+    # Enrichment is trace-level, read through any span; until it has run, costs are unknown.
     costs = (getattr(rows[0], "enriched_data", None) or {}).get(EnrichedDataKeys.COSTS) or {}
     return {
         entry[EnrichedDataKeys.SPAN_ID]: entry.get(EnrichedDataKeys.TOTAL_COST_USD)
