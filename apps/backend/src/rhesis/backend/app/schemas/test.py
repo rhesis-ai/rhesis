@@ -323,15 +323,21 @@ class ConversationToTestRequest(BaseModel):
 class SingleTurnTestExtraction(BaseModel):
     """LLM-extracted metadata for a single-turn test."""
 
-    requirement: str
     category: str
     topic: str
+
+
+class RequirementPick(BaseModel):
+    """The existing requirement a conversation tests, or None."""
+
+    requirement: Optional[str] = None
 
 
 class ConversationTestExtractionResponse(BaseModel):
     """Extracted test metadata from a conversation (without creating a test)."""
 
     test_type: str  # "Single-Turn" or "Multi-Turn"
+    # An existing requirement's name, or "" when none fits.
     requirement: str
     # A topic path; its first level is what used to be the category.
     topic: str

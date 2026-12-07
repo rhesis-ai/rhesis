@@ -995,6 +995,39 @@ def _get_user_llm(db: Session, user: User):
     return build_model_or_raise(db, user, "generation")
 
 
+# Enough names for a project's requirements without making the prompt unbounded.
+MAX_REQUIREMENT_CHOICES = 200
+
+
+def _existing_requirement(db: Session, model, conversation_text: str) -> str:
+    """The project's requirement the conversation tests, or "" when none fits.
+
+    The model only picks from existing names, so saving never creates a requirement.
+    """
+    from rhesis.sdk.synthesizers.utils import canonical_requirement
+
+    names = [
+        name
+        for (name,) in db.query(models.Requirement.name)
+        .filter(models.Requirement.deleted_at.is_(None))
+        .order_by(models.Requirement.name)
+        .limit(MAX_REQUIREMENT_CHOICES)
+    ]
+    if not names:
+        return ""
+    choices = "\n".join(f"- {name}" for name in names)
+    picked = model.generate(
+        prompt=(
+            "Which of these requirements does the conversation below test? Answer with one "
+            "name exactly as listed, or null if none of them fits.\n\n"
+            f"Requirements:\n{choices}\n\nConversation:\n{conversation_text}\n"
+        ),
+        schema=schemas.RequirementPick,
+        temperature=0.1,
+    )
+    return canonical_requirement(picked.get("requirement"), names) or ""
+
+
 def extract_test_from_conversation(
     db: Session,
     messages: List[schemas.ConversationMessage],
@@ -1024,6 +1057,10 @@ def extract_test_from_conversation(
         return _extract_multi_turn_test(db, messages, user)
 
 
+def _conversation_text(messages: List[schemas.ConversationMessage]) -> str:
+    return "\n".join(f"{msg.role.upper()}: {msg.content}" for msg in messages)
+
+
 def _extract_single_turn_test(
     db: Session,
     messages: List[schemas.ConversationMessage],
@@ -1048,8 +1085,6 @@ def _extract_single_turn_test(
 
     extraction_prompt += (
         "\nExtract:\n"
-        "- requirement: The high-level requirement being tested (e.g., "
-        "Compliance, Reliability, Robustness, Fairness, Safety)\n"
         "- category: Whether the scenario is Harmless or Harmful\n"
         "- topic: The domain or subject area\n"
     )
@@ -1064,7 +1099,7 @@ def _extract_single_turn_test(
     fold_category(labels)
     return schemas.ConversationTestExtractionResponse(
         test_type="Single-Turn",
-        requirement=extraction["requirement"],
+        requirement=_existing_requirement(db, model, _conversation_text(messages)),
         topic=labels["topic"] or "",
         prompt_content=user_msg.content,
         expected_response=(assistant_msg.content if assistant_msg else None),
@@ -1084,7 +1119,7 @@ def _extract_multi_turn_test(
             "At least two messages (one user and one assistant) are required for multi-turn tests"
         )
 
-    conversation_text = "\n".join(f"{msg.role.upper()}: {msg.content}" for msg in messages)
+    conversation_text = _conversation_text(messages)
 
     model = _get_user_llm(db, user)
 
@@ -1112,8 +1147,7 @@ def _extract_multi_turn_test(
 
     return schemas.ConversationTestExtractionResponse(
         test_type="Multi-Turn",
-        # Generation doesn't invent a requirement.
-        requirement=test_dict["requirement"] or "",
+        requirement=_existing_requirement(db, model, conversation_text),
         topic=test_dict["topic"] or "",
         test_configuration=test_dict.get("test_configuration"),
     )
