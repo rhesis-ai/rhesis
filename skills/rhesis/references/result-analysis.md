@@ -229,10 +229,10 @@ When a result shows the endpoint calling the right tools and the person wants la
 ```
 get_trace_tool_calls(trace_id="<32-char hex>", project_id="<uuid>")
 get_test(test_id="<uuid>")
-update_test(test_id="<uuid>", test_configuration={...current, "expected_tool_calls": tool_calls})
+update_test(test_id="<uuid>", expect={...current, "tool_calls": tool_calls})
 ```
 
-On a Multi-Turn test, set `expected_tool_calls_per_turn` to `per_turn` instead, or to `[tool_calls]` when `per_turn` is null, and remove `expected_tool_calls` so the conversation expects its turns' calls joined. The calls come back read the way the test's evaluation reads them, including leaving out a failed turn the conversation retried, so the same trace passes the Tool Call Trajectory metric. Arguments recorded as text come back as `null` and match any arguments, and a retried turn is only left out when the trace is linked to its test result in the same project. Leave out arguments that change from run to run, like ids or dates, since a call without `arguments` matches any arguments. Confirm with the person before saving, because it replaces the test's current expectation.
+That is the form for a simulated test, which takes one list of expected calls for the whole conversation, in order. On a scripted test, send `turns` instead (every turn, from `get_test`), with each written turn's `expect.tool_calls` set to its entry in `per_turn`, or the one turn's to `tool_calls` when `per_turn` is null. The calls come back read the way the test's evaluation reads them, including leaving out a failed turn the conversation retried, so the same trace passes the Tool Call Trajectory metric. Arguments recorded as text come back as `null` and match any arguments, and a retried turn is only left out when the trace is linked to its test result in the same project. Leave out arguments that change from run to run, like ids or dates, since a call without `arguments` matches any arguments. Confirm with the person before saving, because it replaces the test's current expectation.
 
 ---
 

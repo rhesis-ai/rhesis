@@ -21,7 +21,7 @@ Top-level structure (all three array fields are required, even if empty):
 - `description`: string (required) — what this metric evaluates
 - `reuse_status`: string (optional, defaults to `"new"`) — same allowed values as requirements
 - `existing_id`: string (optional) — required when `reuse_status` is `"reuse"` or `"improve"`
-- `target`: string or object (optional, defaults to `"turn"`, and to `"run"` for a `ToolCallTrajectory` rule) — what the metric judges, which you send to `create_metric` as `config: {"target": ...}`, exactly as planned. A string is the short form: `"tool_call"` means `{"on": "tool_call"}`. `"turn"` judges each request and its response, and every turn of a Multi-Turn test on its own. `"conversation"` judges a whole conversation at once and never runs on Single-Turn tests. The schema lists the other choices, which judge each span of one kind, such as each tool call; those also take `name`, `within`, `where`, `read` and the pass rule (`aggregate`, `min_share`). `"span"` picks spans by `where` conditions on any attribute (see `metric-targets.md`). Plan a per-span target, or `"conversation"`, only after `get_endpoint` shows it in `report.targets` as `"seen"` or `"not_seen"`, never `"not_possible"`.
+- `target`: string or object (optional, defaults to `"turn"`, and to `"run"` for a `ToolCallTrajectory` rule) — what the metric judges, which you send to `create_metric` as `config: {"target": ...}`, exactly as planned. A string is the short form: `"tool_call"` means `{"on": "tool_call"}`. `"turn"` judges each request and its response, and every turn of a conversation on its own. `"conversation"` judges a whole conversation at once and never runs on questions. The schema lists the other choices, which judge each span of one kind, such as each tool call; those also take `name`, `within`, `where`, `read` and the pass rule (`aggregate`, `min_share`). `"span"` picks spans by `where` conditions on any attribute (see `metric-targets.md`). Plan a per-span target, or `"conversation"`, only after `get_endpoint` shows it in `report.targets` as `"seen"` or `"not_seen"`, never `"not_possible"`.
 
 **Planning a span target.** A preset (`tool_call` with a `name`, `within`) is enough most of the time: use it when it picks the right spans, and plan `"span"` with `where` conditions only when the spans are told apart by an attribute. Before you put a `where` condition or a `"span"` target in the plan:
 1. Call `list_trace_attributes` for the project and take the keys and values from it. Never guess a key. Build the target yourself from it; `describe_target` is for scripts and smaller agents, not for you.
@@ -46,7 +46,7 @@ For a rule, `evaluation_prompt` is the rule in one line (`"duration_ms <= 5000"`
 - `description`: string (required)
 - `short_description`: string (optional)
 - `num_tests`: integer (optional, defaults to 15) — must be a number, NOT a string like `"15"`
-- `test_type`: string (optional, defaults to `"Single-Turn"`) — must be exactly `"Single-Turn"` or `"Multi-Turn"`. No other values, no lower-case variants. Set it explicitly to `"Multi-Turn"` when the user asked for Multi-Turn tests: this records the intent, and when you create the set you must pass `content: "conversations"` to `generate_test_set` (or `test_set_type: "Multi-Turn"` to `create_test_set_bulk`). Nothing forwards it for you.
+- `content`: string (optional, defaults to `"questions"`) — exactly `"questions"`, `"conversations"` or `"both"`, the same values `generate_test_set` takes. Questions are one written turn with an expected answer; conversations are a goal a simulated user works toward over several turns. A set can hold both. Set `"conversations"` or `"both"` explicitly when the user asked for conversations, then pass the same `content` to `generate_test_set`; with `create_test_set_bulk` or `add_tests_bulk`, write the tests that way. Nothing forwards it for you.
 - `generation_prompt`: string (optional)
 - `requirements`: array of strings (optional) — requirement names this test set targets
 - `categories`: array of strings (optional) — each becomes the first level of a test's topic path, e.g. `"Safety"` in `"Safety > Jailbreak"`
@@ -56,11 +56,11 @@ For a rule, `evaluation_prompt` is the rule in one line (`"duration_ms <= 5000"`
 - `requirement`: string (required) — must match a `requirements[].name` exactly (case-insensitive)
 - `metrics`: array of strings (optional but expected) — each entry must match a `metrics[].name` exactly. Every requirement in the test sets should have at least one metric mapped to it.
 
-**Metric coverage (validated by save_plan):** For each test set, every requirement listed in `test_sets[].requirements` must have at least one mapped metric that can judge its tests. A metric whose `target` is `"conversation"` never runs on a Single-Turn test set, so a Single-Turn set's requirement needs at least one metric with another target.
+**Metric coverage (validated by save_plan):** For each test set, every requirement listed in `test_sets[].requirements` must have at least one mapped metric that can judge its tests. A metric whose `target` is `"conversation"` never runs on questions, so the requirement of a set with `content` `"questions"` or `"both"` needs at least one metric with another target.
 
 Common validation pitfalls that will be rejected:
 - `reuse_status: "Reuse"` or `"existing"` → must be `"reuse"`, `"improve"`, or `"new"` (lower-case)
-- `test_type: "single-turn"` or `"singleturn"` → must be `"Single-Turn"` or `"Multi-Turn"` (exact case, hyphen)
+- `content: "Multi-Turn"` or `"conversation"` → must be `"questions"`, `"conversations"` or `"both"` (lower-case, plural)
 - `num_tests: "15"` → must be the integer `15`
 - Top-level keys missing because the section was empty → send `[]`, not omit
 - `project: null`, `project: {}`, or `project` naming the current project → omit the key entirely

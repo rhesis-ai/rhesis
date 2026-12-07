@@ -851,8 +851,30 @@ def execute_test_set_on_endpoint(
         "test_run_name": test_run.name,
         "task_id": task_result.id,
     }
+    warning = given_turns_warning(db, db_test_set, db_endpoint)
+    if warning:
+        response_data["warning"] = warning
     logger.info(f"Successfully initiated test set execution: {response_data}")
     return response_data
+
+
+def given_turns_warning(
+    db: Session, test_set: models.TestSet, endpoint: models.Endpoint
+) -> Optional[str]:
+    """Preflight's given-turns warning, for a run started without preflight."""
+    from rhesis.backend.app.schemas.preflight import PreflightCheckStatus
+    from rhesis.backend.app.services.invokers.conversation.tracker import ConversationTracker
+    from rhesis.backend.app.services.preflight.checks import given_turns_result
+
+    counts = test_set_crud.given_turn_counts(db, [test_set.id])
+    if not counts:
+        return None
+    result = given_turns_result(
+        ConversationTracker.detect_stateless_mode(endpoint), counts, {test_set.id: test_set.name}
+    )
+    if result.status != PreflightCheckStatus.WARNING:
+        return None
+    return f"{result.message}. {result.detail}"
 
 
 def tagged_test_filter(attributes: Dict[str, Any] | None) -> List[str]:

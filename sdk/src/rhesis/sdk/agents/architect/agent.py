@@ -1172,8 +1172,8 @@ class ArchitectAgent(BaseAgent):
     def _check_planned_shape(self, tool_call: ToolCall) -> Optional[str]:
         """Reject a call whose settings contradict the planned ones.
 
-        The name can match while the call still builds something else: a
-        Multi-Turn set generated as Single-Turn, a metric scored against a
+        The name can match while the call still builds something else: a set
+        of conversations generated as questions, a metric scored against a
         different threshold. Neither shows up as a failure anywhere, and both
         are decided by arguments the plan already fixed.
         """
@@ -1182,7 +1182,9 @@ class ArchitectAgent(BaseAgent):
             return None
         if tool_call.tool_name == "create_metric":
             return plan_check.check_metric_shape(plan, tool_call.arguments)
-        return plan_check.check_test_set_shape(plan, tool_call.tool_name, tool_call.arguments)
+        # add_tests_bulk names only the id of the set it fills.
+        name = self._test_set_names_by_id.get(str(tool_call.arguments.get("test_set_id")))
+        return plan_check.check_test_set_shape(plan, tool_call.tool_name, tool_call.arguments, name)
 
     def _check_already_completed(self, tool_call: ToolCall) -> Optional[str]:
         """Reject creation of an entity that is already completed."""
@@ -1325,8 +1327,7 @@ class ArchitectAgent(BaseAgent):
         returned. Recorded here rather than inferred later: the count is in
         the response, and once the turn is over nothing else knows it.
         """
-        writers = ("create_test_set_bulk", "add_tests_bulk")
-        if tool_call.tool_name not in writers or not result.content:
+        if tool_call.tool_name not in plan_check.BULK_WRITERS or not result.content:
             return
 
         try:

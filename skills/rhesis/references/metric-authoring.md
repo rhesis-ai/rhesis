@@ -93,7 +93,7 @@ score what another metric owns.
 
 Do **not** put `{{prompt}}`, `{{response}}`, or `{{expected_response}}` placeholders in
 `evaluation_prompt`. The evaluation engine injects the input, response, context, metadata, and tool
-calls (Single-Turn) or the full transcript and conversation goal (Multi-Turn) before your criteria.
+calls (a question) or the full transcript and conversation goal (a conversation) before your criteria.
 
 ---
 
@@ -124,11 +124,11 @@ The judge's `reason` string is what a human reads when a test fails, so say how 
 - Say what to do when the evidence is absent (e.g. "if the response never states a reason, treat the
   reason as missing rather than inferring intent")
 - Say what to do on a genuine tie between two bands, so the judge does not drift to the middle
-- For Multi-Turn, name the turn: "cite the turn number where context was lost"
+- For a conversation, name the turn: "cite the turn number where context was lost"
 
 ---
 
-## Worked example — categorical, Single-Turn
+## Worked example — categorical, questions
 
 Requirement: *Denial Reason Single-Sentence Citation* — a denial gives a one-sentence reason
 citing purchase date, final-sale flag, or open RMA; no speculative alternatives.
@@ -209,7 +209,7 @@ the denial template.
 
 ---
 
-## Worked example — numeric, Multi-Turn
+## Worked example — numeric, conversations
 
 Requirement: *Order Context Retention Across Follow-ups* — keep order context for at least
 three follow-up turns without re-asking for the order number.

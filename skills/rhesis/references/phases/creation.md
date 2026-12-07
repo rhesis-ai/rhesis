@@ -11,7 +11,7 @@ Execute the approved plan exactly — no extra entities.
 5. Metrics — **(reuse)** skip; **(improve)** `improve_metric`; **(new)** `create_metric` with plan name, **`config: {"target": {"on": ...}}`** from the plan's target, `score_type`, `evaluation_prompt`, plus `description`, `evaluation_steps`, `reasoning`, `explanation` written to the depth in `metric-authoring.md`. Do NOT use `generate_metric`
 6. `add_requirement_to_metric` — all mappings before generation
 7. `assign_tag` — if planned (PRD path); `entity_type` `Requirement` or `Metric`
-8. `generate_test_set` — per set; `name` and `description` from the plan, `config.requirements`, `generation_prompt`, `content`, optional `sources`. **Read `test_type` from the plan** for each test set — Multi-Turn sets MUST send `content: "conversations"`. Prefer over `create_test_set_bulk` unless importing verbatim user prompts.
+8. `generate_test_set` — per set; `name` and `description` from the plan, `config.requirements`, `generation_prompt`, `content`, optional `sources`. **Send the plan's `content`** for each test set: `"conversations"` or `"both"` when the plan says so. Prefer over `create_test_set_bulk` unless importing verbatim user prompts.
 9. **Wait for generation** — call `await_task` with the `task_id`(s) from the responses. Do NOT poll `get_job_status` manually; the system resumes when all tasks finish.
 10. `get_test_set` + `list_test_set_tests` spot-check generated prompts **and requirement
     attribution** — every test's `requirement` must be one the plan asked for. If tests came back
@@ -21,12 +21,12 @@ Execute the approved plan exactly — no extra entities.
 
 **Critical:** test sets are generated LAST, only after every requirement, metric, and requirement→metric link is in place. Calling `generate_test_set` before that point is rejected with "Cannot generate test sets yet…". Wait until the "Plan progress" line shows N/N for requirements, metrics, and mappings.
 
-## Multi-Turn test sets
+## Conversations
 
-Multi-Turn and Single-Turn test sets produce structurally different tests. Two things go wrong here: a test set that says "Multi-Turn" but contains Single-Turn tests, and tests attributed to requirements nobody asked for. Verify both at step 10.
+A test is scripted (turns you write) or simulated (a simulated user works toward a goal), and one set can hold both. Two things go wrong here: a set meant to hold conversations that holds only questions, and tests attributed to requirements nobody asked for. Verify both at step 10.
 
-- **`generate_test_set`**: pass `content: "conversations"`. The synthesizer generates goals and instructions instead of prompts. Omitting `content` produces Single-Turn tests regardless of the test set name.
-- **`create_test_set_bulk`**: pass `test_set_type: "Multi-Turn"`. Each test in the `tests` array must use `test_configuration` (with `goal`, optional `instructions`, `restrictions`, `scenario`, `max_turns`) instead of `prompt`, and set `test_type: "Multi-Turn"` on each test object. The server types each test from its own content, so tests carrying a `prompt` land as Single-Turn even inside a Multi-Turn set. Do NOT send `prompt` and `test_configuration` on the same test.
+- **`generate_test_set`**: pass `content: "conversations"`, or `"both"` for a mix. The synthesizer writes goals and instructions instead of prompts. Omitting `content` produces questions only, whatever the set is called.
+- **`create_test_set_bulk`**: each simulated test carries `simulation` (optional `instructions`, `scenario`, `max_turns`) and `expect.goal`, with optional `expect.restrictions`. A test with only `turns` is scripted. There is no set-level type. Do NOT mix these fields with the old `prompt`, `test_type` and `test_configuration` on the same test.
 
 ## Naming
 
@@ -47,7 +47,7 @@ a threadbare metric, not a shortcut. `evaluation_steps` uses the `Step N:` / `--
 - `evaluation_steps`: steps joined by a line containing only `---`, each prefixed `Step N:` on its
   own line
 - `threshold_operator`: `=`, `<`, `>`, `<=`, `>=`, `!=`
-- `test_type`: `"Single-Turn"` or `"Multi-Turn"`
+- `content`: `"questions"`, `"conversations"` or `"both"`
 - `priority`: integer, not string
 - `config.requirements`: non-empty list of requirement **names**
 

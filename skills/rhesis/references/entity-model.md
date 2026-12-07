@@ -49,7 +49,7 @@ flowchart TB
 | Trace ↔ Annotation | Traces carry annotations too, at trace, metric or turn level. An annotation on a Trace records the **span's row id**, not the hex `trace_id` — `lookup_span` turns it back into a trace | `list_annotations`, `create_annotation`, `lookup_span` |
 | TestRun → Trace | One trace per test execution: what the application did to produce each result | `list_traces` with `test_run_id`, `get_trace` |
 | Trace → Span | A trace is a tree of spans — the LLM calls, retrievals and tool invocations inside one request | `get_trace`, `list_traces` with `root_spans_only=false` |
-| Source → TestSet | Sources ground **Single-Turn** generation only | `list_sources`, `create_source` → `generate_test_set` |
+| Source → TestSet | Sources ground generated questions and conversations | `list_sources`, `create_source` → `generate_test_set` |
 | TestSet + Endpoint → TestRun | Execution is always a pair | `execute_test_set` |
 | TestRun → TestResult | Results scoped to a run | `list_test_results` with `$filter=test_run_id eq '…'` |
 | Metric → TestResult | Scores when metric is linked to the test's requirement | `get_test_result`, `get_insights` with `entity=metric` |
@@ -70,7 +70,7 @@ flowchart TB
 
 1. `list_sources` with `$filter=contains(tolower(title), 'keyword')`
 2. If no match: `create_source` (Manual + `content`, or Website + `url`)
-3. `generate_test_set` with `sources: [{"id": "<uuid>"}]` (Single-Turn only)
+3. `generate_test_set` with `sources: [{"id": "<uuid>"}]`
 
 ### Create a full test suite
 

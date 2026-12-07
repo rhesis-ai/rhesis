@@ -13,11 +13,11 @@ Use this file when concepts get mixed up. Do **not** duplicate glossary definiti
 
 **Requirement vs topic** — Topics organize tests. A topic is a path whose first level is the category (`Safety > Jailbreak`). Topics do not replace requirements or metrics. See glossary: `topic`, `requirement`.
 
-**Test type vs metric target** — A test's type (Single-Turn or Multi-Turn) is how it runs. A metric's target is what it judges. A `conversation` target never runs on Single-Turn tests; every other target runs on both. See `metric-targets.md` and glossary `metric-target`.
+**Scripted or simulated vs metric target** — Whether a test is scripted (turns you write) or simulated (a simulated user works toward a goal) is how it runs, and one test set can hold both. A metric's target is what it judges. A `conversation` target never runs on a question (one written turn); every other target runs on every test. See `metric-targets.md` and glossary `metric-target`.
 
 **PRD section title vs requirement** — "Security" or "Operate Safely" is not a requirement. Split numbered requirements and acceptance criteria into testable expectations (see `spec-workflow.md`).
 
-**Source vs pasted PRD** — Pasted chat text is ephemeral. For large specs, `create_source` then pass the source id into `generate_test_set` (Single-Turn only). See glossary: `knowledge`.
+**Source vs pasted PRD** — Pasted chat text is ephemeral. For large specs, `create_source` then pass the source id into `generate_test_set`. See glossary: `knowledge`.
 
 **Endpoint vs MCP** — Endpoint = the AI app under test. MCP has two meanings: knowledge import vs Rhesis agent tool server. See glossary: `endpoint`, `mcp`.
 
@@ -37,6 +37,6 @@ Use this file when concepts get mixed up. Do **not** duplicate glossary definiti
 
 | Term | Definition |
 |---|---|
-| **Metric coverage** | Every requirement in a test set must have ≥1 linked metric that runs on that set's `test_type`. On a Single-Turn set, that means a metric whose target is not `conversation`. |
+| **Metric coverage** | Every requirement in a test set must have ≥1 linked metric that runs on that set's tests. On a set with questions, that means a metric whose target is not `conversation`. |
 | **Generation prompt** | Text in `generate_test_set` `config` describing what the synthesizer should produce. |
 | **Reuse** | Use an existing requirement/metric (`list_*` + same name) instead of creating a duplicate. |
