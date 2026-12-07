@@ -920,8 +920,8 @@ def _trace_detail(
         # Build proper span tree
         from rhesis.backend.app.services.telemetry.tree_builder import build_span_tree
 
-        # enriched_data is trace-level and written onto every span, so any span
-        # carries the whole breakdown. Index it once for the tree builder.
+        # enriched_data is trace-level: any span reads the whole breakdown. Index it
+        # once for the tree builder.
         costs = (spans[0].enriched_data or {}).get(EnrichedDataKeys.COSTS) or {}
         cost_by_span_id = {
             entry[EnrichedDataKeys.SPAN_ID]: entry

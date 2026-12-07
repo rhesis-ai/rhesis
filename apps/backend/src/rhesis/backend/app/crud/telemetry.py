@@ -48,7 +48,7 @@ from sqlalchemy import (
     union,
 )
 from sqlalchemy.dialects.postgresql import JSONB, aggregate_order_by
-from sqlalchemy.orm import Session, aliased, defer, make_transient_to_detached
+from sqlalchemy.orm import Session, aliased, make_transient_to_detached, undefer
 
 from rhesis.backend.app import models
 from rhesis.backend.app.constants import (
@@ -79,7 +79,10 @@ from rhesis.backend.app.crud.span_sql import (
     span_sort_clauses,
     span_token_columns,
 )
-from rhesis.backend.app.crud.trace_usage import refresh_trace_usage_isolated
+from rhesis.backend.app.crud.trace_usage import (
+    refresh_trace_usage_isolated,
+    store_trace_enrichment,
+)
 from rhesis.backend.app.crud.usage_sql import (
     distinct_breakdown_pairs,
     enriched_cost_expr,
@@ -358,17 +361,11 @@ def first_root_start_time(db: Session, trace_id: str) -> Optional[datetime]:
 def load_trace_spans(
     db: Session, trace_ids: Iterable[str], project_id: Optional[str] = None
 ) -> List[models.Trace]:
-    """Every stored span of *trace_ids* in the bound project (or *project_id*), oldest first.
-
-    The enrichment blob, the same on every span of a trace, loads only when read."""
+    """Every stored span of *trace_ids* in the bound project (or *project_id*), oldest first."""
     trace_ids = list(set(trace_ids))
     if not trace_ids:
         return []
-    query = (
-        db.query(models.Trace)
-        .options(defer(models.Trace.enriched_data))
-        .filter(models.Trace.trace_id.in_(trace_ids))
-    )
+    query = db.query(models.Trace).filter(models.Trace.trace_id.in_(trace_ids))
     if project_id is not None:
         query = query.filter(models.Trace.project_id == project_id)
     return query.order_by(models.Trace.start_time.asc()).all()
@@ -580,7 +577,6 @@ _SPAN_INSERT_KEYS = (
     "test_run_id",
     "test_result_id",
     "test_id",
-    "enriched_data",
     "processed_at",
 )
 
@@ -762,10 +758,7 @@ def get_trace_by_id(
         )
     )
 
-    # The enrichment blob is trace-level and written onto every span: readers take the first
-    # span's, which loads on access. Reading all of them cost ~350 ms on a 1,600-span trace.
-    options = [defer(models.Trace.enriched_data)]
-    options += [
+    options = [
         include(*resolve_chain(models.Trace, relationship.split(".")))
         for relationship in eager_load or ()
     ]
@@ -945,20 +938,13 @@ def list_trace_agents(
 
 def _model_provider_pairs(db: Session, org_uuid, project_id: Optional[str]) -> list:
     """The scope's distinct (model name, provider as recorded) pairs, from the enrichment
-    breakdown on its root spans. The blob is the same on every span of a trace, so the
-    roots carry every pair; collapsing every span to one row per trace instead sorted the
-    whole project (17 MB on disk) to answer with a handful of names."""
-    trace = models.Trace
-    clauses = [
-        trace.organization_id == org_uuid,
-        trace.deleted_at.is_(None),
-        span_is_root_expr(trace),
-        trace.processed_at.isnot(None),
-    ]
+    breakdown stored once per trace."""
+    TU = models.TraceUsage
+    clauses = [TU.organization_id == org_uuid, TU.enriched_data.isnot(None)]
     if project_id:
-        clauses.append(trace.project_id == project_id)
-    roots = select(trace.enriched_data).where(*clauses).subquery("provider_roots")
-    return distinct_breakdown_pairs(db, roots)
+        clauses.append(TU.project_id == project_id)
+    blobs = select(TU.enriched_data).where(*clauses).subquery("provider_blobs")
+    return distinct_breakdown_pairs(db, blobs)
 
 
 def _provider_filter(db: Session, org_uuid, project_id: Optional[str], providers: List[str]):
@@ -1143,6 +1129,8 @@ def query_traces(
         )
         .filter(models.Trace.organization_id == org_uuid)
         .options(
+            # Each row's usage reads it; loaded lazily it would be a query per row.
+            undefer(models.Trace.enriched_data),
             # Scoped to what the loop below actually reads off this chain (existence
             # down to endpoint.id/name) -- the full row would carry each trace's
             # TestResult.test_output/test_metrics (the whole multi-turn
@@ -1825,8 +1813,9 @@ def mark_trace_processed(
     enriched_data: dict,
     commit: bool = True,
 ) -> int:
-    """
-    Mark all spans in a trace as processed.
+    """Store a stored trace's enrichment and stamp its unprocessed spans as processed.
+
+    The blob goes once onto the trace's usage row, whose figures are then refreshed.
 
     Args:
         db: Database session
@@ -1836,23 +1825,26 @@ def mark_trace_processed(
             with the spans being inserted while the trace's ingest lock is held.
 
     Returns:
-        Number of spans updated
+        Number of spans stamped
     """
+    span = (
+        db.query(models.Trace.organization_id, models.Trace.project_id, models.Trace.test_run_id)
+        .filter(models.Trace.trace_id == trace_id)
+        .order_by(models.Trace.test_run_id.is_(None))
+        .first()
+    )
+    if span is None:
+        return 0
+    store_trace_enrichment(
+        db, span.organization_id, [(trace_id, span.project_id, span.test_run_id, enriched_data)]
+    )
     ids = bulk_update(
         db,
         models.Trace,
-        [models.Trace.trace_id == trace_id],
-        {
-            "processed_at": datetime.now(timezone.utc),
-            "enriched_data": enriched_data,
-            "updated_at": datetime.now(timezone.utc),
-        },
+        [models.Trace.trace_id == trace_id, models.Trace.processed_at.is_(None)],
+        {"processed_at": datetime.now(timezone.utc), "updated_at": datetime.now(timezone.utc)},
     )
-    if ids:
-        organization_id = (
-            db.query(models.Trace.organization_id).filter(models.Trace.id == ids[0]).scalar()
-        )
-        refresh_trace_usage_isolated(db, organization_id, [trace_id])
+    refresh_trace_usage_isolated(db, span.organization_id, [trace_id])
 
     if commit:
         db.commit()

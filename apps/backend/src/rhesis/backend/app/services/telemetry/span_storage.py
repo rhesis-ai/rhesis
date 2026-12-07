@@ -1,13 +1,11 @@
 """Store spans and their trace's enrichment in one transaction.
 
 Both span-storing paths use this: queued ingest (SDK and OTLP routes) and the
-endpoint invoker during test runs. Enrichment used to be a separate task that read
-the whole trace back, computed costs, and updated every span. Here the trace's
-stored spans are read once (that read also serves the duplicate check), enrichment
-is computed in memory over stored + new spans, the new rows are inserted with it,
-and stored rows get one UPDATE per trace. Ingest holds the trace's advisory lock
-for the transaction, so concurrent batches of one trace enrich in turn instead of
-racing.
+endpoint invoker during test runs. The trace's stored spans are read once (that read
+also serves the duplicate check), enrichment is computed in memory over stored + new
+spans, and the result is stored once, on the trace's usage row. Ingest holds the trace's
+advisory lock for the transaction, so concurrent batches of one trace enrich in turn
+instead of racing.
 """
 
 import logging
@@ -22,8 +20,8 @@ from rhesis.backend.app.crud.telemetry import (
     create_trace_spans,
     load_trace_spans,
     lock_traces_for_ingest,
-    mark_trace_processed,
 )
+from rhesis.backend.app.crud.trace_usage import store_trace_enrichment
 from rhesis.backend.app.schemas.telemetry import OTELSpanCreate
 from rhesis.backend.app.services.telemetry.enrichment.processor import calculate_enrichment
 
@@ -50,10 +48,11 @@ def store_spans(
 
 
 def enrich_traces(db: Session, existing: List[models.Trace], new_rows: List[models.Trace]) -> None:
-    """Compute each trace's enrichment over its stored and new spans and write it.
+    """Compute each trace's enrichment over its stored and new spans and store it.
 
-    New rows carry it in their INSERT; stored rows of the trace get one UPDATE. A
-    failure leaves the trace unenriched (no cost shown) rather than losing the spans.
+    Stored once per trace, on its usage row, so a new batch never rewrites the spans
+    already stored. A failure leaves the trace unenriched (no cost shown) rather than
+    losing the spans.
     """
     stored_by_trace = defaultdict(list)
     for row in existing:
@@ -63,6 +62,7 @@ def enrich_traces(db: Session, existing: List[models.Trace], new_rows: List[mode
         new_by_trace[row.trace_id].append(row)
 
     now = datetime.now(timezone.utc)
+    enrichments = []
     for trace_id, new_spans in new_by_trace.items():
         stored = stored_by_trace.get(trace_id, [])
         try:
@@ -72,11 +72,12 @@ def enrich_traces(db: Session, existing: List[models.Trace], new_rows: List[mode
             logger.warning(f"Enrichment failed for trace {trace_id}", exc_info=True)
             continue
         for row in new_spans:
-            row.enriched_data = enriched
             row.processed_at = now
-        if stored:
-            # In the insert's transaction: a commit here would release the ingest lock.
-            mark_trace_processed(db, trace_id=trace_id, enriched_data=enriched, commit=False)
+        test_run_id = next((span.test_run_id for span in spans if span.test_run_id), None)
+        enrichments.append((trace_id, spans[0].project_id, test_run_id, enriched))
+    if enrichments:
+        # In the insert's transaction: a commit here would release the ingest lock.
+        store_trace_enrichment(db, new_rows[0].organization_id, enrichments)
 
 
 def _start_utc(span: models.Trace) -> datetime:

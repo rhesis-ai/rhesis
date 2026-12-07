@@ -11,7 +11,7 @@ import pytest
 from fastapi import status
 
 from rhesis.backend.app import models
-from rhesis.backend.app.crud.trace_usage import refresh_trace_usage
+from rhesis.backend.app.crud.trace_usage import refresh_trace_usage, store_trace_enrichment
 from rhesis.backend.app.database import temporary_project_scope
 from tests.backend.fixtures.metric_results import write_pending_metric_rows
 
@@ -411,7 +411,7 @@ def test_sdk_docs_tables_match_the_registry():
 def traces(test_db, test_organization, db_user, db_project, db_test_run):
     """Two traces from a test run (one with an errored span) and one production trace.
 
-    Tokens sit on llm.invoke child spans and cost on every span's enriched_data, as
+    Tokens sit on llm.invoke child spans and cost on the trace's stored enrichment, as
     ingestion and enrichment leave them, so the stored per-trace rollup is exercised.
     """
     from rhesis.backend.app.scope import RequestScope
@@ -458,7 +458,6 @@ def traces(test_db, test_organization, db_user, db_project, db_test_run):
                 ms=1000,
                 test_run_id=run_id,
                 attributes={},
-                enriched_data=cost(0.01),
             ),
             span(
                 "a" * 32,
@@ -466,7 +465,6 @@ def traces(test_db, test_organization, db_user, db_project, db_test_run):
                 parent="a1" * 8,
                 ms=900,
                 attributes=llm((100, 50)),
-                enriched_data=cost(0.01),
             ),
             span(
                 "b" * 32,
@@ -474,7 +472,6 @@ def traces(test_db, test_organization, db_user, db_project, db_test_run):
                 ms=3000,
                 test_run_id=run_id,
                 attributes={},
-                enriched_data=cost(0.03),
             ),
             span(
                 "b" * 32,
@@ -483,9 +480,8 @@ def traces(test_db, test_organization, db_user, db_project, db_test_run):
                 ms=2900,
                 error=True,
                 attributes=llm((200, 100)),
-                enriched_data=cost(0.03),
             ),
-            span("c" * 32, "c1" * 8, env="production", ms=500, attributes={}, enriched_data={}),
+            span("c" * 32, "c1" * 8, env="production", ms=500, attributes={}),
         ]
     )
     test_db.commit()
@@ -500,6 +496,14 @@ def traces(test_db, test_organization, db_user, db_project, db_test_run):
     with temporary_project_scope(
         test_db, str(test_organization.id), str(db_user.id), str(db_project.id)
     ):
+        store_trace_enrichment(
+            test_db,
+            test_organization.id,
+            [
+                ("a" * 32, db_project.id, run_id, cost(0.01)),
+                ("b" * 32, db_project.id, run_id, cost(0.03)),
+            ],
+        )
         refresh_trace_usage(test_db, test_organization.id, ["a" * 32, "b" * 32, "c" * 32])
         test_db.commit()
     yield db_test_run
