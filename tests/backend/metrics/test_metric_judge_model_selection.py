@@ -173,6 +173,7 @@ class TestResolveRhesisSystemModel:
     def test_uses_the_saved_platform_key_when_no_env_key_is_set(self):
         from rhesis.backend.metrics.strategies.local import _resolve_metric_model
 
+        db = MagicMock()
         platform_llm = MagicMock(name="platform-llm")
         with (
             patch("rhesis.backend.app.crud.model.get_model", return_value=self._record()),
@@ -183,8 +184,10 @@ class TestResolveRhesisSystemModel:
             ) as try_platform,
             patch("rhesis.sdk.models.factory.get_model") as env_get_model,
         ):
-            result = _resolve_metric_model(MODEL_ID, MagicMock(), "org-1", "factual")
+            result = _resolve_metric_model(MODEL_ID, db, "org-1", "factual")
 
         assert result is platform_llm
-        try_platform.assert_called_once()
+        try_platform.assert_called_once_with(
+            db, "org-1", "rhesis", "default", "language", metered=True
+        )
         env_get_model.assert_not_called()
