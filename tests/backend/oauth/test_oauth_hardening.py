@@ -151,6 +151,25 @@ def test_signed_in_apps_cannot_create_api_keys(client, issuer, redis, person):
     assert response.status_code == 403
 
 
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/organizations/{org}/auth-clients",
+        "/organizations/{org}/auth-clients/" + str(uuid.uuid4()) + "/rotate",
+    ],
+)
+def test_signed_in_apps_cannot_make_api_client_secrets(client, issuer, redis, person, path):
+    """An EE client secret would outlive revoking the app's sign-in."""
+    tokens = _signed_in(client, person)
+    response = client.post(
+        path.format(org=person.organization_id),
+        json={"name": "sneaky", "expected_subject_azp": "x", "expected_subject_audience": "y"},
+        headers={"Authorization": f"Bearer {tokens['access_token']}"},
+    )
+    assert response.status_code == 403
+    assert "cannot create API keys" in response.json()["detail"]
+
+
 def test_an_enrolled_agent_key_dies_with_its_grant(client, issuer, person, test_db, monkeypatch):
     from contextlib import contextmanager
 
