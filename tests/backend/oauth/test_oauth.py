@@ -515,22 +515,18 @@ class TestTokenChecks:
 
 
 class TestScopes:
-    @pytest.mark.parametrize("scope", ["read", "read full"])
-    def test_read_is_not_offered_until_core_enforces_it(self, client, issuer, person, scope):
-        params, _ = _authorize_params(scope=scope)
-        response = client.post(
-            "/oauth/authorize/preview", json=params, headers=_session_headers(person)
-        )
-        assert "error=invalid_scope" in response.json()["redirect_to"]
-
-    def test_discovery_does_not_advertise_read(self, client, issuer):
+    def test_read_scope_is_offered_and_carried(self, client, issuer, redis, person):
+        code, verifier, params = _approve(client, person, scope="read")
+        tokens = _exchange(client, code, verifier, params).json()
+        assert tokens["scope"] == "read"
+        assert _claims(tokens["access_token"])["scope"] == "read"
         assert (
-            "read"
-            not in client.get("/.well-known/oauth-authorization-server").json()["scopes_supported"]
+            "read" in client.get("/.well-known/oauth-protected-resource").json()["scopes_supported"]
         )
-        assert client.get("/.well-known/oauth-protected-resource").json()["scopes_supported"] == [
-            "full"
-        ]
+
+    def test_full_and_read_collapse_to_full(self, client, issuer, redis, person):
+        code, verifier, params = _approve(client, person, scope="read full")
+        assert _exchange(client, code, verifier, params).json()["scope"] == "full"
 
     @pytest.mark.asyncio
     async def test_read_token_sets_read_only_capabilities(self, person):

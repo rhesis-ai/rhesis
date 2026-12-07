@@ -54,8 +54,9 @@ class Principal:
             all authorization checks fail-closed when it is ``None``.
         kind: :class:`AuthKind` — ``SESSION`` for browser/JWT sessions; ``TOKEN``
             for ``rh-*`` API tokens and EE M2M clients.
-        scopes: EE Phase 2 (SP9) — explicit permission subset carried by the
-            token.  ``None`` in community mode (inherit owner's full access).
+        scopes: explicit permission subset carried by the token (SP9); every
+            provider intersects its decisions with it.  ``None`` means the token
+            or session inherits the owner's full access.
         token_project_id: EE Phase 2 (SP9) — single-project boundary of the
             issuing token.  ``None`` means the token is not project-restricted.
     """

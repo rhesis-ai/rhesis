@@ -122,7 +122,7 @@ def protected_resource_metadata(issuer: str) -> dict:
     return {
         "resource": f"{issuer}/mcp",
         "authorization_servers": [issuer],
-        "scopes_supported": [OAuthScope.FULL.value],
+        "scopes_supported": [OAuthScope.FULL.value, OAuthScope.READ.value],
         "bearer_methods_supported": ["header"],
         "resource_name": "Rhesis",
     }
@@ -139,7 +139,7 @@ def authorization_server_metadata(issuer: str, frontend_url: str) -> dict:
         "code_challenge_methods_supported": [OAUTH_PKCE_METHOD],
         "token_endpoint_auth_methods_supported": ["none"],
         "revocation_endpoint_auth_methods_supported": ["none"],
-        "scopes_supported": [OAuthScope.FULL.value, OAuthScope.MODELS.value],
+        "scopes_supported": [s.value for s in OAuthScope],
         "client_id_metadata_document_supported": True,
         "authorization_response_iss_parameter_supported": True,
     }
@@ -364,8 +364,8 @@ def _route_capabilities(routes: Iterable, wanted: Iterable[tuple[str, str]]) -> 
 def _local_instance_token(db: Session, user: User, routes: Iterable) -> dict:
     """An ``rh-`` key a local instance stores as its platform key: model routes only.
 
-    It expires, and a new link replaces the old key, because without EE RBAC its scopes
-    are not enforced and it is as strong as the user's own key.
+    It expires, and a new link replaces the old key, so a forgotten local instance
+    doesn't keep a working key to the account.
     """
     token_crud.revoke_issued_tokens(db, LOCAL_INSTANCE_ISSUED_FOR, user.id)
     value = token_crud.mint_api_token(

@@ -32,9 +32,7 @@ _MAX_DOCUMENT_BYTES = 16 * 1024
 _CACHE_TTL_SECONDS = 300
 _CACHE_MAX_ENTRIES = 256
 
-# `read` is not offered until core enforces token scopes; without EE RBAC it would
-# read as a promise the server doesn't keep.
-_SIGN_IN_SCOPES = frozenset({OAuthScope.FULL})
+_SIGN_IN_SCOPES = frozenset({OAuthScope.FULL, OAuthScope.READ})
 
 
 class OAuthClientError(Exception):

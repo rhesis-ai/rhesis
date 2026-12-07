@@ -64,8 +64,8 @@ def create_token(
     Optional ``scopes`` field accepts a list of capability strings
     (e.g. ``["testset:read", "endpoint:read"]``).  When supplied, every
     scope must be within the caller's own effective permissions
-    (scopes ⊆ issuer — SP9).  In the community tier scopes are stored
-    but not enforced at authorization time; the EE tier intersects them.
+    (scopes ⊆ issuer — SP9).  Every authorization decision is then
+    intersected with them, with or without EE RBAC.
     """
     name = data.get("name")
     expires_in_days = data.get("expires_in_days")
@@ -195,8 +195,8 @@ def _validate_token_scopes(scopes: list[str], principal: "Principal", db: Sessio
             )
 
     if not rbac_active_for(principal.organization_id, db):
-        # RBAC not licensed/active for this org — scopes are stored but not
-        # enforced at auth time.
+        # No roles to bound the scopes by: any known capability may be requested,
+        # and authorization still intersects with what the token carries.
         return
 
     # RBAC active — validate scopes ⊆ caller's effective permissions.
