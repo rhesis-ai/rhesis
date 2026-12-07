@@ -16,7 +16,8 @@ import uuid
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from sqlalchemy import Integer, String, cast, func, literal_column, or_
+from sqlalchemy import Integer, String, bindparam, cast, func, literal_column, or_, select, update
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.engine import Row
 from sqlalchemy.orm import Session, joinedload
 
@@ -451,6 +452,42 @@ def update_test_run(
                 update={"attributes": {**attributes, "metric_plan": plan}}
             )
     return update_item(db, models.TestRun, test_run_id, test_run, organization_id, user_id)
+
+
+def add_left_out_metrics(db: Session, test_run_id: str, entries: List[Dict[str, Any]]) -> None:
+    """Add metrics a test's verdict left out (``{"id", "name", "reason"}``) to the run, once
+    per metric: to its plan's ``left_out`` and to ``left_out_metrics``, which the run's
+    Configuration tab shows. Only those two keys are written, under a row lock."""
+    run = models.TestRun
+    row_id = uuid.UUID(str(test_run_id))
+    stored = db.execute(
+        select(run.attributes["left_out_metrics"])
+        .where(run.id == row_id)
+        .with_for_update(key_share=True)
+    ).scalar()
+    merged = list(stored or [])
+    known = {entry.get("id") or entry.get("name") for entry in merged}
+    for entry in entries:
+        key = entry.get("id") or entry.get("name")
+        if key not in known:
+            known.add(key)
+            merged.append(entry)
+    if len(merged) == len(stored or []):
+        return
+    value = bindparam("left_out", merged, type_=JSONB)
+    attributes = func.coalesce(run.attributes, cast("{}", JSONB))
+    # Without a plan (a run dispatched before plans), the second path is left alone.
+    db.execute(
+        update(run)
+        .where(run.id == row_id)
+        .values(
+            attributes=func.jsonb_set(
+                func.jsonb_set(attributes, literal_column("'{left_out_metrics}'::text[]"), value),
+                literal_column("'{metric_plan,left_out}'::text[]"),
+                value,
+            )
+        )
+    )
 
 
 def delete_test_run(

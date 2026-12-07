@@ -12,10 +12,11 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import schemas
+from rhesis.backend.app.constants import MetricEntryKey
 from rhesis.backend.app.crud import file as file_crud
 from rhesis.backend.app.crud import test_result as test_result_crud
 from rhesis.backend.app.crud.metric_result import SubjectKey
-from rhesis.backend.app.crud.test_run import test_has_planned_metrics
+from rhesis.backend.app.crud.test_run import add_left_out_metrics, test_has_planned_metrics
 from rhesis.backend.app.models.test import Test
 from rhesis.backend.app.outcomes import (
     classify_metrics,
@@ -33,6 +34,7 @@ from rhesis.backend.app.utils.response_extractor import (
     has_endpoint_failure_in_result,
     is_unfinished_conversation,
 )
+from rhesis.backend.metrics.applicability import NOT_JUDGED
 
 logger = logging.getLogger(__name__)
 
@@ -244,6 +246,19 @@ def _no_metrics_applied(
     return test_has_planned_metrics(db, test_run_id, test_id) is False
 
 
+def not_judged_entries(metrics_results: Dict) -> List[Dict[str, Any]]:
+    """The metrics a test's trace couldn't be judged by, as the run's ``left_out`` lists them."""
+    return [
+        {
+            "id": result.get(MetricEntryKey.METRIC_ID.value),
+            "name": result.get("name") or name,
+            "reason": result.get("reason"),
+        }
+        for name, result in (metrics_results or {}).items()
+        if isinstance(result, dict) and result.get(NOT_JUDGED)
+    ]
+
+
 def create_test_result_record(
     db: Session,
     test: Test,
@@ -378,6 +393,9 @@ def create_test_result_record(
             )
 
         store_test_result_rows(db, rows_subject, metrics_results)
+        left_out = not_judged_entries(metrics_results)
+        if left_out:
+            add_left_out_metrics(db, test_run_id, left_out)
 
         return result_id
 

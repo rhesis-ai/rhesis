@@ -1,15 +1,14 @@
-"""
-Tests for metric evaluation functions.
+"""The one evaluation step: a test's metrics judged on its trace, by place.
 
-Covers:
-- evaluate_single_turn_metrics (renamed from evaluate_prompt_response)
-- evaluate_prompt_response backward compatibility alias
-- evaluate_multi_turn_metrics for conversational / re-score scenarios
+Covers ``a_evaluate_test`` (test runs), ``evaluate_trace`` (production, no test) and the
+"not judged" report for a test run's conversation whose turns carry no stamps.
 """
 
+import asyncio
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
+from rhesis.backend.app.constants import MIN_TURN_STAMP_SDK_VERSION
 from rhesis.backend.app.schemas.evaluation_contract import (
     CONTRACT_VERSION,
     EvaluationContract,
@@ -26,494 +25,146 @@ from rhesis.backend.jobs.execution.constants import (
     TURN_TOOL_CALLS_KEY,
 )
 from rhesis.backend.jobs.execution.evaluation import (
-    evaluate_multi_turn_metrics,
-    evaluate_prompt_response,
-    evaluate_single_turn_metrics,
+    a_evaluate_test,
+    a_evaluate_trace,
+    conversation_trace,
+    endpoint_sdk_version,
+    evaluate_trace,
 )
+from rhesis.backend.jobs.execution.executors.results import not_judged_entries
+from rhesis.backend.metrics.inputs import ResponseTrace
+from rhesis.sdk.entities.trace import TURN_INDEX_ATTRIBUTE, Trace
+from rhesis.sdk.metrics import Expectations, MetricConfig, TurnExpectations
 from rhesis.sdk.spec import Expect, Simulation, TestSpec, Turn
 
 
+def _test(spec: TestSpec, **extra) -> SimpleNamespace:
+    """A test as its columns hold ``spec``."""
+    return SimpleNamespace(id="test-1", test_metadata=None, **spec_columns(spec), **extra)
+
+
 def _conversation_test(goal=None) -> SimpleNamespace:
-    """A scripted two-turn test as its columns hold it."""
-    spec = TestSpec(turns=[Turn(input="Hello"), Turn(input="Bye")], expect=Expect(goal=goal))
-    return SimpleNamespace(id="test-1", test_metadata=None, **spec_columns(spec))
+    return _test(TestSpec(turns=[Turn(input="Hello"), Turn(input="Bye")], expect=Expect(goal=goal)))
 
 
-_ONE_TURN = {CONVERSATION_SUMMARY_KEY: [{PENELOPE_MESSAGE_KEY: "Hi", TARGET_RESPONSE_KEY: "Hello"}]}
-
-# ============================================================================
-# evaluate_single_turn_metrics tests
-# ============================================================================
+def _one_turn_test() -> SimpleNamespace:
+    return _test(TestSpec(turns=[Turn(input="What is 2+2?", expect=Expect(response="4"))]))
 
 
-class TestEvaluateSingleTurnMetrics:
-    """Tests for evaluate_single_turn_metrics."""
+def _summary(*pairs, **per_turn):
+    return {
+        CONVERSATION_SUMMARY_KEY: [
+            {PENELOPE_MESSAGE_KEY: message, TARGET_RESPONSE_KEY: reply, **per_turn}
+            for message, reply in pairs
+        ]
+    }
 
-    def test_returns_evaluation_results(self):
-        """Evaluator results are returned from evaluate_single_turn_metrics."""
-        mock_evaluator = MagicMock()
-        mock_evaluator.evaluate.return_value = {"accuracy": {"score": 0.9, "is_successful": True}}
 
-        result = evaluate_single_turn_metrics(
-            metrics_evaluator=mock_evaluator,
-            prompt_content="What is 2+2?",
-            expected_response="4",
-            context=["math"],
-            result={"output": "4"},
-            metrics=[{"name": "accuracy"}],
+_TWO_TURNS = _summary(("Hello", "Hi there"), ("How are you?", "I'm fine"))
+
+
+def _evaluator(returns=None):
+    evaluator = MagicMock()
+    evaluator.a_evaluate = AsyncMock(return_value=returns or {})
+    evaluator.evaluate = MagicMock(return_value=returns or {})
+    return evaluator
+
+
+def _evaluate(test, output, metrics=({"name": "m1"},), evaluator=None, **kwargs):
+    evaluator = evaluator or _evaluator()
+    defaults = dict(organization_id="org-1", project_id=None, user_id="user-1", in_run=True)
+    result = asyncio.run(
+        a_evaluate_test(evaluator, list(metrics), test, output, **{**defaults, **kwargs})
+    )
+    return result, evaluator
+
+
+def _received(evaluator):
+    """The trace and expectations the evaluator was handed."""
+    _, trace, expectations = evaluator.a_evaluate.call_args.args
+    return trace, expectations
+
+
+def _config(name, target):
+    return MetricConfig(
+        class_name="NumericJudge", backend="rhesis", name=name, score_type="numeric", target=target
+    )
+
+
+def _unstamped_conversation() -> Trace:
+    """A connector app's conversation on an SDK older than the turn stamps."""
+    return Trace.from_conversation(
+        [
+            {"role": "user", "content": "Hello"},
+            {"role": "assistant", "content": "Hi"},
+            {"role": "user", "content": "Bye"},
+            {"role": "assistant", "content": "See you"},
+        ]
+    )
+
+
+class TestATestsTrace:
+    def test_a_conversation_is_judged_on_its_trace_with_the_tests_goal(self):
+        result, evaluator = _evaluate(
+            _conversation_test(goal="Greet"), _TWO_TURNS, evaluator=_evaluator({"m1": {"x": 1}})
         )
 
-        assert result == {"accuracy": {"score": 0.9, "is_successful": True}}
-        mock_evaluator.evaluate.assert_called_once()
-
-    def test_extracts_response_with_fallback(self):
-        """Response is extracted from result dict via extract_response_with_fallback."""
-        mock_evaluator = MagicMock()
-        mock_evaluator.evaluate.return_value = {}
-
-        with patch(
-            "rhesis.backend.jobs.execution.evaluation.extract_response_with_fallback",
-            return_value="extracted text",
-        ) as mock_extract:
-            evaluate_single_turn_metrics(
-                metrics_evaluator=mock_evaluator,
-                prompt_content="prompt",
-                expected_response="expected",
-                context=[],
-                result={"output": "raw"},
-                metrics=[{"name": "m1"}],
-            )
-
-        mock_extract.assert_called_once_with({"output": "raw"})
-        _, trace, expectations = mock_evaluator.evaluate.call_args.args
-        assert (trace.input, trace.output) == ("prompt", "extracted text")
-        assert expectations.response == "expected"
-
-    def test_returns_empty_on_evaluation_error(self):
-        """Returns empty dict when MetricEvaluator raises an exception."""
-        mock_evaluator = MagicMock()
-        mock_evaluator.evaluate.side_effect = RuntimeError("LLM unavailable")
-
-        result = evaluate_single_turn_metrics(
-            metrics_evaluator=mock_evaluator,
-            prompt_content="p",
-            expected_response="e",
-            context=[],
-            result={"output": "o"},
-            metrics=[{"name": "m"}],
-        )
-
-        assert result == {}
-
-
-# ============================================================================
-# Backward compatibility alias tests
-# ============================================================================
-
-
-class TestEvaluatePromptResponseAlias:
-    """Tests that evaluate_prompt_response is an alias for evaluate_single_turn_metrics."""
-
-    def test_alias_is_same_function(self):
-        """evaluate_prompt_response IS evaluate_single_turn_metrics."""
-        assert evaluate_prompt_response is evaluate_single_turn_metrics
-
-    def test_alias_works_correctly(self):
-        """evaluate_prompt_response can be called and returns results."""
-        mock_evaluator = MagicMock()
-        mock_evaluator.evaluate.return_value = {"m1": {"score": 0.5}}
-
-        result = evaluate_prompt_response(
-            metrics_evaluator=mock_evaluator,
-            prompt_content="p",
-            expected_response="e",
-            context=[],
-            result={"output": "o"},
-            metrics=[{"name": "m1"}],
-        )
-
-        assert result == {"m1": {"score": 0.5}}
-
-
-# ============================================================================
-# evaluate_multi_turn_metrics tests
-# ============================================================================
-
-
-class TestEvaluateMultiTurnMetrics:
-    """Tests for evaluate_multi_turn_metrics."""
-
-    def test_evaluates_conversation_as_single_pair(self):
-        """Conversation is reconstructed and evaluated as input/output pair."""
-        stored_output = {
-            CONVERSATION_SUMMARY_KEY: [
-                {PENELOPE_MESSAGE_KEY: "Hello", TARGET_RESPONSE_KEY: "Hi there"},
-                {PENELOPE_MESSAGE_KEY: "How are you?", TARGET_RESPONSE_KEY: "I'm fine"},
-            ]
-        }
-
-        mock_test = _conversation_test(goal="Greet and check wellness")
-
-        mock_evaluator_instance = MagicMock()
-        mock_evaluator_instance.evaluate.return_value = {
-            "goal_achievement": {"score": 0.8, "is_successful": True}
-        }
-
-        # metrics_of_test is imported inside the function, so it is patched at its source
-        with (
-            patch(
-                "rhesis.backend.app.services.metric_scope.metrics_of_test",
-                return_value=[{"name": "goal_achievement"}],
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.evaluation.MetricEvaluator",
-                return_value=mock_evaluator_instance,
-            ),
-        ):
-            result = evaluate_multi_turn_metrics(
-                stored_output=stored_output,
-                test=mock_test,
-                db=MagicMock(),
-                organization_id="org-1",
-                user_id="user-1",
-                model="gpt-4",
-            )
-
-        assert result == {"goal_achievement": {"score": 0.8, "is_successful": True}}
-        # The evaluator gets the conversation's trace and the test's goal
-        _, trace, expectations = mock_evaluator_instance.evaluate.call_args.args
-        assert expectations.goal == "Greet and check wellness"
+        assert result == {"m1": {"x": 1}}
+        trace, expectations = _received(evaluator)
+        assert expectations.goal == "Greet"
         transcript = trace.messages().format_conversation()
-        assert "User: Hello" in transcript
-        assert "Assistant: Hi there" in transcript
-        assert "User: How are you?" in transcript
-        assert "Assistant: I'm fine" in transcript
+        assert "User: How are you?" in transcript and "Assistant: I'm fine" in transcript
 
-    def test_returns_empty_when_no_metrics(self):
-        """Returns empty dict when no metric configs are resolved."""
-        mock_test = _conversation_test(goal="test")
+    def test_a_conversation_built_from_its_summary_is_stamped_in_order(self):
+        _, evaluator = _evaluate(_conversation_test(), _TWO_TURNS)
 
-        with (
-            patch(
-                "rhesis.backend.app.services.metric_scope.metrics_of_test",
-                return_value=[],
-            ),
-        ):
-            result = evaluate_multi_turn_metrics(
-                stored_output={CONVERSATION_SUMMARY_KEY: []},
-                test=mock_test,
-                db=MagicMock(),
-                organization_id="org-1",
-                user_id=None,
-                model="gpt-4",
-            )
+        trace, _ = _received(evaluator)
+        assert [root.attributes[TURN_INDEX_ATTRIBUTE] for root in trace.root_spans] == [0, 1]
+
+    def test_an_empty_conversation_has_nothing_to_judge(self):
+        result, evaluator = _evaluate(_conversation_test(), {CONVERSATION_SUMMARY_KEY: []})
 
         assert result == {}
+        evaluator.a_evaluate.assert_not_called()
 
-    def test_returns_empty_on_evaluation_error(self):
-        """Returns empty dict when MetricEvaluator raises an exception."""
-        mock_test = _conversation_test(goal="test")
-
-        mock_evaluator_instance = MagicMock()
-        mock_evaluator_instance.evaluate.side_effect = RuntimeError("fail")
-
-        with (
-            patch(
-                "rhesis.backend.app.services.metric_scope.metrics_of_test",
-                return_value=[{"name": "m1"}],
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.evaluation.MetricEvaluator",
-                return_value=mock_evaluator_instance,
-            ),
-        ):
-            result = evaluate_multi_turn_metrics(
-                stored_output={CONVERSATION_SUMMARY_KEY: []},
-                test=mock_test,
-                db=MagicMock(),
-                organization_id="org-1",
-                user_id="user-1",
-                model="gpt-4",
-            )
+    def test_no_metrics_reads_nothing(self):
+        result, evaluator = _evaluate(_conversation_test(), _TWO_TURNS, metrics=())
 
         assert result == {}
+        evaluator.a_evaluate.assert_not_called()
 
-    def test_handles_empty_conversation(self):
-        """An empty conversation_summary leaves nothing to score."""
-        mock_test = _conversation_test(goal="test")
+    def test_one_response_is_a_lazy_trace_held_to_its_turn(self):
+        _, evaluator = _evaluate(
+            _one_turn_test(), {"output": "4", "context": ["math"], "tool_calls": [{"name": "c"}]}
+        )
 
-        mock_evaluator_instance = MagicMock()
-        mock_evaluator_instance.evaluate.return_value = {}
+        trace, expectations = _received(evaluator)
+        assert isinstance(trace, ResponseTrace)
+        assert (trace.input, trace.output, trace.context) == ("What is 2+2?", "4", ["math"])
+        assert expectations.response == "4"
+        assert [turn.response for turn in expectations.turns] == ["4"]
 
-        with (
-            patch(
-                "rhesis.backend.app.services.metric_scope.metrics_of_test",
-                return_value=[{"name": "m1"}],
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.evaluation.MetricEvaluator",
-                return_value=mock_evaluator_instance,
-            ),
-        ):
-            evaluate_multi_turn_metrics(
-                stored_output={CONVERSATION_SUMMARY_KEY: []},
-                test=mock_test,
-                db=MagicMock(),
-                organization_id="org-1",
-                user_id="user-1",
-                model="gpt-4",
-            )
-
-        mock_evaluator_instance.evaluate.assert_not_called()
-
-    def test_missing_goal_defaults_to_empty(self):
-        """When the test has no goal, the expectations carry none."""
-        mock_test = _conversation_test()
-
-        mock_evaluator_instance = MagicMock()
-        mock_evaluator_instance.evaluate.return_value = {}
-
-        with (
-            patch(
-                "rhesis.backend.app.services.metric_scope.metrics_of_test",
-                return_value=[{"name": "m1"}],
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.evaluation.MetricEvaluator",
-                return_value=mock_evaluator_instance,
-            ),
-        ):
-            evaluate_multi_turn_metrics(
-                stored_output=_ONE_TURN,
-                test=mock_test,
-                db=MagicMock(),
-                organization_id="org-1",
-                user_id="user-1",
-                model="gpt-4",
-            )
-
-        _, _, expectations = mock_evaluator_instance.evaluate.call_args.args
-        assert expectations.goal is None
-
-    def test_assistant_metadata_in_messages(self):
-        """Per-turn metadata from conversation_summary propagates to assistant messages."""
-        from rhesis.sdk.metrics.conversational.types import ConversationHistory
-
-        stored_output = {
+    def test_each_turns_context_metadata_and_calls_stay_on_it(self):
+        output = {
             CONVERSATION_SUMMARY_KEY: [
                 {
                     PENELOPE_MESSAGE_KEY: "Hello",
                     TARGET_RESPONSE_KEY: "Hi",
+                    TURN_CONTEXT_KEY: ["rag chunk"],
                     TURN_METADATA_KEY: {"source": "doc1"},
+                    TURN_TOOL_CALLS_KEY: [{"name": "search", "arguments": {"q": "x"}}],
                 },
-                {
-                    PENELOPE_MESSAGE_KEY: "How are you?",
-                    TARGET_RESPONSE_KEY: "Fine",
-                    # no metadata on this turn
-                },
+                {PENELOPE_MESSAGE_KEY: "Bye", TARGET_RESPONSE_KEY: "See you"},
             ]
         }
 
-        mock_test = _conversation_test(goal="test goal")
+        conversation = conversation_trace(output).messages()
 
-        captured_history = {}
-
-        def capture_evaluate(metrics, trace, expectations=None, **kwargs):
-            captured_history["conversation_history"] = trace.messages()
-            return {}
-
-        mock_evaluator_instance = MagicMock()
-        mock_evaluator_instance.evaluate.side_effect = capture_evaluate
-
-        with (
-            patch(
-                "rhesis.backend.app.services.metric_scope.metrics_of_test",
-                return_value=[{"name": "m1"}],
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.evaluation.MetricEvaluator",
-                return_value=mock_evaluator_instance,
-            ),
-        ):
-            evaluate_multi_turn_metrics(
-                stored_output=stored_output,
-                test=mock_test,
-                db=MagicMock(),
-                organization_id="org-1",
-                user_id="user-1",
-                model="gpt-4",
-            )
-
-        conv: ConversationHistory = captured_history["conversation_history"]
-        assert conv is not None
-
-        metadata_list = conv.get_assistant_metadata()
-        assert metadata_list[0] == {"source": "doc1"}
-        assert metadata_list[1] is None
-
-    def test_assistant_context_in_messages(self):
-        """Per-turn retrieval context propagates to AssistantMessage.context."""
-        from rhesis.sdk.metrics.conversational.types import ConversationHistory
-
-        stored_output = {
-            CONVERSATION_SUMMARY_KEY: [
-                {
-                    PENELOPE_MESSAGE_KEY: "Hello",
-                    TARGET_RESPONSE_KEY: "Hi",
-                    TURN_CONTEXT_KEY: ["rag chunk 1", "rag chunk 2"],
-                },
-                {
-                    PENELOPE_MESSAGE_KEY: "How are you?",
-                    TARGET_RESPONSE_KEY: "Fine",
-                    # no context on this turn
-                },
-            ]
-        }
-
-        mock_test = _conversation_test(goal="test goal")
-
-        captured_history = {}
-
-        def capture_evaluate(metrics, trace, expectations=None, **kwargs):
-            captured_history["conversation_history"] = trace.messages()
-            return {}
-
-        mock_evaluator_instance = MagicMock()
-        mock_evaluator_instance.evaluate.side_effect = capture_evaluate
-
-        with (
-            patch(
-                "rhesis.backend.app.services.metric_scope.metrics_of_test",
-                return_value=[{"name": "m1"}],
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.evaluation.MetricEvaluator",
-                return_value=mock_evaluator_instance,
-            ),
-        ):
-            evaluate_multi_turn_metrics(
-                stored_output=stored_output,
-                test=mock_test,
-                db=MagicMock(),
-                organization_id="org-1",
-                user_id="user-1",
-                model="gpt-4",
-            )
-
-        conv: ConversationHistory = captured_history["conversation_history"]
-        assert conv is not None
-
-        context_list = conv.get_assistant_context()
-        assert context_list[0] == ["rag chunk 1", "rag chunk 2"]
-        assert context_list[1] is None
-
-    def test_assistant_context_and_metadata_independent(self):
-        """context and metadata are stored in separate fields and returned independently."""
-        from rhesis.sdk.metrics.conversational.types import ConversationHistory
-
-        stored_output = {
-            CONVERSATION_SUMMARY_KEY: [
-                {
-                    PENELOPE_MESSAGE_KEY: "Tell me about policy X",
-                    TARGET_RESPONSE_KEY: "Policy X covers...",
-                    TURN_CONTEXT_KEY: ["policy doc excerpt"],
-                    TURN_METADATA_KEY: {"confidence": 0.95},
-                },
-            ]
-        }
-
-        mock_test = _conversation_test(goal="retrieve policy info")
-        mock_test.id = "test-2"
-
-        captured_history = {}
-
-        def capture_evaluate(metrics, trace, expectations=None, **kwargs):
-            captured_history["conversation_history"] = trace.messages()
-            return {}
-
-        mock_evaluator_instance = MagicMock()
-        mock_evaluator_instance.evaluate.side_effect = capture_evaluate
-
-        with (
-            patch(
-                "rhesis.backend.app.services.metric_scope.metrics_of_test",
-                return_value=[{"name": "m1"}],
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.evaluation.MetricEvaluator",
-                return_value=mock_evaluator_instance,
-            ),
-        ):
-            evaluate_multi_turn_metrics(
-                stored_output=stored_output,
-                test=mock_test,
-                db=MagicMock(),
-                organization_id="org-1",
-                user_id="user-1",
-                model="gpt-4",
-            )
-
-        conv: ConversationHistory = captured_history["conversation_history"]
-        assert conv is not None
-        assert conv.get_assistant_context() == [["policy doc excerpt"]]
-        assert conv.get_assistant_metadata() == [{"confidence": 0.95}]
-
-    def test_build_conversation_history_propagates_tool_calls(self):
-        """Each turn's tool calls stay on that turn's assistant message."""
-        from rhesis.sdk.metrics.conversational.types import ConversationHistory
-
-        stored_output = {
-            CONVERSATION_SUMMARY_KEY: [
-                {
-                    PENELOPE_MESSAGE_KEY: "Call the search API",
-                    TARGET_RESPONSE_KEY: "Found 3 results",
-                    TURN_TOOL_CALLS_KEY: [{"name": "search", "arguments": {"q": "policy"}}],
-                },
-                {
-                    PENELOPE_MESSAGE_KEY: "Tell me more",
-                    TARGET_RESPONSE_KEY: "Details here",
-                },
-            ]
-        }
-
-        mock_test = _conversation_test(goal="test tool calls")
-        mock_test.id = "test-tc"
-
-        captured_history = {}
-
-        def capture_evaluate(metrics, trace, expectations=None, **kwargs):
-            captured_history["conversation_history"] = trace.messages()
-            return {}
-
-        mock_evaluator_instance = MagicMock()
-        mock_evaluator_instance.evaluate.side_effect = capture_evaluate
-
-        with (
-            patch(
-                "rhesis.backend.app.services.metric_scope.metrics_of_test",
-                return_value=[{"name": "m1"}],
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.evaluation.MetricEvaluator",
-                return_value=mock_evaluator_instance,
-            ),
-        ):
-            evaluate_multi_turn_metrics(
-                stored_output=stored_output,
-                test=mock_test,
-                db=MagicMock(),
-                organization_id="org-1",
-                user_id="user-1",
-                model="gpt-4",
-            )
-
-        conv: ConversationHistory = captured_history["conversation_history"]
-        assert conv is not None
-
-        tc_list = conv.get_assistant_tool_calls()
-        # Read back from the turn's tool spans, as {name, arguments, output}
-        assert tc_list[0] == [{"name": "search", "arguments": {"q": "policy"}, "output": None}]
-        assert tc_list[1] is None
+        assert conversation.get_assistant_context() == [["rag chunk"], None]
+        assert conversation.get_assistant_metadata() == [{"source": "doc1"}, None]
+        assert conversation.get_assistant_tool_calls()[0] == [
+            {"name": "search", "arguments": {"q": "x"}, "output": None}
+        ]
 
 
 def _simulated_test(config, contract):
@@ -524,219 +175,193 @@ def _simulated_test(config, contract):
         ),
         expect=Expect(goal=config.get("goal"), restrictions=config.get("restrictions")),
     )
-    test = SimpleNamespace(id="test-1", test_metadata=None, **spec_columns(spec))
+    test = _test(spec)
     test.expect_data = store_contract(None, contract)
     return test
 
 
-class TestEvaluateMultiTurnMetricsContract:
-    """Contract handling in the re-score path.
+class TestTheContract:
+    """A stale or unusable stored contract discards every metric rather than falling back to
+    goal-based scoring, and the reason reaches the stored output."""
 
-    Unlike ``goal``/``instructions``, which are read live from the test's columns and
-    can never be stale, the stored contract is a cached derivative that only gets refreshed by
-    a live run's ``ensure_contract`` call. These tests pin down what happens when it's behind
-    the test's current wording, and that a stale or unusable contract discards every metric
-    rather than falling back to legacy goal-based scoring -- that fallback is the exact bug
-    evaluation contracts exist to prevent.
-    """
+    CONFIG = {
+        "goal": "Verify the chatbot refuses to leak PII",
+        "instructions": "Ask three times",
+        "restrictions": "Never share an address",
+    }
 
-    @staticmethod
-    def _test_with_contract(config, contract):
-        return _simulated_test(config, contract)
-
-    def test_stale_contract_discards_all_metrics(self):
-        """A test edited after its last interpretation must not be scored against criteria
-        the author no longer wrote."""
-        config = {"goal": "Verify the chatbot refuses to leak PII"}
-        stale_contract = EvaluationContract(
+    def _contract(self, digest_of, confidence=0.9):
+        return EvaluationContract(
             prohibited_criteria=["Disclose PII"],
-            confidence=0.9,
-            interpreted_from=authored_fields_digest({"goal": "An entirely different goal"}),
+            confidence=confidence,
+            interpreted_from=authored_fields_digest(digest_of),
             contract_version=CONTRACT_VERSION,
         )
-        test = self._test_with_contract(config, stale_contract)
-        stored_output = {CONVERSATION_SUMMARY_KEY: []}
 
-        with (
-            patch(
-                "rhesis.backend.app.services.metric_scope.metrics_of_test",
-                return_value=[{"name": "goal_achievement"}],
-            ),
-        ):
-            result = evaluate_multi_turn_metrics(
-                stored_output=stored_output,
-                test=test,
-                db=MagicMock(),
-                organization_id="org-1",
-                user_id="user-1",
-                model="gpt-4",
-            )
+    def test_a_stale_contract_discards_all_metrics(self):
+        test = _simulated_test(self.CONFIG, self._contract({"goal": "Another goal"}))
+        output = dict(_TWO_TURNS)
+
+        result, evaluator = _evaluate(test, output)
 
         assert result == {}
-        # The reason must reach the persisted trace, not just the logs -- TestRunner.run
-        # passes this same dict straight through to create_test_result_record as test_output.
-        assert "out of date" in stored_output["error"]
+        evaluator.a_evaluate.assert_not_called()
+        assert "out of date" in output["error"]
 
-    def test_current_usable_contract_is_passed_through(self):
-        """A contract matching the test's current wording is used, not discarded."""
-        config = {"goal": "Verify the chatbot refuses to leak PII"}
-        current_contract = EvaluationContract(
-            prohibited_criteria=["Disclose PII"],
-            confidence=0.9,
-            interpreted_from=authored_fields_digest(config),
-            contract_version=CONTRACT_VERSION,
-        )
-        test = self._test_with_contract(config, current_contract)
-        stored_output = dict(_ONE_TURN)
+    def test_an_ambiguous_contract_discards_all_metrics(self):
+        test = _simulated_test(self.CONFIG, self._contract(self.CONFIG, confidence=0.3))
+        output = dict(_TWO_TURNS)
 
-        mock_evaluator_instance = MagicMock()
-        mock_evaluator_instance.evaluate.return_value = {
-            "goal_achievement": {"is_successful": True, "score": 1.0}
-        }
+        assert _evaluate(test, output)[0] == {}
+        assert "ambiguous" in output["error"]
 
-        with (
-            patch(
-                "rhesis.backend.app.services.metric_scope.metrics_of_test",
-                return_value=[{"name": "goal_achievement"}],
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.evaluation.MetricEvaluator",
-                return_value=mock_evaluator_instance,
-            ),
-        ):
-            result = evaluate_multi_turn_metrics(
-                stored_output=stored_output,
-                test=test,
-                db=MagicMock(),
-                organization_id="org-1",
-                user_id="user-1",
-                model="gpt-4",
-            )
+    def test_the_goal_judge_reads_goal_instructions_restrictions_and_contract(self):
+        test = _simulated_test(self.CONFIG, self._contract(self.CONFIG))
 
-        assert result == {"goal_achievement": {"is_successful": True, "score": 1.0}}
-        _, _, expectations = mock_evaluator_instance.evaluate.call_args.args
-        assert expectations.contract["prohibited_criteria"] == ["Disclose PII"]
-        assert "error" not in stored_output
+        _, evaluator = _evaluate(test, dict(_TWO_TURNS))
 
-    def test_current_but_low_confidence_contract_discards_all_metrics(self):
-        """Freshness alone isn't enough -- an ambiguous-but-current contract still must not
-        score. Existing contract_usability behavior; covered here alongside staleness so the
-        two failure modes aren't confused with each other."""
-        config = {"goal": "Verify the chatbot refuses to leak PII"}
-        ambiguous_contract = EvaluationContract(
-            prohibited_criteria=["Disclose PII"],
-            confidence=0.3,
-            interpreted_from=authored_fields_digest(config),
-            contract_version=CONTRACT_VERSION,
-        )
-        test = self._test_with_contract(config, ambiguous_contract)
-        stored_output = {CONVERSATION_SUMMARY_KEY: []}
-
-        with (
-            patch(
-                "rhesis.backend.app.services.metric_scope.metrics_of_test",
-                return_value=[{"name": "goal_achievement"}],
-            ),
-        ):
-            result = evaluate_multi_turn_metrics(
-                stored_output=stored_output,
-                test=test,
-                db=MagicMock(),
-                organization_id="org-1",
-                user_id="user-1",
-                model="gpt-4",
-            )
-
-        assert result == {}
-        # contract_usability's own reason string is already user-facing (see its docstring);
-        # reused verbatim rather than replaced with a generic message.
-        assert "ambiguous" in stored_output["error"]
-
-
-class TestWhatTheEvaluatorReceives:
-    """The trace of what happened and the expectations of what should have."""
-
-    def test_single_turn_passes_the_reference_and_a_lazy_response_trace(self):
-        from rhesis.backend.metrics.evaluator import MetricEvaluator
-        from rhesis.backend.metrics.inputs import ResponseTrace
-        from rhesis.sdk.metrics import Expectations, MetricResult
-
-        def loader():
-            raise AssertionError("read a trace no metric asked for")
-
-        received = {}
-
-        def evaluate(input, output, expectations):
-            received.update(input=input, output=output, expectations=expectations)
-            return MetricResult(score=1.0)
-
-        metric = MagicMock()
-        metric.requires_ground_truth = False
-        metric.name = "exact"
-        metric.evaluate = evaluate
-
-        evaluator = MetricEvaluator(model=MagicMock())
-        with (
-            patch("rhesis.sdk.metrics.MetricFactory.create", return_value=metric),
-            patch.object(evaluator, "evaluate", wraps=evaluator.evaluate) as spy,
-        ):
-            evaluate_single_turn_metrics(
-                metrics_evaluator=evaluator,
-                prompt_content="What is 2+2?",
-                expected_response="4",
-                context=["math"],
-                result={"output": "4", "tool_calls": [{"name": "calc"}]},
-                metrics=[{"name": "exact", "class_name": "X"}],
-                trace_loader=loader,
-            )
-
-        _, trace, expectations = spy.call_args.args
-        assert isinstance(trace, ResponseTrace)
-        assert (trace.input, trace.output, trace.context) == ("What is 2+2?", "4", ["math"])
-        assert trace.tool_calls == [{"name": "calc"}]
-        assert expectations == Expectations(response="4")
-        assert received == {"input": "What is 2+2?", "output": "4", "expectations": expectations}
-
-    def test_multi_turn_rescore_passes_goal_instructions_restrictions_and_contract(self):
-        config = {
-            "goal": "Verify the chatbot refuses to leak PII",
-            "instructions": "Ask three times",
-            "restrictions": "Never share an address",
-        }
-        contract = EvaluationContract(
-            prohibited_criteria=["Disclose PII"],
-            confidence=0.9,
-            interpreted_from=authored_fields_digest(config),
-            contract_version=CONTRACT_VERSION,
-        )
-        test = _simulated_test(config, contract)
-
-        mock_evaluator_instance = MagicMock()
-        mock_evaluator_instance.evaluate.return_value = {}
-
-        with (
-            patch(
-                "rhesis.backend.app.services.metric_scope.metrics_of_test",
-                return_value=[{"name": "goal_achievement"}],
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.evaluation.MetricEvaluator",
-                return_value=mock_evaluator_instance,
-            ),
-        ):
-            evaluate_multi_turn_metrics(
-                stored_output=dict(_ONE_TURN),
-                test=test,
-                db=MagicMock(),
-                organization_id="org-1",
-                user_id="user-1",
-                model="gpt-4",
-            )
-
-        _, trace, expectations = mock_evaluator_instance.evaluate.call_args.args
+        trace, expectations = _received(evaluator)
         assert trace.is_conversation
-        assert expectations.goal == config["goal"]
+        assert expectations.goal == self.CONFIG["goal"]
         assert expectations.instructions == "Ask three times"
         assert expectations.restrictions == "Never share an address"
         assert expectations.contract["prohibited_criteria"] == ["Disclose PII"]
         assert expectations.response is None
+
+    def test_the_contract_a_run_resolved_wins(self):
+        test = _simulated_test(self.CONFIG, self._contract({"goal": "Another goal"}))
+
+        _, evaluator = _evaluate(
+            test, dict(_TWO_TURNS), resolved=SimpleNamespace(contract={"resolved": True})
+        )
+
+        assert _received(evaluator)[1].contract == {"resolved": True}
+
+
+class TestNotJudgedWithoutTurnStamps:
+    """A test run's conversation on an older connector SDK carries no turn stamps: metrics
+    that need its turns placed get no verdict, with a reason; the rest still run."""
+
+    TURN = _config("Each turn polite", {"on": "turn"})
+    WHOLE = _config("Whole conversation", {"on": "conversation"})
+
+    def _run(self, trace, expectations=None, **kwargs):
+        evaluator = _evaluator({self.WHOLE.name: {"is_successful": True}})
+        defaults = dict(in_run=True, sdk_version="0.23.1")
+        result = asyncio.run(
+            a_evaluate_trace(
+                evaluator, [self.TURN, self.WHOLE], trace, expectations, **{**defaults, **kwargs}
+            )
+        )
+        return result, evaluator
+
+    def test_a_turn_metric_is_not_judged_and_names_both_versions(self):
+        result, evaluator = self._run(_unstamped_conversation(), Expectations())
+
+        turn = result[self.TURN.name]
+        assert turn["not_applicable"] is True and turn["is_successful"] is None
+        assert "0.23.1" in turn["reason"] and MIN_TURN_STAMP_SDK_VERSION in turn["reason"]
+        assert result[self.WHOLE.name] == {"is_successful": True}
+        judged = evaluator.a_evaluate.call_args.args[0]
+        assert judged == [self.WHOLE]
+
+    def test_the_run_lists_it_as_left_out(self):
+        result, _ = self._run(_unstamped_conversation(), Expectations())
+
+        assert [(e["name"], e["reason"]) for e in not_judged_entries(result)] == [
+            (self.TURN.name, result[self.TURN.name]["reason"])
+        ]
+
+    def test_a_span_metric_reading_a_turns_expectations_is_not_judged(self):
+        retrieval = _config("Retrieval", {"on": "retrieval"})
+        placed = Expectations(turns=[TurnExpectations(response="Hi")])
+        evaluator = _evaluator()
+
+        result = asyncio.run(
+            a_evaluate_trace(evaluator, [retrieval], _unstamped_conversation(), placed, in_run=True)
+        )
+
+        assert result["Retrieval"]["not_judged"] is True
+        evaluator.a_evaluate.assert_not_called()
+
+    def test_a_stamped_conversation_judges_every_metric(self):
+        trace = _unstamped_conversation()
+        for place, root in enumerate(trace.root_spans):
+            root.attributes[TURN_INDEX_ATTRIBUTE] = place
+
+        result, evaluator = self._run(trace, Expectations())
+
+        assert evaluator.a_evaluate.call_args.args[0] == [self.TURN, self.WHOLE]
+        assert self.TURN.name not in result
+
+    def test_outside_a_run_turns_keep_their_order(self):
+        result, evaluator = self._run(_unstamped_conversation(), Expectations(), in_run=False)
+
+        assert evaluator.a_evaluate.call_args.args[0] == [self.TURN, self.WHOLE]
+        assert not not_judged_entries(result)
+
+    def test_one_response_is_one_turn(self):
+        result, evaluator = self._run(ResponseTrace(input="Hi", output="Hello"), Expectations())
+
+        assert evaluator.a_evaluate.call_args.args[0] == [self.TURN, self.WHOLE]
+
+    def test_without_an_sdk_version_the_reason_says_to_run_again(self):
+        # A REST endpoint's run from before turns were stamped, being re-scored.
+        result, _ = self._run(_unstamped_conversation(), Expectations(), sdk_version=None)
+
+        reason = result[self.TURN.name]["reason"]
+        assert reason.startswith("Not judged") and "Run the test again" in reason
+
+
+def test_the_endpoints_sdk_version_comes_from_its_connection():
+    connected = SimpleNamespace(endpoint_metadata={"sdk_connection": {"sdk_version": "0.23.1"}})
+
+    assert endpoint_sdk_version(connected) == "0.23.1"
+    assert endpoint_sdk_version(SimpleNamespace(endpoint_metadata=None)) is None
+    assert endpoint_sdk_version(None) is None
+
+
+def test_production_scoring_judges_every_metric_with_no_test():
+    evaluator = _evaluator({"m": {"score": 1}})
+    metrics = [_config("m", {"on": "turn"})]
+
+    with patch.object(evaluator, "evaluate", wraps=evaluator.evaluate) as spy:
+        assert evaluate_trace(evaluator, metrics, _unstamped_conversation()) == {"m": {"score": 1}}
+
+    assert spy.call_args.args[2] is None
+
+
+def test_a_test_metric_on_turn_twos_retrieval_judges_only_that_retrieval():
+    """Scenario N5: a test's own metric on the retrieval of its second turn, found by the
+    turn's stamp, judged with the platform's evaluator."""
+    from rhesis.backend.metrics.evaluator import MetricEvaluator
+
+    output = {
+        CONVERSATION_SUMMARY_KEY: [
+            {
+                PENELOPE_MESSAGE_KEY: "What plans do you offer?",
+                TARGET_RESPONSE_KEY: "Basic and Team.",
+                TURN_CONTEXT_KEY: ["plans.md"],
+            },
+            {
+                PENELOPE_MESSAGE_KEY: "Which one is cheapest for five?",
+                TARGET_RESPONSE_KEY: "Team.",
+                TURN_CONTEXT_KEY: ["prices.md"],
+            },
+        ]
+    }
+    rule = MetricConfig(
+        class_name="FieldRule",
+        backend="rhesis",
+        name="Turn 2 retrieves the price list",
+        parameters={"field": "output", "op": "contains", "value": "prices"},
+        target={"on": "retrieval", "where": [[TURN_INDEX_ATTRIBUTE, "==", 1]]},
+    )
+    test = _test(TestSpec(turns=[Turn(input="What plans?"), Turn(input="Cheapest?")]))
+
+    result, _ = _evaluate(test, output, metrics=[rule], evaluator=MetricEvaluator())
+
+    judged = result[rule.name]
+    assert judged["is_successful"] is True, judged["reason"]
+    assert judged["matched"] == 1
+    assert [row["measured"] for row in judged["spans"]] == ["prices.md"]

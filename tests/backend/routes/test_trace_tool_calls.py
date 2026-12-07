@@ -28,6 +28,7 @@ from rhesis.backend.app.services.telemetry.evaluation_trace import (
 from rhesis.backend.app.services.test_spec import build_spec, spec_columns
 from rhesis.backend.jobs.execution.evaluation import conversation_trace
 from rhesis.backend.metrics.applicability import stated_expectations
+from rhesis.sdk.entities.trace import TURN_INDEX_ATTRIBUTE
 from rhesis.sdk.metrics import ToolCallTrajectory
 from rhesis.sdk.telemetry.reported_spans import reported_spans
 from tests.backend.fixtures.rls import as_project
@@ -45,11 +46,13 @@ class Turn:
     failed: bool = False
 
 
-def _root(trace_id, project_id, offset_s=0, turn=None, failed=False, result_id=None):
+def _root(trace_id, project_id, offset_s=0, turn=None, failed=False, result_id=None, stamp=None):
     start = datetime.now(timezone.utc) - timedelta(hours=1) + timedelta(seconds=offset_s)
     attributes = {AIAttributes.OPERATION_TYPE: AIAttributes.OPERATION_ENDPOINT_INVOKE}
     if turn is not None:
         attributes[CONVERSATION_INPUT] = f"message {turn}"
+    if stamp is not None:
+        attributes[TURN_INDEX_ATTRIBUTE] = stamp
     if result_id is not None:
         attributes[TEST_RESULT_ATTRIBUTE] = str(result_id)
     return OTELSpanCreate(
@@ -124,7 +127,9 @@ def _single_turn(db, org_id, project_id, recorded=(), reported=()):
 def _conversation(db, org_id, project_id, *turns: Turn, result_id: Optional[UUID] = None):
     trace_id = uuid.uuid4().hex
     spans = []
+    place = 0
     for index, spec in enumerate(turns):
+        # A failed attempt shares its stamp with the retry after it.
         root = _root(
             trace_id,
             project_id,
@@ -132,7 +137,9 @@ def _conversation(db, org_id, project_id, *turns: Turn, result_id: Optional[UUID
             turn=index + 1,
             failed=spec.failed,
             result_id=result_id,
+            stamp=place,
         )
+        place += 0 if spec.failed else 1
         spans += [root] + _children(root, spec.recorded, spec.reported)
     _store(db, org_id, spans)
     return trace_id

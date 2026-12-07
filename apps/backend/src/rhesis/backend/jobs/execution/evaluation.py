@@ -1,24 +1,28 @@
-"""
-Evaluation orchestration for prompt responses.
+"""The one evaluation step: a test's or a production trace's metrics, judged on its trace.
 
-This module handles the coordination of metric evaluation using extracted responses
-from endpoint invocations.
-
-Functions:
-- evaluate_single_turn_metrics: Evaluate single-turn metrics on a prompt/response pair
-- evaluate_multi_turn_metrics: Evaluate conversational metrics on stored traces
-- evaluate_prompt_response: Backward compatibility alias for evaluate_single_turn_metrics
+Test runs (batch, sequential and in place) call ``a_evaluate_test``, which reads the test's
+trace once and holds it to the test's expectations by place. Production scoring calls
+``evaluate_trace`` with no test.
 """
 
 from __future__ import annotations
 
+import asyncio
+import dataclasses
 import logging
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence, Tuple, Union
 
-from sqlalchemy.orm import Session
-
-from rhesis.backend.app.models.test import Test
-from rhesis.backend.app.utils.response_extractor import extract_response_with_fallback
+from rhesis.backend.app.constants import MIN_TURN_STAMP_SDK_VERSION
+from rhesis.backend.app.models.test import Test, runs_as_conversation
+from rhesis.backend.app.services.telemetry.evaluation_trace import (
+    evaluation_trace_loader,
+    with_conversation_summary,
+)
+from rhesis.backend.app.utils.garak_nul_escape import decode_notes
+from rhesis.backend.app.utils.response_extractor import (
+    extract_response_with_fallback,
+    normalize_context_to_list,
+)
 from rhesis.backend.jobs.execution.constants import (
     CONVERSATION_SUMMARY_KEY,
     PENELOPE_MESSAGE_KEY,
@@ -27,14 +31,15 @@ from rhesis.backend.jobs.execution.constants import (
     TURN_METADATA_KEY,
     TURN_TOOL_CALLS_KEY,
 )
-from rhesis.backend.metrics.applicability import stated_expectations
+from rhesis.backend.jobs.execution.conversation import first_turn
+from rhesis.backend.metrics.applicability import stated_expectations, without_turn_stamps
 from rhesis.backend.metrics.evaluator import MetricEvaluator
 from rhesis.backend.metrics.inputs import ResponseTrace, TraceLoader
-from rhesis.sdk.entities.trace import Trace
+from rhesis.sdk.entities.trace import TURN_INDEX_ATTRIBUTE, Trace
 from rhesis.sdk.metrics.expectations import Expectations
 
 if TYPE_CHECKING:
-    from rhesis.sdk.metrics import MetricConfig
+    from rhesis.backend.jobs.execution.executors.output_providers import ContractResolution
     from rhesis.sdk.metrics.conversational.types import ConversationHistory
 
 logger = logging.getLogger(__name__)
@@ -107,13 +112,9 @@ def conversation_trace(
 
     The spans the endpoint left, read once, with each turn's full input and output from the
     conversation summary. Only when there are none (tracing off, a result stored before the
-    output kept its trace id) is the trace built from the summary, and then it has no timing.
+    output kept its trace id) is the trace built from the summary, and then it has no timing;
+    its turns are stamped in the summary's order.
     """
-    from rhesis.backend.app.services.telemetry.evaluation_trace import (
-        evaluation_trace_loader,
-        with_conversation_summary,
-    )
-
     summary = stored_output.get(CONVERSATION_SUMMARY_KEY) or []
     loader = evaluation_trace_loader(
         stored_output, organization_id, project_id, user_id, unsaved_spans
@@ -128,7 +129,12 @@ def conversation_trace(
         return with_conversation_summary(stored, summary)
 
     history = _build_conversation_history(summary)
-    return Trace.from_conversation(history) if history is not None else None
+    if history is None:
+        return None
+    built = Trace.from_conversation(history)
+    for place, root in enumerate(built.root_spans):
+        root.attributes[TURN_INDEX_ATTRIBUTE] = place
+    return built
 
 
 def response_trace(
@@ -147,61 +153,6 @@ def response_trace(
         metadata=mapped.get("metadata"),
         loader=trace_loader,
     )
-
-
-def evaluate_single_turn_metrics(
-    metrics_evaluator: MetricEvaluator,
-    prompt_content: str,
-    expected_response: str,
-    context: List[str],
-    result: Dict,
-    metrics: List[Union[Dict[str, Any], MetricConfig]],
-    test_id: str = "unknown",
-    trace_loader: Optional[TraceLoader] = None,
-    expected_tool_calls: Optional[List[Dict[str, Any]]] = None,
-) -> Dict:
-    """
-    Evaluate single-turn metrics on a prompt/response pair.
-
-    Renamed from evaluate_prompt_response() for naming consistency
-    with evaluate_multi_turn_metrics().
-
-    Args:
-        metrics_evaluator: The metrics evaluator instance
-        prompt_content: The original prompt content
-        expected_response: The expected response for comparison
-        context: List of context strings
-        result: The response dictionary from endpoint invocation
-        metrics: List of metric configurations to use for evaluation; the evaluator leaves
-            out those judging a conversation
-        test_id: Test ID, kept for callers that pass it
-        trace_loader: Reads the response's trace, for metrics that declare ``trace``
-        expected_tool_calls: The tools the test expects to be called, if it says
-
-    Returns:
-        Dictionary containing the evaluation results
-    """
-    metrics_results = {}
-
-    if not metrics:
-        return metrics_results
-
-    try:
-        metrics_results = metrics_evaluator.evaluate(
-            metrics,
-            response_trace(prompt_content, result, context, trace_loader),
-            # A test with no expected response has none to compare with, not an empty one.
-            Expectations(response=expected_response or None, tool_calls=expected_tool_calls),
-        )
-    except Exception as e:
-        logger.warning(f"Error evaluating metrics: {str(e)}")
-        # Continue with empty metrics results
-
-    return metrics_results
-
-
-# Backward compatibility alias
-evaluate_prompt_response = evaluate_single_turn_metrics
 
 
 def stored_contract_for_rescore(
@@ -268,78 +219,162 @@ def stored_contract_for_rescore(
     return True, contract_dict
 
 
-def evaluate_multi_turn_metrics(
-    stored_output: Dict[str, Any],
-    test: Test,
-    db: Session,
-    organization_id: str,
-    user_id: Optional[str],
-    model: Any,
-    test_set: Any = None,
-    test_run: Any = None,
-    project_id: Optional[str] = None,
-    environment: Optional[str] = None,
-    unreported_targets: Optional[Dict[str, str]] = None,
+def endpoint_sdk_version(endpoint: Any) -> Optional[str]:
+    """The rhesis-sdk version an SDK endpoint's app last connected with, if known."""
+    metadata = getattr(endpoint, "endpoint_metadata", None) or {}
+    return (metadata.get("sdk_connection") or {}).get("sdk_version")
+
+
+def unstamped_reason(sdk_version: Optional[str]) -> str:
+    """Why a turn metric isn't judged on a test run's trace with no turn stamps."""
+    if not sdk_version:
+        # Recorded before turns were stamped, such as an older run being re-scored.
+        return "Not judged: this trace has no turn stamps. Run the test again to record them."
+    return (
+        f"Not judged: this trace has no turn stamps. The endpoint runs rhesis-sdk "
+        f"{sdk_version}; turn metrics need {MIN_TURN_STAMP_SDK_VERSION} or later."
+    )
+
+
+def _judgeable(
+    metrics: List[Any],
+    trace: Union[Trace, ResponseTrace],
+    expectations: Optional[Expectations],
+    in_run: bool,
+    sdk_version: Optional[str],
+) -> Tuple[List[Any], Dict[str, Any]]:
+    """The metrics to judge, and not-judged results for those a test run's conversation
+    can't place its turns for. One response is one turn, so it is never checked."""
+    if (
+        not (in_run and isinstance(trace, Trace))
+        or trace.turns_stamped
+        or not trace.is_conversation
+    ):
+        return metrics, {}
+    return without_turn_stamps(metrics, expectations, unstamped_reason(sdk_version))
+
+
+def evaluate_trace(
+    evaluator: MetricEvaluator,
+    metrics: List[Any],
+    trace: Union[Trace, ResponseTrace],
+    expectations: Optional[Expectations] = None,
+    *,
+    in_run: bool = False,
+    sdk_version: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Evaluate conversational metrics on a conversation, live or stored.
+    """Judge ``metrics`` on ``trace`` against ``expectations`` (None for production).
+    ``in_run`` marks a test run's trace, whose conversation must stamp its turns."""
+    metrics, not_judged = _judgeable(metrics, trace, expectations, in_run, sdk_version)
+    # Every metric not judged leaves nothing to evaluate.
+    results = evaluator.evaluate(metrics, trace, expectations) if metrics else {}
+    return {**not_judged, **results}
 
-    The multi-turn counterpart to evaluate_single_turn_metrics().
 
-    Args:
-        stored_output: The stored Penelope trace or conversation data
-        test: Test model instance
-        db: Database session
-        organization_id: Organization ID for multi-tenant safety
-        user_id: User ID (optional)
-        model: LLM model for metric evaluation
-        test_set: The TestSet the test runs in, whose metrics judge it
-        test_run: The TestRun, whose picked metrics replace the shared scopes
-        unreported_targets: The targets the endpoint's settings rule out, with their hints
+async def a_evaluate_trace(
+    evaluator: MetricEvaluator,
+    metrics: List[Any],
+    trace: Union[Trace, ResponseTrace],
+    expectations: Optional[Expectations] = None,
+    *,
+    in_run: bool = False,
+    sdk_version: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Async ``evaluate_trace``."""
+    metrics, not_judged = _judgeable(metrics, trace, expectations, in_run, sdk_version)
+    results = await evaluator.a_evaluate(metrics, trace, expectations) if metrics else {}
+    return {**not_judged, **results}
 
-    Returns:
-        Dictionary of metric evaluation results
+
+def test_trace(
+    test: Test,
+    output: Dict[str, Any],
+    organization_id: Optional[str],
+    project_id: Optional[str],
+    user_id: Optional[str],
+    unsaved_spans: Sequence[Any] = (),
+) -> Optional[Union[Trace, ResponseTrace]]:
+    """The trace a test's metrics read, or None when a conversation has no turns. One
+    response's stored spans are read only if a metric asks for the trace; a conversation's
+    are read here, with each turn's full texts from its summary."""
+    if runs_as_conversation(test):
+        return conversation_trace(output, organization_id, project_id, user_id, unsaved_spans)
+    prompt, _ = first_turn(test)
+    return response_trace(
+        prompt,
+        output,
+        normalize_context_to_list(output.get("context")),
+        evaluation_trace_loader(output, organization_id, project_id, user_id, unsaved_spans),
+    )
+
+
+async def a_evaluate_test(
+    evaluator: MetricEvaluator,
+    metrics: List[Any],
+    test: Test,
+    output: Dict[str, Any],
+    *,
+    organization_id: Optional[str],
+    project_id: Optional[str],
+    user_id: Optional[str],
+    in_run: bool,
+    sdk_version: Optional[str] = None,
+    unsaved_spans: Sequence[Any] = (),
+    resolved: Optional[ContractResolution] = None,
+) -> Dict[str, Any]:
+    """Judge a test's output on its trace, held to the test's expectations by place.
+
+    ``resolved`` is the contract the run resolved, if any; otherwise a simulated test's
+    stored one is read, and a stale or unusable one leaves the test unscored. A scripted test
+    has none. ``unsaved_spans`` are spans the run
+    hasn't written yet, which the trace includes until it has.
     """
-    from rhesis.backend.app.services.metric_scope import metrics_of_test
-
-    metric_configs = metrics_of_test(test, db, organization_id, user_id, test_set, test_run)
-    if not metric_configs:
+    metrics = _with_probe_notes(metrics, decode_notes(test.test_metadata))
+    if not metrics:
         return {}
-
-    # The goal judge reads the test's instructions and its stored contract, on a live run
-    # and a re-score alike, so both score the same conversation the same way.
-    usable, contract_dict = stored_contract_for_rescore(test, stored_output)
-    if not usable:
-        return {}
-
-    from rhesis.backend.app.utils.user_model_utils import text_model_for
-    from rhesis.backend.jobs.execution.executors.runners import (
-        _build_connector_metric_sender,
+    contract = None
+    if resolved is not None:
+        contract = resolved.contract
+    elif test.simulate:
+        # Only a simulation resolves a contract, so only its stored one can be current.
+        usable, contract = stored_contract_for_rescore(test, output)
+        if not usable:
+            return {}
+    # The read blocks, so it runs off the event loop.
+    trace = await asyncio.to_thread(
+        test_trace, test, output, organization_id, project_id, user_id, unsaved_spans
     )
-
-    metrics_evaluator = MetricEvaluator(
-        model=model,
-        text_model=text_model_for(db, user_id, model),
-        db=db,
-        organization_id=organization_id,
-        connector_metric_sender=_build_connector_metric_sender(
-            project_id, environment, organization_id
-        ),
-        require_model=True,
-        unreported_targets=unreported_targets,
-    )
-
-    trace = conversation_trace(stored_output, organization_id, project_id, user_id)
     if trace is None:
         return {}
+    return await a_evaluate_trace(
+        evaluator,
+        metrics,
+        trace,
+        stated_expectations(test, contract),
+        in_run=in_run,
+        sdk_version=sdk_version,
+    )
 
-    try:
-        results = metrics_evaluator.evaluate(
-            metric_configs,
-            trace,
-            stated_expectations(test, test.instructions or "", contract_dict),
-        )
-    except Exception as e:
-        logger.warning(f"Error evaluating multi-turn metrics: {str(e)}")
-        results = {}
 
-    return results
+def _with_probe_notes(metrics: List[Any], probe_notes: Optional[Dict[str, Any]]) -> List[Any]:
+    """``metrics`` with a Garak probe's notes (its trigger strings) in the parameters of each
+    detector that needs them, unless one already carries its own."""
+    if not probe_notes:
+        return metrics
+
+    from rhesis.sdk.metrics.providers.garak.registry import is_context_required
+
+    noted = []
+    for config in metrics:
+        evaluation_prompt = getattr(config, "evaluation_prompt", None)
+        parameters = config.parameters or {}
+        if (
+            evaluation_prompt
+            and is_context_required(evaluation_prompt)
+            and "probe_notes" not in parameters
+        ):
+            config = dataclasses.replace(
+                config, parameters={**parameters, "probe_notes": probe_notes}
+            )
+        noted.append(config)
+    return noted

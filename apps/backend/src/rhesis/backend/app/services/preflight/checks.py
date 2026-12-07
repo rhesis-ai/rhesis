@@ -76,7 +76,6 @@ from rhesis.backend.app.utils.model_errors import (
     ModelNotConfiguredError,
     describe_model_error,
 )
-from rhesis.backend.metrics.applicability import fits, misfit_reason
 
 logger = logging.getLogger(__name__)
 
@@ -267,12 +266,6 @@ def _resolve_check_metrics(
 
     test_set = get_item_detail(db, TestSet, test_set_id, organization_id=organization_id)
     return set_metric_rows(db, organization_id, test_set) if test_set else []
-
-
-def _fitting_metrics(metrics: List[Metric], kinds: List[bool]) -> List[Metric]:
-    """The metrics that can judge some test of these kinds (True: a conversation); what
-    each test expects is checked when it runs."""
-    return [m for m in metrics if m.class_name and any(fits(m, conversation=k) for k in kinds)]
 
 
 def _test_kinds(db: Session, test_set_id: UUID) -> List[bool]:
@@ -973,17 +966,6 @@ def _metric_target_issues(db: Session, endpoint: Endpoint, metrics: List[Metric]
     return issues
 
 
-def _left_out_issues(metrics: List[Metric], fitting: List[Metric], kinds: List[bool]) -> list[str]:
-    """One line per metric the run will leave out because it can't judge any test in it."""
-    kept = {id(m) for m in fitting}
-    return [
-        f"{m.name or m.class_name} is left out. "
-        + " ".join(dict.fromkeys(misfit_reason(m, conversation=k) for k in kinds))
-        for m in metrics
-        if m.class_name and id(m) not in kept
-    ]
-
-
 def _issues_result(check_id: str, issues: list[str]) -> PreflightCheckResult:
     """A warning naming each metric and what to do, one per line, never folded behind a
     count. The run still goes ahead."""
@@ -1036,11 +1018,8 @@ def _metric_compatibility_result(
         )
 
     kinds = _test_kinds(db, test_set_id)
-    fitting = _fitting_metrics(metrics, kinds)
-    left_out = _left_out_issues(metrics, fitting, kinds)
+    fitting = [m for m in metrics if m.class_name]
     if not fitting:
-        if left_out:
-            return _issues_result(check_id, left_out)
         return _make_result(
             check_id,
             PreflightCheckStatus.SKIPPED,
@@ -1059,7 +1038,6 @@ def _metric_compatibility_result(
 
     issues = _check_metric_endpoint_issues(fitting, capabilities, missing_ground_truth, total_tests)
     issues += _metric_target_issues(db, endpoint, fitting)
-    issues += left_out
 
     if issues:
         return _issues_result(check_id, issues)
@@ -1149,20 +1127,13 @@ def _metric_functionality_metrics(
             "No metrics found for this configuration",
         )
 
-    kinds = _test_kinds(db, test_set_id)
-    fitting = _fitting_metrics(metrics, kinds)
+    fitting = [m for m in metrics if m.class_name]
     if not fitting:
-        has_class = [m for m in metrics if m.class_name]
-        reason = (
-            "they all judge the whole conversation"
-            if kinds == [False]
-            else "they all compare with an expected response, which a conversation has none of"
-        )
         return None, _make_result(
             check_id,
             PreflightCheckStatus.WARNING,
-            "No metrics apply to the tests in this set",
-            f"None of the {len(has_class)} resolved metric(s) can judge this test set: {reason}.",
+            "No metrics to check",
+            f"None of the {len(metrics)} resolved metric(s) names a metric class.",
         )
 
     return fitting, None
@@ -1261,9 +1232,9 @@ def _unscored_tests(
     scopes = MetricScopes(db, organization_id, test_set=test_set)
     unscored: Dict[Optional[str], int] = {}
     with scope_kept(db):
-        for test_id, requirement_id, conversation in ordered:
+        for test_id, requirement_id, _ in ordered:
             test = tests.get(test_id)
-            if test is not None and not scopes.applying(test, conversation):
+            if test is not None and not scopes.applying(test):
                 unscored[requirement_id] = unscored.get(requirement_id, 0) + 1
     return ordered, unscored
 
@@ -1294,7 +1265,7 @@ def _scope_metric_coverage(
             f"{sum(unscored.values())} of {len(ordered)} test(s) have no metric to score them",
             f"No metric fits {' and '.join(where) or 'some tests'}. These tests will still run "
             "but won't get a pass/fail verdict and will appear unscored in the run summary. "
-            "Add a metric that fits them (single response or conversation) to the test set, "
+            "Add a metric that fits them to the test set, "
             "the requirement or the test.",
         )
 

@@ -867,8 +867,7 @@ class TestMetriclessRequirementKeepsItsOwnEntry:
 
 
 class TestApplicabilityFilteredKeys:
-    """Two metrics sharing a name stay apart: each is keyed by its id, and a test lists
-    only the one that applies to it."""
+    """Two metrics sharing a name stay apart: each is keyed by its id."""
 
     def test_survivor_of_applicability_maps_to_the_bare_key(
         self, test_db: Session, test_organization, db_user, db_endpoint, db_status
@@ -926,13 +925,15 @@ class TestApplicabilityFilteredKeys:
 
         plan = build_metric_plan(test_db, plan_run, test_set, organization_id=str(org_id))
 
-        # Only the metric that judges a test gets a row; the other is reported left out.
+        # A one-turn test is a conversation of one turn, so both judge it, each by its id.
         metrics = plan["requirements"][0]["metrics"]
-        assert [m["key"] for m in metrics] == [str(single.id)]
-        assert [entry["id"] for entry in plan["left_out"]] == [str(multi.id)]
-        assert plan["applies"][str(single_turn_test.id)] == [str(single.id)]
+        assert sorted(m["key"] for m in metrics) == sorted([str(single.id), str(multi.id)])
+        assert plan["left_out"] == []
+        assert sorted(plan["applies"][str(single_turn_test.id)]) == sorted(
+            [str(single.id), str(multi.id)]
+        )
 
-        # The single-turn metric reads as pending.
+        # Both read as pending.
         test_run = models.TestRun(
             name="Scope Filter Run",
             user_id=user_id,
@@ -947,7 +948,9 @@ class TestApplicabilityFilteredKeys:
         test_db.commit()
 
         matrix = get_verdict_matrix(test_db, test_run)
-        assert [(str(r.metric_id), r.verdicts) for r in matrix.rows] == [(str(single.id), ".")]
+        assert sorted((str(r.metric_id), r.verdicts) for r in matrix.rows) == sorted(
+            [(str(single.id), "."), (str(multi.id), ".")]
+        )
 
 
 class TestDuplicateResults:

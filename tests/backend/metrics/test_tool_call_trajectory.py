@@ -16,7 +16,7 @@ from rhesis.backend.metrics.applicability import (
 from rhesis.backend.metrics.evaluator import MetricEvaluator
 from rhesis.backend.metrics.inputs import ResponseTrace
 from rhesis.sdk.entities.trace import Trace
-from rhesis.sdk.metrics import Expectations, MetricConfig
+from rhesis.sdk.metrics import Expectations, MetricConfig, TurnExpectations
 
 EXPECTED = [{"name": "lookup_order"}, {"name": "issue_refund", "arguments": {"order": 42}}]
 
@@ -115,7 +115,11 @@ class TestEvaluation:
             [metric],
             Trace.from_conversation(messages),
             Expectations(
-                tool_calls_per_turn=[[{"name": "lookup_order"}], [{"name": "issue_refund"}], []]
+                turns=[
+                    TurnExpectations(tool_calls=[{"name": "lookup_order"}]),
+                    TurnExpectations(tool_calls=[{"name": "issue_refund"}]),
+                    TurnExpectations(tool_calls=[]),
+                ]
             ),
         )
 
@@ -213,10 +217,11 @@ class TestEvaluation:
         )
         expectations = stated_expectations(test)
 
-        assert [call.name for call in expectations.turn_tool_calls(0)] == ["lookup_order"]
-        assert expectations.turn_tool_calls(1) is None
-        # The whole conversation is held to its turns' calls, so the metric applies.
-        assert applies(trajectory(), expectations, conversation=True)
+        assert [call.name for call in expectations.turn(0).tool_calls] == ["lookup_order"]
+        assert expectations.turn(1).tool_calls is None
+        # Turn 2 says nothing, so the run has no list; turn 1's own still lets the metric apply.
+        assert expectations.tool_calls is None
+        assert applies(trajectory(), expectations)
 
 
 @pytest.mark.unit
@@ -235,8 +240,8 @@ class TestTheVerdictGrid:
             self._row("helpfulness", "NumericJudge"),
         ]
 
-        without = applicable(metrics, Expectations(), False)
-        with_calls = applicable(metrics, Expectations(tool_calls=EXPECTED), False)
+        without = applicable(metrics, Expectations())
+        with_calls = applicable(metrics, Expectations(tool_calls=EXPECTED))
 
         assert [m.name for m in without] == ["helpfulness"]
         assert sorted(m.name for m in with_calls) == ["Tool Call Trajectory", "helpfulness"]
@@ -276,8 +281,8 @@ class TestTheGridReadsExpectedResponses:
 
         assert expectations[with_answer].response == "4"
         assert expectations[empty].response is None
-        assert applicable([row], expectations[with_answer], False) == [row]
-        assert applicable([row], expectations[empty], False) == []
+        assert applicable([row], expectations[with_answer]) == [row]
+        assert applicable([row], expectations[empty]) == []
 
 
 @pytest.mark.unit

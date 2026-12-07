@@ -936,41 +936,6 @@ class TestCheckMetricCompatibility:
         assert result.detail is None  # one issue is the message, not repeated
 
     @pytest.mark.asyncio
-    async def test_a_metric_the_run_leaves_out_is_named_with_why(self):
-        from rhesis.backend.app.services.preflight.checks import check_metric_compatibility
-
-        def metric(name, target):
-            m = MagicMock()
-            m.name, m.class_name, m.target = name, "NumericJudge", {"on": target}
-            m.context_required = m.ground_truth_required = False
-            return m
-
-        endpoint = MagicMock()
-        endpoint.response_mapping = {"output": "$.output"}
-
-        with (
-            patch(
-                "rhesis.backend.app.services.preflight.checks.get_item_detail",
-                return_value=MagicMock(),
-            ),
-            patch(
-                "rhesis.backend.app.services.preflight.checks.set_metric_rows",
-                return_value=[metric("Resolved", "conversation"), metric("Helpful", "turn")],
-            ),
-            patch(
-                "rhesis.backend.app.services.preflight.checks._metric_target_issues",
-                return_value=[],
-            ),
-        ):
-            result = await check_metric_compatibility(
-                _off_loop(MagicMock()), endpoint, uuid4(), "use_test_set", publish=False
-            )
-
-        assert result.status == PreflightCheckStatus.WARNING
-        assert result.message.startswith("Resolved is left out")
-        assert "single-turn" in result.message
-
-    @pytest.mark.asyncio
     async def test_several_issues_are_listed_one_per_line(self):
         from rhesis.backend.app.services.preflight.checks import (
             CHECK_METRIC_COMPATIBILITY,

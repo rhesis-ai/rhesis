@@ -187,7 +187,7 @@ export interface TestOutput {
    * - A failed invocation stores the invoker's boolean flag (`true`), with the human text
    *   in `output`/`message`. Read those, or `getEndpointFailure()`, for the reason.
    * - A multi-turn contract that was stale or too ambiguous to score against stores prose
-   *   (evaluate_multi_turn_metrics / resolve_multi_turn_contract).
+   *   (stored_contract_for_rescore / resolve_multi_turn_contract).
    */
   error?: string | boolean;
 

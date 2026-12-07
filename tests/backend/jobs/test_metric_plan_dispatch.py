@@ -68,19 +68,6 @@ class TestMetricPlanSnapshotIsBestEffort:
         assert "metric_plan" in (test_run.attributes or {})
         assert test_run.attributes["metric_plan"]["test_order"]
 
-    def test_metrics_the_plan_left_out_are_served_on_the_run(
-        self, test_db: Session, dispatch_setup
-    ):
-        left_out = [{"id": None, "name": "Conversation resolved", "reason": "Why."}]
-        with patch(
-            "rhesis.backend.jobs.execution.metric_plan._build_metric_plan",
-            return_value={"test_order": [], "left_out": left_out},
-        ):
-            test_run = _dispatch(test_db, dispatch_setup)
-            test_db.commit()
-
-        assert test_run.attributes["left_out_metrics"] == left_out
-
     def test_database_error_in_the_plan_does_not_fail_dispatch(
         self, test_db: Session, dispatch_setup
     ):

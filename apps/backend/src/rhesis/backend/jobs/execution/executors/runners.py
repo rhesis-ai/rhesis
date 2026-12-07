@@ -8,48 +8,34 @@ from sqlalchemy.orm import Session
 from rhesis.backend.app.models.test import Test, runs_as_conversation
 from rhesis.backend.app.services.endpoint_report import unreported_targets_of
 from rhesis.backend.app.services.metric_scope import metrics_of_test
-from rhesis.backend.app.services.telemetry.evaluation_trace import evaluation_trace_loader
 from rhesis.backend.app.services.test_run_timing import TestPhase
 from rhesis.backend.app.utils.response_extractor import (
     get_http_error_status_code,
     has_endpoint_failure_in_result,
     is_unfinished_conversation,
-    normalize_context_to_list,
 )
-from rhesis.backend.jobs.execution.conversation import first_turn
-from rhesis.backend.jobs.execution.evaluation import (
-    evaluate_multi_turn_metrics,
-    evaluate_single_turn_metrics,
-)
+from rhesis.backend.jobs.execution.evaluation import a_evaluate_test, endpoint_sdk_version
 from rhesis.backend.jobs.execution.executors.output_providers import (
     LiveOutput,
     OutputProvider,
     TestOutput,
 )
-from rhesis.backend.metrics.applicability import stated_expectations
 from rhesis.backend.metrics.evaluator import MetricEvaluator
 
 logger = logging.getLogger(__name__)
 
 
-def _get_endpoint_routing(
-    db: Session,
-    endpoint_id: str,
-    organization_id: str,
-) -> Tuple[Optional[str], Optional[str]]:
-    """Look up project_id and environment from an endpoint."""
+def _endpoint(db: Session, endpoint_id: str, organization_id: str) -> Optional[Any]:
+    """The tested endpoint, for its project, environment and SDK version; None if unreadable."""
     try:
         from rhesis.backend.app import models
         from rhesis.backend.app.utils.query_utils import QueryBuilder
 
         qb = QueryBuilder(db, models.Endpoint).with_organization_filter(organization_id)
-        endpoint = qb.query.filter(models.Endpoint.id == endpoint_id).first()
-        if endpoint:
-            project_id = str(endpoint.project_id) if endpoint.project_id else None
-            return project_id, endpoint.environment
+        return qb.query.filter(models.Endpoint.id == endpoint_id).first()
     except Exception as e:
-        logger.warning(f"Could not resolve endpoint routing: {e}")
-    return None, None
+        logger.warning(f"Could not read the endpoint: {e}")
+    return None
 
 
 def _build_connector_metric_sender(
@@ -180,39 +166,43 @@ class TestRunner:
         if not evaluate_metrics:
             return execution_time, result, {}
 
-        ep_project_id, ep_environment = _get_endpoint_routing(db, endpoint_id, organization_id)
-        unreported = unreported_targets_of(db, endpoint_id, organization_id)
-        if not runs_as_conversation(test):
-            metrics_results = _evaluate_response(
-                db,
-                test,
-                result,
-                organization_id,
-                user_id,
-                evaluation_model,
-                test_set,
-                test_run,
-                ep_project_id,
-                ep_environment,
-                unreported,
-            )
-            return execution_time, result, metrics_results
+        endpoint = _endpoint(db, endpoint_id, organization_id)
+        project_id = str(endpoint.project_id) if endpoint and endpoint.project_id else None
+        environment = endpoint.environment if endpoint else None
+        if runs_as_conversation(test) and output.source == "live" and project_id:
+            _signal_conversation_complete(result, project_id, organization_id)
+        metrics = metrics_of_test(test, db, organization_id, user_id, test_set, test_run)
+        if not metrics:
+            return execution_time, result, {}
+        from rhesis.backend.app.utils.user_model_utils import text_model_for
 
-        if output.source == "live" and ep_project_id:
-            _signal_conversation_complete(result, ep_project_id, organization_id)
-        metrics_results = evaluate_multi_turn_metrics(
-            stored_output=result,
-            test=test,
+        evaluator = MetricEvaluator(
+            model=evaluation_model,
+            text_model=text_model_for(db, user_id, evaluation_model),
             db=db,
             organization_id=organization_id,
-            user_id=user_id,
-            model=evaluation_model,
-            test_set=test_set,
-            test_run=test_run,
-            project_id=ep_project_id,
-            environment=ep_environment,
-            unreported_targets=unreported,
+            connector_metric_sender=_build_connector_metric_sender(
+                project_id, environment, organization_id
+            ),
+            require_model=True,
+            unreported_targets=unreported_targets_of(db, endpoint_id, organization_id),
         )
+        try:
+            metrics_results = await a_evaluate_test(
+                evaluator,
+                metrics,
+                test,
+                result,
+                organization_id=organization_id,
+                project_id=project_id,
+                user_id=user_id,
+                # A replayed output was recorded before turns may have been stamped.
+                in_run=bool(test_execution_context) and output.source == "live",
+                sdk_version=endpoint_sdk_version(endpoint),
+            )
+        except Exception as e:
+            logger.warning(f"Error evaluating metrics for test {test_id}: {e}")
+            metrics_results = {}
         return execution_time, result, metrics_results
 
 
@@ -229,49 +219,3 @@ def _unscoreable(test_id: str, output: TestOutput) -> bool:
         logger.info("Test %s reported as Error: Penelope stopped the conversation early", test_id)
         return True
     return False
-
-
-def _evaluate_response(
-    db: Session,
-    test: Test,
-    result: Dict[str, Any],
-    organization_id: str,
-    user_id: Optional[str],
-    model: Any,
-    test_set: Any,
-    test_run: Any,
-    project_id: Optional[str],
-    environment: Optional[str],
-    unreported: Any,
-) -> Dict[str, Any]:
-    """Metrics on a one-turn test's single response."""
-    from rhesis.backend.app.utils.user_model_utils import text_model_for
-
-    test_id = str(test.id)
-    metric_configs = metrics_of_test(test, db, organization_id, user_id, test_set, test_run)
-    if not metric_configs:
-        return {}
-
-    metrics_evaluator = MetricEvaluator(
-        model=model,
-        text_model=text_model_for(db, user_id, model),
-        db=db,
-        organization_id=organization_id,
-        connector_metric_sender=_build_connector_metric_sender(
-            project_id, environment, organization_id
-        ),
-        require_model=True,
-        unreported_targets=unreported,
-    )
-    prompt_content, expected_response = first_turn(test)
-    return evaluate_single_turn_metrics(
-        metrics_evaluator=metrics_evaluator,
-        prompt_content=prompt_content,
-        expected_response=expected_response,
-        expected_tool_calls=stated_expectations(test).tool_calls,
-        context=normalize_context_to_list(result.get("context")),
-        result=result,
-        metrics=metric_configs,
-        test_id=test_id,
-        trace_loader=evaluation_trace_loader(result, organization_id, project_id, user_id),
-    )

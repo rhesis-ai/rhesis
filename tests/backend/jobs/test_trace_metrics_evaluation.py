@@ -235,7 +235,7 @@ class TestEvaluateTurnTraceMetrics:
         order = []
         db.commit.side_effect = lambda: order.append("commit")
 
-        def evaluate(metrics, trace):
+        def evaluate(metrics, trace, expectations=None):
             order.append(("evaluate", type(metrics[0]).__name__))
             return {"m1": {"is_successful": True, "score": 1.0}}
 
@@ -463,7 +463,7 @@ class TestEvaluateTurnTraceMetrics:
         )
 
         assert out["status"] == "success"
-        metrics, trace = evaluate.call_args.args
+        metrics, trace, _ = evaluate.call_args.args
         assert [m.name for m in metrics] == ["m1"]
         assert isinstance(trace, Trace)
         assert trace.output == "hello"
@@ -472,7 +472,7 @@ class TestEvaluateTurnTraceMetrics:
         out, evaluate, turn = self._run_direct_call({})
 
         assert out["status"] == "success"
-        assert evaluate.call_args.args[0] == []
+        evaluate.assert_not_called()
         result = turn.call_args.args[2]["metrics"]["m1"]
         assert result["not_applicable"] is True
         assert "no input or output" in result["reason"]
@@ -821,7 +821,7 @@ class TestEvaluateConversationTraceMetrics:
         # Written to the first root only, not copied onto every span.
         assert anchor is span1
         assert conversation_metrics["metrics"] == eval_results
-        metrics, trace = mock_eval_cls.return_value.evaluate.call_args.args
+        metrics, trace, _ = mock_eval_cls.return_value.evaluate.call_args.args
         # Plain configs, built before the commit so no lazy load reopens a transaction.
         assert [m.id for m in metrics] == [mock_metric.id]
         assert trace.is_conversation
@@ -1131,7 +1131,7 @@ class TestTurnTraceLoader:
             mock_eval_cls.return_value.evaluate.return_value = {}
             evaluate_turn_trace_metrics.run(TRACE_ID, PROJECT_ID, ORG_ID)
 
-        _, trace = mock_eval_cls.return_value.evaluate.call_args.args
+        _, trace, _ = mock_eval_cls.return_value.evaluate.call_args.args
         assert (trace.input, trace.output) == ("user says hi", "assistant replies")
         load.assert_not_called()
 

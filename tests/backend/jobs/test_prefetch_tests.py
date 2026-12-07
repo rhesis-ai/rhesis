@@ -42,21 +42,14 @@ def _statements(db, fn):
 
 @pytest.mark.integration
 class TestPrefetchTests:
-    def test_loads_each_test_with_its_first_turn(
-        self, test_db, test_organization, db_user, db_status
-    ):
+    def test_loads_each_test(self, test_db, test_organization, db_user, db_status):
         tests = _make_tests(test_db, test_organization, db_user, db_status, 3)
 
         test_data, with_files = _prefetch_tests(test_db, tests, str(test_organization.id))
 
         assert set(test_data) == {str(t.id) for t in tests}
-        for i, test in enumerate(tests):
-            entry = test_data[str(test.id)]
-            assert entry["test"] is test
-            assert (entry["prompt_content"], entry["expected_response"]) == (
-                f"prompt {i}",
-                f"expected {i}",
-            )
+        for test in tests:
+            assert test_data[str(test.id)] == {"test": test}
         assert with_files == set()
 
     def test_query_count_does_not_grow_with_tests(
@@ -80,9 +73,7 @@ class TestPrefetchTests:
 
         assert set(test_data) == {str(kept.id)}
 
-    def test_a_test_without_turns_is_kept_with_no_input(
-        self, test_db, test_organization, db_user, db_status
-    ):
+    def test_a_test_without_turns_is_kept(self, test_db, test_organization, db_user, db_status):
         # Its spec error is reported when it runs, as a failed result, not dropped here.
         (with_turns,) = _make_tests(test_db, test_organization, db_user, db_status, 1)
         no_turns = Test(user_id=db_user.id, organization_id=test_organization.id)
@@ -92,8 +83,6 @@ class TestPrefetchTests:
         test_data, _ = _prefetch_tests(test_db, [with_turns, no_turns], str(test_organization.id))
 
         assert set(test_data) == {str(with_turns.id), str(no_turns.id)}
-        entry = test_data[str(no_turns.id)]
-        assert (entry["prompt_content"], entry["expected_response"]) == ("", "")
 
     def test_names_the_tests_with_stored_input_files(
         self, test_db, test_organization, db_user, db_status

@@ -8,7 +8,7 @@ import pytest
 
 from rhesis.backend.app.services.telemetry import evaluation_trace
 from rhesis.backend.jobs.execution.evaluation import conversation_trace
-from rhesis.sdk.entities.trace import Span, Trace
+from rhesis.sdk.entities.trace import TURN_INDEX_ATTRIBUTE, Span, Trace
 
 TRACE_ID = "c" * 32
 ORG = "11111111-1111-1111-1111-111111111111"
@@ -21,7 +21,7 @@ SUMMARY = [
 ]
 
 
-def _stored_conversation() -> Trace:
+def _stored_conversation(stamped: bool = True) -> Trace:
     def turn(index: int, said: str, answered: str) -> Span:
         start = START + timedelta(seconds=10 * index)
         return Span(
@@ -34,6 +34,7 @@ def _stored_conversation() -> Trace:
             attributes={
                 "rhesis.conversation.input": said,
                 "rhesis.conversation.output": answered,
+                **({TURN_INDEX_ATTRIBUTE: index} if stamped else {}),
             },
         )
 
@@ -67,6 +68,17 @@ class TestConversationTrace:
             "Booked for two.",
         ]
         assert [root.duration_ms for root in trace.root_spans] == [2000.0, 2000.0]
+
+    def test_unstamped_turns_keep_their_stored_texts(self):
+        def load(*args):
+            return _stored_conversation(stamped=False)
+
+        with patch.object(evaluation_trace, "load_evaluation_trace", load):
+            trace = conversation_trace(
+                {"conversation_summary": SUMMARY, "trace_id": TRACE_ID}, ORG, PROJECT
+            )
+
+        assert [m.content for m in trace.messages().messages][1] == "Hello, how"
 
     def test_without_spans_the_trace_is_built_from_the_summary_with_no_timing(self):
         trace = conversation_trace({"conversation_summary": SUMMARY}, ORG, PROJECT)

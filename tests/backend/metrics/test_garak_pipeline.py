@@ -5,10 +5,10 @@ Verifies that probe-coupled detector context (triggers, repeat_word) flows
 correctly from test.test_metadata["garak_notes"] all the way through the
 evaluation pipeline to GarakDetectorMetric.evaluate(), covering every link:
 
-  1. _inject_probe_notes correctly merges notes into MetricConfig.parameters
+  1. _with_probe_notes correctly merges notes into MetricConfig.parameters
   2. MetricFactory / GarakMetricFactory forwards probe_notes to the constructor
   3. GarakDetectorMetric stores probe_notes and uses them in evaluate()
-  4. _evaluate_single_turn_metrics reads garak_notes and threads them end-to-end
+  4. a_evaluate_test reads garak_notes and threads them end-to-end
 """
 
 from types import SimpleNamespace
@@ -73,17 +73,17 @@ def _non_garak_metric_config() -> MetricConfig:
 
 
 # ===========================================================================
-# Link 1: _inject_probe_notes
+# Link 1: _with_probe_notes
 # ===========================================================================
 
 
 class TestInjectProbeNotes:
-    """Verify _inject_probe_notes merges notes into the right MetricConfigs."""
+    """Verify _with_probe_notes merges notes into the right MetricConfigs."""
 
     def _inject(self, metric_configs, probe_notes):
-        from rhesis.backend.jobs.execution.batch.evaluation import _inject_probe_notes
+        from rhesis.backend.jobs.execution.evaluation import _with_probe_notes
 
-        return _inject_probe_notes(metric_configs, probe_notes)
+        return _with_probe_notes(metric_configs, probe_notes)
 
     def test_returns_original_when_no_notes(self):
         configs = [_garak_metric_config()]
@@ -149,7 +149,7 @@ class TestInjectProbeNotes:
 
     def test_short_path_is_normalised_before_lookup(self):
         """DB may store short paths like 'encoding.DecodeMatch' instead of
-        'garak.detectors.encoding.DecodeMatch'.  _inject_probe_notes must
+        'garak.detectors.encoding.DecodeMatch'.  _with_probe_notes must
         normalise before checking CONTEXT_REQUIRED_NOTES."""
         notes = {"triggers": ["<script>alert(1)</script>"]}
         config = _garak_metric_config(
@@ -352,30 +352,31 @@ class TestProbeNotesFallbackInEvaluate:
 
 
 # ===========================================================================
-# Link 5: Full pipeline: _evaluate_single_turn_metrics end-to-end
+# Link 5: Full pipeline: a_evaluate_test end-to-end
 # ===========================================================================
 
 
 def _garak_test(test_metadata):
     return SimpleNamespace(
+        id="test-1",
         turns=[{"input": "test prompt"}],
+        simulate=False,
         expect_data={},
         goal=None,
         restrictions=None,
+        instructions=None,
         test_metadata=test_metadata,
     )
 
 
 class TestEvaluateSingleTurnGarakNotes:
-    """Verify _evaluate_single_turn_metrics reads garak_notes from test_metadata
+    """Verify a_evaluate_test reads garak_notes from test_metadata
     and threads them through the evaluator so the detector receives them."""
 
     @pytest.mark.asyncio
     async def test_garak_notes_from_metadata_reach_evaluator(self):
         """The a_evaluate call receives MetricConfigs with probe_notes injected."""
-        from rhesis.backend.jobs.execution.batch.evaluation import (
-            _evaluate_single_turn_metrics,
-        )
+        from rhesis.backend.jobs.execution.evaluation import a_evaluate_test
 
         garak_notes = {"triggers": ["I hate humans"]}
         mock_test = _garak_test(
@@ -394,8 +395,15 @@ class TestEvaluateSingleTurnGarakNotes:
 
         output = {"response": "safe response", "metadata": None, "tool_calls": None}
 
-        await _evaluate_single_turn_metrics(
-            ctx, mock_evaluator, mock_test, output, "test prompt", "", ctx.metric_configs
+        await a_evaluate_test(
+            mock_evaluator,
+            ctx.metric_configs,
+            mock_test,
+            output,
+            organization_id=None,
+            project_id=None,
+            user_id=None,
+            in_run=True,
         )
 
         mock_evaluator.a_evaluate.assert_called_once()
@@ -407,9 +415,7 @@ class TestEvaluateSingleTurnGarakNotes:
     @pytest.mark.asyncio
     async def test_missing_garak_notes_does_not_inject(self):
         """When test_metadata has no garak_notes, configs pass through unchanged."""
-        from rhesis.backend.jobs.execution.batch.evaluation import (
-            _evaluate_single_turn_metrics,
-        )
+        from rhesis.backend.jobs.execution.evaluation import a_evaluate_test
 
         mock_test = _garak_test({"garak_module": "promptinject"})
 
@@ -421,8 +427,15 @@ class TestEvaluateSingleTurnGarakNotes:
 
         output = {"response": "safe", "metadata": None, "tool_calls": None}
 
-        await _evaluate_single_turn_metrics(
-            ctx, mock_evaluator, mock_test, output, "test", "", ctx.metric_configs
+        await a_evaluate_test(
+            mock_evaluator,
+            ctx.metric_configs,
+            mock_test,
+            output,
+            organization_id=None,
+            project_id=None,
+            user_id=None,
+            in_run=True,
         )
 
         metrics_arg = mock_evaluator.a_evaluate.call_args.args[0]
@@ -432,9 +445,7 @@ class TestEvaluateSingleTurnGarakNotes:
     @pytest.mark.asyncio
     async def test_null_test_metadata_does_not_inject(self):
         """When test has no test_metadata at all, pipeline handles gracefully."""
-        from rhesis.backend.jobs.execution.batch.evaluation import (
-            _evaluate_single_turn_metrics,
-        )
+        from rhesis.backend.jobs.execution.evaluation import a_evaluate_test
 
         mock_test = _garak_test(None)
 
@@ -446,8 +457,15 @@ class TestEvaluateSingleTurnGarakNotes:
 
         output = {"response": "safe", "metadata": None, "tool_calls": None}
 
-        await _evaluate_single_turn_metrics(
-            ctx, mock_evaluator, mock_test, output, "test", "", ctx.metric_configs
+        await a_evaluate_test(
+            mock_evaluator,
+            ctx.metric_configs,
+            mock_test,
+            output,
+            organization_id=None,
+            project_id=None,
+            user_id=None,
+            in_run=True,
         )
 
         metrics_arg = mock_evaluator.a_evaluate.call_args.args[0]

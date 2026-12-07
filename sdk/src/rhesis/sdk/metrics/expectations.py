@@ -27,6 +27,15 @@ class ExpectedToolCall(BaseModel):
         return self.model_copy(update={"arguments": None})
 
 
+class TurnExpectations(BaseModel):
+    """What one written turn of a test expects: its reply and the tools it should call."""
+
+    model_config = ConfigDict(frozen=True)
+
+    response: Optional[str] = None
+    tool_calls: Optional[List[ExpectedToolCall]] = None
+
+
 class Expectations(BaseModel):
     """What a test expects. Every field is optional, and production traces have none.
 
@@ -48,29 +57,48 @@ class Expectations(BaseModel):
     """The evaluation contract read from the test: the criteria the endpoint must meet."""
     tool_calls: Optional[List[ExpectedToolCall]] = None
     """The tools the endpoint should call, in order. An empty list expects no calls; None
-    means the test doesn't say. On a conversation with ``tool_calls_per_turn`` and no list of
-    its own, the turns' calls in order, when every turn has an entry."""
-    tool_calls_per_turn: Optional[List[Optional[List[ExpectedToolCall]]]] = None
-    """A conversation's expected tool calls turn by turn: item i is turn i+1's, None where
-    the test doesn't say for that turn."""
+    means the test doesn't say."""
+    turns: Optional[List[TurnExpectations]] = None
+    """What each written turn expects, by its place in the test: item i is turn i's, the turn
+    stamped ``rhesis.turn.index = i``. A turn unit is held to its own (``unit_expectations``)."""
+
+    @classmethod
+    def of_test(
+        cls,
+        turns: List[TurnExpectations],
+        scripted: bool,
+        tool_calls: Optional[List[ExpectedToolCall]] = None,
+        **whole: Any,
+    ) -> "Expectations":
+        """A test's expectations from its written turns' and its own (``whole``). A scripted
+        test's run is held to its one turn's reply, and to its turns' calls joined when every
+        turn lists them."""
+        if tool_calls is None and scripted and turns:
+            if all(turn.tool_calls is not None for turn in turns):
+                tool_calls = [call for turn in turns for call in turn.tool_calls]
+        said = any(turn.response is not None or turn.tool_calls is not None for turn in turns)
+        return cls(
+            response=turns[0].response if scripted and len(turns) == 1 else None,
+            tool_calls=tool_calls,
+            turns=turns if said else None,
+            **whole,
+        )
 
     @model_validator(mode="before")
     @classmethod
-    def _join_turns(cls, data: Any) -> Any:
-        # The whole conversation's calls are its turns' calls, unless the test lists its own.
-        # Only when every turn says: a turn left open would read as "expects no calls".
-        if not isinstance(data, dict) or data.get("tool_calls") is not None:
-            return data
-        turns = data.get("tool_calls_per_turn")
-        if not turns or any(turn is None for turn in turns):
-            return data
-        return {**data, "tool_calls": [call for turn in turns for call in turn]}
+    def _no_calls_per_turn(cls, data: Any) -> Any:
+        # Read before turns existed; ignoring it would quietly drop every turn's calls.
+        if isinstance(data, dict) and "tool_calls_per_turn" in data:
+            raise ValueError("tool_calls_per_turn is gone: give each turn's calls in turns")
+        return data
 
-    def turn_tool_calls(self, turn: int) -> Optional[List[ExpectedToolCall]]:
-        """The calls expected in turn ``turn`` (0 for the first), or None when the test
-        doesn't say."""
-        turns = self.tool_calls_per_turn or []
-        return turns[turn] if 0 <= turn < len(turns) else None
+    def turn(self, place: Optional[int]) -> TurnExpectations:
+        """What the turn at ``place`` (0 for the first) expects; nothing when the test
+        doesn't say or the place is unknown."""
+        turns = self.turns or []
+        if place is None or not 0 <= place < len(turns):
+            return TurnExpectations()
+        return turns[place]
 
     @classmethod
     def coerce(

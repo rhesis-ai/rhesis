@@ -328,7 +328,6 @@ def _prefetch_tests(
     from rhesis.backend.app.crud.file import entity_ids_with_files
     from rhesis.backend.app.models.requirement import Requirement
     from rhesis.backend.app.utils.query_utils import QueryBuilder, include
-    from rhesis.backend.jobs.execution.conversation import first_turn
 
     test_ids = [test.id for test in tests]
     if not test_ids:
@@ -351,12 +350,7 @@ def _prefetch_tests(
         if test is None:
             logger.error(f"Failed to pre-fetch test {test_id}: not found or deleted")
             continue
-        prompt_content, expected_response = first_turn(test)
-        test_data[test_id] = {
-            "test": test,
-            "prompt_content": prompt_content,
-            "expected_response": expected_response,
-        }
+        test_data[test_id] = {"test": test}
     return test_data, entity_ids_with_files(session, "Test", [t.id for t in loaded.values()])
 
 
@@ -423,7 +417,7 @@ def prefetch_execution_context(
         for td in test_data.values():
             test = td["test"]
             per_test_metric_configs[str(test.id)] = scopes.configs(test)
-            for scoped in scopes.applying(test, runs_as_conversation(test)):
+            for scoped in scopes.applying(test):
                 judging.setdefault(scoped.ref, scoped.subject)
     except Exception as e:
         logger.warning(f"Failed to pre-fetch metrics: {e}")

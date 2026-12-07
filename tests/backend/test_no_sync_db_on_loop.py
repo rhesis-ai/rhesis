@@ -57,7 +57,7 @@ ALLOWED_OFFENDERS: frozenset[str] = frozenset(
     {
         # services/test_execution.py hands ``db`` to SingleTurnRunner.run /
         # MultiTurnRunner.run (jobs/execution/executors/runners.py), which query
-        # between their awaits: metrics_of_test, _get_endpoint_routing,
+        # between their awaits: metrics_of_test, _endpoint,
         # MetricEvaluator + evaluate_*_metrics (which runs the judge LLM calls
         # synchronously, so the loop is held for the whole evaluation),
         # _signal_penelope_conversation_complete, and SingleTurnOutput.get_output.

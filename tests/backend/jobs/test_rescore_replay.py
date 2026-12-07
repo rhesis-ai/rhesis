@@ -92,9 +92,7 @@ class TestTheGoalIsAnOrdinaryMetric:
         ctx = _ctx(stored_outputs=stored, per_test_metric_configs={"test-1": [goal, accuracy]})
         evaluator = _evaluator()
 
-        await evaluate_metrics(
-            ctx, evaluator, _simulated_test(), "test-1", dict(_CONVERSATION), "", "", True
-        )
+        await evaluate_metrics(ctx, evaluator, _simulated_test(), "test-1", dict(_CONVERSATION))
 
         metrics, _, expectations = evaluator.a_evaluate.call_args.args
         # Its own settings, not a copy of Penelope's judge or verdict.
@@ -110,7 +108,7 @@ class TestTheGoalIsAnOrdinaryMetric:
         evaluator = _evaluator()
 
         results = await evaluate_metrics(
-            ctx, evaluator, _simulated_test(), "test-1", dict(_CONVERSATION), "", "", True
+            ctx, evaluator, _simulated_test(), "test-1", dict(_CONVERSATION)
         )
 
         assert results == {}
@@ -125,11 +123,11 @@ class TestTheGoalIsAnOrdinaryMetric:
         evaluator = _evaluator()
 
         with patch(
-            "rhesis.backend.jobs.execution.batch.evaluation.stored_contract_for_rescore",
+            "rhesis.backend.jobs.execution.evaluation.stored_contract_for_rescore",
             return_value=(False, None),
         ):
             results = await evaluate_metrics(
-                ctx, evaluator, _simulated_test(), "test-1", dict(_CONVERSATION), "", "", True
+                ctx, evaluator, _simulated_test(), "test-1", dict(_CONVERSATION)
             )
 
         assert results == {}

@@ -1576,8 +1576,8 @@ tools:
       ground_truth_required:
         description: >
           Set true only when the metric cannot be scored without the
-          test's expected_response. Defaults to false. Such a metric is left
-          out of multi-turn tests, which have no expected response, so it
+          test's expected_response. Defaults to false. Such a metric is not
+          applicable to a test with no expected response on any turn, and
           can't take the "conversation" target.
       context_required:
         description: >

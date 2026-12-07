@@ -204,16 +204,16 @@ class TestEvaluationReadsTheResolvedContract:
         test = _simulated_test()
         resolved = ContractResolution({"required_criteria": ["Y"]}, True)
 
+        ctx = _ctx(endpoint=MagicMock(project_id=None, endpoint_metadata=None))
         with (
-            patch.object(evaluation, "stored_contract_for_rescore") as stored,
+            patch("rhesis.backend.jobs.execution.evaluation.stored_contract_for_rescore") as stored,
             patch(
                 "rhesis.backend.jobs.execution.evaluation.conversation_trace",
                 return_value=MagicMock(),
             ),
         ):
-            await evaluation._evaluate_multi_turn_metrics(
-                _ctx(), evaluator, test, {}, [MagicMock()], resolved=resolved
-            )
+            ctx.per_test_metric_configs = {"t": [MagicMock()]}
+            await evaluation.evaluate_metrics(ctx, evaluator, test, "t", {}, contract=resolved)
 
         stored.assert_not_called()
         expectations = evaluator.a_evaluate.call_args.args[2]

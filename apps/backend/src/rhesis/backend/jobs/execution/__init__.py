@@ -1,10 +1,6 @@
 """Execution of a test run's tests."""
 
-from rhesis.backend.jobs.execution.evaluation import (
-    evaluate_multi_turn_metrics,
-    evaluate_prompt_response,
-    evaluate_single_turn_metrics,
-)
+from rhesis.backend.jobs.execution.evaluation import a_evaluate_test, evaluate_trace
 from rhesis.backend.jobs.execution.orchestration import execute_test_cases
 from rhesis.backend.jobs.execution.results import collect_results
 from rhesis.backend.jobs.execution.run import (
@@ -20,8 +16,7 @@ __all__ = [
     "TestExecutionError",
     "execute_test_cases",
     "collect_results",
-    "evaluate_prompt_response",
-    "evaluate_single_turn_metrics",
-    "evaluate_multi_turn_metrics",
+    "a_evaluate_test",
+    "evaluate_trace",
     "execute_test",
 ]

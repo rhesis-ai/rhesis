@@ -170,9 +170,11 @@ class TestBatchEvaluationPerTestMetrics:
 
         test = MagicMock(
             turns=[{"input": "prompt", "expect": {"response": "expected"}}],
+            simulate=False,
             expect_data={},
             goal=None,
             restrictions=None,
+            instructions=None,
             test_metadata=None,
         )
 
@@ -196,9 +198,6 @@ class TestBatchEvaluationPerTestMetrics:
                 test=test,
                 test_id="test-1",
                 output={"output": "response text"},
-                prompt_content="prompt",
-                expected_response="expected",
-                conversational=False,
             )
 
         # The evaluator should have been called with test-1's metric (MetricA),

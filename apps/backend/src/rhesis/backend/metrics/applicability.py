@@ -1,10 +1,8 @@
-"""Which metrics apply to a test, by their target and the expectations the test carries.
+"""Which metrics apply to a test, by the expectations the test carries.
 
 A metric that can't judge a test is not applicable to it, rather than scored or failed. A
-metric judging the conversation on a single-turn test, or comparing with a reference answer
-on a conversation (which has none), is left out. A metric comparing with an expectation the
-test doesn't have (a trajectory metric on a test without expected tool calls) gets a
-not-applicable result saying so.
+metric comparing with an expectation the test doesn't have (a trajectory metric on a test
+without expected tool calls) gets a not-applicable result saying so.
 """
 
 from __future__ import annotations
@@ -14,7 +12,9 @@ from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional
 
 from sqlalchemy import inspect as sa_inspect
 
+from rhesis.backend.app.constants import MetricEntryKey
 from rhesis.backend.app.models.metric import Metric as MetricModel
+from rhesis.telemetry.constants import TestExecutionContext
 
 # Imported by run_models, which core installs load without the SDK.
 if TYPE_CHECKING:
@@ -25,31 +25,27 @@ logger = logging.getLogger(__name__)
 _NATIVE_BACKENDS = ("rhesis", "custom")
 
 
-def stated_expectations(
-    test: Any,
-    instructions: Optional[str] = None,
-    contract: Optional[Dict[str, Any]] = None,
-) -> "Expectations":
-    """What a test expects, read from its columns: the goal, restrictions and tool calls,
-    the response a one-turn test expects, and what the goal judge reads besides."""
-    from rhesis.sdk.metrics import Expectations
+def stated_expectations(test: Any, contract: Optional[Dict[str, Any]] = None) -> "Expectations":
+    """``TestSpec.expectations`` read from the test's columns, tolerating rows that break a
+    spec rule. ``contract`` is what the goal judge reads besides."""
+    from rhesis.sdk.metrics import Expectations, TurnExpectations
 
-    turns = test.turns or []
-    per_turn = [(turn.get("expect") or {}).get("tool_calls") for turn in turns]
-    tool_calls = (test.expect_data or {}).get("tool_calls")
-    response = None
-    if len(turns) == 1:
-        tool_calls = tool_calls if tool_calls is not None else per_turn[0]
-        response = (turns[0].get("expect") or {}).get("response")
-    return Expectations(
+    turns = [
         # An empty expected response is none, as is an empty goal.
-        response=response or None,
+        TurnExpectations(
+            response=(turn.get("expect") or {}).get("response") or None,
+            tool_calls=(turn.get("expect") or {}).get("tool_calls"),
+        )
+        for turn in test.turns or []
+    ]
+    return Expectations.of_test(
+        turns,
+        scripted=not getattr(test, "simulate", False),
+        tool_calls=(test.expect_data or {}).get("tool_calls"),
         goal=test.goal or None,
-        instructions=instructions,
+        instructions=getattr(test, "instructions", None) or None,
         restrictions=test.restrictions or None,
         contract=contract,
-        tool_calls=tool_calls,
-        tool_calls_per_turn=per_turn if len(turns) > 1 and any(per_turn) else None,
     )
 
 
@@ -134,10 +130,9 @@ def _builtin_class(metric: Any) -> Any:
 
 
 def _compares_with_response(metric: Any) -> bool:
+    """A reference-answer metric: its row or class needs the expected response."""
     cls = _builtin_class(metric)
-    if "response" in getattr(cls, "REQUIRED_EXPECTATIONS", ()):
-        return True
-    # A class can compare with one whatever its row says (DeepEval's contextual recall).
+    # A class can need one whatever its row says (DeepEval's contextual recall).
     if getattr(cls, "requires_ground_truth", False) is True:
         return True
     if isinstance(metric, dict):
@@ -147,36 +142,20 @@ def _compares_with_response(metric: Any) -> bool:
     return getattr(metric, "requires_ground_truth", False) is True
 
 
-def misfit_reason(metric: Any, conversation: bool) -> Optional[str]:
-    """Why the metric can't judge a conversation (``conversation``) or a single turn,
-    whatever the test expects; None when it can."""
-    if conversation:
-        if _compares_with_response(metric):
-            return "It compares with an expected response, and a conversation has none."
-        return None
-    if metric_target(metric) == "conversation":
-        return "It judges a whole conversation, and these tests are single-turn."
-    return None
-
-
-def fits(metric: Any, conversation: bool) -> bool:
-    """Whether the metric can judge a conversation (``conversation``) or a single turn,
-    whatever the test expects."""
-    return misfit_reason(metric, conversation) is None
-
-
 def missing_expectation(metric: Any, expectations: Optional[Expectations]) -> Optional[str]:
     """The first expectation the metric compares with that the test doesn't give, if any."""
-    required = getattr(metric_class(metric), "REQUIRED_EXPECTATIONS", ())
+    required = list(getattr(metric_class(metric), "REQUIRED_EXPECTATIONS", ()))
+    if "response" not in required and _compares_with_response(metric):
+        required.append("response")
     return next((f for f in required if not _has_expectation(expectations, f)), None)
 
 
 def _has_expectation(expectations: Optional[Expectations], field: str) -> bool:
     if getattr(expectations, field, None) is not None:
         return True
-    # Calls expected turn by turn count: a turn or run without its own is the metric's to report.
-    per_turn = getattr(expectations, "tool_calls_per_turn", None) if field == "tool_calls" else None
-    return any(calls is not None for calls in per_turn or ())
+    # One turn's counts: a unit without its own is the metric's to report.
+    turns = getattr(expectations, "turns", None) or ()
+    return any(getattr(turn, field, None) is not None for turn in turns)
 
 
 def lacks_what_it_needs(metric: Any, expectations: Optional[Expectations]) -> bool:
@@ -186,14 +165,11 @@ def lacks_what_it_needs(metric: Any, expectations: Optional[Expectations]) -> bo
     return expectations is not None and any(not getattr(expectations, f, None) for f in needs)
 
 
-def applies(metric: Any, expectations: Optional[Expectations], conversation: bool = False) -> bool:
-    """Whether the metric can judge a test with these expectations; ``conversation`` says
-    whether the test is one."""
-    if missing_expectation(metric, expectations) is not None:
-        return False
-    if lacks_what_it_needs(metric, expectations):
-        return False
-    return fits(metric, conversation)
+def applies(metric: Any, expectations: Optional[Expectations]) -> bool:
+    """Whether the metric can judge a test with these expectations."""
+    return missing_expectation(metric, expectations) is None and not lacks_what_it_needs(
+        metric, expectations
+    )
 
 
 def _not_applicable(metric: Any, reason: str) -> tuple[str, Dict[str, Any]]:
@@ -213,6 +189,9 @@ def _not_applicable(metric: Any, reason: str) -> tuple[str, Dict[str, Any]]:
     )
 
 
+#: Marks a not-applicable result left out because the trace couldn't place its turns.
+NOT_JUDGED = "not_judged"
+
 _MISSING_REASONS = {
     "response": "The test has no expected response, so there is nothing to compare with.",
     "tool_calls": "The test has no expected tool calls, so there is nothing to compare with.",
@@ -220,17 +199,17 @@ _MISSING_REASONS = {
 
 
 def not_applicable_results(
-    metrics: List[Any], expectations: Optional[Expectations], conversation: bool = False
+    metrics: List[Any], expectations: Optional[Expectations]
 ) -> Dict[str, Dict[str, Any]]:
-    """Not-applicable results for the metrics a test leaves out only because it lacks an
-    expectation they compare with, keyed by name. A metric left out for its target stays
-    out, and production traces (no expectations at all) get none."""
+    """Not-applicable results for the metrics a test leaves out because it lacks an
+    expectation they compare with, keyed by name. Production traces (no expectations at
+    all) get none."""
     if expectations is None:
         return {}
     results: Dict[str, Dict[str, Any]] = {}
     for metric in metrics:
         missing = missing_expectation(metric, expectations)
-        if missing is None or not fits(metric, conversation):
+        if missing is None:
             continue
         name, result = _not_applicable(
             metric, _MISSING_REASONS.get(missing, f"The test has no expected {missing}.")
@@ -306,15 +285,52 @@ def without_text(metrics: List[Any]) -> tuple[List[Any], Dict[str, Dict[str, Any
     return kept, results
 
 
-def applicable(
-    metrics: List[Any], expectations: Optional[Expectations], conversation: bool = False
-) -> List[Any]:
+#: Targets judged once on the whole trace, which need no turn placed.
+_WHOLE_TRACE_TARGETS = ("conversation", "run")
+_TURN_INDEX = TestExecutionContext.SpanAttributes.TURN_INDEX
+
+
+def reads_turns(metric: Any, expectations: Optional[Expectations]) -> bool:
+    """Whether the metric needs each turn's place: it judges turns, picks spans by their
+    turn, or holds a span to its turn's expectations."""
+    target = metric_target(metric)
+    if target in _WHOLE_TRACE_TARGETS:
+        return False
+    if target == "turn":
+        return True
+    stored = _stored_target(metric)
+    where = stored.get("where") if isinstance(stored, dict) else None
+    if any(_TURN_INDEX in str((c or {}).get("field", "")) for c in where or ()):
+        return True
+    return getattr(expectations, "turns", None) is not None
+
+
+def without_turn_stamps(
+    metrics: List[Any], expectations: Optional[Expectations], reason: str
+) -> tuple[List[Any], Dict[str, Dict[str, Any]]]:
+    """For a test run's trace whose turns carry no stamps: the metrics that can still judge
+    it (the conversation's and the run's), and a not-judged result saying ``reason`` for
+    each that needs its turns placed. Not judged counts as no verdict, never a fail."""
+    kept: List[Any] = []
+    results: Dict[str, Dict[str, Any]] = {}
+    for metric in metrics:
+        if not reads_turns(metric, expectations):
+            kept.append(metric)
+            continue
+        name, result = _not_applicable(metric, reason)
+        result[NOT_JUDGED] = True
+        if getattr(metric, "id", None):
+            result[MetricEntryKey.METRIC_ID.value] = str(metric.id)
+        results[name] = result
+    return kept, results
+
+
+def applicable(metrics: List[Any], expectations: Optional[Expectations]) -> List[Any]:
     """The metrics that apply to a test with these expectations."""
     kept, skipped = [], []
     for metric in metrics:
-        (kept if applies(metric, expectations, conversation) else skipped).append(metric)
+        (kept if applies(metric, expectations) else skipped).append(metric)
     if skipped:
         names = [getattr(m, "name", None) or "?" for m in skipped]
-        kind = "conversation" if conversation else "single-turn test"
-        logger.debug(f"Not applicable to this {kind}: {names}")
+        logger.debug(f"Not applicable to this test: {names}")
     return kept

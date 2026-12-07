@@ -44,11 +44,25 @@ def provider(**output) -> MagicMock:
 
 @contextmanager
 def no_endpoint_lookups(project_id=None):
+    endpoint = SimpleNamespace(project_id=project_id, environment=None, endpoint_metadata=None)
     with (
-        patch(f"{RUNNERS}._get_endpoint_routing", return_value=(project_id, None)),
+        patch(f"{RUNNERS}._endpoint", return_value=endpoint),
         patch(f"{RUNNERS}.unreported_targets_of", return_value=None),
     ):
         yield
+
+
+@contextmanager
+def judging(returns=None, metrics=({"name": "m1"},)):
+    """The evaluation step, with the test's metrics and the evaluator stubbed."""
+    with (
+        no_endpoint_lookups(),
+        patch(f"{RUNNERS}.metrics_of_test", return_value=list(metrics)),
+        patch(f"{RUNNERS}.MetricEvaluator"),
+        patch("rhesis.backend.app.utils.user_model_utils.text_model_for"),
+        patch(f"{RUNNERS}.a_evaluate_test", AsyncMock(return_value=returns or {})) as evaluate,
+    ):
+        yield evaluate
 
 
 async def run(test, output_provider, **kwargs):
@@ -95,35 +109,37 @@ class TestOneResponse:
         assert result == {"output": "live response"}
         assert exec_time == 150.0
 
-    async def test_evaluates_the_first_turn(self):
+    async def test_evaluates_the_test_on_its_output(self):
         stored = provider(response={"output": "4", "context": "doc"}, source="test_result")
-        with (
-            no_endpoint_lookups(),
-            patch(f"{RUNNERS}.metrics_of_test", return_value=[{"name": "accuracy"}]),
-            patch(f"{RUNNERS}.MetricEvaluator"),
-            patch("rhesis.backend.app.utils.user_model_utils.text_model_for"),
-            patch(
-                f"{RUNNERS}.evaluate_single_turn_metrics",
-                return_value={"accuracy": {"score": 0.9, "is_successful": True}},
-            ) as evaluate,
-            patch(f"{RUNNERS}.evaluate_multi_turn_metrics") as conversation_eval,
-        ):
+        judged = {"accuracy": {"score": 0.9, "is_successful": True}}
+        with judging(judged) as evaluate:
             _, _, metrics = await run(one_turn_test(), stored)
 
-        kwargs = evaluate.call_args.kwargs
-        assert kwargs["prompt_content"] == "What is 2+2?"
-        assert kwargs["expected_response"] == "4"
-        assert kwargs["context"] == ["doc"]
-        conversation_eval.assert_not_called()
-        assert metrics == {"accuracy": {"score": 0.9, "is_successful": True}}
+        _, configs, test, output = evaluate.call_args.args
+        assert configs == [{"name": "m1"}]
+        assert output == {"output": "4", "context": "doc"}
+        # No test run context: an in-place run's turns aren't checked for stamps.
+        assert evaluate.call_args.kwargs["in_run"] is False
+        assert metrics == judged
+
+    async def test_a_runs_live_test_is_checked_for_turn_stamps(self):
+        live = provider(response={"output": "4"}, source="live")
+        with judging() as evaluate:
+            await run(one_turn_test(), live, test_execution_context={"test_run_id": "r"})
+
+        assert evaluate.call_args.kwargs["in_run"] is True
+
+    async def test_a_replayed_output_is_not(self):
+        # Recorded before turns may have been stamped: its turns keep their order.
+        stored = provider(response={"output": "4"}, source="test_result")
+        with judging() as evaluate:
+            await run(one_turn_test(), stored, test_execution_context={"test_run_id": "r"})
+
+        assert evaluate.call_args.kwargs["in_run"] is False
 
     async def test_no_metric_configs_is_no_metrics(self):
         stored = provider(response={"output": "4"}, source="test_result")
-        with (
-            no_endpoint_lookups(),
-            patch(f"{RUNNERS}.metrics_of_test", return_value=[]),
-            patch(f"{RUNNERS}.evaluate_single_turn_metrics") as evaluate,
-        ):
+        with judging(metrics=()) as evaluate:
             _, _, metrics = await run(one_turn_test(), stored)
 
         evaluate.assert_not_called()
@@ -132,45 +148,32 @@ class TestOneResponse:
 
 @pytest.mark.asyncio
 class TestConversation:
-    async def test_stored_output_is_evaluated_with_the_goal(self):
+    async def test_stored_output_is_evaluated(self):
         summary = {
             CONVERSATION_SUMMARY_KEY: [{PENELOPE_MESSAGE_KEY: "Q", TARGET_RESPONSE_KEY: "A"}]
         }
         stored = provider(response=summary, source="test_result")
-        with (
-            no_endpoint_lookups(),
-            patch(
-                f"{RUNNERS}.evaluate_multi_turn_metrics",
-                return_value={"relevance": {"score": 0.7}},
-            ) as evaluate,
-        ):
+        with judging({"relevance": {"score": 0.7}}) as evaluate:
             _, trace, metrics = await run(simulated_test(), stored, evaluation_model="gpt-4")
 
-        kwargs = evaluate.call_args.kwargs
-        assert kwargs["stored_output"] == summary
-        assert kwargs["model"] == "gpt-4"
+        assert evaluate.call_args.args[3] == summary
         assert trace == summary
         assert metrics == {"relevance": {"score": 0.7}}
 
     async def test_a_live_simulation_is_judged_by_its_metrics_alone(self):
         live = provider(response={CONVERSATION_SUMMARY_KEY: []}, execution_time=2500, source="live")
-        with (
-            no_endpoint_lookups(),
-            patch(
-                f"{RUNNERS}.evaluate_multi_turn_metrics",
-                return_value={"Goal Achievement": {"is_successful": False, "score": 0.3}},
-            ),
-        ):
+        judged = {"Goal Achievement": {"is_successful": False, "score": 0.3}}
+        with judging(judged):
             _, _, metrics = await run(simulated_test(), live)
 
         # Penelope's own goal verdict is not merged in: the Goal Achievement metric judges.
-        assert metrics == {"Goal Achievement": {"is_successful": False, "score": 0.3}}
+        assert metrics == judged
 
     async def test_live_conversation_signals_its_trace_complete(self):
         output = {CONVERSATION_SUMMARY_KEY: [], "trace_id": "a" * 32}
         with (
             no_endpoint_lookups(project_id="proj-1"),
-            patch(f"{RUNNERS}.evaluate_multi_turn_metrics", return_value={}),
+            patch(f"{RUNNERS}.metrics_of_test", return_value=[]),
             patch(f"{RUNNERS}._signal_conversation_complete") as signal,
         ):
             await run(simulated_test(), provider(response=output, source="live"))
@@ -180,7 +183,7 @@ class TestConversation:
     async def test_stored_output_does_not_signal(self):
         with (
             no_endpoint_lookups(project_id="proj-1"),
-            patch(f"{RUNNERS}.evaluate_multi_turn_metrics", return_value={}),
+            patch(f"{RUNNERS}.metrics_of_test", return_value=[]),
             patch(f"{RUNNERS}._signal_conversation_complete") as signal,
         ):
             await run(
@@ -202,7 +205,7 @@ class TestUnscoreable:
             source=source,
             scoreable=False,
         )
-        with patch(f"{RUNNERS}.evaluate_multi_turn_metrics") as evaluate:
+        with judging() as evaluate:
             _, _, metrics = await run(simulated_test(), output)
 
         assert metrics == {}
@@ -211,10 +214,7 @@ class TestUnscoreable:
     async def test_scoreable_output_is_judged(self):
         output = provider(response={CONVERSATION_SUMMARY_KEY: []}, source="live")
         judged = {"Tone": {"is_successful": True, "score": 1.0}}
-        with (
-            no_endpoint_lookups(),
-            patch(f"{RUNNERS}.evaluate_multi_turn_metrics", return_value=judged),
-        ):
+        with judging(judged):
             _, _, metrics = await run(simulated_test(), output)
 
         assert metrics == judged
@@ -225,7 +225,7 @@ class TestUnscoreable:
             response={"status": "error", CONVERSATION_SUMMARY_KEY: [{"turn": 1}]},
             source="live",
         )
-        with patch(f"{RUNNERS}.evaluate_multi_turn_metrics") as evaluate:
+        with judging() as evaluate:
             _, _, metrics = await run(simulated_test(), output)
 
         assert metrics == {}

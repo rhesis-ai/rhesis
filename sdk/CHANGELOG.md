@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking:** `Expectations.tool_calls_per_turn` and `turn_tool_calls()` are replaced by `Expectations.turns`, a list of `TurnExpectations` (`response`, `tool_calls`) by the turn's place in the test, and `turn(place)`. A turn unit is held to its place's, a span to its turn's. Unplaced expectations work as before. `TestSpec.expectations()` reads them from a spec.
+- A trace's turns are keyed by `rhesis.turn.index` when its roots carry it: one root per place, the last attempt that didn't fail when a turn was retried. `Trace.turns_stamped` says whether they do; unstamped traces keep their turns by position. A target's conditions on `rhesis.turn.index` read the stamp from the span's turn, so a step target can pick turn 2's retrievals.
 - `BaseMetric.TEST_NEEDS` names the expectations a test must have for a metric to judge it at all. A test without them leaves the metric out instead of marking it not applicable. `GoalAchievementJudge` needs a `goal`, so the platform's Goal Achievement default skips tests without one.
 - `TestSet.execute(metrics=...)` replaces the project's default, test set and requirement metrics for that run. Each test's own metrics still run.
 - `TestRun.experiment_summary` reads the parameters a run resolved from its `run_config`, where the platform now keeps them, instead of its `attributes`.

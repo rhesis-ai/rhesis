@@ -15,12 +15,12 @@ import type { VersionInfoSource } from '@/constants/version-info';
 export interface TestRunAttributes {
   version_info?: Record<string, unknown>;
   version_info_source?: VersionInfoSource;
-  /** Metrics the run judged on none of its tests, and why. */
+  /** Metrics some of the run's tests couldn't be judged by, and why. */
   left_out_metrics?: LeftOutMetric[];
   [key: string]: unknown;
 }
 
-/** A metric the run left out because it can't judge any of the run's tests. */
+/** A metric left out of a test's verdict, such as a turn metric on unstamped turns. */
 export interface LeftOutMetric {
   id: string | null;
   name: string;
