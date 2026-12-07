@@ -4,6 +4,7 @@ const meta: MetaRecord = {
   index: 'Overview',
   platform: 'Platform workflow',
   spec: 'Spec workflow',
+  'development-cycle': 'Development cycle',
   'for-agents': 'Agent reference',
 }
 
