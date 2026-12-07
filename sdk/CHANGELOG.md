@@ -33,6 +33,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The `rhesis` command. `rhesis login`, `logout` and `whoami` sign in through the browser. `rhesis init` keeps cloud or local and the project per repo in `.rhesis/settings.local.json`. `rhesis mcp` is a stdio MCP server for any coding agent. `rhesis session`, `connect`, `check`, `run`, `summary`, `failures`, `trace` and `compare` mirror the coding-agent MCP tools, and `--json` prints the tool's JSON. `rhesis tool <name> --args '<json>'` calls any other MCP tool, so an agent with only a shell can create checks and scenarios too. `rhesis link-cloud` lets a local instance use your cloud account's models.
+- The connector sends the code an agent runs on (git commit, branch, changed files with their hashes, never their contents) when it registers and with every test result.
+- `current_test()` returns the test in progress (`test_run_id`, `test_id`, `repeat_index`, `tag`), or None outside a test. Spans of a repeated test carry `rhesis.test.repeat`.
+- `@probe(name, partitioned, description)` registers a function that reads the state a test may change; Rhesis calls it before and after each test with a `ProbeContext`. Targets take `on="effect"` for the changes it finds.
+- `@endpoint` and `@observe` spans carry `code.function.name`, `code.file.path` (relative to the git root) and `code.line.number`.
+- `render_trace(trace, max_chars, marks=None)` marks failing spans and shows code locations and effects when given `marks`; without them the judges' text is unchanged.
 - `SavedTarget` saves a metric target under a name in a project (`push()`), loads one (`pull(name=...)`) and lists them (`list()`). A metric's `target` takes a saved target or its name, and the metric follows it with its own pass rule. `Target.suggested_name()` gives the name the platform suggests for a target.
 - The Architect checks the project's saved targets before writing a target's conditions. A planned metric can name one (`saved_target`), sent to `create_metric` as `saved_target_name`, and the plan check refuses a call that follows another saved target, or none, or a different pass rule.
 - `Target.describe(pass_rule=False)` leaves the pass rule out, and `Target.describe_pass_rule()` says it as a sentence: "All turns must pass.", "At least 90% of tool calls must pass." It is None for the conversation and the whole run.
