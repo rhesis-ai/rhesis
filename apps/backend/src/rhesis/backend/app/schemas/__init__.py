@@ -177,6 +177,7 @@ from .test import (
     ConversationMessage,
     ConversationTestExtractionResponse,
     ConversationToTestRequest,
+    RequirementPick,
     SingleTurnTestExtraction,
     Test,
     TestBase,
