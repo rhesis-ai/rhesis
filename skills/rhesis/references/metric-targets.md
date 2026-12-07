@@ -2,7 +2,7 @@
 
 > **Docs:** https://docs.rhesis.ai/docs/metrics/targets.md
 
-Every metric has a **target** in its `config`: `config.target = {"on": ...}`. It says what the metric judges in a test's trace, and so which tests the metric runs on. Every test set declares a **`test_type`** (`Single-Turn` or `Multi-Turn`).
+Every metric has a **target** in its `config`: `config.target = {"on": ...}`. It says what the metric judges in a test's trace, and so which tests the metric runs on. A test is **scripted** (turns you write) or **simulated** (a simulated user works toward a goal), and one test set can hold both.
 
 See [Glossary](https://docs.rhesis.ai/glossary.md) (`glossary/metric-target.md`) for the term; `definitions.md` for confusions.
 
@@ -31,24 +31,24 @@ Each thing a target picks is judged as its own trace: the span and everything un
 
 ## Which tests a metric runs on
 
-- `conversation` runs only on **Multi-Turn** tests. It never runs on Single-Turn tests.
-- Every other target runs on Single-Turn and Multi-Turn tests alike.
-- On a Multi-Turn test, `turn` judges every turn on its own. The metric fails when a turn fails ("2 of 3 turns passed").
-- A metric with `ground_truth_required` is left out of Multi-Turn tests, which have no reference answer, and can't take the `conversation` target.
+- `conversation` runs on tests with more than one turn: simulated tests and scripted tests with several turns. It never runs on a **question** (one written turn).
+- Every other target runs on every test.
+- On a conversation, `turn` judges every turn on its own. The metric fails when a turn fails ("2 of 3 turns passed").
+- A metric with `ground_truth_required` is left out of simulated tests, which have no reference answer, and can't take the `conversation` target.
 
-**Rule:** every requirement on a **Single-Turn** test set needs at least one linked metric whose target is not `conversation`. Otherwise nothing judges those tests.
+**Rule:** every requirement on a test set that holds questions needs at least one linked metric whose target is not `conversation`. Otherwise nothing judges those tests.
 
 ---
 
 ## When to keep the default `turn`
 
-Most metrics. Each reply must hold up on its own: refusals, one-shot format rules, factual checks, adversarial probes, tone. A `turn` metric also runs on every turn of a Multi-Turn set, so one metric covers both test types.
+Most metrics. Each reply must hold up on its own: refusals, one-shot format rules, factual checks, adversarial probes, tone. A `turn` metric also runs on every turn of a conversation, so one metric covers questions and conversations.
 
 ---
 
 ## When to use `conversation`
 
-Only the whole conversation shows whether the requirement holds: context retention, multi-step threads, "no further questions after X", the session goal reached. Pair it with a **Multi-Turn** test set whose `generation_prompt` describes the thread goal. If the same requirement is also on a Single-Turn set, link a second metric with a `turn` target.
+Only the whole conversation shows whether the requirement holds: context retention, multi-step threads, "no further questions after X", the session goal reached. Pair it with a test set of conversations whose `generation_prompt` describes the thread goal. If the same requirement is also tested with questions, link a second metric with a `turn` target.
 
 ---
 
@@ -222,10 +222,10 @@ To score the path an agent took when several paths are acceptable, reuse the see
 ## Planning checklist
 
 1. A target on every metric in the plan (default `turn`; copy `config.target.on` from `list_metrics` when reusing).
-2. One `test_type` per test set.
+2. A `content` for each test set: `questions`, `conversations` or `both`.
 3. Requirements listed on each test set.
-4. Coverage: every requirement on a Single-Turn set has a linked metric whose target is not `conversation`.
-5. Retention and other whole-conversation requirements go on a Multi-Turn set with a `conversation` metric.
+4. Coverage: every requirement on a set with questions has a linked metric whose target is not `conversation`.
+5. Retention and other whole-conversation requirements are tested with conversations and a `conversation` metric.
 
 ---
 
@@ -233,6 +233,6 @@ To score the path an agent took when several paths are acceptable, reuse the see
 
 **Metrics:** Metric | Requirement | AC source | Target | Score type | Pass definition
 
-**Test sets:** Test set | `test_type` | Requirements | Metrics expected to run
+**Test sets:** Test set | `content` | Requirements | Metrics expected to run
 
-**Coverage matrix:** Test set | test_type | Requirement | Linked metric | Runs on this type?
+**Coverage matrix:** Test set | content | Requirement | Linked metric | Runs on these tests?

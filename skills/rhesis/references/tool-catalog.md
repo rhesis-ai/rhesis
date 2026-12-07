@@ -329,7 +329,7 @@ Prefer `generate_metric` when you know what to measure but don't want to fill ev
 - `backend_type` (required) — must be `"custom"`
 - `score_type` (required) — must be exactly `"numeric"` or `"categorical"`
 - `evaluation_prompt` (required) — the evaluation criteria the judge applies. Criteria text only: placeholders like `{{response}}` are **not** substituted, and the engine already injects the input, response, context, and transcript
-- `config` (optional) — what the metric judges, as `{"target": {"on": ...}}`. Omit it for the default, `"turn"`, which is stored and returned in the response's `config`. Send `{"target": {"on": "conversation"}}` for a metric that judges a whole conversation; it never runs on Single-Turn tests. See `metric-targets.md` for every choice
+- `config` (optional) — what the metric judges, as `{"target": {"on": ...}}`. Omit it for the default, `"turn"`, which is stored and returned in the response's `config`. Send `{"target": {"on": "conversation"}}` for a metric that judges a whole conversation; it never runs on a question (one written turn). See `metric-targets.md` for every choice
 - `endpoint_id` (optional) is the endpoint the metric is for. A target its settings rule out is refused with the targets it can take and what to map; one it hasn't reported recently is saved with a message in `warnings`. Send it for any single-step target
 - `description`, `evaluation_steps`, `reasoning`, `explanation` — optional to the API, expected in practice. Send all four, written out; see `metric-authoring.md` for the depth and for the `Step N:` / `---` format `evaluation_steps` must use
 
@@ -418,17 +418,18 @@ Use this **only** when importing specific user-provided test prompts that must b
 **Key parameters:**
 - `name` (required)
 - `description`
-- `test_set_type` (required) — `"Single-Turn"` or `"Multi-Turn"`
-- `tests` (required, non-empty array) — item shape depends on the test type:
-  - Single-Turn: `{"prompt": {"content": "...", "language_code": "en"}, "requirement": "name", "topic": "Category > Topic"}`
-  - Multi-Turn: `{"test_type": "Multi-Turn", "test_configuration": {"goal": "...", "instructions": "...", "restrictions": "...", "scenario": "...", "max_turns": 10}, "requirement": "name", "topic": "Category > Topic"}`
+- `tests` (required, non-empty array). A set can mix scripted and simulated tests:
+  - Scripted question: `{"turns": [{"input": "...", "expect": {"response": "..."}}], "requirement": "name", "topic": "Category > Topic"}`
+  - Simulated conversation: `{"simulation": {"instructions": "...", "scenario": "...", "max_turns": 10}, "expect": {"goal": "...", "restrictions": "..."}, "requirement": "name", "topic": "Category > Topic"}`
 - `priority` — integer (1, 2, 3), not a string
 
-Only `goal` is required inside `test_configuration`. Every test needs one of `prompt` or `test_configuration`; send the one matching its `test_type`. Sending both is accepted here — the validator returns as soon as it sees a `prompt` — so a test carrying both is stored rather than refused, and behaves as single-turn.
+A test takes `turns` (written user messages, each with its own `expect`), `simulation` (a simulated user that carries on after the written turns), `expect` (the test's `goal`, `restrictions` and `tool_calls`) and, rarely, `metrics` of its own. A simulation needs `expect.goal`. A turn with a `reply` is given history: it is never sent, and the test only runs on an endpoint whose request mapping has `{{ messages }}`.
+
+The old fields still work: `prompt` for a question, or `test_configuration` with a `goal` for a conversation. A `prompt` next to a `goal` becomes a written first turn, then the simulation. Don't mix old and new fields in one test; that is refused.
 
 The response carries `total_tests`: how many tests the set actually ended up with, which is not always how many you sent. Report that number, not the length of the array you built. When the two differ the response also carries a `_count_check` block naming both.
 
-**Common mistakes:** Setting `test_set_type: "Multi-Turn"` but sending tests with `prompt` — the server types each test from its own content, so those tests land as Single-Turn inside a Multi-Turn set. Set `test_type` on every test object.
+**Common mistakes:** Expecting a set-level type. There is none: each test is scripted or simulated by its own shape, so a conversation needs its own `simulation` and `expect.goal`.
 
 **More than 25 tests: batch them.** Every test object has to be written out in one tool call, and a long enough array gets cut off part way — the tests past the cut are never sent, and the ones before it are created as though that were the whole set. A request for 95 produced 8 this way.
 
@@ -890,7 +891,7 @@ The tool calls a trace made, in the shape a test's expected tool calls take, rea
 - `trace_id` (required), the 32-char hex from a `list_traces` row or a test result's `trace_id`
 - `project_id` (**required**), taken from the `list_traces` row, or the test's project
 
-**CHAIN:** `get_trace_tool_calls` → `get_test` → `update_test` with the test's whole current `test_configuration` and one change. On a Single-Turn test, set `expected_tool_calls` to `tool_calls`. On a Multi-Turn test, set `expected_tool_calls_per_turn` to `per_turn` (or to `[tool_calls]` when `per_turn` is null) and remove `expected_tool_calls`, so the conversation expects its turns' calls joined. Drop arguments a later run may change, such as ids or timestamps, since a call without arguments matches any arguments.
+**CHAIN:** `get_trace_tool_calls` → `get_test` → `update_test`. On a simulated test, send `expect` (its current values) with `tool_calls` set to `tool_calls`: one list for the whole conversation, in order. On a scripted test, send `turns` (every turn) with each written turn's `expect.tool_calls` set to its entry in `per_turn`, or the one turn's to `tool_calls` when `per_turn` is null. Drop arguments a later run may change, such as ids or timestamps, since a call without arguments matches any arguments.
 
 ---
 
@@ -1122,7 +1123,7 @@ Update an existing endpoint's configuration. Send **only** the fields you want t
 ---
 
 ### `create_source`
-Create a knowledge source for grounding Single-Turn `generate_test_set`.
+Create a knowledge source for grounding `generate_test_set`.
 
 **Patterns:**
 - Pasted text: `title` + `content` (Manual type — copy `source_type_id` from `list_sources`)
