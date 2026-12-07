@@ -8,7 +8,7 @@ from rhesis.sdk.entities import Test
 from rhesis.sdk.entities.trace import Span, Trace
 from rhesis.sdk.metrics import ToolCallTrajectory
 from rhesis.sdk.metrics.expectations import Expectations, ExpectedToolCall
-from rhesis.sdk.spec import Expect, Turn
+from rhesis.sdk.spec import Expect, Simulation, Turn
 
 LOOKUP = {"name": "lookup_order", "arguments": {"order_id": "ORD-1"}}
 REFUND = {"name": "issue_refund", "arguments": {"order_id": "ORD-1", "amount": 40}}
@@ -203,12 +203,21 @@ class TestExpectToolCalls:
         assert turn_calls(test) == [[LOOKUP], None]
 
     def test_a_simulated_test_gets_every_call_on_the_whole_conversation(self):
-        test = Test(goal="Get a refund", simulate=True)
+        test = Test(
+            turns=[Turn(input="Hi", expect=Expect(tool_calls=[{"name": "stale"}]))],
+            simulation=Simulation(),
+            expect=Expect(goal="Get a refund"),
+        )
 
         test.expect_tool_calls(conversation([LOOKUP], [REFUND]))
 
         assert written(test.expect.tool_calls) == [LOOKUP, REFUND]
         assert test.expect.goal == "Get a refund"
+        assert turn_calls(test) == [None]
+
+    def test_a_test_that_wasn_t_pulled_is_refused(self):
+        with pytest.raises(ValueError, match="Pull the test first"):
+            Test(id="t-1").expect_tool_calls(conversation([LOOKUP]))
 
     def test_a_stored_trace_is_read_by_the_platform(self):
         test = scripted("Find ORD-1", "Refund it")

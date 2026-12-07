@@ -877,11 +877,7 @@ class TestSet(BaseEntity):
         if self.tests is None:
             raise ValueError("Test set must have at least one test before setting properties")
 
-        topics = set()
-        for test in self.tests:
-            topic = (Test(**test) if isinstance(test, dict) else test).topic
-            if topic:
-                topics.add(topic)
+        topics = {test.topic for test in self.tests if test.topic}
 
         # Load the prompt template
         prompt_path = (
@@ -1004,7 +1000,7 @@ class TestSet(BaseEntity):
     def _test_objects(self) -> List[Test]:
         if not self.tests:
             raise ValueError("Test set has no tests to export")
-        return [Test(**test) if isinstance(test, dict) else test for test in self.tests]
+        return self.tests
 
     def to_csv(self, filename: Union[str, Path]) -> None:
         """Save the tests from this test set to a CSV file, one row per test.
@@ -1015,7 +1011,8 @@ class TestSet(BaseEntity):
         expectations, ``simulate`` and its settings (``instructions``, ``scenario``,
         ``min_turns``, ``max_turns``) its simulation, and ``metrics`` its own metrics as
         JSON. Only the columns some test uses are written, after ``topic`` and
-        ``requirement``.
+        ``requirement``. Metadata, test parameters, language and the evaluation contract
+        aren't written; ``to_json`` keeps them.
 
         Raises:
             ValueError: If the test set has no tests.
@@ -1080,7 +1077,15 @@ class TestSet(BaseEntity):
     def _imported(
         cls, entries: Iterable[Any], name: str, description: str, short_description: str
     ) -> "TestSet":
-        tests = [test for test in map(from_record, entries) if test is not None]
+        tests = []
+        for number, entry in enumerate(entries, start=1):
+            try:
+                test = from_record(entry)
+                if test is not None:
+                    _ = test.spec  # the rules a saved test meets, checked before any push
+                    tests.append(test)
+            except ValueError as e:
+                raise ValueError(f"Test {number} in the file: {e}") from e
         return cls(
             name=name,
             description=description,

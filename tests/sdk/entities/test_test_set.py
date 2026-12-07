@@ -285,3 +285,42 @@ def test_set_properties_reads_the_topic_paths():
     assert "Billing › Refunds" in prompt
     assert test_set.topics == ["Billing", "Billing › Refunds"]
     assert test_set.name == "N"
+
+
+class TestUnreadableFiles:
+    def test_a_missing_file_raises(self, tmp_path):
+        with pytest.raises(FileNotFoundError):
+            TestSet.from_json(tmp_path / "missing.json")
+
+    def test_invalid_json_raises(self, tmp_path):
+        path = tmp_path / "bad.json"
+        path.write_text("{not json")
+        with pytest.raises(json.JSONDecodeError):
+            TestSet.from_json(path)
+
+    def test_a_json_file_must_hold_an_array(self, tmp_path):
+        path = tmp_path / "object.json"
+        path.write_text('{"input": "q"}')
+        with pytest.raises(ValueError, match="array"):
+            TestSet.from_json(path)
+
+    def test_jsonl_skips_empty_and_unreadable_lines(self, tmp_path):
+        path = tmp_path / "tests.jsonl"
+        path.write_text('{"input": "q1"}\n\nnot json\n{"input": "q2"}\n')
+
+        assert [t.turns[0].input for t in TestSet.from_jsonl(path).tests] == ["q1", "q2"]
+
+
+def test_an_entry_a_saved_test_couldn_t_be_is_named_on_import(tmp_path):
+    path = tmp_path / "tests.json"
+    path.write_text(json.dumps([{"input": "ok"}, {"topic": "Only a topic"}]))
+
+    with pytest.raises(ValueError, match="(?s)Test 2 in the file.*at least one turn"):
+        TestSet.from_json(path)
+
+
+def test_an_old_type_is_read_in_any_case(tmp_path):
+    path = tmp_path / "tests.json"
+    path.write_text(json.dumps([{"test_type": "multi-turn", "test_configuration": {"goal": "g"}}]))
+
+    assert TestSet.from_json(path).tests[0].facet is Facet.SIMULATED

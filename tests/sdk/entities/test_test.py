@@ -147,3 +147,34 @@ def test_an_update_can_stop_a_test_simulating():
     test.simulation = None
 
     assert _pushed(test) == {"simulation": None}
+
+
+@pytest.mark.parametrize(
+    "old, hint",
+    [
+        ({"prompt": {"content": "q"}}, "input="),
+        ({"test_type": "Multi-Turn", "goal": "g"}, "simulation"),
+        ({"test_configuration": {"goal": "g"}}, "simulate=True"),
+        ({"input": "q", "expected_tool_calls": [{"name": "lookup"}]}, "turn's expect"),
+        ({"category": "Safety", "input": "q"}, "topic path"),
+    ],
+)
+def test_old_fields_are_refused_with_what_replaced_them(old, hint):
+    with pytest.raises(ValidationError, match=hint):
+        Test(**old)
+
+
+def test_shorthands_are_for_a_new_test():
+    with pytest.raises(ValidationError, match="describe a new test"):
+        Test(id="t-1", restrictions="No legal advice")
+
+
+def test_a_metric_the_caller_gave_no_id_is_sent_without_one():
+    stored = TestMetric(id="6f1c5e0e-8d77-4c8e-9a43-2c6f0f5f1a10", **METRIC)
+    test = Test(id="t-1")
+    test.metrics = [stored, TestMetric(name="Brief", class_name="NumericJudge")]
+
+    sent = _pushed(test)["metrics"]
+
+    assert sent[0]["id"] == "6f1c5e0e-8d77-4c8e-9a43-2c6f0f5f1a10"
+    assert "id" not in sent[1]

@@ -1077,3 +1077,51 @@ def test_test_without_test_parameters(db_cleanup):
     pulled = test.pull()
 
     assert pulled.test_parameters is None or pulled.test_parameters == {}
+
+
+def test_test_set_keeps_every_turn_and_metric_through_the_platform(db_cleanup):
+    """Push a mixed set, read it back, copy it: turns, given replies, simulations and test
+    metrics all survive."""
+    from rhesis.sdk.entities.test import Test
+    from rhesis.sdk.entities.test_set import TestSet
+    from rhesis.sdk.spec import Expect, Simulation, TestMetric, Turn
+
+    tests = [
+        Test(topic="Billing › Refunds", input="Refund window?", expected_response="30 days"),
+        Test(
+            topic="Billing › Refunds",
+            turns=[
+                Turn(input="Hi", reply="Hello, how can I help?"),
+                Turn(input="Refund ORD-1", expect=Expect(tool_calls=[{"name": "issue_refund"}])),
+            ],
+            expect=Expect(goal="The refund is issued"),
+            metrics=[TestMetric(name="Polite reply", class_name="NumericJudge", threshold=0.5)],
+        ),
+        Test(
+            topic="Billing",
+            turns=[Turn(input="I want my money back")],
+            simulation=Simulation(instructions="Insist", max_turns=4),
+            expect=Expect(goal="Get a refund"),
+        ),
+    ]
+    source = TestSet(name="Every shape", tests=tests)
+    source.push()
+
+    stored = sorted(
+        TestSet(id=source.id).fetch_tests(), key=lambda t: len(t.turns) * 10 + bool(t.simulation)
+    )
+    copy = TestSet(name="Every shape (copy)", tests=stored)
+    copy.push()
+    copied = sorted(
+        TestSet(id=copy.id).fetch_tests(), key=lambda t: len(t.turns) * 10 + bool(t.simulation)
+    )
+
+    for read in (stored, copied):
+        question, simulated, scripted = read
+        assert question.turns[0].expect.response == "30 days"
+        assert scripted.turns[0].is_given
+        assert scripted.turns[1].expect.tool_calls[0].name == "issue_refund"
+        assert scripted.metrics[0].name == "Polite reply"
+        assert simulated.simulation.max_turns == 4
+        assert simulated.expect.goal == "Get a refund"
+    assert copied[2].metrics[0].id == stored[2].metrics[0].id

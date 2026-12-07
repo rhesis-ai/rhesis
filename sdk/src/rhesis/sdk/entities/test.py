@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, ClassVar, Dict, List, Optional, Union
+from typing import TYPE_CHECKING, Any, ClassVar, Dict, Iterable, List, Optional, Union
 
 from pydantic import Field, field_validator, model_validator
 
@@ -22,11 +22,20 @@ ENDPOINT = Endpoints.TESTS
 #: The fields that describe the test itself, as ``rhesis.sdk.spec.TestSpec`` has them.
 SPEC_FIELDS = ("turns", "simulation", "expect", "metrics")
 #: Shorthands for a one-turn question.
-_TURN_SHORTHANDS = ("input", "expected_response")
+TURN_SHORTHANDS = ("input", "expected_response")
 #: Shorthands for the test's own expectations.
-_EXPECT_SHORTHANDS = ("goal", "restrictions")
+EXPECT_SHORTHANDS = ("goal", "restrictions")
 #: Shorthands for a simulation; any of them, or ``simulate=True``, makes the test simulate.
-_SIMULATION_SHORTHANDS = ("instructions", "scenario", "min_turns", "max_turns")
+SIMULATION_SHORTHANDS = ("instructions", "scenario", "min_turns", "max_turns")
+#: Fields of the old shape, and what replaced each.
+_REPLACED = {
+    "prompt": "write input= and expected_response=, or turns=",
+    "test_type": "a test simulates when it has a simulation",
+    "test_configuration": "write goal= and simulate=True, or expect= and simulation=",
+    "expected_tool_calls": "put calls on a turn's expect, or the test's expect=",
+    "expected_tool_calls_per_turn": "put each turn's calls on that turn's expect",
+    "category": "make it the topic path's first level",
+}
 
 
 def _kept(calls: List[ExpectedToolCall], arguments: bool) -> List[ExpectedToolCall]:
@@ -43,16 +52,35 @@ def _given(data: Dict[str, Any], names: tuple) -> Dict[str, Any]:
     return {name: value for name, value in values.items() if value is not None}
 
 
-def _refuse_both(data: Dict[str, Any], field: str, shorthands: Dict[str, Any]) -> None:
+def _refuse_both(data: Dict[str, Any], field: str, names: Iterable[str]) -> None:
     if data.get(field) is not None:
-        raise ValueError(f"Pass {', '.join(sorted(shorthands))} or {field}, not both")
+        raise ValueError(f"Pass {', '.join(sorted(names))} or {field}, not both")
+
+
+def _refuse_old_fields(data: Dict[str, Any]) -> None:
+    """Name what replaced a field of the old shape, rather than drop it. A stored test read
+    from the API still carries the old fields beside its ``turns``, so those pass."""
+    old = sorted(name for name in _REPLACED if name in data)
+    if old and "turns" not in data:
+        replaced = "; ".join(f"{name}: {_REPLACED[name]}" for name in old)
+        raise ValueError(f"Test no longer takes {', '.join(old)}. {replaced}")
 
 
 def _expanded(data: Dict[str, Any]) -> Dict[str, Any]:
     """``data`` with its shorthands written out as turns, expect and simulation."""
-    turn = _given(data, _TURN_SHORTHANDS)
-    expect = _given(data, _EXPECT_SHORTHANDS)
-    simulation = _given(data, _SIMULATION_SHORTHANDS)
+    _refuse_old_fields(data)
+    shorthands = sorted(
+        {*TURN_SHORTHANDS, *EXPECT_SHORTHANDS, *SIMULATION_SHORTHANDS} & data.keys()
+    )
+    if data.get("id") is not None and shorthands:
+        # A shorthand replaces the part it fills, so on a stored test it would drop the rest.
+        raise ValueError(
+            f"{', '.join(shorthands)} describe a new test. Pull a stored one and change its "
+            "turns, expect or simulation instead"
+        )
+    turn = _given(data, TURN_SHORTHANDS)
+    expect = _given(data, EXPECT_SHORTHANDS)
+    simulation = _given(data, SIMULATION_SHORTHANDS)
     simulate = data.pop("simulate", None)
     if turn:
         _refuse_both(data, "turns", turn)
@@ -71,7 +99,7 @@ def _expanded(data: Dict[str, Any]) -> Dict[str, Any]:
     if simulate is False and simulation:
         raise ValueError(f"{', '.join(sorted(simulation))} only apply to a test that simulates")
     if simulate or simulation:
-        _refuse_both(data, "simulation", simulation or {"simulate": simulate})
+        _refuse_both(data, "simulation", [*simulation, "simulate"])
         data["simulation"] = simulation
     return data
 
@@ -143,22 +171,25 @@ class Test(BaseEntity):
         """Expect the tool calls ``trace`` made, so a later run must make them again.
 
         A scripted test gets each written turn's calls on that turn, by its place in the
-        trace, and its list for the whole conversation is cleared, so the conversation
-        expects its turns' calls joined; a turn the trace never reached says nothing. A
-        simulated test gets every call on its
-        ``expect.tool_calls``: Penelope decides what each simulated turn says. With
-        ``arguments=False`` any arguments are accepted. Call ``push()`` to save.
+        trace, and its whole-conversation list is cleared, so the conversation expects its
+        turns' calls joined; a turn the trace never reached says nothing. A simulated test
+        gets every call on its ``expect.tool_calls`` and its written turns' lists cleared:
+        Penelope decides what each simulated turn says. With ``arguments=False`` any
+        arguments are accepted. Call ``push()`` to save.
 
-        Raises ``ValueError`` when a scripted test's trace made calls on a turn the test
-        doesn't send (a given turn, or one past its last turn).
-
-        A stored trace is read by the platform (``Trace.copied_tool_calls()``), the way its
-        evaluation reads it.
+        Raises ``ValueError`` for a test that wasn't pulled, and when a scripted test's trace
+        made calls on a turn the test doesn't send (a given turn, or one past its last). A
+        stored trace is read by the platform (``Trace.copied_tool_calls()``), the way its
+        evaluation reads it::
 
             test.expect_tool_calls(Trace(trace_id="...", project_id="...")).push()
         """
+        if self.id is not None and not {"turns", "simulation"} & self.model_fields_set:
+            raise ValueError("Pull the test first: its turns decide where the calls go")
         whole, per_turn = trace.copied_tool_calls()
         if self.simulation is not None:
+            # Penelope may move what each turn says, so the written turns' own lists go too.
+            self.turns = [turn if turn.is_given else _with_calls(turn, None) for turn in self.turns]
             self.expect = self.expect.model_copy(update={"tool_calls": _kept(whole, arguments)})
             return self
         by_place = per_turn if per_turn is not None else [whole]
@@ -191,12 +222,16 @@ class Test(BaseEntity):
         for field in SPEC_FIELDS:
             if self.id is not None and field not in self.model_fields_set:
                 data.pop(field, None)
-            elif getattr(self, field) is None:
-                data[field] = None
+        if self.id is None or "simulation" in self.model_fields_set:
+            data["simulation"] = data.get("simulation")
         if self.id is None or "metadata" in self.model_fields_set:
             data["test_metadata"] = data.pop("metadata", {})
         else:
             data.pop("metadata", None)
+        for metric, sent in zip(self.metrics, data.get("metrics", []), strict=False):
+            # Unnamed by the caller: the platform keeps the stored id of a metric of that name.
+            if "id" not in metric.model_fields_set:
+                sent.pop("id", None)
         return data
 
     def push(self) -> Optional[Dict[str, Any]]:

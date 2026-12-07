@@ -74,39 +74,17 @@ _CONVERSATION_OUTPUT = "rhesis.conversation.output"
 
 # The turn budget the platform's create-test drawer offers when the draft names none.
 _DEFAULT_MAX_TURNS = 5
-# What the extraction route still calls a draft of one exchange, or of a whole conversation.
-_ONE_TURN = "Single-Turn"
-_CONVERSATION = "Multi-Turn"
 
 
 def _draft_test(extraction: Dict[str, Any]) -> Test:
     """An unsaved Test from what the extraction route drafted: one turn, or a simulation."""
     # Lazy: the spec Test is built on imports this module
-    from rhesis.sdk.entities.test import Test
-    from rhesis.sdk.synthesizers.content import topic_path
+    from rhesis.sdk.entities.records import from_record
 
-    common = {
-        "requirement": extraction.get("requirement"),
-        # Older backends draft the category apart
-        "topic": topic_path(extraction.get("category"), extraction.get("topic")),
-        "origin": TestOrigin.TRACE,
-    }
-    if extraction.get("test_type") == _ONE_TURN:
-        return Test(
-            **common,
-            input=extraction.get("prompt_content") or "",
-            expected_response=extraction.get("expected_response") or None,
-        )
-    config = extraction.get("test_configuration") or {}
-    return Test(
-        **common,
-        goal=config.get("goal") or None,
-        restrictions=config.get("restrictions") or None,
-        simulate=True,
-        instructions=config.get("instructions") or None,
-        scenario=config.get("scenario") or None,
-        max_turns=config.get("max_turns") or _DEFAULT_MAX_TURNS,
-    )
+    config = {k: v for k, v in (extraction.get("test_configuration") or {}).items() if v}
+    if extraction.get("test_configuration") is not None:
+        config.setdefault("max_turns", _DEFAULT_MAX_TURNS)
+    return from_record({**extraction, "test_configuration": config, "origin": TestOrigin.TRACE})
 
 
 # Where a span keeps what went in and what came out, best source first. Events are what the
@@ -980,6 +958,9 @@ class Trace(BaseEntity):
             test = trace.to_test()
             test.push()
         """
+        # Lazy: the spec Test is built on imports this module
+        from rhesis.sdk.entities.records import OLD_CONVERSATION_TYPE, OLD_ONE_TURN_TYPE
+
         turns = self.conversation()
         if not turns:
             raise ValueError(
@@ -988,7 +969,7 @@ class Trace(BaseEntity):
             )
         if turn is None:
             messages = [message for entry in turns for message in entry._messages()]
-            return _draft_test(self._extract_test(messages, _CONVERSATION))
+            return _draft_test(self._extract_test(messages, OLD_CONVERSATION_TYPE))
 
         picked = next((entry for entry in turns if entry.turn == turn), None)
         if picked is None:
@@ -996,7 +977,7 @@ class Trace(BaseEntity):
             raise ValueError(f"Trace {self.trace_id} has no turn {turn}. Its turns: {known}")
         if not picked.user_message.strip():
             raise ValueError(f"Turn {turn} has no user message to make a test from.")
-        return _draft_test(self._extract_test(picked._messages(), _ONE_TURN))
+        return _draft_test(self._extract_test(picked._messages(), OLD_ONE_TURN_TYPE))
 
     @handle_http_errors
     def _extract_test(self, messages: List[Dict[str, str]], test_type: str) -> Dict[str, Any]:
