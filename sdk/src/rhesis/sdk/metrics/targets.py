@@ -126,6 +126,7 @@ class TargetKind(str, Enum):
     MODEL_CALL = "model_call"
     AGENT = "agent"
     GUARDRAIL = "guardrail"
+    EFFECT = "effect"
     SPAN = "span"
     """Each span its conditions pick: the presets are short forms of it."""
 
@@ -156,7 +157,12 @@ class TargetPreset:
     traces; None when only traces can."""
 
 
-NAME_KEYS = (AIAttributes.TOOL_NAME, AIAttributes.AGENT_NAME, AIAttributes.MODEL_NAME)
+NAME_KEYS = (
+    AIAttributes.TOOL_NAME,
+    AIAttributes.AGENT_NAME,
+    AIAttributes.MODEL_NAME,
+    AIAttributes.EFFECT_PROBE,
+)
 """The attributes holding a span's name, ahead of its span name."""
 
 TARGETS: Dict[TargetKind, TargetPreset] = {
@@ -209,6 +215,14 @@ TARGETS: Dict[TargetKind, TargetPreset] = {
         "Every guardrail check: what it checked as input, its decision as output.",
         span_kind=AIAttributes.OPERATION_GUARDRAIL,
         noun=("guardrail check", "guardrail checks"),
+    ),
+    TargetKind.EFFECT: TargetPreset(
+        "Each change",
+        "Every change a probe found in the agent's state: one key, its value before and "
+        "after, and the difference when both are numbers.",
+        span_kind=AIAttributes.OPERATION_EFFECT_CHANGE,
+        noun=("change", "changes"),
+        hint="Add a probe with @probe and run with it.",
     ),
 }
 """The presets, the targets offered as choices. ``span`` is not one: it is what they are

@@ -27,6 +27,7 @@ export const METRIC_TARGET = {
   MODEL_CALL: 'model_call',
   AGENT: 'agent',
   GUARDRAIL: 'guardrail',
+  EFFECT: 'effect',
   SPAN: 'span',
 } as const satisfies Record<string, MetricTargetOn>;
 

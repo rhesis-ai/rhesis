@@ -156,6 +156,7 @@ const STEP_PRESETS: string[] = [
   METRIC_TARGET.MODEL_CALL,
   METRIC_TARGET.AGENT,
   METRIC_TARGET.GUARDRAIL,
+  METRIC_TARGET.EFFECT,
 ];
 
 /** A step preset's `name in [...]` condition, which "Which one?" shows as its names. */

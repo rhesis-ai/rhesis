@@ -23,6 +23,7 @@ export type MetricTargetOn =
   | 'model_call'
   | 'agent'
   | 'guardrail'
+  | 'effect'
   | 'span';
 
 export type MetricTargetAggregate = 'all' | 'any' | 'share';

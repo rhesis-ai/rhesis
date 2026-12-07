@@ -376,6 +376,11 @@ class RhesisClient:
         connector = self._ensure_connector()
         connector.register_metric(name, func, metadata)
 
+    def register_probe(self, name: str, func, metadata: dict) -> None:
+        """Register a function Rhesis calls before and after each test to read state."""
+        connector = self._ensure_connector()
+        connector.register_probe(name, func, metadata)
+
     async def _run_async(self) -> None:
         """
         Run the connector (WebSocket) and block until shutdown.

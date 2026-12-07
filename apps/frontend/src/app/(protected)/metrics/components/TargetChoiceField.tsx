@@ -34,6 +34,7 @@ const STEP_ORDER: string[] = [
   METRIC_TARGET.MODEL_CALL,
   METRIC_TARGET.AGENT,
   METRIC_TARGET.GUARDRAIL,
+  METRIC_TARGET.EFFECT,
 ];
 
 const MAIN_LABELS: Record<string, string> = {

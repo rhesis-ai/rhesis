@@ -127,6 +127,7 @@ _INPUT_ATTRIBUTES = (
     _CONVERSATION_INPUT,
     "function.kwargs",
     "gen_ai.prompt",
+    "ai.effect.before",
 )
 _OUTPUT_ATTRIBUTES = (
     "ai.agent.output",
@@ -134,6 +135,7 @@ _OUTPUT_ATTRIBUTES = (
     _CONVERSATION_OUTPUT,
     "function.result",
     "gen_ai.completion",
+    "ai.effect.after",
 )
 
 

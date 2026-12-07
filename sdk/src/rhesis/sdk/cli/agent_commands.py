@@ -49,6 +49,10 @@ def cmd_check(args: argparse.Namespace) -> None:
         f"{f['name']} ({'connected' if f.get('connected') else 'not connected'})"
         for f in result.get("functions", [])
     )
+    probes = ", ".join(
+        f"{p['name']}{'' if p.get('partitioned') else ' (not partitioned)'}"
+        for p in result.get("probes", [])
+    )
     traces = result.get("traces") or {}
     code = result.get("code") or {}
     instance = result.get("instance") or {}
@@ -57,6 +61,7 @@ def cmd_check(args: argparse.Namespace) -> None:
         result,
         f"State: {result.get('state')}",
         f"Functions: {functions}" if functions else None,
+        f"Probes: {probes}" if probes else None,
         "Traces: arriving" if traces.get("arriving") else "Traces: none recently",
         f"Code: {code.get('sha')}, {len(code.get('dirty') or [])} changed files" if code else None,
         f"Models ready: {'yes' if instance.get('model_ready') else 'no'}",
@@ -75,6 +80,8 @@ def _estimate_lines(estimate: dict[str, Any]) -> list[str]:
         f"Cost: {cost.get('low')} to {cost.get('high')} USD; time: "
         f"{minutes.get('low')} to {minutes.get('high')} minutes ({estimate.get('basis')})",
         f"Budget left: {left} USD" if left is not None else "No budget set yet.",
+        f"Probes: {', '.join(estimate.get('probes') or []) or 'none'}; "
+        f"runs {estimate.get('execution')}",
     ]
 
 
@@ -85,8 +92,16 @@ def _summary_lines(summary: dict[str, Any]) -> list[str]:
     lines = [f"Run {run.get('id')}: {run.get('status')}", summary.get("verdict", "")]
     for metric in summary.get("metrics", []):
         lines.append(f"  {metric['name']}: {metric['passed']} of {metric['of']}")
+    for effect in summary.get("effects", []):
+        lines.append(
+            f"Effects of {effect['probe']}: {effect['keys_changed']} changes in "
+            f"{effect['tests_changed']} conversations"
+        )
     for warning in summary.get("warnings", []):
-        lines.append(f"Warning {warning['code']}: {warning['fix']}")
+        about = f" {warning['probe']} ({warning['count']} tests): {warning['error']}"
+        lines.append(
+            f"Warning {warning['code']}{about if warning.get('probe') else ''}: {warning['fix']}"
+        )
     lines.append(f"Open: {summary.get('url')}")
     return lines
 
@@ -117,6 +132,10 @@ def cmd_run(args: argparse.Namespace) -> None:
         body["max_cost_usd"] = args.max_cost
     if args.tag:
         body["tests_tagged"] = args.tag
+    if args.no_probes:
+        body["probes"] = []
+    elif args.probe:
+        body["probes"] = args.probe
     result = api.request("POST", f"/dev_sessions/{session_id}/runs", body, headers=headers)
     if args.dry_run:
         output(args, result, *_estimate_lines(result))
@@ -158,6 +177,11 @@ def register(sub: argparse._SubParsersAction) -> None:
     p.add_argument("--dry-run", action="store_true", help="only the cost and time estimate")
     p.add_argument("--max-cost", type=float, help="refuse above this many USD")
     p.add_argument("--tag", action="append", default=[], help="run only tests with this tag")
+    probes = p.add_mutually_exclusive_group()
+    probes.add_argument(
+        "--probe", action="append", default=[], help="read only this probe (default: all)"
+    )
+    probes.add_argument("--no-probes", action="store_true", help="read no probes")
     p.add_argument("--wait", action="store_true", help="wait and print the summary")
     p.set_defaults(func=cmd_run)
 

@@ -89,3 +89,43 @@ def test_summary_plain(api, api_key, capsys):
     assert main(["summary", "r-1"]) == 0
     out = capsys.readouterr().out
     assert "Refund policy: 5 of 6" in out and "?run=r-1" in out
+
+
+def test_check_lists_probes(api, api_key, capsys):
+    connected = {**CHECK, "state": "connected", "problems": []}
+    connected["probes"] = [{"name": "refunds", "partitioned": False}]
+    api.route("GET", "/connector/check", Reply(body=connected))
+    assert main(["check", "--session", "s-1"]) == 0
+    assert "Probes: refunds (not partitioned)" in capsys.readouterr().out
+
+
+def test_run_chooses_probes(api, api_key, capsys):
+    estimate = {**ESTIMATE, "probes": ["refunds"], "execution": "sequential, because ..."}
+    api.route("POST", "/dev_sessions/s-1/runs", Reply(body=estimate))
+    base = ["run", "--session", "s-1", "--test-set", "ts", "--function", "handle", "--dry-run"]
+    assert main([*base, "--probe", "refunds"]) == 0
+    assert main([*base, "--no-probes"]) == 0
+    first, second = api.calls("POST", "/dev_sessions/s-1/runs")
+    assert first.json["probes"] == ["refunds"] and second.json["probes"] == []
+    assert "Probes: refunds; runs sequential" in capsys.readouterr().out
+
+
+def test_summary_shows_effects_and_probe_failures(api, api_key, capsys):
+    summary = {
+        **DONE,
+        "effects": [{"probe": "refunds", "tests_changed": 2, "keys_changed": 3}],
+        "warnings": [
+            {
+                "code": "probe_failed",
+                "probe": "refunds",
+                "count": 1,
+                "error": "ConnectionError: gone",
+                "fix": "Keep the agent running.",
+            }
+        ],
+    }
+    api.route("GET", "/test_runs/r-1/summary", Reply(body=summary))
+    assert main(["summary", "r-1"]) == 0
+    out = capsys.readouterr().out
+    assert "Effects of refunds: 3 changes in 2 conversations" in out
+    assert "probe_failed refunds (1 tests): ConnectionError: gone" in out
