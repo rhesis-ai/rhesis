@@ -109,7 +109,9 @@ describe('OAuthConsent', () => {
         name: 'Allow Rhesis CLI to use your account?',
       })
     ).toBeInTheDocument();
-    expect(screen.getByText('https://rhesis.ai')).toBeInTheDocument();
+    expect(
+      screen.getByText('The app says its website is https://rhesis.ai')
+    ).toBeInTheDocument();
     expect(
       screen.getByText(
         'Read and change everything you can in your organization'

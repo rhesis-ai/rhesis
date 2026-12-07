@@ -204,8 +204,9 @@ export default function OAuthConsent({ request }: OAuthConsentProps) {
           </Box>
         </Typography>
         {client.uri && (
+          // Self-declared by the app, unlike the host above.
           <Typography sx={{ ...subheading, wordBreak: 'break-all' }}>
-            {client.uri}
+            The app says its website is {client.uri}
           </Typography>
         )}
       </Box>
