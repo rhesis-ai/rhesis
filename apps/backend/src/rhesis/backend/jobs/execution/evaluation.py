@@ -168,26 +168,7 @@ def stored_contract_for_rescore(
     from rhesis.backend.app.services.test_interpretation import contract_usability
 
     test_config = authored_fields(test) or {}
-    # Re-scoring reuses whatever contract is currently stored -- it must not re-interpret here,
-    # or two back-to-back re-scores with no intervening change could disagree for no reason.
-    # Like `goal`/`instructions` in the caller, this reads the test's CURRENT definition rather
-    # than a snapshot from when the trace was produced: a trace's own point-in-time
-    # understanding isn't preserved anywhere today, and re-score has always meant "score this
-    # trace against the test as it reads today" for those two fields, so the contract follows
-    # the same rule rather than becoming the one field that freezes at execution time.
-    #
-    # That said, the stored contract can itself be BEHIND the test's current wording: unlike
-    # `goal`/`instructions`, which are read live and can never be stale, the contract is a
-    # cached derivative that only gets refreshed by a live run's `ensure_contract` call. An
-    # edit with no live run afterward leaves the old contract sitting on the test, describing
-    # wording that no longer exists. Scoring against it would silently apply criteria the
-    # author no longer wrote. `is_current_for` is the same freshness check `ensure_contract`
-    # uses before deciding whether to re-interpret; re-score can't re-interpret (see above), so
-    # a stale contract here can only mean Error, never a fallback to legacy scoring -- that
-    # fallback is the exact bug this whole mechanism exists to prevent.
-    #
-    # Absent entirely (test predates evaluation contracts, or has never executed live) falls
-    # through to legacy goal-based scoring, unchanged from before contracts existed.
+    # Never re-interpreted here, so a stale contract is an Error, not a fallback to the goal.
     stored_contract = read_contract(getattr(test, "expect_data", None))
     contract_dict: Optional[Dict[str, Any]] = None
     if stored_contract.interpreted_from:

@@ -49,6 +49,9 @@ def _quota_error():
     )
 
 
+RESCORE = {"rescore": {"source_run_id": "run-0"}}
+
+
 def _config(run_config=None, user_id="user-1"):
     """A run with these settings and no metric plan yet."""
     run = MagicMock()
@@ -338,14 +341,14 @@ class TestResolveRunModels:
         assert sorted(c.args[2] for c in resolve.call_args_list) == ["evaluation", "execution"]
         assert (models.evaluation, models.execution) == ("evaluation", "execution")
 
-    def test_a_replay_of_multi_turn_tests_builds_no_execution_model(self):
+    def test_a_rescore_of_multi_turn_tests_builds_no_execution_model(self):
         with (
             patch(_RESOLVE, return_value="judge") as resolve,
             patch(_GET_USER, return_value=MagicMock()),
             patch(_RECORD),
         ):
             models = resolve_run_models(
-                MagicMock(), _run(_plan([], has_multi_turn=True), _config()), replay=True
+                MagicMock(), _run(_plan([], has_multi_turn=True), _config(RESCORE))
             )
 
         assert [c.args[2] for c in resolve.call_args_list] == ["evaluation"]
@@ -394,7 +397,7 @@ class TestResolveRunModels:
         assert [c.args[2] for c in resolve.call_args_list] == ["evaluation"]
         assert models.execution is None
 
-    def test_a_replay_of_a_test_that_became_multi_turn_still_needs_no_execution_model(self):
+    def test_a_rescore_of_a_test_that_became_multi_turn_still_needs_no_execution_model(self):
         with (
             patch(_RESOLVE, return_value="judge") as resolve,
             patch(_GET_USER, return_value=MagicMock()),
@@ -402,8 +405,7 @@ class TestResolveRunModels:
         ):
             models = resolve_run_models(
                 MagicMock(),
-                _run(_plan(["sdk"]), _config()),
-                replay=True,
+                _run(_plan(["sdk"]), _config(RESCORE)),
                 live_conversational=True,
                 live_simulates=True,
             )

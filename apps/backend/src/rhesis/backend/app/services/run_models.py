@@ -196,7 +196,6 @@ def _build_for_worker(
 def resolve_run_models(
     session: Session,
     test_run: TestRun,
-    replay: bool = False,
     live_backends: Iterable[Optional[str]] = (),
     live_conversational: bool = False,
     live_simulates: bool = False,
@@ -208,7 +207,7 @@ def resolve_run_models(
     since can add a need.
     """
     attrs = run_config_of(test_run)
-    is_replayed = replay or is_replay(test_run)
+    is_replayed = is_replay(test_run)
     planned = model_needs_from_plan((test_run.attributes or {}).get("metric_plan"), is_replayed)
     live = model_needs(live_backends, live_conversational, live_simulates, is_replayed)
     needs = RunModelNeeds(

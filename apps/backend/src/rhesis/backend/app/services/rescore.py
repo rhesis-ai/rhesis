@@ -13,6 +13,7 @@ from pydantic import UUID4, BaseModel, ConfigDict, Field, field_validator, model
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
+from rhesis.backend.app.constants import RunMetricKey
 from rhesis.backend.app.crud.metric import get_metrics_by_ids
 from rhesis.backend.app.crud.project import find_project
 from rhesis.backend.app.crud.telemetry import newest_trace_ids, root_span_counts
@@ -125,6 +126,20 @@ def _stored_rescore(rescore: Rescore, **settings: Any) -> Dict[str, Any]:
     return run_config
 
 
+def _checked_source(db: Session, source: models.TestRun) -> int:
+    """How many results ``source`` holds to judge again.
+
+    Raises:
+        InvalidRescore: it has none, or its test set is gone.
+    """
+    if source.test_set is None or source.test_set.deleted_at is not None:
+        raise InvalidRescore("This run's test set has been deleted, so it can't be re-scored.")
+    results = source_result_count(db, source.id)
+    if not results:
+        raise InvalidRescore("This run has no results to re-score.")
+    return results
+
+
 def rescore_test_run(
     db: Session,
     user: models.User,
@@ -143,11 +158,7 @@ def rescore_test_run(
     from rhesis.backend.app.services.test_run_launch import start_run
     from rhesis.backend.app.services.test_set import enforce_test_execution_quota
 
-    if source.test_set is None or source.test_set.deleted_at is not None:
-        raise InvalidRescore("This run's test set has been deleted, so it can't be re-scored.")
-    results = source_result_count(db, source.id)
-    if not results:
-        raise InvalidRescore("This run has no results to re-score.")
+    results = _checked_source(db, source)
     enforce_test_execution_quota(db, str(user.organization_id), str(user.id), results)
     run_config = _stored_rescore(
         Rescore(source_run_id=source.id),
@@ -200,7 +211,10 @@ def metric_entries(db: Session, organization_id: str, ids: List[Any]) -> List[Di
     missing = [i for i in wanted if i not in found]
     if missing:
         raise InvalidRescore(f"Metrics not found: {', '.join(missing)}")
-    return [{"id": i, "name": found[i].name or found[i].class_name} for i in wanted]
+    return [
+        {RunMetricKey.ID.value: i, RunMetricKey.NAME.value: found[i].name or found[i].class_name}
+        for i in wanted
+    ]
 
 
 class WindowPlan(BaseModel):
@@ -253,19 +267,24 @@ def rescore_window(db: Session, user: models.User, plan: WindowPlan) -> Tuple[An
     Raises:
         InvalidRescore: no stored production trace matches.
     """
-    from rhesis.backend.app.services.test_run_launch import start_run
-
     if not plan.traces:
         raise InvalidRescore("No stored production traces match.")
-    run_config = _stored_rescore(Rescore(window=plan.window), metrics=plan.metrics)
+    return _start_window(db, user, plan.project_id, Rescore(window=plan.window), plan.metrics)
+
+
+def _start_window(
+    db: Session, user: models.User, project_id: Any, rescore: Rescore, metrics: Any
+) -> Tuple[Any, models.TestRun]:
+    from rhesis.backend.app.services.test_run_launch import start_run
+
     return start_run(
         db,
         user,
         check_quota=False,
         test_set=None,
         endpoint_id=None,
-        project_id=plan.project_id,
-        run_config=run_config,
+        project_id=project_id,
+        run_config=_stored_rescore(rescore, metrics=metrics),
     )
 
 
@@ -276,21 +295,13 @@ def rescore_again(db: Session, user: models.User, test_run: models.TestRun) -> T
     Raises:
         InvalidRescore: the run it judged is gone, or as ``rescore_test_run``.
     """
-    from rhesis.backend.app.services.test_run_launch import start_run
+    from rhesis.backend.app.crud.test_run import get_test_run
 
     rescore = rescore_of(test_run)
     run_config = run_config_of(test_run)
     if rescore.window is not None:
-        return start_run(
-            db,
-            user,
-            check_quota=False,
-            test_set=None,
-            endpoint_id=None,
-            project_id=test_run.project_id,
-            run_config=_stored_rescore(rescore, metrics=run_config.get(RunConfigKey.METRICS.value)),
-        )
-    from rhesis.backend.app.crud.test_run import get_test_run
+        metrics = run_config.get(RunConfigKey.METRICS.value)
+        return _start_window(db, user, test_run.project_id, rescore, metrics)
 
     source = get_test_run(db, rescore.source_run_id, organization_id=str(user.organization_id))
     if source is None:
@@ -335,8 +346,9 @@ def plan_trace_rescore(
         ), lambda user: rescore_window(db, user, plan)
 
     source = get_test_run(db, request.test_run_id, organization_id=organization_id)
-    if source is None:
-        raise InvalidRescore(f"Test run {request.test_run_id} not found")
+    # The caller's permission was checked in the body's project, so the run must be in it.
+    if source is None or source.project_id != request.project_id:
+        raise InvalidRescore(f"Test run {request.test_run_id} not found in this project")
     from rhesis.backend.app.services.run_metrics import run_metric_entries
 
     picks = (
@@ -344,6 +356,7 @@ def plan_trace_rescore(
         if request.metrics
         else metric_entries(db, organization_id, request.metric_ids or [])
     )
+    _checked_source(db, source)
     result_ids = newest_result_ids(db, source.id)
     trace_ids = list(set(trace_ids_of_test_results(db, result_ids).values()))
     turns, conversations = root_span_counts(db, request.project_id, trace_ids)

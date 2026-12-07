@@ -7,7 +7,6 @@ A re-score judges stored traces in jobs/execution/rescore.py instead.
 """
 
 import logging
-from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Dict, NamedTuple, Optional
@@ -48,23 +47,6 @@ class TestOutput:
     execution_time: float = 0.0  # ms
     # False when the run produced nothing to judge (see conversation.Conversation).
     scoreable: bool = True
-
-
-class OutputProvider(ABC):
-    """Gets test output from some source."""
-
-    @abstractmethod
-    async def get_output(self, **kwargs) -> TestOutput:
-        """Obtain test output from the provider's source.
-
-        Each provider accepts keyword arguments relevant to its source.
-        Common kwargs include: db, endpoint_id, organization_id, user_id,
-        test_execution_context, test.
-
-        Returns:
-            TestOutput containing the response and metadata.
-        """
-        ...
 
 
 class ContractResolution(NamedTuple):
@@ -108,7 +90,7 @@ def resolve_contract(db, test, user_id: Optional[str], model: Any = None) -> Con
     return ContractResolution(evaluation_contract.model_dump(mode="json", exclude_none=True), True)
 
 
-class LiveOutput(OutputProvider):
+class LiveOutput:
     """Live output: the test's conversation with its endpoint (see conversation.py)."""
 
     def __init__(self, model=None, evaluation_model=None, invoke_attempts: Optional[int] = None):

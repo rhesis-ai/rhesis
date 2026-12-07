@@ -31,6 +31,19 @@ def _locked(db: Session, span: models.Trace) -> Optional[models.Trace]:
     return locked
 
 
+def _store_rescored(
+    db: Session,
+    anchor: models.Trace,
+    subject_span_id: Optional[str],
+    results: Dict[str, Any],
+    configs: Iterable[Any],
+    test_run_id: UUID,
+) -> bool:
+    store_trace_rows(db, anchor, subject_span_id, results[METRICS_KEY], configs, test_run_id)
+    db.commit()
+    return True
+
+
 def record_turn_results(
     db: Session,
     root_span: models.Trace,
@@ -41,11 +54,7 @@ def record_turn_results(
     """Store a turn's results on its root span and settle its verdict; a re-score's
     (``test_run_id``) only stores them. False if the span no longer exists."""
     if test_run_id is not None:
-        store_trace_rows(
-            db, root_span, root_span.span_id, turn_metrics[METRICS_KEY], configs, test_run_id
-        )
-        db.commit()
-        return True
+        return _store_rescored(db, root_span, root_span.span_id, turn_metrics, configs, test_run_id)
     span = _locked(db, root_span)
     if span is None:
         db.rollback()
@@ -68,11 +77,7 @@ def record_conversation_results(
     re-score's (``test_run_id``) only stores them. False if the span no longer exists;
     NotFirstRootError, writing nothing, if it isn't the trace's first root."""
     if test_run_id is not None:
-        store_trace_rows(
-            db, first_root, None, conversation_metrics[METRICS_KEY], configs, test_run_id
-        )
-        db.commit()
-        return True
+        return _store_rescored(db, first_root, None, conversation_metrics, configs, test_run_id)
     span = _locked(db, first_root)
     if span is None:
         db.rollback()

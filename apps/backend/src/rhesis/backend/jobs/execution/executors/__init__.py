@@ -11,7 +11,6 @@ from rhesis.backend.jobs.execution.executors.data import get_test
 from rhesis.backend.jobs.execution.executors.metrics import determine_status_from_metrics
 from rhesis.backend.jobs.execution.executors.output_providers import (
     LiveOutput,
-    OutputProvider,
     TestOutput,
 )
 from rhesis.backend.jobs.execution.executors.results import (
@@ -22,7 +21,6 @@ from rhesis.backend.jobs.execution.executors.runners import TestRunner
 
 __all__ = [
     "TestRunner",
-    "OutputProvider",
     "TestOutput",
     "LiveOutput",
     "get_test",

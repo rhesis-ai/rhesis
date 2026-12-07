@@ -21,8 +21,8 @@ from uuid import UUID
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.orm import Session
 
-from rhesis.backend.app import models
 from rhesis.backend.app.constants import (
+    CARRIED_FROM_KEY,
     RESULT_VERDICT_RANK,
     MetricEntryKey,
     MetricResultLevel,
@@ -35,8 +35,7 @@ from rhesis.backend.app.crud.metric_result import (
     metric_ids_by_name,
     metric_names_by_id,
     metric_rows,
-    overridden_rows,
-    production_subject,
+    overrides_on_subject,
     replace_results,
     results_for_test_results,
     results_for_trace,
@@ -65,8 +64,6 @@ TURN_TARGET = "turn"
 OVERRIDE_KEY = "override"
 ORIGINAL_VALUE_KEY = "original_value"
 ORIGINAL_ERROR_KEY = "original_error"
-#: An override a re-score copied from an earlier row: that row's id.
-CARRIED_FROM_KEY = "carried_from"
 #: Key of the metrics dict inside a test result's ``test_metrics`` in the API.
 METRICS_KEY = "metrics"
 #: Longest span id a row stores (OpenTelemetry span ids are 16 hex characters).
@@ -613,11 +610,7 @@ def store_trace_rows(
     if test_run_id is not None:
         carry_overrides(
             metrics,
-            overridden_rows(
-                db,
-                models.MetricResult.test_result_id.is_(None),
-                *production_subject(anchor.project_id, anchor.trace_id, subject_span_id),
-            ),
+            overrides_on_subject(db, anchor.project_id, anchor.trace_id, subject_span_id),
         )
     subject = Subject(
         key=SubjectKey.for_trace(anchor.project_id, anchor.trace_id, subject_span_id, test_run_id),

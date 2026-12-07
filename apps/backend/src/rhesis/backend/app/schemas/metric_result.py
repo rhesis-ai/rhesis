@@ -5,7 +5,7 @@ from typing import Any, Dict, List, Optional
 
 from pydantic import UUID4, BaseModel, ConfigDict, ValidationError, computed_field, field_validator
 
-from rhesis.backend.app.constants import ResultVerdict
+from rhesis.backend.app.constants import CARRIED_FROM_KEY, ResultVerdict
 
 
 def verdict_of(is_successful: Optional[bool], not_applicable: bool) -> ResultVerdict:
@@ -96,7 +96,7 @@ class MetricResultRead(BaseModel):
     @property
     def override_disagrees(self) -> bool:
         """A reviewer's verdict a re-score carried here, which its own judge didn't reach."""
-        carried = bool(self.override and self.override.get("carried_from"))
+        carried = bool(self.override and self.override.get(CARRIED_FROM_KEY))
         return carried and self.automated_success != self.is_successful
 
     @computed_field

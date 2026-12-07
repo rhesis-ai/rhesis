@@ -300,6 +300,27 @@ class TestRefused:
 
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
+    def test_a_test_run_of_another_project(
+        self, authenticated_client, test_db, test_org_id, authenticated_user_id, db_project
+    ):
+        other = create_project(
+            test_db,
+            {"name": f"Other {uuid.uuid4()}", "description": "isolation"},
+            organization_id=test_org_id,
+            user_id=authenticated_user_id,
+        )
+        with as_project(test_db, other.id):
+            run = models.TestRun(
+                organization_id=test_org_id, user_id=authenticated_user_id, project_id=other.id
+            )
+            test_db.add(run)
+            test_db.commit()
+
+        response = _post(authenticated_client, db_project, test_run_id=str(run.id), dry_run=True)
+
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+        assert "not found in this project" in response.json()["detail"]
+
     def test_a_test_run_and_production_traces_together(self, authenticated_client, db_project):
         response = _post(
             authenticated_client, db_project, test_run_id=str(uuid.uuid4()), environment="x"

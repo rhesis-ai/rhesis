@@ -839,7 +839,7 @@ def rescore_traces(
     results. ``test_run_id`` re-scores that test run; otherwise the newest production
     traces among ``trace_ids``, or matching the filters, at most 500, with the project's
     trace metrics. ``dry_run`` only counts, and doesn't count against the job cap or the
-    rate limit. Kept for older clients; ``POST /test_runs/{id}/rescore`` re-scores a run.
+    rate limit.
 
     Raises:
         403: No access to the project, or no permission to update its traces

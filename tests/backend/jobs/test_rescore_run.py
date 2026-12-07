@@ -249,6 +249,41 @@ class TestRescoreOfATestRun:
         assert [r.id for r in _metric_rows(test_result_id=ids.result)] == [ids.reviewed]
         collected.assert_called_once()
 
+    def test_a_changed_metric_judges_and_no_override_crosses_metrics(self, test_run_world):
+        ids = test_run_world
+        admin = AdminSessionLocal()
+        try:
+            tone = models.Metric(
+                name="Tone",
+                class_name="NumericJudge",
+                evaluation_prompt="Is it polite?",
+                score_type="numeric",
+                threshold=0.5,
+                organization_id=ids.org,
+                project_id=ids.project,
+                user_id=ids.user,
+            )
+            admin.add(tone)
+            admin.flush()
+            run = admin.get(models.TestRun, ids.rescore)
+            run.run_config = {**run.run_config, "metrics": [{"id": str(tone.id), "name": "Tone"}]}
+            admin.commit()
+            tone_id = tone.id
+        finally:
+            admin.close()
+        evaluator = MagicMock()
+        evaluator.a_evaluate = AsyncMock(
+            return_value={"Tone": {"is_successful": False, "score": 0.2, "metric_id": str(tone_id)}}
+        )
+
+        _rescore(ids, evaluator)
+
+        # A8: the picked metric judges, not the one the source run used.
+        assert [m.name for m in evaluator.a_evaluate.call_args.args[0]] == ["Tone"]
+        (new,) = _results(ids.rescore)
+        (row,) = _metric_rows(test_result_id=new.id)
+        assert (row.metric_id, row.has_override, row.is_successful) == (tone_id, False, False)
+
     def test_it_judges_the_test_as_it_ran_not_as_edited(self, test_run_world):
         ids = test_run_world
         evaluator = _judge(ids, passed=True)
@@ -296,14 +331,38 @@ class TestRescoreOfATestRun:
         finally:
             db.close()
         (new,) = _results(ids.rescore)
-        print(
-            [
-                (r.test_result_id, r.test_run_id, r.level, r.has_override, r.created_at)
-                for r in shown
-            ],
-            ids.result,
-        )
         assert [r.test_result_id for r in shown] == [new.id]
+
+    def test_a_review_changed_after_the_rescore_wins_over_its_copy(self, test_run_world):
+        ids = test_run_world
+        _rescore(ids, _judge(ids, passed=False))
+        admin = AdminSessionLocal()
+        try:
+            admin.execute(
+                sa.update(models.MetricResult)
+                .where(models.MetricResult.id == ids.reviewed)
+                .values(override={**_override(False), "overridden_at": "2999-01-01T00:00:00"})
+            )
+            admin.commit()
+        finally:
+            admin.close()
+
+        db = _session(ids)
+        try:
+            shown = results_for_trace(db, ids.project, ids.trace)
+        finally:
+            db.close()
+        assert [r.id for r in shown] == [ids.reviewed]
+
+    def test_a_retried_job_judges_each_result_once(self, test_run_world):
+        ids = test_run_world
+        evaluator = _judge(ids, passed=True)
+
+        _rescore(ids, evaluator)
+        _rescore(ids, evaluator)
+
+        assert len(_results(ids.rescore)) == 1
+        assert evaluator.a_evaluate.await_count == 1
 
     def test_a_stored_trace_is_held_to_the_turn_stamp_rule(self, test_run_world):
         ids = test_run_world

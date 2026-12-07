@@ -135,7 +135,6 @@ class TestBatchRoutesPermanentFailuresAsResults:
         from rhesis.backend.jobs.execution.batch.invocation import run_test
 
         ctx = MagicMock()
-        ctx.stored_outputs = None
         ctx.endpoint.id = "endpoint-1"
         ctx.test_run.attributes = {}
         ctx.organization_id = "org-1"

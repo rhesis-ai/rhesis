@@ -1,10 +1,4 @@
-"""
-Tests for output providers (OutputProvider implementations).
-
-- LiveOutput: the test's conversation with its endpoint, Penelope included when it simulates
-- TestResultOutput: re-scoring from stored TestResult
-- TraceOutput: evaluation from stored single-turn traces (root span)
-"""
+"""LiveOutput: the test's conversation with its endpoint, Penelope included when it simulates."""
 
 from contextlib import contextmanager
 from types import SimpleNamespace
@@ -24,7 +18,6 @@ from rhesis.backend.jobs.execution.constants import (
 from rhesis.backend.jobs.execution.executors.output_providers import (
     ContractResolution,
     LiveOutput,
-    OutputProvider,
     TestOutput,
     resolve_contract,
 )
@@ -60,29 +53,6 @@ class TestTestOutput:
         )
         assert output.execution_time == 42.5
         assert output.scoreable is False
-
-
-# ============================================================================
-# OutputProvider ABC tests
-# ============================================================================
-
-
-class TestOutputProviderABC:
-    """Tests for the OutputProvider abstract base class."""
-
-    def test_cannot_instantiate(self):
-        """OutputProvider is abstract and cannot be instantiated directly."""
-        with pytest.raises(TypeError):
-            OutputProvider()
-
-    def test_subclass_must_implement_get_output(self):
-        """A subclass that doesn't implement get_output cannot be instantiated."""
-
-        class IncompleteProvider(OutputProvider):
-            pass
-
-        with pytest.raises(TypeError):
-            IncompleteProvider()
 
 
 # ============================================================================

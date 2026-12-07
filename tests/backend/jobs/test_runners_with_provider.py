@@ -1,4 +1,4 @@
-"""TestRunner with an injected OutputProvider, for one-response tests and conversations."""
+"""TestRunner with an injected output provider, for one-response tests and conversations."""
 
 from contextlib import contextmanager
 from types import SimpleNamespace
@@ -87,7 +87,6 @@ class TestOneResponse:
         exec_time, result, metrics = await run(one_turn_test(), stored, evaluate_metrics=False)
 
         stored.get_output.assert_awaited_once()
-        assert stored.get_output.await_args.kwargs["test_id"] == "test-1"
         assert result == {"output": "stored response"}
         assert exec_time == 0
         assert metrics == {}

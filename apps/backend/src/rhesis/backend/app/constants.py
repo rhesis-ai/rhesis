@@ -413,6 +413,10 @@ RESULT_VERDICT_RANK = {
 }
 
 
+#: In a reviewer's override a re-score copied onto its own row: the row it came from.
+CARRIED_FROM_KEY = "carried_from"
+
+
 class MetricEntryKey(str, Enum):
     """Keys of one metric entry (as the API returns ``test_metrics`` and ``trace_metrics``) and
     of each judged unit's row in its ``spans``. The SDK writes them as ``ResultKey``; JSON posted

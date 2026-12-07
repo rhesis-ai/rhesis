@@ -17,7 +17,6 @@ from rhesis.backend.app.utils.response_extractor import (
 from rhesis.backend.jobs.execution.evaluation import a_evaluate_test, endpoint_sdk_version
 from rhesis.backend.jobs.execution.executors.output_providers import (
     LiveOutput,
-    OutputProvider,
     TestOutput,
 )
 from rhesis.backend.metrics.evaluator import MetricEvaluator
@@ -157,7 +156,7 @@ class TestRunner:
         test_execution_context: Optional[Dict[str, str]] = None,
         test_set: Optional[Any] = None,
         test_run: Optional[Any] = None,
-        output_provider: Optional[OutputProvider] = None,
+        output_provider: Optional[LiveOutput] = None,
         on_test_phase: Optional[Callable[[str, TestPhase], None]] = None,
     ) -> Tuple[float, Dict[str, Any], Dict[str, Any]]:
         """Returns ``(execution_time_ms, test_output, metrics_results)``.
@@ -177,7 +176,6 @@ class TestRunner:
             organization_id=organization_id,
             user_id=user_id,
             test_execution_context=test_execution_context,
-            test_id=test_id,
         )
         execution_time = output.execution_time
         result = output.response

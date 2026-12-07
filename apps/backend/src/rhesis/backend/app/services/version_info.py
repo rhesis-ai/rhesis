@@ -17,6 +17,7 @@ from typing import Any, Dict, Optional
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.schemas.validators import validate_version_info
+from rhesis.backend.app.services.run_config import RunConfigKey
 
 logger = logging.getLogger(__name__)
 
@@ -53,7 +54,7 @@ def apply_version_snapshot_to_run_attributes(
 
     # A re-score judges stored traces without calling the endpoint, so the endpoint's
     # *current* version never produced them. Carry the source run's record forward.
-    rescore = run_config.get("rescore")
+    rescore = run_config.get(RunConfigKey.RESCORE.value)
     if rescore:
         source_run_id = rescore.get("source_run_id")
         ref = db.get(TestRun, uuid.UUID(str(source_run_id))) if source_run_id else None

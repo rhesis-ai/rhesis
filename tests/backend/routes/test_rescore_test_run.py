@@ -156,8 +156,8 @@ def db_test_results(test_db, test_org_id, authenticated_user_id, db_test_run):
 
 
 @pytest.fixture
-def db_reference_output(test_db, test_org_id, authenticated_user_id, db_test_set, db_test_run):
-    """A stored output in the reference run for the set's test, so it can be reused."""
+def db_source_result(test_db, test_org_id, authenticated_user_id, db_test_set, db_test_run):
+    """A result of the source run for the set's test, which a re-score judges again."""
     test_id = test_db.execute(
         models.test_test_set_association.select().where(
             models.test_test_set_association.c.test_set_id == db_test_set.id
@@ -186,7 +186,7 @@ def _user(run):
 @patch(_DISPATCH, return_value=MagicMock(id="task-1"))
 class TestRescoreATestRun:
     def test_a_new_run_records_the_run_it_judges(
-        self, _dispatch, _plan, test_db, db_test_run, db_reference_output
+        self, _dispatch, _plan, test_db, db_test_run, db_source_result
     ):
         picks = [{"id": str(uuid.uuid4()), "name": "Accuracy"}]
         judge = uuid.uuid4()
@@ -215,7 +215,7 @@ class TestRescoreATestRun:
             rescore_test_run(test_db, _user(db_test_run), db_test_run)
 
     def test_the_route_answers_with_both_runs(
-        self, _dispatch, _plan, authenticated_client, db_test_run, db_reference_output
+        self, _dispatch, _plan, authenticated_client, db_test_run, db_source_result
     ):
         response = authenticated_client.post(f"/test_runs/{db_test_run.id}/rescore", json={})
 

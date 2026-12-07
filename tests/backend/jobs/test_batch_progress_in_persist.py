@@ -75,7 +75,6 @@ class TestPersistResultTicksInsideTheTransaction:
             organization_id="org-1",
             user_id="user-1",
             project_id=None,
-            reference_test_run_id=None,
             celery_task_id="task-1",
         )
 

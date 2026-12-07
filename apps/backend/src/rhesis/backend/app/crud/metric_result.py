@@ -56,16 +56,15 @@ class SubjectKey:
         table = models.MetricResult
         if self.test_result_id:
             return [table.test_result_id == self.test_result_id]
-        return [
-            table.test_result_id.is_(None),
-            table.test_run_id.is_(None)
+        run = (
+            live_scoring()
             if self.test_run_id is None
-            else table.test_run_id == self.test_run_id,
-            *production_subject(self.project_id, self.trace_id, self.subject_span_id),
-        ]
+            else [table.test_result_id.is_(None), table.test_run_id == self.test_run_id]
+        )
+        return [*run, *_production_subject(self.project_id, self.trace_id, self.subject_span_id)]
 
 
-def production_subject(project_id: Any, trace_id: str, subject_span_id: Optional[str]):
+def _production_subject(project_id: Any, trace_id: str, subject_span_id: Optional[str]):
     table = models.MetricResult
     return [
         table.project_id == project_id,
@@ -143,7 +142,7 @@ def _evaluation(table):
 def _newest_evaluations(project_id: uuid.UUID, trace_id: str):
     """``(metric key, evaluation)`` of the newest live evaluation of ``trace_id`` with each
     metric, by when it was written: a later run or re-score supersedes an earlier one, unless
-    only the earlier one carries a reviewer's override."""
+    only the earlier one carries a reviewer's override, or a later one."""
     table = models.MetricResult
     key = _metric_key(table)
     statement = (
@@ -157,6 +156,8 @@ def _newest_evaluations(project_id: uuid.UUID, trace_id: str):
         .order_by(
             key,
             table.has_override.desc(),
+            # A reviewer's latest verdict wins over a copy a re-score carried before it changed.
+            table.override["overridden_at"].astext.desc().nulls_last(),
             table.created_at.desc(),
             table.occurred_at.desc(),
             _evaluation(table).desc(),
@@ -165,7 +166,7 @@ def _newest_evaluations(project_id: uuid.UUID, trace_id: str):
     return _live_rows(statement).subquery()
 
 
-def overridden_rows(db: Session, *criteria: Any) -> List[Any]:
+def _overridden_rows(db: Session, *criteria: Any) -> List[Any]:
     """The newest combined row with a reviewer's override for each metric among the live rows
     matching ``criteria``: what a re-score carries onto its own rows."""
     table = models.MetricResult
@@ -181,6 +182,28 @@ def overridden_rows(db: Session, *criteria: Any) -> List[Any]:
         .order_by(key, table.created_at.desc())
     )
     return list(db.execute(_live_rows(statement)).scalars())
+
+
+def overrides_on_trace(db: Session, trace_id: str) -> List[Any]:
+    """Reviewers' overrides on a trace's test results, in any run."""
+    table = models.MetricResult
+    return _overridden_rows(db, table.test_result_id.isnot(None), table.trace_id == trace_id)
+
+
+def overrides_on_result(db: Session, test_result_id: Any) -> List[Any]:
+    """Reviewers' overrides on one test result, for a result whose trace isn't known."""
+    return _overridden_rows(db, models.MetricResult.test_result_id == test_result_id)
+
+
+def overrides_on_subject(
+    db: Session, project_id: Any, trace_id: str, subject_span_id: Optional[str]
+) -> List[Any]:
+    """Reviewers' overrides on a production turn or conversation, live or re-scored."""
+    return _overridden_rows(
+        db,
+        models.MetricResult.test_result_id.is_(None),
+        *_production_subject(project_id, trace_id, subject_span_id),
+    )
 
 
 def results_for_trace(db: Session, project_id: uuid.UUID, trace_id: str) -> List[Any]:
