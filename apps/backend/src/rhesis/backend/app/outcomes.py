@@ -251,3 +251,13 @@ def execution_verdict_from_status_name(
     if normalized == "error":
         return Execution.ERROR, None
     return Execution.NOT_RUN, None
+
+
+def run_pass_rate(passed: int, failed: int, errors: int) -> Optional[float]:
+    """A run's (or batch's) pass rate as a fraction, or ``None`` with nothing to rate.
+
+    An errored test counts as failed, as on the run page; inconclusive and unrun
+    tests don't move it.
+    """
+    judged = passed + failed + errors
+    return passed / judged if judged else None

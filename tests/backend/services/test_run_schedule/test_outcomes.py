@@ -34,8 +34,13 @@ def _run(config, status, trigger="schedule"):
     )
 
 
-def _summary(passed, total):
-    return {"tests_passed": passed, "total_tests": total}
+def _summary(passed, total, errors=0):
+    return {
+        "tests_passed": passed,
+        "tests_failed": total - passed - errors,
+        "execution_errors": errors,
+        "total_tests": total,
+    }
 
 
 def _set(test_db, config, **changes):
@@ -73,6 +78,15 @@ class TestRecordRunOutcome:
         assert outcome["notify"] is True
         assert outcome["schedule_title"] == (
             "Weekday regression pass rate dropped to 78% (was 92%)"
+        )
+
+    def test_errored_tests_count_as_failed_in_the_pass_rate(self, test_db, config):
+        _set(test_db, config, first_run_notified=True, last_pass_rate=1.0)
+        outcome = outcomes.record_run_outcome(
+            test_db, _run(config, "Completed"), _summary(6, 10, errors=4)
+        )
+        assert outcome["schedule_title"] == (
+            "Weekday regression pass rate dropped to 60% (was 100%)"
         )
 
     def test_always_notifies_a_clean_run(self, test_db, config):

@@ -201,3 +201,33 @@ def test_metric_kind_from_type_and_model():
     assert kind_of("custom-prompt", "jev") == "jev"
     assert kind_of("custom-prompt", "openai") == "llm"
     assert kind_of("framework", None) == "llm"
+
+
+def test_baseline_rates_are_recounted_from_frozen_results():
+    """A baseline published under the old formula (errors left out) is compared on
+    today's formula, so an unchanged run shows no change."""
+    from types import SimpleNamespace
+
+    from rhesis.backend.app.services.report.comparison import _baseline_rates
+
+    requirement = uuid.uuid4()
+
+    def frozen(verdict=None, execution="ok"):
+        return SimpleNamespace(
+            test_result_id=uuid.uuid4(),
+            test_id=uuid.uuid4(),
+            test_run_id=uuid.uuid4(),
+            requirement_id=requirement,
+            overridden=False,
+            execution=execution,
+            verdict=verdict,
+        )
+
+    stored = {
+        "totals": {"pass_rate": 100.0},
+        "requirements": [{"id": str(requirement), "name": "R", "parent_id": None}],
+    }
+    rows = [frozen("pass"), frozen(execution="error")]
+    overall, by_requirement = _baseline_rates(stored, rows)
+    assert overall == 50.0
+    assert by_requirement == {str(requirement): 50.0}
