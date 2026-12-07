@@ -199,14 +199,14 @@ A trace nobody set metrics for has no automated outcome to override. There, a Pa
 
 ## Creating a test from a trace
 
-A conversation you find in Traces can become a test. `to_test()` drafts a multi-turn test from the whole conversation, and `to_test(turn=2)` a single-turn test from that one exchange. The platform drafts the requirement, category, topic and prompt or goal with your organization's generation model, so check them before saving. Nothing is saved until you call `push()`:
+A conversation you find in Traces can become a test. `to_test()` drafts a simulated test from the whole conversation, and `to_test(turn=2)` a one-turn test from that one exchange. The platform drafts the requirement, topic path, and the turn or the goal and simulation with your organization's generation model, so check them before saving. Nothing is saved until you call `push()`:
 
 <CodeBlock filename="test_from_trace.py" language="python">
-{`test = trace.to_test()            # multi-turn, from every turn
-print(test.test_configuration.goal)
+{`test = trace.to_test()            # a simulation, from every turn
+print(test.expect.goal)
 test.push()
 
-single = trace.to_test(turn=2)    # single-turn, from turn 2
+single = trace.to_test(turn=2)    # one turn, from turn 2
 single.push()`}
 </CodeBlock>
 
