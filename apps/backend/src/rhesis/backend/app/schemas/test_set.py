@@ -109,6 +109,7 @@ class TestData(TestShape):
     assignee_id: Optional[UUID4] = None
     owner_id: Optional[UUID4] = None
     origin: Optional[TestOrigin] = None
+    language_code: Optional[str] = None
     metadata: Optional[Dict[str, Any]] = {}
 
     @field_validator("test_type", mode="before")

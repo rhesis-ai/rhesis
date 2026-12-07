@@ -115,7 +115,12 @@ def test_generated_tests_in_the_new_shape_are_saved_whole(
     task = MagicMock()
     task.get_db_session = session
     generated = [
-        Test(topic="Support › Orders", input="Where is my order?", expected_response="On its way"),
+        Test(
+            topic="Support › Orders",
+            input="Wo ist meine Bestellung?",
+            expected_response="Unterwegs",
+            language_code="de",
+        ),
         Test(topic="Support › Orders", goal="Get a refund", simulate=True, max_turns=5),
     ]
 
@@ -130,7 +135,8 @@ def test_generated_tests_in_the_new_shape_are_saved_whole(
     test_db.refresh(test_set)
     by_goal = {test.goal: test for test in test_set.tests}
     question, simulated = by_goal[None], by_goal["Get a refund"]
-    assert question.turns[0]["input"] == "Where is my order?"
-    assert question.turns[0]["expect"]["response"] == "On its way"
+    assert question.turns[0]["input"] == "Wo ist meine Bestellung?"
+    assert question.turns[0]["expect"]["response"] == "Unterwegs"
+    assert question.language_code == "de"
     assert not question.simulate
     assert simulated.simulate and simulated.max_turns == 5
