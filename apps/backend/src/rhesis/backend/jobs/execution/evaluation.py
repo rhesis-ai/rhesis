@@ -216,12 +216,19 @@ def unstamped_reason(sdk_version: Optional[str]) -> str:
     )
 
 
+#: Why a re-score leaves a turn metric not judged on a trace with no turn stamps.
+RESCORED_UNSTAMPED_REASON = (
+    "Not judged: this trace was recorded before turns were stamped. Run the test again to "
+    "judge its turns."
+)
+
+
 def _judgeable(
     metrics: List[Any],
     trace: Union[Trace, ResponseTrace],
     expectations: Optional[Expectations],
     in_run: bool,
-    sdk_version: Optional[str],
+    reason: str,
 ) -> Tuple[List[Any], Dict[str, Any]]:
     """The metrics to judge, and not-judged results for those a test run's conversation
     can't place its turns for. One response is one turn, so it is never checked."""
@@ -231,7 +238,7 @@ def _judgeable(
         or not trace.is_conversation
     ):
         return metrics, {}
-    return without_turn_stamps(metrics, expectations, unstamped_reason(sdk_version))
+    return without_turn_stamps(metrics, expectations, reason)
 
 
 def evaluate_trace(
@@ -245,7 +252,8 @@ def evaluate_trace(
 ) -> Dict[str, Any]:
     """Judge ``metrics`` on ``trace`` against ``expectations`` (None for production).
     ``in_run`` marks a test run's trace, whose conversation must stamp its turns."""
-    metrics, not_judged = _judgeable(metrics, trace, expectations, in_run, sdk_version)
+    reason = unstamped_reason(sdk_version)
+    metrics, not_judged = _judgeable(metrics, trace, expectations, in_run, reason)
     # Every metric not judged leaves nothing to evaluate.
     results = evaluator.evaluate(metrics, trace, expectations) if metrics else {}
     return {**not_judged, **results}
@@ -259,9 +267,12 @@ async def a_evaluate_trace(
     *,
     in_run: bool = False,
     sdk_version: Optional[str] = None,
+    rescore: bool = False,
 ) -> Dict[str, Any]:
-    """Async ``evaluate_trace``."""
-    metrics, not_judged = _judgeable(metrics, trace, expectations, in_run, sdk_version)
+    """Async ``evaluate_trace``. A ``rescore`` judges a trace recorded earlier, so its
+    reason for a turn left unjudged says so instead of naming an SDK."""
+    reason = RESCORED_UNSTAMPED_REASON if rescore else unstamped_reason(sdk_version)
+    metrics, not_judged = _judgeable(metrics, trace, expectations, in_run, reason)
     results = await evaluator.a_evaluate(metrics, trace, expectations) if metrics else {}
     return {**not_judged, **results}
 
@@ -301,6 +312,7 @@ async def a_evaluate_test(
     sdk_version: Optional[str] = None,
     unsaved_spans: Sequence[Any] = (),
     resolved: Optional[ContractResolution] = None,
+    rescore: bool = False,
 ) -> Dict[str, Any]:
     """Judge a test's output on its trace, held to the test's expectations by place.
 
@@ -333,6 +345,7 @@ async def a_evaluate_test(
         stated_expectations(test, contract),
         in_run=in_run,
         sdk_version=sdk_version,
+        rescore=rescore,
     )
 
 

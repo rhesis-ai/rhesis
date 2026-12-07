@@ -2950,7 +2950,9 @@ tools:
           {id, name, target}: target (such as "retrieval") judges the metric
           on another target in this re-score only; the metric keeps its own.
       evaluation_model_id:
-        description: "Optional, for a test run only. The judge model's id."
+        description: >
+          Optional. The judge model's id; the project's evaluation model (or
+          the run's default judge, for a test run) when left out.
       limit:
         description: "Optional. The most production traces to re-score, 1 to 500 (default 500)."
       dry_run:

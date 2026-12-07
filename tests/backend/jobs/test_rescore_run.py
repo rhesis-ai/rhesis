@@ -12,9 +12,10 @@ import pytest
 import sqlalchemy as sa
 
 from rhesis.backend.app import models
-from rhesis.backend.app.crud.metric_result import results_for_trace
+from rhesis.backend.app.crud.metric_result import SubjectKey, results_for_trace
 from rhesis.backend.app.database import SessionLocal, bind_scope_to_session
 from rhesis.backend.app.schemas.metric_result import MetricResultRead
+from rhesis.backend.app.services.metric_results import save_override, subject_entries
 from rhesis.backend.app.services.rescore import rescore_of
 from rhesis.backend.app.services.test_spec import spec_columns
 from rhesis.backend.jobs.execution.rescore import execute_rescore
@@ -354,6 +355,26 @@ class TestRescoreOfATestRun:
             db.close()
         assert [r.id for r in shown] == [ids.reviewed]
 
+    def test_taking_the_review_off_takes_its_copies_off(self, test_run_world):
+        ids = test_run_world
+        _rescore(ids, _judge(ids, passed=False))
+
+        db = _session(ids)
+        try:
+            key = SubjectKey.for_test_result(ids.result)
+            entry = dict(subject_entries(db, key)[NAME])
+            entry["is_successful"] = entry.pop("override")["original_value"]
+            save_override(db, key, NAME, entry)
+            db.commit()
+        finally:
+            db.close()
+
+        (new,) = _results(ids.rescore)
+        (row,) = _metric_rows(test_result_id=new.id)
+        assert (row.has_override, row.override, row.is_successful) == (False, None, False)
+        # The re-score's result takes its verdict from the judge again.
+        assert new.verdict == "fail"
+
     def test_a_retried_job_judges_each_result_once(self, test_run_world):
         ids = test_run_world
         evaluator = _judge(ids, passed=True)
@@ -371,6 +392,7 @@ class TestRescoreOfATestRun:
             _rescore(ids, _judge(ids, passed=True))
 
         assert evaluate.call_args.kwargs["in_run"] is True
+        assert evaluate.call_args.kwargs["rescore"] is True
 
 
 def _root(admin, ids, trace_id, offset=0):
@@ -433,13 +455,17 @@ def window_world(real_commit_test_db):
 
 
 def _rescore_window(ids, passed):
+    """Runs the window re-score; returns the stand-in for the production judge builder."""
     judge = MagicMock()
     judge.evaluate.return_value = _verdict(ids, passed)
     db = _session(ids)
     try:
         run = db.get(models.TestRun, ids.rescore)
-        with patch("rhesis.backend.jobs.telemetry.evaluate.build_evaluator", return_value=judge):
+        with patch(
+            "rhesis.backend.jobs.telemetry.evaluate.build_evaluator", return_value=judge
+        ) as build:
             execute_rescore(db, run, rescore_of(run))
+        return build
     finally:
         db.close()
 
@@ -483,6 +509,21 @@ class TestRescoreOfAProductionWindow:
         finally:
             db.close()
         assert [r.id for r in shown] == [row.id]
+
+    def test_a_picked_judge_judges_in_place_of_the_projects(self, window_world):
+        ids = window_world
+        judge = str(uuid.uuid4())
+        admin = AdminSessionLocal()
+        try:
+            run = admin.get(models.TestRun, ids.rescore)
+            run.run_config = {**run.run_config, "evaluation_model_id": judge}
+            admin.commit()
+        finally:
+            admin.close()
+
+        build = _rescore_window(ids, passed=True)
+
+        assert {c.args[4] for c in build.call_args_list} == {judge}
 
 
 class TestNewestFirst:

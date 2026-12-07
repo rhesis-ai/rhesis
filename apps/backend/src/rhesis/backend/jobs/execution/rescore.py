@@ -86,6 +86,8 @@ class _Run:
     deadline: float
     celery_task_id: Optional[str]
     evaluation_model: Any = None
+    #: A window re-score's picked judge, by id; the project's judge when None.
+    evaluation_model_id: Optional[str] = None
     #: Set once a trace hits the token limit, so the rest don't start.
     out_of_tokens: threading.Event = field(default_factory=threading.Event)
 
@@ -162,6 +164,7 @@ def _metrics_of(db: Session, run: _Run, test: models.Test, output: Dict[str, Any
             project_id=run.project_id,
             user_id=run.user_id,
             in_run=True,
+            rescore=True,
         )
     )
 
@@ -221,7 +224,11 @@ def _judge_trace(run: _Run, trace_id: str, *, metric_ids: List[str]) -> Outcome:
             for r in root_span_rows(db, run.project_id, trace_id)
         ]
     context = (trace_id, run.project_id, run.organization_id)
-    options = {"rescore_run_id": run.test_run_id, "metric_ids": metric_ids}
+    options = {
+        "rescore_run_id": run.test_run_id,
+        "metric_ids": metric_ids,
+        "evaluation_model_id": run.evaluation_model_id,
+    }
     phases = [
         lambda root_id=root_id: evaluate_turn_trace_metrics.run(
             *context, root_span_id=root_id, **options
@@ -298,6 +305,7 @@ def _run_context(test_run: models.TestRun, evaluation_model: Any) -> _Run:
         deadline=run_deadline(),
         celery_task_id=(test_run.attributes or {}).get("task_id"),
         evaluation_model=evaluation_model,
+        evaluation_model_id=run_config_of(test_run).get(RunConfigKey.EVALUATION_MODEL_ID.value),
     )
 
 

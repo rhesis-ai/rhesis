@@ -191,7 +191,11 @@ class TestRunAgain:
         _, user, _ = owner
         window = {"environment": "production", "to": "2026-12-01T00:00:00Z", "limit": 500}
         picks = [{"id": str(uuid.uuid4()), "name": "Tone"}]
-        run.run_config = {"metrics": picks, "rescore": {"window": window}}
+        run.run_config = {
+            "metrics": picks,
+            "evaluation_model_id": "judge-1",
+            "rescore": {"window": window},
+        }
         with patch(
             f"{LAUNCH}.start_run",
             return_value=(MagicMock(id="task"), SimpleNamespace(id=1, name="w")),
@@ -201,6 +205,7 @@ class TestRunAgain:
         kwargs = start.call_args.kwargs
         assert kwargs["run_config"]["rescore"]["window"]["to"].startswith("2026-12-01")
         assert kwargs["run_config"]["metrics"] == picks
+        assert kwargs["run_config"]["evaluation_model_id"] == "judge-1"
         assert (kwargs["test_set"], kwargs["project_id"]) == (None, run.project_id)
 
     def test_a_rescore_of_a_deleted_run_is_refused(self, test_db, owner, run):

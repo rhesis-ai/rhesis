@@ -14,7 +14,7 @@ from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
-from rhesis.backend.app.constants import MetricResultLevel
+from rhesis.backend.app.constants import CARRIED_FROM_KEY, MetricResultLevel
 from rhesis.backend.app.utils.crud_utils import bulk_delete, bulk_update
 
 
@@ -261,6 +261,34 @@ def set_metric_override(db: Session, row_id: uuid.UUID, values: Dict[str, Any]) 
     """Write a reviewer's override (verdict, override record, details) on one combined row."""
     table = models.MetricResult
     bulk_update(db, table, [table.id == row_id], values, synchronize_session=False)
+
+
+def drop_carried_overrides(db: Session, row_ids: Iterable[uuid.UUID]) -> List[uuid.UUID]:
+    """Take off the overrides re-scores copied from ``row_ids``, and from those copies in turn,
+    putting each row back to its automated verdict. Returns the test results whose rows
+    changed."""
+    table = models.MetricResult
+    sources = [str(i) for i in row_ids]
+    changed: List[uuid.UUID] = []
+    while sources:
+        copies = bulk_update(
+            db,
+            table,
+            [table.has_override.is_(True), table.override[CARRIED_FROM_KEY].astext.in_(sources)],
+            {"is_successful": table.automated_success, "has_override": False, "override": None},
+            synchronize_session=False,
+        )
+        changed += copies
+        sources = [str(i) for i in copies]
+    if not changed:
+        return []
+    return list(
+        db.execute(
+            select(table.test_result_id)
+            .where(table.id.in_(changed), table.test_result_id.isnot(None))
+            .distinct()
+        ).scalars()
+    )
 
 
 def metric_names_by_id(db: Session, ids: Iterable[Any]) -> Dict[str, str]:

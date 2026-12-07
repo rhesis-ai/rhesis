@@ -220,6 +220,19 @@ class TestStart:
         run = test_db.get(models.TestRun, uuid.UUID(body["test_run_id"]))
         assert run.run_config["rescore"]["window"]["trace_ids"] == [trace_id]
 
+    def test_a_window_records_the_judge_it_picked(
+        self, authenticated_client, test_db, test_org_id, db_project, project_metrics
+    ):
+        trace_id = _trace(test_db, test_org_id, db_project.id)
+        judge = str(uuid.uuid4())
+
+        body = _started(
+            authenticated_client, db_project, trace_ids=[trace_id], evaluation_model_id=judge
+        )
+
+        run = test_db.get(models.TestRun, uuid.UUID(body["test_run_id"]))
+        assert run.run_config["evaluation_model_id"] == judge
+
     def test_a_dry_run_counts_against_neither_cap_nor_limit(
         self, authenticated_client, db_project, project_metrics
     ):
@@ -325,11 +338,6 @@ class TestRefused:
         response = _post(
             authenticated_client, db_project, test_run_id=str(uuid.uuid4()), environment="x"
         )
-
-        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
-
-    def test_a_judge_for_production_traces(self, authenticated_client, db_project):
-        response = _post(authenticated_client, db_project, evaluation_model_id=str(uuid.uuid4()))
 
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 

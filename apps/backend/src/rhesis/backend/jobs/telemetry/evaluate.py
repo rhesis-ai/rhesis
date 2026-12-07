@@ -149,6 +149,7 @@ def evaluate_turn_trace_metrics(
     root_span_id: Optional[str] = None,
     rescore_run_id: Optional[str] = None,
     metric_ids: Optional[List[str]] = None,
+    evaluation_model_id: Optional[str] = None,
 ) -> dict:
     """Evaluate the trace metrics one stored turn can be judged with.
 
@@ -167,6 +168,7 @@ def evaluate_turn_trace_metrics(
         rescore_run_id: A re-score's run: judge the turn again even if it was evaluated,
             store the results as that run's, and leave the conversation to the caller.
         metric_ids: Judge only these metrics.
+        evaluation_model_id: A re-score's judge, in place of the project's.
     """
     db: Session = SessionLocal()
     rescoring = rescore_run_id is not None
@@ -216,7 +218,9 @@ def evaluate_turn_trace_metrics(
             return {"status": "no_metrics", "trace_id": trace_id}
 
         try:
-            evaluator = build_evaluator(db, project_id, trace_id, organization_id)
+            evaluator = build_evaluator(
+                db, project_id, trace_id, organization_id, evaluation_model_id
+            )
         except QuotaExceededError as e:
             logger.info(f"Skipping trace {trace_id} evaluation: {e}")
             if not rescoring:
@@ -296,6 +300,7 @@ def evaluate_conversation_trace_metrics(
     organization_id: str,
     rescore_run_id: Optional[str] = None,
     metric_ids: Optional[List[str]] = None,
+    evaluation_model_id: Optional[str] = None,
 ) -> dict:
     """Evaluate a conversation's whole-trace metrics once it has gone quiet (debounced).
 
@@ -307,6 +312,7 @@ def evaluate_conversation_trace_metrics(
         rescore_run_id: A re-score's run: judge it even when the project's evaluation is off
             or samples it out, and store the results as that run's.
         metric_ids: Judge only these metrics.
+        evaluation_model_id: A re-score's judge, in place of the project's.
     """
     db: Session = SessionLocal()
     rescoring = rescore_run_id is not None
@@ -340,7 +346,9 @@ def evaluate_conversation_trace_metrics(
         trace.conversation_id = root_spans[0].conversation_id
 
         try:
-            evaluator = build_evaluator(db, project_id, trace_id, organization_id)
+            evaluator = build_evaluator(
+                db, project_id, trace_id, organization_id, evaluation_model_id
+            )
         except QuotaExceededError as e:
             logger.info(f"Skipping conversation {trace_id} evaluation: {e}")
             if not rescoring:

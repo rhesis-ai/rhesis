@@ -107,9 +107,14 @@ def project_judge_principal(db: Session, project_id: str) -> Any:
 
 
 def project_judge_models(
-    db: Session, organization_id: str, project_id: str, trace_id: Optional[str] = None
+    db: Session,
+    organization_id: str,
+    project_id: str,
+    trace_id: Optional[str] = None,
+    model_id: Optional[str] = None,
 ):
     """The project's ``(evaluation model, text model)``, or ``(None, None)`` if unresolvable.
+    ``model_id`` (a re-score's pick) wins over the project's own judge.
 
     Resolving them reads the project, its owner, the model row and decrypts the key.
 
@@ -128,7 +133,7 @@ def project_judge_models(
     def load():
         project_user = project_judge_principal(db, project_id)
         if project_user:
-            default_model = resolve_model(db, project_user, "evaluation")
+            default_model = resolve_model(db, project_user, "evaluation", override=model_id)
             return default_model, text_model_for(db, project_user, default_model)
         model = resolve_default_hosted_model(
             get_model_settings().evaluation_model, db, organization_id
@@ -136,7 +141,8 @@ def project_judge_models(
         return model, None
 
     try:
-        return _judge_models.get_or_load((str(organization_id), str(project_id)), load)
+        key = (str(organization_id), str(project_id), str(model_id or ""))
+        return _judge_models.get_or_load(key, load)
     except QuotaExceededError:
         raise  # The caller marks the trace skipped.
     except Exception as e:
@@ -148,8 +154,14 @@ def project_judge_models(
         return None, None
 
 
-def build_evaluator(db: Session, project_id: str, trace_id: str, organization_id: str):
-    """The evaluator with the project's evaluation model.
+def build_evaluator(
+    db: Session,
+    project_id: str,
+    trace_id: str,
+    organization_id: str,
+    model_id: Optional[str] = None,
+):
+    """The evaluator with the project's evaluation model, or ``model_id`` when given.
 
     Built only once there is something to evaluate, so the quota check below runs
     only for a phase that would really call the model. The models are cached, so the
@@ -160,7 +172,9 @@ def build_evaluator(db: Session, project_id: str, trace_id: str, organization_id
     """
     from rhesis.backend.metrics.evaluator import MetricEvaluator
 
-    default_model, text_model = project_judge_models(db, organization_id, project_id, trace_id)
+    default_model, text_model = project_judge_models(
+        db, organization_id, project_id, trace_id, model_id
+    )
     if getattr(default_model, "usage_metered", None) is True:
         organization = get_organization(db, organization_id)
         enforce_quota(db, str(organization_id), organization, QuotaResource.MODEL_TOKENS)

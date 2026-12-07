@@ -25,6 +25,7 @@ from rhesis.backend.jobs.execution.constants import (
     TURN_TOOL_CALLS_KEY,
 )
 from rhesis.backend.jobs.execution.evaluation import (
+    RESCORED_UNSTAMPED_REASON,
     a_evaluate_test,
     a_evaluate_trace,
     conversation_trace,
@@ -312,6 +313,14 @@ class TestNotJudgedWithoutTurnStamps:
         reason = result[self.TURN.name]["reason"]
         assert "an older rhesis-sdk" in reason and MIN_TURN_STAMP_SDK_VERSION in reason
         assert "Run the test again" not in reason
+
+    def test_a_rescore_says_the_trace_was_recorded_before_stamps(self):
+        result, evaluator = self._run(
+            _unstamped_conversation(), Expectations(), sdk_version=None, rescore=True
+        )
+
+        assert result[self.TURN.name]["reason"] == RESCORED_UNSTAMPED_REASON
+        assert evaluator.a_evaluate.call_args.args[0] == [self.WHOLE]
 
 
 def test_the_endpoints_sdk_version_comes_from_its_connection():

@@ -617,8 +617,7 @@ class TraceRescoreRequest(BaseModel):
         "production filter takes them",
     )
     evaluation_model_id: Optional[UUID4] = Field(
-        default=None,
-        description="The judge of a test run's re-score; production traces use the project's",
+        default=None, description="The judge model; the project's (or every scope's) when left out"
     )
     limit: int = Field(default=MAX_RESCORE_TRACES, ge=1, le=MAX_RESCORE_TRACES)
     dry_run: bool = False
@@ -635,11 +634,6 @@ class TraceRescoreRequest(BaseModel):
             )
         if self.metrics is not None and (self.test_run_id is None or self.metric_ids):
             raise ValueError("metrics picks a test run's metrics, in place of metric_ids")
-        if self.evaluation_model_id is not None and self.test_run_id is None:
-            raise ValueError(
-                "evaluation_model_id picks the judge of a test run's re-score; production "
-                "traces are judged by the project's model"
-            )
         return self
 
 

@@ -31,6 +31,7 @@ from rhesis.backend.app.constants import (
 )
 from rhesis.backend.app.crud.metric_result import (
     SubjectKey,
+    drop_carried_overrides,
     fill_test_result_trace,
     metric_ids_by_name,
     metric_names_by_id,
@@ -532,7 +533,20 @@ def save_override(db: Session, key: SubjectKey, metric_name: str, entry: Mapping
                 "details": _details(entry, _ENTRY_COLUMNS),
             },
         )
+        if row.has_override and not has_override:
+            _settle_after_dropping_copies(db, drop_carried_overrides(db, [row.id]))
         return
+
+
+def _settle_after_dropping_copies(db: Session, test_result_ids: List[UUID]) -> None:
+    """Each re-score result whose carried override went takes its verdict from its rows again."""
+    from rhesis.backend.app.crud.test_result import get_test_results_by_ids
+    from rhesis.backend.app.services.annotation_override.test_result import (
+        recalculate_overall_status,
+    )
+
+    for result in get_test_results_by_ids(db, test_result_ids):
+        recalculate_overall_status(result)
 
 
 def metric_ids_of(configs: Iterable[Any]) -> Dict[str, Any]:

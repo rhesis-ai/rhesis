@@ -261,19 +261,28 @@ def plan_window(
     )
 
 
-def rescore_window(db: Session, user: models.User, plan: WindowPlan) -> Tuple[Any, models.TestRun]:
-    """Start the window re-score ``plan`` counted. Returns ``(task, run)``.
+def rescore_window(
+    db: Session, user: models.User, plan: WindowPlan, evaluation_model_id: Any = None
+) -> Tuple[Any, models.TestRun]:
+    """Start the window re-score ``plan`` counted, judged by ``evaluation_model_id`` or the
+    project's judge. Returns ``(task, run)``.
 
     Raises:
         InvalidRescore: no stored production trace matches.
     """
     if not plan.traces:
         raise InvalidRescore("No stored production traces match.")
-    return _start_window(db, user, plan.project_id, Rescore(window=plan.window), plan.metrics)
+    rescore = Rescore(window=plan.window)
+    return _start_window(db, user, plan.project_id, rescore, plan.metrics, evaluation_model_id)
 
 
 def _start_window(
-    db: Session, user: models.User, project_id: Any, rescore: Rescore, metrics: Any
+    db: Session,
+    user: models.User,
+    project_id: Any,
+    rescore: Rescore,
+    metrics: Any,
+    evaluation_model_id: Any,
 ) -> Tuple[Any, models.TestRun]:
     from rhesis.backend.app.services.test_run_launch import start_run
 
@@ -284,7 +293,9 @@ def _start_window(
         test_set=None,
         endpoint_id=None,
         project_id=project_id,
-        run_config=_stored_rescore(rescore, metrics=metrics),
+        run_config=_stored_rescore(
+            rescore, metrics=metrics, evaluation_model_id=evaluation_model_id
+        ),
     )
 
 
@@ -301,7 +312,8 @@ def rescore_again(db: Session, user: models.User, test_run: models.TestRun) -> T
     run_config = run_config_of(test_run)
     if rescore.window is not None:
         metrics = run_config.get(RunConfigKey.METRICS.value)
-        return _start_window(db, user, test_run.project_id, rescore, metrics)
+        judge = run_config.get(RunConfigKey.EVALUATION_MODEL_ID.value)
+        return _start_window(db, user, test_run.project_id, rescore, metrics, judge)
 
     source = get_test_run(db, rescore.source_run_id, organization_id=str(user.organization_id))
     if source is None:
@@ -343,7 +355,7 @@ def plan_trace_rescore(
         counts = plan.model_dump(include={"traces", "matched", "turns", "conversations"})
         return TraceRescoreResponse(
             **counts, metrics=[RescoredMetric(**m) for m in plan.metrics]
-        ), lambda user: rescore_window(db, user, plan)
+        ), lambda user: rescore_window(db, user, plan, request.evaluation_model_id)
 
     source = get_test_run(db, request.test_run_id, organization_id=organization_id)
     # The caller's permission was checked in the body's project, so the run must be in it.

@@ -254,6 +254,19 @@ def user_agent_test_result_exists(db: Session, organization_id: str) -> bool:
     return bool(db.query(query.exists()).scalar())
 
 
+def get_test_results_by_ids(
+    db: Session, test_result_ids: List[uuid.UUID]
+) -> List[models.TestResult]:
+    """The live test results among ``test_result_ids``."""
+    if not test_result_ids:
+        return []
+    return (
+        db.query(models.TestResult)
+        .filter(models.TestResult.id.in_(test_result_ids), models.TestResult.deleted_at.is_(None))
+        .all()
+    )
+
+
 def get_test_results_with_prompts(
     db: Session, test_result_ids: List[uuid.UUID]
 ) -> Dict[uuid.UUID, models.TestResult]:
