@@ -656,6 +656,36 @@ class TestCreateInplaceTest:
         assert [turn["input"] for turn in single.turns] == ["Test prompt"]
         assert not runs_as_conversation(single)
 
+    def test_create_inline_test_from_a_dumped_old_shape_request(
+        self, test_db: Session, authenticated_user_id, test_org_id, test_organization
+    ):
+        """The route dumps every field, so the new-shape ones arrive as None."""
+        from rhesis.backend.app.schemas.test import TestExecuteRequest
+
+        request = TestExecuteRequest(
+            endpoint_id="11111111-1111-4111-8111-111111111111",
+            test_configuration={"goal": "Book a table"},
+        )
+        simulated = test_execution._create_inplace_test(
+            request_data=request.model_dump(mode="json"),
+            organization_id=test_org_id,
+            user_id=authenticated_user_id,
+            db=test_db,
+        )
+        assert simulated.simulate is True
+        assert simulated.goal == "Book a table"
+
+        request = TestExecuteRequest(
+            endpoint_id="11111111-1111-4111-8111-111111111111", prompt={"content": "Hi"}
+        )
+        single = test_execution._create_inplace_test(
+            request_data=request.model_dump(mode="json"),
+            organization_id=test_org_id,
+            user_id=authenticated_user_id,
+            db=test_db,
+        )
+        assert [turn["input"] for turn in single.turns] == ["Hi"]
+
     def test_create_inline_test_from_turns(
         self, test_db: Session, authenticated_user_id, test_org_id, test_organization
     ):

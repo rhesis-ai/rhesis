@@ -192,8 +192,10 @@ def _prepare_execution(
 
 def _inline_spec_columns(request_data: Dict[str, Any]) -> Dict[str, Any]:
     """The spec columns of a test defined in the request, in either shape."""
+    # A request's dump carries every field; an unset one says nothing about the shape.
+    sent = {key: value for key, value in request_data.items() if value is not None}
     try:
-        spec = spec_from_payload(request_data, request_data.get("prompt"))
+        spec = spec_from_payload(sent, sent.get("prompt"))
     except SpecError:
         # The run reports the broken test itself (see jobs/execution/conversation.py).
         spec = None
