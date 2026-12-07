@@ -239,6 +239,9 @@ class Test(BaseEntity):
         cleared, so the conversation expects its turns' calls joined. With
         ``arguments=False`` any arguments are accepted. Call ``push()`` to save.
 
+        Raises ``ValueError`` for a test that isn't multi-turn when calls came after the
+        trace's first turn: this test can only set its first turn's calls.
+
         A stored trace is read by the platform (``Trace.copied_tool_calls()``), the way its
         evaluation reads it.
 
@@ -253,6 +256,12 @@ class Test(BaseEntity):
                 "expected_tool_calls_per_turn": [_kept(calls, arguments) for calls in turns],
             }
         else:
+            if per_turn and any(per_turn[1:]):
+                raise ValueError(
+                    "The trace has tool calls after its first turn, but this test only sets "
+                    "its first turn's calls. Copy them onto a multi-turn test (one with a "
+                    "goal), or set each turn's calls on the test's turns."
+                )
             update = {"expected_tool_calls": _kept(whole, arguments)}
         self.test_configuration = config.model_copy(update=update)
         return self
