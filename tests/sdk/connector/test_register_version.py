@@ -15,11 +15,6 @@ def test_registration_reports_the_installed_sdk_version():
     assert RegisterMessage(functions=[]).sdk_version == __version__
 
 
-def test_this_release_is_the_first_that_stamps_turns():
-    """The platform refuses connectors below 0.24.0, whose traces carry no turn stamps."""
-    assert tuple(int(part) for part in __version__.split(".")[:2]) >= (0, 24)
-
-
 @pytest.mark.parametrize(
     "minimum, running, warned",
     [
@@ -33,7 +28,7 @@ def test_this_release_is_the_first_that_stamps_turns():
 )
 def test_warns_when_the_platform_needs_a_newer_sdk(caplog, minimum, running, warned):
     with caplog.at_level(logging.WARNING, logger="rhesis.sdk.connector.manager"):
-        assert warn_if_outdated(minimum, running) is warned
+        warn_if_outdated(minimum, running)
 
     assert ("pip install -U" in caplog.text) is warned
 

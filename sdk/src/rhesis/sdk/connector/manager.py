@@ -40,16 +40,14 @@ def _release(version: Any) -> tuple[int, ...] | None:
     return tuple(int(part) for part in match.groups()) if match else None
 
 
-def warn_if_outdated(minimum: Any, running: str = SDK_VERSION) -> bool:
-    """Warn when the platform's oldest registered SDK is newer than this one. True if it is."""
+def warn_if_outdated(minimum: Any, running: str = SDK_VERSION) -> None:
+    """Warn when the platform's oldest registered SDK is newer than this one."""
     needed, own = _release(minimum), _release(running)
-    if needed is None or own is None or own >= needed:
-        return False
-    logger.warning(
-        f"rhesis-sdk {running} is older than {minimum}, the oldest version this platform "
-        f"registers. Update it: pip install -U 'rhesis-sdk>={minimum}'"
-    )
-    return True
+    if needed is not None and own is not None and own < needed:
+        logger.warning(
+            f"rhesis-sdk {running} is older than {minimum}, the oldest version this platform "
+            f"registers. Update it: pip install -U 'rhesis-sdk>={minimum}'"
+        )
 
 
 class ConnectorManager:
