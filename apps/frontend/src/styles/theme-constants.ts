@@ -30,7 +30,8 @@ export const GREYSCALE = {
     title: '#e6edf3',
     body: '#c9d1d9',
     label: '#8b949e',
-    subtitle: '#8b949e',
+    // #8b949e was 4.43:1 on fieldSurface, where an empty field's label sits; this is 4.76:1.
+    subtitle: '#909aa4',
     border: '#30363d',
     surface1: '#161b22',
     surface2: '#0d1117',
