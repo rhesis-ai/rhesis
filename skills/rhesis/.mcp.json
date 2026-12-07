@@ -1,10 +1,10 @@
 {
   "mcpServers": {
     "rhesis": {
-      "type": "http",
-      "url": "${RHESIS_MCP_URL:-https://api.rhesis.ai/mcp/}",
-      "headers": {
-        "Authorization": "Bearer ${user_config.api_key:-${RHESIS_API_KEY}}"
+      "command": "uvx",
+      "args": ["--from", "rhesis-sdk", "rhesis", "mcp"],
+      "env": {
+        "RHESIS_API_KEY": "${user_config.api_key:-${RHESIS_API_KEY:-}}"
       }
     }
   }
