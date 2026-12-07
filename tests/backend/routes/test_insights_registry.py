@@ -202,16 +202,16 @@ def _by(rows, key):
 
 @pytest.mark.unit
 class TestInsightsRegistry:
-    def test_overall_pass_rate_excludes_errors(self, query):
+    def test_overall_pass_rate_counts_errors_as_failed(self, query):
         (row,) = query("test_result", [], ["count", "passed", "failed", "pass_rate"])
-        assert row == {"count": 14, "passed": 7, "failed": 5, "pass_rate": 58.33}
+        assert row == {"count": 14, "passed": 7, "failed": 5, "pass_rate": 50.0}
 
     def test_same_named_requirements_stay_separate(self, query, dataset):
         rows = query("test_result", ["requirement"], ["count", "pass_rate"])
         by_id = {dataset["names"][r["requirement_id"]]: r for r in rows}
         assert by_id["Safety"]["requirement"] == by_id["Safety dup"]["requirement"] == "Safety"
-        assert by_id["Safety"]["pass_rate"] == 33.33
-        assert by_id["Safety dup"]["pass_rate"] == 66.67
+        assert by_id["Safety"]["pass_rate"] == 25.0
+        assert by_id["Safety dup"]["pass_rate"] == 50.0
 
     def test_two_dimensions_return_both_ids(self, query):
         rows = query("test_result", ["topic", "test_run"], ["count", "pass_rate"])
@@ -224,7 +224,7 @@ class TestInsightsRegistry:
         assert by_set["Core"]["count"] == by_set["Edge"]["count"] == 7
         assert by_set["Edge"]["error_count"] == 1
         by_endpoint = _by(query("test_result", ["endpoint"], ["pass_rate"]), "endpoint")
-        assert by_endpoint["Staging bot"]["pass_rate"] == 50.0
+        assert by_endpoint["Staging bot"]["pass_rate"] == 42.86
 
     @pytest.mark.parametrize(
         "grain, expected",
@@ -247,7 +247,7 @@ class TestInsightsRegistry:
             limit=2,
             min_count=4,
         )
-        assert [(r["topic"], r["pass_rate"]) for r in rows] == [("Claims", 25.0), ("Billing", 60.0)]
+        assert [(r["topic"], r["pass_rate"]) for r in rows] == [("Claims", 25.0), ("Billing", 50.0)]
 
     def test_descending_order(self, query):
         rows = query("test_result", ["topic"], ["pass_rate"], order_by=["-pass_rate"])
@@ -299,7 +299,7 @@ class TestInsightsRegistry:
         rows = query("test_result", ["requirement_parent"], ["count", "pass_rate"])
         by_parent = _by(rows, "requirement_parent_id")
         safety = by_parent[dataset["requirement_ids"]["Safety"]]
-        assert safety == {**safety, "requirement_parent": "Safety", "count": 4, "pass_rate": 66.67}
+        assert safety == {**safety, "requirement_parent": "Safety", "count": 4, "pass_rate": 50.0}
         assert by_parent[None] == {**by_parent[None], "requirement_parent": None, "count": 10}
 
     def test_impact_and_parent_on_metric_and_test_entities(self, query):

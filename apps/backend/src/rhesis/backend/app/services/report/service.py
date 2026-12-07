@@ -187,15 +187,16 @@ def _requirements(db: Session, requirement_ids: Sequence[uuid.UUID]) -> List[Req
 def _run_pass_rates(rows: List[Any]) -> Dict[uuid.UUID, Optional[float]]:
     """Each run's own pass rate over all its results, whatever the counting rule.
 
-    An errored result counts as failed, as in the report totals.
+    An errored result counts as failed, as in the report totals; cancelled and
+    unfinished ones don't count.
     """
     judged: Dict[uuid.UUID, List[int]] = {}
     for row in rows:
-        errored = row.execution != Execution.OK.value
-        if errored or row.verdict in (Verdict.PASS.value, Verdict.FAIL.value):
+        errored = row.execution == Execution.ERROR.value
+        ok = row.execution == Execution.OK.value
+        if errored or (ok and row.verdict in (Verdict.PASS.value, Verdict.FAIL.value)):
             passed_failed = judged.setdefault(row.test_run_id, [0, 0])
-            passed = not errored and row.verdict == Verdict.PASS.value
-            passed_failed[0 if passed else 1] += 1
+            passed_failed[0 if ok and row.verdict == Verdict.PASS.value else 1] += 1
     return {run_id: pass_rate(p, f) for run_id, (p, f) in judged.items()}
 
 

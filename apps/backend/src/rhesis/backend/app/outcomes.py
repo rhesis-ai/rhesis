@@ -256,8 +256,10 @@ def execution_verdict_from_status_name(
 def run_pass_rate(passed: int, failed: int, errors: int) -> Optional[float]:
     """A run's (or batch's) pass rate as a fraction, or ``None`` with nothing to rate.
 
-    An errored test counts as failed, as on the run page; inconclusive and unrun
-    tests don't move it.
+    An errored test counts as failed, as on the run page; inconclusive, cancelled
+    and unrun tests don't move it. Reports apply the same rule through
+    ``services/report/counting.pass_rate``, which returns a rounded percent
+    because that is what a report stores and prints.
     """
     judged = passed + failed + errors
     return passed / judged if judged else None

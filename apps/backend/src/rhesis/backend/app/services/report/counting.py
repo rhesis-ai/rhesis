@@ -9,8 +9,8 @@ When a test ran in several picked runs, the report's rule decides what counts:
 
 Under ``all`` and ``worst`` a test whose verdict differed between runs is
 inconsistent. Pass rate is pass / (pass + fail + errored), as on the run page:
-an errored result counts as failed, while inconclusive and unrun results don't
-move it.
+an errored result counts as failed, while inconclusive, cancelled and unfinished
+results don't move it.
 """
 
 import uuid
@@ -48,6 +48,8 @@ class Tally:
     failed: int = 0
     inconclusive: int = 0
     errored: int = 0
+    # Cancelled, not run or still running: no result yet, so outside the pass rate.
+    unfinished: int = 0
     inconsistent: Set[uuid.UUID] = field(default_factory=set)
     # Distinct tests behind the results: under "all" one test counts once per run.
     test_ids: Set[uuid.UUID] = field(default_factory=set)
@@ -55,8 +57,10 @@ class Tally:
     def add(self, result: CountedResult) -> None:
         self.tests += 1
         self.test_ids.add(result.test_id)
-        if result.execution != Execution.OK.value:
+        if result.execution == Execution.ERROR.value:
             self.errored += 1
+        elif result.execution != Execution.OK.value:
+            self.unfinished += 1
         elif result.verdict == Verdict.PASS.value:
             self.passed += 1
         elif result.verdict == Verdict.FAIL.value:
@@ -70,6 +74,7 @@ class Tally:
         self.failed += other.failed
         self.inconclusive += other.inconclusive
         self.errored += other.errored
+        self.unfinished += other.unfinished
         self.inconsistent |= other.inconsistent
         self.test_ids |= other.test_ids
 

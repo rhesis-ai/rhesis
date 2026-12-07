@@ -15,9 +15,10 @@ from rhesis.backend.app.outcomes import Execution, Verdict
 from rhesis.backend.app.services.report.counting import (
     CountedResult,
     RequirementInfo,
-    Tally,
-    pass_rate,
     requirement_tree,
+)
+from rhesis.backend.app.services.report.counting import (
+    totals as count_totals,
 )
 
 _JUDGED = (Verdict.PASS.value, Verdict.FAIL.value)
@@ -52,9 +53,6 @@ def _baseline_rates(before: dict, rows: List[Any]) -> tuple:
     results so both sides use today's formula, whichever one the baseline was
     published with."""
     counted = [_as_counted(row) for row in rows]
-    tally = Tally()
-    for result in counted:
-        tally.add(result)
     requirements = [
         RequirementInfo(
             id=uuid.UUID(str(row["id"])),
@@ -65,7 +63,7 @@ def _baseline_rates(before: dict, rows: List[Any]) -> tuple:
     ]
     tree = requirement_tree(requirements, counted, {})
     by_requirement = {str(row["id"]): row["pass_rate"] for row in tree}
-    return pass_rate(tally.passed, tally.failed + tally.errored), by_requirement
+    return count_totals(counted, tree)["pass_rate"], by_requirement
 
 
 def _delta(now: Optional[float], before: Optional[float]) -> Optional[float]:

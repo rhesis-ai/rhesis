@@ -15,7 +15,7 @@ from rhesis.backend.jobs.enums import RunStatus
 from rhesis.backend.jobs.utils import format_execution_time, format_execution_time_from_ms
 
 
-def get_test_statistics(test_run: TestRun, db) -> Tuple[int, int, int, int]:
+def get_test_statistics(test_run: TestRun, db) -> Tuple[int, int, int, int, int]:
     """
     Calculate test statistics from test run data using efficient SQL aggregation.
 
@@ -29,7 +29,10 @@ def get_test_statistics(test_run: TestRun, db) -> Tuple[int, int, int, int]:
         db: Database session for queries
 
     Returns:
-        Tuple of (total_tests, tests_passed, tests_failed, execution_errors)
+        Tuple of (total_tests, tests_passed, tests_failed, execution_errors,
+        tests_cancelled). ``execution_errors`` includes the cancelled tests, which
+        the run status counts as unexecuted; ``tests_cancelled`` names them on
+        their own, since the pass rate leaves them out.
     """
     from sqlalchemy import func
 
@@ -56,6 +59,7 @@ def get_test_statistics(test_run: TestRun, db) -> Tuple[int, int, int, int]:
     tests_passed = 0
     tests_failed = 0
     execution_errors = 0
+    tests_cancelled = 0
 
     for execution, verdict, count in counts:
         if execution == "ok" and verdict == "pass":
@@ -64,6 +68,8 @@ def get_test_statistics(test_run: TestRun, db) -> Tuple[int, int, int, int]:
             tests_failed += count
         elif execution in ("error", "cancelled"):
             execution_errors += count
+            if execution == "cancelled":
+                tests_cancelled += count
         # ok/inconclusive and not_run/running carry neither a pass, a fail,
         # nor an error -- they fall out of all three buckets, same as an
         # unrecognized status name used to.
@@ -75,7 +81,7 @@ def get_test_statistics(test_run: TestRun, db) -> Tuple[int, int, int, int]:
         db.query(func.count(models.TestResult.test_run_id)).filter(*base_filters).scalar()
     ) or 0
 
-    return total_tests, tests_passed, tests_failed, execution_errors
+    return total_tests, tests_passed, tests_failed, execution_errors, tests_cancelled
 
 
 def get_test_statistics_for_runs(
@@ -107,7 +113,7 @@ def get_test_statistics_for_runs(
 
     Returns:
         Dict mapping each ``str(test_run_id)`` to a dict with keys
-        ``total``, ``passed``, ``failed``, ``errors``. Runs absent from
+        ``total``, ``passed``, ``failed``, ``errors``, ``cancelled``. Runs absent from
         the query (no test_results yet) get a zero-filled entry so the
         caller can index unconditionally. ``total`` counts every result
         row for the run, including ones that land in none of
@@ -120,7 +126,8 @@ def get_test_statistics_for_runs(
 
     run_id_strs = [str(rid) for rid in test_run_ids]
     stats: Dict[str, Dict[str, int]] = {
-        rid: {"total": 0, "passed": 0, "failed": 0, "errors": 0} for rid in run_id_strs
+        rid: {"total": 0, "passed": 0, "failed": 0, "errors": 0, "cancelled": 0}
+        for rid in run_id_strs
     }
     if not run_id_strs:
         return stats
@@ -146,15 +153,19 @@ def get_test_statistics_for_runs(
     for run_id, execution, verdict, count in rows:
         bucket = stats.setdefault(
             str(run_id),
-            {"total": 0, "passed": 0, "failed": 0, "errors": 0},
+            {"total": 0, "passed": 0, "failed": 0, "errors": 0, "cancelled": 0},
         )
         bucket["total"] += count
         if execution == "ok" and verdict == "pass":
             bucket["passed"] += count
         elif execution == "ok" and verdict == "fail":
             bucket["failed"] += count
-        elif execution in ("error", "cancelled"):
+        elif execution == "error":
             bucket["errors"] += count
+        elif execution == "cancelled":
+            # Kept apart from errors: a cancelled test never got a result, so
+            # the pass rate leaves it out.
+            bucket["cancelled"] += count
 
     return stats
 
@@ -473,6 +484,7 @@ def build_summary_data(
     endpoint_id: str,
     project_name: str,
     completion_time: datetime,
+    tests_cancelled: int = 0,
 ) -> Dict[str, Any]:
     """
     Build the summary data dictionary to return from the task.
@@ -491,6 +503,7 @@ def build_summary_data(
         endpoint_id: ID of the endpoint, for the frontend link
         project_name: Name of the project
         completion_time: Completion timestamp
+        tests_cancelled: How many of execution_errors were cancelled rather than errored
 
     Returns:
         Dictionary containing test execution summary
@@ -503,6 +516,7 @@ def build_summary_data(
         "tests_passed": tests_passed,
         "tests_failed": tests_failed,
         "execution_errors": execution_errors,
+        "tests_cancelled": tests_cancelled,
         "execution_time": execution_time,
         "status_details": format_status_details(tests_passed, tests_failed, execution_errors),
         "test_set_name": test_set_name,
@@ -571,8 +585,8 @@ class TestRunProcessor:
             )
 
         # Calculate test statistics using SQL aggregation
-        total_tests, tests_passed, tests_failed, execution_errors = get_test_statistics(
-            test_run, db
+        total_tests, tests_passed, tests_failed, execution_errors, tests_cancelled = (
+            get_test_statistics(test_run, db)
         )
         self.logger_func(
             "debug",
@@ -619,4 +633,5 @@ class TestRunProcessor:
             endpoint_id,
             project_name,
             completion_time,
+            tests_cancelled=tests_cancelled,
         )

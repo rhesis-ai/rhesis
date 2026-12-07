@@ -231,3 +231,17 @@ def test_baseline_rates_are_recounted_from_frozen_results():
     overall, by_requirement = _baseline_rates(stored, rows)
     assert overall == 50.0
     assert by_requirement == {str(requirement): 50.0}
+
+
+def test_cancelled_and_unfinished_results_stay_out_of_the_pass_rate():
+    requirement = RequirementInfo(uuid.uuid4(), "R", None)
+    rows = [
+        _row(uuid.uuid4(), requirement.id, "pass"),
+        _row(uuid.uuid4(), requirement.id, execution="error"),
+        _row(uuid.uuid4(), requirement.id, execution="cancelled"),
+        _row(uuid.uuid4(), requirement.id, execution="running"),
+    ]
+    counted = pick_counted(rows)
+    tree = requirement_tree([requirement], counted, {requirement.id: 4})
+    assert tree[0]["pass_rate"] == 50.0
+    assert tree[0]["errored"] == 1

@@ -47,7 +47,7 @@ def test_a_full_list_still_carries_stats_and_usage(client: TestClient, test_db: 
     response = client.get("/test_runs/", headers=_auth(token))
 
     [item] = [run for run in response.json() if run["id"] == str(test_run.id)]
-    assert item["stats"] == {"total": 0, "passed": 0, "failed": 0, "errors": 0}
+    assert item["stats"] == {"total": 0, "passed": 0, "failed": 0, "errors": 0, "cancelled": 0}
     assert "usage" in item
 
 
@@ -59,7 +59,7 @@ def test_selecting_stats_still_computes_them(client: TestClient, test_db: Sessio
     [item] = [run for run in response.json() if run["id"] == str(test_run.id)]
     assert item == {
         "id": str(test_run.id),
-        "stats": {"total": 0, "passed": 0, "failed": 0, "errors": 0},
+        "stats": {"total": 0, "passed": 0, "failed": 0, "errors": 0, "cancelled": 0},
     }
 
 

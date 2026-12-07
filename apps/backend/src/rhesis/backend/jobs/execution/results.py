@@ -10,6 +10,7 @@ from uuid import UUID
 from rhesis.backend.app.crud.test_run import get_test_run
 from rhesis.backend.app.database import get_db_with_tenant_variables
 from rhesis.backend.app.models.enums import NotificationEventType
+from rhesis.backend.app.outcomes import run_pass_rate
 from rhesis.backend.app.services.test_run_schedule.outcomes import record_run_outcome
 from rhesis.backend.celery.core import app
 from rhesis.backend.jobs.base import EmailEnabledJob, email_notification, in_app_notification
@@ -120,15 +121,16 @@ def collect_results(self, *args, **kwargs) -> Dict[str, Any]:
             passed = summary_data.get("tests_passed", 0)
             failed = summary_data.get("tests_failed", 0)
             errors = summary_data.get("execution_errors", 0)
+            cancelled = summary_data.get("tests_cancelled", 0)
             total = summary_data.get("total_tests", 0)
             exec_time = summary_data.get("execution_time")
 
             parts = [f"{passed} passed", f"{failed} failed"]
             if errors:
                 parts.append(f"{errors} errors")
-            if total > 0:
-                rate = round(passed / total * 100)
-                parts.append(f"{rate}% pass rate")
+            rate = run_pass_rate(passed, failed, errors - cancelled)
+            if rate is not None:
+                parts.append(f"{round(rate * 100)}% pass rate")
             summary_line = f"Results: {', '.join(parts)}"
             if exec_time:
                 summary_line += f" in {exec_time}"
