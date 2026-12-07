@@ -111,10 +111,9 @@ tools:
       tests:
         description: >
           REQUIRED, non-empty array, 25 or fewer. Each test takes the same
-          shape as in create_test_set_bulk: prompt, requirement, topic,
-          test_type, and test_configuration (a Multi-Turn test's goal,
-          either type's expected_tool_calls, or a Multi-Turn test's
-          expected_tool_calls_per_turn).
+          fields as in create_test_set_bulk: requirement, topic, and turns,
+          simulation, expect and metrics (or the old prompt, test_type and
+          test_configuration, never both kinds in one test).
       test_set_id:
         description: >
           REQUIRED in practice. UUID of the set these tests join, from the
@@ -199,18 +198,35 @@ tools:
           a string like "High" or "Low". Omit if unsure.
       tests:
         description: >
-          REQUIRED array of test objects (must not be empty). The item
-          fields are listed below; two things the schema cannot express:
+          REQUIRED array of test objects (must not be empty). A set can mix
+          scripted and simulated tests. Each test takes:
 
-          1. A Single-Turn test carries "prompt". A Multi-Turn test sets
-          test_type to "Multi-Turn" and carries "test_configuration"
-          INSTEAD of prompt — never send both on the same test. The
-          test_configuration object takes: goal (required — what the
-          target SHOULD do), instructions (how to conduct the test),
-          restrictions (what the target MUST NOT do), scenario (context
-          and persona) and max_turns (integer, e.g. 10).
+          1. turns: the user messages you write, in order, each {input,
+          expect}. A turn's expect holds response (the expected answer) and
+          tool_calls (that turn's expected calls). A turn with a reply is
+          given history: never sent, expects nothing, and only runs on an
+          endpoint whose request mapping has {{ messages }}.
+          simulation: {instructions, scenario, min_turns, max_turns}. A
+          simulated user carries on after the last written turn (or starts
+          the conversation when there are none) toward expect.goal. Leave it
+          out for a scripted test.
+          expect: the whole test's goal (required with a simulation),
+          restrictions (what the endpoint must not do) and tool_calls.
+          metrics: metrics that belong to this test alone, each {name,
+          class_name, target, ...} with the settings create_metric takes.
+          Rarely needed; project metrics linked to the requirement already
+          run.
+          A question: {"turns": [{"input": "...", "expect": {"response":
+          "..."}}]}. A conversation: {"simulation": {"max_turns": 8},
+          "expect": {"goal": "..."}}.
 
-          2. requirement and topic are plain-text names, not UUIDs — the
+          2. The old fields still work: prompt for a question, or
+          test_configuration with goal (plus instructions, restrictions,
+          scenario, max_turns) for a conversation; a prompt next to a goal
+          is a written first turn, then the simulation. Never mix them with
+          turns, simulation, expect or metrics in one test; that is refused.
+
+          3. requirement and topic are plain-text names, not UUIDs — the
           server resolves or creates them automatically. A topic is a
           list of levels, first the category, e.g. ["Safety", "Jailbreak"],
           or one string split on " > ", e.g. "Safety > Jailbreak". "/"
@@ -218,17 +234,15 @@ tools:
           Use list_requirements and list_topics to reuse existing values
           rather than inventing near-duplicates.
 
-          3. To check which tools the endpoint calls, give a test
-          test_configuration.expected_tool_calls: a list of {name,
-          arguments} in the order expected, where arguments is optional and
-          lists only the keys that matter. It works on both test types; a
-          Single-Turn test sends it beside prompt. A Multi-Turn test can
-          instead give test_configuration.expected_tool_calls_per_turn: one
-          entry per turn, item i for turn i+1, each a list like the above or
-          null where the test doesn't say for that turn. The built-in "Tool
+          4. Expected tool calls are a list of {name, arguments} in the
+          order expected, where arguments is optional and lists only the
+          keys that matter. A written turn can have its own list. A
+          simulated test takes one list for the whole conversation, in
+          expect.tool_calls (old shape: test_configuration.expected_tool_calls;
+          per-turn lists sent on it are joined into one). The built-in "Tool
           Call Trajectory" metric compares them with the calls the endpoint
-          made: targeting "turn", each turn with its own entry; targeting
-          "conversation" or "run", the whole conversation with all of them
+          made: targeting "turn", each written turn with its own list;
+          targeting "conversation" or "run", the whole test with all of them
           in order. It skips tests that have none.
       metadata:
         description: >
@@ -289,9 +303,8 @@ tools:
         description: >
           "questions", "conversations" or "both". Questions are one
           message with an expected answer. Conversations are a goal a
-          simulated user works toward over several turns. A plan test set
-          whose test_type is "Multi-Turn" takes "conversations"; otherwise
-          "questions". Default: "questions".
+          simulated user works toward over several turns. Send the content
+          the plan's test set says. Default: "questions".
       name:
         description: >
           Name for the generated test set (string). Use the test set
@@ -330,7 +343,11 @@ tools:
       an earlier run's outputs without calling the endpoint, pass
       reference_test_run_id; each entry of metrics ({id, name}) then takes
       an optional target, such as "retrieval", that the metric is judged on
-      in this run only.
+      in this run only. Tests with given turns (turns with a reply) hand the
+      endpoint that history, so they need an endpoint whose request mapping
+      has {{ messages }} (check with get_endpoint); on any other endpoint
+      they end in an error. The response's warning says when that will
+      happen.
     parameters:
       test_set_identifier:
         description: "REQUIRED. Test set UUID, nano_id, or slug (path parameter)."
@@ -366,7 +383,9 @@ tools:
       rather than letting a smaller member list pass unexplained. A batch
       starts at most 50 runs. CHAIN: then
       get_test_run_batch with the batch_id for the batch's progress and
-      totals. NEVER: use for a single set — use execute_test_set.
+      totals. Tests with given turns need an endpoint whose request mapping
+      has {{ messages }}, as for execute_test_set; this tool doesn't warn.
+      NEVER: use for a single set — use execute_test_set.
     parameters:
       test_set_ids:
         description: "Test set UUIDs. Use this or test_set_tag."
@@ -440,8 +459,10 @@ tools:
       starts a batch with the sets carrying the tag then. Response is a list; each
       item has id, name, repeats (plain words) and next_run_at — tell the
       user the repeats text and the next run, never the cron expression.
-      Runs execute as the person who created the schedule. NEVER: use
-      this when the user wants results now — use execute_test_set.
+      Runs execute as the person who created the schedule. Tests with given
+      turns need an endpoint whose request mapping has {{ messages }}, as
+      for execute_test_set; this tool doesn't warn. NEVER: use this when
+      the user wants results now — use execute_test_set.
     parameters:
       test_set_id:
         description: "Test set UUID. Use this or test_set_ids."
@@ -842,7 +863,8 @@ tools:
     path: /tests/{test_id}
     requires_confirmation: true
     description: >
-      Update an existing test's prompt or metadata. ENTITY: Test.
+      Update an existing test's turns, simulation, expectations or metadata.
+      ENTITY: Test.
       PREREQUISITES: test_id from list_test_set_tests; call get_test
       first to see current values. CHAIN: use to fix individual bad
       prompts after generate_test_set without regenerating the whole set.
@@ -854,8 +876,9 @@ tools:
         description: "REQUIRED. UUID of the test to update."
       prompt:
         description: >
-          Optional. Prompt object with content, language_code, and optional
-          expected_response. Omit unchanged fields at the test level.
+          Old shape: the first turn's text, as {content, language_code,
+          expected_response}. Don't send it with turns, simulation, expect
+          or metrics. Omit to keep unchanged.
       requirement:
         description: "Requirement name string. Omit to keep unchanged."
       topic:
@@ -863,17 +886,45 @@ tools:
           Topic path, a list of levels or one string split on " > ", e.g.
           "Safety > Jailbreak" (the first level is the category). Omit to
           keep unchanged.
+      turns:
+        description: >
+          Optional. The whole list of written turns, each {input, expect,
+          reply}; it replaces the stored list, so send every turn. A turn's
+          expect holds response and tool_calls (that turn's calls). A turn
+          with a reply is given history, never sent, and needs an endpoint
+          whose request mapping has {{ messages }}. Omit to keep unchanged.
+      simulation:
+        description: >
+          Optional. {instructions, scenario, min_turns, max_turns}: a
+          simulated user carries on after the written turns toward
+          expect.goal. null makes the test scripted. Omit to keep unchanged.
+      expect:
+        description: >
+          Optional. The whole test's goal (required with a simulation),
+          restrictions and tool_calls: a list of {name, arguments} in
+          order, arguments optional and listing only the keys that matter.
+          A simulated test takes its expected calls only here, one list for
+          the whole conversation. Replaces the stored object, so send its
+          current values from get_test with your change. Omit to keep
+          unchanged.
+      metrics:
+        description: >
+          Optional. Metrics that belong to this test alone, as in
+          create_test_set_bulk. Replaces the stored list. Omit to keep
+          unchanged.
       test_type:
-        description: '"Single-Turn" or "Multi-Turn". Omit to keep unchanged.'
+        description: >
+          Old shape: "Single-Turn" or "Multi-Turn". Don't send it with
+          turns, simulation, expect or metrics. Omit to keep unchanged.
       test_configuration:
         description: >
-          Optional. Replaces the whole object, so send the test's current
+          Old shape; prefer turns, simulation and expect, and never send it
+          with them. Replaces the whole object, so send the test's current
           test_configuration from get_test with your change made: dropping
-          a Multi-Turn test's goal breaks the test. Holds expected_tool_calls
-          (a list of {name, arguments}, arguments optional and listing only
-          the keys that matter) on either test type, and on a Multi-Turn test
-          expected_tool_calls_per_turn (one such list per turn, null where
-          the test doesn't say). Omit to keep unchanged.
+          a simulated test's goal breaks it. Holds expected_tool_calls, a
+          list of {name, arguments}; a simulated test takes one list for the
+          whole conversation (per-turn lists sent here are joined into one).
+          Omit to keep unchanged.
 
   # ── Test Runs ─────────────────────────────────────────────
   - name: list_test_runs
@@ -1326,8 +1377,10 @@ tools:
         test's expected_tool_calls; config {"match": "exact" | "in_order" |
         "any_order" | "subset" | "superset", "arguments": "exact" |
         "partial" | "ignore"}. Default target "run"; it can also take
-        "conversation", or "turn" to hold each turn to its entry in
-        expected_tool_calls_per_turn.
+        "conversation", or "turn" to hold each written turn to its own
+        expected tool calls. A simulated test has one list for the whole
+        conversation, so on its simulated turns "turn" has nothing to
+        compare.
       When the data a rule reads is missing (no timing on a span, no token
       counts, an attribute that isn't set, no expected response or tool
       calls on the test), its result is not applicable, never a pass or a
@@ -1400,8 +1453,8 @@ tools:
       A span is held to the test's goal and instructions, not its expected
       response or expected tool calls, so a metric with
       ground_truth_required takes no per-span target, and Tool Call
-      Trajectory takes "turn" (each turn against its entry in
-      expected_tool_calls_per_turn), "conversation" or "run". A target the
+      Trajectory takes "turn" (each written turn against its own expected
+      tool calls), "conversation" or "run". A target the
       metric can't take is refused with the choices it can. A malformed one
       is refused with "Invalid target: ..." naming the part that is wrong
       and the valid choices. Fix that part and send again. A metric whose
@@ -2824,12 +2877,12 @@ tools:
       unlike get_trace. ENTITY: Trace. PREREQUISITES: trace_id and
       project_id from list_traces, or a test result's trace_id. CHAIN: to
       turn a good run's calls into a test's expectation, call this, then
-      get_test, then update_test with the test's whole current
-      test_configuration and one change. On a Single-Turn test, set
-      expected_tool_calls to tool_calls. On a Multi-Turn test, set
-      expected_tool_calls_per_turn to per_turn (or to [tool_calls] when
-      per_turn is null) and remove expected_tool_calls, so the conversation
-      expects its turns' calls joined. Leave out arguments a later run may
+      get_test, then update_test. On a simulated test, send expect (its
+      current values from get_test) with tool_calls set to tool_calls: one
+      list for the whole conversation, in order. On a scripted test, send
+      turns (all of them, from get_test) with each written turn's
+      expect.tool_calls set to its entry in per_turn (or the one turn's to
+      tool_calls when per_turn is null). Leave out arguments a later run may
       change, such as ids or timestamps, since a call without arguments
       matches any arguments.
     parameters:
@@ -3210,7 +3263,7 @@ tools:
       $filter=contains(tolower(title), 'keyword'). The agent should
       NEVER fetch source content — pass IDs directly to generate_test_set
       and the backend handles content injection. CHAIN: if no match,
-      create_source then pass new id to generate_test_set (Single-Turn only).
+      create_source then pass new id to generate_test_set.
     parameters:
       filter:
         description: >
@@ -3226,7 +3279,7 @@ tools:
       Create a knowledge source for grounding test generation. ENTITY: Source.
       PREREQUISITES: copy source_type_id from list_sources (same type) or
       from an existing source of that type. CHAIN: after create, pass
-      [{"id": "<uuid>"}] to generate_test_set sources (Single-Turn only).
+      [{"id": "<uuid>"}] to generate_test_set sources.
       For pasted text: title + content (Manual type). For URLs: title + url
       (Website type). NEVER fetch or pass raw content to generate_test_set —
       only the ID. File uploads require the UI (POST /sources/upload not

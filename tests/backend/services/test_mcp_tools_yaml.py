@@ -803,14 +803,13 @@ class TestTraceTools:
         assert "project_id" in by_name["get_trace"].inputSchema["required"]
 
     def test_get_trace_tool_calls_says_where_the_calls_go(self):
-        """Its only use is a test's expectation, and the two test types keep it in
-        different keys."""
-        description = self._cfg("get_trace_tool_calls")["description"]
+        """Its only use is a test's expectation: one list on a simulated test, a
+        list per written turn on a scripted one."""
+        description = " ".join(self._cfg("get_trace_tool_calls")["description"].split())
         assert "update_test" in description
-        assert "expected_tool_calls_per_turn" in description
-        # As the app and SDK do: the conversation then expects its turns joined.
-        assert "remove expected_tool_calls" in description
-        assert "[tool_calls] when" in description
+        assert "expected_tool_calls_per_turn" not in description
+        assert "one list for the whole conversation" in description
+        assert "expect.tool_calls" in description
         by_name, _ = self._built()
         assert "project_id" in by_name["get_trace_tool_calls"].inputSchema["required"]
 
