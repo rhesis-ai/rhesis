@@ -121,6 +121,21 @@ class AIAttributes:
     AGENT_INPUT_CONTENT = "ai.agent.input"
     AGENT_OUTPUT_CONTENT = "ai.agent.output"
 
+    # Effects: what a test changed in the agent's state, read by a probe before and after
+    OPERATION_EFFECT = "effect"
+    OPERATION_EFFECT_CHANGE = "effect.change"
+    EFFECT_PROBE = "ai.effect.probe"
+    EFFECT_CHANGES = "ai.effect.changes"
+    EFFECT_ADDED = "ai.effect.added"
+    EFFECT_REMOVED = "ai.effect.removed"
+    EFFECT_CHANGED = "ai.effect.changed"
+    EFFECT_TRUNCATED = "ai.effect.truncated"
+    EFFECT_KEY = "ai.effect.key"
+    EFFECT_KIND = "ai.effect.kind"
+    EFFECT_BEFORE = "ai.effect.before"
+    EFFECT_AFTER = "ai.effect.after"
+    EFFECT_DELTA = "ai.effect.delta"
+
     # Error
     ERROR_TYPE = "ai.error.type"
     ERROR_RETRYABLE = "ai.error.retryable"

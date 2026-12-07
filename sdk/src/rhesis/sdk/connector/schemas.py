@@ -46,6 +46,7 @@ class RegisterMessage(BaseModel):
     sdk_version: str = "0.4.2"
     functions: List[FunctionMetadata]
     metrics: List["MetricMetadata"] = Field(default_factory=list)
+    probes: List["ProbeMetadata"] = Field(default_factory=list)
     # Ask the backend to acknowledge each result; older backends ignore this.
     result_ack: bool = True
     # The process's git state (rhesis.sdk.code_state); older backends ignore it.
@@ -143,12 +144,43 @@ class MetricResultMessage(BaseModel):
     duration_ms: float
 
 
+class ProbeMetadata(BaseModel):
+    """A registered probe: a function that reads state before and after each test."""
+
+    name: str
+    description: str = ""
+    # Reads only the current test's state (by tag), so tests may run in parallel.
+    partitioned: bool = False
+
+
+class ExecuteProbeMessage(BaseModel):
+    """Message sent from backend to SDK to read a probe's state."""
+
+    type: str = "execute_probe"
+    probe_run_id: str
+    probe_name: str
+    phase: str
+    context: Dict[str, Any] = Field(default_factory=dict)
+
+
+class ProbeResultMessage(BaseModel):
+    """Message sent from SDK to backend with the state a probe read."""
+
+    type: str = "probe_result"
+    probe_run_id: str
+    status: TestStatus
+    state: Optional[Dict[str, Any]] = None
+    error: Optional[str] = None
+    duration_ms: float
+
+
 class ResultAckMessage(BaseModel):
     """Sent by the backend once a result is handled for good."""
 
     type: str = "result_ack"
     test_run_id: Optional[str] = None
     metric_run_id: Optional[str] = None
+    probe_run_id: Optional[str] = None
 
 
 class PingMessage(BaseModel):
@@ -163,5 +195,5 @@ class PongMessage(BaseModel):
     type: str = "pong"
 
 
-# Resolve forward references for RegisterMessage -> MetricMetadata
+# Resolve forward references for RegisterMessage -> MetricMetadata, ProbeMetadata
 RegisterMessage.model_rebuild()

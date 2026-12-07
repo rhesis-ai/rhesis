@@ -19,7 +19,8 @@ class CurrentTest:
 
     @property
     def tag(self) -> str:
-        """Unique per test and repeat in a run; write it with test data so a probe finds it."""
+        """Unique per test and repeat in a run; write it with test data so a probe finds it
+        (``ProbeContext.tag`` is the same string)."""
         return f"{self.test_run_id}:{self.test_id}:{self.repeat_index}"
 
 

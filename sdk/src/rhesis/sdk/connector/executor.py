@@ -3,6 +3,7 @@
 import asyncio
 import contextvars
 import inspect
+import json
 import logging
 import time
 from collections.abc import Callable
@@ -12,6 +13,7 @@ from typing import Any
 from rhesis.sdk.connector.schemas import TestStatus
 from rhesis.sdk.connector.serializer import TypeSerializer
 from rhesis.sdk.decorators.direct_call import connector_call
+from rhesis.sdk.probes import MAX_STATE_BYTES
 from rhesis.sdk.telemetry.tracer import pop_result_trace_id
 from rhesis.telemetry.constants import ConversationContext as ConvContextConstants
 from rhesis.telemetry.constants import TestExecutionContext as TestContextConstants
@@ -44,6 +46,19 @@ async def _flush_spans() -> None:
         )
     except Exception:
         logger.debug("Span flush before responding failed", exc_info=True)
+
+
+def _probe_state(state: Any) -> dict[str, Any]:
+    """The probe's return value as plain JSON, or a clear error when it can't be sent."""
+    if not isinstance(state, dict):
+        raise TypeError(f"a probe must return a dict (a JSON object), got {type(state).__name__}")
+    text = json.dumps(state, default=str)
+    if len(text.encode()) > MAX_STATE_BYTES:
+        raise ValueError(
+            f"the state is {len(text.encode()) // 1024} KB, over the "
+            f"{MAX_STATE_BYTES // 1024} KB limit; read only this test's rows by ctx.tag"
+        )
+    return json.loads(text)
 
 
 class TestExecutor:
@@ -390,6 +405,32 @@ class TestExecutor:
                 "error": str(e),
                 "duration_ms": duration_ms,
             }
+
+    async def execute_probe(
+        self, probe_func: Callable, probe_name: str, context: Any, takes_context: bool
+    ) -> dict[str, Any]:
+        """Read one probe's state. Returns ``status``, ``state``, ``error``, ``duration_ms``."""
+        start_time = time.time()
+        args = (context,) if takes_context else ()
+        try:
+            if asyncio.iscoroutinefunction(probe_func):
+                state = await probe_func(*args)
+            else:
+                ctx = contextvars.copy_context()
+                state = await asyncio.get_running_loop().run_in_executor(
+                    None, partial(ctx.run, probe_func, *args)
+                )
+            state = _probe_state(state)
+            status, error = TestStatus.SUCCESS, None
+        except Exception as e:
+            logger.error(f"Error running probe {probe_name}: {e}")
+            state, status, error = None, TestStatus.ERROR, f"{type(e).__name__}: {e}"
+        return {
+            "status": status,
+            "state": state,
+            "error": error,
+            "duration_ms": (time.time() - start_time) * 1000,
+        }
 
     async def _consume_generator(self, result: Any) -> Any:
         """

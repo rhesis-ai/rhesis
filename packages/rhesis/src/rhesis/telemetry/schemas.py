@@ -79,6 +79,10 @@ class AIOperationType(str, Enum):
     AGENT_CREATE = "ai.agent.create"
     AGENT_PLAN = "ai.agent.plan"
 
+    # What a test changed, from a probe's reads before and after it
+    EFFECT = "ai.effect"
+    EFFECT_CHANGE = "ai.effect.change"
+
     # Retrieval pipeline run (GenAI ``retrieval`` operation)
     RETRIEVAL_QUERY = "ai.retrieval.query"
 

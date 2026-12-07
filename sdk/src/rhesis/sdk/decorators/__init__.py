@@ -13,6 +13,8 @@ Backward compatible imports:
 
 from typing import Any, Callable
 
+from rhesis.sdk.decorators.probe import probe
+
 # Re-export for backward compatibility
 # Import _state module itself for test monkeypatching
 from . import _state
@@ -67,6 +69,7 @@ __all__ = [
     "endpoint",
     "collaborate",
     "metric",
+    "probe",
     # Builders
     "create_observer",
     "ObserverBuilder",

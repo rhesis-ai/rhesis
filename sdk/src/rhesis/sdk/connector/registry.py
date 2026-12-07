@@ -1,11 +1,11 @@
-"""Function and metric registries for remote endpoint testing."""
+"""Function, metric and probe registries for remote endpoint testing."""
 
 import inspect
 import logging
 from collections.abc import Callable
 from typing import Any
 
-from rhesis.sdk.connector.schemas import FunctionMetadata, MetricMetadata
+from rhesis.sdk.connector.schemas import FunctionMetadata, MetricMetadata, ProbeMetadata
 from rhesis.sdk.metrics.arguments import EVALUATION_PARAMETERS
 
 logger = logging.getLogger(__name__)
@@ -201,3 +201,32 @@ class MetricRegistry:
     def count(self) -> int:
         """Get count of registered metrics."""
         return len(self._metrics)
+
+
+class ProbeRegistry:
+    """Registered probes, by name."""
+
+    def __init__(self):
+        self._probes: dict[str, Callable] = {}
+        self._metadata: dict[str, dict[str, Any]] = {}
+
+    def register(self, name: str, func: Callable, metadata: dict[str, Any]) -> None:
+        self._probes[name] = func
+        self._metadata[name] = metadata
+        logger.info(f"Registered probe: {name}")
+
+    def get(self, name: str) -> Callable | None:
+        return self._probes.get(name)
+
+    def get_metadata(self, name: str) -> dict[str, Any]:
+        return self._metadata.get(name, {})
+
+    def get_all_metadata(self) -> list[ProbeMetadata]:
+        return [
+            ProbeMetadata(
+                name=name,
+                description=self._metadata[name].get("description", ""),
+                partitioned=bool(self._metadata[name].get("partitioned")),
+            )
+            for name in self._probes
+        ]
