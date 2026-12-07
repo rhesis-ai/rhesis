@@ -437,6 +437,9 @@ class FakeRhesis:
                     prompt.get("language_code") if prompt else None
                 )
                 out.pop("category_id", None)
+                # Like the backend, a read repeats the topic's first level for older SDKs.
+                topic = out["topic"]
+                out["category"] = re.split(r"›", topic["name"])[0].strip() if topic else None
             else:
                 out["category"] = self._ref("categories", row.get("category_id"))
         if table == "requirements":

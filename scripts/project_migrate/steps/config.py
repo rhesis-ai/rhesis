@@ -183,7 +183,8 @@ def topic_of(m: Migration, test: dict) -> dict | None:
     """The topic a source test maps to: its own, or with a category folded in, the path
     [category, topic] (or [category] alone) under an id made of both."""
     topic, category = test.get("topic"), test.get("category")
-    if not category or not folds_category(m):
+    # Only an older source has a category of its own; a newer one repeats its topic's first level.
+    if not isinstance(category, dict) or not folds_category(m):
         return topic
     levels = [category["name"], *([topic["name"]] if topic else [])]
     return {
