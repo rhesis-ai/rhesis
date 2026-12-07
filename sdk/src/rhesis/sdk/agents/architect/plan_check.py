@@ -5,8 +5,8 @@ execution phase is meant to carry it out. Two things go wrong with that, and
 they need different answers.
 
 A *substitution* is a call whose arguments contradict the plan: a metric
-created under a name nobody agreed to, a Multi-Turn set generated as
-Single-Turn. The plan and the arguments are both in hand at that moment, so
+created under a name nobody agreed to, a set of conversations generated as
+questions. The plan and the arguments are both in hand at that moment, so
 it is caught before the write lands.
 
 A *shortfall* is a set that ends up smaller than planned. It can only be seen
@@ -26,23 +26,19 @@ from typing import Any, Dict, List, Optional, Sequence
 
 from pydantic import ValidationError
 
-from rhesis.sdk.agents.architect.plan import ArchitectPlan, MetricSpec, class_default_target
+from rhesis.sdk.agents.architect.plan import (
+    ArchitectPlan,
+    MetricSpec,
+    class_default_target,
+    content_of_test_type,
+)
 from rhesis.sdk.agents.architect.tool_registry import PlanCategory
 from rhesis.sdk.metrics.conditions import Condition, ConditionOp, SpecialField, number, text
 from rhesis.sdk.metrics.targets import ON, Refinement, Target, TargetKind, UnsupportedTarget
+from rhesis.sdk.synthesizers.content import Content
 
-# Which argument carries the Single-Turn/Multi-Turn shape. The two test-set
-# writers spell it differently.
-TEST_TYPE_ARG: Dict[str, str] = {
-    "generate_test_set": "content",
-    "create_test_set_bulk": "test_set_type",
-}
-
-# The test type each generation ``content`` builds; "both" fits no single planned type.
-_CONTENT_TEST_TYPE: Dict[str, str] = {
-    "questions": "Single-Turn",
-    "conversations": "Multi-Turn",
-}
+# The writers that build a test set out of tests written in the call.
+BULK_WRITERS = ("create_test_set_bulk", "add_tests_bulk")
 
 _CATEGORY_LABEL: Dict[PlanCategory, str] = {
     PlanCategory.REQUIREMENT: "requirement",
@@ -122,27 +118,61 @@ def check_name(plan: ArchitectPlan, category: PlanCategory, name: Any) -> Option
     )
 
 
+def _test_content(test: Any) -> Optional[Content]:
+    """Whether one written test is a question or a conversation, the way the server reads it."""
+    if not isinstance(test, dict):
+        return None
+    if "simulation" in test:
+        return Content.CONVERSATIONS if test["simulation"] is not None else Content.QUESTIONS
+    if "turns" in test:
+        return Content.QUESTIONS
+    test_type = test.get("test_type")
+    if isinstance(test_type, str) and test_type:
+        return content_of_test_type(test_type)
+    config = test.get("test_configuration")
+    if isinstance(config, dict) and "goal" in config:
+        return Content.CONVERSATIONS
+    return Content.QUESTIONS if "prompt" in test else None
+
+
+def sent_content(tool_name: str, arguments: Dict[str, Any]) -> Optional[Content]:
+    """What a test-set write builds: its ``content``, or what its written tests are."""
+    if tool_name == "generate_test_set":
+        try:
+            return Content(arguments.get("content", Content.QUESTIONS))
+        except ValueError:
+            return None
+    if tool_name not in BULK_WRITERS or not isinstance(arguments.get("tests"), list):
+        return None
+    kinds = {kind for kind in map(_test_content, arguments["tests"]) if kind is not None}
+    if len(kinds) > 1:
+        return Content.BOTH
+    return next(iter(kinds), None)
+
+
 def check_test_set_shape(
-    plan: ArchitectPlan, tool_name: str, arguments: Dict[str, Any]
+    plan: ArchitectPlan,
+    tool_name: str,
+    arguments: Dict[str, Any],
+    name: Optional[str] = None,
 ) -> Optional[str]:
-    """Reject a test set being built in a shape the plan did not call for."""
-    argument = TEST_TYPE_ARG.get(tool_name)
-    if argument is None or argument not in arguments:
-        return None
+    """Reject a test set being built with other content than the plan called for.
 
-    spec = find_by_name(plan.test_sets, arguments.get("name"))
-    if spec is None:
+    ``name`` is the set's planned name, for ``add_tests_bulk``, which names only its id.
+    """
+    spec = find_by_name(plan.test_sets, name or arguments.get("name"))
+    sent = sent_content(tool_name, arguments)
+    if spec is None or sent is None or sent is spec.content:
         return None
-
-    sent = arguments[argument]
-    if not isinstance(sent, str) or _CONTENT_TEST_TYPE.get(sent, sent) == spec.test_type:
+    # A set of both is built in batches, and a batch may hold only one kind.
+    if spec.content is Content.BOTH and tool_name in BULK_WRITERS:
         return None
 
     return (
-        f"Test set '{spec.name}' is planned as {spec.test_type} but this call "
-        f"sends {argument}='{sent}'. The plan's metrics were chosen for that "
-        f"shape of test, so a set built in the other one may be judged by none "
-        f"of them. Send the planned shape, or call save_plan first."
+        f"Test set '{spec.name}' is planned as {spec.content.value} but this call "
+        f"builds {sent.value}. The plan's metrics were chosen for that content, so "
+        f"other tests may be judged by none of them. Send the planned content, or "
+        f"call save_plan first."
     )
 
 
@@ -354,13 +384,14 @@ def shortfall_lines(plan: ArchitectPlan) -> List[str]:
 
 
 __all__ = [
-    "TEST_TYPE_ARG",
+    "BULK_WRITERS",
     "apply_observed_counts",
     "check_metric_shape",
     "check_name",
     "check_test_set_shape",
     "find_by_name",
     "planned_names",
+    "sent_content",
     "shortfall_lines",
     "tests_written",
 ]

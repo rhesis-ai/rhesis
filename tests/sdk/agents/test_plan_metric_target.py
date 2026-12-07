@@ -271,14 +271,14 @@ class TestCreateCallTarget:
 
 @pytest.mark.unit
 class TestMetricCoverage:
-    def _plan(self, *, test_type: str = "Single-Turn", target: str = "turn") -> ArchitectPlan:
+    def _plan(self, *, content: str = "questions", target: str = "turn") -> ArchitectPlan:
         return ArchitectPlan(
             requirements=[RequirementSpec(name="Refuses Harmful Requests", description="d")],
             test_sets=[
                 TestSetSpec(
                     name="Guardrails",
                     description="d",
-                    test_type=test_type,
+                    content=content,
                     requirements=["Refuses Harmful Requests"],
                 )
             ],
@@ -291,25 +291,26 @@ class TestMetricCoverage:
             ],
         )
 
-    @pytest.mark.parametrize("test_type", ["Single-Turn", "Multi-Turn"])
-    def test_a_turn_metric_judges_both_test_types(self, test_type):
-        assert self._plan(test_type=test_type).test_sets[0].test_type == test_type
+    @pytest.mark.parametrize("content", ["questions", "conversations", "both"])
+    def test_a_turn_metric_judges_every_content(self, content):
+        assert self._plan(content=content).test_sets[0].content == content
 
-    def test_a_conversation_metric_judges_multi_turn_tests(self):
-        plan = self._plan(test_type="Multi-Turn", target="conversation")
+    def test_a_conversation_metric_judges_conversations(self):
+        plan = self._plan(content="conversations", target="conversation")
         assert plan.metrics[0].target.on is TargetKind.CONVERSATION
 
-    def test_rejects_only_conversation_metrics_on_a_single_turn_test_set(self):
+    @pytest.mark.parametrize("content", ["questions", "both"])
+    def test_rejects_only_conversation_metrics_on_a_set_with_questions(self, content):
         with pytest.raises(ValueError, match="Metric coverage failed"):
-            self._plan(test_type="Single-Turn", target="conversation")
+            self._plan(content=content, target="conversation")
 
-    def test_a_per_span_metric_judges_single_turn_tests(self):
+    def test_a_per_span_metric_judges_questions(self):
         assert self._plan(target="tool_call").metrics[0].target.on is TargetKind.TOOL_CALL
 
     def test_skips_coverage_when_test_set_has_no_requirements(self):
         plan = ArchitectPlan(
             requirements=[],
-            test_sets=[TestSetSpec(name="Orphan", description="d", test_type="Single-Turn")],
+            test_sets=[TestSetSpec(name="Orphan", description="d")],
             metrics=[MetricSpec(name="Safety Compliance", description="d", target="conversation")],
             requirement_metric_mappings=[],
         )
@@ -323,7 +324,6 @@ class TestMetricCoverage:
                     TestSetSpec(
                         name="Tests",
                         description="d",
-                        test_type="Single-Turn",
                         requirements=["Safety"],
                     )
                 ],
@@ -349,7 +349,6 @@ class TestMetricCoverage:
                     {
                         "name": "Refund Tests",
                         "description": "d",
-                        "test_type": "Single-Turn",
                         "requirements": ["Refund Policy"],
                     }
                 ],
@@ -372,5 +371,5 @@ class TestMetricCoverage:
     def test_to_markdown_shows_the_target(self):
         assert (
             "judges: The conversation"
-            in self._plan(test_type="Multi-Turn", target="conversation").to_markdown()
+            in self._plan(content="conversations", target="conversation").to_markdown()
         )

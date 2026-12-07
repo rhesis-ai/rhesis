@@ -178,53 +178,106 @@ class TestOnlyPlannedThingsGetCreated:
 class TestThingsGetBuiltInTheShapeThatWasPlanned:
     """A matching name is not a matching thing.
 
-    A metric only runs against test types in its scope, so a set generated in
-    the other shape is evaluated by nothing at all -- and that surfaces as an
-    empty result, not as an error.
+    A metric that judges the conversation never runs on a question, so a set
+    built with other content may be evaluated by nothing at all -- and that
+    surfaces as an empty result, not as an error.
     """
 
-    def test_a_set_planned_multi_turn_cannot_be_generated_single_turn(self):
-        plan = _plan(
-            test_sets=[
-                TestSetSpec(name="Pressure", description="d", test_type="Multi-Turn", num_tests=10)
-            ]
+    def _conversations_plan(self, content="conversations"):
+        return _plan(
+            test_sets=[TestSetSpec(name="Pressure", description="d", content=content, num_tests=10)]
         )
 
-        error = _agent(plan)._check_plan_constraints(
+    def test_a_set_planned_as_conversations_cannot_be_generated_as_questions(self):
+        error = _agent(self._conversations_plan())._check_plan_constraints(
             _call("generate_test_set", name="Pressure", content="questions")
         )
 
         assert error is not None
-        assert "Multi-Turn" in error
+        assert "planned as conversations" in error
 
-    def test_conversations_match_a_multi_turn_plan(self):
-        plan = _plan(
-            test_sets=[
-                TestSetSpec(name="Pressure", description="d", test_type="Multi-Turn", num_tests=10)
-            ]
-        )
-
-        error = _agent(plan)._check_plan_constraints(
+    def test_conversations_match_a_conversations_plan(self):
+        error = _agent(self._conversations_plan())._check_plan_constraints(
             _call("generate_test_set", name="Pressure", content="conversations")
         )
 
         assert "planned as" not in (error or "")
 
-    def test_the_bulk_writer_spells_the_argument_differently(self):
-        """generate_test_set sends content, create_test_set_bulk sends
-        test_set_type. Checking only one of them leaves the other open."""
-        plan = _plan(
-            test_sets=[
-                TestSetSpec(name="Pressure", description="d", test_type="Multi-Turn", num_tests=10)
-            ]
+    def test_a_set_planned_as_both_can_be_generated_as_both(self):
+        agent = _agent(self._conversations_plan(content="both"))
+
+        refused = agent._check_plan_constraints(
+            _call("generate_test_set", name="Pressure", content="questions")
         )
+        accepted = agent._check_plan_constraints(
+            _call("generate_test_set", name="Pressure", content="both")
+        )
+
+        assert "planned as both" in (refused or "")
+        assert "planned as" not in (accepted or "")
+
+    @pytest.mark.parametrize(
+        "test",
+        [
+            {"prompt": {"content": "hi"}, "test_type": "Single-Turn"},
+            {"prompt": {"content": "hi"}},
+            {"turns": [{"input": "hi"}]},
+            {"turns": [{"input": "hi"}], "simulation": None},
+        ],
+    )
+    def test_bulk_questions_are_refused_for_a_conversations_plan(self, test):
+        error = _agent(self._conversations_plan())._check_plan_constraints(
+            _call("create_test_set_bulk", name="Pressure", tests=[test])
+        )
+
+        assert "planned as conversations but this call builds questions" in (error or "")
+
+    @pytest.mark.parametrize(
+        "test",
+        [
+            {"test_type": "Multi-Turn", "test_configuration": {"goal": "g"}},
+            # A prompt with a goal is a written opening turn, then a simulation.
+            {"prompt": {"content": "hi"}, "test_configuration": {"goal": "g"}},
+            {"simulation": {"max_turns": 5}, "expect": {"goal": "g"}},
+        ],
+    )
+    def test_bulk_conversations_match_a_conversations_plan(self, test):
+        error = _agent(self._conversations_plan())._check_plan_constraints(
+            _call("create_test_set_bulk", name="Pressure", tests=[test])
+        )
+
+        assert "planned as" not in (error or "")
+
+    def test_a_batch_added_to_a_planned_set_is_checked_too(self):
+        """add_tests_bulk names only the set's id, so the check finds the name from it."""
+        agent = _agent(self._conversations_plan())
+        agent._test_set_names_by_id["ts-1"] = "Pressure"
+
+        error = agent._check_plan_constraints(
+            _call("add_tests_bulk", test_set_id="ts-1", tests=[{"turns": [{"input": "hi"}]}])
+        )
+
+        assert "planned as conversations" in (error or "")
+
+    def test_a_set_planned_as_both_takes_batches_of_one_kind(self):
+        agent = _agent(self._conversations_plan(content="both"))
+        agent._test_set_names_by_id["ts-1"] = "Pressure"
+
+        error = agent._check_plan_constraints(
+            _call("add_tests_bulk", test_set_id="ts-1", tests=[{"turns": [{"input": "hi"}]}])
+        )
+
+        assert "planned as" not in (error or "")
+
+    def test_a_mixed_batch_is_refused_for_a_questions_plan(self):
+        plan = _plan(test_sets=[TestSetSpec(name="Pressure", description="d", content="questions")])
+        tests = [{"turns": [{"input": "hi"}]}, {"simulation": {}, "expect": {"goal": "g"}}]
 
         error = _agent(plan)._check_plan_constraints(
-            _call("create_test_set_bulk", name="Pressure", test_set_type="Single-Turn")
+            _call("create_test_set_bulk", name="Pressure", tests=tests)
         )
 
-        assert error is not None
-        assert "Multi-Turn" in error
+        assert "planned as questions but this call builds both" in (error or "")
 
     def test_the_planned_shape_is_accepted(self):
         """Prerequisites are completed here so the pre-existing ordering guard

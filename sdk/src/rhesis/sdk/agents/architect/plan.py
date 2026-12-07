@@ -5,8 +5,10 @@ from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, Field, field_serializer, field_validator, model_validator
 
 from rhesis.sdk.agents.constants import InternalTool, ToolMeta
+from rhesis.sdk.enums import TestType
 from rhesis.sdk.metrics.providers.native.configs import JudgeInput
 from rhesis.sdk.metrics.targets import TARGETS, Target, TargetKind, preset_of
+from rhesis.sdk.synthesizers.content import Content
 
 #: The classes of the metrics that check with no model, sent to create_metric as class_name.
 RuleClass = Literal["FieldRule", "ResponseRule", "ToolCallTrajectory"]
@@ -47,6 +49,12 @@ def _target_schema(schema: Dict[str, Any]) -> None:
 _INTERNAL_FIELDS: frozenset = frozenset({"completed", "linked_metrics", "actual_tests"})
 
 
+def content_of_test_type(test_type: Any) -> Content:
+    """The content an old test type stands for: Multi-Turn tests are conversations."""
+    multi = str(test_type).casefold() == TestType.MULTI_TURN.value.casefold()
+    return Content.CONVERSATIONS if multi else Content.QUESTIONS
+
+
 class ProjectSpec(BaseModel):
     """Specification for a Rhesis project."""
 
@@ -80,16 +88,14 @@ class TestSetSpec(BaseModel):
     description: str = Field(description="Detailed test set description")
     short_description: str = Field(default="", description="Brief one-line summary")
     num_tests: int = Field(default=15, description="Number of tests to generate")
-    test_type: Literal["Single-Turn", "Multi-Turn"] = Field(
-        default="Single-Turn",
+    content: Content = Field(
+        default=Content.QUESTIONS,
         description=(
-            'Must be exactly "Single-Turn" or "Multi-Turn". Decide from '
-            "what the user asked for and what the requirement needs: "
-            "Multi-Turn when the test depends on earlier turns (context "
-            "retention, multi-step tasks, tone under pressure, guardrails "
-            "under repeated pressure); Single-Turn when a single prompt "
-            "settles it. If the user asked for Multi-Turn tests, set this "
-            "to Multi-Turn — it does not default to it."
+            '"questions", "conversations" or "both", as generate_test_set takes it. '
+            "Questions are one written turn with an expected answer; conversations are "
+            "a goal a simulated user works toward over several turns (context retention, "
+            "multi-step tasks, pressure over several turns). If the user asked for "
+            "conversations, set this to conversations: it does not default to it."
         ),
     )
     generation_prompt: str = Field(
@@ -119,6 +125,14 @@ class TestSetSpec(BaseModel):
             "writes returned (internal progress tracker)"
         ),
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _content_from_test_type(cls, data: Any) -> Any:
+        # Plans saved before content existed say test_type.
+        if isinstance(data, dict) and "content" not in data and "test_type" in data:
+            return {**data, "content": content_of_test_type(data["test_type"])}
+        return data
 
     def shortfall(self) -> Optional[int]:
         """How many planned tests are missing, or None if nothing is missing.
@@ -204,7 +218,7 @@ class MetricSpec(BaseModel):
             '"turn" is the default (a ToolCallTrajectory rule defaults to "run") and judges '
             "every turn of a conversation too; "
             '"conversation" judges a whole conversation and never runs on '
-            f"Single-Turn tests. Choices: {_TARGET_CHOICES}. A per-span target also takes "
+            f"questions. Choices: {_TARGET_CHOICES}. A per-span target also takes "
             'name, within, where, read, aggregate and min_share; "span" picks spans by '
             "where conditions on any attribute (see metric-targets.md)."
         ),
@@ -359,10 +373,10 @@ class ArchitectPlan(BaseModel):
             metric.name.lower(): metric.target.on for metric in self.metrics
         }
 
-        def judges(test_type: str, metric_name: str) -> bool:
-            # A metric judging the conversation is never run on a single-turn test.
+        def judges(content: Content, metric_name: str) -> bool:
+            # A metric judging the conversation is never run on a question.
             target = targets.get(metric_name.lower(), TargetKind.TURN)
-            return test_type == "Multi-Turn" or target is not TargetKind.CONVERSATION
+            return content is Content.CONVERSATIONS or target is not TargetKind.CONVERSATION
 
         errors: List[str] = []
         for test_set in self.test_sets:
@@ -373,16 +387,16 @@ class ArchitectPlan(BaseModel):
                 linked_metrics = requirement_to_metrics.get(requirement_key, [])
                 if not linked_metrics:
                     errors.append(
-                        f"Test set '{test_set.name}' ({test_set.test_type}): "
+                        f"Test set '{test_set.name}' ({test_set.content.value}): "
                         f"requirement '{requirement}' has no requirement_metric_mappings entry; "
                         f'add {{"requirement": "{requirement}", "metrics": [...]}}, even '
                         "when the link already exists"
                     )
                     continue
 
-                if not any(judges(test_set.test_type, name) for name in linked_metrics):
+                if not any(judges(test_set.content, name) for name in linked_metrics):
                     errors.append(
-                        f"Test set '{test_set.name}' ({test_set.test_type}): "
+                        f"Test set '{test_set.name}' ({test_set.content.value}): "
                         f"requirement '{requirement}' is linked only to metrics that judge "
                         f"the conversation — linked: {', '.join(linked_metrics)}"
                     )
@@ -392,7 +406,7 @@ class ArchitectPlan(BaseModel):
             raise ValueError(
                 "Metric coverage failed. Every requirement in a test set must have at "
                 "least one linked metric that can judge its tests; a metric whose target "
-                f'is "conversation" never runs on Single-Turn tests:\n{bullet_list}'
+                f'is "conversation" never runs on questions:\n{bullet_list}'
             )
         return self
 
@@ -422,7 +436,7 @@ class ArchitectPlan(BaseModel):
             lines.append("")
             for ts in self.test_sets:
                 box = "[x]" if ts.completed else "[ ]"
-                lines.append(f"- {box} **{ts.name}** — {ts.num_tests} {ts.test_type} tests")
+                lines.append(f"- {box} **{ts.name}** — {ts.num_tests} tests ({ts.content.value})")
                 if ts.requirements:
                     lines.append(f"  Requirements: {', '.join(ts.requirements)}")
                 shortfall = ts.shortfall()
