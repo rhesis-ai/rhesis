@@ -7,6 +7,7 @@ uses the target's default models.
 
 from __future__ import annotations
 
+from collections import Counter
 from enum import Enum
 
 from project_migrate.api import Abort, HttpError
@@ -31,8 +32,8 @@ def schedules(m: Migration) -> None:
     if "ScheduleCreate" not in m.schema_names():
         m.report.notes.append("the target has no schedules API; schedules were skipped")
         return
-    keys = [((r.get("test_set") or {}).get("id"), r["name"]) for r in rows]
-    dupes = sorted({name for key in keys if keys.count(key) > 1 for name in key[1:]})
+    keys = Counter(((r.get("test_set") or {}).get("id"), r["name"]) for r in rows)
+    dupes = sorted({name for (_, name), count in keys.items() if count > 1})
     if dupes:
         raise Abort(f"source has duplicate schedule names {dupes} in one test set")
     for src in rows:
