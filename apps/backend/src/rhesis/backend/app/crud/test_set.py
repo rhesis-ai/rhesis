@@ -8,6 +8,7 @@ from sqlalchemy import and_, delete, func, insert, select
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models, schemas
+from rhesis.backend.app.schemas.explorer_metadata import TOPIC_MARKER_LABEL
 from rhesis.backend.app.utils.crud_utils import (
     bulk_delete_by_ids,
     create_item,
@@ -346,14 +347,18 @@ def count_set_tests(
     *,
     match: "TagMatch | None" = None,
     only_test_ids: Optional[Set[uuid.UUID]] = None,
+    runnable: bool = False,
 ) -> int:
     """Active tests in the set, only those carrying ``tests_tagged`` when given.
 
     ``match`` decides whether a test needs any of the tags or all of them.
     With ``without_output_in_run``, only the tests that run holds no stored output for.
-    With ``only_test_ids``, only those tests.
+    With ``only_test_ids``, only those tests. With ``runnable``, not the explorer's topic markers.
     """
     query = _active_set_tests(db, test_set_id, [func.count(models.Test.id)])
+    if runnable:
+        label = models.Test.test_metadata["label"].astext
+        query = query.filter(func.coalesce(label, "") != TOPIC_MARKER_LABEL)
     if tests_tagged:
         query = query.filter(_tagged(tests_tagged, match))
     if only_test_ids is not None:
