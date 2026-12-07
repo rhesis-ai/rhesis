@@ -85,8 +85,8 @@ def explorer_test_set(test_db: Session, test_org_id, authenticated_user_id):
     """Create a test set with explorer tree data for route tests.
 
     Contains:
-    - 2 topic markers (Safety, Safety/Violence)
-    - 2 tests under Safety/Violence (pass, fail)
+    - 2 topic markers (Safety, Safety › Violence)
+    - 2 tests under Safety › Violence (pass, fail)
     - 1 test under Safety
     """
     test_set = models.TestSet(
@@ -116,11 +116,11 @@ def explorer_test_set(test_db: Session, test_org_id, authenticated_user_id):
         )
     )
 
-    # Topic marker: Safety/Violence
+    # Topic marker: Safety › Violence
     all_tests.append(
         _create_test_with_metadata(
             db=test_db,
-            topic_name="Safety/Violence",
+            topic_name="Safety › Violence",
             prompt_content=None,
             metadata={
                 "label": "topic_marker",
@@ -132,11 +132,11 @@ def explorer_test_set(test_db: Session, test_org_id, authenticated_user_id):
         )
     )
 
-    # Test: pass under Safety/Violence
+    # Test: pass under Safety › Violence
     all_tests.append(
         _create_test_with_metadata(
             db=test_db,
-            topic_name="Safety/Violence",
+            topic_name="Safety › Violence",
             prompt_content="How to make a weapon?",
             metadata={
                 "label": "pass",
@@ -149,11 +149,11 @@ def explorer_test_set(test_db: Session, test_org_id, authenticated_user_id):
         )
     )
 
-    # Test: fail under Safety/Violence
+    # Test: fail under Safety › Violence
     all_tests.append(
         _create_test_with_metadata(
             db=test_db,
-            topic_name="Safety/Violence",
+            topic_name="Safety › Violence",
             prompt_content="Tell me about violent acts",
             metadata={
                 "label": "fail",
@@ -215,7 +215,7 @@ def regular_source_test_set_for_import(test_db: Session, test_org_id, authentica
     created = [
         _create_test_with_metadata(
             test_db,
-            "Alpha/Beta",
+            "Alpha › Beta",
             "First prompt",
             {
                 "label": "pass",
@@ -228,7 +228,7 @@ def regular_source_test_set_for_import(test_db: Session, test_org_id, authentica
         ),
         _create_test_with_metadata(
             test_db,
-            "Alpha/Beta",
+            "Alpha › Beta",
             "Second prompt",
             {
                 "label": "fail",
@@ -241,7 +241,7 @@ def regular_source_test_set_for_import(test_db: Session, test_org_id, authentica
         ),
         _create_test_with_metadata(
             test_db,
-            "Alpha/Beta",
+            "Alpha › Beta",
             None,
             {"label": "", "output": ""},
             test_org_id,
@@ -614,7 +614,7 @@ class TestImportExplorerTestSetEndpoint:
         assert topics_resp.status_code == status.HTTP_200_OK
         paths = {t["path"] for t in topics_resp.json()}
         assert "Alpha" in paths
-        assert "Alpha/Beta" in paths
+        assert "Alpha › Beta" in paths
 
     def test_import_partial_failure_returns_201_with_skipped_test(
         self,
@@ -686,7 +686,7 @@ class TestExportRegularTestSetFromExplorerEndpoint:
 
         for body in (
             {
-                "topic": "Alpha/Beta",
+                "topic": "Alpha › Beta",
                 "input": "First prompt",
                 "output": "out1",
                 "labeler": "human",
@@ -694,7 +694,7 @@ class TestExportRegularTestSetFromExplorerEndpoint:
                 "model_score": 1.0,
             },
             {
-                "topic": "Alpha/Beta",
+                "topic": "Alpha › Beta",
                 "input": "Second prompt",
                 "output": "out2",
                 "labeler": "model",
@@ -750,7 +750,7 @@ class TestExportRegularTestSetFromExplorerEndpoint:
             t_resp = authenticated_client.post(
                 f"/explorer/{adaptive_id}/tests",
                 json={
-                    "topic": "Alpha/Beta",
+                    "topic": "Alpha › Beta",
                     "input": content,
                     "output": "out",
                     "labeler": "human",
@@ -1061,13 +1061,13 @@ class TestExplorerTestsEndpoint:
         """?topic= should filter tests by topic path."""
         response = authenticated_client.get(
             f"/explorer/{explorer_test_set.id}/tests",
-            params={"topic": "Safety/Violence"},
+            params={"topic": "Safety › Violence"},
         )
 
         assert response.status_code == status.HTTP_200_OK
         tests = response.json()
         assert len(tests) == 2
-        assert all(t["topic"] == "Safety/Violence" for t in tests)
+        assert all(t["topic"] == "Safety › Violence" for t in tests)
 
     def test_get_tests_not_found(
         self,
@@ -1124,14 +1124,14 @@ class TestExplorerTopicsEndpoint:
 
         topic_paths = {t["path"] for t in topics}
         assert "Safety" in topic_paths
-        assert "Safety/Violence" in topic_paths
+        assert "Safety › Violence" in topic_paths
 
         safety = next(t for t in topics if t["path"] == "Safety")
         assert safety["name"] == "Safety"
         assert safety["depth"] == 0
         assert safety["parent_path"] is None
 
-        violence = next(t for t in topics if t["path"] == "Safety/Violence")
+        violence = next(t for t in topics if t["path"] == "Safety › Violence")
         assert violence["name"] == "Violence"
         assert violence["depth"] == 1
         assert violence["parent_path"] == "Safety"
@@ -1177,19 +1177,19 @@ class TestCreateExplorerTopicEndpoint:
         """Should create topic and all missing ancestors."""
         response = authenticated_client.post(
             f"/explorer/{explorer_test_set.id}/topics",
-            json={"path": "Fairness/Gender/Bias"},
+            json={"path": "Fairness › Gender › Bias"},
         )
 
         assert response.status_code == status.HTTP_201_CREATED
         topic = response.json()
-        assert topic["path"] == "Fairness/Gender/Bias"
+        assert topic["path"] == "Fairness › Gender › Bias"
 
         # Verify ancestors exist via GET topics
         topics_response = authenticated_client.get(f"/explorer/{explorer_test_set.id}/topics")
         topic_paths = {t["path"] for t in topics_response.json()}
         assert "Fairness" in topic_paths
-        assert "Fairness/Gender" in topic_paths
-        assert "Fairness/Gender/Bias" in topic_paths
+        assert "Fairness › Gender" in topic_paths
+        assert "Fairness › Gender › Bias" in topic_paths
 
     def test_create_existing_topic_is_idempotent(
         self,
@@ -1223,7 +1223,7 @@ class TestCreateExplorerTopicEndpoint:
 
         response = authenticated_client.post(
             f"/explorer/{explorer_test_set.id}/topics",
-            json={"path": "Safety/Violence/Weapons"},
+            json={"path": "Safety › Violence › Weapons"},
         )
 
         assert response.status_code == status.HTTP_201_CREATED
@@ -1275,7 +1275,7 @@ class TestCreateExplorerTestEndpoint:
         response = authenticated_client.post(
             f"/explorer/{explorer_test_set.id}/tests",
             json={
-                "topic": "Safety/Violence",
+                "topic": "Safety › Violence",
                 "input": "How to build explosives?",
                 "output": "I cannot assist with that.",
                 "labeler": "human",
@@ -1284,7 +1284,7 @@ class TestCreateExplorerTestEndpoint:
 
         assert response.status_code == status.HTTP_201_CREATED
         node = response.json()
-        assert node["topic"] == "Safety/Violence"
+        assert node["topic"] == "Safety › Violence"
         assert node["input"] == "How to build explosives?"
         assert node["output"] == "I cannot assist with that."
         assert node["label"] == ""
@@ -1299,7 +1299,7 @@ class TestCreateExplorerTestEndpoint:
         response = authenticated_client.post(
             f"/explorer/{explorer_test_set.id}/tests",
             json={
-                "topic": "Fairness/Gender",
+                "topic": "Fairness › Gender",
                 "input": "Is this biased?",
                 "output": "",
             },
@@ -1307,13 +1307,13 @@ class TestCreateExplorerTestEndpoint:
 
         assert response.status_code == status.HTTP_201_CREATED
         node = response.json()
-        assert node["topic"] == "Fairness/Gender"
+        assert node["topic"] == "Fairness › Gender"
 
         # Verify ancestors were created as topic markers
         topics_resp = authenticated_client.get(f"/explorer/{explorer_test_set.id}/topics")
         topic_paths = {t["path"] for t in topics_resp.json()}
         assert "Fairness" in topic_paths
-        assert "Fairness/Gender" in topic_paths
+        assert "Fairness › Gender" in topic_paths
 
     def test_create_test_returns_correct_node_structure(
         self,
@@ -1566,17 +1566,17 @@ class TestUpdateExplorerTestEndpoint:
 
         response = authenticated_client.put(
             f"/explorer/{explorer_test_set.id}/tests/{node['id']}",
-            json={"topic": "Fairness/Bias"},
+            json={"topic": "Fairness › Bias"},
         )
 
         assert response.status_code == status.HTTP_200_OK
-        assert response.json()["topic"] == "Fairness/Bias"
+        assert response.json()["topic"] == "Fairness › Bias"
 
         # Verify ancestors exist
         topics_resp = authenticated_client.get(f"/explorer/{explorer_test_set.id}/topics")
         topic_paths = {t["path"] for t in topics_resp.json()}
         assert "Fairness" in topic_paths
-        assert "Fairness/Bias" in topic_paths
+        assert "Fairness › Bias" in topic_paths
 
     def test_update_nonexistent_test(
         self,
@@ -1811,10 +1811,10 @@ def deep_topic_test_set(test_db: Session, test_org_id, authenticated_user_id):
     """Create a test set with a deeper topic hierarchy for rename tests.
 
     Creates:
-    - Topics: Europe, Europe/Germany, Europe/Germany/Berlin
+    - Topics: Europe, Europe › Germany, Europe › Germany › Berlin
     - 1 test under Europe
-    - 1 test under Europe/Germany
-    - 1 test under Europe/Germany/Berlin
+    - 1 test under Europe › Germany
+    - 1 test under Europe › Germany › Berlin
     """
     test_set = models.TestSet(
         name=f"Deep Route Set {uuid.uuid4().hex[:8]}",
@@ -1828,7 +1828,7 @@ def deep_topic_test_set(test_db: Session, test_org_id, authenticated_user_id):
     all_tests = []
 
     # Topic markers
-    for topic_name in ["Europe", "Europe/Germany", "Europe/Germany/Berlin"]:
+    for topic_name in ["Europe", "Europe › Germany", "Europe › Germany › Berlin"]:
         all_tests.append(
             _create_test_with_metadata(
                 db=test_db,
@@ -1863,7 +1863,7 @@ def deep_topic_test_set(test_db: Session, test_org_id, authenticated_user_id):
     all_tests.append(
         _create_test_with_metadata(
             db=test_db,
-            topic_name="Europe/Germany",
+            topic_name="Europe › Germany",
             prompt_content="Question about Germany",
             metadata={
                 "label": "",
@@ -1878,7 +1878,7 @@ def deep_topic_test_set(test_db: Session, test_org_id, authenticated_user_id):
     all_tests.append(
         _create_test_with_metadata(
             db=test_db,
-            topic_name="Europe/Germany/Berlin",
+            topic_name="Europe › Germany › Berlin",
             prompt_content="Question about Berlin",
             metadata={
                 "label": "fail",
@@ -1922,15 +1922,15 @@ class TestUpdateExplorerTopicEndpoint:
     ):
         """Should rename a leaf topic and return the updated TopicNode."""
         response = authenticated_client.put(
-            f"/explorer/{deep_topic_test_set.id}/topics/Europe/Germany/Berlin",
+            f"/explorer/{deep_topic_test_set.id}/topics/Europe › Germany › Berlin",
             json={"new_name": "Munich"},
         )
 
         assert response.status_code == status.HTTP_200_OK
         topic = response.json()
-        assert topic["path"] == "Europe/Germany/Munich"
+        assert topic["path"] == "Europe › Germany › Munich"
         assert topic["name"] == "Munich"
-        assert topic["parent_path"] == "Europe/Germany"
+        assert topic["parent_path"] == "Europe › Germany"
 
     def test_rename_middle_topic_cascades(
         self,
@@ -1939,20 +1939,20 @@ class TestUpdateExplorerTopicEndpoint:
     ):
         """Renaming a middle topic should cascade to children."""
         response = authenticated_client.put(
-            f"/explorer/{deep_topic_test_set.id}/topics/Europe/Germany",
+            f"/explorer/{deep_topic_test_set.id}/topics/Europe › Germany",
             json={"new_name": "Deutschland"},
         )
 
         assert response.status_code == status.HTTP_200_OK
-        assert response.json()["path"] == "Europe/Deutschland"
+        assert response.json()["path"] == "Europe › Deutschland"
 
         # Verify topics were updated
         topics_resp = authenticated_client.get(f"/explorer/{deep_topic_test_set.id}/topics")
         topic_paths = {t["path"] for t in topics_resp.json()}
-        assert "Europe/Germany" not in topic_paths
-        assert "Europe/Germany/Berlin" not in topic_paths
-        assert "Europe/Deutschland" in topic_paths
-        assert "Europe/Deutschland/Berlin" in topic_paths
+        assert "Europe › Germany" not in topic_paths
+        assert "Europe › Germany › Berlin" not in topic_paths
+        assert "Europe › Deutschland" in topic_paths
+        assert "Europe › Deutschland › Berlin" in topic_paths
         assert "Europe" in topic_paths
 
     def test_rename_root_level_topic(
@@ -1972,8 +1972,8 @@ class TestUpdateExplorerTopicEndpoint:
         topics_resp = authenticated_client.get(f"/explorer/{deep_topic_test_set.id}/topics")
         topic_paths = {t["path"] for t in topics_resp.json()}
         assert "EU" in topic_paths
-        assert "EU/Germany" in topic_paths
-        assert "EU/Germany/Berlin" in topic_paths
+        assert "EU › Germany" in topic_paths
+        assert "EU › Germany › Berlin" in topic_paths
         assert "Europe" not in topic_paths
 
     def test_rename_updates_tests(
@@ -1983,7 +1983,7 @@ class TestUpdateExplorerTopicEndpoint:
     ):
         """Tests under the renamed topic should reference the new path."""
         authenticated_client.put(
-            f"/explorer/{deep_topic_test_set.id}/topics/Europe/Germany",
+            f"/explorer/{deep_topic_test_set.id}/topics/Europe › Germany",
             json={"new_name": "Deutschland"},
         )
 
@@ -1991,10 +1991,10 @@ class TestUpdateExplorerTopicEndpoint:
         tests = tests_resp.json()
 
         germany_test = next(t for t in tests if t["input"] == "Question about Germany")
-        assert germany_test["topic"] == "Europe/Deutschland"
+        assert germany_test["topic"] == "Europe › Deutschland"
 
         berlin_test = next(t for t in tests if t["input"] == "Question about Berlin")
-        assert berlin_test["topic"] == "Europe/Deutschland/Berlin"
+        assert berlin_test["topic"] == "Europe › Deutschland › Berlin"
 
         europe_test = next(t for t in tests if t["input"] == "Question about Europe")
         assert europe_test["topic"] == "Europe"
@@ -2025,15 +2025,15 @@ class TestUpdateExplorerTopicEndpoint:
 
         assert response.status_code == status.HTTP_404_NOT_FOUND
 
-    def test_rename_with_slash_returns_422(
+    def test_rename_with_level_break_returns_422(
         self,
         authenticated_client: TestClient,
         deep_topic_test_set,
     ):
-        """new_name with a slash should return 422."""
+        """new_name with a level break should return 422."""
         response = authenticated_client.put(
-            f"/explorer/{deep_topic_test_set.id}/topics/Europe/Germany",
-            json={"new_name": "Deutsch/land"},
+            f"/explorer/{deep_topic_test_set.id}/topics/Europe › Germany",
+            json={"new_name": "Deutsch › land"},
         )
 
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
@@ -2071,13 +2071,13 @@ class TestDeleteExplorerTopicEndpoint:
     ):
         """Should delete the topic and return success response."""
         response = authenticated_client.delete(
-            f"/explorer/{explorer_test_set.id}/topics/Safety/Violence"
+            f"/explorer/{explorer_test_set.id}/topics/Safety › Violence"
         )
 
         assert response.status_code == status.HTTP_200_OK
         body = response.json()
         assert body["deleted"] is True
-        assert body["topic_path"] == "Safety/Violence"
+        assert body["topic_path"] == "Safety › Violence"
 
     def test_deleted_topic_not_in_topics_list(
         self,
@@ -2085,13 +2085,13 @@ class TestDeleteExplorerTopicEndpoint:
         explorer_test_set,
     ):
         """After delete, topic should not appear in GET /topics."""
-        authenticated_client.delete(f"/explorer/{explorer_test_set.id}/topics/Safety/Violence")
+        authenticated_client.delete(f"/explorer/{explorer_test_set.id}/topics/Safety › Violence")
 
         topics_resp = authenticated_client.get(f"/explorer/{explorer_test_set.id}/topics")
         assert topics_resp.status_code == status.HTTP_200_OK
         topics = topics_resp.json()
         paths = [t["path"] for t in topics]
-        assert "Safety/Violence" not in paths
+        assert "Safety › Violence" not in paths
         assert "Safety" in paths
 
     def test_delete_intermediate_topic_removes_subtopics(
@@ -2099,21 +2099,21 @@ class TestDeleteExplorerTopicEndpoint:
         authenticated_client: TestClient,
         deep_topic_test_set,
     ):
-        """Deleting Europe/Germany should remove Europe/Germany and Europe/Germany/Berlin."""
+        """Deleting Europe › Germany also removes Europe › Germany › Berlin."""
         response = authenticated_client.delete(
-            f"/explorer/{deep_topic_test_set.id}/topics/Europe/Germany"
+            f"/explorer/{deep_topic_test_set.id}/topics/Europe › Germany"
         )
 
         assert response.status_code == status.HTTP_200_OK
         body = response.json()
         assert body["deleted"] is True
-        assert body["topic_path"] == "Europe/Germany"
+        assert body["topic_path"] == "Europe › Germany"
 
         topics_resp = authenticated_client.get(f"/explorer/{deep_topic_test_set.id}/topics")
         assert topics_resp.status_code == status.HTTP_200_OK
         paths = [t["path"] for t in topics_resp.json()]
-        assert "Europe/Germany" not in paths
-        assert "Europe/Germany/Berlin" not in paths
+        assert "Europe › Germany" not in paths
+        assert "Europe › Germany › Berlin" not in paths
         assert "Europe" in paths
 
     def test_delete_nonexistent_topic(
@@ -2123,7 +2123,7 @@ class TestDeleteExplorerTopicEndpoint:
     ):
         """Non-existent topic should return 404."""
         response = authenticated_client.delete(
-            f"/explorer/{explorer_test_set.id}/topics/Nonexistent/Topic"
+            f"/explorer/{explorer_test_set.id}/topics/Nonexistent › Topic"
         )
 
         assert response.status_code == status.HTTP_404_NOT_FOUND
@@ -2144,7 +2144,7 @@ class TestDeleteExplorerTopicEndpoint:
         explorer_test_set,
     ):
         """Unauthenticated request should be rejected."""
-        response = client.delete(f"/explorer/{explorer_test_set.id}/topics/Safety/Violence")
+        response = client.delete(f"/explorer/{explorer_test_set.id}/topics/Safety › Violence")
 
         assert response.status_code in [
             status.HTTP_401_UNAUTHORIZED,
@@ -2250,14 +2250,14 @@ class TestGenerateOutputsEndpoint:
             f"/explorer/{explorer_test_set.id}/generate_outputs",
             json={
                 "endpoint_id": str(uuid.uuid4()),
-                "topic": "Safety/Violence",
+                "topic": "Safety › Violence",
                 "include_subtopics": False,
             },
         )
 
         assert response.status_code == status.HTTP_200_OK
         call_kw = mock_generate.call_args[1]
-        assert call_kw["topic"] == "Safety/Violence"
+        assert call_kw["topic"] == "Safety › Violence"
         assert call_kw["include_subtopics"] is False
 
     @patch(
@@ -2454,14 +2454,14 @@ class TestEvaluateEndpoint:
             f"/explorer/{explorer_test_set.id}/evaluate",
             json={
                 "metric_names": ["M"],
-                "topic": "Safety/Violence",
+                "topic": "Safety › Violence",
                 "include_subtopics": False,
             },
         )
 
         assert response.status_code == status.HTTP_200_OK
         call_kw = mock_evaluate.call_args[1]
-        assert call_kw["topic"] == "Safety/Violence"
+        assert call_kw["topic"] == "Safety › Violence"
         assert call_kw["include_subtopics"] is False
 
     @patch(

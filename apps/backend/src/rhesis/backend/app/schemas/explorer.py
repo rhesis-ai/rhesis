@@ -6,6 +6,7 @@ from typing import Any, Dict, List, Optional
 
 from pydantic import UUID4, BaseModel, ConfigDict, Field, computed_field
 
+from rhesis.backend.app.models.topic import TOPIC_SEPARATOR, topic_levels
 from rhesis.backend.app.schemas import Base
 from rhesis.backend.app.schemas.base import BulkIds
 from rhesis.backend.app.schemas.explorer_metadata import ExplorerLabel, ExplorerMetricEvalDetail
@@ -39,9 +40,9 @@ class TestTreeNode(BaseModel):
 
 
 class TopicNode(BaseModel):
-    """A hierarchical topic in an Explorer test tree, identified by its slash path."""
+    """A hierarchical topic in an Explorer test tree, identified by its display path."""
 
-    path: str  # Full path like "Safety/Violence"
+    path: str  # Full path like "Safety › Violence"
 
     model_config = {"frozen": True}  # Make it hashable
 
@@ -49,25 +50,20 @@ class TopicNode(BaseModel):
     @cached_property
     def name(self) -> str:
         """The leaf name, e.g. 'Violence'."""
-        if not self.path:
-            return ""
-        return self.path.rsplit("/", 1)[-1]
+        levels = topic_levels(self.path)
+        return levels[-1] if levels else ""
 
     @computed_field
     @cached_property
     def parent_path(self) -> Optional[str]:
         """Parent path, or None for root-level topics."""
-        if "/" in self.path:
-            return self.path.rsplit("/", 1)[0]
-        return None
+        return TOPIC_SEPARATOR.join(topic_levels(self.path)[:-1]) or None
 
     @computed_field
     @cached_property
     def depth(self) -> int:
         """How deep in the hierarchy (0 = root level)."""
-        if not self.path:
-            return -1  # Root itself
-        return self.path.count("/")
+        return len(topic_levels(self.path)) - 1  # -1 for the root itself
 
     def __str__(self) -> str:
         return self.path
@@ -78,8 +74,8 @@ class TopicNode(BaseModel):
     def get_all_parents(self) -> list["TopicNode"]:
         """Get all parent TopicNodes from immediate parent up to the root.
 
-        ``TopicNode(path="A/B/C").get_all_parents()`` returns
-        ``[TopicNode(path="A/B"), TopicNode(path="A")]``.
+        ``TopicNode(path="A › B › C").get_all_parents()`` returns
+        ``[TopicNode(path="A › B"), TopicNode(path="A")]``.
         """
         parents: list["TopicNode"] = []
         current = self

@@ -196,7 +196,7 @@ class TestGenerateOutputsForTests:
                 include_subtopics=True,
                 overwrite=True,
             )
-        # Safety has 1 test; Safety/Violence has 2 tests -> 3 total
+        # Safety has 1 test; Safety › Violence has 2 tests -> 3 total
         assert result.generated == 3
         assert len(result.failed) == 0
         assert len(result.updated) == 3
@@ -226,7 +226,7 @@ class TestGenerateOutputsForTests:
                 include_subtopics=False,
                 overwrite=True,
             )
-        # Only 1 test is directly under Safety (not under Safety/Violence)
+        # Only 1 test is directly under Safety (not under Safety › Violence)
         assert result.generated == 1
         assert len(result.failed) == 0
         assert len(result.updated) == 1
@@ -239,7 +239,7 @@ class TestGenerateOutputsForTests:
         test_org_id,
         authenticated_user_id,
     ):
-        """Filtering by leaf topic (Safety/Violence) generates only that topic's tests."""
+        """Filtering by leaf topic (Safety › Violence) generates only that topic's tests."""
         mock_svc = MagicMock()
         mock_svc.invoke_endpoint = AsyncMock(return_value={"output": "generated"})
         with (
@@ -252,7 +252,7 @@ class TestGenerateOutputsForTests:
                 endpoint_id=str(uuid.uuid4()),
                 organization_id=test_org_id,
                 user_id=authenticated_user_id,
-                topic="Safety/Violence",
+                topic="Safety › Violence",
                 include_subtopics=False,
                 overwrite=True,
             )

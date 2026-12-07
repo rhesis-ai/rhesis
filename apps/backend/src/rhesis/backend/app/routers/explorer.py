@@ -404,7 +404,7 @@ def get_explorer_tests(
     test_set_identifier: str,
     topic: Optional[str] = Query(
         None,
-        description="Filter tests by topic path (e.g. 'Safety/Violence')",
+        description="Filter tests by topic path (e.g. 'Safety › Violence')",
     ),
     db: Session = Depends(get_tenant_db_session),
     tenant_context=Depends(get_tenant_context),
@@ -465,7 +465,7 @@ def create_explorer_topic(
 ):
     """Create a new topic in the explorer test tree.
 
-    Accepts a topic path (e.g. ``"Safety"`` or ``"Safety/Violence"``).
+    Accepts a topic path (e.g. ``"Safety"`` or ``"Safety › Violence"``).
     Automatically creates any missing ancestor topic markers.
     """
     organization_id, user_id = tenant_context
@@ -490,7 +490,7 @@ def update_explorer_topic(
     new_name: str = Body(
         ...,
         embed=True,
-        description="New name for the topic (current level only, no slashes)",
+        description="New name for the topic (one level, no '›' or ' > ')",
     ),
     db: Session = Depends(get_tenant_db_session),
     tenant_context=Depends(get_tenant_context),
@@ -499,8 +499,8 @@ def update_explorer_topic(
     """Rename a topic in the explorer test tree.
 
     Only the current level name can be changed. For example, given
-    ``Europe/Germany/Berlin``, renaming ``Germany`` to ``Deutschland``
-    yields ``Europe/Deutschland`` and cascades to all children and
+    ``Europe › Germany › Berlin``, renaming ``Germany`` to ``Deutschland``
+    yields ``Europe › Deutschland`` and cascades to all children and
     tests under the old path.
     """
     organization_id, user_id = tenant_context

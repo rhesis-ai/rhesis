@@ -8,6 +8,7 @@ from rhesis.backend.app import models
 from rhesis.backend.app.crud import test_set as test_set_crud
 from rhesis.backend.app.crud.annotation import get_annotations_for_tests
 from rhesis.backend.app.models.mixins import annotation_entry
+from rhesis.backend.app.models.topic import TOPIC_SEPARATOR
 from rhesis.backend.app.schemas.explorer import TestTreeNode
 from rhesis.backend.app.schemas.explorer_metadata import parse_explorer_test_metadata
 from rhesis.backend.app.services.explorer.invocation import NO_OUTPUT
@@ -166,7 +167,7 @@ def _build_eligible_tests(
         if topic is not None and topic != "":
             t_topic = (t.topic.name if t.topic and hasattr(t.topic, "name") else "") or ""
             if include_subtopics:
-                if t_topic != topic and not t_topic.startswith(topic + "/"):
+                if t_topic != topic and not t_topic.startswith(topic + TOPIC_SEPARATOR):
                     continue
             else:
                 if t_topic != topic:

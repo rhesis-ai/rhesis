@@ -236,16 +236,17 @@ class TestGetTestsUnderTopic:
 
     @pytest.fixture
     def topic_tree(self, test_db: Session, test_org_id: str, authenticated_user_id: str):
-        """A set with Safety, Safety/Violence, Safety/Violence/Weapons and Safetyville."""
+        """Safety, Safety › Violence, Safety › Violence › Weapons, Safetyville, Safety/Weapons."""
         marker = uuid.uuid4().hex[:8]
         test_set = _create_test_set(test_db, f"Tree {marker}", test_org_id, authenticated_user_id)
 
         tests = {}
         for path in (
             f"Safety {marker}",
-            f"Safety {marker}/Violence",
-            f"Safety {marker}/Violence/Weapons",
+            f"Safety {marker} › Violence",
+            f"Safety {marker} › Violence › Weapons",
             f"Safety {marker}ville",
+            f"Safety {marker}/Weapons",
         ):
             topic = _create_topic(test_db, path, test_org_id, authenticated_user_id)
             tests[path] = _create_test(
@@ -268,8 +269,8 @@ class TestGetTestsUnderTopic:
 
         assert {t.id for t in found} == {
             tests[f"Safety {marker}"].id,
-            tests[f"Safety {marker}/Violence"].id,
-            tests[f"Safety {marker}/Violence/Weapons"].id,
+            tests[f"Safety {marker} › Violence"].id,
+            tests[f"Safety {marker} › Violence › Weapons"].id,
         }
 
     def test_a_sibling_sharing_the_name_prefix_is_excluded(
@@ -282,18 +283,27 @@ class TestGetTestsUnderTopic:
 
         assert tests[f"Safety {marker}ville"].id not in {t.id for t in found}
 
+    def test_a_slash_is_part_of_the_level_not_a_separator(
+        self, test_db: Session, test_org_id, topic_tree
+    ):
+        test_set, tests, marker = topic_tree
+
+        found = get_tests_under_topic(test_db, test_set.id, test_org_id, f"Safety {marker}")
+
+        assert tests[f"Safety {marker}/Weapons"].id not in {t.id for t in found}
+
     def test_a_subtopic_returns_only_its_own_branch(
         self, test_db: Session, test_org_id, topic_tree
     ):
         test_set, tests, marker = topic_tree
 
         found = get_tests_under_topic(
-            test_db, test_set.id, test_org_id, f"Safety {marker}/Violence"
+            test_db, test_set.id, test_org_id, f"Safety {marker} › Violence"
         )
 
         assert {t.id for t in found} == {
-            tests[f"Safety {marker}/Violence"].id,
-            tests[f"Safety {marker}/Violence/Weapons"].id,
+            tests[f"Safety {marker} › Violence"].id,
+            tests[f"Safety {marker} › Violence › Weapons"].id,
         }
 
     def test_the_topic_is_eager_loaded(self, test_db: Session, test_org_id, topic_tree):
@@ -305,8 +315,8 @@ class TestGetTestsUnderTopic:
         assert all(t.topic is not None for t in found)
         assert {t.topic.name for t in found} == {
             f"Safety {marker}",
-            f"Safety {marker}/Violence",
-            f"Safety {marker}/Violence/Weapons",
+            f"Safety {marker} › Violence",
+            f"Safety {marker} › Violence › Weapons",
         }
 
     def test_tests_in_another_set_are_excluded(
@@ -317,7 +327,7 @@ class TestGetTestsUnderTopic:
             test_db, f"Other tree {marker}", test_org_id, authenticated_user_id
         )
         topic = _create_topic(
-            test_db, f"Safety {marker}/Elsewhere", test_org_id, authenticated_user_id
+            test_db, f"Safety {marker} › Elsewhere", test_org_id, authenticated_user_id
         )
         stranger = _create_test(
             test_db,
