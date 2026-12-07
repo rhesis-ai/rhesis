@@ -11,6 +11,7 @@ from rhesis.sdk.cli import (
     agent_commands,
     auth_commands,
     connect_commands,
+    evidence_commands,
     init_command,
     mcp_proxy,
     session_commands,
@@ -31,6 +32,7 @@ def build_parser() -> argparse.ArgumentParser:
     session_commands.register(sub)
     connect_commands.register(sub)
     agent_commands.register(sub)
+    evidence_commands.register(sub)
     mcp_proxy.register(sub)
     return parser
 
@@ -42,7 +44,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.print_help()
         return 0
     try:
-        args.func(args)
+        # A command may return an exit code, such as compare's --fail-on.
+        code = args.func(args)
     except CliError as error:
         report_error(error)
         return 1
@@ -51,7 +54,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
     except KeyboardInterrupt:
         return 1
-    return 0
+    return code or 0
 
 
 if __name__ == "__main__":

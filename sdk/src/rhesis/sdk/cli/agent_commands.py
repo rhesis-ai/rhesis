@@ -21,7 +21,7 @@ POLL_SECONDS = 5
 RUNNING = ("queued", "progress")
 
 
-def _session_headers(api: Api, given: str | None, required: bool = False) -> dict[str, str]:
+def session_headers(api: Api, given: str | None, required: bool = False) -> dict[str, str]:
     session_id = given or api.settings.session_id
     if not session_id and required:
         raise CliError("No session given and none stored.", 'Run `rhesis session start "..."`.')
@@ -43,7 +43,7 @@ def cmd_check(args: argparse.Namespace) -> None:
     if args.function:
         query["function"] = args.function
     result = api.request(
-        "GET", f"/connector/check?{urlencode(query)}", headers=_session_headers(api, args.session)
+        "GET", f"/connector/check?{urlencode(query)}", headers=session_headers(api, args.session)
     )
     functions = ", ".join(
         f"{f['name']} ({'connected' if f.get('connected') else 'not connected'})"
@@ -92,6 +92,12 @@ def _summary_lines(summary: dict[str, Any]) -> list[str]:
     lines = [f"Run {run.get('id')}: {run.get('status')}", summary.get("verdict", "")]
     for metric in summary.get("metrics", []):
         lines.append(f"  {metric['name']}: {metric['passed']} of {metric['of']}")
+    for group in summary.get("failures", []):
+        where = f" at {group['where']}" if group.get("where") else ""
+        lines.append(
+            f"Failure {group['key']}: {group['count']} in {group['tests']} tests, "
+            f"{group.get('metric') or group.get('kind')}: {group.get('what', '')}{where}"
+        )
     for effect in summary.get("effects", []):
         lines.append(
             f"Effects of {effect['probe']}: {effect['keys_changed']} changes in "
@@ -121,7 +127,7 @@ def _wait(api: Api, run_id: str, headers: dict[str, str]) -> dict[str, Any]:
 def cmd_run(args: argparse.Namespace) -> None:
     api = Api()
     session_id = args.session or api.settings.session_id
-    headers = _session_headers(api, session_id, required=True)
+    headers = session_headers(api, session_id, required=True)
     body: dict[str, Any] = {
         "test_set_id": args.test_set,
         "repeats": args.repeats,
@@ -155,7 +161,7 @@ def cmd_run(args: argparse.Namespace) -> None:
 
 def cmd_summary(args: argparse.Namespace) -> None:
     api = Api()
-    headers = _session_headers(api, args.session)
+    headers = session_headers(api, args.session)
     summary = _wait(api, args.run_id, headers) if args.wait else _summary(api, args.run_id, headers)
     output(args, summary, *_summary_lines(summary))
 
