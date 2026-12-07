@@ -83,6 +83,7 @@ class ExpectationName(StrEnum):
 
     RESPONSE = "response"
     TOOL_CALLS = "tool_calls"
+    TURNS = "turns"
 
 
 class ResultKey(StrEnum):
@@ -860,8 +861,7 @@ class Unit:
     trace: Trace
     name: Optional[str]
     turn: Optional[int] = None
-    """For a turn: its place in the test (its ``rhesis.turn.index``), 0 for the first. An
-    unstamped trace's turns are placed by position."""
+    """For a turn: its place, 0 for the first."""
     turns: Optional[int] = None
     """For a turn: how many turns the conversation has."""
     agent: Optional[str] = None
@@ -1338,12 +1338,8 @@ async def a_judge_units(
 def unit_expectations(
     target: Target, expectations: Optional[Expectations], unit: Optional[Unit] = None
 ) -> Optional[Expectations]:
-    """What one unit is held to. Expectations placed by turn (``turns``) are looked up by the
-    unit's place: a turn is held to that turn's expected response and tool calls, and a span
-    to those of the turn it sits in. Unplaced ones are about each answer: a turn keeps the
-    expected response, and the tool calls when the trace has that one turn; a span keeps
-    neither. The conversation and the run keep the test's own. The goal, instructions and
-    restrictions always apply."""
+    """What one unit is held to: placed expectations by the unit's place (a span's is its
+    turn's); unplaced ones are each turn's answer. See docs/metrics/targets "Choices"."""
     if expectations is None or target.on not in PER_UNIT:
         return expectations
     if expectations.turns is not None:
@@ -1360,7 +1356,7 @@ def unit_expectations(
         update={
             ExpectationName.RESPONSE: own.response,
             ExpectationName.TOOL_CALLS: own.tool_calls,
-            "turns": None,
+            ExpectationName.TURNS: None,
         }
     )
 
@@ -1383,12 +1379,28 @@ def unit_arguments(
     return {name: value for name, value in values.items() if name in declared}
 
 
-def _unit_kwargs(
-    declared: Sequence[str], target: Target, unit: Unit, expectations: Optional[Expectations]
-) -> Dict[str, Any]:
-    """What a metric receives for one unit of ``target``: shared by every way of judging a
-    unit, so they can't drift."""
-    return unit_arguments(declared, unit, unit_expectations(target, expectations, unit))
+def _judge_unit(
+    metric: Any,
+    declared: Sequence[str],
+    target: Target,
+    unit: Unit,
+    expectations: Optional[Expectations],
+) -> Union[Dict[str, Any], MetricResult]:
+    """What a metric receives for one unit of ``target``, shared by every way of judging a
+    unit; or the unit's not-applicable result when a reference-answer metric's unit has no
+    expected response (one turn of a test that expects a reply on another)."""
+    held = unit_expectations(target, expectations, unit)
+    if target.on in PER_UNIT and held is not None and held.response is None:
+        if getattr(metric, "requires_ground_truth", False) is True:
+            return MetricResult(
+                score=None,
+                details={
+                    ResultKey.IS_SUCCESSFUL: None,
+                    ResultKey.NOT_APPLICABLE: True,
+                    ResultKey.REASON: "No expected response for this turn to compare with.",
+                },
+            )
+    return unit_arguments(declared, unit, held)
 
 
 def evaluate_unit(
@@ -1403,7 +1415,8 @@ def evaluate_unit(
     expectations = Expectations.coerce(expectations)
     token = judging_unit.set(True)
     try:
-        return metric.evaluate(**_unit_kwargs(_declared(metric), target, unit, expectations))
+        held = _judge_unit(metric, _declared(metric), target, unit, expectations)
+        return held if isinstance(held, MetricResult) else metric.evaluate(**held)
     finally:
         judging_unit.reset(token)
 
@@ -1425,7 +1438,8 @@ def evaluate_target(
     declared = _declared(metric)
 
     def judge(unit: Unit) -> MetricResult:
-        return metric.evaluate(**_unit_kwargs(declared, target, unit, expectations))
+        held = _judge_unit(metric, declared, target, unit, expectations)
+        return held if isinstance(held, MetricResult) else metric.evaluate(**held)
 
     token = judging_unit.set(True)
     try:
@@ -1452,7 +1466,8 @@ async def a_evaluate_target(
     declared = _declared(metric, "a_evaluate")
 
     async def judge(unit: Unit) -> MetricResult:
-        return await metric.a_evaluate(**_unit_kwargs(declared, target, unit, expectations))
+        held = _judge_unit(metric, declared, target, unit, expectations)
+        return held if isinstance(held, MetricResult) else await metric.a_evaluate(**held)
 
     token = judging_unit.set(True)
     try:

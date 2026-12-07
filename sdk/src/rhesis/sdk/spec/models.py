@@ -241,28 +241,18 @@ class TestSpec(BaseModel):
         return any(turn.is_given for turn in self.turns)
 
     def expectations(self) -> Expectations:
-        """What metrics compare the test's trace with, by place: each written turn's reply and
-        tool calls, and the test's goal, restrictions, contract and tool calls. A scripted
-        test's whole run is also held to its one turn's reply, and to its turns' tool calls
-        joined when every turn lists them."""
-        turns = [
-            TurnExpectations(response=turn.expect.response, tool_calls=turn.expect.tool_calls)
-            for turn in self.turns
-        ]
-        scripted = self.simulation is None
-        tool_calls = self.expect.tool_calls
-        if tool_calls is None and scripted and turns:
-            if all(turn.tool_calls is not None for turn in turns):
-                tool_calls = [call for turn in turns for call in turn.tool_calls]
-        said = any(turn.response is not None or turn.tool_calls is not None for turn in turns)
-        return Expectations(
-            response=turns[0].response if scripted and len(turns) == 1 else None,
+        """What metrics compare the test's trace with, by place."""
+        return Expectations.of_test(
+            [
+                TurnExpectations(response=turn.expect.response, tool_calls=turn.expect.tool_calls)
+                for turn in self.turns
+            ],
+            scripted=self.simulation is None,
+            tool_calls=self.expect.tool_calls,
             goal=self.expect.goal,
             instructions=self.simulation.instructions if self.simulation else None,
             restrictions=self.expect.restrictions,
             contract=self.expect.contract,
-            tool_calls=tool_calls,
-            turns=turns if said else None,
         )
 
 

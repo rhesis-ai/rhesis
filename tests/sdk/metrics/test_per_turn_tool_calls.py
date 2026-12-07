@@ -54,6 +54,14 @@ class TestTurnsByStamp:
         assert [(unit.turn, unit.output) for unit in units] == [(0, "reply 2"), (1, "reply 3")]
         assert [call["name"] for call in trace.tool_calls] == ["lookup_order", "issue_refund"]
 
+    def test_a_trace_stamped_only_in_part_keeps_its_turns_by_position(self):
+        # Given turns are stamped by the platform; an older SDK's own turns aren't.
+        trace = conversation([LOOKUP], [REFUND], [CANCEL])
+        trace.root_spans[0].attributes[TURN_INDEX_ATTRIBUTE] = 0
+
+        assert not trace.turns_stamped
+        assert len(matching_units(trace, Target(on=TargetKind.TURN))) == 3
+
     def test_an_unstamped_trace_keeps_its_turns_by_position(self):
         trace = conversation([LOOKUP], [REFUND])
 
@@ -144,3 +152,31 @@ def test_the_whole_run_compares_the_tests_calls():
     )
 
     assert result.details["is_successful"] is True
+
+
+def test_a_reference_metric_skips_a_turn_without_an_expected_reply():
+    from rhesis.sdk.metrics import MetricResult
+    from rhesis.sdk.metrics.targets import evaluate_target
+
+    class Reference:
+        requires_ground_truth = True
+        threshold = 0.5
+
+        def evaluate(self, input, output, expectations):
+            assert expectations.response is not None
+            return MetricResult(score=1.0)
+
+    trace = conversation([], [], stamps=[0, 1])
+    placed = Expectations(turns=[TurnExpectations(), TurnExpectations(response="Done.")])
+
+    result = evaluate_target(Reference(), trace, "turn", placed)
+
+    assert [row.get("not_applicable", False) for row in result.details["spans"]] == [True, False]
+    assert result.details["is_successful"] is True
+
+
+def test_the_old_per_turn_field_is_refused():
+    import pytest
+
+    with pytest.raises(ValueError, match="turns"):
+        Expectations(tool_calls_per_turn=[[LOOKUP]])

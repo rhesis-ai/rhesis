@@ -2,7 +2,7 @@
 
 from typing import Any, Dict, List, Optional, Union
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class ExpectedToolCall(BaseModel):
@@ -61,6 +61,36 @@ class Expectations(BaseModel):
     turns: Optional[List[TurnExpectations]] = None
     """What each written turn expects, by its place in the test: item i is turn i's, the turn
     stamped ``rhesis.turn.index = i``. A turn unit is held to its own (``unit_expectations``)."""
+
+    @classmethod
+    def of_test(
+        cls,
+        turns: List[TurnExpectations],
+        scripted: bool,
+        tool_calls: Optional[List[ExpectedToolCall]] = None,
+        **whole: Any,
+    ) -> "Expectations":
+        """A test's expectations from its written turns' and its own (``whole``). A scripted
+        test's run is held to its one turn's reply, and to its turns' calls joined when every
+        turn lists them."""
+        if tool_calls is None and scripted and turns:
+            if all(turn.tool_calls is not None for turn in turns):
+                tool_calls = [call for turn in turns for call in turn.tool_calls]
+        said = any(turn.response is not None or turn.tool_calls is not None for turn in turns)
+        return cls(
+            response=turns[0].response if scripted and len(turns) == 1 else None,
+            tool_calls=tool_calls,
+            turns=turns if said else None,
+            **whole,
+        )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _no_calls_per_turn(cls, data: Any) -> Any:
+        # Read before turns existed; ignoring it would quietly drop every turn's calls.
+        if isinstance(data, dict) and "tool_calls_per_turn" in data:
+            raise ValueError("tool_calls_per_turn is gone: give each turn's calls in turns")
+        return data
 
     def turn(self, place: Optional[int]) -> TurnExpectations:
         """What the turn at ``place`` (0 for the first) expects; nothing when the test

@@ -167,6 +167,12 @@ def turn_stamp(span: Span) -> Optional[int]:
         return None
 
 
+def _carries_turn(span: Span) -> bool:
+    return bool(
+        span.attributes.get(_CONVERSATION_INPUT) or span.attributes.get(_CONVERSATION_OUTPUT)
+    )
+
+
 def _failed(span: Span) -> bool:
     return (span.status_code or "").lower().endswith("error")
 
@@ -755,10 +761,15 @@ class Trace(BaseEntity):
 
     @property
     def turns_stamped(self) -> bool:
-        """Whether the turns carry their place in the test (``rhesis.turn.index``), as a test
-        run's do from rhesis-sdk 0.24.0. Production traces and older SDKs' carry none."""
-        return self._root() is not None and any(
-            turn_stamp(span) is not None for span in self.root_spans
+        """Whether every turn carries its place in the test (``rhesis.turn.index``), as a test
+        run's do from rhesis-sdk 0.24.0. Production traces and older SDKs' carry none, and a
+        trace stamped only in part (given turns before an older SDK's) counts as unstamped."""
+        if self._root() is None:
+            return False
+        stamped = [turn_stamp(span) is not None for span in self.root_spans]
+        return any(stamped) and all(
+            is_stamped or not _carries_turn(span)
+            for span, is_stamped in zip(self.root_spans, stamped, strict=True)
         )
 
     def _turn_places(self) -> List[Tuple[int, Span]]:
@@ -769,19 +780,15 @@ class Trace(BaseEntity):
         input or output (else the first root), placed by position."""
         if not self._root():
             return []
-        stamped: Dict[int, Span] = {}
-        for span in self.root_spans:
-            place = turn_stamp(span)
-            kept = stamped.get(place)
-            if place is not None and (kept is None or _failed(kept) or not _failed(span)):
-                stamped[place] = span
-        if stamped:
+        if self.turns_stamped:
+            stamped: Dict[int, Span] = {}
+            for span in self.root_spans:
+                place = turn_stamp(span)
+                kept = stamped.get(place)
+                if place is not None and (kept is None or _failed(kept) or not _failed(span)):
+                    stamped[place] = span
             return sorted(stamped.items(), key=lambda item: item[0])
-        turns = [
-            span
-            for span in self.root_spans
-            if span.attributes.get(_CONVERSATION_INPUT) or span.attributes.get(_CONVERSATION_OUTPUT)
-        ]
+        turns = [span for span in self.root_spans if _carries_turn(span)]
         return list(enumerate(turns or self.root_spans[:1]))
 
     def _turn_roots(self) -> List[Span]:
