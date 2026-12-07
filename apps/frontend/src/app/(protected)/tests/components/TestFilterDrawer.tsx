@@ -8,7 +8,8 @@ import {
   filterChipSx,
   filterDrawerTextFieldSx,
 } from '@/components/common/FilterDrawer';
-import { TEST_TYPE_FILTER_OPTIONS } from '@/constants/test-types';
+import { FACET_OPTIONS } from '@/constants/test-facets';
+import { SPEC_COPY } from '@/components/tests/spec-editor/strings';
 import { useTestFacets } from '@/hooks/useLookups';
 import ActivityPresenceFiltersSection from '@/components/common/ActivityPresenceFilters';
 import {
@@ -19,8 +20,8 @@ import {
 } from '@/components/common/presence-filter';
 
 export interface TestFilters {
-  /** test_type/type_value equals: Single-Turn | Multi-Turn | '' */
-  testType: string;
+  /** Scripted or simulated; '' for both. */
+  facet: string;
   /** requirement/name equals */
   requirement: string;
   /** topic/name equals */
@@ -31,7 +32,7 @@ export interface TestFilters {
 }
 
 export const EMPTY_TEST_FILTERS: TestFilters = {
-  testType: '',
+  facet: '',
   requirement: '',
   topic: '',
   ...EMPTY_ACTIVITY_PRESENCE_FILTERS,
@@ -39,7 +40,7 @@ export const EMPTY_TEST_FILTERS: TestFilters = {
 
 export function hasActiveTestFilters(f: TestFilters): boolean {
   return (
-    f.testType !== '' ||
+    f.facet !== '' ||
     f.requirement !== '' ||
     f.topic !== '' ||
     hasActivePresenceFilters(f)
@@ -48,7 +49,7 @@ export function hasActiveTestFilters(f: TestFilters): boolean {
 
 export function countActiveTestFilters(f: TestFilters): number {
   return (
-    (f.testType !== '' ? 1 : 0) +
+    (f.facet !== '' ? 1 : 0) +
     (f.requirement !== '' ? 1 : 0) +
     (f.topic !== '' ? 1 : 0) +
     countActivePresenceFilters(f)
@@ -82,22 +83,6 @@ export default function TestFilterDrawer({
 
   const requirementOptions = facets?.requirements ?? [];
   const topicOptions = facets?.topics ?? [];
-
-  // Until the facets land there is nothing to narrow by, so show every type
-  // rather than a chipless section. Once they have, offer only the types in
-  // scope -- an empty list is a real answer and leaves no chips, the same way
-  // an empty test set leaves the dropdowns above with no options. Any applied
-  // type stays listed so the filter can still be clicked off.
-  const testTypeOptions = React.useMemo(
-    () =>
-      facets
-        ? TEST_TYPE_FILTER_OPTIONS.filter(
-            o =>
-              facets.test_types.includes(o.value) || draft.testType === o.value
-          )
-        : TEST_TYPE_FILTER_OPTIONS,
-    [facets, draft.testType]
-  );
 
   React.useEffect(() => {
     if (open) setDraft(filters);
@@ -140,20 +125,21 @@ export default function TestFilterDrawer({
       onReset={handleReset}
       onApply={handleApply}
     >
-      <FilterSection title="Test Type">
+      <FilterSection title={SPEC_COPY.RUNS_AS}>
         <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-          {testTypeOptions.map(opt => (
+          {FACET_OPTIONS.map(opt => (
             <Box
               key={opt.value}
               component="button"
               type="button"
+              aria-pressed={draft.facet === opt.value}
               onClick={() =>
                 setDraft(prev => ({
                   ...prev,
-                  testType: prev.testType === opt.value ? '' : opt.value,
+                  facet: prev.facet === opt.value ? '' : opt.value,
                 }))
               }
-              sx={filterChipSx(draft.testType === opt.value)}
+              sx={filterChipSx(draft.facet === opt.value)}
             >
               {opt.label}
             </Box>

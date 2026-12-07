@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { TestResultDetail } from '@/utils/api-client/interfaces/test-results';
-import { Prompt } from '@/utils/api-client/interfaces/prompt';
 import { useIsAuthenticated } from '@/hooks/useIsAuthenticated';
 import { fetchAllTestResults } from './test-run-results';
 
@@ -22,31 +21,11 @@ interface UseTestRunDetailDataOptions {
 
 interface UseTestRunDetailDataReturn {
   testResults: TestResultDetail[];
-  prompts: Record<string, Prompt>;
   requirements: RequirementWithMetrics[];
   availableMetrics: string[];
   loading: boolean;
   error: string | null;
   refetch: () => Promise<void>;
-}
-
-function buildPromptsMap(
-  testResults: TestResultDetail[]
-): Record<string, Prompt> {
-  return testResults.reduce(
-    (acc, testResult) => {
-      if (testResult.test?.prompt) {
-        acc[testResult.test.prompt.id] = {
-          id: testResult.test.prompt.id,
-          content: testResult.test.prompt.content,
-          expected_response: testResult.test.prompt.expected_response,
-          language_code: '',
-        } as Prompt;
-      }
-      return acc;
-    },
-    {} as Record<string, Prompt>
-  );
 }
 
 function extractRequirementsWithMetrics(results: TestResultDetail[]): {
@@ -112,17 +91,11 @@ export function useTestRunDetailData({
   const isAuthenticated = useIsAuthenticated();
   const [seed] = useState(() =>
     initialTestResults
-      ? {
-          ...extractRequirementsWithMetrics(initialTestResults),
-          prompts: buildPromptsMap(initialTestResults),
-        }
+      ? extractRequirementsWithMetrics(initialTestResults)
       : null
   );
   const [testResults, setTestResults] = useState<TestResultDetail[]>(
     initialTestResults ?? []
-  );
-  const [prompts, setPrompts] = useState<Record<string, Prompt>>(
-    seed?.prompts ?? {}
   );
   const [requirements, setRequirements] = useState<RequirementWithMetrics[]>(
     seed?.requirements ?? []
@@ -164,14 +137,12 @@ export function useTestRunDetailData({
           extractRequirementsWithMetrics(results);
 
         setTestResults(results);
-        setPrompts(buildPromptsMap(results));
         setRequirements(requirements);
         setAvailableMetrics(availableMetrics);
       } catch {
         if (!cancelled) {
           setError('Failed to load test run data');
           setTestResults([]);
-          setPrompts({});
           setRequirements([]);
           setAvailableMetrics([]);
         }
@@ -191,7 +162,6 @@ export function useTestRunDetailData({
 
   return {
     testResults,
-    prompts,
     requirements,
     availableMetrics,
     loading,

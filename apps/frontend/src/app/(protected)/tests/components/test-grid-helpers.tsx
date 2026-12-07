@@ -1,31 +1,25 @@
 import { Typography } from '@mui/material';
-import { GridValueGetter, GridRenderCellParams } from '@mui/x-data-grid';
-import { TestDetail } from '@/utils/api-client/interfaces/tests';
-import { isMultiTurnTest } from '@/constants/test-types';
-import { isMultiTurnConfig } from '@/utils/api-client/interfaces/multi-turn-test-config';
+import type {
+  GridColDef,
+  GridRenderCellParams,
+  GridValueGetter,
+} from '@mui/x-data-grid';
+import GridBadge from '@/components/common/GridBadge';
+import { SPEC_COPY } from '@/components/tests/spec-editor/strings';
+import { facetLabel } from '@/constants/test-facets';
+import type { TestDetail } from '@/utils/api-client/interfaces/tests';
+import { specOfTest } from '@/utils/api-client/test-spec-api';
+import { askOf } from '@/utils/test-spec';
 
-/** Goal for multi-turn tests, prompt content for single-turn. */
 export function getTestDisplayContent(test: TestDetail): string {
-  if (
-    isMultiTurnTest(test.test_type?.type_value) &&
-    isMultiTurnConfig(test.test_configuration)
-  ) {
-    return test.test_configuration.goal || '';
-  }
-  return test.prompt?.content || '';
+  return askOf(specOfTest(test));
 }
 
-/**
- * Value getter for test content column - returns goal for multi-turn, prompt content for single-turn
- */
 export const getTestContentValue: GridValueGetter<TestDetail, string> = (
   _value,
   row
 ) => getTestDisplayContent(row);
 
-/**
- * Cell renderer for test content column - displays goal for multi-turn, prompt content for single-turn
- */
 export const renderTestContentCell = (
   params: GridRenderCellParams<TestDetail>
 ) => {
@@ -46,4 +40,14 @@ export const renderTestContentCell = (
       {content}
     </Typography>
   );
+};
+
+/** The "Runs as" column: Scripted or Simulated. Grids add their own width. */
+export const facetColumn: GridColDef<TestDetail, string> = {
+  field: 'facet',
+  headerName: SPEC_COPY.RUNS_AS,
+  sortable: false,
+  filterable: false,
+  valueGetter: (_value, row) => facetLabel(specOfTest(row)),
+  renderCell: params => <GridBadge label={params.value ?? ''} />,
 };

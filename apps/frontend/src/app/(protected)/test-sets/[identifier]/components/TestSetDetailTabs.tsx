@@ -80,7 +80,6 @@ export default function TestSetDetailTabs({
       <DetailTabPanel value={activeTab} index={1} prefix="test-set-detail">
         <TestSetLinkedTestsSection
           testSetId={testSet.id as string}
-          testSetType={testSet.test_set_type?.type_value}
           testCount={testCount}
           initialTests={initialTests}
           isGenerating={isGenerating}

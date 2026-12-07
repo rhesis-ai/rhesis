@@ -70,6 +70,14 @@ jest.mock('@/utils/test-run-batch', () => ({
     mockExecuteBatchedTestRuns(...args),
 }));
 
+const mockTestFacets: { data: { facets: string[]; test_types: string[] } } = {
+  data: { facets: [], test_types: [] },
+};
+jest.mock('@/hooks/useLookups', () => ({
+  ...jest.requireActual('@/hooks/useLookups'),
+  useTestFacets: () => mockTestFacets,
+}));
+
 jest.mock('../ModelSelector', () => ({
   __esModule: true,
   default: () => <div data-testid="model-selector-stub" />,
@@ -132,7 +140,6 @@ jest.mock('@/utils/api-client/client-factory', () => ({
       getTestSetTestTags: mockGetTestSetTestTags,
       getTestSet: jest.fn().mockResolvedValue({
         name: 'Safety checks',
-        test_set_type: { type_value: 'single_turn' },
       }),
       getTestSetMetrics: jest.fn().mockResolvedValue([]),
       getLastTestRun: jest.fn().mockResolvedValue(null),
@@ -928,5 +935,27 @@ describe('RunDrawer preflight', () => {
     expect(screen.getByRole('heading')).not.toHaveTextContent(
       'Preflight checks'
     );
+  });
+});
+
+describe('RunDrawer execution model', () => {
+  beforeEach(() => mockExecutionUsage(usageItem(0, 100)));
+  afterEach(() => {
+    mockTestFacets.data = { facets: [], test_types: [] };
+    jest.clearAllMocks();
+  });
+
+  const modelPickers = () => screen.getAllByTestId('model-selector-stub');
+
+  it('asks for an execution model when the set simulates', () => {
+    mockTestFacets.data = { facets: ['simulated'], test_types: [] };
+    renderExecuteDrawer();
+    expect(modelPickers()).toHaveLength(2);
+  });
+
+  it('leaves the execution model out when every test is scripted', () => {
+    mockTestFacets.data = { facets: ['scripted'], test_types: [] };
+    renderExecuteDrawer();
+    expect(modelPickers()).toHaveLength(1);
   });
 });

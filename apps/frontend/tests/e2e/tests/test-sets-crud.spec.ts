@@ -34,20 +34,6 @@ test.describe('Test Sets — CRUD @crud', () => {
     // Fill the required Name field inside the open drawer.
     await drawer.getByRole('textbox', { name: /^name/i }).fill(UNIQUE_NAME);
 
-    const typeSelectBtn = drawer.locator('[aria-haspopup="listbox"]').first();
-    await typeSelectBtn.click();
-    const singleTurnOption = page.getByRole('option', { name: /single.turn/i });
-    const optionsAvailable = await singleTurnOption
-      .waitFor({ state: 'visible', timeout: 8_000 })
-      .then(() => true)
-      .catch(() => false);
-    if (!optionsAvailable) {
-      await page.keyboard.press('Escape');
-      test.skip(true, 'Test set type options not available — skipping');
-      return;
-    }
-    await singleTurnOption.click();
-
     // Save (button text from BaseDrawer default is "Save Changes")
     await drawer.getByRole('button', { name: /save changes/i }).click();
     // Scoped by title: the grid's own RunDrawer/TestSetFilterDrawer can be
@@ -73,22 +59,6 @@ test.describe('Test Sets — CRUD @crud', () => {
     const drawer = openDrawer(page);
 
     await drawer.getByRole('textbox', { name: /^name/i }).fill(UNIQUE_NAME);
-
-    const setupTypeSelectBtn = drawer
-      .locator('[aria-haspopup="listbox"]')
-      .first();
-    await setupTypeSelectBtn.click();
-    const setupOption = page.getByRole('option', { name: /single.turn/i });
-    const setupTypeAvailable = await setupOption
-      .waitFor({ state: 'visible', timeout: 8_000 })
-      .then(() => true)
-      .catch(() => false);
-    if (!setupTypeAvailable) {
-      await page.keyboard.press('Escape');
-      test.skip(true, 'Test set type options not available — skipping');
-      return;
-    }
-    await setupOption.click();
 
     await drawer.getByRole('button', { name: /save changes/i }).click();
     await waitForDrawerClosed(page);

@@ -65,6 +65,7 @@ export const SPEC_COPY = {
   CHOSEN_TURNS: 'The chosen turns',
   RUNS_AS: 'Runs as',
   TURN_COUNT: (count: number) => `${count} turn${count === 1 ? '' : 's'}`,
+  TURNS_OF: (used: number, max: number) => `${used} of ${max} turns`,
   FIX_ERRORS: 'Fix the marked fields before saving.',
   SAVED: 'Test saved',
   SAVE_FAILED: 'Could not save the test',

@@ -8,7 +8,7 @@ describe('testSetsList filters', () => {
     expect(buildListFilter(testSetsList, empty)).toBeUndefined();
   });
 
-  it('ORs the quick search across name/creator/type plus a tags match, matching the old builder', () => {
+  it('ORs the quick search across name/creator plus a tags match, matching the old builder', () => {
     expect(
       buildListFilter(testSetsList, {
         ...empty,
@@ -17,18 +17,8 @@ describe('testSetsList filters', () => {
     ).toBe(
       "(contains(tolower(name),tolower('regression')) or " +
         "contains(tolower(user/name),tolower('regression')) or " +
-        "contains(tolower(test_set_type/type_value),tolower('regression')) or " +
         "_tags_relationship/any(x: contains(tolower(x/tag/name),tolower('regression'))))"
     );
-  });
-
-  it('maps testSetType to test_set_type/type_value, case-insensitively', () => {
-    expect(
-      buildListFilter(testSetsList, {
-        ...empty,
-        testSetType: 'manual',
-      })
-    ).toBe("tolower(test_set_type/type_value) eq tolower('manual')");
   });
 
   it('matches status/creator with contains, matching the old builder', () => {

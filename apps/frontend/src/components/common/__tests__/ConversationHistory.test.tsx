@@ -64,6 +64,19 @@ describe('ConversationHistory', () => {
     expect(screen.getByText('Target response 1')).toBeInTheDocument();
   });
 
+  it('marks a given turn and shows what a written turn expected, with no axe violations', async () => {
+    const { container } = renderConversation({
+      conversationSummary: [
+        { ...makeTurn(1), source: 'given' },
+        { ...makeTurn(2), source: 'script', expected: { response: 'Paris' } },
+      ],
+    });
+    expect(screen.getAllByText('Given history')).toHaveLength(1);
+    expect(screen.getByText('Expected response')).toBeInTheDocument();
+    expect(screen.getByText('Paris')).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
   it('renders multiple turns', () => {
     renderConversation({
       conversationSummary: [makeTurn(1), makeTurn(2)],
@@ -539,7 +552,7 @@ describe('ConversationHistory', () => {
 
       await user.click(
         screen.getByRole('button', {
-          name: 'Create single-turn test from turn 2',
+          name: 'Create a test from turn 2',
         })
       );
       expect(onCreateTestFromTurn).toHaveBeenCalledWith(2);
