@@ -113,6 +113,29 @@ class TestSessionHeader:
         assert caught.value.status_code == 404
         assert caught.value.detail["code"] == "session_not_found"
 
+    def test_another_member_cannot_add_to_my_session(
+        self, test_db, test_organization, member, project
+    ):
+        """Their rows would land in my discard otherwise."""
+        session = _session(test_db, project, member.id)
+        colleague = create_test_user(
+            test_db, test_organization.id, f"{unique('peer')}@rhesis-test.com"
+        )
+        test_db.add(
+            models.ProjectMembership(
+                project_id=project.id, user_id=colleague.id, organization_id=test_organization.id
+            )
+        )
+        test_db.flush()
+        request = _request()
+
+        with pytest.raises(HTTPException) as caught:
+            session_project_context(request, colleague, str(session.id), db=test_db)
+
+        assert caught.value.status_code == 403
+        assert caught.value.detail["code"] == "not_session_owner"
+        assert not hasattr(request.state, "dev_session_id")
+
     def test_an_ended_session_scopes_nothing(self, test_db, member, project):
         session = _session(test_db, project, member.id, DevSessionStatus.KEPT)
 

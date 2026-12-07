@@ -48,6 +48,15 @@ def session_project_mismatch() -> DevSessionProblem:
     )
 
 
+def not_session_owner() -> DevSessionProblem:
+    return DevSessionProblem(
+        403,
+        DevSessionError.NOT_SESSION_OWNER,
+        "This session belongs to someone else, so you can't add to it.",
+        "Start your own session with start_session.",
+    )
+
+
 def session_ended(status: str) -> DevSessionProblem:
     return DevSessionProblem(
         409,

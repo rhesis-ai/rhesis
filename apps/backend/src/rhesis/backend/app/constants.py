@@ -218,6 +218,7 @@ class DevSessionError(str, Enum):
     SESSION_NOT_FOUND = "session_not_found"
     SESSION_ENDED = "session_ended"
     SESSION_PROJECT_MISMATCH = "session_project_mismatch"
+    NOT_SESSION_OWNER = "not_session_owner"
     INVALID_STATUS_CHANGE = "invalid_status_change"
     INVALID_EVENT_KIND = "invalid_event_kind"
 
