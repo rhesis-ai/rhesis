@@ -33,6 +33,7 @@ type ParameterRow = {
 
 export default function EndpointSdkConnectionPanel() {
   const { endpoint } = useEndpointDetailContext();
+  const sdkVersion = endpoint.endpoint_metadata?.sdk_connection?.sdk_version;
 
   const parameterRows = useMemo((): ParameterRow[] => {
     const parameters = endpoint.endpoint_metadata?.function_schema?.parameters;
@@ -72,16 +73,38 @@ export default function EndpointSdkConnectionPanel() {
               </Grid>
             )}
 
-            {endpoint.endpoint_metadata.sdk_connection?.sdk_version && (
+            {(sdkVersion || endpoint.sdk_update_to) && (
               <Grid size={{ xs: 12, md: 6 }}>
                 <ViewField
                   label="SDK Version"
-                  value={endpoint.endpoint_metadata.sdk_connection.sdk_version}
+                  value={sdkVersion || 'Not reported'}
                   bgcolor="transparent"
                   inputSx={{
                     fontFamily: theme => theme.typography.fontFamilyCode,
                   }}
                 />
+              </Grid>
+            )}
+
+            {endpoint.sdk_update_to && (
+              <Grid size={12}>
+                <Alert severity="warning">
+                  <Typography variant="subtitle2" component="p">
+                    Update to rhesis-sdk {endpoint.sdk_update_to}
+                  </Typography>
+                  <Typography variant="body2">
+                    The platform no longer registers this app&apos;s SDK
+                    version. Update it and restart the app:{' '}
+                    <Box
+                      component="code"
+                      sx={{
+                        fontFamily: theme => theme.typography.fontFamilyCode,
+                      }}
+                    >
+                      pip install -U rhesis-sdk
+                    </Box>
+                  </Typography>
+                </Alert>
               </Grid>
             )}
 
