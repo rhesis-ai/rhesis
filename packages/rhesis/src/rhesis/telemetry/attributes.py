@@ -1,6 +1,6 @@
 """AI semantic conventions and helper functions."""
 
-from typing import Any, Dict
+from typing import Any, Dict, Mapping, Optional
 
 # Import semantic layer constants from schemas (single source of truth)
 from rhesis.telemetry.schemas import FORBIDDEN_SPAN_DOMAINS
@@ -13,6 +13,8 @@ __all__ = [
     "MAX_CONTENT_LENGTH",
     "AIAttributes",
     "AIEvents",
+    "CodeAttributes",
+    "code_location",
     "create_llm_attributes",
     "create_tool_attributes",
     "validate_span_name",
@@ -159,6 +161,34 @@ class AIAttributes:
     FUNCTION_ARGS_COUNT = "function.args_count"
     FUNCTION_KWARGS_COUNT = "function.kwargs_count"
     FUNCTION_OUTPUT_CHUNKS = "function.output_chunks"
+
+
+class CodeAttributes:
+    """Where the code a span ran is, in OpenTelemetry's ``code.*`` names."""
+
+    FUNCTION_NAME = "code.function.name"
+    FILE_PATH = "code.file.path"
+    LINE_NUMBER = "code.line.number"
+    # Older names other instrumentation still sends; readers accept them too.
+    OLD_FUNCTION_NAME = "code.function"
+    OLD_FILE_PATH = "code.filepath"
+    OLD_LINE_NUMBER = "code.lineno"
+
+
+def _first(attributes: Mapping[str, Any], *keys: str) -> Any:
+    return next((attributes[k] for k in keys if attributes.get(k) not in (None, "")), None)
+
+
+def code_location(attributes: Mapping[str, Any]) -> Optional[str]:
+    """A span's code location as "app/tools.py:41 issue_refund"; None without a file or
+    a function."""
+    path = _first(attributes, CodeAttributes.FILE_PATH, CodeAttributes.OLD_FILE_PATH)
+    line = _first(attributes, CodeAttributes.LINE_NUMBER, CodeAttributes.OLD_LINE_NUMBER)
+    function = _first(attributes, CodeAttributes.FUNCTION_NAME, CodeAttributes.OLD_FUNCTION_NAME)
+    if path is None and function is None:
+        return None
+    place = f"{path}:{line}" if path is not None and line is not None else path
+    return " ".join(str(part) for part in (place, function) if part is not None)
 
 
 class AIEvents:
