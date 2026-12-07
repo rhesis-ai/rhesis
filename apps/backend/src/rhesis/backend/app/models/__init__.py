@@ -6,6 +6,7 @@ from .architect import ArchitectMessage, ArchitectSession
 from .base import Base
 from .category import Category
 from .chunk import Chunk
+from .code_version import AgentSurface, CodeVersion
 from .comment import Comment
 from .dev_session import DevSession, DevSessionEvent, DevSessionItem
 from .embedding import Embedding
@@ -82,6 +83,8 @@ __all__ = [
     "Category",
     "Chunk",
     "Comment",
+    "CodeVersion",
+    "AgentSurface",
     "DevSession",
     "DevSessionEvent",
     "DevSessionItem",

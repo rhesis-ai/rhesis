@@ -78,11 +78,13 @@ def check_existing_result(
     test_id: str,
     organization_id: str | None = None,
     user_id: str | None = None,
+    repeat_index: int = 0,
 ) -> Optional[Dict[str, Any]]:
-    """Check if a result already exists for this test configuration."""
+    """Check if a result already exists for this test and repeat of the run."""
     filter_str = (
         f"test_configuration_id eq {test_config_id} and "
-        f"test_run_id eq {test_run_id} and test_id eq {test_id}"
+        f"test_run_id eq {test_run_id} and test_id eq {test_id} and "
+        f"repeat_index eq {int(repeat_index)}"
     )
     existing_results = test_result_crud.get_test_results(
         db, limit=1, filter=filter_str, organization_id=organization_id, user_id=user_id
@@ -247,6 +249,7 @@ def create_test_result_record(
     metrics_results: Dict,
     processed_result: Dict,
     metadata: Optional[Dict[str, Any]] = None,
+    repeat_index: int = 0,
 ) -> Optional[UUID]:
     """
     Create and store test result record in database.
@@ -332,6 +335,7 @@ def create_test_result_record(
         "test_configuration_id": UUID(test_config_id),
         "test_run_id": UUID(test_run_id),
         "test_id": UUID(test_id),
+        "repeat_index": repeat_index,
         "prompt_id": test.prompt_id,
         "status_id": UUID(status_id),
         "execution": execution.value,
@@ -382,6 +386,7 @@ def create_test_result_record(
                 test_configuration_id=test_config_id,
                 test_result_id=str(result_id),
                 organization_id=organization_id,
+                repeat_index=repeat_index,
             )
             # The one INFO line per stored result.
             logger.info(

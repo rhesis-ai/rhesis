@@ -1,8 +1,9 @@
-from sqlalchemy import Column, ForeignKey, Index, String
+from sqlalchemy import CheckConstraint, Column, ForeignKey, Index, String
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import relationship
 
+from rhesis.backend.app.constants import RunOrigin
 from rhesis.backend.app.models.audit_policy import AuditPolicy
 from rhesis.backend.app.models.guid import GUID
 
@@ -30,7 +31,14 @@ class TestRun(
 ):
     __tablename__ = "test_run"
     __audit__ = AuditPolicy(plain=("attributes",))
-    __table_args__ = (Index("ix_test_run_org_created", "organization_id", "created_at"),)
+    __table_args__ = (
+        Index("ix_test_run_org_created", "organization_id", "created_at"),
+        Index("ix_test_run_project_origin_created", "project_id", "origin", "created_at"),
+        CheckConstraint(
+            "origin IN ({})".format(",".join(f"'{o.value}'" for o in RunOrigin)),
+            name="ck_test_run_origin",
+        ),
+    )
 
     user_id = Column(GUID(), ForeignKey("user.id"), index=True)
     status_id = Column(GUID(), ForeignKey("status.id"), index=True)
@@ -49,6 +57,20 @@ class TestRun(
     )
     name = Column(String)
     attributes = Column(JSONB)
+    # Where the run was started; a local run is never a baseline.
+    origin = Column(
+        String(16),
+        nullable=False,
+        default=RunOrigin.PLATFORM.value,
+        server_default=RunOrigin.PLATFORM.value,
+    )
+    code_version_id = Column(
+        GUID(), ForeignKey("code_version.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    surface_id = Column(GUID(), ForeignKey("agent_surface.id", ondelete="SET NULL"), nullable=True)
+    dev_session_id = Column(
+        GUID(), ForeignKey("dev_session.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     owner_id = Column(GUID(), ForeignKey("user.id"))
     assignee_id = Column(GUID(), ForeignKey("user.id"))
 
@@ -67,6 +89,8 @@ class TestRun(
     experiment = relationship(
         "Experiment", foreign_keys=[experiment_id], back_populates="test_runs"
     )
+    code_version = relationship("CodeVersion", foreign_keys=[code_version_id])
+    surface = relationship("AgentSurface", foreign_keys=[surface_id])
 
     # Comment relationship (polymorphic)
     comments = relationship(

@@ -208,6 +208,58 @@ class CheckProblem(str, Enum):
     """Codes of the problems a readiness check reports, each with a message and a fix."""
 
     NO_MODEL = "no_model"
+    NO_CONNECTION = "no_connection"
+    FUNCTION_MISSING = "function_missing"
+    NO_TRACES = "no_traces"
+    TRACES_WITHOUT_FUNCTION = "traces_without_function"
+    NOT_A_GIT_REPO = "not_a_git_repo"
+    SDK_TOO_OLD = "sdk_too_old"
+
+
+class CheckState(str, Enum):
+    """``check_agent``'s overall answer."""
+
+    CONNECTED = "connected"
+    PARTLY_CONNECTED = "partly_connected"
+    NOT_CONNECTED = "not_connected"
+
+
+class RunOrigin(str, Enum):
+    """Where a run was started. Only non-local runs can be a baseline."""
+
+    LOCAL = "local"
+    CI = "ci"
+    PLATFORM = "platform"
+
+
+class RunWarning(str, Enum):
+    """Warnings a run summary carries, each with a count and a fix."""
+
+    NO_CODE_VERSION = "no_code_version"
+    CODE_CHANGED_DURING_RUN = "code_changed_during_run"
+    RHESIS_USAGE_MISSING = "rhesis_usage_missing"
+
+
+class DevRunError(str, Enum):
+    """``detail.code`` of the errors ``run_agent`` and ``check_agent`` return."""
+
+    OVER_BUDGET = "over_budget"
+    NO_BUDGET = "no_budget"
+    FUNCTION_NOT_FOUND = "function_not_found"
+    ENDPOINT_NOT_FOUND = "endpoint_not_found"
+    TEST_SET_NOT_FOUND = "test_set_not_found"
+    NO_TESTS = "no_tests"
+    NOT_CONNECTED = "not_connected"
+    RUN_NOT_FOUND = "run_not_found"
+    INVALID_REQUEST = "invalid_request"
+
+
+#: Most repeats one run may ask for.
+MAX_RUN_REPEATS = 10
+#: Redis key prefix for the SDK version and code state a connection reported at register.
+AGENT_STATE_KEY_PREFIX = "ws:agent:"
+#: Redis key prefix for the code states the tests of one run reported.
+RUN_CODE_KEY_PREFIX = "run_code:"
 
 
 class DevSessionError(str, Enum):
@@ -605,6 +657,7 @@ class TestExecutionContext:
         TEST_ID = "test_id"
         TEST_RESULT_ID = "test_result_id"
         TEST_CONFIGURATION_ID = "test_configuration_id"
+        REPEAT_INDEX = "repeat_index"
 
     # Span attribute names (OpenTelemetry semantic conventions)
     class SpanAttributes:
@@ -612,3 +665,4 @@ class TestExecutionContext:
         TEST_ID = "rhesis.test.id"
         TEST_RESULT_ID = "rhesis.test.result_id"
         TEST_CONFIGURATION_ID = "rhesis.test.configuration_id"
+        REPEAT_INDEX = "rhesis.test.repeat"

@@ -1088,6 +1088,11 @@ class ConnectionManager(CallTrackingMixin):
             )
             # Other apps in the project keep their endpoints and metrics active.
             served_functions, served_metrics = await self.served_names(project_id, environment)
+            from rhesis.backend.app.services.dev_run.code_version import remember_agent
+
+            await remember_agent(
+                project_id, environment, registration.sdk_version, registration.code
+            )
             response = await message_handler.handle_register_message(
                 project_id=project_id,
                 environment=environment,

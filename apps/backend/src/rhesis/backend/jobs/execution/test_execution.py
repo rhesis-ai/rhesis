@@ -47,6 +47,7 @@ async def execute_test(
     reference_test_run_id: Optional[str] = None,
     trace_id: Optional[str] = None,
     on_test_phase: Optional[Callable[[str, TestPhase], None]] = None,
+    repeat_index: int = 0,
 ) -> Dict[str, Any]:
     """
     Execute a test and return its results.
@@ -76,6 +77,7 @@ async def execute_test(
             transitions, forwarded to the executor. Only the sequential
             execution path passes this; batch has its own equivalent
             wired at a different layer (jobs/execution/batch/runner.py).
+        repeat_index: Which repeat of the test within its run, from 0.
 
     Returns:
         Dictionary with test execution results containing:
@@ -119,6 +121,7 @@ async def execute_test(
             evaluation_model=evaluation_model,
             output_provider=output_provider,
             on_test_phase=on_test_phase,
+            repeat_index=repeat_index,
         )
 
         logger.info(f"Test execution completed successfully for test {test_id}")

@@ -963,6 +963,20 @@ def execute_test_set_on_endpoint(
     return response_data
 
 
+#: How many times a run plays each test; in ``test_configuration.attributes``.
+REPEATS_KEY = "repeats"
+
+
+def run_repeats(attributes: Dict[str, Any] | None) -> int:
+    """How many times a run plays each test, 1 unless the configuration asks for more."""
+    from rhesis.backend.app.constants import MAX_RUN_REPEATS
+
+    value = (attributes or {}).get(REPEATS_KEY)
+    if isinstance(value, bool) or not isinstance(value, int):
+        return 1
+    return min(max(value, 1), MAX_RUN_REPEATS)
+
+
 #: Where the tags a run filters its tests by live in ``test_configuration.attributes``.
 TESTS_TAGGED_KEY = "tests_tagged"
 TESTS_TAGGED_MATCH_KEY = "tests_tagged_match"
@@ -1064,14 +1078,18 @@ def enforce_test_run_quota(
     user_id: str,
     test_set_id: uuid.UUID,
     tests_tagged: Sequence[str] = (),
+    repeats: int = 1,
 ) -> None:
     """Refuse a run whose tests don't fit in the org's remaining test executions.
 
-    The job records one test execution per test once the run ends, so this
-    counts the same tests up front. Raises ``QuotaExceededError``.
+    The job records one test execution per test and repeat once the run ends, so
+    this counts the same up front. Raises ``QuotaExceededError``.
     """
     enforce_test_execution_quota(
-        db, organization_id, user_id, count_test_set_tests(db, test_set_id, tests_tagged)
+        db,
+        organization_id,
+        user_id,
+        count_test_set_tests(db, test_set_id, tests_tagged) * repeats,
     )
 
 

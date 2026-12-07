@@ -1859,6 +1859,7 @@ def update_traces_with_test_result_id(
     test_configuration_id: str,
     test_result_id: str,
     organization_id: str,
+    repeat_index: int = 0,
 ) -> int:
     """
     Update test_result_id for all traces matching the test execution context.
@@ -1905,6 +1906,14 @@ def update_traces_with_test_result_id(
                     TestExecutionContext.SpanAttributes.TEST_CONFIGURATION_ID
                 ].astext
                 == str(test_config_uuid),
+                # Spans of repeat 0 may carry no repeat attribute.
+                func.coalesce(
+                    models.Trace.attributes[
+                        TestExecutionContext.SpanAttributes.REPEAT_INDEX
+                    ].astext,
+                    "0",
+                )
+                == str(repeat_index),
                 # Only update if test_result_id is NULL (idempotent)
                 models.Trace.test_result_id.is_(None),
             ],

@@ -45,6 +45,7 @@ class TraceLinkingService:
         test_configuration_id: str,
         test_result_id: str,
         organization_id: str,
+        repeat_index: int = 0,
     ) -> int:
         """Link traces after test result creation.
 
@@ -72,6 +73,7 @@ class TraceLinkingService:
             test_configuration_id=test_configuration_id,
             test_result_id=test_result_id,
             organization_id=organization_id,
+            repeat_index=repeat_index,
         )
 
     def link_traces_for_incoming_batch(
@@ -126,12 +128,13 @@ class TraceLinkingService:
             f"test_configuration_id={test_configuration_id}, spans={len(spans)}"
         )
 
-        # Query for the test result
+        repeat_index = _repeat_of(first_span)
         test_result = self._find_test_result(
             test_run_id=str(test_run_id),
             test_id=str(test_id),
             test_configuration_id=test_configuration_id,
             organization_id=organization_id,
+            repeat_index=repeat_index,
         )
 
         if not test_result:
@@ -148,6 +151,7 @@ class TraceLinkingService:
             test_configuration_id=test_configuration_id,
             test_result_id=str(test_result.id),
             organization_id=organization_id,
+            repeat_index=repeat_index,
         )
 
     def _find_test_result(
@@ -156,6 +160,7 @@ class TraceLinkingService:
         test_id: str,
         test_configuration_id: str,
         organization_id: str,
+        repeat_index: int = 0,
     ) -> Optional[models.TestResult]:
         """Find test result by test execution context.
 
@@ -186,6 +191,7 @@ class TraceLinkingService:
                 models.TestResult.test_id == test_id_uuid,
                 models.TestResult.test_configuration_id == test_config_uuid,
                 models.TestResult.organization_id == org_uuid,
+                models.TestResult.repeat_index == repeat_index,
             )
             .first()
         )
@@ -199,6 +205,7 @@ class TraceLinkingService:
         test_configuration_id: str,
         test_result_id: str,
         organization_id: str,
+        repeat_index: int = 0,
     ) -> int:
         """Shared implementation for linking traces to test result.
 
@@ -222,6 +229,7 @@ class TraceLinkingService:
             test_configuration_id=test_configuration_id,
             test_result_id=test_result_id,
             organization_id=organization_id,
+            repeat_index=repeat_index,
         )
         if linked:
             self._link_stored_results(test_result_id)
@@ -242,3 +250,12 @@ class TraceLinkingService:
                 "results their trace; the reconcile job will",
                 exc_info=True,
             )
+
+
+def _repeat_of(span: models.Trace) -> int:
+    """The repeat a span belongs to; spans of repeat 0 may not say."""
+    value = (span.attributes or {}).get(TestExecutionContext.SpanAttributes.REPEAT_INDEX, 0)
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return 0

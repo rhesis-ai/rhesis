@@ -57,7 +57,11 @@ def execute_configuration(
     so runs from the existing paths look exactly as before. Raises ``QuotaExceededError``,
     the model check's errors, ``JobCapacityExceededError`` or ``RunSubmissionError``.
     """
-    from rhesis.backend.app.services.test_set import enforce_test_run_quota, tagged_test_filter
+    from rhesis.backend.app.services.test_set import (
+        enforce_test_run_quota,
+        run_repeats,
+        tagged_test_filter,
+    )
 
     if check_quota and config.test_set_id:
         enforce_test_run_quota(
@@ -66,6 +70,7 @@ def execute_configuration(
             str(user.id),
             config.test_set_id,
             tagged_test_filter(config.attributes),
+            repeats=run_repeats(config.attributes),
         )
 
     if parameters_ref:

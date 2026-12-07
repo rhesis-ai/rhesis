@@ -74,6 +74,7 @@ class TestTraceLinkingService:
             test_configuration_id=test_context["test_configuration_id"],
             test_result_id=test_context["test_result_id"],
             organization_id=test_context["organization_id"],
+            repeat_index=0,
         )
 
     def test_link_traces_for_incoming_batch_empty_spans(self, linking_service):

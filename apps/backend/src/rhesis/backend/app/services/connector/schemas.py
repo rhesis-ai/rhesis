@@ -67,6 +67,8 @@ class RegisterMessage(BaseModel):
     # The SDK keeps each result until acknowledged. Released SDKs warn on unknown
     # message types, so only connections that ask for acks get them.
     result_ack: bool = False
+    # The agent's git state (sdk code_state.py); never file contents.
+    code: Optional[Dict[str, Any]] = None
 
 
 # Field of the "registered" reply: each registered function's endpoint id, by function name.
@@ -132,6 +134,8 @@ class TestResultMessage(BaseModel):
     error: Optional[str] = None
     trace_id: Optional[str] = None
     duration_ms: float
+    # The agent's git state when the test ran.
+    code: Optional[Dict[str, Any]] = None
 
 
 class MetricResultMessage(BaseModel):

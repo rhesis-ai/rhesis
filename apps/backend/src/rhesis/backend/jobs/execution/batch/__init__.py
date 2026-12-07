@@ -32,6 +32,7 @@ from rhesis.backend.jobs.execution.batch.profiling import (
 from rhesis.backend.jobs.execution.batch.runner import run_batch
 from rhesis.backend.jobs.execution.shared import (
     error_test_output,
+    is_task_revoked,
     run_deadline,
     run_on_thread_loop,
 )
@@ -69,6 +70,7 @@ def _persist_failed_results(ctx: "ExecutionContext", results: List[Dict[str, Any
                 .filter(
                     TestResult.test_run_id == UUID(str(ctx.test_run.id)),
                     TestResult.test_id.in_([UUID(tid) for tid in failed_ids]),
+                    TestResult.repeat_index == ctx.repeat_index,
                     TestResult.deleted_at.is_(None),
                 )
                 .all()
@@ -190,6 +192,29 @@ def _record_timeout_warnings(
         logger.warning(f"[BATCH] Could not record timeout warnings on {ctx.test_run.id}: {e}")
 
 
+def _run_repeats(
+    ctx: "ExecutionContext", test_ids: List[str], repeats: int, on_emit, on_test_phase
+) -> List[Dict[str, Any]]:
+    """Run every test once per repeat, repeat by repeat, so a stopped run has whole repeats."""
+    results: List[Dict[str, Any]] = []
+    # A finished test's data is dropped from ctx, so each repeat starts from a copy.
+    test_data, input_files = dict(ctx.test_data), dict(ctx.input_files)
+    for repeat_index in range(repeats):
+        if repeat_index and (ctx.deadline_exceeded or is_task_revoked(ctx.celery_task_id)):
+            break
+        ctx.test_data, ctx.input_files = dict(test_data), dict(input_files)
+        ctx.repeat_index = repeat_index
+        ctx.existing_result_ids = ctx.existing_by_repeat.get(repeat_index, set())
+        batch = run_on_thread_loop(
+            run_batch(ctx, test_ids, on_emit=on_emit, on_test_phase=on_test_phase)
+        )
+        # Error rows for tests that failed without being persisted (invocation
+        # exceptions, timeouts), before results collection counts the rows.
+        _persist_failed_results(ctx, batch)
+        results.extend({**r, "repeat_index": repeat_index} for r in batch)
+    return results
+
+
 def execute_tests_as_batch(
     session: Session,
     test_config: TestConfiguration,
@@ -202,6 +227,7 @@ def execute_tests_as_batch(
     on_test_phase=None,
 ) -> Dict[str, Any]:
     """Three-phase batch execution: pre-fetch, asyncio.gather, trigger results."""
+    from rhesis.backend.app.services.test_set import run_repeats
     from rhesis.backend.jobs.execution.shared import (
         create_execution_result,
         trigger_results_collection,
@@ -210,7 +236,8 @@ def execute_tests_as_batch(
 
     start_time = datetime.now(timezone.utc)
     deadline = run_deadline()
-    total_tests = len(tests)
+    repeats = run_repeats(test_config.attributes)
+    total_tests = len(tests) * repeats
 
     update_test_run_start(
         session,
@@ -252,19 +279,7 @@ def execute_tests_as_batch(
 
     # Phase 2: Async execution (DB-free, uses deferred tracing).
     test_ids = [str(t.id) for t in tests if str(t.id) in ctx.test_data]
-    results = run_on_thread_loop(
-        run_batch(
-            ctx,
-            test_ids,
-            on_emit=on_emit,
-            on_test_phase=on_test_phase,
-        )
-    )
-
-    # Write error TestResult rows for tests that failed without being persisted
-    # (e.g. invocation exceptions, timeouts).  Must run before trigger_results_collection
-    # so the DB count includes those rows.
-    _persist_failed_results(ctx, results)
+    results = _run_repeats(ctx, test_ids, repeats, on_emit, on_test_phase)
 
     succeeded = sum(1 for r in results if r.get("status") == "succeeded")
     failed = sum(1 for r in results if r.get("status") == "failed")

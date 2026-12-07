@@ -234,7 +234,10 @@ class ExecutionContext:
     tests_with_files: Optional[Set[str]] = None
     # Set while run_batch runs (batch/writer.py); saves each test on one shared session.
     result_writer: Optional[Any] = None
+    # Tests of the current repeat that already have a result; set per repeat.
     existing_result_ids: Set[str] = field(default_factory=set)
+    existing_by_repeat: Dict[int, Set[str]] = field(default_factory=dict)
+    repeat_index: int = 0
     batch_concurrency: int = DEFAULT_BATCH_CONCURRENCY
     per_test_timeout: int = DEFAULT_PER_TEST_TIMEOUT
     per_test_timeout_source: str = PER_TEST_TIMEOUT_DEFAULT
@@ -546,12 +549,12 @@ def prefetch_execution_context(
     )
 
     # Batch check existing results
-    existing_result_ids: Set[str] = set()
+    existing_by_repeat: Dict[int, Set[str]] = {}
     try:
         from rhesis.backend.app.models.test_result import TestResult
 
         existing = (
-            session.query(TestResult.test_id)
+            session.query(TestResult.test_id, TestResult.repeat_index)
             .filter(
                 TestResult.test_run_id == test_run.id,
                 TestResult.test_configuration_id == test_config.id,
@@ -559,7 +562,8 @@ def prefetch_execution_context(
             )
             .all()
         )
-        existing_result_ids = {str(r.test_id) for r in existing}
+        for row in existing:
+            existing_by_repeat.setdefault(row.repeat_index, set()).add(str(row.test_id))
     except Exception as e:
         logger.warning(f"Failed to batch-check existing results: {e}")
 
@@ -617,7 +621,8 @@ def prefetch_execution_context(
         metric_models=metric_models,
         test_data=test_data,
         tests_with_files=tests_with_files,
-        existing_result_ids=existing_result_ids,
+        existing_result_ids=existing_by_repeat.get(0, set()),
+        existing_by_repeat=existing_by_repeat,
         connector_metric_sender=connector_metric_sender,
         unreported_targets=unreported,
         reference_test_run_id=reference_test_run_id,

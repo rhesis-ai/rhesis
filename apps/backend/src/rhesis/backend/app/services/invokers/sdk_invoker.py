@@ -680,6 +680,11 @@ class SdkEndpointInvoker(BaseEndpointInvoker):
             if isinstance(result, ErrorResponse):
                 return result
 
+            if test_execution_context and result.get("code"):
+                from rhesis.backend.app.services.dev_run.code_version import record_test_code
+
+                record_test_code(str(test_execution_context.get("test_run_id")), result["code"])
+
             logger.debug(
                 f"Raw SDK result keys: {list(result.keys())}, trace_id={result.get('trace_id')}"
             )
