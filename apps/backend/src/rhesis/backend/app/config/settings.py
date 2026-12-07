@@ -287,6 +287,16 @@ class AuthSettings(BaseSettings):
         default=15,
         alias="JWT_ACCESS_TOKEN_EXPIRE_MINUTES",
     )
+    # The API's public origin, the OAuth issuer. Unset, only loopback requests get one.
+    public_api_url: str | None = Field(default=None, alias="RHESIS_PUBLIC_API_URL")
+
+    @field_validator("public_api_url")
+    @classmethod
+    def _validate_public_api_url(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        TypeAdapter(AnyHttpUrl).validate_python(value)
+        return value.rstrip("/")
 
     @field_validator("block_disposable_emails", mode="before")
     @classmethod

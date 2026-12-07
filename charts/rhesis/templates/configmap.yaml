@@ -64,6 +64,7 @@ data:
   RHESIS_BASE_URL: {{ .Values.config.rhesisBaseUrl | quote }}
   FRONTEND_URL: {{ .Values.config.frontendUrl | quote }}
   BACKEND_URL: {{ .Values.config.backendUrl | quote }}
+  RHESIS_PUBLIC_API_URL: {{ .Values.config.publicApiUrl | quote }}
   QUICK_START: {{ .Values.config.quickStart | quote }}
   USAGE_QUOTAS_ENABLED: {{ .Values.config.usageQuotasEnabled | quote }}
   EMBEDDINGS_ENABLED: {{ .Values.config.embeddingsEnabled | quote }}

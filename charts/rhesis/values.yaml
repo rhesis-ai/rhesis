@@ -112,6 +112,9 @@ config:
   # chart's own backend Service; change it only if the backend runs elsewhere.
   # Never the public API host (see docs: Self-Hosting → Environment Variables).
   backendUrl: "http://backend:8080"
+  # The API's public address, where coding agents and the rhesis CLI reach it. It is the
+  # issuer for browser sign-in; empty turns sign-in off except on localhost.
+  publicApiUrl: ""
   quickStart: "false"
   # Disposable-email screening on self-serve sign-up: off | log | enforce.
   # Admin invites are never screened. Extra domains are comma-separated and

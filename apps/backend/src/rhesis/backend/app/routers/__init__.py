@@ -1,5 +1,9 @@
 # Import existing routers
+from rhesis.backend.app.routers.connector_enrollment import (
+    router as connector_enrollment_router,
+)
 from rhesis.backend.app.routers.email_events import router as email_events_router
+from rhesis.backend.app.routers.oauth import router as oauth_router
 from rhesis.backend.app.routers.saved_target import router as saved_target_router
 from rhesis.backend.app.routers.telemetry_otlp import router as telemetry_otlp_router
 
@@ -178,6 +182,8 @@ routers = sorted(
         capabilities_router,
         usage_router,
         platform_router,
+        oauth_router,
+        connector_enrollment_router,
     ],
     key=lambda x: x.tags[0].lower() if x.tags else "",
 )

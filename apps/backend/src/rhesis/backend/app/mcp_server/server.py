@@ -20,6 +20,7 @@ from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.requests import Request
 from starlette.responses import JSONResponse
+from starlette.routing import Route
 from starlette.types import Receive, Scope, Send
 
 from rhesis.backend.app.auth.principal import resolve_principal_from_request
@@ -34,8 +35,11 @@ from rhesis.backend.app.mcp_server.tools import (
     visible_tools_for,
 )
 from rhesis.backend.app.provenance import Channel, in_process_headers
+from rhesis.backend.app.services.oauth_server import issuer_for, www_authenticate
 
 logger = logging.getLogger(__name__)
+
+_MCP_METHODS = ["GET", "POST", "DELETE"]
 
 
 # ── Response formatters ────────────────────────────────────────────
@@ -304,9 +308,12 @@ def setup_mcp_server(
                     secret_key=secret_key,
                 )
                 if user is None:
+                    # The challenge is what lets an MCP client find browser sign-in.
+                    challenge = www_authenticate(issuer_for(request.url.scheme, request.url.netloc))
                     response = JSONResponse(
                         status_code=401,
                         content={"detail": "Authentication required"},
+                        headers={"WWW-Authenticate": challenge} if challenge else None,
                     )
                     await response(scope, receive, send)
                     return
@@ -316,7 +323,11 @@ def setup_mcp_server(
             sm = fastapi_app.state.mcp_session_manager
             await sm.handle_request(scope, receive, send)
 
-    fastapi_app.mount("/mcp", _MCPApp())
+    mcp_app = _MCPApp()
+    # The bare path too: a Mount alone answers /mcp with a 307, which some clients
+    # don't follow for POST, and /mcp is the resource URL sign-in advertises.
+    fastapi_app.router.routes.append(Route("/mcp", endpoint=mcp_app, methods=_MCP_METHODS))
+    fastapi_app.mount("/mcp", mcp_app)
 
     # Store the MCP server so the lifespan can create a fresh session
     # manager on each startup (StreamableHTTPSessionManager.run() can

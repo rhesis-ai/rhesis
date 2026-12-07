@@ -25,6 +25,41 @@ AUTH_ABSOLUTE_SESSION_MAX_DAYS = int(os.getenv("AUTH_ABSOLUTE_SESSION_MAX_DAYS",
 UNAUTHORIZED_MESSAGE = "Authentication required"
 
 
+class OAuthScope(str, Enum):
+    """Scopes the authorization server grants. ``full`` and ``read`` match
+    ``capabilities_for_oauth_scope``; ``models`` is the local-instance link only."""
+
+    FULL = "full"
+    READ = "read"
+    MODELS = "models"
+
+
+class OAuthGrantType(str, Enum):
+    AUTHORIZATION_CODE = "authorization_code"
+    REFRESH_TOKEN = "refresh_token"
+
+
+class OAuthError(str, Enum):
+    """RFC 6749 error codes the authorization server returns."""
+
+    INVALID_REQUEST = "invalid_request"
+    INVALID_CLIENT = "invalid_client"
+    INVALID_GRANT = "invalid_grant"
+    INVALID_SCOPE = "invalid_scope"
+    INVALID_TARGET = "invalid_target"
+    ACCESS_DENIED = "access_denied"
+    UNSUPPORTED_GRANT_TYPE = "unsupported_grant_type"
+    UNSUPPORTED_RESPONSE_TYPE = "unsupported_response_type"
+    TEMPORARILY_UNAVAILABLE = "temporarily_unavailable"
+
+
+#: Refresh-token rows minted for an OAuth grant carry ``client_id = "oauth:<grant id>"``.
+OAUTH_REFRESH_CLIENT_PREFIX = "oauth:"
+OAUTH_CODE_TTL_SECONDS = 60
+OAUTH_PKCE_METHOD = "S256"
+OAUTH_RESPONSE_TYPE = "code"
+
+
 class AuthenticationMethod:
     SESSION = "session"
     BEARER = "bearer"

@@ -19,6 +19,7 @@ from .metric_result import MetricResult
 from .mixins import ProjectMixin, TagsMixin
 from .model import Model
 from .notification import Notification
+from .oauth_grant import OAuthGrant
 from .organization import Organization
 
 # Import models with dependencies
@@ -108,6 +109,7 @@ __all__ = [
     "TagsMixin",
     "ProjectMixin",
     "Token",
+    "OAuthGrant",
     "RefreshToken",
     "Report",
     "SavedTarget",

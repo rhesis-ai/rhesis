@@ -238,6 +238,12 @@ AUTH_LOCAL_LOGIN_LIMIT = "60/hour"
 # Every signed-in browser refreshes a few times an hour; sized for an office NAT.
 AUTH_REFRESH_LIMIT = "600/hour"
 
+# OAuth authorization server (browser sign-in for coding agents and the CLI)
+OAUTH_TOKEN_LIMIT = "60/minute;600/hour"  # per IP
+OAUTH_TOKEN_PER_CLIENT_LIMIT = "120/minute"  # per client_id, after the body is parsed
+OAUTH_AUTHORIZE_LIMIT = "30/minute"  # consent preview and decision, per IP
+ENROLLMENT_REDEEM_LIMIT = "20/minute;100/hour"  # per IP
+
 # EE features that need their own rate-limit constants define them
 # alongside their routers and decorate handlers with the shared
 # ``limiter`` instance defined above. Core has no per-feature constants.

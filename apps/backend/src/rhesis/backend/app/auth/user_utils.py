@@ -1,5 +1,6 @@
 import logging
 import time
+import uuid
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, NamedTuple, Optional, Tuple
 
@@ -259,6 +260,30 @@ def client_token_current(organization_id: str, client_id: str, issued_at: int) -
         return check(db, organization_id, client_id, issued_at)
 
 
+def oauth_grant_allows(payload: dict) -> bool:
+    """Whether a browser sign-in token's grant still stands. Runs in a worker thread.
+
+    The grant must exist, belong to the token's user and client, be unrevoked,
+    and not be newer than the token. This is what makes revoking a grant end its
+    access tokens at once instead of when they expire.
+    """
+    from rhesis.backend.app.models.oauth_grant import OAuthGrant
+
+    try:
+        grant_id = uuid.UUID(str(payload["grant"]))
+    except (KeyError, ValueError):
+        return False
+    with get_db() as db:
+        grant = db.query(OAuthGrant).filter(OAuthGrant.id == grant_id).first()
+        if grant is None or not grant.is_active:
+            return False
+        if str(grant.user_id) != str(payload.get("sub")):
+            return False
+        if grant.client_id != payload.get("azp"):
+            return False
+        return int(payload.get("iat", 0)) >= int(grant.token_epoch.timestamp())
+
+
 class _ApiTokenAuth(NamedTuple):
     user: User
     project_id: Optional[str]
@@ -370,6 +395,10 @@ async def get_user_from_jwt(token: str, secret_key: str) -> Optional[User]:
             # Service delegation tokens back running jobs, so logout leaves them be.
             if payload.get("type") == "session" and await is_session_revoked(
                 user_id, payload["iat"]
+            ):
+                return None
+            if "grant" in payload and not await anyio.to_thread.run_sync(
+                oauth_grant_allows, payload
             ):
                 return None
             return await anyio.to_thread.run_sync(_load_user_by_id, user_id)

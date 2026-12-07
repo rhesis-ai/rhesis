@@ -150,6 +150,50 @@ async def store_auth_code_tokens(
         raise TokenStoreUnavailableError("Token store temporarily unavailable")
 
 
+def _one_use_key(prefix: str, secret: str) -> str:
+    return f"{prefix}{hashlib.sha256(secret.encode('utf-8')).hexdigest()}"
+
+
+async def _available_redis():
+    from rhesis.backend.app.services.connector.redis_client import redis_manager
+
+    await redis_manager.initialize()
+    if not redis_manager.is_available:
+        raise TokenStoreUnavailableError("Token store temporarily unavailable")
+    return redis_manager.client
+
+
+async def store_one_use(prefix: str, secret: str, payload: dict, ttl_seconds: int) -> None:
+    """Store *payload* under a one-use secret (an OAuth code, an enrollment code).
+
+    The key is a hash of the secret, so a Redis dump never holds a usable code.
+    Raises TokenStoreUnavailableError when Redis is down: these flows have no fallback.
+    """
+    client = await _available_redis()
+    try:
+        await client.set(_one_use_key(prefix, secret), json.dumps(payload), ex=ttl_seconds)
+    except Exception as e:
+        logger.warning("Failed to store one-use payload: %s", type(e).__name__)
+        raise TokenStoreUnavailableError("Token store temporarily unavailable")
+
+
+async def consume_one_use(prefix: str, secret: str) -> Optional[dict]:
+    """Fetch and delete in one step, so a second use finds nothing."""
+    client = await _available_redis()
+    try:
+        raw = await client.getdel(_one_use_key(prefix, secret))
+    except Exception as e:
+        logger.warning("Failed to consume one-use payload: %s", type(e).__name__)
+        raise TokenStoreUnavailableError("Token store temporarily unavailable")
+    if raw is None:
+        return None
+    try:
+        payload = json.loads(raw)
+    except (TypeError, ValueError):
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
 async def consume_auth_code_tokens(code: str) -> Optional[Dict[str, str]]:
     """Atomically fetch-and-delete the tokens for an opaque auth code.
 

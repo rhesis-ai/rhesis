@@ -162,6 +162,41 @@ def create_token(
     return create_item(db, models.Token, token, organization_id, user_id)
 
 
+def mint_api_token(
+    db: Session,
+    user: models.User,
+    name: str,
+    *,
+    project_id: uuid.UUID | None = None,
+    scopes: List[str] | None = None,
+) -> str:
+    """Create an ``rh-`` token for *user* and return its value, the only time it is seen.
+
+    For keys handed to software rather than typed by a person: an enrolled agent, a
+    local instance's cloud link.
+    """
+    from rhesis.backend.app.auth.token_utils import generate_api_token
+    from rhesis.backend.app.utils.encryption import hash_token
+
+    value = generate_api_token()
+    create_token(
+        db,
+        schemas.TokenCreate(
+            name=name[:255],
+            token=value,
+            token_hash=hash_token(value),
+            token_obfuscated=f"{value[:3]}...{value[-4:]}",
+            user_id=user.id,
+            organization_id=user.organization_id,
+            project_id=project_id,
+            scopes=scopes,
+        ),
+        organization_id=str(user.organization_id),
+        user_id=str(user.id),
+    )
+    return value
+
+
 def update_token(
     db: Session,
     token_id: uuid.UUID,
