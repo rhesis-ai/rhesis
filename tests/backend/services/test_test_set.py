@@ -738,3 +738,27 @@ class TestGetTestSetSoftDeleteContract:
     def test_returns_none_for_nonexistent(self, test_db: Session, test_org_id):
         result = test_set_service.get_test_set(test_db, uuid.uuid4(), str(test_org_id))
         assert result is None
+
+
+@pytest.mark.unit
+class TestGivenTurnsWarning:
+    """A run started without preflight still says when given turns will fail."""
+
+    def _warning(self, counts, request_mapping):
+        test_set = MagicMock(id=uuid.uuid4())
+        test_set.name = "Refunds"
+        endpoint = MagicMock(request_mapping=request_mapping)
+        with patch.object(test_set_crud, "given_turn_counts", return_value=counts):
+            return test_set_service.given_turns_warning(MagicMock(), test_set, endpoint)
+
+    def test_given_turns_on_an_endpoint_without_messages_warn(self):
+        warning = self._warning({uuid.uuid4(): 2}, {"input": "{{ input }}"})
+
+        assert "2 test(s) with given turns will end in an error" in warning
+        assert "{{ messages }}" in warning
+
+    def test_an_endpoint_that_takes_messages_is_not_warned(self):
+        assert self._warning({uuid.uuid4(): 2}, {"messages": "{{ messages }}"}) is None
+
+    def test_a_set_without_given_turns_is_not_warned(self):
+        assert self._warning({}, {"input": "{{ input }}"}) is None
