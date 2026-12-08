@@ -196,12 +196,14 @@ class TestDocumentHandlerFileOperations(DocumentHandlerTestMixin, BaseDocumentHa
 
         mock_storage = MagicMock()
         mock_storage.delete_file = AsyncMock(return_value=True)
+        mock_storage.resolve_org_scoped_path = MagicMock(side_effect=lambda path, org: path)
         handler.storage_service = mock_storage
 
         file_path = "test/path/file.txt"
-        result = await handler.delete_source(file_path)
+        result = await handler.delete_source(file_path, "org-123")
 
         assert result is True
+        mock_storage.resolve_org_scoped_path.assert_called_once_with(file_path, "org-123")
         mock_storage.delete_file.assert_called_once_with(file_path)
 
     @pytest.mark.asyncio
@@ -211,10 +213,11 @@ class TestDocumentHandlerFileOperations(DocumentHandlerTestMixin, BaseDocumentHa
 
         mock_storage = MagicMock()
         mock_storage.delete_file = AsyncMock(return_value=False)
+        mock_storage.resolve_org_scoped_path = MagicMock(side_effect=lambda path, org: path)
         handler.storage_service = mock_storage
 
         file_path = "test/path/file.txt"
-        result = await handler.delete_source(file_path)
+        result = await handler.delete_source(file_path, "org-123")
 
         assert result is False
         mock_storage.delete_file.assert_called_once_with(file_path)
@@ -374,7 +377,7 @@ class TestDocumentHandlerIntegration(DocumentHandlerTestMixin, BaseDocumentHandl
                 assert retrieved_content == content
 
                 # Test delete document
-                delete_result = await handler.delete_source(file_path)
+                delete_result = await handler.delete_source(file_path, "org-123")
                 assert delete_result is True
 
                 # Verify file no longer exists
@@ -442,7 +445,7 @@ class TestDocumentHandlerIntegration(DocumentHandlerTestMixin, BaseDocumentHandl
                     assert retrieved_content == content
 
                     # Clean up
-                    await handler.delete_source(file_path)
+                    await handler.delete_source(file_path, "org-123")
 
 
 @pytest.mark.unit

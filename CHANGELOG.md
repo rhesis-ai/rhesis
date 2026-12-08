@@ -54,6 +54,7 @@ This is the main changelog for the entire Rhesis repository. For detailed compon
 ### Fixed
 
 - Security advisories in dependencies. `filelock` moves to 4.3.2 in the backend, SDK, Penelope, chatbot and telemetry example. The frontend and docs raise their `cross-spawn`, `minimatch`, `dompurify`, `glob` and `ws` overrides to the patched versions. The docs site returns to a `zod` without the open advisory, which needed a local patch of `nextra-theme-docs` because Nextra's own fix for its zod 4.4 incompatibility is merged upstream but unreleased.
+- Reading a source's uploaded file now confirms the stored path belongs to the organization that asked for it, and a source created or updated through the API no longer carries a storage path from the caller. The path is set by the upload itself, as it already was.
 - Several SDK apps, or replicas of one, connected in the same project and environment no longer take each other's calls or mark each other's endpoints and metrics inactive. Each function goes to the newest connection that registered it, and to the next connection serving it when that one disconnects.
 - Starting runs from the run drawer, and creating or editing a schedule, with custom metrics no longer fails with a server error. The server still read the metric scope that targets replaced.
 - SDK connectors in different projects no longer mark each other's `@metric` metrics inactive. SDK metrics stored without a project move into their project where it can be told.
