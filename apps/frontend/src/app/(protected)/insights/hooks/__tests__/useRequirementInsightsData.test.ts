@@ -266,4 +266,30 @@ describe('useRequirementInsightsData', () => {
       expect(mockResolveTestRunIds).toHaveBeenCalledTimes(1);
     });
   });
+
+  it('treats the same run tags in another order as the same query', () => {
+    const filters = {
+      ...DEFAULT_INSIGHTS_FILTERS,
+      endpointId: 'ep-1',
+      runTags: ['b', 'a'],
+    };
+    const seed = {
+      filters: { ...filters, runTags: ['a', 'b'] },
+      data: {
+        summary: { total: 1, passed: 1, failed: 0, pass_rate: 100 },
+        columns: [],
+        requirementOptions: [],
+        noRuns: false,
+      },
+    };
+
+    const { result } = renderHook(
+      () => useRequirementInsightsData(filters, true, seed),
+      { wrapper: createWrapper() }
+    );
+
+    expect(result.current.loading).toBe(false);
+    jest.advanceTimersByTime(300);
+    expect(mockResolveTestRunIds).not.toHaveBeenCalled();
+  });
 });

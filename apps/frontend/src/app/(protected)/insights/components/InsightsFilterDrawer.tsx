@@ -26,6 +26,7 @@ import { Endpoint } from '@/utils/api-client/interfaces/endpoint';
 import { EntityType } from '@/types/entity-type';
 import { useStatuses, useTags } from '@/hooks/useLookups';
 import {
+  cleanRunTags,
   DEFAULT_INSIGHTS_TIME_RANGE,
   InsightsFilters,
   InsightsTimeRange,
@@ -162,7 +163,7 @@ export default function InsightsFilterDrawer({
     EntityType.TEST_RUN
   );
   const runTagOptions = React.useMemo(
-    () => (runTagLookups ?? []).map(tag => tag.name).filter(Boolean),
+    () => cleanRunTags((runTagLookups ?? []).map(tag => tag.name)),
     [runTagLookups]
   );
 
@@ -433,7 +434,7 @@ export default function InsightsFilterDrawer({
           loading={runTagsLoading}
           disabled={!draft.endpointId}
           onChange={(_, value) =>
-            setDraft(prev => ({ ...prev, runTags: value }))
+            setDraft(prev => ({ ...prev, runTags: cleanRunTags(value) }))
           }
           renderInput={params => (
             <TextField

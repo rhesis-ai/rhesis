@@ -39,7 +39,8 @@ function fetchKey(filters: InsightsFilters): string {
     resolveInsightsTimeRange(filters.timeRange),
     filters.testRunIds,
     filters.includeExperiments,
-    filters.runTags,
+    // Order doesn't change the result, so it mustn't change the key.
+    [...filters.runTags].sort(),
     filters.requirementIds,
     filters.statusIds,
     filters.impactIds,
