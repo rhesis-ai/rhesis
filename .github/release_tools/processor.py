@@ -13,9 +13,10 @@ from release_tools.changelog import (
     update_component_changelog,
     update_platform_changelog,
 )
-from release_tools.config import COMPONENTS, platform_followers
+from release_tools.config import COMPONENTS, SET_VERSION, platform_followers
 from release_tools.git_ops import create_release_branch, get_commits_since_tag, get_last_tag
-from release_tools.utils import check_prerequisites, info, log, success, warn
+from release_tools.publish import generate_tag_name, get_remote_tags
+from release_tools.utils import check_prerequisites, error, info, log, success, warn
 from release_tools.version import bump_version, get_current_version, update_version_file
 
 
@@ -44,6 +45,26 @@ class ReleaseProcessor:
         if success:
             self.gemini_api_key = api_key
         return success
+
+    def set_versions_unreleased(self) -> bool:
+        """Refuse a set release whose version is already tagged, so it is never published twice"""
+        set_components = [c for c, bump in self.component_bumps.items() if bump == SET_VERSION]
+        if not set_components:
+            return True
+
+        remote_tags = get_remote_tags()
+        if not remote_tags:
+            error("Could not read the remote tags to check the set versions are unreleased")
+            return False
+
+        tags = [
+            generate_tag_name(c, get_current_version(c, self.repo_root)) for c in set_components
+        ]
+        tagged = [tag for tag in tags if tag in remote_tags]
+        if tagged:
+            error(f"Already released, so they cannot be set again: {', '.join(tagged)}")
+            error("Bump them instead, or set a new version in the repo first.")
+        return not tagged
 
     def create_release_branch(self) -> bool:
         """Create appropriate release branch based on components and versions"""
@@ -75,7 +96,11 @@ class ReleaseProcessor:
             info(f"  Bump type: {bump_type}")
             info(f"  New version: {new_version}")
             print()
-            version_changes[component] = f"v{current_version} -> v{new_version}"
+            version_changes[component] = (
+                f"v{new_version} (set)"
+                if bump_type == SET_VERSION
+                else f"v{current_version} -> v{new_version}"
+            )
 
         # Save version changes to a JSON file. This will be used to create the PR title and body in
         # the create-release.yml workflow. Platform followers are deliberately absent: they carry
@@ -176,6 +201,9 @@ class ReleaseProcessor:
         self.component_bumps = component_bumps
 
         if not self.check_prerequisites():
+            return False
+
+        if not self.set_versions_unreleased():
             return False
 
         # Create release branch if needed (unless --no-branch specified)

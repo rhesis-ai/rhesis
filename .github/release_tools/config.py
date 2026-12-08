@@ -58,6 +58,10 @@ COMPONENTS = {
     ),
 }
 
+# "set" releases at the version already in the repo, for one set by hand.
+SET_VERSION = "set"
+BUMP_TYPES = ["patch", "minor", "major", SET_VERSION]
+
 # Platform-specific files
 PLATFORM_VERSION_FILE = "VERSION"
 PLATFORM_CHANGELOG = "CHANGELOG.md"

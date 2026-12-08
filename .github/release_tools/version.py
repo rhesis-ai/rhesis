@@ -12,6 +12,7 @@ from release_tools.config import (
     PLATFORM_PINNED_FILES,
     PLATFORM_VERSION_FILE,
     SDK_CORE_REQUIREMENT,
+    SET_VERSION,
 )
 from release_tools.utils import error, info, success
 
@@ -84,6 +85,9 @@ def _get_package_version(config_path: Path) -> str:
 
 def bump_version(current_version: str, bump_type: str) -> str:
     """Bump version according to semantic versioning"""
+    if bump_type == SET_VERSION:
+        return current_version
+
     version_parts = current_version.split(".")
     major = int(version_parts[0]) if len(version_parts) > 0 else 0
     minor = int(version_parts[1]) if len(version_parts) > 1 else 0

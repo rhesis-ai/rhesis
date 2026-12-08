@@ -10,7 +10,7 @@ The platform is the coordinated snapshot of the repository, tagged `v<version>` 
 
 Run `[Release] 1. Set up release config`.
 
-Choose a bump — `patch`, `minor`, or `major` — for each component going out, and leave everything else on `none`. Bumping the platform also moves the backend and the frontend to the new version, so there is nothing to select for them. The workflow records the selection in `release_config.json` and commits it to `main`.
+Choose a bump — `patch`, `minor`, or `major` — for each component going out, and leave everything else on `none`. Choose `set` to release a component at the version already in the repo, when it was set by hand; the release stops if that version is already tagged. Bumping the platform also moves the backend and the frontend to the new version, so there is nothing to select for them. The workflow records the selection in `release_config.json` and commits it to `main`.
 
 ### Create the release branch
 
@@ -37,7 +37,9 @@ Switch to the release branch and run `[Release] 3. Deploy and publish` from it. 
 4. Creates and pushes the tags and creates a GitHub release for each component.
 5. Squash-merges the release pull request from step 2 into `main` if every check on it passed, so the version bumps, changelogs and the new version in `docker-compose.ghcr.yml` and the chart land on `main`. It merges only after publishing: the tags are cut from the release branch, and merging deletes it.
 
-If the deploy fails, nothing is tagged or published: fix it on the release branch and run the workflow again. If a check on the pull request failed, or it conflicts with `main`, the workflow leaves it open and fails its last job. The release is already live then: review the failure and merge the pull request by hand.
+When the new backend refuses SDKs older than the one in this release, tick `publish_sdk_first`. The workflow then tags and releases the SDK first and waits until PyPI serves it, before any of the steps above.
+
+If the deploy fails, nothing is tagged or published apart from an SDK published first: fix it on the release branch and run the workflow again. If a check on the pull request failed, or it conflicts with `main`, the workflow leaves it open and fails its last job. The release is already live then: review the failure and merge the pull request by hand.
 
 <Callout type="error">
   Run this workflow **on the release branch**. A run started from `main` is skipped by a branch

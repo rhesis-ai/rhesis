@@ -1,8 +1,15 @@
 name: "[Release] 3. Deploy and publish"
 on:
-  workflow_dispatch:  # Allows manual triggering
+  workflow_dispatch:
+    inputs:
+      publish_sdk_first:
+        description: 'Publish the SDK to PyPI before deploying (when the new backend refuses older SDKs)'
+        type: boolean
+        default: false
 
 # One release, in a fixed order:
+#   0. publish-sdk-first   only with publish_sdk_first: tag and release the SDK,
+#                          then wait until PyPI serves it
 #   1. promote-prd-config  prd's cluster config (and the deploy Role) to this commit
 #   2. promote-images      copy the images stg tested into prd's registry, same digests
 #   3. deploy-prd          pin the rhesis chart to this commit and set the image
@@ -13,6 +20,68 @@ on:
 # Nothing public goes out unless prd is healthy. To redeploy or roll back prd
 # later, run deploy-all-k8s.yml with environment: prd.
 jobs:
+  # Runs on every release and skips its steps instead, because a skipped job
+  # would skip every job that needs it.
+  publish-sdk-first:
+    if: startsWith(github.ref, 'refs/heads/release/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Generate a token
+        if: inputs.publish_sdk_first
+        id: generate-token
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.RHEO_APP_ID }}
+          private-key: ${{ secrets.RHEO_APP_PRIVATE_KEY }}
+
+      - name: Checkout code
+        if: inputs.publish_sdk_first
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: true  # the publish script pushes the tag with the app token
+          fetch-depth: 0
+          token: ${{ steps.generate-token.outputs.token }}
+
+      - name: Set up Git
+        if: inputs.publish_sdk_first
+        run: |
+            git config user.name "rheo-app[bot]"
+            git config user.email "237771051+rheo-app[bot]@users.noreply.github.com"
+
+      - name: Set up Python
+        if: inputs.publish_sdk_first
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Install uv for SDK
+        if: inputs.publish_sdk_first
+        uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b # v8.1.0
+        with:
+            version: latest
+
+      # The sdk-v* tag starts publish-pypi.yml; the publish job below then skips it.
+      - name: Tag and release the SDK
+        if: inputs.publish_sdk_first
+        run: python3 .github/release --publish --only sdk
+        env:
+          GH_TOKEN: ${{ steps.generate-token.outputs.token }}
+
+      - name: Wait for the SDK on PyPI
+        if: inputs.publish_sdk_first
+        run: |
+          VERSION=$(uv version --short --color never --project sdk)
+          for _ in $(seq 1 60); do
+            if curl -fsS -o /dev/null "https://pypi.org/pypi/rhesis-sdk/${VERSION}/json"; then
+              echo "rhesis-sdk ${VERSION} is on PyPI"
+              exit 0
+            fi
+            sleep 30
+          done
+          echo "::error::rhesis-sdk ${VERSION} is not on PyPI after 30 minutes. Check the Publish to PyPI run, then run this workflow again."
+          exit 1
+
   # Promotes prd-base (root app-of-apps) to this release's exact commit; every
   # nested Application under kubernetes/clusters/prd/ cascades from prd-base's
   # own sync (each has its own automated{prune,selfHeal}, see
@@ -33,6 +102,7 @@ jobs:
   # self-consistent from the moment it's synced.
   promote-prd-config:
     if: startsWith(github.ref, 'refs/heads/release/')
+    needs: [publish-sdk-first]
     runs-on: arc-runner-prd
     permissions:
       contents: none

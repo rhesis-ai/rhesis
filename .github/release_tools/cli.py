@@ -8,10 +8,10 @@ import os
 import sys
 from pathlib import Path
 
-from .config import COMPONENTS, follows_platform
-from .processor import ReleaseProcessor
-from .publish import publish_releases
-from .utils import error, find_repository_root
+from release_tools.config import BUMP_TYPES, COMPONENTS, follows_platform
+from release_tools.processor import ReleaseProcessor
+from release_tools.publish import publish_releases
+from release_tools.utils import error, find_repository_root
 
 
 def create_argument_parser() -> argparse.ArgumentParser:
@@ -23,9 +23,11 @@ def create_argument_parser() -> argparse.ArgumentParser:
 Examples:
   %(prog)s platform --minor sdk --patch
   %(prog)s --dry-run platform --major polyphemus --minor
+  %(prog)s sdk --set  # Release the SDK at the version already in sdk/pyproject.toml
   %(prog)s --no-branch sdk --patch  # Skip branch creation
   %(prog)s --publish  # Create tags and GitHub releases from current release branch
   %(prog)s --publish --dry-run  # Preview what would be published
+  %(prog)s --publish --only sdk  # Tag and release just the SDK
 
 Components:
   platform (backend and frontend ship with it and take its version)
@@ -35,6 +37,7 @@ Version Types:
   --patch   (0.0.X)
   --minor   (0.X.0)  
   --major   (X.0.0)
+  --set     (the version already in the repo, for one set by hand)
 
 Publish Mode:
   Use --publish to create git tags and GitHub releases based on the current
@@ -59,6 +62,11 @@ Publish Mode:
         "--publish",
         action="store_true",
         help="Create git tags and GitHub releases from current release branch",
+    )
+    parser.add_argument(
+        "--only",
+        choices=bumpable_components(),
+        help="With --publish, publish just this component",
     )
 
     return parser
@@ -86,21 +94,18 @@ def reject_platform_followers(component_bumps: dict) -> bool:
 def parse_component_arguments(remaining_args: list) -> dict:
     """Parse component arguments from remaining command line arguments"""
     component_bumps = {}
+    flags = [f"--{bump_type}" for bump_type in BUMP_TYPES]
     i = 0
     while i < len(remaining_args):
         if remaining_args[i] in bumpable_components():
             component = remaining_args[i]
-            if i + 1 < len(remaining_args) and remaining_args[i + 1] in [
-                "--patch",
-                "--minor",
-                "--major",
-            ]:
+            if i + 1 < len(remaining_args) and remaining_args[i + 1] in flags:
                 bump_type = remaining_args[i + 1][2:]  # Remove --
                 component_bumps[component] = bump_type
                 i += 2
             else:
                 error(f"Missing version type for component: {component}")
-                error("Must be one of: --patch, --minor, --major")
+                error(f"Must be one of: {', '.join(flags)}")
                 return {}
         elif follows_platform(remaining_args[i]):
             reject_platform_followers({remaining_args[i]: ""})
@@ -131,7 +136,7 @@ def main():
             sys.exit(1)
 
         try:
-            success = publish_releases(repo_root, args.dry_run)
+            success = publish_releases(repo_root, args.dry_run, args.only)
             sys.exit(0 if success else 1)
         except KeyboardInterrupt:
             error("Publish cancelled by user")
@@ -139,6 +144,9 @@ def main():
         except Exception as e:
             error(f"Unexpected error during publish: {e}")
             sys.exit(1)
+    if args.only:
+        error("--only works with --publish")
+        sys.exit(1)
     if args.bump_config_file:
         bump_config_file = args.bump_config_file
         bump_config_file = Path(repo_root, bump_config_file)
