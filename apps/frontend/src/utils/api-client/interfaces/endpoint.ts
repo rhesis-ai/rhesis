@@ -92,7 +92,13 @@ export interface Endpoint {
   description?: string;
   connection_type: 'REST' | 'WebSocket' | 'GRPC' | 'SDK';
   url?: string;
-  environment: 'development' | 'staging' | 'production' | 'local';
+  /** `local-<checkout id>`: an SDK endpoint registered from one checkout of a repo. */
+  environment:
+    | 'development'
+    | 'staging'
+    | 'production'
+    | 'local'
+    | `local-${string}`;
 
   // Configuration Source
   config_source: 'manual' | 'openapi' | 'llm_generated' | 'sdk';

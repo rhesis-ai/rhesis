@@ -11,13 +11,14 @@ import {
 } from '@mui/material';
 import type { UUID } from 'crypto';
 import { drawerDisabledFieldSx } from '@/components/common/drawerFormFieldSx';
+import type { Endpoint } from '@/utils/api-client/interfaces/endpoint';
 import type { TestSet } from '@/utils/api-client/interfaces/test-set';
 import { plural } from './run-drawer-format';
 
 export interface EndpointOption {
   id: UUID;
   name: string;
-  environment?: 'development' | 'staging' | 'production' | 'local';
+  environment?: Endpoint['environment'];
   project_id?: string;
   organization_id?: string;
   connection_type?: string;
@@ -88,7 +89,13 @@ export function EndpointField({
                 <Chip
                   label={option.environment}
                   size="small"
-                  color={ENVIRONMENT_COLOR[option.environment]}
+                  color={
+                    option.environment.startsWith('local-')
+                      ? ENVIRONMENT_COLOR.local
+                      : ENVIRONMENT_COLOR[
+                          option.environment as keyof typeof ENVIRONMENT_COLOR
+                        ]
+                  }
                   sx={{ ml: 1 }}
                 />
               )}
