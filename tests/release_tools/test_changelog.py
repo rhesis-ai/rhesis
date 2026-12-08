@@ -264,3 +264,15 @@ def test_platform_release_that_fails_leaves_unreleased_intact(tmp_path, monkeypa
         )
 
     assert path.read_text() == original
+
+
+def test_merge_combines_repeated_hand_written_headings():
+    from release_tools.changelog import merge_entries
+
+    handwritten = "### Added\n\n- First\n\n### Fixed\n\n- A fix\n\n### Added\n\n- Second"
+    result = merge_entries(handwritten, "### Added\n\n- Generated")
+
+    assert result.count("### Added") == 1
+    added = result.split("### Fixed")[0]
+    assert added.index("First") < added.index("Second") < added.index("Generated")
+    assert "- A fix" in result

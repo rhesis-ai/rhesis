@@ -149,9 +149,10 @@ def merge_entries(handwritten: str, generated: str) -> str:
     handwritten_bullets = {
         line.strip() for _, lines in handwritten_sections for line in lines if line.startswith("- ")
     }
-    remaining = {
-        (heading or "").lower(): (heading, lines) for heading, lines in handwritten_sections
-    }
+    remaining: dict = {}
+    for heading, lines in handwritten_sections:
+        # Several PRs can each add their own "### Added" to [Unreleased]
+        remaining.setdefault((heading or "").lower(), (heading, []))[1].extend(lines)
     merged = []
     for heading, lines in _sections(generated):
         lines = [line for line in lines if line.strip() not in handwritten_bullets]
