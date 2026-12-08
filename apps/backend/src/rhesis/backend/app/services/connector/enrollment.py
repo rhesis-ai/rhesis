@@ -42,7 +42,7 @@ class Enrollment:
 
     @property
     def command(self) -> str:
-        return f"uvx --from rhesis-sdk rhesis connect --code {self.code}"
+        return f"uvx --python 3.12 --from rhesis-sdk rhesis connect --code {self.code}"
 
 
 def _new_code() -> str:

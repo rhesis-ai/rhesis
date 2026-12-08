@@ -56,7 +56,7 @@ def test_create_returns_a_code_and_the_command(authenticated_client, redis, proj
     body = response.json()
     assert CODE.match(body["code"])
     assert body["expires_in_s"] == 600
-    assert body["command"] == f"uvx --from rhesis-sdk rhesis connect --code {body['code']}"
+    assert body["command"] == f"uvx --python 3.12 --from rhesis-sdk rhesis connect --code {body['code']}"
     assert body["env"] == ["RHESIS_API_KEY", "RHESIS_BASE_URL", "RHESIS_PROJECT_ID"]
     # Stored under a hash: the code itself is not a key in the store.
     assert all(body["code"] not in key for key in redis.data)

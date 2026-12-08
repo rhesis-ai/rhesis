@@ -10,7 +10,7 @@ from enum import Enum
 from typing import Any, Dict
 
 BRIDGE_FILE = "rhesis_bridge.py"
-BRIDGE_RUN = "uv run --with rhesis-sdk python rhesis_bridge.py"
+BRIDGE_RUN = "uv run --python 3.12 --with rhesis-sdk python rhesis_bridge.py"
 DEFAULT_AGENT_URL = "http://localhost:3000/chat"
 
 # Stays alive serving one function. The traceparent header joins the agent's spans to the test.
