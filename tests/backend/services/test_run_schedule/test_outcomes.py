@@ -39,6 +39,7 @@ def _summary(passed, total, errors=0):
         "tests_passed": passed,
         "tests_failed": total - passed - errors,
         "execution_errors": errors,
+        "tests_errored": errors,
         "total_tests": total,
     }
 

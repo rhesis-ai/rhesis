@@ -517,6 +517,9 @@ def build_summary_data(
         "tests_failed": tests_failed,
         "execution_errors": execution_errors,
         "tests_cancelled": tests_cancelled,
+        # The errors the pass rate counts as failed: execution_errors without the
+        # cancelled tests, worked out here where both counts come from one query.
+        "tests_errored": execution_errors - tests_cancelled,
         "execution_time": execution_time,
         "status_details": format_status_details(tests_passed, tests_failed, execution_errors),
         "test_set_name": test_set_name,

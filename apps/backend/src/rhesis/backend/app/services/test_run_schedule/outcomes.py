@@ -76,8 +76,7 @@ def record_run_outcome(
     counts = (
         summary.get("tests_passed", 0),
         summary.get("tests_failed", 0),
-        # execution_errors includes cancelled tests, which the pass rate leaves out.
-        summary.get("execution_errors", 0) - summary.get("tests_cancelled", 0),
+        summary.get("tests_errored", 0),
     )
     if batch_schedule_id and attributes.get("batch_id"):
         batch = _finished_batch(db, attributes["batch_id"], schedule)

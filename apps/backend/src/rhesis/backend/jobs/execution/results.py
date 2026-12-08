@@ -121,14 +121,13 @@ def collect_results(self, *args, **kwargs) -> Dict[str, Any]:
             passed = summary_data.get("tests_passed", 0)
             failed = summary_data.get("tests_failed", 0)
             errors = summary_data.get("execution_errors", 0)
-            cancelled = summary_data.get("tests_cancelled", 0)
             total = summary_data.get("total_tests", 0)
             exec_time = summary_data.get("execution_time")
 
             parts = [f"{passed} passed", f"{failed} failed"]
             if errors:
                 parts.append(f"{errors} errors")
-            rate = run_pass_rate(passed, failed, errors - cancelled)
+            rate = run_pass_rate(passed, failed, summary_data.get("tests_errored", 0))
             if rate is not None:
                 parts.append(f"{round(rate * 100)}% pass rate")
             summary_line = f"Results: {', '.join(parts)}"
