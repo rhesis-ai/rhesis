@@ -170,8 +170,8 @@ def import_explorer_test_set_endpoint(
 ):
     """Create a new explorer test set by importing from an existing test set.
 
-    Copies single-turn tests with prompts into the explorer tree (topics and
-    markers). Skips topic markers and tests without prompt content.
+    Copies tests with an input into the explorer tree (topics and markers).
+    Skips topic markers and tests without an input.
     """
     organization_id, user_id = tenant_context
     try:
@@ -203,7 +203,7 @@ def export_regular_test_set_from_explorer_endpoint(
 ):
     """Create a new regular test set by exporting from an explorer test set.
 
-    Copies tests with prompts; skips topic markers and empty prompts. The new
+    Copies tests with an input; skips topic markers and tests without one. The new
     set is not flagged as Explorer-owned and has no adaptive_settings.
     """
     organization_id, user_id = tenant_context
@@ -696,7 +696,7 @@ async def generate_outputs(
 ):
     """Generate outputs for tests by invoking the given endpoint.
 
-    For each test in the set (with a prompt), invokes the endpoint with the
+    For each test in the set with an input, invokes the endpoint with the
     test input and stores the extracted response in the test's metadata
     (test_metadata.output).
     """

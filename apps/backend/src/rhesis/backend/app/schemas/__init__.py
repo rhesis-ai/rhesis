@@ -16,7 +16,6 @@ from .architect import (
     ArchitectSessionDetail,
     ArchitectSessionUpdate,
 )
-from .category import Category, CategoryBase, CategoryCreate, CategoryDetail, CategoryUpdate
 from .chunk import Chunk, ChunkBase, ChunkCreate
 from .comment import Comment, CommentBase, CommentCreate, CommentDetail, CommentUpdate
 from .embedding import (
@@ -121,7 +120,6 @@ from .parameters import (
 )
 from .project import Project, ProjectBase, ProjectCreate, ProjectDetail, ProjectUpdate
 from .project_membership import ProjectMember, ProjectMemberCreate, ProjectMemberUser
-from .prompt import Prompt, PromptBase, PromptCreate, PromptUpdate
 from .prompt_template import (
     PromptTemplate,
     PromptTemplateBase,
@@ -178,7 +176,6 @@ from .test import (
     ConversationTestExtractionResponse,
     ConversationToTestRequest,
     RequirementPick,
-    SingleTurnTestExtraction,
     Test,
     TestBase,
     TestBulkCreate,
@@ -191,9 +188,9 @@ from .test import (
     TestExecuteRequest,
     TestExecuteResponse,
     TestFacets,
-    TestPromptCreate,
     TestTag,
     TestUpdate,
+    TopicExtraction,
     UserReference,
 )
 from .test_result import (
@@ -222,7 +219,6 @@ from .test_run_verdicts import (
 from .test_set import (
     ExplorerTestSetCreate,
     TestData,
-    TestPrompt,
     TestRunRescoreRequest,
     TestSet,
     TestSetBase,
@@ -289,11 +285,6 @@ __all__ = [
     "RequirementTestCounts",
     "RequirementTuningCaseRef",
     "RequirementUpdate",
-    "Category",
-    "CategoryBase",
-    "CategoryCreate",
-    "CategoryDetail",
-    "CategoryUpdate",
     "Comment",
     "CommentBase",
     "CommentCreate",
@@ -328,10 +319,6 @@ __all__ = [
     "PromptTemplateBase",
     "PromptTemplateCreate",
     "PromptTemplateUpdate",
-    "Prompt",
-    "PromptBase",
-    "PromptCreate",
-    "PromptUpdate",
     "TestResult",
     "TestResultBase",
     "TestResultCreate",
@@ -343,7 +330,6 @@ __all__ = [
     "TestSetCreate",
     "TestSetDetail",
     "TestSetUpdate",
-    "TestPrompt",
     "TestData",
     "TestSetBulkCreate",
     "TestSetBulkResponse",
@@ -478,7 +464,7 @@ __all__ = [
     "TestDetail",
     "UserReference",
     "TestTag",
-    "TestPromptCreate",
+    "TopicExtraction",
     "TestBulkCreate",
     "TestBulkCreateRequest",
     "TestBulkCreateResponse",

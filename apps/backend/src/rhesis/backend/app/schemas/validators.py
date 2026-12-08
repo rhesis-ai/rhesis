@@ -1,77 +1,7 @@
 import json
-from typing import Annotated, Any, Dict, List, Optional
+from typing import Annotated, Any, Dict, Optional
 
-from pydantic import BeforeValidator, TypeAdapter, ValidationError
-
-from rhesis.backend.app.constants import TestType
-from rhesis.backend.app.schemas.multi_turn_test_config import (
-    EXPECTED_TOOL_CALLS_KEY,
-    EXPECTED_TOOL_CALLS_PER_TURN_KEY,
-    ExpectedToolCall,
-    validate_multi_turn_config,
-)
-
-_EXPECTED_TOOL_CALLS = TypeAdapter(List[ExpectedToolCall])
-
-
-def format_test_type(v: Optional[str]) -> Optional[str]:
-    """Format test type to title case and validate against allowed types."""
-    if v is None:
-        return None
-
-    formatted = v.title()
-    allowed_types = [t.value for t in TestType]
-
-    if formatted not in allowed_types:
-        raise ValueError(f"Invalid test type '{v}'. Allowed values are: {', '.join(allowed_types)}")
-
-    return formatted
-
-
-def _described_errors(error: ValidationError) -> str:
-    """Every error with where it is, e.g. ``0 -> name: Field required``."""
-    return "; ".join(
-        f"{' -> '.join(str(loc) for loc in e['loc'])}: {e['msg']}" for e in error.errors()
-    )
-
-
-def validate_test_config_content(v: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
-    """
-    Validate test_configuration JSON based on content.
-
-    For multi-turn tests (when goal is present), validates against MultiTurnTestConfig schema.
-    """
-    if v is None:
-        return None
-
-    # If 'goal' is present, this is a multi-turn test configuration
-    if "goal" in v:
-        try:
-            # Validate using multi-turn config schema
-            validated_config = validate_multi_turn_config(v)
-            # Return as dict for storage
-            return validated_config.model_dump(exclude_none=True)
-        except ValidationError as e:
-            # Re-raise with more context
-            raise ValueError(f"Invalid multi-turn test configuration: {_described_errors(e)}")
-
-    if v.get(EXPECTED_TOOL_CALLS_PER_TURN_KEY) is not None:
-        raise ValueError(
-            f"{EXPECTED_TOOL_CALLS_PER_TURN_KEY} is for multi-turn tests; a single-turn test "
-            f"lists its calls in {EXPECTED_TOOL_CALLS_KEY}"
-        )
-    # Other keys are free-form, but expected tool calls are read by metrics.
-    if v.get(EXPECTED_TOOL_CALLS_KEY) is not None:
-        try:
-            calls = _EXPECTED_TOOL_CALLS.validate_python(v[EXPECTED_TOOL_CALLS_KEY])
-        except ValidationError as e:
-            raise ValueError(f"Invalid {EXPECTED_TOOL_CALLS_KEY}: {_described_errors(e)}")
-        return {
-            **v,
-            EXPECTED_TOOL_CALLS_KEY: _EXPECTED_TOOL_CALLS.dump_python(calls, exclude_none=True),
-        }
-    return v
-
+from pydantic import BeforeValidator
 
 #: Byte cap on the serialized ``version_info`` object. Mirrored in
 #: ``apps/frontend/src/constants/version-info.ts`` -- keep the two in lockstep.

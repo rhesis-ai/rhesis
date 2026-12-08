@@ -323,8 +323,8 @@ def get_api_description():
     description += """
 ## URL Encoding
 When using curl, special characters in URLs need to be URL-encoded. For example:
-- Encoded: `/tests/?%24filter=prompt_id%20eq%20'89905869-e8e9-4b2f-b362-3598cfe91968'`
-- Unencoded: `/tests/?$filter=prompt_id eq '89905869-e8e9-4b2f-b362-3598cfe91968'`
+- Encoded: `/tests/?%24filter=topic_id%20eq%20'89905869-e8e9-4b2f-b362-3598cfe91968'`
+- Unencoded: `/tests/?$filter=topic_id eq '89905869-e8e9-4b2f-b362-3598cfe91968'`
 
 The `$` character must be encoded as `%24` when using curl.
 Web browsers handle this automatically.
@@ -957,9 +957,9 @@ async def root():
                 "note": "When using curl, special characters in URLs need to be URL-encoded. "
                 "For example:",
                 "example": {
-                    "encoded": "/tests/?%24filter=prompt_id%20eq%20'89905869-e8e9-4b2f-b362-"
+                    "encoded": "/tests/?%24filter=topic_id%20eq%20'89905869-e8e9-4b2f-b362-"
                     "3598cfe91968'",
-                    "unencoded": "/tests/?$filter=prompt_id eq '89905869-e8e9-4b2f-b362-"
+                    "unencoded": "/tests/?$filter=topic_id eq '89905869-e8e9-4b2f-b362-"
                     "3598cfe91968'",
                     "note": "The $ character must be encoded as %24 when using curl. "
                     "Web browsers handle this automatically.",

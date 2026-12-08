@@ -5,22 +5,16 @@ from __future__ import annotations
 from sqlalchemy import desc
 from sqlalchemy.orm import Query, aliased
 
-from rhesis.backend.app.models.category import Category
 from rhesis.backend.app.models.endpoint import Endpoint
-from rhesis.backend.app.models.prompt import Prompt
 from rhesis.backend.app.models.requirement import Requirement
 from rhesis.backend.app.models.test_set import TestSet
 from rhesis.backend.app.models.topic import Topic
-from rhesis.backend.app.models.type_lookup import TypeLookup
 
 # sort field -> (hops, column). Each hop is (model, fk on the previous model);
 # the first fk lives on the model being sorted, the column on the last hop's model.
 _RELATIONSHIP_SORT_FIELDS = {
     "requirement.name": (((Requirement, "requirement_id"),), "name"),
     "topic.name": (((Topic, "topic_id"),), "name"),
-    "category.name": (((Category, "category_id"),), "name"),
-    "test_type.type_value": (((TypeLookup, "test_type_id"),), "type_value"),
-    "prompt.content": (((Prompt, "prompt_id"),), "content"),
     "endpoint.name": (((Endpoint, "endpoint_id"),), "name"),
     "test_set.name": (((TestSet, "test_set_id"),), "name"),
 }

@@ -64,7 +64,6 @@ class Requirement(
     review = Column(JSONB, nullable=True)
 
     status = relationship("Status", back_populates="requirements")
-    prompts = relationship("Prompt", back_populates="requirement")
     tests = relationship("Test", back_populates="requirement")
     metrics = relationship("Metric", secondary="requirement_metric", back_populates="requirements")
     parent = relationship("Requirement", remote_side="Requirement.id", back_populates="children")

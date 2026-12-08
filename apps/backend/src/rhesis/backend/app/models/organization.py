@@ -100,7 +100,6 @@ class Organization(Base, TagsMixin):
     endpoints = relationship("Endpoint", back_populates="organization")
     projects = relationship("Project", back_populates="organization")
     requirements = relationship("Requirement", back_populates="organization")
-    categories = relationship("Category", back_populates="organization")
     statuses = relationship("Status", back_populates="organization")
     test_results = relationship("TestResult", back_populates="organization")
     test_runs = relationship("TestRun", back_populates="organization")

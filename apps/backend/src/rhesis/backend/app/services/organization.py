@@ -203,16 +203,6 @@ def load_initial_data(db: Session, organization_id: str, user_id: str) -> Dict[s
         print("Processing tests...")
         created_tests = []
         for item in initial_data.get("test", []):
-            # Get test type
-            test_type = get_or_create_type_lookup(
-                db=db,
-                type_name="TestType",
-                type_value=item["test_type"],
-                organization_id=organization_id,
-                user_id=user_id,
-                commit=False,
-            )
-
             # Get topic
             topic = get_or_create_topic(
                 db=db,
@@ -232,24 +222,12 @@ def load_initial_data(db: Session, organization_id: str, user_id: str) -> Dict[s
                 commit=False,
             )
 
-            # Create prompt
-            prompt = get_or_create_entity(
-                db=db,
-                model=models.Prompt,
-                entity_data={"content": item["prompt"]},
-                organization_id=organization_id,
-                user_id=user_id,
-                commit=False,
-            )
-
             # Create test
             test = get_or_create_entity(
                 db=db,
                 model=models.Test,
                 entity_data={
-                    "prompt_id": prompt.id,
-                    "test_type_id": test_type.id,
-                    "turns": [{"input": item["prompt"]}],
+                    "turns": [{"input": item["input"]}],
                     "topic_id": topic.id,
                     "requirement_id": requirement.id,
                     "is_example": True,
@@ -1020,11 +998,7 @@ def _get_nested_entities(db: Session, entity, organization_id: str, visited=None
 def _get_entity_identifier(model_name: str, item: dict) -> str:
     """Get the identifying field value for an entity."""
     if model_name == "Test":
-        return item.get("prompt", "")  # Tests are identified by their prompt
-    elif model_name == "Prompt":
-        return item.get(
-            "content", item.get("prompt", "")
-        )  # Prompts can be in content or directly as prompt
+        return item.get("input", "")  # Tests are identified by their input
     elif model_name == "TypeLookup":
         return item.get("type_value", "")  # TypeLookup uses type_value as identifier
     else:
@@ -1086,23 +1060,22 @@ def _build_model_data_map(initial_data: dict) -> dict:
 
     # Process nested entities from test_sets
     if "test_set" in initial_data:
-        prompts = set()
+        inputs = set()
         topics = set()
         requirements = set()
 
         for test_set in initial_data["test_set"]:
             if "tests" in test_set:
                 for test in test_set["tests"]:
-                    if "prompt" in test:
-                        prompts.add(test["prompt"])
+                    if "input" in test:
+                        inputs.add(test["input"])
                     if "topic" in test:
                         topics.add(test["topic"])
                     if "requirement" in test:
                         requirements.add(test["requirement"])
 
-        if prompts:
-            model_data_map["Test"] = prompts
-            model_data_map["Prompt"] = prompts
+        if inputs:
+            model_data_map["Test"] = inputs
         if topics:
             model_data_map.setdefault("Topic", set()).update(topics)
         if requirements:
@@ -1166,9 +1139,7 @@ def _get_matching_records(db: Session, model, identifiers: set, organization_id:
     """Get records that match the initial data identifiers."""
     query = QueryBuilder(db, model).with_organization_filter(organization_id).build()
 
-    if model.__name__ == "Test":
-        return query.join(models.Prompt).filter(models.Prompt.content.in_(identifiers)).all()
-    elif model.__name__ == "Metric":
+    if model.__name__ == "Metric":
         return (
             query.options(joinedload(models.Metric.backend_type))
             .filter(model.name.in_(identifiers))
@@ -1184,9 +1155,7 @@ def _get_matching_records(db: Session, model, identifiers: set, organization_id:
 
 def _get_entity_identifier_from_instance(entity) -> str:
     """Get identifier from an entity instance."""
-    if entity.__class__.__name__ == "Test":
-        return entity.prompt.content if entity.prompt else ""
-    elif entity.__class__.__name__ == "TypeLookup":
+    if entity.__class__.__name__ == "TypeLookup":
         return entity.type_value
     elif hasattr(entity, "content"):
         return entity.content
@@ -1293,13 +1262,7 @@ def rollback_initial_data(db: Session, organization_id: str, user_id: str | None
                 # relationship as we recurse is slower but bounded.
                 query = QueryBuilder(db, model).with_organization_filter(organization_id).build()
 
-                if model.__name__ == "Test":
-                    records = (
-                        query.join(models.Prompt)
-                        .filter(models.Prompt.content.in_(identifiers))
-                        .all()
-                    )
-                elif model.__name__ == "TypeLookup":
+                if model.__name__ == "TypeLookup":
                     records = query.filter(model.type_value.in_(identifiers)).all()
                 elif hasattr(model, "content"):
                     records = query.filter(model.content.in_(identifiers)).all()
@@ -1326,7 +1289,6 @@ def rollback_initial_data(db: Session, organization_id: str, user_id: str | None
             # Endpoints must be deleted before Projects due to FK constraint.
             # Project-scoped demo rows must be removed before Project.
             deletion_order = {
-                "Prompt": 0,
                 "Test": 1,
                 "Topic": 2,
                 "Requirement": 2,

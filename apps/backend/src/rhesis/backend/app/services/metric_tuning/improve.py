@@ -42,6 +42,7 @@ from rhesis.backend.app import models
 from rhesis.backend.app.constants import AnnotationTarget, EntityType
 from rhesis.backend.app.crud import metric_tuning as crud_metric_tuning
 from rhesis.backend.app.crud.annotation import get_annotations_for_tests
+from rhesis.backend.app.crud.test_result import get_test_results_with_tests
 from rhesis.backend.app.schemas.metric import MetricUpdate
 from rhesis.backend.app.schemas.metric_tuning import (
     ImprovedMetricFields,
@@ -60,6 +61,7 @@ from rhesis.backend.app.services.metric_tuning.judgement import decision_of
 from rhesis.backend.app.services.metric_tuning.outcome import current_verdict, standing_annotation
 from rhesis.backend.app.services.metric_tuning.payload import parse_payload
 from rhesis.backend.app.services.metric_tuning.test_sets import get_tuning_test_set
+from rhesis.backend.app.services.test_spec import first_exchange, turns_as_run
 from rhesis.backend.app.utils.user_model_utils import resolve_model
 from rhesis.backend.metrics.applicability import metric_target
 from rhesis.sdk.metrics.targets import TargetKind
@@ -172,7 +174,7 @@ def standing_rejections(
             logger.warning("Skipping a commentless rejection on tuning case %s", db_test.id)
             continue
 
-        payload = parse_payload(db_test.prompt.content if db_test.prompt else None)
+        payload = parse_payload(db_test.test_parameters)
         result = metadata.result
         rejections.append(
             Rejection(
@@ -341,17 +343,9 @@ def run_rejections(
 
     # Keyed by UUID, as the stored metrics are: two adjacent maps looked up with
     # different key types is a miss waiting to happen.
-    results = {
-        result.id: result
-        for result in db.query(models.TestResult)
-        .options(
-            joinedload(models.TestResult.test).joinedload(models.Test.prompt),
-        )
-        .filter(
-            models.TestResult.id.in_([annotation.entity_id for annotation in named_this_metric])
-        )
-        .all()
-    }
+    results = get_test_results_with_tests(
+        db, [annotation.entity_id for annotation in named_this_metric]
+    )
 
     stored = entries_by_test_result(db, list(results))
     found: List[Rejection] = []
@@ -366,13 +360,13 @@ def run_rejections(
         if not comment:
             continue
 
-        prompt = result.test.prompt if result.test else None
+        ask, reference = first_exchange(turns_as_run(result))
         override = entry["override"]
         found.append(
             Rejection(
-                input=_clip(prompt.content if prompt else None) or "",
+                input=_clip(ask) or "",
                 output=_clip(_output_text(result.test_output)) or "",
-                reference_answer=_clip(prompt.expected_response if prompt else None),
+                reference_answer=_clip(reference),
                 # What the metric said before the person overruled it. The live
                 # is_successful now holds their verdict, so reading that would
                 # show the model its own output as the thing to fix.
@@ -422,7 +416,6 @@ def explorer_rejections(
     tests = {
         str(test.id): test
         for test in db.query(models.Test)
-        .options(joinedload(models.Test.prompt))
         .filter(models.Test.id.in_([label.entity_id for label in labels]))
         .all()
     }
@@ -452,11 +445,12 @@ def explorer_rejections(
         if not comment:
             continue
 
+        ask, reference = first_exchange(test.turns)
         found.append(
             Rejection(
-                input=_clip(test.prompt.content if test.prompt else None) or "",
+                input=_clip(ask) or "",
                 output=_clip(metadata.get("output") if isinstance(metadata, dict) else None) or "",
-                reference_answer=_clip(test.prompt.expected_response if test.prompt else None),
+                reference_answer=_clip(reference),
                 verdict=_verdict_text(automated_pass),
                 reasoning=_clip(entry.get("reason")),
                 comment=_clip(comment),

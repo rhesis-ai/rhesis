@@ -41,7 +41,6 @@ from rhesis.backend.app.services.generation import (
     grounding_sources_in_project,
     requirement_descriptions_in_project,
 )
-from rhesis.backend.app.services.prompt import get_prompts_for_test_set, prompts_to_csv
 from rhesis.backend.app.services.run_metrics import run_metric_entries
 from rhesis.backend.app.services.test import (
     create_test_set_associations,
@@ -53,6 +52,7 @@ from rhesis.backend.app.services.test_set import (
     execute_test_set_on_endpoint,
     update_test_set_attributes,
 )
+from rhesis.backend.app.services.test_set_export import export_test_set_csv
 from rhesis.backend.app.services.test_spec import SpecError
 from rhesis.backend.app.utils.content_disposition import attachment_disposition
 from rhesis.backend.app.utils.database_exceptions import handle_database_exceptions
@@ -312,14 +312,11 @@ def create_test_set_bulk(
         "short_description": "Optional short description",
         "tests": [
             {
-                "prompt": {
-                    "content": "Prompt text",
-                    "language_code": "en",
-                    "expected_response": "Optional expected response text"
-                },
+                "turns": [{"input": "Question text", "expect": {"response": "Optional"}}],
+                "simulation": null,  # Or {"instructions": ..., "max_turns": ...} to simulate
+                "expect": {},  # Test-level: goal, restrictions, tool_calls
                 "requirement": "Requirement name",
                 "topic": "Category › Topic",
-                "test_configuration": {}  # Optional test configuration,
                 "metadata": {
                     "sources": [
                         {
@@ -533,7 +530,7 @@ def update_test_set(
     **capability(Permission.TestSet.EXPORT),
 )
 @handle_database_exceptions(entity_name="test set")
-def download_test_set_prompts(
+def download_test_set(
     test_set_identifier: str,
     db: Session = Depends(get_tenant_db_session),
     tenant_context=Depends(get_tenant_context),  # SECURITY: Extract tenant context
@@ -543,16 +540,11 @@ def download_test_set_prompts(
     organization_id, user_id = tenant_context  # SECURITY: Get tenant context
     db_test_set = resolve_test_set_or_raise(test_set_identifier, db, organization_id)
 
-    # Get prompts with organization filtering (SECURITY CRITICAL)
-    prompts = get_prompts_for_test_set(db, db_test_set.id, organization_id)
-
-    # Check if prompts list is empty before trying to create CSV
-    if not prompts:
+    csv_data = export_test_set_csv(db, db_test_set.id, organization_id)
+    if csv_data is None:
         raise HTTPException(
-            status_code=404, detail=f"No prompts found in test set: {test_set_identifier}"
+            status_code=404, detail=f"No tests found in test set: {test_set_identifier}"
         )
-
-    csv_data = prompts_to_csv(prompts)
     record_audit_event(
         audit_action(Permission.TestSet.EXPORT),
         organization_id,

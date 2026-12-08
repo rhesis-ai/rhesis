@@ -9,7 +9,6 @@ from rhesis.backend.app.schemas.tag import Tag
 # Template schemas
 class PromptTemplateBase(Base):
     content: str
-    category_id: Optional[UUID4] = None
     topic_id: Optional[UUID4] = None
     parent_id: Optional[UUID4] = None
     language_code: Optional[str] = None

@@ -97,7 +97,7 @@ class Test(
     __tablename__ = "test"
     __audit__ = AuditPolicy(
         content=("turns", "goal", "restrictions", "instructions", "scenario", "expect"),
-        plain=("test_configuration", "test_metadata", "test_parameters", "metrics"),
+        plain=("test_metadata", "test_parameters", "metrics"),
     )
     __table_args__ = (
         Index("ix_test_org_created", "organization_id", "created_at"),
@@ -108,13 +108,9 @@ class Test(
         ),
     )
 
-    prompt_id = Column(GUID(), ForeignKey("prompt.id"))
-    test_type_id = Column(GUID(), ForeignKey("type_lookup.id"))
     user_id = Column(GUID(), ForeignKey("user.id"))
     assignee_id = Column(GUID(), ForeignKey("user.id"))
     owner_id = Column(GUID(), ForeignKey("user.id"))
-    # Configuration for test execution
-    test_configuration = Column(JSONB)
     parent_id = Column(GUID(), ForeignKey("test.id"))
     topic_id = Column(GUID(), ForeignKey("topic.id"), index=True)
     requirement_id = Column(GUID(), ForeignKey("requirement.id"), index=True)
@@ -149,8 +145,6 @@ class Test(
     language_code = Column(String)
 
     # Relationships
-    prompt = relationship("Prompt", back_populates="tests")
-    test_type = relationship("TypeLookup", back_populates="tests")
     user = relationship("User", foreign_keys=[user_id], back_populates="created_tests")
     assignee = relationship("User", foreign_keys=[assignee_id], back_populates="assigned_tests")
     owner = relationship("User", foreign_keys=[owner_id], back_populates="owned_tests")

@@ -189,7 +189,7 @@ def execute_tuning_run(
     for db_test in cases:
         if deadline:
             deadline.check()
-        payload = parse_payload(db_test.prompt.content if db_test.prompt else None)
+        payload = parse_payload(db_test.test_parameters)
         result = invoke_metric_on_case(db, metric, payload, organization_id, model)
 
         crud_metric_tuning.set_case_result(db, db_test, result)

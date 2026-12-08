@@ -4,22 +4,20 @@
 (scoped to the four columns ``TestRunReference`` actually reads: the full row also carries
 ``attributes``, which holds the run's ``metric_plan`` snapshot, one entry per test x metric,
 so joining it unscoped costs O(tests^2) bytes on a list query), the test, and the test's
-prompt and requirement. All many-to-one, so eager-loading them in one query costs nothing;
-without them a results list issues four queries per row.
+requirement. All many-to-one, so eager-loading them in one query costs nothing; without them a
+results list issues three queries per row.
 
 ``_TEST_RESULT_DERIVED_FIELDS`` loads exactly the counts/tags ``TestResultDetail`` actually
-serializes: its own (``CountsMixin``/``TagsMixin``), plus ``test.prompt``'s and
-``test.requirement``'s (``PromptReference``/``RequirementReference`` both carry
-``counts``/``tags`` too). Counts come from ``batch_counts()``, which counts every row loaded
-up to two hops deep in grouped queries; tags still load as rows.
+serializes: its own (``CountsMixin``/``TagsMixin``), plus ``test.requirement``'s
+(``RequirementReference`` carries ``counts``/``tags`` too). Counts come from ``batch_counts()``,
+which counts every row loaded up to two hops deep in grouped queries; tags still load as rows.
 ``QueryBuilder.with_default_derived_field_loads()`` looks like the right tool here, but its tag
-loads only cascade one hop from the root model -- prompt and requirement sit two hops down (via
-``test``), so it never reaches them, and every row's prompt and requirement lazy-load these
-individually (prompts are ~1:1 with tests, so this is what made a results list scale O(tests)
-queries). The same auto-cascade also walks every one-hop many-to-one relation of ``TestResult``
-looking for mixin targets and happens to land on ``organization`` and ``project`` too -- neither
-of which ``TestResultDetail`` serializes at all -- joining both in and eager-loading their tags
-for nothing. Listing exactly what's used avoids both problems.
+loads only cascade one hop from the root model -- the requirement sits two hops down (via
+``test``), so it never reaches it, and every row's requirement lazy-loads them individually.
+The same auto-cascade also walks every one-hop many-to-one relation of ``TestResult`` looking
+for mixin targets and happens to land on ``organization`` and ``project`` too -- neither of which
+``TestResultDetail`` serializes at all -- joining both in and eager-loading their tags for
+nothing. Listing exactly what's used avoids both problems.
 """
 
 import uuid
@@ -51,7 +49,6 @@ _TEST_RESULT_RELATED_FIELDS = (
         ],
     ),
     include(models.TestResult.test),
-    include(models.TestResult.test, models.Test.prompt),
     include(models.TestResult.test, models.Test.requirement),
     include(models.TestResult.annotations),
 )
@@ -59,12 +56,6 @@ _TEST_RESULT_RELATED_FIELDS = (
 _TEST_RESULT_DERIVED_FIELDS = (
     batch_counts(),
     include(models.TestResult._tags_relationship, models.TaggedItem.tag),
-    include(
-        models.TestResult.test,
-        models.Test.prompt,
-        models.Prompt._tags_relationship,
-        models.TaggedItem.tag,
-    ),
     include(
         models.TestResult.test,
         models.Test.requirement,
@@ -107,9 +98,9 @@ def get_test_results(
     ``strip_conversation=True`` drops ``test_output.conversation_summary`` from each row
     in memory before it's returned -- that's the full multi-turn transcript (every turn's
     reasoning, message, response, tool calls), useful to a caller rendering a conversation
-    view but dead weight on a results grid that only reads ``goal_evaluation``/``status``/
-    ``test_configuration.goal``. Expunges the rows from the session before
-    mutating so the change can never be flushed back to the database.
+    view but dead weight on a results grid that only reads ``goal_evaluation``/``status``.
+    Expunges the rows from the session before mutating so the change can never be flushed
+    back to the database.
     """
     results = (
         QueryBuilder(db, models.TestResult)
@@ -267,15 +258,15 @@ def get_test_results_by_ids(
     )
 
 
-def get_test_results_with_prompts(
+def get_test_results_with_tests(
     db: Session, test_result_ids: List[uuid.UUID]
 ) -> Dict[uuid.UUID, models.TestResult]:
-    """Test results by id, with their test's prompt loaded."""
+    """Test results by id, with their test loaded."""
     if not test_result_ids:
         return {}
     rows = (
         db.query(models.TestResult)
-        .options(include(models.TestResult.test, models.Test.prompt))
+        .options(include(models.TestResult.test))
         .filter(models.TestResult.id.in_(test_result_ids))
         .all()
     )

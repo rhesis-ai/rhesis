@@ -13,10 +13,8 @@ logger = logging.getLogger(__name__)
 
 
 def has_goal(row: Dict[str, Any]) -> bool:
-    """Whether a row is a conversation: it has a goal, flat or in test_configuration."""
-    config = row.get("test_configuration")
-    nested = config.get("goal") if isinstance(config, dict) else None
-    return any(str(goal or "").strip() for goal in (row.get("goal"), nested))
+    """Whether a row is a conversation: it has a goal."""
+    return bool(str(row.get("goal") or "").strip())
 
 
 def apply_mapping(
@@ -41,6 +39,25 @@ def apply_mapping(
     return result
 
 
+#: Conversation fields a row carries flat.
+CONVERSATION_FIELDS = ("goal", "instructions", "restrictions", "scenario", "min_turns", "max_turns")
+
+
+def _flatten_old_configuration(row: Dict[str, Any]) -> None:
+    """Files exported before tests had turns nest the conversation fields in a
+    ``test_configuration`` object; a flat column wins over it."""
+    nested = row.pop("test_configuration", None)
+    if isinstance(nested, str):
+        try:
+            nested = json.loads(nested)
+        except json.JSONDecodeError:
+            return
+    if isinstance(nested, dict):
+        for field in CONVERSATION_FIELDS:
+            if nested.get(field) is not None and not str(row.get(field) or "").strip():
+                row[field] = nested[field]
+
+
 def normalize_row(row: Dict[str, Any]) -> Dict[str, Any]:
     """Normalize flat format to the nested format expected by the SDK.
 
@@ -49,8 +66,7 @@ def normalize_row(row: Dict[str, Any]) -> Dict[str, Any]:
     category column into the topic path as its first level.
     """
     result = dict(row)
-    # A row's shape says what it is; a type column is ignored.
-    result.pop("test_type", None)
+    _flatten_old_configuration(result)
     category = result.pop("category", None)
     if category:
         topic = result.get("topic")
@@ -95,13 +111,5 @@ def normalize_row(row: Dict[str, Any]) -> Dict[str, Any]:
             result["prompt"]["expected_response"] = expected_response
         if language_code and "language_code" not in result["prompt"]:
             result["prompt"]["language_code"] = language_code
-
-    # Parse test_configuration if it's a JSON string (e.g. from CSV column)
-    config_raw = result.get("test_configuration")
-    if isinstance(config_raw, str):
-        try:
-            result["test_configuration"] = json.loads(config_raw)
-        except json.JSONDecodeError:
-            pass  # Leave as string; validation will report invalid format
 
     return result

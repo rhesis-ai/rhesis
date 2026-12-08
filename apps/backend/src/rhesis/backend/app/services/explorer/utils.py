@@ -14,8 +14,14 @@ from rhesis.backend.app.schemas.explorer_metadata import parse_explorer_test_met
 from rhesis.backend.app.services.explorer.invocation import NO_OUTPUT
 from rhesis.backend.app.services.explorer.labels import effective_label, entity_level
 from rhesis.backend.app.services.explorer.tree import TestTreeData
+from rhesis.backend.app.services.test_spec import first_exchange
 
 logger = logging.getLogger(__name__)
+
+
+def test_input(test: models.Test) -> str:
+    """An Explorer test's input: its one turn's, or "" for a topic marker."""
+    return (first_exchange(test.turns)[0] or "").strip()
 
 
 def _db_test_to_node(
@@ -152,7 +158,7 @@ def _build_eligible_tests(
 ) -> List[models.Test]:
     """Filter tests to those eligible for evaluation.
 
-    Excludes topic markers, tests without prompts, and applies optional
+    Excludes topic markers, tests without an input, and applies optional
     test_ids / topic filters (same logic as generate_outputs_for_tests).
     """
     eligible: List[models.Test] = []
@@ -160,7 +166,7 @@ def _build_eligible_tests(
         meta = parse_explorer_test_metadata(t.test_metadata)
         if meta.is_topic_marker:
             continue
-        if not t.prompt or not (t.prompt.content or "").strip():
+        if not test_input(t):
             continue
         if test_ids is not None and t.id not in test_ids:
             continue

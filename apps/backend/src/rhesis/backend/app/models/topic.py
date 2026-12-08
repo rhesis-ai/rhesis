@@ -40,7 +40,6 @@ class Topic(Base, ProjectMixin, OrganizationAndUserMixin):
     status_id = Column(GUID(), ForeignKey("status.id"))
     status = relationship("Status", back_populates="topics")
     prompt_templates = relationship("PromptTemplate", back_populates="topic")
-    prompts = relationship("Prompt", back_populates="topic")
     entity_type = relationship("TypeLookup", back_populates="topics")
     tests = relationship("Test", back_populates="topic")
 

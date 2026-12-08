@@ -15,6 +15,7 @@ from pydantic import (
 )
 from pydantic.json_schema import SkipJsonSchema
 
+from rhesis.backend.app.schemas.replaced_fields import RefusesReplaced
 from rhesis.backend.app.schemas.test import TestShape
 from rhesis.sdk.synthesizers.content import Content
 
@@ -91,22 +92,14 @@ class IterationMessage(BaseModel):
     chip_states: Optional[List[ChipState]] = None
 
 
-class RefusesTestType(BaseModel):
+class RefusesOldGenerationFields(RefusesReplaced):
     """A generation request: ``content`` replaced ``test_type``."""
 
-    @model_validator(mode="before")
-    @classmethod
-    def refuse_test_type(cls, data: Any) -> Any:
-        # Ignoring it would quietly turn a request for conversations into questions.
-        if isinstance(data, dict) and "test_type" in data:
-            raise ValueError(
-                'test_type was replaced by content: send "questions", "conversations" or '
-                '"both". Upgrade rhesis-sdk if it sent this.'
-            )
-        return data
+    # Ignoring it would quietly turn a request for conversations into questions.
+    replaced_fields = {"test_type": 'content: send "questions", "conversations" or "both"'}
 
 
-class GenerateTestsRequest(RefusesTestType):
+class GenerateTestsRequest(RefusesOldGenerationFields):
     """
     Unified request for test generation (both sampling and bulk).
 
@@ -232,7 +225,7 @@ class TestConfigResponse(BaseModel):
     categories: List[TestConfigItem]
 
 
-class TestPipelineRequest(RefusesTestType):
+class TestPipelineRequest(RefusesOldGenerationFields):
     """Unified streaming request for config + test generation pipeline."""
 
     prompt: str

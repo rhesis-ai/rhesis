@@ -72,7 +72,6 @@ class DatabaseExceptionHandler:
         "test_id": "Invalid test reference",
         "requirement_id": "Invalid requirement reference",
         "metric_id": "Invalid metric reference",
-        "category_id": "Invalid category reference",
         "topic_id": "Invalid topic reference",
         "tag_id": "Invalid tag reference",
     }

@@ -8,7 +8,6 @@ from typing import Any, Dict, List, Optional, Tuple
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models, schemas
-from rhesis.backend.app.crud import prompt as prompt_crud
 from rhesis.backend.app.crud import test_result as test_result_crud
 from rhesis.backend.app.crud import test_run as test_run_crud
 from rhesis.backend.app.crud.metric import get_requirement_metrics
@@ -21,6 +20,7 @@ from rhesis.backend.app.outcomes import (
     Outcome,
 )
 from rhesis.backend.app.services.metric_results import entries_by_test_result
+from rhesis.backend.app.services.test_spec import first_exchange, turns_as_run
 from rhesis.backend.app.services.verdict_matrix_cache import get_verdict_matrix_cache
 from rhesis.backend.app.utils.csv_safety import neutralize_formula
 
@@ -120,17 +120,9 @@ def get_test_results_for_test_run(
     csv_data = []
 
     for result in all_test_results:
-        # Get related data with organization filtering
-        prompt = (
-            prompt_crud.get_prompt(db, result.prompt_id, organization_id=organization_id)
-            if result.prompt_id
-            else None
-        )
-
-        # Base row data
         row = {
             "test_id": str(result.test_id) if result.test_id else "N/A",
-            "prompt_content": prompt.content if prompt else "N/A",
+            "input": first_exchange(turns_as_run(result))[0] or "N/A",
             "response": result.test_output.get("output", "N/A") if result.test_output else "N/A",
             "created_at": result.created_at.isoformat() if result.created_at else "N/A",
         }
@@ -197,7 +189,7 @@ def test_run_results_to_csv(test_results_data: List[Dict[str, Any]]) -> str:
         all_columns.update(row.keys())
 
     # Order columns: base columns first, then requirement metrics
-    base_columns = ["test_id", "prompt_content", "response", "created_at"]
+    base_columns = ["test_id", "input", "response", "created_at"]
     metric_columns = sorted([col for col in all_columns if col not in base_columns])
     ordered_columns = base_columns + metric_columns
 
@@ -208,7 +200,7 @@ def test_run_results_to_csv(test_results_data: List[Dict[str, Any]]) -> str:
     # Metric columns are named after requirements, which users name.
     writer.writerow({column: neutralize_formula(column) for column in ordered_columns})
     for row in test_results_data:
-        # Prompts and model output are untrusted text.
+        # Test inputs and model output are untrusted text.
         writer.writerow({key: neutralize_formula(value) for key, value in row.items()})
 
     return output.getvalue()

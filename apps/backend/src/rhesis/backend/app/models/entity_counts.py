@@ -7,7 +7,7 @@ related table (comment, task, file) over every ``CountsMixin`` object it loaded,
 stores the numbers on each object for ``CountsMixin`` to read.
 
 Covered objects are the query's own rows plus what is already loaded on them, up to
-``_MAX_DEPTH`` relationship hops (e.g. ``TestResult.test.prompt``), so nested
+``_MAX_DEPTH`` relationship hops (e.g. ``TestResult.test.requirement``), so nested
 reference schemas that also serialize ``counts`` need no load of their own. An
 object without stored counts (built elsewhere, or expired since) falls back to
 counting its relationship as before.
@@ -33,7 +33,7 @@ from rhesis.backend.app.models.mixins import (
 )
 from rhesis.backend.app.models.task import Task
 
-# TestResult -> test -> prompt is the deepest nesting a response schema reads counts at.
+# TestResult -> test -> requirement is the deepest nesting a response schema reads counts at.
 _MAX_DEPTH = 2
 
 # The counted relationships themselves, and tags, never lead to another counted row.

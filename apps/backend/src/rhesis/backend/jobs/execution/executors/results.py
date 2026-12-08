@@ -333,7 +333,6 @@ def create_test_result_record(
     test_result_data = {
         "test_run_id": UUID(test_run_id),
         "test_id": UUID(test_id),
-        "prompt_id": test.prompt_id,
         "status_id": UUID(status_id),
         "execution": execution.value,
         "verdict": verdict.value if verdict else None,

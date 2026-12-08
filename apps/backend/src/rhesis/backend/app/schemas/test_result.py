@@ -7,17 +7,13 @@ from rhesis.backend.app.auth.capabilities import ResourceType
 from rhesis.backend.app.schemas.affordances import WithPermittedActions
 from rhesis.backend.app.schemas.base import Base, ServerIdentity
 from rhesis.backend.app.schemas.metric_result import MetricResultRead
-from rhesis.backend.app.schemas.references import (
-    PromptReference,
-    RequirementReference,
-)
+from rhesis.backend.app.schemas.references import RequirementReference
 from rhesis.backend.app.schemas.tag import TagRead
 
 
 # TestResult schemas
 class TestResultBase(Base):
     test_run_id: Optional[UUID4] = None
-    prompt_id: Optional[UUID4] = None
     test_id: Optional[UUID4] = None
     status_id: Optional[UUID4] = None
     # Source of truth for aggregation -- see app/outcomes.py.
@@ -80,7 +76,6 @@ class TestResult(TestResultBase, WithPermittedActions, ServerIdentity):
 
 class TestReference(Base, ServerIdentity):
     id: UUID4
-    prompt: Optional[PromptReference] = None
     requirement: Optional[RequirementReference] = None
 
     model_config = ConfigDict(from_attributes=True)

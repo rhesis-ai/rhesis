@@ -3,12 +3,15 @@ from enum import Enum
 from typing import Any, Dict, List, Optional, Union
 
 from pydantic import UUID4, BaseModel, ConfigDict, Field, field_validator, model_validator
-from pydantic.json_schema import SkipJsonSchema
 
-from rhesis.backend.app.constants import ExecutionMode, TestType
+from rhesis.backend.app.constants import ExecutionMode
 from rhesis.backend.app.models.enums import TestOrigin
 from rhesis.backend.app.schemas.base import Base, BulkIds, ServerIdentity
 from rhesis.backend.app.schemas.references import StatusReference
+from rhesis.backend.app.schemas.replaced_fields import (
+    RefusesOldTestFields,
+    RefusesOldTestSetFields,
+)
 from rhesis.backend.app.schemas.tag import Tag, TagRead
 from rhesis.backend.app.schemas.test import TestShape
 from rhesis.backend.app.schemas.topic import TopicPath
@@ -46,7 +49,7 @@ class TestSetBase(Base):
     organization_id: Optional[UUID4] = None
 
 
-class TestSetCreate(TestSetBase):
+class TestSetCreate(RefusesOldTestSetFields, TestSetBase):
     pass
 
 
@@ -57,7 +60,7 @@ class ExplorerTestSetCreate(Base):
     description: Optional[str] = None
 
 
-class TestSetUpdate(TestSetBase):
+class TestSetUpdate(RefusesOldTestSetFields, TestSetBase):
     name: str = None
 
 
@@ -89,35 +92,16 @@ class TestSetDetail(TestSet):
 
 
 # Bulk creation models
-class TestPrompt(BaseModel):
-    content: str
-    language_code: str = "en"
-    expected_response: Optional[str] = None
-
-
-class TestData(TestShape):
-    prompt: Optional[TestPrompt] = None  # Optional for Multi-Turn tests
-    # Blank links none. A category sent apart becomes the topic path's first level.
+class TestData(RefusesOldTestFields, TestShape):
+    # Blank links none.
     requirement: Optional[str] = None
-    category: SkipJsonSchema[Optional[str]] = None
     topic: Optional[TopicPath] = None
-    # Typed as the enum so the two legal values appear in the OpenAPI schema.
-    # The before-validator keeps accepting loose casing from existing clients.
-    test_type: Optional[TestType] = None
-    test_configuration: Optional[Dict[str, Any]] = None
     test_parameters: Optional[Dict[str, Any]] = None
     assignee_id: Optional[UUID4] = None
     owner_id: Optional[UUID4] = None
     origin: Optional[TestOrigin] = None
     language_code: Optional[str] = None
     metadata: Optional[Dict[str, Any]] = {}
-
-    @field_validator("test_type", mode="before")
-    @classmethod
-    def validate_test_type(cls, v: Optional[str]) -> Optional[str]:
-        from rhesis.backend.app.schemas.validators import format_test_type
-
-        return format_test_type(v)
 
     @field_validator("assignee_id", "owner_id")
     @classmethod
@@ -135,15 +119,8 @@ class TestData(TestShape):
             # If it's not a valid UUID, return None instead of raising an error
             return None
 
-    @field_validator("test_configuration")
-    @classmethod
-    def validate_test_configuration(cls, v: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
-        from rhesis.backend.app.schemas.validators import validate_test_config_content
 
-        return validate_test_config_content(v)
-
-
-class TestSetBulkCreate(BaseModel):
+class TestSetBulkCreate(RefusesOldTestSetFields):
     name: str
     description: Optional[str] = None
     short_description: Optional[str] = None

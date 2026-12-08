@@ -87,16 +87,3 @@ class RequirementReference(Base, ServerIdentity):
     tags: Optional[List[TagRead]] = None
 
     model_config = ConfigDict(from_attributes=True)
-
-
-class PromptReference(Base, ServerIdentity):
-    id: UUID4
-    content: Optional[str] = None
-    expected_response: Optional[str] = None
-    counts: Optional[Dict[str, Any]] = None
-    user_id: Optional[UUID4] = None
-    organization_id: Optional[UUID4] = None
-    status_id: Optional[UUID4] = None
-    tags: Optional[List[TagRead]] = None
-
-    model_config = ConfigDict(from_attributes=True)

@@ -6,7 +6,6 @@ from .activity_log import ActivityLog
 from .annotation import Annotation
 from .architect import ArchitectMessage, ArchitectSession
 from .base import Base
-from .category import Category
 from .chunk import Chunk
 from .comment import Comment
 from .embedding import Embedding
@@ -26,7 +25,6 @@ from .organization import Organization
 # Import models with dependencies
 from .project import Project
 from .project_membership import ProjectMembership
-from .prompt import Prompt
 from .prompt_template import PromptTemplate
 from .refresh_token import RefreshToken
 from .report import (
@@ -77,7 +75,6 @@ __all__ = [
     "Behavior",
     "Requirement",
     "TestSet",
-    "Category",
     "Chunk",
     "Comment",
     "Embedding",
@@ -91,7 +88,6 @@ __all__ = [
     "Model",
     "Notification",
     "PromptTemplate",
-    "Prompt",
     "TestResult",
     "TestSet",
     "User",
