@@ -219,24 +219,39 @@ def measure_metric(key: str, before: Side, after: Side) -> Measured:
     return Measured(key, name, rates_before, rates_after, flip, verdict)
 
 
-def _per_test(
-    before: Dict[str, List[float]], after: Dict[str, List[float]], key: str, sides: Tuple
-) -> Optional[Dict[str, Any]]:
-    """Cost or seconds per conversation, where lower is better."""
+def _paired_means(
+    before: Dict[str, List[float]], after: Dict[str, List[float]]
+) -> Optional[Tuple[List[float], List[float]]]:
     tests = sorted(t for t in set(before) & set(after) if before[t] and after[t])
-    if not tests:
-        return None
     means_before = [_mean(before[t]) for t in tests]
     means_after = [_mean(after[t]) for t in tests]
     if not any(means_before) and not any(means_after):
         return None
+    return means_before, means_after
+
+
+def _cost(before: Side, after: Side) -> Optional[Dict[str, Any]]:
+    """Agent cost per conversation, where lower is better."""
+    paired = _paired_means(before.cost, after.cost)
+    if paired is None:
+        return None
+    means_before, means_after = paired
     lower = [b - a for a, b in zip(means_after, means_before, strict=True)]
-    flip = noise.sign_flip(lower, _seed(*sides, key))
+    flip = noise.sign_flip(lower, _seed(before, after, "cost"))
     return {
         "before": round(_mean(means_before), 4),
         "after": round(_mean(means_after), 4),
-        "verdict": noise.metric_verdict(len(tests), _mean(lower), flip.p).value,
+        "verdict": noise.metric_verdict(len(lower), _mean(lower), flip.p).value,
     }
+
+
+def _seconds(before: Side, after: Side) -> Optional[Dict[str, Any]]:
+    """Seconds per conversation, with no verdict: a busy machine slows every test at once,
+    which a paired test reads as a real change."""
+    paired = _paired_means(before.seconds, after.seconds)
+    if paired is None:
+        return None
+    return {"before": round(_mean(paired[0]), 2), "after": round(_mean(paired[1]), 2)}
 
 
 def _share(counts: Sequence[int]) -> str:
@@ -334,6 +349,12 @@ def _settle(measured: Measured, after: Side) -> Optional[Dict[str, Any]]:
     )
     if planned is None:
         return None
+    if planned.tests_changed is not None:
+        return {
+            "metric": measured.name,
+            "tests_changed": planned.tests_changed,
+            "tests_needed": planned.tests_needed,
+        }
     if planned.repeats_needed is None:
         return {
             "metric": measured.name,
@@ -350,6 +371,10 @@ def _settle(measured: Measured, after: Side) -> Optional[Dict[str, Any]]:
     }
 
 
+def _tests(n: int) -> str:
+    return f"{n} test" if n == 1 else f"{n} tests"
+
+
 def _runs_needed(verdict: ComparisonVerdict, settle: List[Dict[str, Any]]) -> Optional[str]:
     """One line on what would settle the answer, for too_few_tests and not_distinguishable."""
     if verdict not in (ComparisonVerdict.TOO_FEW_TESTS, ComparisonVerdict.NOT_DISTINGUISHABLE):
@@ -357,6 +382,11 @@ def _runs_needed(verdict: ComparisonVerdict, settle: List[Dict[str, Any]]) -> Op
     if not settle:
         return "No metric moved by 2 points or more; more runs would not change the answer."
     first = settle[0]
+    if "tests_changed" in first:
+        return (
+            f"Only {_tests(first['tests_changed'])} changed on {first['metric']}, so more runs "
+            f"cannot settle it; add tests until at least {first['tests_needed']} change."
+        )
     if "repeats_needed" in first:
         return (
             f"Run the new code again with repeats={first['repeats_needed']} "
@@ -364,7 +394,7 @@ def _runs_needed(verdict: ComparisonVerdict, settle: List[Dict[str, Any]]) -> Op
             f"to settle {first['metric']}."
         )
     return (
-        f"{first['metric']} has {first['tests_now']} tests in both runs; add tests until at "
+        f"{first['metric']} has {_tests(first['tests_now'])} in both runs; add tests until at "
         f"least {first['tests_needed']} match, then run before and after again."
     )
 
@@ -436,10 +466,8 @@ def comparison_result(
         "tests_only_in_one": len(set(before.all_tests) ^ set(after.all_tests)),
         "metrics": [m.view() for m in measured[:MAX_METRICS]],
         "more_metrics": len(measured) - MAX_METRICS if len(measured) > MAX_METRICS else None,
-        "cost_usd_per_conversation": _per_test(before.cost, after.cost, "cost", (before, after)),
-        "seconds_per_conversation": _per_test(
-            before.seconds, after.seconds, "seconds", (before, after)
-        ),
+        "cost_usd_per_conversation": _cost(before, after),
+        "seconds_per_conversation": _seconds(before, after),
         "effects": _effects(before, after)[:MAX_EFFECTS],
         "flipped": _flipped(db, before, after),
         "surface": _surface(db, before.run, after.run),

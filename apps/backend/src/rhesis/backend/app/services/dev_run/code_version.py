@@ -80,13 +80,26 @@ def fingerprint(code: Optional[Dict[str, Any]]) -> Optional[str]:
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 
+#: Dirty paths shown per code version. An installed skill or a build folder adds dozens of
+#: files, which pushed a run summary past its token limit; the count says how many there are.
+MAX_DIRTY_SHOWN = 5
+
+
+def _shown(paths: List[str]) -> Dict[str, Any]:
+    view: Dict[str, Any] = {"dirty": paths[:MAX_DIRTY_SHOWN]}
+    if len(paths) > MAX_DIRTY_SHOWN:
+        view["dirty_count"] = len(paths)
+    return view
+
+
 def code_summary(code_version: Optional[CodeVersion]) -> Optional[Dict[str, Any]]:
-    """``{"sha", "dirty", "on_main"}`` as tools show it: a short sha and the dirty paths."""
+    """``{"sha", "dirty", "on_main"}`` as tools show it: a short sha and the first dirty
+    paths, with ``dirty_count`` when there are more."""
     if code_version is None:
         return None
     return {
         "sha": (code_version.git_sha or "")[:_SHORT_SHA] or None,
-        "dirty": [f["path"] for f in code_version.dirty_files or []],
+        **_shown([f["path"] for f in code_version.dirty_files or []]),
         "on_main": code_version.on_main,
     }
 
@@ -97,7 +110,7 @@ def state_summary(code: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
         return None
     return {
         "sha": code["git_sha"][:_SHORT_SHA],
-        "dirty": [f["path"] for f in _dirty_files(code)],
+        **_shown([f["path"] for f in _dirty_files(code)]),
         "on_main": code.get("on_main"),
     }
 

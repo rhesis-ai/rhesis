@@ -64,7 +64,7 @@ def _log_run(db: Session, test_run: TestRun, summary: Dict[str, Any]) -> None:
     code = code_summary(db.get(CodeVersion, test_run.code_version_id))
     data = {
         "test_run_id": str(test_run.id),
-        "code": {"sha": code["sha"], "dirty": code["dirty"]} if code else None,
+        "code": {k: v for k, v in code.items() if k != "on_main"} if code else None,
         "passed": summary.get("tests_passed", 0),
         "of": summary.get("total_tests", 0),
     }

@@ -145,18 +145,25 @@ class TestSettle:
         assert noise.settle([0.5] * 8, [0.51] * 8, 3, 3, 0.01) is None
 
     def test_more_repeats_settle_a_noisy_close_call(self):
-        before = [0.0, 1.0] * 4
-        after = [1 / 3, 1.0] * 4
-        # W_after = 4 x (2/9) / 8 / 2; the half-width drops below 1/6 at 5 repeats.
-        planned = noise.settle(before, after, 3, 3, 1 / 6)
-        assert planned == noise.Settle(repeats_needed=5)
+        before = [0.0, 1 / 3] * 4
+        after = [1 / 3, 2 / 3] * 4
+        planned = noise.settle(before, after, 3, 3, 1 / 3)
+        assert planned.repeats_needed is not None and planned.repeats_needed > 3
+        assert planned.tests_changed is None
+
+    def test_too_few_moved_tests_ask_for_tests_not_runs(self):
+        # 5 of 7 moved: the smallest p over 5 signs is 2/32, so no repeat count reaches ALPHA.
+        before = [1.0] * 7
+        after = [6 / 8] * 5 + [1.0, 1.0]
+        planned = noise.settle(before, after, 3, 6, -5 / 28)
+        assert planned == noise.Settle(tests_needed=noise.MIN_TESTS, tests_changed=5)
 
     def test_a_tiny_difference_needs_more_tests(self):
-        before = [0.0, 1.0] * 4
-        after = [0.0, 1.0] * 3 + [1.0, 1.0]
-        planned = noise.settle(before, after, 1, 1, 0.125)
+        before = [0.0, 1.0] * 6
+        after = [0.05, 1.0] * 6
+        planned = noise.settle(before, after, 1, 1, 0.025)
         assert planned.repeats_needed is None
-        assert planned.tests_needed > 8
+        assert planned.tests_needed > 12
 
     def test_t_quantiles(self):
         assert noise.t_975(1) == pytest.approx(12.706)

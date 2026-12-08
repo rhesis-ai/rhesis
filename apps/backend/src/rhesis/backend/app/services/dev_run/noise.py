@@ -142,6 +142,8 @@ def _variance(values: Sequence[float]) -> float:
 class Settle:
     repeats_needed: Optional[int] = None
     tests_needed: Optional[int] = None
+    #: Set when fewer than MIN_TESTS tests moved: no number of repeats can reach ALPHA then.
+    tests_changed: Optional[int] = None
 
 
 def settle(
@@ -157,9 +159,12 @@ def settle(
     k = len(before)
     if k < 2 or abs(delta) < SETTLE_MIN_DELTA:
         return None
+    diffs = [a - b for a, b in zip(after, before, strict=True)]
+    moved = sum(1 for d in diffs if abs(d) > _TOLERANCE)
+    if moved < MIN_TESTS:
+        return Settle(tests_needed=MIN_TESTS, tests_changed=moved)
     w_before = _within(before, repeats_before)
     w_after = _within(after, repeats_after)
-    diffs = [a - b for a, b in zip(after, before, strict=True)]
     between = max(_variance(diffs) - w_before - w_after, 0.0)
     t = t_975(k - 1)
 

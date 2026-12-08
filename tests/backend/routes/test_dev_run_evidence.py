@@ -312,6 +312,8 @@ class TestCompareRuns:
         assert body["effects"] == [{"metric": METRIC, "failing_before": 12, "failing_after": 0}]
         assert body["flipped"]["to_pass"] == 6
         assert "runs_needed" not in body and "sign-flip" in body["method"]
+        # Time is reported, never judged: a busy machine slows every test at once.
+        assert body["seconds_per_conversation"] == {"before": 0.4, "after": 0.4}
         stored = world.db.get(models.RunComparison, body["comparison_id"])
         assert stored.verdict == "better" and stored.baseline_kind == "previous"
 

@@ -158,7 +158,25 @@ def _output_error(output: Any) -> Tuple[Optional[str], Optional[str]]:
     if not isinstance(output, dict):
         return None, None
     message = output.get("error") or output.get("message")
-    return output.get("error_type"), (str(message) if message else None)
+    if not message:
+        return _conversation_error(output)
+    return output.get("error_type"), str(message)
+
+
+def _conversation_error(output: Dict[str, Any]) -> Tuple[Optional[str], Optional[str]]:
+    """A multi-turn test keeps the agent's error inside the conversation: the last message
+    Penelope sent that came back with ``success: false``."""
+    for turn in reversed(output.get("history") or []):
+        for execution in reversed((turn or {}).get("executions") or []):
+            content = ((execution or {}).get("tool_message") or {}).get("content")
+            try:
+                answer = json.loads(content) if isinstance(content, str) else content
+            except ValueError:
+                continue
+            if isinstance(answer, dict) and answer.get("success") is False and answer.get("error"):
+                details = (answer.get("metadata") or {}).get("error_details") or {}
+                return details.get("error_type"), str(answer["error"])
+    return None, None
 
 
 def _error_failures(db: Session, test_run_id: Any) -> List[Failure]:

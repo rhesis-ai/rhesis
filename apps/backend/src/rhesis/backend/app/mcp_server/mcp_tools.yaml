@@ -3977,8 +3977,11 @@ tools:
       change that did nothing stays within plus or minus noise 95% of the
       time) and p. The overall verdict uses Holm's correction across
       metrics. Also flipped tests, effect rule failures before and after,
-      cost and seconds per conversation, and runs_needed: what would settle
-      a close call. baseline auto takes a merged run (not local, clean
+      the agent's cost per conversation (with a verdict), seconds per
+      conversation (before and after only, no verdict: time moves with a
+      busy machine), and runs_needed: what would settle a close call, or
+      "only N tests changed, add tests" when too few tests moved for any
+      number of runs to settle it. baseline auto takes a merged run (not local, clean
       checkout of main), else the session's previous run on other code, and
       says which in baseline.kind. Local runs never become a merged
       baseline. Tell the developer the verdict in the method's terms and
