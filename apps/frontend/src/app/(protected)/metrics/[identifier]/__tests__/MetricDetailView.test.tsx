@@ -497,11 +497,17 @@ describe('MetricDetailView — framework metrics', () => {
 
   it('offers no way to edit its definition or duplicate it', async () => {
     await renderAndViewMetric();
-    // The target stays editable: it says where the metric is applied, not
-    // what it is. Tags are edited in place, with no Edit button.
-    expect(screen.getAllByRole('button', { name: /^edit$/i })).toHaveLength(1);
+    // The target and the project default stay editable: they say where the
+    // metric is applied, not what it is. Tags are edited in place, with no Edit button.
+    expect(screen.getAllByRole('button', { name: /^edit$/i })).toHaveLength(2);
     expect(
       within(targetCard()).getByRole('button', { name: /^edit$/i })
+    ).toBeInTheDocument();
+    const defaultCard = screen
+      .getByText('Project default')
+      .closest('.MuiPaper-root') as HTMLElement;
+    expect(
+      within(defaultCard).getByRole('button', { name: /^edit$/i })
     ).toBeInTheDocument();
     expect(screen.getByLabelText('Tags')).toBeEnabled();
     expect(

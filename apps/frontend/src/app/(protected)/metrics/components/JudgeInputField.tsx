@@ -4,7 +4,6 @@ import * as React from 'react';
 import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
 import EditableSectionCard from '@/components/common/EditableSection';
-import { useNotifications } from '@/components/common/NotificationContext';
 import SegmentedControl, {
   type Segment,
 } from '@/components/common/SegmentedControl';
@@ -17,7 +16,7 @@ import {
   judgeInputOf,
   withJudgeInput,
 } from '@/constants/judge-input';
-import { ApiClientFactory } from '@/utils/api-client/client-factory';
+import { useSaveMetric } from './useSaveMetric';
 import type { MetricDetail } from '@/utils/api-client/interfaces/metric';
 import { getMetricTargetIcon, METRIC_TARGET } from '@/utils/metric-targets';
 
@@ -102,37 +101,17 @@ export function JudgeInputSection({
   editable,
   onSaved,
 }: JudgeInputSectionProps) {
-  const notifications = useNotifications();
   const className = metric.class_name ?? '';
   const traceOnly = TRACE_ONLY_CLASSES.includes(className);
   const stored = judgeInputOf(metric.config, className);
 
-  const handleSave = React.useCallback(
-    async (draft: JudgeInputValue) => {
-      const metricsClient = new ApiClientFactory().getMetricsClient();
-      try {
-        // A PUT replaces the whole config, so the target and other settings go back too.
-        await metricsClient.updateMetric(metric.id, {
-          config: withJudgeInput({ ...(metric.config ?? {}) }, draft),
-        });
-        onSaved((await metricsClient.getMetric(metric.id)) as MetricDetail);
-        notifications.show('Judge input updated', {
-          severity: 'success',
-          autoHideDuration: 4000,
-        });
-        return true;
-      } catch (error) {
-        notifications.show(
-          error instanceof Error
-            ? error.message
-            : 'Failed to update judge input',
-          { severity: 'error' }
-        );
-        return false;
-      }
-    },
-    [metric.id, metric.config, notifications, onSaved]
-  );
+  const save = useSaveMetric(metric.id, onSaved);
+  const handleSave = (draft: JudgeInputValue) =>
+    // A PUT replaces the whole config, so the target and other settings go back too.
+    save(
+      { config: withJudgeInput({ ...(metric.config ?? {}) }, draft) },
+      { saved: 'Judge input updated', failed: 'Failed to update judge input' }
+    );
 
   if (!traceOnly && !JUDGE_INPUT_CLASSES.includes(className)) return null;
 
