@@ -34,6 +34,7 @@ from rhesis.backend.app.mcp_server.tools import (
     apply_query_overrides,
     build_tools_and_operations,
     format_list_response,
+    request_body,
     visible_tools_for,
 )
 from rhesis.backend.app.provenance import Channel, in_process_headers
@@ -228,7 +229,7 @@ def _create_mcp_server(fastapi_app: Any) -> MCPServer:
         query, current_skip, page_size = apply_query_overrides(query, op)
 
         # 3. Remaining arguments = request body
-        body = arguments if arguments else None
+        body = request_body(arguments, op)
 
         # 4. Proxy via httpx ASGITransport (in-process)
         transport = httpx.ASGITransport(app=fastapi_app)

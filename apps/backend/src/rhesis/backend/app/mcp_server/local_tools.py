@@ -25,6 +25,7 @@ from rhesis.backend.app.mcp_server.tools import (
     build_tools_and_operations,
     format_list_response,
     load_tool_configs,
+    request_body,
     visible_tools_for,
 )
 from rhesis.backend.app.provenance import Channel, in_process_headers
@@ -162,9 +163,7 @@ class LocalToolProvider(MCPTool):
         # Remaining arguments = request body.
         # If the operation expects a body (POST/PUT) but no arguments
         # remain, send an empty dict so FastAPI doesn't reject a missing body.
-        body = arguments if arguments else None
-        if body is None and op.get("has_body"):
-            body = {}
+        body = request_body(arguments, op)
 
         # A blip (broker hiccup, pool exhaustion, dropped connection) would
         # otherwise surface to the agent as a permanent failure and cost it a

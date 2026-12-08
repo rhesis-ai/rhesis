@@ -226,6 +226,14 @@ def load_tool_labels() -> Dict[str, str]:
 # ── Shared query / response helpers ───────────────────────────────
 
 
+def request_body(arguments: Dict[str, Any], op: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """What is left after path and query params, as the JSON body. A POST whose fields are
+    all optional still gets ``{}``, or FastAPI answers 422 "Field required"."""
+    if arguments:
+        return arguments
+    return {} if op.get("has_body") else None
+
+
 def apply_query_overrides(
     query: Dict[str, Any],
     op: Dict[str, Any],
