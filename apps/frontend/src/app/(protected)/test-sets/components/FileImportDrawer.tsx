@@ -57,6 +57,31 @@ const STEPS = ['Upload & Map', 'Inspect Data', 'Import'];
 
 const ACCEPTED_EXTENSIONS = '.json,.jsonl,.csv,.xlsx,.xls';
 
+/** The fields a column can map to, by the import API's names. */
+const TARGET_FIELDS = [
+  { value: '', label: '(skip)' },
+  { value: 'topic', label: 'Topic' },
+  { value: 'requirement', label: 'Requirement' },
+  { value: 'input', label: 'What the user says' },
+  { value: 'expected_response', label: 'Expected Response' },
+  { value: 'turns', label: 'Turns (JSON)' },
+  { value: 'goal', label: 'Goal' },
+  { value: 'instructions', label: 'Instructions' },
+  { value: 'restrictions', label: 'Restrictions' },
+  { value: 'scenario', label: 'Scenario' },
+  { value: 'min_turns', label: 'Min Turns' },
+  { value: 'max_turns', label: 'Max Turns' },
+  { value: 'language_code', label: 'Language Code' },
+  { value: 'metadata', label: 'Metadata' },
+] as const;
+
+/** The parsed rows keep what the user says under this key. */
+const PARSED_INPUT_KEY = 'prompt';
+/** Preview headers that don't follow from their key. */
+const PREVIEW_HEADERS: Record<string, string> = { [PARSED_INPUT_KEY]: 'Input' };
+
+const TITLE_ID = 'file-import-drawer-title';
+
 export default function FileImportDrawer({
   open,
   onClose,
@@ -346,22 +371,6 @@ export default function FileImportDrawer({
     }
   };
 
-  // ── Target field options for mapping dropdowns ─────────────────
-
-  const TARGET_FIELDS = React.useMemo(
-    () => [
-      { value: '', label: '(skip)' },
-      { value: 'category', label: 'Category' },
-      { value: 'topic', label: 'Topic' },
-      { value: 'requirement', label: 'Requirement' },
-      { value: 'prompt_content', label: 'Prompt Content' },
-      { value: 'expected_response', label: 'Expected Response' },
-      { value: 'language_code', label: 'Language Code' },
-      { value: 'metadata', label: 'Metadata' },
-    ],
-    []
-  );
-
   // ── Preview DataGrid columns (memoized) ────────────────────────
 
   const previewColumns = React.useMemo((): GridColDef[] => {
@@ -407,10 +416,12 @@ export default function FileImportDrawer({
     });
 
     for (const key of Array.from(allKeys).sort()) {
-      const headerName = key
-        .split('_')
-        .map(word => word.charAt(0).toUpperCase() + word.slice(1))
-        .join(' ');
+      const headerName =
+        PREVIEW_HEADERS[key] ??
+        key
+          .split('_')
+          .map(word => word.charAt(0).toUpperCase() + word.slice(1))
+          .join(' ');
 
       cols.push({
         field: `data_${key}`,
@@ -423,7 +434,7 @@ export default function FileImportDrawer({
           if (cellValue === null || cellValue === undefined) return '';
 
           if (
-            key === 'prompt' &&
+            key === PARSED_INPUT_KEY &&
             typeof cellValue === 'object' &&
             cellValue.content
           ) {
@@ -457,17 +468,20 @@ export default function FileImportDrawer({
           <strong>Supported formats:</strong> JSON, JSONL, CSV, Excel
         </Typography>
         <Typography variant="body2">
-          Each row is either a question or a conversation, and one file can hold
-          both. Give every row a topic and requirement, and optionally a
-          category.
+          Each row is one test, and one file can mix the kinds below. Give every
+          row a topic and requirement.
         </Typography>
         <Typography variant="caption" component="div" sx={{ mt: 0.5 }}>
-          • <strong>Question:</strong> a <strong>prompt</strong>, optionally
-          with expected_response and language_code
+          • <strong>Question:</strong> what the user says (
+          <strong>input</strong>), optionally with expected_response and
+          language_code
+          <br />• <strong>Written turns:</strong> a <strong>turns</strong>{' '}
+          column holding the turns as JSON, e.g. [&#123;&quot;input&quot;:
+          &quot;Hi&quot;&#125;]
           <br />• <strong>Conversation:</strong> a <strong>goal</strong>,
           optionally with instructions (how the simulated user should act),
           restrictions (what your application must not do) and scenario (the
-          setting)
+          setting). With turns, the simulated user carries on after them.
         </Typography>
       </Alert>
 
@@ -793,6 +807,7 @@ export default function FileImportDrawer({
       variant="temporary"
       ModalProps={{ keepMounted: true }}
       PaperProps={{
+        'aria-labelledby': TITLE_ID,
         sx: {
           width: { xs: '100%', sm: 720 },
           display: 'flex',
@@ -816,6 +831,7 @@ export default function FileImportDrawer({
           alignItems="center"
         >
           <Typography
+            id={TITLE_ID}
             sx={{
               fontSize: rem(23),
               fontWeight: 700,
