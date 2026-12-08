@@ -37,7 +37,7 @@ export default function BatchKpis({ batch, baseline }: Props) {
                 </>
               ) : undefined
             }
-            infoTooltip="Of the results that got a pass or fail verdict, how many passed. Errors are left out."
+            infoTooltip="Of the results that passed, failed or errored, how many passed. An error counts as a failure."
           />
         </Grid>
         <Grid size={{ xs: 12, sm: 6, md: 3 }}>

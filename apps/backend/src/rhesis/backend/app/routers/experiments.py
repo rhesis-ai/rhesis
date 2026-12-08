@@ -440,7 +440,7 @@ def get_experiment_results(
         encoded = TestRunDetail.model_validate(run).model_dump(mode="json")
         encoded["stats"] = run_stats.get(
             str(run.id),
-            {"total": 0, "passed": 0, "failed": 0, "errors": 0},
+            {"total": 0, "passed": 0, "failed": 0, "errors": 0, "cancelled": 0},
         )
         inject_annotation_counts_into_serialized_runs([encoded], annotation_stats)
         return encoded

@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **One Pass Rate for a Run**: Run-level pass rates are passed ÷ (passed + failed + errored) everywhere: reports (overall, per requirement and per run), schedule notifications and summaries, a test set's last run, the run's progress line, and the `test_result` and `test` pass rate in `GET /insights`. Cancelled, inconclusive and unfinished results stay out. A report compared with an older one recounts that one from its stored results, so both sides use the same formula; published reports keep their numbers. The runs list's `stats` now report `cancelled` apart from `errors`, and a run's summary carries `tests_cancelled`.
 - **Metrics for a target**: `GET /metrics/for-target?on=&search=&limit=` lists metrics whose name holds `search` (any case), the ones that can judge `on` first, each group by name. "Add to a metric" uses it.
 - **Saved targets in the audit log**: saved target changes are recorded as `saved_target.created`, `saved_target.updated` and `saved_target.deleted` instead of `metric.*`. The metric permissions still guard them, so a refused request reads `metric.*`.
 - **Trace agreements resolved**: a migration resolves existing "Agreed with the automated result." annotations on traces, as `resolved: true` on create now does for new ones.

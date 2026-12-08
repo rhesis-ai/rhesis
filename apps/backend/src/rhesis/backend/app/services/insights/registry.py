@@ -98,8 +98,9 @@ def _sum(column):
 
 
 def _rate(passed, failed):
-    """passed / (passed + failed) * 100 -- pending/error rows excluded from the
-    denominator.
+    """passed / (passed + failed) * 100. Callers decide what counts as failed: on
+    test results that includes errors, as on the run page; on metric verdicts there
+    are no errors to count.
 
     passed/failed are zero-arg callables so callers can pass either a row count
     (func.count().filter(...)) or a pre-aggregated sum (func.sum(...)).
@@ -172,6 +173,8 @@ def _source_filters(view) -> Dict[str, Filter]:
 
 _PASSED = TR.result == OverallTestResult.PASSED
 _FAILED = TR.result == OverallTestResult.FAILED
+# What a test-level pass rate counts as failed: a fail verdict or an error.
+_FAILED_OR_ERRORED = _FAILED | (TR.result == "error")
 
 _IMPACT_DESCRIPTION = (
     "Impact of the requirement the test covers (Safety, Financial...); null when it has none"
@@ -260,9 +263,9 @@ REGISTRY: Dict[str, Entity] = {
                 "Results not run, still running, or cancelled",
             ),
             "pass_rate": Measure(
-                _rate(_count_where(_PASSED), _count_where(_FAILED)),
+                _rate(_count_where(_PASSED), _count_where(_FAILED_OR_ERRORED)),
                 "rate",
-                "passed / (passed + failed) x 100; errors and pending excluded",
+                "passed / (passed + failed + errored) x 100; pending and cancelled excluded",
             ),
         },
         filters={
@@ -508,9 +511,12 @@ REGISTRY: Dict[str, Entity] = {
                 _sum(TS.error_count), "count", "Results whose execution errored"
             ),
             "pass_rate": Measure(
-                _rate(_sum(TS.passed_count), _sum(TS.failed_count)),
+                _rate(
+                    _sum(TS.passed_count),
+                    lambda: _sum(TS.failed_count)() + _sum(TS.error_count)(),
+                ),
                 "rate",
-                "passed / (passed + failed) x 100 across these tests' results",
+                "passed / (passed + failed + errored) x 100 across these tests' results",
             ),
         },
         filters={

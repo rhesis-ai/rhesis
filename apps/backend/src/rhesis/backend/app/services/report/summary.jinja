@@ -24,7 +24,7 @@ Runs: {{ runs }}{% if versions_differ %} (they tested different versions){% endi
 How results are counted: {% if rule == "all" %}every result in every run counts, so pass rates are averages over the runs{% elif rule == "worst" %}a test counts as failed if it failed in any run{% else %}the latest run's result per test{% endif %}{% if totals.inconsistent %}
 Tests with mixed results (passed in some runs, failed in others): {{ totals.inconsistent }}{% endif %}
 Results counted: {{ totals.results }} ({{ totals.passed }} passed, {{ totals.failed }} failed, {{ totals.inconclusive }} inconclusive, {{ totals.errored }} errored)
-Overall pass rate: {% if totals.pass_rate is not none %}{{ totals.pass_rate }}%{% else %}none (nothing passed or failed){% endif %}
+Overall pass rate: {% if totals.pass_rate is not none %}{{ totals.pass_rate }}%{% else %}none (nothing passed, failed or errored){% endif %}
 Requirements tested: {{ totals.requirements_tested }} of {{ totals.requirements_total }}
 
 Requirements:

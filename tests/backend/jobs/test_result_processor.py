@@ -11,6 +11,7 @@ import pytest
 from rhesis.backend.app import models
 from rhesis.backend.jobs.execution.result_processor import (
     get_test_context,
+    build_summary_data,
     get_test_statistics,
     get_test_statistics_for_runs,
 )
@@ -42,8 +43,8 @@ class TestGetTestStatistics:
             ("ok", "pass"),
             ("ok", "fail"),
             ("error", None),
-            # cancelled buckets with error here -- get_test_statistics has
-            # no separate "cancelled" return value.
+            # cancelled buckets with error here for the run status, and is also
+            # returned on its own for the pass rate.
             ("cancelled", None),
         ]:
             _result(
@@ -51,12 +52,13 @@ class TestGetTestStatistics:
             )
         test_db.commit()
 
-        total, passed, failed, errors = get_test_statistics(db_test_run, test_db)
+        total, passed, failed, errors, cancelled = get_test_statistics(db_test_run, test_db)
 
         assert total == 5
         assert passed == 2
         assert failed == 1
         assert errors == 2
+        assert cancelled == 1
 
     def test_inconclusive_and_not_run_count_toward_total_but_no_bucket(
         self, test_db, test_organization, db_user, db_test_configuration, db_test_run
@@ -73,7 +75,7 @@ class TestGetTestStatistics:
         _result(test_db, db_test_run, db_test_configuration, org_id, user_id, "not_run", None)
         test_db.commit()
 
-        total, passed, failed, errors = get_test_statistics(db_test_run, test_db)
+        total, passed, failed, errors, _ = get_test_statistics(db_test_run, test_db)
 
         assert total == 2
         assert passed == 0
@@ -95,9 +97,9 @@ class TestGetTestStatistics:
         deleted.deleted_at = datetime.now(timezone.utc)
         test_db.commit()
 
-        assert get_test_statistics(db_test_run, test_db) == (1, 1, 0, 0)
+        assert get_test_statistics(db_test_run, test_db) == (1, 1, 0, 0, 0)
         stats = get_test_statistics_for_runs(test_db, [db_test_run.id])
-        assert stats[str(db_test_run.id)] == {"total": 1, "passed": 1, "failed": 0, "errors": 0}
+        assert stats[str(db_test_run.id)] == {"total": 1, "passed": 1, "failed": 0, "errors": 0, "cancelled": 0}
 
 
 @pytest.mark.unit
@@ -108,7 +110,13 @@ class TestGetTestStatisticsForRuns:
         org_id = test_organization.id
         user_id = db_user.id
 
-        for execution, verdict in [("ok", "pass"), ("ok", "fail"), ("error", None)]:
+        for execution, verdict in [
+            ("ok", "pass"),
+            ("ok", "fail"),
+            ("error", None),
+            # Apart from errors: the pass rate leaves a cancelled test out.
+            ("cancelled", None),
+        ]:
             _result(
                 test_db, db_test_run, db_test_configuration, org_id, user_id, execution, verdict
             )
@@ -116,14 +124,20 @@ class TestGetTestStatisticsForRuns:
 
         stats = get_test_statistics_for_runs(test_db, [db_test_run.id])
 
-        assert stats[str(db_test_run.id)] == {"total": 3, "passed": 1, "failed": 1, "errors": 1}
+        assert stats[str(db_test_run.id)] == {
+            "total": 4,
+            "passed": 1,
+            "failed": 1,
+            "errors": 1,
+            "cancelled": 1,
+        }
 
     def test_run_with_no_results_gets_zero_bucket(self, test_db):
         run_id = uuid4()
 
         stats = get_test_statistics_for_runs(test_db, [run_id])
 
-        assert stats[str(run_id)] == {"total": 0, "passed": 0, "failed": 0, "errors": 0}
+        assert stats[str(run_id)] == {"total": 0, "passed": 0, "failed": 0, "errors": 0, "cancelled": 0}
 
 
 @pytest.mark.unit
@@ -141,3 +155,18 @@ def test_get_test_context_returns_endpoint_id_not_url():
     )
 
     assert get_test_context(config) == ("Set", "Endpoint", str(endpoint_id), "Project")
+
+
+@pytest.mark.unit
+def test_summary_names_the_errors_apart_from_the_cancelled_tests():
+    from datetime import datetime, timezone
+
+    summary = build_summary_data(
+        "run-1", "failed", "Partial", 10, 6, 0, 4, None, "Set", "Endpoint", "ep-1", "Project",
+        datetime.now(timezone.utc), tests_cancelled=1,
+    )
+    assert (summary["execution_errors"], summary["tests_cancelled"], summary["tests_errored"]) == (
+        4,
+        1,
+        3,
+    )

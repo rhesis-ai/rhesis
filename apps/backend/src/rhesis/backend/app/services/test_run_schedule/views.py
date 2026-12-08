@@ -15,6 +15,7 @@ from rhesis.backend.app.crud.test_configuration import (
 from rhesis.backend.app.crud.test_run import empty_usage, get_usage_statistics_for_runs
 from rhesis.backend.app.models.test_configuration import TestConfiguration
 from rhesis.backend.app.models.test_run import TestRun
+from rhesis.backend.app.outcomes import run_pass_rate
 from rhesis.backend.app.schemas.test_run_schedule import (
     OccurrenceOut,
     OccurrencesOut,
@@ -62,12 +63,14 @@ def _run_summary(run: TestRun, stats: dict | None, usage: dict | None) -> dict[s
     attributes = run.attributes or {}
     started = timing.parse_instant(attributes.get("started_at"))
     completed = timing.parse_instant(attributes.get("completed_at"))
-    total = (stats or {}).get("total") or 0
+    stats = stats or {}
     return {
         "id": run.id,
         "name": run.name,
         "status": run.status.name if run.status else None,
-        "pass_rate": (stats["passed"] / total) if total else None,
+        "pass_rate": run_pass_rate(
+            stats.get("passed", 0), stats.get("failed", 0), stats.get("errors", 0)
+        ),
         "started_at": started or run.created_at,
         "duration_s": (completed - started).total_seconds() if started and completed else None,
         "total_cost_usd": (usage or {}).get("total_cost_usd"),
@@ -79,15 +82,13 @@ def _run_summary(run: TestRun, stats: dict | None, usage: dict | None) -> dict[s
 def _batch_summary(batch: dict) -> dict[str, Any]:
     """A batch a set tag schedule started, shaped like a run."""
     totals = batch["totals"]
-    # Of the results that reached a verdict, as everywhere else the app shows a rate.
-    judged = totals["passed"] + totals["failed"]
     return {
         "id": batch["batch_id"],
         "batch_id": batch["batch_id"],
         "run_count": batch["run_count"],
         "name": batch.get("test_set_tag"),
         "status": batch["status"],
-        "pass_rate": (totals["passed"] / judged) if judged else None,
+        "pass_rate": run_pass_rate(totals["passed"], totals["failed"], totals["errors"]),
         "started_at": batch["created_at"],
         "duration_s": None,
         "total_cost_usd": totals["total_cost_usd"],

@@ -15,6 +15,7 @@ from rhesis.backend.app.crud.user import get_organization_users
 from rhesis.backend.app.models.enums import NotificationEventType
 from rhesis.backend.app.models.test_configuration import TestConfiguration
 from rhesis.backend.app.models.test_run import TestRun
+from rhesis.backend.app.outcomes import run_pass_rate
 from rhesis.backend.app.schemas.test_run_batch import MAX_BATCH_RUNS
 from rhesis.backend.app.services.notification.catalog import RenderedNotification
 from rhesis.backend.app.services.notification.service import notify
@@ -72,16 +73,19 @@ def record_run_outcome(
         return None
     schedule = schedule_of(config)
     status = attributes.get("status") or summary.get("execution_status")
-    total = summary.get("total_tests") or 0
-    passed = summary.get("tests_passed", 0)
+    counts = (
+        summary.get("tests_passed", 0),
+        summary.get("tests_failed", 0),
+        summary.get("tests_errored", 0),
+    )
     if batch_schedule_id and attributes.get("batch_id"):
         batch = _finished_batch(db, attributes["batch_id"], schedule)
         if batch is None:
             db.commit()  # releases the schedule's row lock
             return None
-        status, total, passed = batch
+        status, counts = batch
         schedule["last_batch_id"] = attributes["batch_id"]
-    pass_rate = (passed / total) if total else None
+    pass_rate = run_pass_rate(*counts)
 
     previous_rate = schedule.get("last_pass_rate")
     dropped = pass_rate is not None and previous_rate is not None and pass_rate < previous_rate
@@ -118,8 +122,10 @@ def record_run_outcome(
     }
 
 
-def _finished_batch(db: Session, batch_id: str, schedule: dict) -> tuple[str, int, int] | None:
-    """The batch's status, results and passes once its last run ended, else ``None``.
+def _finished_batch(
+    db: Session, batch_id: str, schedule: dict
+) -> tuple[str, tuple[int, int, int]] | None:
+    """The batch's status and (passed, failed, errors) once its last run ended, else ``None``.
 
     Called under the schedule's row lock, so of two runs ending together only the one that
     takes the lock second sees the whole batch, and ``last_batch_id`` stops a second count.
@@ -135,9 +141,8 @@ def _finished_batch(db: Session, batch_id: str, schedule: dict) -> tuple[str, in
     if not runs or any(s is None or s in RUNNING_STATUSES for s in statuses):
         return None
     stats = get_test_statistics_for_runs(db, [run.id for run in runs])
-    total = sum(s["total"] for s in stats.values())
-    passed = sum(s["passed"] for s in stats.values())
-    return batch_status(statuses), total, passed
+    counts = tuple(sum(s[key] for s in stats.values()) for key in ("passed", "failed", "errors"))
+    return batch_status(statuses), counts
 
 
 def _percent(rate: float | None) -> str:

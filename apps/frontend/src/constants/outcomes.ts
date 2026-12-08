@@ -127,11 +127,9 @@ export function applicableMetrics<T extends { not_applicable?: boolean }>(
  * The one pass-rate formula, as a percentage (0-100), or null when there is
  * nothing to rate.
  *
- * Mirrors the backend's `pass_rate_of_executed`: the denominator is what
- * actually resolved to pass or fail. An errored, inconclusive, or unrun
- * subject is excluded rather than counted as a failure, so the rate answers
- * "of the things we could judge, how many passed" instead of silently
- * changing meaning with the number of unrun items.
+ * The denominator is what the caller passes as failed plus passed. Over
+ * metric verdicts that leaves errored, inconclusive and unrun subjects out;
+ * over whole runs use `runPassRate`, which counts an errored test as failed.
  *
  * Returns null (not 0) for an empty denominator so callers must decide how
  * "no data" renders instead of showing a misleading 0%.
@@ -140,6 +138,31 @@ export function passRate(passed: number, failed: number): number | null {
   const resolved = passed + failed;
   if (resolved <= 0) return null;
   return (passed / resolved) * 100;
+}
+
+/**
+ * A whole run's pass rate, from its list stats. An errored test counts as
+ * failed, matching the run detail page's pass rate (the backend's
+ * `kpis.pass_rate`), so a run with errors never shows 100% in a list.
+ * Cancelled tests are reported apart from `errors` and left out.
+ */
+/** `runPassRate` over a list of results, for views that hold the rows. */
+export function resultsPassRate(results: HasOutcome[]): number | null {
+  let passed = 0;
+  let failed = 0;
+  for (const result of results) {
+    const outcome = outcomeOf(result.execution, result.verdict);
+    if (outcome === 'pass') passed += 1;
+    else if (outcome === 'fail' || outcome === 'error') failed += 1;
+  }
+  return passRate(passed, failed);
+}
+
+export function runPassRate(
+  stats: { passed: number; failed?: number; errors?: number } | null | undefined
+): number | null {
+  if (!stats) return null;
+  return passRate(stats.passed, (stats.failed ?? 0) + (stats.errors ?? 0));
 }
 
 // ---------------------------------------------------------------------------

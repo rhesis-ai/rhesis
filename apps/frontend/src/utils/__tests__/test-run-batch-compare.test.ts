@@ -36,11 +36,12 @@ const run = (
 });
 
 describe('totalsRate', () => {
-  it('leaves errors out of the rate', () => {
-    expect(totalsRate(totals(3, 1, 5))).toBe(75);
+  it('counts errors as failed', () => {
+    expect(totalsRate(totals(3, 1, 4))).toBe(37.5);
+    expect(totalsRate(totals(0, 0, 2))).toBe(0);
   });
   it('is null when nothing was judged', () => {
-    expect(totalsRate(totals(0, 0, 2))).toBeNull();
+    expect(totalsRate(totals(0, 0))).toBeNull();
   });
 });
 

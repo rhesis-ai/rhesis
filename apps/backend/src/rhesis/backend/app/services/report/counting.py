@@ -8,8 +8,9 @@ When a test ran in several picked runs, the report's rule decides what counts:
   pass); an errored result counts only when no run judged the test.
 
 Under ``all`` and ``worst`` a test whose verdict differed between runs is
-inconsistent. Pass rate is pass / (pass + fail), as in Insights: inconclusive,
-errored and unrun results don't move it.
+inconsistent. Pass rate is pass / (pass + fail + errored), as on the run page:
+an errored result counts as failed, while inconclusive, cancelled and unfinished
+results don't move it.
 """
 
 import uuid
@@ -47,6 +48,8 @@ class Tally:
     failed: int = 0
     inconclusive: int = 0
     errored: int = 0
+    # Cancelled, not run or still running: no result yet, so outside the pass rate.
+    unfinished: int = 0
     inconsistent: Set[uuid.UUID] = field(default_factory=set)
     # Distinct tests behind the results: under "all" one test counts once per run.
     test_ids: Set[uuid.UUID] = field(default_factory=set)
@@ -54,8 +57,10 @@ class Tally:
     def add(self, result: CountedResult) -> None:
         self.tests += 1
         self.test_ids.add(result.test_id)
-        if result.execution != Execution.OK.value:
+        if result.execution == Execution.ERROR.value:
             self.errored += 1
+        elif result.execution != Execution.OK.value:
+            self.unfinished += 1
         elif result.verdict == Verdict.PASS.value:
             self.passed += 1
         elif result.verdict == Verdict.FAIL.value:
@@ -69,6 +74,7 @@ class Tally:
         self.failed += other.failed
         self.inconclusive += other.inconclusive
         self.errored += other.errored
+        self.unfinished += other.unfinished
         self.inconsistent |= other.inconsistent
         self.test_ids |= other.test_ids
 
@@ -144,7 +150,7 @@ def _row(info: RequirementInfo, level: int, tally: Tally, has_tests: bool) -> di
         "passed": tally.passed,
         "failed": tally.failed,
         "errored": tally.errored,
-        "pass_rate": pass_rate(tally.passed, tally.failed),
+        "pass_rate": pass_rate(tally.passed, tally.failed + tally.errored),
         "inconsistent": len(tally.inconsistent),
     }
 
@@ -217,7 +223,7 @@ def totals(
         "failed": tally.failed,
         "inconclusive": tally.inconclusive,
         "errored": tally.errored,
-        "pass_rate": pass_rate(tally.passed, tally.failed),
+        "pass_rate": pass_rate(tally.passed, tally.failed + tally.errored),
         "requirements_tested": sum(1 for row in tree if row["coverage"] == "tested"),
         "requirements_total": len(tree),
         "inconsistent": len(inconsistent),

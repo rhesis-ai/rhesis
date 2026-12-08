@@ -60,6 +60,9 @@ export interface TestRunDetail extends TestRun {
   stats?: {
     total: number;
     passed: number;
+    failed?: number;
+    errors?: number;
+    cancelled?: number;
   };
   usage?: TestRunUsage;
 }
