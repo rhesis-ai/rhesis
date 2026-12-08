@@ -1,16 +1,24 @@
+---
+title: Production Scoring
+description: Judge live production traces with your project's metrics as they arrive, on a sample and a filter you set, and re-score stored traces later.
+keywords: [production evaluation, trace metrics, online evaluation, LLM monitoring, sampling]
+---
+
 import { CodeBlock } from "@/components/CodeBlock";
 
-# Trace Metrics
+# Production Scoring
 
-Trace Metrics let you run evaluation metrics against live production traces automatically. Every time your endpoint handles a request, Rhesis can evaluate the response for safety, relevance, coherence, or any custom criteria you define — with no extra test cases.
+Production scoring judges your application's live traces with the project's metrics, as they arrive,
+with no test cases. A safety judge, a tool-call rule or a goal judge on whole conversations can run on
+production as well as in runs.
 
 ## When Evaluation Runs
 
-Trace metrics evaluate at two levels depending on the type of trace.
+Production traces are judged at two levels, as each turn arrives and once a conversation is over.
 
 **Per-turn evaluation** runs immediately after each request, with the project metrics whose [target](/docs/metrics/targets) is a turn or a span kind, such as each tool call or each retrieval. This is where you catch issues in real time: safety violations, off-topic responses, hallucinations. A trace without a conversation is judged once, as it arrives, by every project metric except those that target `conversation`.
 
-**Conversation evaluation** runs after a multi-turn conversation goes quiet (default: 5 minutes of inactivity). This is where you assess the conversation as a whole: whether the assistant stayed coherent, achieved the user's goal, and retained context across turns. It uses the project's metrics whose target is `conversation` or `run`, so a whole-run metric judges the finished conversation once instead of each turn. Only multi-turn traces get conversation evaluation.
+**Conversation evaluation** runs after a multi-turn conversation goes quiet (default: 5 minutes of inactivity). This is where you assess the conversation as a whole: whether the assistant stayed coherent, achieved the user's goal, and retained context across turns. It uses the project's metrics whose target is `conversation` or `run`, so a whole-run metric judges the finished conversation once instead of each turn. Only traces that belong to a conversation get conversation evaluation.
 
 A project sets its own quiet period under **Trace metrics** on the project page ("Judge a conversation after it is quiet for"). Without one, the backend's `DEFAULT_CONVERSATION_DEBOUNCE_SECONDS` applies. While a conversation waits, the traces list reads "Waiting for quiet" in its Evaluation column, with when the metrics run.
 
@@ -32,8 +40,8 @@ It sets `rhesis.conversation.ended` on the turn's root span, so an app tracing w
 ### The "First Turn" Edge Case
 
 Often, the very first message in a chat does not yet have a `conversation_id` attached to it. When this happens:
-1. The backend treats it as a single-turn trace and runs the per-turn metrics immediately.
-2. When the user replies (Turn 2) and a `conversation_id` is established, the backend recognizes it as a multi-turn conversation.
+1. The backend treats it as a trace without a conversation and runs the per-turn metrics immediately.
+2. When the user replies (Turn 2) and a `conversation_id` is established, the backend recognizes the conversation.
 3. It stops running "Conversation" metrics on individual turns and starts the debounce timer to wait for the conversation to finish.
 
 ## Setting Up Trace Metrics
@@ -131,8 +139,8 @@ In the trace drawer, each span that a metric judged has a verdict badge in the s
 
 Select a span and open its **Evaluation** tab to see the results.
 
-- **Turn N metrics** (**Span metrics** on a single-turn trace) lists the metrics run on the selected turn, each with its score, verdict and reason.
-- **Conversation metrics** lists the results for the whole conversation, on multi-turn traces only.
+- **Turn N metrics** (**Span metrics** on a trace without a conversation) lists the metrics run on the selected turn, each with its score, verdict and reason.
+- **Conversation metrics** lists the results for the whole conversation, on conversation traces only.
 - **Judged on this span** lists the per-span metrics that judged this span, such as a tool-call metric on one tool call, with "2 of 3 passed" when there are several. Each row shows the score, the reason and, for a rule, the measured value. Not applicable results are listed apart, since they are not failures.
 
 ### Trace Annotations tab
@@ -160,7 +168,7 @@ For each target, the UI surfaces latest review status and conflict markers when 
 
 Each trace receives an overall status of **Pass**, **Fail**, or **Error** based on its metric results. This status appears in the Evaluation column of the Traces dashboard and powers the evaluation filter.
 
-### Single-turn traces
+### Traces without a conversation
 
 After per-turn evaluation completes, the status is derived from the turn metrics:
 
@@ -170,9 +178,9 @@ After per-turn evaluation completes, the status is derived from the turn metrics
 | Any metric has `is_successful: false` | **Fail** |
 | No metric results (evaluation produced nothing) | **Error** |
 
-### Multi-turn traces (conversation)
+### Conversation traces
 
-Multi-turn traces go through two evaluation phases. The final status reflects **all** metrics combined:
+Conversation traces go through two evaluation phases. The final status reflects **all** metrics combined:
 
 1. **Phase 1 (per-turn):** Turn metrics run immediately and set an initial status.
 2. **Phase 2 (conversation):** After the inactivity timeout, conversation metrics run. The backend then merges turn metrics and conversation metrics together and re-derives the status from the combined set.
@@ -191,42 +199,14 @@ Skipped traces are not re-run when the limit resets. A conversation is evaluated
 
 ## Re-scoring Production Traces
 
-Traces are judged once, when they arrive. To judge stored traces again, for example after
-changing a metric's target, click **Re-score traces** above the traces table. It is offered on
-the active project, to members who can update its traces.
+Traces are judged once, when they arrive. To judge stored traces again, for example after changing a
+metric, click **Re-score traces** above the traces table. A re-score is a new run that keeps the
+earlier results. See [Re-scoring](/docs/runs/re-scoring#production-traces).
 
-The re-score takes the newest production traces that match the table's project, environment and
-time range, up to 500; traces a test run produced are left out. With the test run filter set, it
-re-scores that run instead, as **Reuse Outputs** does from the run drawer. Search and the other
-filters don't narrow it, and the dialog names any of them that are set. It first shows what the
-re-score covers: how many traces, and of how many matching ones when there are more than 500, with
-their turns and conversations, and which metrics. Confirm to start it, and the dialog shows its
-progress and links its run.
+## The Same Metrics in Runs
 
-- A re-score is a new test run. The traces' earlier results stay, and the trace view shows the
-  newest result for each metric.
-- Each metric is judged on its saved target. To re-score with a new target, change the target on
-  the metric first, then re-score.
-- The project's evaluation model judges, unless the request names another (`evaluation_model_id`).
-- A reviewer's verdict on a metric carries over to the new result for the same metric and turn,
-  and the result says when the new automated verdict disagrees with it. Taking the verdict off
-  the earlier result takes it off the copies too.
-- The window's end is fixed when it starts, so **Run again** on the re-score judges the same
-  traces.
-- The trace's own verdict in the traces table still comes from live scoring.
-- If the organization reaches its model token limit, the re-score stops and its run reads
-  **Partial**.
-
-The API takes `POST /telemetry/rescore` with `trace_ids`, or the filters `since`, `until`,
-`environment` and `filter` (target conditions a turn must meet), or `test_run_id`, an optional
-`evaluation_model_id`, and `dry_run`
-to count without starting anything; `matched` says how many traces matched before the limit. The
-response names the new run in `test_run_id`. The SDK has `Traces.rescore()` and MCP has `rescore`.
-Re-scoring needs permission to update traces in the project it names.
-
-## Using Trace Metrics with Test Metrics
-
-The same metric can run in test execution and on live traces. A metric that judges each turn runs on both kinds of tests, and once added to a project it also evaluates that project's traces.
+Production traces carry no expectations, so a metric that compares with an expected response or
+expected tool calls is not applicable there.
 
 ---
 

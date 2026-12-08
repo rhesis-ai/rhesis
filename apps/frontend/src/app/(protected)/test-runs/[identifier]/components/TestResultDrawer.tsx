@@ -598,6 +598,7 @@ export default function TestResultDrawer({
       width="75%"
       resizable
       showHeader={false}
+      ariaLabel="Test result"
       closeButtonText=""
     >
       {drawerContent()}

@@ -10,13 +10,11 @@ define what you expect, metrics measure how well you meet it.
   alt="Metrics page — each metric card shows the requirements it measures and its backend"
 />
 
-## Offline Tests vs Online Trace Metrics
+## Where Metrics Run
 
-Metrics can be used in two different contexts:
-1. **Offline Evaluation (Testing):** Grade deterministic outputs against known ground-truths or predefined test sets.
-2. **Online Evaluation (Trace Metrics):** Automatically evaluate live production traces in real-time as users interact with your AI endpoint.
-
-To learn how to enable metrics for live production traffic, read the [**Trace Metrics Guide**](/docs/metrics/trace-metrics).
+Metrics judge in two places:
+1. **Runs**: a test is judged by every metric that reaches it from the project, its requirement, its test set or the test itself. See [Which Metrics Run](/docs/metrics/which-metrics-run).
+2. **Production**: the project's metrics judge live traces as they arrive. See [Production Scoring](/docs/production-scoring).
 
 You can add an existing metric to a requirement by clicking the "+" icon in the top-right corner of the chip on the Metrics Overview page.
 
@@ -26,7 +24,7 @@ You can add an existing metric to a requirement by clicking the "+" icon in the 
 
 The platform includes pre-built metrics from multiple providers:
 
-- **[DeepEval](/docs/metrics/deepeval)** — single-turn and conversational metrics by Confident AI
+- **[DeepEval](/docs/metrics/deepeval)**, turn and conversation metrics by Confident AI
 - **[DeepTeam](https://github.com/confident-ai/deepteam)** — team-based red teaming by Confident AI
 - **Rhesis** - Custom metrics developed by the Rhesis team
 
@@ -58,7 +56,7 @@ Define how the LLM evaluates responses by providing four key components:
 
 Select the [Model](https://app.rhesis.ai/models) you want to use for the evaluation. For more information on how to configure models, see the [Models documentation](/docs/models).
 
-Note: The evaluation model can also be overridden per-run via the Model Settings section in the [execution drawer](/docs/test-runs/execution#model-settings).
+Note: The evaluation model can also be overridden per-run with **Evaluation Model** under Scoring in the [run drawer](/docs/runs/starting#evaluation-model).
 </details>
 
 <details>
@@ -222,6 +220,6 @@ The request body has one field:
 
 ## Next steps
 
-- Assign metrics to [requirements](/docs/requirements) and use them in [test generation](/docs/test-sets/tests-generation)
-- View metric performance in [Test Results](/docs/test-results)
+- Assign metrics to [requirements](/docs/requirements) and use them in [test generation](/docs/tests/generation)
+- View metric performance in [Test Results](/docs/results)
 - Use metrics programmatically with the [SDK](/sdk/metrics)

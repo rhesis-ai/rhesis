@@ -6,6 +6,29 @@ import { remarkMermaid } from '@theguild/remark-mermaid'
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
 
+// Pages moved when tests, runs and results got their own sections. Each also
+// redirects its raw markdown view, which middleware serves after redirects run.
+const MOVED = [
+  ['/docs/test-sets', '/docs/tests/test-sets'],
+  ['/docs/test-sets/tests-generation', '/docs/tests/generation'],
+  ['/docs/test-sets/import-from-file', '/docs/tests/import-from-file'],
+  ['/docs/test-sets/import-from-garak', '/docs/tests/import-from-garak'],
+  ['/docs/test-sets/generate-owasp', '/docs/tests/generate-owasp'],
+  ['/docs/test-sets-runs', '/docs/tests/test-sets'],
+  ['/docs/test-runs', '/docs/runs'],
+  ['/docs/test-runs/execution', '/docs/runs/starting'],
+  ['/docs/test-runs/scheduling', '/docs/runs/scheduling'],
+  ['/docs/test-results', '/docs/results'],
+  ['/docs/metrics/trace-metrics', '/docs/production-scoring'],
+  ['/docs/test-execution', '/docs/runs/starting'],
+  ['/contribute/worker/test-types', '/contribute/worker/test-shapes'],
+  ['/glossary/test-type', '/glossary/test'],
+  ['/glossary/test-set-type', '/glossary/test-set'],
+  ['/glossary/category', '/glossary/topic'],
+  ['/glossary/single-turn-test', '/glossary/scripted-test'],
+  ['/glossary/multi-turn-test', '/glossary/simulated-test'],
+]
+
 const withNextra = nextra({
   mdxOptions: {
     remarkPlugins: [remarkMermaid],
@@ -60,7 +83,10 @@ export default withNextra({
         permanent,
       },
       { source: '/glossary/metric-scope.md', destination: '/glossary/metric-target.md', permanent },
-      { source: '/docs/test-execution', destination: '/docs/test-runs/execution', permanent },
+      ...MOVED.flatMap(([source, destination]) => [
+        { source, destination, permanent },
+        { source: `${source}.md`, destination: `${destination}.md`, permanent },
+      ]),
       // Avoid clash with public/static assets under /integrations/* — only the bare path is a doc URL
       { source: '/integrations', destination: '/docs/integrations', permanent },
       { source: '/integrations/', destination: '/docs/integrations', permanent },

@@ -12,19 +12,21 @@ The Tool Call Trajectory rule passes only when the calls line up with the expect
 
 ### On the test page
 
-The **Expected tool calls** card on a test's page lists the calls the test expects, in order. Select **Edit** to change them:
+In the [test editor](/docs/tests/writing), each written turn has **Expected tool calls** under
+**Expected**, and **Whole conversation** has **Tool calls anywhere in the conversation**. A simulated
+test takes only the whole-conversation list, since the simulated user decides what each simulated turn
+says.
 
-- Turn on **Expect tool calls** to give the test an expectation. With the switch on and no calls in the list, the test expects the endpoint to call no tools.
-- Each call has a tool name and its arguments as a JSON object. Turn on **Any arguments** to compare the name only.
+- Each call has a tool name and its arguments as a JSON object. Turn on **Any arguments** to compare
+  the name only.
 - Use the arrow buttons to move a call up or down, and the delete button to remove it.
-
-On a multi-turn test the card has one list per turn, up to the test's maximum number of turns. **Add a turn** adds the next turn, and turning off **Expect calls in turn N** leaves that turn without an expectation (see [Expecting calls turn by turn](#expecting-calls-turn-by-turn)). When the test also has a list for the whole conversation, set through the API or SDK, the card shows it and **Remove the whole-conversation list** removes it.
+- **Expect no calls** makes the list an expectation that the endpoint calls no tools.
 
 ### Copying the calls from a trace
 
-When a run made the right calls, select **Use these as expected tool calls** in the test result drawer, or the same button in the header of the trace drawer of a test's trace. A dialog shows the trace's calls next to the test's current ones. Turn off **Keep the arguments** when they change from run to run, like ids or dates; each call then matches any arguments. **Save as expected calls** replaces the test's expected tool calls. On a multi-turn test it sets the calls turn by turn and removes the list for the whole conversation, so the conversation expects its turns' calls in order.
+When a run made the right calls, select **Use these as expected tool calls** in the test result drawer, or the same button in the header of the trace drawer of a test's trace. A dialog shows the trace's calls next to the test's current ones. Turn off **Keep the arguments** when they change from run to run, like ids or dates; each call then matches any arguments. **Save as expected calls** replaces the test's expected tool calls. On a scripted test it sets the calls turn by turn on its written turns and removes the list for the whole conversation, so the conversation expects its turns' calls in order. On a simulated test it sets the whole-conversation list.
 
-The calls are read the way the test's evaluation reads them. A call the endpoint both recorded and reported in its response counts once within each turn, each turn's calls are the ones made under that turn, and a failed turn the conversation retried is left out. Judged on the trace they came from, the copied calls pass the metric in every `match` and `arguments` mode, with two limits. Arguments recorded as text rather than a JSON object are copied as any arguments. A retried turn is left out only when the trace is linked to its multi-turn test result in the same project; otherwise the failed attempt is copied as a turn of its own.
+The calls are read the way the test's evaluation reads them. A call the endpoint both recorded and reported in its response counts once within each turn, each turn's calls are the ones made under that turn, and a failed turn the conversation retried is left out. Judged on the trace they came from, the copied calls pass the metric in every `match` and `arguments` mode, with two limits. Arguments recorded as text rather than a JSON object are copied as any arguments. A retried turn is left out only when the trace is linked to its test result in the same project; otherwise the failed attempt is copied as a turn of its own.
 
 In the SDK, `Test.expect_tool_calls(trace)` does the same, and `arguments=False` leaves the arguments out. For a stored trace it asks the platform for the calls, so they are read the same way:
 

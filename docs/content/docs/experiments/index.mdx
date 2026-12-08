@@ -93,7 +93,7 @@ When a test run is queued, Rhesis *snapshots* the resolved parameter values.
 
 This means that if an environment is moved *after* a run is queued, the test run is not perturbed. The worker only reads from the snapshot. This guarantees that test runs remain reproducible even as your environments point to newer configurations over time.
 
-[Running a run again](/docs/test-runs/execution#running-again) reuses the versions it ran with, or takes the ones its experiment or environment points at now if you ask for the current ones.
+[Running a run again](/docs/runs/starting#running-again) reuses the versions it ran with, or takes the ones its experiment or environment points at now if you ask for the current ones.
 
 For the most reproducible production deployments, you can *pin* a version in the SDK (`version="v3"`) to bypass environment resolution entirely.
 

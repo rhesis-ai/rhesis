@@ -32,17 +32,17 @@ This page is for **AI agents** (Cursor, Claude Code, Architect, MCP). Humans sho
 ## Common confusions
 
 - **Requirement vs metric** — Requirement = what should happen. Metric = how you score it.
-- **Category/topic vs requirement** — Categories and topics organize tests; they do not replace requirements or metrics.
+- **Topic vs requirement** — Topics organize tests; they do not replace requirements or metrics.
 - **PRD section title vs requirement** — "Security" is not a requirement. Split numbered requirements into testable expectations.
-- **Source vs pasted PRD** — Chat paste is ephemeral; use `create_source` for large specs (Single-Turn only).
+- **Source vs pasted PRD** — Chat paste is ephemeral; use `create_source` for large specs.
 
 ## Plan tables (before approval)
 
 | Table | Columns |
 | --- | --- |
 | **Metrics** | Metric, Requirement, AC source, Target, Score type, Pass definition |
-| **Test sets** | Test set, `test_type`, Requirements, Metrics expected to run |
-| **Coverage matrix** | Test set, test_type, Requirement, Linked metric, Runs on this type? |
+| **Test sets** | Test set, content (questions, conversations or both), Requirements, Metrics expected to run |
+| **Coverage matrix** | Test set, Requirement, Linked metric, Target |
 
 ## Coding agents
 

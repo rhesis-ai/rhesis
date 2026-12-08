@@ -95,20 +95,20 @@ const features = [
     icon: LibraryBooksIcon,
     title: 'Test Sets',
     description: 'Organize tests into collections and execute them against your AI application.',
-    link: '/docs/test-sets',
+    link: '/docs/tests/test-sets',
   },
   {
     icon: RocketLaunchIcon,
     title: 'Test Execution',
     description: 'Run tests against your endpoints and configure execution parameters.',
-    link: '/docs/test-runs/execution',
+    link: '/docs/runs/starting',
   },
   {
     icon: PlayArrowIcon,
     title: 'Test Runs',
     description:
       'View execution results for individual test runs with filtering, comparison, and metric analysis.',
-    link: '/docs/test-runs',
+    link: '/docs/runs',
   },
   {
     icon: BarChartIcon,

@@ -8,7 +8,7 @@ Conversation tracing groups the traces from a multi-turn session into a single t
 
 ## How It Works
 
-When your application runs a multi-turn test or a live chat session, Rhesis links all spans from that session using a shared `conversation_id`. The trace viewer then surfaces a dedicated **Conversation** tab that lets you navigate the full interaction thread — turn by turn, with the underlying span hierarchy always one click away.
+When your application runs a test with several turns or a live chat session, Rhesis links all spans from that session using a shared `conversation_id`. The trace viewer then surfaces a dedicated **Conversation** tab that lets you navigate the full interaction thread — turn by turn, with the underlying span hierarchy always one click away.
 
 When Rhesis calls an endpoint, it continues the conversation's trace only if that trace's root span names the same endpoint (`endpoint.id`). Two endpoints in a project that return the same conversation id get one trace each. Traces your application sends over [OTLP](/docs/tracing/otlp) join their conversation by conversation id alone.
 

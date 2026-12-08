@@ -52,9 +52,8 @@ request instead of chaining calls.
 
 <CodeBlock filename="navigation.sh" language="bash">
 {`GET /tests?$filter=requirement/name eq 'Test Requirement'
-GET /tests?$filter=status/name eq 'New'
 GET /tests?$filter=topic/name eq 'Security'
-GET /tests?$filter=contains(prompt/content,'test')
+GET /tests?$filter=contains(content,'refund')
 GET /tests?$filter=contains(tolower(requirement/name),'rel')`}
 </CodeBlock>
 
@@ -63,17 +62,17 @@ GET /tests?$filter=contains(tolower(requirement/name),'rel')`}
 Combine conditions with `and`, `or`, `not`, and group with parentheses:
 
 <CodeBlock filename="logical.sh" language="bash">
-{`GET /tests?$filter=status/name eq 'New' and priority ne null
-GET /tests?$filter=priority eq 1 or priority eq 2
-GET /tests?$filter=not (priority eq 1)
-GET /tests?$filter=(status/name eq 'New' and priority ne null) or contains(prompt/content,'test')`}
+{`GET /tests?$filter=topic/name eq 'Security' and requirement_id ne null
+GET /tests?$filter=topic/name eq 'Security' or topic/name eq 'Privacy'
+GET /tests?$filter=not (topic/name eq 'Security')
+GET /tests?$filter=(topic/name eq 'Security' and requirement_id ne null) or contains(content,'refund')`}
 </CodeBlock>
 
 ## Sorting and pagination
 
 <CodeBlock filename="sort-paginate.sh" language="bash">
 {`GET /tests?sort_by=created_at&sort_order=desc
-GET /tests?$filter=status/name eq 'New'&skip=0&limit=50`}
+GET /tests?$filter=topic/name eq 'Security'&skip=0&limit=50`}
 </CodeBlock>
 
 ## Field selection with `$select`
@@ -84,7 +83,7 @@ size but does not change which rows match `$filter`.
 
 <CodeBlock filename="select.sh" language="bash">
 {`GET /metrics?$select=name,config
-GET /test_results?$filter=test_run_id eq 'run-uuid'&$select=status,prompt,metric_scores`}
+GET /test_results?$filter=test_run_id eq 'run-uuid'&$select=status,test_spec,test_metrics`}
 </CodeBlock>
 
 `$select` works on all standard list endpoints generated through the backend routers.

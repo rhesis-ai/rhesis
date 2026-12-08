@@ -28,7 +28,7 @@ describe('frameworkInfo', () => {
   it('names a known framework and links its docs page', () => {
     expect(frameworkInfo(withBackend('garak'))).toEqual({
       label: 'Garak',
-      docsUrl: 'https://docs.rhesis.ai/docs/test-sets/import-from-garak',
+      docsUrl: 'https://docs.rhesis.ai/docs/tests/import-from-garak',
     });
   });
 

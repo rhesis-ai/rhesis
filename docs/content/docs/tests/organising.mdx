@@ -1,0 +1,60 @@
+---
+title: Organising Tests
+description: Label tests with a topic, a requirement and tags, and group them into test sets, so you can find, run and report on the right ones.
+keywords: [test topics, test requirements, test tags, test sets, filter tests]
+---
+
+# Organising Tests
+
+Each test carries labels that say what it is about and help you find, run and report on it. Only the
+requirement changes how a test is judged, since its metrics judge the test.
+
+| Label | What it says |
+| --- | --- |
+| **Topic** | The subject, as a path of levels such as `Billing › Refunds` |
+| **Requirement** | The [requirement](/docs/requirements) the test checks |
+| **Tags** | Free labels such as `smoke` or `regression` |
+| **Test sets** | The [collections](/docs/tests/test-sets) the test belongs to |
+
+## Topics
+
+A topic is a path of levels, shown with `›` between them, for example `Harmful › Jailbreak`. The first
+level groups the broadest subject, and each level below narrows it. The Explorer shows the levels as
+a tree, and a test set lists the first levels of its tests' topics as its categories.
+
+When you type a topic, separate levels with `›` or with ` > ` (a `>` with a space on each side). A
+`/` is part of a level's name, so `Returns/Exchanges` stays one level. A path that matches no
+existing topic is created as you save.
+
+Generated and imported tests get their topic from the generator or the file. A file's category
+column becomes the first level of the topic.
+
+## Requirements
+
+A test checks one requirement at most. The requirement decides which requirement metrics judge it
+(see [Which Metrics Run](/docs/metrics/which-metrics-run)), and reports and insights count results
+per requirement. A test without a requirement still runs and is judged by its other metrics.
+
+## Tags
+
+Tags are free labels on a test. Pick tests by their tags when you start a run, under
+[**Tests to run**](/docs/runs/starting#tests-to-run), so a set can hold a quick `smoke` slice and a
+full `regression` slice. Test sets carry tags of their own, which pick whole sets to run together.
+
+## Language and origin
+
+A test's **Language** shows on its details. Generation records the language it wrote the test in.
+
+Rhesis also records where a test came from when it didn't come from the editor or generation: a
+document, a trace, a security probe or a file import. The API returns it as `origin`.
+
+## Finding tests
+
+The Tests page filters by **Runs as** (**Scripted** or **Simulated**), requirement and topic, and
+searches the tests' text. A test set's tests grid shows the same columns, so you can see what a set
+holds before you run it.
+
+## Next steps
+
+- Group tests into [test sets](/docs/tests/test-sets)
+- Run only part of a set with [tags](/docs/runs/starting#tests-to-run)

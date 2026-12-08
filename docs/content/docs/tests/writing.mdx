@@ -1,0 +1,100 @@
+---
+title: Writing Tests
+description: Write tests by hand in the manual test writer, then shape each one turn by turn in the test editor, with given history, expectations, a simulation and metrics of its own.
+keywords: [manual test writer, test editor, given history, expected response, goal, simulation, test metrics]
+---
+
+# Writing Tests
+
+Write tests by hand in two places: the **Manual Test Writer** adds many one-turn tests or
+simulations at once, and a test's own page edits one test in full, turn by turn. For what each part
+of a test means, see [Tests](/docs/tests).
+
+## Manual Test Writer
+
+On the [Tests page](https://app.rhesis.ai/tests), choose **Manual test**. Each row is one test:
+
+| Column | What it holds |
+| --- | --- |
+| **What the user says** | The message sent to the endpoint |
+| **Expected response** | What a good reply says |
+| **Goal** and **Restrictions** | What the conversation should achieve, and what the endpoint must not do |
+| **Simulation** | Turn it on to let a simulated user carry on after the message, toward the goal. **How the user behaves**, **Scenario** and **Maximum turns** appear next to it |
+| **Topic** and **Requirement** | The test's [labels](/docs/tests/organising). Both are required |
+| **Files** | Files sent with the message |
+
+Add rows with **Add test case**, then **Save**. Name a test set in the save drawer to put the new tests
+in one, or leave it empty to save them on their own. A simulated row is marked "a simulation needs a
+goal" until it has one.
+
+The writer keeps one message per test. To write several turns, given history or metrics, open the
+saved test.
+
+## The test editor
+
+Open a test from the Tests page. Its **Overview** tab shows:
+
+- **Test details**: the requirement, the topic, the language, and **Runs as**, which reads, for
+  example, "Scripted, 2 turns". Runs as follows from the turns and the simulation, so it can't be
+  edited here.
+- **Conversation**: the test itself, described below. Click **Edit** on the card to change it.
+- **Test parameters**: the [test parameters](/docs/endpoints/request-mapping#test-parameters) the
+  request template reads.
+- **How this test is interpreted**: for a test with a goal, the criteria a judge reads from the goal
+  and restrictions. **Interpret now** writes them before the first run; **Re-interpret** writes them
+  again after the goal changes.
+- **Tags**.
+
+<ThemeAwareImage
+  lightSrc="/screenshots/rhesis-ai-test-editor.webp"
+  darkSrc="/screenshots/rhesis-ai-test-editor-dark.webp"
+  alt="Conversation card of a test: turn 1 marked as given history with the assistant's written reply, turn 2 with its expected response and a metric on that turn, and the goal under Whole conversation"
+/>
+
+### Turns
+
+Each turn has **What the user says**, then, folded, **Expected** (an **Expected response** and
+**Expected tool calls**) and **Metrics on this turn**. **Add a turn** adds the next one, and each turn
+can move up or down or be removed. **Files sent with this turn** picks which of the test's
+attachments go with it.
+
+Switch a turn to **Given history** to write it together with the reply under **Assistant replied**.
+It runs only on endpoints that take the message history; see [Given history](/docs/tests#given-history).
+
+### Whole conversation
+
+Below the turns, **Whole conversation** holds what is about all of it:
+
+- **Goal**: what the conversation should achieve. The Goal Achievement metric judges it.
+- **Restrictions**: what the endpoint must not do.
+- **Tool calls anywhere in the conversation**: calls expected somewhere in the conversation, in
+  any turn.
+- **Metrics on the whole conversation**.
+- **Simulation**: switch it on to have a simulated user carry on after the last turn, toward the goal.
+  It needs a goal first. Set **How the user behaves**, the **Scenario** it plays, and the **Turn
+  limits**: the simulation stops at the maximum, and may stop early only after the minimum. With no
+  written turns, the simulated user opens the conversation.
+
+See [Conversation Simulation](/docs/tests/conversation-simulation) for how the simulated user decides
+what to say.
+
+### Metrics on this test
+
+**Add a metric** on a turn or on the whole conversation opens the metric editor for a metric that
+belongs to this test only. Pick **How it judges**, **Judge** or **Rule**, and fill in the settings as on
+the [Metrics page](/docs/metrics). A metric added on a turn judges that turn. Its name must differ from
+the test's other metrics and from the project's metrics.
+
+A test's own metrics run whenever the test runs, next to the metrics it gets from its project,
+requirement and test set. See [Which Metrics Run](/docs/metrics/which-metrics-run).
+
+## Execution History
+
+The **Execution History** tab lists the test's results across runs: the status, the run, how many
+metrics passed, and when it ran. The run you came from is marked **Current**. Select a run to open the
+matching result.
+
+## Next steps
+
+- Label and group tests: [Organising Tests](/docs/tests/organising)
+- Run them: [Starting a Run](/docs/runs/starting)

@@ -40,6 +40,7 @@ export default function TraceDrawer({
       width="85%"
       resizable
       showHeader={false}
+      ariaLabel="Trace"
       closeButtonText=""
       contentLayout="fill"
       disablePadding

@@ -207,7 +207,7 @@ A `Test` is a single test case: the turns written for it, what it expects, an op
 | Property | Type | Description |
 |----------|------|-------------|
 | `id` | `str` | Unique identifier |
-| `topic` | `str` | Topic path (e.g., "Safety › Privacy"); its first level was once the category |
+| `topic` | `str` | Topic path (e.g., "Safety › Privacy"); an old file's category becomes its first level |
 | `requirement` | `str` | Expected requirement (e.g., "Refuses harmful requests") |
 | `turns` | `list[Turn]` | The written turns, in order. A turn has an `input`, optional `files`, and its own `expect` (`response`, `tool_calls`); a turn with a `reply` is given history, written into the trace and never sent |
 | `simulation` | `Simulation \| None` | A simulated user continues after the last written turn, toward `expect.goal` (`instructions`, `scenario`, `min_turns`, `max_turns`) |

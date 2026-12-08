@@ -6,7 +6,7 @@ The SDK provides methods on `TestSet` for executing tests against endpoints, re-
 outputs with different metrics, and managing which metrics are assigned to a test set.
 
 For background on execution concepts (metrics hierarchy, execution modes, output reuse) see the
-[Platform Test Execution](/docs/test-runs) guide.
+[Starting a Run](/docs/runs/starting) guide.
 
 ## Executing Test Sets
 
@@ -194,8 +194,8 @@ result = test_set.execute(
 </CodeBlock>
 
 <Callout type="info">
-Execution-time metrics take the highest priority. When provided, they replace both the test
-set-level and requirement-level metrics for that run.
+Metrics passed to `execute()` replace the project's default, test set and requirement metrics for
+that run. Each test's own metrics still run. See [Which Metrics Run](/docs/metrics/which-metrics-run).
 </Callout>
 
 ## Re-scoring Existing Outputs
@@ -203,7 +203,8 @@ set-level and requirement-level metrics for that run.
 `rescore()` starts a new test run that judges a previous run's traces again without calling the
 endpoint, and returns its `test_run_id`. The earlier run keeps its results, each result is judged
 as its test read when it ran, and reviewers' verdicts carry over. This is useful when you want to
-apply new or different metrics to an existing set of responses.
+apply new or different metrics to an existing set of responses. `evaluation_model_id` picks the
+judge for this re-score. See [Re-scoring](/docs/runs/re-scoring) for what a re-score keeps.
 
 <CodeBlock filename="rescore_basic.py" language="python">
 {`# Re-score the latest completed run (one-liner)
@@ -352,5 +353,5 @@ test_set.remove_metrics(["Accuracy", "Toxicity", "Relevance"])`}
 **Related** — [Test Sets](/sdk/entities/test-sets) |
 [Test Runs](/sdk/entities/test-runs) |
 [SDK Metrics (Evaluation Engine)](/sdk/metrics) |
-[Platform Test Execution](/docs/test-runs)
+[Starting a Run](/docs/runs/starting)
 </Callout>

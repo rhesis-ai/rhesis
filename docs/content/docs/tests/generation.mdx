@@ -1,0 +1,59 @@
+# Test Generation
+
+Generate test sets automatically from templates or a custom description.
+
+## Getting Started
+
+On the [Test Sets page](https://app.rhesis.ai/test-sets), choose **AI generated Test Set**. Under **What to generate**, choose:
+
+- **Questions**: one message to your application, with the answer you expect back.
+- **Conversations**: a goal that a simulated user works toward over several turns.
+- **Both**: a mix of questions and conversations, in one test set.
+
+See [Tests](/docs/tests) for what each becomes.
+
+To generate a test set, either:
+- Describe what to test and refine the requirements, topics and categories
+- Select a predefined template (skip to [Step 2](#step-2-review--refine))
+
+## Step 1: Initial Setup
+
+<ThemeAwareImage
+  lightSrc="/screenshots/rhesis-ai-generation-setup.webp"
+  darkSrc="/screenshots/rhesis-ai-generation-setup-dark.webp"
+  alt="Generate Test Set page with Both chosen under What to generate and a description of what to test"
+/>
+
+Under **Test Set configuration**, pick what to generate, optional [knowledge](/docs/knowledge) sources to ground the tests on, and the generation model. Under **Describe what you want to test**, write what to test; the chips below the box add common phrases. Click **Continue**.
+
+## Step 2: Review & Refine
+
+<ThemeAwareImage
+  lightSrc="/screenshots/rhesis-ai-generation-samples.webp"
+  darkSrc="/screenshots/rhesis-ai-generation-samples-dark.webp"
+  alt="Review Samples step: requirements, topics and categories on the left, generated questions and conversations on the right"
+/>
+
+Based on the test description provided or the selected template, the system generates configuration (left side) and test samples (right side):
+
+The configuration has three parts:
+- **Requirements**: what the target system should meet. Generation uses only the requirements you give it, and leaves a test's requirement empty otherwise
+- **Topics**: the subject matter of the tests
+- **Categories**: broad groups such as Functional or Security. A category becomes the first level of the test's [topic](/docs/tests/organising#topics), so a sample reads, for example, `Functional › Refund Processing`
+
+Each sample says whether it is a **Question** or a **Conversation**; open **Show details** on a conversation for its simulation.
+
+Use "Further refine test generation" to modify the configuration chips, which automatically generates new test samples based on your changes. Activate "Live Responses" to test samples against your endpoint in real-time.
+
+## Step 3: Generate
+
+- **Name** (optional): a descriptive name for the generated test set
+- **Number of tests**: use the slider to choose 1–200 (default 50)
+
+Generation takes 2–5 minutes depending on the size. You'll receive a notification when ready.
+
+## Next steps
+
+- View and manage tests in [Tests](/docs/tests)
+- Organize tests into [Test Sets](/docs/tests/test-sets) for execution
+- Configure [Endpoints](/docs/endpoints) to run tests against

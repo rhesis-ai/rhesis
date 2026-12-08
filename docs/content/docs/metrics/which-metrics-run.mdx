@@ -1,0 +1,55 @@
+---
+title: Which Metrics Run
+description: A test is judged by every metric that reaches it, from the project's defaults, its requirement, its test set and the test itself, unless the run picks its own.
+keywords: [metric scope, project default metrics, Goal Achievement, requirement metrics, test set metrics, test metrics]
+---
+
+# Which Metrics Run
+
+A metric reaches a test from four places, its scopes. Every metric that reaches a test judges it,
+once, however many scopes it comes from.
+
+| Scope | Where you set it |
+| --- | --- |
+| **Project defaults** | Metrics marked as a project default. One that belongs to a project runs on that project's tests; one that belongs to no project runs on every project's |
+| **Requirement** | Metrics linked to the test's [requirement](/docs/requirements) |
+| **Test set** | Metrics added to the test set, on its **Basic Information** tab |
+| **Test metrics** | Metrics written on the test itself, on a turn or on the whole conversation. See [Writing Tests](/docs/tests/writing#metrics-on-this-test) |
+
+Attach a metric as wide as it should apply: a safety judge on the project, a refund-policy judge on the
+refund requirement, a check on the exact tool a single test should call on that test.
+
+## Goal Achievement
+
+Every organization starts with **Goal Achievement** as a project default. It judges each test that has a
+goal, scripted or simulated, after the conversation ends, and leaves out tests without one. It passes
+when every criterion read from the goal is met; when the judge returns no criteria, its threshold of
+0.5 decides.
+
+A simulated user also judges the goal on each turn, to decide when to stop. That judgement only ends
+the conversation. The recorded verdict comes from the Goal Achievement metric after the run.
+
+Goal Achievement is an ordinary metric: open it on the Metrics page to change its judge, threshold or
+prompt. To stop it running everywhere, delete it, or set its `project_default` to `false` through the
+API or the MCP metric tools.
+
+## Picking metrics for one run
+
+In the run drawer, **Metrics Source** › **Custom Metrics** picks the metrics for that run. They replace
+the project defaults, the test set's and the requirements' metrics, Goal Achievement included. Each
+test's own metrics still run. See [Starting a Run](/docs/runs/starting#scoring).
+
+## When a metric can't judge a test
+
+A metric that needs something a test doesn't have, such as Goal Achievement on a test without a goal,
+leaves that test out. A metric that compares with an expected response or expected tool calls is not
+applicable to a test that gives none.
+
+A metric that can judge none of a run's tests is listed under **Left out** on the run's
+**Configuration** tab, with the reason.
+
+## Seeing where each metric came from
+
+Before a run starts, the **Judge Calls** preflight check estimates how many judge calls it makes, and
+from which scopes. On the run's **Summary**, each metric is listed under the requirement it came from,
+or on its own when it came from another scope.

@@ -10,7 +10,7 @@ A plan has five sections:
 | --- | --- | --- |
 | **Project** | No | A name and description to group the test suite. Omit for ad-hoc tests against an existing endpoint. |
 | **Requirements** | Yes | What the endpoint should (or shouldn't) do. Each test is tagged with a requirement. |
-| **Test sets** | Yes | Named collections of tests, each targeting specific requirements, categories, and topics. |
+| **Test sets** | Yes | Named collections of tests, each targeting specific requirements and topics, with questions, conversations or both. |
 | **Metrics** | Yes | How each test is evaluated — the evaluation criteria and pass/fail threshold. |
 | **Requirement-metric mappings** | Yes | Which metric evaluates which requirement. Every requirement needs at least one. |
 
@@ -54,9 +54,7 @@ Just reference the document by name in your message:
 
 Architect looks up the matching source in your platform knowledge library, passes its ID to the synthesizer, and the generated tests are grounded in that content automatically.
 
-<Callout type="warning">
-  Knowledge source grounding only applies to **single-turn** test sets. Multi-turn test generation does not consume sources.
-</Callout>
+Sources ground generated questions and conversations alike.
 
 ## Metric targets
 

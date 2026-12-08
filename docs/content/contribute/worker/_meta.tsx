@@ -20,8 +20,8 @@ export default {
   "test-execution": {
     title: "Test Execution",
   },
-  "test-types": {
-    title: "Test Types",
+  "test-shapes": {
+    title: "Test Shapes",
   },
   "execution-modes": {
     title: "Execution Modes",

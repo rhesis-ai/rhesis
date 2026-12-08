@@ -44,17 +44,17 @@ Invite them from [Organizations & Team](/docs/organizations).
 ## Turn those conversations into tests
 
 Any Playground conversation can be saved as a [test](/docs/tests) from the conversation window. The
-test keeps the full message context, including attached files, so it replays exactly later. Tests
-carry a requirement, topic, and category, and group into [test sets](/docs/test-sets) for batch runs.
+test keeps the chosen turns, including attached files, so it replays later. Tests carry a requirement,
+a topic and tags, and group into [test sets](/docs/tests/test-sets) for runs.
 
 <ThemeAwareImage
   lightSrc="/screenshots/rhesis-ai-tests.webp"
   darkSrc="/screenshots/rhesis-ai-tests-dark.webp"
-  alt="Tests page — saved cases with their requirement, topic, category, and type"
+  alt="Tests page listing tests with their first message, topic, requirement and whether each is scripted or simulated"
 />
 
-Conversations are one source. You can also [generate tests](/docs/test-sets/tests-generation) from
-your requirements, or [import an existing set](/docs/test-sets/import-from-file).
+Conversations are one source. You can also [generate tests](/docs/tests/generation) from
+your requirements, or [import an existing set](/docs/tests/import-from-file).
 
 ## Write down what good looks like
 
@@ -89,7 +89,7 @@ Anything needing follow-up becomes a [task](/docs/tasks).
 
 ## Run the same set on every change
 
-Executing a test set against an endpoint creates a [test run](/docs/test-runs). Each run keeps its
+Executing a test set against an endpoint creates a [test run](/docs/runs). Each run keeps its
 results, metric scores, conversation history, and annotation activity, so "is it getting better" becomes
 a comparison between runs instead of an opinion.
 
@@ -131,4 +131,4 @@ for annotation in Annotations.for_test_run(run.id):
 - [Connect the agent you are building](/docs/getting-started/connecting-application), then open it
   in the Playground
 - [Invite the people who know the domain](/docs/organizations) and share the endpoint with them
-- [Generate a first test set](/docs/test-sets/tests-generation) from your requirements and run it
+- [Generate a first test set](/docs/tests/generation) from your requirements and run it

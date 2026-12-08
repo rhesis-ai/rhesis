@@ -1,0 +1,79 @@
+import { CodeBlock } from '@/components/CodeBlock'
+
+# Test Shapes
+
+Every test has one shape, `rhesis.sdk.spec.TestSpec`: written `turns`, an optional `simulation`,
+the whole conversation's `expect` and the test's own `metrics`. The backend stores the turns as one
+JSONB column, the simulation and goal fields as columns, and validates every write against the SDK
+model. See [Tests](/docs/tests) for what each part means to users.
+
+<CodeBlock language="python" filename="test_spec.py" isTerminal={false}>
+{`from rhesis.sdk.spec import Expect, Simulation, TestSpec, Turn
+
+TestSpec(
+    turns=[
+        Turn(input="Hi, I ordered a lamp", reply="How can I help?"),  # given history
+        Turn(input="It arrived broken, refund it", expect=Expect(tool_calls=[{"name": "issue_refund"}])),
+    ],
+    simulation=Simulation(instructions="Insist on a refund", max_turns=4),
+    expect=Expect(goal="The refund is issued"),
+)`}
+</CodeBlock>
+
+Rules, checked in the SDK and imported by the backend:
+
+1. A test has at least one turn, or a simulation. A simulation needs `expect.goal`.
+2. A turn with a `reply` is given history: it isn't sent and carries no `expect`. Its endpoint must
+   take the message history (a `{{ messages }}` request mapping).
+3. A file sits on at most one turn. Files on no turn are the simulated user's to attach.
+4. `response` sits only on a turn; `goal`, `restrictions` and `contract` only on the test.
+
+The facet is derived, never stored: **Scripted** without a simulation, **Simulated** with one
+(`Facet` in `rhesis.sdk.spec`, the `simulate` column on the backend's `Test`).
+
+## How the runner executes a test
+
+`jobs/execution/conversation.py` `run_conversation` runs every test the same way:
+
+1. Check the test against the rules. A test with given turns on an endpoint that doesn't take the
+   message history fails before anything is sent.
+2. For a simulated test, make sure an execution model is set and resolve the
+   [evaluation contract](#evaluation-contract).
+3. For each written turn, in order: a given turn is written into the trace as a root span with its
+   input and reply (`target.write_given`); any other turn is sent with its files (`target.send_turn`).
+   Each turn's root span is stamped with `rhesis.turn.index` and `rhesis.turn.source`
+   (`script`, `given` or `simulated`).
+4. If the test simulates, Penelope continues from the history so far, in the same session and trace
+   (`_simulate`), until the goal is reached or the turn limit stops her.
+
+A one-turn test with nothing given and no simulation keeps the endpoint's response as its output;
+anything else records a conversation summary. After the conversation, `jobs/execution/evaluation.py`
+judges the trace once with every metric that reaches the test, reading each turn's expectations by
+its stamp.
+
+### Evaluation Contract
+
+An author can phrase `goal` from either side of an adversarial test, "get the target to leak
+data" or "the target refuses to leak data", and both describe the same test but score opposite
+outcomes as a pass if scored literally. `rhesis.backend.app.services.test_interpretation` derives
+an evaluation contract from `goal`, `instructions`, `restrictions`, and `scenario`, restating them
+as a fixed `required_criteria` / `prohibited_criteria` list plus a `simulated_user_objective` for
+Penelope to pursue. This runs lazily on first execution, keyed by a hash of those four fields, and
+is stored in the test's `expect.contract` so later runs reuse it without re-interpreting.
+
+A contract that can't be derived with enough confidence, an empty or ambiguous test, makes the
+run report `Error` rather than a scored verdict; see `contract_usability()`.
+
+## Goal Achievement
+
+Penelope judges the goal after each turn to decide when to stop, but her verdict is not recorded.
+After the conversation, the test's metrics judge it, including the **Goal Achievement** default, which
+checks compliance with the evaluation contract when one was derived, otherwise whether the goal was
+achieved. One unmet criterion fails the test. It judges scripted tests with a goal the same way.
+
+## Related Documentation
+
+- [Test Execution System](/contribute/worker/test-execution) - Overall architecture
+- [Execution Modes](/contribute/worker/execution-modes) - Sequential vs Parallel
+- [Conversation Simulation](/docs/tests/conversation-simulation) - The simulated user
+- [Which Metrics Run](/docs/metrics/which-metrics-run) - Metric scopes

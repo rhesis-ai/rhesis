@@ -1,0 +1,92 @@
+---
+title: Re-scoring
+description: Judge a run's stored traces, or a window of production traces, again with other metrics or another judge, without calling the endpoint. A re-score is a new run that keeps the old results.
+keywords: [re-score, rescore LLM outputs, judge again, metric change, compare verdicts]
+---
+
+# Re-scoring
+
+A re-score judges stored traces again without calling the endpoint: a run's traces, or a window of
+production traces. Use it after changing a metric, to try other metrics or another judge on the same
+outputs, or to judge traces that were skipped.
+
+A re-score is a new run. The run or traces it judges keep their results, so you can compare the two.
+
+## Re-score a run
+
+1. Open the run and click **Run again**, then **Change settings**.
+2. Under **Scoring**, set **Scoring Target** to **Reuse Outputs**.
+3. Optionally pick the metrics under **Metrics Source** and the judge under **Evaluation Model**.
+4. Start the run.
+
+From a test set's page, **Reuse Outputs** in the run drawer re-scores the latest completed run of the
+set on the selected endpoint. Schedules always call the endpoint, so they can't re-score.
+
+The new run's **Configuration** tab reads **Reuse Outputs** under **Scoring Target**.
+
+### What a re-score judges
+
+- Each result is judged as its test read when it ran. Editing a test since doesn't change what is
+  asked of it.
+- Without picked metrics, every metric that reaches each test judges it, as on a normal run: see
+  [Which Metrics Run](/docs/metrics/which-metrics-run).
+- **Evaluation Model** picks the judge for this re-score; the default is your evaluation model.
+
+### A different target per metric
+
+With **Reuse Outputs** and **Custom Metrics**, each metric you add gets a target select. Pick a
+target to judge that metric on it in this re-score only, for example **Each retrieval** for a metric
+saved to judge **Each turn**. The select lists only the targets the metric can take, and the metric
+itself keeps its saved target. The new run's **Configuration** tab names each metric judged on another
+target. A target narrowed to a tool or agent name, or by span attributes, can be set through the API,
+MCP or the [SDK](/sdk/execution#re-scoring-existing-outputs).
+
+### Conversations recorded before turns were stamped
+
+Re-scoring a conversation recorded without turn stamps (by rhesis-sdk older than 0.24.0) leaves its
+turn metrics not judged. See [Results](/docs/results#not-judged).
+
+## Production traces
+
+To judge stored production traces again, click **Re-score traces** above the
+[traces table](/docs/tracing). It is offered on the active project, to members who can update its
+traces, and not while the table is filtered to a test run.
+
+The re-score takes the newest production traces that match the table's project, environment and time
+range, up to 500. Traces a run produced are left out. Search and the other filters don't narrow it,
+and the dialog names any of them that are set. The dialog shows how many traces it covers, with their
+turns and conversations, and lets you pick the **Metrics**. Confirm with **Re-score**, and the dialog
+shows the progress and links the new run.
+
+- Each metric is judged on its saved target. To re-score with a new target, change the target on the
+  metric first.
+- The project's evaluation model judges. The API takes `evaluation_model_id` to name another.
+- The window's end is fixed when it starts.
+- A trace's own verdict in the traces table still comes from live scoring, and the trace view shows
+  the newest result for each metric.
+- If the organization reaches its model token limit, the re-score stops and its run reads **Partial**.
+
+## Reviewers' verdicts carry over
+
+A reviewer's verdict on a metric, set through an [annotation](/docs/annotations), carries over to the
+re-score's result for the same metric (and the same turn or span). The result marks it with an icon
+whose label reads "A reviewer's verdict from an earlier run, carried over", and adds "This run's judge
+disagrees with it" when the new judge reached the other verdict. Deleting the annotation removes the
+carried copies too, and those results go back to the judge's verdict.
+
+## Run again on a re-score
+
+**Run again** on a re-score starts the same re-score: the same traces, metrics and judge. **Only failed
+and errored tests** and **Parameter versions** don't apply to it.
+
+## From code and agents
+
+- API: `POST /test_runs/{id}/rescore` re-scores a run, with optional `metrics` and
+  `evaluation_model_id`, and answers with the new `test_run_id` and the `source_run_id`.
+  `POST /telemetry/rescore` re-scores a project's (`project_id`) production traces: `trace_ids`, or
+  `since`, `until`, `environment` and `filter` (target conditions a turn must meet), with optional
+  `metric_ids`, `evaluation_model_id` and `dry_run` to count without starting anything. With
+  `test_run_id` it re-scores that run instead, and takes `metrics` with targets.
+- SDK: [`TestSet.rescore()`](/sdk/execution#re-scoring-existing-outputs) and
+  [`Traces.rescore()`](/sdk/entities/traces).
+- MCP: the `rescore` tool takes a run or production traces.
