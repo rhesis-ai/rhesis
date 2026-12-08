@@ -403,8 +403,6 @@ class TestSDKMessageHandler:
 @pytest.mark.parametrize("sent, stored", [("0.23.2", "0.23.2"), ("0.4.2", None), ("0.0.0", None)])
 def test_only_a_real_sdk_version_is_kept(sent, stored):
     """Every SDK before the fix sent "0.4.2", whatever its real version."""
-    from rhesis.backend.app.services.connector.handlers.registration import (
-        reported_sdk_version,
-    )
+    from rhesis.backend.app.services.connector.sdk_version import reported_sdk_version
 
     assert reported_sdk_version(sent) == stored

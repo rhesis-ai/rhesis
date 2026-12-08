@@ -10,6 +10,7 @@ from rhesis.backend.app.services.connector.schemas import (
     REGISTERED_ENDPOINT_IDS,
     RegisterMessage,
 )
+from rhesis.backend.app.services.connector.sdk_version import reported_sdk_version
 
 logger = logging.getLogger(__name__)
 
@@ -33,16 +34,6 @@ def _with_endpoint_ids(
     if endpoint_ids is not None:
         reply[REGISTERED_ENDPOINT_IDS] = endpoint_ids
     return reply
-
-
-#: Versions that say nothing: every SDK before the fix sent "0.4.2", and a source checkout
-#: without package metadata sends "0.0.0".
-UNREPORTED_SDK_VERSIONS = frozenset({"0.4.2", "0.0.0"})
-
-
-def reported_sdk_version(version: str) -> Optional[str]:
-    """The SDK version a connector registered with, or None when it didn't really say."""
-    return None if version in UNREPORTED_SDK_VERSIONS else version
 
 
 class RegistrationHandler:

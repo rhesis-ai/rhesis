@@ -39,8 +39,13 @@ def test_the_reason_names_the_version_to_install_and_fits_a_close_frame():
     assert "rhesis-sdk 0.23.1" in reason
     assert f"rhesis-sdk {MIN_TURN_STAMP_SDK_VERSION} or later" in reason
     assert "pip install -U rhesis-sdk" in reason
-    for odd in ("9" * 200, "é" * 40, "\U0001f600" * 40, None):
+    for odd in ("9" * 200, "é" * 40, "\U0001f600" * 40, None, ["0.24.0"]):
         assert len(sdk_update_reason(odd).encode()) <= 123
+
+
+@pytest.mark.parametrize("placeholder", ["0.4.2", "0.0.0"])
+def test_a_placeholder_version_is_not_named(placeholder):
+    assert sdk_update_reason(placeholder).startswith("This rhesis-sdk is too old.")
 
 
 @pytest.fixture
