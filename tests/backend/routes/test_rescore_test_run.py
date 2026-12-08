@@ -224,6 +224,23 @@ class TestRescoreATestRun:
         assert body["source_run_id"] == str(db_test_run.id)
         assert body["test_run_id"] != str(db_test_run.id)
 
+    def test_a_re_score_names_the_run_it_judged(
+        self, _dispatch, _plan, authenticated_client, db_test_run, db_source_result
+    ):
+        started = authenticated_client.post(f"/test_runs/{db_test_run.id}/rescore", json={})
+        rescore_id = started.json()["test_run_id"]
+        expected = {"id": str(db_test_run.id), "name": db_test_run.name}
+
+        detail = authenticated_client.get(f"/test_runs/{rescore_id}")
+        listed = authenticated_client.get("/test_runs/", params={"limit": 100})
+        source = authenticated_client.get(f"/test_runs/{db_test_run.id}")
+
+        assert detail.json()["rescore_source"] == expected
+        by_id = {run["id"]: run for run in listed.json()}
+        assert by_id[rescore_id]["rescore_source"] == expected
+        assert by_id[str(db_test_run.id)]["rescore_source"] is None
+        assert source.json()["rescore_source"] is None
+
 
 def test_execute_refuses_the_old_reuse_field(authenticated_client, db_test_set, db_endpoint):
     response = authenticated_client.post(

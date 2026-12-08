@@ -299,9 +299,9 @@ _REJECTED = "The generation model's metric did not fit, even after one retry. Tr
 
 _FRAMEWORK_READ_ONLY = "Framework metrics are read-only; their definition comes from the framework"
 _FRAMEWORK_TARGET_ONLY = (
-    "Framework metrics are read-only except their target; their definition comes from the "
-    'framework. Send only config with the new target, such as {"config": {"target": '
-    '{"on": "retrieval"}}}'
+    "Framework metrics are read-only except their target and project default; their "
+    "definition comes from the framework. Send only config with the new target, such as "
+    '{"config": {"target": {"on": "retrieval"}}}, or project_default'
 )
 
 
@@ -314,11 +314,13 @@ def _is_framework_metric(db_metric: models.Metric) -> bool:
     }
 
 
-def _changes_only_target(update: schemas.MetricUpdate, db_metric: models.Metric) -> bool:
-    """The target says where a metric is applied, not what it is, so a framework metric keeps it
-    editable, like its tags, and the note kept with it."""
-    if update.config is None or update.model_fields_set - {"config"}:
+def _changes_only_placement(update: schemas.MetricUpdate, db_metric: models.Metric) -> bool:
+    """The target and the project default say where a metric is applied, not what it is, so a
+    framework metric keeps them editable, like its tags, and the note kept with the target."""
+    if update.model_fields_set - {"config", "project_default"}:
         return False
+    if update.config is None:
+        return "project_default" in update.model_fields_set
     target_keys = (MetricConfigKey.TARGET.value, MetricConfigKey.TARGET_NOTE.value)
 
     def settings(config: dict) -> dict:
@@ -846,7 +848,7 @@ def update_metric(
     db_metric = metric_crud.get_metric(db, metric_id=metric_id, organization_id=organization_id)
     if db_metric is None:
         raise HTTPException(status_code=404, detail="Metric not found")
-    if _is_framework_metric(db_metric) and not _changes_only_target(metric, db_metric):
+    if _is_framework_metric(db_metric) and not _changes_only_placement(metric, db_metric):
         raise HTTPException(status_code=403, detail=_FRAMEWORK_TARGET_ONLY)
     if metric.name and metric.name.lower() != (db_metric.name or "").lower():
         _refuse_test_metric_name(db, metric.name, organization_id, db_metric.project_id)

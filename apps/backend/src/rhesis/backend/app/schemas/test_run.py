@@ -113,6 +113,13 @@ class ScheduleReference(Base, ServerIdentity):
     model_config = ConfigDict(from_attributes=True)
 
 
+class RescoreSource(BaseModel):
+    """The run a re-score judged again."""
+
+    id: UUID4
+    name: Optional[str] = None
+
+
 class TestRunDetail(TestRun):
     id: UUID4
     project_id: Optional[UUID4] = None
@@ -123,6 +130,7 @@ class TestRunDetail(TestRun):
     endpoint: Optional[EndpointReference] = None
     test_set: Optional[TestSetReference] = None
     schedule: Optional[ScheduleReference] = None
+    rescore_source: Optional[RescoreSource] = None
 
 
 class ParameterVersions(str, Enum):

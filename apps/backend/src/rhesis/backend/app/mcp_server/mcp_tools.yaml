@@ -936,6 +936,8 @@ tools:
       The attributes field contains summary stats (total_tests,
       execution_mode, started_at). Always use this for accurate
       test counts rather than counting items from list_test_results.
+      A re-score of a test run carries rescore_source (id and name of the
+      run it judged again); it is null for any other run.
 
   # ── Test Results ──────────────────────────────────────────
   - name: list_test_results
@@ -1668,8 +1670,9 @@ tools:
       Do NOT send server-managed fields (id, user_id, organization_id,
       created_at, updated_at, owner_id, assignee_id, status_id, model_id,
       backend_type_id, metric_type_id). A framework metric (backend type
-      deepeval, garak or ragas) accepts only a new target: send config with
-      the target alone and nothing else; any other change is refused. A new
+      deepeval, garak or ragas) accepts only a new target or project_default:
+      send config with the target alone, or project_default; any other change
+      is refused. A new
       target follows TARGETS in create_metric's description, including the
       list_trace_attributes and preview_target calls before a span target.
       The response carries target_summary and warnings; report both.

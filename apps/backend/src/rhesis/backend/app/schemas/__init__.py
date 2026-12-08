@@ -201,6 +201,7 @@ from .test_result import (
     TestResultUpdate,
 )
 from .test_run import (
+    RescoreSource,
     TestRun,
     TestRunBase,
     TestRunBulkDeleteRequest,
@@ -345,6 +346,7 @@ __all__ = [
     "TestRunBase",
     "TestRunCreate",
     "TestRunDetail",
+    "RescoreSource",
     "TestRunUpdate",
     "TestRunBulkDeleteRequest",
     "TestRunBulkDeleteResponse",
