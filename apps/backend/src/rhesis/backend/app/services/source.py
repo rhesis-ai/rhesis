@@ -12,6 +12,7 @@ from rhesis.backend.app.crud import source as source_crud
 from rhesis.backend.app.crud import type_lookup as type_lookup_crud
 from rhesis.backend.app.services.chunking import auto_chunk_source
 from rhesis.backend.app.services.handlers import get_source_handler
+from rhesis.backend.app.services.storage_service import StorageService
 
 logger = logging.getLogger(__name__)
 
@@ -87,6 +88,21 @@ def _warm_response_relationships(source: models.Source) -> None:
     """
     for attribute in ("tags", "source_type", "user", "counts"):
         getattr(source, attribute, None)
+
+
+# source_metadata is free-form, but these keys name a file in storage and are
+# written only by the upload flow. A create or update carries whatever the
+# caller sent, so they are dropped there rather than trusted.
+STORAGE_OWNED_METADATA_KEYS = frozenset({"file_path"})
+
+
+def drop_storage_owned_metadata(source: schemas.SourceBase) -> schemas.SourceBase:
+    """Return ``source`` without any client-supplied storage keys."""
+    metadata = source.source_metadata
+    if not metadata or not STORAGE_OWNED_METADATA_KEYS.intersection(metadata):
+        return source
+    cleaned = {k: v for k, v in metadata.items() if k not in STORAGE_OWNED_METADATA_KEYS}
+    return source.model_copy(update={"source_metadata": cleaned})
 
 
 def _persist_uploaded_source(
@@ -216,7 +232,11 @@ def validate_source_for_extraction(
     if not db_source.source_metadata or "file_path" not in db_source.source_metadata:
         raise ValueError("Source has no uploaded file")
 
-    file_path = db_source.source_metadata["file_path"]
+    # The stored path decides which file is read, so confirm it is still one of
+    # this organization's own before handing it to storage.
+    file_path = StorageService().resolve_org_scoped_path(
+        db_source.source_metadata["file_path"], organization_id
+    )
     return db_source, file_path
 
 

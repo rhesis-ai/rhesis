@@ -6,7 +6,7 @@ import importlib
 import json
 import logging
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import AsyncIterator, Iterable, Iterator, Optional
 from urllib.parse import urlparse
 
@@ -203,13 +203,50 @@ class StorageService:
             return str(storage_dir / f"{source_id}_{filename}")
         return full_path
 
+    def _storage_root_parts(self) -> list:
+        """Path segments of the bucket (cloud) or root directory (local)."""
+        root = str(self._bucket_or_root or self.storage_path or "")
+        return [p for p in PurePosixPath(root).parts if p not in ("", "/")]
+
+    def resolve_org_scoped_path(self, file_path: str, organization_id: str) -> str:
+        """Return ``file_path`` only if it sits inside ``organization_id``'s prefix.
+
+        Stored paths are ``{bucket_or_root}/{org_id}/{file}``; rows written
+        before the bucket was prepended may start at the org id. Anything else
+        is refused, so a path that was tampered with cannot name a file outside
+        the organization's own prefix.
+        """
+        if not organization_id:
+            raise ValueError("Cannot resolve a storage path without an organization")
+
+        parts = [p for p in PurePosixPath(file_path or "").parts if p not in ("", "/")]
+        if ".." in parts:
+            raise ValueError("Storage path is not inside the organization's prefix")
+
+        root_parts = self._storage_root_parts()
+        if root_parts and parts[: len(root_parts)] == root_parts:
+            parts = parts[len(root_parts) :]
+
+        if not parts or parts[0] != str(organization_id):
+            raise ValueError("Storage path is not inside the organization's prefix")
+
+        return file_path
+
     def _get_local_path(self, file_path: str) -> str:
-        """Convert cloud storage path to local storage path (legacy helper)."""
+        """Convert cloud storage path to local storage path (legacy helper).
+
+        The remainder after the bucket segment is treated as relative even when
+        it starts with ``/``: joining an absolute segment would otherwise
+        discard the storage root and name any file on disk.
+        """
         if self.use_cloud_storage and "/" in file_path:
             path_parts = file_path.split("/", 1)
             if len(path_parts) > 1:
-                relative_path = path_parts[1]
-                return str(Path(self.storage_path) / relative_path)
+                root = Path(self.storage_path).resolve()
+                candidate = (root / path_parts[1].lstrip("/")).resolve()
+                if candidate != root and root not in candidate.parents:
+                    raise ValueError("Storage path escapes the local storage root")
+                return str(candidate)
         return file_path
 
     # ------------------------------------------------------------------
