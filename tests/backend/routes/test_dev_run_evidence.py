@@ -252,6 +252,20 @@ class TestFailureGroups:
         summary = authenticated_client.get(f"/test_runs/{run.id}/summary").json()
         [group] = summary["failures"]
         assert group["sample"]["span_id"] and "samples" not in group
+        assert "agent_steps_missing" not in {w["code"] for w in summary.get("warnings", [])}
+
+    def test_a_run_traced_only_at_the_endpoint_says_how_to_see_the_steps(
+        self, authenticated_client, world
+    ):
+        # A bridge with no OpenTelemetry export: each test's trace is just the @endpoint span.
+        run = world.run(set())
+        world.db.query(models.Trace).filter(
+            models.Trace.test_run_id == run.id, models.Trace.parent_span_id.isnot(None)
+        ).delete(synchronize_session=False)
+        world.db.commit()
+        summary = authenticated_client.get(f"/test_runs/{run.id}/summary").json()
+        [warning] = [w for w in summary["warnings"] if w["code"] == "agent_steps_missing"]
+        assert "dev-instrument.md" in warning["fix"] and warning["count"] == TESTS * REPEATS
 
 
 class TestCompactTrace:

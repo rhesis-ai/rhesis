@@ -31,6 +31,14 @@ class RepoIn(_Strict):
         max_length=2048,
         description="`git remote get-url origin`, without credentials",
     )
+    checkout_id: Optional[str] = Field(
+        default=None,
+        pattern=r"^[a-z0-9]{6,16}$",
+        description=(
+            "This checkout's id from .rhesis/settings.local.json. Its agent registers under "
+            "local-<checkout_id>, and the session's runs and checks go there."
+        ),
+    )
 
 
 class DevSessionStart(_Strict):
@@ -75,6 +83,15 @@ class DevSessionUpdate(_Strict):
     approved: Optional[bool] = Field(
         default=None, description="With budget_usd: the developer approved the plan and budget"
     )
+    developer_reply: Optional[str] = Field(
+        default=None,
+        min_length=1,
+        max_length=500,
+        description=(
+            "Required with approved: the developer's own reply to the plan, quoted. Shown on "
+            "the session page next to the approval."
+        ),
+    )
     approval_mode: Optional[ApprovalMode] = None
     status: Optional[DevSessionStatus] = Field(
         default=None, description="kept ends the session; discarded also deletes what it made"
@@ -109,6 +126,9 @@ class NoteEventData(_Strict):
 class ApprovalEventData(_Strict):
     approved: str = Field(default="plan and budget", max_length=200)
     budget_usd: Budget = Field(default=None, ge=0, le=_MAX_BUDGET_USD)
+    reply: Optional[str] = Field(
+        default=None, max_length=500, description="The developer's own words approving it"
+    )
 
 
 # --- Responses ---------------------------------------------------------------------------
@@ -139,6 +159,9 @@ class DevSessionStarted(BaseModel):
     instance: InstanceState
     budget_usd: Budget = None
     approval_mode: str
+    environment: str = Field(
+        "local", description="Where this checkout's agent must register; rhesis connect sets it"
+    )
 
 
 class DevSessionRead(WithPermittedActions):

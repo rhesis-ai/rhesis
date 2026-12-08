@@ -3,6 +3,7 @@ that it is connected (``check_agent``)."""
 
 from __future__ import annotations
 
+import uuid
 from functools import partial
 from typing import Optional
 
@@ -11,17 +12,19 @@ from fastapi import Depends, HTTPException, Query, Request, status
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+from rhesis.backend.app import dependencies
 from rhesis.backend.app.auth.capabilities import Permission, capability
 from rhesis.backend.app.auth.principal import resolve_principal_from_request
 from rhesis.backend.app.auth.used_token_store import TokenStoreUnavailableError
 from rhesis.backend.app.auth.user_utils import oauth_grant_of, require_current_user_or_token
+from rhesis.backend.app.constants import DEV_SESSION_HEADER
 from rhesis.backend.app.dependencies import (
     OffLoopSession,
     get_off_loop_db_session,
     get_off_loop_tenant_session,
     get_project_context,
 )
-from rhesis.backend.app.models.enums import EndpointEnvironment
+from rhesis.backend.app.models.dev_session import DevSession
 from rhesis.backend.app.models.project import Project
 from rhesis.backend.app.models.user import User
 from rhesis.backend.app.routers.base import RhesisRouter
@@ -35,7 +38,9 @@ from rhesis.backend.app.services.dev_run.guidance import (
     bridge_guidance,
     otlp_guidance,
 )
+from rhesis.backend.app.services.dev_session.repo import session_environment
 from rhesis.backend.app.utils.rate_limit import ENROLLMENT_REDEEM_LIMIT, limiter
+from rhesis.environments import Environment, is_valid_environment
 
 router = RhesisRouter(prefix="/connector", tags=["connector"], resource="connector")
 
@@ -62,6 +67,21 @@ class RedeemRequest(BaseModel):
 
 def _load_project(db, project_id: str) -> Optional[Project]:
     return db.query(Project).filter(Project.id == project_id).first()
+
+
+def _session_environment(request: Request, user: User, project_id: str) -> str:
+    """The environment of the session named in the request: its checkout's ``local-<id>``."""
+    header = request.headers.get(DEV_SESSION_HEADER)
+    try:
+        session_id = uuid.UUID(header) if header else None
+    except ValueError:
+        session_id = None
+    if session_id is None:
+        return Environment.LOCAL.value
+    org_id, user_id = str(user.organization_id), str(user.id)
+    with dependencies.get_db_with_tenant_variables(org_id, user_id, project_id) as db:
+        session = db.get(DevSession, session_id)
+        return session_environment(session) if session else Environment.LOCAL.value
 
 
 @router.post(
@@ -105,7 +125,10 @@ async def create_enrollment(
         )
     base_url = oauth_server.issuer_for(request.url.scheme, request.url.netloc)
     base_url = base_url or f"{request.url.scheme}://{request.url.netloc}"
-    otlp = otlp_guidance(base_url)
+    environment = await anyio.to_thread.run_sync(
+        _session_environment, request, current_user, str(project.id)
+    )
+    otlp = otlp_guidance(base_url, environment)
     return EnrollmentCreated(
         code=created.code,
         expires_in_s=created.expires_in_s,
@@ -118,11 +141,14 @@ async def create_enrollment(
 
 @router.get("/check", **capability(Permission.Endpoint.READ))
 async def check_agent(
+    request: Request,
     db: OffLoopSession = Depends(get_off_loop_tenant_session),
     project_id: Optional[str] = Depends(get_project_context),
     current_user: User = Depends(require_current_user_or_token),
     function: Optional[str] = Query(None, max_length=255),
-    environment: EndpointEnvironment = Query(EndpointEnvironment.LOCAL),
+    environment: Optional[str] = Query(
+        None, max_length=64, description="Default: the session's checkout environment"
+    ),
 ):
     """Whether the developer's agent is connected, its functions, whether traces arrive,
     the code it runs, whether models are ready, and the fix for each problem."""
@@ -136,7 +162,18 @@ async def check_agent(
                 "fix": "Pass session_id from start_session.",
             },
         )
-    env = environment.value
+    if environment is not None and not is_valid_environment(environment):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail={
+                "code": "unknown_environment",
+                "message": f"Unknown environment {environment[:40]!r}.",
+                "fix": "Leave environment out: the session's checkout environment is used.",
+            },
+        )
+    env = environment or await anyio.to_thread.run_sync(
+        _session_environment, request, current_user, str(project.id)
+    )
     statuses = await connection_manager.environment_statuses(str(project.id), [env])
     served, _ = await connection_manager.served_names(str(project.id), env)
     agent = await read_agent(str(project.id), env)

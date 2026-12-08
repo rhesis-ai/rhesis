@@ -3785,8 +3785,10 @@ tools:
     description: >
       Change a session. Send only what changes: plan (records a plan entry on
       the timeline), budget_usd, approval_mode, title, or status. Send
-      approved=true with budget_usd once the developer approved the plan and
-      budget. status "kept" ends the session and keeps everything it made;
+      approved=true with budget_usd and developer_reply (the developer's own
+      answer, quoted) only after you showed them the plan and budget and they
+      said yes in their own turn; run_agent refuses to run until then
+      (not_approved). Never approve on their behalf. status "kept" ends the session and keeps everything it made;
       "discarded" ends it and deletes what it created (tests, test sets,
       metrics, requirements, targets, runs, tags) to the recycle bin, and
       leaves alone what it only used. Only discard when the developer asks.
@@ -3801,6 +3803,8 @@ tools:
           "first_check": {"conversations", "estimate_usd"}}.
       status:
         description: '"kept" or "discarded". Both end the session.'
+      developer_reply:
+        description: "With approved=true: the developer's reply to the plan, in their words."
 
   - name: log_session
     label: Logging to session

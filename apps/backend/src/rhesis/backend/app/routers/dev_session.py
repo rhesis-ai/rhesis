@@ -54,10 +54,12 @@ from rhesis.backend.app.services.dev_session import service
 from rhesis.backend.app.services.dev_session.errors import DevSessionProblem
 from rhesis.backend.app.services.dev_session.page import session_page
 from rhesis.backend.app.services.dev_session.repo import (
+    CHECKOUT_ID_KEY,
     create_repo_project,
     link_repo,
     match_repo_project,
     repo_record,
+    session_environment,
 )
 from rhesis.backend.app.services.dev_session.scope import locate_session
 from rhesis.backend.app.services.instance_readiness import instance_readiness
@@ -141,8 +143,11 @@ def start_dev_session(
         project, created = _project_for(request, db, payload, repo, organization, current_user)
     except DevSessionProblem as problem:
         raise problem.http() from problem
+    session_repo = {**repo, CHECKOUT_ID_KEY: payload.repo.checkout_id}
     with temporary_project_scope(db, org_id, user_id, str(project.id)):
-        session = service.start_session(db, payload, repo=repo, project=project, user_id=user_id)
+        session = service.start_session(
+            db, payload, repo=session_repo, project=project, user_id=user_id
+        )
     return DevSessionStarted(
         session_id=session.id,
         url=service.session_url(session.id),
@@ -150,6 +155,7 @@ def start_dev_session(
         instance=instance_readiness(db, current_user),
         budget_usd=session.budget_usd,
         approval_mode=session.approval_mode,
+        environment=session_environment(session),
     )
 
 

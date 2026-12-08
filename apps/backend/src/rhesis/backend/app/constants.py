@@ -239,6 +239,8 @@ class RunWarning(str, Enum):
     CODE_CHANGED_DURING_RUN = "code_changed_during_run"
     RHESIS_USAGE_MISSING = "rhesis_usage_missing"
     PROBE_FAILED = "probe_failed"
+    #: Only the @endpoint span arrived: the agent's model and tool calls are not traced.
+    AGENT_STEPS_MISSING = "agent_steps_missing"
 
 
 class DevRunError(str, Enum):
@@ -246,6 +248,7 @@ class DevRunError(str, Enum):
 
     OVER_BUDGET = "over_budget"
     NO_BUDGET = "no_budget"
+    NOT_APPROVED = "not_approved"
     FUNCTION_NOT_FOUND = "function_not_found"
     ENDPOINT_NOT_FOUND = "endpoint_not_found"
     TEST_SET_NOT_FOUND = "test_set_not_found"
@@ -319,6 +322,8 @@ class DevSessionError(str, Enum):
     NOT_SESSION_OWNER = "not_session_owner"
     INVALID_STATUS_CHANGE = "invalid_status_change"
     INVALID_EVENT_KIND = "invalid_event_kind"
+    APPROVAL_NEEDS_REPLY = "approval_needs_reply"
+    APPROVAL_NEEDS_BUDGET = "approval_needs_budget"
 
 
 # Error messages

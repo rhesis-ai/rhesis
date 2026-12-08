@@ -53,14 +53,14 @@ class AgentRuntime(str, Enum):
     OTHER = "other"
 
 
-def otlp_guidance(base_url: str) -> Dict[str, Any]:
+def otlp_guidance(base_url: str, environment: str = "local") -> Dict[str, Any]:
     """The exporter settings. ``rhesis connect --otlp`` writes them, with the key, to .env."""
     return {
         "env": {
             "OTEL_EXPORTER_OTLP_ENDPOINT": f"{base_url.rstrip('/')}/telemetry",
             "OTEL_EXPORTER_OTLP_PROTOCOL": "http/protobuf",
             "OTEL_EXPORTER_OTLP_HEADERS": "Authorization=Bearer%20<RHESIS_API_KEY>",
-            "OTEL_RESOURCE_ATTRIBUTES": "deployment.environment=local",
+            "OTEL_RESOURCE_ATTRIBUTES": f"deployment.environment={environment}",
         },
         "note": "rhesis connect --otlp writes these to the agent's env file with the real key.",
     }

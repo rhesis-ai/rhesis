@@ -59,6 +59,7 @@ from rhesis.backend.app.services.connector.schemas import (
     WebSocketConnectionContext,
 )
 from rhesis.backend.app.services.connector.session import DbSessionFactory, resolve_session
+from rhesis.environments import is_valid_environment
 
 # Registering syncs endpoints and metrics into the project: the same permission
 # the connector's HTTP routes need through the route backstop.
@@ -131,7 +132,7 @@ def _register_scope(context: WebSocketConnectionContext, message: Dict[str, Any]
         raise RegistrationRejected(PROJECT_MISMATCH_REASON)
 
     environment = str(message.get("environment") or EndpointEnvironment.DEVELOPMENT.value).lower()
-    if environment not in {e.value for e in EndpointEnvironment}:
+    if not is_valid_environment(environment):
         raise RegistrationRejected(f"Unknown environment '{environment[:40]}'.")
     return project_id, environment
 

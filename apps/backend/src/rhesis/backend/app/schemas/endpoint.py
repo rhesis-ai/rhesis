@@ -1,9 +1,10 @@
 from datetime import datetime
-from typing import Any, Dict, List, Literal, Optional
+from typing import Annotated, Any, Dict, List, Literal, Optional
 from urllib.parse import urlparse
 
 from pydantic import (
     UUID4,
+    AfterValidator,
     BaseModel,
     ConfigDict,
     field_validator,
@@ -25,6 +26,19 @@ from rhesis.backend.app.schemas.endpoint_report import EndpointCapabilities, End
 from rhesis.backend.app.schemas.references import ProjectReference, StatusReference
 from rhesis.backend.app.schemas.user import UserReference
 from rhesis.backend.app.schemas.validators import VersionInfoField
+from rhesis.environments import is_valid_environment
+
+
+def _check_environment(value: str) -> str:
+    if not is_valid_environment(value):
+        allowed = ", ".join(e.value for e in EndpointEnvironment)
+        raise ValueError(f"environment must be one of {allowed}, or local-<checkout id>")
+    return value
+
+
+#: One of EndpointEnvironment, or a checkout's own ``local-<id>`` (an SDK endpoint registered
+#: from one checkout of a repo, so two checkouts never answer each other's runs).
+EnvironmentName = Annotated[str, AfterValidator(_check_environment)]
 
 
 def _check_timeout_seconds(v: int | None) -> int | None:
@@ -139,7 +153,7 @@ class EndpointBase(Base):
     connection_type: EndpointConnectionType
     url: Optional[str] = None
     auth: Optional[Dict[str, Any]] = None
-    environment: EndpointEnvironment = EndpointEnvironment.DEVELOPMENT
+    environment: EnvironmentName = EndpointEnvironment.DEVELOPMENT.value
 
     # Configuration Source
     config_source: EndpointConfigSource = EndpointConfigSource.MANUAL
@@ -311,7 +325,7 @@ class Endpoint(Base, ServerIdentity):
     connection_type: EndpointConnectionType
     url: Optional[str] = None
     auth: Optional[Dict[str, Any]] = None
-    environment: EndpointEnvironment = EndpointEnvironment.DEVELOPMENT
+    environment: EnvironmentName = EndpointEnvironment.DEVELOPMENT.value
 
     # Configuration Source
     config_source: EndpointConfigSource = EndpointConfigSource.MANUAL

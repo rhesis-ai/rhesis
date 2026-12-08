@@ -103,8 +103,9 @@ def _connection_problems(
                 f"No SDK process is connected to project {project.name} in environment "
                 f"{environment}.",
                 "Start the agent with RHESIS_API_KEY, RHESIS_BASE_URL and RHESIS_PROJECT_ID set "
-                "(rhesis connect wrote them to .env) and RHESIS_ENVIRONMENT=local, then call "
-                "check_agent again.",
+                f"(rhesis connect wrote them to .env) and RHESIS_ENVIRONMENT={environment}, then "
+                "call check_agent again. An agent started from another checkout of this repo "
+                "registers under that checkout's environment, not this one.",
             )
         )
     for row in functions:

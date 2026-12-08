@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Any, Dict, List, Optional, Tuple
 
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.config.settings import get_frontend_settings
@@ -19,6 +20,7 @@ from rhesis.backend.app.crud.test_run import get_usage_statistics_for_runs
 from rhesis.backend.app.models.code_version import AgentSurface, CodeVersion
 from rhesis.backend.app.models.test_result import TestResult
 from rhesis.backend.app.models.test_run import TestRun
+from rhesis.backend.app.models.trace import Trace
 from rhesis.backend.app.outcomes import Execution, Verdict
 from rhesis.backend.app.services.dev_run.code_version import code_summary
 from rhesis.backend.app.services.dev_run.estimate import run_seconds
@@ -41,19 +43,22 @@ _FINISHED = {
 }
 _WARNING_FIXES = {
     RunWarning.NO_CODE_VERSION: (
-        "Upgrade rhesis-sdk in the agent and run from its git repository, so runs record "
-        "their code. Such a run can be compared but never be a baseline."
+        "Upgrade rhesis-sdk in the agent and run it from its git repository, so runs record "
+        "their code."
     ),
     RunWarning.CODE_CHANGED_DURING_RUN: (
-        "Do not edit or restart the agent while a run goes; run again to measure one version."
+        "Do not edit or restart the agent during a run; run again to measure one version."
     ),
     RunWarning.RHESIS_USAGE_MISSING: (
-        "The Rhesis-side cost of this run was not recorded; its cost_usd counts the agent only."
+        "Rhesis-side cost was not recorded; cost_usd counts the agent only."
+    ),
+    RunWarning.AGENT_STEPS_MISSING: (
+        "Only the @endpoint span arrived; trace the agent's own steps (dev-instrument.md)."
     ),
 }
 _PROBE_FIX = (
-    "Keep the agent running for the whole run and make the probe return a JSON object of "
-    "this test's state (read by ctx.tag); call check_agent to see its probes."
+    "Keep the agent running during the run; the probe must return this test's state "
+    "(read by ctx.tag) as a JSON object."
 )
 _ERROR_CHARS = 120
 
@@ -106,6 +111,17 @@ def _minutes(attributes: Dict[str, Any]) -> Optional[float]:
     return round(seconds / 60, 1) if seconds is not None else None
 
 
+def traces_without_steps(db: Session, test_run: TestRun) -> Tuple[int, int]:
+    """(traces of the run that hold only their root span, all traces of the run)."""
+    run_traces = select(Trace.trace_id).where(Trace.test_run_id == test_run.id).distinct()
+    sizes = db.execute(
+        select(Trace.trace_id, func.count())
+        .where(Trace.trace_id.in_(run_traces))
+        .group_by(Trace.trace_id)
+    ).all()
+    return sum(1 for _trace, spans in sizes if spans <= 1), len(sizes)
+
+
 def _warnings(test_run: TestRun, results: List[TestResult]) -> List[Dict[str, Any]]:
     attributes = test_run.attributes or {}
     codes = [RunWarning(code) for code in attributes.get(WARNINGS_KEY, [])]
@@ -118,6 +134,17 @@ def _warnings(test_run: TestRun, results: List[TestResult]) -> List[Dict[str, An
         {"code": code.value, "count": len(results), "fix": _WARNING_FIXES[code]}
         for code in dict.fromkeys(codes)
     ]
+
+
+def _steps_warnings(db: Session, test_run: TestRun) -> List[Dict[str, Any]]:
+    """``agent_steps_missing`` when every test's trace is only the @endpoint span."""
+    if test_run.origin != RunOrigin.LOCAL.value:
+        return []
+    bare, traced = traces_without_steps(db, test_run)
+    if not traced or bare < traced:
+        return []
+    code = RunWarning.AGENT_STEPS_MISSING
+    return [{"code": code.value, "count": bare, "fix": _WARNING_FIXES[code]}]
 
 
 def _probe_warnings(db: Session, test_run: TestRun) -> List[Dict[str, Any]]:
@@ -230,7 +257,9 @@ def run_summary(db: Session, test_run: TestRun) -> Dict[str, Any]:
         "effects": _effects(db, test_run),
         "errors": sum(1 for r in results if r.execution == Execution.ERROR.value),
         "not_judged": sum(1 for r in results if r.verdict == Verdict.INCONCLUSIVE.value),
-        "warnings": _warnings(test_run, results) + _probe_warnings(db, test_run),
+        "warnings": _warnings(test_run, results)
+        + _steps_warnings(db, test_run)
+        + _probe_warnings(db, test_run),
         "url": run_url(test_run),
     }
     return _prune(summary)

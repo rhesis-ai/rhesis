@@ -25,7 +25,6 @@ from rhesis.backend.app.crud import dev_session as dev_session_crud
 from rhesis.backend.app.crud import test_set as test_set_crud
 from rhesis.backend.app.models.dev_session import DevSession
 from rhesis.backend.app.models.endpoint import Endpoint
-from rhesis.backend.app.models.enums import EndpointEnvironment
 from rhesis.backend.app.models.test import Test, test_test_set_association
 from rhesis.backend.app.models.test_set import TestSet, test_set_metric_association
 from rhesis.backend.app.models.user import User
@@ -37,6 +36,7 @@ from rhesis.backend.app.services.dev_run.effects import PROBES_KEY
 from rhesis.backend.app.services.dev_run.estimate import RunShape, estimate_run
 from rhesis.backend.app.services.dev_run.origin import DEV_RUN_KEY, dev_run_attributes
 from rhesis.backend.app.services.dev_session.errors import DevSessionProblem, session_ended
+from rhesis.backend.app.services.dev_session.repo import session_environment
 from rhesis.backend.app.services.dev_session.service import session_url
 from rhesis.backend.app.services.run_metrics import run_metric_entries
 from rhesis.backend.app.services.test_set import (
@@ -45,13 +45,14 @@ from rhesis.backend.app.services.test_set import (
     filter_tests_by_tags,
 )
 from rhesis.backend.jobs.execution.batch.context import DEFAULT_BATCH_CONCURRENCY
+from rhesis.environments import is_local_environment
 
-LOCAL = EndpointEnvironment.LOCAL.value
 #: test_configuration.attributes key the execution reads (jobs/execution/modes.py).
 EXECUTION_MODE_KEY = "execution_mode"
 _FIX_CONNECT = (
-    "Add @endpoint to the agent's entry function, start the agent with RHESIS_ENVIRONMENT=local "
-    "and the keys rhesis connect wrote, then call check_agent."
+    "Add @endpoint to the agent's entry function, run rhesis connect in this checkout (it writes "
+    "RHESIS_ENVIRONMENT={environment} and the keys), start the agent with them, then call "
+    "check_agent."
 )
 
 
@@ -75,17 +76,40 @@ def resolve_endpoint(db: Session, session: DevSession, request: RunAgentRequest)
                 "Pass function instead: the name of the @endpoint function.",
             )
         return endpoint
-    endpoints = registered_functions(db, session.project_id, LOCAL)
+    environment = session_environment(session)
+    endpoints = registered_functions(db, session.project_id, environment)
     for endpoint in endpoints:
         if function_name_of(endpoint) == request.function:
             return endpoint
     known = sorted(filter(None, (function_name_of(e) for e in endpoints)))
     listed = f" Registered: {', '.join(known)}." if known else ""
+    elsewhere = _environments_serving(db, session, request.function, environment)
+    if elsewhere:
+        listed += (
+            f" It is registered in {', '.join(elsewhere)}: another checkout, or an agent "
+            "process that did not load this checkout's RHESIS_ENVIRONMENT."
+        )
     raise _problem(
         404,
         DevRunError.FUNCTION_NOT_FOUND,
-        f"No function {request.function!r} has registered in environment local.{listed}",
-        _FIX_CONNECT,
+        f"No function {request.function!r} has registered in environment {environment}.{listed}",
+        _FIX_CONNECT.format(environment=environment),
+    )
+
+
+def _environments_serving(
+    db: Session, session: DevSession, function: Optional[str], environment: str
+) -> list:
+    """Other local environments where the function is registered, to explain a miss."""
+    rows = db.query(Endpoint).filter(
+        Endpoint.project_id == session.project_id, Endpoint.environment != environment
+    )
+    return sorted(
+        {
+            e.environment
+            for e in rows
+            if is_local_environment(e.environment) and function_name_of(e) == function
+        }
     )
 
 
@@ -176,6 +200,14 @@ def plan_estimate(
     return endpoint, test_set, estimate, sequential
 
 
+def has_approval(db: Session, session: DevSession) -> bool:
+    """An approval the developer gave in their own words; a budget alone is not one."""
+    events = dev_session_crud.events_of_kinds(
+        db, session.id, [SessionEventKind.APPROVAL.value], limit=20
+    )
+    return any((event.data or {}).get("reply") for event in events)
+
+
 def _refuse_over_budget(db: Session, session: DevSession, estimate: RunEstimate, cap) -> None:
     budget = estimate.budget
     needed = estimate.cost_usd.high
@@ -186,6 +218,15 @@ def _refuse_over_budget(db: Session, session: DevSession, estimate: RunEstimate,
             "This session has no budget yet, so nothing can run.",
             "Ask the developer for a budget, then call update_session with budget_usd and "
             "approved=true.",
+        )
+    if not has_approval(db, session):
+        raise _problem(
+            409,
+            DevRunError.NOT_APPROVED,
+            "The developer has not approved the plan and budget yet, so nothing can run.",
+            "Show them the plan and the budget, end your turn with one question, and when they "
+            "say yes call update_session(budget_usd, approved=true, developer_reply=<their "
+            "words>).",
         )
     if cap is not None and needed > cap:
         raise _problem(
@@ -216,18 +257,22 @@ def _refuse_over_budget(db: Session, session: DevSession, estimate: RunEstimate,
     )
 
 
-def _require_served(project_id: str, function: Optional[str], probes: list) -> None:
-    served, _ = anyio.from_thread.run(connection_manager.served_names, project_id, LOCAL)
+def _require_served(
+    project_id: str, environment: str, function: Optional[str], probes: list
+) -> None:
+    served, _ = anyio.from_thread.run(connection_manager.served_names, project_id, environment)
     missing = [] if function in served else [repr(function)]
     if probes:
-        served_probes = anyio.from_thread.run(connection_manager.served_probes, project_id, LOCAL)
+        served_probes = anyio.from_thread.run(
+            connection_manager.served_probes, project_id, environment
+        )
         missing += [f"probe {name}" for name in probes if name not in served_probes]
     if not missing:
         return
     raise _problem(
         409,
         DevRunError.NOT_CONNECTED,
-        f"No agent process serves {', '.join(missing)} in environment local right now.",
+        f"No agent process serves {', '.join(missing)} in environment {environment} right now.",
         "Start the agent, then call check_agent; run again once it says connected.",
     )
 
@@ -261,13 +306,14 @@ def run_agent(
     if session.status != DevSessionStatus.ACTIVE.value:
         raise session_ended(session.status)
     project_id = str(session.project_id)
-    agent = anyio.from_thread.run(read_agent, project_id, LOCAL) or {}
+    environment = session_environment(session)
+    agent = anyio.from_thread.run(read_agent, project_id, environment) or {}
     endpoint, test_set, estimate, sequential = plan_estimate(db, user, session, request, agent)
     if request.dry_run:
         return estimate.model_dump()
     _refuse_over_budget(db, session, estimate, request.max_cost_usd)
     function = function_name_of(endpoint)
-    _require_served(project_id, function, estimate.probes)
+    _require_served(project_id, environment, function, estimate.probes)
 
     code_version = upsert_code_version(
         db, agent.get("code"), str(session.organization_id), project_id

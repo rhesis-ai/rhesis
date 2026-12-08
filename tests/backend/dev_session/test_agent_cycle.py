@@ -63,7 +63,11 @@ def readiness(monkeypatch):
 def session(authenticated_client, org_scope, readiness):
     response = start(authenticated_client, unique("support-agent"), budget_usd=2)
     assert response.status_code == status.HTTP_200_OK, response.text
-    return response.json()
+    started = response.json()
+    approval = {"budget_usd": 2, "approved": True, "developer_reply": "Yes, go ahead."}
+    approved = authenticated_client.patch(f"{SESSIONS}{started['session_id']}", json=approval)
+    assert approved.status_code == status.HTTP_200_OK, approved.text
+    return started
 
 
 @pytest.fixture

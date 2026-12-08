@@ -14,6 +14,10 @@ from rhesis.backend.app.models.organization import Organization
 from rhesis.backend.app.models.user import User
 from rhesis.backend.app.services.dev_session.errors import DevSessionProblem
 from rhesis.backend.app.services.project import create_member_project
+from rhesis.environments import checkout_environment
+
+#: Key in a session's ``repo`` record; the project's record never has it.
+CHECKOUT_ID_KEY = "checkout_id"
 
 # git@host:org/repo, with no scheme.
 _SCP_LIKE = re.compile(r"^(?:[^@/]+@)?(?P<host>[^:/]+):(?P<path>.+)$")
@@ -70,6 +74,12 @@ def repo_record(name: str, remote_url: Optional[str]) -> dict:
         "key": key,
         "remote_url": _without_credentials(remote_url.strip()) if key else None,
     }
+
+
+def session_environment(session: models.DevSession) -> str:
+    """Where the session's agent registers: ``local-<checkout id>`` for the checkout that
+    started it, so another checkout of the same repo never answers its runs."""
+    return checkout_environment((session.repo or {}).get(CHECKOUT_ID_KEY))
 
 
 def _repo_key(project: models.Project) -> Optional[str]:

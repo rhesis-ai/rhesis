@@ -261,8 +261,9 @@ class TestUpdate:
             "first_check": {"conversations": 5, "estimate_usd": 0.12},
         }
 
+        update = {"plan": plan, "budget_usd": 5, "approved": True}
         response = authenticated_client.patch(
-            f"{SESSIONS}{sid}", json={"plan": plan, "budget_usd": 5, "approved": True}
+            f"{SESSIONS}{sid}", json={**update, "developer_reply": "Yes, go ahead."}
         )
 
         assert response.status_code == status.HTTP_200_OK, response.text
@@ -270,7 +271,23 @@ class TestUpdate:
         body = authenticated_client.get(f"{SESSIONS}{sid}").json()
         assert body["plan"]["flows"][0]["name"] == "Refunds"
         assert body["events"][0].endswith(" plan: Answers support chats. Issues refunds")
-        assert body["events"][1].endswith(" approval: plan and budget, 5.0 USD")
+        assert body["events"][1].endswith(' approval: plan and budget, 5.0 USD ("Yes, go ahead.")')
+
+    def test_an_approval_needs_the_developers_own_reply(self, authenticated_client, started):
+        sid = started["session_id"]
+        response = authenticated_client.patch(
+            f"{SESSIONS}{sid}", json={"budget_usd": 5, "approved": True}
+        )
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+        assert response.json()["detail"]["code"] == "approval_needs_reply"
+
+    def test_words_from_the_request_are_not_an_answer(self, authenticated_client, started):
+        # A coding agent quoted the request's own "keep it under 2 USD" as the approval.
+        sid = started["session_id"]
+        approval = {"budget_usd": 5, "approved": True, "developer_reply": "the refund flow."}
+        response = authenticated_client.patch(f"{SESSIONS}{sid}", json=approval)
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+        assert "from the developer's request" in response.json()["detail"]["message"]
 
     def test_keep_ends_the_session(self, authenticated_client, started):
         sid = started["session_id"]

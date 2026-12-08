@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from rhesis.backend.app import models
-from rhesis.backend.app.constants import FailureKind, RunOrigin
+from rhesis.backend.app.constants import FailureKind, RunOrigin, RunWarning
 from rhesis.backend.app.models.project import Project
 from rhesis.backend.app.schemas.dev_run import BudgetFit, CostRange, Range, RunEstimate
 from rhesis.backend.app.services.dev_run import check as check_module
@@ -120,6 +120,10 @@ def _completed_summary(
         summary_module, "_probe_warnings", lambda db, test_run: list(probe_warnings)
     )
     monkeypatch.setattr(summary_module, "_failures", lambda db, test_run: _capped_groups())
+    # Every warning the summary can carry, so the cap holds with all of them.
+    steps = summary_module._WARNING_FIXES[RunWarning.AGENT_STEPS_MISSING]
+    steps_warning = {"code": RunWarning.AGENT_STEPS_MISSING.value, "count": 30, "fix": steps}
+    monkeypatch.setattr(summary_module, "_steps_warnings", lambda db, test_run: [steps_warning])
     return summary_module.run_summary(SimpleNamespace(), run)
 
 
@@ -170,6 +174,7 @@ def test_the_summary_counts_and_names(monkeypatch):
         "code_changed_during_run",
         "no_code_version",
         "rhesis_usage_missing",
+        "agent_steps_missing",
     ]
     assert "?run=" in summary["url"]
     assert "errors" in summary and "more_metrics" not in summary
