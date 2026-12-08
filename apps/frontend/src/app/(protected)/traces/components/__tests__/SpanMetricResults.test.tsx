@@ -168,6 +168,27 @@ describe('SpanMetricResults', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
+  it('does not flag a carried review when the new judge reached no verdict', () => {
+    render(
+      <SpanMetricResults
+        span={node('s', [
+          row({
+            id: 'a',
+            unit_span_id: 's',
+            is_successful: true,
+            has_override: true,
+            override: { original_value: null, carried_from: 'old-row' },
+          }),
+        ])}
+      />
+    );
+    expect(
+      screen.getByRole('img', {
+        name: "A reviewer's verdict from an earlier run, carried over",
+      })
+    ).toBeInTheDocument();
+  });
+
   it('has no axe violations', async () => {
     const { container } = render(
       <SpanMetricResults

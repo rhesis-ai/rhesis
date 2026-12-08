@@ -20,7 +20,11 @@ export default function CarriedReviewIndicator({
   override,
   verdict,
 }: CarriedReviewIndicatorProps) {
-  const disagrees = override.original_value !== verdict;
+  // An inconclusive judge reached no verdict to disagree with.
+  const disagrees =
+    override.original_value != null &&
+    verdict != null &&
+    override.original_value !== verdict;
   const label = disagrees
     ? ANNOTATION_COPY.carriedDisagrees
     : ANNOTATION_COPY.carried;
