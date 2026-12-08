@@ -82,6 +82,8 @@ const PREVIEW_HEADERS: Record<string, string> = { [PARSED_INPUT_KEY]: 'Input' };
 
 const TITLE_ID = 'file-import-drawer-title';
 
+const TURNS_EXAMPLE = '[{"input": "Hi"}]';
+
 export default function FileImportDrawer({
   open,
   onClose,
@@ -476,8 +478,7 @@ export default function FileImportDrawer({
           <strong>input</strong>), optionally with expected_response and
           language_code
           <br />• <strong>Written turns:</strong> a <strong>turns</strong>{' '}
-          column holding the turns as JSON, e.g. [&#123;&quot;input&quot;:
-          &quot;Hi&quot;&#125;]
+          column holding the turns as JSON, e.g. <code>{TURNS_EXAMPLE}</code>
           <br />• <strong>Conversation:</strong> a <strong>goal</strong>,
           optionally with instructions (how the simulated user should act),
           restrictions (what your application must not do) and scenario (the
