@@ -24,6 +24,7 @@ import {
   useRescorePreview,
   useStartRescore,
 } from '@/hooks/useTraceRescore';
+import ModelSelector from '@/components/common/ModelSelector';
 import { getApiErrorMessage } from '@/utils/error-utils';
 import {
   MAX_RESCORE_TRACES,
@@ -35,6 +36,7 @@ import type { Job, JobStatus } from '@/utils/api-client/interfaces/job';
 import { RESCORE_TRACES_LABEL } from './rescore-scope';
 
 const TITLE_ID = 'rescore-traces-title';
+const JUDGE_LABEL = 'Evaluation Model';
 const COMPLETED: JobStatus = 'completed';
 
 interface RescoreTracesDialogProps {
@@ -165,6 +167,8 @@ export default function RescoreTracesDialog({
   const [queued, setQueued] = React.useState<TraceRescoreResponse | null>(null);
   // Ids left out of the re-score; every metric the dry run lists is in by default.
   const [skipped, setSkipped] = React.useState<Set<string>>(new Set());
+  // Empty is the default model: the project's evaluation model judges.
+  const [judgeId, setJudgeId] = React.useState('');
   const preview = useRescorePreview(request, open && !queued);
   const start = useStartRescore();
   const job = useRescoreJob(queued?.job_id ?? null);
@@ -191,6 +195,7 @@ export default function RescoreTracesDialog({
   const close = () => {
     setQueued(null);
     setSkipped(new Set());
+    setJudgeId('');
     start.reset();
     onClose();
   };
@@ -199,7 +204,13 @@ export default function RescoreTracesDialog({
     try {
       // Every metric chosen is the default, which judges every project trace metric.
       const metricIds = skipped.size > 0 ? [...chosen] : request.metric_ids;
-      setQueued(await start.mutateAsync({ ...request, metric_ids: metricIds }));
+      setQueued(
+        await start.mutateAsync({
+          ...request,
+          metric_ids: metricIds,
+          evaluation_model_id: judgeId || undefined,
+        })
+      );
     } catch {
       // Shown from start.error.
     }
@@ -251,6 +262,14 @@ export default function RescoreTracesDialog({
                 onToggle={toggle}
               />
             )}
+            <ModelSelector
+              value={judgeId}
+              onChange={setJudgeId}
+              label={JUDGE_LABEL}
+              purpose="evaluation"
+              compact
+              enabled={open}
+            />
           </>
         )}
         {start.error && (

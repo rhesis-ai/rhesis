@@ -7,6 +7,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { testRunKeys } from '@/constants/query-keys';
 import DetailTabNav from '@/components/common/DetailTabNav';
 import RunBatchBanner from './RunBatchBanner';
+import RunRescoreBanner from './RunRescoreBanner';
 import { TabCountBadge } from '@/components/common/TabCountBadge';
 import {
   TestRunTitle,
@@ -594,6 +595,7 @@ export default function TestRunMainView({
       </BaseDrawer>
 
       <RunBatchBanner testRun={testRun} />
+      <RunRescoreBanner testRun={testRun} />
 
       <DetailTabNav
         tabs={navTabs}

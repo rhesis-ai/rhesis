@@ -23,7 +23,10 @@ and **Tasks & Comments**. **Open test** opens the test as it is now.
 The conversation shows each turn in order, headed **Turn N**, or **Exchange** for a one-turn test:
 
 - What the user said and the reply, with the reply's context, metadata and tool calls. A reply that
-  is valid JSON is pretty-printed. Turns written as given history show the reply that was written.
+  is valid JSON is pretty-printed.
+- Turns written as given history carry a **Given history** chip and show the reply that was written.
+  They were handed to the endpoint, not sent.
+- A written turn's **Expected response**, under its reply.
 - A turn's verdict chip (**Passed**, **Failed**, **Error** or **Inconclusive**) comes only from the
   metrics run on that turn, and **Findings** lists them. A reviewer's verdict on a turn wins.
 - For a simulated test, **Simulation setup** shows the scenario and instructions the simulated user
@@ -39,8 +42,8 @@ shift its turns or expectations.
 ## Evaluation
 
 The **Evaluation** tab lists every metric with its verdict, score and reason, grouped under **This
-test** (the goal, with each criterion read from it, the turn it was judged on and why), each
-**Requirement**, or the metrics picked for the run. **Judged against** shows the expectations the
+test** (the goal, with each criterion read from it, the turn it was judged on and why, and the test's
+own metrics), each **Requirement**, or the metrics picked for the run. **Judged against** shows the expectations the
 metrics compared with. A metric that judged several spans or turns reads, for example, "3 of 4
 tool calls passed". Open it to see one row per span or turn, with its verdict, score or measured value,
 and reason; each span's name opens the trace on that span. When the target matched more than the 25
@@ -65,7 +68,8 @@ span to its turn's expectations is **not judged**: no verdict, and a reason that
 
 - "this trace has no turn stamps", naming the endpoint's SDK version and that turn metrics need 0.24.0
   or later;
-- or, on a [re-score](/docs/runs/re-scoring), "this trace was recorded before turns were stamped".
+- or, on a [re-score](/docs/runs/re-scoring), "this trace was recorded before turns were stamped",
+  with the SDK version to update to before running the test again.
 
 A not-judged metric never counts as a failure; the test's verdict comes from its other metrics. The
 run's **Configuration** tab lists it under **Left out**. Metrics on the whole conversation still run.

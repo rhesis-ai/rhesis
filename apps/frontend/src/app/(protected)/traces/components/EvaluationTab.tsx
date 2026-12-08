@@ -36,12 +36,13 @@ import {
   buildResultChecks,
   checksSummary,
   metricChecks,
+  ownMetricNamesOf,
   type ResultCheck,
   type ResultCheckGroup,
   type UnitCheck,
 } from '@/utils/result-checks';
 import { useMetricTargetText } from '@/hooks/useLookups';
-import { firstRootOf } from '@/utils/conversation-from-spans';
+import { firstRootOf, sentTurnCount } from '@/utils/conversation-from-spans';
 import { FACET_LABELS } from '@/constants/test-facets';
 import { SPEC_COPY } from '@/components/tests/spec-editor/strings';
 import { specOfResult } from '@/utils/api-client/test-spec-api';
@@ -230,18 +231,23 @@ export default function EvaluationTab({
             metrics: testResult.test_metrics?.metrics,
             goalEvaluation: testResult.test_output?.goal_evaluation,
             requirementName: testResult.test?.requirement?.name,
+            ownMetricNames: ownMetricNamesOf(testResult),
           })
         : [],
     [testResult]
   );
 
-  // Same filter as the conversation view, so turn tags match the turns shown there.
-  const turnCount = useMemo(() => {
-    const turns = (testResult?.test_output?.conversation_summary ?? []).filter(
-      turn => turn.penelope_message || turn.target_response
-    );
-    return turns.length || undefined;
-  }, [testResult]);
+  // The sent turns shown in the conversation view, so turn tags match those.
+  const turnCount = useMemo(
+    () =>
+      testResult
+        ? sentTurnCount(
+            testResult.test_output?.conversation_summary ?? [],
+            specOfResult(testResult)
+          ) || undefined
+        : undefined,
+    [testResult]
+  );
 
   const traceMetrics = span.trace_metrics;
   const turnChecks = spanChecks(traceMetrics?.turn_metrics?.metrics ?? {});
@@ -380,15 +386,13 @@ export default function EvaluationTab({
                 />
               )
             }
-            rowActions={
-              group.metric
-                ? undefined
-                : check => (
-                    <Marker
-                      annotation={testAnnotations.get(check.metric)}
-                      overruled={!!check.result?.override}
-                    />
-                  )
+            rowActions={check =>
+              check.metric === group.metric ? undefined : (
+                <Marker
+                  annotation={testAnnotations.get(check.metric)}
+                  overruled={!!check.result?.override}
+                />
+              )
             }
           />
         ))}

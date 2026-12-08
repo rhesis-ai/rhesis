@@ -11,7 +11,7 @@ once, however many scopes it comes from.
 
 | Scope | Where you set it |
 | --- | --- |
-| **Project defaults** | Metrics marked as a project default. One that belongs to a project runs on that project's tests; one that belongs to no project runs on every project's |
+| **Project defaults** | Metrics with **Project default** switched on, on the metric's page. One that belongs to a project runs on that project's tests; one that belongs to no project runs on every project's |
 | **Requirement** | Metrics linked to the test's [requirement](/docs/requirements) |
 | **Test set** | Metrics added to the test set, on its **Basic Information** tab |
 | **Test metrics** | Metrics written on the test itself, on a turn or on the whole conversation. See [Writing Tests](/docs/tests/writing#metrics-on-this-test) |
@@ -30,8 +30,8 @@ A simulated user also judges the goal on each turn, to decide when to stop. That
 the conversation. The recorded verdict comes from the Goal Achievement metric after the run.
 
 Goal Achievement is an ordinary metric: open it on the Metrics page to change its judge, threshold or
-prompt. To stop it running everywhere, delete it, or set its `project_default` to `false` through the
-API or the MCP metric tools.
+prompt. To stop it running everywhere, edit **Project default** on its page and switch it off (the API and MCP
+metric tools call this `project_default`).
 
 ## Picking metrics for one run
 

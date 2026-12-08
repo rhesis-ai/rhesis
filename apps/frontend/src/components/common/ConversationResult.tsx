@@ -22,6 +22,8 @@ interface ConversationResultProps {
   /** Omitted when nothing was scored, rather than claiming a pass. */
   status?: TestResultStatus;
   turnCount: number;
+  /** Turns the endpoint was sent, when given history makes it fewer than `turnCount`. */
+  judgedTurnCount?: number;
   /** Takes the reader to a turn a check cites; with it, cited turns become links. */
   onTurnLink?: (turn: number) => void;
   /** The turns shown above; only these get links. */
@@ -64,7 +66,7 @@ function CheckLine({
             turn => !renderedTurns || renderedTurns.includes(turn)
           ),
         },
-        renderedTurns?.length ?? turnCount
+        turnCount
       )
     : [];
   const turns =
@@ -217,6 +219,7 @@ export default function ConversationResult({
   groups,
   status,
   turnCount,
+  judgedTurnCount,
   onTurnLink,
   renderedTurns,
   onShowEvaluation,
@@ -376,7 +379,7 @@ export default function ConversationResult({
                 <CheckLine
                   key={check.key}
                   check={check}
-                  turnCount={turnCount}
+                  turnCount={judgedTurnCount ?? turnCount}
                   onTurnLink={onTurnLink}
                   renderedTurns={renderedTurns}
                 />

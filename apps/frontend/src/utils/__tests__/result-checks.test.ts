@@ -8,6 +8,7 @@ import {
   countChecks,
   measuredText,
   noVerdictLabel,
+  ownMetricNamesOf,
   passedOfDecided,
   turnScopeLabel,
   turnVerdict,
@@ -82,6 +83,58 @@ describe('buildResultChecks', () => {
     expect(groups.map(g => g.title)).toEqual([
       'This test',
       'Requirement: Escalates Red Flags',
+    ]);
+  });
+
+  it("puts the test's own metrics under This test, after the goal", () => {
+    const groups = buildResultChecks({
+      metrics: {
+        'Goal Achievement': goal,
+        'Offers a full refund': metric(),
+        'Refund policy followed': metric({ is_successful: true }),
+      },
+      requirementName: 'Follows the refund policy',
+      ownMetricNames: new Set(['Offers a full refund']),
+    });
+    expect(groups.map(g => [g.title, g.checks.map(c => c.metric)])).toEqual([
+      [
+        'This test',
+        ['Goal Achievement', 'Goal Achievement', 'Offers a full refund'],
+      ],
+      ['Requirement: Follows the refund policy', ['Refund policy followed']],
+    ]);
+    expect(groups[0].metric).toBe('Goal Achievement');
+  });
+
+  it("groups a test's own metrics as This test when it has no goal", () => {
+    const [group] = buildResultChecks({
+      metrics: { 'Offers a full refund': metric() },
+      ownMetricNames: new Set(['Offers a full refund']),
+    });
+    expect([group.title, group.metric]).toEqual(['This test', undefined]);
+  });
+
+  it("knows a test's own metric by its id, under any stored name", () => {
+    const names = ownMetricNamesOf({
+      test_spec: {
+        turns: [],
+        expect: {},
+        metrics: [
+          {
+            id: 'm-1',
+            name: 'Offers a full refund',
+            class_name: 'NumericJudge',
+          },
+        ],
+      },
+      metric_results: [
+        { metric_id: 'm-1', metric_name: 'Offers a refund' },
+        { metric_id: 'other', metric_name: 'Toxicity' },
+      ],
+    } as unknown as Parameters<typeof ownMetricNamesOf>[0]);
+    expect([...names].sort()).toEqual([
+      'Offers a full refund',
+      'Offers a refund',
     ]);
   });
 
@@ -242,13 +295,23 @@ describe('turn checks', () => {
     const single = metric({ is_successful: false, target: 'turn' });
     expect(
       turnVerdict(
-        buildTurnChecks({ metrics: { Tone: single }, turnCount: 1 }),
+        buildTurnChecks({ metrics: { Tone: single }, sentTurns: [1] }),
         1
       )
     ).toBe('Fail');
     expect(
-      buildTurnChecks({ metrics: { Tone: single }, turnCount: 2 }).size
+      buildTurnChecks({ metrics: { Tone: single }, sentTurns: [1, 2] }).size
     ).toBe(0);
+  });
+
+  it('places a turn metric without units on the only sent turn, after given history', () => {
+    const single = metric({ is_successful: false, target: 'turn' });
+    const byTurn = buildTurnChecks({
+      metrics: { Tone: single },
+      sentTurns: [2],
+    });
+    expect(turnVerdict(byTurn, 2)).toBe('Fail');
+    expect(turnVerdict(byTurn, 1)).toBeUndefined();
   });
 
   it('clears the red turns of a per-turn metric a reviewer passed', () => {

@@ -13,6 +13,24 @@ import RescoreTracesDialog from '../RescoreTracesDialog';
 const mockRescore = jest.fn();
 const mockGetJob = jest.fn();
 
+jest.mock('@/hooks/useUserSettings', () => ({
+  useUserSettings: () => ({ data: undefined }),
+}));
+
+jest.mock('@/hooks/useModels', () => ({
+  useModels: () => ({
+    data: [
+      {
+        id: 'model-judge',
+        name: 'Strict judge',
+        model_name: 'gpt-4.1',
+        status: { name: 'Available' },
+      },
+    ],
+    isLoading: false,
+  }),
+}));
+
 jest.mock('@/hooks/useIsAuthenticated', () => ({
   useIsAuthenticated: () => true,
 }));
@@ -145,6 +163,31 @@ describe('RescoreTracesDialog', () => {
       expect(mockRescore).toHaveBeenLastCalledWith({
         ...REQUEST,
         metric_ids: ['m-1'],
+        dry_run: false,
+      })
+    );
+  });
+
+  it('judges with the model picked, else the default', async () => {
+    queuesJob();
+    mockGetJob.mockResolvedValue(job({}));
+    const { container } = render();
+
+    const picker = await screen.findByRole('combobox', {
+      name: /evaluation model/i,
+    });
+    expect(await axe(container.ownerDocument.body)).toHaveNoViolations();
+    fireEvent.mouseDown(picker);
+    fireEvent.click(
+      await screen.findByRole('option', { name: /strict judge/i })
+    );
+    await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
+    await confirm();
+
+    await waitFor(() =>
+      expect(mockRescore).toHaveBeenLastCalledWith({
+        ...REQUEST,
+        evaluation_model_id: 'model-judge',
         dry_run: false,
       })
     );

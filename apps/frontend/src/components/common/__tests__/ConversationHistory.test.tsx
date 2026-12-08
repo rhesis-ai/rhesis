@@ -77,6 +77,51 @@ describe('ConversationHistory', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
+  it("lists the test's own metric with the test, before the requirement's", () => {
+    const failed = (reason: string) => ({
+      score: 0,
+      reason,
+      backend: 'rhesis',
+      description: '',
+      is_successful: false,
+    });
+    renderConversation({
+      conversationSummary: [makeTurn(1), makeTurn(2)],
+      metrics: {
+        'Refund policy followed': failed('Policy'),
+        'Offers a full refund': failed('Own'),
+      },
+      requirementName: 'Follows the refund policy',
+      ownMetricNames: new Set(['Offers a full refund']),
+    });
+    const names = screen
+      .getAllByText(/^(Refund policy followed|Offers a full refund)$/)
+      .map(node => node.textContent);
+    expect(names).toEqual(['Offers a full refund', 'Refund policy followed']);
+  });
+
+  it('names no turns for a check citing every sent turn after given history', () => {
+    renderConversation({
+      conversationSummary: [
+        { ...makeTurn(1), source: 'given' },
+        { ...makeTurn(2), source: 'script' },
+        { ...makeTurn(3), source: 'script' },
+      ],
+      metrics: {
+        Tone: {
+          score: 0,
+          reason: 'Curt.',
+          backend: 'rhesis',
+          description: '',
+          is_successful: false,
+          relevant_turns: [2, 3],
+        },
+      },
+    });
+    expect(screen.queryByText('Turns 2, 3')).not.toBeInTheDocument();
+    expect(screen.getByText('All turns')).toBeInTheDocument();
+  });
+
   it('renders multiple turns', () => {
     renderConversation({
       conversationSummary: [makeTurn(1), makeTurn(2)],

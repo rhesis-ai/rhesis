@@ -312,6 +312,8 @@ export interface Metric {
   target_summary?: string | null;
   target_summary_short?: string | null;
   organization_id?: UUID;
+  /** Runs on every test of its project, or of every project when it belongs to none. */
+  project_default?: boolean;
 
   // References (now always included from backend)
   metric_type: TypeLookup;
@@ -384,6 +386,7 @@ export interface MetricUpdate {
   owner_id?: UUID;
   /** null puts the metric back on the default model. */
   model_id?: UUID | null;
+  project_default?: boolean;
 }
 
 export interface RequirementReference {

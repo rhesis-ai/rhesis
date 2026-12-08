@@ -89,7 +89,7 @@ export default function InsightsStatusFilterSection({
   };
 
   return (
-    <FilterSection title="Status">
+    <FilterSection title="Result status">
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
           <Box sx={{ display: 'flex', flexDirection: 'column' }}>

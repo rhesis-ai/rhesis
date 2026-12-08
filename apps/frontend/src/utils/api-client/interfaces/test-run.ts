@@ -59,6 +59,8 @@ export interface TestRunDetail extends TestRun {
   test_set?: TestSet;
   /** The schedule that started the run; still named after it is deleted. */
   schedule?: { id: UUID; name?: string | null } | null;
+  /** The run a re-score judged again; null for any other run. */
+  rescore_source?: { id: UUID; name?: string | null } | null;
   counts?: {
     comments: number;
     tasks: number;
@@ -161,7 +163,7 @@ export interface VerdictRow {
   metric_name: string;
   metric_id: string | null;
   ambiguous: boolean;
-  /** Scored on every multi-turn test by the platform, not set on a requirement. */
+  /** The simulated user's goal verdict, on runs from before Goal Achievement became a metric. */
   builtin?: boolean;
   verdicts: string;
   overrides: string;

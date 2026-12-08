@@ -53,6 +53,7 @@ import { scoreText } from '@/utils/metric-form';
 import ScoreFields from '@/app/(protected)/metrics/components/authoring/ScoreFields';
 import MetricTargetSection from '../components/MetricTargetSection';
 import { JudgeInputSection } from '../components/JudgeInputField';
+import { ProjectDefaultSection } from '../components/ProjectDefaultSection';
 import { Can, useCan } from '@/components/common/Can';
 import { Capability } from '@/constants/capabilities';
 import { isAuthenticated } from '@/hooks/useIsAuthenticated';
@@ -1331,6 +1332,12 @@ export function MetricDetailView({
           />
 
           <JudgeInputSection
+            metric={metric}
+            editable={canEditMetric}
+            onSaved={keepTargetWarnings}
+          />
+
+          <ProjectDefaultSection
             metric={metric}
             editable={canEditMetric}
             onSaved={keepTargetWarnings}

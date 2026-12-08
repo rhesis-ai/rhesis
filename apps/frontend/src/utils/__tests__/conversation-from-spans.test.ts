@@ -2,6 +2,9 @@ import {
   firstRootOf,
   conversationToMessages,
   reconstructConversationFromSpans,
+  resolveConversationSummary,
+  sentTurnCount,
+  sentTurnNumbers,
   conversationRootSpans,
   traceMetricsFromSpans,
   turnChecksFromSpans,
@@ -10,6 +13,10 @@ import {
 } from '@/utils/conversation-from-spans';
 import { turnVerdict } from '@/utils/result-checks';
 import type { SpanNode } from '@/utils/api-client/interfaces/telemetry';
+import type {
+  ConversationTurn,
+  TestResultDetail,
+} from '@/utils/api-client/interfaces/test-results';
 
 const span = (overrides: Partial<SpanNode>): SpanNode =>
   ({
@@ -249,5 +256,68 @@ describe('turns as the test ran them', () => {
       ['script', 'more'],
       ['simulated', null],
     ]);
+  });
+});
+
+describe('a stored conversation summary', () => {
+  const exchange = (turn: number, message: string): ConversationTurn => ({
+    turn,
+    timestamp: '',
+    penelope_reasoning: '',
+    penelope_message: message,
+    target_response: `reply to ${message}`,
+    session_id: '',
+    success: true,
+  });
+  const result = (summary: ConversationTurn[]) =>
+    ({
+      test_output: { conversation_summary: summary },
+    }) as unknown as TestResultDetail;
+  const script = {
+    turns: [
+      { input: 'Hi', reply: 'Hello', files: [], expect: {} },
+      { input: 'Refund it', files: [], expect: { response: 'Refunded.' } },
+    ],
+  };
+  const summary = [
+    exchange(1, 'Hi'),
+    exchange(2, 'Refund it'),
+    exchange(3, 'Thanks'),
+  ];
+
+  it('marks given turns and shows expectations before the trace loads', () => {
+    const turns = resolveConversationSummary(result(summary), [], [], script);
+    expect(turns.map(t => [t.source, t.expected?.response ?? null])).toEqual([
+      ['given', null],
+      ['script', 'Refunded.'],
+      [undefined, null],
+    ]);
+  });
+
+  it("takes each turn's source from the stamp on its place", () => {
+    const stamped = (place: number, source: string) =>
+      span({
+        attributes: {
+          'rhesis.conversation.input': 'x',
+          'rhesis.turn.index': place,
+          'rhesis.turn.source': source,
+        },
+      });
+    const turns = resolveConversationSummary(
+      result(summary),
+      [stamped(0, 'given'), stamped(1, 'script'), stamped(2, 'simulated')],
+      [],
+      script
+    );
+    expect(turns.map(t => t.source)).toEqual(['given', 'script', 'simulated']);
+  });
+
+  it('counts only the turns sent to the endpoint', () => {
+    expect(sentTurnCount(summary, script)).toBe(2);
+    expect(
+      sentTurnNumbers(
+        resolveConversationSummary(result(summary), [], [], script)
+      )
+    ).toEqual([2, 3]);
   });
 });

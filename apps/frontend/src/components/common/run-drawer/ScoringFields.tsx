@@ -113,7 +113,7 @@ export function MetricsField({
               <OptionRow
                 icon={<TuneIcon fontSize="small" />}
                 label="Test Set Metrics"
-                caption={`Use ${testSetMetricCount} metric${testSetMetricCount !== 1 ? 's' : ''} configured on this test set`}
+                caption={`Every metric that reaches each test, with the ${testSetMetricCount} on this test set`}
               />
             </MenuItem>
           )}
@@ -121,7 +121,7 @@ export function MetricsField({
             <OptionRow
               icon={<PsychologyIcon fontSize="small" />}
               label="Requirement Metrics"
-              caption="Use default metrics defined on each test's requirement"
+              caption="Every metric that reaches each test: project defaults, its requirement's, its test set's and its own"
             />
           </MenuItem>
           <MenuItem value={METRIC_MODE.CUSTOM}>

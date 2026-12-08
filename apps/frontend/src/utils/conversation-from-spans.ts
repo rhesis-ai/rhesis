@@ -187,6 +187,30 @@ export function reconstructConversationFromSpans(
   }));
 }
 
+/** A turn's source: its root span's stamp, else given or script from the written turn. */
+export function withSources(
+  conversation: ConversationTurn[],
+  rootSpans: SpanNode[],
+  spec: Pick<TestSpec, 'turns'>
+): ConversationTurn[] {
+  const stamped = new Map<number, TurnSource>();
+  for (const span of rootSpans) {
+    const place = span.attributes?.[TURN_ATTRIBUTE.INDEX];
+    const source = turnSourceOf(span);
+    if (source && place !== null && place !== undefined && place !== '') {
+      stamped.set(Number(place), source);
+    }
+  }
+  return conversation.map((turn, i) => {
+    const written = spec.turns[i];
+    const source =
+      turn.source ??
+      stamped.get(i) ??
+      (written && (isGiven(written) ? TURN_SOURCE.GIVEN : TURN_SOURCE.SCRIPT));
+    return source ? { ...turn, source } : turn;
+  });
+}
+
 /**
  * Each written turn's expectations next to what happened, matched by place. Turns past
  * the written ones were simulated and expected nothing of their own.
@@ -221,16 +245,34 @@ export function resolveConversationSummary(
   spec: Pick<TestSpec, 'turns'>
 ): ConversationTurn[] {
   const stored = test.test_output?.conversation_summary ?? [];
-  // A stored summary has no turn sources and may hold turns the script didn't write.
-  if (stored.length > 0)
-    return mergeSpanFilesIntoConversation(stored, spanFiles);
+  // A stored summary holds the written turns by place, then any simulated ones.
+  const turns =
+    stored.length > 0
+      ? withSources(stored, rootSpans, spec)
+      : reconstructConversationFromSpans(rootSpans);
   return withExpectations(
-    mergeSpanFilesIntoConversation(
-      reconstructConversationFromSpans(rootSpans),
-      spanFiles
-    ),
+    mergeSpanFilesIntoConversation(turns, spanFiles),
     spec
   );
+}
+
+/** The turns sent to the endpoint, by number: every turn but given history. */
+export function sentTurnNumbers(
+  turns: Pick<ConversationTurn, 'turn' | 'source'>[]
+): number[] {
+  return turns.filter(t => t.source !== TURN_SOURCE.GIVEN).map(t => t.turn);
+}
+
+/** How many of a result's shown turns were sent, so a check citing all of them names none. */
+export function sentTurnCount(
+  summary: ConversationTurn[],
+  spec: Pick<TestSpec, 'turns'>
+): number {
+  return sentTurnNumbers(
+    withSources(summary, [], spec).filter(
+      t => t.penelope_message || t.target_response
+    )
+  ).length;
 }
 
 /**

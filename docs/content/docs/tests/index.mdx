@@ -50,7 +50,9 @@ Test sets mix both kinds freely, and the Tests page filters by them.
 Some behaviour only shows up deep in a conversation. Rather than send every earlier turn, write those
 turns as given history: the user's message and the reply the assistant gave. A run doesn't send them.
 It hands them to the endpoint as earlier messages, sends the first turn that isn't given history, and
-judges what comes back. A given turn can sit anywhere in the script.
+judges what comes back. A given turn can sit anywhere in the script. Metrics on each turn leave given
+turns out, since their replies were written, not given by the endpoint; conversation metrics read
+them as part of the conversation.
 
 Given history needs an endpoint that takes the message history, which means its
 [request mapping](/docs/endpoints/request-mapping#multi-turn-conversations) uses `{{ messages }}`.
