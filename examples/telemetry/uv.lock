@@ -3,17 +3,17 @@ revision = 5
 requires-python = ">=3.12"
 resolution-markers = [
     "python_full_version >= '3.14' and extra != 'extra-25-rhesis-telemetry-examples-crewai' and extra == 'extra-25-rhesis-telemetry-examples-google-adk' and extra != 'extra-25-rhesis-telemetry-examples-llamaindex' and extra == 'extra-25-rhesis-telemetry-examples-pydantic-ai'",
-    "python_full_version < '3.14' and extra != 'extra-25-rhesis-telemetry-examples-crewai' and extra == 'extra-25-rhesis-telemetry-examples-google-adk' and extra != 'extra-25-rhesis-telemetry-examples-llamaindex' and extra == 'extra-25-rhesis-telemetry-examples-pydantic-ai'",
     "python_full_version >= '3.14' and extra != 'extra-25-rhesis-telemetry-examples-crewai' and extra == 'extra-25-rhesis-telemetry-examples-google-adk' and extra != 'extra-25-rhesis-telemetry-examples-pydantic-ai'",
-    "python_full_version < '3.14' and extra != 'extra-25-rhesis-telemetry-examples-crewai' and extra == 'extra-25-rhesis-telemetry-examples-google-adk' and extra != 'extra-25-rhesis-telemetry-examples-pydantic-ai'",
-    "python_full_version == '3.13.*' and extra == 'extra-25-rhesis-telemetry-examples-crewai' and extra != 'extra-25-rhesis-telemetry-examples-google-adk' and extra != 'extra-25-rhesis-telemetry-examples-pydantic-ai'",
     "python_full_version >= '3.14' and sys_platform == 'win32' and extra == 'extra-25-rhesis-telemetry-examples-crewai' and extra != 'extra-25-rhesis-telemetry-examples-google-adk' and extra != 'extra-25-rhesis-telemetry-examples-pydantic-ai'",
     "python_full_version >= '3.14' and sys_platform != 'win32' and extra == 'extra-25-rhesis-telemetry-examples-crewai' and extra != 'extra-25-rhesis-telemetry-examples-google-adk' and extra != 'extra-25-rhesis-telemetry-examples-pydantic-ai'",
+    "python_full_version >= '3.14' and extra != 'extra-25-rhesis-telemetry-examples-crewai' and extra != 'extra-25-rhesis-telemetry-examples-google-adk' and extra != 'extra-25-rhesis-telemetry-examples-llamaindex' and extra == 'extra-25-rhesis-telemetry-examples-pydantic-ai'",
+    "python_full_version >= '3.14' and extra != 'extra-25-rhesis-telemetry-examples-crewai' and extra != 'extra-25-rhesis-telemetry-examples-google-adk' and extra != 'extra-25-rhesis-telemetry-examples-pydantic-ai'",
+    "python_full_version == '3.13.*' and extra == 'extra-25-rhesis-telemetry-examples-crewai' and extra != 'extra-25-rhesis-telemetry-examples-google-adk' and extra != 'extra-25-rhesis-telemetry-examples-pydantic-ai'",
+    "python_full_version < '3.14' and extra != 'extra-25-rhesis-telemetry-examples-crewai' and extra == 'extra-25-rhesis-telemetry-examples-google-adk' and extra != 'extra-25-rhesis-telemetry-examples-llamaindex' and extra == 'extra-25-rhesis-telemetry-examples-pydantic-ai'",
+    "python_full_version < '3.14' and extra != 'extra-25-rhesis-telemetry-examples-crewai' and extra == 'extra-25-rhesis-telemetry-examples-google-adk' and extra != 'extra-25-rhesis-telemetry-examples-pydantic-ai'",
     "python_full_version < '3.13' and sys_platform == 'win32' and extra == 'extra-25-rhesis-telemetry-examples-crewai' and extra != 'extra-25-rhesis-telemetry-examples-google-adk' and extra != 'extra-25-rhesis-telemetry-examples-pydantic-ai'",
     "python_full_version < '3.13' and sys_platform != 'win32' and extra == 'extra-25-rhesis-telemetry-examples-crewai' and extra != 'extra-25-rhesis-telemetry-examples-google-adk' and extra != 'extra-25-rhesis-telemetry-examples-pydantic-ai'",
-    "python_full_version >= '3.14' and extra != 'extra-25-rhesis-telemetry-examples-crewai' and extra != 'extra-25-rhesis-telemetry-examples-google-adk' and extra != 'extra-25-rhesis-telemetry-examples-llamaindex' and extra == 'extra-25-rhesis-telemetry-examples-pydantic-ai'",
     "python_full_version < '3.14' and extra != 'extra-25-rhesis-telemetry-examples-crewai' and extra != 'extra-25-rhesis-telemetry-examples-google-adk' and extra != 'extra-25-rhesis-telemetry-examples-llamaindex' and extra == 'extra-25-rhesis-telemetry-examples-pydantic-ai'",
-    "python_full_version >= '3.14' and extra != 'extra-25-rhesis-telemetry-examples-crewai' and extra != 'extra-25-rhesis-telemetry-examples-google-adk' and extra != 'extra-25-rhesis-telemetry-examples-pydantic-ai'",
     "python_full_version < '3.14' and extra != 'extra-25-rhesis-telemetry-examples-crewai' and extra != 'extra-25-rhesis-telemetry-examples-google-adk' and extra != 'extra-25-rhesis-telemetry-examples-pydantic-ai'",
 ]
 conflicts = [[
@@ -289,7 +289,7 @@ name = "aiosqlite"
 version = "0.21.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "typing-extensions" },
+    { name = "typing-extensions", marker = "extra == 'extra-25-rhesis-telemetry-examples-crewai' or extra == 'extra-25-rhesis-telemetry-examples-google-adk' or extra == 'extra-25-rhesis-telemetry-examples-llamaindex' or extra != 'extra-25-rhesis-telemetry-examples-pydantic-ai'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/13/7d/8bca2bf9a247c2c5dfeec1d7a5f40db6518f88d314b8bca9da29670d2671/aiosqlite-0.21.0.tar.gz", hash = "sha256:131bb8056daa3bc875608c631c678cda73922a2d4ba8aec373b19f18c17e7aa3", size = 13454, upload-time = "2025-02-03T07:30:16.235Z" }
 wheels = [
@@ -378,8 +378,8 @@ name = "authlib"
 version = "1.9.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "cryptography" },
-    { name = "joserfc" },
+    { name = "cryptography", marker = "extra == 'extra-25-rhesis-telemetry-examples-google-adk' or extra == 'extra-25-rhesis-telemetry-examples-pydantic-ai'" },
+    { name = "joserfc", marker = "extra == 'extra-25-rhesis-telemetry-examples-google-adk' or extra == 'extra-25-rhesis-telemetry-examples-pydantic-ai'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/c9/dc/087c08741a98d234c9b98beef8a28d3c309f814d14b6156422c5815bf6d6/authlib-1.9.1.tar.gz", hash = "sha256:5c7d9848f47cac340f060f76ae0bc09b59f5c8e89cc1bb032d4370a0c55b5974", size = 182700, upload-time = "2026-10-14T14:17:52.307Z" }
 wheels = [
@@ -1056,11 +1056,11 @@ client = [
 
 [[package]]
 name = "filelock"
-version = "4.2.4"
+version = "4.3.2"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/d8/28/3893324bcadf8f89b1616637468d766af3f625008c0735bf704fdfa86617/filelock-4.2.4.tar.gz", hash = "sha256:c6d8663535e1650ee430507b4ffbac7b464dd64b7647ea0112a9f406499d163d", size = 652444, upload-time = "2026-10-19T01:57:51.001Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/b2/de/99f4266dc2b97503fe35af46d4bf54ea4d434bc322992103145c9de7da95/filelock-4.3.2.tar.gz", hash = "sha256:4f0a21c70447782453c06bb20a9863ee385ead1abaef22049af79289496851b3", size = 744182, upload-time = "2026-11-27T22:58:32.45Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/e0/1b/5e74289a1878e666bb4b65fe5805a04cafcac2aa5f519ef1ead67ef91c56/filelock-4.2.4-py3-none-any.whl", hash = "sha256:301241438c57936ef93f4243a94f2559022268bfcf9b375a9a72eb0f8db8358e", size = 162475, upload-time = "2026-10-19T01:57:49.419Z" },
+    { url = "https://files.pythonhosted.org/packages/d7/4f/6429bb372197194e65bb33885cd112c7008c2b9cf7496285874aa274e506/filelock-4.3.2-py3-none-any.whl", hash = "sha256:02a8801bc6b2a80921bf3d7895c63084d53bae2a3c86783adce5ae2b89a1825b", size = 244905, upload-time = "2026-11-27T22:58:31.01Z" },
 ]
 
 [[package]]
@@ -1252,9 +1252,9 @@ name = "google-genai"
 version = "1.65.0"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
-    "python_full_version == '3.13.*'",
     "python_full_version >= '3.14' and sys_platform == 'win32'",
     "python_full_version >= '3.14' and sys_platform != 'win32'",
+    "python_full_version == '3.13.*'",
     "python_full_version < '3.13' and sys_platform == 'win32'",
     "python_full_version < '3.13' and sys_platform != 'win32'",
 ]
@@ -1284,16 +1284,16 @@ resolution-markers = [
     "python_full_version < '3.14'",
 ]
 dependencies = [
-    { name = "anyio" },
-    { name = "distro" },
+    { name = "anyio", marker = "extra != 'extra-25-rhesis-telemetry-examples-crewai' or extra == 'extra-25-rhesis-telemetry-examples-google-adk' or extra == 'extra-25-rhesis-telemetry-examples-pydantic-ai'" },
+    { name = "distro", marker = "extra != 'extra-25-rhesis-telemetry-examples-crewai' or extra == 'extra-25-rhesis-telemetry-examples-google-adk' or extra == 'extra-25-rhesis-telemetry-examples-pydantic-ai'" },
     { name = "google-auth", extra = ["requests"], marker = "extra != 'extra-25-rhesis-telemetry-examples-crewai' or extra == 'extra-25-rhesis-telemetry-examples-google-adk' or extra == 'extra-25-rhesis-telemetry-examples-pydantic-ai'" },
-    { name = "httpx" },
-    { name = "pydantic" },
-    { name = "requests" },
-    { name = "sniffio" },
-    { name = "tenacity" },
-    { name = "typing-extensions" },
-    { name = "websockets" },
+    { name = "httpx", marker = "extra != 'extra-25-rhesis-telemetry-examples-crewai' or extra == 'extra-25-rhesis-telemetry-examples-google-adk' or extra == 'extra-25-rhesis-telemetry-examples-pydantic-ai'" },
+    { name = "pydantic", marker = "extra != 'extra-25-rhesis-telemetry-examples-crewai' or extra == 'extra-25-rhesis-telemetry-examples-google-adk' or extra == 'extra-25-rhesis-telemetry-examples-pydantic-ai'" },
+    { name = "requests", marker = "extra != 'extra-25-rhesis-telemetry-examples-crewai' or extra == 'extra-25-rhesis-telemetry-examples-google-adk' or extra == 'extra-25-rhesis-telemetry-examples-pydantic-ai'" },
+    { name = "sniffio", marker = "extra != 'extra-25-rhesis-telemetry-examples-crewai' or extra == 'extra-25-rhesis-telemetry-examples-google-adk' or extra == 'extra-25-rhesis-telemetry-examples-pydantic-ai'" },
+    { name = "tenacity", marker = "extra != 'extra-25-rhesis-telemetry-examples-crewai' or extra == 'extra-25-rhesis-telemetry-examples-google-adk' or extra == 'extra-25-rhesis-telemetry-examples-pydantic-ai'" },
+    { name = "typing-extensions", marker = "extra != 'extra-25-rhesis-telemetry-examples-crewai' or extra == 'extra-25-rhesis-telemetry-examples-google-adk' or extra == 'extra-25-rhesis-telemetry-examples-pydantic-ai'" },
+    { name = "websockets", marker = "extra != 'extra-25-rhesis-telemetry-examples-crewai' or extra == 'extra-25-rhesis-telemetry-examples-google-adk' or extra == 'extra-25-rhesis-telemetry-examples-pydantic-ai'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/71/84/1d8817ac6999730ba0ce92cd2f0d373300ca8bafd0b3a432b8694737904e/google_genai-2.30.0.tar.gz", hash = "sha256:bd370da8366cef7efebdb4cee959b2180b402cb81ebd7a7fcfe0f00869dae73a", size = 736285, upload-time = "2026-10-13T00:38:19.253Z" }
 wheels = [
@@ -1807,9 +1807,9 @@ name = "jiter"
 version = "0.13.0"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
-    "python_full_version == '3.13.*'",
     "python_full_version >= '3.14' and sys_platform == 'win32'",
     "python_full_version >= '3.14' and sys_platform != 'win32'",
+    "python_full_version == '3.13.*'",
     "python_full_version < '3.13' and sys_platform == 'win32'",
     "python_full_version < '3.13' and sys_platform != 'win32'",
 ]
@@ -1999,7 +1999,7 @@ name = "joserfc"
 version = "1.7.7"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "cryptography" },
+    { name = "cryptography", marker = "extra == 'extra-25-rhesis-telemetry-examples-google-adk' or extra == 'extra-25-rhesis-telemetry-examples-pydantic-ai'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/bd/15/48ff246732232d35ee234228def22b52455fcc55577f06146602399a29b0/joserfc-1.7.7.tar.gz", hash = "sha256:471d0fd12a5a0d1c0942de280f39efe6f597878315033270b504d4d006d25510", size = 237446, upload-time = "2026-10-19T00:30:29.974Z" }
 wheels = [
@@ -3049,25 +3049,25 @@ version = "2.54.0"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.14' and extra != 'extra-25-rhesis-telemetry-examples-crewai' and extra == 'extra-25-rhesis-telemetry-examples-google-adk' and extra != 'extra-25-rhesis-telemetry-examples-pydantic-ai'",
-    "python_full_version < '3.14' and extra != 'extra-25-rhesis-telemetry-examples-crewai' and extra == 'extra-25-rhesis-telemetry-examples-google-adk' and extra != 'extra-25-rhesis-telemetry-examples-pydantic-ai'",
-    "python_full_version == '3.13.*' and extra == 'extra-25-rhesis-telemetry-examples-crewai' and extra != 'extra-25-rhesis-telemetry-examples-google-adk' and extra != 'extra-25-rhesis-telemetry-examples-pydantic-ai'",
     "python_full_version >= '3.14' and sys_platform == 'win32' and extra == 'extra-25-rhesis-telemetry-examples-crewai' and extra != 'extra-25-rhesis-telemetry-examples-google-adk' and extra != 'extra-25-rhesis-telemetry-examples-pydantic-ai'",
     "python_full_version >= '3.14' and sys_platform != 'win32' and extra == 'extra-25-rhesis-telemetry-examples-crewai' and extra != 'extra-25-rhesis-telemetry-examples-google-adk' and extra != 'extra-25-rhesis-telemetry-examples-pydantic-ai'",
+    "python_full_version >= '3.14' and extra != 'extra-25-rhesis-telemetry-examples-crewai' and extra != 'extra-25-rhesis-telemetry-examples-google-adk' and extra != 'extra-25-rhesis-telemetry-examples-pydantic-ai'",
+    "python_full_version == '3.13.*' and extra == 'extra-25-rhesis-telemetry-examples-crewai' and extra != 'extra-25-rhesis-telemetry-examples-google-adk' and extra != 'extra-25-rhesis-telemetry-examples-pydantic-ai'",
+    "python_full_version < '3.14' and extra != 'extra-25-rhesis-telemetry-examples-crewai' and extra == 'extra-25-rhesis-telemetry-examples-google-adk' and extra != 'extra-25-rhesis-telemetry-examples-pydantic-ai'",
     "python_full_version < '3.13' and sys_platform == 'win32' and extra == 'extra-25-rhesis-telemetry-examples-crewai' and extra != 'extra-25-rhesis-telemetry-examples-google-adk' and extra != 'extra-25-rhesis-telemetry-examples-pydantic-ai'",
     "python_full_version < '3.13' and sys_platform != 'win32' and extra == 'extra-25-rhesis-telemetry-examples-crewai' and extra != 'extra-25-rhesis-telemetry-examples-google-adk' and extra != 'extra-25-rhesis-telemetry-examples-pydantic-ai'",
-    "python_full_version >= '3.14' and extra != 'extra-25-rhesis-telemetry-examples-crewai' and extra != 'extra-25-rhesis-telemetry-examples-google-adk' and extra != 'extra-25-rhesis-telemetry-examples-pydantic-ai'",
     "python_full_version < '3.14' and extra != 'extra-25-rhesis-telemetry-examples-crewai' and extra != 'extra-25-rhesis-telemetry-examples-google-adk' and extra != 'extra-25-rhesis-telemetry-examples-pydantic-ai'",
 ]
 dependencies = [
-    { name = "anyio" },
-    { name = "distro" },
-    { name = "httpx" },
+    { name = "anyio", marker = "extra == 'extra-25-rhesis-telemetry-examples-crewai' or extra == 'extra-25-rhesis-telemetry-examples-llamaindex' or extra != 'extra-25-rhesis-telemetry-examples-pydantic-ai'" },
+    { name = "distro", marker = "extra == 'extra-25-rhesis-telemetry-examples-crewai' or extra == 'extra-25-rhesis-telemetry-examples-llamaindex' or extra != 'extra-25-rhesis-telemetry-examples-pydantic-ai'" },
+    { name = "httpx", marker = "extra == 'extra-25-rhesis-telemetry-examples-crewai' or extra == 'extra-25-rhesis-telemetry-examples-llamaindex' or extra != 'extra-25-rhesis-telemetry-examples-pydantic-ai'" },
     { name = "jiter", version = "0.13.0", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'extra-25-rhesis-telemetry-examples-crewai' or (extra == 'extra-25-rhesis-telemetry-examples-llamaindex' and extra == 'extra-25-rhesis-telemetry-examples-pydantic-ai')" },
     { name = "jiter", version = "0.17.0", source = { registry = "https://pypi.org/simple" }, marker = "(extra != 'extra-25-rhesis-telemetry-examples-crewai' or extra == 'extra-25-rhesis-telemetry-examples-google-adk') and extra != 'extra-25-rhesis-telemetry-examples-pydantic-ai' or (extra == 'extra-25-rhesis-telemetry-examples-crewai' or extra == 'extra-25-rhesis-telemetry-examples-llamaindex') and extra == 'extra-25-rhesis-telemetry-examples-pydantic-ai'" },
-    { name = "pydantic" },
-    { name = "sniffio" },
-    { name = "tqdm" },
-    { name = "typing-extensions" },
+    { name = "pydantic", marker = "extra == 'extra-25-rhesis-telemetry-examples-crewai' or extra == 'extra-25-rhesis-telemetry-examples-llamaindex' or extra != 'extra-25-rhesis-telemetry-examples-pydantic-ai'" },
+    { name = "sniffio", marker = "extra == 'extra-25-rhesis-telemetry-examples-crewai' or extra == 'extra-25-rhesis-telemetry-examples-llamaindex' or extra != 'extra-25-rhesis-telemetry-examples-pydantic-ai'" },
+    { name = "tqdm", marker = "extra == 'extra-25-rhesis-telemetry-examples-crewai' or extra == 'extra-25-rhesis-telemetry-examples-llamaindex' or extra != 'extra-25-rhesis-telemetry-examples-pydantic-ai'" },
+    { name = "typing-extensions", marker = "extra == 'extra-25-rhesis-telemetry-examples-crewai' or extra == 'extra-25-rhesis-telemetry-examples-llamaindex' or extra != 'extra-25-rhesis-telemetry-examples-pydantic-ai'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/50/9a/8c75e8c8a5b407a0586faeb2afac91674ff955c191ecc1d6d3b6669f6788/openai-2.54.0.tar.gz", hash = "sha256:e3e6f8bc1ba30ddf381ace1a14340eed381cb984a1a59bd0f34b5be3b5d49cfa", size = 1100285, upload-time = "2026-08-11T18:46:59.035Z" }
 wheels = [
@@ -4459,7 +4459,7 @@ provides-extras = ["all", "sdk", "telemetry"]
 
 [[package]]
 name = "rhesis-sdk"
-version = "0.21.2"
+version = "0.23.1"
 source = { editable = "../../sdk" }
 dependencies = [
     { name = "aiohttp" },
