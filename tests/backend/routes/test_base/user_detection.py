@@ -54,7 +54,6 @@ class UserFieldDetector:
             "prompt": ["user_id"],  # Explicit user_id field
             "organization": ["owner_id", "user_id"],  # Explicit fields
             # Entities with OrganizationMixin only (no user fields)
-            "prompt_template": [],  # OrganizationMixin but no user fields in our tests
             # Entities with explicit user_id field
             "endpoint": ["user_id"],  # Has explicit user_id field
         }

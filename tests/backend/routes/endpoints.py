@@ -321,7 +321,6 @@ class APIEndpoints:
     PROJECTS = create_entity_endpoints("projects")
 
     # New entity endpoints
-    PROMPT_TEMPLATES = create_entity_endpoints("prompt_templates")
     SOURCES = create_entity_endpoints("sources")
     STATUSES = create_entity_endpoints("statuses")
     TAGS = create_entity_endpoints("tags")

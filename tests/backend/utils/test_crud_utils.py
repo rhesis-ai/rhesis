@@ -595,8 +595,8 @@ class TestHasIdentifyingField:
             (models.Topic, {"name": "triage"}, True),
             (models.Topic, {"name": ""}, False),
             # Content-keyed models
-            (models.PromptTemplate, {"content": "hello"}, True),
-            (models.PromptTemplate, {"content": ""}, False),
+            (models.Comment, {"content": "hello"}, True),
+            (models.Comment, {"content": ""}, False),
             # TypeLookup needs both halves of its compound key
             (models.TypeLookup, {"type_name": "a", "type_value": "b"}, True),
             (models.TypeLookup, {"type_name": "a"}, False),
@@ -683,8 +683,8 @@ class TestHasIdentifyingField:
         assert crud_utils._has_identifying_field(models.Test, search_data) is False
 
     def test_content_keyed_models_still_key_on_content(self):
-        assert crud_utils._has_identifying_field(models.PromptTemplate, {"content": "hi"}) is True
-        assert crud_utils._has_identifying_field(models.PromptTemplate, {"content": ""}) is False
+        assert crud_utils._has_identifying_field(models.Comment, {"content": "hi"}) is True
+        assert crud_utils._has_identifying_field(models.Comment, {"content": ""}) is False
 
     def test_blank_name_still_builds_the_org_filter(self):
         """Documents why the count-based check was wrong: filters are non-empty even

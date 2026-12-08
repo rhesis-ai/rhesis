@@ -946,59 +946,6 @@ def generate_test_data(entity_type: str, data_type: str = "sample", **kwargs) ->
 
 
 @dataclass
-class PromptTemplateDataFactory(BaseDataFactory):
-    """Factory for generating prompt template test data"""
-
-    @classmethod
-    def minimal_data(cls) -> Dict[str, Any]:
-        """Generate minimal prompt template data (only required fields)"""
-        return {"content": fake.text(max_nb_chars=100), "language_code": "en"}
-
-    @classmethod
-    def sample_data(cls, include_optional: bool = True) -> Dict[str, Any]:
-        """Generate sample prompt template data"""
-        data = {
-            "content": fake.text(max_nb_chars=200),
-            "language_code": fake.random_element(elements=("en", "es", "fr", "de", "zh")),
-        }
-
-        if include_optional:
-            data.update(
-                {
-                    "is_summary": fake.boolean(),
-                }
-            )
-
-        return data
-
-    @classmethod
-    def update_data(cls) -> Dict[str, Any]:
-        """Generate prompt template update data"""
-        return {
-            "content": fake.text(max_nb_chars=150),
-            "language_code": fake.random_element(elements=("en", "es", "fr")),
-        }
-
-    @classmethod
-    def edge_case_data(cls, case_type: str) -> Dict[str, Any]:
-        """Generate prompt template edge case data"""
-        if case_type == "long_content":
-            return {"content": fake.text(max_nb_chars=5000), "language_code": "en"}
-        elif case_type == "special_chars":
-            return {
-                "content": "Template with émojis 🤖 and spëcial chars! @#$%^&*()",
-                "language_code": "en",
-            }
-        elif case_type == "unicode":
-            return {
-                "content": f"Template 测试 тест テスト {fake.text(max_nb_chars=50)}",
-                "language_code": "zh",
-            }
-
-        return super().edge_case_data(case_type)
-
-
-@dataclass
 class SourceDataFactory(BaseDataFactory):
     """Factory for generating source test data"""
 
@@ -1992,7 +1939,6 @@ class TraceDataFactory(BaseDataFactory):
 FACTORY_REGISTRY.update(
     {
         "comment": CommentDataFactory,
-        "prompt_template": PromptTemplateDataFactory,
         "source": SourceDataFactory,
         "status": StatusDataFactory,
         "tag": TagDataFactory,
@@ -2016,7 +1962,6 @@ __all__ = [
     "MetricDataFactory",
     "ModelDataFactory",
     "OrganizationDataFactory",
-    "PromptTemplateDataFactory",
     "SourceDataFactory",
     "StatusDataFactory",
     "TagDataFactory",
