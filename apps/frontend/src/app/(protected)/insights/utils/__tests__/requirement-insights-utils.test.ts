@@ -1,8 +1,10 @@
+import type { ApiClientFactory } from '@/utils/api-client/client-factory';
 import type { Endpoint } from '@/utils/api-client/interfaces/endpoint';
 import type { InsightsRow } from '@/utils/api-client/interfaces/insights';
 import {
   assertInsightsTestRunIdsWithinLimit,
   buildRequirementColumns,
+  fetchTestRunsForEndpoint,
   MAX_INSIGHTS_TEST_RUN_IDS,
   type RequirementInsightColumn,
   resolveEndpointId,
@@ -377,6 +379,36 @@ describe('requirement-insights-utils', () => {
         },
       ];
       expect(resolveEndpointId(numericProjectEndpoints, '42')).toBe('ep-1');
+    });
+  });
+
+  describe('fetchTestRunsForEndpoint', () => {
+    const fakeFactory = () => {
+      const getTestRuns = jest.fn().mockResolvedValue({ data: [] });
+      const factory = {
+        getTestRunsClient: () => ({ getTestRuns }),
+      } as unknown as ApiClientFactory;
+      return { factory, getTestRuns };
+    };
+
+    it('leaves out the tag clause without a run tag', async () => {
+      const { factory, getTestRuns } = fakeFactory();
+      await fetchTestRunsForEndpoint('ep-1', undefined, factory);
+      expect(getTestRuns.mock.calls[0][0].filter).not.toContain('_tags');
+    });
+
+    it('narrows to runs carrying the tag, ignoring case', async () => {
+      const { factory, getTestRuns } = fakeFactory();
+      await fetchTestRunsForEndpoint(
+        'ep-1',
+        undefined,
+        factory,
+        false,
+        " Release 2.3's "
+      );
+      expect(getTestRuns.mock.calls[0][0].filter).toContain(
+        "_tags_relationship/any(x: tolower(x/tag/name) eq tolower('Release 2.3''s'))"
+      );
     });
   });
 

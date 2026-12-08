@@ -29,6 +29,7 @@ describe('toInsightsFailedTestIdsScope', () => {
       timeRange: '1m' as const,
       testRunIds: [] as string[],
       includeExperiments: false,
+      runTag: '',
     };
     expect(toInsightsFailedTestIdsScope(base).outcome).toBe('failed');
     expect(
@@ -46,6 +47,7 @@ describe('toInsightsFailedTestIdsScope', () => {
       timeRange: '1m',
       testRunIds: ['b', 'a'],
       includeExperiments: false,
+      runTag: '',
     });
     expect(scope.testRunIds).toEqual(['a', 'b']);
   });
@@ -72,6 +74,7 @@ describe('fetchInsightsFailedTestIds', () => {
       timeRange: '1m' as const,
       testRunIds: [] as string[],
       includeExperiments: false,
+      runTag: '',
       outcome: 'failed' as const,
     };
 

@@ -44,6 +44,7 @@ describe('fetchFailedTestIdsForInsights resolution', () => {
       timeRange: '1m',
       testRunIds: [],
       includeExperiments: false,
+      runTag: '',
     });
 
     expect(mockResolve).toHaveBeenCalledWith({
@@ -52,6 +53,7 @@ describe('fetchFailedTestIdsForInsights resolution', () => {
       timeRange: '1m',
       testRunIds: [],
       includeExperiments: false,
+      runTag: '',
     });
     expect(mockGetInsightsIds).toHaveBeenCalledWith({
       entity: 'test_result',
@@ -68,6 +70,7 @@ describe('fetchFailedTestIdsForInsights resolution', () => {
       timeRange: '1m',
       testRunIds: ['run-1'],
       includeExperiments: false,
+      runTag: '',
     });
 
     expect(mockResolve).not.toHaveBeenCalled();
@@ -86,6 +89,7 @@ describe('fetchFailedTestIdsForInsights resolution', () => {
       timeRange: '1m',
       testRunIds: ['run-1'],
       includeExperiments: false,
+      runTag: '',
       metricName: 'Accuracy',
       requirementId: 'beh-1',
       outcome: 'all',
