@@ -22,7 +22,7 @@ class MetaLlamaLLM(LiteLLM):
             (default: "Llama-3.3-70B-Instruct").
             api_key (str, optional): API key for Meta Llama. If not provided, will use LLAMA_API_KEY
              from environment.
-            **kwargs: Additional parameters passed to the underlying LiteLLM completion call.
+            **kwargs: Additional LiteLLM constructor arguments (e.g., `timeout`, `on_usage`).
 
         Usage:
             >>> llm = MetaLlamaLLM(model_name="Llama-3.3-70B-Instruct")
@@ -38,4 +38,4 @@ class MetaLlamaLLM(LiteLLM):
         api_key = api_key or os.getenv("LLAMA_API_KEY")
         if api_key is None:
             raise ValueError("LLAMA_API_KEY is not set")
-        super().__init__(self.PROVIDER + "/" + model_name, api_key=api_key)
+        super().__init__(self.PROVIDER + "/" + model_name, api_key=api_key, **kwargs)
