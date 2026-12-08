@@ -1,0 +1,40 @@
+diff --git a/node_modules/nextra-theme-docs/dist/layout.js b/node_modules/nextra-theme-docs/dist/layout.js
+index 57a511f..eb745a7 100644
+--- a/node_modules/nextra-theme-docs/dist/layout.js
++++ b/node_modules/nextra-theme-docs/dist/layout.js
+@@ -23,16 +23,16 @@ const Layout = (t0) => {
+     themeConfig = $[2];
+   }
+   let data;
+-  if ($[3] !== themeConfig) {
++  if ($[3] !== t0) {
+     const {
+       data: t12,
+       error
+-    } = LayoutPropsSchema.safeParse(themeConfig);
++    } = LayoutPropsSchema.safeParse(t0);
+     data = t12;
+     if (error) {
+       throw z.prettifyError(error);
+     }
+-    $[3] = themeConfig;
++    $[3] = t0;
+     $[4] = data;
+   } else {
+     data = $[4];
+@@ -43,6 +43,7 @@ const Layout = (t0) => {
+   let nextThemes;
+   let pageMap;
+   let rest;
++  let _children;
+   if ($[5] !== data) {
+     ({
+       footer,
+@@ -50,6 +51,7 @@ const Layout = (t0) => {
+       pageMap,
+       nextThemes,
+       banner,
++      children: _children,
+       ...rest
+     } = data);
+     $[5] = data;

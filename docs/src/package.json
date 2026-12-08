@@ -3,6 +3,7 @@
     "node": ">=20.9.0"
   },
   "scripts": {
+    "postinstall": "patch-package --error-on-fail",
     "generate-glossary": "node ../scripts/generate-glossary-pages.js",
     "prebuild": "npm run generate-glossary",
     "predev": "npm run generate-glossary",
@@ -37,11 +38,12 @@
     "shiki": "^3.20.0"
   },
   "overrides": {
-    "zod": "4.1.13",
-    "minimatch": ">=11.0.1",
+    "cross-spawn": ">=7.1.0 <8",
+    "zod": ">=4.6.6",
+    "minimatch": ">=11.0.8",
     "@isaacs/brace-expansion": ">=5.0.1",
     "brace-expansion": ">=5.0.9",
-    "dompurify": ">=3.4.17",
+    "dompurify": ">=3.5.0",
     "lodash-es": ">=4.18.1",
     "@xmldom/xmldom": ">=0.9.12",
     "postcss": ">=8.5.23",
@@ -68,6 +70,7 @@
     "eslint-plugin-react-hooks": "^5.1.0",
     "globals": "^15.14.0",
     "pagefind": "^1.4.0",
+    "patch-package": "^8.0.1",
     "prettier": "^3.6.2"
   }
 }
