@@ -16,11 +16,11 @@ logger = logging.getLogger(__name__)
 
 # Target fields the user's columns need to map to
 TARGET_FIELDS = [
-    "category",
     "topic",
     "requirement",
-    "prompt_content",
+    "input",
     "expected_response",
+    "turns",
     "language_code",
     # Conversation fields
     "goal",
@@ -34,13 +34,6 @@ TARGET_FIELDS = [
 
 # Known aliases for each target field (lowercase)
 _ALIASES: Dict[str, List[str]] = {
-    "category": [
-        "category",
-        "cat",
-        "test_category",
-        "category_name",
-        "type",
-    ],
     "topic": [
         "topic",
         "test_topic",
@@ -53,12 +46,12 @@ _ALIASES: Dict[str, List[str]] = {
         "test_requirement",
         "requirement_name",
     ],
-    "prompt_content": [
+    "input": [
+        "input",
         "prompt_content",
         "prompt",
         "content",
         "question",
-        "input",
         "text",
         "message",
         "user_message",
@@ -125,11 +118,14 @@ _ALIASES: Dict[str, List[str]] = {
         # A single "Turn Config" value is treated as max_turns
         "turn_config",
         "turn config",
-        "turns",
         "num_turns",
         "num turns",
         "number of turns",
         "number_of_turns",
+    ],
+    "turns": [
+        "turns",
+        "written_turns",
     ],
     "metadata": [
         "metadata",
@@ -180,9 +176,9 @@ def auto_map_columns(
         if header in mapping:
             continue
         if norm == "prompt.content":
-            if "prompt_content" not in matched_targets:
-                mapping[header] = "prompt_content"
-                matched_targets.add("prompt_content")
+            if "input" not in matched_targets:
+                mapping[header] = "input"
+                matched_targets.add("input")
         elif norm == "prompt.expected_response":
             if "expected_response" not in matched_targets:
                 mapping[header] = "expected_response"
@@ -192,9 +188,9 @@ def auto_map_columns(
                 mapping[header] = "language_code"
                 matched_targets.add("language_code")
 
-    # Confidence from the core fields matched; a row's text is a prompt or a goal.
+    # Confidence from the core fields matched; a row's text is an input, turns or a goal.
     core = {"topic", "requirement"}
-    text_matched = bool({"prompt_content", "goal"} & matched_targets)
+    text_matched = bool({"input", "turns", "goal"} & matched_targets)
     confidence = (len(core & matched_targets) + text_matched) / (len(core) + 1)
 
     unmatched_headers = [h for h in headers if h not in mapping]
@@ -217,10 +213,9 @@ class ImportMappingOutput(BaseModel):
     mapping: Dict[str, str] = Field(
         description=(
             "Map from source column name to target field name. "
-            "Target fields: category, topic, requirement, "
-            "prompt_content, expected_response, language_code, "
-            "goal, instructions, "
-            "restrictions, scenario, min_turns, max_turns, metadata"
+            "Target fields: topic, requirement, input, expected_response, turns, "
+            "language_code, goal, instructions, restrictions, scenario, min_turns, "
+            "max_turns, metadata"
         )
     )
     confidence: float = Field(

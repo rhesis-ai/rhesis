@@ -35,10 +35,10 @@ def clear_sessions(tmp_path):
 class TestApplyMapping:
     def test_renames_columns(self):
         rows = [{"Question": "hi", "Cat": "Safety"}]
-        mapping = {"Question": "prompt_content", "Cat": "category"}
+        mapping = {"Question": "input", "Cat": "topic"}
         result = apply_mapping(rows, mapping)
-        assert result[0]["prompt_content"] == "hi"
-        assert result[0]["category"] == "Safety"
+        assert result[0]["input"] == "hi"
+        assert result[0]["topic"] == "Safety"
 
     def test_unmapped_preserved(self):
         rows = [{"prompt": {"content": "hi"}, "extra": "val"}]
@@ -59,17 +59,16 @@ class TestApplyMapping:
 class TestNormalizeRow:
     def test_flat_to_nested(self):
         row = {
-            "prompt_content": "test prompt",
+            "input": "test prompt",
             "expected_response": "response",
             "language_code": "en",
-            "category": "Safety",
         }
         result = normalize_row(row)
         assert "prompt" in result
         assert result["prompt"]["content"] == "test prompt"
         assert result["prompt"]["expected_response"] == "response"
         assert result["prompt"]["language_code"] == "en"
-        assert "prompt_content" not in result
+        assert "input" not in result
 
     def test_already_nested(self):
         row = {
@@ -79,11 +78,8 @@ class TestNormalizeRow:
         result = normalize_row(row)
         assert result["prompt"]["content"] == "already nested"
 
-    def test_prompt_content_is_dict(self):
-        row = {
-            "prompt_content": {"content": "actual text"},
-            "category": "Safety",
-        }
+    def test_input_is_dict(self):
+        row = {"input": {"content": "actual text"}}
         result = normalize_row(row)
         assert result["prompt"]["content"] == "actual text"
         assert isinstance(result["prompt"]["content"], str)
@@ -305,8 +301,7 @@ class TestImportServiceParse:
     def test_parse_with_mapping(self):
         import_id = self._setup_session()
         mapping = {
-            "Question": "prompt_content",
-            "Cat": "category",
+            "Question": "input",
             "Subject": "topic",
             "Requirement": "requirement",
         }
@@ -315,7 +310,7 @@ class TestImportServiceParse:
         assert "validation_summary" in result
         assert "preview" in result
         session = ImportSessionStore.get_session(import_id)
-        assert session.parsed_rows[0]["topic"] == "Safety › Content"
+        assert session.parsed_rows[0]["topic"] == "Content"
 
     def test_parse_nonexistent_session(self):
         with pytest.raises(ValueError, match="not found"):
@@ -338,12 +333,21 @@ class TestImportServiceConfirm:
         self, test_db, test_org_id, authenticated_user_id
     ):
         rows = [
-            {"topic": "T", "requirement": "R", "prompt_content": "A question"},
+            {"topic": "T", "requirement": "R", "input": "A question"},
             {"topic": "T", "requirement": "R", "goal": "A goal"},
         ]
         test_set = self._confirm(test_db, test_org_id, authenticated_user_id, rows)
 
         assert sorted(test.simulate for test in test_set.tests) == [False, True]
+
+    def test_written_turns_confirm_as_one_test(self, test_db, test_org_id, authenticated_user_id):
+        turns = [{"input": "Hi", "reply": "Hello"}, {"input": "Refund ORD-1"}]
+        rows = [{"topic": "T", "requirement": "R", "turns": json.dumps(turns)}]
+        test_set = self._confirm(test_db, test_org_id, authenticated_user_id, rows)
+
+        (test,) = test_set.tests
+        assert [turn["input"] for turn in test.turns] == ["Hi", "Refund ORD-1"]
+        assert test.turns[0]["reply"] == "Hello"
 
 
 # ── ImportService.preview ────────────────────────────────────────
@@ -356,7 +360,7 @@ class TestImportServicePreview:
         result = ImportService.analyze(file_bytes=file_bytes, filename="test.json")
         ImportService.parse(
             result["import_id"],
-            {"category": "category", "prompt_content": "prompt_content"},
+            {"category": "category", "prompt_content": "input"},
         )
         page = ImportService.preview(result["import_id"], page=1, page_size=10)
         assert page is not None
@@ -443,7 +447,7 @@ class TestRowCountLimits:
                 result["import_id"],
                 {
                     "category": "category",
-                    "prompt_content": "prompt_content",
+                    "prompt_content": "input",
                 },
             )
 
@@ -496,8 +500,7 @@ class TestServiceDiskPersistence:
         result = ImportService.analyze(file_bytes=file_bytes, filename="test.json")
         import_id = result["import_id"]
         mapping = {
-            "Question": "prompt_content",
-            "Cat": "category",
+            "Question": "input",
             "Subject": "topic",
             "Requirement": "requirement",
         }
@@ -509,7 +512,7 @@ class TestServiceDiskPersistence:
         session = ImportSessionStore.get_session(import_id)
         assert session is not None
         assert len(session.parsed_rows) == 1
-        assert session.parsed_rows[0]["topic"] == "Safety › Content"
+        assert session.parsed_rows[0]["topic"] == "Content"
 
     def test_parse_after_memory_clear(self):
         """analyze → clear memory → parse still works (disk reload)."""
@@ -529,8 +532,7 @@ class TestServiceDiskPersistence:
         ImportSessionStore._sessions.clear()
 
         mapping = {
-            "Question": "prompt_content",
-            "Cat": "category",
+            "Question": "input",
             "Subject": "topic",
             "Requirement": "requirement",
         }
@@ -546,7 +548,7 @@ class TestServiceDiskPersistence:
         import_id = result["import_id"]
         ImportService.parse(
             import_id,
-            {"category": "category", "prompt_content": "prompt_content"},
+            {"category": "category", "prompt_content": "input"},
         )
 
         # Simulate server restart

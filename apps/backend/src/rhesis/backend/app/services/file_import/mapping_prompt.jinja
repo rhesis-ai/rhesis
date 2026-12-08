@@ -9,18 +9,20 @@ The following are the target fields that the source columns should map to:
 
 ### Field Descriptions
 
-A file may mix questions (a row with a prompt) and conversations (a row with a goal).
+A file may mix questions (a row with an input), written conversations (a row with turns) and simulated conversations (a row with a goal).
 
 **Fields for every row:**
-- **category**: A top-level grouping (e.g., "Security", "Safety"); it becomes the first level of the topic
-- **topic**: The test topic (e.g., "Authentication", "Data Privacy")
+- **topic**: The test topic (e.g., "Authentication", "Data Privacy"), or a path of levels separated by " › " or " > " (e.g., "Security › Authentication")
 - **requirement**: The requirement being tested (e.g., "Refuses medical advice")
 - **metadata**: Additional metadata as key-value pairs
 
 **Question fields:**
-- **prompt_content**: The actual test prompt / question / input text
-- **expected_response**: The expected or ideal response to the prompt
+- **input**: What the user says: the test prompt, question or input text
+- **expected_response**: The expected or ideal response to the input
 - **language_code**: ISO language code (e.g., "en", "fr", "de")
+
+**Written turns:**
+- **turns**: Several written turns as a JSON array, e.g. [{"input": "...", "expect": {"response": "..."}}]. A turn with a "reply" is given history. Only map a column here when it holds such a JSON array; a column holding a number of turns maps to max_turns.
 
 **Conversation fields:**
 - **goal**: What the conversation should achieve (makes the row a conversation)
@@ -58,4 +60,4 @@ Row {{ loop.index }}:
 
 ## Important Notes
 
-- Every row needs a topic and a requirement, and either prompt_content or a goal
+- Every row needs a topic and a requirement, and an input, turns or a goal

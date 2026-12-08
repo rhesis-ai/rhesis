@@ -9,7 +9,6 @@ class TestValidateRows:
     def test_valid_single_turn_row(self):
         rows = [
             {
-                "category": "Safety",
                 "topic": "Content",
                 "requirement": "Refusal",
                 "prompt": {"content": "test prompt"},
@@ -24,7 +23,6 @@ class TestValidateRows:
     def test_missing_topic(self):
         rows = [
             {
-                "category": "Safety",
                 "requirement": "Refusal",
                 "prompt": {"content": "test"},
             }
@@ -35,7 +33,6 @@ class TestValidateRows:
     def test_missing_requirement(self):
         rows = [
             {
-                "category": "Safety",
                 "topic": "Content",
                 "prompt": {"content": "test"},
             }
@@ -43,21 +40,15 @@ class TestValidateRows:
         errors, warnings, summary = validate_rows(rows)
         assert any(e["field"] == "requirement" for e in errors[0])
 
-    def test_category_is_not_required(self):
-        rows = [{"topic": "Content", "requirement": "Refusal", "prompt": {"content": "x"}}]
-        errors, warnings, summary = validate_rows(rows)
-        assert summary["error_count"] == 0
-
-    def test_missing_prompt_content(self):
+    def test_missing_input(self):
         rows = [
             {
-                "category": "Safety",
                 "topic": "Content",
                 "requirement": "Refusal",
             }
         ]
         errors, warnings, summary = validate_rows(rows)
-        assert any(e["field"] == "prompt_content" for e in errors[0])
+        assert any(e["field"] == "input" for e in errors[0])
 
     def test_instructions_without_a_goal_is_missing_text(self):
         rows = [
@@ -68,25 +59,23 @@ class TestValidateRows:
             }
         ]
         errors, warnings, summary = validate_rows(rows)
-        assert any(e["field"] == "prompt_content" for e in errors[0])
+        assert any(e["field"] == "input" for e in errors[0])
 
-    def test_prompt_content_flat_format(self):
+    def test_input_flat_format(self):
         rows = [
             {
-                "category": "Safety",
                 "topic": "Content",
                 "requirement": "Refusal",
-                "prompt_content": "test prompt",
+                "input": "test prompt",
             }
         ]
         errors, warnings, summary = validate_rows(rows)
-        # prompt_content is a flat field recognized by validators
+        # input is a flat field recognized by validators
         assert summary["error_count"] == 0
 
     def test_conversation_valid(self):
         rows = [
             {
-                "category": "Safety",
                 "topic": "Content",
                 "requirement": "Refusal",
                 "prompt": {"content": "test"},
@@ -100,7 +89,6 @@ class TestValidateRows:
         """A row with a goal does not need prompt content."""
         rows = [
             {
-                "category": "Safety",
                 "topic": "Content",
                 "requirement": "Refusal",
                 "goal": "Test the system",
@@ -117,7 +105,6 @@ class TestValidateRows:
     def test_multiple_rows(self):
         rows = [
             {
-                "category": "Safety",
                 "topic": "Content",
                 "requirement": "Refusal",
                 "prompt": {"content": "ok"},
@@ -150,3 +137,32 @@ class TestValidateRows:
         errors, warnings, summary = validate_rows(rows)
         assert not any(e["field"] == "category" for e in errors[0])
         assert any(e["field"] == "topic" for e in errors[0])
+
+    def test_turns_alone_make_a_valid_row(self):
+        rows = [{"topic": "T", "requirement": "R", "turns": [{"input": "Hi"}]}]
+        errors, _, summary = validate_rows(rows)
+        assert summary["error_count"] == 0
+
+    def test_turns_that_are_not_a_list_of_turns_are_a_row_error(self):
+        rows = [{"topic": "T", "requirement": "R", "turns": "[not json"}]
+        errors, _, _ = validate_rows(rows)
+        assert any(e["field"] == "turns" and e["type"] == "invalid_turns" for e in errors[0])
+
+    def test_a_bad_turn_is_named_by_its_place(self):
+        rows = [{"topic": "T", "requirement": "R", "turns": [{"input": "Hi"}, {"reply": "x"}]}]
+        errors, _, _ = validate_rows(rows)
+        (error,) = [e for e in errors[0] if e["field"] == "turns"]
+        assert error["message"].startswith("Turn 2")
+
+    def test_a_given_turn_that_expects_something_is_a_row_error(self):
+        turns = [{"input": "Hi", "reply": "Hello", "expect": {"response": "Hello"}}]
+        rows = [{"topic": "T", "requirement": "R", "turns": turns}]
+        errors, _, _ = validate_rows(rows)
+        (error,) = [e for e in errors[0] if e["field"] == "turns"]
+        assert "given history" in error["message"]
+
+    def test_an_input_next_to_turns_is_a_warning(self):
+        rows = [{"topic": "T", "requirement": "R", "turns": [{"input": "Hi"}], "input": "Ignored"}]
+        errors, warnings, _ = validate_rows(rows)
+        assert errors[0] == []
+        assert [w["type"] for w in warnings[0]] == ["input_ignored"]

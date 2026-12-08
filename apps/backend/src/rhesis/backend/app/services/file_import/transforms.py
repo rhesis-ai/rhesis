@@ -5,9 +5,8 @@ Handles column renaming (apply_mapping) and flat-to-nested normalisation.
 
 import json
 import logging
-from typing import Any, Dict, List
-
-from rhesis.sdk.synthesizers.content import TOPIC_SEPARATOR, topic_path
+import re
+from typing import Any, Dict, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -58,23 +57,92 @@ def _flatten_old_configuration(row: Dict[str, Any]) -> None:
                 row[field] = nested[field]
 
 
+def parse_turn_config(value: str) -> Optional[Tuple[Optional[int], Optional[int]]]:
+    """Parse a turn-config value into (min_turns, max_turns).
+
+    Either element may be None when only one bound is specified.
+
+    Supported formats:
+    - "3"              → (3, 3)         single integer → exact turn count
+    - "3 turns"        → (3, 3)         with unit word
+    - "2-5"            → (2, 5)         hyphen/en-dash range
+    - "2–5"            → (2, 5)         em-dash range
+    - "2 to 5"         → (2, 5)         word range
+    - "2..5"           → (2, 5)         dot range
+    - "min 2, max 5"   → (2, 5)         labelled pair (comma or space separated)
+    - "min:2 max:5"    → (2, 5)         colon-labelled pair
+    - "max 5"          → (None, 5)      max only
+    - "max:5"          → (None, 5)
+    - "min 2"          → (2, None)      min only
+    - "min:2"          → (2, None)
+
+    Returns None if the value cannot be parsed.
+    """
+    v = value.strip().lower()
+
+    # Labelled pair: "min 2, max 5" / "min:2 max:5" / "min=2,max=5" etc.
+    min_match = re.search(r"min\s*[=:]\s*(\d+)", v)
+    max_match = re.search(r"max\s*[=:]\s*(\d+)", v)
+    # Also accept bare "min 2" / "max 5" (space separator, no punctuation)
+    if not min_match:
+        min_match = re.search(r"\bmin\s+(\d+)", v)
+    if not max_match:
+        max_match = re.search(r"\bmax\s+(\d+)", v)
+
+    if min_match or max_match:
+        min_v = int(min_match.group(1)) if min_match else None
+        max_v = int(max_match.group(1)) if max_match else None
+        return min_v, max_v
+
+    # Range formats: "2-5", "2–5", "2 - 5", "2..5", "2 to 5"
+    range_match = re.match(r"^(\d+)\s*(?:[-–]|\.\.|\bto\b)\s*(\d+)$", v)
+    if range_match:
+        return int(range_match.group(1)), int(range_match.group(2))
+
+    # Single integer, optionally followed by a unit word ("3", "3 turns", "3 turn")
+    single_match = re.match(r"^(\d+)(?:\s+turns?)?$", v)
+    if single_match:
+        n = int(single_match.group(1))
+        return n, n
+
+    return None
+
+
+def _read_turns(row: Dict[str, Any]) -> None:
+    """A ``turns`` cell holds JSON text in CSV and Excel. A number or a range there is an
+    old turn count, read as ``max_turns``. Anything else stays as it is, for the validator
+    to name."""
+    value = row.get("turns")
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        value = str(int(value)) if float(value).is_integer() else str(value)
+    if not isinstance(value, str):
+        return
+    text = value.strip()
+    if not text:
+        row.pop("turns")
+    elif text.startswith(("[", "{")):
+        try:
+            row["turns"] = json.loads(text)
+        except json.JSONDecodeError:
+            pass
+    elif parse_turn_config(text) is not None:
+        row.pop("turns")
+        if not str(row.get("max_turns") or "").strip():
+            row["max_turns"] = text
+
+
 def normalize_row(row: Dict[str, Any]) -> Dict[str, Any]:
     """Normalize flat format to the nested format expected by the SDK.
 
-    Converts prompt_content/expected_response/language_code into a
-    nested ``prompt`` dict if they aren't already nested, and folds a
-    category column into the topic path as its first level.
+    Converts input/expected_response/language_code into a nested ``prompt``
+    dict if they aren't already nested, and reads a ``turns`` cell as JSON.
     """
     result = dict(row)
     _flatten_old_configuration(result)
-    category = result.pop("category", None)
-    if category:
-        topic = result.get("topic")
-        typed = TOPIC_SEPARATOR.join(map(str, topic)) if isinstance(topic, list) else topic
-        result["topic"] = topic_path(str(category), str(typed or ""))
+    _read_turns(result)
 
     # If we have flat prompt fields, build the nested prompt object
-    prompt_content = result.pop("prompt_content", None)
+    prompt_content = result.pop("input", None)
     expected_response = result.pop("expected_response", None)
     language_code = result.pop("language_code", None)
 

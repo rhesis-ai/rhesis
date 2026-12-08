@@ -11,27 +11,34 @@ from rhesis.backend.app.services.file_import.mapping import (
 
 class TestAutoMapColumns:
     def test_exact_match(self):
-        headers = ["category", "topic", "requirement", "prompt_content"]
+        headers = ["topic", "requirement", "input", "turns"]
         result = auto_map_columns(headers)
-        assert result["mapping"]["category"] == "category"
         assert result["mapping"]["topic"] == "topic"
         assert result["mapping"]["requirement"] == "requirement"
-        assert result["mapping"]["prompt_content"] == "prompt_content"
+        assert result["mapping"]["input"] == "input"
+        assert result["mapping"]["turns"] == "turns"
 
     def test_alias_match(self):
-        headers = ["question", "cat", "subject", "expected_output"]
+        headers = ["question", "subject", "expected_output"]
         result = auto_map_columns(headers)
-        assert result["mapping"].get("question") == "prompt_content"
-        assert result["mapping"].get("cat") == "category"
+        assert result["mapping"].get("question") == "input"
         assert result["mapping"].get("subject") == "topic"
         assert result["mapping"].get("expected_output") == "expected_response"
 
+    def test_an_old_prompt_content_column_maps_to_input(self):
+        result = auto_map_columns(["prompt_content"])
+        assert result["mapping"]["prompt_content"] == "input"
+
+    def test_category_is_no_target(self):
+        result = auto_map_columns(["category", "topic"])
+        assert "category" not in result["mapping"]
+        assert "category" not in result["unmatched_targets"]
+
     def test_case_insensitive_match(self):
-        headers = ["Category", "TOPIC", "Prompt_Content"]
+        headers = ["TOPIC", "Prompt_Content"]
         result = auto_map_columns(headers)
-        assert result["mapping"]["Category"] == "category"
         assert result["mapping"]["TOPIC"] == "topic"
-        assert result["mapping"]["Prompt_Content"] == "prompt_content"
+        assert result["mapping"]["Prompt_Content"] == "input"
 
     def test_no_match(self):
         headers = ["xyz", "abc", "123"]
@@ -40,15 +47,14 @@ class TestAutoMapColumns:
         assert result["confidence"] < 0.5
 
     def test_partial_match(self):
-        headers = ["category", "unknown_col", "prompt_content"]
+        headers = ["topic", "unknown_col", "prompt_content"]
         result = auto_map_columns(headers)
-        assert "category" in result["mapping"]
+        assert "topic" in result["mapping"]
         assert "prompt_content" in result["mapping"]
         assert "unknown_col" not in result["mapping"]
 
     def test_confidence_full_match(self):
         headers = [
-            "category",
             "topic",
             "requirement",
             "prompt_content",
@@ -58,7 +64,7 @@ class TestAutoMapColumns:
         assert result["confidence"] >= 0.7
 
     def test_confidence_low_match(self):
-        headers = ["foo", "bar", "baz", "category"]
+        headers = ["foo", "bar", "baz", "topic"]
         result = auto_map_columns(headers)
         # Lower confidence with minimal matches
         assert result["confidence"] < 0.7
@@ -69,23 +75,23 @@ class TestAutoMapColumns:
         assert result["confidence"] == 0.0
 
     def test_unmatched_headers_reported(self):
-        headers = ["category", "unknown_col"]
+        headers = ["topic", "unknown_col"]
         result = auto_map_columns(headers)
         assert "unknown_col" in result["unmatched_headers"]
 
     def test_unmatched_targets_reported(self):
-        headers = ["category"]
+        headers = ["goal"]
         result = auto_map_columns(headers)
         assert "topic" in result["unmatched_targets"]
         assert "requirement" in result["unmatched_targets"]
 
     def test_min_turns_exact_match(self):
-        headers = ["category", "topic", "requirement", "goal", "min_turns"]
+        headers = ["topic", "requirement", "goal", "min_turns"]
         result = auto_map_columns(headers)
         assert result["mapping"].get("min_turns") == "min_turns"
 
     def test_max_turns_exact_match(self):
-        headers = ["category", "topic", "requirement", "goal", "max_turns"]
+        headers = ["topic", "requirement", "goal", "max_turns"]
         result = auto_map_columns(headers)
         assert result["mapping"].get("max_turns") == "max_turns"
 
@@ -110,9 +116,10 @@ class TestAutoMapColumns:
         result = auto_map_columns(["turn_config"])
         assert result["mapping"].get("turn_config") == "max_turns"
 
-    def test_turns_alias_maps_to_max_turns(self):
+    def test_a_turns_column_maps_to_written_turns(self):
+        # A numeric "turns" cell still reads as max_turns: see normalize_row.
         result = auto_map_columns(["turns"])
-        assert result["mapping"].get("turns") == "max_turns"
+        assert result["mapping"].get("turns") == "turns"
 
     def test_num_turns_alias_maps_to_max_turns(self):
         result = auto_map_columns(["num_turns"])
@@ -139,13 +146,13 @@ class TestIsLlmAvailable:
 
 class TestLlmMapColumnsFallback:
     def test_falls_back_to_auto_when_no_llm(self):
-        headers = ["category", "prompt_content"]
+        headers = ["topic", "prompt_content"]
         result = llm_map_columns(
             headers=headers,
-            sample_rows=[{"category": "Safety", "prompt_content": "test"}],
+            sample_rows=[{"topic": "Safety", "prompt_content": "test"}],
             db=None,
             user=None,
         )
         # Should fall back to auto_map_columns
         assert "mapping" in result
-        assert result["mapping"].get("category") == "category"
+        assert result["mapping"].get("topic") == "topic"
