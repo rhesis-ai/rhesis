@@ -2,6 +2,7 @@ import type {
   CriterionEvaluation,
   GoalEvaluation,
   MetricResult,
+  TestResultDetail,
   UnitResult,
 } from '@/utils/api-client/interfaces/test-results';
 import type {
@@ -81,7 +82,7 @@ export interface ResultCheckGroup {
   key: 'test' | 'metrics';
   title: string;
   checks: ResultCheck[];
-  /** Set when the whole group is one metric, so it is annotated from the group header. */
+  /** The goal metric whose criteria the group lists, annotated from the group header. */
   metric?: string;
 }
 
@@ -90,6 +91,25 @@ interface ResultCheckInput {
   goalEvaluation?: GoalEvaluation;
   requirementName?: string;
   metricsSource?: MetricsSource | string;
+  /** The test's own metrics, which belong with the goal under "This test". */
+  ownMetricNames?: ReadonlySet<string>;
+}
+
+/**
+ * The names a result's own test metrics are stored under: those in the test as it ran,
+ * and any stored row of one of their ids under another name.
+ */
+export function ownMetricNamesOf(
+  result: Pick<TestResultDetail, 'test_spec' | 'metric_results'>
+): Set<string> {
+  const own = result.test_spec?.metrics ?? [];
+  const ids = new Set(own.map(m => m.id));
+  return new Set([
+    ...own.map(m => m.name),
+    ...(result.metric_results ?? [])
+      .filter(row => row.metric_id && ids.has(row.metric_id))
+      .map(row => row.metric_name),
+  ]);
 }
 
 const DEFAULT_GOAL_METRIC = 'Goal Achievement';
@@ -333,10 +353,13 @@ export function buildResultChecks({
   goalEvaluation,
   requirementName,
   metricsSource,
+  ownMetricNames: own,
 }: ResultCheckInput): ResultCheckGroup[] {
   const entries = Object.entries(metrics);
   const goal = entries.find(([name]) => isGoalMetricName(name));
-  const others = entries.filter(([name]) => !isGoalMetricName(name));
+  const isOwn = ([name]: [string, MetricResult]) => !!own?.has(name);
+  const testOwn = entries.filter(e => !isGoalMetricName(e[0]) && isOwn(e));
+  const others = entries.filter(e => !isGoalMetricName(e[0]) && !isOwn(e));
   // A live run can carry goal_evaluation criteria without the metric entry.
   const [goalName, goalResult] =
     goal ??
@@ -345,11 +368,14 @@ export function buildResultChecks({
       : []);
 
   const groups: ResultCheckGroup[] = [];
-  if (goalName) {
+  if (goalName || testOwn.length > 0) {
     groups.push({
       key: 'test',
       title: 'This test',
-      checks: goalChecks(goalName, goalResult, goalEvaluation),
+      checks: [
+        ...(goalName ? goalChecks(goalName, goalResult, goalEvaluation) : []),
+        ...testOwn.map(([name, result]) => metricCheck(name, result)),
+      ],
       metric: goalName,
     });
   }
@@ -514,7 +540,7 @@ function metricTurnChecks(
   name: string,
   result: MetricResult | undefined,
   rows: StoredMetricResult[],
-  turnCount?: number
+  sentTurns?: number[]
 ): [number, ResultCheck][] {
   if (result && !unitsKnowTheirTurn(result)) {
     const check = metricCheck(name, result);
@@ -528,8 +554,10 @@ function metricTurnChecks(
   }
   if (!result) return [];
   if (!result.spans?.length) {
-    // A one-turn conversation stores a turn metric's own result, with no units.
-    return turnCount === 1 ? [[1, metricCheck(name, result)]] : [];
+    // One sent turn stores a turn metric's own result, with no units.
+    return sentTurns?.length === 1
+      ? [[sentTurns[0], metricCheck(name, result)]]
+      : [];
   }
   return result.spans.map(unit => {
     const turn = (unit.turn as number) + 1;
@@ -570,11 +598,12 @@ function withOverride(check: ResultCheck, passed: boolean): ResultCheck {
 export function buildTurnChecks({
   metrics,
   metricResults,
-  turnCount,
+  sentTurns,
 }: {
   metrics?: Record<string, MetricResult>;
   metricResults?: StoredMetricResult[];
-  turnCount?: number;
+  /** The sent turns' numbers; a metric judged on the only one is placed on it. */
+  sentTurns?: number[];
 }): TurnChecks {
   const rows = metricResults ?? [];
   const rowsByMetric = turnRowsByMetric(rows);
@@ -592,7 +621,7 @@ export function buildTurnChecks({
       name,
       metrics?.[name],
       rowsByMetric.get(name) ?? [],
-      turnCount
+      sentTurns
     )) {
       addTurnCheck(
         byTurn,

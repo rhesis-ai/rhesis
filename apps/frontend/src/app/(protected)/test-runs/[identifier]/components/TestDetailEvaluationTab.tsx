@@ -47,6 +47,7 @@ import { testPreviewSx } from '@/app/(protected)/endpoints/components/endpoint-s
 import { BORDER_RADIUS, ELEVATION } from '@/styles/theme-constants';
 import {
   buildResultChecks,
+  ownMetricNamesOf,
   withCitationTrace,
   checksSummary,
   type ResultCheckGroup,
@@ -58,6 +59,8 @@ import {
   resultExpectedResponse,
   resultGoal,
 } from '@/utils/result-summary';
+import { specOfResult } from '@/utils/api-client/test-spec-api';
+import { sentTurnCount } from '@/utils/conversation-from-spans';
 
 interface TestDetailEvaluationTabProps {
   test: TestResultDetail;
@@ -305,8 +308,10 @@ function CheckGroupCard({
   const groupMetric = group.metric
     ? test.test_metrics?.metrics?.[group.metric]
     : undefined;
+  // The goal's reasoning shows when its criteria, which carry no result of their own, stand in for it.
   const showReasoning =
-    !!groupMetric?.reason && group.checks.every(c => !c.result);
+    !!groupMetric?.reason &&
+    group.checks.every(c => c.metric !== group.metric || !c.result);
 
   return (
     <ResultCheckCard
@@ -325,17 +330,15 @@ function CheckGroupCard({
           />
         )
       }
-      rowActions={
-        group.metric
-          ? undefined
-          : check => (
-              <MetricActions
-                metric={check.metric}
-                annotation={annotations.get(check.metric)}
-                result={check.result}
-                onAnnotateMetric={onAnnotateMetric}
-              />
-            )
+      rowActions={check =>
+        check.metric === group.metric ? undefined : (
+          <MetricActions
+            metric={check.metric}
+            annotation={annotations.get(check.metric)}
+            result={check.result}
+            onAnnotateMetric={onAnnotateMetric}
+          />
+        )
       }
       footer={
         showReasoning &&
@@ -378,19 +381,22 @@ export default function TestDetailEvaluationTab({
           goalEvaluation: test.test_output?.goal_evaluation,
           requirementName: test.test?.requirement?.name,
           metricsSource,
+          ownMetricNames: ownMetricNamesOf(test),
         }),
         test.trace_id
       ),
     [test, metricsSource]
   );
 
-  // Same filter as the conversation view, so "All turns" means the turns shown there.
-  const turnCount = useMemo(() => {
-    const turns = (test.test_output?.conversation_summary ?? []).filter(
-      turn => turn.penelope_message || turn.target_response
-    );
-    return turns.length || undefined;
-  }, [test.test_output?.conversation_summary]);
+  // The sent turns shown in the conversation view, so "All turns" means those.
+  const turnCount = useMemo(
+    () =>
+      sentTurnCount(
+        test.test_output?.conversation_summary ?? [],
+        specOfResult(test)
+      ) || undefined,
+    [test]
+  );
 
   // metric name -> the annotation on that metric. The summary is already
   // reduced to the newest per target, so there is no comparison to make.

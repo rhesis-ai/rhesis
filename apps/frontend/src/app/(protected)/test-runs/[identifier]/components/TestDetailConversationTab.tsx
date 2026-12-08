@@ -36,6 +36,7 @@ import { getEffectiveTestResultStatus } from '@/utils/test-result-status';
 import { getEndpointFailure } from '@/utils/endpoint-failure';
 import { specOfResult } from '@/utils/api-client/test-spec-api';
 import { isConversationResult } from '@/utils/result-summary';
+import { ownMetricNamesOf } from '@/utils/result-checks';
 
 interface TestDetailConversationTabProps {
   test: TestResultDetail;
@@ -150,6 +151,7 @@ export default function TestDetailConversationTab({
   );
 
   const spec = useMemo(() => specOfResult(test), [test]);
+  const ownNames = useMemo(() => ownMetricNamesOf(test), [test]);
   const singleExchange = !isConversationResult(test);
 
   // Fetch traces, trace detail, and span files in one chain.
@@ -288,6 +290,7 @@ export default function TestDetailConversationTab({
         goalEvaluation={test.test_output?.goal_evaluation}
         metrics={test.test_metrics?.metrics}
         metricResults={test.metric_results}
+        ownMetricNames={ownNames}
         project={project}
         projectName={projectName}
         onResponseClick={

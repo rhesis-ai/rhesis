@@ -54,6 +54,7 @@ import {
   type ResultCheckGroup,
   type TurnChecks,
 } from '@/utils/result-checks';
+import { sentTurnNumbers } from '@/utils/conversation-from-spans';
 
 // Superhero (female) emoji built from code points to avoid linter emoji detection.
 // U+1F9B8 (superhero) + U+200D (ZWJ) + U+2640 (female sign) + U+FE0F (variation selector)
@@ -146,6 +147,8 @@ interface ConversationHistoryProps {
   metrics?: Record<string, MetricResult>;
   /** The result's stored rows; their per-turn units colour the turns when present. */
   metricResults?: StoredMetricResult[];
+  /** The test's own metrics, listed with the goal under "This test". */
+  ownMetricNames?: ReadonlySet<string>;
   /** Per-turn checks worked out by the caller, e.g. from a production trace's turn spans. */
   turnChecks?: TurnChecks;
   project?: Project | { icon?: string; useCase?: string; name?: string };
@@ -220,6 +223,7 @@ export default function ConversationHistory({
   onShowEvaluation,
   requirementName,
   metricsSource,
+  ownMetricNames,
   reviewerName,
   onOverrideVerdict,
   onUndoReview,
@@ -327,11 +331,13 @@ export default function ConversationHistory({
     goalEvaluation,
     requirementName,
     metricsSource,
+    ownMetricNames,
   });
   const shownResultStatus: TestResultStatus | undefined =
     resultStatus ?? checksStatus(checkGroups);
   // Only checks about a turn colour it; conversation checks link to the turns they cite.
-  const shownTurnCount = actualConversationTurns.length;
+  const sentTurns = sentTurnNumbers(actualConversationTurns);
+  const sentKey = sentTurns.join(',');
   const builtTurnChecks = useMemo(
     () =>
       turnChecks
@@ -339,9 +345,9 @@ export default function ConversationHistory({
         : buildTurnChecks({
             metrics,
             metricResults,
-            turnCount: shownTurnCount,
+            sentTurns: sentKey ? sentKey.split(',').map(Number) : [],
           }),
-    [turnChecks, metrics, metricResults, shownTurnCount]
+    [turnChecks, metrics, metricResults, sentKey]
   );
   const checksByTurn = turnChecks ?? builtTurnChecks ?? new Map();
   const renderedTurns = actualConversationTurns.map(turn => turn.turn);
@@ -956,6 +962,7 @@ export default function ConversationHistory({
         groups={checkGroups}
         status={shownResultStatus}
         turnCount={actualConversationTurns.length}
+        judgedTurnCount={sentTurns.length}
         onTurnLink={goToTurn}
         renderedTurns={renderedTurns}
         singleExchange={singleExchange}

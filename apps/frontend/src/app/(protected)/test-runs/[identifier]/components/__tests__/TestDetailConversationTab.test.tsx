@@ -373,6 +373,43 @@ describe('TestDetailConversationTab — a test as it ran', () => {
     ]);
   });
 
+  it('marks given turns and expectations on a stored conversation summary too', async () => {
+    mockListTraces.mockResolvedValue({ traces: [] });
+    const exchange = (turn: number) => ({
+      turn,
+      timestamp: '',
+      session_id: '',
+      penelope_reasoning: '',
+      penelope_message: `question ${turn}`,
+      target_response: `answer ${turn}`,
+      success: true,
+    });
+    const result = {
+      id: u(4),
+      execution: 'ok',
+      verdict: 'pass',
+      test_output: { conversation_summary: [exchange(1), exchange(2)] },
+      test_spec: {
+        turns: [
+          { input: 'question 1', reply: 'answer 1', files: [], expect: {} },
+          { input: 'question 2', files: [], expect: { response: 'Paris' } },
+        ],
+        simulation: null,
+        expect: {},
+        metrics: [],
+      },
+    } as unknown as TestResultDetail;
+
+    render(<TestDetailConversationTab test={result} />);
+
+    await waitFor(() => expect(mockListTraces).toHaveBeenCalled());
+    expect(lastSummary.map(t => t.source)).toEqual(['given', 'script']);
+    expect(lastSummary.map(t => t.expected?.response ?? null)).toEqual([
+      null,
+      'Paris',
+    ]);
+  });
+
   it('shows the stored exchange when the trace has no turns', async () => {
     mockListTraces.mockResolvedValue({ traces: [] });
     render(<TestDetailConversationTab test={makeSingleTurnResult()} />);

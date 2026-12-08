@@ -167,6 +167,46 @@ describe('EvaluationTab', () => {
   });
 });
 
+describe("EvaluationTab a test's own metric", () => {
+  it('lists it under This test, not under the requirement', () => {
+    mockTestResult.current = {
+      id: 'r-2',
+      execution: 'ok',
+      verdict: 'fail',
+      test: { requirement: { name: 'Follows the refund policy' } },
+      test_spec: {
+        turns: [],
+        expect: {},
+        metrics: [{ id: 'm-1', name: 'Offers a full refund' }],
+      },
+      test_metrics: {
+        execution_time: 1,
+        metrics: {
+          'Offers a full refund': { is_successful: false, reason: 'No.' },
+          'Refund policy followed': { is_successful: false, reason: 'No.' },
+        },
+      },
+    } as unknown as TestResultDetail;
+    renderTab(root);
+
+    expect(screen.getByText('This test')).toBeInTheDocument();
+    expect(
+      screen.getByText('Requirement: Follows the refund policy')
+    ).toBeInTheDocument();
+    const titles = screen
+      .getAllByText(
+        /^(This test|Requirement: .*|Offers a full refund|Refund policy followed)$/
+      )
+      .map(node => node.textContent);
+    expect(titles).toEqual([
+      'This test',
+      'Offers a full refund',
+      'Requirement: Follows the refund policy',
+      'Refund policy followed',
+    ]);
+  });
+});
+
 describe('EvaluationTab conversation results', () => {
   const conversationMetrics = {
     execution_time: 1,

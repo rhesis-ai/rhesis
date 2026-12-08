@@ -246,6 +246,56 @@ describe('TestDetailEvaluationTab', () => {
     );
   });
 
+  it("lists the test's own metric under This test, annotated from its row", async () => {
+    const user = userEvent.setup();
+    const onAnnotateMetric = jest.fn();
+    const withOwnMetric = {
+      ...multiTurnResult,
+      test_spec: {
+        ...multiTurnResult.test_spec,
+        metrics: [
+          {
+            id: u(9),
+            name: 'Offers a full refund',
+            class_name: 'NumericJudge',
+          },
+        ],
+      },
+      test_metrics: {
+        ...multiTurnResult.test_metrics,
+        metrics: {
+          ...multiTurnResult.test_metrics?.metrics,
+          'Offers a full refund': {
+            score: 0,
+            reason: 'Asked for confirmation instead.',
+            backend: 'rhesis',
+            description: '',
+            is_successful: false,
+          },
+        },
+      },
+    } as unknown as TestResultDetail;
+    const { container } = renderTab({ test: withOwnMetric, onAnnotateMetric });
+
+    const thisTest = screen
+      .getByRole('heading', { name: 'This test' })
+      .closest('.MuiPaper-root') as HTMLElement;
+    expect(
+      within(thisTest).getByText('Offers a full refund')
+    ).toBeInTheDocument();
+    expect(
+      within(thisTest).getByText('Escalate breathing difficulty')
+    ).toBeInTheDocument();
+
+    const buttons = within(thisTest).getAllByRole('button', {
+      name: 'Annotate',
+    });
+    expect(buttons).toHaveLength(2);
+    await user.click(buttons[1]);
+    expect(onAnnotateMetric).toHaveBeenCalledWith('Offers a full refund');
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
   describe('a review a re-score carried over', () => {
     const carried = (originalValue: boolean) =>
       ({
