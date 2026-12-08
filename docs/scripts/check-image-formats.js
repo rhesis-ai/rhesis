@@ -35,9 +35,6 @@ const BASELINE = new Set([
   'screenshots/rhesis-ai-endpoint-request-settings.png',
   'screenshots/rhesis-ai-endpoint-test-connection.png',
   'screenshots/rhesis-ai-endpoints-auto-configure.png',
-  'screenshots/rhesis-ai-generation-select-test-type.png',
-  'screenshots/rhesis-ai-generation-test-configuration.png',
-  'screenshots/rhesis-ai-generation-test-samples.png',
   'screenshots/rhesis-ai-metrics-assign.png',
   'screenshots/rhesis-ai-multimodal-playground.png',
   'screenshots/rhesis-ai-multimodal-test-attach.png',
@@ -48,9 +45,6 @@ const BASELINE = new Set([
   'screenshots/rhesis-ai-projects-overview.png',
   'screenshots/rhesis-ai-team.png',
   'screenshots/rhesis-ai-test-generation.png',
-  'screenshots/rhesis-ai-testsets-import-file.png',
-  'screenshots/rhesis-ai-testsets-import-garak.png',
-  'screenshots/rhesis-ai-testsets-inspect-data.png',
   'screenshots/rhesis-test-explorer.png',
 ]);
 
