@@ -119,6 +119,11 @@ describe('SessionDetailClient', () => {
     expect(screen.getAllByText('Too few conversations').length).toBeGreaterThan(
       0
     );
+    expect(
+      screen.getAllByText(
+        /A conversation took 0.38 s before and 0.52 s after\. Time moves with how busy the machine is, so it gets no verdict\./
+      ).length
+    ).toBeGreaterThan(0);
   });
 
   it('asks before discarding and keeps in one click', async () => {

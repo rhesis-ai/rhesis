@@ -131,6 +131,7 @@ const comparison = (verdict: string, delta: number): SessionComparison => ({
             ]
           : [],
     },
+    seconds_per_conversation: { before: 0.38, after: 0.52 },
   },
 });
 

@@ -31,6 +31,8 @@ export interface SessionPlan {
 export interface RunCode {
   sha?: string;
   dirty?: string[];
+  /** Present when there are more dirty files than `dirty` lists. */
+  dirty_count?: number;
   surface?: string;
 }
 
@@ -131,6 +133,13 @@ export interface ComparisonResult {
     to_pass_tests?: string[];
   };
   surface?: Record<string, string>;
+  cost_usd_per_conversation?: {
+    before: number;
+    after: number;
+    verdict: string;
+  };
+  /** Reported with no verdict: a busy machine slows every test at once. */
+  seconds_per_conversation?: { before: number; after: number };
 }
 
 export interface SessionComparison {

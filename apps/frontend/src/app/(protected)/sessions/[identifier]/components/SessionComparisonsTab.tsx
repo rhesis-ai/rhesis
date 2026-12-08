@@ -152,6 +152,24 @@ function ComparisonCard({
             </Box>
           )}
 
+          {result.cost_usd_per_conversation && (
+            <Typography variant="body2">
+              The agent&apos;s own model cost per conversation went from{' '}
+              {result.cost_usd_per_conversation.before} to{' '}
+              {result.cost_usd_per_conversation.after} USD (
+              {COMPARISON_VERDICT_LABEL[
+                result.cost_usd_per_conversation.verdict
+              ] ?? result.cost_usd_per_conversation.verdict}
+              ).
+            </Typography>
+          )}
+          {result.seconds_per_conversation && (
+            <Typography variant="body2">
+              A conversation took {result.seconds_per_conversation.before} s
+              before and {result.seconds_per_conversation.after} s after. Time
+              moves with how busy the machine is, so it gets no verdict.
+            </Typography>
+          )}
           {result.runs_needed && (
             <Typography variant="body2">{result.runs_needed}</Typography>
           )}

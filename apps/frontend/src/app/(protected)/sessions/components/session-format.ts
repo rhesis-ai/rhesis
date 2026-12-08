@@ -55,7 +55,7 @@ export function metricSentence(metric: ComparedMetric): string {
 export function codeText(code: RunCode | undefined): string {
   if (!code?.sha) return 'Code version not recorded';
   const sha = code.sha.slice(0, SHORT_SHA);
-  const dirty = code.dirty?.length ?? 0;
+  const dirty = code.dirty_count ?? code.dirty?.length ?? 0;
   if (dirty === 0) return `${sha}, no uncommitted changes`;
   return `${sha}, ${dirty} changed ${dirty === 1 ? 'file' : 'files'}`;
 }
