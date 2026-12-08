@@ -60,7 +60,6 @@ class Source(
     source_type = relationship("TypeLookup", back_populates="sources")
     status = relationship("Status", back_populates="sources")
     user = relationship("User", foreign_keys="[Source.user_id]", back_populates="created_sources")
-    prompt_templates = relationship("PromptTemplate", back_populates="source")
     chunks = relationship("Chunk", back_populates="source", cascade="all, delete-orphan")
 
     # Comment relationship (polymorphic)

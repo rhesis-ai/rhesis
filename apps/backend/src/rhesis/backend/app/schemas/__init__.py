@@ -120,12 +120,6 @@ from .parameters import (
 )
 from .project import Project, ProjectBase, ProjectCreate, ProjectDetail, ProjectUpdate
 from .project_membership import ProjectMember, ProjectMemberCreate, ProjectMemberUser
-from .prompt_template import (
-    PromptTemplate,
-    PromptTemplateBase,
-    PromptTemplateCreate,
-    PromptTemplateUpdate,
-)
 from .report import (
     Report,
     ReportCreate,
@@ -316,10 +310,6 @@ __all__ = [
     "NotificationRead",
     "NotificationSectionSummary",
     "NotificationSummaryResponse",
-    "PromptTemplate",
-    "PromptTemplateBase",
-    "PromptTemplateCreate",
-    "PromptTemplateUpdate",
     "TestResult",
     "TestResultBase",
     "TestResultCreate",
