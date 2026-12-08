@@ -129,3 +129,20 @@ def test_server_error_detail(api, api_key, capsys):
     assert main(["session", "start", "x"]) == 1
     err = capsys.readouterr().err
     assert "Two projects match." in err and "Pass --project-id." in err
+
+
+def test_a_refused_plan_names_the_fields(api, api_key, repo, capsys):
+    (repo / "plan.json").write_text(json.dumps({"riskiest_flow": "x"}))
+    errors = [
+        {
+            "type": "extra_forbidden",
+            "loc": ["body", "plan", "riskiest_flow"],
+            "msg": "Extra inputs are not permitted",
+        },
+        {"type": "missing", "loc": ["body", "plan", "summary"], "msg": "Field required"},
+    ]
+    api.route("PATCH", "/dev_sessions/s-9", Reply(422, {"detail": errors}))
+    assert main(["session", "update", "s-9", "--plan-file", "plan.json"]) == 1
+    err = capsys.readouterr().err
+    assert "plan.riskiest_flow: Extra inputs are not permitted" in err
+    assert "plan.summary: Field required" in err

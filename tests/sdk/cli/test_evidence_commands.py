@@ -42,6 +42,8 @@ COMPARISON = {
         {"metric": "At most one refund per order", "failing_before": 0, "failing_after": 2}
     ],
     "flipped": {"to_fail": [], "to_pass": 0},
+    "cost_usd_per_conversation": {"before": 0.002, "after": 0.001, "verdict": "better"},
+    "seconds_per_conversation": {"before": 0.38, "after": 0.52},
     "url": "http://localhost:3300/sessions/s-1?comparison=c-1",
 }
 
@@ -92,6 +94,8 @@ def test_compare_prints_the_verdict_method_and_runs_needed(api, api_key, capsys)
     assert "Verdict: not_distinguishable against previous run r-1" in out
     assert "1.0 to 0.857 (noise +/- 0.143, p 0.5)" in out
     assert "Runs needed: Run the new code again with repeats=6." in out
+    assert "Agent cost per conversation: 0.002 to 0.001 USD: better" in out
+    assert "Seconds per conversation: 0.38 to 0.52\n" in out
 
 
 def test_compare_json_and_explicit_baseline(api, api_key, capsys):

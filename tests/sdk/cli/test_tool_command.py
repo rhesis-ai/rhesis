@@ -53,3 +53,17 @@ def test_lists_tools_and_refuses_bad_arguments(api, api_key, repo, capsys):
     assert main(["tool"]) == 0
     assert capsys.readouterr().out.split() == ["a_tool", "b_tool"]
     assert main(["tool", "create_metric", "--args", "[1]"]) == 1
+
+
+def test_describe_prints_the_description_and_input_schema(api, api_key, repo, capsys):
+    schema = {"type": "object", "properties": {"plan": {"type": "object"}}}
+    tool = {"name": "update_session", "description": "Change the plan.", "inputSchema": schema}
+    api.route("POST", "/mcp/", _answer({"tools": [tool]}))
+
+    assert main(["tool", "update_session", "--describe"]) == 0
+
+    [call] = api.calls("POST", "/mcp/")
+    assert call.json["method"] == "tools/list"
+    out = capsys.readouterr().out
+    assert out.startswith("Change the plan.\n") and json.loads(out.split("\n", 1)[1]) == schema
+    assert main(["tool", "no_such_tool", "--describe"]) == 1

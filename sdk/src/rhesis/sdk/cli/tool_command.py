@@ -48,6 +48,17 @@ def _call(api: Api, method: str, params: dict[str, Any]) -> dict[str, Any]:
     return answer["result"]
 
 
+def _describe(api: Api, name: str) -> int:
+    """The tool's description and input schema, so a shell-only agent knows what to pass."""
+    tools = {t["name"]: t for t in _call(api, "tools/list", {}).get("tools", [])}
+    tool = tools.get(name)
+    if tool is None:
+        raise CliError(f"No tool named {name}.", "Run `rhesis tool` to list the tools.")
+    print(tool.get("description", "").strip())
+    print(json.dumps(tool.get("inputSchema", {}), indent=2))
+    return 0
+
+
 def cmd_tool(args: argparse.Namespace) -> int:
     api = Api()
     if args.name is None:
@@ -55,6 +66,8 @@ def cmd_tool(args: argparse.Namespace) -> int:
         for tool in sorted(tools, key=lambda t: t["name"]):
             print(tool["name"])
         return 0
+    if args.describe:
+        return _describe(api, args.name)
     session_id = args.session or api.settings.session_id
     result = _call(
         api, "tools/call", {"name": args.name, "arguments": _arguments(args, session_id)}
@@ -72,4 +85,7 @@ def register(sub: argparse._SubParsersAction) -> None:
     )
     p.add_argument("name", nargs="?", help="the tool's name, such as create_metric")
     p.add_argument("--args", help="the tool's arguments as a JSON object")
+    p.add_argument(
+        "--describe", action="store_true", help="print the tool's description and input schema"
+    )
     p.set_defaults(func=cmd_tool)

@@ -63,7 +63,10 @@ def cmd_check(args: argparse.Namespace) -> None:
         f"Functions: {functions}" if functions else None,
         f"Probes: {probes}" if probes else None,
         "Traces: arriving" if traces.get("arriving") else "Traces: none recently",
-        f"Code: {code.get('sha')}, {len(code.get('dirty') or [])} changed files" if code else None,
+        f"Code: {code.get('sha')}, {code.get('dirty_count') or len(code.get('dirty') or [])} "
+        "changed files"
+        if code
+        else None,
         f"Models ready: {'yes' if instance.get('model_ready') else 'no'}",
         *_problem_lines(result.get("problems") or []),
     )

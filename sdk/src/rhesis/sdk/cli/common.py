@@ -76,8 +76,28 @@ def error_from_response(response: requests.Response) -> CliError:
         return CliError("Rhesis did not accept your credentials.", FIX_LOGIN)
     if response.status_code == 403:
         return CliError(str(detail or "You do not have access to this."), None)
+    if isinstance(detail, list) and detail:
+        return CliError(
+            f"Rhesis refused the request: {_validation_errors(detail)}",
+            "Fix those fields; `rhesis tool <name> --describe` shows what a tool takes.",
+        )
     message = detail if isinstance(detail, str) else f"HTTP {response.status_code}"
     return CliError(f"Rhesis answered: {message}")
+
+
+def _validation_errors(errors: list, limit: int = 3) -> str:
+    """FastAPI's 422 list as `plan.flows.0.name: Field required; ...`, so the agent can fix
+    the input instead of guessing."""
+    parts = []
+    for error in errors[:limit]:
+        if not isinstance(error, dict):
+            parts.append(str(error))
+            continue
+        loc = [str(p) for p in error.get("loc", []) if p != "body"]
+        parts.append(f"{'.'.join(loc) or 'body'}: {error.get('msg', 'invalid')}")
+    if len(errors) > limit:
+        parts.append(f"and {len(errors) - limit} more")
+    return "; ".join(parts)
 
 
 class Api:

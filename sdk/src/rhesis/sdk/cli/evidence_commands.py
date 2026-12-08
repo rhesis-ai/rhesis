@@ -86,6 +86,15 @@ def _comparison_lines(result: dict[str, Any]) -> list[str]:
         lines.append(f"  Now failing: {test['test']} ({test['before']} to {test['after']})")
     if flipped.get("to_pass"):
         lines.append(f"  Now passing: {flipped['to_pass']} tests")
+    cost = result.get("cost_usd_per_conversation")
+    if cost:
+        lines.append(
+            f"  Agent cost per conversation: {cost['before']} to {cost['after']} USD: "
+            f"{cost['verdict']}"
+        )
+    seconds = result.get("seconds_per_conversation")
+    if seconds:
+        lines.append(f"  Seconds per conversation: {seconds['before']} to {seconds['after']}")
     lines.append(f"Method: {result.get('method')}")
     if result.get("runs_needed"):
         lines.append(f"Runs needed: {result['runs_needed']}")
