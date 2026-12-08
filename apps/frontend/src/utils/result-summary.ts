@@ -33,7 +33,7 @@ export function resultAsk(result: TestResultDetail): {
   text: string;
 } {
   const spec = specOfResult(result);
-  const text = askOf(spec) || (result.test?.prompt?.content ?? '');
+  const text = askOf(spec);
   const isGoal = !!spec.expect.goal && text === spec.expect.goal;
   return { label: isGoal ? SPEC_COPY.GOAL : SPEC_COPY.USER_SAYS, text };
 }
@@ -43,17 +43,16 @@ export function resultGoal(result: TestResultDetail): {
   goal?: string | null;
   restrictions?: string | null;
 } {
-  return (
-    result.test_spec?.expect ?? result.test_output?.test_configuration ?? {}
-  );
+  return result.test_spec?.expect ?? {};
 }
 
 /** The reply the last written turn expected, as the test ran. */
 export function resultExpectedResponse(
   result: TestResultDetail
 ): string | undefined {
-  if (!result.test_spec) return result.test?.prompt?.expected_response;
-  const written = result.test_spec.turns.filter(turn => turn.reply == null);
+  const written = (result.test_spec?.turns ?? []).filter(
+    turn => turn.reply == null
+  );
   return written.at(-1)?.expect?.response ?? undefined;
 }
 

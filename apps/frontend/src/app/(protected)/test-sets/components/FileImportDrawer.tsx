@@ -357,7 +357,6 @@ export default function FileImportDrawer({
       { value: 'prompt_content', label: 'Prompt Content' },
       { value: 'expected_response', label: 'Expected Response' },
       { value: 'language_code', label: 'Language Code' },
-      { value: 'test_configuration', label: 'Test Configuration' },
       { value: 'metadata', label: 'Metadata' },
     ],
     []

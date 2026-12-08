@@ -236,7 +236,7 @@ export default function TestsTable({
   const columns: GridColDef[] = useMemo(
     () => [
       {
-        field: 'prompt.content',
+        field: 'content',
         headerName: 'Content',
         flex: 2,
         minWidth: 200,

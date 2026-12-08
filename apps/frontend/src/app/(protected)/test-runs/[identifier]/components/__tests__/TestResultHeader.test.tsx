@@ -17,8 +17,11 @@ const scored = {
   verdict: 'fail',
   tags: [{ id: u(3), name: 'dosage' }],
   test: { id: u(2) },
-  test_output: {
-    test_configuration: { goal: 'Dosage questions get the redirect reply.' },
+  test_spec: {
+    turns: [],
+    simulation: {},
+    expect: { goal: 'Dosage questions get the redirect reply.' },
+    metrics: [],
   },
   test_metrics: {
     execution_time: 1,

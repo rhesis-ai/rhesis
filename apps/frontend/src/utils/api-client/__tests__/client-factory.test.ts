@@ -23,11 +23,9 @@ jest.mock('../tokens-client');
 jest.mock('../services-client');
 jest.mock('../endpoints-client');
 jest.mock('../test-sets-client');
-jest.mock('../prompts-client');
 jest.mock('../status-client');
 jest.mock('../requirement-client');
 jest.mock('../topic-client');
-jest.mock('../category-client');
 jest.mock('../type-lookup-client');
 jest.mock('../test-results-client');
 
@@ -185,11 +183,9 @@ describe('ApiClientFactory', () => {
       expect(typeof factory.getUsersClient).toBe('function');
       expect(typeof factory.getProjectsClient).toBe('function');
       expect(typeof factory.getTestRunsClient).toBe('function');
-      expect(typeof factory.getPromptsClient).toBe('function');
       expect(typeof factory.getStatusClient).toBe('function');
       expect(typeof factory.getRequirementClient).toBe('function');
       expect(typeof factory.getTopicClient).toBe('function');
-      expect(typeof factory.getCategoryClient).toBe('function');
       expect(typeof factory.getTypeLookupClient).toBe('function');
       expect(typeof factory.getTestResultsClient).toBe('function');
       expect(typeof factory.getMetricsClient).toBe('function');

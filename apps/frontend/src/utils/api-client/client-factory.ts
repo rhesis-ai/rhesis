@@ -10,12 +10,10 @@ import { UsersClient } from './users-client';
 import { ProjectsClient } from './projects-client';
 import { TestRunsClient } from './test-runs-client';
 import { TestRunSchedulesClient } from './test-run-schedules-client';
-import { PromptsClient } from './prompts-client';
 import { StatusClient } from './status-client';
 import { RequirementClient } from './requirement-client';
 import { ReportsClient } from './reports-client';
 import { TopicClient } from './topic-client';
-import { CategoryClient } from './category-client';
 import { TypeLookupClient } from './type-lookup-client';
 import { TestResultsClient } from './test-results-client';
 import { MetricsClient } from './metrics-client';
@@ -152,10 +150,6 @@ export class ApiClientFactory {
     );
   }
 
-  getPromptsClient(): PromptsClient {
-    return new PromptsClient(this.sessionToken, undefined, this.projectId);
-  }
-
   getStatusClient(): StatusClient {
     return new StatusClient(this.sessionToken, undefined, this.projectId);
   }
@@ -174,10 +168,6 @@ export class ApiClientFactory {
 
   getTopicClient(): TopicClient {
     return new TopicClient(this.sessionToken, undefined, this.projectId);
-  }
-
-  getCategoryClient(): CategoryClient {
-    return new CategoryClient(this.sessionToken, undefined, this.projectId);
   }
 
   getTypeLookupClient(): TypeLookupClient {

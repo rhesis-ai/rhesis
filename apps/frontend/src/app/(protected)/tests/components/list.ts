@@ -19,7 +19,7 @@ function presenceClause(
 export const TESTS_FILTERS = {
   search: {
     kind: 'search',
-    columns: ['prompt/content', 'requirement/name', 'topic/name'],
+    columns: ['content', 'requirement/name', 'topic/name'],
     navs: [{ nav: '_tags_relationship', columns: ['tag/name'] }],
   },
   facet: { kind: 'raw', toOData: facetClause },

@@ -10,7 +10,7 @@ describe('testsList filters', () => {
 
   it('ORs the quick search across prompt/requirement/topic plus a tags match, matching the old builder', () => {
     expect(buildListFilter(testsList, { ...empty, search: 'abc' })).toBe(
-      "(contains(tolower(prompt/content),tolower('abc')) or " +
+      "(contains(tolower(content),tolower('abc')) or " +
         "contains(tolower(requirement/name),tolower('abc')) or " +
         "contains(tolower(topic/name),tolower('abc')) or " +
         "_tags_relationship/any(x: contains(tolower(x/tag/name),tolower('abc'))))"
