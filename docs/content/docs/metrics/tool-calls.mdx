@@ -65,11 +65,11 @@ test = Test(
 TestSet(name="Refund flow", tests=[test]).push()`}
 </CodeBlock>
 
-Through the API and MCP, send the same list as `test_configuration.expected_tool_calls` when creating or updating a test. An empty list expects no tool calls at all.
+Through the API and MCP, send the same list as the test's `expect.tool_calls` when creating or updating a test. An empty list expects no tool calls at all.
 
 ### Expecting calls turn by turn
 
-A test can list the calls it expects in each written turn, in that turn's `expect.tool_calls` (`expected_tool_calls_per_turn` in the older API shape), or leave a turn without a list where it says nothing about it. With the target "Each turn", the metric compares each turn's calls with its turn's list, found by the turn's place in the test, and a turn without one is not applicable. With "The conversation" or "The whole run", it compares every call of the conversation with the turns' lists joined in order, unless the test also gives its own `expect.tool_calls`.
+A test can list the calls it expects in each written turn, in that turn's `expect.tool_calls`, or leave a turn without a list where it says nothing about it. With the target "Each turn", the metric compares each turn's calls with its turn's list, found by the turn's place in the test, and a turn without one is not applicable. With "The conversation" or "The whole run", it compares every call of the conversation with the turns' lists joined in order, unless the test also gives its own `expect.tool_calls`.
 
 When a turn's endpoint both records its calls and reports them in its response, the recorded ones count. A reported call has no id to match it with a recorded one, and is usually the same call, so a turn with any recorded call counts only its recorded calls. A turn that mixes traced tools with calls that appear only in the response therefore counts only the traced ones; trace every tool, or none, to have them all compared. That is decided turn by turn, so a turn that only reported its calls still counts them when another turn recorded its own.
 

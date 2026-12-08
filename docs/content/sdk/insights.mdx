@@ -75,11 +75,11 @@ Filters narrow which rows are aggregated, and which keys are valid depends on th
 
 | Entity | filters |
 |--------|---------|
-| `test_result` | `requirement_ids`, `impact_ids`, `requirement_parent_ids`, `categories`, `topic_ids`, `test_run_ids`, `test_set_ids`, `endpoint_ids`, `executor_ids`, `status_ids`, `test_ids`, `test_type_ids`, `user_ids`, `assignee_ids`, `owner_ids`, `prompt_ids`, `tags` |
+| `test_result` | `requirement_ids`, `impact_ids`, `requirement_parent_ids`, `categories`, `topic_ids`, `test_run_ids`, `test_set_ids`, `endpoint_ids`, `executor_ids`, `status_ids`, `test_ids`, `user_ids`, `assignee_ids`, `owner_ids`, `tags` |
 | `metric` | `metric_names`, `requirement_ids`, `impact_ids`, `requirement_parent_ids`, `categories`, `topic_ids`, `test_run_ids`, `test_set_ids`, `endpoint_ids`, `test_ids`, `sources`, `targets`, `environments` |
 | `metric_unit` | `metric_names`, `targets`, `span_kinds`, `span_names`, `agents`, `sources`, `test_run_ids`, `test_set_ids`, `endpoint_ids`, `environments` |
 | `test_run` | `test_run_ids`, `test_set_ids`, `endpoint_ids`, `executor_ids`, `status_ids` |
-| `test` | `requirement_ids`, `impact_ids`, `requirement_parent_ids`, `categories`, `topic_ids`, `test_ids`, `test_type_ids`, `user_ids`, `assignee_ids`, `owner_ids`, `prompt_ids`, `test_set_ids`, `tags` |
+| `test` | `requirement_ids`, `impact_ids`, `requirement_parent_ids`, `categories`, `topic_ids`, `test_ids`, `user_ids`, `assignee_ids`, `owner_ids`, `test_set_ids`, `tags` |
 | `trace` | `test_run_ids`, `endpoint_ids`, `environments` |
 
 `test_set_ids` on `test_result` and `metric` matches results from runs of that test set; on `test` it matches tests that belong to the set. `impact_ids` takes `RequirementImpact` type lookup IDs; `requirement_parent_ids` matches tests whose requirement sits under one of those parents.

@@ -2,7 +2,7 @@ import { CodeBlock } from '@/components/CodeBlock'
 
 # Test Attributes
 
-Test attribute entities provide structure and classification for tests. Categories, topics, and requirements help organize test sets and enable filtered evaluation.
+Test attribute entities provide structure and classification for tests. Topics and requirements help organize test sets and enable filtered evaluation.
 
 These entities use the shared [entity interface](/sdk/entities) for fetching, filtering, updating, and deleting.
 
@@ -59,53 +59,9 @@ requirement.add_metric(metric_id="metric-123")
 requirement.remove_metric(metric_id="metric-456")`}
 </CodeBlock>
 
-## Category
-
-Categories provide high-level classification for tests (e.g., "Safety", "Accuracy", "Performance").
-
-### Properties
-
-| Property | Type | Description |
-|----------|------|-------------|
-| `id` | `str` | Unique identifier |
-| `name` | `str` | Category name |
-| `description` | `str` | Category description |
-
-### Working with Categories
-
-<CodeBlock filename="categories.py" language="python">
-{`from rhesis.sdk.entities import Categories, Category
-
-# List all categories
-for category in Categories.all():
-    print(f"{category.name}")
-
-# Get by name
-safety = Categories.pull(name="Safety")
-
-# Create new category
-new_category = Category(
-    name="Compliance",
-    description="Tests for regulatory compliance requirements"
-)
-new_category.push()`}
-</CodeBlock>
-
-### Filtering Tests by Category
-
-<CodeBlock filename="filter_by_category.py" language="python">
-{`from rhesis.sdk.entities import Tests
-
-# Get all tests in a category
-safety_tests = Tests.all(filter="category eq 'Safety'")
-
-for test in safety_tests:
-    print(f"{test.topic}: {test.requirement}")`}
-</CodeBlock>
-
 ## Topic
 
-Topics provide fine-grained classification within categories (e.g., "Privacy", "Harmful Content", "Misinformation").
+Topics classify tests as a path of levels (e.g., "Safety › Privacy", "Safety › Harmful Content").
 
 ### Properties
 
