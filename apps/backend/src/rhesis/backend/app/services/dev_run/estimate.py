@@ -25,6 +25,7 @@ from rhesis.backend.app.models.test_run import TestRun
 from rhesis.backend.app.models.user import User
 from rhesis.backend.app.quota.hosted_pricing import cost_usd, priced_as
 from rhesis.backend.app.schemas.dev_run import BudgetFit, CostRange, Range, RunEstimate
+from rhesis.backend.app.services.dev_run import noise
 from rhesis.backend.app.services.dev_run.finalize import RHESIS_USAGE_KEY
 from rhesis.backend.app.services.dev_run.origin import ESTIMATE_KEY
 from rhesis.backend.app.utils.user_model_utils import model_name_for
@@ -206,4 +207,15 @@ def estimate_run(
         basis=history.basis,
         budget=budget_fit(db, session, high),
         execution=execution,
+        note=too_few_tests_note(len(shape.tests)),
+    )
+
+
+def too_few_tests_note(tests: int) -> Optional[str]:
+    """Said before the run, since a comparison of two such runs can only answer too_few_tests."""
+    if tests >= noise.MIN_TESTS:
+        return None
+    return (
+        f"With {tests} tests, comparing this run with another can never show a change. "
+        f"Add tests until there are at least {noise.MIN_TESTS} before the baseline run."
     )

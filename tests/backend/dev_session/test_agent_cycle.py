@@ -154,6 +154,8 @@ class TestRunAgent:
         assert estimate["cost_usd"]["agent"] is None
         assert estimate["minutes"]["low"] <= estimate["minutes"]["high"]
         assert estimate["budget"]["limit_usd"] == 2.0
+        # Two tests can never show a change in a comparison, so it says so before the run.
+        assert estimate["note"].startswith("With 2 tests, comparing this run")
         assert (
             not test_db.query(models.TestRun).filter_by(dev_session_id=session["session_id"]).all()
         )

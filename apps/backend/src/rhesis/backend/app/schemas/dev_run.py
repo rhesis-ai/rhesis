@@ -64,6 +64,7 @@ class RunEstimate(BaseModel):
     budget: BudgetFit
     probes: List[str] = Field(default_factory=list)
     execution: str
+    note: Optional[str] = None
 
 
 class RunStarted(BaseModel):
