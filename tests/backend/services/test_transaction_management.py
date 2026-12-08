@@ -45,10 +45,9 @@ class TestServiceTransactionManagement:
             "description": "Test set for transaction testing",
             "tests": [
                 {
-                    "prompt": {"content": "Test prompt content", "language_code": "en"},
+                    "turns": [{"input": "Test prompt content"}],
                     "requirement": "Test requirement",
-                    "category": "Test category",
-                    "topic": "Test topic",
+                    "topic": "Test category › Test topic",
                 }
             ],
         }
@@ -90,10 +89,9 @@ class TestServiceTransactionManagement:
             "description": "Test set for transaction testing",
             "tests": [
                 {
-                    "prompt": {"content": "Test prompt content", "language_code": "en"},
+                    "turns": [{"input": "Test prompt content"}],
                     "requirement": "Test requirement",
-                    "category": "Test category",
-                    "topic": "Test topic",
+                    "topic": "Test category › Test topic",
                 }
             ],
         }
@@ -115,22 +113,19 @@ class TestServiceTransactionManagement:
         # Create test data
         tests_data = [
             {
-                "prompt": {"content": "Test prompt content 1", "language_code": "en"},
+                "turns": [{"input": "Test prompt content 1"}],
                 "requirement": "Test requirement 1",
-                "category": "Test category 1",
-                "topic": "Test topic 1",
+                "topic": "Test category 1 › Test topic 1",
             },
             {
-                "prompt": {"content": "Test prompt content 2", "language_code": "en"},
+                "turns": [{"input": "Test prompt content 2"}],
                 "requirement": "Test requirement 2",
-                "category": "Test category 2",
-                "topic": "Test topic 2",
+                "topic": "Test category 2 › Test topic 2",
             },
             {
-                "prompt": {"content": "Test prompt content 3", "language_code": "en"},
+                "turns": [{"input": "Test prompt content 3"}],
                 "requirement": "Test requirement 3",
-                "category": "Test category 3",
-                "topic": "Test topic 3",
+                "topic": "Test category 3 › Test topic 3",
             },
         ]
 
@@ -161,10 +156,9 @@ class TestServiceTransactionManagement:
         # Create test data with invalid data that will cause an exception
         tests_data = [
             {
-                "prompt": {"content": "Test prompt content", "language_code": "en"},
+                "turns": [{"input": "Test prompt content"}],
                 "requirement": "Test requirement",
-                "category": "Test category",
-                "topic": "Test topic",
+                "topic": "Test category › Test topic",
             }
         ]
 
@@ -195,15 +189,7 @@ class TestServiceTransactionManagement:
         test_db.add(test_set)
         test_db.flush()
 
-        # Create some tests with required relationships
-        # First create a prompt
-        prompt = models.Prompt(content="Test prompt content", language_code="en")
-        prompt.organization_id = uuid.UUID(test_org_id)
-        prompt.user_id = uuid.UUID(authenticated_user_id)
-        test_db.add(prompt)
-        test_db.flush()
-
-        # Create entity types for topic and category
+        # Create the entity type for the topic
         from rhesis.backend.app.utils.crud_utils import get_or_create_type_lookup
 
         topic_entity_type = get_or_create_type_lookup(
@@ -214,15 +200,7 @@ class TestServiceTransactionManagement:
             user_id=authenticated_user_id,
         )
 
-        general_entity_type = get_or_create_type_lookup(
-            db=test_db,
-            type_name="EntityType",
-            type_value="General",
-            organization_id=test_org_id,
-            user_id=authenticated_user_id,
-        )
-
-        # Create topic, requirement, and category
+        # Create topic and requirement
         topic = models.Topic(
             name="Test Topic",
             description="Test topic for association",
@@ -243,24 +221,13 @@ class TestServiceTransactionManagement:
         test_db.add(requirement)
         test_db.flush()
 
-        category = models.Category(
-            name="Test Category",
-            description="Test category for association",
-            entity_type_id=general_entity_type.id,
-        )
-        category.organization_id = uuid.UUID(test_org_id)
-        category.user_id = uuid.UUID(authenticated_user_id)
-        category.status_id = db_status.id
-        test_db.add(category)
-        test_db.flush()
-
         test1 = models.Test(
             test_metadata={
                 "source": "manual",
                 "tags": ["test1"],
                 "notes": "First test for association",
             },
-            prompt_id=prompt.id,
+            turns=[{"input": "Test prompt content"}],
             topic_id=topic.id,
             requirement_id=requirement.id,
         )
@@ -273,7 +240,7 @@ class TestServiceTransactionManagement:
                 "tags": ["test2"],
                 "notes": "Second test for association",
             },
-            prompt_id=prompt.id,
+            turns=[{"input": "Test prompt content"}],
             topic_id=topic.id,
             requirement_id=requirement.id,
         )
@@ -416,10 +383,9 @@ class TestServiceTransactionManagement:
             "description": "First test set for transaction testing",
             "tests": [
                 {
-                    "prompt": {"content": "Test prompt content", "language_code": "en"},
+                    "turns": [{"input": "Test prompt content"}],
                     "requirement": "Test requirement",
-                    "category": "Test category",
-                    "topic": "Test topic",
+                    "topic": "Test category › Test topic",
                 }
             ],
         }
@@ -434,10 +400,9 @@ class TestServiceTransactionManagement:
             "description": "Second test set for transaction testing",
             "tests": [
                 {
-                    "prompt": {"content": "Test prompt content", "language_code": "en"},
+                    "turns": [{"input": "Test prompt content"}],
                     "requirement": "Test requirement",
-                    "category": "Test category",
-                    "topic": "Test topic",
+                    "topic": "Test category › Test topic",
                 }
             ],
         }
@@ -470,10 +435,9 @@ class TestServiceTransactionManagement:
             "description": "First test set for transaction testing",
             "tests": [
                 {
-                    "prompt": {"content": "Test prompt content", "language_code": "en"},
+                    "turns": [{"input": "Test prompt content"}],
                     "requirement": "Test requirement",
-                    "category": "Test category",
-                    "topic": "Test topic",
+                    "topic": "Test category › Test topic",
                 }
             ],
         }
@@ -489,10 +453,9 @@ class TestServiceTransactionManagement:
             "description": "Second test set for transaction testing",
             "tests": [
                 {
-                    "prompt": {"content": "Test prompt content", "language_code": "en"},
+                    "turns": [{"input": "Test prompt content"}],
                     "requirement": "Test requirement",
-                    "category": "Test category",
-                    "topic": "Test topic",
+                    "topic": "Test category › Test topic",
                 }
             ],
         }
@@ -527,22 +490,19 @@ class TestServiceTransactionManagement:
         test_set_data["name"] = f"Complex Atomic Test Set {uuid.uuid4()}"
         test_set_data["tests"] = [
             {
-                "prompt": {"content": "Test prompt content 1", "language_code": "en"},
+                "turns": [{"input": "Test prompt content 1"}],
                 "requirement": "Test requirement 1",
-                "category": "Test category 1",
-                "topic": "Test topic 1",
+                "topic": "Test category 1 › Test topic 1",
             },
             {
-                "prompt": {"content": "Test prompt content 2", "language_code": "en"},
+                "turns": [{"input": "Test prompt content 2"}],
                 "requirement": "Test requirement 2",
-                "category": "Test category 2",
-                "topic": "Test topic 2",
+                "topic": "Test category 2 › Test topic 2",
             },
             {
-                "prompt": {"content": "Test prompt content 3", "language_code": "en"},
+                "turns": [{"input": "Test prompt content 3"}],
                 "requirement": "Test requirement 3",
-                "category": "Test category 3",
-                "topic": "Test topic 3",
+                "topic": "Test category 3 › Test topic 3",
             },
         ]
 

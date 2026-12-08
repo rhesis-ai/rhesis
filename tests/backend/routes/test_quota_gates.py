@@ -460,10 +460,9 @@ class TestFlowResourceQuotaGate:
 
 def _generated_test(i: int) -> dict:
     return {
-        "prompt": {"content": f"prompt {i}"},
-        "test_type": "Single-Turn",
+        "turns": [{"input": f"prompt {i}"}],
         "requirement": "Accuracy",
-        "topic": "Harmless/General",
+        "topic": "Harmless › General",
         "metadata": {"generated_by": "test"},
     }
 
@@ -631,7 +630,7 @@ def fake_pipeline(monkeypatch):
 
     async def _stream(**kwargs):
         for i in range(2):
-            yield ndjson({"type": "test", "index": i, "test": {}, "test_type": "Single-Turn"})
+            yield ndjson({"type": "test", "index": i, "test": {}})
         yield ndjson({"type": "tests_done", "total": 2})
         yield ndjson({"type": "done"})
 
@@ -679,7 +678,7 @@ class TestPipelineReservation:
         from rhesis.backend.app.services.streaming_utils import ndjson
 
         async def _stream(db, **kwargs):
-            yield ndjson({"type": "test", "index": 0, "test": {}, "test_type": "Single-Turn"})
+            yield ndjson({"type": "test", "index": 0, "test": {}})
             try:
                 db.execute(text("SELECT 1 / 0"))
             except Exception:

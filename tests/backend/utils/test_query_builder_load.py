@@ -395,9 +395,9 @@ class TestTestListDerivedCascade:
 
         everything = derived_field_load_options(models.Test)
         own_only = derived_field_load_options(models.Test, cascade=())
-        prompt_too = derived_field_load_options(models.Test, cascade=("prompt",))
+        requirement_too = derived_field_load_options(models.Test, cascade=("requirement",))
 
-        assert len(own_only) < len(prompt_too) < len(everything)
+        assert len(own_only) < len(requirement_too) < len(everything)
 
 
 @pytest.mark.unit

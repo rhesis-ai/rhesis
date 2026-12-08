@@ -31,15 +31,8 @@ from rhesis.backend.app.utils.crud_utils import get_or_create_status
 
 
 def _make_test(db: Session, organization_id, user_id) -> models.Test:
-    prompt = models.Prompt(
-        content="Does the annotation follow it?",
-        organization_id=organization_id,
-        user_id=user_id,
-    )
-    db.add(prompt)
-    db.flush()
     db_test = models.Test(
-        prompt_id=prompt.id,
+        turns=[{"input": "Does the annotation follow it?"}],
         organization_id=organization_id,
         user_id=user_id,
     )

@@ -1198,14 +1198,12 @@ class TestToolParameterDocumentation:
         item_required = bulk["properties"]["tests"]["items"].get("required", [])
         assert not {"requirement", "category", "topic"} & set(item_required)
 
-    def test_turn_type_fields_expose_their_allowed_values(self):
-        """Bare `string` makes the model learn the two values from prose."""
+    def test_generation_content_exposes_its_allowed_values(self):
+        """Bare `string` makes the model learn the values from prose."""
         by_name, _ = self._build_tools()
-        expected = ["Single-Turn", "Multi-Turn"]
 
         bulk = by_name["create_test_set_bulk"].inputSchema["properties"]
-        item = bulk["tests"]["items"]["properties"]["test_type"]
-        assert self._enum_values(item) == expected
+        assert "test_type" not in bulk["tests"]["items"]["properties"]
 
         generate = by_name["generate_test_set"].inputSchema["properties"]
         assert "test_type" not in generate

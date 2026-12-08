@@ -10,7 +10,7 @@ from rhesis.backend.app.utils.model_errors import MODEL_NOT_CONFIGURED, ModelCon
 _RESOLVE = "rhesis.backend.app.utils.user_model_utils.resolve_model"
 _BODY = {
     "messages": [{"role": "user", "content": "hi"}, {"role": "assistant", "content": "hello"}],
-    "test_type": "Single-Turn",
+    "facet": "scripted",
 }
 
 
@@ -43,8 +43,15 @@ class TestExtractFromConversationModelError:
         )
 
     def test_bad_input_is_still_a_plain_400(self, authenticated_client):
-        body = {"messages": [{"role": "assistant", "content": "hello"}], "test_type": "Single-Turn"}
+        body = {"messages": [{"role": "assistant", "content": "hello"}], "facet": "scripted"}
         response = authenticated_client.post("/tests/extract-from-conversation", json=body)
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert isinstance(response.json()["detail"], str)
+
+    def test_test_type_is_refused_naming_facet(self, authenticated_client):
+        body = {**_BODY, "test_type": "Single-Turn"}
+        response = authenticated_client.post("/tests/extract-from-conversation", json=body)
+
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+        assert "test_type was replaced by facet" in response.text

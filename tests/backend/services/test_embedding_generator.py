@@ -64,20 +64,7 @@ def test_entity(
     db_status,
 ):
     """Create a test entity that implements to_searchable_text."""
-    from rhesis.backend.app.constants import TestType
-    from rhesis.backend.app.models import Category, Prompt, Requirement, Test, Topic, TypeLookup
-
-    # Create TypeLookup entries
-    single_turn_type = TypeLookup(
-        type_name="TestType",
-        type_value=TestType.SINGLE_TURN,
-        description="Single request-response test type",
-        organization_id=test_org_id,
-        user_id=authenticated_user_id,
-    )
-    test_db.add(single_turn_type)
-    test_db.flush()
-    test_db.refresh(single_turn_type)
+    from rhesis.backend.app.models import Requirement, Test, Topic
 
     # Create Topic
     topic = Topic(
@@ -86,7 +73,6 @@ def test_entity(
         organization_id=test_org_id,
         user_id=authenticated_user_id,
         status_id=db_status.id,
-        entity_type_id=single_turn_type.id,
     )
     test_db.add(topic)
     test_db.flush()
@@ -104,34 +90,8 @@ def test_entity(
     test_db.flush()
     test_db.refresh(requirement)
 
-    # Create Category
-    category = Category(
-        name="Test Category",
-        description="A test category",
-        organization_id=test_org_id,
-        user_id=authenticated_user_id,
-        status_id=db_status.id,
-        entity_type_id=single_turn_type.id,
-    )
-    test_db.add(category)
-    test_db.flush()
-    test_db.refresh(category)
-
-    prompt = Prompt(
-        content="What is the capital of France?",
-        expected_response="Paris",
-        language_code="en-US",
-        status_id=db_status.id,
-        organization_id=test_org_id,
-        user_id=authenticated_user_id,
-    )
-    test_db.add(prompt)
-    test_db.commit()
-    test_db.refresh(prompt)
-
     test = Test(
-        prompt_id=prompt.id,
-        test_type_id=single_turn_type.id,
+        turns=[{"input": "What is the capital of France?", "expect": {"response": "Paris"}}],
         topic_id=topic.id,
         requirement_id=requirement.id,
         organization_id=test_org_id,

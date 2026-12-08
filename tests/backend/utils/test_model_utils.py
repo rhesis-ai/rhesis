@@ -66,8 +66,8 @@ class TestQueryBuilder:
         # Twelve includes: exactly the threshold for the warning.
         with caplog.at_level(logging.WARNING):
             query_builder.with_related(
-                include(models.Test.prompt),
-                include(models.Test.test_type),
+                include(models.Test.children),
+                include(models.Test.comments),
                 include(models.Test.user),
                 include(models.Test.assignee),
                 include(models.Test.owner),
@@ -97,7 +97,7 @@ class TestQueryBuilder:
         original_query.options.return_value = stage
 
         result = query_builder.with_related(
-            include(models.Test.prompt), include(models.Test.children)
+            include(models.Test.topic), include(models.Test.children)
         )
 
         assert result is query_builder
@@ -142,11 +142,11 @@ class TestQueryBuilder:
         self, test_db: Session, authenticated_user_id, test_org_id
     ):
         """Test that QueryBuilder attributes are properly initialized."""
-        query_builder = QueryBuilder(test_db, models.Prompt)
+        query_builder = QueryBuilder(test_db, models.Topic)
 
         # Verify all attributes are properly initialized
         assert query_builder.db == test_db
-        assert query_builder.model == models.Prompt
+        assert query_builder.model == models.Topic
         assert query_builder.query is not None
         assert query_builder._skip == 0
         assert query_builder._limit is None

@@ -5,8 +5,7 @@ import uuid
 import pytest
 
 from rhesis.backend.app import models
-from rhesis.backend.app.constants import TestType
-from rhesis.backend.app.utils.crud_utils import get_or_create_status, get_or_create_type_lookup
+from rhesis.backend.app.utils.crud_utils import get_or_create_status
 from tests.backend.fixtures.rls import scope_to_project
 
 
@@ -46,9 +45,6 @@ def make_test_set(test_db, test_org_id, authenticated_user_id):
         active = get_or_create_status(
             test_db, "Active", "General", organization_id=test_org_id, commit=False
         )
-        test_type = get_or_create_type_lookup(
-            test_db, "TestType", TestType.SINGLE_TURN.value, test_org_id, authenticated_user_id
-        )
         test_set = models.TestSet(
             name=name,
             organization_id=test_org_id,
@@ -58,7 +54,7 @@ def make_test_set(test_db, test_org_id, authenticated_user_id):
         test = models.Test(
             organization_id=test_org_id,
             user_id=authenticated_user_id,
-            test_type_id=test_type.id,
+            turns=[{"input": "Hello"}],
         )
         test_db.add_all([test_set, test])
         test_db.flush()

@@ -114,10 +114,9 @@ class TestUserReferenceFields:
 
     def test_bulk_create_tests_with_foreign_assignee_is_rejected(self, authenticated_client, org_b):
         test = {
-            "prompt": {"content": "hello", "language_code": "en"},
+            "turns": [{"input": "hello"}],
             "requirement": "r",
-            "category": "c",
-            "topic": "t",
+            "topic": "c › t",
             "assignee_id": org_b["user_id"],
         }
 

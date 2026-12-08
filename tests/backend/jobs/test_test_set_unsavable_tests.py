@@ -10,11 +10,14 @@ from sqlalchemy.orm import Session
 from rhesis.backend.app import models
 
 MULTI_TURN = {
-    "test_configuration": {"goal": "Get a refund", "min_turns": 2, "max_turns": 5},
+    "turns": [],
+    "simulation": {"min_turns": 2, "max_turns": 5},
+    "expect": {"goal": "Get a refund"},
     "requirement": "Refunds",
-    "topic": "Support/Orders",
-    "test_type": "Multi-Turn",
+    "topic": "Support › Orders",
 }
+# Turn limits the wrong way round: refused when the test is read.
+UNSAVABLE = {**MULTI_TURN, "simulation": {"min_turns": 9, "max_turns": 2}}
 
 
 def _test_set(tests):
@@ -37,7 +40,7 @@ class TestUnsavableTestsOnTheAttachPath:
             _attach_tests_to_existing_test_set,
         )
 
-        bad = {**MULTI_TURN, "test_configuration": {"goal": "   "}}
+        bad = UNSAVABLE
         task = MagicMock()
 
         with pytest.raises(GeneratedTestsUnsavable):
@@ -63,7 +66,7 @@ class TestUnsavableTestsOnTheAttachPath:
 
         task = MagicMock()
         task.get_db_session = session
-        bad = {**MULTI_TURN, "test_configuration": {"goal": "x", "min_turns": 9, "max_turns": 2}}
+        bad = UNSAVABLE
 
         _attach_tests_to_existing_test_set(
             task,
@@ -82,7 +85,7 @@ class TestUnsavableTestsOnTheAttachPath:
             _attach_tests_to_existing_test_set,
         )
 
-        bad = {**MULTI_TURN, "test_configuration": {"goal": "x", "min_turns": 9, "max_turns": 2}}
+        bad = UNSAVABLE
 
         with pytest.raises(GeneratedTestsUnsavable, match="None of the 1 generated tests"):
             _attach_tests_to_existing_test_set(

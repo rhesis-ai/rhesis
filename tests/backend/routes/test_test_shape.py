@@ -1,5 +1,5 @@
 """Every route that writes a test stores its turns, simulation, expectations and metrics,
-validates them with ``TestSpec``, and keeps the old fields filled for readers still on them."""
+validates them with ``TestSpec``, and refuses the old fields, naming what replaced each."""
 
 import uuid
 
@@ -22,7 +22,7 @@ SIMULATED = {
 }
 
 
-LABELS = {"requirement": "Answers", "category": "Functional", "topic": "General"}
+LABELS = {"requirement": "Answers", "topic": "Functional › General"}
 
 
 def _bulk(*tests: dict) -> list:
@@ -42,9 +42,8 @@ class TestCreateWithTurns:
         assert [turn["input"] for turn in test["turns"]] == ["Hi", "What can you do?"]
         assert test["turns"][0]["expect"]["response"] == "Hello"
         assert test["simulation"] is None
-        # Old readers still see the first turn as the prompt.
-        assert test["prompt"]["content"] == "Hi"
-        assert test["test_type"]["type_value"] == "Single-Turn"
+        for old in ("prompt", "prompt_id", "test_type", "test_configuration", "category"):
+            assert old not in test
 
     def test_simulated_test_round_trips(self, authenticated_client: TestClient):
         test = _create(authenticated_client, SIMULATED)
@@ -53,9 +52,6 @@ class TestCreateWithTurns:
         assert test["simulation"]["max_turns"] == 4
         assert test["expect"]["goal"] == "The refund is processed"
         assert test["expect"]["restrictions"] == "Never share card numbers"
-        assert test["test_type"]["type_value"] == "Multi-Turn"
-        assert test["test_configuration"]["goal"] == "The refund is processed"
-        assert test["prompt"] is None
 
     def test_test_metrics_are_stored(self, authenticated_client: TestClient):
         metric = {"name": "Mentions the order id", "class_name": "NumericJudge"}
@@ -78,7 +74,7 @@ class TestCreateWithTurns:
         assert field in response.text
 
     def test_empty_test_is_422(self, authenticated_client: TestClient):
-        response = authenticated_client.post("/tests/", json={"category": "Functional"})
+        response = authenticated_client.post("/tests/", json={"topic": "Functional"})
 
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
 
@@ -108,25 +104,23 @@ class TestCreateWithTurns:
         assert "project metric" in response.text
 
 
-class TestCreateWithOldFields:
-    """The adapter itself is covered in services/test_test_spec.py; this checks it is wired."""
-
-    def test_prompt_becomes_one_turn(self, authenticated_client: TestClient):
-        test = _create(
-            authenticated_client,
-            {"prompt": {"content": "  Hi  ", "expected_response": "Hello"}},
+class TestOldFieldsAreRefused:
+    def test_an_old_field_is_422_naming_its_replacement(self, authenticated_client: TestClient):
+        response = authenticated_client.post(
+            "/tests/", json={**SCRIPTED, "prompt": {"content": "Hi"}}
         )
 
-        assert [turn["input"] for turn in test["turns"]] == ["Hi"]
-        assert test["turns"][0]["expect"]["response"] == "Hello"
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+        assert "prompt was replaced by turns" in response.text
 
-    def test_old_client_can_still_save_a_test_without_a_prompt(
-        self, authenticated_client: TestClient
-    ):
-        # Older SDKs create a test that only carries files this way.
-        test = _create(authenticated_client, {"test_type": "Single-Turn", "category": "SDK"})
+    def test_a_set_type_is_422(self, authenticated_client: TestClient):
+        response = authenticated_client.post(
+            "/test_sets/bulk",
+            json={"name": "Typed", "test_set_type": "Multi-Turn", "tests": _bulk(SCRIPTED)},
+        )
 
-        assert test["turns"] == []
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+        assert "test_set_type was replaced by" in response.text
 
 
 class TestUpdate:
@@ -140,7 +134,6 @@ class TestUpdate:
 
         stored = authenticated_client.get(f"/tests/{test['id']}").json()
         assert [turn["input"] for turn in stored["turns"]] == ["Only this"]
-        assert stored["prompt"]["content"] == "Only this"
 
     def test_update_without_shape_keeps_it(self, authenticated_client: TestClient):
         test = _create(authenticated_client, SIMULATED)
@@ -175,17 +168,6 @@ class TestUpdate:
         stored = authenticated_client.get(f"/tests/{test.id}").json()
         assert stored["simulation"]["max_turns"] == 3
         assert stored["expect"]["goal"] == "Book"
-
-    def test_editing_the_prompt_edits_its_one_turn_test(self, authenticated_client: TestClient):
-        test = _create(authenticated_client, {"turns": [{"input": "Before"}]})
-
-        response = authenticated_client.put(
-            f"/prompts/{test['prompt']['id']}", json={"content": "After"}
-        )
-        assert response.status_code == status.HTTP_200_OK, response.text
-
-        stored = authenticated_client.get(f"/tests/{test['id']}").json()
-        assert stored["turns"][0]["input"] == "After"
 
 
 class TestBulk:
@@ -257,3 +239,36 @@ class TestSimulatingSets:
             ids[name] = uuid.UUID(response.json()["id"])
 
         assert simulating_test_set_ids(test_db, list(ids.values())) == {ids["mixed"]}
+
+
+class TestListByContent:
+    """The tests grid searches and sorts on ``content``: a test's first input, else its goal."""
+
+    def test_filter_and_sort_on_content(self, authenticated_client: TestClient):
+        for body in (
+            {"turns": [{"input": "banana bread recipe"}]},
+            {"turns": [{"input": "apple pie recipe"}]},
+            {"turns": [], "simulation": {}, "expect": {"goal": "cherry recipe booked"}},
+            {"turns": [{"input": "Unrelated"}]},
+        ):
+            _create(authenticated_client, body)
+
+        response = authenticated_client.get(
+            "/tests/",
+            params={
+                "$filter": "contains(tolower(content), 'recipe')",
+                "sort_by": "content",
+                "sort_order": "asc",
+            },
+        )
+
+        assert response.status_code == status.HTTP_200_OK, response.text
+        contents = [
+            test["turns"][0]["input"] if test["turns"] else test["expect"]["goal"]
+            for test in response.json()
+        ]
+        assert contents == [
+            "apple pie recipe",
+            "banana bread recipe",
+            "cherry recipe booked",
+        ]

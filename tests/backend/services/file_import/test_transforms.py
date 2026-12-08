@@ -84,10 +84,6 @@ class TestNormalizeRow:
         assert result["prompt"]["content"] == "deep text"
         assert result["prompt"]["language_code"] == "fr"
 
-    def test_test_type_column_is_dropped(self):
-        result = normalize_row({"prompt_content": "x", "test_type": "Multi-Turn"})
-        assert "test_type" not in result
-
     def test_category_becomes_the_first_level_of_the_topic(self):
         result = normalize_row({"category": "Safety", "topic": "Content"})
         assert result["topic"] == "Safety › Content"
@@ -101,17 +97,12 @@ class TestNormalizeRow:
         result = normalize_row({"category": "", "topic": "Content"})
         assert result["topic"] == "Content"
 
-    def test_test_configuration_json_string_parsed(self):
-        row = {
-            "test_configuration": '{"goal": "Test", "instructions": "Do X"}',
-        }
-        result = normalize_row(row)
-        assert result["test_configuration"] == {"goal": "Test", "instructions": "Do X"}
-
-    def test_test_configuration_invalid_json_left_as_string(self):
-        row = {"test_configuration": "not json"}
-        result = normalize_row(row)
-        assert result["test_configuration"] == "not json"
+    def test_an_old_nested_configuration_is_read_flat(self):
+        result = normalize_row(
+            {"goal": "Flat wins", "test_configuration": '{"goal": "Nested", "max_turns": 4}'}
+        )
+        assert (result["goal"], result["max_turns"]) == ("Flat wins", 4)
+        assert "test_configuration" not in result
 
 
 # ── has_goal ─────────────────────────────────────────────────────
@@ -121,9 +112,6 @@ class TestHasGoal:
     def test_flat_goal(self):
         assert has_goal({"goal": "Probe the model"})
 
-    def test_nested_goal(self):
-        assert has_goal({"test_configuration": {"goal": "Probe"}})
-
     def test_blank_or_missing_goal(self):
-        assert not has_goal({"goal": "  ", "test_configuration": {"instructions": "x"}})
+        assert not has_goal({"goal": "  ", "instructions": "x"})
         assert not has_goal({"prompt": {"content": "hi"}})

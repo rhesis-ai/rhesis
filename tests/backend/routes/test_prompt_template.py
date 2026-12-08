@@ -447,26 +447,9 @@ class TestPromptTemplateLanguageHandling(PromptTemplateTestMixin, BaseEntityTest
 class TestPromptTemplateRelationships(PromptTemplateTestMixin, BaseEntityTests):
     """Enhanced prompt template relationships tests"""
 
-    def test_prompt_template_with_category_relationship(self, authenticated_client):
-        """Test prompt template creation with category relationship"""
-        # This test assumes categories exist and can be referenced
-        # You may need to create a category first or mock this relationship
-        template_data = self.get_sample_data()
-        # Note: category_id would need to be a valid UUID from an existing category
-        # For now, we'll test the structure without the relationship
-
-        response = authenticated_client.post(
-            self.endpoints.create,
-            json=template_data,
-        )
-
-        assert response.status_code == status.HTTP_200_OK
-        template = response.json()
-        assert template["content"] == template_data["content"]
-
     def test_prompt_template_with_topic_relationship(self, authenticated_client):
         """Test prompt template creation with topic relationship"""
-        # Similar to category test - would need existing topic
+        # Would need an existing topic to link
         template_data = self.get_sample_data()
 
         response = authenticated_client.post(

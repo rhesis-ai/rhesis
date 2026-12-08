@@ -51,9 +51,9 @@ def main(before_path: str, after_path: str) -> None:
         print(f"| {key} | {_fmt(b)} | {_fmt(a)} | {change} |")
 
     for data in (before, after):
-        plan = data["scenarios"].get("list_queries", {}).get("prompt_list_explain")
+        plan = data["scenarios"].get("list_queries", {}).get("test_list_explain")
         if plan:
-            print(f"\n<details><summary>prompt list plan ({data['label']})</summary>\n")
+            print(f"\n<details><summary>test list plan ({data['label']})</summary>\n")
             print(f"```\n{plan}\n```\n</details>")
 
 

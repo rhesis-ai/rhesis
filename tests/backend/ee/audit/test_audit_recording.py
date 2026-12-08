@@ -136,15 +136,18 @@ class TestChangesByAPerson:
     ):
         _as_person(audit_db, authenticated_user_id)
         audit_db.add(
-            models.Prompt(
-                content="secret prompt", organization_id=test_org_id, user_id=authenticated_user_id
+            models.Test(
+                simulate=True,
+                goal="secret prompt",
+                organization_id=test_org_id,
+                user_id=authenticated_user_id,
             )
         )
         audit_db.flush()
 
         (row,) = _rows(audit_db, test_org_id)
-        assert row["action"] == "prompt.created"
-        assert {"field": "content", "kind": "content"} in row["changes"]
+        assert row["action"] == "test.created"
+        assert {"field": "goal", "kind": "content"} in row["changes"]
         assert "secret prompt" not in str(row["changes"])
 
     def test_token_last_used_at_writes_nothing(self, audit_db, test_org_id, authenticated_user_id):

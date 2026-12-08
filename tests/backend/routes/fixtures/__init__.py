@@ -6,7 +6,7 @@ Fixtures are organized into logical packages for better maintainability.
 
 Structure:
 - entities/: Individual business entity fixtures organized by domain
-  - categories.py, topics.py, requirements.py, endpoints.py, metrics.py
+  - topics.py, requirements.py, endpoints.py, metrics.py
 - relationships/: Complex fixtures with entity relationships
   - associations.py
 - utilities/: Common test utilities and helpers
@@ -31,12 +31,10 @@ __all__ = [
     # Entity factory fixtures
     "requirement_factory",
     "topic_factory",
-    "category_factory",
     "metric_factory",
     "model_factory",
     "endpoint_factory",
     "project_factory",
-    "prompt_factory",
     # Data fixtures
     "requirement_data",
     "minimal_requirement_data",
@@ -44,15 +42,11 @@ __all__ = [
     "topic_data",
     "minimal_topic_data",
     "topic_update_data",
-    "category_data",
     "metric_data",
     "model_data",
     "project_data",
     "minimal_project_data",
     "project_update_data",
-    "prompt_data",
-    "minimal_prompt_data",
-    "prompt_update_data",
     # Edge case fixtures
     "long_name_requirement_data",
     "special_chars_requirement_data",
@@ -90,7 +84,6 @@ __all__ = [
     "admin_and_user",
     # === LEGACY FIXTURES (Backward Compatibility) ===
     # Entity fixtures (deprecated - use factory fixtures instead)
-    "sample_category",
     "sample_topic",
     "sample_requirement",
     "sample_metric",

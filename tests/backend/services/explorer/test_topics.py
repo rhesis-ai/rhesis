@@ -45,7 +45,7 @@ def deep_topic_test_set(test_db: Session, test_org_id, authenticated_user_id):
     europe_marker = _create_test_with_metadata(
         db=test_db,
         topic_name="Europe",
-        prompt_content=None,
+        input=None,
         metadata={"label": "topic_marker", "output": "", "labeler": "system"},
         organization_id=test_org_id,
         user_id=authenticated_user_id,
@@ -53,7 +53,7 @@ def deep_topic_test_set(test_db: Session, test_org_id, authenticated_user_id):
     germany_marker = _create_test_with_metadata(
         db=test_db,
         topic_name="Europe › Germany",
-        prompt_content=None,
+        input=None,
         metadata={"label": "topic_marker", "output": "", "labeler": "system"},
         organization_id=test_org_id,
         user_id=authenticated_user_id,
@@ -61,7 +61,7 @@ def deep_topic_test_set(test_db: Session, test_org_id, authenticated_user_id):
     berlin_marker = _create_test_with_metadata(
         db=test_db,
         topic_name="Europe › Germany › Berlin",
-        prompt_content=None,
+        input=None,
         metadata={"label": "topic_marker", "output": "", "labeler": "system"},
         organization_id=test_org_id,
         user_id=authenticated_user_id,
@@ -71,7 +71,7 @@ def deep_topic_test_set(test_db: Session, test_org_id, authenticated_user_id):
     test_europe = _create_test_with_metadata(
         db=test_db,
         topic_name="Europe",
-        prompt_content="Question about Europe",
+        input="Question about Europe",
         metadata={"label": "pass", "output": "European answer", "labeler": "user"},
         organization_id=test_org_id,
         user_id=authenticated_user_id,
@@ -79,7 +79,7 @@ def deep_topic_test_set(test_db: Session, test_org_id, authenticated_user_id):
     test_germany = _create_test_with_metadata(
         db=test_db,
         topic_name="Europe › Germany",
-        prompt_content="Question about Germany",
+        input="Question about Germany",
         metadata={"label": "", "output": "German answer", "labeler": "user"},
         organization_id=test_org_id,
         user_id=authenticated_user_id,
@@ -87,7 +87,7 @@ def deep_topic_test_set(test_db: Session, test_org_id, authenticated_user_id):
     test_berlin = _create_test_with_metadata(
         db=test_db,
         topic_name="Europe › Germany › Berlin",
-        prompt_content="Question about Berlin",
+        input="Question about Berlin",
         metadata={"label": "fail", "output": "Berlin answer", "labeler": "user"},
         organization_id=test_org_id,
         user_id=authenticated_user_id,

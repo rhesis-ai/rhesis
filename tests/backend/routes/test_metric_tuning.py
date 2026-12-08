@@ -20,7 +20,6 @@ and the X-Total-Count header must agree with the rows actually returned.
 Run with: python -m pytest tests/backend/routes/test_metric_tuning.py -v
 """
 
-import json
 import uuid
 
 import pytest
@@ -127,12 +126,7 @@ def _create_case(client: TestClient, metric_id, **overrides) -> dict:
 
 
 def _load_case(db: Session, case_id) -> models.Test:
-    return (
-        db.query(models.Test)
-        .options(joinedload(models.Test.prompt))
-        .filter(models.Test.id == case_id)
-        .one()
-    )
+    return db.query(models.Test).filter(models.Test.id == case_id).one()
 
 
 @pytest.mark.integration
@@ -315,38 +309,38 @@ class TestCreateTuningCase:
         )
         assert list(test_set.metrics) == []
 
-    def test_stores_the_whole_case_payload_in_prompt_content(
+    def test_stores_the_whole_case_payload_in_test_parameters(
         self,
         authenticated_client: TestClient,
         test_db: Session,
         tuning_metric: models.Metric,
     ):
-        """prompt.content is what the system under test receives, and here the
-        system under test is the metric -- so it gets the whole case, and only
+        """test_parameters are what the system under test receives, and here the
+        system under test is the metric -- so they hold the whole case, and only
         the case."""
         data = _create_case(authenticated_client, tuning_metric.id)
 
-        payload = json.loads(_load_case(test_db, data["id"]).prompt.content)
+        payload = _load_case(test_db, data["id"]).test_parameters
         assert payload == {
             "input": CASE_INPUT,
             "output": CASE_OUTPUT,
             "reference_answer": CASE_REFERENCE_ANSWER,
         }
 
-    def test_expected_response_is_left_null(
+    def test_no_expected_response_is_stored(
         self,
         authenticated_client: TestClient,
         test_db: Session,
         tuning_metric: models.Metric,
     ):
-        """The column that would hand the metric an answer key stays empty.
+        """Nothing that would hand the metric an answer key is stored.
 
         It held the expected verdict until ADR-0005 retired that model. Anything
         written here reaches the metric through the normal evaluation path as a
         reference, and nothing raises -- the numbers just come out flattering."""
         data = _create_case(authenticated_client, tuning_metric.id)
 
-        assert _load_case(test_db, data["id"]).prompt.expected_response is None
+        assert all("expect" not in turn for turn in _load_case(test_db, data["id"]).turns)
 
     def test_metadata_starts_empty(
         self,
@@ -569,13 +563,11 @@ class TestCasesStoredBeforeTheRename:
         """Dropping the text on a rename would silently edit the thing being scored."""
         created = _create_case(authenticated_client, tuning_metric.id)
         db_test = _load_case(test_db, created["id"])
-        db_test.prompt.content = json.dumps(
-            {
-                "input": CASE_INPUT,
-                "output": CASE_OUTPUT,
-                "expected_output": CASE_REFERENCE_ANSWER,
-            }
-        )
+        db_test.test_parameters = {
+            "input": CASE_INPUT,
+            "output": CASE_OUTPUT,
+            "expected_output": CASE_REFERENCE_ANSWER,
+        }
         test_db.commit()
 
         listed = authenticated_client.get(f"/metrics/{tuning_metric.id}/tuning/cases").json()
@@ -590,13 +582,11 @@ class TestCasesStoredBeforeTheRename:
     ):
         created = _create_case(authenticated_client, tuning_metric.id)
         db_test = _load_case(test_db, created["id"])
-        db_test.prompt.content = json.dumps(
-            {
-                "input": CASE_INPUT,
-                "output": CASE_OUTPUT,
-                "expected_output": CASE_REFERENCE_ANSWER,
-            }
-        )
+        db_test.test_parameters = {
+            "input": CASE_INPUT,
+            "output": CASE_OUTPUT,
+            "expected_output": CASE_REFERENCE_ANSWER,
+        }
         test_db.commit()
 
         response = authenticated_client.put(
@@ -605,8 +595,8 @@ class TestCasesStoredBeforeTheRename:
         )
 
         assert response.status_code == status.HTTP_200_OK, response.text
-        test_db.refresh(db_test.prompt)
-        payload = json.loads(db_test.prompt.content)
+        test_db.refresh(db_test)
+        payload = db_test.test_parameters
         assert payload == {
             "input": CASE_INPUT,
             "output": "Yes, thanks.",

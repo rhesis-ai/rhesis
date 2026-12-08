@@ -15,7 +15,6 @@ from fastapi import status
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app.auth.capabilities import Permission, get_all_capabilities
-from rhesis.backend.app.models.prompt import Prompt
 from rhesis.backend.app.models.status import Status
 from rhesis.backend.app.models.test import Test, test_test_set_association
 from rhesis.backend.app.models.test_set import TestSet
@@ -47,14 +46,12 @@ def _make_user(test_db: Session, role_name: str):
 
 def _org_status(test_db: Session, organization_id) -> Status:
     with bypass_tenant_filter():
-        status_row = (
-            test_db.query(Status).filter_by(organization_id=organization_id).first()
-        )
+        status_row = test_db.query(Status).filter_by(organization_id=organization_id).first()
     assert status_row is not None, "Expected seeded status for organization"
     return status_row
 
 
-def _seed_test_set_with_prompt(test_db: Session, organization_id, user_id):
+def _seed_test_set_with_test(test_db: Session, organization_id, user_id):
     status_row = _org_status(test_db, organization_id)
     test_set = TestSet(
         name="Export AuthZ Test Set",
@@ -65,19 +62,11 @@ def _seed_test_set_with_prompt(test_db: Session, organization_id, user_id):
         is_published=False,
         visibility="organization",
     )
-    prompt = Prompt(
-        content="What is the capital of France?",
-        language_code="en",
-        expected_response="Paris",
-        user_id=user_id,
-        organization_id=organization_id,
-        status_id=status_row.id,
-    )
-    test_db.add_all([test_set, prompt])
+    test_db.add(test_set)
     test_db.flush()
 
     test = Test(
-        prompt_id=prompt.id,
+        turns=[{"input": "What is the capital of France?", "expect": {"response": "Paris"}}],
         user_id=user_id,
         organization_id=organization_id,
         test_metadata={"source": "rbac_test"},
@@ -100,19 +89,8 @@ def _seed_test_set_with_prompt(test_db: Session, organization_id, user_id):
 
 
 def _seed_unlinked_test(test_db: Session, organization_id, user_id) -> Test:
-    status_row = _org_status(test_db, organization_id)
-    prompt = Prompt(
-        content="Unlinked prompt for associate test",
-        language_code="en",
-        user_id=user_id,
-        organization_id=organization_id,
-        status_id=status_row.id,
-    )
-    test_db.add(prompt)
-    test_db.flush()
-
     test = Test(
-        prompt_id=prompt.id,
+        turns=[{"input": "Unlinked test for associate test"}],
         user_id=user_id,
         organization_id=organization_id,
         test_metadata={"source": "rbac_test"},
@@ -143,7 +121,7 @@ class TestTestSetExportBuiltInRolePermissions:
 class TestTestSetExportHttp:
     def test_viewer_cannot_download_test_set_csv(self, client, test_db):
         org, user, token = _make_user(test_db, "Viewer")
-        test_set, _test = _seed_test_set_with_prompt(test_db, org.id, user.id)
+        test_set, _test = _seed_test_set_with_test(test_db, org.id, user.id)
 
         with _ee_provider_active(), _rbac_enabled():
             resp = client.get(
@@ -156,7 +134,7 @@ class TestTestSetExportHttp:
 
     def test_member_can_download_test_set_csv(self, client, test_db):
         org, user, token = _make_user(test_db, "Member")
-        test_set, _test = _seed_test_set_with_prompt(test_db, org.id, user.id)
+        test_set, _test = _seed_test_set_with_test(test_db, org.id, user.id)
 
         with _ee_provider_active(), _rbac_enabled():
             resp = client.get(
@@ -173,7 +151,7 @@ class TestTestSetExportHttp:
 class TestTestSetAssociateHttp:
     def test_viewer_cannot_associate_tests(self, client, test_db):
         org, user, token = _make_user(test_db, "Viewer")
-        test_set, _linked = _seed_test_set_with_prompt(test_db, org.id, user.id)
+        test_set, _linked = _seed_test_set_with_test(test_db, org.id, user.id)
         unlinked = _seed_unlinked_test(test_db, org.id, user.id)
 
         with _ee_provider_active(), _rbac_enabled():
@@ -188,7 +166,7 @@ class TestTestSetAssociateHttp:
 
     def test_member_can_associate_tests(self, client, test_db):
         org, user, token = _make_user(test_db, "Member")
-        test_set, _linked = _seed_test_set_with_prompt(test_db, org.id, user.id)
+        test_set, _linked = _seed_test_set_with_test(test_db, org.id, user.id)
         unlinked = _seed_unlinked_test(test_db, org.id, user.id)
 
         with _ee_provider_active(), _rbac_enabled():

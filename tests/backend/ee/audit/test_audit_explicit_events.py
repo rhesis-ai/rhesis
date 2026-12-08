@@ -548,13 +548,10 @@ class TestExport:
     def test_download_records_test_set_exported(
         self, authenticated_client, test_db, test_org_id, authenticated_user_id
     ):
-        prompt = models.Prompt(
-            content="What is 2 + 2?", organization_id=test_org_id, user_id=authenticated_user_id
-        )
-        test_db.add(prompt)
-        test_db.flush()
         test = models.Test(
-            prompt_id=prompt.id, organization_id=test_org_id, user_id=authenticated_user_id
+            turns=[{"input": "What is 2 + 2?"}],
+            organization_id=test_org_id,
+            user_id=authenticated_user_id,
         )
         test_set = models.TestSet(
             name="Exported set", organization_id=test_org_id, user_id=authenticated_user_id

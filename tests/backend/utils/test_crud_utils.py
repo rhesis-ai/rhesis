@@ -20,7 +20,6 @@ from rhesis.backend.app.utils import crud_utils
 # Use existing data factories from the established pattern
 from tests.backend.routes.fixtures.data_factories import (
     RequirementDataFactory,
-    CategoryDataFactory,
     TopicDataFactory,
 )
 
@@ -47,13 +46,6 @@ def create_type_lookup_data(**overrides):
 def create_topic_data(**overrides):
     """Create topic data using existing factory."""
     data = TopicDataFactory.sample_data()
-    data.update(overrides)
-    return data
-
-
-def create_category_data(**overrides):
-    """Create category data using existing factory."""
-    data = CategoryDataFactory.sample_data()
     data.update(overrides)
     return data
 
@@ -602,11 +594,9 @@ class TestHasIdentifyingField:
             (models.Requirement, {}, False),
             (models.Topic, {"name": "triage"}, True),
             (models.Topic, {"name": ""}, False),
-            (models.Category, {"name": "Harmless"}, True),
-            (models.Category, {"name": ""}, False),
             # Content-keyed models
-            (models.Prompt, {"content": "hello"}, True),
-            (models.Prompt, {"content": ""}, False),
+            (models.PromptTemplate, {"content": "hello"}, True),
+            (models.PromptTemplate, {"content": ""}, False),
             # TypeLookup needs both halves of its compound key
             (models.TypeLookup, {"type_name": "a", "type_value": "b"}, True),
             (models.TypeLookup, {"type_name": "a"}, False),
@@ -632,7 +622,7 @@ class TestHasIdentifyingField:
         alone and ``.first()`` returns an unrelated row.
 
         ``Test`` is the case that made this concrete: it exposes ``content`` as a
-        hybrid property proxying its prompt, so a ``hasattr`` check sent it down the
+        hybrid property over its turns, so a ``hasattr`` check sent it down the
         content branch even though there is no content column to filter on.
         """
         search_data = {"nano_id": "abc123", "organization_id": str(uuid.uuid4())}
@@ -685,16 +675,16 @@ class TestHasIdentifyingField:
     def test_test_without_an_identifying_field_is_not_reused(self):
         """Org seeding passes neither content nor an identifying field."""
         search_data = {
-            "prompt_id": str(uuid.uuid4()),
-            "test_type_id": str(uuid.uuid4()),
+            "turns": [{"input": "Hi"}],
+            "topic_id": str(uuid.uuid4()),
             "organization_id": str(uuid.uuid4()),
         }
 
         assert crud_utils._has_identifying_field(models.Test, search_data) is False
 
     def test_content_keyed_models_still_key_on_content(self):
-        assert crud_utils._has_identifying_field(models.Prompt, {"content": "hello"}) is True
-        assert crud_utils._has_identifying_field(models.Prompt, {"content": ""}) is False
+        assert crud_utils._has_identifying_field(models.PromptTemplate, {"content": "hi"}) is True
+        assert crud_utils._has_identifying_field(models.PromptTemplate, {"content": ""}) is False
 
     def test_blank_name_still_builds_the_org_filter(self):
         """Documents why the count-based check was wrong: filters are non-empty even

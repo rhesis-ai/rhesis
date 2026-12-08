@@ -123,7 +123,9 @@ class MetricEndpoints(BaseEntityEndpoints):
 
         # Metric-specific relationship endpoints
         self.get_requirements = f"/{self._base_entity}/{{{self._id_param}}}/requirements/"
-        self.add_requirement = f"/{self._base_entity}/{{{self._id_param}}}/requirements/{{requirement_id}}"
+        self.add_requirement = (
+            f"/{self._base_entity}/{{{self._id_param}}}/requirements/{{requirement_id}}"
+        )
         self.remove_requirement = (
             f"/{self._base_entity}/{{{self._id_param}}}/requirements/{{requirement_id}}"
         )
@@ -196,15 +198,6 @@ class OrganizationEndpoints(BaseEntityEndpoints):
     def rollback_data(self, entity_id: str) -> str:
         """Rollback initial data endpoint"""
         return self.format_path(self.rollback_initial_data, **{self._id_param: entity_id})
-
-
-@dataclass
-class CategoryEndpoints(BaseEntityEndpoints):
-    """Category API endpoints"""
-
-    # Base entity configuration
-    _base_entity: str = "categories"
-    _id_param: str = "category_id"
 
 
 @dataclass
@@ -319,15 +312,13 @@ class APIEndpoints:
     METRICS = MetricEndpoints()
     MODELS = ModelEndpoints()
     ORGANIZATIONS = OrganizationEndpoints()
-    CATEGORIES = CategoryEndpoints()
     COMMENTS = CommentEndpoints()
     AUTH = AuthEndpoints()
     HOME = HomeEndpoints()
     ENDPOINTS = EndpointEndpoints()
 
-    # Project and Prompt endpoints
+    # Project endpoints
     PROJECTS = create_entity_endpoints("projects")
-    PROMPTS = create_entity_endpoints("prompts")
 
     # New entity endpoints
     PROMPT_TEMPLATES = create_entity_endpoints("prompt_templates")
@@ -414,7 +405,6 @@ __all__ = [
     "MetricEndpoints",
     "ModelEndpoints",
     "OrganizationEndpoints",
-    "CategoryEndpoints",
     "CommentEndpoints",
     "AuthEndpoints",
     "HomeEndpoints",

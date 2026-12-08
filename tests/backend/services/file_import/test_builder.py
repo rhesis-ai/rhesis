@@ -93,48 +93,48 @@ class TestRowsToTestDataTurnConfig:
 
     def test_single_integer_sets_both(self):
         result = rows_to_test_data([self._base_row(max_turns="3")])
-        config = result[0]["test_configuration"]
+        config = result[0]["simulation"]
         assert config["min_turns"] == 3
         assert config["max_turns"] == 3
 
     def test_range_string_sets_both(self):
         result = rows_to_test_data([self._base_row(max_turns="2-5")])
-        config = result[0]["test_configuration"]
+        config = result[0]["simulation"]
         assert config["min_turns"] == 2
         assert config["max_turns"] == 5
 
     def test_max_only_format(self):
         result = rows_to_test_data([self._base_row(max_turns="max 5")])
-        config = result[0]["test_configuration"]
+        config = result[0]["simulation"]
         assert config["max_turns"] == 5
         assert "min_turns" not in config
 
     def test_explicit_min_turns_not_overwritten_by_range(self):
         """Explicit min_turns column takes precedence over derived min from range."""
         result = rows_to_test_data([self._base_row(min_turns="1", max_turns="2-8")])
-        config = result[0]["test_configuration"]
+        config = result[0]["simulation"]
         assert config["min_turns"] == 1  # explicit wins
         assert config["max_turns"] == 8
 
     def test_integer_max_turns(self):
         result = rows_to_test_data([self._base_row(max_turns=4)])
-        config = result[0]["test_configuration"]
+        config = result[0]["simulation"]
         assert config["min_turns"] == 4
         assert config["max_turns"] == 4
 
     def test_turn_config_with_turns_word(self):
         result = rows_to_test_data([self._base_row(max_turns="5 turns")])
-        config = result[0]["test_configuration"]
+        config = result[0]["simulation"]
         assert config["min_turns"] == 5
         assert config["max_turns"] == 5
 
     def test_empty_max_turns_omitted(self):
         result = rows_to_test_data([self._base_row(max_turns="")])
-        config = result[0]["test_configuration"]
+        config = result[0]["simulation"]
         assert "max_turns" not in config
         assert "min_turns" not in config
 
     def test_unparseable_max_turns_omitted(self):
         result = rows_to_test_data([self._base_row(max_turns="lots")])
-        config = result[0]["test_configuration"]
+        config = result[0]["simulation"]
         assert "max_turns" not in config

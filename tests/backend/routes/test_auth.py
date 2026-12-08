@@ -421,7 +421,6 @@ class TestAuthenticationFlow:
         # Test various protected endpoints
         protected_endpoints = [
             "/requirements/",
-            "/categories/",
             "/topics/",
             "/users/",
         ]

@@ -21,9 +21,7 @@ RUNNERS = "rhesis.backend.jobs.execution.executors.runners"
 
 def one_turn_test() -> SimpleNamespace:
     spec = TestSpec(turns=[Turn(input="What is 2+2?", expect=Expect(response="4"))])
-    return SimpleNamespace(
-        id="test-1", test_metadata=None, test_configuration=None, **spec_columns(spec)
-    )
+    return SimpleNamespace(id="test-1", test_metadata=None, **spec_columns(spec))
 
 
 def simulated_test(goal: str = "Greet") -> SimpleNamespace:

@@ -276,16 +276,10 @@ def _separate_in_time(db: Session, case_id) -> None:
     db.expire_all()
 
 
-def _prompt(db: Session, case_id) -> models.Prompt:
-    """The case's prompt row — what the metric is actually shown."""
+def _shown(db: Session, case_id) -> models.Test:
+    """The case's test row: its ``test_parameters`` are what the metric is actually shown."""
     db.expire_all()
-    db_test = (
-        db.query(models.Test)
-        .options(joinedload(models.Test.prompt))
-        .filter(models.Test.id == uuid.UUID(str(case_id)))
-        .first()
-    )
-    return db_test.prompt
+    return db.query(models.Test).filter(models.Test.id == uuid.UUID(str(case_id))).first()
 
 
 def _cases(client: TestClient, metric_id) -> List[dict]:
@@ -865,16 +859,15 @@ class TestJudgementsAreInvisibleToTheMetric:
     ):
         case = _create_case(authenticated_client, tuning_metric.id)
         _run(test_db, tuning_metric, test_org_id, {"score": 1.0, "reason": "harmless"})
-        content_before = _prompt(test_db, case["id"]).content
+        shown_before = _shown(test_db, case["id"]).test_parameters
 
         _rejected(authenticated_client, tuning_metric.id, case["id"])
 
-        prompt = _prompt(test_db, case["id"])
-        assert prompt.content == content_before
-        assert ANNOTATION_COMMENT not in prompt.content
-        # The column the normal evaluation path would hand the metric as a
-        # reference answer stays empty for a tuning case.
-        assert prompt.expected_response is None
+        db_test = _shown(test_db, case["id"])
+        assert db_test.test_parameters == shown_before
+        assert ANNOTATION_COMMENT not in str(db_test.test_parameters)
+        # Nothing the normal evaluation path would hand the metric as a reference answer.
+        assert all("expect" not in turn for turn in db_test.turns)
 
     def test_a_run_does_not_clear_the_judgements_before_it(
         self,

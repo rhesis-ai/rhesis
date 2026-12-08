@@ -55,21 +55,13 @@ def _result_scored_by(
     passed: bool = True,
     output: str = RUN_OUTPUT,
 ) -> models.TestResult:
-    """A test result the metric scored, with a prompt and an expected answer.
+    """A test result the metric scored, with an input and an expected answer.
 
-    The prompt and expected response are what the improvement prompt shows as the
-    case, so they hang off a real Test rather than being stubbed.
+    The turn's input and expected response are what the improvement prompt shows as
+    the case, so they hang off a real Test rather than being stubbed.
     """
-    prompt = models.Prompt(
-        content=RUN_INPUT,
-        expected_response=RUN_REFERENCE,
-        organization_id=test_organization.id,
-        user_id=authenticated_user.id,
-    )
-    test_db.add(prompt)
-    test_db.flush()
     test = models.Test(
-        prompt_id=prompt.id,
+        turns=[{"input": RUN_INPUT, "expect": {"response": RUN_REFERENCE}}],
         organization_id=test_organization.id,
         user_id=authenticated_user.id,
         project_id=db_project.id,
@@ -320,16 +312,8 @@ def _labelled_explorer_test(
     Explorer keeps the metric's verdict in ``test_metadata.metrics`` and the
     answer in ``test_metadata.output``; there is no TestResult row.
     """
-    prompt = models.Prompt(
-        content=RUN_INPUT,
-        expected_response=RUN_REFERENCE,
-        organization_id=test_organization.id,
-        user_id=authenticated_user.id,
-    )
-    test_db.add(prompt)
-    test_db.flush()
     test = models.Test(
-        prompt_id=prompt.id,
+        turns=[{"input": RUN_INPUT, "expect": {"response": RUN_REFERENCE}}],
         organization_id=test_organization.id,
         user_id=authenticated_user.id,
         project_id=db_project.id,

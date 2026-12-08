@@ -68,10 +68,10 @@ class TestTrialExecuteHttp:
                 "/tests/execute",
                 json={
                     "endpoint_id": str(uuid.uuid4()),
-                    "test_configuration": {"goal": "test goal"},
+                    "simulation": {},
+                    "expect": {"goal": "test goal"},
                     "requirement": "b",
-                    "topic": "t",
-                    "category": "c",
+                    "topic": "c › t",
                 },
                 headers=_auth(token),
             )

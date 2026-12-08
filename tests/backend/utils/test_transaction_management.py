@@ -26,7 +26,6 @@ from rhesis.backend.app import models
 from rhesis.backend.app.utils import crud_utils
 from tests.backend.routes.fixtures.data_factories import (
     RequirementDataFactory,
-    CategoryDataFactory,
     TopicDataFactory,
 )
 
@@ -159,36 +158,36 @@ class TestCRUDUtilsTransactionManagement:
             "Transaction User",
         )
 
-        # First create a category to delete
-        category_data = CategoryDataFactory.sample_data()
-        category_data["organization_id"] = organization.id
-        category_data["user_id"] = user.id
+        # First create a topic to delete
+        topic_data = TopicDataFactory.sample_data()
+        topic_data["organization_id"] = organization.id
+        topic_data["user_id"] = user.id
 
-        category = crud_utils._create_db_item_with_transaction(
-            test_db, models.Category, category_data
+        topic = crud_utils._create_db_item_with_transaction(
+            test_db, models.Topic, topic_data
         )
-        category_id = category.id
+        topic_id = topic.id
 
-        # Verify category exists
-        db_category = (
-            test_db.query(models.Category).filter(models.Category.id == category_id).first()
+        # Verify topic exists
+        db_topic = (
+            test_db.query(models.Topic).filter(models.Topic.id == topic_id).first()
         )
-        assert db_category is not None
+        assert db_topic is not None
 
-        # Delete the category
+        # Delete the topic
         result = crud_utils.delete_item(
-            test_db, models.Category, category_id, organization.id, user.id
+            test_db, models.Topic, topic_id, organization.id, user.id
         )
 
         # Verify item was deleted and change persisted
         assert result is not None
-        assert result.id == category_id
+        assert result.id == topic_id
 
         # Verify it's actually deleted from the database (committed)
-        db_category = (
-            test_db.query(models.Category).filter(models.Category.id == category_id).first()
+        db_topic = (
+            test_db.query(models.Topic).filter(models.Topic.id == topic_id).first()
         )
-        assert db_category is None
+        assert db_topic is None
 
     def test_create_item_commits_on_success(self, test_db: Session):
         """Test that create_item commits automatically on success"""
@@ -394,16 +393,16 @@ class TestCRUDUtilsTransactionManagement:
         non_existent_id = uuid.uuid4()
 
         result = crud_utils.delete_item(
-            test_db, models.Category, non_existent_id, organization.id, user.id
+            test_db, models.Topic, non_existent_id, organization.id, user.id
         )
 
         # Verify None is returned and no transaction issues
         assert result is None
 
         # Verify no phantom records were created or affected
-        all_categories = (
-            test_db.query(models.Category)
-            .filter(models.Category.organization_id == organization.id)
+        all_topics = (
+            test_db.query(models.Topic)
+            .filter(models.Topic.organization_id == organization.id)
             .count()
         )
         # This should not cause any issues with the transaction

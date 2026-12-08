@@ -13,6 +13,8 @@ import sqlalchemy as sa
 from alembic.operations import Operations
 from alembic.runtime.migration import MigrationContext
 
+from tests.backend.alembic.old_test_shape import old_test_shape
+
 _MIGRATION_PATH = (
     Path(__file__).parent.parent.parent.parent
     / "apps/backend/src/rhesis/backend/alembic/versions"
@@ -34,6 +36,7 @@ _migration = _load_migration()
 def conn(admin_test_db):
     connection = admin_test_db.connection()
     with Operations.context(MigrationContext.configure(connection)):
+        old_test_shape.downgrade()
         _migration.downgrade()
         yield connection
 

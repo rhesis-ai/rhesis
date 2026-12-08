@@ -16,10 +16,9 @@ def _payload(name: str, prompts: list[str]) -> dict:
         "name": name,
         "tests": [
             {
-                "prompt": {"content": content},
+                "turns": [{"input": content}],
                 "requirement": "Answers the question",
-                "category": "Functional",
-                "topic": "General",
+                "topic": "Functional › General",
             }
             for content in prompts
         ],
@@ -68,10 +67,9 @@ class TestBulkCreateTestSetReportsItsSize:
                 "test_set_id": test_set_id,
                 "tests": [
                     {
-                        "prompt": {"content": content},
+                        "turns": [{"input": content}],
                         "requirement": "Answers the question",
-                        "category": "Functional",
-                        "topic": "General",
+                        "topic": "Functional › General",
                     }
                     for content in ("three", "four", "five")
                 ],

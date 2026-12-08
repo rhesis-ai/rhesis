@@ -290,31 +290,6 @@ class TopicDataFactory(BaseDataFactory):
 
 
 @dataclass
-class CategoryDataFactory(BaseDataFactory):
-    """Factory for generating category test data"""
-
-    @classmethod
-    def minimal_data(cls) -> Dict[str, Any]:
-        """Generate minimal category data"""
-        return {"name": fake.word().title() + " Category"}
-
-    @classmethod
-    def sample_data(cls, parent_id: Optional[str] = None) -> Dict[str, Any]:
-        """Generate sample category data"""
-        data = {
-            "name": fake.word().title() + " Category",
-            "description": fake.text(max_nb_chars=120),
-        }
-
-        return data
-
-    @classmethod
-    def update_data(cls) -> Dict[str, Any]:
-        """Generate category update data"""
-        return {"name": fake.company() + " Category", "description": fake.paragraph(nb_sentences=1)}
-
-
-@dataclass
 class MetricDataFactory(BaseDataFactory):
     """Factory for generating metric test data"""
 
@@ -725,90 +700,6 @@ class ProjectDataFactory(BaseDataFactory):
 
 
 @dataclass
-class PromptDataFactory(BaseDataFactory):
-    """Factory for generating prompt test data"""
-
-    @classmethod
-    def minimal_data(cls) -> Dict[str, Any]:
-        """Generate minimal prompt data (only required fields)"""
-        return {"content": fake.sentence(nb_words=8), "language_code": "en"}
-
-    @classmethod
-    def sample_data(
-        cls,
-        include_expected_response: bool = True,
-        include_relationships: bool = True,
-        language_code: str = "en",
-    ) -> Dict[str, Any]:
-        """
-        Generate sample prompt data
-
-        Args:
-            include_expected_response: Whether to include expected response
-            include_relationships: Whether to include relationship fields
-            language_code: Language code for the prompt
-
-        Returns:
-            Dict containing prompt test data
-        """
-        data = {"content": fake.paragraph(nb_sentences=3), "language_code": language_code}
-
-        if include_expected_response:
-            data["expected_response"] = fake.paragraph(nb_sentences=2)
-
-        # Note: Relationship fields (category_id, etc.) are typically set by
-        # fixtures or test setup, not in sample data
-
-        return data
-
-    @classmethod
-    def update_data(cls) -> Dict[str, Any]:
-        """Generate prompt update data"""
-        return {
-            "content": fake.paragraph(nb_sentences=4),
-            "expected_response": fake.paragraph(nb_sentences=3),
-            "language_code": fake.random_element(elements=["en", "es", "fr", "de"]),
-        }
-
-    @classmethod
-    def edge_case_data(cls, case_type: str) -> Dict[str, Any]:
-        """Generate edge case prompt data"""
-        if case_type == "long_content":
-            return {
-                "content": fake.text(max_nb_chars=2000),
-                "language_code": "en",
-                "expected_response": fake.text(max_nb_chars=1000),
-            }
-        elif case_type == "special_chars":
-            return {
-                "content": f"🤖 {fake.sentence()} with émoji & spëcial chars! {fake.random_element(elements=['@', '#', '$', '%'])}",
-                "language_code": "en",
-            }
-        elif case_type == "multilingual":
-            return {
-                "content": "¿Cómo estás? Comment allez-vous? Wie geht es dir?",
-                "language_code": "es",
-                "expected_response": "I am doing well, thank you!",
-            }
-        elif case_type == "multiturn":
-            return {
-                "content": fake.sentence(nb_words=10),
-                "language_code": "en",
-                # parent_id would be set by the test when creating child prompts
-            }
-
-        return cls.sample_data()
-
-    @classmethod
-    def conversation_data(cls, turn_number: int = 1) -> Dict[str, Any]:
-        """Generate conversation turn data for multiturn scenarios"""
-        return {
-            "content": f"Turn {turn_number}: {fake.sentence(nb_words=8)}",
-            "language_code": "en",
-            "expected_response": f"Response to turn {turn_number}: {fake.sentence(nb_words=6)}",
-        }
-
-
 class EndpointDataFactory(BaseDataFactory):
     """
     Endpoint Data Factory for generating endpoint entity data
@@ -999,12 +890,10 @@ class FileDataFactory(BaseDataFactory):
 FACTORY_REGISTRY = {
     "requirement": RequirementDataFactory,
     "topic": TopicDataFactory,
-    "category": CategoryDataFactory,
     "metric": MetricDataFactory,
     "model": ModelDataFactory,
     "organization": OrganizationDataFactory,
     "project": ProjectDataFactory,
-    "prompt": PromptDataFactory,
     "endpoint": EndpointDataFactory,
     "file": FileDataFactory,
 }
@@ -1643,9 +1532,7 @@ class CommentDataFactory(BaseDataFactory):
                     EntityType.TEST_RESULT.value,
                     EntityType.METRIC.value,
                     EntityType.MODEL.value,
-                    EntityType.PROMPT.value,
                     EntityType.REQUIREMENT.value,
-                    EntityType.CATEGORY.value,
                 ]
             ),
         }
@@ -1786,14 +1673,12 @@ class TestDataFactory(BaseDataFactory):
     @classmethod
     def sample_data(
         cls,
-        include_prompt: bool = True,
         include_requirement: bool = True,
     ) -> Dict[str, Any]:
         """
         Generate sample test data
 
         Args:
-            include_prompt: Whether to include prompt_id reference
             include_requirement: Whether to include requirement_id reference
 
         Returns:
@@ -1802,9 +1687,6 @@ class TestDataFactory(BaseDataFactory):
         data = {}
 
         # Optional fields that can be included
-        if include_prompt:
-            data["prompt_id"] = None  # Will be set by fixtures
-
         if include_requirement:
             data["requirement_id"] = None  # Will be set by fixtures
 
@@ -2128,7 +2010,6 @@ __all__ = [
     "BaseDataFactory",
     "RequirementDataFactory",
     "TopicDataFactory",
-    "CategoryDataFactory",
     "CommentDataFactory",
     "EndpointDataFactory",
     "FileDataFactory",

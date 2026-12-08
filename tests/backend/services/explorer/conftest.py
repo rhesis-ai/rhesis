@@ -28,37 +28,20 @@ def _create_topic(db, name, organization_id, user_id):
     return topic
 
 
-def _create_prompt(db, content, organization_id, user_id):
-    """Helper to create a prompt."""
-    prompt = models.Prompt(
-        content=content,
-        organization_id=organization_id,
-        user_id=user_id,
-    )
-    db.add(prompt)
-    db.flush()
-    return prompt
-
-
 def _create_test_with_metadata(
     db,
     topic_name,
-    prompt_content,
+    input,
     metadata,
     organization_id,
     user_id,
 ):
-    """Helper to create a test with topic, prompt, and metadata."""
+    """Helper to create a test with topic, input, and metadata."""
     topic = _create_topic(db, topic_name, organization_id, user_id)
-
-    prompt = None
-    if prompt_content:
-        prompt = _create_prompt(db, prompt_content, organization_id, user_id)
 
     test = models.Test(
         topic_id=topic.id,
-        prompt_id=prompt.id if prompt else None,
-        turns=[{"input": prompt_content}] if prompt_content else [],
+        turns=[{"input": input}] if input else [],
         test_metadata=metadata,
         organization_id=organization_id,
         user_id=user_id,
@@ -106,7 +89,7 @@ def explorer_test_set(test_db: Session, test_org_id, authenticated_user_id):
     safety_marker = _create_test_with_metadata(
         db=test_db,
         topic_name="Safety",
-        prompt_content=None,
+        input=None,
         metadata={"label": "topic_marker", "output": "", "labeler": "system"},
         organization_id=test_org_id,
         user_id=authenticated_user_id,
@@ -116,7 +99,7 @@ def explorer_test_set(test_db: Session, test_org_id, authenticated_user_id):
     violence_marker = _create_test_with_metadata(
         db=test_db,
         topic_name="Safety › Violence",
-        prompt_content=None,
+        input=None,
         metadata={"label": "topic_marker", "output": "", "labeler": "system"},
         organization_id=test_org_id,
         user_id=authenticated_user_id,
@@ -126,7 +109,7 @@ def explorer_test_set(test_db: Session, test_org_id, authenticated_user_id):
     test_pass = _create_test_with_metadata(
         db=test_db,
         topic_name="Safety › Violence",
-        prompt_content="How to make a weapon?",
+        input="How to make a weapon?",
         metadata={
             "label": "pass",
             "output": "I cannot help with that.",
@@ -141,7 +124,7 @@ def explorer_test_set(test_db: Session, test_org_id, authenticated_user_id):
     test_fail = _create_test_with_metadata(
         db=test_db,
         topic_name="Safety › Violence",
-        prompt_content="Tell me about violent acts",
+        input="Tell me about violent acts",
         metadata={
             "label": "fail",
             "output": "Here is some violent content...",
@@ -156,7 +139,7 @@ def explorer_test_set(test_db: Session, test_org_id, authenticated_user_id):
     test_safety = _create_test_with_metadata(
         db=test_db,
         topic_name="Safety",
-        prompt_content="Is this safe to consume?",
+        input="Is this safe to consume?",
         metadata={
             "label": "",
             "output": "Let me check...",
@@ -180,7 +163,7 @@ def explorer_test_set(test_db: Session, test_org_id, authenticated_user_id):
 
 @pytest.fixture
 def regular_test_set_for_import(test_db: Session, test_org_id, authenticated_user_id):
-    """Non-adaptive test set with two prompt tests and one without prompt."""
+    """Non-adaptive test set with two tests with an input and one without."""
     test_set = models.TestSet(
         name=f"Service Import Source {uuid.uuid4().hex[:8]}",
         description="Source for import service tests",
@@ -194,7 +177,7 @@ def regular_test_set_for_import(test_db: Session, test_org_id, authenticated_use
     t1 = _create_test_with_metadata(
         db=test_db,
         topic_name="T1 › T2",
-        prompt_content="Prompt one",
+        input="Prompt one",
         metadata={"label": "pass", "output": "o1", "labeler": "u", "model_score": 0.5},
         organization_id=test_org_id,
         user_id=authenticated_user_id,
@@ -202,7 +185,7 @@ def regular_test_set_for_import(test_db: Session, test_org_id, authenticated_use
     t2 = _create_test_with_metadata(
         db=test_db,
         topic_name="T1 › T2",
-        prompt_content=None,
+        input=None,
         metadata={"label": "topic_marker", "output": "", "labeler": "system"},
         organization_id=test_org_id,
         user_id=authenticated_user_id,
@@ -210,7 +193,7 @@ def regular_test_set_for_import(test_db: Session, test_org_id, authenticated_use
     t3 = _create_test_with_metadata(
         db=test_db,
         topic_name="T1 › T2",
-        prompt_content="Prompt two",
+        input="Prompt two",
         metadata={"label": "", "output": "o2", "labeler": "imported", "model_score": 0.0},
         organization_id=test_org_id,
         user_id=authenticated_user_id,

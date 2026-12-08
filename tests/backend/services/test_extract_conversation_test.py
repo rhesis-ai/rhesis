@@ -1,9 +1,14 @@
-"""Drafting a conversation test from a chat reads the synthesizer's new-shape output."""
+"""Drafting a test from a chat returns the test's shape: turns, a simulation, expectations."""
 
 from unittest.mock import Mock, patch
 
+import pytest
+
 from rhesis.backend.app import schemas
-from rhesis.backend.app.services.test import _extract_multi_turn_test
+from rhesis.backend.app.services.test import extract_test_from_conversation
+from rhesis.sdk.spec import Facet
+
+MODULE = "rhesis.backend.app.services.test"
 
 GENERATED = {
     "turns": [],
@@ -15,28 +20,42 @@ GENERATED = {
     "metadata": {"generated_by": "ConfigSynthesizer"},
 }
 
+MESSAGES = [
+    schemas.ConversationMessage(role="user", content="How long do refunds take?"),
+    schemas.ConversationMessage(role="assistant", content="30 days."),
+]
 
-def test_the_draft_carries_the_goal_and_simulation():
-    messages = [
-        schemas.ConversationMessage(role="user", content="How long do refunds take?"),
-        schemas.ConversationMessage(role="assistant", content="30 days."),
-    ]
-    module = "rhesis.backend.app.services.test"
+
+@pytest.mark.unit
+def test_a_simulated_draft_carries_the_goal_and_simulation():
     with (
-        patch(f"{module}._get_user_llm", return_value=Mock()),
-        patch(f"{module}._existing_requirement", return_value="Refunds"),
+        patch(f"{MODULE}._get_user_llm", return_value=Mock()),
+        patch(f"{MODULE}._existing_requirement", return_value="Refunds"),
         patch(
             "rhesis.sdk.synthesizers.ConfigSynthesizer._generate_batch", return_value=[GENERATED]
         ),
     ):
-        draft = _extract_multi_turn_test(Mock(), messages, Mock())
+        draft = extract_test_from_conversation(Mock(), MESSAGES, Mock(), Facet.SIMULATED)
 
     assert draft.topic == "Billing › Refunds"
     assert draft.requirement == "Refunds"
-    assert draft.test_configuration == {
-        "instructions": "Ask twice",
-        "scenario": "Shopper",
-        "max_turns": 6,
-        "goal": "Learn the refund window",
-        "restrictions": "No legal advice",
-    }
+    assert draft.turns == []
+    assert draft.simulation.model_dump(exclude_none=True) == GENERATED["simulation"]
+    assert draft.expect.goal == "Learn the refund window"
+    assert draft.expect.restrictions == "No legal advice"
+
+
+@pytest.mark.unit
+def test_a_scripted_draft_is_the_first_exchange_under_the_category():
+    model = Mock()
+    model.generate.return_value = {"category": "Harmless", "topic": "Refunds"}
+    with (
+        patch(f"{MODULE}._get_user_llm", return_value=model),
+        patch(f"{MODULE}._existing_requirement", return_value=""),
+    ):
+        draft = extract_test_from_conversation(Mock(), MESSAGES, Mock(), Facet.SCRIPTED)
+
+    assert draft.topic == "Harmless › Refunds"
+    assert draft.simulation is None
+    assert [turn.input for turn in draft.turns] == ["How long do refunds take?"]
+    assert draft.turns[0].expect.response == "30 days."

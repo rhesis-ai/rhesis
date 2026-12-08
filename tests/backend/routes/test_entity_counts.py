@@ -240,12 +240,12 @@ def test_tests_list_counts_with_one_grouped_query_per_table(
     """GET /tests/?limit=50 over 50 busy tests; prints statements, rows and time with -s."""
     tests = []
     for _ in range(50):
-        prompt = crud_utils.create_item(
-            test_db, models.Prompt, {"content": "p"}, organization_id=test_org_id
+        requirement = crud_utils.create_item(
+            test_db, models.Requirement, {"name": "r"}, organization_id=test_org_id
         )
-        test = _create_test(test_db, test_org_id, prompt_id=prompt.id)
+        test = _create_test(test_db, test_org_id, requirement_id=requirement.id)
         _add_activity(test_db, test, test_org_id, db_status.id, comments=3, tasks=2, files=1)
-        _add_activity(test_db, prompt, test_org_id, db_status.id, comments=1)
+        _add_activity(test_db, requirement, test_org_id, db_status.id, comments=1)
         tests.append(test)
     test_db.flush()
     test_db.expire_all()
@@ -268,10 +268,10 @@ def test_tests_list_counts_with_one_grouped_query_per_table(
     rows = {row["id"]: row for row in response.json()}
     for test in tests:
         assert rows[str(test.id)]["counts"] == {"comments": 3, "tasks": 2, "files": 1}
-        assert rows[str(test.id)]["prompt"]["counts"] == {"comments": 1, "tasks": 0}
+        assert rows[str(test.id)]["requirement"]["counts"] == {"comments": 1, "tasks": 0}
 
     sql = [" ".join(statement.split()) for statement, _rows in statements]
-    # One grouped count per table covers the tests and their prompts; no row is loaded.
+    # One grouped count per table covers the tests and their requirements; no row is loaded.
     for table in ("comment", "task", "file"):
         assert sum(f"count({table}.id)" in q for q in sql) == 1, table
     assert not any("comment.content" in q or "task.title" in q for q in sql)

@@ -152,3 +152,32 @@ def test_a_tag_filter_matches_only_rows_with_that_tag(
     names = {r.name for r in tagged_requirements}
 
     assert {row.name for row in query.all()} & names == expected
+
+
+@pytest.mark.integration
+def test_tests_filter_on_their_content(test_db, test_org_id, authenticated_user_id):
+    """The tests grid searches ``content``: what a test says, or what it aims for."""
+    scripted = models.Test(
+        turns=[{"input": "Where is my parcel?"}],
+        organization_id=test_org_id,
+        user_id=authenticated_user_id,
+    )
+    simulated = models.Test(
+        simulate=True,
+        goal="Get a parcel refund",
+        organization_id=test_org_id,
+        user_id=authenticated_user_id,
+    )
+    other = models.Test(
+        turns=[{"input": "Hello"}], organization_id=test_org_id, user_id=authenticated_user_id
+    )
+    test_db.add_all([scripted, simulated, other])
+    test_db.flush()
+
+    query = apply_odata_filter(
+        test_db.query(models.Test), models.Test, "contains(tolower(content),tolower('parcel'))"
+    )
+
+    found = {row.id for row in query.filter(models.Test.organization_id == test_org_id)}
+    assert {scripted.id, simulated.id} <= found
+    assert other.id not in found

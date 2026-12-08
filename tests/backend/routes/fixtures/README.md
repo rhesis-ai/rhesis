@@ -123,7 +123,6 @@ Data factories provide consistent, realistic test data generation.
 |---------|---------|-------------|
 | `RequirementDataFactory` | Requirement test data | `sample_data()`, `minimal_data()`, `edge_case_data()` |
 | `TopicDataFactory` | Topic test data | `sample_data()`, `hierarchy_data()` |
-| `CategoryDataFactory` | Category test data | `sample_data()`, `minimal_data()` |
 | `MetricDataFactory` | Metric test data | `sample_data()`, `update_data()` |
 
 ### Usage Examples
@@ -144,10 +143,7 @@ data = RequirementDataFactory.edge_case_data("unicode")
 batch = RequirementDataFactory.batch_data(count=10, variation=True)
 
 # Custom variations
-data = RequirementDataFactory.sample_data(
-    name_length=50, 
-    include_description=False
-)
+data = RequirementDataFactory.sample_data(name_length=50, include_description=False)
 ```
 
 ### Edge Case Types
@@ -181,15 +177,13 @@ class EntityFactory:
 ```python
 def test_requirement_with_metrics(requirement_factory, metric_factory):
     # Create metrics first
-    metrics = metric_factory.create_batch([
-        MetricDataFactory.sample_data(),
-        MetricDataFactory.sample_data()
-    ])
-    
+    metrics = metric_factory.create_batch(
+        [MetricDataFactory.sample_data(), MetricDataFactory.sample_data()]
+    )
+
     # Create requirement with metrics
     requirement = requirement_factory.create_with_metrics(
-        RequirementDataFactory.sample_data(),
-        [m["id"] for m in metrics]
+        RequirementDataFactory.sample_data(), [m["id"] for m in metrics]
     )
 ```
 
@@ -249,8 +243,9 @@ Simplified user fixtures with clear naming and purpose.
 def test_user_relationships(user_trio):
     # Get three different users
     regular_user = user_trio["user"]
-    owner_user = user_trio["owner"] 
+    owner_user = user_trio["owner"]
     assignee_user = user_trio["assignee"]
+
 
 def test_permissions(admin_and_user):
     admin = admin_and_user["admin"]
@@ -300,10 +295,10 @@ def test_bulk_operations(large_entity_batch):
 ```python
 @pytest.mark.slow
 def test_performance_scenarios(performance_test_data):
-    small_batch = performance_test_data["small_batch"]    # 10 items
+    small_batch = performance_test_data["small_batch"]  # 10 items
     medium_batch = performance_test_data["medium_batch"]  # 50 items
-    large_batch = performance_test_data["large_batch"]    # 100 items
-    edge_cases = performance_test_data["edge_cases"]      # Various edge cases
+    large_batch = performance_test_data["large_batch"]  # 100 items
+    edge_cases = performance_test_data["edge_cases"]  # Various edge cases
 ```
 
 ## 🎯 Best Practices
@@ -416,6 +411,7 @@ def test_validation_logic(mock_requirement_data):
     result = validate_requirement(mock_requirement_data)
     assert result.is_valid
 
+
 # GOOD: Use factory for integration tests
 def test_api_requirement(requirement_factory):
     requirement = requirement_factory.create(RequirementDataFactory.sample_data())
@@ -444,8 +440,7 @@ def test_api_requirement(requirement_factory):
 from .fixtures.data_factories import (
     RequirementDataFactory,
     TopicDataFactory,
-    CategoryDataFactory,
-    MetricDataFactory
+    MetricDataFactory,
 )
 
 # Entity factories

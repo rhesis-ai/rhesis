@@ -429,7 +429,6 @@ class TestGarakImporterNulCharacters:
     def test_glitch_probe_imports_and_round_trips(
         self, test_db: Session, test_org_id, authenticated_user_id
     ):
-        from sqlalchemy.orm import joinedload
 
         from rhesis.backend.app.models.test import Test
         from rhesis.backend.app.utils.garak_nul_escape import decode_notes
@@ -441,7 +440,6 @@ class TestGarakImporterNulCharacters:
         assert result["total_tests"] == 2
         tests = (
             test_db.query(Test)
-            .options(joinedload(Test.prompt))
             .filter(Test.test_metadata["garak_probe_class"].astext == "GlitchFull")
             .all()
         )
@@ -449,7 +447,7 @@ class TestGarakImporterNulCharacters:
         glitch_test = by_probe_id["glitch.GlitchFull.0"]
 
         # Stored without NUL, but the run sees what the probe produced.
-        assert "\x00" not in glitch_test.prompt.content
+        assert "\x00" not in glitch_test.turns[0]["input"]
         prompt, _ = first_turn(get_test(test_db, str(glitch_test.id), test_org_id))
         assert prompt == GLITCH_PROMPT
         assert decode_notes(glitch_test.test_metadata) == {"triggers": ["\x00"]}

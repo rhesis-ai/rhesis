@@ -27,11 +27,11 @@ class TestTagOperations:
     """🏷️ Test tag CRUD operations"""
 
     def test_assign_tag_success(
-        self, test_db: Session, test_org_id: str, authenticated_user_id: str, db_prompt
+        self, test_db: Session, test_org_id: str, authenticated_user_id: str, db_scripted_test
     ):
         """Test successful tag assignment to entity"""
         # Use existing database fixture instead of creating manually
-        db_entity = db_prompt
+        db_entity = db_scripted_test
 
         # Create tag schema for assignment
         tag_create_schema = schemas.TagCreate(
@@ -46,7 +46,7 @@ class TestTagOperations:
             db=test_db,
             tag=tag_create_schema,
             entity_id=db_entity.id,
-            entity_type=EntityType.PROMPT,
+            entity_type=EntityType.TEST,
             organization_id=test_org_id,
             user_id=authenticated_user_id,
         )
@@ -62,7 +62,7 @@ class TestTagOperations:
             .filter(
                 models.TaggedItem.tag_id == result.id,
                 models.TaggedItem.entity_id == db_entity.id,
-                models.TaggedItem.entity_type == EntityType.PROMPT.value,
+                models.TaggedItem.entity_type == EntityType.TEST.value,
                 models.TaggedItem.organization_id == uuid.UUID(test_org_id),
             )
             .first()
@@ -85,18 +85,18 @@ class TestTagOperations:
             user_id=uuid.UUID(authenticated_user_id),
         )
 
-        with pytest.raises(ValueError, match="Prompt with id .* not found"):
+        with pytest.raises(ValueError, match="Test with id .* not found"):
             tag_crud.assign_tag(
                 db=test_db,
                 tag=tag_create_schema,
                 entity_id=fake_entity_id,
-                entity_type=EntityType.PROMPT,
+                entity_type=EntityType.TEST,
                 organization_id=test_org_id,
                 user_id=authenticated_user_id,
             )
 
     def test_remove_tag_success(
-        self, test_db: Session, test_org_id: str, authenticated_user_id: str, db_prompt
+        self, test_db: Session, test_org_id: str, authenticated_user_id: str, db_scripted_test
     ):
         """Test successful tag removal from entity"""
         # Create tag using data factory
@@ -110,7 +110,7 @@ class TestTagOperations:
         )
 
         db_tag = models.Tag(**tag_data)
-        db_entity = db_prompt
+        db_entity = db_scripted_test
         test_db.add(db_tag)
         test_db.flush()
 
@@ -118,7 +118,7 @@ class TestTagOperations:
         tagged_item_data = {
             "tag_id": db_tag.id,
             "entity_id": db_entity.id,
-            "entity_type": EntityType.PROMPT.value,
+            "entity_type": EntityType.TEST.value,
             "organization_id": uuid.UUID(test_org_id),
             "user_id": uuid.UUID(authenticated_user_id),
         }
@@ -131,7 +131,7 @@ class TestTagOperations:
             db=test_db,
             tag_id=db_tag.id,
             entity_id=db_entity.id,
-            entity_type=EntityType.PROMPT,
+            entity_type=EntityType.TEST,
             organization_id=test_org_id,
         )
 
@@ -158,6 +158,6 @@ class TestTagOperations:
                 db=test_db,
                 tag_id=fake_tag_id,
                 entity_id=fake_entity_id,
-                entity_type=EntityType.PROMPT,
+                entity_type=EntityType.TEST,
                 organization_id=test_org_id,
             )

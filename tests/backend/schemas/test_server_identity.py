@@ -59,7 +59,6 @@ NANO_ID_RESPONSE_CONTRACT = [
     schemas.MetricDetail,
     schemas.Project,
     schemas.ProjectDetail,
-    schemas.Prompt,
     schemas.ModelRead,
     schemas.Task,
     schemas.TaskDetail,

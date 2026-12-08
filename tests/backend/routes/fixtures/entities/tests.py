@@ -42,25 +42,18 @@ def db_test(test_db: Session, test_organization, db_user, db_status) -> Test:
 
 
 @pytest.fixture
-def db_test_with_prompt(test_db: Session, test_organization, db_user, db_status, db_prompt) -> Test:
+def db_scripted_test(test_db: Session, test_organization, db_user) -> Test:
     """
-    🧪 Create a test entity with a prompt relationship
-
-    Args:
-        test_db: Database session fixture
-        test_organization: Organization fixture
-        db_user: User fixture for creator
-        db_status: Status fixture
-        db_prompt: Prompt fixture
+    🧪 Create a test with one written turn and the answer it expects
 
     Returns:
-        Test: Real test record with prompt relationship
+        Test: Real test record with one turn
     """
     test = Test(
-        prompt_id=db_prompt.id,
+        turns=[{"input": fake.sentence(), "expect": {"response": fake.sentence()}}],
         user_id=db_user.id,
         organization_id=test_organization.id,
-        test_metadata={"source": "fixture", "has_prompt": True},
+        test_metadata={"source": "fixture"},
     )
     test_db.add(test)
     test_db.flush()

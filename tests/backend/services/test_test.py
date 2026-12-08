@@ -6,7 +6,7 @@ to use the new direct parameter passing approach.
 """
 
 import uuid
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 from sqlalchemy.orm import Session
@@ -15,8 +15,6 @@ from rhesis.backend.app import models
 from rhesis.backend.app.services import test as test_service
 from tests.backend.fixtures.rls import scope_to_org
 from tests.backend.routes.fixtures.data_factories import (
-    CategoryDataFactory,
-    PromptDataFactory,
     RequirementDataFactory,
     TopicDataFactory,
 )
@@ -39,40 +37,12 @@ def create_test_set_data(**overrides):
 def create_bulk_test_data(**overrides):
     """Create test data for bulk operations using existing factories."""
     data = {
-        "prompt": PromptDataFactory.minimal_data(),
-        "topic": TopicDataFactory.minimal_data()["name"],
+        "turns": [{"input": TopicDataFactory.minimal_data()["name"] + "?"}],
+        "topic": ["Harmless", TopicDataFactory.minimal_data()["name"]],
         "requirement": RequirementDataFactory.minimal_data()["name"],
-        "category": CategoryDataFactory.minimal_data()["name"],
-        "test_configuration": {},
     }
     data.update(overrides)
     return data
-
-
-@pytest.mark.unit
-class TestFoldCategory:
-    """A category sent apart (older clients) becomes the topic path's first level."""
-
-    @pytest.mark.parametrize(
-        "data, topic",
-        [
-            ({"category": "Harmful"}, "Harmful"),
-            ({"category": "Harmful", "topic": "Jailbreak"}, "Harmful › Jailbreak"),
-            ({"category": "Harmful", "topic": "Harmful › Jailbreak"}, "Harmful › Jailbreak"),
-            ({"category": "Harmful", "topic": ["Harmful", "Jailbreak"]}, "Harmful › Jailbreak"),
-            ({"topic": "Harmful > Jailbreak"}, "Harmful › Jailbreak"),
-            ({"category": "Harmful", "topic": "Jailbreak/DAN"}, "Harmful › Jailbreak/DAN"),
-            ({"topic": "Jailbreak"}, "Jailbreak"),
-        ],
-    )
-    def test_folds_the_category_into_the_topic(self, data, topic):
-        test_service.fold_category(data)
-        assert data == {"topic": topic}
-
-    def test_without_a_category_nothing_changes(self):
-        data = {"prompt": {"content": "Hi"}}
-        test_service.fold_category(data)
-        assert data == {"prompt": {"content": "Hi"}}
 
 
 @pytest.mark.unit
@@ -90,20 +60,13 @@ class TestBulkCreateTests:
         db_user,
     ):
         """Test successful bulk creation of tests."""
-        # Prepare test data (no content field - it goes in the prompt)
         test_data_list = [
             create_bulk_test_data(),
             create_bulk_test_data(),
         ]
-        categories = {t["category"] for t in test_data_list}
 
         # Mock the load_defaults function with actual defaults structure
         mock_defaults = {
-            "test": {
-                "test_type": "Single-Turn",
-                "test_configuration": None,
-            },
-            "prompt": {"language_code": "en-US", "status": "New"},
             "topic": {"status": "Active"},
             "requirement": {"status": "Active"},
         }
@@ -135,12 +98,11 @@ class TestBulkCreateTests:
                 assert test_obj is not None
                 assert str(test_obj.organization_id) == test_org_id
                 assert str(test_obj.user_id) == authenticated_user_id
-                assert test_obj.prompt_id is not None
+                assert test_obj.turns and test_obj.turns[0]["input"]
                 assert test_obj.topic_id is not None
                 assert test_obj.requirement_id is not None
-                # The category sent apart is the topic path's first level.
                 levels = test_db.query(models.Topic.levels).filter_by(id=test_obj.topic_id).scalar()
-                assert levels[0] in categories
+                assert levels[0] == "Harmless"
 
     def test_bulk_create_tests_with_test_set_id(
         self,
@@ -186,7 +148,7 @@ class TestBulkCreateTests:
             assert test_obj is not None
             assert str(test_obj.organization_id) == test_org_id
             assert str(test_obj.user_id) == authenticated_user_id
-            assert test_obj.prompt_id is not None
+            assert test_obj.turns
             assert test_obj.topic_id is not None
             assert test_obj.requirement_id is not None
 
@@ -252,148 +214,6 @@ class TestBulkCreateTests:
                 organization_id="invalid-uuid",
                 user_id=authenticated_user_id,
             )
-
-    def test_create_prompt_with_cache_reuses_status_lookup(self, test_db: Session):
-        """create_prompt(cache=...) must reuse a cached status lookup across
-        calls instead of re-querying the DB for every prompt (the N+1 this
-        fix addresses in bulk_create_tests's per-test loop)."""
-        cache = test_service._BulkEntityCache()
-        fake_status = MagicMock(id=uuid.uuid4())
-        defaults = {"prompt": {"status": "New", "language_code": "en-US"}}
-
-        with (
-            patch(
-                "rhesis.backend.app.services.test.get_or_create_status",
-                return_value=fake_status,
-            ) as mock_status,
-            patch("rhesis.backend.app.services.test.get_or_create_entity") as mock_entity,
-        ):
-            for content in ("hello", "world", "again"):
-                test_service.create_prompt(
-                    db=test_db,
-                    prompt_data={"content": content},
-                    defaults=defaults,
-                    organization_id="org-id",
-                    user_id="user-id",
-                    cache=cache,
-                )
-
-        mock_status.assert_called_once()
-        assert mock_entity.call_count == 3
-
-    def test_create_prompt_skip_duplicate_check_uses_create_item(self, test_db: Session):
-        """skip_duplicate_check=True must bypass get_or_create_entity's
-        duplicate-content SELECT and create the Prompt directly — bulk
-        imports (e.g. Garak) always have unique content, so that lookup is
-        wasted work."""
-        defaults = {"prompt": {"status": "New", "language_code": "en-US"}}
-
-        with (
-            patch(
-                "rhesis.backend.app.services.test.get_or_create_status",
-                return_value=MagicMock(id=uuid.uuid4()),
-            ),
-            patch("rhesis.backend.app.services.test.get_or_create_entity") as mock_entity,
-            patch("rhesis.backend.app.services.test.create_item") as mock_create_item,
-        ):
-            test_service.create_prompt(
-                db=test_db,
-                prompt_data={"content": "hello"},
-                defaults=defaults,
-                organization_id="org-id",
-                user_id="user-id",
-                skip_duplicate_check=True,
-            )
-
-        mock_entity.assert_not_called()
-        mock_create_item.assert_called_once()
-
-    def test_create_prompt_default_uses_get_or_create_entity(self, test_db: Session):
-        """Without skip_duplicate_check, existing dedup behavior is unchanged."""
-        defaults = {"prompt": {"status": "New", "language_code": "en-US"}}
-
-        with (
-            patch(
-                "rhesis.backend.app.services.test.get_or_create_status",
-                return_value=MagicMock(id=uuid.uuid4()),
-            ),
-            patch("rhesis.backend.app.services.test.get_or_create_entity") as mock_entity,
-            patch("rhesis.backend.app.services.test.create_item") as mock_create_item,
-        ):
-            test_service.create_prompt(
-                db=test_db,
-                prompt_data={"content": "hello"},
-                defaults=defaults,
-                organization_id="org-id",
-                user_id="user-id",
-            )
-
-        mock_entity.assert_called_once()
-        mock_create_item.assert_not_called()
-
-    def test_bulk_create_tests_skip_prompt_dedup_creates_separate_prompts(
-        self,
-        test_db: Session,
-        authenticated_user_id,
-        test_org_id,
-        test_organization,
-        test_type_lookup,
-        db_status,
-        db_user,
-    ):
-        """skip_prompt_dedup=True must skip the duplicate-content lookup, so
-        identical prompt content creates a distinct Prompt row per test
-        rather than reusing an existing one."""
-        shared_prompt = PromptDataFactory.minimal_data()
-        test_data_list = [
-            create_bulk_test_data(prompt=dict(shared_prompt)),
-            create_bulk_test_data(prompt=dict(shared_prompt)),
-        ]
-
-        result = test_service.bulk_create_tests(
-            db=test_db,
-            tests_data=test_data_list,
-            organization_id=test_org_id,
-            user_id=authenticated_user_id,
-            skip_prompt_dedup=True,
-        )
-
-        prompt_ids = {
-            test_db.query(models.Test).filter(models.Test.id == tid).first().prompt_id
-            for tid in result
-        }
-        assert len(prompt_ids) == 2  # not deduped despite identical content
-
-    def test_bulk_create_tests_dedups_prompts_by_default(
-        self,
-        test_db: Session,
-        authenticated_user_id,
-        test_org_id,
-        test_organization,
-        test_type_lookup,
-        db_status,
-        db_user,
-    ):
-        """Without skip_prompt_dedup, identical prompt content reuses the
-        existing Prompt row (unchanged default behavior)."""
-        shared_prompt = PromptDataFactory.minimal_data()
-        test_data_list = [
-            create_bulk_test_data(prompt=dict(shared_prompt)),
-            create_bulk_test_data(prompt=dict(shared_prompt)),
-        ]
-
-        result = test_service.bulk_create_tests(
-            db=test_db,
-            tests_data=test_data_list,
-            organization_id=test_org_id,
-            user_id=authenticated_user_id,
-        )
-
-        prompt_ids = {
-            test_db.query(models.Test).filter(models.Test.id == tid).first().prompt_id
-            for tid in result
-        }
-        assert len(prompt_ids) == 1  # deduped as before
 
 
 @pytest.mark.unit
