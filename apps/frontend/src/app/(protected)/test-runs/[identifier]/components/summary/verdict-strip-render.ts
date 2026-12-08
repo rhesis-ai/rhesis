@@ -1,5 +1,9 @@
 import type { CellState } from './verdict-model';
-import type { RunClockFrame } from './run-clock';
+import {
+  FAIL_RING_SECONDS,
+  PASS_SETTLE_SECONDS,
+  type RunClockFrame,
+} from './run-clock';
 
 export type VerdictPalette = Record<
   CellState,
@@ -83,13 +87,22 @@ const REDUCED_EVALUATING = 1;
 /** Passed cells drop to ~76% alpha as a run lands (the spec's 0.42 -> 0.32),
  *  moving contrast onto the failures in a run that mostly passed. */
 const PASS_SETTLE_FACTOR = 0.32 / 0.42;
-const PASS_SETTLE_SECONDS = 0.4;
 
 /** One "look here" moment: failures ring once as the run completes. */
-const FAIL_RING_SECONDS = 1.4;
 const FAIL_RING_ALPHA = 0.9;
 const FAIL_RING_WIDTH = 1.4;
-const FAIL_RING_INSET = 1.5;
+const FAIL_RING_INSET = 1;
+
+/**
+ * Blank band kept above and below the bars, so the completion ring has
+ * somewhere to be drawn. Without it the ring traced outside the bars fell
+ * outside the canvas, which clips, and only its left and right edges ever
+ * reached the screen.
+ */
+export const RING_ROOM = 2;
+
+/** States the ring marks, and that win a bin outright -- see paintBinned. */
+const isFailure = (state: CellState) => state === 'failed' || state === 'error';
 
 const MAX_LISTED_FAILURES = 5;
 const TRUNCATED_FAILURE_EXAMPLES = 3;
@@ -216,6 +229,20 @@ export function shouldBin(
   return cellCount > 0 && widthPx / cellCount < minCellPx;
 }
 
+/**
+ * Where the bars live inside the canvas: the full height less the ring's
+ * room at each end. A strip too short to spare it gives up the room rather
+ * than the bars.
+ */
+export function barBand(height: number): {
+  top: number;
+  bottom: number;
+  height: number;
+} {
+  const room = height > RING_ROOM * 4 ? RING_ROOM : 0;
+  return { top: room, bottom: height - room, height: height - room * 2 };
+}
+
 export function paintStrip(
   ctx: CanvasRenderingContext2D,
   opts: StripPaintOptions
@@ -248,6 +275,7 @@ function paintPerCell(
   const gap = cells.length > 1 ? 1 : 0;
   const cellWidth = Math.max(1, drawWidth - gap);
   const ringAlpha = failRingAlpha(frame, reducedMotion);
+  const bars = barBand(height);
 
   for (let i = 0; i < cells.length; i++) {
     const state = cells[i];
@@ -259,25 +287,36 @@ function paintPerCell(
     if (state === 'error') {
       ctx.strokeStyle = entry.color;
       ctx.lineWidth = 1;
-      tracePerCellShape(ctx, x + 0.5, 0.5, cellWidth - 1, height - 1);
+      tracePerCellShape(
+        ctx,
+        x + 0.5,
+        bars.top + 0.5,
+        cellWidth - 1,
+        bars.height - 1
+      );
       ctx.stroke();
     } else {
-      const h = cellHeight(state, height, shapeByState);
+      const h = cellHeight(state, bars.height, shapeByState);
       ctx.fillStyle = entry.color;
-      tracePerCellShape(ctx, x, height - h, cellWidth, h);
+      tracePerCellShape(ctx, x, bars.bottom - h, cellWidth, h);
       ctx.fill();
     }
 
-    if (ringAlpha > 0 && state === 'failed') {
+    if (ringAlpha > 0 && isFailure(state)) {
+      // Clamped to the canvas, so the first and last cells keep a full ring
+      // rather than losing the edge nearest the end of the strip.
+      const half = FAIL_RING_WIDTH / 2;
+      const left = Math.max(half, x - FAIL_RING_INSET);
+      const right = Math.min(width - half, x + cellWidth + FAIL_RING_INSET);
       ctx.globalAlpha = ringAlpha;
       ctx.strokeStyle = entry.color;
       ctx.lineWidth = FAIL_RING_WIDTH;
       tracePerCellShape(
         ctx,
-        x - FAIL_RING_INSET,
-        -FAIL_RING_INSET,
-        cellWidth + FAIL_RING_INSET * 2,
-        height + FAIL_RING_INSET * 2,
+        left,
+        bars.top - FAIL_RING_INSET,
+        right - left,
+        bars.height + FAIL_RING_INSET * 2,
         CELL_BORDER_RADIUS + 1
       );
       ctx.stroke();
@@ -293,34 +332,65 @@ function paintBinned(
 ): void {
   const { width, height, cells, palette, frame, reducedMotion } = opts;
   const binCount = Math.max(1, Math.floor(width));
+  const ringAlpha = failRingAlpha(frame, reducedMotion);
+  const bars = barBand(height);
 
   for (let col = 0; col < binCount; col++) {
     const startIdx = Math.floor((col / binCount) * cells.length);
     const endIdx = Math.floor(((col + 1) / binCount) * cells.length);
     if (startIdx >= endIdx) continue;
 
-    // Pick the dominant state in this bin.
-    const counts = new Map<CellState, number>();
-    for (let i = startIdx; i < endIdx; i++) {
-      counts.set(cells[i], (counts.get(cells[i]) ?? 0) + 1);
-    }
-
-    let dominant: CellState = 'pending';
-    let maxCount = 0;
-    for (const [state, count] of counts) {
-      if (count > maxCount) {
-        maxCount = count;
-        dominant = state;
-      }
-    }
+    const state = binState(cells, startIdx, endIdx);
 
     // Bucket index drives the phase, so the frontier still reads as a
     // shimmering band a few buckets wide.
-    ctx.globalAlpha = alphaFor(dominant, col, palette, frame, reducedMotion);
-    const h = cellHeight(dominant, height, opts.shapeByState);
-    ctx.fillStyle = palette[dominant].color;
-    ctx.fillRect(col, height - h, 1, h);
+    ctx.globalAlpha = alphaFor(state, col, palette, frame, reducedMotion);
+    const h = cellHeight(state, bars.height, opts.shapeByState);
+    ctx.fillStyle = palette[state].color;
+    ctx.fillRect(col, bars.bottom - h, 1, h);
+
+    // A ring has nowhere to go around a one-pixel column, so the completion
+    // moment widens the failure instead: the same "look here", at a density
+    // where an outline would be invisible.
+    if (ringAlpha > 0 && isFailure(state)) {
+      ctx.globalAlpha = Math.max(ctx.globalAlpha, ringAlpha);
+      ctx.fillRect(col - 1, bars.top, 3, bars.height);
+    }
   }
 
   ctx.globalAlpha = 1;
+}
+
+/**
+ * The state a bin reads as.
+ *
+ * A failure wins outright rather than on count. Taking the most common state
+ * instead let a lone red cell lose to the passes sharing its pixel, so a run
+ * with more tests than the strip has pixels could paint entirely green while
+ * its own aria-label listed failures.
+ */
+export function binState(
+  cells: CellState[],
+  startIdx: number,
+  endIdx: number
+): CellState {
+  let sawError = false;
+  const counts = new Map<CellState, number>();
+  for (let i = startIdx; i < endIdx; i++) {
+    const cell = cells[i];
+    if (cell === 'failed') return 'failed';
+    if (cell === 'error') sawError = true;
+    counts.set(cell, (counts.get(cell) ?? 0) + 1);
+  }
+  if (sawError) return 'error';
+
+  let dominant: CellState = 'pending';
+  let maxCount = 0;
+  for (const [state, count] of counts) {
+    if (count > maxCount) {
+      maxCount = count;
+      dominant = state;
+    }
+  }
+  return dominant;
 }

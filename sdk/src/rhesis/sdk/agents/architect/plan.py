@@ -226,6 +226,17 @@ class MetricSpec(BaseModel):
             "where conditions on any attribute (see metric-targets.md)."
         ),
     )
+    saved_target: Optional[str] = Field(
+        default=None,
+        description=(
+            "The name of the saved target the metric follows, sent to create_metric as "
+            "saved_target_name: one from list_saved_targets that picks the spans this metric "
+            "judges, or, when several planned metrics judge the same spans and none does, one "
+            "you create first with create_saved_target. target is then that saved target's "
+            "target, with this metric's own pass rule (aggregate, min_share). Leave it empty "
+            "for a metric with its own target."
+        ),
+    )
     rule: Optional[RuleClass] = Field(
         default=None,
         description=(
@@ -458,6 +469,8 @@ class ArchitectPlan(BaseModel):
                 box = "[x]" if m.completed else "[ ]"
                 tag = f" *({m.reuse_status})*" if m.reuse_status != "new" else ""
                 target = _target_words(m.target)
+                if m.saved_target:
+                    target += f" (saved target '{m.saved_target}')"
                 lines.append(f"- {box} **{m.name}**{tag} — judges: {target}")
                 if m.description:
                     lines.append(f"  {m.description}")

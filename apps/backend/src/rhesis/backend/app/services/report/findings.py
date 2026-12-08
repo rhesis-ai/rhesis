@@ -50,7 +50,7 @@ def warnings(
         out.append(
             {
                 "kind": "errored",
-                "text": f"{totals['errored']} results errored and aren't in the pass rate.",
+                "text": f"{totals['errored']} results errored and count as failed.",
             }
         )
     return out

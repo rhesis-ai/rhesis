@@ -75,7 +75,11 @@ export default function EvaluationVerdict({
         status === 'Pass' ? 'passed' : 'failed'
       );
       if (!match) return;
-      await create({ statusId: String(match.id), comments: AGREE_COMMENT });
+      await create({
+        statusId: String(match.id),
+        comments: AGREE_COMMENT,
+        resolved: true,
+      });
     } catch (err) {
       console.error('Failed to save agreement:', err);
     } finally {

@@ -11,6 +11,7 @@ from mcp import ClientSession, StdioServerParameters  # type: ignore[import-unty
 from mcp.client.sse import sse_client  # type: ignore[import-untyped]
 from mcp.client.stdio import stdio_client  # type: ignore[import-untyped]
 from mcp.client.streamable_http import streamablehttp_client  # type: ignore[import-untyped]
+from mcp.types import PaginatedRequestParams  # type: ignore[import-untyped]
 
 from rhesis.sdk.agents.constants import ToolMeta
 
@@ -180,7 +181,15 @@ class MCPClient:
         if not self.session:
             raise RuntimeError("Not connected to MCP server. Call connect() first.")
         result = await self.session.list_tools()
-        return [self._tool_dict(tool) for tool in result.tools]
+        tools = list(result.tools)
+        seen_cursors = set()
+        while result.nextCursor and result.nextCursor not in seen_cursors:
+            seen_cursors.add(result.nextCursor)
+            result = await self.session.list_tools(
+                params=PaginatedRequestParams(cursor=result.nextCursor)
+            )
+            tools.extend(result.tools)
+        return [self._tool_dict(tool) for tool in tools]
 
     @staticmethod
     def _tool_dict(tool) -> Dict[str, Any]:

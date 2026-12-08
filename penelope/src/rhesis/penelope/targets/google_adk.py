@@ -437,7 +437,9 @@ class GoogleADKTarget(Target):
             usage = getattr(event, "usage_metadata", None)
             if usage is not None:
                 input_tokens += getattr(usage, "prompt_token_count", None) or 0
+                # Gemini reports thinking tokens apart from the candidates; both are output.
                 output_tokens += getattr(usage, "candidates_token_count", None) or 0
+                output_tokens += getattr(usage, "thoughts_token_count", None) or 0
                 total_tokens += getattr(usage, "total_token_count", None) or 0
             get_calls = getattr(event, "get_function_calls", None)
             if callable(get_calls):

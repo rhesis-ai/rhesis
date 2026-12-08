@@ -11,7 +11,7 @@ import GridBadge from '@/components/common/GridBadge';
 import EntityEmptyState from '@/components/common/EntityEmptyState';
 import { PlayArrowIcon } from '@/components/icons';
 import type { TestRunDetail } from '@/utils/api-client/interfaces/test-run';
-import { passRate } from '@/constants/outcomes';
+import { runPassRate } from '@/constants/outcomes';
 import { formatDate } from '@/utils/date';
 import { asVersionInfo, summarizeVersionInfo } from '@/utils/version-info';
 import { testSetRunsList } from './testSetRunsList';
@@ -78,11 +78,7 @@ export default function TestSetRunsGrid({
         headerAlign: 'right',
         sortable: false,
         filterable: false,
-        valueGetter: (_, row) => {
-          const stats = row.stats;
-          if (!stats) return null;
-          return passRate(stats.passed, stats.failed);
-        },
+        valueGetter: (_, row) => runPassRate(row.stats),
         renderCell: params => {
           const value = params.value as number | null;
           if (value === null || value === undefined) {

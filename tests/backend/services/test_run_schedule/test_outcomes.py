@@ -33,8 +33,14 @@ def _run(config, status, trigger="schedule"):
     return MagicMock(schedule_id=config.id, attributes={"trigger": trigger, "status": status})
 
 
-def _summary(passed, total):
-    return {"tests_passed": passed, "total_tests": total}
+def _summary(passed, total, errors=0):
+    return {
+        "tests_passed": passed,
+        "tests_failed": total - passed - errors,
+        "execution_errors": errors,
+        "tests_errored": errors,
+        "total_tests": total,
+    }
 
 
 def _set(test_db, config, **changes):
@@ -72,6 +78,41 @@ class TestRecordRunOutcome:
         assert outcome["notify"] is True
         assert outcome["schedule_title"] == (
             "Weekday regression pass rate dropped to 78% (was 92%)"
+        )
+
+    def test_errored_tests_count_as_failed_in_the_pass_rate(self, test_db, config):
+        _set(test_db, config, first_run_notified=True, last_pass_rate=1.0)
+        outcome = outcomes.record_run_outcome(
+            test_db, _run(config, "Completed"), _summary(6, 10, errors=4)
+        )
+        assert outcome["schedule_title"] == (
+            "Weekday regression pass rate dropped to 60% (was 100%)"
+        )
+
+    def test_a_batch_counts_errors_as_failed_and_leaves_cancelled_out(self, test_db, config):
+        _set(test_db, config, first_run_notified=True, last_pass_rate=1.0)
+        run = MagicMock(
+            schedule_id=config.id,
+            attributes={"trigger": "schedule", "status": "Completed", "batch_id": "batch-1"},
+        )
+        runs = [MagicMock(id=uuid.uuid4(), status=MagicMock()) for _ in range(2)]
+        for batch_run in runs:
+            batch_run.status.name = "Completed"
+        stats = {
+            str(runs[0].id): {"total": 5, "passed": 3, "failed": 1, "errors": 1, "cancelled": 0},
+            str(runs[1].id): {"total": 5, "passed": 3, "failed": 0, "errors": 1, "cancelled": 1},
+        }
+        with (
+            patch("rhesis.backend.app.crud.test_run.get_batch_runs", return_value=runs),
+            patch(
+                "rhesis.backend.jobs.execution.result_processor.get_test_statistics_for_runs",
+                return_value=stats,
+            ),
+        ):
+            outcome = outcomes.record_run_outcome(test_db, run, {})
+        # 6 passed of 9: the two errors count as failed, the cancelled test not at all.
+        assert outcome["schedule_title"] == (
+            "Weekday regression pass rate dropped to 67% (was 100%)"
         )
 
     def test_always_notifies_a_clean_run(self, test_db, config):

@@ -111,6 +111,12 @@ interface TargetChoiceFieldProps {
     body: React.ReactNode;
     onChoose: (on: string) => void;
   };
+  /** A saved target is followed: its frame stands in for the step's controls. */
+  following?: boolean;
+  /** Beside "More targets": the button that picks a saved target. */
+  savedTargetButton?: React.ReactNode;
+  /** The first question, when it isn't about a metric (a saved target's page). */
+  question?: string;
 }
 
 /** The last choice, which reads a target from a description instead. */
@@ -143,6 +149,9 @@ const TargetChoiceField = React.forwardRef<
     onDescribe,
     frame,
     children,
+    following = false,
+    savedTargetButton,
+    question = 'What should this metric judge?',
   },
   ref
 ) {
@@ -200,7 +209,12 @@ const TargetChoiceField = React.forwardRef<
         : (steps[0]?.on ?? value);
   const choose = (answer: string) => {
     if (answer === DESCRIBE_CHOICE) onDescribe?.();
-    else if (answer !== TARGET_CHOICE.STEP || !isStep || describing)
+    else if (
+      answer !== TARGET_CHOICE.STEP ||
+      !isStep ||
+      describing ||
+      following
+    )
       onChoose(targetOf(answer));
   };
   const pickKind = frame ? frame.onChoose : onChoose;
@@ -304,7 +318,7 @@ const TargetChoiceField = React.forwardRef<
           color="text.secondary"
           sx={{ mb: 1 }}
         >
-          What should this metric judge?
+          {question}
         </Typography>
         <Box
           sx={{
@@ -337,11 +351,12 @@ const TargetChoiceField = React.forwardRef<
               {moreShown ? 'Fewer targets' : 'More targets'}
             </Button>
           )}
+          {savedTargetButton}
         </Box>
         {children}
       </Box>
 
-      {isStep && !describing && (
+      {isStep && !describing && !following && (
         <Box
           data-testid="target-step"
           sx={{

@@ -620,35 +620,29 @@ class TestUnpricedRunsSortConsistently:
 
 
 def test_the_per_trace_rollup_scans_the_runs_spans_once(test_db, test_org_id):
-    """Raw sums and the enrichment blob come from one pass, not two scans joined.
+    """Raw sums come from one pass over the spans; the blob from one usage row per trace.
 
-    Joined, a generic plan estimated one row per side and nested-looped them, re-running
-    the whole span scan once per trace: the test runs list took seconds to minutes.
+    A second scan of the spans joined to the first let a generic plan nested-loop them,
+    re-running the whole span scan once per trace: the test runs list took seconds.
     """
-    per_trace = per_trace_usage_subquery(test_db, _span_scope(test_db))
+    per_trace = per_trace_usage_subquery(test_db, _span_scope(test_db), test_org_id)
     sql = _compiled(test_db, per_trace)
-    # The scope reads trace once; a second scan of it would make it two. The blob is
-    # read by primary key, not scanned.
-    assert sql.count("FROM trace") - sql.count("FROM trace AS blob_span") == 1
+    assert len(re.findall(r"FROM trace\b(?!_usage)", sql)) == 1
+    assert sql.count("JOIN trace_usage") == 1
 
 
-def test_the_per_trace_rollup_reads_one_blob_per_trace(test_db, test_org_id):
-    """Aggregating the blob decompresses every span's copy of it to keep one.
-
-    One test runs page held 10,095 copies for 921 traces; that was most of its load time.
-    """
-    per_trace = per_trace_usage_subquery(test_db, _span_scope(test_db))
+def test_the_per_trace_rollup_reads_the_stored_blob(test_db, test_org_id):
+    """The blob is stored once per trace; no span row carries a copy to read."""
+    per_trace = per_trace_usage_subquery(test_db, _span_scope(test_db), test_org_id)
     sql = _compiled(test_db, per_trace)
-    assert re.search(r"array_agg\([^)]*enriched_data", sql) is None
-    assert "blob_span.id = (array_agg(" in sql
+    assert "trace_usage.enriched_data" in sql
+    assert "trace.enriched_data" not in sql
 
 
 def _span_scope(db):
     """The span columns ``refresh_trace_usage`` rolls up, for one made-up trace."""
     return (
-        db.query(
-            Trace.id, Trace.trace_id, Trace.attributes, Trace.enriched_data, Trace.processed_at
-        )
+        db.query(Trace.trace_id, Trace.attributes)
         .filter(Trace.trace_id == uuid.uuid4().hex)
         .subquery()
     )
@@ -660,14 +654,9 @@ def _compiled(db, subquery) -> str:
 
 def _live_rollup(db, trace_id):
     """The trace's usage rolled up from its spans right now, for comparison."""
-    scope = (
-        db.query(
-            Trace.id, Trace.trace_id, Trace.attributes, Trace.enriched_data, Trace.processed_at
-        )
-        .filter(Trace.trace_id == trace_id)
-        .subquery()
-    )
-    per_trace = per_trace_usage_subquery(db, scope)
+    scope = db.query(Trace.trace_id, Trace.attributes).filter(Trace.trace_id == trace_id).subquery()
+    org = db.query(Trace.organization_id).filter(Trace.trace_id == trace_id).limit(1).scalar()
+    per_trace = per_trace_usage_subquery(db, scope, org)
     row = db.query(
         coalesced_tokens(per_trace),
         coalesced_input_tokens(per_trace),

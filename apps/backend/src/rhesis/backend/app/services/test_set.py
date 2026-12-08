@@ -18,11 +18,11 @@ from rhesis.backend.app.constants import (
     ERROR_TEST_SET_NOT_FOUND,
     REQUIREMENT_LIST_KEY,
     EntityType,
-    TestResultStatus,
 )
 from rhesis.backend.app.crud import test_set as test_set_crud
 from rhesis.backend.app.models import TestSet
 from rhesis.backend.app.models.organization import Organization
+from rhesis.backend.app.outcomes import run_pass_rate
 from rhesis.backend.app.quota import QuotaResource
 from rhesis.backend.app.quota.enforcement import enforce_quota
 from rhesis.backend.app.services.run_config import RunConfigKey
@@ -617,24 +617,14 @@ def get_last_completed_test_run(
     if test_run is None:
         return None
 
-    # Compute summary stats from test results
-    from rhesis.backend.app.models.test_result import TestResult
+    from rhesis.backend.jobs.execution.result_processor import get_test_statistics_for_runs
 
-    total_count = db.query(TestResult).filter(TestResult.test_run_id == test_run.id).count()
-
-    pass_count = 0
-    if total_count > 0:
-        pass_count = (
-            db.query(TestResult)
-            .join(Status, TestResult.status_id == Status.id)
-            .filter(
-                TestResult.test_run_id == test_run.id,
-                Status.name == TestResultStatus.PASS.value,
-            )
-            .count()
-        )
-
-    pass_rate = round(pass_count / total_count * 100, 1) if total_count > 0 else 0.0
+    stats = get_test_statistics_for_runs(db, [test_run.id], organization_id=organization_id)[
+        str(test_run.id)
+    ]
+    total_count = stats["total"]
+    rate = run_pass_rate(stats["passed"], stats["failed"], stats["errors"])
+    pass_rate = round(rate * 100, 1) if rate is not None else 0.0
 
     status_name = None
     if test_run.status:

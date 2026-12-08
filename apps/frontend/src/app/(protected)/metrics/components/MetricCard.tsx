@@ -11,6 +11,7 @@ import type {
   MetricTargetChoice,
 } from '@/utils/api-client/interfaces/metric';
 import MetricTargetLine from './MetricTargetLine';
+import type { SavedTargetReference } from '@/utils/api-client/interfaces/saved-target';
 import { backendLabel } from './list';
 
 interface MetricCardProps {
@@ -29,6 +30,8 @@ interface MetricCardProps {
   /** `GET /metrics/targets`, for the target's icon. */
   targetChoices?: MetricTargetChoice[];
   metricId?: string;
+  /** The saved target the metric follows: the line names it and links to its page. */
+  savedTarget?: SavedTargetReference;
   usedIn?: string[];
   /** Custom metrics only; omitted for metrics that can't be tuned. */
   tuningCases?: number;
@@ -75,6 +78,7 @@ export default function MetricCard({
   targetSummaryFull,
   targetChoices,
   metricId,
+  savedTarget,
   usedIn,
   tuningCases,
   showUsage = false,
@@ -109,6 +113,7 @@ export default function MetricCard({
             fullSummary={targetSummaryFull}
             choices={targetChoices}
             metricId={metricId}
+            savedTarget={savedTarget}
           />
         )
       }

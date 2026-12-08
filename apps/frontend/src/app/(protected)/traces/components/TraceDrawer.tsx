@@ -39,8 +39,8 @@ export default function TraceDrawer({
       onClose={onClose}
       width="85%"
       resizable
+      title="Trace"
       showHeader={false}
-      ariaLabel="Trace"
       closeButtonText=""
       contentLayout="fill"
       disablePadding

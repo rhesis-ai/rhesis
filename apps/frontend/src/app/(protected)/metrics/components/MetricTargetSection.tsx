@@ -27,6 +27,7 @@ import {
 import {
   draftFromTarget,
   draftProblem,
+  savedTargetConfig,
   targetFromDraft,
   targetKey,
   type TargetDraft,
@@ -40,6 +41,7 @@ import {
   offeredTargetsWithCustom,
 } from '@/utils/metric-targets';
 import MetricTargetBuilder from './MetricTargetBuilder';
+import { savedTargetHref } from '@/app/(protected)/metrics/components/SavedTargetParts';
 import TargetSummaryText from './TargetSummaryText';
 
 const NO_TARGETS: MetricTargetChoice[] = [];
@@ -88,11 +90,17 @@ export default function MetricTargetSection({
       ? metric.config.target_note
       : '';
   // Keyed on what the target means, so the draft's row ids stay put between renders.
+  const storedSaved = metric.saved_target ?? null;
   const initialDraft = React.useMemo(
     () =>
-      draftFromTarget(stored, choices[0]?.on ?? METRIC_TARGET.TURN, storedNote),
+      draftFromTarget(
+        stored,
+        choices[0]?.on ?? METRIC_TARGET.TURN,
+        storedNote,
+        storedSaved
+      ),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- storedKey stands for stored
-    [storedKey, storedNote, choices]
+    [storedKey, storedNote, choices, storedSaved?.id, storedSaved?.name]
   );
   // The stored target's unknown keys, as the API reads them now; dismissed per target.
   const warnings = metric.target_warnings ?? [];
@@ -129,6 +137,7 @@ export default function MetricTargetSection({
             target: targetFromDraft(draft, allTargets, operators ?? []),
             ...targetNoteConfig(draft, !!storedNote),
           },
+          ...savedTargetConfig(draft, !!storedSaved),
         });
         const updated = await metricsClient.getMetric(metric.id as UUID, true);
         setDismissedFor(null);
@@ -161,6 +170,7 @@ export default function MetricTargetSection({
       onSaved,
       targetRefusal,
       storedNote,
+      storedSaved,
     ]
   );
 
@@ -220,6 +230,20 @@ export default function MetricTargetSection({
             Show the spans it judges
           </Link>
         </Box>
+        {storedSaved && (
+          <Typography variant="body2" data-testid="metric-saved-target">
+            Follows the saved target{' '}
+            <Link
+              component={NextLink}
+              href={savedTargetHref(String(storedSaved.id))}
+              underline="hover"
+            >
+              {storedSaved.name}
+            </Link>
+            . Its conditions are edited there; the pass rule is this
+            metric&apos;s own.
+          </Typography>
+        )}
         {metric.target_summary && (
           <Typography variant="body1" data-testid="metric-target-summary">
             Judges <TargetSummaryText summary={metric.target_summary} />.
@@ -256,6 +280,7 @@ export default function MetricTargetSection({
       onSave={handleSave}
       onEditingChange={handleEditingChange}
       isDirty={(draft, initial) =>
+        (draft.savedTarget?.id ?? null) !== (initial.savedTarget?.id ?? null) ||
         targetKey(targetFromDraft(draft, allTargets, operators ?? [])) !==
           targetKey(targetFromDraft(initial, allTargets, operators ?? [])) ||
         (draft.note ?? '').trim() !== (initial.note ?? '').trim() ||
@@ -277,6 +302,7 @@ export default function MetricTargetSection({
             estimateFor={estimateFor}
             saveError={saveError}
             onTargetErrorChange={setTargetRefusal}
+            storedSavedTargetId={storedSaved ? String(storedSaved.id) : null}
           />
         ) : (
           view()

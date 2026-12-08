@@ -33,7 +33,7 @@ describe('BaseDrawer', () => {
     expect(await screen.findByRole('textbox', { name: 'Name' })).toHaveFocus();
   });
 
-  it('is named by its title', async () => {
+  it('is a dialog named by its title', async () => {
     const { baseElement } = render(
       <BaseDrawer open onClose={jest.fn()} title="New Test Set">
         <div />
@@ -45,20 +45,14 @@ describe('BaseDrawer', () => {
     expect(await axe(baseElement)).toHaveNoViolations();
   });
 
-  it('is named by its label when it shows no title', async () => {
+  it('names a headerless drawer by its title', async () => {
     const { baseElement } = render(
-      <BaseDrawer
-        open
-        onClose={jest.fn()}
-        showHeader={false}
-        ariaLabel="Test result"
-      >
+      <BaseDrawer open onClose={jest.fn()} title="Trace" showHeader={false}>
         <div />
       </BaseDrawer>
     );
-    expect(
-      screen.getByRole('dialog', { name: 'Test result' })
-    ).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Trace' })).toBeInTheDocument();
+    expect(screen.queryByText('Trace')).not.toBeInTheDocument();
     expect(await axe(baseElement)).toHaveNoViolations();
   });
 
@@ -92,7 +86,12 @@ describe('BaseDrawer', () => {
 
   it('renders without header when showHeader is false', () => {
     render(
-      <BaseDrawer open={true} onClose={mockOnClose} showHeader={false}>
+      <BaseDrawer
+        open={true}
+        onClose={mockOnClose}
+        title="T"
+        showHeader={false}
+      >
         <div>Test Content</div>
       </BaseDrawer>
     );

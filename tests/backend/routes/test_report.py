@@ -179,7 +179,7 @@ class TestReportDraft:
             2,
             1,
         )
-        assert totals["pass_rate"] == 50.0
+        assert totals["pass_rate"] == 40.0  # the errored result counts as failed
 
         rows = _rows_by_name(detail)
         assert rows[parent.name]["level"] == 0

@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { axe } from 'jest-axe';
 import SpanInsightsView from '../SpanInsightsView';
 import { DEFAULT_INSIGHTS_FILTERS } from '../../types';
+import { SPAN_GROUP, type SpanGroup } from '../../utils/span-insights';
 import type { InsightsQueryRequest } from '@/utils/api-client/interfaces/insights';
 
 const mockGetInsightsQuery = jest.fn();
@@ -32,7 +33,13 @@ function answer(request: InsightsQueryRequest) {
   };
 }
 
-function renderView() {
+function renderView({
+  groupBy = SPAN_GROUP.SPAN_NAME,
+  searchQuery = '',
+}: {
+  groupBy?: SpanGroup;
+  searchQuery?: string;
+} = {}) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -40,6 +47,8 @@ function renderView() {
     <QueryClientProvider client={client}>
       <SpanInsightsView
         filters={{ ...DEFAULT_INSIGHTS_FILTERS, endpointId: 'endpoint-1' }}
+        groupBy={groupBy}
+        searchQuery={searchQuery}
       />
     </QueryClientProvider>
   );
@@ -64,15 +73,30 @@ describe('SpanInsightsView', () => {
     expect(rows[1]).toHaveTextContent('2 not applicable');
   });
 
-  it('switches the breakdown and the source', async () => {
+  it('breaks down by the dimension the toolbar picked', async () => {
+    renderView({ groupBy: SPAN_GROUP.AGENT });
+    const list = await screen.findByRole('list', {
+      name: 'Refund Policy by agent',
+    });
+    expect(within(list).getAllByRole('listitem')[0]).toHaveTextContent(
+      'agent-a'
+    );
+  });
+
+  it('narrows the listed groups by the search query', async () => {
+    renderView({ searchQuery: 'name-b' });
+    const list = await screen.findByRole('list', {
+      name: 'Refund Policy by span name',
+    });
+    const rows = within(list).getAllByRole('listitem');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toHaveTextContent('span_name-b');
+  });
+
+  it('switches the source', async () => {
     const user = userEvent.setup();
     renderView();
     await screen.findByRole('list', { name: 'Refund Policy by span name' });
-
-    await user.click(screen.getByRole('button', { name: 'Agent' }));
-    expect(
-      await screen.findByRole('list', { name: 'Refund Policy by agent' })
-    ).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Production' }));
     await screen.findByText(/only the time range narrows them/);

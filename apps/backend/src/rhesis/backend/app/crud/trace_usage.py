@@ -67,12 +67,8 @@ def refresh_trace_usage(db: Session, organization_id, trace_ids: Iterable[str]) 
     with bypass_tenant_filter():
         scope = (T.organization_id == org, T.trace_id.in_(trace_ids), T.deleted_at.is_(None))
         owners = _owners(db, scope)
-        base = (
-            db.query(T.id, T.trace_id, T.attributes, T.enriched_data, T.processed_at)
-            .filter(*scope)
-            .subquery()
-        )
-        per_trace = per_trace_usage_subquery(db, base)
+        base = db.query(T.trace_id, T.attributes).filter(*scope).subquery()
+        per_trace = per_trace_usage_subquery(db, base, org)
         totals = db.query(
             per_trace.c.trace_id,
             coalesced_tokens(per_trace).label("total_tokens"),
@@ -83,7 +79,7 @@ def refresh_trace_usage(db: Session, organization_id, trace_ids: Iterable[str]) 
             per_trace.c.known_cost_usd,
         ).all()
         pairs: Dict[str, Set[Tuple[str, Optional[str]]]] = defaultdict(set)
-        for row in models_used_rows(db, base, extra_columns=(base.c.trace_id,)):
+        for row in models_used_rows(db, base, org):
             pairs[row.trace_id].add((row.model_name, row.provider))
 
     rows = [
@@ -121,6 +117,38 @@ def refresh_trace_usage(db: Session, organization_id, trace_ids: Iterable[str]) 
         )
     )
     return len(rows)
+
+
+def store_trace_enrichment(
+    db: Session,
+    organization_id,
+    enrichments: Iterable[Tuple[str, UUID, Optional[UUID], dict]],
+) -> None:
+    """Store each trace's enrichment on its usage row, the one place it is kept.
+
+    *enrichments* holds ``(trace_id, project_id, test_run_id, enriched_data)``. A trace
+    without a row yet gets one with zero figures, which ``refresh_trace_usage`` fills in;
+    it leaves this column alone.
+    """
+    rows = [
+        {
+            "organization_id": UUID(str(organization_id)),
+            "project_id": project_id,
+            "test_run_id": test_run_id,
+            "trace_id": trace_id,
+            "enriched_data": enriched_data,
+        }
+        for trace_id, project_id, test_run_id, enriched_data in enrichments
+    ]
+    if not rows:
+        return
+    stmt = pg_insert(models.TraceUsage.__table__).values(rows)
+    db.execute(
+        stmt.on_conflict_do_update(
+            constraint="uq_trace_usage_org_trace",
+            set_={"enriched_data": stmt.excluded.enriched_data, "updated_at": func.now()},
+        )
+    )
 
 
 def refresh_trace_usage_isolated(

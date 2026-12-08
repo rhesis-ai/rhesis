@@ -1,9 +1,11 @@
-from sqlalchemy import BigInteger, Column, Float, ForeignKey, String, UniqueConstraint
+from sqlalchemy import BigInteger, Column, Float, ForeignKey, String, UniqueConstraint, select
 from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import column_property
 
 from rhesis.backend.app.models.audit_policy import NOT_AUDITED
 from rhesis.backend.app.models.base import Base
 from rhesis.backend.app.models.guid import GUID
+from rhesis.backend.app.models.trace import Trace
 
 
 class TraceUsage(Base):
@@ -39,3 +41,20 @@ class TraceUsage(Base):
     total_cost_usd = Column(Float, nullable=True)
     # [model, provider] pairs; provider as reported, resolved when read.
     models = Column(JSONB, nullable=False, server_default="[]")
+    # The trace's enrichment (costs breakdown, anomalies, metadata), stored once per trace
+    # by ingest (crud/telemetry.store_trace_enrichment). NULL until enrichment has run.
+    enriched_data = Column(JSONB, nullable=True)
+
+
+# Each span reads its trace's enrichment from the trace's usage row, in SQL and in Python.
+# Deferred: a list of spans loads it only where it is read, and readers take one span's.
+Trace.enriched_data = column_property(
+    select(TraceUsage.enriched_data)
+    .where(
+        TraceUsage.organization_id == Trace.organization_id,
+        TraceUsage.trace_id == Trace.trace_id,
+    )
+    .correlate_except(TraceUsage)
+    .scalar_subquery(),
+    deferred=True,
+)

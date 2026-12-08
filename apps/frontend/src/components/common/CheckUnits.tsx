@@ -138,6 +138,8 @@ export default function CheckUnits({
             alignItems: 'center',
             gap: 0.25,
             p: 0,
+            // WCAG 2.5.8: a 24px target, though the caption is shorter.
+            minHeight: theme => theme.spacing(3),
             border: 0,
             bgcolor: 'transparent',
             font: 'inherit',

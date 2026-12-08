@@ -101,6 +101,27 @@ class TestStoreSpans:
         assert len(stored) == 1
         assert _stored(test_db, trace_id)[0].processed_at is None
 
+    def test_a_later_enrichment_stamps_spans_an_earlier_one_missed(
+        self, test_db, test_organization, db_project
+    ):
+        trace_id = uuid4().hex
+        project = str(db_project.id)
+        with patch(
+            "rhesis.backend.app.services.telemetry.span_storage.calculate_enrichment",
+            side_effect=RuntimeError("no price list"),
+        ):
+            store_spans(test_db, [_span(trace_id, project, "a" * 16)], str(test_organization.id))
+
+        store_spans(
+            test_db,
+            [_span(trace_id, project, "b" * 16, parent="a" * 16, offset=1)],
+            str(test_organization.id),
+        )
+
+        rows = _stored(test_db, trace_id)
+        assert len(rows) == 2
+        assert all(row.processed_at is not None for row in rows)
+
 
 @pytest.mark.integration
 def test_a_batch_is_stored_with_one_insert(test_db, test_organization, db_project):

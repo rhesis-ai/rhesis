@@ -9,6 +9,14 @@ import type { VerdictMatrix } from '@/utils/api-client/interfaces/test-run';
 import { useAccessibilityMode } from '@/hooks/useAccessibilityMode';
 
 const LIVE_POLL_MS = 3000;
+/**
+ * With the socket up its ticks say when to read; this only covers a lost one.
+ *
+ * Without it a dropped subscription froze the grid for the whole run: no
+ * ticks arrived and nothing else asked the server. Same backstop the run's
+ * status query keeps (useLiveTestRun).
+ */
+const LIVE_SAFETY_POLL_MS = 20_000;
 
 const verdictMatrixKey = (testRunId: string) => [
   'test-runs',
@@ -82,8 +90,7 @@ export function useTestRunLive(
     refetchInterval: query => {
       if (manualOnly) return false;
       if (query.state.data?.is_terminal) return false;
-      if (liveUpdates) return false;
-      return LIVE_POLL_MS;
+      return liveUpdates ? LIVE_SAFETY_POLL_MS : LIVE_POLL_MS;
     },
   });
 

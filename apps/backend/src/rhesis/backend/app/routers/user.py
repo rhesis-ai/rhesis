@@ -14,6 +14,7 @@ from rhesis.backend.app.auth.principal import resolve_principal_from_request
 from rhesis.backend.app.auth.quota_gates import require_quota
 from rhesis.backend.app.auth.rbac import authorize, denial
 from rhesis.backend.app.auth.user_utils import (
+    is_interactive_request,
     require_current_user_or_token,
     require_current_user_or_token_without_context,
 )
@@ -637,8 +638,9 @@ def update_user(
         on_user_org_assigned(db, updated_user.id, updated_user.organization_id)
         mark_user_joined_if_needed(updated_user)
 
-    # If this is the current user being updated, refresh their session token
-    if str(updated_user.id) == str(current_user.id):
+    # A person signed in to the app gets a refreshed session token. Never a key or an
+    # app's token: the new JWT would carry none of its scopes or project binding.
+    if str(updated_user.id) == str(current_user.id) and is_interactive_request(request):
         new_session_token = create_session_token(updated_user)
         return JSONResponse(
             content={

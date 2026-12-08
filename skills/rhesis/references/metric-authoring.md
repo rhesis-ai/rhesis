@@ -306,4 +306,4 @@ the context sent on each turn.
 3. Are the steps in the stored step format, one action each, scoring last?
 4. Does `reasoning` name the evidence to quote and the tie-breaker?
 5. Does `explanation` tell a reader what to do about a fail?
-6. Does the target fit what the requirement is about, and does it run on the test sets that will use it (`metric-targets.md`)?
+6. Does the target fit what the requirement is about, and does it run on the test sets that will use it (`metric-targets.md`)? When a saved target already picks those spans, does the metric follow it instead of repeating its conditions?

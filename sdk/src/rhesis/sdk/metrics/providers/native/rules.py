@@ -11,6 +11,7 @@ import re
 from enum import StrEnum
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple, Union
 
+from rhesis.sdk.entities.base_entity import handle_http_errors
 from rhesis.sdk.entities.trace import _REPORTED, _SPAN_SOURCE, Span, Trace
 from rhesis.sdk.metrics.arguments import evaluation_arguments
 from rhesis.sdk.metrics.base import (
@@ -36,7 +37,10 @@ from rhesis.sdk.metrics.conditions import (
 from rhesis.sdk.metrics.conditions import number as _number
 from rhesis.sdk.metrics.conditions import text as _text
 from rhesis.sdk.metrics.expectations import ExpectationsLike
-from rhesis.sdk.metrics.targets import ResultKey
+from rhesis.sdk.metrics.providers.native.serialization import fetch_metric, send_metric
+from rhesis.sdk.metrics.saved_targets import SavedTargetReference, take_pushed_saved_target
+from rhesis.sdk.metrics.targets import ResultKey, check_target
+from rhesis.sdk.metrics.utils import MetricConfigKey, SavedTargetField, metric_push_body
 from rhesis.telemetry.attributes import AIAttributes
 from rhesis.telemetry.constants import ConversationContext
 
@@ -111,7 +115,7 @@ class TraceRule(BaseMetric):
         self,
         name: str,
         description: Optional[str],
-        target: Optional[Union[str, Dict[str, Any]]],
+        target: Any,
         id: Optional[str],
     ) -> MetricConfig:
         return MetricConfig(
@@ -153,25 +157,88 @@ class FieldRule(TraceRule):
         span_name: Optional[str] = None,
         name: Optional[str] = None,
         description: Optional[str] = None,
-        target: Optional[Union[str, Dict[str, Any]]] = None,
+        target: Any = None,
         id: Optional[str] = None,
         **kwargs: Any,
     ):
-        settings = {"field": field, "op": op, "negate": negate}
-        if op not in VALUELESS_OPS:
-            settings["value"] = value
-        if span_kind is not None:
-            settings["span_kind"] = span_kind
-        if span_name is not None:
-            settings["span_name"] = span_name
-        self._checked(settings)
+        self._checked(_rule_settings(field, op, value, negate, span_kind, span_name))
+        self._build(field, op, value, negate, span_kind, span_name, name, description, target, id)
+
+    def _build(
+        self,
+        field: str,
+        op: str,
+        value: Any,
+        negate: bool,
+        span_kind: Optional[str],
+        span_name: Optional[str],
+        name: Optional[str],
+        description: Optional[str],
+        target: Any,
+        id: Optional[str],
+    ) -> None:
         self.field = field
         self.op = op
         self.value = value
         self.negate = negate
         self.span_kind = _span_kind(span_kind)
         self.span_name = span_name
-        super().__init__(self._rule_config(name or self.statement, description, target, id))
+        self.config = self._rule_config(name or self.statement, description, target, id)
+        super().__init__(self.config)
+
+    @property
+    def settings(self) -> Dict[str, Any]:
+        """The rule's settings as the platform stores them in the metric's ``config``."""
+        return _rule_settings(
+            self.field, self.op, self.value, self.negate, self.span_kind, self.span_name
+        )
+
+    @handle_http_errors
+    def push(self) -> None:
+        """Save the rule with its target. It is checked as the API checks it on save first: a
+        known field, a value of the right type for the operator, and for ``matches`` a pattern
+        that means the same in Postgres, without nested repeats. A ValueError names what is
+        wrong; when the API refuses it, a ``RhesisAPIError`` gives the API's message."""
+        settings = self.validate_config(self.settings)
+        if self.config.target is not None:
+            check_target(self, self.config.target)
+        body = metric_push_body(self.config, updating=self.id is not None)
+        body["evaluation_prompt"] = self.statement
+        body["config"] = {**settings, **body.get("config", {})}
+        response = send_metric(body, self.id)
+        if self.id is None and isinstance(response, dict) and "id" in response:
+            self.id = self.config.id = response["id"]
+        take_pushed_saved_target(self, response)
+
+    @classmethod
+    def pull(cls, name: Optional[str] = None, nano_id: Optional[str] = None) -> "FieldRule":
+        """The stored rule with this name or nano_id. It loads without the save checks, so a
+        rule saved under older checks still loads and runs; pushing it checks it again."""
+        return cls.from_stored(fetch_metric(cls.__name__, name=name, nano_id=nano_id))
+
+    @classmethod
+    def from_stored(cls, metric: Dict[str, Any]) -> "FieldRule":
+        """A rule from a stored metric as the API returns it, without the save checks."""
+        settings = dict(metric.get("config") or {})
+        target = settings.pop(MetricConfigKey.TARGET, None)
+        settings.pop(MetricConfigKey.TARGET_NOTE, None)
+        reference = metric.get(SavedTargetField.REFERENCE)
+        if reference:
+            target = SavedTargetReference.from_metric(reference, target)
+        rule = cls.__new__(cls)
+        rule._build(
+            field=settings.get("field"),
+            op=settings.get("op"),
+            value=settings.get("value"),
+            negate=bool(settings.get("negate", False)),
+            span_kind=settings.get("span_kind"),
+            span_name=settings.get("span_name"),
+            name=metric.get("name"),
+            description=metric.get("description"),
+            target=target,
+            id=str(metric["id"]) if metric.get("id") else None,
+        )
+        return rule
 
     @classmethod
     def validate_config(cls, config: Dict[str, Any]) -> Dict[str, Any]:
@@ -454,6 +521,26 @@ def _lcs(a: Sequence[str], b: Sequence[str]) -> int:
             current.append(previous[j - 1] + 1 if x == y else max(previous[j], current[j - 1]))
         previous = current
     return previous[-1]
+
+
+def _rule_settings(
+    field: str,
+    op: str,
+    value: Any,
+    negate: bool,
+    span_kind: Optional[str],
+    span_name: Optional[str],
+) -> Dict[str, Any]:
+    settings: Dict[str, Any] = {"field": field, "op": op}
+    if negate:
+        settings["negate"] = negate
+    if op not in VALUELESS_OPS:
+        settings["value"] = value
+    if span_kind is not None:
+        settings["span_kind"] = span_kind
+    if span_name is not None:
+        settings["span_name"] = span_name
+    return settings
 
 
 def _span_kind(kind: Optional[str]) -> Optional[str]:

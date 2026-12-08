@@ -20,7 +20,7 @@ import {
 import TargetConditionRow, {
   ConditionGridHeader,
 } from '@/app/(protected)/metrics/components/TargetConditionRow';
-import { TARGET_BUTTON_SX } from '@/app/(protected)/metrics/components/target-button-sx';
+import { sectionEditButtonSx } from '@/components/common/SectionCardActions';
 
 const NO_STRINGS: string[] = [];
 
@@ -113,8 +113,9 @@ export default function TargetConditionList({
         <Button
           ref={addButton}
           size="small"
+          variant="outlined"
           startIcon={<AddIcon />}
-          sx={TARGET_BUTTON_SX}
+          sx={sectionEditButtonSx}
           onClick={() =>
             onChange([
               ...conditions,

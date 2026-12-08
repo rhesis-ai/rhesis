@@ -24,7 +24,8 @@ import DrawerResizeHandle, {
 export interface BaseDrawerProps {
   open: boolean;
   onClose: () => void;
-  title?: string;
+  /** Shown as the header, and names the dialog (also when `showHeader` is off). */
+  title: string;
   titleIcon?: React.ReactNode;
   children: React.ReactNode;
   loading?: boolean;
@@ -52,8 +53,6 @@ export interface BaseDrawerProps {
   deleteDisabled?: boolean;
   width?: number | string;
   showHeader?: boolean;
-  /** Names the drawer for screen readers when it shows no title. */
-  ariaLabel?: string;
   anchor?: 'left' | 'right';
   /** `form` — scrollable stacked sections; `fill` — full-height workspace (traces, test results). */
   contentLayout?: 'form' | 'fill';
@@ -118,7 +117,6 @@ export default function BaseDrawer({
   deleteDisabled = false,
   width = DRAWER_WIDTH,
   showHeader = true,
-  ariaLabel,
   anchor = 'right',
   contentLayout = 'form',
   disablePadding = false,
@@ -133,7 +131,6 @@ export default function BaseDrawer({
   const isFillLayout = contentLayout === 'fill';
   const paperRef = React.useRef<HTMLDivElement>(null);
   const titleId = React.useId();
-  const titled = showHeader && !!title;
 
   // A failed save marks fields invalid but leaves focus on the button, so a
   // screen reader user hears nothing. Move focus to the first invalid field,
@@ -173,8 +170,12 @@ export default function BaseDrawer({
       ModalProps={{ keepMounted }}
       PaperProps={{
         ref: paperRef,
-        'aria-labelledby': titled ? titleId : undefined,
-        'aria-label': titled ? undefined : ariaLabel,
+        role: 'dialog',
+        'aria-modal': true,
+        // A drawer without a header still needs a name, so its title labels it directly.
+        ...(showHeader && title
+          ? { 'aria-labelledby': titleId }
+          : { 'aria-label': title }),
         sx: {
           // Full width on narrow viewports so the form reflows (WCAG 1.4.10).
           width: { xs: '100%', sm: paperWidth },

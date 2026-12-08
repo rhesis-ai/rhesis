@@ -103,6 +103,7 @@ export function WebSocketProvider({ children }: WebSocketProviderProps) {
   const [connectionId, setConnectionId] = useState<string | undefined>();
   const clientRef = useRef<WebSocketClient | null>(null);
   const connectionIdHandlerRef = useRef<(id?: string) => void>(() => {});
+  const flushChannelsRef = useRef<() => void>(() => {});
 
   connectionIdHandlerRef.current = id => setConnectionId(id);
 
@@ -138,10 +139,14 @@ export function WebSocketProvider({ children }: WebSocketProviderProps) {
     if (sharedClient.connectionId) {
       setConnectionId(sharedClient.connectionId);
     }
+    // Picks up channels a consumer asked for while the client was away: on a
+    // remount the children's effects run before this one.
+    flushChannelsRef.current();
 
     const unsubscribe = sharedClient.subscribe(EventType.CONNECTED, msg => {
       const payload = msg.payload as { connection_id?: string } | undefined;
       connectionIdHandlerRef.current(payload?.connection_id);
+      flushChannelsRef.current();
     });
 
     return () => {
@@ -176,27 +181,49 @@ export function WebSocketProvider({ children }: WebSocketProviderProps) {
 
   // Several hooks can watch one channel (a run's grid and its status); the
   // channel is left only when the last of them lets go.
-  const channelUsers = useRef(new Map<string, number>());
+  const channelUsers = useRef(
+    new Map<string, { users: number; projectId?: string | null }>()
+  );
+
+  // The channels this page wants, resent whenever a socket becomes usable.
+  //
+  // A SUBSCRIBE frame is dropped on the floor when the socket is not open
+  // yet, and on a remount the consumer's effect runs before the provider's,
+  // so `clientRef` is briefly null -- both leave the consumer believing it
+  // subscribed while the server never heard. Nothing re-sent it: the effects
+  // that subscribe only re-run when `isConnected` flips, which it doesn't
+  // when the socket was already up. The run then sat there with its grid
+  // frozen, since a connected socket also turns the backstop polling off.
+  const flushChannels = useCallback((): void => {
+    const client = clientRef.current;
+    if (!client?.isConnected) return;
+    for (const [channel, entry] of channelUsers.current) {
+      client.subscribeToChannel(channel, entry.projectId);
+    }
+  }, []);
+  flushChannelsRef.current = flushChannels;
 
   const subscribeToChannel = useCallback(
     (channel: string, projectId?: string | null): void => {
       const users = channelUsers.current;
-      users.set(channel, (users.get(channel) ?? 0) + 1);
-      if (!clientRef.current) {
-        console.warn('WebSocket client not initialized');
-        return;
-      }
+      const entry = users.get(channel);
+      users.set(channel, {
+        users: (entry?.users ?? 0) + 1,
+        projectId: projectId ?? entry?.projectId,
+      });
       // Sent every time: after a reconnect the server has forgotten it.
-      clientRef.current.subscribeToChannel(channel, projectId);
+      // When it can't be sent, flushChannels sends it once a socket is up.
+      clientRef.current?.subscribeToChannel(channel, projectId);
     },
     []
   );
 
   const unsubscribeFromChannel = useCallback((channel: string): void => {
     const users = channelUsers.current;
-    const left = (users.get(channel) ?? 1) - 1;
+    const entry = users.get(channel);
+    const left = (entry?.users ?? 1) - 1;
     if (left > 0) {
-      users.set(channel, left);
+      users.set(channel, { ...entry, users: left });
       return;
     }
     users.delete(channel);

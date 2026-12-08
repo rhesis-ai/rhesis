@@ -21,7 +21,7 @@ class ReplicateLLM(LiteLLM):
             model_name (str): The name of the Replicate model to use (default: "llama-2-70b-chat").
             api_key (str, optional): API key for Replicate. If not provided, will use
             REPLICATE_API_KEY from environment.
-            **kwargs: Additional parameters passed to the underlying LiteLLM completion call.
+            **kwargs: Additional LiteLLM constructor arguments (e.g., `timeout`, `on_usage`).
 
         Usage:
             >>> llm = ReplicateLLM(model_name="llama-2-70b-chat")
@@ -37,4 +37,4 @@ class ReplicateLLM(LiteLLM):
         api_key = api_key or os.getenv("REPLICATE_API_KEY")
         if api_key is None:
             raise ValueError("REPLICATE_API_KEY is not set")
-        super().__init__(self.PROVIDER + "/" + model_name, api_key=api_key)
+        super().__init__(self.PROVIDER + "/" + model_name, api_key=api_key, **kwargs)

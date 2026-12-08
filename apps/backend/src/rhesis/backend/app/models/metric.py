@@ -105,6 +105,10 @@ class Metric(
     owner_id = Column(GUID(), ForeignKey("user.id"))
     model_id = Column(GUID(), ForeignKey("model.id"), nullable=True)
     backend_type_id = Column(GUID(), ForeignKey("type_lookup.id"))
+    # The saved target the metric follows; its config.target is kept in step with it.
+    saved_target_id = Column(
+        GUID(), ForeignKey("saved_target.id", ondelete="RESTRICT"), nullable=True, index=True
+    )
 
     # Relationships
     metric_type = relationship(
@@ -121,6 +125,7 @@ class Metric(
         "Requirement", secondary=requirement_metric_association, back_populates="metrics"
     )
     test_sets = relationship("TestSet", secondary="test_set_metric", back_populates="metrics")
+    saved_target = relationship("SavedTarget", back_populates="metrics")
     # The metric's own tuning test set (TestSet.metric_id), distinct from the
     # many-to-many `test_sets` above. viewonly: services/metric_tuning writes
     # TestSet.metric_id directly.

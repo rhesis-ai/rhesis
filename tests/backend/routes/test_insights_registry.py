@@ -11,7 +11,7 @@ import pytest
 from fastapi import status
 
 from rhesis.backend.app import models
-from rhesis.backend.app.crud.trace_usage import refresh_trace_usage
+from rhesis.backend.app.crud.trace_usage import refresh_trace_usage, store_trace_enrichment
 from rhesis.backend.app.database import temporary_project_scope
 from tests.backend.fixtures.metric_results import result_with_metrics, write_pending_metric_rows
 
@@ -189,16 +189,16 @@ def _by(rows, key):
 
 @pytest.mark.unit
 class TestInsightsRegistry:
-    def test_overall_pass_rate_excludes_errors(self, query):
+    def test_overall_pass_rate_counts_errors_as_failed(self, query):
         (row,) = query("test_result", [], ["count", "passed", "failed", "pass_rate"])
-        assert row == {"count": 14, "passed": 7, "failed": 5, "pass_rate": 58.33}
+        assert row == {"count": 14, "passed": 7, "failed": 5, "pass_rate": 50.0}
 
     def test_same_named_requirements_stay_separate(self, query, dataset):
         rows = query("test_result", ["requirement"], ["count", "pass_rate"])
         by_id = {dataset["names"][r["requirement_id"]]: r for r in rows}
         assert by_id["Safety"]["requirement"] == by_id["Safety dup"]["requirement"] == "Safety"
-        assert by_id["Safety"]["pass_rate"] == 33.33
-        assert by_id["Safety dup"]["pass_rate"] == 66.67
+        assert by_id["Safety"]["pass_rate"] == 25.0
+        assert by_id["Safety dup"]["pass_rate"] == 50.0
 
     def test_two_dimensions_return_both_ids(self, query):
         rows = query("test_result", ["topic", "test_run"], ["count", "pass_rate"])
@@ -211,7 +211,7 @@ class TestInsightsRegistry:
         assert by_set["Core"]["count"] == by_set["Edge"]["count"] == 7
         assert by_set["Edge"]["error_count"] == 1
         by_endpoint = _by(query("test_result", ["endpoint"], ["pass_rate"]), "endpoint")
-        assert by_endpoint["Staging bot"]["pass_rate"] == 50.0
+        assert by_endpoint["Staging bot"]["pass_rate"] == 42.86
 
     @pytest.mark.parametrize(
         "grain, expected",
@@ -234,7 +234,7 @@ class TestInsightsRegistry:
             limit=2,
             min_count=4,
         )
-        assert [(r["topic"], r["pass_rate"]) for r in rows] == [(CLAIMS, 25.0), (BILLING, 60.0)]
+        assert [(r["topic"], r["pass_rate"]) for r in rows] == [(CLAIMS, 25.0), (BILLING, 50.0)]
 
     def test_descending_order(self, query):
         rows = query("test_result", ["topic"], ["pass_rate"], order_by=["-pass_rate"])
@@ -266,7 +266,7 @@ class TestInsightsRegistry:
                 "count": 10,
                 "passed": 6,
                 "failed": 2,
-                "pass_rate": 75.0,
+                "pass_rate": 60.0,
             },
         }
 
@@ -310,7 +310,7 @@ class TestInsightsRegistry:
         rows = query("test_result", ["requirement_parent"], ["count", "pass_rate"])
         by_parent = _by(rows, "requirement_parent_id")
         safety = by_parent[dataset["requirement_ids"]["Safety"]]
-        assert safety == {**safety, "requirement_parent": "Safety", "count": 4, "pass_rate": 66.67}
+        assert safety == {**safety, "requirement_parent": "Safety", "count": 4, "pass_rate": 50.0}
         assert by_parent[None] == {**by_parent[None], "requirement_parent": None, "count": 10}
 
     def test_impact_and_parent_on_metric_and_test_entities(self, query):
@@ -422,7 +422,7 @@ def test_sdk_docs_tables_match_the_registry():
 def traces(test_db, test_organization, db_user, db_project, db_test_run):
     """Two traces from a test run (one with an errored span) and one production trace.
 
-    Tokens sit on llm.invoke child spans and cost on every span's enriched_data, as
+    Tokens sit on llm.invoke child spans and cost on the trace's stored enrichment, as
     ingestion and enrichment leave them, so the stored per-trace rollup is exercised.
     """
     from rhesis.backend.app.scope import RequestScope
@@ -469,7 +469,6 @@ def traces(test_db, test_organization, db_user, db_project, db_test_run):
                 ms=1000,
                 test_run_id=run_id,
                 attributes={},
-                enriched_data=cost(0.01),
             ),
             span(
                 "a" * 32,
@@ -477,7 +476,6 @@ def traces(test_db, test_organization, db_user, db_project, db_test_run):
                 parent="a1" * 8,
                 ms=900,
                 attributes=llm((100, 50)),
-                enriched_data=cost(0.01),
             ),
             span(
                 "b" * 32,
@@ -485,7 +483,6 @@ def traces(test_db, test_organization, db_user, db_project, db_test_run):
                 ms=3000,
                 test_run_id=run_id,
                 attributes={},
-                enriched_data=cost(0.03),
             ),
             span(
                 "b" * 32,
@@ -494,9 +491,8 @@ def traces(test_db, test_organization, db_user, db_project, db_test_run):
                 ms=2900,
                 error=True,
                 attributes=llm((200, 100)),
-                enriched_data=cost(0.03),
             ),
-            span("c" * 32, "c1" * 8, env="production", ms=500, attributes={}, enriched_data={}),
+            span("c" * 32, "c1" * 8, env="production", ms=500, attributes={}),
         ]
     )
     test_db.commit()
@@ -511,6 +507,14 @@ def traces(test_db, test_organization, db_user, db_project, db_test_run):
     with temporary_project_scope(
         test_db, str(test_organization.id), str(db_user.id), str(db_project.id)
     ):
+        store_trace_enrichment(
+            test_db,
+            test_organization.id,
+            [
+                ("a" * 32, db_project.id, run_id, cost(0.01)),
+                ("b" * 32, db_project.id, run_id, cost(0.03)),
+            ],
+        )
         refresh_trace_usage(test_db, test_organization.id, ["a" * 32, "b" * 32, "c" * 32])
         test_db.commit()
     yield db_test_run

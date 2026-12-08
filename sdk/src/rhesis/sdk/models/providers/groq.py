@@ -20,7 +20,7 @@ class GroqLLM(LiteLLM):
             model_name (str): The name of the Groq model to use (default: "llama3-8b-8192").
             api_key (str, optional): API key for Groq. If not provided, will use GROQ_API_KEY
              from environment.
-            **kwargs: Additional parameters passed to the underlying LiteLLM completion call.
+            **kwargs: Additional LiteLLM constructor arguments (e.g., `timeout`, `on_usage`).
 
         Usage:
             >>> llm = GroqLLM(model_name="llama3-8b-8192")
@@ -36,4 +36,4 @@ class GroqLLM(LiteLLM):
         api_key = api_key or os.getenv("GROQ_API_KEY")
         if api_key is None:
             raise ValueError("GROQ_API_KEY is not set")
-        super().__init__(self.PROVIDER + "/" + model_name, api_key=api_key)
+        super().__init__(self.PROVIDER + "/" + model_name, api_key=api_key, **kwargs)

@@ -36,6 +36,7 @@ import {
   SkeletonMode,
   useSkeletonMode,
 } from '@/components/loading/SkeletonMode';
+import { LIST_PAGE_PARAM } from '@/hooks/usePaginatedList';
 
 function capitalize(label: string): string {
   return label.charAt(0).toUpperCase() + label.slice(1);
@@ -159,7 +160,7 @@ export default function EntityGrid<
     initialData,
     initialTotalCount,
     pollMs,
-    pageParam: pageInUrl ? 'page' : undefined,
+    pageParam: pageInUrl ? LIST_PAGE_PARAM : undefined,
     onError: () => setErrorDismissed(false),
   });
 

@@ -61,4 +61,5 @@ class AzureOpenAILLM(LiteLLM):
             api_key=api_key,
             api_base=api_base,
             api_version=api_version,
+            **kwargs,
         )

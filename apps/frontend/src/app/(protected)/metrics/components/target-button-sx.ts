@@ -1,6 +1,11 @@
 import type { Theme } from '@mui/material/styles';
 import { CONTROL_HEIGHT_VAR } from '@/styles/theme-constants';
 
+/** The control height alone, for a shared button style placed among these controls. */
+export const TARGET_HEIGHT_SX = {
+  minHeight: `var(${CONTROL_HEIGHT_VAR})`,
+} as const;
+
 /**
  * Buttons in the Target and Judge sections, styled as the segmented controls
  * and fields beside them: the theme's control height, the shape's radius and
@@ -8,7 +13,7 @@ import { CONTROL_HEIGHT_VAR } from '@/styles/theme-constants';
  * button sizes.
  */
 export const TARGET_BUTTON_SX = {
-  minHeight: `var(${CONTROL_HEIGHT_VAR})`,
+  ...TARGET_HEIGHT_SX,
   px: 1.75,
   borderRadius: 1,
   // The size of body2 only: its colour would override the button's.

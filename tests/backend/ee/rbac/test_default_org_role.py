@@ -34,6 +34,14 @@ from rhesis.backend.ee.rbac.models import OrganizationMember, Role
 from rhesis.backend.ee.rbac.provider import PermissionAuthorizationProvider
 from tests.backend.fixtures.rls import scope_to_org
 
+
+def _api_request():
+    """A request with no app session, as an API key or SDK call makes."""
+    from starlette.requests import Request
+
+    return Request({"type": "http", "headers": [], "session": {}})
+
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -225,7 +233,7 @@ class TestUpdateUserSeedsOwnerRoleOnFirstOrgAssignment:
             update_user(
                 user_id=user_id,
                 user=schemas.UserUpdate(organization_id=org_id),
-                request=None,
+                request=_api_request(),
                 db=test_db,
                 current_user=current_user,
             )
@@ -248,7 +256,7 @@ class TestUpdateUserSeedsOwnerRoleOnFirstOrgAssignment:
             update_user(
                 user_id=user_id,
                 user=schemas.UserUpdate(name="New Name"),
-                request=None,
+                request=_api_request(),
                 db=test_db,
                 current_user=current_user,
             )
@@ -286,7 +294,7 @@ class TestUpdateUserRejectsIllegitimateOrgAssignment:
             update_user(
                 user_id=user_id,
                 user=schemas.UserUpdate(organization_id=other_org_id),
-                request=None,
+                request=_api_request(),
                 db=test_db,
                 current_user=current_user,
             )
@@ -313,7 +321,7 @@ class TestUpdateUserRejectsIllegitimateOrgAssignment:
             update_user(
                 user_id=user_id,
                 user=schemas.UserUpdate(organization_id=owned_org_id),
-                request=None,
+                request=_api_request(),
                 db=test_db,
                 current_user=current_user,
             )
@@ -365,7 +373,7 @@ class TestUpdateUserAttachWindow:
         return update_user(
             user_id=user.id,
             user=schemas.UserUpdate(organization_id=org_id),
-            request=None,
+            request=_api_request(),
             db=db,
             current_user=user,
         )

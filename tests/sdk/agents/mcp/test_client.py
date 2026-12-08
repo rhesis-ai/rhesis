@@ -4,6 +4,7 @@ import json
 from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
 import pytest
+from mcp.types import ListToolsResult, Tool
 
 from rhesis.sdk.agents.mcp.client import MCPClient, MCPClientFactory
 
@@ -188,6 +189,7 @@ class TestMCPClient:
         mock_tool.inputSchema = {"type": "object"}
         mock_result = Mock()
         mock_result.tools = [mock_tool]
+        mock_result.nextCursor = None
         mock_session.list_tools = AsyncMock(return_value=mock_result)
 
         client.session = mock_session
@@ -197,6 +199,46 @@ class TestMCPClient:
         assert len(tools) == 1
         assert tools[0]["name"] == "search_pages"
         assert tools[0]["description"] == "Search pages"
+
+    @pytest.mark.asyncio
+    async def test_list_tools_follows_next_cursor(self):
+        """Test that every page of tools/list is collected"""
+        client = MCPClient(
+            server_name="test_server",
+            transport_type="stdio",
+            transport_params={"command": "npx", "args": [], "env": {}},
+        )
+        pages = {
+            None: ListToolsResult(
+                tools=[Tool(name="search_pages", inputSchema={})], nextCursor="page-2"
+            ),
+            "page-2": ListToolsResult(tools=[Tool(name="create_page", inputSchema={})]),
+        }
+
+        async def list_tools(params=None):
+            return pages[params.cursor if params else None]
+
+        client.session = AsyncMock()
+        client.session.list_tools = AsyncMock(side_effect=list_tools)
+
+        tools = await client.list_tools()
+
+        assert [tool["name"] for tool in tools] == ["search_pages", "create_page"]
+
+    @pytest.mark.asyncio
+    async def test_list_tools_stops_on_repeated_cursor(self):
+        """Test that a server repeating a cursor does not loop forever"""
+        client = MCPClient(
+            server_name="test_server",
+            transport_type="stdio",
+            transport_params={"command": "npx", "args": [], "env": {}},
+        )
+        page = ListToolsResult(tools=[], nextCursor="same")
+        client.session = AsyncMock()
+        client.session.list_tools = AsyncMock(side_effect=[page, page])
+
+        assert await client.list_tools() == []
+        assert client.session.list_tools.await_count == 2
 
     @pytest.mark.asyncio
     async def test_list_tools_not_connected(self):

@@ -31,10 +31,11 @@ import { EntityType } from '@/utils/api-client/interfaces/tag';
 import { SCORE_TYPES } from '@/constants/score-types';
 import { DEFAULT_MODEL_LABEL } from '@/constants/model-types';
 import { useMetricTargetOptions, useTypeLookups } from '@/hooks/useLookups';
-import { formatMetricTarget } from '@/utils/metric-targets';
+import { formatMetricTarget, METRIC_TARGET } from '@/utils/metric-targets';
 import {
   conditionFromDraft,
   conditionWords,
+  draftFromTarget,
   isPerUnitTarget,
   targetFromDraft,
   targetNoteConfig,
@@ -68,6 +69,7 @@ import {
   directoryCrumb,
 } from '@/constants/page-headers';
 import { NEW_METRIC_STEPS, newMetricTitle } from './new-metric-header';
+import type { NewMetricInitialTarget } from '@/app/(protected)/metrics/new/components/new-metric-target';
 
 const NO_TARGETS: MetricTargetChoice[] = [];
 const NO_OPERATORS: ConditionOperatorChoice[] = [];
@@ -78,11 +80,14 @@ interface NewMetricFormProps {
   type: string;
   /** Server-fetched data -- when present, skips the initial client fetch. */
   initialModels?: Model[];
+  /** The target a link started the metric on, such as "Evaluate spans like this". */
+  initialTarget?: NewMetricInitialTarget;
 }
 
 export default function NewMetricForm({
   type,
   initialModels,
+  initialTarget,
 }: NewMetricFormProps) {
   const router = useRouter();
   const notifications = useNotifications();
@@ -98,7 +103,19 @@ export default function NewMetricForm({
   const allTargets = targetOptions?.targets ?? NO_TARGETS;
   const operators = targetOptions?.operators ?? NO_OPERATORS;
   const [activeStep, setActiveStep] = React.useState(0);
-  const [formData, setFormData] = React.useState<MetricForm>(initialMetricForm);
+  const [formData, setFormData] = React.useState<MetricForm>(() =>
+    initialTarget
+      ? {
+          ...initialMetricForm,
+          target: draftFromTarget(
+            initialTarget.target,
+            METRIC_TARGET.TURN,
+            null,
+            initialTarget.savedTarget
+          ),
+        }
+      : initialMetricForm
+  );
   const [tags, setTags] = React.useState<string[]>([]);
   // The draft's summary as the preview words it, for the confirmation step.
   const [targetSummary, setTargetSummary] =
@@ -239,7 +256,12 @@ export default function NewMetricForm({
           };
 
       // Create the metric
-      const createdMetric = await metricsClient.createMetric(metricRequest);
+      const savedTarget = formData.target.savedTarget;
+      const createdMetric = await metricsClient.createMetric(
+        savedTarget
+          ? { ...metricRequest, saved_target_id: savedTarget.id }
+          : metricRequest
+      );
 
       // If tags are present, assign them to the metric
       if (tags.length > 0) {

@@ -66,6 +66,7 @@ import { requirementsList } from './list';
 import { rem } from '@/styles/theme-constants';
 import { PAGE_HEADERS } from '@/constants/page-headers';
 import { showsPagination } from '@/constants/pagination';
+import { LIST_PAGE_PARAM } from '@/hooks/usePaginatedList';
 
 interface RequirementsClientProps {
   organizationId: UUID;
@@ -177,7 +178,7 @@ export default function RequirementsClient({
     enabled: !skeleton,
     initialData,
     initialTotalCount,
-    pageParam: 'page',
+    pageParam: LIST_PAGE_PARAM,
     onData: data => {
       data.forEach(requirement => {
         (requirement.tags ?? []).forEach(tag =>

@@ -30,7 +30,8 @@ export const GREYSCALE = {
     title: '#e6edf3',
     body: '#c9d1d9',
     label: '#8b949e',
-    subtitle: '#8b949e',
+    // #8b949e was 4.43:1 on fieldSurface, where an empty field's label sits; this is 4.76:1.
+    subtitle: '#909aa4',
     border: '#30363d',
     surface1: '#161b22',
     surface2: '#0d1117',
@@ -133,6 +134,12 @@ export const BACKDROP_COLORS = {
   create: 'rgba(0, 101, 140, 0.8)',
   /** Teal overlay — used for filter drawers (matches create) */
   filter: 'rgba(0, 101, 140, 0.8)',
+} as const;
+
+/** JSON and code token colours, each at least 4.5:1 on paper and on the grey code surfaces. */
+export const SYNTAX_COLORS = {
+  light: { string: '#a31515', number: '#07754d', keyword: '#0070c1' },
+  dark: { string: '#ce9178', number: '#b5cea8', keyword: '#569cd6' },
 } as const;
 
 /** Font size for monospace / code blocks (px). */

@@ -30,6 +30,7 @@ class HTTPStatus:
 class Endpoints(Enum):
     REQUIREMENTS = "requirements"
     METRICS = "metrics"
+    SAVED_TARGETS = "saved_targets"
     HEALTH = "health"
     PROJECTS = "projects"
     STATUSES = "statuses"

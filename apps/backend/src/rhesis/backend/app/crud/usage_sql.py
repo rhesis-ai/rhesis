@@ -1,9 +1,10 @@
 """SQL for the token and cost figures that live in trace JSONB.
 
-Tokens sit in ``Trace.attributes`` per span; costs sit in ``Trace.enriched_data``, which
-``mark_trace_processed`` writes onto *every* span row of the trace. Anything that sums the
-enriched blob across span rows multiplies it by the span count, so every read collapses to
-one row per ``trace_id`` first -- that is what ``per_trace_usage_subquery`` is for.
+Tokens sit in ``Trace.attributes`` per span; costs sit in the trace's enrichment, stored
+once on its ``trace_usage`` row and read through ``Trace.enriched_data``. A span row reads
+the same blob as every other span of its trace, so anything that sums it across span rows
+multiplies it by the span count: every read collapses to one row per ``trace_id`` first --
+that is what ``per_trace_usage_subquery`` is for.
 
 One copy of these expressions, because the traces list, the metrics rollup and the
 test-run rollup have to produce the same number for the same trace or the UI contradicts
@@ -12,9 +13,9 @@ itself.
 
 from typing import Any, Optional, Sequence
 
-from sqlalchemy import and_, case, column, false, func, literal, or_, select, true, type_coerce
-from sqlalchemy.dialects.postgresql import JSONB, aggregate_order_by
-from sqlalchemy.orm import Session, aliased
+from sqlalchemy import and_, case, column, false, func, literal, or_, select, true
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
 from rhesis.backend.app.constants import AISpanAttributes, EnrichedDataKeys
@@ -124,9 +125,7 @@ def distinct_breakdown_pairs(db: Session, base) -> list:
     over everything -- and those are placed from the model name by the caller, which
     needs LiteLLM.
 
-    ``base`` is a subquery with an ``enriched_data`` column. Give it few rows per trace:
-    the blob is on every span of a trace, so unnesting it over every span repeats each
-    entry once per span.
+    ``base`` is a subquery with an ``enriched_data`` column, one row per trace.
     """
     entries = _breakdown_entries(base.c.enriched_data, "provider_scope")
     model = entries.c.value[EnrichedDataKeys.MODEL_NAME].as_string()
@@ -230,67 +229,22 @@ def enriched_token_expr(enriched_data, rollup_key: str, breakdown_key: str) -> A
     )
 
 
-def _one_blob_per_trace(base, *, extra_columns: Sequence = ()) -> Any:
-    """One ``enriched_data`` row per trace, to run the JSONB work on once.
-
-    Every span row of a trace carries the same blob, so unpacking it per span repeats the
-    work once per span, which made the test runs list take several seconds per page.
-
-    Prefers the most recently enriched span. A span ingested after enrichment has
-    ``processed_at`` NULL and an empty blob, and must not hide the trace's cost. Needs
-    ``processed_at`` on *base*; ``mark_trace_processed`` writes it with the blob.
-    """
-    return (
-        select(*extra_columns, base.c.trace_id, base.c.enriched_data)
-        .distinct(base.c.trace_id)
-        .order_by(base.c.trace_id, base.c.processed_at.desc().nullslast())
-        .subquery()
-    )
-
-
-def _newest_blob(base) -> Any:
-    """The trace's most recently enriched blob, picked inside an aggregate.
-
-    Same choice as ``_one_blob_per_trace``, for use in a GROUP BY over the trace. Picks
-    the newest span's id, then reads the blob off that one row. Aggregating the blob
-    itself decompressed every span's copy to keep one: 10,095 copies for 921 traces on
-    one page of the test runs list. Needs ``id`` and ``processed_at`` on *base*.
-    """
-    newest_span_id = func.array_agg(
-        aggregate_order_by(base.c.id, base.c.processed_at.desc().nullslast())
-    )[1]
-    blob_span = aliased(models.Trace, name="blob_span")
-    return type_coerce(
-        select(blob_span.enriched_data).where(blob_span.id == newest_span_id).scalar_subquery(),
-        JSONB,
-    )
-
-
-def per_trace_usage_subquery(db: Session, base, *, extra_group_by: Sequence = ()) -> Any:
+def per_trace_usage_subquery(db: Session, base, organization_id) -> Any:
     """Collapse a scanned set of span rows to one usage row per trace.
 
-    The enriched columns are read from one blob per trace (see ``_newest_blob``).
-    The ``raw_*`` columns are the pre-enrichment fallback, summed over llm.invoke spans
-    only, so a trace ingested seconds ago reports the token figure it will keep once
-    enrichment lands. Cost has no such fallback: it cannot be derived from span attributes.
+    The enriched columns come from the trace's stored enrichment. The ``raw_*`` columns
+    are the pre-enrichment fallback, summed over llm.invoke spans only, so a trace
+    ingested seconds ago reports the token figure it will keep once enrichment lands.
+    Cost has no such fallback: it cannot be derived from span attributes.
 
     Args:
-        base: a subquery over ``trace`` already narrowed to the caller's scope. Must carry
-            ``id``, ``trace_id``, ``attributes`` and ``processed_at``.
-        extra_group_by: further columns to carry through and group by alongside
-            ``trace_id``, so a caller can roll the collapsed traces up again -- per test
-            run, say. Must be functionally dependent on the trace, which ``test_run_id``
-            is, or the collapse would split one trace across several rows.
+        base: a subquery over ``trace`` already narrowed to the caller's scope, in
+            *organization_id*. Must carry ``trace_id`` and ``attributes``.
     """
     attributes = base.c.attributes
-    # One pass: the raw sums and the newest blob come out of the same GROUP BY. A join
-    # of the two halves let a generic plan nested-loop them, re-scanning every span of
-    # the scope once per trace.
-    per_trace = (
-        db.query(
-            *(col.label(col.name) for col in extra_group_by),
+    raw = (
+        select(
             base.c.trace_id.label("trace_id"),
-            _newest_blob(base).label("enriched_data"),
             _llm_span_sum(attributes, span_total_tokens_expr(attributes)).label("raw_tokens"),
             _llm_span_sum(
                 attributes, span_token_expr(attributes, AISpanAttributes.TOKENS_INPUT)
@@ -299,13 +253,15 @@ def per_trace_usage_subquery(db: Session, base, *, extra_group_by: Sequence = ()
                 attributes, span_token_expr(attributes, AISpanAttributes.TOKENS_OUTPUT)
             ).label("raw_output_tokens"),
         )
-        .group_by(*extra_group_by, base.c.trace_id)
+        .group_by(base.c.trace_id)
         .subquery()
     )
+    TU = models.TraceUsage
+    stored = and_(TU.organization_id == organization_id, TU.trace_id == raw.c.trace_id)
+    per_trace = select(raw, TU.enriched_data).select_from(raw.outerjoin(TU, stored)).subquery()
     enriched = per_trace.c.enriched_data
 
     return db.query(
-        *(per_trace.c[col.name] for col in extra_group_by),
         per_trace.c.trace_id,
         enriched_token_expr(
             enriched, EnrichedDataKeys.TOTAL_TOKENS, EnrichedDataKeys.TOTAL_TOKENS
@@ -344,8 +300,8 @@ def per_trace_usage_subquery(db: Session, base, *, extra_group_by: Sequence = ()
     ).subquery()
 
 
-def models_used_select(base, *, extra_columns: Sequence = ()) -> Any:
-    """Distinct (model, reported provider) pairs over a scanned set of span rows.
+def models_used_select(base, organization_id) -> Any:
+    """Distinct (trace id, model, reported provider) over a scanned set of span rows.
 
     Reads the enrichment breakdown *and* raw span attributes, because neither alone
     covers every case. The breakdown names the priced model even where the span
@@ -356,11 +312,14 @@ def models_used_select(base, *, extra_columns: Sequence = ()) -> Any:
     older breakdown entries never carried one. The caller finishes the job with
     ``resolve_provider``, since deriving a provider from a model name is a LiteLLM
     lookup, not something SQL can do.
-
-    ``extra_columns`` are selected ahead of the pair in both branches, so a caller can
-    group the result by something wider -- per test run, say.
     """
-    blobs = _one_blob_per_trace(base, extra_columns=extra_columns)
+    TU = models.TraceUsage
+    traces = select(base.c.trace_id).distinct().subquery()
+    blobs = (
+        select(TU.trace_id, TU.enriched_data)
+        .join(traces, and_(TU.organization_id == organization_id, TU.trace_id == traces.c.trace_id))
+        .subquery("trace_blobs")
+    )
     entries = func.jsonb_array_elements(
         blobs.c.enriched_data[EnrichedDataKeys.COSTS][EnrichedDataKeys.BREAKDOWN]
     ).table_valued(column("value", JSONB), name="breakdown_entry")
@@ -369,7 +328,7 @@ def models_used_select(base, *, extra_columns: Sequence = ()) -> Any:
     enriched_provider = entries.c.value[EnrichedDataKeys.PROVIDER].as_string()
     from_enrichment = (
         select(
-            *(blobs.c[col.name] for col in extra_columns),
+            blobs.c.trace_id,
             enriched_model.label("model_name"),
             enriched_provider.label("provider"),
         )
@@ -384,7 +343,7 @@ def models_used_select(base, *, extra_columns: Sequence = ()) -> Any:
     span_provider = attributes[AISpanAttributes.MODEL_PROVIDER].as_string()
     from_attributes = (
         select(
-            *extra_columns,
+            base.c.trace_id,
             span_model.label("model_name"),
             span_provider.label("provider"),
         )
@@ -396,9 +355,9 @@ def models_used_select(base, *, extra_columns: Sequence = ()) -> Any:
     return from_enrichment.union(from_attributes)
 
 
-def models_used_rows(db: Session, base, *, extra_columns: Sequence = ()) -> list:
-    """Execute :func:`models_used_select`. Sorting nests the selectable instead."""
-    return db.execute(models_used_select(base, extra_columns=extra_columns)).all()
+def models_used_rows(db: Session, base, organization_id) -> list:
+    """Execute :func:`models_used_select`."""
+    return db.execute(models_used_select(base, organization_id)).all()
 
 
 def coalesced_tokens(per_trace) -> Any:

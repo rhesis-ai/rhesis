@@ -31,7 +31,7 @@ Each event is named `resource.verb`, in the past tense: `endpoint.updated`, `tes
 
 | Kind | Examples | Notes |
 |---|---|---|
-| Changes | `test_set.created`, `endpoint.updated`, `metric.deleted` | One event per object, with the fields that changed and their before and after values |
+| Changes | `test_set.created`, `endpoint.updated`, `metric.deleted`, `saved_target.updated` | One event per object, with the fields that changed and their before and after values. Saved targets have their own events, though the metric permissions guard them |
 | Changes made by jobs | `test.created` | Objects of one type created by one job step become a single event with a count and the ids |
 | Sign-in and session | `session.signed_in`, `session.signed_out`, `password.reset`, `password.changed`, `token.exchanged` | A failed sign-in is `session.signed_in` with outcome `failure` |
 | Refused requests | `endpoint.updated` with outcome `denied` | A refused read is recorded once a minute per action and person, so a polling client does not flood the log |
