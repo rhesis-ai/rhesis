@@ -218,8 +218,8 @@ def unstamped_reason(sdk_version: Optional[str]) -> str:
 
 #: Why a re-score leaves a turn metric not judged on a trace with no turn stamps.
 RESCORED_UNSTAMPED_REASON = (
-    "Not judged: this trace was recorded before turns were stamped. Run the test again to "
-    "judge its turns."
+    "Not judged: this trace was recorded before turns were stamped. Update the app to "
+    f"rhesis-sdk {MIN_TURN_STAMP_SDK_VERSION} if it is older, then run the test again."
 )
 
 

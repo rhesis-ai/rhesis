@@ -584,7 +584,7 @@ class TraceToolCalls(BaseModel):
     )
     per_turn: Optional[List[List[ExpectedToolCall]]] = Field(
         default=None,
-        description="Each turn's calls, for a multi-turn test's expected_tool_calls_per_turn. "
+        description="Each turn's calls, for each written turn's expected tool calls. "
         "Null on a trace that isn't a conversation",
     )
     turns: int = Field(description="How many turns the trace has")
