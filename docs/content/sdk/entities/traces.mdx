@@ -226,7 +226,8 @@ with the project's trace metrics, keeping their earlier results. Each metric is 
 target, so change a metric's target before re-scoring to use a new one. Pick traces by id, or by
 `since`, `until` and `environment`, which take the newest 500 at most; `matched` says how many
 matched before that. `metrics` takes a list of names or ids of the project's trace metrics; leave
-it out to re-score every one. A reviewer's verdict carries over to the new results. With
+it out to re-score every one. `evaluation_model_id` picks the judge model; the project's evaluation
+model judges otherwise. A reviewer's verdict carries over to the new results. With
 `test_run_id` it re-scores that test run instead, as `TestSet.rescore()` does.
 
 <CodeBlock filename="rescore_traces.py" language="python">

@@ -37,6 +37,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Given Turns In Results**: a result's conversation marks given turns with **Given history** and shows each written turn's expected response, also for results whose conversation was stored with them.
+- **Test Metrics Under This Test**: a test's own metrics show under **This test** on a result's Evaluation tab, not under its requirement.
+- **Current Wording**: the run drawer's metric source captions name every scope, and the run summary's built-in goal hint says it belongs to runs from before Goal Achievement became a metric.
+- **Renamed Labels**: the OWASP form's "Test Configuration" section is "Tests to generate", and the Insights status filter reads **Result status**.
 - **Run Warnings For Every Metric Source**: The run drawer warned that a metric can't be judged on the chosen endpoint only for custom metrics. It now warns for the test set's metrics and for its tests' requirement metrics too, naming each metric and the fix.
 - **Not Applicable in the Result Column**: A test whose every metric was not applicable showed a pass or fail chip in a run's results. It reads Not applicable, in grey, with the reason in its tooltip.
 - **Run Status Without Polling**: A running test run's page read the run every 3 seconds until it finished. With live updates on, it reads the run when it starts and when its last test is in, and polls every 30 seconds only as a fallback.
@@ -67,6 +71,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Project Default Switch**: a metric's page has a **Project default** switch, gated like the other metric edits, to make a metric run on every test of its project (or every project) or stop it.
+- **Judge For Re-scored Traces**: **Re-score traces** has an **Evaluation Model** picker for the judge.
+- **Re-scores Are Marked**: a re-score is marked as one: "Re-score of <run>" (linked) or "Re-score of production traces, from … to …" in the runs list, above the run's tabs and on its Configuration tab.
+- **File Import Columns**: the file import drawer maps columns to `input`, `turns` (JSON), `goal`, `instructions`, `restrictions`, `scenario`, `min_turns` and `max_turns`; Prompt Content and Category are gone. The drawer has an accessible name.
 - **Waiting for Quiet**: A conversation whose metrics wait for it to go quiet reads "Waiting for quiet · in 4 minutes" in the traces list's Evaluation column, instead of showing nothing until they run.
 - **Conversation Quiet Period**: A project's Trace metrics section sets how long a conversation must be quiet before its conversation metrics run, in minutes. Empty keeps the deployment's default, 5 minutes unless changed.
 - **Several Test Sets in the Run Drawer**: What to run offers Several test sets beside One test set and Sets with a tag, picking sets by hand so each becomes its own run. Sets carried over from the test sets list now arrive as chips that can be removed or added to, instead of a count that could not be changed, and the field says so when the selection is over the 50 runs a batch may start.

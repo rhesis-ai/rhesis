@@ -22,7 +22,10 @@ A re-score is a new run. The run or traces it judges keep their results, so you 
 From a test set's page, **Reuse Outputs** in the run drawer re-scores the latest completed run of the
 set on the selected endpoint. Schedules always call the endpoint, so they can't re-score.
 
-The new run's **Configuration** tab reads **Reuse Outputs** under **Scoring Target**.
+The new run reads "Re-score of" and the run it judged above its tabs, with **View run**, and on its
+**Configuration** tab, linked. In the runs list it has a replay mark beside its name that says the same
+and links the run. A production re-score reads "Re-score of production traces" with its time range and
+environment, and links nowhere.
 
 ### What a re-score judges
 
@@ -60,7 +63,7 @@ shows the progress and links the new run.
 
 - Each metric is judged on its saved target. To re-score with a new target, change the target on the
   metric first.
-- The project's evaluation model judges. The API takes `evaluation_model_id` to name another.
+- **Evaluation Model** in the dialog picks the judge; by default the project's evaluation model judges.
 - The window's end is fixed when it starts.
 - A trace's own verdict in the traces table still comes from live scoring, and the trace view shows
   the newest result for each metric.
