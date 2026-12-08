@@ -140,7 +140,6 @@ describe('ServicesClient', () => {
     expect(url).toContain('/services/generate/tests');
     const body = JSON.parse(opts.body);
     expect(body.content).toBe('both');
-    expect(body).not.toHaveProperty('test_type');
   });
 
   describe('generateTestPipelineStream', () => {
@@ -154,7 +153,6 @@ describe('ServicesClient', () => {
       );
       const body = JSON.parse(fetchMock.mock.calls[0][1].body);
       expect(body.content).toBe('conversations');
-      expect(body).not.toHaveProperty('test_type');
     });
 
     it('parses each NDJSON line as an event', async () => {

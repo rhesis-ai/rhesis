@@ -21,7 +21,7 @@ from rhesis.backend.app.constants import (
     TestResultStatus,
 )
 from rhesis.backend.app.crud import test_set as test_set_crud
-from rhesis.backend.app.models import Prompt, TestSet
+from rhesis.backend.app.models import TestSet
 from rhesis.backend.app.models.organization import Organization
 from rhesis.backend.app.quota import QuotaResource
 from rhesis.backend.app.quota.enforcement import enforce_quota
@@ -55,20 +55,6 @@ def get_test_set(db: Session, test_set_id: uuid.UUID, organization_id: str | Non
         QueryBuilder(db, TestSet)
         .with_deleted()
         .with_custom_filter(lambda q: q.filter(TestSet.id == test_set_id))
-        .with_related(
-            # TestSet.prompts is one-to-many -- include() picks selectinload for
-            # it automatically, avoiding the cartesian-product blowup a plain
-            # joinedload(TestSet.prompts) would cause once fanned out across
-            # nested joinedload(Prompt.*) chains.
-            include(TestSet.prompts, Prompt.category),
-            include(TestSet.prompts, Prompt.attack_category),
-            include(TestSet.prompts, Prompt.topic),
-            include(TestSet.prompts, Prompt.requirement),
-            # Temporarily disabled due to entity_type column issue
-            # include(TestSet.prompts, Prompt.source),
-            include(TestSet.prompts, Prompt.status),
-            include(TestSet.prompts, Prompt.user),
-        )
         .with_organization_filter(organization_id)
         .first()
     )
@@ -197,7 +183,7 @@ def generate_test_set_attributes(
         Dict containing the complete attributes structure
     """
     # Eager-load per-test relationships in one query instead of lazily fetching
-    # topic/requirement/prompt for each test in test_set.tests (N+1).
+    # topic/requirement for each test in test_set.tests (N+1).
     # Filtered by test_sets.any(...) rather than test_set.tests -- the caller's
     # test_set isn't guaranteed to have that many-to-many relationship loaded.
     tests = (
@@ -206,7 +192,6 @@ def generate_test_set_attributes(
         .with_related(
             include(models.Test.topic),
             include(models.Test.requirement),
-            include(models.Test.prompt),
         )
         .all()
     )
@@ -223,17 +208,9 @@ def generate_test_set_attributes(
         {test.topic.levels[0] for test in tests if test.topic and test.topic.levels}
     )
 
-    # Get a random prompt's content for the sample (now through tests)
-    sample = None
-    if tests:
-        # Filter tests that have prompts with content
-        tests_with_prompts = [test for test in tests if test.prompt and test.prompt.content]
-        if tests_with_prompts:
-            sample = random.choice(tests_with_prompts).prompt.content
-
-    # Count unique prompts (in case multiple tests reference the same prompt)
-    unique_prompt_ids = set(str(test.prompt_id) for test in tests if test.prompt_id)
-    total_prompts = len(unique_prompt_ids)
+    # What a random test says or aims for, as the set's sample.
+    contents = [test.content for test in tests if test.content]
+    sample = random.choice(contents) if contents else None
 
     # Extract unique documents from test metadata
     documents_dict = {}
@@ -253,7 +230,6 @@ def generate_test_set_attributes(
         REQUIREMENT_LIST_KEY: requirement_names,
         "categories": category_names,
         "license_type": license_type.type_value,
-        "total_prompts": total_prompts,
         "total_tests": len(tests),
     }
 
@@ -272,7 +248,6 @@ def bulk_create_test_set(
     test_set_data: Dict[str, Any] | schemas.TestSetBulkCreate,
     organization_id: str,
     user_id: str,
-    skip_prompt_dedup: bool = False,
 ) -> models.TestSet:
     """Create a test set with its associated tests in a single operation.
 
@@ -281,9 +256,6 @@ def bulk_create_test_set(
         test_set_data: Test set data (dict or schema)
         organization_id: Organization ID
         user_id: User ID
-        skip_prompt_dedup: Passed through to ``bulk_create_tests`` — skip the
-            duplicate-content SELECT when prompt content is always unique
-            (e.g. bulk Garak imports).
 
     Returns:
         Created TestSet model instance
@@ -351,7 +323,6 @@ def bulk_create_test_set(
             organization_id=organization_id,
             user_id=user_id,
             test_set_id=str(test_set.id),
-            skip_prompt_dedup=skip_prompt_dedup,
         )
 
         # Refresh test set to get all relationships

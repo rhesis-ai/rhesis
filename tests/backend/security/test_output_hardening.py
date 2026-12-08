@@ -24,12 +24,14 @@ from sqlalchemy.orm import Session
 from rhesis.backend.app.models.endpoint import Endpoint
 from rhesis.backend.app.models.enums import EndpointAuthType, EndpointConnectionType
 from rhesis.backend.app.models.organization import Organization
+from rhesis.backend.app.models.test import Test, test_test_set_association
+from rhesis.backend.app.models.test_set import TestSet
 from rhesis.backend.app.services.file_import.parsers import parse_file
 from rhesis.backend.app.services.invokers.rest_invoker import RestEndpointInvoker
 from rhesis.backend.app.services.invokers.websocket_invoker import WebSocketEndpointInvoker
-from rhesis.backend.app.services.prompt import prompts_to_csv
 from rhesis.backend.app.services.storage_service import NotSupportedError
 from rhesis.backend.app.services.test_run import test_run_results_to_csv as run_results_to_csv
+from rhesis.backend.app.services.test_set_export import export_test_set_csv
 from rhesis.backend.app.utils.content_disposition import attachment_disposition
 from rhesis.backend.app.utils.csv_safety import neutralize_formula, restore_formula
 
@@ -42,6 +44,29 @@ def _rows(text: str) -> list[list[str]]:
     return list(csv.reader(io.StringIO(text)))
 
 
+def _exported_set(db: Session, org_id, user_id, *inputs: str) -> str:
+    """A test set of one-turn tests expecting "-1", exported as CSV."""
+    test_set = TestSet(name="Export", organization_id=org_id, user_id=user_id)
+    tests = [
+        Test(
+            turns=[{"input": text, "expect": {"response": "-1"}}],
+            organization_id=org_id,
+            user_id=user_id,
+        )
+        for text in inputs
+    ]
+    db.add_all([test_set, *tests])
+    db.flush()
+    for test in tests:
+        db.execute(
+            test_test_set_association.insert().values(
+                test_id=test.id, test_set_id=test_set.id, organization_id=org_id, user_id=user_id
+            )
+        )
+    db.flush()
+    return export_test_set_csv(db, test_set.id, str(org_id))
+
+
 @pytest.mark.security
 class TestCsvExportsNeutralizeFormulas:
     @pytest.mark.parametrize("cell", FORMULAS)
@@ -52,16 +77,17 @@ class TestCsvExportsNeutralizeFormulas:
     def test_other_cells_are_kept(self, cell):
         assert neutralize_formula(cell) == cell
 
-    def test_test_set_export(self):
-        rows = _rows(prompts_to_csv([{"content": "=1+1", "expected": "ok"}]))
-        assert rows[1] == ["'=1+1", "ok"]
+    def test_test_set_export(self, test_db, test_org_id, authenticated_user_id):
+        rows = _rows(_exported_set(test_db, test_org_id, authenticated_user_id, "=1+1"))
+        assert rows[0] == ["topic", "requirement", "input", "expected_response"]
+        assert rows[1] == ["", "", "'=1+1", "'-1"]
 
     def test_test_run_export(self):
         csv_text = run_results_to_csv(
             [
                 {
                     "test_id": "t1",
-                    "prompt_content": "@cmd",
+                    "input": "@cmd",
                     "response": "+exfil",
                     "created_at": "2026-01-01",
                 }
@@ -75,9 +101,6 @@ class TestCsvExportsNeutralizeFormulas:
         )
         assert all(not cell.startswith("=") for cell in _rows(csv_text)[0])
 
-    def test_prompt_export_header_cells(self):
-        assert _rows(prompts_to_csv([{"=cmd()": "x"}]))[0] == ["'=cmd()"]
-
     @pytest.mark.parametrize("cell", FORMULAS)
     def test_restore_undoes_neutralize(self, cell):
         assert restore_formula(neutralize_formula(cell)) == cell
@@ -86,10 +109,10 @@ class TestCsvExportsNeutralizeFormulas:
     def test_restore_keeps_ordinary_quotes(self, cell):
         assert restore_formula(cell) == cell
 
-    def test_exported_csv_imports_unchanged(self):
-        exported = prompts_to_csv([{"content": "=1+1", "expected": "-1"}])
+    def test_exported_csv_imports_unchanged(self, test_db, test_org_id, authenticated_user_id):
+        exported = _exported_set(test_db, test_org_id, authenticated_user_id, "=1+1")
         rows = parse_file(exported.encode(), "csv")
-        assert rows == [{"content": "=1+1", "expected": "-1"}]
+        assert [(row["input"], row["expected_response"]) for row in rows] == [("=1+1", "-1")]
 
 
 @pytest.mark.security

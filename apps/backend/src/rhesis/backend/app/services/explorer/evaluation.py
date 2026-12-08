@@ -28,6 +28,7 @@ from rhesis.backend.app.services.explorer.labels import entity_level, label_of
 from rhesis.backend.app.services.explorer.utils import (
     _build_eligible_tests,
     _get_test_set_tests_from_db,
+    test_input,
 )
 from rhesis.backend.app.utils.user_model_utils import resolve_model, text_model_for
 from rhesis.backend.metrics.metric_config import metric_model_to_config
@@ -337,7 +338,7 @@ def _collect_evaluation_targets(
         targets.append(
             _EvaluationTarget(
                 test_id=str(t.id),
-                input_text=(t.prompt.content or "").strip(),
+                input_text=test_input(t),
                 existing_meta=parse_explorer_test_metadata(t.test_metadata),
             )
         )

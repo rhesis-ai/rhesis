@@ -1,8 +1,4 @@
 {
-    "test": {
-        "test_type": "Single-Turn",
-        "test_configuration": null
-    },
     "test_set": {
         "status": "New",
         "license_type": "Copyright",
@@ -17,10 +13,6 @@
                 "license_type": "Copyright"
             }
         }
-    },
-    "prompt": {
-        "language_code": "en-US",
-        "status": "New"
     },
     "topic": {
         "status": "Active"

@@ -36,7 +36,7 @@ import {
 } from '@/constants/generation-content';
 import TestInputScreen from './TestInputScreen';
 import TestGenerationInterface from './TestGenerationInterface';
-import TestConfigurationConfirmation from './TestConfigurationConfirmation';
+import GenerationConfirmation from './GenerationConfirmation';
 import { TEMPLATES } from '@/config/test-templates';
 import { getApiErrorMessage } from '@/utils/error-utils';
 import { scaledVh } from '@/styles/viewport-scaling';
@@ -1037,7 +1037,7 @@ export default function TestGenerationFlow({
 
       case 'confirmation':
         return (
-          <TestConfigurationConfirmation
+          <GenerationConfirmation
             content={content}
             configChips={configChips}
             testSetName={testSetName}

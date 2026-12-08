@@ -73,7 +73,6 @@ class TestResult(
     _annotations_entity_type = AnnotationTarget.TEST_RESULT
 
     test_run_id = Column(GUID(), ForeignKey("test_run.id"))
-    prompt_id = Column(GUID(), ForeignKey("prompt.id"))
     test_id = Column(GUID(), ForeignKey("test.id"), index=True)
     status_id = Column(GUID(), ForeignKey("status.id"), index=True)
     original_status_id = Column(GUID(), ForeignKey("status.id"), nullable=True)

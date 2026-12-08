@@ -16,7 +16,6 @@ Usage:
     Use factory fixtures for entity creation, data fixtures for test data.
 """
 
-
 import pytest
 
 # Import all fixtures from the enhanced fixtures package
@@ -80,12 +79,10 @@ def batch_test_data():
     return _generate_batch
 
 
-
-
 # === PARAMETERIZED FIXTURES ===
 
 
-@pytest.fixture(params=["requirement", "topic", "category", "metric"])
+@pytest.fixture(params=["requirement", "topic", "metric"])
 def entity_type(request):
     """
     🎯 Parameterized entity type for testing multiple entities

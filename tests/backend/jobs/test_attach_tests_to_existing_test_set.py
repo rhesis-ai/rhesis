@@ -24,13 +24,12 @@ from rhesis.backend.app.utils.database_exceptions import ItemDeletedException
 def _make_sdk_test_set():
     """Minimal SDK-like test set object with one test."""
     ts = MagicMock()
-    ts.test_set_type = "single_turn"
     ts.tests = [
         {
-            "prompt": {"content": "hello", "language_code": "en"},
+            "turns": [{"input": "hello"}],
+            "language_code": "en",
             "requirement": "Harmful",
-            "category": "Security",
-            "topic": "Injection",
+            "topic": "Security › Injection",
             "metadata": {"generated_by": "ConfigSynthesizer", "additional_info": {}},
         }
     ]

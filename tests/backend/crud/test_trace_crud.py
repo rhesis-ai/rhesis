@@ -67,19 +67,8 @@ class TestUpdateTracesWithTestResultId:
     @pytest.fixture
     def test_entity(self, test_db, test_org_id, authenticated_user_id):
         """Create a test entity for traces."""
-        # Create prompt first (required for test)
-        prompt = models.Prompt(
-            content="Test prompt",
-            language_code="en",
-            organization_id=UUID(test_org_id),
-            user_id=UUID(authenticated_user_id),
-        )
-        test_db.add(prompt)
-        test_db.flush()
-
-        # Create test
         test = models.Test(
-            prompt_id=prompt.id,
+            turns=[{"input": "Test prompt"}],
             organization_id=UUID(test_org_id),
             user_id=UUID(authenticated_user_id),
         )
@@ -94,7 +83,6 @@ class TestUpdateTracesWithTestResultId:
         test_result = models.TestResult(
             test_id=test_entity.id,
             test_run_id=test_run.id,
-            prompt_id=test_entity.prompt_id,
             organization_id=UUID(test_org_id),
             user_id=UUID(authenticated_user_id),
         )
@@ -284,14 +272,12 @@ class TestUpdateTracesWithTestResultId:
         test_result_1 = models.TestResult(
             test_id=test_entity.id,
             test_run_id=test_run.id,
-            prompt_id=test_entity.prompt_id,
             organization_id=UUID(test_org_id),
             user_id=UUID(authenticated_user_id),
         )
         test_result_2 = models.TestResult(
             test_id=test_entity.id,
             test_run_id=test_run.id,
-            prompt_id=test_entity.prompt_id,
             organization_id=UUID(test_org_id),
             user_id=UUID(authenticated_user_id),
         )
@@ -374,7 +360,6 @@ class TestUpdateTracesWithTestResultId:
         test_result_1 = models.TestResult(
             test_id=test_entity.id,
             test_run_id=test_run_1.id,
-            prompt_id=test_entity.prompt_id,
             organization_id=UUID(test_org_id),
             user_id=test_entity.user_id,
         )

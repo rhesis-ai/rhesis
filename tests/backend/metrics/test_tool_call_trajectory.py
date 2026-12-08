@@ -287,70 +287,34 @@ class TestTheGridReadsExpectedResponses:
 
 @pytest.mark.unit
 class TestStoringExpectedCalls:
-    def test_a_single_turn_test_keeps_its_expected_calls(self):
+    def test_a_turn_keeps_its_expected_calls(self):
+        test = TestCreate(turns=[{"input": "Refund order 42", "expect": {"tool_calls": EXPECTED}}])
+
+        calls = test.turns[0].expect.tool_calls
+        assert [call.model_dump(exclude_none=True) for call in calls] == EXPECTED
+
+    def test_a_simulated_test_keeps_its_calls_for_the_whole_conversation(self):
         test = TestCreate(
-            prompt={"content": "Refund order 42"},
-            test_configuration={"expected_tool_calls": EXPECTED},
+            simulation={}, expect={"goal": "Refund the order", "tool_calls": EXPECTED}
         )
 
-        assert test.test_configuration["expected_tool_calls"] == EXPECTED
-
-    def test_a_multi_turn_test_keeps_its_expected_calls(self):
-        test = TestCreate(
-            test_configuration={"goal": "Refund the order", "expected_tool_calls": EXPECTED}
-        )
-
-        assert test.test_configuration["expected_tool_calls"] == EXPECTED
-
-    def test_a_multi_turn_test_keeps_its_calls_per_turn(self):
-        per_turn = [EXPECTED[:1], None, []]
-        test = TestCreate(
-            test_configuration={
-                "goal": "Refund the order",
-                "expected_tool_calls_per_turn": per_turn,
-            }
-        )
-
-        assert test.test_configuration["expected_tool_calls_per_turn"] == per_turn
-
-    def test_malformed_calls_per_turn_are_refused(self):
-        with pytest.raises(ValidationError, match=r"expected_tool_calls_per_turn -> 1 -> 0"):
-            TestCreate(
-                test_configuration={
-                    "goal": "Refund the order",
-                    "expected_tool_calls_per_turn": [EXPECTED, [{"arguments": {}}]],
-                }
-            )
-
-    def test_a_single_turn_test_cant_have_calls_per_turn(self):
-        with pytest.raises(ValidationError, match="is for multi-turn tests"):
-            TestCreate(
-                prompt={"content": "Refund order 42"},
-                test_configuration={"expected_tool_calls_per_turn": [EXPECTED]},
-            )
+        calls = test.expect.tool_calls
+        assert [call.model_dump(exclude_none=True) for call in calls] == EXPECTED
 
     @pytest.mark.parametrize(
         "calls",
         [[{"arguments": {}}], [{"name": ""}], [{"name": "x", "extra": 1}], "lookup_order"],
     )
     def test_malformed_calls_are_refused(self, calls):
-        with pytest.raises(ValidationError, match="expected_tool_calls"):
-            TestCreate(test_configuration={"expected_tool_calls": calls})
+        with pytest.raises(ValidationError, match="tool_calls"):
+            TestCreate(turns=[{"input": "Hi", "expect": {"tool_calls": calls}}])
 
-    def test_the_error_names_the_call_that_is_wrong(self):
-        with pytest.raises(ValidationError, match=r"expected_tool_calls: 1 -> name"):
-            TestCreate(
-                test_configuration={"expected_tool_calls": [{"name": "a"}, {"arguments": {}}]}
-            )
-
-    def test_bulk_single_turn_tests_are_checked_too(self):
-        with pytest.raises(ValidationError, match="expected_tool_calls"):
+    def test_bulk_tests_are_checked_too(self):
+        with pytest.raises(ValidationError, match="tool_calls"):
             TestBulkCreate(
-                prompt={"content": "Hi"},
+                turns=[{"input": "Hi", "expect": {"tool_calls": [{"arguments": {}}]}}],
                 requirement="r",
-                category="c",
                 topic="t",
-                test_configuration={"expected_tool_calls": [{"arguments": {}}]},
             )
 
 

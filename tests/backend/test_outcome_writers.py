@@ -54,7 +54,7 @@ def outcome_writer_setup(test_db: Session, test_organization, db_user, db_endpoi
     test_db.add(test_run)
     test_db.flush()
 
-    test = models.Test(user_id=user_id, organization_id=org_id, prompt_id=None)
+    test = models.Test(user_id=user_id, organization_id=org_id)
     test_db.add(test)
     test_db.flush()
     test_db.commit()

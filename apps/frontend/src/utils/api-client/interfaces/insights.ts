@@ -67,11 +67,9 @@ export interface InsightsIdsParams {
   topic_ids?: string[];
   status_ids?: string[];
   test_ids?: string[];
-  test_type_ids?: string[];
   user_ids?: string[];
   assignee_ids?: string[];
   owner_ids?: string[];
-  prompt_ids?: string[];
   test_set_ids?: string[];
   tags?: string[];
   metric_names?: string[];

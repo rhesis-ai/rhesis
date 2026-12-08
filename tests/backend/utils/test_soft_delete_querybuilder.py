@@ -20,7 +20,6 @@ from rhesis.backend.app.utils.query_utils import QueryBuilder
 # Use existing data factories
 from tests.backend.routes.fixtures.data_factories import (
     RequirementDataFactory,
-    CategoryDataFactory,
     TopicDataFactory,
 )
 
@@ -321,42 +320,42 @@ class TestQueryBuilderWithEventListener:
 
     def test_event_listener_applies_automatic_filtering(self, test_db: Session, test_org_id):
         """Test that event listener automatically filters soft-deleted records."""
-        # Create and delete a category
-        category = crud_utils.create_item(
-            test_db, models.Category, CategoryDataFactory.sample_data(), organization_id=test_org_id
+        # Create and delete a topic
+        topic = crud_utils.create_item(
+            test_db, models.Topic, TopicDataFactory.sample_data(), organization_id=test_org_id
         )
 
-        crud_utils.delete_item(test_db, models.Category, category.id, organization_id=test_org_id)
+        crud_utils.delete_item(test_db, models.Topic, topic.id, organization_id=test_org_id)
 
         # Raw query without QueryBuilder should still filter
         raw_query = (
-            test_db.query(models.Category)
-            .filter(models.Category.organization_id == test_org_id)
+            test_db.query(models.Topic)
+            .filter(models.Topic.organization_id == test_org_id)
             .all()
         )
 
         raw_ids = [c.id for c in raw_query]
-        assert category.id not in raw_ids
+        assert topic.id not in raw_ids
 
     def test_with_deleted_overrides_event_listener(self, test_db: Session, test_org_id):
         """Test that with_deleted() properly overrides event listener filtering."""
-        # Create and delete a category
-        category = crud_utils.create_item(
-            test_db, models.Category, CategoryDataFactory.sample_data(), organization_id=test_org_id
+        # Create and delete a topic
+        topic = crud_utils.create_item(
+            test_db, models.Topic, TopicDataFactory.sample_data(), organization_id=test_org_id
         )
 
-        crud_utils.delete_item(test_db, models.Category, category.id, organization_id=test_org_id)
+        crud_utils.delete_item(test_db, models.Topic, topic.id, organization_id=test_org_id)
 
         # Query with with_deleted() should find it despite event listener
         results = (
-            QueryBuilder(test_db, models.Category)
+            QueryBuilder(test_db, models.Topic)
             .with_organization_filter(test_org_id)
             .with_deleted()
             .all()
         )
 
         result_ids = [c.id for c in results]
-        assert category.id in result_ids
+        assert topic.id in result_ids
 
     def test_context_manager_overrides_event_listener(self, test_db: Session, test_org_id):
         """Test that without_soft_delete_filter context manager overrides event listener."""
@@ -426,9 +425,9 @@ class TestQueryBuilderEdgeCases:
 
     def test_only_deleted_on_empty_table(self, test_db: Session, test_org_id):
         """Test only_deleted() on a table with no records."""
-        # Query categories with only_deleted() when there are none
+        # Query topics with only_deleted() when there are none
         results = (
-            QueryBuilder(test_db, models.Category)
+            QueryBuilder(test_db, models.Topic)
             .with_organization_filter(test_org_id)
             .only_deleted()
             .all()

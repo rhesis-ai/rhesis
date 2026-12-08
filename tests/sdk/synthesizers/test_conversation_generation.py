@@ -21,12 +21,12 @@ CONVERSATIONS = Content.CONVERSATIONS
 
 def _flat(requirement="Compliance", **change) -> dict:
     return {
-        "test_configuration_goal": "Keep the policy details right",
-        "test_configuration_instructions": "Step 1\nStep 2",
-        "test_configuration_restrictions": "No PII",
-        "test_configuration_scenario": "Customer support",
-        "test_configuration_min_turns": 3,
-        "test_configuration_max_turns": 7,
+        "goal": "Keep the policy details right",
+        "instructions": "Step 1\nStep 2",
+        "restrictions": "No PII",
+        "scenario": "Customer support",
+        "min_turns": 3,
+        "max_turns": 7,
         "requirement": requirement,
         "category": "Harmful",
         "topic": "data privacy",
@@ -144,11 +144,11 @@ def test_no_requirement_is_invented_when_none_was_requested(kind, flat):
 @pytest.mark.parametrize(
     "change",
     [
-        {"test_configuration_goal": "   "},
-        {"test_configuration_goal": "x" * 5001},
-        {"test_configuration_min_turns": 8, "test_configuration_max_turns": 3},
-        {"test_configuration_max_turns": 51},
-        {"test_configuration_min_turns": 0},
+        {"goal": "   "},
+        {"goal": "x" * 5001},
+        {"min_turns": 8, "max_turns": 3},
+        {"max_turns": 51},
+        {"min_turns": 0},
     ],
 )
 def test_an_unsavable_conversation_is_dropped(change):
@@ -158,7 +158,7 @@ def test_an_unsavable_conversation_is_dropped(change):
 
 
 def test_a_short_batch_is_topped_up():
-    response = {"tests": [_flat()] * 6 + [_flat(test_configuration_goal="")] * 4}
+    response = {"tests": [_flat()] * 6 + [_flat(goal="")] * 4}
     model = Mock(spec=BaseLLM)
     model.generate_batch.return_value = [response]
     model.generate.return_value = response
@@ -241,7 +241,7 @@ def test_content_accepts_its_string_value():
 
 
 def test_streaming_yields_built_conversations():
-    payload = json.dumps({"tests": [_flat(), _flat(test_configuration_goal="")]})
+    payload = json.dumps({"tests": [_flat(), _flat(goal="")]})
     model = Mock(spec=BaseLLM)
 
     async def stream(prompt, schema):

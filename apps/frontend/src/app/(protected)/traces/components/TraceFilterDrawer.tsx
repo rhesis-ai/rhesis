@@ -22,8 +22,10 @@ import { BORDER_RADIUS } from '@/styles/theme';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import { useEndpoints } from '@/hooks/useEndpoints';
 import { readActiveProjectId } from '@/utils/active-project';
-import { TRACE_METRICS_STATUS } from '@/utils/api-client/interfaces/telemetry';
-import { TEST_TYPE_FILTER_OPTIONS } from '@/constants/test-types';
+import {
+  TRACE_METRICS_STATUS,
+  TRACE_TYPES,
+} from '@/utils/api-client/interfaces/telemetry';
 import {
   EMPTY_TRACE_DRAWER_FILTERS,
   sanitizeTraceDrawerFiltersForTestRunScope,
@@ -437,21 +439,20 @@ export default function TraceFilterDrawer({
 
           <FilterSection title="Conversation">
             <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-              {TEST_TYPE_FILTER_OPTIONS.map(opt => (
+              {TRACE_TYPES.map(type => (
                 <Box
-                  key={opt.value}
+                  key={type}
                   component="button"
                   type="button"
                   onClick={() =>
                     setDraft(prev => ({
                       ...prev,
-                      traceType:
-                        prev.traceType === opt.value ? undefined : opt.value,
+                      traceType: prev.traceType === type ? undefined : type,
                     }))
                   }
-                  sx={filterChipSx(draft.traceType === opt.value)}
+                  sx={filterChipSx(draft.traceType === type)}
                 >
-                  {opt.label}
+                  {type}
                 </Box>
               ))}
             </Box>

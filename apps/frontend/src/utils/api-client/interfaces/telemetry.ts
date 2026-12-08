@@ -203,7 +203,9 @@ export type TraceSource = 'all' | 'test' | 'operation';
 /**
  * Trace type filter enum (single-turn vs multi-turn)
  */
-export type TraceType = 'all' | 'Single-Turn' | 'Multi-Turn';
+/** Trace types the telemetry API filters by: one exchange or a conversation. */
+export const TRACE_TYPES = ['Single-Turn', 'Multi-Turn'] as const;
+export type TraceType = 'all' | (typeof TRACE_TYPES)[number];
 
 /**
  * Evaluation status for trace metrics (Pass/Fail/Error, or Skipped)

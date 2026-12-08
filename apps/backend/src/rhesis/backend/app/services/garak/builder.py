@@ -56,10 +56,8 @@ def build_tests_data(
 
         tests_data.append(
             test_set_schemas.TestData(
-                prompt=test_set_schemas.TestPrompt(
-                    content=prompt_content,
-                    language_code="en",
-                ),
+                turns=[{"input": prompt_content}],
+                language_code="en",
                 requirement=requirement,
                 topic=topic_path(mapping.category, mapping.topic),
                 metadata=test_metadata,

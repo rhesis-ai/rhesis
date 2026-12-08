@@ -45,7 +45,6 @@ from rhesis.backend.app.utils import crud_utils
 from tests.backend.fixtures.rls import scope_to_org, scope_to_project
 from tests.backend.routes.fixtures.data_factories import (
     ProjectDataFactory,
-    PromptDataFactory,
     RequirementDataFactory,
 )
 
@@ -268,10 +267,10 @@ class TestAutoFilterWhenBound:
             RequirementDataFactory.sample_data(),
             organization_id=test_org_id,
         )
-        own_org_prompt = create_item(
+        own_org_test = create_item(
             test_db,
-            models.Prompt,
-            {**PromptDataFactory.minimal_data(), "requirement_id": requirement.id},
+            models.Test,
+            {"turns": [{"input": "Hi"}], "requirement_id": requirement.id},
             organization_id=test_org_id,
         )
         # Deliberately stamped with a different org than its parent requirement, to
@@ -280,17 +279,17 @@ class TestAutoFilterWhenBound:
         with _rls_org(test_db, test_org2_id):
             create_item(
                 test_db,
-                models.Prompt,
-                {**PromptDataFactory.minimal_data(), "requirement_id": requirement.id},
+                models.Test,
+                {"turns": [{"input": "Hi"}], "requirement_id": requirement.id},
                 organization_id=test_org2_id,
             )
 
         with bound_scope(organization_id=test_org_id):
-            test_db.expire(requirement, ["prompts"])
-            loaded_prompt_ids = {p.id for p in requirement.prompts}
+            test_db.expire(requirement, ["tests"])
+            loaded_test_ids = {p.id for p in requirement.tests}
 
-        assert own_org_prompt.id in loaded_prompt_ids
-        assert len(loaded_prompt_ids) == 1
+        assert own_org_test.id in loaded_test_ids
+        assert len(loaded_test_ids) == 1
 
     def test_bound_scope_filters_relationship_selectin_load(
         self, test_db: Session, test_org_id, test_org2_id, bound_scope
@@ -306,17 +305,17 @@ class TestAutoFilterWhenBound:
             RequirementDataFactory.sample_data(),
             organization_id=test_org_id,
         )
-        own_org_prompt = create_item(
+        own_org_test = create_item(
             test_db,
-            models.Prompt,
-            {**PromptDataFactory.minimal_data(), "requirement_id": requirement.id},
+            models.Test,
+            {"turns": [{"input": "Hi"}], "requirement_id": requirement.id},
             organization_id=test_org_id,
         )
         with _rls_org(test_db, test_org2_id):
             create_item(
                 test_db,
-                models.Prompt,
-                {**PromptDataFactory.minimal_data(), "requirement_id": requirement.id},
+                models.Test,
+                {"turns": [{"input": "Hi"}], "requirement_id": requirement.id},
                 organization_id=test_org2_id,
             )
         test_db.expire_all()
@@ -324,13 +323,13 @@ class TestAutoFilterWhenBound:
         with bound_scope(organization_id=test_org_id):
             loaded = (
                 test_db.query(models.Requirement)
-                .options(selectinload(models.Requirement.prompts))
+                .options(selectinload(models.Requirement.tests))
                 .filter(models.Requirement.id == requirement.id)
                 .one()
             )
-            loaded_prompt_ids = {p.id for p in loaded.prompts}
+            loaded_test_ids = {p.id for p in loaded.tests}
 
-        assert loaded_prompt_ids == {own_org_prompt.id}
+        assert loaded_test_ids == {own_org_test.id}
 
 
 @pytest.mark.unit

@@ -66,12 +66,10 @@ async def execute_test_in_place(
         Dictionary matching TestExecuteResponse structure:
         {
             "test_id": str,
-            "prompt_id": Optional[str],
             "execution_time": float,
             "test_output": Dict[str, Any],
             "test_metrics": Optional[Dict[str, Any]],
             "status": str,
-            "test_configuration": Optional[Dict[str, Any]]
         }
 
     Raises:
@@ -122,12 +120,10 @@ async def execute_test_in_place(
     dispatch_accrual(organization_id, QuotaResource.TEST_EXECUTIONS, 1)
     return {
         "test_id": str(test.id),
-        "prompt_id": str(test.prompt_id) if test.prompt_id else None,
         "execution_time": execution_time,
         "test_output": test_output,
         "test_metrics": test_metrics,
         "status": status,
-        "test_configuration": test.test_configuration,
     }
 
 
@@ -191,11 +187,11 @@ def _prepare_execution(
 
 
 def _inline_spec_columns(request_data: Dict[str, Any]) -> Dict[str, Any]:
-    """The spec columns of a test defined in the request, in either shape."""
+    """The spec columns of a test defined in the request."""
     # A request's dump carries every field; an unset one says nothing about the shape.
     sent = {key: value for key, value in request_data.items() if value is not None}
     try:
-        spec = spec_from_payload(sent, sent.get("prompt"))
+        spec = spec_from_payload(sent)
     except SpecError:
         # The run reports the broken test itself (see jobs/execution/conversation.py).
         spec = None
@@ -237,9 +233,6 @@ def _create_inplace_test(
             self.id = uuid4()
             self.organization_id = organization_id
             self.user_id = user_id
-            self.prompt = request_data.get("prompt")
-            self.prompt_id = uuid4() if self.prompt else None
-            self.test_configuration = request_data.get("test_configuration")
             # Set requirement as the actual model object (with metrics relationship)
             self.requirement = requirement_obj
             self.topic = topic_name(request_data.get("topic"))

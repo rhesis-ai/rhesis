@@ -134,7 +134,7 @@ export default function CreateTestFromConversationDrawer({
           requirement: extraction.requirement || '',
           topic: extraction.topic || '',
         });
-        const suggested = extraction.test_configuration?.goal;
+        const suggested = extraction.expect?.goal;
         if (typeof suggested === 'string') setGoal(suggested);
       })
       .catch(err =>

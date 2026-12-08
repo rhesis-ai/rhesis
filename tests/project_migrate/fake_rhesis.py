@@ -35,12 +35,16 @@ class Shape(str, Enum):
     """Which version of Rhesis the fake plays."""
 
     OLD = "old"  # tests are a prompt or a multi-turn config, with test and set types
-    NEW = "new"  # one test shape (turns, simulation, expect, metrics), no set type
+    NEW = "new"  # one test shape (turns, simulation, expect, metrics), no prompts or types
 
 
 SPEC_FIELDS = ("turns", "simulation", "expect", "metrics")
+# What the new version refuses on a test write, naming the replacement.
+OLD_TEST_FIELDS = ("prompt", "prompt_id", "test_type", "test_type_id", "test_configuration",
+                   "category")  # fmt: skip
+# Tables only the old version has routes for.
+OLD_TABLES = ("prompts", "categories")
 SIMULATION_FIELDS = ("instructions", "scenario", "min_turns", "max_turns")
-CONFIG_TEXT_FIELDS = ("goal", "instructions", "restrictions", "scenario")
 DEFAULT_MAX_TURNS = 10
 TOPIC_SEPARATOR = " › "
 # Times before this are in the past for the schedules API.
@@ -100,7 +104,9 @@ NEW_SCHEMAS = {
     "MetricCreate": [*SCHEMAS["MetricCreate"], "project_default"],
     "TestSetCreate": [f for f in SCHEMAS["TestSetCreate"] if f != "test_set_type_id"],
     "TestCreate": [
-        f for f in SCHEMAS["TestCreate"] if f not in ("priority", "category_id", "status_id")
+        f
+        for f in SCHEMAS["TestCreate"]
+        if f not in ("priority", "category_id", "status_id", *OLD_TEST_FIELDS)
     ]
     + ["origin", "language_code", *SPEC_FIELDS],
 }
@@ -143,14 +149,10 @@ class FakeRhesis:
         self.log: list[tuple[str, str, dict | None]] = []
         self.clock = clock
         self._seq = itertools.count()
-        lookups = [
-            ("TestType", "Single-Turn"),
-            ("TestType", "Multi-Turn"),
-            ("RequirementImpact", "High"),
-            ("SourceType", "Document"),
-        ]
+        lookups = [("RequirementImpact", "High"), ("SourceType", "Document")]
         if shape == Shape.OLD:
-            lookups.append(("TestSetType", "Single-Turn"))  # new installs don't seed set types
+            lookups += [("TestType", "Single-Turn"), ("TestType", "Multi-Turn"),
+                        ("TestSetType", "Single-Turn")]  # fmt: skip
         for type_name, value in lookups:
             self.insert("type_lookups", type_name=type_name, type_value=value)
         self.insert("models", name="Default judge")
@@ -276,6 +278,12 @@ class FakeRhesis:
         if not match or match.group(1) not in TABLES:
             return 404, {"detail": f"no route {path}"}
         table, item_id = match.groups()
+        if self.shape == Shape.NEW and table in OLD_TABLES:
+            return 404, {"detail": "Not Found"}
+        if self.shape == Shape.NEW and table == "tests" and method in ("POST", "PUT"):
+            old = [f for f in OLD_TEST_FIELDS if f in (body or {})]
+            if old:
+                return 422, {"detail": f"replaced fields: {old}"}
         if item_id:
             return self._item(method, table, item_id, body)
         if method == "GET":
@@ -305,21 +313,8 @@ class FakeRhesis:
     def _create(self, table: str, body: dict):
         if not body.get("project_id") or body["project_id"] not in self.db["projects"]:
             return 400, {"detail": "invalid project_id"}
-        if table == "tests" and body.get("prompt_id", "") not in (*self.db["prompts"], ""):
-            return 400, {"detail": "invalid prompt_id"}
-        if (
-            table == "tests"
-            and not body.get("prompt_id")
-            and not (body.get("test_configuration") or {}).get("goal")
-            and not (self.shape == Shape.NEW and (body.get("turns") or body.get("simulation")))
-        ):
-            return 422, {"detail": "a test needs a prompt or a multi-turn goal"}
-        if (
-            table == "test_sets"
-            and "test_set_type_id" in self.schemas["TestSetCreate"]
-            and not body.get("test_set_type_id")
-        ):
-            return 422, {"detail": "test_set_type_id is required"}
+        if table == "tests" and not (body.get("turns") or body.get("simulation")):
+            return 422, {"detail": "a test needs a turn or a simulation"}
         row = self.insert(table, **self._prepare(table, body))
         return 200, self._render(table, row)
 
@@ -343,16 +338,9 @@ class FakeRhesis:
         return body
 
     def _prepare_test(self, body: dict, existing: dict | None) -> dict:
-        if "test_configuration" in body:
-            body["test_configuration"] = _validated_config(body["test_configuration"])
-        if self.shape != Shape.NEW:
-            return body
         sent = {k: body.pop(k) for k in SPEC_FIELDS if k in body}
         if not sent:
-            if not {"prompt_id", "test_configuration", "test_type_id"} & set(body):
-                return body
-            # The old shape: turns are read from the prompt and config, as after the migration.
-            return {**body, **dict.fromkeys(SPEC_FIELDS)}
+            return body
         # An update keeps the parts of the shape it leaves out.
         spec = {**(self.spec(existing) if existing else {}), **sent}
         turns = [_dumped_turn(t) for t in spec.get("turns") or []]
@@ -363,24 +351,11 @@ class FakeRhesis:
         expect = {k: v for k, v in (spec.get("expect") or {}).items() if v is not None}
         body.update(turns=turns, simulation=simulation, expect=expect,
                     metrics=spec.get("metrics") or [])  # fmt: skip
-        # The bridge columns, filled from the shape for readers that haven't moved.
-        body["test_configuration"] = (
-            {**{k: expect[k] for k in ("goal", "restrictions") if k in expect}, **simulation}
-            if simulation is not None
-            else None
-        )
-        body["prompt_id"] = None
-        if simulation is None and turns:
-            prompt = self.insert("prompts", project_id=body.get("project_id"),
-                                 content=turns[0]["input"], language_code="en",
-                                 expected_response=turns[0]["expect"].get("response"))  # fmt: skip
-            body["prompt_id"] = prompt["id"]
-        kind = "Multi-Turn" if simulation is not None else "Single-Turn"
-        body["test_type_id"] = self.lookup_id("TestType", kind)
         return body
 
     def spec(self, row: dict) -> dict:
-        """The test's shape: stored, or read from its prompt and config like the migration."""
+        """The test's shape: stored, or, for a row seeded the old way, read from its prompt and
+        config as the upgrade migration does."""
         if row.get("turns") is not None:
             return {k: copy.deepcopy(row.get(k)) for k in SPEC_FIELDS}
         prompt = self.db["prompts"].get(row.get("prompt_id"))
@@ -422,25 +397,23 @@ class FakeRhesis:
         out = {k: copy.deepcopy(v) for k, v in row.items() if k != "_seq"}
         if table == "tests":
             prompt = self.db["prompts"].get(row.get("prompt_id"))
-            out["prompt"] = (
-                {k: v for k, v in prompt.items() if k not in ("_seq", "language_code")}
-                if prompt
-                else None
-            )
             out["topic"] = self._ref("topics", row.get("topic_id"))
             out["requirement"] = self._ref("requirements", row.get("requirement_id"))
-            out["test_type"] = self._lookup(row.get("test_type_id"))
             if self.shape == Shape.NEW:
                 out.update(self.spec(row))
                 # The migration copied each test's language from its prompt.
                 out["language_code"] = row.get("language_code") or (
                     prompt.get("language_code") if prompt else None
                 )
-                out.pop("category_id", None)
-                # Like the backend, a read repeats the topic's first level for older SDKs.
-                topic = out["topic"]
-                out["category"] = re.split(r"›", topic["name"])[0].strip() if topic else None
+                for field in (*OLD_TEST_FIELDS, "category_id"):
+                    out.pop(field, None)
             else:
+                out["prompt"] = (
+                    {k: v for k, v in prompt.items() if k not in ("_seq", "language_code")}
+                    if prompt
+                    else None
+                )
+                out["test_type"] = self._lookup(row.get("test_type_id"))
                 out["category"] = self._ref("categories", row.get("category_id"))
         if table == "requirements":
             out["metrics"] = [
@@ -712,19 +685,6 @@ class FakeRhesis:
 def _topic_name(name) -> str:
     levels = name if isinstance(name, list) else re.split(r"›", name)
     return TOPIC_SEPARATOR.join(part.strip() for part in levels if part.strip())
-
-
-def _validated_config(config):
-    """What the backend's test_configuration validator stores for a multi-turn config."""
-    if not isinstance(config, dict) or "goal" not in config:
-        return config
-    out = dict(config)
-    for k in CONFIG_TEXT_FIELDS:
-        if isinstance(out.get(k), str):
-            out[k] = out[k].strip() or None
-    # Left out, the limit takes its default; sent as null, it is dropped like other nulls.
-    out.setdefault("max_turns", DEFAULT_MAX_TURNS)
-    return {k: v for k, v in out.items() if v is not None}
 
 
 def _dumped_turn(turn: dict) -> dict:

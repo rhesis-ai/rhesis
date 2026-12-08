@@ -58,13 +58,13 @@ def authored_fields(test: Any) -> Optional[Dict[str, Any]]:
     return {field: getattr(test, field, None) for field in AUTHORED_FIELDS}
 
 
-def authored_fields_digest(test_configuration: Optional[Mapping[str, Any]]) -> str:
+def authored_fields_digest(authored: Optional[Mapping[str, Any]]) -> str:
     """Digest of the authored fields, used to decide whether a contract is still current.
 
     Whitespace is stripped and keys are ordered so that cosmetic edits don't invalidate a
     contract, while any change to wording does.
     """
-    config = test_configuration or {}
+    config = authored or {}
     normalized = {
         field: (config.get(field) or "").strip() if isinstance(config.get(field), str) else ""
         for field in AUTHORED_FIELDS
@@ -170,7 +170,7 @@ class EvaluationContract(InterpretedContract):
     # Why interpretation failed, when it did; shown on the errored results it causes.
     interpretation_error: Optional[str] = None
 
-    def is_current_for(self, test_configuration: Optional[Mapping[str, Any]]) -> bool:
+    def is_current_for(self, authored: Optional[Mapping[str, Any]]) -> bool:
         """Whether this contract still describes the given authored fields.
 
         False for an all-defaults contract, since ``interpreted_from`` is then empty and
@@ -178,7 +178,7 @@ class EvaluationContract(InterpretedContract):
         """
         if not self.interpreted_from or self.contract_version != CONTRACT_VERSION:
             return False
-        return self.interpreted_from == authored_fields_digest(test_configuration)
+        return self.interpreted_from == authored_fields_digest(authored)
 
 
 class EvaluationContractStatus(BaseModel):

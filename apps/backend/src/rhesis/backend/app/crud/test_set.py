@@ -441,8 +441,6 @@ def get_test_set_tests(
         # a one-to-many name here (e.g. test_results/trace) would
         # route through selectin, not joinedload.
         .with_related(
-            include(models.Test.prompt),
-            include(models.Test.test_type),
             include(models.Test.user),
             include(models.Test.assignee),
             include(models.Test.owner),

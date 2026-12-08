@@ -4,10 +4,8 @@ import uuid
 import pytest
 from requests import HTTPError
 
-from rhesis.sdk.entities.category import Category
 from rhesis.sdk.entities.endpoint import Endpoint
 from rhesis.sdk.entities.project import Project
-from rhesis.sdk.entities.prompt import Prompt
 from rhesis.sdk.entities.requirement import Requirement
 from rhesis.sdk.entities.status import Status
 from rhesis.sdk.entities.test_run import TestRun
@@ -68,50 +66,6 @@ def test_requirement_delete(db_cleanup):
 
 
 # ============================================================================
-# Category Tests
-# ============================================================================
-
-
-def test_category(db_cleanup):
-    category = Category(
-        name="Test Category",
-        description="Test Category Description",
-    )
-
-    result = category.push()
-
-    assert result["id"] is not None
-    assert result["name"] == "Test Category"
-    assert result["description"] == "Test Category Description"
-
-
-def test_category_push_pull(db_cleanup):
-    category = Category(
-        name="Test push pull category",
-        description="Test push pull category description",
-    )
-    category.push()
-
-    pulled_category = category.pull()
-
-    assert pulled_category.name == "Test push pull category"
-    assert pulled_category.description == "Test push pull category description"
-
-
-def test_category_delete(db_cleanup):
-    category = Category(
-        name="Test category to delete",
-        description="Test category to delete description",
-    )
-
-    category.push()
-    category.delete()
-
-    with pytest.raises(HTTPError):
-        category.pull()
-
-
-# ============================================================================
 # Topic Tests
 # ============================================================================
 
@@ -153,50 +107,6 @@ def test_topic_delete(db_cleanup):
 
     with pytest.raises(HTTPError):
         topic.pull()
-
-
-# ============================================================================
-# Prompt Tests
-# ============================================================================
-
-
-def test_prompt(db_cleanup):
-    prompt = Prompt(
-        content="Test prompt content",
-        language_code="en",
-    )
-
-    result = prompt.push()
-
-    assert result["id"] is not None
-    assert result["content"] == "Test prompt content"
-    assert result["language_code"] == "en"
-
-
-def test_prompt_push_pull(db_cleanup):
-    prompt = Prompt(
-        content="Test push pull prompt content",
-        language_code="en",
-    )
-    prompt.push()
-
-    pulled_prompt = prompt.pull()
-
-    assert pulled_prompt.content == "Test push pull prompt content"
-    assert pulled_prompt.language_code == "en"
-
-
-def test_prompt_delete(db_cleanup):
-    prompt = Prompt(
-        content="Test prompt to delete",
-        language_code="en",
-    )
-
-    prompt.push()
-    prompt.delete()
-
-    with pytest.raises(HTTPError):
-        prompt.pull()
 
 
 # ============================================================================

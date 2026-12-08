@@ -86,6 +86,7 @@ class Migration:
         self.dst_metrics: list[dict] = []
         self.sources_skipped = False
         self.experiments_skipped = False
+        self.tests_skipped: set[str] = set()  # source ids of tests with nothing to run
 
     # ---- ids --------------------------------------------------------------------------------
 

@@ -94,11 +94,6 @@ def test_a_test_read_from_the_api_keeps_every_turn_and_metric():
         "expect": {"goal": "Get a refund"},
         "metrics": [{**METRIC, "id": "6f1c5e0e-8d77-4c8e-9a43-2c6f0f5f1a10"}],
         "test_metadata": {"source": "chat"},
-        # Fields older clients read; the new shape ignores them.
-        "prompt": {"content": "Hi"},
-        "test_type": {"type_value": "Single-Turn"},
-        "test_configuration": None,
-        "category": "Billing",
     }
 
     test = Test.model_validate(stored)
@@ -157,6 +152,8 @@ def test_an_update_can_stop_a_test_simulating():
         ({"test_configuration": {"goal": "g"}}, "simulate=True"),
         ({"input": "q", "expected_tool_calls": [{"name": "lookup"}]}, "turn's expect"),
         ({"category": "Safety", "input": "q"}, "topic path"),
+        # Old fields beside the new shape are refused too, not silently dropped
+        ({"turns": [{"input": "q"}], "prompt": {"content": "q"}}, "input="),
     ],
 )
 def test_old_fields_are_refused_with_what_replaced_them(old, hint):

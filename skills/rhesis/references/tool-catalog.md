@@ -119,9 +119,9 @@ List test sets in the organization. Test sets group related tests sharing a requ
 ---
 
 ### `list_tests`
-List individual tests. Each test defines a prompt and expected requirement.
+List individual tests. Each test defines its turns, an optional simulation, its expectations and a requirement.
 
-**Default fields returned:** `id`, `prompt`, `requirement`, `topic`, `test_set`
+**Default fields returned:** `id`, `turns`, `simulation`, `expect`, `requirement`, `topic`, `test_set`
 
 ---
 
@@ -181,9 +181,9 @@ Pass `trigger=schedule` for runs a schedule started, `trigger=manual` for runs a
 ---
 
 ### `list_test_results`
-List test results. Each result contains the prompt sent, the response, status, and evaluation scores.
+List test results. Each result contains the test as it ran (`test_spec`), the response, status, and evaluation scores.
 
-**Default fields returned:** `id`, `status`, `prompt`, `requirement`, `metric_scores` (excludes `response` by default)
+**Default fields returned:** `id`, `status`, `test_spec`, `requirement`, `metric_scores` (excludes `response` by default)
 
 **Always filter by run:** `$filter=test_run_id eq '<uuid>'`
 
@@ -425,7 +425,7 @@ Use this **only** when importing specific user-provided test prompts that must b
 
 A test takes `turns` (written user messages, each with its own `expect`), `simulation` (a simulated user that carries on after the written turns), `expect` (the test's `goal`, `restrictions` and `tool_calls`) and, rarely, `metrics` of its own. A simulation needs `expect.goal`. A turn with a `reply` is given history: it is never sent, and the test only runs on an endpoint whose request mapping has `{{ messages }}`.
 
-The old fields still work: `prompt` for a question, or `test_configuration` with a `goal` for a conversation. A `prompt` next to a `goal` becomes a written first turn, then the simulation. Don't mix old and new fields in one test; that is refused.
+The old fields (`prompt`, `test_configuration`, `test_type`, `category`) are refused with an error naming what replaced each. A written first turn next to a `simulation` runs that turn, then the simulation.
 
 The response carries `total_tests`: how many tests the set actually ended up with, which is not always how many you sent. Report that number, not the length of the array you built. When the two differ the response also carries a `_count_check` block naming both.
 
@@ -1047,7 +1047,7 @@ List tests inside a single test set.
 
 **CHAIN:** prefer over org-wide `list_tests` when you have the test set ID.
 
-**Default `$select`:** `id,prompt,requirement,topic`
+**Default `$select`:** `id,turns,simulation,expect,requirement,topic`
 
 **Key parameters:** `test_set_identifier` (required)
 
@@ -1156,7 +1156,7 @@ Also returns `parent`, `impact`, `sources` (each with an optional `note`), `chil
 ---
 
 ### `get_test`
-Get one test with full prompt and configuration.
+Get one test in full: turns, simulation, expect and metrics.
 
 **CHAIN:** after `list_test_set_tests`; before `update_test`.
 
@@ -1165,7 +1165,7 @@ Get one test with full prompt and configuration.
 ---
 
 ### `update_test`
-Fix an individual test prompt without regenerating the whole set.
+Fix an individual test without regenerating the whole set.
 
 **CHAIN:** `get_test` first. Send only fields to change.
 

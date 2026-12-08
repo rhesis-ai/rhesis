@@ -21,7 +21,6 @@ from rhesis.backend.app import models
 from rhesis.backend.app.utils import crud_utils
 from tests.backend.fixtures.rls import scope_to_org
 from tests.backend.routes.fixtures.data_factories import (
-    CategoryDataFactory,
     RequirementDataFactory,
     TopicDataFactory,
 )
@@ -46,9 +45,7 @@ class TestRecycleModelsEndpoint:
         response = authenticated_client.get("/recycle/models")
         assert response.status_code == status.HTTP_200_OK
 
-    def test_list_models_success_as_superuser(
-        self, owner_client: TestClient, test_db, test_org_id
-    ):
+    def test_list_models_success_as_superuser(self, owner_client: TestClient, test_db, test_org_id):
         """Test that superuser can list all available models."""
         response = owner_client.get("/recycle/models")
 
@@ -78,7 +75,6 @@ class TestRecycleModelsEndpoint:
 
         # Should include common entities
         assert "requirement" in model_names
-        assert "category" in model_names
         assert "topic" in model_names
         assert "test" in model_names
         assert "user" in model_names
@@ -114,11 +110,17 @@ class TestRecycleGetDeletedEndpoint:
 
         # Create active and deleted requirements
         active_requirement = crud_utils.create_item(
-            test_db, models.Requirement, RequirementDataFactory.sample_data(), organization_id=test_org_id
+            test_db,
+            models.Requirement,
+            RequirementDataFactory.sample_data(),
+            organization_id=test_org_id,
         )
 
         deleted_requirement = crud_utils.create_item(
-            test_db, models.Requirement, RequirementDataFactory.sample_data(), organization_id=test_org_id
+            test_db,
+            models.Requirement,
+            RequirementDataFactory.sample_data(),
+            organization_id=test_org_id,
         )
 
         crud_utils.delete_item(
@@ -175,9 +177,14 @@ class TestRecycleGetDeletedEndpoint:
 
         scope_to_org(test_db, test_org_id)
         requirement1 = crud_utils.create_item(
-            test_db, models.Requirement, RequirementDataFactory.sample_data(), organization_id=test_org_id
+            test_db,
+            models.Requirement,
+            RequirementDataFactory.sample_data(),
+            organization_id=test_org_id,
         )
-        crud_utils.delete_item(test_db, models.Requirement, requirement1.id, organization_id=test_org_id)
+        crud_utils.delete_item(
+            test_db, models.Requirement, requirement1.id, organization_id=test_org_id
+        )
 
         scope_to_org(test_db, secondary_org_id)
         requirement2 = crud_utils.create_item(
@@ -215,9 +222,14 @@ class TestRecycleRestoreEndpoint:
 
         # Create and delete a requirement
         requirement = crud_utils.create_item(
-            test_db, models.Requirement, RequirementDataFactory.sample_data(), organization_id=test_org_id
+            test_db,
+            models.Requirement,
+            RequirementDataFactory.sample_data(),
+            organization_id=test_org_id,
         )
-        crud_utils.delete_item(test_db, models.Requirement, requirement.id, organization_id=test_org_id)
+        crud_utils.delete_item(
+            test_db, models.Requirement, requirement.id, organization_id=test_org_id
+        )
 
         # Non-superuser can now restore (with org filtering for security)
         response = authenticated_client.post(f"/recycle/requirement/{requirement.id}/restore")
@@ -239,16 +251,16 @@ class TestRecycleRestoreEndpoint:
     ):
         """Test successful restoration of deleted record."""
 
-        # Create and delete a category
-        category = crud_utils.create_item(
-            test_db, models.Category, CategoryDataFactory.sample_data(), organization_id=test_org_id
+        # Create and delete a topic
+        topic = crud_utils.create_item(
+            test_db, models.Topic, TopicDataFactory.sample_data(), organization_id=test_org_id
         )
-        category_id = category.id
+        topic_id = topic.id
 
-        crud_utils.delete_item(test_db, models.Category, category_id, organization_id=test_org_id)
+        crud_utils.delete_item(test_db, models.Topic, topic_id, organization_id=test_org_id)
 
         # Restore it
-        response = authenticated_client.post(f"/recycle/category/{category_id}/restore")
+        response = authenticated_client.post(f"/recycle/topic/{topic_id}/restore")
 
         assert response.status_code == status.HTTP_200_OK
         data = response.json()
@@ -256,16 +268,14 @@ class TestRecycleRestoreEndpoint:
         assert "message" in data
         assert "restored successfully" in data["message"]
         assert "item" in data
-        assert data["item"]["id"] == str(category_id)
+        assert data["item"]["id"] == str(topic_id)
 
         # Verify it's actually restored. The restore ran through the HTTP
         # client's own session, not test_db -- expire test_db's cached copy
         # (created earlier by create_item/delete_item) so this re-reads
         # the restored row instead of the stale pre-restore one.
         test_db.expire_all()
-        restored = crud_utils.get_item(
-            test_db, models.Category, category_id, organization_id=test_org_id
-        )
+        restored = crud_utils.get_item(test_db, models.Topic, topic_id, organization_id=test_org_id)
         assert restored is not None
         assert restored.deleted_at is None
 
@@ -338,9 +348,14 @@ class TestRecyclePermanentDeleteEndpoint:
     ):
         """Test that permanent deletion requires confirm=true."""
         requirement = crud_utils.create_item(
-            test_db, models.Requirement, RequirementDataFactory.sample_data(), organization_id=test_org_id
+            test_db,
+            models.Requirement,
+            RequirementDataFactory.sample_data(),
+            organization_id=test_org_id,
         )
-        crud_utils.delete_item(test_db, models.Requirement, requirement.id, organization_id=test_org_id)
+        crud_utils.delete_item(
+            test_db, models.Requirement, requirement.id, organization_id=test_org_id
+        )
 
         response = authenticated_client.delete(f"/recycle/requirement/{requirement.id}")
 
@@ -352,16 +367,16 @@ class TestRecyclePermanentDeleteEndpoint:
     ):
         """Test successful permanent deletion."""
 
-        # Create and delete a category
-        category = crud_utils.create_item(
-            test_db, models.Category, CategoryDataFactory.sample_data(), organization_id=test_org_id
+        # Create and delete a topic
+        topic = crud_utils.create_item(
+            test_db, models.Topic, TopicDataFactory.sample_data(), organization_id=test_org_id
         )
-        category_id = category.id
+        topic_id = topic.id
 
-        crud_utils.delete_item(test_db, models.Category, category_id, organization_id=test_org_id)
+        crud_utils.delete_item(test_db, models.Topic, topic_id, organization_id=test_org_id)
 
         # Permanently delete
-        response = authenticated_client.delete(f"/recycle/category/{category_id}?confirm=true")
+        response = authenticated_client.delete(f"/recycle/topic/{topic_id}?confirm=true")
 
         assert response.status_code == status.HTTP_200_OK
         data = response.json()
@@ -371,7 +386,7 @@ class TestRecyclePermanentDeleteEndpoint:
 
         # Verify it's completely gone
         found = crud_utils.get_item(
-            test_db, models.Category, category_id, organization_id=test_org_id, include_deleted=True
+            test_db, models.Topic, topic_id, organization_id=test_org_id, include_deleted=True
         )
         assert found is None
 
@@ -546,22 +561,20 @@ class TestRecycleEmptyBinEndpoint:
     ):
         """Test successful emptying of recycle bin for a model."""
 
-        # Create and delete multiple categories
-        category_ids = []
+        # Create and delete multiple topics
+        topic_ids = []
         for _ in range(3):
-            category = crud_utils.create_item(
+            topic = crud_utils.create_item(
                 test_db,
-                models.Category,
-                CategoryDataFactory.sample_data(),
+                models.Topic,
+                TopicDataFactory.sample_data(),
                 organization_id=test_org_id,
             )
-            crud_utils.delete_item(
-                test_db, models.Category, category.id, organization_id=test_org_id
-            )
-            category_ids.append(category.id)
+            crud_utils.delete_item(test_db, models.Topic, topic.id, organization_id=test_org_id)
+            topic_ids.append(topic.id)
 
         # Empty the recycle bin
-        response = authenticated_client.delete("/recycle/empty/category?confirm=true")
+        response = authenticated_client.delete("/recycle/empty/topic?confirm=true")
 
         assert response.status_code == status.HTTP_200_OK
         data = response.json()
@@ -571,11 +584,11 @@ class TestRecycleEmptyBinEndpoint:
         assert "warning" in data
 
         # Verify all are gone
-        for category_id in category_ids:
+        for topic_id in topic_ids:
             crud_utils.get_item(
                 test_db,
-                models.Category,
-                category_id,
+                models.Topic,
+                topic_id,
                 organization_id=test_org_id,
                 include_deleted=True,
             )
@@ -593,9 +606,14 @@ class TestRecycleEmptyBinEndpoint:
 
         scope_to_org(test_db, test_org_id)
         requirement1 = crud_utils.create_item(
-            test_db, models.Requirement, RequirementDataFactory.sample_data(), organization_id=test_org_id
+            test_db,
+            models.Requirement,
+            RequirementDataFactory.sample_data(),
+            organization_id=test_org_id,
         )
-        crud_utils.delete_item(test_db, models.Requirement, requirement1.id, organization_id=test_org_id)
+        crud_utils.delete_item(
+            test_db, models.Requirement, requirement1.id, organization_id=test_org_id
+        )
 
         scope_to_org(test_db, secondary_org_id)
         requirement2 = crud_utils.create_item(

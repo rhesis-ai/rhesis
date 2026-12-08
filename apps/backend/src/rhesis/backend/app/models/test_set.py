@@ -42,39 +42,6 @@ test_set_metric_association = Table(
     },
 )
 
-"""
-The TestSet model represents a collection of prompts that are used to test the performance
-of a model.
-
-TODOs:
-There are optimizations that can be made to speed the prompts being loaded into the test set.
-Check this chat: https://chatgpt.com/share/671d684f-59a8-800f-8300-b2334a2e2ee5
-
-In a nutshell, we can use a materialized view to store the prompts that are associated with
-the test set. This will allow us to speed up the process of loading the prompts into the test set.
-
-The materialized view will be updated whenever the prompts are updated.
-
-OR
-
-Create an index on the prompt_test_set table.
-
-"""
-
-prompt_test_set_association = Table(
-    "prompt_test_set",
-    Base.metadata,
-    Column("prompt_id", GUID, ForeignKey("prompt.id")),
-    Column("test_set_id", GUID, ForeignKey("test_set.id")),
-    Column("user_id", GUID, ForeignKey("user.id")),
-    Column("organization_id", GUID, ForeignKey("organization.id")),
-    info={
-        "audit": AuditLink(
-            owner="test_set", owner_id="test_set_id", field="prompts", linked_id="prompt_id"
-        )
-    },
-)
-
 
 class TestSet(
     Base,
@@ -125,10 +92,6 @@ class TestSet(
     owner = relationship("User", foreign_keys=[owner_id], back_populates="owned_test_sets")
     assignee = relationship("User", foreign_keys=[assignee_id], back_populates="assigned_test_sets")
     organization = relationship("Organization", back_populates="test_sets")
-
-    prompts = relationship(
-        "Prompt", secondary=prompt_test_set_association, back_populates="test_sets"
-    )
 
     tests = relationship(
         "Test", secondary=test_test_set_association, back_populates="test_sets", viewonly=True

@@ -30,8 +30,8 @@ class OrganizationFilterChecker:
 
         # Models that require organization filtering
         self.organization_models = {
-            'Requirement', 'Category', 'Comment',
-            'Metric', 'Model', 'Prompt', 'Source', 'Status',
+            'Requirement', 'Comment',
+            'Metric', 'Model', 'Source', 'Status',
             'Tag', 'Task', 'Test', 'TestResult', 'TestRun', 'TestSet',
             'Token', 'Topic', 'TypeLookup', 'Endpoint'
         }

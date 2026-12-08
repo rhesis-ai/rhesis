@@ -58,7 +58,7 @@ def db_test_set(test_db, test_org_id, authenticated_user_id):
     test_db.flush()
 
     test = models.Test(
-        test_configuration={},
+        turns=[{"input": "Hi"}],
         organization_id=test_org_id,
         user_id=authenticated_user_id,
     )

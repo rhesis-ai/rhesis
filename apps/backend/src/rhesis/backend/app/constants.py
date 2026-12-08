@@ -19,9 +19,7 @@ class EntityType(Enum):
     TEST_RESULT = "TestResult"
     METRIC = "Metric"
     MODEL = "Model"
-    PROMPT = "Prompt"
     REQUIREMENT = "Requirement"
-    CATEGORY = "Category"
     TOPIC = "Topic"
     TASK = "Task"
     PROJECT = "Project"
@@ -45,44 +43,6 @@ class EntityType(Enum):
 #: runner routes it to the auto-resume handler, and the notification catalog
 #: uses it to tell a plan-concluding turn from an ordinary interactive one.
 ARCHITECT_RESUME_PREFIX = "[TASK_COMPLETED]"
-
-
-# TestType Enum - DB-level test classification aligned with initial_data.json type_lookup
-class TestType(str, Enum):
-    """
-    Enum for test types.
-
-    These are reserved test type values in the TypeLookup table:
-    - SINGLE_TURN: Traditional single request-response tests
-    - MULTI_TURN: Agentic multi-turn conversation tests using Penelope
-    """
-
-    SINGLE_TURN = "Single-Turn"
-    MULTI_TURN = "Multi-Turn"
-
-    @classmethod
-    def get_value(cls, test_type):
-        """Get the string value of a test type"""
-        if isinstance(test_type, cls):
-            return test_type.value
-        return test_type
-
-    @classmethod
-    def from_string(cls, value: str):
-        """Get enum from string value, accepting canonical or snake_case forms."""
-        if not value:
-            return None
-        canonical = _TEST_TYPE_ALIASES.get(value, value)
-        for test_type in cls:
-            if test_type.value == canonical:
-                return test_type
-        return None
-
-
-_TEST_TYPE_ALIASES = {
-    "single_turn": "Single-Turn",
-    "multi_turn": "Multi-Turn",
-}
 
 
 # Metric TypeLookup values — aligned with initial_data.json and the frontend

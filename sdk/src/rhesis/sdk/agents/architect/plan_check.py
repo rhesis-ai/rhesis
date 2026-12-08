@@ -30,7 +30,6 @@ from rhesis.sdk.agents.architect.plan import (
     ArchitectPlan,
     MetricSpec,
     class_default_target,
-    content_of_test_type,
 )
 from rhesis.sdk.agents.architect.tool_registry import PlanCategory
 from rhesis.sdk.metrics.conditions import Condition, ConditionOp, SpecialField, number, text
@@ -124,15 +123,7 @@ def _test_content(test: Any) -> Optional[Content]:
         return None
     if "simulation" in test:
         return Content.CONVERSATIONS if test["simulation"] is not None else Content.QUESTIONS
-    if "turns" in test:
-        return Content.QUESTIONS
-    test_type = test.get("test_type")
-    if isinstance(test_type, str) and test_type:
-        return content_of_test_type(test_type)
-    config = test.get("test_configuration")
-    if isinstance(config, dict) and "goal" in config:
-        return Content.CONVERSATIONS
-    return Content.QUESTIONS if "prompt" in test else None
+    return Content.QUESTIONS if "turns" in test else None
 
 
 def sent_content(tool_name: str, arguments: Dict[str, Any]) -> Optional[Content]:

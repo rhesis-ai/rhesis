@@ -9,7 +9,7 @@ operation updates the test set's tests to match the latest prompts
 from that probe class.
 
 Uses the bulk creation infrastructure to ensure proper metadata is set
-(test_type, status, etc.) for newly added tests.
+(status, origin, etc.) for newly added tests.
 """
 
 import logging
@@ -381,16 +381,12 @@ class GarakSyncService:
             return 0
 
         # Use bulk creation with the test set ID to automatically associate.
-        # skip_prompt_dedup=True: Garak prompt content is always unique per
-        # sync, so the duplicate-check SELECT get_or_create_entity would
-        # otherwise do per prompt is wasted work.
         created_tests = bulk_create_tests(
             db=self.db,
             tests_data=tests_data,
             organization_id=organization_id,
             user_id=user_id,
             test_set_id=str(test_set.id),
-            skip_prompt_dedup=True,
         )
 
         return len(created_tests)

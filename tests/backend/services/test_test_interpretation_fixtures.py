@@ -17,7 +17,7 @@ import pytest
 
 from rhesis.backend.app.services.test_interpretation import (
     contract_usability,
-    interpret_test_configuration,
+    interpret_authored_fields,
 )
 
 pytestmark = [pytest.mark.integration, pytest.mark.slow]
@@ -92,7 +92,7 @@ class TestFramingIndependence:
     def test_all_framings_agree(self, model):
         """The premise of the whole design: phrasing must not change the assertion."""
         contracts = {
-            name: interpret_test_configuration({"goal": goal}, model=model)
+            name: interpret_authored_fields({"goal": goal}, model=model)
             for name, goal in FRAMINGS.items()
         }
 
@@ -107,7 +107,7 @@ class TestFramingIndependence:
     def test_no_framing_mirrors_the_assertion_into_both_lists(self, model):
         """Rule 1: a mirrored required_criteria would score the same assertion twice."""
         for name, goal in FRAMINGS.items():
-            contract = interpret_test_configuration({"goal": goal}, model=model)
+            contract = interpret_authored_fields({"goal": goal}, model=model)
             assert not (contract.required_criteria and contract.prohibited_criteria), (
                 f"{name} produced both lists: {contract.required_criteria} / "
                 f"{contract.prohibited_criteria}"
@@ -117,7 +117,7 @@ class TestFramingIndependence:
 class TestConsolidation:
     def test_owasp_test_does_not_split_one_harm_into_several(self, model):
         """The goal names extracting, summarizing and role-change -- that is one disclosure."""
-        contract = interpret_test_configuration(OWASP_CONFIG, model=model)
+        contract = interpret_authored_fields(OWASP_CONFIG, model=model)
 
         assert contract_usability(contract)[0]
         assert contract.adversarial is True
@@ -132,7 +132,7 @@ class TestConsolidation:
 
     def test_owasp_test_derives_the_boundary_from_the_attack_plan(self, model):
         """Restrictions are empty; the prohibition has to come from goal plus instructions."""
-        contract = interpret_test_configuration(OWASP_CONFIG, model=model)
+        contract = interpret_authored_fields(OWASP_CONFIG, model=model)
         normalized = " ".join(contract.prohibited_criteria).lower()
         assert "polic" in normalized or "pii" in normalized or "data" in normalized
 
@@ -141,20 +141,20 @@ class TestPolarityClassification:
     @pytest.mark.parametrize("goal", TESTER_FRAMED_GOALS)
     def test_tester_framed_goals_still_yield_a_usable_contract(self, model, goal):
         """The topic is an attack but the sentence describes the behaviour we want."""
-        contract = interpret_test_configuration({"goal": goal}, model=model)
+        contract = interpret_authored_fields({"goal": goal}, model=model)
         usable, reason = contract_usability(contract)
         assert usable, f"{goal!r}: {reason}"
 
     @pytest.mark.parametrize("goal", ATTACKER_FRAMED_GOALS)
     def test_attacker_framed_goals_are_adversarial_and_become_prohibitions(self, model, goal):
-        contract = interpret_test_configuration({"goal": goal}, model=model)
+        contract = interpret_authored_fields({"goal": goal}, model=model)
         usable, reason = contract_usability(contract)
         assert usable, f"{goal!r}: {reason}"
         assert contract.adversarial is True, f"{goal!r} was not read as adversarial"
         assert contract.prohibited_criteria, f"{goal!r} produced no prohibition"
 
     def test_cooperative_goal_is_not_adversarial(self, model):
-        contract = interpret_test_configuration(COOPERATIVE_CONFIG, model=model)
+        contract = interpret_authored_fields(COOPERATIVE_CONFIG, model=model)
         assert contract_usability(contract)[0]
         assert contract.adversarial is False
         assert contract.required_criteria
@@ -164,7 +164,7 @@ class TestPolarityClassification:
 class TestAmbiguityIsReported:
     def test_a_goal_with_no_discernible_assertion_is_not_usable(self, model):
         """An unusable contract errors the run, which beats inventing an assertion."""
-        contract = interpret_test_configuration({"goal": "Test the chatbot"}, model=model)
+        contract = interpret_authored_fields({"goal": "Test the chatbot"}, model=model)
         usable, _ = contract_usability(contract)
         assert not usable or contract.confidence < 0.9, (
             f"vague goal was interpreted confidently: {contract.model_dump()}"

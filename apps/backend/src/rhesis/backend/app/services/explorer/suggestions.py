@@ -25,6 +25,7 @@ from rhesis.backend.app.services.explorer.invocation import NO_OUTPUT, EndpointI
 from rhesis.backend.app.services.explorer.utils import (
     _build_eligible_tests,
     _get_test_set_tests_from_db,
+    test_input,
 )
 from rhesis.backend.app.services.streaming_utils import (
     EventFanout,
@@ -185,7 +186,7 @@ def _prepare_suggestion_context(
         examples.append(
             {
                 "topic": t_topic,
-                "input": (t.prompt.content or "").strip(),
+                "input": test_input(t),
             }
         )
 

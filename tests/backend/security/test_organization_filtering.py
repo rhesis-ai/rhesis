@@ -13,7 +13,6 @@ from sqlalchemy.orm import Session
 from rhesis.backend.app import models
 from rhesis.backend.app.crud import endpoint as endpoint_crud
 from rhesis.backend.app.crud import model as model_crud
-from rhesis.backend.app.crud import prompt as prompt_crud
 from rhesis.backend.app.crud import task as task_crud
 from rhesis.backend.app.crud import test as test_crud
 from rhesis.backend.app.crud import test_result as test_result_crud
@@ -107,17 +106,9 @@ class TestCrudOrganizationFiltering:
         # below belong to the first org, so scope back before inserting them.
         scope_to_org(test_db, org1_id)
 
-        # Create a prompt in org1 using fixture data
-        from tests.backend.routes.fixtures.data_factories import PromptDataFactory
-
-        prompt_data = PromptDataFactory.minimal_data()
-        prompt = prompt_crud.create_prompt(
-            db=test_db, prompt=prompt_data, organization_id=str(org1_id), user_id=str(user1_id)
-        )
-
-        # Create a test in org1 using the prompt
+        # Create a test in org1
         test_obj = models.Test(
-            id=uuid.uuid4(), organization_id=org1_id, user_id=user1_id, prompt_id=prompt.id
+            id=uuid.uuid4(), organization_id=org1_id, user_id=user1_id, turns=[{"input": "Hi"}]
         )
         test_db.add(test_obj)
         test_db.commit()
@@ -157,16 +148,6 @@ class TestCrudOrganizationFiltering:
         # below belong to the first org, so scope back before inserting them.
         scope_to_org(test_db, org1_id)
 
-        # Create a prompt in org1 using fixture data
-        from tests.backend.routes.fixtures.data_factories import (
-            PromptDataFactory,
-        )
-
-        prompt_data = PromptDataFactory.minimal_data()
-        prompt = prompt_crud.create_prompt(
-            db=test_db, prompt=prompt_data, organization_id=str(org1_id), user_id=str(user1_id)
-        )
-
         # Create a project first (required for endpoint.project_id FK)
         project = models.Project(
             name="Security Test Project",
@@ -180,7 +161,7 @@ class TestCrudOrganizationFiltering:
 
         # Create a test first (required for test result)
         test_obj = models.Test(
-            id=uuid.uuid4(), organization_id=org1_id, user_id=user1_id, prompt_id=prompt.id
+            id=uuid.uuid4(), organization_id=org1_id, user_id=user1_id, turns=[{"input": "Hi"}]
         )
         test_db.add(test_obj)
         test_db.commit()
@@ -231,16 +212,7 @@ class TestCrudOrganizationFiltering:
         # below belong to the first org, so scope back before inserting them.
         scope_to_org(test_db, org1_id)
 
-        # Create a prompt in org1 using fixture data
-        from tests.backend.routes.fixtures.data_factories import (
-            EndpointDataFactory,
-            PromptDataFactory,
-        )
-
-        prompt_data = PromptDataFactory.minimal_data()
-        prompt = prompt_crud.create_prompt(
-            db=test_db, prompt=prompt_data, organization_id=str(org1_id), user_id=str(user1_id)
-        )
+        from tests.backend.routes.fixtures.data_factories import EndpointDataFactory
 
         # Create a project first (required for endpoint.project_id FK)
         project = models.Project(
@@ -264,7 +236,7 @@ class TestCrudOrganizationFiltering:
 
         # Create a test first (required for test run)
         test_obj = models.Test(
-            id=uuid.uuid4(), organization_id=org1_id, user_id=user1_id, prompt_id=prompt.id
+            id=uuid.uuid4(), organization_id=org1_id, user_id=user1_id, turns=[{"input": "Hi"}]
         )
         test_db.add(test_obj)
         test_db.commit()
@@ -356,49 +328,6 @@ class TestCrudOrganizationFiltering:
         # User from org2 should NOT be able to access the endpoint
         result_org2 = endpoint_crud.get_endpoint(
             test_db, endpoint.id, organization_id=str(org2_id), user_id=str(user2_id)
-        )
-        assert result_org2 is None
-
-    def test_get_prompt_organization_filtering(self, test_db: Session):
-        """🔒 SECURITY: Test that get_prompt properly filters by organization"""
-        # Create two separate organizations and users
-        org1, user1, _ = create_test_organization_and_user(
-            test_db,
-            "Prompt Org 1",
-            f"prompt-user1-{uuid.uuid4()}@security-test.com",
-            "Prompt User 1",
-        )
-        org1_id, user1_id = org1.id, user1.id
-        org2, user2, _ = create_test_organization_and_user(
-            test_db,
-            "Prompt Org 2",
-            f"prompt-user2-{uuid.uuid4()}@security-test.com",
-            "Prompt User 2",
-        )
-        org2_id, user2_id = org2.id, user2.id
-        # Creating the second org moved the session scope onto it; the rows
-        # below belong to the first org, so scope back before inserting them.
-        scope_to_org(test_db, org1_id)
-
-        # Create a prompt in org1 using fixture data
-        from tests.backend.routes.fixtures.data_factories import PromptDataFactory
-
-        prompt_data = PromptDataFactory.minimal_data()
-        prompt = prompt_crud.create_prompt(
-            db=test_db, prompt=prompt_data, organization_id=str(org1_id), user_id=str(user1_id)
-        )
-
-        # User from org1 should be able to access the prompt
-        result_org1 = prompt_crud.get_prompt(
-            test_db, prompt.id, organization_id=str(org1_id), user_id=str(user1_id)
-        )
-        assert result_org1 is not None
-        assert result_org1.id == prompt.id
-        assert str(result_org1.organization_id) == str(org1_id)
-
-        # User from org2 should NOT be able to access the prompt
-        result_org2 = prompt_crud.get_prompt(
-            test_db, prompt.id, organization_id=str(org2_id), user_id=str(user2_id)
         )
         assert result_org2 is None
 
@@ -634,7 +563,6 @@ class TestCrudParameterValidation:
             ("get_test_result", test_result_crud.get_test_result),
             ("get_test_run", get_test_run),
             ("get_endpoint", endpoint_crud.get_endpoint),
-            ("get_prompt", prompt_crud.get_prompt),
             ("get_model", model_crud.get_model),
             ("get_metric", get_metric),
         ]

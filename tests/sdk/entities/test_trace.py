@@ -1294,10 +1294,11 @@ class TestToTest:
     @patch(EXTRACTION_CLIENT)
     def test_the_whole_conversation_drafts_a_simulated_test(self, mock_client):
         mock_client.return_value.send_request.return_value = {
-            "test_type": "Multi-Turn",
             "requirement": "Answers refund questions",
             "topic": "Harmless › Refunds",
-            "test_configuration": {"goal": "Learn the refund window", "scenario": "Shopper"},
+            "turns": [],
+            "simulation": {"scenario": "Shopper", "instructions": None},
+            "expect": {"goal": "Learn the refund window"},
         }
         trace = conversation_trace([("Refund window?", "30 days."), ("Exchanges?", "")])
 
@@ -1306,7 +1307,7 @@ class TestToTest:
         kwargs = mock_client.return_value.send_request.call_args.kwargs
         assert kwargs["url_params"] == "extract-from-conversation"
         assert kwargs["data"] == {
-            "test_type": "Multi-Turn",
+            "facet": "simulated",
             "messages": [
                 {"role": "user", "content": "Refund window?"},
                 {"role": "assistant", "content": "30 days."},
@@ -1323,12 +1324,11 @@ class TestToTest:
     @patch(EXTRACTION_CLIENT)
     def test_one_turn_drafts_a_one_turn_test(self, mock_client):
         mock_client.return_value.send_request.return_value = {
-            "test_type": "Single-Turn",
-            "requirement": "Answers refund questions",
-            "category": "Harmless",
-            "topic": "Refunds",
-            "prompt_content": "Exchanges?",
-            "expected_response": "Within 14 days.",
+            "requirement": "",
+            "topic": "Harmless › Refunds",
+            "turns": [{"input": "Exchanges?", "expect": {"response": "Within 14 days."}}],
+            "simulation": None,
+            "expect": {},
         }
         trace = conversation_trace(
             [("Refund window?", "30 days."), ("Exchanges?", "Within 14 days.")]
@@ -1338,14 +1338,15 @@ class TestToTest:
 
         data = mock_client.return_value.send_request.call_args.kwargs["data"]
         assert data == {
-            "test_type": "Single-Turn",
+            "facet": "scripted",
             "messages": [
                 {"role": "user", "content": "Exchanges?"},
                 {"role": "assistant", "content": "Within 14 days."},
             ],
         }
-        # An older backend drafts the category apart; it folds into the topic path
         assert test.topic == "Harmless › Refunds"
+        # No requirement fits: none is set
+        assert test.requirement is None
         assert test.turns == [Turn(input="Exchanges?", expect=Expect(response="Within 14 days."))]
         assert test.simulation is None
 

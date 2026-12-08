@@ -109,8 +109,7 @@ ALLOWED_FILTERS = [
     ],
     (
         "/tests/",
-        "contains(tolower(topic/name), tolower('a')) or "
-        "contains(tolower(prompt/content), tolower('a'))",
+        "contains(tolower(topic/name), tolower('a')) or contains(tolower(content), tolower('a'))",
     ),
     ("/tests/", "_tags_relationship/any(t: tolower(t/tag/name) eq tolower('a'))"),
     ("/tests/", "assignee/id eq 3fa85f64-5717-4562-b3fc-2c963f66afa6"),

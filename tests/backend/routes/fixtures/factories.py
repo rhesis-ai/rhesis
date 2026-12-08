@@ -284,7 +284,9 @@ class RequirementFactory(EntityFactory):
                 self.endpoints.add_metric_to_requirement(requirement_id, metric_id)
             )
             if response.status_code not in [status.HTTP_200_OK, status.HTTP_201_CREATED]:
-                print(f"⚠️  Failed to associate metric {metric_id} with requirement {requirement_id}")
+                print(
+                    f"⚠️  Failed to associate metric {metric_id} with requirement {requirement_id}"
+                )
 
         return requirement
 

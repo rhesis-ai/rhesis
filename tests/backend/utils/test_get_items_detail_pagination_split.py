@@ -8,7 +8,7 @@ if the id-then-join re-assembly step regressed.
 
 Categories are scoped with a unique name prefix per test and an explicit
 OData filter, since the seeded test org already has its own default
-categories that would otherwise interleave with sort order.
+topics that would otherwise interleave with sort order.
 """
 
 import pytest
@@ -17,17 +17,17 @@ from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
 from rhesis.backend.app.utils import crud_utils
-from tests.backend.routes.fixtures.data_factories import CategoryDataFactory
+from tests.backend.routes.fixtures.data_factories import TopicDataFactory
 
 _PREFIX = "PagSplitTest_"
 
 
-def _create_categories(db: Session, org_id: str, suffixes: list) -> list:
+def _create_topics(db: Session, org_id: str, suffixes: list) -> list:
     return [
         crud_utils.create_item(
             db,
-            models.Category,
-            {**CategoryDataFactory.sample_data(), "name": f"{_PREFIX}{suffix}"},
+            models.Topic,
+            {**TopicDataFactory.sample_data(), "name": f"{_PREFIX}{suffix}"},
             organization_id=org_id,
         )
         for suffix in suffixes
@@ -37,7 +37,7 @@ def _create_categories(db: Session, org_id: str, suffixes: list) -> list:
 @pytest.mark.unit
 class TestGetItemsDetailPaginationSplit:
     def test_preserves_sort_order_across_pages(self, test_db: Session, test_org_id):
-        created = _create_categories(
+        created = _create_topics(
             test_db, test_org_id, ["Alpha", "Bravo", "Charlie", "Delta", "Echo"]
         )
         by_name = {c.name: c.id for c in created}
@@ -45,7 +45,7 @@ class TestGetItemsDetailPaginationSplit:
 
         page1 = crud_utils.get_items_detail(
             test_db,
-            models.Category,
+            models.Topic,
             skip=0,
             limit=2,
             sort_by="name",
@@ -55,7 +55,7 @@ class TestGetItemsDetailPaginationSplit:
         )
         page2 = crud_utils.get_items_detail(
             test_db,
-            models.Category,
+            models.Topic,
             skip=2,
             limit=2,
             sort_by="name",
@@ -70,11 +70,11 @@ class TestGetItemsDetailPaginationSplit:
         assert {c.id for c in page1} == {by_name[f"{_PREFIX}Alpha"], by_name[f"{_PREFIX}Bravo"]}
 
     def test_empty_result_returns_empty_list(self, test_db: Session, test_org_id):
-        _create_categories(test_db, test_org_id, ["Solo"])
+        _create_topics(test_db, test_org_id, ["Solo"])
 
         results = crud_utils.get_items_detail(
             test_db,
-            models.Category,
+            models.Topic,
             skip=0,
             limit=10,
             filter=f"name eq '{_PREFIX}does-not-exist'",
@@ -88,7 +88,7 @@ class TestGetItemsDetailPaginationSplit:
         matching row -- that's the entire point of the split. Assert this
         directly from SQL rather than inferring it from wall-clock time.
         """
-        _create_categories(test_db, test_org_id, [f"Cat{i}" for i in range(10)])
+        _create_topics(test_db, test_org_id, [f"Cat{i}" for i in range(10)])
         scoped_filter = f"startswith(name,'{_PREFIX}')"
 
         statements = []
@@ -101,7 +101,7 @@ class TestGetItemsDetailPaginationSplit:
         try:
             results = crud_utils.get_items_detail(
                 test_db,
-                models.Category,
+                models.Topic,
                 skip=0,
                 limit=3,
                 sort_by="name",
@@ -114,10 +114,10 @@ class TestGetItemsDetailPaginationSplit:
 
         assert len(results) == 3
 
-        category_selects = [
-            s for s in statements if "FROM category" in s and s.strip().upper().startswith("SELECT")
+        topic_selects = [
+            s for s in statements if "FROM topic" in s and s.strip().upper().startswith("SELECT")
         ]
         # Phase 1 (id-only) + phase 2 (joined, scoped to those ids) both hit
-        # the category table.
-        assert len(category_selects) >= 2
-        assert any("category.id IN" in s for s in category_selects)
+        # the topic table.
+        assert len(topic_selects) >= 2
+        assert any("topic.id IN" in s for s in topic_selects)

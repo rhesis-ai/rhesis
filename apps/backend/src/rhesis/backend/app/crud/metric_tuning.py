@@ -3,10 +3,10 @@
 Every function here flushes and never commits -- the request session owns the
 commit (see ``get_db_with_tenant_variables`` in ``database.py``).
 
-Tuning cases are written as a ``Prompt`` + ``Test`` pair directly, the way
+Tuning cases are written as a ``Test`` directly, the way
 ``crud/explorer.py::create_explorer_test`` does, rather than through
-``services/test.py::bulk_create_tests``. That service requires a requirement, a
-category and a topic and ``get_or_create``s each one, which would file rows like
+``services/test.py::bulk_create_tests``. That service ``get_or_create``s
+the requirement and topic it is given, which would file rows like
 "Metric Tuning" into the organization's real taxonomy.
 """
 
@@ -15,7 +15,7 @@ import uuid
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from sqlalchemy import func
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
 from rhesis.backend.app.models.test import test_test_set_association
@@ -125,16 +125,12 @@ def get_tuning_cases(
 ) -> List[models.Test]:
     """Every tuning case in a tuning test set, oldest first.
 
-    The prompt is eager-loaded because callers always serialize it -- it holds
-    the case payload the metric is shown.
-
     ``id`` breaks ties on ``created_at``: two cases added in the same instant
     would otherwise come back in whatever order the planner chose, and the grid
     would reshuffle between polls.
     """
     return (
         db.query(models.Test)
-        .options(joinedload(models.Test.prompt))
         .join(
             test_test_set_association,
             models.Test.id == test_test_set_association.c.test_id,
@@ -154,8 +150,8 @@ def get_tuning_case_metadata(
     """Each case's id and ``test_metadata`` in a tuning set, and nothing else.
 
     The agreement fold reads only these two. Going through ``get_tuning_cases``
-    would eager-load the prompt beside them -- the whole case payload, one blob
-    per case -- to count four outcomes, on an endpoint the tuning tab polls on a
+    would load the whole case beside them -- its payload, one blob per case --
+    to count four outcomes, on an endpoint the tuning tab polls on a
     timer. The id comes along because the annotations the fold needs are keyed by
     it.
 
@@ -189,7 +185,6 @@ def get_tuning_case(
     """
     return (
         db.query(models.Test)
-        .options(joinedload(models.Test.prompt))
         .join(
             test_test_set_association,
             models.Test.id == test_test_set_association.c.test_id,
@@ -209,30 +204,18 @@ def create_tuning_case(
     organization_id: str,
     user_id: str,
     metric_id: uuid.UUID,
-    content: str,
+    payload: Dict[str, Any],
     turns: List[Dict[str, Any]],
     metadata: MetricTuningCaseMetadata,
 ) -> models.Test:
-    """Insert a tuning case: the prompt holding the case payload, then the test.
-
-    ``content`` is the serialized case payload -- what the metric is shown
-    (ADR-0003). ``expected_response`` is deliberately left unset: it held the
-    expected verdict until ADR-0005 retired that model, and a tuning case now
-    records no answer key at all.
+    """Insert a tuning case, its ``payload`` -- what the metric is shown (ADR-0003) -- as
+    its ``test_parameters``.
 
     Associating the test with its test set is the caller's job -- that goes
     through the shared ``create_test_set_associations`` service.
     """
-    db_prompt = models.Prompt(
-        content=content,
-        organization_id=organization_id,
-        user_id=user_id,
-    )
-    db.add(db_prompt)
-    db.flush()
-
     db_test = models.Test(
-        prompt_id=db_prompt.id,
+        test_parameters=payload,
         turns=turns,
         test_metadata=metadata.model_dump(mode="json", exclude_none=True),
         organization_id=organization_id,
@@ -284,7 +267,7 @@ def update_tuning_case(
     db: Session,
     db_test: models.Test,
     *,
-    content: Optional[str] = None,
+    payload: Optional[Dict[str, Any]] = None,
     turns: Optional[List[Dict[str, Any]]] = None,
     metadata: Optional[MetricTuningCaseMetadata] = None,
 ) -> models.Test:
@@ -293,8 +276,8 @@ def update_tuning_case(
     Only non-None arguments are written, so a PUT that omits a field leaves it
     alone.
     """
-    if db_test.prompt is not None and content is not None:
-        db_test.prompt.content = content
+    if payload is not None:
+        db_test.test_parameters = payload
     if turns is not None:
         db_test.turns = turns
 

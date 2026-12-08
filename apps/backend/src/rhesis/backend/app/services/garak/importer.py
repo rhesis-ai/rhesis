@@ -5,7 +5,7 @@ This module handles the import of Garak probes as Rhesis test sets,
 including metric creation and association.
 
 Uses the bulk creation infrastructure to ensure proper metadata is set
-(test_type, status, license_type, etc.).
+(status, license_type, etc.).
 """
 
 import logging
@@ -137,15 +137,11 @@ class GarakImporter:
                 tests=tests_data,
             )
 
-            # Use bulk creation infrastructure. skip_prompt_dedup=True: Garak prompt
-            # content is always unique per import, so the duplicate-check SELECT
-            # get_or_create_entity would otherwise do per prompt is wasted work.
             test_set = bulk_create_test_set(
                 db=self.db,
                 test_set_data=test_set_data,
                 organization_id=organization_id,
                 user_id=user_id,
-                skip_prompt_dedup=True,
             )
 
             # Store Garak attributes directly in the test set

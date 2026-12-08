@@ -41,7 +41,6 @@ class UserFieldDetector:
         entity_user_field_mapping = {
             # Entities with OrganizationAndUserMixin (user_id only)
             "requirement": ["user_id"],
-            "category": ["user_id"],
             "status": ["user_id"],
             "topic": ["user_id"],
             "type_lookup": ["user_id"],

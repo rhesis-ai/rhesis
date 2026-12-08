@@ -35,7 +35,7 @@ def create_test_set_data(**overrides):
 
 def create_test_data(**overrides):
     """Create test data using established patterns."""
-    data = {"test_configuration": {}}
+    data = {"turns": [{"input": fake.sentence()}]}
     data.update(overrides)
     return data
 
@@ -575,10 +575,9 @@ class TestTestSetGeneration:
             short_description="Custom test set",
             tests=[
                 schemas.TestData(
-                    prompt=schemas.TestPrompt(content="Test prompt 1"),
+                    turns=[{"input": "Test prompt 1"}],
                     requirement="Security",
-                    category="Injection",
-                    topic="SQL Injection",
+                    topic=["Injection", "SQL Injection"],
                 )
             ],
         )
@@ -605,10 +604,9 @@ class TestTestSetGeneration:
             "short_description": "Auto-generated",
             "tests": [
                 {
-                    "prompt": {"content": "Test prompt 1"},
+                    "turns": [{"input": "Test prompt 1"}],
                     "requirement": "Security",
-                    "category": "Injection",
-                    "topic": "SQL Injection",
+                    "topic": "Injection › SQL Injection",
                 }
             ],
         }
@@ -631,8 +629,13 @@ class TestTestSetGeneration:
             test_set_data={
                 "name": "Mixed",
                 "tests": [
-                    {"prompt": {"content": "A question"}, "topic": "T", "requirement": "R"},
-                    {"test_configuration": {"goal": "A goal"}, "topic": "T", "requirement": "R"},
+                    {"turns": [{"input": "A question"}], "topic": "T", "requirement": "R"},
+                    {
+                        "simulation": {},
+                        "expect": {"goal": "A goal"},
+                        "topic": "T",
+                        "requirement": "R",
+                    },
                 ],
             },
             organization_id=test_org_id,
@@ -647,7 +650,7 @@ class TestTestSetGeneration:
         def _blank_rows():
             return sum(
                 test_db.query(model).filter(model.name.in_(["", " "])).count()
-                for model in (models.Requirement, models.Category, models.Topic)
+                for model in (models.Requirement, models.Topic)
             )
 
         before = _blank_rows()
@@ -657,10 +660,9 @@ class TestTestSetGeneration:
                 "name": "Blank labels",
                 "tests": [
                     {
-                        "prompt": {"content": "No labels"},
+                        "turns": [{"input": "No labels"}],
                         "requirement": "",
-                        "category": " ",
-                        "topic": None,
+                        "topic": " ",
                     }
                 ],
             },

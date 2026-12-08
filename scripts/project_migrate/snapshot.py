@@ -20,8 +20,9 @@ def take_snapshot(src: Api, log: Callable[[str], None] = print) -> dict:
     requirements = src.get_all("/requirements/", **pf)
     metrics = [src.get(f"/metrics/{m['id']}") for m in src.get_all("/metrics/", **pf)]
     tests = src.get_all("/tests/", **pf)
-    # The prompt nested in a test has no language_code, so prompts are listed on their own.
-    prompts = {p["id"]: p for p in src.get_all("/prompts/", **pf)}
+    # An older source keeps a test's text in a prompt; the nested one has no language_code, so
+    # prompts are listed on their own. A newer source has no prompts.
+    prompts = {p["id"]: p for p in _optional(lambda: src.get_all("/prompts/", **pf)) or []}
     test_sets = src.get_all("/test_sets/", **pf)
     known_tests = {t["id"] for t in tests}
     for ts in test_sets:
@@ -45,7 +46,8 @@ def take_snapshot(src: Api, log: Callable[[str], None] = print) -> dict:
     org_metrics = _referenced_org_metrics(src, requirements, test_sets)
     for t in tests:
         pid = t.get("prompt_id")
-        t["_prompt"] = prompts.get(pid) or (src.get(f"/prompts/{pid}") if pid else None)
+        if pid:
+            t["_prompt"] = prompts.get(pid) or src.get(f"/prompts/{pid}")
 
     return {
         "format_version": FORMAT_VERSION,

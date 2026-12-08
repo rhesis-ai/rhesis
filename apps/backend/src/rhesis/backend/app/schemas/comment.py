@@ -28,7 +28,7 @@ class CommentBase(Base):
         ...,
         description=(
             "Type of entity: 'Test', 'TestSet', 'TestRun', 'TestResult', 'Metric', "
-            "'Model', 'Prompt', 'Requirement', 'Category', 'Task', 'Source', 'Trace'"
+            "'Model', 'Requirement', 'Task', 'Source', 'Trace'"
         ),
     )
 
@@ -43,7 +43,7 @@ class CommentCreate(BaseModel):
         ...,
         description=(
             "Type of entity: 'Test', 'TestSet', 'TestRun', 'TestResult', 'Metric', "
-            "'Model', 'Prompt', 'Requirement', 'Category', 'Task', 'Source', 'Trace'"
+            "'Model', 'Requirement', 'Task', 'Source', 'Trace'"
         ),
     )
 

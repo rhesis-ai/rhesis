@@ -17,6 +17,7 @@ from rhesis.backend.app.services.explorer.invocation import EndpointInvoker
 from rhesis.backend.app.services.explorer.utils import (
     _build_eligible_tests,
     _get_test_set_tests_from_db,
+    test_input,
 )
 
 logger = logging.getLogger(__name__)
@@ -54,7 +55,7 @@ def _collect_output_work_items(
         if not overwrite and (t.test_metadata or {}).get("output", "").strip():
             skipped += 1
             continue
-        work_items.append((str(t.id), (t.prompt.content or "").strip()))
+        work_items.append((str(t.id), test_input(t)))
 
     return work_items, skipped
 

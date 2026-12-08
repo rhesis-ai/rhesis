@@ -41,7 +41,6 @@ def facet_scenario(test_db: Session, test_organization, db_user, db_status, db_t
         "deleted_req": f"ZZFacetReqDeleted-{token}",
         "explorer_req": f"ZZFacetReqExplorer-{token}",
         "topic": f"ZZFacetTopic-{token}",
-        "test_type": f"ZZFacetType-{token}",
     }
 
     linked_req = _lookup(models.Requirement, names["linked_req"])
@@ -50,13 +49,6 @@ def facet_scenario(test_db: Session, test_organization, db_user, db_status, db_t
     explorer_req = _lookup(models.Requirement, names["explorer_req"])
     topic = _lookup(models.Topic, names["topic"])
 
-    test_type = models.TypeLookup(
-        type_name="TestType",
-        type_value=names["test_type"],
-        organization_id=org_id,
-        user_id=user_id,
-    )
-    test_db.add(test_type)
     test_db.flush()
 
     def _test(**kwargs):
@@ -72,7 +64,6 @@ def facet_scenario(test_db: Session, test_organization, db_user, db_status, db_t
     linked = _test(
         requirement_id=linked_req.id,
         topic_id=topic.id,
-        test_type_id=test_type.id,
     )
     # Visible, but outside the test set.
     _test(requirement_id=unlinked_req.id)
@@ -110,7 +101,7 @@ class TestGetTestFacets:
         assert names["linked_req"] in data["requirements"]
         assert names["unlinked_req"] in data["requirements"]
         assert names["topic"] in data["topics"]
-        assert names["test_type"] in data["test_types"]
+        assert "test_types" not in data
 
     def test_excludes_soft_deleted_tests(self, authenticated_client: TestClient, facet_scenario):
         """A soft-deleted test contributes nothing.
@@ -147,7 +138,6 @@ class TestGetTestFacets:
         data = response.json()
         assert data["requirements"] == [names["linked_req"]]
         assert data["topics"] == [names["topic"]]
-        assert data["test_types"] == [names["test_type"]]
         assert data["facets"] == ["scripted"]
 
     @pytest.mark.parametrize(
@@ -216,7 +206,6 @@ class TestGetTestFacets:
             "facets": [],
             "requirements": [],
             "topics": [],
-            "test_types": [],
         }
 
     def test_rejects_malformed_test_set_id(self, authenticated_client: TestClient):

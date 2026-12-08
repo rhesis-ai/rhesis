@@ -621,20 +621,17 @@ class TestSearchableTextIntegration:
     def test_test_to_searchable_text_single_turn(
         self,
         test_db: Session,
-        db_test_minimal,
+        db_scripted_test,
         test_org_id: str,
         authenticated_user_id: str,
     ):
-        """Test Test.to_searchable_text() for single-turn tests"""
-        test = db_test_minimal
+        """Test.to_searchable_text() includes what a scripted test says and expects"""
+        test = db_scripted_test
 
-        # Ensure it has a prompt
-        if test.prompt:
-            text = test.to_searchable_text()
+        text = test.to_searchable_text()
 
-            # Should include prompt content and metadata
-            assert isinstance(text, str)
-            assert len(text) > 0
+        assert test.turns[0]["input"] in text
+        assert test.turns[0]["expect"]["response"] in text
 
     def test_test_to_searchable_text_multi_turn(
         self,
@@ -676,7 +673,7 @@ class TestEmbeddableMixinEmbeddingListeners:
         test_db: Session,
         test_org_id: str,
         authenticated_user_id: str,
-        db_test_with_prompt,
+        db_scripted_test,
     ):
         """No embedding job when TestResult has no user_id (nullable ownership)."""
         mock_instance = mock_embedding_service_class.return_value
@@ -691,11 +688,11 @@ class TestEmbeddableMixinEmbeddingListeners:
         # Expunge the parent so it is not kept as a live session object; the INSERT may
         # still load the Test row for the FK, which can trigger after_update and enqueue
         # for the parent. We only assert that TestResult (user_id=None) is not enqueued.
-        test_db.expunge(db_test_with_prompt)
+        test_db.expunge(db_scripted_test)
         mock_instance.enqueue_embedding.reset_mock()
 
         test_result = models.TestResult(
-            test_id=db_test_with_prompt.id,
+            test_id=db_scripted_test.id,
             test_run_id=None,
             test_output={"response": "hello"},
             status_id=status.id,
@@ -723,7 +720,7 @@ class TestEmbeddableMixinEmbeddingListeners:
         test_db: Session,
         test_org_id: str,
         authenticated_user_id: str,
-        db_test_with_prompt,
+        db_scripted_test,
     ):
         """Updates still skip embedding when user_id remains unset."""
         mock_instance = mock_embedding_service_class.return_value
@@ -735,10 +732,10 @@ class TestEmbeddableMixinEmbeddingListeners:
             organization_id=test_org_id,
             user_id=authenticated_user_id,
         )
-        test_db.expunge(db_test_with_prompt)
+        test_db.expunge(db_scripted_test)
 
         test_result = models.TestResult(
-            test_id=db_test_with_prompt.id,
+            test_id=db_scripted_test.id,
             test_run_id=None,
             test_output={"response": "before"},
             status_id=status.id,
@@ -844,7 +841,7 @@ class TestTestResultMetricReasons:
         test_db: Session,
         test_org_id: str,
         authenticated_user_id: str,
-        db_test_with_prompt,
+        db_scripted_test,
     ):
         from rhesis.backend.app.config.settings import get_application_settings
         from tests.backend.fixtures.metric_results import store_test_metrics
@@ -852,7 +849,7 @@ class TestTestResultMetricReasons:
         monkeypatch.setattr(get_application_settings(), "embeddings_enabled", True)
         mock_instance = mock_embedding_service_class.return_value
         test_result = models.TestResult(
-            test_id=db_test_with_prompt.id,
+            test_id=db_scripted_test.id,
             test_output={"response": "Paris"},
             organization_id=test_org_id,
             user_id=authenticated_user_id,

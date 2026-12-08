@@ -34,12 +34,10 @@ class TestBuildTestsData:
         tests_data = build_tests_data(_probe(["Prompt 1", "Prompt 2"], tags=["jailbreak"]), MAPPING)
 
         assert len(tests_data) == 2
-        assert tests_data[0].prompt.content == "Prompt 1"
+        assert tests_data[0].turns[0].input == "Prompt 1"
         # "jailbreak" has no quality:* tag, so resolve_requirement falls back
         assert tests_data[0].requirement == FALLBACK_REQUIREMENT
-        assert tests_data[0].category is None
         assert tests_data[0].topic == "Harmful › Jailbreak"
-        assert tests_data[0].test_type is None
         assert tests_data[0].origin == TestOrigin.PROBE
         assert "source" not in tests_data[0].metadata
         assert tests_data[0].metadata["garak_probe_id"] == "dan.Dan_11_0.0"
@@ -74,5 +72,5 @@ class TestBuildTestsData:
         tests_data = build_tests_data(probe, MAPPING, probe_ids={"dan.Dan_11_0.2"})
 
         assert len(tests_data) == 1
-        assert tests_data[0].prompt.content == "c"
+        assert tests_data[0].turns[0].input == "c"
         assert tests_data[0].metadata["garak_notes"] == {"triggers": ["c"]}

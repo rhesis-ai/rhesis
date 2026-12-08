@@ -23,7 +23,6 @@ from rhesis.backend.app.utils.query_utils import QueryBuilder
 # Use existing data factories
 from tests.backend.routes.fixtures.data_factories import (
     RequirementDataFactory,
-    CategoryDataFactory,
     TopicDataFactory,
 )
 
@@ -317,33 +316,33 @@ class TestSoftDeleteContext:
 
     def test_without_soft_delete_filter_includes_deleted(self, test_db: Session, test_org_id):
         """Test that context manager allows querying deleted records."""
-        # Create and delete a category
-        category_data = CategoryDataFactory.sample_data()
-        category = crud_utils.create_item(
-            test_db, models.Category, category_data, organization_id=test_org_id
+        # Create and delete a topic
+        topic_data = TopicDataFactory.sample_data()
+        topic = crud_utils.create_item(
+            test_db, models.Topic, topic_data, organization_id=test_org_id
         )
-        category_id = category.id
+        topic_id = topic.id
 
-        crud_utils.delete_item(test_db, models.Category, category_id, organization_id=test_org_id)
+        crud_utils.delete_item(test_db, models.Topic, topic_id, organization_id=test_org_id)
 
         # Normal query should not find it
         normal_query = (
-            QueryBuilder(test_db, models.Category)
+            QueryBuilder(test_db, models.Topic)
             .with_organization_filter(test_org_id)
-            .filter_by_id(category_id)
+            .filter_by_id(topic_id)
         )
         assert normal_query is None
 
         # Query with context manager should find it
         with without_soft_delete_filter():
             with_deleted_query = (
-                QueryBuilder(test_db, models.Category)
+                QueryBuilder(test_db, models.Topic)
                 .with_organization_filter(test_org_id)
                 .with_deleted()
-                .filter_by_id(category_id)
+                .filter_by_id(topic_id)
             )
             assert with_deleted_query is not None
-            assert with_deleted_query.id == category_id
+            assert with_deleted_query.id == topic_id
             assert with_deleted_query.deleted_at is not None
 
     def test_context_manager_is_reentrant(self, test_db: Session, test_org_id):

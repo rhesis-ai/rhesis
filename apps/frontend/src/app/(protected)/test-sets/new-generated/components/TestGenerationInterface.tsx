@@ -329,11 +329,14 @@ export default function TestGenerationInterface({
             const executeResponse = await testsClient.executeTest({
               endpoint_id:
                 selectedEndpointId as `${string}-${string}-${string}-${string}-${string}`,
-              test_configuration: {
-                goal: sample.prompt.goal,
+              turns: [],
+              simulation: {
                 instructions: sample.prompt.instructions,
-                restrictions: sample.prompt.restrictions,
                 scenario: sample.prompt.scenario,
+              },
+              expect: {
+                goal: sample.prompt.goal,
+                restrictions: sample.prompt.restrictions,
               },
               requirement: sample.requirement,
               topic: sample.topic,
@@ -520,11 +523,14 @@ export default function TestGenerationInterface({
           const executeResponse = await testsClient.executeTest({
             endpoint_id:
               selectedEndpointId as `${string}-${string}-${string}-${string}-${string}`,
-            test_configuration: {
-              goal: sample.prompt.goal,
+            turns: [],
+            simulation: {
               instructions: sample.prompt.instructions,
-              restrictions: sample.prompt.restrictions,
               scenario: sample.prompt.scenario,
+            },
+            expect: {
+              goal: sample.prompt.goal,
+              restrictions: sample.prompt.restrictions,
             },
             requirement: sample.requirement,
             topic: sample.topic,

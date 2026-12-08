@@ -38,13 +38,11 @@ describe('TestsClient', () => {
       const mockTests = [
         {
           id: 'test-1',
-          prompt_id: 'prompt-1',
           created_at: '2024-01-01',
           updated_at: '2024-01-01',
         },
         {
           id: 'test-2',
-          prompt_id: 'prompt-2',
           created_at: '2024-01-01',
           updated_at: '2024-01-01',
         },
@@ -127,7 +125,6 @@ describe('TestsClient', () => {
     it('fetches a single test by id', async () => {
       const mockTest = {
         id: 'test-abc',
-        prompt_id: 'p1',
         created_at: '2024-01-01',
         updated_at: '2024-01-01',
       };
@@ -148,8 +145,7 @@ describe('TestsClient', () => {
   describe('createTest', () => {
     it('sends POST request with test data', async () => {
       const newTest = {
-        prompt_id:
-          'prompt-xyz' as unknown as `${string}-${string}-${string}-${string}-${string}`,
+        turns: [{ input: 'Hello' }],
         language_code: 'en',
       };
       const createdTest = { id: 'new-test', ...newTest };
@@ -163,7 +159,7 @@ describe('TestsClient', () => {
         expect.stringContaining('/tests'),
         expect.objectContaining({
           method: 'POST',
-          body: expect.stringContaining('"prompt_id":"prompt-xyz"'),
+          body: expect.stringContaining('"turns":[{"input":"Hello"}]'),
         })
       );
     });
@@ -174,7 +170,6 @@ describe('TestsClient', () => {
       const updateData = { language_code: 'de' };
       const updatedTest = {
         id: 'test-1',
-        prompt_id: 'p1',
         created_at: '2024-01-01',
         updated_at: '2024-01-01',
       };
@@ -198,7 +193,6 @@ describe('TestsClient', () => {
     it('sends DELETE request for the test', async () => {
       const deletedTest = {
         id: 'test-1',
-        prompt_id: 'p1',
         created_at: '2024-01-01',
         updated_at: '2024-01-01',
       };

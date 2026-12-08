@@ -8,7 +8,9 @@ const mockCreateBulk = jest.fn();
 const EXTRACTED = {
   requirement: 'Accounts',
   topic: 'Support/Address',
-  test_configuration: { goal: 'The address is changed' },
+  turns: [],
+  simulation: {},
+  expect: { goal: 'The address is changed' },
 };
 let mockExtraction: typeof EXTRACTED = EXTRACTED;
 

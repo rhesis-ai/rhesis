@@ -106,17 +106,18 @@ def name_of(obj: Any) -> str | None:
     return obj.get("name") if isinstance(obj, dict) else None
 
 
-# The text fields of a multi-turn config, which the backend strips, storing a blank one as none.
+# The text fields of an older source's multi-turn config, which the backend strips.
 CONFIG_TEXT_FIELDS = ("goal", "instructions", "restrictions", "scenario")
-# A simulation's turn limit when the config leaves it out (rhesis.sdk.spec DEFAULT_MAX_TURNS).
+SIMULATION_FIELDS = ("instructions", "scenario", "min_turns", "max_turns")
+# A simulation's turn limit when it leaves it out (rhesis.sdk.spec DEFAULT_MAX_TURNS).
 DEFAULT_MAX_TURNS = 10
 
 
-def normalize_config(config: Any) -> Any:
-    """A test_configuration as the backend stores it, so an old source's blank fields and null
-    turn limit don't count as a change forever."""
+def normalize_config(config: Any) -> dict:
+    """An older source's multi-turn config the way the backend stored it: blank text and null
+    turn limits left out, so they don't count as a change forever."""
     if not isinstance(config, dict):
-        return config or None
+        return {}
     out = {k: _without_nulls(v) for k, v in config.items() if v is not None}
     for k in CONFIG_TEXT_FIELDS:
         if isinstance(out.get(k), str):
@@ -125,7 +126,7 @@ def normalize_config(config: Any) -> Any:
                 del out[k]
     if "goal" in out:
         out.setdefault("max_turns", DEFAULT_MAX_TURNS)
-    return out or None
+    return out
 
 
 def _without_nulls(value: Any) -> Any:
@@ -146,19 +147,43 @@ def _pruned(value: Any) -> Any:
     return value
 
 
-def written_turns(test: dict, prompt: dict | None) -> list:
-    """A test's written turns, comparable across versions: an older instance's test has its
-    prompt as its one turn, with the config's expected calls. Files are left out; they aren't
+def _text(value: Any) -> str | None:
+    return value.strip() or None if isinstance(value, str) else value
+
+
+def _config_calls(config: dict) -> list | None:
+    """An old config's expected calls: its own list, else its per-turn lists joined."""
+    if config.get("expected_tool_calls") is not None:
+        return config["expected_tool_calls"]
+    per_turn = config.get("expected_tool_calls_per_turn")
+    return [call for turn in per_turn or [] if turn for call in turn] or None
+
+
+def spec_of(test: dict, prompt: dict | None) -> dict:
+    """A test's turns, simulation and expect as the target stores them. An older source's
+    test is read from its prompt and config, as the upgrade migration does: the prompt is its
+    one turn, and a config with a goal makes it simulate. Files are left out; they aren't
     copied."""
-    if test.get("turns"):
-        return [_pruned({**t, "files": None}) for t in test["turns"]]
-    if not prompt:
-        return []
-    config = test.get("test_configuration") or {}
-    expect = {"response": prompt.get("expected_response")}
-    if "goal" not in config:
-        expect["tool_calls"] = config.get("expected_tool_calls")
-    return [_pruned({"input": prompt.get("content"), "expect": expect})]
+    if "turns" in test:
+        return {
+            "turns": [{**t, "files": []} for t in test["turns"] or []],
+            "simulation": test.get("simulation"),
+            "expect": test.get("expect") or {},
+        }
+    config = normalize_config(test.get("test_configuration"))
+    simulated = "goal" in config
+    turns = []
+    if prompt and _text(prompt.get("content")):
+        expect = {"response": _text(prompt.get("expected_response"))}
+        if not simulated:
+            expect["tool_calls"] = config.get("expected_tool_calls")
+        turns = [{"input": _text(prompt["content"]), "files": [], "expect": _pruned(expect)}]
+    if not simulated:
+        return {"turns": turns, "simulation": None, "expect": {}}
+    expect = {k: config.get(k) for k in ("goal", "restrictions")}
+    expect["tool_calls"] = _config_calls(config)
+    simulation = {k: config[k] for k in SIMULATION_FIELDS if k in config}
+    return {"turns": turns, "simulation": simulation, "expect": _pruned(expect)}
 
 
 def test_fingerprint(test: dict, prompt: dict | None, topic: str | None = None) -> str:
@@ -166,12 +191,11 @@ def test_fingerprint(test: dict, prompt: dict | None, topic: str | None = None) 
     overrides the test's own topic name, for a category folded into the path."""
     blob = json.dumps(
         [
-            written_turns(test, prompt),
+            _pruned(spec_of(test, prompt)),
             name_of(test.get("requirement")),
             topic if topic is not None else name_of(test.get("topic")),
             test.get("test_parameters") or None,
             test.get("test_metadata") or None,
-            normalize_config(test.get("test_configuration")),
         ],
         sort_keys=True,
         ensure_ascii=False,

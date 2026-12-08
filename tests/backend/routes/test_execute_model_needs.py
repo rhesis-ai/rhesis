@@ -14,7 +14,6 @@ from fastapi import status
 from fastapi.testclient import TestClient
 
 from rhesis.backend.app import models
-from rhesis.backend.app.constants import TestType
 from rhesis.backend.app.utils.crud_utils import get_or_create_type_lookup
 from rhesis.backend.app.utils.model_errors import MODEL_NOT_CONFIGURED, ModelConfigurationError
 
@@ -32,15 +31,7 @@ _SHAPES = {
 
 def _test_set_with_metric(test_db, organization, user, db_status, backend, shape="one_turn"):
     """A test set holding one test of *shape*, scored by one metric of *backend*."""
-    multi_turn = shape != "one_turn"
     org_id, user_id = organization.id, user.id
-    test_type = get_or_create_type_lookup(
-        test_db,
-        "TestType",
-        (TestType.MULTI_TURN if multi_turn else TestType.SINGLE_TURN).value,
-        str(org_id),
-        str(user_id),
-    )
     backend_type = get_or_create_type_lookup(
         test_db, "BackendType", backend, str(org_id), str(user_id)
     )
@@ -66,7 +57,6 @@ def _test_set_with_metric(test_db, organization, user, db_status, backend, shape
     test = models.Test(
         user_id=user_id,
         organization_id=org_id,
-        test_type_id=test_type.id,
         **_SHAPES[shape],
     )
     test_db.add_all([metric, test_set, test])
@@ -361,9 +351,6 @@ def _single_turn_test(test_db, organization, user, db_status, backend):
     metric_type = get_or_create_type_lookup(
         test_db, "MetricType", "custom-prompt", str(org_id), str(user_id)
     )
-    test_type = get_or_create_type_lookup(
-        test_db, "TestType", TestType.SINGLE_TURN.value, str(org_id), str(user_id)
-    )
     metric = models.Metric(
         name=f"{backend} requirement metric",
         class_name="NumericJudge",
@@ -377,15 +364,7 @@ def _single_turn_test(test_db, organization, user, db_status, backend):
     requirement = models.Requirement(
         name=f"{backend} requirement", organization_id=org_id, user_id=user_id
     )
-    prompt = models.Prompt(
-        content="What is 2+2?",
-        expected_response="4",
-        language_code="en",
-        organization_id=org_id,
-        user_id=user_id,
-        status_id=db_status.id,
-    )
-    test_db.add_all([metric, requirement, prompt])
+    test_db.add_all([metric, requirement])
     test_db.flush()
     test_db.execute(
         models.requirement_metric_association.insert().values(
@@ -398,9 +377,7 @@ def _single_turn_test(test_db, organization, user, db_status, backend):
     test = models.Test(
         user_id=user_id,
         organization_id=org_id,
-        test_type_id=test_type.id,
-        prompt_id=prompt.id,
-        turns=[{"input": prompt.content, "expect": {"response": prompt.expected_response}}],
+        turns=[{"input": "What is 2+2?", "expect": {"response": "4"}}],
         requirement_id=requirement.id,
     )
     test_db.add(test)
@@ -487,17 +464,9 @@ class TestExecuteSingleMultiTurnTest:
 
     @pytest.fixture
     def multi_turn_test(self, test_db, test_organization, db_user, db_status):
-        test_type = get_or_create_type_lookup(
-            test_db,
-            "TestType",
-            TestType.MULTI_TURN.value,
-            str(test_organization.id),
-            str(db_user.id),
-        )
         test = models.Test(
             user_id=db_user.id,
             organization_id=test_organization.id,
-            test_type_id=test_type.id,
             **_SHAPES["simulated"],
         )
         test_db.add(test)

@@ -50,7 +50,7 @@ _TEMPERATURE = 0.0
 #: Scoring anyway would produce a confident verdict from an admitted coin-flip.
 MIN_CONFIDENCE = 0.5
 
-#: Stamped by us, never accepted from the interpreter model. See ``interpret_test_configuration``.
+#: Stamped by us, never accepted from the interpreter model. See ``interpret_authored_fields``.
 _PROVENANCE_FIELDS = frozenset(
     {
         "interpreted_from",
@@ -71,8 +71,8 @@ def _template() -> jinja2.Template:
     return env.get_template(_TEMPLATE_NAME)
 
 
-def interpret_test_configuration(
-    test_configuration: Mapping[str, Any],
+def interpret_authored_fields(
+    authored: Mapping[str, Any],
     *,
     model: BaseLLM,
     requirement: Optional[str] = None,
@@ -84,10 +84,10 @@ def interpret_test_configuration(
     already the fail-safe state, and callers check usability regardless.
     """
     prompt = _template().render(
-        goal=test_configuration.get("goal") or "",
-        instructions=test_configuration.get("instructions") or "",
-        restrictions=test_configuration.get("restrictions") or "",
-        scenario=test_configuration.get("scenario") or "",
+        goal=authored.get("goal") or "",
+        instructions=authored.get("instructions") or "",
+        restrictions=authored.get("restrictions") or "",
+        scenario=authored.get("scenario") or "",
         requirement=requirement,
         topic=topic,
     )
@@ -111,7 +111,7 @@ def interpret_test_configuration(
 
         return EvaluationContract(
             **semantic,
-            interpreted_from=authored_fields_digest(test_configuration),
+            interpreted_from=authored_fields_digest(authored),
             interpreted_at=datetime.now(timezone.utc).isoformat(),
             interpreter_model=getattr(model, "model_name", None) or type(model).__name__,
             contract_version=CONTRACT_VERSION,
@@ -224,7 +224,7 @@ def ensure_contract(
     # Interpretation writes text, which a decision model (Jev) can't do.
     resolved = text_model_for(db, principal, model)
 
-    contract = interpret_test_configuration(
+    contract = interpret_authored_fields(
         config,
         model=resolved,
         requirement=getattr(test.requirement, "name", None),

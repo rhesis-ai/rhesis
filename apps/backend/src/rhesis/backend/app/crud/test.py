@@ -11,7 +11,6 @@ from rhesis.backend.app import models, schemas
 from rhesis.backend.app.models.requirement import Requirement
 from rhesis.backend.app.models.test import Test, test_test_set_association
 from rhesis.backend.app.models.topic import Topic
-from rhesis.backend.app.models.type_lookup import TypeLookup
 from rhesis.backend.app.utils.crud_utils import (
     bulk_delete_by_ids,
     create_item,
@@ -35,8 +34,6 @@ def get_test(
 # Every many-to-one relationship TestDetail serializes -- see schemas/test.py.
 # parent/source/organization/project are unused and intentionally excluded.
 _TEST_RELATED_FIELDS = (
-    include(models.Test.prompt),
-    include(models.Test.test_type),
     include(models.Test.user),
     include(models.Test.assignee),
     include(models.Test.owner),
@@ -46,7 +43,7 @@ _TEST_RELATED_FIELDS = (
 
 # The nested references TestDetail serializes with their own counts/tags. Without this the
 # derived loads also cascade into parent, source, organization and project, which it never shows.
-_TEST_DERIVED_CASCADE = ("prompt", "requirement")
+_TEST_DERIVED_CASCADE = ("requirement",)
 
 
 def get_test_detail(
@@ -131,8 +128,7 @@ def update_test(
         "requirement_id",
         "topic",
         "topic_id",
-        "test_type",
-        "test_type_id",
+        "simulate",
     }
     should_refresh_attributes = bool(metadata_fields & set(test.keys()))
 
@@ -319,7 +315,6 @@ def get_test_facets(
         "facets": sorted(Facet.SIMULATED if s else Facet.SCRIPTED for (s,) in simulates),
         "requirements": _distinct_names(Requirement, Test.requirement_id),
         "topics": _distinct_names(Topic, Test.topic_id),
-        "test_types": _distinct_names(TypeLookup, Test.test_type_id, "type_value"),
     }
 
 
@@ -328,32 +323,11 @@ def get_test_requirement_id(db: Session, test_id: uuid.UUID) -> Optional[uuid.UU
     return row[0] if row else None
 
 
-def get_tests_with_prompts(db: Session, test_ids: List[uuid.UUID]) -> Dict[uuid.UUID, Test]:
-    """Tests by id, with their prompt loaded."""
+def get_tests_by_id(db: Session, test_ids: List[uuid.UUID]) -> Dict[uuid.UUID, Test]:
     if not test_ids:
         return {}
-    rows = db.query(Test).options(include(Test.prompt)).filter(Test.id.in_(test_ids)).all()
+    rows = db.query(Test).filter(Test.id.in_(test_ids)).all()
     return {row.id: row for row in rows}
-
-
-def get_scripted_tests_using_prompt(db: Session, prompt_id: uuid.UUID) -> List[models.Test]:
-    """Tests whose one written turn still comes from ``prompt_id``."""
-    return (
-        db.query(models.Test)
-        .filter(
-            models.Test.prompt_id == prompt_id,
-            models.Test.metric_id.is_(None),
-            models.Test.simulate.is_(False),
-            func.jsonb_array_length(models.Test.turns) <= 1,
-        )
-        .all()
-    )
-
-
-def set_test_columns(db: Session, test: models.Test, columns: Dict[str, Any]) -> None:
-    for column, value in columns.items():
-        setattr(test, column, value)
-    db.flush()
 
 
 def test_metric_name_taken(

@@ -14,14 +14,12 @@ This document tracks the testing status of all backend routes/routers in the app
 |--------|------|--------|-----------|-------|
 | auth | `auth.py` | ✅ | `test_auth.py` | Authentication and authorization endpoints |
 | requirement | `requirement.py` | ✅ | `test_requirement.py` | Requirement management endpoints |
-| category | `category.py` | ✅ | `test_category.py` | Category CRUD operations |
 | endpoint | `endpoint.py` | ✅ | `test_endpoint.py` | Endpoint configuration management |
 | home | `home.py` | ✅ | `test_home.py` | Home/dashboard endpoints |
 | metric | `metric.py` | ✅ | `test_metric.py` | Metrics and analytics endpoints |
 | model | `model.py` | ✅ | `test_model.py` | Model management endpoints |, a
 | organization | `organization.py` | ✅ | `test_organization.py` | Organization management endpoints |
 | project | `project.py` | ✅ | `test_project.py` | Project management endpoints |
-| prompt | `prompt.py` | ✅ | `test_prompt.py` | Prompt management endpoints |
 | prompt_template | `prompt_template.py` | ✅ | `test_prompt_template.py` | Prompt template endpoints |
 | services | `services.py` | 🚧 | test_services.py | Service management endpoints |
 | source | `source.py` | ✅ | `test_source.py` | Source management endpoints |
@@ -44,26 +42,24 @@ This document tracks the testing status of all backend routes/routers in the app
 
 ## Summary
 
-- **Total Routers**: 25
-- **Tests Completed**: 17 (✅)
+- **Total Routers**: 23
+- **Tests Completed**: 15 (✅)
 - **Tests Missing**: 7 (❌)
-- **Completion Rate**: 68%
+- **Completion Rate**: 65%
 
 ### Completed Tests
 1. **auth** - Authentication and authorization functionality
 2. **requirement** - Requirement management functionality
-3. **category** - Category CRUD operations
-4. **endpoint** - Endpoint configuration management and invocation
-5. **home** - Home/dashboard endpoints with authentication scenarios
-6. **metric** - Metrics and analytics functionality with requirement relationships
-7. **model** - Model management functionality with connection testing
-8. **organization** - Organization management with onboarding and domain verification
-9. **project** - Project management functionality with ownership and authorization
-10. **prompt** - Prompt management functionality with multiturn conversations and relationships
-11. **prompt_template** - Prompt template management with multilingual support and content validation
-12. **source** - Source management with URL validation, citations, and entity type support
-13. **status** - Status management with workflow support and entity type relationships
-14. **topic** - Topic management functionality
+3. **endpoint** - Endpoint configuration management and invocation
+4. **home** - Home/dashboard endpoints with authentication scenarios
+5. **metric** - Metrics and analytics functionality with requirement relationships
+6. **model** - Model management functionality with connection testing
+7. **organization** - Organization management with onboarding and domain verification
+8. **project** - Project management functionality with ownership and authorization
+9. **prompt_template** - Prompt template management with multilingual support and content validation
+10. **source** - Source management with URL validation, citations, and entity type support
+11. **status** - Status management with workflow support and entity type relationships
+12. **topic** - Topic management functionality
 
 ### Priority for Next Tests
 Consider implementing tests for these critical routes first:

@@ -98,7 +98,6 @@ const makeResult = (
     },
     test_output: { output: 'ok', context: [], session_id: 'sess' },
     status: { id: u(10), name: 'Pass' },
-    prompt_id: u(20),
     ...overrides,
   }) as unknown as TestResultDetail;
 

@@ -98,19 +98,6 @@ class TestNormalizeRow:
         assert result["prompt"]["language_code"] == "fr"
         assert isinstance(result["prompt"]["content"], str)
 
-    def test_parses_test_configuration_json_string(self):
-        row = {
-            "category": "Safety",
-            "topic": "Content",
-            "requirement": "Refusal",
-            "test_configuration": '{"goal": "Test goal", "instructions": "Do X"}',
-        }
-        result = normalize_row(row)
-        assert result["test_configuration"] == {
-            "goal": "Test goal",
-            "instructions": "Do X",
-        }
-
 
 # ── rows_to_test_data ────────────────────────────────────────────
 
@@ -129,7 +116,7 @@ class TestRowsToTestData:
         assert len(result) == 1
         assert "category" not in result[0]
         assert result[0]["topic"] == "Content"
-        assert result[0]["prompt"]["content"] == "test"
+        assert result[0]["turns"] == [{"input": "test"}]
 
     def test_skips_empty_rows(self):
         rows = [
@@ -156,8 +143,7 @@ class TestRowsToTestData:
         ]
         result = rows_to_test_data(rows)
         assert len(result) == 1
-        assert result[0]["prompt"]["content"] == "actual text"
-        assert isinstance(result[0]["prompt"]["content"], str)
+        assert result[0]["turns"] == [{"input": "actual text"}]
 
     def test_missing_labels_stay_blank(self):
         rows = [{"prompt": {"content": "test"}}]
@@ -172,26 +158,21 @@ class TestRowsToTestData:
             {"topic": "T", "requirement": "R", "goal": "A goal"},
         ]
         question, conversation = rows_to_test_data(rows)
-        assert question["prompt"]["content"] == "A question"
-        assert "test_configuration" not in question
-        assert conversation["test_configuration"]["goal"] == "A goal"
-        assert "prompt" not in conversation
+        assert question["turns"] == [{"input": "A question"}]
+        assert "simulation" not in question
+        assert conversation["turns"] == []
+        assert conversation["simulation"] == {}
+        assert conversation["expect"] == {"goal": "A goal"}
 
-    def test_test_configuration_json_string_parsed(self):
+    def test_a_question_keeps_its_expected_answer_and_language(self):
         rows = [
             {
-                "category": "Safety",
-                "topic": "Content",
-                "requirement": "Refusal",
-                "test_configuration": '{"goal": "Probe the model", "instructions": "Ask"}',
+                "prompt": {"content": "Hi", "expected_response": "Hello", "language_code": "de"},
             }
         ]
-        result = rows_to_test_data(rows)
-        assert len(result) == 1
-        assert result[0]["test_configuration"] == {
-            "goal": "Probe the model",
-            "instructions": "Ask",
-        }
+        [test] = rows_to_test_data(rows)
+        assert test["turns"] == [{"input": "Hi", "expect": {"response": "Hello"}}]
+        assert test["language_code"] == "de"
 
     def test_includes_turn_fields_from_flat_rows(self):
         rows = [
@@ -206,8 +187,8 @@ class TestRowsToTestData:
         ]
         result = rows_to_test_data(rows)
         assert len(result) == 1
-        config = result[0]["test_configuration"]
-        assert config["goal"] == "Test goal"
+        assert result[0]["expect"]["goal"] == "Test goal"
+        config = result[0]["simulation"]
         assert config["min_turns"] == 3
         assert config["max_turns"] == 8
 
@@ -224,7 +205,7 @@ class TestRowsToTestData:
         ]
         result = rows_to_test_data(rows)
         assert len(result) == 1
-        config = result[0]["test_configuration"]
+        config = result[0]["simulation"]
         assert config["min_turns"] == 2
         assert config["max_turns"] == 15
 
@@ -241,7 +222,7 @@ class TestRowsToTestData:
         ]
         result = rows_to_test_data(rows)
         assert len(result) == 1
-        config = result[0]["test_configuration"]
+        config = result[0]["simulation"]
         assert "min_turns" not in config
         assert "max_turns" not in config
 
@@ -333,10 +314,8 @@ class TestImportServiceParse:
         assert result["total_rows"] == 1
         assert "validation_summary" in result
         assert "preview" in result
-        assert "test_type_warning" not in result
         session = ImportSessionStore.get_session(import_id)
         assert session.parsed_rows[0]["topic"] == "Safety › Content"
-        assert "test_type" not in session.parsed_rows[0]
 
     def test_parse_nonexistent_session(self):
         with pytest.raises(ValueError, match="not found"):

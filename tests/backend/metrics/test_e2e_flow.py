@@ -82,15 +82,11 @@ class TestE2EFlow:
         return test_run
 
     @pytest.fixture
-    def test_with_turns(self, test_db, db_test_with_prompt):
-        """The prompt fixture's test, given the one turn a test now runs from."""
-        prompt = db_test_with_prompt.prompt
-        db_test_with_prompt.turns = [
-            {"input": prompt.content, "expect": {"response": prompt.expected_response}}
-        ]
+    def test_with_turns(self, test_db, db_scripted_test):
+        """A test with one written turn and the answer it expects."""
         test_db.commit()
-        test_db.refresh(db_test_with_prompt)
-        return db_test_with_prompt
+        test_db.refresh(db_scripted_test)
+        return db_scripted_test
 
     @pytest.fixture
     def full_test_setup(self, test_db, test_with_turns, test_endpoint, test_run):

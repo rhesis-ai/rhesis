@@ -24,20 +24,18 @@ from fastapi.testclient import TestClient
 
 from ..endpoints import APIEndpoints
 from .data_factories import (
-    RequirementDataFactory,
-    CategoryDataFactory,
     MetricDataFactory,
     ModelDataFactory,
     ProjectDataFactory,
-    PromptDataFactory,
+    RequirementDataFactory,
     TopicDataFactory,
 )
 from .factories import (
-    RequirementFactory,
     EntityFactory,
+    RequirementFactory,
     TopicFactory,
-    create_requirement_factory,
     create_generic_factory,
+    create_requirement_factory,
     create_topic_factory,
 )
 
@@ -45,7 +43,9 @@ from .factories import (
 
 
 @pytest.fixture
-def requirement_factory(authenticated_client: TestClient) -> Generator[RequirementFactory, None, None]:
+def requirement_factory(
+    authenticated_client: TestClient,
+) -> Generator[RequirementFactory, None, None]:
     """Requirement factory with automatic cleanup
 
     Provides a factory for creating requirement entities with automatic cleanup
@@ -68,14 +68,6 @@ def topic_factory(authenticated_client: TestClient) -> Generator[TopicFactory, N
     Provides a factory for creating topic entities with automatic cleanup.
     """
     factory = create_topic_factory(authenticated_client)
-    yield factory
-    factory.cleanup()
-
-
-@pytest.fixture
-def category_factory(authenticated_client: TestClient) -> Generator[EntityFactory, None, None]:
-    """Category factory with automatic cleanup"""
-    factory = create_generic_factory(authenticated_client, APIEndpoints.CATEGORIES)
     yield factory
     factory.cleanup()
 
@@ -120,14 +112,6 @@ def project_factory(authenticated_client: TestClient) -> Generator[EntityFactory
     factory.cleanup()
 
 
-@pytest.fixture
-def prompt_factory(authenticated_client: TestClient) -> Generator[EntityFactory, None, None]:
-    """🤖 Prompt factory with automatic cleanup"""
-    factory = create_generic_factory(authenticated_client, APIEndpoints.PROMPTS)
-    yield factory
-    factory.cleanup()
-
-
 # === DATA FIXTURES (NO CLEANUP NEEDED) ===
 
 
@@ -168,12 +152,6 @@ def topic_update_data():
 
 
 @pytest.fixture
-def category_data():
-    """Standard category test data"""
-    return CategoryDataFactory.sample_data()
-
-
-@pytest.fixture
 def metric_data():
     """Standard metric test data"""
     return MetricDataFactory.sample_data()
@@ -195,24 +173,6 @@ def minimal_project_data():
 def project_update_data():
     """Project update data"""
     return ProjectDataFactory.update_data()
-
-
-@pytest.fixture
-def prompt_data():
-    """🤖 Sample prompt data"""
-    return PromptDataFactory.sample_data()
-
-
-@pytest.fixture
-def minimal_prompt_data():
-    """🤖 Minimal prompt data"""
-    return PromptDataFactory.minimal_data()
-
-
-@pytest.fixture
-def prompt_update_data():
-    """🤖 Prompt update data"""
-    return PromptDataFactory.update_data()
 
 
 @pytest.fixture
@@ -339,13 +299,11 @@ __all__ = [
     # Factory fixtures
     "requirement_factory",
     "topic_factory",
-    "category_factory",
     "comment_factory",
     "metric_factory",
     "model_factory",
     "endpoint_factory",
     "project_factory",
-    "prompt_factory",
     # Data fixtures
     "requirement_data",
     "minimal_requirement_data",
@@ -353,15 +311,11 @@ __all__ = [
     "topic_data",
     "minimal_topic_data",
     "topic_update_data",
-    "category_data",
     "metric_data",
     "model_data",
     "project_data",
     "minimal_project_data",
     "project_update_data",
-    "prompt_data",
-    "minimal_prompt_data",
-    "prompt_update_data",
     # Edge case fixtures
     "long_name_requirement_data",
     "special_chars_requirement_data",

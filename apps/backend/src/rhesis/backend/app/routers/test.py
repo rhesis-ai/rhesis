@@ -94,14 +94,13 @@ def create_tests_bulk(
     {
         "tests": [
             {
-                "prompt": {
-                    "content": "Prompt text",
-                    "language_code": "en",
-                    "expected_response": "Optional expected response"
-                },
+                "turns": [{"input": "Question text", "expect": {"response": "Optional"}}],
+                "simulation": null,  # Or {"instructions": ..., "max_turns": ...} to simulate
+                "expect": {},  # Test-level: goal, restrictions, tool_calls
+                "metrics": [],  # The test's own metrics
                 "requirement": "Requirement name",
                 "topic": "Category › Topic",  # A topic path, or its levels as a list
-                "test_configuration": {},  # Optional test configuration
+                "language_code": "en",  # Optional
                 "test_parameters": {},  # Optional values for the endpoint's request templates
                 "metadata": {},  # Optional, stored as the test's test_metadata
                 "assignee_id": "uuid",  # Optional assignee ID
@@ -212,7 +211,7 @@ def extract_test_from_conversation_endpoint(
             db=db,
             messages=request.messages,
             user=current_user,
-            test_type=request.test_type or "Multi-Turn",
+            facet=request.facet,
         )
     except ModelNotConfiguredError as e:
         # Save-as-test has always answered 400, deployment default included.
@@ -238,7 +237,7 @@ def read_tests(
     select: str | None = Query(
         None,
         alias="$select",
-        description="Comma-separated list of fields to return (e.g. id,prompt,requirement)",
+        description="Comma-separated list of fields to return (e.g. id,turns,requirement)",
     ),
     db: Session = Depends(get_tenant_db_session),
     tenant_context=Depends(get_tenant_context),
@@ -489,27 +488,22 @@ async def execute_test_endpoint(
     **Two execution modes:**
 
     1. **Existing test**: Provide `test_id` to execute an existing test
-    2. **Inline test**: Provide complete test definition:
-       - For single-turn: `prompt`, optionally `requirement` and `topic`
-       - For multi-turn: `test_configuration` (with goal), optionally `requirement` and `topic`
+    2. **Inline test**: Describe the test by its `turns`, `simulation`, `expect` and
+       `metrics`, optionally with `requirement` and `topic`
 
     **Parameters:**
     - `test_id`: Optional UUID of existing test
     - `endpoint_id`: Required UUID of endpoint to execute against
-    - `evaluate_metrics`: Whether to evaluate and return test_metrics (default: True)
-    - `prompt`: For single-turn tests (if test_id not provided)
-    - `test_configuration`: For multi-turn tests (if test_id not provided)
+    - `evaluate_metrics`: Whether to evaluate and return the metrics (default: True)
+    - `turns`, `simulation`, `expect`, `metrics`: The inline test (if test_id not provided)
     - `requirement`, `topic`: Optional labels of an inline test
-    - `test_type`: Optional, auto-detected if not provided
 
     **Returns:**
     - `test_id`: Test identifier
-    - `prompt_id`: Prompt identifier (single-turn only)
     - `execution_time`: Execution time in milliseconds
     - `test_output`: Raw endpoint output (always returned)
     - `test_metrics`: Evaluated metrics (only if evaluate_metrics=True)
     - `status`: Pass/Fail/Error/Pending status
-    - `test_configuration`: Test configuration (multi-turn only)
 
     **Example requests:**
 
@@ -521,28 +515,21 @@ async def execute_test_endpoint(
       "evaluate_metrics": true
     }
 
-    // Execute inline single-turn test
+    // Execute an inline scripted test
     {
       "endpoint_id": "uuid-here",
       "evaluate_metrics": true,
-      "prompt": {
-        "content": "What is 2+2?",
-        "language_code": "en",
-        "expected_response": "4"
-      },
+      "turns": [{"input": "What is 2+2?", "expect": {"response": "4"}}],
       "requirement": "Mathematical Reasoning",
       "topic": "Math › Arithmetic"
     }
 
-    // Execute inline multi-turn test
+    // Execute an inline simulated test
     {
       "endpoint_id": "uuid-here",
       "evaluate_metrics": true,
-      "test_configuration": {
-        "goal": "Book a flight to Paris",
-        "max_turns": 10,
-        "min_turns": 5
-      },
+      "simulation": {"max_turns": 10, "min_turns": 5},
+      "expect": {"goal": "Book a flight to Paris"},
       "requirement": "Task Completion",
       "topic": "Booking › Travel"
     }

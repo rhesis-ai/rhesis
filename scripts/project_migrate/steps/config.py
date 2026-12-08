@@ -13,6 +13,10 @@ ENDPOINT_SECRET_FIELDS = frozenset(
 
 
 def preflight(m: Migration) -> None:
+    if "turns" not in m.props("TestCreate"):
+        raise Abort(
+            "the target runs a Rhesis version from before tests had turns; upgrade it first"
+        )
     proj = m.dst.get(f"/projects/{m.dst.project_id}")
     m.log(f"Target project: '{proj['name']}' on {m.dst.base}")
     for kind, key in (
@@ -174,17 +178,11 @@ def requirement_metric_links(m: Migration) -> None:
 TOPIC_SEPARATOR = " › "
 
 
-def folds_category(m: Migration) -> bool:
-    """A target without categories holds a test's category as its topic path's first level."""
-    return "category_id" not in m.props("TestCreate")
-
-
 def topic_of(m: Migration, test: dict) -> dict | None:
-    """The topic a source test maps to: its own, or with a category folded in, the path
-    [category, topic] (or [category] alone) under an id made of both."""
+    """The topic a source test maps to: its own, or with an older source's category folded in,
+    the path [category, topic] (or [category] alone) under an id made of both."""
     topic, category = test.get("topic"), test.get("category")
-    # Only an older source has a category of its own; a newer one repeats its topic's first level.
-    if not isinstance(category, dict) or not folds_category(m):
+    if not isinstance(category, dict):
         return topic
     levels = [category["name"], *([topic["name"]] if topic else [])]
     return {

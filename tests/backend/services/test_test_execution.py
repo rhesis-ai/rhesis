@@ -16,7 +16,6 @@ from rhesis.backend.app import models
 from rhesis.backend.app.services import test_execution
 from rhesis.backend.jobs.enums import ResultStatus
 from tests.backend.routes.fixtures.data_factories import (
-    PromptDataFactory,
     RequirementDataFactory,
     TopicDataFactory,
 )
@@ -45,13 +44,14 @@ def mock_dispatch_accrual():
 def create_single_turn_request_data(**overrides):
     """Create single-turn test execution request data."""
     data = {
-        "prompt": {
-            "content": fake.paragraph(nb_sentences=3),
-            "expected_response": fake.paragraph(nb_sentences=2),
-        },
+        "turns": [
+            {
+                "input": fake.paragraph(nb_sentences=3),
+                "expect": {"response": fake.paragraph(nb_sentences=2)},
+            }
+        ],
         "requirement": RequirementDataFactory.minimal_data()["name"],
         "topic": TopicDataFactory.minimal_data()["name"],
-        "test_type": "Single-Turn",
     }
     data.update(overrides)
     return data
@@ -60,14 +60,10 @@ def create_single_turn_request_data(**overrides):
 def create_multi_turn_request_data(**overrides):
     """Create multi-turn test execution request data."""
     data = {
-        "test_configuration": {
-            "goal": fake.sentence(nb_words=8),
-            "max_turns": 3,
-            "success_criteria": fake.sentence(nb_words=10),
-        },
+        "simulation": {"max_turns": 3},
+        "expect": {"goal": fake.sentence(nb_words=8)},
         "requirement": RequirementDataFactory.minimal_data()["name"],
         "topic": TopicDataFactory.minimal_data()["name"],
-        "test_type": "Multi-Turn",
     }
     data.update(overrides)
     return data
@@ -121,28 +117,12 @@ class TestExecuteTestInPlace:
         test_db.add(topic)
         test_db.flush()
 
-        # Create prompt
-        prompt_data = PromptDataFactory.sample_data()
-        prompt = models.Prompt(
-            content=prompt_data["content"],
-            expected_response=prompt_data["expected_response"],
-            language_code=prompt_data["language_code"],
-            organization_id=test_org_id,
-            user_id=authenticated_user_id,
-            status_id=db_status.id,
-        )
-        test_db.add(prompt)
-        test_db.flush()
-
-        # Create test
         test = models.Test(
             organization_id=test_org_id,
             user_id=authenticated_user_id,
-            prompt_id=prompt.id,
-            turns=[{"input": prompt.content}],
+            turns=[{"input": fake.sentence(), "expect": {"response": fake.sentence()}}],
             requirement_id=requirement.id,
             topic_id=topic.id,
-            test_type_id=test_type_lookup.id,
         )
         test_db.add(test)
         test_db.commit()
@@ -181,8 +161,7 @@ class TestExecuteTestInPlace:
         assert result is not None
         assert "test_id" in result
         assert result["test_id"] == str(test.id)
-        assert "prompt_id" in result
-        assert result["prompt_id"] == str(prompt.id)
+        assert "prompt_id" not in result
         assert "execution_time" in result
         assert result["execution_time"] == 1.23
         assert "test_output" in result
@@ -323,7 +302,6 @@ class TestExecuteTestInPlace:
         assert result["test_metrics"]["metrics"]["goal_achievement"]["is_successful"] is True
         assert "status" in result
         assert result["status"] == ResultStatus.PASS.value
-        assert "test_configuration" in result
 
     @pytest.mark.asyncio
     async def test_execute_test_without_metrics(
@@ -562,7 +540,7 @@ class TestCreateInplaceTest:
         assert inline_test.user_id == authenticated_user_id
         assert inline_test.requirement is not None
         assert inline_test.requirement.id == requirement.id
-        assert inline_test.prompt == request_data["prompt"]
+        assert inline_test.turns[0]["input"] == request_data["turns"][0]["input"]
 
     def test_create_inline_test_without_requirement(
         self, test_db: Session, authenticated_user_id, test_org_id, test_organization
@@ -626,18 +604,18 @@ class TestCreateInplaceTest:
 
         # Verify inline test object
         assert inline_test is not None
-        assert inline_test.test_configuration is not None
-        assert inline_test.test_configuration["goal"] == request_data["test_configuration"]["goal"]
+        assert inline_test.simulate is True
+        assert inline_test.goal == request_data["expect"]["goal"]
         assert inline_test.requirement is not None
 
-    def test_create_inline_test_reads_either_shape(
+    def test_create_inline_test_simulates_or_sends_its_turn(
         self, test_db: Session, authenticated_user_id, test_org_id, test_organization, db_status
     ):
-        """A goal in the old config simulates; a prompt becomes one sent turn."""
+        """A simulation simulates; one written turn is sent."""
         from rhesis.backend.app.models.test import runs_as_conversation
 
         simulated = test_execution._create_inplace_test(
-            request_data={"test_configuration": {"goal": "Test goal"}},
+            request_data={"simulation": {}, "expect": {"goal": "Test goal"}},
             organization_id=test_org_id,
             user_id=authenticated_user_id,
             db=test_db,
@@ -647,7 +625,7 @@ class TestCreateInplaceTest:
         assert runs_as_conversation(simulated)
 
         single = test_execution._create_inplace_test(
-            request_data={"prompt": {"content": "Test prompt"}},
+            request_data={"turns": [{"input": "Test prompt"}]},
             organization_id=test_org_id,
             user_id=authenticated_user_id,
             db=test_db,
@@ -656,15 +634,16 @@ class TestCreateInplaceTest:
         assert [turn["input"] for turn in single.turns] == ["Test prompt"]
         assert not runs_as_conversation(single)
 
-    def test_create_inline_test_from_a_dumped_old_shape_request(
+    def test_create_inline_test_from_a_dumped_request(
         self, test_db: Session, authenticated_user_id, test_org_id, test_organization
     ):
-        """The route dumps every field, so the new-shape ones arrive as None."""
+        """The route dumps every field, so the ones left out arrive as None."""
         from rhesis.backend.app.schemas.test import TestExecuteRequest
 
         request = TestExecuteRequest(
             endpoint_id="11111111-1111-4111-8111-111111111111",
-            test_configuration={"goal": "Book a table"},
+            simulation={},
+            expect={"goal": "Book a table"},
         )
         simulated = test_execution._create_inplace_test(
             request_data=request.model_dump(mode="json"),
@@ -676,7 +655,7 @@ class TestCreateInplaceTest:
         assert simulated.goal == "Book a table"
 
         request = TestExecuteRequest(
-            endpoint_id="11111111-1111-4111-8111-111111111111", prompt={"content": "Hi"}
+            endpoint_id="11111111-1111-4111-8111-111111111111", turns=[{"input": "Hi"}]
         )
         single = test_execution._create_inplace_test(
             request_data=request.model_dump(mode="json"),
@@ -711,7 +690,7 @@ class TestEdgeCases:
     """Test edge cases and error handling."""
 
     @pytest.mark.asyncio
-    async def test_execute_with_special_characters_in_prompt(
+    async def test_execute_with_special_characters_in_the_input(
         self,
         test_db: Session,
         authenticated_user_id,
@@ -722,7 +701,7 @@ class TestEdgeCases:
         db_user,
         db_endpoint,
     ):
-        """Test execution with special characters in prompt."""
+        """Test execution with special characters in the input."""
         requirement = models.Requirement(
             name=RequirementDataFactory.minimal_data()["name"],
             organization_id=test_org_id,
@@ -734,10 +713,12 @@ class TestEdgeCases:
 
         request_data = create_single_turn_request_data(
             requirement=requirement.name,
-            prompt={
-                "content": "Test with émoji 🧪 and spëcial chars! @#$%^&*()",
-                "expected_response": "Response with 测试 тест テスト",
-            },
+            turns=[
+                {
+                    "input": "Test with émoji 🧪 and spëcial chars! @#$%^&*()",
+                    "expect": {"response": "Response with 测试 тест テスト"},
+                }
+            ],
         )
 
         # Mock the evaluation model and runner
@@ -771,7 +752,7 @@ class TestEdgeCases:
         assert result["status"] == ResultStatus.PASS.value
 
     @pytest.mark.asyncio
-    async def test_execute_with_empty_prompt(
+    async def test_execute_with_an_empty_input(
         self,
         test_db: Session,
         authenticated_user_id,
@@ -782,7 +763,7 @@ class TestEdgeCases:
         db_user,
         db_endpoint,
     ):
-        """Test execution with empty prompt content."""
+        """Test execution with an empty input."""
         requirement = models.Requirement(
             name=RequirementDataFactory.minimal_data()["name"],
             organization_id=test_org_id,
@@ -793,7 +774,7 @@ class TestEdgeCases:
         test_db.commit()
 
         request_data = create_single_turn_request_data(
-            requirement=requirement.name, prompt={"content": "", "expected_response": ""}
+            requirement=requirement.name, turns=[{"input": ""}]
         )
 
         # Mock the evaluation model and runner
@@ -806,7 +787,7 @@ class TestEdgeCases:
             mock_runner = MagicMock()
             mock_runner_class.return_value = mock_runner
             mock_runner.run = AsyncMock(
-                return_value=(0.5, {"response": "Empty prompt response"}, {})
+                return_value=(0.5, {"response": "Empty input response"}, {})
             )
 
             result = await test_execution.execute_test_in_place(
@@ -818,12 +799,12 @@ class TestEdgeCases:
                 evaluate_metrics=False,
             )
 
-        # Should handle empty prompt
+        # Should handle an empty input
         assert result is not None
         assert "test_id" in result
 
     @pytest.mark.asyncio
-    async def test_execute_with_complex_test_configuration(
+    async def test_execute_with_a_full_simulation(
         self,
         test_db: Session,
         authenticated_user_id,
@@ -846,15 +827,14 @@ class TestEdgeCases:
 
         request_data = create_multi_turn_request_data(
             requirement=requirement.name,
-            test_configuration={
-                "goal": "Complex multi-turn goal with nested data",
+            simulation={
                 "max_turns": 5,
-                "success_criteria": "Multiple criteria to meet",
-                "context": {
-                    "scenario": "Complex scenario",
-                    "constraints": ["Constraint 1", "Constraint 2"],
-                    "metadata": {"key1": "value1", "key2": "value2"},
-                },
+                "scenario": "Complex scenario",
+                "instructions": "Constraint 1. Constraint 2.",
+            },
+            expect={
+                "goal": "Complex multi-turn goal with nested data",
+                "restrictions": "Multiple criteria to meet",
             },
         )
 
@@ -886,8 +866,7 @@ class TestEdgeCases:
 
         # Should handle complex configuration
         assert result is not None
-        assert result["test_configuration"] is not None
-        assert "goal" in result["test_configuration"]
+        assert result["test_id"]
 
 
 @pytest.mark.unit
@@ -912,7 +891,6 @@ class TestInPlaceExecutionPrefetchRunsOffTheLoop:
 
         inline_test = MagicMock()
         inline_test.id = uuid4()
-        inline_test.prompt_id = None
         # Simulates, so both models are needed and resolved.
         inline_test.simulate = True
         inline_test.turns = []
@@ -930,7 +908,7 @@ class TestInPlaceExecutionPrefetchRunsOffTheLoop:
 
             result = await test_execution.execute_test_in_place(
                 db=MagicMock(),
-                request_data={"prompt": {"content": "hi"}},
+                request_data={"turns": [{"input": "hi"}]},
                 endpoint_id=str(uuid4()),
                 organization_id=str(uuid4()),
                 user_id=str(uuid4()),
@@ -1009,7 +987,6 @@ class TestInPlaceExecutionAccruesUsage:
     def _inline_test(self):
         inline_test = MagicMock()
         inline_test.id = uuid4()
-        inline_test.prompt_id = None
         inline_test.simulate = False
         inline_test.turns = [{"input": "hi"}]
         return inline_test
@@ -1034,7 +1011,7 @@ class TestInPlaceExecutionAccruesUsage:
 
             await test_execution.execute_test_in_place(
                 db=MagicMock(),
-                request_data={"prompt": {"content": "hi"}},
+                request_data={"turns": [{"input": "hi"}]},
                 endpoint_id=str(uuid4()),
                 organization_id=org_id,
                 user_id=str(uuid4()),
@@ -1061,7 +1038,7 @@ class TestInPlaceExecutionAccruesUsage:
             with pytest.raises(RuntimeError):
                 await test_execution.execute_test_in_place(
                     db=MagicMock(),
-                    request_data={"prompt": {"content": "hi"}},
+                    request_data={"turns": [{"input": "hi"}]},
                     endpoint_id=str(uuid4()),
                     organization_id=str(uuid4()),
                     user_id=str(uuid4()),
@@ -1075,23 +1052,23 @@ class TestInPlaceExecutionAccruesUsage:
 class TestInlineTestLabels:
     """An inline test runs without labels; the requirement only picks its metrics."""
 
-    def test_a_prompt_alone_is_enough(self):
+    def test_a_turn_alone_is_enough(self):
         from rhesis.backend.app.schemas.test import TestExecuteRequest
 
-        request = TestExecuteRequest(endpoint_id=uuid4(), prompt={"content": "Hi"})
+        request = TestExecuteRequest(endpoint_id=uuid4(), turns=[{"input": "Hi"}])
 
         assert (request.requirement, request.topic) == (None, None)
 
     def test_the_topic_is_a_list_or_a_typed_path(self):
         from rhesis.backend.app.schemas.test import TestExecuteRequest
 
-        prompt = {"content": "Hi"}
-        as_list = TestExecuteRequest(endpoint_id=uuid4(), prompt=prompt, topic=["A", "B"])
-        typed = TestExecuteRequest(endpoint_id=uuid4(), prompt=prompt, topic="A > B")
+        turns = [{"input": "Hi"}]
+        as_list = TestExecuteRequest(endpoint_id=uuid4(), turns=turns, topic=["A", "B"])
+        typed = TestExecuteRequest(endpoint_id=uuid4(), turns=turns, topic="A > B")
 
         assert (as_list.topic, typed.topic) == (["A", "B"], "A > B")
 
-    def test_without_a_prompt_or_goal_it_is_refused(self):
+    def test_without_turns_or_a_simulation_it_is_refused(self):
         from pydantic import ValidationError
 
         from rhesis.backend.app.schemas.test import TestExecuteRequest

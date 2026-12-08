@@ -9,7 +9,7 @@ import uuid
 from typing import Dict, List, Optional, Sequence, Tuple
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session, contains_eager, joinedload
+from sqlalchemy.orm import Session, contains_eager
 
 from rhesis.backend.app import models
 
@@ -325,8 +325,7 @@ def get_test_in_test_set(
     """Load a test, but only if it belongs to the given test set.
 
     The membership join is the point: it doubles as the authorization check for the
-    per-test Explorer endpoints. The prompt is eager-loaded because callers either
-    rewrite or serialize it.
+    per-test Explorer endpoints.
 
     Parameters
     ----------
@@ -346,7 +345,6 @@ def get_test_in_test_set(
     """
     return (
         db.query(models.Test)
-        .options(joinedload(models.Test.prompt))
         .join(
             test_test_set_association,
             models.Test.id == test_test_set_association.c.test_id,
@@ -415,10 +413,10 @@ def create_explorer_test(
     metadata: Optional[ExplorerTestMetadata] = None,
     explorer_row: bool = False,
 ) -> models.Test:
-    """Insert an Explorer test, plus the prompt holding its input when it has one.
+    """Insert an Explorer test, with its input as its one turn when it has one.
 
-    ``content=None`` skips the prompt entirely, which is how topic markers are stored --
-    they are Test rows with no prompt and ``test_metadata["label"] == "topic_marker"``.
+    ``content=None`` stores no turn, which is how topic markers are stored -- they are Test
+    rows with no turns and ``test_metadata["label"] == "topic_marker"``.
     Associating the test with its test set is the caller's job, since that goes through
     the shared ``create_test_set_associations`` service.
 
@@ -433,7 +431,7 @@ def create_explorer_test(
     topic_id : uuid.UUID, optional
         Topic to file the test under
     content : str, optional
-        Prompt text; when None no prompt row is created
+        The test's input; when None the test has no turn
     metadata : ExplorerTestMetadata, optional
         Value for ``test_metadata``
     explorer_row : bool, default False
@@ -445,20 +443,8 @@ def create_explorer_test(
     models.Test
         The inserted test, flushed so its id is populated.
     """
-    prompt_id = None
-    if content is not None:
-        db_prompt = models.Prompt(
-            content=content,
-            organization_id=organization_id,
-            user_id=user_id,
-        )
-        db.add(db_prompt)
-        db.flush()
-        prompt_id = db_prompt.id
-
     db_test = models.Test(
         topic_id=topic_id,
-        prompt_id=prompt_id,
         turns=[{"input": (content or "").strip()}] if (content or "").strip() else [],
         test_metadata=(
             metadata.model_dump(mode="json", exclude_none=True) if metadata is not None else None
@@ -476,7 +462,7 @@ def update_explorer_test(
     db: Session,
     db_test: models.Test,
     *,
-    prompt_content: Optional[str] = None,
+    input: Optional[str] = None,
     metadata: Optional[ExplorerTestMetadata] = None,
     topic_id: Optional[uuid.UUID] = None,
 ) -> models.Test:
@@ -493,8 +479,8 @@ def update_explorer_test(
         Database session
     db_test : models.Test
         Test to update
-    prompt_content : str, optional
-        New prompt text; ignored when the test has no prompt
+    input : str, optional
+        New input; ignored when the test has no turn
     metadata : ExplorerTestMetadata, optional
         Replacement ``test_metadata``, written only when it differs
     topic_id : uuid.UUID, optional
@@ -505,12 +491,9 @@ def update_explorer_test(
     models.Test
         The same instance, flushed and refreshed.
     """
-    if prompt_content is not None and db_test.prompt:
-        db_test.prompt.content = prompt_content
-        db.add(db_test.prompt)
-        stripped = prompt_content.strip()
-        if stripped:
-            db_test.turns = [{**(db_test.turns or [{}])[0], "input": stripped}]
+    stripped = (input or "").strip()
+    if stripped and db_test.turns:
+        db_test.turns = [{**db_test.turns[0], "input": stripped}]
 
     if metadata is not None:
         dumped = metadata.model_dump(mode="json", exclude_none=True)

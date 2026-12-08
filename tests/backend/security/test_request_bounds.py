@@ -60,7 +60,7 @@ class TestBulkListCap:
         assert response.status_code == 422, response.text
 
     def test_oversized_bulk_test_set_is_rejected(self, authenticated_client):
-        test = {"prompt": {"content": "x"}, "behavior": "b", "category": "c", "topic": "t"}
+        test = {"turns": [{"input": "x"}], "requirement": "b", "topic": "c › t"}
         response = authenticated_client.post(
             "/test_sets/bulk",
             json={

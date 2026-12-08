@@ -4,7 +4,6 @@ Converts normalised row dicts into the TestData payload format consumed
 by bulk_create_test_set, including turn-config value parsing.
 """
 
-import json
 import logging
 import re
 from typing import Any, Dict, List, Optional, Tuple
@@ -66,82 +65,83 @@ def parse_turn_config(value: str) -> Optional[Tuple[Optional[int], Optional[int]
     return None
 
 
+def _simulated(row: Dict[str, Any]) -> Dict[str, Any]:
+    """A conversation row's simulation and expectations."""
+    simulation: Dict[str, Any] = {}
+    for field in ("instructions", "scenario"):
+        value = str(row.get(field) or "").strip()
+        if value:
+            simulation[field] = value
+
+    raw_min = row.get("min_turns")
+    if raw_min is not None and str(raw_min).strip():
+        simulation["min_turns"] = int(raw_min)
+
+    raw_max = row.get("max_turns")
+    if raw_max is not None and str(raw_max).strip():
+        # Support range "2-5" → min_turns=2, max_turns=5;
+        # single value "3" → min_turns=3, max_turns=3.
+        parsed = parse_turn_config(str(raw_max).strip())
+        if parsed is not None:
+            min_v, max_v = parsed
+            if min_v is not None and "min_turns" not in simulation:
+                simulation["min_turns"] = min_v
+            if max_v is not None:
+                simulation["max_turns"] = max_v
+
+    expect = {
+        field: str(row.get(field)).strip()
+        for field in ("goal", "restrictions")
+        if str(row.get(field) or "").strip()
+    }
+    return {"turns": [], "simulation": simulation, "expect": expect}
+
+
+def _scripted(prompt: Dict[str, Any]) -> Dict[str, Any]:
+    """A question row's one turn, from its prompt fields."""
+    content = prompt.get("content")
+    if isinstance(content, dict):
+        nested = content if "content" in content else {"content": str(content)}
+        prompt = {**prompt, **nested}
+    text = str(prompt.get("content") or "").strip()
+    if not text:
+        return {}
+    turn: Dict[str, Any] = {"input": text}
+    expected = str(prompt.get("expected_response") or "").strip()
+    if expected:
+        turn["expect"] = {"response": expected}
+    test: Dict[str, Any] = {"turns": [turn]}
+    if prompt.get("language_code"):
+        test["language_code"] = prompt["language_code"]
+    return test
+
+
 def rows_to_test_data(
     rows: List[Dict[str, Any]],
 ) -> List[Dict[str, Any]]:
     """Convert normalized rows to the TestData payload format.
 
-    A row with a goal is a conversation, any other a question; one file may mix
-    both. Rows with no prompt, goal, topic or requirement are skipped.
+    A row with a goal is a simulated conversation, any other a one-turn question; one file
+    may mix both. Rows with no prompt, goal, topic or requirement are skipped.
     """
     tests = []
     for row in rows:
-        prompt = row.get("prompt", {})
-        prompt_content = prompt.get("content", "") if isinstance(prompt, dict) else ""
+        prompt = row.get("prompt") if isinstance(row.get("prompt"), dict) else {}
         topic = row.get("topic", "")
         requirement = row.get("requirement", "")
         is_conversation = has_goal(row)
 
         if not is_conversation and not any(
-            str(v or "").strip() for v in [prompt_content, topic, requirement]
+            str(v or "").strip() for v in [prompt.get("content"), topic, requirement]
         ):
             continue
-
-        # Build a clean prompt dict; conversations don't have one
-        clean_prompt = None
-        if not is_conversation and isinstance(prompt, dict):
-            clean_prompt = dict(prompt)
-            pc = clean_prompt.get("content")
-            if isinstance(pc, dict) and "content" in pc:
-                clean_prompt.update(pc)
-            elif isinstance(pc, dict):
-                clean_prompt["content"] = str(pc)
 
         test: Dict[str, Any] = {
             "topic": topic,
             "requirement": requirement,
             "origin": TestOrigin.IMPORT.value,
+            **(_simulated(row) if is_conversation else _scripted(prompt)),
         }
-
-        if clean_prompt is not None and clean_prompt.get("content"):
-            test["prompt"] = clean_prompt
-
-        # Build test_configuration from a pre-built dict or from separate fields
-        config_raw = row.get("test_configuration")
-        if config_raw is not None:
-            if isinstance(config_raw, str):
-                try:
-                    config_raw = json.loads(config_raw)
-                except json.JSONDecodeError:
-                    config_raw = None
-            if isinstance(config_raw, dict):
-                test["test_configuration"] = config_raw
-
-        if "test_configuration" not in test:
-            test_config: Dict[str, Any] = {}
-            for field in ("goal", "instructions", "restrictions", "scenario"):
-                value = str(row.get(field) or "").strip()
-                if value:
-                    test_config[field] = value
-
-            raw_min = row.get("min_turns")
-            if raw_min is not None and str(raw_min).strip():
-                test_config["min_turns"] = int(raw_min)
-
-            raw_max = row.get("max_turns")
-            if raw_max is not None and str(raw_max).strip():
-                # Support range "2-5" → min_turns=2, max_turns=5;
-                # single value "3" → min_turns=3, max_turns=3.
-                parsed = parse_turn_config(str(raw_max).strip())
-                if parsed is not None:
-                    min_v, max_v = parsed
-                    if min_v is not None and "min_turns" not in test_config:
-                        test_config["min_turns"] = min_v
-                    if max_v is not None:
-                        test_config["max_turns"] = max_v
-
-            if test_config:
-                test["test_configuration"] = test_config
 
         if row.get("metadata"):
             meta = row["metadata"]

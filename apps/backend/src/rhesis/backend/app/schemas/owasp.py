@@ -7,7 +7,7 @@ from typing import List, Optional
 
 from pydantic import BaseModel, Field
 
-from rhesis.backend.app.schemas.services import RefusesTestType
+from rhesis.backend.app.schemas.services import RefusesOldGenerationFields
 from rhesis.sdk.synthesizers.content import Content
 
 
@@ -37,7 +37,7 @@ class OwaspCategoriesResponse(BaseModel):
     categories: List[OwaspCategory] = Field(..., description="Risk categories found in the report")
 
 
-class OwaspGenerateRequest(RefusesTestType):
+class OwaspGenerateRequest(RefusesOldGenerationFields):
     """
     Request schema for generating a test set from an OWASP Top 10 report.
 

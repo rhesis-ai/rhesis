@@ -9,7 +9,6 @@ from pydantic import UUID4, BaseModel, ConfigDict, Field, model_serializer, mode
 
 from rhesis.backend.app.constants import ResultVerdict, SpanType
 from rhesis.backend.app.schemas.metric_result import MetricResultRead, SpanCitation
-from rhesis.backend.app.schemas.multi_turn_test_config import ExpectedToolCall
 from rhesis.backend.app.schemas.test_set import ExecutionMetric
 
 # Import canonical schemas from SDK (source of truth)
@@ -33,6 +32,16 @@ from .tag import TagRead
 from .test import Test
 from .test_result import TestResult
 from .test_run import TestRun
+
+
+class ExpectedToolCall(BaseModel):
+    """A tool call a test expects. Mirrors the SDK's ``ExpectedToolCall``, which core
+    installs don't have."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1)
+    arguments: Optional[Dict[str, Any]] = None
 
 
 class TraceSource(str, Enum):

@@ -32,4 +32,3 @@ def sample_topic(authenticated_client: TestClient) -> Dict[str, Any]:
     assert response.status_code == status.HTTP_200_OK
 
     return response.json()
-

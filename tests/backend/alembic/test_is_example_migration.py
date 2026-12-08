@@ -21,6 +21,7 @@ from alembic.operations import Operations
 from alembic.runtime.migration import MigrationContext
 
 from rhesis.backend.app.services.organization import EXAMPLE_PROJECT_NAME, load_initial_data
+from tests.backend.alembic.old_test_shape import old_test_shape
 
 RHESIS_SKIP_MIGRATIONS = os.environ.get("RHESIS_SKIP_MIGRATIONS", "").lower() in (
     "1",
@@ -60,6 +61,7 @@ _migration = _load_migration_module()
 def migration_ops(admin_test_db):
     ctx = MigrationContext.configure(admin_test_db.connection())
     with Operations.context(ctx):
+        old_test_shape.downgrade()
         yield
 
 
@@ -76,6 +78,27 @@ def test_backfill_marks_only_the_seeded_example(
     load_initial_data(admin_test_db, test_org_id, authenticated_user_id)
     admin_test_db.flush()
     conn = admin_test_db.connection()
+    # Seeding writes turns now; give each example test the prompt older releases wrote.
+    for test_id, content in conn.execute(
+        sa.text(
+            "SELECT id, turns->0->>'input' FROM test"
+            " WHERE organization_id = :org AND turns->0->>'input' IS NOT NULL"
+        ),
+        {"org": test_org_id},
+    ).all():
+        conn.execute(
+            sa.text(
+                "WITH p AS (INSERT INTO prompt (content, organization_id, user_id)"
+                " VALUES (:content, :org, :user) RETURNING id)"
+                " UPDATE test SET prompt_id = (SELECT id FROM p) WHERE id = :test"
+            ),
+            {
+                "content": content,
+                "org": test_org_id,
+                "user": authenticated_user_id,
+                "test": test_id,
+            },
+        )
 
     example_project_id = conn.execute(
         sa.text("SELECT id FROM project WHERE organization_id = :org AND name = :name"),

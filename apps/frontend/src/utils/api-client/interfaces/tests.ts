@@ -1,9 +1,12 @@
-import type { Facet } from '@/utils/api-client/interfaces/test-spec';
+import type {
+  Expect,
+  Facet,
+  Simulation,
+  TestSpec,
+  Turn,
+} from '@/utils/api-client/interfaces/test-spec';
 import { UUID } from 'crypto';
-import { Prompt } from './prompt';
 import { Tag } from './tag';
-import { TestTypeValue } from '@/constants/test-types';
-import type { TestSpec } from './test-spec';
 
 // Where a test came from; null for one written by hand or generated from a prompt
 export const TEST_ORIGIN = {
@@ -25,11 +28,6 @@ export interface UserReference {
   picture?: string;
 }
 
-export interface TypeLookup {
-  id: UUID;
-  type_value: string;
-}
-
 export interface Topic {
   id: UUID;
   name: string;
@@ -43,12 +41,9 @@ export interface Requirement {
 
 // Test interfaces
 export interface TestBase extends Partial<TestSpec> {
-  prompt_id?: UUID;
-  test_type_id?: UUID;
   user_id?: UUID;
   assignee_id?: UUID | null;
   owner_id?: UUID | null;
-  test_configuration?: Record<string, unknown>;
   parent_id?: UUID;
   topic_id?: UUID;
   requirement_id?: UUID;
@@ -63,8 +58,6 @@ export interface TestBase extends Partial<TestSpec> {
 export interface TestCreate extends TestBase {
   requirement?: string;
   topic?: string;
-  prompt?: TestPromptCreate;
-  test_type?: string;
 }
 
 export interface TestUpdate extends Partial<TestBase> {
@@ -80,8 +73,6 @@ export interface Test extends TestBase {
 }
 
 export interface TestDetail extends Test {
-  prompt?: Prompt;
-  test_type?: TypeLookup;
   user?: UserReference;
   assignee?: UserReference;
   owner?: UserReference;
@@ -95,20 +86,10 @@ export interface TestDetail extends Test {
 }
 
 // Bulk creation interfaces
-export interface TestPromptCreate {
-  content: string;
-  language_code?: string;
-  demographic?: string;
-  dimension?: string;
-  expected_response?: string;
-}
-
 export interface TestBulkCreate extends Partial<TestSpec> {
-  prompt?: TestPromptCreate; // Optional - only required for single-turn tests
   requirement?: string;
   topic?: string;
   origin?: TestOrigin | null;
-  test_configuration?: Record<string, unknown>; // Required for multi-turn tests (must contain 'goal')
   test_parameters?: Record<string, unknown> | null;
   assignee_id?: UUID;
   owner_id?: UUID;
@@ -124,30 +105,13 @@ export interface TestBulkCreateResponse {
   message: string;
 }
 
-// Test execution interfaces
-export interface TestExecuteRequest {
-  // Option 1: Use existing test
+// Test execution interfaces: a stored test by id, or a test's shape inline
+export interface TestExecuteRequest extends Partial<TestSpec> {
   test_id?: UUID;
-
-  // Required: Endpoint to execute against
   endpoint_id: UUID;
-
-  // Optional: Control metric evaluation
   evaluate_metrics?: boolean;
-
-  // Option 2: Define test inline (required if test_id not provided)
-  // For single-turn tests
-  prompt?: TestPromptCreate;
-
-  // For multi-turn tests
-  test_configuration?: Record<string, unknown>;
-
-  // Required metadata if test_id not provided
   requirement?: string;
   topic?: string;
-
-  // Optional: Explicitly specify test type (otherwise auto-detected)
-  test_type?: TestTypeValue;
 }
 
 export interface TestExecuteResponse {
@@ -165,23 +129,22 @@ export interface ConversationMessage {
 export interface ConversationToTestRequest {
   messages: ConversationMessage[];
   endpoint_id?: string;
-  test_type?: TestTypeValue;
+  /** Scripted keeps the exchange as a turn; simulated drafts a goal. Default simulated. */
+  facet?: Facet;
 }
 
 export interface ConversationTestExtractionResponse {
-  test_type: TestTypeValue;
   requirement: string;
-  // A topic path; its first level is the category
+  // A topic path
   topic: string;
-  prompt_content?: string;
-  expected_response?: string;
-  test_configuration?: Record<string, unknown>;
+  turns: Turn[];
+  simulation: Simulation | null;
+  expect: Expect;
 }
 
 export interface TestFacets {
   requirements: string[];
   topics: string[];
-  test_types: string[];
   /** Which facets the tests in scope have. */
   facets: Facet[];
 }

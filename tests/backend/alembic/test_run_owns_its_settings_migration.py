@@ -15,6 +15,8 @@ import sqlalchemy as sa
 from alembic.operations import Operations
 from alembic.runtime.migration import MigrationContext
 
+from tests.backend.alembic.old_test_shape import old_test_shape
+
 pytestmark = [
     pytest.mark.integration,
     pytest.mark.skipif(
@@ -38,6 +40,7 @@ _TIMETABLE = {"name": "Nightly", "rrule": "FREQ=DAILY", "next_run_at": "2030-01-
 def conn(admin_test_db):
     connection = admin_test_db.connection()
     with Operations.context(MigrationContext.configure(connection)):
+        old_test_shape.downgrade()
         yield connection
 
 

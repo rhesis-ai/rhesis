@@ -12,7 +12,9 @@ from fastapi.testclient import TestClient
 
 @pytest.fixture
 def requirement_with_metrics(
-    authenticated_client: TestClient, sample_requirement: Dict[str, Any], sample_metric: Dict[str, Any]
+    authenticated_client: TestClient,
+    sample_requirement: Dict[str, Any],
+    sample_metric: Dict[str, Any],
 ) -> Dict[str, Any]:
     """
     Create a requirement with associated metrics

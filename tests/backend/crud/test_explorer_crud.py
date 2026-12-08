@@ -10,7 +10,7 @@ Functions tested:
 - find_unused_test_set_name: collision-free naming without a query per candidate
 - get_test_in_test_set: membership-scoped single-test lookup
 - get_tests_under_topic: topic subtree matching
-- create_explorer_test: the prompt+test insert pair, with and without a prompt
+- create_explorer_test: the test insert, with and without an input turn
 - update_explorer_test: selective field application, and the topic reload it depends on
 - reassign_tests_topic: per-test topic moves, including orphaning
 - remove_tests_from_test_set: batched association detach
@@ -65,20 +65,12 @@ def _create_test(
     organization_id: str,
     user_id: str,
     topic: models.Topic | None = None,
-    prompt_content: str | None = None,
+    input: str | None = None,
     metadata: dict | None = None,
 ) -> models.Test:
-    prompt = None
-    if prompt_content is not None:
-        prompt = models.Prompt(
-            content=prompt_content, organization_id=organization_id, user_id=user_id
-        )
-        db.add(prompt)
-        db.flush()
-
     test = models.Test(
         topic_id=topic.id if topic else None,
-        prompt_id=prompt.id if prompt else None,
+        turns=[{"input": input}] if input else [],
         test_metadata=metadata,
         organization_id=organization_id,
         user_id=user_id,
@@ -162,7 +154,7 @@ class TestFindUnusedTestSetName:
 class TestGetTestInTestSet:
     """🔎 Membership-scoped test lookup"""
 
-    def test_returns_the_test_with_its_prompt_loaded(
+    def test_returns_the_test_in_the_set(
         self, test_db: Session, test_org_id: str, authenticated_user_id: str
     ):
         test_set = _create_test_set(
@@ -173,14 +165,14 @@ class TestGetTestInTestSet:
             test_set,
             test_org_id,
             authenticated_user_id,
-            prompt_content="How do I do the thing?",
+            input="How do I do the thing?",
         )
 
         found = get_test_in_test_set(test_db, test_set.id, test.id, test_org_id)
 
         assert found is not None
         assert found.id == test.id
-        assert found.prompt.content == "How do I do the thing?"
+        assert found.turns == [{"input": "How do I do the thing?"}]
 
     def test_returns_none_for_a_test_in_a_different_set(
         self, test_db: Session, test_org_id: str, authenticated_user_id: str
@@ -191,9 +183,7 @@ class TestGetTestInTestSet:
             test_db, f"Owner {marker}", test_org_id, authenticated_user_id
         )
         other_set = _create_test_set(test_db, f"Other {marker}", test_org_id, authenticated_user_id)
-        test = _create_test(
-            test_db, owning_set, test_org_id, authenticated_user_id, prompt_content="Owned"
-        )
+        test = _create_test(test_db, owning_set, test_org_id, authenticated_user_id, input="Owned")
 
         assert get_test_in_test_set(test_db, other_set.id, test.id, test_org_id) is None
 
@@ -203,16 +193,14 @@ class TestGetTestInTestSet:
         test_set = _create_test_set(
             test_db, f"Tenant {uuid.uuid4().hex[:8]}", test_org_id, authenticated_user_id
         )
-        test = _create_test(
-            test_db, test_set, test_org_id, authenticated_user_id, prompt_content="Mine"
-        )
+        test = _create_test(test_db, test_set, test_org_id, authenticated_user_id, input="Mine")
 
         assert get_test_in_test_set(test_db, test_set.id, test.id, str(uuid.uuid4())) is None
 
-    def test_returns_a_test_without_a_prompt(
+    def test_returns_a_test_without_turns(
         self, test_db: Session, test_org_id: str, authenticated_user_id: str
     ):
-        """Topic markers carry no prompt; the eager load must tolerate that."""
+        """Topic markers carry no turns."""
         test_set = _create_test_set(
             test_db, f"Marker {uuid.uuid4().hex[:8]}", test_org_id, authenticated_user_id
         )
@@ -227,7 +215,7 @@ class TestGetTestInTestSet:
         found = get_test_in_test_set(test_db, test_set.id, marker.id, test_org_id)
 
         assert found is not None
-        assert found.prompt is None
+        assert found.turns == []
 
 
 @pytest.mark.unit
@@ -255,7 +243,7 @@ class TestGetTestsUnderTopic:
                 test_org_id,
                 authenticated_user_id,
                 topic=topic,
-                prompt_content=f"Prompt for {path}",
+                input=f"Prompt for {path}",
             )
 
         return test_set, tests, marker
@@ -335,7 +323,7 @@ class TestGetTestsUnderTopic:
             test_org_id,
             authenticated_user_id,
             topic=topic,
-            prompt_content="Not in the tree under test",
+            input="Not in the tree under test",
         )
 
         found = get_tests_under_topic(test_db, test_set.id, test_org_id, f"Safety {marker}")
@@ -350,9 +338,9 @@ class TestGetTestsUnderTopic:
 
 @pytest.mark.unit
 class TestCreateExplorerTest:
-    """➕ The prompt+test insert pair"""
+    """➕ The test insert"""
 
-    def test_creates_the_prompt_and_the_test(
+    def test_creates_the_test_with_its_input(
         self, test_db: Session, test_org_id: str, authenticated_user_id: str
     ):
         topic = _create_topic(
@@ -371,15 +359,14 @@ class TestCreateExplorerTest:
         )
 
         assert db_test.id is not None
-        assert db_test.prompt_id is not None
-        assert db_test.prompt.content == "What is the capital of France?"
+        assert db_test.turns == [{"input": "What is the capital of France?"}]
         assert db_test.topic_id == topic.id
         assert db_test.test_metadata["label"] == "pass"
 
-    def test_no_content_means_no_prompt_row(
+    def test_no_content_means_no_turn(
         self, test_db: Session, test_org_id: str, authenticated_user_id: str
     ):
-        """This is how topic markers are stored -- a test with no prompt."""
+        """This is how topic markers are stored -- a test with no turns."""
         topic = _create_topic(
             test_db, f"Marker {uuid.uuid4().hex[:8]}", test_org_id, authenticated_user_id
         )
@@ -393,13 +380,12 @@ class TestCreateExplorerTest:
         )
 
         assert db_test.id is not None
-        assert db_test.prompt_id is None
-        assert db_test.prompt is None
+        assert db_test.turns == []
 
-    def test_an_empty_string_still_creates_a_prompt(
+    def test_a_blank_input_stores_no_turn(
         self, test_db: Session, test_org_id: str, authenticated_user_id: str
     ):
-        """Only None skips the prompt; "" is a prompt with no text."""
+        """A turn needs text, so a blank input is stored like a marker's."""
         db_test = create_explorer_test(
             test_db,
             organization_id=test_org_id,
@@ -407,8 +393,7 @@ class TestCreateExplorerTest:
             content="",
         )
 
-        assert db_test.prompt_id is not None
-        assert db_test.prompt.content == ""
+        assert db_test.turns == []
 
 
 @pytest.mark.unit
@@ -426,12 +411,12 @@ class TestUpdateExplorerTest:
             test_org_id,
             authenticated_user_id,
             topic=topic,
-            prompt_content="original input",
+            input="original input",
             metadata={"output": "old", "label": "", "labeler": "user", "model_score": 0.0},
         )
         return test_set, db_test, marker
 
-    def test_updates_prompt_metadata_and_topic_together(
+    def test_updates_input_metadata_and_topic_together(
         self, test_db: Session, test_org_id: str, authenticated_user_id: str, existing_test
     ):
         _, db_test, marker = existing_test
@@ -440,14 +425,14 @@ class TestUpdateExplorerTest:
         updated = update_explorer_test(
             test_db,
             db_test,
-            prompt_content="new input",
+            input="new input",
             metadata=ExplorerTestMetadata(
                 output="new", label="pass", labeler="model", model_score=0.9
             ),
             topic_id=new_topic.id,
         )
 
-        assert updated.prompt.content == "new input"
+        assert updated.turns[0]["input"] == "new input"
         assert updated.test_metadata["label"] == "pass"
         assert updated.topic_id == new_topic.id
 
@@ -472,14 +457,14 @@ class TestUpdateExplorerTest:
             test_db, db_test, metadata=ExplorerTestMetadata(output="only this")
         )
 
-        assert updated.prompt.content == "original input"
+        assert updated.turns[0]["input"] == "original input"
         assert updated.topic_id == original_topic_id
         assert updated.test_metadata == {"output": "only this", "label": "", "model_score": 0.0}
 
-    def test_a_test_without_a_prompt_ignores_prompt_content(
+    def test_a_test_without_turns_ignores_a_new_input(
         self, test_db: Session, test_org_id: str, authenticated_user_id: str
     ):
-        """Topic markers have no prompt row to write into."""
+        """Topic markers have no turn to write into."""
         test_set = _create_test_set(
             test_db, f"NoPrompt {uuid.uuid4().hex[:8]}", test_org_id, authenticated_user_id
         )
@@ -491,9 +476,9 @@ class TestUpdateExplorerTest:
             metadata={"label": "topic_marker"},
         )
 
-        updated = update_explorer_test(test_db, marker, prompt_content="ignored")
+        updated = update_explorer_test(test_db, marker, input="ignored")
 
-        assert updated.prompt is None
+        assert updated.turns == []
 
 
 @pytest.mark.unit
@@ -508,10 +493,10 @@ class TestReassignTestsTopic:
         test_set = _create_test_set(test_db, f"Rename {marker}", test_org_id, authenticated_user_id)
         old = _create_topic(test_db, f"Old {marker}", test_org_id, authenticated_user_id)
         t1 = _create_test(
-            test_db, test_set, test_org_id, authenticated_user_id, topic=old, prompt_content="a"
+            test_db, test_set, test_org_id, authenticated_user_id, topic=old, input="a"
         )
         t2 = _create_test(
-            test_db, test_set, test_org_id, authenticated_user_id, topic=old, prompt_content="b"
+            test_db, test_set, test_org_id, authenticated_user_id, topic=old, input="b"
         )
         new_a = _create_topic(test_db, f"New {marker}/A", test_org_id, authenticated_user_id)
         new_b = _create_topic(test_db, f"New {marker}/B", test_org_id, authenticated_user_id)
@@ -529,7 +514,7 @@ class TestReassignTestsTopic:
         test_set = _create_test_set(test_db, f"Orphan {marker}", test_org_id, authenticated_user_id)
         topic = _create_topic(test_db, f"Doomed {marker}", test_org_id, authenticated_user_id)
         db_test = _create_test(
-            test_db, test_set, test_org_id, authenticated_user_id, topic=topic, prompt_content="x"
+            test_db, test_set, test_org_id, authenticated_user_id, topic=topic, input="x"
         )
 
         reassign_tests_topic(test_db, [(db_test, None)])
@@ -556,7 +541,7 @@ class TestRemoveTestsFromTestSet:
                 test_set,
                 test_org_id,
                 authenticated_user_id,
-                prompt_content=f"prompt {i}",
+                input=f"prompt {i}",
             )
             for i in range(3)
         ]
@@ -577,9 +562,7 @@ class TestRemoveTestsFromTestSet:
         marker = uuid.uuid4().hex[:8]
         set_a = _create_test_set(test_db, f"A {marker}", test_org_id, authenticated_user_id)
         set_b = _create_test_set(test_db, f"B {marker}", test_org_id, authenticated_user_id)
-        db_test = _create_test(
-            test_db, set_a, test_org_id, authenticated_user_id, prompt_content="shared"
-        )
+        db_test = _create_test(test_db, set_a, test_org_id, authenticated_user_id, input="shared")
         test_db.execute(
             test_test_set_association.insert().values(
                 test_id=db_test.id,
@@ -606,9 +589,7 @@ class TestRemoveTestsFromTestSet:
         test_set = _create_test_set(
             test_db, f"Empty {uuid.uuid4().hex[:8]}", test_org_id, authenticated_user_id
         )
-        db_test = _create_test(
-            test_db, test_set, test_org_id, authenticated_user_id, prompt_content="kept"
-        )
+        db_test = _create_test(test_db, test_set, test_org_id, authenticated_user_id, input="kept")
 
         remove_tests_from_test_set(test_db, test_set.id, [])
 
@@ -691,7 +672,7 @@ class TestSetExplorerTestMetadata:
             test_set,
             test_org_id,
             authenticated_user_id,
-            prompt_content="a",
+            input="a",
             metadata={"output": "a-out", "label": ""},
         )
         t2 = _create_test(
@@ -699,7 +680,7 @@ class TestSetExplorerTestMetadata:
             test_set,
             test_org_id,
             authenticated_user_id,
-            prompt_content="b",
+            input="b",
             metadata={"output": "b-out", "label": ""},
         )
 

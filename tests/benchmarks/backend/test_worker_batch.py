@@ -57,13 +57,12 @@ async def _setup_entities(token: str, n: int) -> tuple[str, str, str, str]:
             "/test_sets/bulk",
             json={
                 "name": f"bench batch {n}",
-                "test_set_type": "Single-Turn",
                 "tests": [
                     {
-                        "prompt": {"content": f"batch prompt {i}", "language_code": "en"},
+                        "turns": [{"input": f"batch input {i}"}],
+                        "language_code": "en",
                         "requirement": "Batch requirement",
-                        "category": "Batch category",
-                        "topic": "Batch topic",
+                        "topic": ["Batch category", "Batch topic"],
                     }
                     for i in range(n)
                 ],

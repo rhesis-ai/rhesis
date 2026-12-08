@@ -207,7 +207,7 @@ class TestDatabaseIntegration:
         assert test_metric_numeric.id is not None
 
     def test_test_result_metrics_are_stored_as_rows(
-        self, test_db, test_org_id, authenticated_user_id, db_test_with_prompt
+        self, test_db, test_org_id, authenticated_user_id, db_scripted_test
     ):
         """A result's metrics are stored as metric_result rows and read back as a dict."""
         from rhesis.backend.app.crud.metric_result import SubjectKey
@@ -221,7 +221,7 @@ class TestDatabaseIntegration:
                     "Metric B": {"is_successful": True, "score": "excellent"},
                 }
             },
-            test_id=db_test_with_prompt.id,
+            test_id=db_scripted_test.id,
             organization_id=test_org_id,
             user_id=authenticated_user_id,
         )

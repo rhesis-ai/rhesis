@@ -105,7 +105,6 @@ def _db_test_result(*, owner_id: uuid.UUID) -> Mock:
             "user_id",
             "organization_id",
             "test_run_id",
-            "prompt_id",
             "test_id",
             "status_id",
             "execution",
@@ -129,7 +128,6 @@ def _db_test_result(*, owner_id: uuid.UUID) -> Mock:
     obj.user_id = owner_id
     obj.organization_id = _ORG_ID
     obj.test_run_id = None
-    obj.prompt_id = None
     obj.test_id = None
     obj.status_id = None
     obj.execution = "not_run"

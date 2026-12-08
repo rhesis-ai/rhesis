@@ -1,4 +1,7 @@
-import { TRACE_METRICS_STATUS } from '@/utils/api-client/interfaces/telemetry';
+import {
+  TRACE_METRICS_STATUS,
+  TRACE_TYPES,
+} from '@/utils/api-client/interfaces/telemetry';
 import { isTargetShape } from '@/utils/metric-targets';
 import {
   EMPTY_TRACE_DRAWER_FILTERS,
@@ -46,7 +49,6 @@ export const TARGET_PARAM = 'target';
 
 const TIME_RANGES: TraceTimeRange[] = ['all', '24h', '7d', '30d', 'custom'];
 const TRACE_SOURCES = ['test', 'operation'];
-const TRACE_TYPES = ['Single-Turn', 'Multi-Turn'] as const;
 const EVAL_STATUSES: string[] = Object.values(TRACE_METRICS_STATUS);
 
 /** Every URL key this module owns, so writing filters clears stale ones first. */

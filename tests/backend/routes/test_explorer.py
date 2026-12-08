@@ -47,28 +47,11 @@ def _create_topic(db, name, organization_id, user_id):
     return topic
 
 
-def _create_prompt(db, content, organization_id, user_id):
-    """Create a prompt."""
-    prompt = models.Prompt(
-        content=content,
-        organization_id=organization_id,
-        user_id=user_id,
-    )
-    db.add(prompt)
-    db.flush()
-    return prompt
-
-
 def _create_test_with_metadata(db, topic_name, prompt_content, metadata, organization_id, user_id):
-    """Create a test with topic, prompt, and metadata."""
+    """Create a test with topic, input, and metadata."""
     topic = _create_topic(db, topic_name, organization_id, user_id)
-    prompt = None
-    if prompt_content:
-        prompt = _create_prompt(db, prompt_content, organization_id, user_id)
-
     test = models.Test(
         topic_id=topic.id,
-        prompt_id=prompt.id if prompt else None,
         turns=[{"input": prompt_content}] if prompt_content else [],
         test_metadata=metadata,
         organization_id=organization_id,

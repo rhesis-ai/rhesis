@@ -16,7 +16,6 @@ def test_result_data():
     return {
         "id": "result-123",
         "test_run_id": "run-789",
-        "prompt_id": "prompt-012",
         "test_id": "test-345",
         "status_id": "status-678",
         "status": {

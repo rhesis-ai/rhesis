@@ -16,7 +16,8 @@ def _make_sdk_test_set():
     ts.short_description = "Short"
     ts.tests = [
         {
-            "prompt": {"content": "hello", "language_code": "en"},
+            "turns": [{"input": "hello"}],
+            "language_code": "en",
             "requirement": "Harmful",
             "topic": "Security/Injection",
             "origin": "document",

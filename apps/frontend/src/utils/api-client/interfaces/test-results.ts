@@ -168,14 +168,6 @@ export interface TestOutput {
   stats?: {
     total_turns?: number;
   };
-  // Multi-turn test configuration (this is where the actual config lives in test_output)
-  test_configuration?: {
-    goal?: string;
-    max_turns?: number;
-    instructions?: string;
-    restrictions?: string | null;
-    scenario?: string | null;
-  };
   /** Set when the result was scored from an existing trace: that trace, and its project. */
   trace_id?: string;
   trace_project_id?: string;
@@ -235,17 +227,6 @@ export interface TestRun {
 }
 
 // Reference interfaces for nested objects in TestReference
-export interface PromptReference {
-  id: UUID;
-  nano_id?: string;
-  content: string;
-  expected_response?: string;
-  counts?: {
-    comments: number;
-    tasks: number;
-  };
-}
-
 export interface RequirementReference {
   id: UUID;
   name: string;
@@ -254,14 +235,12 @@ export interface RequirementReference {
 
 export interface TestReference {
   id: UUID;
-  prompt?: PromptReference;
   requirement?: RequirementReference;
 }
 
 // Base interface for test results
 export interface TestResultBase {
   test_run_id?: UUID;
-  prompt_id?: UUID;
   test_id?: UUID;
   // Source of truth for pass/fail/error -- see constants/outcomes.ts and the
   // backend's app/outcomes.py. Always present; `verdict` is set only when

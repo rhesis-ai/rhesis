@@ -61,16 +61,10 @@ describe('result-summary', () => {
     expect(resultAnswer(r)).toBe('Refund granted');
   });
 
-  it('reads a result with no stored spec from its prompt', () => {
-    const r = result({
-      test: {
-        id: 't-1',
-        prompt: { id: 'p-1', content: 'Refund?', expected_response: 'Yes' },
-      },
-    } as unknown as Partial<TestResultDetail>);
-    expect(isConversationResult(r)).toBe(false);
-    expect(resultAsk(r).text).toBe('Refund?');
-    expect(resultExpectedResponse(r)).toBe('Yes');
+  it('reads a result with no stored spec as having no ask', () => {
+    const r = result({});
+    expect(resultAsk(r).text).toBe('');
+    expect(resultExpectedResponse(r)).toBeUndefined();
   });
 
   it('reads a result with no stored spec but a transcript as a simulation', () => {

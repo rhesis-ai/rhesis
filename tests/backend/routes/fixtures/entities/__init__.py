@@ -5,7 +5,6 @@ This package provides fixtures for individual business entities.
 Each module contains fixtures for a specific business domain.
 
 Modules:
-- categories.py: Category-related fixtures
 - topics.py: Topic-related fixtures
 - requirements.py: Requirement-related fixtures
 - endpoints.py: Endpoint-related fixtures
@@ -14,11 +13,9 @@ Modules:
 """
 
 # Import all entity fixtures
-from .categories import *
 from .endpoints import *
 from .metrics import *
 from .projects import *
-from .prompts import *
 from .requirements import *
 from .statuses import *
 from .test_runs import *
@@ -28,8 +25,6 @@ from .topics import *
 from .users import *  # Enhanced user fixtures
 
 __all__ = [
-    # Category fixtures
-    "sample_category",
     # Topic fixtures
     "sample_topic",
     # Requirement fixtures
@@ -77,12 +72,9 @@ __all__ = [
     "db_project",
     "db_inactive_project",
     "db_draft_project",
-    # Prompt fixtures
-    "db_prompt",
-    "db_parent_prompt",
     # Test fixtures
     "db_test",
-    "db_test_with_prompt",
+    "db_scripted_test",
     "db_test_minimal",
     # Test set fixtures
     "db_test_set",

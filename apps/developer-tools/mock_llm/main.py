@@ -25,10 +25,7 @@ class ChatCompletionRequest(BaseModel):
     response_format: Optional[dict[str, Any]] = None
 
 
-TURN_FIELD_PAIRS = (
-    ("test_configuration_min_turns", "test_configuration_max_turns"),
-    ("min_turns", "max_turns"),
-)
+TURN_FIELD_PAIRS = (("min_turns", "max_turns"),)
 TURN_MIN = 1
 TURN_MAX = 50
 

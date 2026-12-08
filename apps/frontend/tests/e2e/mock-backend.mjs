@@ -53,12 +53,6 @@ const detailByResource = {
   sources: {
     'c2d3e4f5-0009-0009-0009-000000000001': fixtures.knowledgeDetail,
   },
-  prompts: {
-    'p1q2r3s4-0001-0001-0001-000000000001': {
-      id: 'p1q2r3s4-0001-0001-0001-000000000001',
-      content: 'Hello, please respond politely.',
-    },
-  },
 };
 
 const listByResource = {

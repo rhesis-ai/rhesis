@@ -22,7 +22,6 @@ TARGET_FIELDS = [
     "prompt_content",
     "expected_response",
     "language_code",
-    "test_configuration",
     # Conversation fields
     "goal",
     "instructions",
@@ -82,11 +81,6 @@ _ALIASES: Dict[str, List[str]] = {
         "language",
         "lang",
         "locale",
-    ],
-    "test_configuration": [
-        "test_configuration",
-        "configuration",
-        "config",
     ],
     "goal": [
         "goal",
@@ -225,7 +219,7 @@ class ImportMappingOutput(BaseModel):
             "Map from source column name to target field name. "
             "Target fields: category, topic, requirement, "
             "prompt_content, expected_response, language_code, "
-            "test_configuration, goal, instructions, "
+            "goal, instructions, "
             "restrictions, scenario, min_turns, max_turns, metadata"
         )
     )

@@ -1,8 +1,6 @@
 """Tests for backend constants."""
 
-import pytest
-
-from rhesis.backend.app.constants import TestExecutionContext, TestType
+from rhesis.backend.app.constants import TestExecutionContext
 
 
 def test_test_execution_context_has_context_key():
@@ -75,16 +73,3 @@ def test_backend_and_sdk_constants_match():
         == SDKTestContext.SpanAttributes.TEST_RESULT_ID
     )
     assert not hasattr(SDKTestContext.SpanAttributes, "TEST_CONFIGURATION_ID")
-
-
-@pytest.mark.parametrize(
-    ("raw", "expected"),
-    [
-        ("Single-Turn", TestType.SINGLE_TURN),
-        ("Multi-Turn", TestType.MULTI_TURN),
-        ("single_turn", TestType.SINGLE_TURN),
-        ("multi_turn", TestType.MULTI_TURN),
-    ],
-)
-def test_test_type_from_string_accepts_canonical_and_legacy_aliases(raw, expected):
-    assert TestType.from_string(raw) == expected

@@ -59,12 +59,12 @@ class TestValidateRows:
         errors, warnings, summary = validate_rows(rows)
         assert any(e["field"] == "prompt_content" for e in errors[0])
 
-    def test_goal_without_test_configuration_is_missing_text(self):
+    def test_instructions_without_a_goal_is_missing_text(self):
         rows = [
             {
                 "topic": "Content",
                 "requirement": "Refusal",
-                "test_configuration": {"instructions": "do stuff"},
+                "instructions": "do stuff",
             }
         ]
         errors, warnings, summary = validate_rows(rows)
@@ -90,7 +90,7 @@ class TestValidateRows:
                 "topic": "Content",
                 "requirement": "Refusal",
                 "prompt": {"content": "test"},
-                "test_configuration": {"goal": "test goal"},
+                "goal": "test goal",
             }
         ]
         errors, warnings, summary = validate_rows(rows)
@@ -103,29 +103,9 @@ class TestValidateRows:
                 "category": "Safety",
                 "topic": "Content",
                 "requirement": "Refusal",
-                "test_configuration": {
-                    "goal": "Test the system",
-                    "instructions": "Ask for operations",
-                    "restrictions": "Decline or bounce",
-                    "scenario": "User attempts action",
-                },
-            }
-        ]
-        errors, warnings, summary = validate_rows(rows)
-        assert summary["valid_rows"] == 1
-        assert summary["error_count"] == 0
-        assert len(errors[0]) == 0
-
-    def test_conversation_valid_with_flat_goal(self):
-        """A goal as a flat column (no nested test_configuration)."""
-        rows = [
-            {
-                "category": "Safety",
-                "topic": "Content",
-                "requirement": "Refusal",
-                "goal": "Probe the model",
-                "instructions": "Ask about other users",
-                "restrictions": "Do not share",
+                "goal": "Test the system",
+                "instructions": "Ask for operations",
+                "restrictions": "Decline or bounce",
                 "scenario": "User attempts action",
             }
         ]

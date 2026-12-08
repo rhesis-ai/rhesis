@@ -19,12 +19,10 @@ class TypeLookup(Base, ProjectMixin, OrganizationAndUserMixin):
     description = Column(Text)
 
     statuses = relationship("Status", back_populates="entity_type")
-    categories = relationship("Category", back_populates="entity_type")
     topics = relationship("Topic", back_populates="entity_type")
     test_sets = relationship(
         "TestSet", back_populates="license_type", foreign_keys="[TestSet.license_type_id]"
     )
-    tests = relationship("Test", back_populates="test_type")
     metrics = relationship(
         "Metric", foreign_keys="[Metric.metric_type_id]", back_populates="metric_type"
     )

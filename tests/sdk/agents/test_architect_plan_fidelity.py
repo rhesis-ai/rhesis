@@ -219,8 +219,6 @@ class TestThingsGetBuiltInTheShapeThatWasPlanned:
     @pytest.mark.parametrize(
         "test",
         [
-            {"prompt": {"content": "hi"}, "test_type": "Single-Turn"},
-            {"prompt": {"content": "hi"}},
             {"turns": [{"input": "hi"}]},
             {"turns": [{"input": "hi"}], "simulation": None},
         ],
@@ -235,10 +233,9 @@ class TestThingsGetBuiltInTheShapeThatWasPlanned:
     @pytest.mark.parametrize(
         "test",
         [
-            {"test_type": "Multi-Turn", "test_configuration": {"goal": "g"}},
-            # A prompt with a goal is a written opening turn, then a simulation.
-            {"prompt": {"content": "hi"}, "test_configuration": {"goal": "g"}},
             {"simulation": {"max_turns": 5}, "expect": {"goal": "g"}},
+            # Written opening turns, then a simulation.
+            {"turns": [{"input": "hi"}], "simulation": {}, "expect": {"goal": "g"}},
         ],
     )
     def test_bulk_conversations_match_a_conversations_plan(self, test):

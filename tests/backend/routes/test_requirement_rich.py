@@ -318,13 +318,8 @@ def annotated_setup(
         ):
             test_id = None
             if prompt_text is not None or requirement_id is not None:
-                prompt = models.Prompt(
-                    content=prompt_text or "", organization_id=org_id, user_id=user_id
-                )
-                test_db.add(prompt)
-                test_db.flush()
                 test = models.Test(
-                    prompt_id=prompt.id,
+                    turns=[{"input": prompt_text}] if prompt_text else [],
                     requirement_id=requirement_id,
                     organization_id=org_id,
                     user_id=user_id,

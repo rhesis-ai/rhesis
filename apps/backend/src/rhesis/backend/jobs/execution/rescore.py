@@ -120,7 +120,6 @@ def as_run(db: Session, result: models.TestResult) -> Optional[models.Test]:
         project_id=getattr(live, "project_id", None),
         requirement_id=getattr(live, "requirement_id", None),
         test_metadata=getattr(live, "test_metadata", None),
-        prompt_id=getattr(live, "prompt_id", None),
         **spec_columns(spec),
     )
 

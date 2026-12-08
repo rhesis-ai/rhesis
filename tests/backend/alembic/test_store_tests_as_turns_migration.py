@@ -17,6 +17,8 @@ import sqlalchemy as sa
 from alembic.operations import Operations
 from alembic.runtime.migration import MigrationContext
 
+from tests.backend.alembic.old_test_shape import old_test_shape
+
 RHESIS_SKIP_MIGRATIONS = os.environ.get("RHESIS_SKIP_MIGRATIONS", "").lower() in (
     "1",
     "true",
@@ -59,6 +61,7 @@ def old_schema(admin_test_db):
     """The schema before the migration, with ``op`` bound to the test connection."""
     ctx = MigrationContext.configure(admin_test_db.connection())
     with Operations.context(ctx):
+        old_test_shape.downgrade()
         _migration.downgrade()
         yield admin_test_db.connection()
 

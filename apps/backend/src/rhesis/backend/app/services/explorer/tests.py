@@ -32,7 +32,11 @@ from rhesis.backend.app.services.explorer.labels import (
     set_label,
 )
 from rhesis.backend.app.services.explorer.topics import create_topic_node
-from rhesis.backend.app.services.explorer.utils import _db_test_to_node, build_test_tree
+from rhesis.backend.app.services.explorer.utils import (
+    _db_test_to_node,
+    build_test_tree,
+    test_input,
+)
 from rhesis.backend.app.services.test import create_test_set_associations
 from rhesis.backend.app.utils.crud_utils import (
     bulk_delete_by_ids,
@@ -311,15 +315,14 @@ def _parse_test_for_copy(
     not a judgement anybody made about the new test, so it must not arrive as an
     annotation attributed to whoever labelled the original.
 
-    Returns None for topic-marker rows and for tests with no prompt content
-    (e.g. multi-turn-only); both are counted as skipped by the caller.
+    Returns None for topic-marker rows and for tests with no input; both are counted as
+    skipped by the caller.
     """
     meta = parse_explorer_test_metadata(db_test.test_metadata)
     if meta.is_topic_marker:
         return None
 
-    prompt = db_test.prompt
-    content = (prompt.content or "").strip() if prompt else ""
+    content = test_input(db_test)
     if not content:
         return None
 
@@ -817,7 +820,7 @@ def update_test_node(
     db_test = crud_explorer.update_explorer_test(
         db,
         db_test,
-        prompt_content=input,
+        input=input,
         metadata=meta,
         topic_id=topic_id,
     )

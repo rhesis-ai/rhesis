@@ -42,6 +42,7 @@ if TYPE_CHECKING:
     from rhesis.sdk.entities.file import File
     from rhesis.sdk.entities.test import Test
     from rhesis.sdk.metrics.conversational.types import ConversationHistory
+    from rhesis.sdk.spec import Facet
 
 ENDPOINT = Endpoints.TELEMETRY_TRACES
 
@@ -78,13 +79,21 @@ _DEFAULT_MAX_TURNS = 5
 
 def _draft_test(extraction: Dict[str, Any]) -> Test:
     """An unsaved Test from what the extraction route drafted: one turn, or a simulation."""
-    # Lazy: the spec Test is built on imports this module
-    from rhesis.sdk.entities.records import from_record
+    # Lazy: the Test entity imports this module
+    from rhesis.sdk.entities.test import Test
 
-    config = {k: v for k, v in (extraction.get("test_configuration") or {}).items() if v}
-    if extraction.get("test_configuration") is not None:
-        config.setdefault("max_turns", _DEFAULT_MAX_TURNS)
-    return from_record({**extraction, "test_configuration": config, "origin": TestOrigin.TRACE})
+    simulation = extraction.get("simulation")
+    if simulation is not None:
+        simulation = {k: v for k, v in simulation.items() if v}
+        simulation.setdefault("max_turns", _DEFAULT_MAX_TURNS)
+    return Test(
+        topic=extraction.get("topic") or None,
+        requirement=extraction.get("requirement") or None,
+        turns=extraction.get("turns") or [],
+        simulation=simulation,
+        expect=extraction.get("expect") or {},
+        origin=TestOrigin.TRACE,
+    )
 
 
 # Where a span keeps what went in and what came out, best source first. Events are what the
@@ -950,16 +959,16 @@ class Trace(BaseEntity):
     def to_test(self, turn: Optional[int] = None) -> Test:
         """A test drafted from this trace's conversation, not yet saved.
 
-        With no ``turn``, a multi-turn test from the whole conversation; with one,
-        a single-turn test from that exchange. The platform drafts the
-        requirement, topic path (its first level the category) and prompt or goal
-        with your organization's generation model. Review the result, then ``push()`` it.
+        With no ``turn``, a simulated test from the whole conversation; with one,
+        a one-turn test from that exchange. The platform drafts the requirement,
+        topic path and turn or goal with your organization's generation model. Review the
+        result, then ``push()`` it.
 
             test = trace.to_test()
             test.push()
         """
-        # Lazy: the spec Test is built on imports this module
-        from rhesis.sdk.entities.records import OLD_CONVERSATION_TYPE, OLD_ONE_TURN_TYPE
+        # Lazy: the spec imports this module
+        from rhesis.sdk.spec import Facet
 
         turns = self.conversation()
         if not turns:
@@ -969,7 +978,7 @@ class Trace(BaseEntity):
             )
         if turn is None:
             messages = [message for entry in turns for message in entry._messages()]
-            return _draft_test(self._extract_test(messages, OLD_CONVERSATION_TYPE))
+            return _draft_test(self._extract_test(messages, Facet.SIMULATED))
 
         picked = next((entry for entry in turns if entry.turn == turn), None)
         if picked is None:
@@ -977,15 +986,15 @@ class Trace(BaseEntity):
             raise ValueError(f"Trace {self.trace_id} has no turn {turn}. Its turns: {known}")
         if not picked.user_message.strip():
             raise ValueError(f"Turn {turn} has no user message to make a test from.")
-        return _draft_test(self._extract_test(picked._messages(), OLD_ONE_TURN_TYPE))
+        return _draft_test(self._extract_test(picked._messages(), Facet.SCRIPTED))
 
     @handle_http_errors
-    def _extract_test(self, messages: List[Dict[str, str]], test_type: str) -> Dict[str, Any]:
+    def _extract_test(self, messages: List[Dict[str, str]], facet: Facet) -> Dict[str, Any]:
         return APIClient().send_request(
             endpoint=Endpoints.TESTS,
             method=Methods.POST,
             url_params="extract-from-conversation",
-            data={"messages": messages, "test_type": test_type},
+            data={"messages": messages, "facet": facet.value},
         )
 
     def push(self, *args: Any, **kwargs: Any) -> NoReturn:

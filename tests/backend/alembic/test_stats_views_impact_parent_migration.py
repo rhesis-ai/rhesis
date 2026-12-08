@@ -14,6 +14,8 @@ import sqlalchemy as sa
 from alembic.operations import Operations
 from alembic.runtime.migration import MigrationContext
 
+from tests.backend.alembic.old_test_shape import old_test_shape
+
 pytestmark = pytest.mark.skipif(
     os.environ.get("RHESIS_SKIP_MIGRATIONS", "").lower() in ("1", "true", "yes"),
     reason="Depends on the head schema; skipped when RHESIS_SKIP_MIGRATIONS is set.",
@@ -50,6 +52,7 @@ _levels = _load("b7e2c4d9a1f3_topic_levels.py")
 def conn(admin_test_db):
     connection = admin_test_db.connection()
     with Operations.context(MigrationContext.configure(connection)):
+        old_test_shape.downgrade()
         _levels.downgrade()
         _one_topic.downgrade()
         _one_store.downgrade()
@@ -61,6 +64,7 @@ def conn(admin_test_db):
         _one_store.upgrade()
         _one_topic.upgrade()
         _levels.upgrade()
+        old_test_shape.upgrade()
 
 
 def _grants(conn) -> dict:

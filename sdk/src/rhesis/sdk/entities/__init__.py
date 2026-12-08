@@ -9,7 +9,6 @@ from dotenv import load_dotenv
 from rhesis.sdk.entities.annotation import AnnotatableEntity, Annotation, Annotations, Verdict
 from rhesis.sdk.entities.base_collection import BaseCollection
 from rhesis.sdk.entities.base_entity import BaseEntity
-from rhesis.sdk.entities.category import Categories, Category
 from rhesis.sdk.entities.endpoint import Endpoint, Endpoints
 from rhesis.sdk.entities.experiment import Experiment, Experiments
 from rhesis.sdk.entities.file import File
@@ -23,7 +22,6 @@ from rhesis.sdk.entities.metric_result import (
 )
 from rhesis.sdk.entities.model import Model, Models
 from rhesis.sdk.entities.project import Project, Projects
-from rhesis.sdk.entities.prompt import Prompt, Prompts
 from rhesis.sdk.entities.requirement import Requirement, Requirements
 from rhesis.sdk.entities.status import Status, Statuses
 from rhesis.sdk.entities.test import Test, Tests
@@ -65,14 +63,10 @@ __all__ = [
     "Trace",
     "Traces",
     "TraceRescore",
-    "Category",
-    "Categories",
     "Model",
     "Models",
     "Project",
     "Projects",
-    "Prompt",
-    "Prompts",
     "Status",
     "Statuses",
     "Test",

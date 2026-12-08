@@ -3,6 +3,7 @@
 import pytest
 from conftest import World, assert_in_sync, by_name, target_test
 from fake_rhesis import Crash, Shape
+from project_migrate.api import Abort
 
 FUTURE = "2099-01-01T09:00:00+00:00"
 
@@ -20,18 +21,20 @@ def test_a_copy_settles_between_any_versions(any_world, tmp_path):
 
 
 @pytest.mark.parametrize("src_shape", list(Shape))
-def test_a_new_target_gets_sets_without_a_type(tmp_path, src_shape):
+def test_a_new_target_gets_sets_and_tests_without_a_type(tmp_path, src_shape):
     world = World(tmp_path, src_shape, Shape.NEW)
-    assert not [r for r in world.dst.db["type_lookups"].values() if r["type_name"] == "TestSetType"]
     world.run(world.snapshot())
+    names = {r["type_name"] for r in world.dst.db["type_lookups"].values()}
+    assert not names & {"TestType", "TestSetType"}
     assert all("test_set_type_id" not in s for s in world.rows("test_sets"))
+    assert all("test_type_id" not in t and "prompt_id" not in t for t in world.rows("tests"))
 
 
-def test_an_old_target_gets_sets_with_a_type(tmp_path):
+def test_an_old_target_is_refused_before_anything_is_written(tmp_path):
     world = World(tmp_path, Shape.NEW, Shape.OLD)
-    world.run(world.snapshot())
-    single = world.dst.lookup_id("TestSetType", "Single-Turn")
-    assert {s["test_set_type_id"] for s in world.rows("test_sets")} == {single}
+    with pytest.raises(Abort, match="upgrade it first"):
+        world.run(world.snapshot())
+    assert world.dst.writes == 0
 
 
 def _add_rich_tests(world: World) -> dict:
@@ -39,7 +42,7 @@ def _add_rich_tests(world: World) -> dict:
     simulation, test-level expectations and the test's own metrics."""
     pid, src = world.seed["project_id"], world.src
     scripted = src.insert(
-        "tests", project_id=pid, test_type_id=src.lookup_id("TestType", "Single-Turn"),
+        "tests", project_id=pid,
         turns=[
             {"input": "Hi", "files": [], "reply": "Hello, how can I help?", "expect": {}},
             {"input": "Refund order 7", "files": ["f-1", "f-2"],
@@ -54,12 +57,11 @@ def _add_rich_tests(world: World) -> dict:
         origin="trace", language_code="fr",
     )  # fmt: skip
     simulated = src.insert(
-        "tests", project_id=pid, test_type_id=src.lookup_id("TestType", "Multi-Turn"),
+        "tests", project_id=pid,
         turns=[{"input": "I was charged twice", "files": [], "expect": {}}],
         simulation={"scenario": "An angry customer", "max_turns": 6},
         expect={"goal": "Get the double charge refunded", "restrictions": "No promises"},
         metrics=[],
-        test_configuration={"goal": "Get the double charge refunded", "max_turns": 6},
     )  # fmt: skip
     src.set_tests[world.seed["sets"][0]] += [scripted["id"], simulated["id"]]
     return {"scripted": scripted, "simulated": simulated}
@@ -161,19 +163,39 @@ def test_an_old_multi_turn_config_with_blank_fields_settles(tmp_path):
     world.src.db["tests"][world.seed["multi_turn"]]["test_configuration"] = config
     snap = world.snapshot()
     world.run(snap)
-    copied = next(t for t in world.rows("tests") if not t.get("prompt_id"))
-    assert world.dst.spec(copied)["simulation"] == {"max_turns": 10}
+    copied = next(t for t in world.rows("tests") if t["simulation"] is not None)
+    assert copied["simulation"] == {"max_turns": 10}
     assert world.run(snap, dry=True).pending_work() == 0
 
 
-def test_fields_an_old_target_lacks_are_not_sent(tmp_path):
-    world = World(tmp_path, Shape.NEW, Shape.OLD)
-    world.src.db["tests"][world.seed["tests"][0]]["origin"] = "document"
+def test_an_old_prompt_next_to_a_goal_is_a_written_turn_then_the_simulation(tmp_path):
+    world = World(tmp_path, Shape.OLD, Shape.NEW)
+    world.src.db["tests"][world.seed["tests"][4]]["test_configuration"] = {
+        "goal": "Get a refund",
+        "expected_tool_calls_per_turn": [[{"name": "lookup"}], None, [{"name": "refund"}]],
+    }
     snap = world.snapshot()
     world.run(snap)
-    sent = [b for method, path, b in world.dst.log if method == "POST" and path == "/tests/"]
-    assert not {"origin", "language_code", "turns"} & {k for b in sent for k in b}
-    assert world.run(snap, dry=True).pending_work() == 0
+    copied = target_test(world, "question 4")
+    assert copied["turns"] == [
+        {"input": "question 4", "files": [], "expect": {"response": "expected: question 4"}}
+    ]
+    assert copied["simulation"] == {"max_turns": 10}
+    assert copied["expect"] == {
+        "goal": "Get a refund",
+        "tool_calls": [{"name": "lookup"}, {"name": "refund"}],
+    }
+    lost = world.run(snap, dry=True, state_path=tmp_path / "lost.json")
+    assert lost.pending_work() == 0, lost.render()
+
+
+def test_an_old_multi_turn_test_without_a_goal_is_skipped(tmp_path):
+    world = World(tmp_path, Shape.OLD, Shape.NEW)
+    world.src.db["tests"][world.seed["multi_turn"]]["test_configuration"] = None
+    report = world.run(world.snapshot())
+    assert report.rows["test"]["skipped"] == 1
+    assert any("no prompt and no goal" in n for n in report.notes)
+    assert len(world.rows("tests")) == 9
 
 
 # ---- schedules ---------------------------------------------------------------------------

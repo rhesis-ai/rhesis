@@ -286,7 +286,6 @@ class TestLoadInitialData:
         initial_requirement_count = test_db.query(models.Requirement).count()
         initial_type_lookup_count = test_db.query(models.TypeLookup).count()
         initial_topic_count = test_db.query(models.Topic).count()
-        initial_category_count = test_db.query(models.Category).count()
 
         # Call the real function without mocking the core functionality
         # This tests the actual refactored code with get_db and direct parameter passing
@@ -300,7 +299,6 @@ class TestLoadInitialData:
         final_requirement_count = test_db.query(models.Requirement).count()
         final_type_lookup_count = test_db.query(models.TypeLookup).count()
         final_topic_count = test_db.query(models.Topic).count()
-        final_category_count = test_db.query(models.Category).count()
 
         # Assert that records exist (either created or already existed)
         assert final_status_count >= initial_status_count, "Status records should exist"
@@ -309,7 +307,6 @@ class TestLoadInitialData:
             "TypeLookup records should exist"
         )
         assert final_topic_count >= initial_topic_count, "Topic records should exist"
-        assert final_category_count >= initial_category_count, "Category records should exist"
 
         # Most importantly: verify specific records exist with correct organization context
         # This proves the tenant context is working correctly with direct parameter passing
@@ -566,36 +563,25 @@ class TestRollbackInitialData:
         organization.is_onboarding_complete = True
         test_db.commit()
 
-        # Create some test data that would be deleted during rollback
-        # Create a test prompt to be rolled back
-        test_prompt = models.Prompt(
-            content="Test prompt to be rolled back",
-            language_code="en",
+        # An example test, as onboarding seeds it: matched by its input on rollback.
+        example = models.Test(
+            turns=[{"input": "Can you help me book a vacation to Hawaii next month?"}],
             organization_id=test_org_id,
             user_id=authenticated_user_id,
         )
-        test_db.add(test_prompt)
+        test_db.add(example)
         test_db.commit()
+        example_id = example.id
 
-        # Verify the test data exists before rollback
-        prompts_before = (
-            test_db.query(models.Prompt)
-            .filter(models.Prompt.organization_id == test_org_id)
-            .count()
-        )
-        assert prompts_before > 0
-
-        # Call the rollback function
         organization_service.rollback_initial_data(db=test_db, organization_id=test_org_id)
 
-        # Verify data was rolled back (some prompts should be deleted)
-        prompts_after = (
-            test_db.query(models.Prompt)
-            .filter(models.Prompt.organization_id == test_org_id)
+        test_db.expire_all()
+        remaining = (
+            test_db.query(models.Test)
+            .filter(models.Test.id == example_id, models.Test.deleted_at.is_(None))
             .count()
         )
-        # The rollback should have deleted at least the test prompt we created
-        assert prompts_after < prompts_before
+        assert remaining == 0
 
     def test_rollback_initial_data_organization_not_found(self, test_db: Session):
         """Test rollback_initial_data with non-existent organization."""

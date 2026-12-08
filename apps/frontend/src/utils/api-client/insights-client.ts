@@ -61,11 +61,9 @@ export class InsightsClient extends BaseApiClient {
     appendListParam(searchParams, 'topic_ids', params.topic_ids);
     appendListParam(searchParams, 'status_ids', params.status_ids);
     appendListParam(searchParams, 'test_ids', params.test_ids);
-    appendListParam(searchParams, 'test_type_ids', params.test_type_ids);
     appendListParam(searchParams, 'user_ids', params.user_ids);
     appendListParam(searchParams, 'assignee_ids', params.assignee_ids);
     appendListParam(searchParams, 'owner_ids', params.owner_ids);
-    appendListParam(searchParams, 'prompt_ids', params.prompt_ids);
     appendListParam(searchParams, 'test_set_ids', params.test_set_ids);
     appendListParam(searchParams, 'tags', params.tags);
     appendListParam(searchParams, 'metric_names', params.metric_names);

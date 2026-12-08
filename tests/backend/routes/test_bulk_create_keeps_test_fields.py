@@ -14,10 +14,9 @@ METADATA = {"source": "import", "case": 3}
 
 def _test(content: str) -> dict:
     return {
-        "prompt": {"content": content},
+        "turns": [{"input": content}],
         "requirement": "Answers the question",
-        "category": "Functional",
-        "topic": "General",
+        "topic": "Functional › General",
         "test_parameters": PARAMETERS,
         "metadata": METADATA,
     }
@@ -47,7 +46,7 @@ class TestTestsBulkKeepsFields:
         assert body["total_tests"] == 2
         assert len(body["test_ids"]) == 2
         contents = {
-            authenticated_client.get(f"/tests/{test_id}").json()["prompt"]["content"]
+            authenticated_client.get(f"/tests/{test_id}").json()["turns"][0]["input"]
             for test_id in body["test_ids"]
         }
         assert contents == {"a", "b"}
@@ -60,12 +59,10 @@ class TestTestsBulkKeepsFields:
         assert stored["test_parameters"] == PARAMETERS
         assert stored["test_metadata"] == METADATA
 
-    def test_category_folds_into_topic_and_origin_and_language_are_stored(
-        self, authenticated_client: TestClient
-    ):
+    def test_topic_origin_and_language_are_stored(self, authenticated_client: TestClient):
         test = _test("labelled")
         test["origin"] = "import"
-        test["prompt"]["language_code"] = "de"
+        test["language_code"] = "de"
         response = authenticated_client.post("/tests/bulk", json={"tests": [test]})
         assert response.status_code == status.HTTP_200_OK
 
@@ -73,68 +70,3 @@ class TestTestsBulkKeepsFields:
         assert stored["topic"]["name"] == "Functional › General"
         assert stored["origin"] == "import"
         assert stored["language_code"] == "de"
-
-
-class TestCategoryOnReads:
-    """SDK 0.23.1 won't push a test without a category, so reads give the path's first level."""
-
-    def test_a_read_gives_the_first_level_and_pushing_it_back_keeps_the_path(
-        self, authenticated_client: TestClient
-    ):
-        created = authenticated_client.post("/tests/bulk", json={"tests": [_test("pulled")]})
-        test_id = created.json()["test_ids"][0]
-
-        read = authenticated_client.get(f"/tests/{test_id}").json()
-        assert read["category"] == "Functional"
-
-        # What 0.23.1 sends after a pull: the category and the topic's stored name.
-        response = authenticated_client.put(
-            f"/tests/{test_id}",
-            json={
-                "category": read["category"],
-                "topic": read["topic"]["name"],
-                "requirement": read["requirement"]["name"],
-                "prompt": {"content": "pulled, then edited"},
-                "test_type": "Single-Turn",
-            },
-        )
-        assert response.status_code == status.HTTP_200_OK
-
-        stored = authenticated_client.get(f"/tests/{test_id}").json()
-        assert stored["topic"]["levels"] == ["Functional", "General"]
-        assert stored["category"] == "Functional"
-
-    def test_a_test_without_a_topic_has_no_category(self, authenticated_client: TestClient):
-        test = _test("bare")
-        del test["category"], test["topic"]
-        created = authenticated_client.post("/tests/bulk", json={"tests": [test]})
-
-        read = authenticated_client.get(f"/tests/{created.json()['test_ids'][0]}").json()
-        assert read["topic"] is None
-        assert read["category"] is None
-
-
-class TestOldClientCategoryUpdate:
-    def test_changing_only_the_category_swaps_the_paths_first_level(
-        self, authenticated_client: TestClient
-    ):
-        created = authenticated_client.post("/tests/bulk", json={"tests": [_test("moved")]})
-        test_id = created.json()["test_ids"][0]
-
-        response = authenticated_client.put(f"/tests/{test_id}", json={"category": "Safety"})
-        assert response.status_code == status.HTTP_200_OK
-
-        stored = authenticated_client.get(f"/tests/{test_id}").json()
-        assert stored["topic"]["name"] == "Safety › General"
-
-    def test_a_category_named_like_the_second_level_keeps_both(
-        self, authenticated_client: TestClient
-    ):
-        created = authenticated_client.post("/tests/bulk", json={"tests": [_test("same")]})
-        test_id = created.json()["test_ids"][0]
-
-        response = authenticated_client.put(f"/tests/{test_id}", json={"category": "General"})
-        assert response.status_code == status.HTTP_200_OK
-
-        stored = authenticated_client.get(f"/tests/{test_id}").json()
-        assert stored["topic"]["levels"] == ["General", "General"]

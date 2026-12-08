@@ -206,8 +206,9 @@ class TestAccess:
         assert resp.status_code == status.HTTP_404_NOT_FOUND
 
 
-def _create_prompt(db, org, user_id, content: str) -> None:
-    """Create a prompt as a person, so change capture records it."""
+def _create_test(db, org, user_id, content: str) -> None:
+    """Create a simulated test with ``content`` as its goal, as a person, so change capture
+    records it."""
     db.info["_provenance"] = RequestProvenance(
         actor_type=ActorType.USER,
         actor_id=str(user_id),
@@ -219,20 +220,20 @@ def _create_prompt(db, org, user_id, content: str) -> None:
         request_id=f"req-{uuid.uuid4().hex}",
     )
     try:
-        db.add(models.Prompt(content=content, organization_id=org.id, user_id=user_id))
+        db.add(models.Test(simulate=True, goal=content, organization_id=org.id, user_id=user_id))
         db.flush()
     finally:
         # Request sessions copy test_db.info; they must resolve their own provenance.
         del db.info["_provenance"]
 
 
-def _prompt_row(db, org_id):
+def _test_row(db, org_id):
     with as_org(db, org_id):
         return (
             db.execute(
                 text(
                     "SELECT id, changes, content_changes FROM audit_event "
-                    "WHERE organization_id = CAST(:org AS uuid) AND action = 'prompt.created'"
+                    "WHERE organization_id = CAST(:org AS uuid) AND action = 'test.created'"
                 ),
                 {"org": str(org_id)},
             )
@@ -244,11 +245,11 @@ def _prompt_row(db, org_id):
 class TestIncludeContent:
     def test_off_drops_the_values(self, client, test_db):
         org, user, token = _member(test_db, "Admin")
-        _create_prompt(test_db, org, user.id, "secret prompt")
+        _create_test(test_db, org, user.id, "secret prompt")
 
-        row = _prompt_row(test_db, org.id)
+        row = _test_row(test_db, org.id)
         assert row["content_changes"] is None
-        assert {"field": "content", "kind": "content"} in row["changes"]
+        assert {"field": "goal", "kind": "content"} in row["changes"]
         detail = _get(client, token, f"{URL}{row['id']}").json()
         assert detail["content_changes"] is None
 
@@ -256,15 +257,15 @@ class TestIncludeContent:
         org, user, token = _member(test_db, "Admin")
         merge_organization_settings(test_db, org, {"audit_log": {"include_content": True}})
         test_db.flush()
-        _create_prompt(test_db, org, user.id, "secret prompt")
+        _create_test(test_db, org, user.id, "secret prompt")
 
-        row = _prompt_row(test_db, org.id)
+        row = _test_row(test_db, org.id)
         assert "secret prompt" not in row["content_changes"]
         assert "secret prompt" in decrypt(row["content_changes"])
         assert "secret prompt" not in str(row["changes"])
 
         detail = _get(client, token, f"{URL}{row['id']}").json()
-        assert {"field": "content", "before": None, "after": "secret prompt"} in (
+        assert {"field": "goal", "before": None, "after": "secret prompt"} in (
             detail["content_changes"]
         )
         assert all("content_changes" not in e for e in _get(client, token, URL).json())
@@ -274,12 +275,12 @@ class TestIncludeContent:
         assert _get(client, token, f"{URL}{row['id']}").json()["content_changes"] is None
 
 
-def _prompt_ips(db, org_id) -> list[str]:
+def _test_ips(db, org_id) -> list[str]:
     with as_org(db, org_id):
         rows = db.execute(
             text(
                 "SELECT ip FROM audit_event WHERE organization_id = CAST(:org AS uuid) "
-                "AND action = 'prompt.created' ORDER BY recorded_at, id"
+                "AND action = 'test.created' ORDER BY recorded_at, id"
             ),
             {"org": str(org_id)},
         ).scalars()
@@ -296,24 +297,24 @@ class TestMaskIp:
 
     def test_on_by_default_stores_only_the_network(self, client, test_db):
         org, user, token = _member(test_db, "Admin")
-        _create_prompt(test_db, org, user.id, "p")
+        _create_test(test_db, org, user.id, "p")
 
-        assert _prompt_ips(test_db, org.id) == ["203.0.113.0"]
+        assert _test_ips(test_db, org.id) == ["203.0.113.0"]
         assert [e["ip"] for e in _get(client, token, URL).json()] == ["203.0.113.0"]
 
     def test_off_stores_the_full_address(self, test_db):
         org, user, _ = _member(test_db, "Admin")
         merge_organization_settings(test_db, org, {"audit_log": {"mask_ip": False}})
         test_db.flush()
-        _create_prompt(test_db, org, user.id, "p")
+        _create_test(test_db, org, user.id, "p")
 
-        assert _prompt_ips(test_db, org.id) == ["203.0.113.7"]
+        assert _test_ips(test_db, org.id) == ["203.0.113.7"]
 
     def test_turning_it_off_leaves_earlier_rows_masked(self, test_db):
         org, user, _ = _member(test_db, "Admin")
-        _create_prompt(test_db, org, user.id, "before")
+        _create_test(test_db, org, user.id, "before")
         merge_organization_settings(test_db, org, {"audit_log": {"mask_ip": False}})
         test_db.flush()
-        _create_prompt(test_db, org, user.id, "after")
+        _create_test(test_db, org, user.id, "after")
 
-        assert _prompt_ips(test_db, org.id) == ["203.0.113.0", "203.0.113.7"]
+        assert _test_ips(test_db, org.id) == ["203.0.113.0", "203.0.113.7"]

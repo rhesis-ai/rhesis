@@ -597,9 +597,9 @@ class TestFormatTools:
 
     def test_enum_renders_literals(self, agent):
         out = agent._format_tools(
-            self._tool({"test_type": {"type": "string", "enum": ["Single-Turn", "Multi-Turn"]}})
+            self._tool({"content": {"type": "string", "enum": ["questions", "conversations"]}})
         )
-        assert 'test_type: "Single-Turn" | "Multi-Turn"' in out
+        assert 'content: "questions" | "conversations"' in out
 
 
 class TestSystemPromptCaching:

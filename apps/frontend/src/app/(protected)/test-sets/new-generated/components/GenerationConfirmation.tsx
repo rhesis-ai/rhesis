@@ -28,7 +28,7 @@ const MIN_TESTS = 1;
 const MAX_TESTS = 200;
 const DEFAULT_TESTS = 50;
 
-interface TestConfigurationConfirmationProps {
+interface GenerationConfirmationProps {
   content: GenerationContent;
   configChips: ConfigChips;
   testSetName: string;
@@ -42,10 +42,10 @@ interface TestConfigurationConfirmationProps {
 }
 
 /**
- * TestConfigurationConfirmation Component
+ * GenerationConfirmation Component
  * Final confirmation screen before generating tests
  */
-export default function TestConfigurationConfirmation({
+export default function GenerationConfirmation({
   content,
   configChips,
   testSetName,
@@ -56,7 +56,7 @@ export default function TestConfigurationConfirmation({
   onTestSetNameChange,
   onNumTestsChange,
   isGenerating,
-}: TestConfigurationConfirmationProps) {
+}: GenerationConfirmationProps) {
   const [nameTouched, setNameTouched] = React.useState(false);
 
   const activeChipsCount = Object.values(configChips).reduce(

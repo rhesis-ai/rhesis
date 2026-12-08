@@ -26,6 +26,7 @@ from rhesis.backend.app.services.explorer import (
     import_explorer_test_set_from_source,
     update_test_node,
 )
+from rhesis.backend.app.services.explorer import utils as explorer_utils
 from rhesis.backend.app.services.explorer.tests import _parse_test_for_copy
 
 # ============================================================================
@@ -1311,7 +1312,7 @@ class TestExportRegularTestSetFromExplorer:
             assert (t.test_metadata or {}).get("label") != "topic_marker"
             assert t.topic is not None
             assert t.topic.name == "Alpha › Beta"
-        inputs = {(t.prompt.content or "").strip() for t in items if t.prompt}
+        inputs = {explorer_utils.test_input(t) for t in items} - {""}
         assert inputs == {"First prompt", "Second prompt"}
 
     def test_skips_test_that_fails_to_write_and_keeps_the_rest(
@@ -1375,7 +1376,7 @@ class TestExportRegularTestSetFromExplorer:
             sort_order="asc",
         )
         assert total == 2
-        inputs = {(t.prompt.content or "").strip() for t in items if t.prompt}
+        inputs = {explorer_utils.test_input(t) for t in items} - {""}
         assert inputs == {"First prompt", "Third prompt"}
 
     def test_raises_when_source_is_not_adaptive(
@@ -1421,7 +1422,7 @@ def _copyable_test(metadata=None, content="Prompt", topic=None, topic_id=None):
     """
     return models.Test(
         test_metadata=metadata,
-        prompt=models.Prompt(content=content) if content is not None else None,
+        turns=[{"input": content}] if content is not None else [],
         topic=topic,
         topic_id=topic_id,
     )
@@ -1436,13 +1437,13 @@ class TestParseTestForCopy:
 
         assert _parse_test_for_copy(db_test, "imported") is None
 
-    def test_skips_missing_prompt(self):
+    def test_skips_missing_input(self):
         assert _parse_test_for_copy(_copyable_test(content=None), "imported") is None
 
-    def test_skips_blank_prompt(self):
+    def test_skips_blank_input(self):
         assert _parse_test_for_copy(_copyable_test(content="   "), "imported") is None
 
-    def test_strips_prompt_content(self):
+    def test_strips_the_input(self):
         parsed = _parse_test_for_copy(_copyable_test(content="  padded  "), "imported")
 
         assert parsed.content == "padded"

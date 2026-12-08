@@ -542,8 +542,8 @@ class TestPipelineStream:
 
         sources = [{"id": str(uuid.uuid4())}]
         fake_tests = [
-            {"test_configuration": {"goal": "test goal"}, "requirement": "B"},
-            {"prompt": {"content": "hi"}, "requirement": "B"},
+            {"turns": [], "simulation": {}, "expect": {"goal": "test goal"}, "requirement": "B"},
+            {"turns": [{"input": "hi"}], "requirement": "B"},
         ]
 
         async def _fake_stream(**kwargs):

@@ -12,7 +12,7 @@ import { formatTopic } from '@/utils/topic-path';
 
 export const TEST_SET_TEST_COLUMNS: GridColDef[] = [
   {
-    field: 'prompt.content',
+    field: 'content',
     headerName: 'Test',
     flex: 3,
     minWidth: 200,

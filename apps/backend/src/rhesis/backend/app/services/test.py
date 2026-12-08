@@ -16,15 +16,13 @@ from rhesis.backend.app.crud import test as test_crud
 from rhesis.backend.app.crud import test_set as test_set_crud
 from rhesis.backend.app.database import scope_project_id
 from rhesis.backend.app.models.test import test_test_set_association
-from rhesis.backend.app.models.topic import topic_levels, topic_name
+from rhesis.backend.app.models.topic import topic_name
 from rhesis.backend.app.models.user import User
 from rhesis.backend.app.services.test_spec import SpecError, resolve_spec_fields
 from rhesis.backend.app.utils.crud_utils import (
-    create_item,
     get_item_detail,
     get_or_create_entity,
     get_or_create_status,
-    get_or_create_type_lookup,
 )
 from rhesis.backend.app.utils.database_exceptions import ItemDeletedException
 from rhesis.backend.app.utils.foreign_refs import validate_foreign_references
@@ -34,6 +32,8 @@ from rhesis.backend.app.utils.uuid_utils import (
     sanitize_uuid_field,
     validate_uuid_parameters,
 )
+from rhesis.sdk.spec import Facet
+from rhesis.sdk.synthesizers.content import topic_path
 
 logger = logging.getLogger(__name__)
 
@@ -53,7 +53,7 @@ class _BulkEntityCache:
     In-memory cache for entity lookups during bulk operations.
 
     Dramatically reduces database round-trips when creating many tests
-    with the same topic/requirement/category (common in Garak imports).
+    with the same topic/requirement (common in Garak imports).
 
     Usage:
         cache = _BulkEntityCache()
@@ -63,8 +63,6 @@ class _BulkEntityCache:
     def __init__(self):
         self.topics: Dict[str, models.Topic] = {}
         self.requirements: Dict[str, models.Requirement] = {}
-        self.statuses: Dict[tuple, models.Status] = {}
-        self.type_lookups: Dict[tuple, models.TypeLookup] = {}
 
     def get_or_create_topic(
         self,
@@ -116,52 +114,6 @@ class _BulkEntityCache:
         )
         self.requirements[cache_key] = requirement
         return requirement
-
-    def get_or_create_status(
-        self,
-        db: Session,
-        name: str,
-        entity_type: EntityType,
-        organization_id: str,
-        user_id: str,
-    ) -> models.Status:
-        """Get or create a status, using cache if available."""
-        cache_key = (name, entity_type.value if hasattr(entity_type, "value") else entity_type)
-        if cache_key in self.statuses:
-            return self.statuses[cache_key]
-
-        status = get_or_create_status(
-            db=db,
-            name=name,
-            entity_type=entity_type,
-            organization_id=organization_id,
-            user_id=user_id,
-        )
-        self.statuses[cache_key] = status
-        return status
-
-    def get_or_create_type_lookup(
-        self,
-        db: Session,
-        type_name: str,
-        type_value: str,
-        organization_id: str,
-        user_id: str,
-    ) -> models.TypeLookup:
-        """Get or create a type lookup, using cache if available."""
-        cache_key = (type_name, type_value)
-        if cache_key in self.type_lookups:
-            return self.type_lookups[cache_key]
-
-        type_lookup = get_or_create_type_lookup(
-            db=db,
-            type_name=type_name,
-            type_value=type_value,
-            organization_id=organization_id,
-            user_id=user_id,
-        )
-        self.type_lookups[cache_key] = type_lookup
-        return type_lookup
 
 
 def load_defaults():
@@ -432,30 +384,18 @@ def resolve_test_entity_names(
     user_id: str,
     existing: Optional[models.Test] = None,
 ) -> Dict[str, Any]:
-    """Resolve string name fields to entity IDs for single-test create/update, and the test's
-    shape to its columns (see ``resolve_spec_fields``).
-
-    - ``topic``, ``requirement`` → ``*_id`` via get-or-create, unless the ``*_id`` is
-      already set; a ``category`` sent apart becomes the topic path's first level
-    - the first turn, or an old-shape ``prompt`` dict → ``prompt_id`` via :func:`create_prompt`
-    - ``test_type`` (string) → ``test_type_id`` via get-or-create TypeLookup
-
-    ``existing`` is the stored test on an update. Returns the mutated *test_data* dict.
+    """Resolve ``topic`` and ``requirement`` names to ``*_id`` via get-or-create (unless the
+    ``*_id`` is already set), and the test's shape to its columns (see
+    ``resolve_spec_fields``). ``existing`` is the stored test on an update. Returns the
+    mutated *test_data* dict.
     """
     # The shape first, so a payload that breaks a rule creates nothing.
-    legacy = resolve_spec_fields(
+    resolve_spec_fields(
         db, test_data, organization_id, scope_project_id(db) or None, existing=existing
     )
     defaults = load_defaults()
-    if (
-        existing
-        and test_data.get("category")
-        and not (test_data.get("topic") or test_data.get("topic_id"))
-    ):
-        # An older client changing only the category swaps the stored path's first level.
-        stored = db.query(models.Topic.levels).filter(models.Topic.id == existing.topic_id).scalar()
-        test_data["topic"] = [test_data.pop("category").strip(), *(stored or [])[1:]]
-    fold_category(test_data)
+    if "topic" in test_data:
+        test_data["topic"] = topic_name(test_data["topic"])
 
     entity_mapping = [
         ("topic", models.Topic, EntityType.TOPIC),
@@ -475,32 +415,10 @@ def resolve_test_entity_names(
             )
             test_data[f"{field}_id"] = entity.id
 
-    prompt_data = test_data.pop("prompt", None)
-    if legacy is not None:
-        prompt_data, test_data["prompt_id"] = legacy, None
-    if prompt_data and not test_data.get("prompt_id"):
-        prompt = create_prompt(db, prompt_data, defaults, organization_id, user_id)
-        test_data["prompt_id"] = prompt.id if prompt else None
-        if prompt and not test_data.get("language_code"):
-            test_data["language_code"] = prompt.language_code
-
-    test_type_value = test_data.pop("test_type", None)
-    if test_type_value:
-        test_type = get_or_create_type_lookup(
-            db=db,
-            type_name="TestType",
-            type_value=test_type_value,
-            organization_id=organization_id,
-            user_id=user_id,
-        )
-        test_data["test_type_id"] = test_type.id
-
     return test_data
 
 
-def prepare_test_data(
-    test_data: Dict[str, Any] | schemas.TestData, defaults: Dict
-) -> Dict[str, Any]:
+def prepare_test_data(test_data: Dict[str, Any] | schemas.TestData) -> Dict[str, Any]:
     """Convert and prepare test data for processing"""
     if hasattr(test_data, "model_dump"):
         data = test_data.model_dump()
@@ -515,93 +433,10 @@ def prepare_test_data(
     return data
 
 
-def create_prompt(
-    db: Session,
-    prompt_data: Dict,
-    defaults: Dict,
-    organization_id: str,
-    user_id: str,
-    cache: Optional["_BulkEntityCache"] = None,
-    skip_duplicate_check: bool = False,
-) -> models.Prompt:
-    """Create a prompt with its associated entities.
-
-    Args:
-        cache: Optional bulk-entity cache. When provided, the prompt's status
-            lookup is cached across calls instead of re-querying the DB for
-            every prompt (dramatically fewer round-trips for bulk imports,
-            e.g. Garak).
-        skip_duplicate_check: When True, skip the SELECT that looks for an
-            existing Prompt with identical content before creating one. Bulk
-            imports (e.g. Garak) always create fresh, unique prompt content,
-            so that lookup never hits and is wasted work.
-    """
-    # Multi-turn tests don't have prompts, return None
-    if not prompt_data:
-        return None
-
-    if hasattr(prompt_data, "model_dump"):
-        prompt_data = prompt_data.model_dump()
-
-    if cache is not None:
-        status = cache.get_or_create_status(
-            db=db,
-            name=defaults["prompt"]["status"],
-            entity_type=EntityType.GENERAL,
-            organization_id=organization_id,
-            user_id=user_id,
-        )
-    else:
-        status = get_or_create_status(
-            db=db,
-            name=defaults["prompt"]["status"],
-            entity_type=EntityType.GENERAL,
-            organization_id=organization_id,
-            user_id=user_id,
-        )
-
-    entity_data = {
-        **prompt_data,
-        "organization_id": organization_id,
-        "user_id": user_id,
-        "status_id": status.id,
-        "language_code": prompt_data.get("language_code", defaults["prompt"]["language_code"]),
-        "expected_response": prompt_data.get("expected_response"),
-    }
-
-    if skip_duplicate_check:
-        return create_item(
-            db=db,
-            model=models.Prompt,
-            item_data=entity_data,
-            organization_id=organization_id,
-            user_id=user_id,
-        )
-
-    return get_or_create_entity(
-        db=db,
-        model=models.Prompt,
-        entity_data=entity_data,
-        organization_id=organization_id,
-        user_id=user_id,
-    )
-
-
 _LABELS = (
     ("topic", models.Topic, EntityType.TOPIC),
     ("requirement", models.Requirement, EntityType.REQUIREMENT),
 )
-
-
-def fold_category(test_data: Dict[str, Any]) -> None:
-    """Give the topic path its stored name, with a category sent apart (older clients) as
-    its first level."""
-    levels = topic_levels(test_data.get("topic"))
-    category = (test_data.pop("category", None) or "").strip()
-    if category and levels[:1] != [category]:
-        levels.insert(0, category)
-    if "topic" in test_data or levels:
-        test_data["topic"] = topic_name(levels)
 
 
 def bulk_create_tests(
@@ -611,7 +446,6 @@ def bulk_create_tests(
     user_id: str,
     test_set_id: str | None = None,
     flush_interval: int = 100,
-    skip_prompt_dedup: bool = False,
 ) -> List[str]:
     """Bulk create tests from a list of test data dictionaries or TestData objects.
 
@@ -628,9 +462,6 @@ def bulk_create_tests(
         user_id: User ID
         test_set_id: Optional test set ID
         flush_interval: Number of tests between flush+expunge cycles (default 100)
-        skip_prompt_dedup: Passed through to ``create_prompt`` — skip the
-            duplicate-content SELECT when the caller knows prompt content is
-            always unique (e.g. bulk Garak imports).
 
     Returns:
         List of created test ID strings.
@@ -659,39 +490,18 @@ def bulk_create_tests(
 
     try:
         for i, test_data in enumerate(tests_data):
-            test_data_dict = prepare_test_data(test_data, defaults)
-            fold_category(test_data_dict)
+            test_data_dict = prepare_test_data(test_data)
 
             try:
-                legacy = resolve_spec_fields(db, test_data_dict, organization_id, project_id)
+                resolve_spec_fields(db, test_data_dict, organization_id, project_id)
             except SpecError as e:
                 raise SpecError(f"test[{i}]: {e}") from e
-            prompt_data = test_data_dict.pop("prompt", None)
-            if legacy is not None:
-                prompt_data = legacy
-            test_type = cache.get_or_create_type_lookup(
-                db=db,
-                type_name="TestType",
-                type_value=test_data_dict.pop("test_type"),
-                organization_id=organization_id,
-                user_id=user_id,
-            )
-            prompt = None
-            if prompt_data:
-                prompt = create_prompt(
-                    db=db,
-                    prompt_data=prompt_data,
-                    defaults=defaults,
-                    organization_id=organization_id,
-                    user_id=user_id,
-                    cache=cache,
-                    skip_duplicate_check=skip_prompt_dedup,
-                )
 
             # Topic and requirement by name (cached); a blank name links none.
             labels = {}
             for field, model, entity_type in _LABELS:
-                name = (test_data_dict.pop(field, None) or "").strip()
+                name = test_data_dict.pop(field, None)
+                name = topic_name(name) if field == "topic" else (name or "").strip()
                 labels[f"{field}_id"] = (
                     create_entity_with_status(
                         db=db,
@@ -713,19 +523,12 @@ def bulk_create_tests(
             origin = test_data_dict.pop("origin", None)
 
             test_params = {
-                "prompt_id": prompt.id if prompt else None,  # None for multi-turn tests
-                "test_type_id": test_type.id,
                 **labels,
                 "user_id": user_id,
                 "organization_id": organization_id,
-                "test_configuration": test_data_dict.pop(
-                    "test_configuration", defaults["test"]["test_configuration"]
-                ),
                 "assignee_id": assignee_id,
                 "owner_id": owner_id,
                 "origin": getattr(origin, "value", origin),
-                "language_code": test_data_dict.pop("language_code", None)
-                or (prompt.language_code if prompt else None),
             }
 
             # Clean any remaining UUID fields from the test data dict
@@ -1032,46 +835,32 @@ def extract_test_from_conversation(
     db: Session,
     messages: List[schemas.ConversationMessage],
     user: User,
-    test_type: str = "Multi-Turn",
+    facet: Facet = Facet.SIMULATED,
 ) -> schemas.ConversationTestExtractionResponse:
-    """
-    Extract test metadata from a conversation without creating a test.
-
-    Returns pre-filled fields that a user can review/edit before saving.
-
-    Args:
-        db: Database session
-        messages: List of conversation messages (role + content)
-        user: Current authenticated user
-        test_type: "Single-Turn" or "Multi-Turn"
-
-    Returns:
-        ConversationTestExtractionResponse with pre-filled test fields
-    """
-    if not messages or len(messages) < 1:
+    """Draft a test from a conversation without creating it, for the user to review: a
+    scripted test of its first exchange, or a simulated one that reproduces it."""
+    if not messages:
         raise ValueError("At least one message is required")
-
-    if test_type == "Single-Turn":
-        return _extract_single_turn_test(db, messages, user)
-    else:
-        return _extract_multi_turn_test(db, messages, user)
+    if facet == Facet.SCRIPTED:
+        return _extract_scripted_test(db, messages, user)
+    return _extract_simulated_test(db, messages, user)
 
 
 def _conversation_text(messages: List[schemas.ConversationMessage]) -> str:
     return "\n".join(f"{msg.role.upper()}: {msg.content}" for msg in messages)
 
 
-def _extract_single_turn_test(
+def _extract_scripted_test(
     db: Session,
     messages: List[schemas.ConversationMessage],
     user: User,
 ) -> schemas.ConversationTestExtractionResponse:
-    """Extract single-turn test metadata from a user message."""
+    """One turn: the first user message, expecting the assistant's answer if there is one."""
     user_msg = next((m for m in messages if m.role == "user"), None)
     assistant_msg = next((m for m in messages if m.role == "assistant"), None)
 
     if not user_msg:
-        raise ValueError("A user message is required for single-turn tests")
+        raise ValueError("A user message is required for a scripted test")
 
     model = _get_user_llm(db, user)
 
@@ -1091,22 +880,19 @@ def _extract_single_turn_test(
 
     extraction = model.generate(
         prompt=extraction_prompt,
-        schema=schemas.SingleTurnTestExtraction,
+        schema=schemas.TopicExtraction,
         temperature=0.1,
     )
 
-    labels = {"category": extraction["category"], "topic": extraction["topic"]}
-    fold_category(labels)
+    expect = {"response": assistant_msg.content} if assistant_msg else {}
     return schemas.ConversationTestExtractionResponse(
-        test_type="Single-Turn",
         requirement=_existing_requirement(db, model, _conversation_text(messages)),
-        topic=labels["topic"] or "",
-        prompt_content=user_msg.content,
-        expected_response=(assistant_msg.content if assistant_msg else None),
+        topic=topic_path(extraction["category"], extraction["topic"]) or "",
+        turns=[{"input": user_msg.content, "expect": expect}],
     )
 
 
-def _extract_multi_turn_test(
+def _extract_simulated_test(
     db: Session,
     messages: List[schemas.ConversationMessage],
     user: User,
@@ -1116,7 +902,7 @@ def _extract_multi_turn_test(
 
     if len(messages) < 2:
         raise ValueError(
-            "At least two messages (one user and one assistant) are required for multi-turn tests"
+            "At least two messages (one user and one assistant) are required for a simulated test"
         )
 
     conversation_text = _conversation_text(messages)
@@ -1144,16 +930,10 @@ def _extract_multi_turn_test(
         raise ValueError("Synthesizer failed to generate a test from the conversation")
 
     test_dict = generated_tests[0]
-    expect = test_dict.get("expect") or {}
-
     return schemas.ConversationTestExtractionResponse(
-        test_type="Multi-Turn",
         requirement=_existing_requirement(db, model, conversation_text),
         topic=test_dict["topic"] or "",
-        # The drawer and older SDKs read the draft in the old configuration's shape.
-        test_configuration={
-            **(test_dict.get("simulation") or {}),
-            "goal": expect.get("goal"),
-            "restrictions": expect.get("restrictions"),
-        },
+        turns=test_dict.get("turns") or [],
+        simulation=test_dict.get("simulation"),
+        expect=test_dict.get("expect"),
     )

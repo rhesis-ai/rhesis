@@ -16,15 +16,15 @@ from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
 from rhesis.backend.app.constants import AnnotationTarget, EntityType
-from rhesis.backend.app.crud.prompt import get_prompt_contents
 from rhesis.backend.app.crud.telemetry import get_root_spans_for_traces, get_spans_by_ids
-from rhesis.backend.app.crud.test import get_tests_with_prompts
-from rhesis.backend.app.crud.test_result import get_test_results_with_prompts
+from rhesis.backend.app.crud.test import get_tests_by_id
+from rhesis.backend.app.crud.test_result import get_test_results_with_tests
 from rhesis.backend.app.services.annotation_override.common import (
     find_metric_key,
     parse_turn_number,
 )
 from rhesis.backend.app.services.metric_results import entries_by_test_result
+from rhesis.backend.app.services.test_spec import first_exchange, turns_as_run
 
 CONVERSATION_INPUT = "rhesis.conversation.input"
 CONVERSATION_OUTPUT = "rhesis.conversation.output"
@@ -91,12 +91,7 @@ def _test_result_exchanges(
     db: Session, annotations: Sequence[models.Annotation]
 ) -> Dict[uuid.UUID, Exchange]:
     """``{annotation_id: exchange}``: two annotations on one result can name different turns."""
-    results = get_test_results_with_prompts(db, _ids_of(annotations, EntityType.TEST_RESULT))
-    # A result whose test is gone still names the prompt it ran.
-    orphan_prompts = get_prompt_contents(
-        db,
-        [r.prompt_id for r in results.values() if r.prompt_id and not (r.test and r.test.prompt)],
-    )
+    results = get_test_results_with_tests(db, _ids_of(annotations, EntityType.TEST_RESULT))
     stored = entries_by_test_result(db, list(results))
     exchanges = {}
     for annotation in annotations:
@@ -108,9 +103,8 @@ def _test_result_exchanges(
         if turn:
             exchanges[annotation.id] = turn
             continue
-        prompt = result.test.prompt if result.test else None
-        prompt_text = prompt.content if prompt else orphan_prompts.get(result.prompt_id)
-        exchanges[annotation.id] = (_text(prompt_text), output_text(result.test_output))
+        ask = first_exchange(turns_as_run(result))[0]
+        exchanges[annotation.id] = (_text(ask), output_text(result.test_output))
     return exchanges
 
 
@@ -148,10 +142,10 @@ def _trace_exchanges(db: Session, ids: list) -> Dict[uuid.UUID, Exchange]:
 
 def _test_exchanges(db: Session, ids: list) -> Dict[uuid.UUID, Exchange]:
     exchanges = {}
-    for test_id, test in get_tests_with_prompts(db, ids).items():
+    for test_id, test in get_tests_by_id(db, ids).items():
         metadata = test.test_metadata if isinstance(test.test_metadata, dict) else {}
-        prompt_text = test.prompt.content if test.prompt else None
-        exchanges[test_id] = (_text(prompt_text), _text(metadata.get("output")))
+        ask = first_exchange(test.turns)[0]
+        exchanges[test_id] = (_text(ask), _text(metadata.get("output")))
     return exchanges
 
 

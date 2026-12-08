@@ -198,7 +198,6 @@ export interface GenerationSample {
 export interface TestSetGenerationConfig extends GenerationConfig {
   project_name?: string;
   purposes?: string[];
-  test_type?: string;
   response_generation?: string;
   test_coverage?: string;
   tags?: string[];
