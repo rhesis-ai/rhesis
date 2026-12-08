@@ -58,8 +58,7 @@ def _scripted(row: Dict[str, Any], prompt: Dict[str, Any]) -> Dict[str, Any]:
     """A row's written turns, or a question row's one turn from its prompt fields."""
     written = _written_turns(row)
     if written:
-        language = {"language_code": prompt["language_code"]} if prompt.get("language_code") else {}
-        return {"turns": written, **language}
+        return {"turns": written}
     content = prompt.get("content")
     if isinstance(content, dict):
         nested = content if "content" in content else {"content": str(content)}
@@ -71,10 +70,7 @@ def _scripted(row: Dict[str, Any], prompt: Dict[str, Any]) -> Dict[str, Any]:
     expected = str(prompt.get("expected_response") or "").strip()
     if expected:
         turn["expect"] = {"response": expected}
-    test: Dict[str, Any] = {"turns": [turn]}
-    if prompt.get("language_code"):
-        test["language_code"] = prompt["language_code"]
-    return test
+    return {"turns": [turn]}
 
 
 def rows_to_test_data(
@@ -106,6 +102,9 @@ def rows_to_test_data(
             "origin": TestOrigin.IMPORT.value,
             **(_simulated(row) if is_conversation else _scripted(row, prompt)),
         }
+        language = prompt.get("language_code") or row.get("language_code")
+        if language:
+            test["language_code"] = language
 
         if row.get("metadata"):
             meta = row["metadata"]

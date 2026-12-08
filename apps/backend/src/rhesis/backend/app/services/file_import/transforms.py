@@ -180,4 +180,7 @@ def normalize_row(row: Dict[str, Any]) -> Dict[str, Any]:
         if language_code and "language_code" not in result["prompt"]:
             result["prompt"]["language_code"] = language_code
 
+    if language_code and "prompt" not in result:
+        # A row of written turns or with a goal has no prompt to carry its language.
+        result["language_code"] = language_code
     return result

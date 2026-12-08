@@ -166,3 +166,19 @@ class TestRowsToTestDataWrittenTurns:
         assert len(test["turns"]) == 2
         assert test["simulation"] == {}
         assert test["expect"] == {"goal": "Refunded"}
+
+    def test_written_turns_keep_the_rows_language(self):
+        from rhesis.backend.app.services.file_import.transforms import normalize_row
+
+        row = normalize_row(
+            {"topic": "Refunds", "requirement": "R", "turns": self.TURNS, "language_code": "de"}
+        )
+        (test,) = rows_to_test_data([row])
+        assert test["language_code"] == "de"
+
+    def test_a_goal_row_keeps_its_language(self):
+        from rhesis.backend.app.services.file_import.transforms import normalize_row
+
+        row = normalize_row({"topic": "T", "requirement": "R", "goal": "G", "language_code": "fr"})
+        (test,) = rows_to_test_data([row])
+        assert test["language_code"] == "fr"
