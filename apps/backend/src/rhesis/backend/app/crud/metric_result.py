@@ -139,6 +139,11 @@ def _evaluation(table):
     return func.coalesce(table.test_result_id, table.test_run_id, _LIVE_GROUP)
 
 
+def _review_time(table):
+    """When a row's override was set; a copy a re-score carried keeps the original's time."""
+    return table.override["overridden_at"].astext
+
+
 def _newest_evaluations(project_id: uuid.UUID, trace_id: str):
     """``(metric key, evaluation)`` of the newest live evaluation of ``trace_id`` with each
     metric, by when it was written: a later run or re-score supersedes an earlier one, unless
@@ -157,7 +162,7 @@ def _newest_evaluations(project_id: uuid.UUID, trace_id: str):
             key,
             table.has_override.desc(),
             # A reviewer's latest verdict wins over a copy a re-score carried before it changed.
-            table.override["overridden_at"].astext.desc().nulls_last(),
+            _review_time(table).desc().nulls_last(),
             table.created_at.desc(),
             table.occurred_at.desc(),
             _evaluation(table).desc(),
@@ -179,7 +184,7 @@ def _overridden_rows(db: Session, *criteria: Any) -> List[Any]:
             table.has_override.is_(True),
         )
         .distinct(key)
-        .order_by(key, table.created_at.desc())
+        .order_by(key, _review_time(table).desc().nulls_last(), table.created_at.desc())
     )
     return list(db.execute(_live_rows(statement)).scalars())
 

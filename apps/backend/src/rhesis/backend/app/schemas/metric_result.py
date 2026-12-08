@@ -97,7 +97,9 @@ class MetricResultRead(BaseModel):
     def override_disagrees(self) -> bool:
         """A reviewer's verdict a re-score carried here, which its own judge didn't reach."""
         carried = bool(self.override and self.override.get(CARRIED_FROM_KEY))
-        return carried and self.automated_success != self.is_successful
+        verdicts = (self.automated_success, self.is_successful)
+        # An inconclusive judge reached no verdict to disagree with.
+        return carried and None not in verdicts and verdicts[0] != verdicts[1]
 
     @computed_field
     @property

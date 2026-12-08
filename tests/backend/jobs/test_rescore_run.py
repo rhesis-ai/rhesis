@@ -193,10 +193,10 @@ def _judge(ids, passed):
     return evaluator
 
 
-def _rescore(ids, evaluator):
+def _rescore(ids, evaluator, run_id=None):
     db = _session(ids)
     try:
-        run = db.get(models.TestRun, ids.rescore)
+        run = db.get(models.TestRun, run_id or ids.rescore)
         with (
             patch(f"{WORKER}.resolve_run_models", return_value=SimpleNamespace(evaluation=None)),
             patch(f"{WORKER}.evaluator_for", return_value=evaluator),
@@ -374,6 +374,41 @@ class TestRescoreOfATestRun:
         assert (row.has_override, row.override, row.is_successful) == (False, None, False)
         # The re-score's result takes its verdict from the judge again.
         assert new.verdict == "fail"
+
+    def test_a_later_rescore_carries_the_reviews_latest_change(self, test_run_world):
+        ids = test_run_world
+        _rescore(ids, _judge(ids, passed=False))
+        changed = {**_override(True), "overridden_at": "2999-01-01T00:00:00"}
+        admin = AdminSessionLocal()
+        try:
+            admin.execute(
+                sa.update(models.MetricResult)
+                .where(models.MetricResult.id == ids.reviewed)
+                .values(is_successful=False, override=changed)
+            )
+            first = admin.get(models.TestRun, ids.rescore)
+            second = models.TestRun(
+                organization_id=ids.org,
+                user_id=ids.user,
+                project_id=ids.project,
+                endpoint_id=first.endpoint_id,
+                test_set_id=first.test_set_id,
+                run_config=first.run_config,
+                attributes={"task_id": None},
+            )
+            admin.add(second)
+            admin.commit()
+            second_id = second.id
+        finally:
+            admin.close()
+
+        _rescore(ids, _judge(ids, passed=True), run_id=second_id)
+
+        (new,) = _results(second_id)
+        (row,) = _metric_rows(test_result_id=new.id)
+        # From the source row, changed later, not the first re-score's older copy.
+        assert row.override["carried_from"] == str(ids.reviewed)
+        assert row.is_successful is False
 
     def test_a_retried_job_judges_each_result_once(self, test_run_world):
         ids = test_run_world
