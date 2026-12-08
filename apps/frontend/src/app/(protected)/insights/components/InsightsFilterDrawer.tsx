@@ -74,24 +74,17 @@ export const EMPTY_INSIGHTS_DRAWER_FILTERS: InsightsDrawerFilters = {
   runTags: [],
 };
 
-export function hasActiveInsightsDrawerFilters(
-  f: InsightsDrawerFilters
-): boolean {
-  return (
-    f.endpointId !== '' ||
-    isOptionalFilterActive(f.requirementIds) ||
-    isOptionalFilterActive(f.impactIds) ||
-    isOptionalFilterActive(f.statusIds) ||
-    isRunFilterActive(f) ||
-    f.includeExperiments ||
-    f.runTags.length > 0
-  );
-}
+/**
+ * Which sections the drawer offers. The by-span view queries the `metric_unit`
+ * entity, which `buildSpanInsightsQueries` narrows by endpoint, time range and
+ * explicitly picked runs only, so the rest would be controls that change
+ * nothing. Keep this in step with `sourceFilters` there.
+ */
+export type InsightsFilterScope = 'requirements' | 'spans';
 
-export function countActiveInsightsDrawerFilters(
-  f: InsightsDrawerFilters
-): number {
-  let count = f.endpointId !== '' ? 1 : 0;
+/** The sections only the requirement view filters by. */
+function countRequirementOnlyFilters(f: InsightsDrawerFilters): number {
+  let count = 0;
   if (isOptionalFilterActive(f.requirementIds)) {
     count += 1;
   }
@@ -101,9 +94,6 @@ export function countActiveInsightsDrawerFilters(
   if (isOptionalFilterActive(f.statusIds)) {
     count += 1;
   }
-  if (isRunFilterActive(f)) {
-    count += 1;
-  }
   if (f.includeExperiments) {
     count += 1;
   }
@@ -111,6 +101,27 @@ export function countActiveInsightsDrawerFilters(
     count += 1;
   }
   return count;
+}
+
+export function countActiveInsightsDrawerFilters(
+  f: InsightsDrawerFilters,
+  scope: InsightsFilterScope = 'requirements'
+): number {
+  let count = f.endpointId !== '' ? 1 : 0;
+  if (isRunFilterActive(f)) {
+    count += 1;
+  }
+  if (scope === 'requirements') {
+    count += countRequirementOnlyFilters(f);
+  }
+  return count;
+}
+
+export function hasActiveInsightsDrawerFilters(
+  f: InsightsDrawerFilters,
+  scope: InsightsFilterScope = 'requirements'
+): boolean {
+  return countActiveInsightsDrawerFilters(f, scope) > 0;
 }
 
 const selectSx = filterDrawerSelectSx;
@@ -131,6 +142,8 @@ interface InsightsFilterDrawerProps {
   endpointsLoading: boolean;
   requirementOptions: InsightsRequirementOption[];
   onApply: (filters: InsightsDrawerFilters) => void;
+  /** Which sections apply to the view behind the drawer. */
+  scope?: InsightsFilterScope;
 }
 
 export default function InsightsFilterDrawer({
@@ -141,6 +154,7 @@ export default function InsightsFilterDrawer({
   endpointsLoading,
   requirementOptions,
   onApply,
+  scope = 'requirements',
 }: InsightsFilterDrawerProps) {
   const { status } = useSession();
   const { draft, setDraft, handleReset, handleApply } = useFilterDrawerDraft(
@@ -386,65 +400,73 @@ export default function InsightsFilterDrawer({
         disabled={!draft.endpointId}
       />
 
-      <FilterSection title="Experiments">
-        <Box sx={{ display: 'flex', alignItems: 'center', minHeight: 38 }}>
-          <Checkbox
-            checked={draft.includeExperiments}
-            disabled={!draft.endpointId}
-            onChange={e => handleIncludeExperimentsChange(e.target.checked)}
-            sx={experimentCheckboxSx}
-            inputProps={{ 'aria-label': 'Include experiment runs' }}
-          />
-          <Typography
-            sx={{
-              fontSize: rem(14),
-              lineHeight: rem(22),
-              color: theme => theme.palette.greyscale.title,
-            }}
-          >
-            Include experiment runs
-          </Typography>
-        </Box>
-      </FilterSection>
-
-      <InsightsImpactFilterSection
-        options={impactOptions}
-        checkedIds={checkedImpactIds}
-        onCheckedIdsChange={handleCheckedImpactIdsChange}
-      />
-
-      <InsightsRequirementFilterSection
-        options={requirementOptions}
-        checkedIds={checkedRequirementIds}
-        onCheckedIdsChange={handleCheckedRequirementIdsChange}
-      />
-
-      <InsightsStatusFilterSection
-        options={statuses}
-        checkedIds={checkedStatusIds}
-        onCheckedIdsChange={handleCheckedStatusIdsChange}
-      />
-
-      <FilterSection title="Run Tag">
-        <Autocomplete
-          multiple
-          filterSelectedOptions
-          options={runTagOptions}
-          value={draft.runTags}
-          loading={runTagsLoading}
-          disabled={!draft.endpointId}
-          onChange={(_, value) =>
-            setDraft(prev => ({ ...prev, runTags: cleanRunTags(value) }))
-          }
-          renderInput={params => (
-            <TextField
-              {...params}
-              placeholder={draft.runTags.length === 0 ? 'Any tag' : undefined}
-              sx={filterDrawerTextFieldSx}
+      {scope === 'requirements' && (
+        <FilterSection title="Experiments">
+          <Box sx={{ display: 'flex', alignItems: 'center', minHeight: 38 }}>
+            <Checkbox
+              checked={draft.includeExperiments}
+              disabled={!draft.endpointId}
+              onChange={e => handleIncludeExperimentsChange(e.target.checked)}
+              sx={experimentCheckboxSx}
+              inputProps={{ 'aria-label': 'Include experiment runs' }}
             />
-          )}
-        />
-      </FilterSection>
+            <Typography
+              sx={{
+                fontSize: rem(14),
+                lineHeight: rem(22),
+                color: theme => theme.palette.greyscale.title,
+              }}
+            >
+              Include experiment runs
+            </Typography>
+          </Box>
+        </FilterSection>
+      )}
+
+      {scope === 'requirements' && (
+        <>
+          <InsightsImpactFilterSection
+            options={impactOptions}
+            checkedIds={checkedImpactIds}
+            onCheckedIdsChange={handleCheckedImpactIdsChange}
+          />
+
+          <InsightsRequirementFilterSection
+            options={requirementOptions}
+            checkedIds={checkedRequirementIds}
+            onCheckedIdsChange={handleCheckedRequirementIdsChange}
+          />
+
+          <InsightsStatusFilterSection
+            options={statuses}
+            checkedIds={checkedStatusIds}
+            onCheckedIdsChange={handleCheckedStatusIdsChange}
+          />
+        </>
+      )}
+
+      {scope === 'requirements' && (
+        <FilterSection title="Run Tag">
+          <Autocomplete
+            multiple
+            filterSelectedOptions
+            options={runTagOptions}
+            value={draft.runTags}
+            loading={runTagsLoading}
+            disabled={!draft.endpointId}
+            onChange={(_, value) =>
+              setDraft(prev => ({ ...prev, runTags: cleanRunTags(value) }))
+            }
+            renderInput={params => (
+              <TextField
+                {...params}
+                placeholder={draft.runTags.length === 0 ? 'Any tag' : undefined}
+                sx={filterDrawerTextFieldSx}
+              />
+            )}
+          />
+        </FilterSection>
+      )}
     </FilterDrawerShell>
   );
 }

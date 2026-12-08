@@ -5,6 +5,7 @@ import { Box, Button } from '@mui/material';
 import GridToolbar, {
   directoryToolbarProps,
   ToolbarPillTabs,
+  type ToolbarPillTab,
 } from '@/components/common/GridToolbar';
 import { Endpoint } from '@/utils/api-client/interfaces/endpoint';
 import { writeInsightsEndpointId } from '@/utils/insights-endpoint';
@@ -18,6 +19,7 @@ import InsightsFilterDrawer, {
   countActiveInsightsDrawerFilters,
   hasActiveInsightsDrawerFilters,
   type InsightsDrawerFilters,
+  type InsightsFilterScope,
 } from './InsightsFilterDrawer';
 import { InsightsRequirementOption } from '../utils/insights-filter-utils';
 import {
@@ -41,6 +43,17 @@ interface TestResultsFiltersProps {
    * requirement search — used on the no-test-results empty state.
    */
   variant?: 'full' | 'compact';
+  /**
+   * Replaces the Requirement / Impact / Parent pills, for a tab that groups by
+   * something else. All four go together, with `searchPlaceholder`.
+   */
+  pillTabs?: ToolbarPillTab[];
+  pillValue?: string;
+  onPillChange?: (value: string) => void;
+  pillGroupLabel?: string;
+  searchPlaceholder?: string;
+  /** Which drawer sections the view behind this bar actually filters by. */
+  filterScope?: InsightsFilterScope;
   /** Controls the filter drawer from outside; uncontrolled when omitted. */
   filterDrawerOpen?: boolean;
   onFilterDrawerOpenChange?: (open: boolean) => void;
@@ -58,6 +71,12 @@ export default function TestResultsFilters({
   allExpanded = false,
   onToggleAll,
   variant = 'full',
+  pillTabs,
+  pillValue,
+  onPillChange,
+  pillGroupLabel = 'Group by',
+  searchPlaceholder = 'Search requirements…',
+  filterScope = 'requirements',
   filterDrawerOpen: controlledDrawerOpen,
   onFilterDrawerOpenChange,
 }: TestResultsFiltersProps) {
@@ -110,7 +129,10 @@ export default function TestResultsFilters({
     });
   };
 
-  const hasActiveFilters = hasActiveInsightsDrawerFilters(drawerFilters);
+  const hasActiveFilters = hasActiveInsightsDrawerFilters(
+    drawerFilters,
+    filterScope
+  );
 
   // Group-by is a view choice, not a filter, so a reset leaves it alone.
   const handleResetAllFilters = () => {
@@ -126,11 +148,14 @@ export default function TestResultsFilters({
       <GridToolbar
         searchQuery={searchQuery}
         onSearchChange={onSearchChange}
-        searchPlaceholder="Search requirements…"
+        searchPlaceholder={searchPlaceholder}
         showSearch={!isCompact}
         onFilterClick={() => setFilterDrawerOpen(true)}
         hasActiveFilters={hasActiveFilters}
-        activeFilterCount={countActiveInsightsDrawerFilters(drawerFilters)}
+        activeFilterCount={countActiveInsightsDrawerFilters(
+          drawerFilters,
+          filterScope
+        )}
         {...directoryToolbarProps}
         middleContent={
           <Box
@@ -142,11 +167,11 @@ export default function TestResultsFilters({
               flexWrap: 'wrap',
             }}
           >
-            <Box role="group" aria-label="Group by">
+            <Box role="group" aria-label={pillGroupLabel}>
               <ToolbarPillTabs
-                tabs={INSIGHTS_GROUP_BY_OPTIONS}
-                activeValue={filters.groupBy}
-                onChange={handleGroupByChange}
+                tabs={pillTabs ?? INSIGHTS_GROUP_BY_OPTIONS}
+                activeValue={pillValue ?? filters.groupBy}
+                onChange={onPillChange ?? handleGroupByChange}
               />
             </Box>
             {!isCompact && showExpandToggle && onToggleAll ? (
@@ -179,6 +204,7 @@ export default function TestResultsFilters({
           endpointsLoading={endpointsLoading}
           requirementOptions={requirementOptions}
           onApply={handleDrawerApply}
+          scope={filterScope}
         />
       )}
     </>
