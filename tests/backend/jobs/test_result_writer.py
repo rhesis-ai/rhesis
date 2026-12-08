@@ -204,7 +204,6 @@ def test_a_failed_save_leaves_the_shared_session_usable(
     ctx.organization_id, ctx.user_id = str(test_organization.id), str(db_user.id)
     ctx.project_id = None
     ctx.test_run.id = db_test_run.id
-    ctx.reference_test_run_id = None
     ctx.celery_task_id = None
 
     def save(test_id, db):

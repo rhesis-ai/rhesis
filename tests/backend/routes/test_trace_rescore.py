@@ -1,18 +1,18 @@
-"""POST /telemetry/rescore: what a production re-score covers, and when it is refused."""
+"""POST /telemetry/rescore: what a re-score covers, the run it starts, and when it is
+refused."""
 
 import uuid
 from datetime import datetime, timedelta, timezone
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
+import sqlalchemy as sa
 from fastapi import status
 from rhesis.telemetry.schemas import SpanKind, StatusCode
 
 from rhesis.backend.app import models
-from rhesis.backend.app.constants import JobType
 from rhesis.backend.app.crud.project import create_project
 from rhesis.backend.app.crud.telemetry import create_trace_spans
-from rhesis.backend.app.models.enums import JobStatus
 from rhesis.backend.app.schemas.telemetry import OTELSpanCreate
 from tests.backend.fixtures.rls import as_project
 
@@ -76,6 +76,15 @@ def _post(client, project, **body):
     return client.post(URL, json={"project_id": str(project.id), **body})
 
 
+def _started(client, project, **body):
+    """Start a re-score without a broker; returns the response and the run it created."""
+    with patch(LAUNCH, return_value=MagicMock(id="task-1")) as launch:
+        response = _post(client, project, **body)
+    assert response.status_code == status.HTTP_200_OK, response.text
+    assert launch.call_count == 1
+    return response.json()
+
+
 @pytest.mark.integration
 class TestDryRun:
     def test_it_counts_traces_turns_conversations_and_metrics(
@@ -98,17 +107,30 @@ class TestDryRun:
         assert [m["name"] for m in body["metrics"]] == ["Relevance", "Tone"]
         assert body["job_id"] is None
 
-    def test_newest_first_up_to_the_limit(
-        self, authenticated_client, test_db, test_org_id, db_project, project_metrics
+    def test_a_test_runs_traces_are_left_out(
+        self,
+        authenticated_client,
+        test_db,
+        test_org_id,
+        authenticated_user_id,
+        db_project,
+        project_metrics,
     ):
-        _trace(test_db, test_org_id, db_project.id, hours_ago=3)
-        newest = _trace(test_db, test_org_id, db_project.id, hours_ago=1)
+        _trace(test_db, test_org_id, db_project.id)
+        produced = _trace(test_db, test_org_id, db_project.id)
+        run = models.TestRun(organization_id=test_org_id, user_id=authenticated_user_id)
+        test_db.add(run)
+        test_db.flush()
+        test_db.execute(
+            sa.update(models.Trace)
+            .where(models.Trace.trace_id == produced)
+            .values(test_run_id=run.id)
+        )
+        test_db.commit()
 
-        with patch(LAUNCH) as launch:
-            response = _post(authenticated_client, db_project, limit=1)
+        response = _post(authenticated_client, db_project, dry_run=True)
 
-        assert response.status_code == status.HTTP_200_OK, response.text
-        assert launch.call_args.args[1] == [newest]
+        assert response.json()["traces"] == 1
 
     def test_it_says_how_many_matched_beyond_the_limit(
         self, authenticated_client, test_db, test_org_id, db_project, project_metrics
@@ -120,16 +142,13 @@ class TestDryRun:
 
         assert (response.json()["traces"], response.json()["matched"]) == (2, 3)
 
-    def test_the_test_run_filter(
-        self, authenticated_client, test_db, test_org_id, db_project, project_metrics
-    ):
-        _trace(test_db, test_org_id, db_project.id)
-
+    def test_an_unknown_test_run_is_refused(self, authenticated_client, db_project):
         response = _post(
             authenticated_client, db_project, test_run_id=str(uuid.uuid4()), dry_run=True
         )
 
-        assert response.json()["traces"] == 0
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+        assert "not found" in response.json()["detail"]
 
     def test_the_environment_filter(
         self, authenticated_client, test_db, test_org_id, db_project, project_metrics
@@ -173,26 +192,52 @@ class TestDryRun:
 
 @pytest.mark.integration
 class TestStart:
-    def test_it_queues_one_job(
+    def test_it_starts_a_run_recording_its_window(
+        self, authenticated_client, test_db, test_org_id, db_project, project_metrics
+    ):
+        _trace(test_db, test_org_id, db_project.id)
+
+        body = _started(authenticated_client, db_project, environment="production", limit=10)
+
+        run = test_db.get(models.TestRun, uuid.UUID(body["test_run_id"]))
+        assert body["task_id"] == "task-1"
+        assert run.project_id == db_project.id
+        assert (run.test_set_id, run.endpoint_id) == (None, None)
+        window = run.run_config["rescore"]["window"]
+        assert (window["environment"], window["limit"]) == ("production", 10)
+        # Fixed when it started, so running it again judges the same traces.
+        assert window["to"]
+        assert [m["id"] for m in run.run_config["metrics"]] == [str(m.id) for m in project_metrics]
+        assert run.attributes["total_tests"] == 1
+
+    def test_named_traces_are_recorded(
         self, authenticated_client, test_db, test_org_id, db_project, project_metrics
     ):
         trace_id = _trace(test_db, test_org_id, db_project.id)
 
-        with patch(LAUNCH) as launch:
-            response = _post(authenticated_client, db_project, trace_ids=[trace_id])
+        body = _started(authenticated_client, db_project, trace_ids=[trace_id])
 
-        assert response.status_code == status.HTTP_200_OK, response.text
-        assert response.json()["task_id"] == launch.call_args.kwargs["celery_task_id"]
-        task, trace_ids, metric_ids = launch.call_args.args
-        assert task.name.endswith(JobType.TRACE_RESCORE.value)
-        assert trace_ids == [trace_id]
-        assert metric_ids == [str(m.id) for m in project_metrics]
+        run = test_db.get(models.TestRun, uuid.UUID(body["test_run_id"]))
+        assert run.run_config["rescore"]["window"]["trace_ids"] == [trace_id]
+
+    def test_a_window_records_the_judge_it_picked(
+        self, authenticated_client, test_db, test_org_id, db_project, project_metrics
+    ):
+        trace_id = _trace(test_db, test_org_id, db_project.id)
+        judge = str(uuid.uuid4())
+
+        body = _started(
+            authenticated_client, db_project, trace_ids=[trace_id], evaluation_model_id=judge
+        )
+
+        run = test_db.get(models.TestRun, uuid.UUID(body["test_run_id"]))
+        assert run.run_config["evaluation_model_id"] == judge
 
     def test_a_dry_run_counts_against_neither_cap_nor_limit(
         self, authenticated_client, db_project, project_metrics
     ):
         with (
-            patch("rhesis.backend.app.services.telemetry.rescore.enforce_job_capacity") as cap,
+            patch("rhesis.backend.app.routers.telemetry.enforce_job_capacity") as cap,
             patch("rhesis.backend.app.routers.telemetry.hit_post_parse_limit") as limit,
         ):
             response = _post(authenticated_client, db_project, dry_run=True)
@@ -206,11 +251,10 @@ class TestStart:
     ):
         trace_id = _trace(test_db, test_org_id, db_project.id)
         with (
-            patch(LAUNCH),
-            patch("rhesis.backend.app.services.telemetry.rescore.enforce_job_capacity") as cap,
+            patch("rhesis.backend.app.routers.telemetry.enforce_job_capacity") as cap,
             patch("rhesis.backend.app.routers.telemetry.hit_post_parse_limit") as limit,
         ):
-            _post(authenticated_client, db_project, trace_ids=[trace_id])
+            _started(authenticated_client, db_project, trace_ids=[trace_id])
 
         cap.assert_called_once()
         limit.assert_called_once()
@@ -228,34 +272,6 @@ class TestStart:
 
         assert response.status_code == status.HTTP_403_FORBIDDEN
         assert authorize.call_args.kwargs["project_id"] == db_project.id
-        launch.assert_not_called()
-
-    def test_a_running_rescore_gives_409(
-        self,
-        authenticated_client,
-        test_db,
-        test_org_id,
-        authenticated_user_id,
-        db_project,
-        project_metrics,
-    ):
-        trace_id = _trace(test_db, test_org_id, db_project.id)
-        test_db.add(
-            models.Job(
-                job_type=JobType.TRACE_RESCORE.value,
-                status=JobStatus.RUNNING.value,
-                started_at=datetime.now(timezone.utc),
-                organization_id=test_org_id,
-                user_id=authenticated_user_id,
-                project_id=db_project.id,
-            )
-        )
-        test_db.commit()
-
-        with patch(LAUNCH) as launch:
-            response = _post(authenticated_client, db_project, trace_ids=[trace_id])
-
-        assert response.status_code == status.HTTP_409_CONFLICT
         launch.assert_not_called()
 
     def test_no_matching_trace_is_refused(self, authenticated_client, db_project, project_metrics):
@@ -293,6 +309,34 @@ class TestRefused:
     def test_trace_ids_and_filters_together(self, authenticated_client, db_project):
         response = _post(
             authenticated_client, db_project, trace_ids=["a"], environment="production"
+        )
+
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+    def test_a_test_run_of_another_project(
+        self, authenticated_client, test_db, test_org_id, authenticated_user_id, db_project
+    ):
+        other = create_project(
+            test_db,
+            {"name": f"Other {uuid.uuid4()}", "description": "isolation"},
+            organization_id=test_org_id,
+            user_id=authenticated_user_id,
+        )
+        with as_project(test_db, other.id):
+            run = models.TestRun(
+                organization_id=test_org_id, user_id=authenticated_user_id, project_id=other.id
+            )
+            test_db.add(run)
+            test_db.commit()
+
+        response = _post(authenticated_client, db_project, test_run_id=str(run.id), dry_run=True)
+
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+        assert "not found in this project" in response.json()["detail"]
+
+    def test_a_test_run_and_production_traces_together(self, authenticated_client, db_project):
+        response = _post(
+            authenticated_client, db_project, test_run_id=str(uuid.uuid4()), environment="x"
         )
 
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT

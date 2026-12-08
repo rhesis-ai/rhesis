@@ -35,6 +35,7 @@ import { getApiErrorMessage } from '@/utils/error-utils';
 import { getApiErrorStatus } from '@/utils/api-client/is-not-found-error';
 import {
   executeBatchedTestRuns,
+  rescoreTestRun,
   assignTagsToRuns,
   MAX_BATCH_RUNS,
   type BatchRunOutcome,
@@ -1233,21 +1234,27 @@ export default function RunDrawer(props: RunDrawerProps) {
         baseAttributes.tests_tagged_match = testsTaggedMatch;
       }
 
-      if (scoringTarget === SCORING_TARGET.REUSE) {
-        if (mode === 'rerunTestRun' && rerunConfig?.testRunId) {
-          baseAttributes.reference_test_run_id = rerunConfig.testRunId;
-        } else if (lastTestRun) {
-          baseAttributes.reference_test_run_id = lastTestRun.id;
-        }
-      }
+      const rescoredRunId =
+        scoringTarget === SCORING_TARGET.REUSE
+          ? mode === 'rerunTestRun'
+            ? rerunConfig?.testRunId
+            : lastTestRun?.id
+          : undefined;
 
-      const outcome = await executeBatchedTestRuns({
-        testRunsClient: apiFactory.getTestRunsClient(),
-        ...(byTag && testSetTag ? { testSetTag } : { testSetIds }),
-        endpointId,
-        selectedExperiments: experiments,
-        baseAttributes,
-      });
+      const outcome = rescoredRunId
+        ? await rescoreTestRun({
+            testRunsClient: apiFactory.getTestRunsClient(),
+            sourceRunId: String(rescoredRunId),
+            testSetId: testSetIds[0],
+            baseAttributes,
+          })
+        : await executeBatchedTestRuns({
+            testRunsClient: apiFactory.getTestRunsClient(),
+            ...(byTag && testSetTag ? { testSetTag } : { testSetIds }),
+            endpointId,
+            selectedExperiments: experiments,
+            baseAttributes,
+          });
 
       if (tags.length > 0) {
         try {

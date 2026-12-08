@@ -22,7 +22,7 @@ def _ctx(test_ids, *, recovery_rounds=0):
     ctx.deadline = None
     ctx.deadline_exceeded = False
     ctx.existing_result_ids = set()
-    ctx.test_data = {tid: {"test": MagicMock(category=None)} for tid in test_ids}
+    ctx.test_data = {tid: {"test": MagicMock(category=None, simulate=False)} for tid in test_ids}
     ctx.input_files = {}
     return ctx
 

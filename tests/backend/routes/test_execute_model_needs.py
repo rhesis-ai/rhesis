@@ -88,6 +88,18 @@ def _target(test_db, db_test_run, test_set, endpoint):
     """The set and endpoint to execute, with ``db_test_run`` made a run of them to re-score."""
     db_test_run.test_set_id = test_set.id
     db_test_run.endpoint_id = endpoint.id
+    for (test_id,) in test_db.query(models.test_test_set_association.c.test_id).filter(
+        models.test_test_set_association.c.test_set_id == test_set.id
+    ):
+        test_db.add(
+            models.TestResult(
+                test_run_id=db_test_run.id,
+                test_id=test_id,
+                organization_id=db_test_run.organization_id,
+                user_id=db_test_run.user_id,
+                test_output={"output": "ok"},
+            )
+        )
     test_db.commit()
     return SimpleNamespace(test_set_id=test_set.id, endpoint_id=endpoint.id)
 
@@ -336,7 +348,7 @@ class TestRescore:
             response = authenticated_client.post(f"/test_runs/{db_test_run.id}/rescore")
 
         assert response.status_code == status.HTTP_200_OK, response.text
-        assert response.json()["status"] == "submitted"
+        assert response.json()["source_run_id"] == str(db_test_run.id)
         resolve.assert_not_called()
 
 
@@ -625,7 +637,7 @@ class TestRefusedRunLeavesNoRun:
     def test_refused_rescore_when_the_caller_carries_on(
         self, test_db, db_user, llm_metric_target, db_test_run
     ):
-        from rhesis.backend.app.services.test_run import rescore_test_run
+        from rhesis.backend.app.services.rescore import rescore_test_run
         from rhesis.backend.app.utils.model_errors import ModelNotConfiguredError
 
         test_set_id = llm_metric_target.test_set_id
@@ -636,9 +648,7 @@ class TestRefusedRunLeavesNoRun:
             patch("rhesis.backend.jobs.launch_job"),
         ):
             with pytest.raises(ModelNotConfiguredError):
-                rescore_test_run(
-                    db=test_db, reference_test_run_id=str(db_test_run.id), current_user=db_user
-                )
+                rescore_test_run(test_db, db_user, db_test_run)
         test_db.commit()
 
         assert _run_count(test_db, test_set_id) == before

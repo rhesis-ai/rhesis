@@ -21,12 +21,6 @@ from rhesis.backend.app.outcomes import (
     Outcome,
 )
 from rhesis.backend.app.services.metric_results import entries_by_test_result
-from rhesis.backend.app.services.run_config import RunConfigKey
-from rhesis.backend.app.services.test_set import (
-    enforce_test_run_quota,
-    run_tests_tagged,
-    tagged_test_match,
-)
 from rhesis.backend.app.services.verdict_matrix_cache import get_verdict_matrix_cache
 from rhesis.backend.app.utils.csv_safety import neutralize_formula
 
@@ -218,84 +212,6 @@ def test_run_results_to_csv(test_results_data: List[Dict[str, Any]]) -> str:
         writer.writerow({key: neutralize_formula(value) for key, value in row.items()})
 
     return output.getvalue()
-
-
-def rescore_test_run(
-    db: Session,
-    reference_test_run_id: str,
-    current_user: models.User,
-    metrics: Optional[List[Dict[str, Any]]] = None,
-    evaluation_model_id: uuid.UUID | None = None,
-) -> Dict[str, Any]:
-    """Create a new test run that re-scores an existing one.
-
-    No endpoints are invoked -- only metric evaluation on stored outputs.
-
-    Args:
-        db: Database session
-        reference_test_run_id: UUID string of the test run to re-score
-        current_user: Current authenticated user
-        metrics: Optional list of execution-time metrics to use.
-            Each dict has id and name, and a target when the run judges the metric
-            on another target than its saved one (see services/run_metrics.py).
-            If None, re-uses the original test run's metrics.
-
-    Returns:
-        Dict containing new test_run_id and status
-
-    Raises:
-        ValueError: If the reference test run is not found
-        ModelNotConfiguredError: If a model the re-score needs cannot be built
-    """
-    org_id = str(current_user.organization_id)
-    uid = str(current_user.id)
-
-    # 1. Load the reference test run
-    ref_run = get_test_run(
-        db,
-        test_run_id=uuid.UUID(reference_test_run_id),
-        organization_id=org_id,
-        user_id=uid,
-    )
-    if not ref_run:
-        raise ValueError(f"Test run {reference_test_run_id} not found")
-
-    if not ref_run.test_set_id or not ref_run.endpoint_id:
-        raise ValueError(f"Test run {reference_test_run_id} has no test set or endpoint")
-    tests_tagged = run_tests_tagged(ref_run)
-    enforce_test_run_quota(db, org_id, uid, ref_run.test_set_id, tests_tagged)
-
-    from rhesis.backend.app.schemas.test_set import MetricsSource
-    from rhesis.backend.app.services.run_config import build_run_config
-    from rhesis.backend.app.services.test_run_launch import start_run
-
-    # Re-score the same tests the reference run ran.
-    run_config = build_run_config(
-        execution_options={RunConfigKey.EXECUTION_MODE.value: "Parallel"},
-        metrics=metrics,
-        metrics_source=MetricsSource.EXECUTION_TIME.value if metrics else None,
-        tests_tagged=tests_tagged,
-        tests_tagged_match=tagged_test_match(ref_run.run_config),
-        evaluation_model_id=evaluation_model_id,
-        reference_test_run_id=reference_test_run_id,
-    )
-    result, test_run = start_run(
-        db,
-        current_user,
-        check_quota=False,
-        test_set=ref_run.test_set,
-        endpoint_id=ref_run.endpoint_id,
-        run_config=run_config,
-    )
-    logger.info(f"Rescore submitted for reference run {reference_test_run_id}, task {result.id}")
-
-    return {
-        "status": "submitted",
-        "message": (f"Re-scoring test run {reference_test_run_id} with new metrics"),
-        "test_run_id": str(test_run.id),
-        "reference_test_run_id": reference_test_run_id,
-        "task_id": result.id,
-    }
 
 
 def _is_newer(candidate: Any, incumbent: Any) -> bool:

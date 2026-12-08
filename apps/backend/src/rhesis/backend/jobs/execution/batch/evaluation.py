@@ -59,8 +59,7 @@ async def evaluate_metrics(
             organization_id=ctx.organization_id,
             project_id=str(ctx.endpoint.project_id) if ctx.endpoint.project_id else None,
             user_id=ctx.user_id,
-            # A re-score replays outputs recorded before turns may have been stamped.
-            in_run=ctx.stored_outputs is None,
+            in_run=True,
             sdk_version=endpoint_sdk_version(ctx.endpoint),
             unsaved_spans=unsaved_spans,
             resolved=contract,

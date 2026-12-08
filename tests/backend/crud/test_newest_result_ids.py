@@ -1,14 +1,14 @@
-"""get_stored_outputs_for_run: the outputs a batch re-score replays."""
+"""newest_result_ids: the results a re-score judges again, one per test."""
 
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy.orm import Session
 
 from rhesis.backend.app import models
-from rhesis.backend.app.crud.test_result import get_stored_outputs_for_run
+from rhesis.backend.app.crud.test_result import newest_result_ids
 
 
-def test_newest_output_per_test_wins(
+def test_newest_result_per_test_wins(
     test_db: Session, test_organization, db_user, db_endpoint, db_status
 ):
     org_id, user_id = test_organization.id, db_user.id
@@ -25,22 +25,20 @@ def test_newest_output_per_test_wins(
     test_db.flush()
 
     now = datetime.now(timezone.utc)
+    results = {}
     for output, created_at in (
         ({"output": "old"}, now - timedelta(minutes=1)),
         ({"output": "new"}, now),
     ):
-        test_db.add(
-            models.TestResult(
-                test_run_id=run.id,
-                test_id=test.id,
-                organization_id=org_id,
-                user_id=user_id,
-                test_output=output,
-                created_at=created_at,
-            )
+        results[output["output"]] = models.TestResult(
+            test_run_id=run.id,
+            test_id=test.id,
+            organization_id=org_id,
+            user_id=user_id,
+            test_output=output,
+            created_at=created_at,
         )
+    test_db.add_all(results.values())
     test_db.commit()
 
-    outputs = get_stored_outputs_for_run(test_db, run.id, str(org_id))
-
-    assert outputs == {str(test.id): {"output": "new"}}
+    assert newest_result_ids(test_db, run.id) == [results["new"].id]

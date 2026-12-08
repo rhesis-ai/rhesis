@@ -140,7 +140,6 @@ def start_batch(
         tests_tagged_match=settings.tests_tagged_match,
         execution_model_id=settings.execution_model_id,
         evaluation_model_id=settings.evaluation_model_id,
-        reference_test_run_id=settings.reference_test_run_id,
     )
     return _start(db, user, request, shared, trigger=trigger, scheduled_for=scheduled_for)
 
@@ -153,8 +152,6 @@ def _member_run_config(
     experiment: Optional[BatchExperiment],
 ) -> Dict[str, Any]:
     """One member's settings: the batch's, with its set's metrics and its experiment's version."""
-    from rhesis.backend.app.services.test_set import validate_reference_test_run
-
     run_config = dict(shared)
     run_config[RunConfigKey.METRICS_SOURCE.value] = resolve_metrics_source(
         db, test_set.id, run_config.get(RunConfigKey.METRICS.value)
@@ -164,11 +161,6 @@ def _member_run_config(
             **(shared.get(RunConfigKey.PARAMETERS_REF.value) or {}),
             **build_parameters_ref(experiment.experiment_id, experiment.version),
         }
-    reference = run_config.get(RunConfigKey.REFERENCE_TEST_RUN_ID.value)
-    if reference:
-        validate_reference_test_run(
-            db, uuid.UUID(reference), test_set, user, tagged_test_filter(run_config)
-        )
     return run_config
 
 

@@ -637,8 +637,6 @@ def execute_test_set(
     - metrics: Optional list of execution-time metrics that override test set
                and requirement metrics. Each has id, name, and an optional target
                that replaces the metric's saved target for this run.
-    - reference_test_run_id: Optional UUID of a previous test run whose outputs
-               should be reused (re-scoring mode).
     - tests_tagged: Optional tag names; only the tests carrying them run.
     - tests_tagged_match: "any" (default) or "all" of those tags.
     """
@@ -652,7 +650,6 @@ def execute_test_set(
             current_user=current_user,
             execution_options=request.execution_options,
             metrics=run_metric_entries(db, organization_id, request.metrics),
-            reference_test_run_id=request.reference_test_run_id,
             execution_model_id=request.execution_model_id,
             evaluation_model_id=request.evaluation_model_id,
             experiment_id=request.experiment_id,

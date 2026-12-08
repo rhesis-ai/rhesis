@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import NextLink from 'next/link';
 import {
   Alert,
   Box,
@@ -15,6 +16,7 @@ import {
   FormLabel,
   Checkbox,
   LinearProgress,
+  Link,
   Typography,
 } from '@mui/material';
 import {
@@ -34,8 +36,6 @@ import { RESCORE_TRACES_LABEL } from './rescore-scope';
 
 const TITLE_ID = 'rescore-traces-title';
 const COMPLETED: JobStatus = 'completed';
-/** Keys of the job's `job_metadata` counting traces so far. */
-const COUNT = { RESCORED: 'rescored', FAILED: 'failed' } as const;
 
 interface RescoreTracesDialogProps {
   open: boolean;
@@ -51,9 +51,16 @@ interface RescoreTracesDialogProps {
 const plural = (count: number, word: string) =>
   `${count} ${word}${count === 1 ? '' : 's'}`;
 
-function Counts({ preview }: { preview: TraceRescoreResponse }) {
-  const traces =
-    preview.matched > preview.traces
+function Counts({
+  preview,
+  ofTestRun,
+}: {
+  preview: TraceRescoreResponse;
+  ofTestRun: boolean;
+}) {
+  const traces = ofTestRun
+    ? `This test run's ${plural(preview.traces, 'result')}`
+    : preview.matched > preview.traces
       ? `The newest ${preview.traces} of ${plural(preview.matched, 'matching trace')}`
       : plural(preview.traces, 'trace');
   return (
@@ -61,21 +68,27 @@ function Counts({ preview }: { preview: TraceRescoreResponse }) {
       <Typography variant="body1">
         {traces} ({plural(preview.turns, 'turn')},{' '}
         {plural(preview.conversations, 'conversation')}) will be judged again
-        with the metrics chosen below.
+        {ofTestRun
+          ? ' by the metrics that judge its tests.'
+          : ' with the metrics chosen below.'}
       </Typography>
       <Typography variant="body2" color="text.secondary">
-        Their stored results for these metrics are replaced. Each metric is
-        judged on its saved target, so change a target on the metric first.
-        Reviewers&apos; verdicts stay. One re-score covers at most{' '}
-        {MAX_RESCORE_TRACES} traces.
+        The re-score is a new run, so the stored results stay to compare with,
+        and reviewers&apos; verdicts carry over to the new results.
+        {!ofTestRun &&
+          ` Each metric is judged on its saved target, so change a target on the metric first. One re-score covers at most ${MAX_RESCORE_TRACES} traces.`}
       </Typography>
     </Box>
   );
 }
 
-function counted(job: Job, key: string): number {
-  const value = job.job_metadata?.[key];
-  return typeof value === 'number' ? value : 0;
+function RunLink({ testRunId }: { testRunId: string | null }) {
+  if (!testRunId) return null;
+  return (
+    <Link component={NextLink} href={`/test-runs/${testRunId}`}>
+      Open the re-score run
+    </Link>
+  );
 }
 
 function Finished({ job }: { job: Job }) {
@@ -86,19 +99,7 @@ function Finished({ job }: { job: Job }) {
       </Alert>
     );
   }
-  const rescored = counted(job, COUNT.RESCORED);
-  const failed = counted(job, COUNT.FAILED);
-  if (failed) {
-    return (
-      <Alert severity="warning">
-        Re-scored {plural(rescored, 'trace')}. {plural(failed, 'trace')} could
-        not be re-scored.
-      </Alert>
-    );
-  }
-  return (
-    <Alert severity="success">Re-scored {plural(rescored, 'trace')}.</Alert>
-  );
+  return <Alert severity="success">The re-score finished.</Alert>;
 }
 
 function Progress({ job, queued }: { job: Job | undefined; queued: number }) {
@@ -205,6 +206,8 @@ export default function RescoreTracesDialog({
   };
 
   const nothing = preview.data?.traces === 0;
+  // A test run's re-score is judged by its tests' own metrics, so there is no choice.
+  const ofTestRun = Boolean(request.test_run_id);
 
   return (
     <Dialog
@@ -240,8 +243,14 @@ export default function RescoreTracesDialog({
         )}
         {!queued && preview.data && !nothing && (
           <>
-            <Counts preview={preview.data} />
-            <MetricChoice metrics={metrics} chosen={chosen} onToggle={toggle} />
+            <Counts preview={preview.data} ofTestRun={ofTestRun} />
+            {!ofTestRun && (
+              <MetricChoice
+                metrics={metrics}
+                chosen={chosen}
+                onToggle={toggle}
+              />
+            )}
           </>
         )}
         {start.error && (
@@ -251,7 +260,8 @@ export default function RescoreTracesDialog({
         )}
         {queued && !queued.job_id && (
           <Alert severity="info">
-            The re-score started. Its progress shows on the Jobs page.
+            The re-score started as a new run. Its progress shows on the Jobs
+            page.
           </Alert>
         )}
         {queued?.job_id && job.error && (
@@ -262,6 +272,7 @@ export default function RescoreTracesDialog({
         {queued?.job_id && !job.error && (
           <Progress job={job.data} queued={queued.traces} />
         )}
+        {queued && <RunLink testRunId={queued.test_run_id} />}
       </DialogContent>
       <DialogActions>
         <Button onClick={close}>{queued ? 'Close' : 'Cancel'}</Button>
@@ -270,7 +281,10 @@ export default function RescoreTracesDialog({
             variant="contained"
             onClick={confirm}
             disabled={
-              !preview.data || nothing || chosen.size === 0 || start.isPending
+              !preview.data ||
+              nothing ||
+              (!ofTestRun && chosen.size === 0) ||
+              start.isPending
             }
           >
             Re-score

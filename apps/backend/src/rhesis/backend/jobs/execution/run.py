@@ -29,12 +29,14 @@ def draft_run(
     test_set: Any,
     run_config: Dict[str, Any],
     schedule_id: Any = None,
+    project_id: Any = None,
 ) -> TestRun:
-    """A run not yet in the session, for planning before it is created."""
+    """A run not yet in the session, for planning before it is created. A run with no test
+    set (a production re-score) names its project."""
     return TestRun(
         organization_id=organization_id,
         user_id=user_id,
-        project_id=getattr(test_set, "project_id", None),
+        project_id=project_id or getattr(test_set, "project_id", None),
         endpoint_id=endpoint_id,
         test_set_id=getattr(test_set, "id", None),
         test_set=test_set,
@@ -84,6 +86,16 @@ def plan_run_for_user(session: Session, test_run: TestRun, user: User) -> Dict[s
     return plan
 
 
+def _planned_total(session: Session, draft: TestRun) -> int:
+    """The tests a run will execute, or the traces a re-score will judge."""
+    from rhesis.backend.app.services.rescore import rescore_of, rescored_count
+    from rhesis.backend.app.services.test_set import count_run_tests
+
+    if rescore_of(draft) is not None:
+        return rescored_count(session, draft)
+    return count_run_tests(session, draft) if draft.test_set_id else 0
+
+
 def create_test_run(
     session: Session,
     draft: TestRun,
@@ -98,7 +110,6 @@ def create_test_run(
     """
     from rhesis.backend.app.services.experiment import resolve_parameter_snapshot
     from rhesis.backend.app.services.run_config import run_config_of
-    from rhesis.backend.app.services.test_set import count_run_tests
     from rhesis.backend.app.services.version_info import apply_version_snapshot_to_run_attributes
 
     organization_id = str(draft.organization_id)
@@ -109,7 +120,7 @@ def create_test_run(
         **(attributes or {}),
         "task_state": RunStatus.QUEUED.value,
         # Known before execution starts, so the UI can show the total at once.
-        "total_tests": count_run_tests(session, draft) if draft.test_set_id else 0,
+        "total_tests": _planned_total(session, draft),
     }
     if task_id:
         run_attributes["task_id"] = task_id
@@ -133,6 +144,7 @@ def create_test_run(
         schemas.TestRunCreate(
             user_id=draft.user_id,
             organization_id=draft.organization_id,
+            project_id=draft.project_id,
             status_id=status.id,
             endpoint_id=draft.endpoint_id,
             test_set_id=draft.test_set_id,

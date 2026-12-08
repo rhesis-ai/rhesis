@@ -1,4 +1,4 @@
-"""TestRunner with an injected OutputProvider, for one-response tests and conversations."""
+"""TestRunner with an injected output provider, for one-response tests and conversations."""
 
 from contextlib import contextmanager
 from types import SimpleNamespace
@@ -44,7 +44,9 @@ def provider(**output) -> MagicMock:
 
 @contextmanager
 def no_endpoint_lookups(project_id=None):
-    endpoint = SimpleNamespace(project_id=project_id, environment=None, endpoint_metadata=None)
+    endpoint = SimpleNamespace(
+        id="ep-1", project_id=project_id, environment=None, endpoint_metadata=None
+    )
     with (
         patch(f"{RUNNERS}._endpoint", return_value=endpoint),
         patch(f"{RUNNERS}.unreported_targets_of", return_value=None),
@@ -80,12 +82,11 @@ async def run(test, output_provider, **kwargs):
 @pytest.mark.asyncio
 class TestOneResponse:
     async def test_uses_injected_provider(self):
-        stored = provider(response={"output": "stored response"}, source="test_result")
+        stored = provider(response={"output": "stored response"})
 
         exec_time, result, metrics = await run(one_turn_test(), stored, evaluate_metrics=False)
 
         stored.get_output.assert_awaited_once()
-        assert stored.get_output.await_args.kwargs["test_id"] == "test-1"
         assert result == {"output": "stored response"}
         assert exec_time == 0
         assert metrics == {}
@@ -110,7 +111,7 @@ class TestOneResponse:
         assert exec_time == 150.0
 
     async def test_evaluates_the_test_on_its_output(self):
-        stored = provider(response={"output": "4", "context": "doc"}, source="test_result")
+        stored = provider(response={"output": "4", "context": "doc"})
         judged = {"accuracy": {"score": 0.9, "is_successful": True}}
         with judging(judged) as evaluate:
             _, _, metrics = await run(one_turn_test(), stored)
@@ -123,22 +124,14 @@ class TestOneResponse:
         assert metrics == judged
 
     async def test_a_runs_live_test_is_checked_for_turn_stamps(self):
-        live = provider(response={"output": "4"}, source="live")
+        live = provider(response={"output": "4"})
         with judging() as evaluate:
             await run(one_turn_test(), live, test_execution_context={"test_run_id": "r"})
 
         assert evaluate.call_args.kwargs["in_run"] is True
 
-    async def test_a_replayed_output_is_not(self):
-        # Recorded before turns may have been stamped: its turns keep their order.
-        stored = provider(response={"output": "4"}, source="test_result")
-        with judging() as evaluate:
-            await run(one_turn_test(), stored, test_execution_context={"test_run_id": "r"})
-
-        assert evaluate.call_args.kwargs["in_run"] is False
-
     async def test_no_metric_configs_is_no_metrics(self):
-        stored = provider(response={"output": "4"}, source="test_result")
+        stored = provider(response={"output": "4"})
         with judging(metrics=()) as evaluate:
             _, _, metrics = await run(one_turn_test(), stored)
 
@@ -152,7 +145,7 @@ class TestConversation:
         summary = {
             CONVERSATION_SUMMARY_KEY: [{PENELOPE_MESSAGE_KEY: "Q", TARGET_RESPONSE_KEY: "A"}]
         }
-        stored = provider(response=summary, source="test_result")
+        stored = provider(response=summary)
         with judging({"relevance": {"score": 0.7}}) as evaluate:
             _, trace, metrics = await run(simulated_test(), stored, evaluation_model="gpt-4")
 
@@ -161,7 +154,7 @@ class TestConversation:
         assert metrics == {"relevance": {"score": 0.7}}
 
     async def test_a_live_simulation_is_judged_by_its_metrics_alone(self):
-        live = provider(response={CONVERSATION_SUMMARY_KEY: []}, execution_time=2500, source="live")
+        live = provider(response={CONVERSATION_SUMMARY_KEY: []}, execution_time=2500)
         judged = {"Goal Achievement": {"is_successful": False, "score": 0.3}}
         with judging(judged):
             _, _, metrics = await run(simulated_test(), live)
@@ -176,34 +169,18 @@ class TestConversation:
             patch(f"{RUNNERS}.metrics_of_test", return_value=[]),
             patch(f"{RUNNERS}._signal_conversation_complete") as signal,
         ):
-            await run(simulated_test(), provider(response=output, source="live"))
+            await run(simulated_test(), provider(response=output))
 
         signal.assert_called_once_with(output, "proj-1", "org-1")
-
-    async def test_stored_output_does_not_signal(self):
-        with (
-            no_endpoint_lookups(project_id="proj-1"),
-            patch(f"{RUNNERS}.metrics_of_test", return_value=[]),
-            patch(f"{RUNNERS}._signal_conversation_complete") as signal,
-        ):
-            await run(
-                simulated_test(),
-                provider(response={CONVERSATION_SUMMARY_KEY: []}, source="test_result"),
-            )
-
-        signal.assert_not_called()
 
 
 @pytest.mark.asyncio
 class TestUnscoreable:
     """A run with nothing to judge reports Error: no metric runs, so none is paid for."""
 
-    @pytest.mark.parametrize("source", ["live", "test_result"])
-    async def test_unscoreable_output_skips_every_metric(self, source):
+    async def test_unscoreable_output_skips_every_metric(self):
         output = provider(
-            response={"status": "error", "error": "could not be scored"},
-            source=source,
-            scoreable=False,
+            response={"status": "error", "error": "could not be scored"}, scoreable=False
         )
         with judging() as evaluate:
             _, _, metrics = await run(simulated_test(), output)
@@ -212,7 +189,7 @@ class TestUnscoreable:
         evaluate.assert_not_called()
 
     async def test_scoreable_output_is_judged(self):
-        output = provider(response={CONVERSATION_SUMMARY_KEY: []}, source="live")
+        output = provider(response={CONVERSATION_SUMMARY_KEY: []})
         judged = {"Tone": {"is_successful": True, "score": 1.0}}
         with judging(judged):
             _, _, metrics = await run(simulated_test(), output)
@@ -223,7 +200,6 @@ class TestUnscoreable:
         """#3014: Penelope ended the run with status "error"; its partial transcript isn't."""
         output = provider(
             response={"status": "error", CONVERSATION_SUMMARY_KEY: [{"turn": 1}]},
-            source="live",
         )
         with judging() as evaluate:
             _, _, metrics = await run(simulated_test(), output)

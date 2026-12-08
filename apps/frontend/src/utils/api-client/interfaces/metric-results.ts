@@ -8,6 +8,7 @@ import type {
   ResultSource,
   ResultVerdict,
 } from '@/constants/metric-results';
+import type { OverrideMarker } from './test-results';
 
 /**
  * A span a judge reading the trace cited. A span reported in a response, or one of a trace
@@ -59,6 +60,8 @@ export interface StoredMetricResult {
   /** The spans a judge reading the trace cited; absent on older results. */
   relevant_spans?: RelevantSpan[] | null;
   has_override: boolean;
+  /** A reviewer's change, with `carried_from` when a re-score carried it here. */
+  override?: OverrideMarker | null;
   test_result_id?: string | null;
   test_run_id?: string | null;
   environment?: string | null;

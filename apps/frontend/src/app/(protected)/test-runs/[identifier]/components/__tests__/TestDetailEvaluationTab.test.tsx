@@ -246,6 +246,42 @@ describe('TestDetailEvaluationTab', () => {
     );
   });
 
+  describe('a review a re-score carried over', () => {
+    const carried = (originalValue: boolean) =>
+      ({
+        ...toolCallResult,
+        test_metrics: {
+          ...toolCallResult.test_metrics,
+          metrics: {
+            'Refund Policy': {
+              ...toolCallResult.test_metrics?.metrics?.['Refund Policy'],
+              is_successful: true,
+              override: { original_value: originalValue, carried_from: 'r-1' },
+            },
+          },
+        },
+      }) as unknown as TestResultDetail;
+
+    it('flags when this run’s judge disagrees with it', async () => {
+      const { container } = renderTab({ test: carried(false) });
+      expect(
+        screen.getByRole('img', {
+          name: /carried over\. This run's judge disagrees with it/,
+        })
+      ).toBeInTheDocument();
+      expect(await axe(container)).toHaveNoViolations();
+    });
+
+    it('marks it without a flag when the judge agrees', () => {
+      renderTab({ test: carried(true) });
+      expect(
+        screen.getByRole('img', {
+          name: "A reviewer's verdict from an earlier run, carried over",
+        })
+      ).toBeInTheDocument();
+    });
+  });
+
   it('keeps the reasoning closed until asked', async () => {
     const user = userEvent.setup();
     renderTab();

@@ -2,7 +2,7 @@ from datetime import datetime
 from enum import Enum
 from typing import Any, Dict, List, Optional, Union
 
-from pydantic import UUID4, BaseModel, ConfigDict, Field, field_validator
+from pydantic import UUID4, BaseModel, ConfigDict, Field, field_validator, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
 from rhesis.backend.app.constants import ExecutionMode, TestType
@@ -267,7 +267,6 @@ class TestSetExecutionRequest(BaseModel):
     # the mode it ran in.
     execution_options: Optional[Dict[str, Any]] = Field(default=None, validate_default=True)
     metrics: Optional[List[ExecutionMetric]] = None
-    reference_test_run_id: Optional[UUID4] = None
     execution_model_id: Optional[UUID4] = None
     evaluation_model_id: Optional[UUID4] = None
     experiment_id: Optional[UUID4] = Field(
@@ -292,6 +291,17 @@ class TestSetExecutionRequest(BaseModel):
         max_length=MAX_TESTS_TAGGED,
         description="Run only the tests carrying any of these tags. Empty runs every test.",
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _no_reused_outputs(cls, data: Any) -> Any:
+        # Older clients re-scored through here; ignoring the field would call the endpoint.
+        if isinstance(data, dict) and data.get("reference_test_run_id"):
+            raise ValueError(
+                "reference_test_run_id is gone: re-score a run with POST "
+                "/test_runs/{test_run_id}/rescore"
+            )
+        return data
 
     @field_validator("tests_tagged")
     @classmethod
@@ -318,11 +328,9 @@ class TestSetExecutionRequest(BaseModel):
 
 
 class TestRunRescoreRequest(BaseModel):
-    """Request to re-score a test run with different metrics.
+    """Re-score a test run: judge its traces again, without calling the endpoint."""
 
-    No endpoints will be invoked -- only metric evaluation on stored outputs.
-    """
-
-    metrics: Optional[List[ExecutionMetric]] = None
-    execution_options: Optional[Dict[str, Any]] = None
+    metrics: Optional[List[ExecutionMetric]] = Field(
+        default=None, description="The metrics to judge with; every scope's when left out"
+    )
     evaluation_model_id: Optional[UUID4] = None

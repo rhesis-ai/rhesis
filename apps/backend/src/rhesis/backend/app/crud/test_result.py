@@ -224,22 +224,17 @@ def get_first_reported_version_info(
     return value if isinstance(value, dict) and value else None
 
 
-def get_stored_outputs_for_run(
-    db: Session, test_run_id: uuid.UUID | str, organization_id: str | None = None
-) -> Dict[str, Dict[str, Any]]:
-    """Each test's stored ``test_output`` in a run, for a re-score to replay.
-
-    A test can hold more than one result in a run; the newest wins.
-    """
-    query = db.query(models.TestResult.test_id, models.TestResult.test_output).filter(
-        models.TestResult.test_run_id == uuid.UUID(str(test_run_id)),
-        models.TestResult.deleted_at.is_(None),
-        models.TestResult.test_output.isnot(None),
+def newest_result_ids(db: Session, test_run_id: Any) -> List[uuid.UUID]:
+    """The run's live results, one per test (its newest), for a re-score to judge again."""
+    result = models.TestResult
+    rows = (
+        db.query(result.id)
+        .filter(result.test_run_id == test_run_id, result.deleted_at.is_(None))
+        .distinct(result.test_id)
+        .order_by(result.test_id, result.created_at.desc())
+        .all()
     )
-    if organization_id:
-        query = query.filter(models.TestResult.organization_id == uuid.UUID(str(organization_id)))
-    rows = query.order_by(models.TestResult.created_at).all()
-    return {str(test_id): output for test_id, output in rows}
+    return [row.id for row in rows]
 
 
 def user_agent_test_result_exists(db: Session, organization_id: str) -> bool:
@@ -257,6 +252,19 @@ def user_agent_test_result_exists(db: Session, organization_id: str) -> bool:
         )
     )
     return bool(db.query(query.exists()).scalar())
+
+
+def get_test_results_by_ids(
+    db: Session, test_result_ids: List[uuid.UUID]
+) -> List[models.TestResult]:
+    """The live test results among ``test_result_ids``."""
+    if not test_result_ids:
+        return []
+    return (
+        db.query(models.TestResult)
+        .filter(models.TestResult.id.in_(test_result_ids), models.TestResult.deleted_at.is_(None))
+        .all()
+    )
 
 
 def get_test_results_with_prompts(

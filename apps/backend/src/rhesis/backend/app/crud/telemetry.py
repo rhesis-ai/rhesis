@@ -2013,11 +2013,13 @@ def newest_trace_ids(
     since: Optional[datetime] = None,
     until: Optional[datetime] = None,
     environment: Optional[str] = None,
-    test_run_id: Optional[Any] = None,
+    conditions: Optional[List[Any]] = None,
+    production_only: bool = False,
 ) -> Tuple[List[str], int]:
     """Ids of the project's traces with a root span, newest first by their latest root,
     and how many matched before ``limit``: among ``trace_ids`` when given, else those whose
-    roots match the filters."""
+    roots match the filters and the target ``conditions``. ``production_only`` leaves out
+    traces a test run produced."""
     trace = models.Trace
     criteria = [trace.project_id == project_id, trace.parent_span_id.is_(None)]
     if trace_ids is not None:
@@ -2028,8 +2030,13 @@ def newest_trace_ids(
         criteria.append(trace.start_time < until)
     if environment is not None:
         criteria.append(trace.environment == environment)
-    if test_run_id is not None:
-        criteria.append(trace.test_run_id == test_run_id)
+    if production_only:
+        criteria += [trace.test_run_id.is_(None), trace.test_result_id.is_(None)]
+    if conditions:
+        from rhesis.backend.app.crud.span_target_sql import condition_clause
+        from rhesis.sdk.metrics.conditions import conditions as parse_conditions
+
+        criteria += [condition_clause(trace, c) for c in parse_conditions(conditions)]
     latest = func.max(trace.start_time)
     rows = db.execute(
         select(trace.trace_id, func.count().over())
@@ -2125,7 +2132,8 @@ def first_trace_id_of_test_result(db: Session, test_result_id: UUID) -> Optional
 
 
 def trace_ids_of_test_results(db: Session, test_result_ids: List[UUID]) -> Dict[UUID, str]:
-    """Each test result's trace: the one its first root span belongs to."""
+    """Each test result's trace: the one its first root span belongs to. A re-score's result
+    has no spans of its own; its trace is the one its metric rows name."""
     if not test_result_ids:
         return {}
     rows = db.execute(
@@ -2137,7 +2145,18 @@ def trace_ids_of_test_results(db: Session, test_result_ids: List[UUID]) -> Dict[
         .distinct(models.Trace.test_result_id)
         .order_by(models.Trace.test_result_id, models.Trace.start_time)
     ).all()
-    return {test_result_id: trace_id for test_result_id, trace_id in rows}
+    found = {test_result_id: trace_id for test_result_id, trace_id in rows}
+    unlinked = [i for i in test_result_ids if i not in found]
+    if unlinked:
+        table = models.MetricResult
+        found.update(
+            db.execute(
+                select(table.test_result_id, table.trace_id)
+                .where(table.test_result_id.in_(unlinked), table.trace_id.isnot(None))
+                .distinct(table.test_result_id)
+            ).all()
+        )
+    return found
 
 
 def get_trace_metrics_aggregated(

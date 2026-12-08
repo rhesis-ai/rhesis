@@ -268,6 +268,7 @@ def create_test_result_record(
     user_id: Optional[str],
     metrics_results: Dict,
     processed_result: Dict,
+    trace_id: Optional[str] = None,
 ) -> Optional[UUID]:
     """
     Create and store test result record in database.
@@ -284,6 +285,7 @@ def create_test_result_record(
         user_id: UUID string of the user (optional)
         metrics_results: Dictionary of metric evaluation results, stored as metric_result rows
         processed_result: Processed endpoint response / Penelope trace
+        trace_id: The trace a re-score judged, which stays linked to the run that produced it
 
     Returns:
         UUID of the created test result
@@ -392,7 +394,7 @@ def create_test_result_record(
                 exc_info=True,
             )
 
-        store_test_result_rows(db, rows_subject, metrics_results)
+        store_test_result_rows(db, rows_subject, metrics_results, trace_id)
         left_out = not_judged_entries(metrics_results)
         if left_out:
             add_left_out_metrics(db, test_run_id, left_out)

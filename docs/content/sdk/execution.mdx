@@ -200,9 +200,10 @@ set-level and requirement-level metrics for that run.
 
 ## Re-scoring Existing Outputs
 
-`rescore()` re-evaluates metrics on outputs from a previous test run without calling the endpoint
-again. This is useful when you want to apply new or different metrics to an existing set of
-responses.
+`rescore()` starts a new test run that judges a previous run's traces again without calling the
+endpoint, and returns its `test_run_id`. The earlier run keeps its results, each result is judged
+as its test read when it ran, and reviewers' verdicts carry over. This is useful when you want to
+apply new or different metrics to an existing set of responses.
 
 <CodeBlock filename="rescore_basic.py" language="python">
 {`# Re-score the latest completed run (one-liner)

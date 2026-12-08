@@ -7,6 +7,10 @@ export const ANNOTATION_COPY = {
   humanVerdictLabel: 'Human Annotation:',
   noneChip: 'Not Annotated',
 
+  carried: "A reviewer's verdict from an earlier run, carried over",
+  carriedDisagrees:
+    "A reviewer's verdict from an earlier run, carried over. This run's judge disagrees with it.",
+
   conflictTitle: 'Status Conflict Detected:',
   conflictBody:
     'The human annotation differs from the automated result. This indicates the annotator disagreed with the automation.',

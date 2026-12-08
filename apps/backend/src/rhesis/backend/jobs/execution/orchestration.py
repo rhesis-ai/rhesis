@@ -38,8 +38,6 @@ def _is_topic_marker(test: Test) -> bool:
 def execute_test_cases(
     session: Session,
     test_run: TestRun,
-    reference_test_run_id: str | None = None,
-    trace_id: str | None = None,
     on_progress=None,
     on_emit=None,
     on_test_phase=None,
@@ -49,8 +47,6 @@ def execute_test_cases(
     Args:
         session: Database session
         test_run: Test run model
-        reference_test_run_id: Optional previous test run ID for re-scoring
-        trace_id: Optional trace ID for trace-based evaluation
         on_progress: Optional callback(current, total) to update job progress
         on_emit: Optional callback(message) to write activity log entries
         on_test_phase: Optional callback(test_id, phase) for "generating" /
@@ -86,8 +82,6 @@ def execute_test_cases(
             session,
             test_run,
             tests,
-            reference_test_run_id=reference_test_run_id,
-            trace_id=trace_id,
             on_progress=on_progress,
             on_emit=on_emit,
             on_test_phase=on_test_phase,
@@ -97,8 +91,6 @@ def execute_test_cases(
             session,
             test_run,
             tests,
-            reference_test_run_id=reference_test_run_id,
-            trace_id=trace_id,
             on_progress=on_progress,
             on_emit=on_emit,
             on_test_phase=on_test_phase,

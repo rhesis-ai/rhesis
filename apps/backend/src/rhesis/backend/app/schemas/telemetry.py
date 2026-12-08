@@ -10,6 +10,7 @@ from pydantic import UUID4, BaseModel, ConfigDict, Field, model_serializer, mode
 from rhesis.backend.app.constants import ResultVerdict, SpanType
 from rhesis.backend.app.schemas.metric_result import MetricResultRead, SpanCitation
 from rhesis.backend.app.schemas.multi_turn_test_config import ExpectedToolCall
+from rhesis.backend.app.schemas.test_set import ExecutionMetric
 
 # Import canonical schemas from SDK (source of truth)
 from rhesis.telemetry.schemas import (
@@ -585,9 +586,8 @@ MAX_RESCORE_TRACES = 500
 
 
 class TraceRescoreRequest(BaseModel):
-    """Re-score stored production traces with their metrics' saved targets.
-
-    Names the traces with ``trace_ids``, or picks the newest ones matching the filters."""
+    """Start a re-score run: a test run's traces (``test_run_id``), or production traces named
+    with ``trace_ids`` or the newest ones matching the filters."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -598,22 +598,42 @@ class TraceRescoreRequest(BaseModel):
     since: Optional[datetime] = Field(default=None, description="Traces started at or after this")
     until: Optional[datetime] = Field(default=None, description="Traces started before this")
     environment: Optional[str] = None
-    test_run_id: Optional[UUID4] = Field(default=None, description="Only traces of this test run")
+    test_run_id: Optional[UUID4] = Field(default=None, description="Re-score this test run")
     metric_ids: Optional[List[UUID4]] = Field(
         default=None,
         min_length=1,
-        description="The project trace metrics to re-score; every one when left out",
+        description="The metrics to judge with: the project's trace metrics (every one when "
+        "left out), or for a test run its picks (every scope's when left out)",
+    )
+    metrics: Optional[List[ExecutionMetric]] = Field(
+        default=None,
+        min_length=1,
+        description="A test run's picks, each with an optional target for this re-score only; "
+        "in place of metric_ids",
+    )
+    filter: Optional[List[Dict[str, Any]]] = Field(
+        default=None,
+        description="Target conditions one of a trace's turns must meet, as the project's "
+        "production filter takes them",
+    )
+    evaluation_model_id: Optional[UUID4] = Field(
+        default=None, description="The judge model; the project's (or every scope's) when left out"
     )
     limit: int = Field(default=MAX_RESCORE_TRACES, ge=1, le=MAX_RESCORE_TRACES)
     dry_run: bool = False
 
     @model_validator(mode="after")
     def _one_way_to_pick(self) -> "TraceRescoreRequest":
-        filters = (self.since, self.until, self.environment, self.test_run_id)
+        filters = (self.since, self.until, self.environment, self.filter)
+        picked = self.trace_ids is not None or any(v is not None for v in filters)
+        if self.test_run_id is not None and picked:
+            raise ValueError("Pass test_run_id alone, or pick production traces, not both")
         if self.trace_ids is not None and any(v is not None for v in filters):
             raise ValueError(
-                "Pass trace_ids or the filters (since, until, environment, test_run_id), not both"
+                "Pass trace_ids or the filters (since, until, environment, filter), not both"
             )
+        if self.metrics is not None and (self.test_run_id is None or self.metric_ids):
+            raise ValueError("metrics picks a test run's metrics, in place of metric_ids")
         return self
 
 
@@ -623,7 +643,7 @@ class RescoredMetric(BaseModel):
 
 
 class TraceRescoreResponse(BaseModel):
-    """What a re-score covers; with ``job_id`` once it is queued."""
+    """What a re-score covers; with its run and job once it is queued."""
 
     traces: int = Field(description="Traces the re-score covers, the newest up to the limit")
     matched: int = Field(description="Traces matching the request, before the limit")
@@ -632,3 +652,4 @@ class TraceRescoreResponse(BaseModel):
     metrics: List[RescoredMetric]
     job_id: Optional[UUID4] = Field(default=None, description="The job row, for its progress")
     task_id: Optional[str] = Field(default=None, description="For get_job_status")
+    test_run_id: Optional[UUID4] = Field(default=None, description="The re-score's run")

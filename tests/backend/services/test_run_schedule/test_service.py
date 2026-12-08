@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
 
 import pytest
+from pydantic import ValidationError
 
 from rhesis.backend.app import models
 from rhesis.backend.app.models.test_run_schedule import ScheduleStatus
@@ -103,10 +104,9 @@ class TestCreate:
         config = create(_spec(name=""))
         assert _schedule(config)["name"] == "Weekday regression set"
 
-    def test_refuses_output_reuse(self, create):
-        settings = TestSetExecutionRequest(reference_test_run_id=uuid.uuid4())
-        with pytest.raises(ScheduleValidationError, match="reuse"):
-            create(run_settings=settings)
+    def test_refuses_the_old_reuse_field(self):
+        with pytest.raises(ValidationError, match="rescore"):
+            TestSetExecutionRequest(reference_test_run_id=uuid.uuid4())
 
     def test_stores_run_settings(self, create):
         settings = TestSetExecutionRequest(execution_options={"execution_mode": "Sequential"})

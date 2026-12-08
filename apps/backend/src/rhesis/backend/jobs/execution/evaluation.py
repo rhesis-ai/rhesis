@@ -168,26 +168,7 @@ def stored_contract_for_rescore(
     from rhesis.backend.app.services.test_interpretation import contract_usability
 
     test_config = authored_fields(test) or {}
-    # Re-scoring reuses whatever contract is currently stored -- it must not re-interpret here,
-    # or two back-to-back re-scores with no intervening change could disagree for no reason.
-    # Like `goal`/`instructions` in the caller, this reads the test's CURRENT definition rather
-    # than a snapshot from when the trace was produced: a trace's own point-in-time
-    # understanding isn't preserved anywhere today, and re-score has always meant "score this
-    # trace against the test as it reads today" for those two fields, so the contract follows
-    # the same rule rather than becoming the one field that freezes at execution time.
-    #
-    # That said, the stored contract can itself be BEHIND the test's current wording: unlike
-    # `goal`/`instructions`, which are read live and can never be stale, the contract is a
-    # cached derivative that only gets refreshed by a live run's `ensure_contract` call. An
-    # edit with no live run afterward leaves the old contract sitting on the test, describing
-    # wording that no longer exists. Scoring against it would silently apply criteria the
-    # author no longer wrote. `is_current_for` is the same freshness check `ensure_contract`
-    # uses before deciding whether to re-interpret; re-score can't re-interpret (see above), so
-    # a stale contract here can only mean Error, never a fallback to legacy scoring -- that
-    # fallback is the exact bug this whole mechanism exists to prevent.
-    #
-    # Absent entirely (test predates evaluation contracts, or has never executed live) falls
-    # through to legacy goal-based scoring, unchanged from before contracts existed.
+    # Never re-interpreted here, so a stale contract is an Error, not a fallback to the goal.
     stored_contract = read_contract(getattr(test, "expect_data", None))
     contract_dict: Optional[Dict[str, Any]] = None
     if stored_contract.interpreted_from:
@@ -235,12 +216,19 @@ def unstamped_reason(sdk_version: Optional[str]) -> str:
     )
 
 
+#: Why a re-score leaves a turn metric not judged on a trace with no turn stamps.
+RESCORED_UNSTAMPED_REASON = (
+    "Not judged: this trace was recorded before turns were stamped. Run the test again to "
+    "judge its turns."
+)
+
+
 def _judgeable(
     metrics: List[Any],
     trace: Union[Trace, ResponseTrace],
     expectations: Optional[Expectations],
     in_run: bool,
-    sdk_version: Optional[str],
+    reason: str,
 ) -> Tuple[List[Any], Dict[str, Any]]:
     """The metrics to judge, and not-judged results for those a test run's conversation
     can't place its turns for. One response is one turn, so it is never checked."""
@@ -250,7 +238,7 @@ def _judgeable(
         or not trace.is_conversation
     ):
         return metrics, {}
-    return without_turn_stamps(metrics, expectations, unstamped_reason(sdk_version))
+    return without_turn_stamps(metrics, expectations, reason)
 
 
 def evaluate_trace(
@@ -264,7 +252,8 @@ def evaluate_trace(
 ) -> Dict[str, Any]:
     """Judge ``metrics`` on ``trace`` against ``expectations`` (None for production).
     ``in_run`` marks a test run's trace, whose conversation must stamp its turns."""
-    metrics, not_judged = _judgeable(metrics, trace, expectations, in_run, sdk_version)
+    reason = unstamped_reason(sdk_version)
+    metrics, not_judged = _judgeable(metrics, trace, expectations, in_run, reason)
     # Every metric not judged leaves nothing to evaluate.
     results = evaluator.evaluate(metrics, trace, expectations) if metrics else {}
     return {**not_judged, **results}
@@ -278,9 +267,12 @@ async def a_evaluate_trace(
     *,
     in_run: bool = False,
     sdk_version: Optional[str] = None,
+    rescore: bool = False,
 ) -> Dict[str, Any]:
-    """Async ``evaluate_trace``."""
-    metrics, not_judged = _judgeable(metrics, trace, expectations, in_run, sdk_version)
+    """Async ``evaluate_trace``. A ``rescore`` judges a trace recorded earlier, so its
+    reason for a turn left unjudged says so instead of naming an SDK."""
+    reason = RESCORED_UNSTAMPED_REASON if rescore else unstamped_reason(sdk_version)
+    metrics, not_judged = _judgeable(metrics, trace, expectations, in_run, reason)
     results = await evaluator.a_evaluate(metrics, trace, expectations) if metrics else {}
     return {**not_judged, **results}
 
@@ -320,6 +312,7 @@ async def a_evaluate_test(
     sdk_version: Optional[str] = None,
     unsaved_spans: Sequence[Any] = (),
     resolved: Optional[ContractResolution] = None,
+    rescore: bool = False,
 ) -> Dict[str, Any]:
     """Judge a test's output on its trace, held to the test's expectations by place.
 
@@ -352,6 +345,7 @@ async def a_evaluate_test(
         stated_expectations(test, contract),
         in_run=in_run,
         sdk_version=sdk_version,
+        rescore=rescore,
     )
 
 

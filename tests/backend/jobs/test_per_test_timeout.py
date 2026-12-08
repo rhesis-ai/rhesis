@@ -259,12 +259,6 @@ class TestRunLevelWarnings:
 
         assert timeout_warnings(ctx, 10) == []
 
-    def test_quiet_for_a_re_score(self):
-        ctx = _ctx_for(_endpoint(3600, "SDK"), attrs={"batch_concurrency": 10})
-        ctx.stored_outputs = {}
-
-        assert timeout_warnings(ctx, 50) == []
-
     def test_quiet_at_the_default_limit(self):
         # 50 tests at the 1800s default is a worst case ordinary runs never come near.
         ctx = _ctx_for(_endpoint(None), attrs={"batch_concurrency": 10})

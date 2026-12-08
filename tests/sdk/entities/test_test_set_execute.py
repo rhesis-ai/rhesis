@@ -257,10 +257,10 @@ class TestRescore:
         first_call = mock_request.call_args_list[0]
         assert "last-run" in first_call[1]["url"]
 
-        # Second call: execute with reference_test_run_id
+        # Second call: the run's re-score
         second_call = mock_request.call_args_list[1]
-        body = second_call[1]["json"]
-        assert body["reference_test_run_id"] == "run-latest"
+        assert second_call[1]["url"].endswith("/test_runs/run-latest/rescore")
+        assert second_call[1]["method"] == "POST"
 
     @patch("requests.request")
     def test_rescore_no_completed_run_raises(self, mock_request, test_set, endpoint):
@@ -296,8 +296,7 @@ class TestRescore:
         test_set.rescore(endpoint, run=FakeTestRun())
 
         _, kwargs = mock_request.call_args
-        body = kwargs["json"]
-        assert body["reference_test_run_id"] == "run-object-id"
+        assert kwargs["url"].endswith("/test_runs/run-object-id/rescore")
 
     @patch("requests.request")
     def test_rescore_with_string_id(self, mock_request, test_set, endpoint):
@@ -310,8 +309,7 @@ class TestRescore:
         test_set.rescore(endpoint, run=run_uuid)
 
         _, kwargs = mock_request.call_args
-        body = kwargs["json"]
-        assert body["reference_test_run_id"] == run_uuid
+        assert kwargs["url"].endswith(f"/test_runs/{run_uuid}/rescore")
 
     @patch("requests.request")
     def test_rescore_with_run_name(self, mock_request, test_set, endpoint):
@@ -333,8 +331,7 @@ class TestRescore:
 
         # Second call should contain the resolved run ID
         second_call = mock_request.call_args_list[1]
-        body = second_call[1]["json"]
-        assert body["reference_test_run_id"] == "run-by-name"
+        assert second_call[1]["url"].endswith("/test_runs/run-by-name/rescore")
 
     @patch("requests.request")
     def test_rescore_with_metrics(self, mock_request, test_set, endpoint):
@@ -355,10 +352,10 @@ class TestRescore:
 
         test_set.rescore(endpoint, metrics=["Accuracy"])
 
-        # Third call is the execute
+        # Third call is the re-score
         third_call = mock_request.call_args_list[2]
         body = third_call[1]["json"]
-        assert body["reference_test_run_id"] == "run-latest"
+        assert third_call[1]["url"].endswith("/test_runs/run-latest/rescore")
         assert len(body["metrics"]) == 1
         assert body["metrics"][0]["id"] == "m-acc"
 
@@ -381,8 +378,7 @@ class TestRescore:
 
         second_call = mock_request.call_args_list[1]
         body = second_call[1]["json"]
-        assert body["evaluation_model_id"] == "model-eval-789"
-        assert body["reference_test_run_id"] == "run-latest"
+        assert body == {"evaluation_model_id": "model-eval-789"}
 
     @patch("requests.request")
     def test_rescore_without_evaluation_model_id_omits_it(self, mock_request, test_set, endpoint):

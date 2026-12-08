@@ -1,24 +1,17 @@
 """
 Output providers for test execution.
 
-Provides different strategies for obtaining test output:
 - LiveOutput: the test's conversation with its endpoint, Penelope included when it simulates
-- TestResultOutput: Cached output from a previous TestResult (re-scoring)
-- TraceOutput: Output extracted from stored OpenTelemetry traces
 
-All providers return a TestOutput dataclass, enabling the runner to evaluate
-metrics uniformly regardless of how the output was obtained.
+A re-score judges stored traces in jobs/execution/rescore.py instead.
 """
 
 import logging
-from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Dict, NamedTuple, Optional
 from uuid import UUID
 
-from rhesis.backend.app.crud import test_result as test_result_crud
-from rhesis.backend.app.crud.telemetry import get_trace_by_id
 from rhesis.backend.app.services.run_config import run_parameters
 
 logger = logging.getLogger(__name__)
@@ -51,27 +44,9 @@ class TestOutput:
     """Output from a test, regardless of how it was obtained."""
 
     response: Dict[str, Any]  # Endpoint response or conversation summary
-    execution_time: float = 0.0  # ms; 0 for stored outputs
-    source: str = "live"  # "live" | "test_result" | "trace"
+    execution_time: float = 0.0  # ms
     # False when the run produced nothing to judge (see conversation.Conversation).
     scoreable: bool = True
-
-
-class OutputProvider(ABC):
-    """Gets test output from some source."""
-
-    @abstractmethod
-    async def get_output(self, **kwargs) -> TestOutput:
-        """Obtain test output from the provider's source.
-
-        Each provider accepts keyword arguments relevant to its source.
-        Common kwargs include: db, endpoint_id, organization_id, user_id,
-        test_execution_context, test.
-
-        Returns:
-            TestOutput containing the response and metadata.
-        """
-        ...
 
 
 class ContractResolution(NamedTuple):
@@ -115,7 +90,7 @@ def resolve_contract(db, test, user_id: Optional[str], model: Any = None) -> Con
     return ContractResolution(evaluation_contract.model_dump(mode="json", exclude_none=True), True)
 
 
-class LiveOutput(OutputProvider):
+class LiveOutput:
     """Live output: the test's conversation with its endpoint (see conversation.py)."""
 
     def __init__(self, model=None, evaluation_model=None, invoke_attempts: Optional[int] = None):
@@ -191,225 +166,3 @@ class LiveOutput(OutputProvider):
         agent = PenelopeAgent(model=ensure_language_model(self.model))
         stamp_usage_provenance(agent.model, metered=True)
         return agent
-
-
-class TestResultOutput(OutputProvider):
-    """Stored output from a previous TestResult -- works for any test type.
-
-    Uses test_result_crud.get_test_results() with OData filter for multi-tenant safe lookup.
-    """
-
-    def __init__(self, reference_test_run_id: str):
-        # Validate UUID format to prevent malformed filter strings
-        UUID(reference_test_run_id)
-        self.reference_test_run_id = reference_test_run_id
-
-    async def get_output(
-        self,
-        *,
-        db,
-        test_id,
-        organization_id=None,
-        user_id=None,
-        **kwargs,
-    ) -> TestOutput:
-        # Validate test_id format before interpolating into filter
-        UUID(str(test_id))
-
-        # Reuse existing CRUD with OData filter (multi-tenant safe)
-        filter_str = f"test_run_id eq {self.reference_test_run_id} and test_id eq {test_id}"
-        results = test_result_crud.get_test_results(
-            db,
-            limit=1,
-            filter=filter_str,
-            organization_id=organization_id,
-            user_id=user_id,
-        )
-
-        if not results or not results[0].test_output:
-            raise ValueError(
-                f"No stored output for test {test_id} in run {self.reference_test_run_id}"
-            )
-
-        logger.debug(
-            f"[TestResultOutput] Loaded stored output for test {test_id} "
-            f"from run {self.reference_test_run_id}"
-        )
-
-        return TestOutput(
-            response=results[0].test_output,
-            execution_time=0,
-            source="test_result",
-        )
-
-
-class TraceOutput(OutputProvider):
-    """Stored output from Trace records -- single-turn tests.
-
-    A single trace_id maps to multiple spans (one per LLM call, tool call,
-    etc.).  The **root span** (``parent_span_id IS NULL``) carries the
-    top-level input/output of the endpoint invocation.
-
-    Input/output storage conventions (in priority order):
-
-    1. **Span events** -- the SDK records ``ai.prompt`` events (with
-       ``ai.prompt.content``) and ``ai.completion`` events (with
-       ``ai.completion.content``).  Agent-level I/O uses ``ai.agent.input``
-       / ``ai.agent.output`` events.
-    2. **Span attributes** -- ``ai.agent.input`` / ``ai.agent.output``
-       attributes, or ``function.kwargs`` / ``function.result``.
-    3. **Legacy attributes** -- ``gen_ai.prompt`` / ``gen_ai.completion``
-       (older OpenTelemetry semantic conventions).
-
-    Uses ``get_trace_by_id()`` for multi-tenant safe lookup.  The
-    returned spans are ordered by ``start_time``; the first span with
-    ``parent_span_id IS NULL`` is treated as the root.
-    """
-
-    def __init__(self, trace_id: str, project_id: Optional[str] = None):
-        self.trace_id = trace_id
-        self.project_id = project_id
-
-    async def get_output(
-        self,
-        *,
-        db,
-        organization_id,
-        test_id=None,
-        **kwargs,
-    ) -> TestOutput:
-        # Reuse existing CRUD for trace retrieval
-        traces = get_trace_by_id(
-            db,
-            trace_id=self.trace_id,
-            project_id=self.project_id,
-            organization_id=organization_id,
-        )
-
-        if not traces:
-            raise ValueError(f"No traces found for trace_id {self.trace_id}")
-
-        # Extract input/output from the root span
-        response = self._build_response_from_traces(traces)
-        # So metrics that declare `trace` read this whole trace, not only its root.
-        response["trace_id"] = self.trace_id
-        # The trace may sit in another project than the endpoint the test names.
-        response["trace_project_id"] = str(traces[0].project_id)
-        return TestOutput(response=response, execution_time=0, source="trace")
-
-    # ------------------------------------------------------------------
-    # Private helpers
-    # ------------------------------------------------------------------
-
-    def _find_root_span(self, traces):
-        """Return the root span (parent_span_id is None/empty).
-
-        Falls back to the first span if no explicit root is found.
-        """
-        for span in traces:
-            if not span.parent_span_id:
-                return span
-        return traces[0]
-
-    def _build_response_from_traces(self, traces) -> Dict[str, Any]:
-        """Extract input/output from the root span of a single-turn trace.
-
-        Extraction priority (first non-empty value wins):
-
-        1. **Events** on the root span:
-           - ``ai.agent.input`` event  -> input
-           - ``ai.agent.output`` event -> output
-           - ``ai.prompt`` event       -> input  (LLM-level)
-           - ``ai.completion`` event   -> output (LLM-level)
-
-        2. **Attributes** on the root span:
-           - ``ai.agent.input``  / ``ai.agent.output``
-           - ``function.kwargs`` / ``function.result``
-           - ``gen_ai.prompt``   / ``gen_ai.completion``  (legacy)
-
-        3. **Fallback**: ``span_name`` as input, empty string as output.
-
-        Returns:
-            Dict with ``input`` and ``output`` keys.
-        """
-        root = self._find_root_span(traces)
-        input_text: Optional[str] = None
-        output_text: Optional[str] = None
-
-        # --- 1. Extract from span events (preferred) ---
-        events = root.events or []
-        input_text, output_text = self._extract_from_events(events)
-
-        # --- 2. Extract from span attributes (fallback) ---
-        if input_text is None or output_text is None:
-            attrs = root.attributes or {}
-            attr_input, attr_output = self._extract_from_attributes(attrs)
-            if input_text is None:
-                input_text = attr_input
-            if output_text is None:
-                output_text = attr_output
-
-        # --- 3. Last-resort fallback ---
-        if input_text is None:
-            input_text = root.span_name or ""
-        if output_text is None:
-            output_text = ""
-
-        return {"input": input_text, "output": output_text}
-
-    @staticmethod
-    def _extract_from_events(events) -> tuple:
-        """Extract input/output from span events.
-
-        Returns:
-            (input_text, output_text) -- either may be None.
-        """
-        input_text: Optional[str] = None
-        output_text: Optional[str] = None
-
-        for event in events:
-            name = event.get("name", "") if isinstance(event, dict) else ""
-            event_attrs = event.get("attributes", {}) if isinstance(event, dict) else {}
-
-            # Agent-level events (highest priority for root span)
-            if name == "ai.agent.input" and input_text is None:
-                input_text = event_attrs.get("ai.agent.input")
-            elif name == "ai.agent.output" and output_text is None:
-                output_text = event_attrs.get("ai.agent.output")
-            # LLM-level events
-            elif name == "ai.prompt" and input_text is None:
-                input_text = event_attrs.get("ai.prompt.content")
-            elif name == "ai.completion" and output_text is None:
-                output_text = event_attrs.get("ai.completion.content")
-
-        return input_text, output_text
-
-    @staticmethod
-    def _extract_from_attributes(attrs: Dict[str, Any]) -> tuple:
-        """Extract input/output from span attributes.
-
-        Returns:
-            (input_text, output_text) -- either may be None.
-        """
-        input_text: Optional[str] = None
-        output_text: Optional[str] = None
-
-        # Agent-level attributes
-        if attrs.get("ai.agent.input"):
-            input_text = attrs["ai.agent.input"]
-        if attrs.get("ai.agent.output"):
-            output_text = attrs["ai.agent.output"]
-
-        # Function I/O attributes
-        if input_text is None and attrs.get("function.kwargs"):
-            input_text = attrs["function.kwargs"]
-        if output_text is None and attrs.get("function.result"):
-            output_text = attrs["function.result"]
-
-        # Legacy OpenTelemetry semantic conventions
-        if input_text is None and attrs.get("gen_ai.prompt"):
-            input_text = attrs["gen_ai.prompt"]
-        if output_text is None and attrs.get("gen_ai.completion"):
-            output_text = attrs["gen_ai.completion"]
-
-        return input_text, output_text

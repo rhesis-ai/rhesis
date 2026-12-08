@@ -7,6 +7,7 @@
 import type { UUID } from 'crypto';
 import type { TestRunsClient } from '@/utils/api-client/test-runs-client';
 import type { TestRunDetail } from '@/utils/api-client/interfaces/test-run';
+import type { ExecutionMetric } from '@/utils/api-client/interfaces/run-config';
 import type {
   TestRunBatchCreate,
   TestRunBatchMember,
@@ -66,7 +67,6 @@ function toRunSettings(
 ): NonNullable<TestRunBatchCreate['run_settings']> {
   const {
     metrics,
-    reference_test_run_id,
     execution_model_id,
     evaluation_model_id,
     tests_tagged,
@@ -80,9 +80,6 @@ function toRunSettings(
             TestRunBatchCreate['run_settings']
           >['metrics'],
         }
-      : {}),
-    ...(typeof reference_test_run_id === 'string'
-      ? { reference_test_run_id }
       : {}),
     ...(typeof execution_model_id === 'string' ? { execution_model_id } : {}),
     ...(typeof evaluation_model_id === 'string' ? { evaluation_model_id } : {}),
@@ -129,6 +126,47 @@ export async function executeBatchedTestRuns({
         ) ?? null,
       result: member,
     })),
+  };
+}
+
+/**
+ * Re-scores ``sourceRunId`` (a run of ``testSetId``): a new run judging its traces again.
+ * Answered as a one-run outcome, like a batch of one.
+ */
+export async function rescoreTestRun({
+  testRunsClient,
+  sourceRunId,
+  testSetId,
+  baseAttributes,
+}: {
+  testRunsClient: TestRunsClient;
+  sourceRunId: string;
+  testSetId: string;
+  baseAttributes: Record<string, unknown>;
+}): Promise<BatchRunOutcome> {
+  const { metrics, evaluation_model_id } = baseAttributes;
+  const started = await testRunsClient.rescore(sourceRunId, {
+    ...(Array.isArray(metrics) && metrics.length > 0
+      ? { metrics: metrics as ExecutionMetric[] }
+      : {}),
+    ...(typeof evaluation_model_id === 'string' ? { evaluation_model_id } : {}),
+  });
+  return {
+    batch_id: '',
+    members: [
+      {
+        test_set_id: testSetId,
+        experiment: null,
+        result: {
+          test_set_id: testSetId,
+          test_set_name: '',
+          experiment_id: null,
+          version: null,
+          test_run_id: started.test_run_id,
+          test_run_name: started.test_run_name,
+        },
+      },
+    ],
   };
 }
 

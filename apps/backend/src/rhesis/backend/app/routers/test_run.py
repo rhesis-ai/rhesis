@@ -23,7 +23,12 @@ from rhesis.backend.app.models.user import User
 from rhesis.backend.app.quota import QuotaResource
 from rhesis.backend.app.routers.base import RhesisRouter
 from rhesis.backend.app.schemas.telemetry import TraceListResponse, TraceSource
-from rhesis.backend.app.schemas.test_run import BatchRunAgainOut, RunAgainOut, RunAgainRequest
+from rhesis.backend.app.schemas.test_run import (
+    BatchRunAgainOut,
+    RescoreOut,
+    RunAgainOut,
+    RunAgainRequest,
+)
 from rhesis.backend.app.schemas.test_run_batch import (
     TestRunBatchCreate,
     TestRunBatchDetail,
@@ -31,21 +36,16 @@ from rhesis.backend.app.schemas.test_run_batch import (
     TestRunBatchSummary,
 )
 from rhesis.backend.app.services import test_run as services_test_run
-from rhesis.backend.app.services.run_metrics import InvalidRunTarget, run_metric_entries
+from rhesis.backend.app.services.run_metrics import run_metric_entries
 from rhesis.backend.app.services.telemetry.trace_summary import trace_summaries
 from rhesis.backend.app.services.test_run import (
     get_test_results_for_test_run,
-    rescore_test_run,
     test_run_results_to_csv,
 )
 from rhesis.backend.app.utils.content_disposition import attachment_disposition
 from rhesis.backend.app.utils.database_exceptions import handle_database_exceptions
 from rhesis.backend.app.utils.decorators import with_count_header
-from rhesis.backend.app.utils.execution_validation import (
-    handle_execution_error,
-    model_setup_http_exception,
-)
-from rhesis.backend.app.utils.model_errors import ModelNotConfiguredError
+from rhesis.backend.app.utils.execution_validation import handle_execution_error
 from rhesis.backend.app.utils.rate_limit import EXECUTION_RATE_LIMIT
 from rhesis.backend.app.utils.select_projection import selected_fields
 from rhesis.backend.jobs.enums import RunStatus
@@ -539,49 +539,50 @@ def cancel_test_run(
 
 @router.post(
     "/{test_run_id}/rescore",
+    response_model=RescoreOut,
     **capability(Permission.TestRun.UPDATE),
     dependencies=[per_user_rate_limit(EXECUTION_RATE_LIMIT)],
 )
 def rescore_test_run_endpoint(
     test_run_id: UUID,
-    request: schemas.TestRunRescoreRequest = None,
+    request: schemas.TestRunRescoreRequest = Body(default_factory=schemas.TestRunRescoreRequest),
     db: Session = Depends(get_tenant_db_session),
     tenant_context=Depends(get_tenant_context),
     current_user: User = Depends(require_current_user_or_token),
     _job_capacity: None = Depends(require_job_capacity),
 ):
-    """Re-score all tests in a test run with new metrics.
+    """Start a new run that judges this run's traces again, without calling the endpoint.
 
-    No endpoints will be invoked -- only metric evaluation on stored
-    outputs from the original test run.
-
-    Args:
-        test_run_id: UUID of the test run to re-score
-        request: Optional rescore request with metric overrides
+    Each result is judged as its test read when it ran. ``metrics`` picks the metrics (else
+    every scope's, as a run); ``evaluation_model_id`` picks the judge. The run's results stay.
     """
+    from rhesis.backend.app.services.rescore import InvalidRescore, rescore_test_run
+
     organization_id, user_id = tenant_context
-
-    evaluation_model_id = None
-    if request and request.evaluation_model_id:
-        evaluation_model_id = request.evaluation_model_id
-
     try:
-        metrics = run_metric_entries(db, organization_id, request.metrics if request else None)
-        result = rescore_test_run(
-            db=db,
-            reference_test_run_id=str(test_run_id),
-            current_user=current_user,
-            metrics=metrics,
-            evaluation_model_id=evaluation_model_id,
+        metrics = run_metric_entries(db, organization_id, request.metrics)
+        source = test_run_crud.get_test_run(
+            db, test_run_id=test_run_id, organization_id=organization_id, user_id=user_id
         )
-        return result
-    # Caught before ValueError, which it subclasses, so it does not become a 404.
-    except ModelNotConfiguredError as e:
-        raise model_setup_http_exception(e, "re-score this test run") from e
-    except InvalidRunTarget as e:
+        if source is None:
+            raise HTTPException(status_code=404, detail="Test run not found")
+        task, test_run = rescore_test_run(
+            db,
+            current_user,
+            source,
+            metrics=metrics,
+            evaluation_model_id=request.evaluation_model_id,
+        )
+    except InvalidRescore as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
-    except ValueError as e:
-        raise HTTPException(status_code=404, detail=str(e)) from e
+    except Exception as e:
+        raise handle_execution_error(e, operation="re-score this test run") from e
+    return RescoreOut(
+        test_run_id=test_run.id,
+        test_run_name=test_run.name,
+        task_id=task.id,
+        source_run_id=source.id,
+    )
 
 
 @router.post(

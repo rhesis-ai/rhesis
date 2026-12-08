@@ -55,7 +55,7 @@ The platform stores one row per metric it ran on a test result, a production tur
 - `trace.trace_results` holds the results about the whole trace: a conversation's results, the test result's own results and the combined verdicts of per-span metrics.
 - `trace.metric_results` is `trace_results` followed by every span's `metric_results`.
 
-For a trace from a test run, these hold only the newest live test result's rows for each metric, so a re-scored run replaces the run it re-scored. Production rows are all included. The trace detail returns at most 2,000 rows.
+These hold the newest result's rows for each metric, so a re-score shows over the results it judged again, unless only an older result carries a reviewer's override. Production rows are all included. The trace detail returns at most 2,000 rows.
 
 A row carries the API's field names, such as `metric_name`, `level` (`metric` or `unit`), `source` (`test` or `trace`), `unit_span_id`, `unit_index`, `span_kind`, `span_name`, `agent_name`, `is_successful`, `not_applicable`, `score`, `reason`, `measured` and `expected`. Its `verdict` is `pass`, `fail`, `not_applicable` or `inconclusive`, and `turn` is a turn unit's turn, 0 for the first. `failing()` keeps the rows that failed, leaving out not applicable and inconclusive ones. `units()` keeps the unit rows, and `by_span()` groups them by `unit_span_id`, leaving out units whose span has no id, such as a tool call reported in a response. A platform that doesn't return the rows gives empty lists.
 
@@ -221,12 +221,13 @@ A trace that recorded no conversation has no turns, and `to_test` raises rather 
 
 ## Re-scoring traces
 
-`Traces.rescore()` judges stored traces again with the project's trace metrics and overwrites
-their stored results. Each metric is judged on its saved target, so change a metric's target
-before re-scoring to use a new one. Pick traces by id, or by `since`, `until`, `environment` and
-`test_run_id`, which take the newest 500 at most; `matched` says how many matched before that.
-`metrics` takes a list of names or ids of the project's trace metrics; leave it out to re-score
-every one. A reviewer's verdict stays on top of the new results.
+`Traces.rescore()` starts a re-score: a new test run that judges stored production traces again
+with the project's trace metrics, keeping their earlier results. Each metric is judged on its saved
+target, so change a metric's target before re-scoring to use a new one. Pick traces by id, or by
+`since`, `until` and `environment`, which take the newest 500 at most; `matched` says how many
+matched before that. `metrics` takes a list of names or ids of the project's trace metrics; leave
+it out to re-score every one. A reviewer's verdict carries over to the new results. With
+`test_run_id` it re-scores that test run instead, as `TestSet.rescore()` does.
 
 <CodeBlock filename="rescore_traces.py" language="python">
 {`from rhesis.sdk.entities import Traces
@@ -235,10 +236,8 @@ plan = Traces.rescore(project_id=project_id, since="2026-11-01", dry_run=True)
 print(plan.traces, plan.matched, plan.turns, [m.name for m in plan.metrics])
 
 queued = Traces.rescore(project_id=project_id, since="2026-11-01", metrics=["Answer Relevancy"])
-print(queued.job_id)   # GET /jobs/detail/{job_id} shows progress_current of progress_total`}
+print(queued.test_run_id)   # the re-score's run`}
 </CodeBlock>
-
-A project runs one re-score at a time; a second raises `RhesisAPIError` with status 409.
 
 ## Spans on their own
 

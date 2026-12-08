@@ -109,7 +109,7 @@ class TestRescoreCarryOver:
         db.get.return_value = reference
         config = Mock()
         config.endpoint_id = uuid.uuid4()
-        config.attributes = {"is_rescore": True, "reference_test_run_id": str(uuid.uuid4())}
+        config.attributes = {"rescore": {"source_run_id": str(uuid.uuid4())}}
         attributes = {}
 
         _snapshot(db, config, attributes)
@@ -125,23 +125,24 @@ class TestRescoreCarryOver:
         db.get.return_value = reference
         config = Mock()
         config.endpoint_id = uuid.uuid4()
-        config.attributes = {"is_rescore": True, "reference_test_run_id": str(uuid.uuid4())}
+        config.attributes = {"rescore": {"source_run_id": str(uuid.uuid4())}}
         attributes = {}
 
         _snapshot(db, config, attributes)
 
         assert VERSION_INFO_KEY not in attributes
 
-    def test_malformed_reference_id_is_survivable(self):
+    def test_a_window_carries_nothing(self):
         db = Mock()
         config = Mock()
-        config.endpoint_id = uuid.uuid4()
-        config.attributes = {"is_rescore": True, "reference_test_run_id": "not-a-uuid"}
+        config.endpoint_id = None
+        config.attributes = {"rescore": {"window": {}}}
         attributes = {}
 
         _snapshot(db, config, attributes)
 
         assert VERSION_INFO_KEY not in attributes
+        db.get.assert_not_called()
 
 
 class TestReportedOverride:

@@ -36,12 +36,13 @@ const COUNTS = {
   ],
   job_id: null,
   task_id: null,
+  test_run_id: null,
 };
 
 function job(overrides: Record<string, unknown>) {
   return {
     id: 'job-1',
-    job_type: 'telemetry.rescore.rescore_traces',
+    job_type: 'execute_test_run',
     status: 'running',
     attempt: 0,
     created_at: '',
@@ -79,7 +80,9 @@ beforeEach(() => {
 /** The dry run counts; the real request queues job-1. */
 function queuesJob() {
   mockRescore.mockImplementation(async (request: { dry_run: boolean }) =>
-    request.dry_run ? COUNTS : { ...COUNTS, job_id: 'job-1', task_id: 't-1' }
+    request.dry_run
+      ? COUNTS
+      : { ...COUNTS, job_id: 'job-1', task_id: 't-1', test_run_id: 'run-9' }
   );
 }
 
@@ -159,22 +162,23 @@ describe('RescoreTracesDialog', () => {
     expect(screen.getByRole('button', { name: 'Re-score' })).toBeDisabled();
   });
 
-  it('says when the job finished and reads the results again', async () => {
+  it('says when the job finished, links its run and reads the results again', async () => {
     queuesJob();
     mockGetJob.mockResolvedValue(
-      job({
-        status: 'completed',
-        is_terminal: true,
-        progress_current: 40,
-        job_metadata: { rescored: 40, failed: 0 },
-      })
+      job({ status: 'completed', is_terminal: true, progress_current: 40 })
     );
-    const { onFinished } = render();
+    const { onFinished, container } = render();
 
     await confirm();
 
-    expect(await screen.findByText('Re-scored 40 traces.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('The re-score finished.')
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('link', { name: 'Open the re-score run' })
+    ).toHaveAttribute('href', '/test-runs/run-9');
     await waitFor(() => expect(onFinished).toHaveBeenCalledTimes(1));
+    expect(await axe(container.ownerDocument.body)).toHaveNoViolations();
   });
 
   it('shows why a job stopped', async () => {
@@ -209,25 +213,37 @@ describe('RescoreTracesDialog', () => {
     ).toBeInTheDocument();
   });
 
-  it('shows failed traces apart, never as a plain success', async () => {
-    queuesJob();
-    mockGetJob.mockResolvedValue(
-      job({
-        status: 'completed',
-        is_terminal: true,
-        progress_current: 40,
-        job_metadata: { rescored: 37, failed: 3 },
-      })
-    );
+  it('says the old results stay', async () => {
+    mockRescore.mockResolvedValue(COUNTS);
     render();
 
-    await confirm();
+    expect(
+      await screen.findByText(/the stored results stay to compare with/)
+    ).toBeInTheDocument();
+  });
 
-    const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent(
-      'Re-scored 37 traces. 3 traces could not be re-scored.'
+  it("re-scores a test run by its tests' own metrics", async () => {
+    mockRescore.mockResolvedValue({ ...COUNTS, metrics: [] });
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    baseRender(
+      <QueryClientProvider client={client}>
+        <RescoreTracesDialog
+          open
+          onClose={jest.fn()}
+          request={{ project_id: 'p-1', test_run_id: 'run-1' }}
+        />
+      </QueryClientProvider>
     );
-    expect(alert).toHaveClass('MuiAlert-standardWarning');
+
+    expect(
+      await screen.findByText(
+        /This test run's 40 results .* by the metrics that judge its tests/
+      )
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Re-score' })).toBeEnabled();
   });
 
   it('counts down from the request before the job starts', async () => {
@@ -267,7 +283,7 @@ describe('RescoreTracesDialog', () => {
 
     expect(
       await screen.findByText(
-        'The re-score started. Its progress shows on the Jobs page.'
+        'The re-score started as a new run. Its progress shows on the Jobs page.'
       )
     ).toBeInTheDocument();
     expect(mockGetJob).not.toHaveBeenCalled();

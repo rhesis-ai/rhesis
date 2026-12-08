@@ -339,12 +339,12 @@ tools:
       task_id — refer to the new run by test_run_name. To run only part
       of the set, pass tests_tagged: only tests carrying those tags run,
       any of them or all of them per tests_tagged_match
-      (list_test_set_test_tags shows the names and counts). To re-score
-      an earlier run's outputs without calling the endpoint, pass
-      reference_test_run_id; each entry of metrics ({id, name}) then takes
-      an optional target, such as "retrieval", that the metric is judged on
-      in this run only. Tests with given turns (turns with a reply) hand the
-      endpoint that history, so they need an endpoint whose request mapping
+      (list_test_set_test_tags shows the names and counts). Each entry of
+      metrics ({id, name}) takes an optional target, such as "retrieval",
+      that the metric is judged on in this run only. To judge an earlier
+      run's outputs again without calling the endpoint, use rescore.
+      Tests with given turns (turns with a reply) hand the endpoint that
+      history, so they need an endpoint whose request mapping
       has {{ messages }} (check with get_endpoint); on any other endpoint
       they end in an error. The response's warning says when that will
       happen.
@@ -2895,50 +2895,68 @@ tools:
           REQUIRED by this route. Take it from the list_traces row for this
           trace, or the test's project.
 
-  - name: rescore_traces
-    label: Re-scoring traces
+  - name: rescore
+    label: Re-scoring
     method: POST
     path: /telemetry/rescore
     requires_confirmation: true
     description: >
-      Judge stored production traces again with the project's trace metrics
-      and overwrite their stored results. Each metric is judged on its saved
-      target, so to re-score with a new target, change the metric's target
-      with update_metric first. A re-scored metric's old results are removed
-      from every turn and the conversation before the new ones are written.
-      A reviewer's verdict on a metric or the trace stays. ENTITY: Trace.
-      PREREQUISITES: project_id; trace_ids from list_traces, or the filters
-      since, until, environment and test_run_id (newest traces first). At
-      most 500 traces per request, and one re-score per project at a time
-      (409 while one runs). CHAIN: call with dry_run true first and tell the
-      user the counts (traces, and matched when more traces match than are
-      re-scored; turns, conversations, metrics), then call again without it.
-      The response has task_id: poll get_job_status with it. Report the
-      re-scored results with list_traces or get_trace once it succeeds.
+      Start a re-score: a new test run that judges stored traces again,
+      without calling the endpoint, and keeps the old results so the two
+      can be compared. ENTITY: TestRun. Re-score a test run with
+      test_run_id (each result is judged as its test read when it ran, by
+      the metrics of every scope or the metric_ids picked), or production
+      traces with trace_ids or a window (since, until, environment,
+      filter), judged by the project's trace metrics. A reviewer's
+      override is carried onto the new result for the same metric, and the
+      result says when the new automated verdict disagrees with it.
+      PREREQUISITES: project_id; test_run_id from list_test_runs, or
+      trace_ids from list_traces. At most 500 production traces, newest
+      first. CHAIN: call with dry_run true first and tell the user the
+      counts (traces, and matched when more traces match than are
+      re-scored; turns, conversations, metrics), then call again without
+      it. The response has test_run_id and task_id: poll get_job_status
+      with the task_id, then read the new run like any other (get_test_run,
+      list_test_results; production results in get_trace).
     parameters:
       project_id:
-        description: "REQUIRED. The project whose traces to re-score."
+        description: "REQUIRED. The project of the test run or traces."
+      test_run_id:
+        description: >
+          The test run to re-score. Use this or the production traces
+          (trace_ids or the window), not both.
       trace_ids:
         description: >
-          The 32-char hex trace ids to re-score, at most 500. Use this or the
-          filters, not both.
+          The 32-char hex ids of production traces to re-score, at most 500.
+          Use this or the window filters, not both.
       since:
-        description: "Optional. ISO timestamp; traces started at or after it."
+        description: "Optional. ISO timestamp; production traces started at or after it."
       until:
-        description: "Optional. ISO timestamp; traces started before it."
+        description: "Optional. ISO timestamp; production traces started before it."
       environment:
-        description: "Optional. Only traces from this environment, e.g. production."
-      test_run_id:
-        description: "Optional. Only traces of this test run."
+        description: "Optional. Only production traces from this environment, e.g. production."
+      filter:
+        description: >
+          Optional. Target conditions one of a trace's turns must meet, the
+          same shape as the project's production filter.
       metric_ids:
         description: >
-          Optional. The project trace metrics to re-score. Leave out to
-          re-score every one.
+          Optional. For a test run, the metrics to judge with (every scope's
+          when left out). For production traces, the project trace metrics
+          to judge with (every one when left out).
+      metrics:
+        description: >
+          Optional, for a test run only, in place of metric_ids. Entries
+          {id, name, target}: target (such as "retrieval") judges the metric
+          on another target in this re-score only; the metric keeps its own.
+      evaluation_model_id:
+        description: >
+          Optional. The judge model's id; the project's evaluation model (or
+          the run's default judge, for a test run) when left out.
       limit:
-        description: "Optional. The most traces to re-score, 1 to 500 (default 500)."
+        description: "Optional. The most production traces to re-score, 1 to 500 (default 500)."
       dry_run:
-        description: "Count what would be re-scored without changing anything."
-
+        description: "Count what would be re-scored without starting anything."
   - name: get_trace_metrics
     label: Aggregating trace metrics
     method: GET
@@ -3612,12 +3630,11 @@ tools:
       - generate_test_set: "test_set_id" — then call get_test_set and
         list_test_set_tests to verify before offering execute_test_set.
       - execute_test_set: use the test_run_id from the original response.
-      - rescore_traces: "traces", "rescored" and "failed" counts.
-      If FAILURE, the "error" field describes what went wrong; a re-score
-      stopped at the token limit says how many traces it finished.
+      - rescore: the re-score's run; read it with get_test_run.
+      If FAILURE, the "error" field describes what went wrong.
     parameters:
       task_id:
         description: >
           REQUIRED. The task ID returned by explore_endpoint,
-          generate_test_set, execute_test_set or rescore_traces (path
+          generate_test_set, execute_test_set or rescore (path
           parameter).

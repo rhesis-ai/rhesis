@@ -1,164 +1,13 @@
-"""
-Tests for pipeline wiring – ensuring new parameters flow from top to bottom.
+"""Pipeline wiring: which tests a run sends, and how a run reads that it is a re-score."""
 
-Covers:
-- execute_test: creates correct OutputProvider based on params
-- execute_single_test Celery task: accepts and forwards new params
-- execute_test_cases orchestration: passes params to execution strategies
-- execute_tests_as_batch: batch execution for parallel mode
-- execute_tests_in_parallel: includes params in task kwargs (legacy)
-- execute_tests_sequentially: passes params to execute_test
-- execute_test_run: reads reference_test_run_id from the run's run_config
-"""
-
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 import pytest
 
-# ============================================================================
-# execute_test wiring tests
-# ============================================================================
-
-
-_TEST_EXECUTION = "rhesis.backend.jobs.execution.test_execution"
-
-
-async def _provider_for(**kwargs):
-    """The output provider execute_test hands the runner."""
-    from rhesis.backend.jobs.execution.test_execution import execute_test
-
-    runner = MagicMock()
-    runner.run = AsyncMock(return_value=(100, {"output": "ok"}, {}))
-
-    with (
-        patch(f"{_TEST_EXECUTION}.check_existing_result", return_value=None),
-        patch(f"{_TEST_EXECUTION}.get_test", return_value=MagicMock(id="test-1")),
-        patch(f"{_TEST_EXECUTION}.TestRunner", return_value=runner),
-        patch(f"{_TEST_EXECUTION}.create_test_result_record", return_value=None),
-    ):
-        await execute_test(
-            db=MagicMock(),
-            test_run_id=str(uuid4()),
-            test_id="test-1",
-            endpoint_id="ep-1",
-            **kwargs,
-        )
-
-    return runner.run.call_args.kwargs["output_provider"]
-
-
-class TestExecuteTestWiring:
-    """Tests that execute_test creates the correct OutputProvider."""
-
-    @pytest.mark.asyncio
-    async def test_no_provider_when_no_params(self):
-        """When neither reference_test_run_id nor trace_id is set, provider is None."""
-        assert await _provider_for() is None
-
-    @pytest.mark.asyncio
-    async def test_creates_test_result_output_for_rescore(self):
-        """When reference_test_run_id is set, TestResultOutput is created."""
-        ref_run_id = str(uuid4())
-
-        provider = await _provider_for(reference_test_run_id=ref_run_id)
-
-        assert provider.__class__.__name__ == "TestResultOutput"
-        assert provider.reference_test_run_id == ref_run_id
-
-    @pytest.mark.asyncio
-    async def test_creates_trace_output_for_trace_id(self):
-        """When trace_id is set, TraceOutput is created."""
-        provider = await _provider_for(trace_id="trace-xyz")
-
-        assert provider.__class__.__name__ == "TraceOutput"
-        assert provider.trace_id == "trace-xyz"
-
-    @pytest.mark.asyncio
-    async def test_rescore_takes_priority_over_trace(self):
-        """When both reference_test_run_id and trace_id are set, rescore wins."""
-        provider = await _provider_for(reference_test_run_id=str(uuid4()), trace_id="trace-1")
-
-        assert provider.__class__.__name__ == "TestResultOutput"
-
-
-# ============================================================================
-# Orchestration passthrough tests
-# ============================================================================
-
 
 class TestOrchestrationPassthrough:
     """Tests that execute_test_cases passes params to execution strategies."""
-
-    def test_parallel_receives_params(self):
-        """execute_test_cases passes reference_test_run_id to batch strategy."""
-        mock_test_set = MagicMock()
-        mock_test_set.tests = [MagicMock()]
-
-        with (
-            patch(
-                "rhesis.backend.jobs.execution.orchestration.get_test_set",
-                return_value=mock_test_set,
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.orchestration.get_execution_mode",
-            ) as mock_mode,
-            patch(
-                "rhesis.backend.jobs.execution.orchestration.execute_tests_as_batch",
-                return_value={"total_tests": 1},
-            ) as mock_batch,
-        ):
-            from rhesis.backend.jobs.enums import ExecutionMode
-            from rhesis.backend.jobs.execution.orchestration import (
-                execute_test_cases,
-            )
-
-            mock_mode.return_value = ExecutionMode.PARALLEL
-
-            execute_test_cases(
-                session=MagicMock(),
-                test_run=MagicMock(),
-                reference_test_run_id="ref-run-1",
-                trace_id="trace-1",
-            )
-
-        call_kwargs = mock_batch.call_args.kwargs
-        assert call_kwargs["reference_test_run_id"] == "ref-run-1"
-        assert call_kwargs["trace_id"] == "trace-1"
-
-    def test_sequential_receives_params(self):
-        """execute_test_cases passes reference_test_run_id to sequential strategy."""
-        mock_test_set = MagicMock()
-        mock_test_set.tests = [MagicMock()]
-
-        with (
-            patch(
-                "rhesis.backend.jobs.execution.orchestration.get_test_set",
-                return_value=mock_test_set,
-            ),
-            patch(
-                "rhesis.backend.jobs.execution.orchestration.get_execution_mode",
-            ) as mock_mode,
-            patch(
-                "rhesis.backend.jobs.execution.orchestration.execute_tests_sequentially",
-                return_value={"total_tests": 1},
-            ) as mock_sequential,
-        ):
-            from rhesis.backend.jobs.enums import ExecutionMode
-            from rhesis.backend.jobs.execution.orchestration import (
-                execute_test_cases,
-            )
-
-            mock_mode.return_value = ExecutionMode.SEQUENTIAL
-
-            execute_test_cases(
-                session=MagicMock(),
-                test_run=MagicMock(),
-                reference_test_run_id="ref-run-2",
-            )
-
-        call_kwargs = mock_sequential.call_args.kwargs
-        assert call_kwargs["reference_test_run_id"] == "ref-run-2"
 
     def test_explorer_topic_markers_are_not_run(self):
         """The explorer's topic markers hold its tree; only real tests are sent."""
@@ -213,28 +62,36 @@ class TestOrchestrationPassthrough:
 
 
 # ============================================================================
-# execute_test_run reads the re-score reference from the run's run_config
+# execute_test_run reads a re-score from the run's run_config
 # ============================================================================
 
 
-class TestRunConfigReferenceExtraction:
-    """execute_test_run passes run_config_of(test_run)["reference_test_run_id"] on."""
+class TestRescoreOfARun:
+    def test_a_source_run(self):
+        from rhesis.backend.app.services.rescore import rescore_of
 
-    def test_extracts_reference_from_run_config(self):
-        from rhesis.backend.app.services.run_config import run_config_of
+        source = str(uuid4())
+        run = MagicMock(run_config={"rescore": {"source_run_id": source}})
 
-        run = MagicMock(run_config={"reference_test_run_id": "ref-run-abc", "is_rescore": True})
+        assert str(rescore_of(run).source_run_id) == source
 
-        assert run_config_of(run).get("reference_test_run_id") == "ref-run-abc"
+    def test_a_window(self):
+        from rhesis.backend.app.services.rescore import rescore_of
 
-    def test_no_reference_when_run_config_missing(self):
-        from rhesis.backend.app.services.run_config import run_config_of
+        run = MagicMock(run_config={"rescore": {"window": {"environment": "production"}}})
 
-        assert run_config_of(MagicMock(run_config=None)).get("reference_test_run_id") is None
+        assert rescore_of(run).window.environment == "production"
 
-    def test_no_reference_when_key_missing(self):
-        from rhesis.backend.app.services.run_config import run_config_of
+    @pytest.mark.parametrize("run_config", [None, {"execution_mode": "Parallel"}])
+    def test_a_run_that_calls_its_endpoint(self, run_config):
+        from rhesis.backend.app.services.rescore import rescore_of
 
-        run = MagicMock(run_config={"execution_mode": "Parallel"})
+        assert rescore_of(MagicMock(run_config=run_config)) is None
 
-        assert run_config_of(run).get("reference_test_run_id") is None
+    def test_never_both(self):
+        from pydantic import ValidationError
+
+        from rhesis.backend.app.services.rescore import Rescore
+
+        with pytest.raises(ValidationError, match="not both"):
+            Rescore(source_run_id=uuid4(), window={})

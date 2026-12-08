@@ -10,6 +10,8 @@ import {
   RunAgainRequest,
   RunAgainResult,
   BatchRunAgainResult,
+  RescoreRequest,
+  RescoreResult,
 } from './interfaces/test-run';
 import { Requirement } from './interfaces/requirement';
 import type {
@@ -216,6 +218,17 @@ export class TestRunsClient extends BaseApiClient {
   ): Promise<RunAgainResult> {
     return this.fetch<RunAgainResult>(
       `${API_ENDPOINTS.testRuns}/${encodeURIComponent(testRunId)}/run-again`,
+      { method: 'POST', body: JSON.stringify(body) }
+    );
+  }
+
+  /** Start a new run that judges this run's traces again. */
+  async rescore(
+    testRunId: string,
+    body: RescoreRequest = {}
+  ): Promise<RescoreResult> {
+    return this.fetch<RescoreResult>(
+      `${API_ENDPOINTS.testRuns}/${encodeURIComponent(testRunId)}/rescore`,
       { method: 'POST', body: JSON.stringify(body) }
     );
   }

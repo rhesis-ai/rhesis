@@ -25,6 +25,7 @@ from rhesis.backend.app.constants import (
     TestResultStatus,
 )
 from rhesis.backend.app.crud import file as file_crud
+from rhesis.backend.app.crud.job import get_job_by_celery_task_id
 from rhesis.backend.app.crud.telemetry import (
     first_root_of,
     get_trace_by_db_id,
@@ -64,18 +65,14 @@ from rhesis.backend.app.schemas.telemetry import (
     TraceToolCalls,
     TraceType,
 )
+from rhesis.backend.app.services.job_capacity import enforce_job_capacity
 from rhesis.backend.app.services.metric_results import attach_trace_results
 from rhesis.backend.app.services.project_membership import list_other_member_projects
+from rhesis.backend.app.services.rescore import InvalidRescore, plan_trace_rescore
 from rhesis.backend.app.services.telemetry.admission import InflightSlot, IngestRejected
 from rhesis.backend.app.services.telemetry.ingest import (
     TooManySpans,
     apply_span_limits,
-)
-from rhesis.backend.app.services.telemetry.rescore import (
-    InvalidRescore,
-    RescoreRunning,
-    plan_rescore,
-    start_rescore,
 )
 from rhesis.backend.app.services.telemetry.span_attributes import get_attribute_catalogue
 from rhesis.backend.app.services.telemetry.span_list import get_span_facets, list_spans
@@ -90,6 +87,7 @@ from rhesis.backend.app.services.telemetry.trace_summary import (
     trace_summaries,
 )
 from rhesis.backend.app.services.telemetry.trace_tool_calls import trace_tool_calls
+from rhesis.backend.app.utils.execution_validation import handle_execution_error
 from rhesis.backend.app.utils.rate_limit import EXECUTION_RATE_LIMIT, hit_post_parse_limit, limiter
 
 # Legacy alias for backward compatibility
@@ -169,7 +167,7 @@ async def ingest_trace(
             await intake.enqueue(job, limits)
     except intake.ProjectUnresolved:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=(
                 "No project_id could be resolved. Use a project-scoped token, "
                 "set RHESIS_PROJECT_ID, or pass X-Project-Id header."
@@ -488,7 +486,7 @@ def _parse_target(raw: Optional[str]) -> Any:
         return None
 
     def invalid(detail: str) -> HTTPException:
-        return HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=detail)
+        return HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=detail)
 
     try:
         value = json.loads(raw)
@@ -837,35 +835,39 @@ def rescore_traces(
     db: Session = Depends(get_tenant_db_session),
     tenant_context=Depends(get_tenant_context),
 ) -> TraceRescoreResponse:
-    """Judge stored production traces again with the project's trace metrics, each on its
-    saved target, and overwrite their stored results. Reviewers' verdicts stay.
-
-    Pick traces with ``trace_ids`` or the filters (newest first), at most 500. ``dry_run``
-    only counts what would be re-scored, and doesn't count against the job cap or the
+    """Start a re-score run: a new run that judges stored traces again and keeps their old
+    results. ``test_run_id`` re-scores that test run; otherwise the newest production
+    traces among ``trace_ids``, or matching the filters, at most 500, with the project's
+    trace metrics. ``dry_run`` only counts, and doesn't count against the job cap or the
     rate limit.
 
     Raises:
         403: No access to the project, or no permission to update its traces
-        409: The project is already re-scoring traces
         422: A metric isn't one of the project's trace metrics, or no trace matches
         429: Too many re-scores, or the organization's job cap is reached
     """
     with _updatable_project(request, current_user, db, tenant_context, body.project_id):
         try:
-            plan = plan_rescore(db, tenant_context[0], body)
+            plan, start = plan_trace_rescore(db, tenant_context[0], body)
             if body.dry_run:
-                return plan.response()
+                return plan
             hit_post_parse_limit(
                 EXECUTION_RATE_LIMIT,
                 namespace=f"user:{request.url.path}",
                 key=str(current_user.id),
             )
-            job_id, task_id = start_rescore(db, current_user, plan)
+            enforce_job_capacity(db, tenant_context[0], str(current_user.id))
+            task, test_run = start(current_user)
         except InvalidRescore as e:
-            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e)) from e
-        except RescoreRunning as e:
-            raise HTTPException(status.HTTP_409_CONFLICT, detail=str(e)) from e
-    return plan.response(job_id, task_id)
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(e)) from e
+        except HTTPException:
+            raise
+        except Exception as e:
+            raise handle_execution_error(e, operation="re-score these traces") from e
+    job = get_job_by_celery_task_id(db, task.id, tenant_context[0])
+    return plan.model_copy(
+        update={"job_id": job.id if job else None, "task_id": task.id, "test_run_id": test_run.id}
+    )
 
 
 def _trace_detail(

@@ -765,6 +765,7 @@ class TestPipelineReservation:
 def three_test_target(test_db, test_organization, db_user, db_status, db_endpoint, db_test_run):
     """A test set holding three tests, and ``db_test_run`` made a run of it."""
     from rhesis.backend.app.models.test import Test, test_test_set_association
+    from rhesis.backend.app.models.test_result import TestResult
     from rhesis.backend.app.models.test_set import TestSet
 
     test_set = TestSet(
@@ -783,6 +784,15 @@ def three_test_target(test_db, test_organization, db_user, db_status, db_endpoin
             test_test_set_association.insert().values(
                 test_id=test.id,
                 test_set_id=test_set.id,
+                organization_id=test_organization.id,
+                user_id=db_user.id,
+            )
+        )
+        # A result of the run for each, which a re-score judges again.
+        test_db.add(
+            TestResult(
+                test_run_id=db_test_run.id,
+                test_id=test.id,
                 organization_id=test_organization.id,
                 user_id=db_user.id,
             )
@@ -832,8 +842,7 @@ class TestRunSizeQuotaGate:
         three_test_target,
         db_test_run,
     ):
-        """Rescoring had no quota check at all, though its job records every test."""
-        # Rescore counts the run's own test set; it must be the 3-test one.
+        """A re-score counts the run's results, one per test, as its job records each."""
         assert db_test_run.test_set_id == three_test_target[0].id
         self._install_hard_10_with_used(test_db, test_org_id, 8)
 

@@ -14,7 +14,10 @@ import type { RelevantSpan, StoredMetricResult } from './metric-results';
 
 // Override marker added by backend when a human annotation changes a metric or turn value
 export interface OverrideMarker {
-  original_value: boolean;
+  /** The automated verdict; null when the judge reached none (a carried copy's new judge). */
+  original_value: boolean | null;
+  /** Set when a re-score carried a reviewer's verdict over: the result it came from. */
+  carried_from?: string;
 }
 
 // Metric interfaces

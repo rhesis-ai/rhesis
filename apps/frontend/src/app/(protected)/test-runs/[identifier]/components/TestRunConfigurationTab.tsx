@@ -78,8 +78,7 @@ export default function TestRunConfigurationTab({
   const metricsSource = attrs?.metrics_source;
   const leftOut = testRun.attributes?.left_out_metrics ?? [];
   const executionMode = executionModeLabel(attrs?.execution_mode);
-  const scoringTarget =
-    attrs?.is_rescore === true ? 'Reuse Outputs' : 'Fresh Outputs';
+  const scoringTarget = attrs?.rescore ? 'Reuse Outputs' : 'Fresh Outputs';
   const evaluationModel =
     attrs?.evaluation_model_name ||
     attrs?.evaluation_model_id ||

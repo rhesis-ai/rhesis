@@ -230,7 +230,7 @@ Use to verify requirement associations before calling `add_requirement_to_metric
 ---
 
 ### `get_job_status`
-Poll the status of a background job started by `explore_endpoint`, `generate_test_set`, `execute_test_set` or `rescore_traces`.
+Poll the status of a background job started by `explore_endpoint`, `generate_test_set`, `execute_test_set` or `rescore`.
 
 **Status flow:** PENDING → STARTED → PROGRESS → SUCCESS | FAILURE
 
@@ -238,9 +238,9 @@ When `SUCCESS`, the `result` field contains job-specific data:
 - `explore_endpoint` — full exploration findings (domain, capabilities, conversation, `strategy_findings`)
 - `generate_test_set` — `test_set_id` (UUID of the created test set)
 - `execute_test_set` — use the `test_run_id` returned in the original response
-- `rescore_traces` returns the `traces`, `rescored` and `failed` counts, and `dropped_metrics` for chosen metrics no longer on the project
+- `rescore` — use the `test_run_id` returned in the original response
 
-When `FAILURE`: the `error` field describes what went wrong. A re-score stopped at the token limit says how many traces it finished.
+When `FAILURE`: the `error` field describes what went wrong.
 
 **Key parameters:** `task_id` (path parameter, required)
 
@@ -895,18 +895,17 @@ The tool calls a trace made, in the shape a test's expected tool calls take, rea
 
 ---
 
-### `rescore_traces`
-Judge stored production traces again with the project's trace metrics, overwriting their stored results. Each metric is judged on its saved target, so to re-score with a new target, change the target with `update_metric` first. A re-scored metric's old results are removed from every turn and the conversation before the new ones are written, and a reviewer's verdict on a metric or the trace stays. Needs confirmation.
+### `rescore`
+Start a re-score: a new test run that judges stored traces again without calling the endpoint, and keeps the old results to compare with. A test run's results are judged as their tests read when they ran; production traces are judged by the project's trace metrics, each on its saved target (change a target with `update_metric` first). A reviewer's override is carried onto the new result for the same metric, and the result shows when the new automated verdict disagrees. Needs confirmation.
 
 **Key parameters:**
 - `project_id` (required)
-- `trace_ids` (at most 500), or the filters `since`, `until`, `environment`, `test_run_id` (newest traces first, up to `limit`; `matched` says how many matched)
-- `metric_ids`, the trace metrics to re-score; every one when left out
+- `test_run_id`, a test run to re-score, with `metrics` (`{id, name, target}`, a target for this re-score only) or `metric_ids` to pick metrics
+- or production traces: `trace_ids` (at most 500), or `since`, `until`, `environment`, `filter` (newest traces first, up to `limit`; `matched` says how many matched), with `metric_ids` from the project's trace metrics
+- `evaluation_model_id`, the judge; the project's evaluation model (or the run's default judge) when left out
 - `dry_run`, counts only
 
-**CHAIN:** `rescore_traces(dry_run=true)` → tell the user the counts → `rescore_traces` → poll `get_job_status` with `task_id` → `list_traces` or `get_trace`.
-
-**Careful:** a project runs one re-score at a time; a second gets 409. At the token limit the job stops and its error says how many traces it finished.
+**CHAIN:** `rescore(dry_run=true)` → tell the user the counts → `rescore` → poll `get_job_status` with `task_id` → `get_test_run` and `list_test_results` for the new run, or `get_trace` for production traces.
 
 ---
 

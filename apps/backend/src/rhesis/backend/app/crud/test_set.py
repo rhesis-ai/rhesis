@@ -343,7 +343,6 @@ def count_set_tests(
     db: Session,
     test_set_id: uuid.UUID,
     tests_tagged: Sequence[str] = (),
-    without_output_in_run: uuid.UUID | None = None,
     *,
     match: "TagMatch | None" = None,
     only_test_ids: Optional[Set[uuid.UUID]] = None,
@@ -352,7 +351,6 @@ def count_set_tests(
     """Active tests in the set, only those carrying ``tests_tagged`` when given.
 
     ``match`` decides whether a test needs any of the tags or all of them.
-    With ``without_output_in_run``, only the tests that run holds no stored output for.
     With ``only_test_ids``, only those tests. With ``runnable``, not the explorer's topic markers.
     """
     query = _active_set_tests(db, test_set_id, [func.count(models.Test.id)])
@@ -363,13 +361,6 @@ def count_set_tests(
         query = query.filter(_tagged(tests_tagged, match))
     if only_test_ids is not None:
         query = query.filter(models.Test.id.in_(only_test_ids))
-    if without_output_in_run is not None:
-        with_output = select(models.TestResult.test_id).where(
-            models.TestResult.test_run_id == without_output_in_run,
-            models.TestResult.deleted_at.is_(None),
-            models.TestResult.test_output.isnot(None),
-        )
-        query = query.filter(~models.Test.id.in_(with_output))
     return query.scalar() or 0
 
 

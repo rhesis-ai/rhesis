@@ -1,7 +1,7 @@
 import { UUID } from 'crypto';
 import { UserReference } from './tests';
 import type { StatusReference } from './status';
-import type { RunConfig } from './run-config';
+import type { ExecutionMetric, RunConfig } from './run-config';
 import type { Endpoint } from './endpoint';
 import type { TestSet } from './test-set';
 import { Tag } from './tag';
@@ -113,6 +113,17 @@ export interface RunAgainResult {
   test_run_id: string;
   test_run_name: string | null;
   task_id: string | null;
+}
+
+/** Re-score a run: judge its traces again, without calling the endpoint. */
+export interface RescoreRequest {
+  metrics?: ExecutionMetric[];
+  evaluation_model_id?: string;
+}
+
+export interface RescoreResult extends RunAgainResult {
+  /** The run whose traces the re-score judges again. */
+  source_run_id: string;
 }
 
 export interface BatchRunAgainResult {

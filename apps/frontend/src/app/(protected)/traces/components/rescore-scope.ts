@@ -23,8 +23,9 @@ export interface RescoreScope {
 }
 
 /**
- * The re-score of what the traces page lists: the project, environment, time range
- * and test run filters, the ones the route takes. `time` holds the resolved bounds.
+ * The re-score of what the traces page lists: the test run when it is filtered by one,
+ * else the project's production traces in the environment and time range. `time` holds
+ * the resolved bounds.
  */
 export function rescoreScope(
   projectId: string,
@@ -32,18 +33,22 @@ export function rescoreScope(
   time: { start_time_after?: string; start_time_before?: string },
   search: string
 ): RescoreScope {
+  if (filters.testRunId) {
+    return {
+      request: { project_id: projectId, test_run_id: filters.testRunId },
+      note: 'Re-scores the test run: a new run judges its results again.',
+    };
+  }
   const request: TraceRescoreRequest = {
     project_id: projectId,
     ...(filters.environment ? { environment: filters.environment } : {}),
     ...(time.start_time_after ? { since: time.start_time_after } : {}),
     ...(time.start_time_before ? { until: time.start_time_before } : {}),
-    ...(filters.testRunId ? { test_run_id: filters.testRunId } : {}),
   };
   const used = [
     'this project',
     filters.environment && `environment ${filters.environment}`,
     (time.start_time_after || time.start_time_before) && 'the time range',
-    filters.testRunId && 'the test run',
   ].filter(Boolean);
   const skipped = [
     ...(search.trim() ? ['search'] : []),
@@ -52,7 +57,7 @@ export function rescoreScope(
     ),
   ];
   const note =
-    `Takes the newest traces matching ${joined(used as string[])}.` +
+    `Takes the newest production traces matching ${joined(used as string[])}.` +
     (skipped.length
       ? ` It doesn't apply the ${joined(skipped)} ${skipped.length > 1 ? 'filters' : 'filter'}.`
       : '');

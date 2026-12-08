@@ -1,20 +1,14 @@
-"""A re-score judges a run's stored outputs again: it must not call the endpoint,
-and it scores Goal Achievement on simulated tests the way a live run does.
-
-The batch path used to receive ``reference_test_run_id`` and ignore it, so a
-Parallel re-score (every re-score started from the UI) re-ran every test live.
-"""
+"""A batch run scores Goal Achievement on simulated tests as an ordinary metric."""
 
 import asyncio
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
 from rhesis.backend.app.services.test_spec import spec_columns
 from rhesis.backend.jobs.execution.batch.context import ExecutionContext
 from rhesis.backend.jobs.execution.batch.evaluation import evaluate_metrics
-from rhesis.backend.jobs.execution.batch.invocation import run_test
 from rhesis.backend.jobs.execution.constants import (
     CONVERSATION_SUMMARY_KEY,
     PENELOPE_MESSAGE_KEY,
@@ -61,35 +55,12 @@ def _evaluator() -> MagicMock:
     return evaluator
 
 
-class TestBatchReplay:
-    @pytest.mark.asyncio
-    async def test_rescore_replays_the_stored_output_without_calling_the_endpoint(self):
-        ctx = _ctx(reference_test_run_id="run-0", stored_outputs={"test-1": _CONVERSATION})
-
-        with patch(
-            "rhesis.backend.jobs.execution.conversation.run_conversation",
-            new=AsyncMock(side_effect=AssertionError("endpoint called")),
-        ):
-            result = await run_test(ctx, _simulated_test(), "test-1", {})
-
-        assert result["output"] == _CONVERSATION
-        assert result["output"] is not _CONVERSATION
-
-    @pytest.mark.asyncio
-    async def test_missing_stored_output_fails_the_test(self):
-        ctx = _ctx(reference_test_run_id="run-0", stored_outputs={})
-
-        with pytest.raises(ValueError, match="No stored output"):
-            await run_test(ctx, _simulated_test(), "test-1", {})
-
-
 class TestTheGoalIsAnOrdinaryMetric:
-    @pytest.mark.parametrize("stored", [{"test-1": _CONVERSATION}, None], ids=["rescore", "live"])
     @pytest.mark.asyncio
-    async def test_the_listed_goal_metric_runs_with_instructions(self, stored):
+    async def test_the_listed_goal_metric_runs_with_instructions(self):
         goal = _config("Booking Goal", "GoalAchievementJudge")
         accuracy = _config("Accuracy", "ConversationalJudge")
-        ctx = _ctx(stored_outputs=stored, per_test_metric_configs={"test-1": [goal, accuracy]})
+        ctx = _ctx(per_test_metric_configs={"test-1": [goal, accuracy]})
         evaluator = _evaluator()
 
         await evaluate_metrics(ctx, evaluator, _simulated_test(), "test-1", dict(_CONVERSATION))
@@ -104,7 +75,7 @@ class TestTheGoalIsAnOrdinaryMetric:
 
     @pytest.mark.asyncio
     async def test_no_metrics_scores_nothing(self):
-        ctx = _ctx(stored_outputs={"test-1": _CONVERSATION}, per_test_metric_configs={"x": []})
+        ctx = _ctx(per_test_metric_configs={"x": []})
         evaluator = _evaluator()
 
         results = await evaluate_metrics(
@@ -116,10 +87,7 @@ class TestTheGoalIsAnOrdinaryMetric:
 
     @pytest.mark.asyncio
     async def test_unusable_contract_scores_nothing(self):
-        ctx = _ctx(
-            stored_outputs={"test-1": _CONVERSATION},
-            per_test_metric_configs={"test-1": [_config("Accuracy", "ConversationalJudge")]},
-        )
+        ctx = _ctx(per_test_metric_configs={"test-1": [_config("Accuracy", "ConversationalJudge")]})
         evaluator = _evaluator()
 
         with patch(

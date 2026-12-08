@@ -22,7 +22,6 @@ QUEUES: dict[str, tuple[str, list[str]]] = {
             _J + "generate_and_save_owasp_test_set",
             _J + "sync_garak_test_set",
             _J + "run_metric_tuning",
-            _J + "telemetry.rescore.rescore_traces",
             _J + "endpoint.explore.run_exploration_task",
             _J + "audit_log.export",
         ],
