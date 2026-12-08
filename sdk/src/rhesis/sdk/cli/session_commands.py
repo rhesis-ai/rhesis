@@ -18,7 +18,7 @@ from rhesis.sdk.cli.common import (
     output,
     session_parent,
 )
-from rhesis.sdk.repo_settings import SettingKey, find_repo_root, update_local
+from rhesis.sdk.repo_settings import SettingKey, ensure_checkout_id, find_repo_root, update_local
 
 
 class ApprovalMode(str, Enum):
@@ -84,7 +84,8 @@ def _session_id(api: Api, given: str | None) -> str:
 
 def cmd_start(args: argparse.Namespace) -> None:
     api = Api()
-    body: dict[str, Any] = {"request": args.request, "repo": repo_info()}
+    repo = {**repo_info(), "checkout_id": ensure_checkout_id(Path(api.settings.repo_root))}
+    body: dict[str, Any] = {"request": args.request, "repo": repo}
     optional = {
         "title": args.title,
         "budget_usd": args.budget,
@@ -150,6 +151,7 @@ def cmd_update(args: argparse.Namespace) -> None:
         "title": args.title,
         "approval_mode": args.approval_mode,
         "approved": True if args.approved else None,
+        "developer_reply": args.reply,
     }
     body.update({k: v for k, v in optional.items() if v is not None})
     if not body:
@@ -222,6 +224,7 @@ def register(sub: argparse._SubParsersAction) -> None:
     p.add_argument("--approval-mode", choices=_values(ApprovalMode))
     p.add_argument("--plan-file", help="a JSON file with the plan")
     p.add_argument("--approved", action="store_true", help="the developer approved this")
+    p.add_argument("--reply", help="with --approved: the developer's own reply to the plan, quoted")
     p.set_defaults(func=cmd_update)
 
     p = commands.add_parser("log", parents=parents, help="add an event to a session")

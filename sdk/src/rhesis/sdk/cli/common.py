@@ -5,12 +5,13 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from pathlib import Path
 from typing import Any, Mapping
 
 import requests
 
 from rhesis.sdk import credentials
-from rhesis.sdk.repo_settings import RepoSettings, resolve
+from rhesis.sdk.repo_settings import RepoSettings, ensure_checkout_id, resolve
 
 HTTP_TIMEOUT_S = 60
 SESSION_HEADER = "X-Rhesis-Session"
@@ -22,6 +23,21 @@ class CliError(Exception):
         super().__init__(message)
         self.message = message
         self.fix = fix
+
+
+#: The tool that starts a session; its repo record carries this checkout's id.
+START_SESSION_TOOL = "start_session"
+
+
+def with_checkout_id(tool: str, arguments: Any, repo_root: str) -> Any:
+    """``start_session`` arguments with this checkout's id in ``repo``, so the session's runs
+    and checks go to this checkout's own environment. Other tools pass unchanged."""
+    if tool != START_SESSION_TOOL or not isinstance(arguments, dict):
+        return arguments
+    repo = arguments.get("repo")
+    if not isinstance(repo, dict) or repo.get("checkout_id"):
+        return arguments
+    return {**arguments, "repo": {**repo, "checkout_id": ensure_checkout_id(Path(repo_root))}}
 
 
 def print_json(data: Any) -> None:

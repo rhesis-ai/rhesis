@@ -10,12 +10,15 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import threading
 from dataclasses import asdict, dataclass
 from enum import Enum
 from pathlib import Path
 from typing import Any, Mapping
 
 from dotenv import dotenv_values
+
+from rhesis.environments import checkout_environment, is_checkout_id, new_checkout_id
 
 SETTINGS_DIR = ".rhesis"
 SHARED_FILE = "settings.json"
@@ -40,6 +43,7 @@ class SettingKey(str, Enum):
     PROJECT_ID = "project_id"
     PROJECT_NAME = "project_name"
     SESSION_ID = "session_id"
+    CHECKOUT_ID = "checkout_id"
 
 
 DEFAULT_API_URLS = {InstanceKind.CLOUD: CLOUD_API_URL, InstanceKind.LOCAL: LOCAL_API_URL}
@@ -54,6 +58,12 @@ class RepoSettings:
     session_id: str | None
     configured: bool
     repo_root: str
+    checkout_id: str | None = None
+
+    @property
+    def environment(self) -> str:
+        """The environment this checkout's agent registers under: ``local-<checkout id>``."""
+        return checkout_environment(self.checkout_id)
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
@@ -154,7 +164,26 @@ def resolve(cwd: Path | None = None, env: Mapping[str, str] | None = None) -> Re
         session_id=pick(SettingKey.SESSION_ID),
         configured=file_instance is not None,
         repo_root=str(root),
+        # Only the local file: an id in the shared file would be the same in every clone.
+        checkout_id=local.get(SettingKey.CHECKOUT_ID.value),
     )
+
+
+_CHECKOUT_LOCK = threading.Lock()
+
+
+def ensure_checkout_id(root: Path) -> str:
+    """This checkout's id, made and stored on first use. Each worktree or clone gets its own,
+    so two checkouts of one agent never answer each other's runs."""
+    # `rhesis mcp` handles calls on threads; two first calls must not make two ids.
+    with _CHECKOUT_LOCK:
+        _shared, local = read_files(root)
+        existing = local.get(SettingKey.CHECKOUT_ID.value)
+        if is_checkout_id(existing):
+            return existing
+        checkout_id = new_checkout_id()
+        update_local(root, {SettingKey.CHECKOUT_ID: checkout_id})
+        return checkout_id
 
 
 def update_local(root: Path, values: Mapping[str, Any]) -> Path:

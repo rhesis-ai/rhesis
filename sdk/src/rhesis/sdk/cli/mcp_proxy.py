@@ -15,6 +15,7 @@ from typing import Any, Callable, Iterable, TextIO
 import requests
 
 from rhesis.sdk import credentials
+from rhesis.sdk.cli.common import with_checkout_id
 from rhesis.sdk.repo_settings import RepoSettings, resolve
 
 CONNECT_TIMEOUT_S = 10
@@ -156,6 +157,7 @@ class McpProxy:
                 self.write(answer)
             return
 
+        message = _with_checkout(message, settings)
         response = self._post(settings, auth, message)
         if response is None:
             if is_request:
@@ -242,6 +244,19 @@ class McpProxy:
             version = (payload.get("result") or {}).get("protocolVersion")
             self.protocol_version = version or self.protocol_version
         self.write(payload)
+
+
+def _with_checkout(message: Any, settings: RepoSettings) -> Any:
+    """A start_session call gets this checkout's id, which the client cannot know."""
+    if not isinstance(message, dict) or message.get("method") != "tools/call":
+        return message
+    params = message.get("params") or {}
+    arguments = with_checkout_id(
+        params.get("name", ""), params.get("arguments"), settings.repo_root
+    )
+    if arguments is params.get("arguments"):
+        return message
+    return {**message, "params": {**params, "arguments": arguments}}
 
 
 def _is_jsonrpc(payload: Any) -> bool:

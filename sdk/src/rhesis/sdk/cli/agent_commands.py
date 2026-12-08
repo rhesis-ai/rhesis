@@ -39,7 +39,8 @@ def _problem_lines(problems: list[dict[str, Any]]) -> list[str]:
 
 def cmd_check(args: argparse.Namespace) -> None:
     api = Api()
-    query = {"environment": args.environment}
+    # Without --environment the session's checkout environment is used.
+    query = {"environment": args.environment} if args.environment else {}
     if args.function:
         query["function"] = args.function
     result = api.request(
@@ -174,7 +175,7 @@ def register(sub: argparse._SubParsersAction) -> None:
 
     p = sub.add_parser("check", parents=parents, help="check that your agent is connected")
     p.add_argument("--function", help="the @endpoint function you will run")
-    p.add_argument("--environment", default="local")
+    p.add_argument("--environment", help="default: this checkout's, from the session")
     p.set_defaults(func=cmd_check)
 
     p = sub.add_parser("run", parents=parents, help="run a test set on your local agent")

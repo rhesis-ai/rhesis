@@ -73,6 +73,24 @@ def test_forwards_json_with_headers(api, api_key, repo):
     assert all(c.headers["mcp-protocol-version"] == "2025-03-26" for c in calls[1:])
 
 
+def test_start_session_gets_this_checkouts_id(api, api_key, repo):
+    echo_server(api)
+    start = {
+        "jsonrpc": "2.0",
+        "id": 4,
+        "method": "tools/call",
+        "params": {"name": "start_session", "arguments": {"request": "r", "repo": {"name": "a"}}},
+    }
+    run_proxy(INIT, start, start)
+    calls = [c.json for c in api.calls("POST", "/mcp/") if c.json.get("id") == 4]
+    ids = [c["params"]["arguments"]["repo"]["checkout_id"] for c in calls]
+    # Made once and kept: both calls name the same checkout.
+    assert len(ids) == 2 and ids[0] == ids[1] and len(ids[0]) == 8
+    other = {**CALL, "params": {"name": "list_metrics", "arguments": {"repo": {"name": "a"}}}}
+    run_proxy(other)
+    assert "checkout_id" not in api.calls("POST", "/mcp/")[-1].json["params"]["arguments"]["repo"]
+
+
 def test_sse_responses(api, api_key):
     echo_server(api, sse=True)
     out = run_proxy(LIST)

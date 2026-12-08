@@ -41,7 +41,8 @@ def test_check_prints_the_route_json_and_sends_the_session(api, api_key, capsys)
     api.route("GET", "/connector/check", Reply(body=CHECK))
     assert main(["check", "--function", "handle", "--session", "s-1", "--json"]) == 0
     call = api.calls("GET", "/connector/check")[0]
-    assert call.query == {"environment": "local", "function": "handle"}
+    # No environment: the route uses the session's checkout environment.
+    assert call.query == {"function": "handle"}
     assert call.headers["x-rhesis-session"] == "s-1"
     assert json.loads(capsys.readouterr().out) == CHECK
 

@@ -37,6 +37,7 @@ def test_start(api, api_key, repo, capsys):
         "repo": {
             "name": "support-agent",
             "remote_url": "https://github.com/acme/support-agent.git",
+            "checkout_id": resolve().checkout_id,
         },
         "title": "T",
         "budget_usd": 2.0,
@@ -88,9 +89,15 @@ def test_update(api, api_key, repo, capsys):
     (repo / "plan.json").write_text(json.dumps(plan))
     api.route("PATCH", "/dev_sessions/s-9", Reply(body={"session_id": "s-9"}))
     argv = ["session", "update", "s-9", "--plan-file", "plan.json", "--budget", "5", "--approved"]
-    assert main(argv + ["--status", "kept"]) == 0
+    assert main(argv + ["--reply", "Yes, go ahead.", "--status", "kept"]) == 0
     body = api.calls("PATCH", "/dev_sessions/s-9")[0].json
-    assert body == {"plan": plan, "budget_usd": 5.0, "status": "kept", "approved": True}
+    assert body == {
+        "plan": plan,
+        "budget_usd": 5.0,
+        "status": "kept",
+        "approved": True,
+        "developer_reply": "Yes, go ahead.",
+    }
     assert main(["session", "update", "s-9"]) == 1
 
 

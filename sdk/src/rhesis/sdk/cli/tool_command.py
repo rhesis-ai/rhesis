@@ -10,7 +10,13 @@ import argparse
 import json
 from typing import Any
 
-from rhesis.sdk.cli.common import Api, CliError, error_from_response, session_parent
+from rhesis.sdk.cli.common import (
+    Api,
+    CliError,
+    error_from_response,
+    session_parent,
+    with_checkout_id,
+)
 from rhesis.sdk.cli.mcp_proxy import iter_sse_messages
 
 # Tools that take no session: they are about projects or jobs, not one piece of work.
@@ -70,7 +76,14 @@ def cmd_tool(args: argparse.Namespace) -> int:
         return _describe(api, args.name)
     session_id = args.session or api.settings.session_id
     result = _call(
-        api, "tools/call", {"name": args.name, "arguments": _arguments(args, session_id)}
+        api,
+        "tools/call",
+        {
+            "name": args.name,
+            "arguments": with_checkout_id(
+                args.name, _arguments(args, session_id), api.settings.repo_root
+            ),
+        },
     )
     text = "\n".join(c.get("text", "") for c in result.get("content", []) if c.get("text"))
     print(text)

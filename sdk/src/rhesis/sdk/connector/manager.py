@@ -7,6 +7,7 @@ import uuid
 from collections.abc import Callable, Coroutine
 from typing import Any
 
+from rhesis.environments import is_valid_environment
 from rhesis.sdk.code_state import empty_state, read_code_state
 from rhesis.sdk.config import backend_headers
 from rhesis.sdk.connector.connection import WebSocketConnection
@@ -82,10 +83,11 @@ class ConnectorManager:
         """
         environment = environment.lower()
 
-        if environment not in Environment.ALL:
+        if not is_valid_environment(environment):
             raise ValueError(
                 f"Invalid environment: '{environment}'. "
-                f"Valid environments: {', '.join(Environment.ALL)}"
+                f"Valid environments: {', '.join(Environment.ALL)}, or local-<checkout id> "
+                "as `rhesis connect` writes it"
             )
 
         if identity_override is not None:

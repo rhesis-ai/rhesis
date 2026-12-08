@@ -7,6 +7,7 @@ from dotenv import dotenv_values
 
 from rhesis.sdk.cli import main
 from rhesis.sdk.cli.connect_commands import write_env_values
+from rhesis.sdk.repo_settings import resolve
 from tests.sdk.cli.conftest import Reply, store_session
 
 SECRET = "rh-agent-secret-key"
@@ -22,6 +23,21 @@ def redeem_ok(api):
     api.route("POST", "/connector/enrollments/redeem", Reply(body=body))
 
 
+def test_connect_leaves_an_env_file_of_another_project_alone(api, repo, capsys):
+    # A coding agent ran connect in a service's folder and overwrote the service's own keys.
+    redeem_ok(api)
+    (repo / ".gitignore").write_text(".env\n")
+    (repo / ".env").write_text("RHESIS_PROJECT_ID=p-service\nRHESIS_API_KEY=service-key\n")
+    assert main(["connect", "--code", "c"]) == 1
+    assert dotenv_values(repo / ".env") == {
+        "RHESIS_PROJECT_ID": "p-service",
+        "RHESIS_API_KEY": "service-key",
+    }
+    err = capsys.readouterr().err
+    assert "already connects another Rhesis project" in err and "--env-file" in err
+    assert SECRET not in err
+
+
 def test_connect_writes_ignored_env_in_place(api, repo, capsys):
     redeem_ok(api)
     (repo / ".gitignore").write_text(".env\n")
@@ -34,13 +50,17 @@ def test_connect_writes_ignored_env_in_place(api, repo, capsys):
     text = (repo / ".env").read_text()
     assert text.splitlines()[0] == "OPENAI_API_KEY=sk-x"
     assert "# note" in text
-    assert dotenv_values(repo / ".env") == {
+    values = dotenv_values(repo / ".env")
+    checkout_id = resolve().checkout_id
+    assert values == {
         "OPENAI_API_KEY": "sk-x",
         "RHESIS_API_KEY": SECRET,
         "RHESIS_BASE_URL": "https://api.example.test",
         "RHESIS_PROJECT_ID": "p-1",
-        "RHESIS_ENVIRONMENT": "local",
+        # This checkout's own environment, stored once in the repo settings.
+        "RHESIS_ENVIRONMENT": f"local-{checkout_id}",
     }
+    assert len(checkout_id) == 8
     captured = capsys.readouterr()
     assert SECRET not in captured.out + captured.err
     assert "RHESIS_API_KEY" in captured.out and ".env" in captured.out
@@ -128,6 +148,8 @@ def test_connect_otlp_writes_the_exporter_with_the_key(api, repo, capsys):
     values = dotenv_values(repo / ".env")
     assert values["OTEL_EXPORTER_OTLP_ENDPOINT"] == "https://api.example.test/telemetry"
     assert values["OTEL_EXPORTER_OTLP_HEADERS"] == f"Authorization=Bearer%20{SECRET}"
-    assert values["OTEL_RESOURCE_ATTRIBUTES"] == "deployment.environment=local"
+    environment = values["RHESIS_ENVIRONMENT"]
+    assert environment.startswith("local-")
+    assert values["OTEL_RESOURCE_ATTRIBUTES"] == f"deployment.environment={environment}"
     captured = capsys.readouterr()
     assert SECRET not in captured.out + captured.err
