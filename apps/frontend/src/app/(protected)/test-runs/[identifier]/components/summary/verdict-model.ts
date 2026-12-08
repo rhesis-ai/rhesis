@@ -64,7 +64,7 @@ export const REQUIREMENT_ROLLUP_HINT =
 
 export const BUILTIN_LABEL = '(Built-in)';
 export const BUILTIN_HINT =
-  'Scored on every multi-turn test, not set on any requirement. A failed goal fails the whole test.';
+  'The goal verdict the simulated user recorded, on runs from before Goal Achievement became a metric. A failed goal fails the whole test.';
 
 /**
  * A stand-in row for a requirement with no metrics, built from its tests' own

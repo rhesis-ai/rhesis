@@ -578,7 +578,7 @@ export default function OwaspGenerateForm({
       </Box>
 
       <Box sx={drawerSectionSx}>
-        <FormSectionDivider headline="Test Configuration" />
+        <FormSectionDivider headline="Tests to generate" />
         <Box sx={drawerFieldsSx}>
           <TextField
             label="System under test"
