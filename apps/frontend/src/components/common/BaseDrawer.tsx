@@ -52,6 +52,8 @@ export interface BaseDrawerProps {
   deleteDisabled?: boolean;
   width?: number | string;
   showHeader?: boolean;
+  /** Names the drawer for screen readers when it shows no title. */
+  ariaLabel?: string;
   anchor?: 'left' | 'right';
   /** `form` — scrollable stacked sections; `fill` — full-height workspace (traces, test results). */
   contentLayout?: 'form' | 'fill';
@@ -116,6 +118,7 @@ export default function BaseDrawer({
   deleteDisabled = false,
   width = DRAWER_WIDTH,
   showHeader = true,
+  ariaLabel,
   anchor = 'right',
   contentLayout = 'form',
   disablePadding = false,
@@ -129,6 +132,8 @@ export default function BaseDrawer({
   const hasFooter = !!(closeButtonText || onSave || onDelete || error);
   const isFillLayout = contentLayout === 'fill';
   const paperRef = React.useRef<HTMLDivElement>(null);
+  const titleId = React.useId();
+  const titled = showHeader && !!title;
 
   // A failed save marks fields invalid but leaves focus on the button, so a
   // screen reader user hears nothing. Move focus to the first invalid field,
@@ -168,6 +173,8 @@ export default function BaseDrawer({
       ModalProps={{ keepMounted }}
       PaperProps={{
         ref: paperRef,
+        'aria-labelledby': titled ? titleId : undefined,
+        'aria-label': titled ? undefined : ariaLabel,
         sx: {
           // Full width on narrow viewports so the form reflows (WCAG 1.4.10).
           width: { xs: '100%', sm: paperWidth },
@@ -194,6 +201,7 @@ export default function BaseDrawer({
           <Stack direction="row" alignItems="center" spacing={1}>
             {titleIcon}
             <Typography
+              id={titleId}
               sx={{
                 fontSize: rem(23),
                 fontWeight: 700,

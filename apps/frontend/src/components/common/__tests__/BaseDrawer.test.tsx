@@ -3,6 +3,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import BaseDrawer, { filterUniqueValidOptions } from '../BaseDrawer';
 import '@testing-library/jest-dom';
+import { axe } from 'jest-axe';
 import TextField from '@mui/material/TextField';
 
 describe('BaseDrawer', () => {
@@ -30,6 +31,35 @@ describe('BaseDrawer', () => {
     await user.click(screen.getByRole('button', { name: 'Save Changes' }));
 
     expect(await screen.findByRole('textbox', { name: 'Name' })).toHaveFocus();
+  });
+
+  it('is named by its title', async () => {
+    const { baseElement } = render(
+      <BaseDrawer open onClose={jest.fn()} title="New Test Set">
+        <div />
+      </BaseDrawer>
+    );
+    expect(
+      screen.getByRole('dialog', { name: 'New Test Set' })
+    ).toBeInTheDocument();
+    expect(await axe(baseElement)).toHaveNoViolations();
+  });
+
+  it('is named by its label when it shows no title', async () => {
+    const { baseElement } = render(
+      <BaseDrawer
+        open
+        onClose={jest.fn()}
+        showHeader={false}
+        ariaLabel="Test result"
+      >
+        <div />
+      </BaseDrawer>
+    );
+    expect(
+      screen.getByRole('dialog', { name: 'Test result' })
+    ).toBeInTheDocument();
+    expect(await axe(baseElement)).toHaveNoViolations();
   });
 
   it('announces a drawer error', () => {

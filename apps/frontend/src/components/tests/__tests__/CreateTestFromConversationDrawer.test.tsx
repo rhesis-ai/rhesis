@@ -60,12 +60,7 @@ describe('CreateTestFromConversationDrawer', () => {
         name: /given history, then check the last reply/i,
       })
     );
-    // BaseDrawer's paper has no accessible name; that's the shared drawer's, not this form's.
-    expect(
-      await axe(baseElement, {
-        rules: { 'aria-dialog-name': { enabled: false } },
-      })
-    ).toHaveNoViolations();
+    expect(await axe(baseElement)).toHaveNoViolations();
 
     fireEvent.click(screen.getByRole('button', { name: 'Create Test' }));
     await waitFor(() => expect(onSuccess).toHaveBeenCalled());
