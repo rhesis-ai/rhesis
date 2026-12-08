@@ -1,15 +1,16 @@
 ---
-title: Scheduling Test Runs
+title: Scheduling Runs
 description: Run a test set against an endpoint later, once or on a repeating schedule, and follow its runs on a calendar.
 keywords: [scheduled test runs, recurring LLM tests, nightly regression, test schedule, cron]
 ---
 
-# Scheduling Test Runs
+# Scheduling Runs
 
 A schedule runs a test set against an endpoint later: once at a set time, or repeatedly (daily,
 weekdays, chosen days, monthly, or a cron expression). Each time it is due, Rhesis starts an
-ordinary [test run](/docs/test-runs), so results and costs look the same as for a run you start by
-hand.
+ordinary [run](/docs/runs), so results and costs look the same as for a run you start by
+hand. The schedule keeps the run settings chosen in the drawer and copies them onto every run it
+starts, so changing the schedule later never changes a run already going.
 
 <ThemeAwareImage
   lightSrc="/screenshots/rhesis-ai-test-run-schedules.webp"

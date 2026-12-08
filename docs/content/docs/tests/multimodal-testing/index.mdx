@@ -10,7 +10,7 @@ Multi-modal testing lets you attach files to tests and have them sent to your en
 
 Files attached to a test are passed to your endpoint at execution time using the `files` variable in your [request mapping](/docs/endpoints/request-mapping#file-format-filters). Your endpoint receives the files and processes them however it needs to.
 
-For **multi-turn tests**, the testing agent (Penelope) decides autonomously when to introduce the files during the conversation, based on the test goal and scenario. You do not need to specify at which turn files should appear.
+Each file sits on the turn that sends it, picked under **Files sent with this turn** in the [test editor](/docs/tests/writing#turns). In a [simulated test](/docs/tests#scripted-and-simulated), files on no turn are the simulated user's to attach: it decides when to introduce them, based on the goal and scenario.
 
 ### Penelope framework targets
 

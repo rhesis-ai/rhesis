@@ -86,7 +86,7 @@ If any of these conditions are missing, evaluation is skipped silently with a lo
     IO["Extract input/output<br/>rhesis.conversation.input<br/>rhesis.conversation.output"]
     HASIO{"Has input or output?"}
     NOIO["Return: no_io"]
-    TURN["Load the project's<br/>Single-Turn metrics"]
+    TURN["Load the project's metrics<br/>whose target is a turn or span"]
     RUN["Run MetricEvaluator<br/>against input/output"]
     STATUS["Derive Pass/Fail status"]
     SAVE["Store results as<br/>metric_result rows"]
@@ -111,13 +111,13 @@ If any of these conditions are missing, evaluation is skipped silently with a lo
     CONV2 -->|NO| DONE
     DEBOUNCE --> DONE`} />
 
-### Multi-Turn (Conversation) Evaluation
+### Conversation Evaluation
 
 For traces with a `conversation_id`, a second evaluation phase runs on a debounce timer. The `evaluate_conversation_trace_metrics` task:
 
 1. Loads all root spans sharing the same `trace_id`, ordered by `start_time`.
 2. Reconstructs the full conversation from `rhesis.conversation.input` / `rhesis.conversation.output` attributes across all turns.
-3. Evaluates the project's Multi-Turn metrics against the full conversation history.
+3. Evaluates the project's metrics whose target is `conversation` or `run` against the full conversation.
 4. Derives a combined Pass/Fail status from both turn-level and conversation-level results.
 
 ## External Trace Ingestion

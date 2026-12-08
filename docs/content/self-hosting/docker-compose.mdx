@@ -153,7 +153,7 @@ To use an external Redis, set `BROKER_URL` and `CELERY_RESULT_BACKEND`.
 
 ### AI Models
 
-Rhesis needs a language model for test generation, evaluation, and multi-turn execution. You don't have to configure one before the first start. While no model works, the app opens on a **Connect a model** step after sign-in, where an admin pastes a Rhesis API key or adds their own model. See [Connect a Model](/self-hosting/quick-start#connect-a-model). The **Use a Rhesis API key** option shows while `ENABLE_RHESIS_KEY` is `true`, which is the Compose default.
+Rhesis needs a language model for test generation, evaluation, and the simulated user in simulated tests. You don't have to configure one before the first start. While no model works, the app opens on a **Connect a model** step after sign-in, where an admin pastes a Rhesis API key or adds their own model. See [Connect a Model](/self-hosting/quick-start#connect-a-model). The **Use a Rhesis API key** option shows while `ENABLE_RHESIS_KEY` is `true`, which is the Compose default.
 
 To set a Rhesis API key for the whole deployment instead, add it to `.env.docker` and restart:
 

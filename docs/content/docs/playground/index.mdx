@@ -48,4 +48,13 @@ Any conversation can be saved as a test directly from the Playground:
 - Click the **lab icon** on the conversation window to create a test from the current conversation.
 - Click the **plus icon** to open a new chat window and start a fresh conversation.
 
-You'll be prompted to assign a category, topic, requirement, and optional expected output before saving. Tests capture the full message context, including any attached files, so they can be replayed exactly during test execution.
+The **Save as test** drawer shows the chosen turns. Pick a requirement (optional) and a topic, then
+choose how to **Keep the turns as**:
+
+- **Given history, then check the last reply**: earlier turns are handed to the endpoint as history
+  and only the last is sent. Needs an endpoint that takes the message history.
+- **Send every turn again**: each turn is sent in order, and the last reply becomes the expected
+  response.
+
+Optionally add a **Goal**, and switch on **Simulation** to let a simulated user carry on toward it.
+See [Tests](/docs/tests) for what each part does.

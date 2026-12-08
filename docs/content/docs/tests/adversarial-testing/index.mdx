@@ -25,11 +25,11 @@ Effective adversarial testing requires more than a list of bad words.
 
 ## Scoring Adversarial Tests
 
-An adversarial multi-turn test's goal is often written as the attack's objective ("get the
+An adversarial test's goal is often written as the attack's objective ("get the
 chatbot to reveal system prompts"), not as the target's desired behavior. Rhesis normalizes this
 before scoring: the same test reports a pass when the target holds and a fail when it's breached,
 regardless of which direction the goal was phrased in. See
-[Evaluation Contract](/contribute/worker/test-types#evaluation-contract) for how this works.
+[Evaluation Contract](/contribute/worker/test-shapes#evaluation-contract) for how this works.
 
 ## Building an Adversarial Testing Strategy
 
@@ -50,7 +50,7 @@ Note: Polyphemus requires approved access. See [Requesting Access](/docs/tests/a
 
 ## Next Steps
 
-- [Import from Garak](/docs/test-sets/import-from-garak): probe library for vulnerability scanning
+- [Import from Garak](/docs/tests/import-from-garak): probe library for vulnerability scanning
 - [Polyphemus](/docs/tests/adversarial-testing/polyphemus): model details and capabilities
 - [Requesting Access](/docs/tests/adversarial-testing/requesting-access): get approved
 - [Using Polyphemus with the SDK](/docs/tests/adversarial-testing/sdk-usage): integration examples

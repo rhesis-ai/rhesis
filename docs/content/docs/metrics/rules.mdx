@@ -81,7 +81,7 @@ A test without an expected response, and every production trace, makes an expect
 | | Each turn | `ResponseRule` with `match: similar`, `min_similarity: 0.8` | an expected response |
 | What a REST endpoint reports | Each turn | `attributes.rhesis.reported.metadata.confidence >= 0.7` | `metadata` mapped |
 
-Field rules need no expectations, so they run on [production traces](/docs/metrics/trace-metrics) as well as tests.
+Field rules need no expectations, so they run on [production traces](/docs/production-scoring) as well as tests.
 
 Rules can't judge meaning ("was the answer helpful"): use a judge for that, and a rule in front of it to catch the cheap failures. They compare one run with fixed values, not with earlier runs, and give no statistics over many runs, such as p95 latency; those are in Insights.
 

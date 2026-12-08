@@ -142,7 +142,7 @@ const EVAL_ITEMS = [
   },
   {
     name: 'Garak',
-    href: '/docs/test-sets/import-from-garak',
+    href: '/docs/tests/import-from-garak',
     src: '/integrations/nvidia.svg',
     kind: 'brand',
   },

@@ -114,14 +114,14 @@ export const PlatformStructureMap = () => {
                 <InfoCard
                   icon={QuizOutlined}
                   title="Test"
-                  description="One prompt or conversation goal, tagged with a requirement."
-                  link="/docs/tests-generation"
+                  description="What the user says, turn by turn, what should come back, and an optional simulation."
+                  link="/docs/tests"
                 />
                 <InfoCard
                   icon={ViewListOutlined}
                   title="Test set"
                   description="Batch of tests for a run. A test can belong to many sets."
-                  link="/docs/test-sets"
+                  link="/docs/tests/test-sets"
                 />
               </div>
             </div>
@@ -137,7 +137,7 @@ export const PlatformStructureMap = () => {
                 <InfoCard
                   icon={AnalyticsOutlined}
                   title="Metric"
-                  description="Judge assigned to requirements. Pass/fail, score, and reasoning."
+                  description="A judge or rule on the project, a requirement, a test set or one test."
                   link="/docs/metrics"
                 />
               </div>
@@ -195,8 +195,8 @@ export const PlatformStructureMap = () => {
             <InfoCard
               icon={PlayCircleOutlined}
               title="Test run"
-              description="One execution of a test set against an endpoint. Full snapshot."
-              link="/docs/test-runs"
+              description="A test set run against an endpoint, or stored traces judged again."
+              link="/docs/runs"
             />
             <InfoCard
               icon={BarChartOutlined}

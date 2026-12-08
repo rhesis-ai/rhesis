@@ -2,19 +2,17 @@
 
 [Garak](https://github.com/NVIDIA/garak) is an open-source LLM vulnerability scanner developed by NVIDIA. Rhesis integrates Garak directly into the platform so you can turn its probe library into executable test sets without any CLI setup.
 
-<div style={{ display: "flex", justifyContent: "center", margin: "24px 0" }}>
-  <img
-    src="/screenshots/rhesis-ai-testsets-import-garak.png"
-    alt="Import from Garak — probe selection"
-    className="screenshot"
-  />
-</div>
+<ThemeAwareImage
+  lightSrc="/screenshots/rhesis-ai-testsets-import-garak.webp"
+  darkSrc="/screenshots/rhesis-ai-testsets-import-garak-dark.webp"
+  alt="Import from Garak drawer listing probe modules, each with its probe and prompt counts and the category and topic its tests get"
+/>
 
 ## What Are Probes?
 
 Garak organises its attacks into **modules** — thematic groups such as `dan`, `promptinject`, or `xss` — each containing one or more **probes**. A probe is a concrete attack strategy within that module. Each probe ships with a set of prompts designed to elicit a specific unwanted behaviour from the model under test.
 
-When you import a probe, Rhesis creates one test set per probe, pre-populated with all its prompts and tagged with the corresponding category, topic, and requirement.
+When you import a probe, Rhesis creates one test set per probe, pre-populated with its prompts. Each test gets the probe's requirement, and a topic whose first level is the module's category.
 
 ## Static vs Dynamic Probes
 
@@ -40,12 +38,12 @@ This means your imported test sets arrive ready to evaluate — no manual metric
 
 ## How to Import
 
-1. Open the [Test Sets page](https://app.rhesis.ai/test-sets). In the toolbar above the test sets grid, click the **Import** button and select **Import from Garak**.
+1. Open the [Test Sets page](https://app.rhesis.ai/test-sets). In the toolbar above the test sets grid, choose **Import from Garak or OWASP**, then **Garak**.
 2. The dialog loads all available probe modules from the version of Garak installed on the platform (shown in the title bar).
 3. Browse the module list. Each entry shows:
    - The number of probes and prompts in the module
    - A **Dynamic** or **+ Dynamic** badge if any probes generate prompts at runtime
-   - The mapped Rhesis **category** and **topic** tags
+   - The category and topic its tests get, as chips
    - Click the chevron to expand and see individual probes
 4. Check the probes you want to import. Use **Select All** to select every probe across all modules, or select at the module level to include all probes within it.
 5. Optionally click **Preview** to see how many test sets and tests will be created before committing.
@@ -62,6 +60,6 @@ Once the import finishes, the new test sets appear on the [Test Sets page](https
 
 ## Next steps
 
-- [Execute the test set](/docs/test-sets#executing-test-sets) to run your imported Garak tests against an endpoint
+- [Execute the test set](/docs/tests/test-sets#executing-test-sets) to run your imported Garak tests against an endpoint
 - Configure [Metrics](/docs/metrics) to add custom evaluation on top of the Garak detectors
-- [Import from File](/docs/test-sets/import-from-file) to bring in tests from CSV, Excel, JSON, or JSONL
+- [Import from File](/docs/tests/import-from-file) to bring in tests from CSV, Excel, JSON, or JSONL

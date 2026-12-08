@@ -15,7 +15,7 @@ const FRAMEWORKS: Record<string, { label: string; docsUrl: string }> = {
   deepeval: { label: 'DeepEval', docsUrl: `${DOCS}/docs/metrics/deepeval` },
   garak: {
     label: 'Garak',
-    docsUrl: `${DOCS}/docs/test-sets/import-from-garak`,
+    docsUrl: `${DOCS}/docs/tests/import-from-garak`,
   },
   ragas: { label: 'Ragas', docsUrl: `${DOCS}/docs/metrics` },
 };

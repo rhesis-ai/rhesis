@@ -68,7 +68,8 @@ Topics classify tests as a path of levels (e.g., "Safety › Privacy", "Safety �
 | Property | Type | Description |
 |----------|------|-------------|
 | `id` | `str` | Unique identifier |
-| `name` | `str` | Topic name |
+| `name` | `str` | The full path as shown, e.g. "Safety › Privacy" |
+| `levels` | `list[str]` | The path as levels, e.g. `["Safety", "Privacy"]` |
 | `description` | `str` | Topic description |
 
 ### Working with Topics
@@ -81,7 +82,7 @@ for topic in Topics.all():
     print(f"{topic.name}: {topic.description}")
 
 # Get by name
-privacy = Topics.pull(name="Privacy")
+privacy = Topics.pull(name="Safety › Privacy")
 
 # Create new topic
 new_topic = Topic(
@@ -97,7 +98,7 @@ new_topic.push()`}
 {`from rhesis.sdk.entities import Tests
 
 # Get all tests for a topic
-privacy_tests = Tests.all(filter="topic eq 'Privacy'")
+privacy_tests = Tests.all(filter="topic eq 'Safety › Privacy'")
 
 for test in privacy_tests:
     print(f"{test.topic}: {test.requirement}")`}

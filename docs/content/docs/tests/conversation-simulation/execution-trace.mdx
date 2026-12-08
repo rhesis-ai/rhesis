@@ -2,7 +2,7 @@ import { CodeBlock } from "@/components/CodeBlock";
 
 # Execution Trace
 
-Penelope captures a structured, machine-readable execution trace for every multi-turn test run — for analysis, debugging, and integration with metrics systems.
+Penelope captures a structured, machine-readable execution trace for every conversation it runs, for analysis, debugging, and integration with metrics systems.
 
 ## Overview
 
@@ -13,7 +13,7 @@ Every test execution produces a `TestResult` object that contains:
 - **Easy-to-read conversation summary** - Simplified turn-by-turn flow with clear roles
 - **Structured evaluation data** - Complete goal evaluation with detailed criteria analysis
 - **Standardized metrics** - SDK-compatible metric summaries (no duplication)
-- **Test configuration** - Full reproducibility information
+- **Test settings** - The goal, instructions and limits it ran with
 - **Performance statistics** - Timing, tool usage, token consumption
 
 ## Schema Structure

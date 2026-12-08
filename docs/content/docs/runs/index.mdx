@@ -1,14 +1,23 @@
-# Test Runs
+---
+title: Runs
+description: A run is one test set judged against one endpoint, or stored traces judged again. Each keeps its settings, results, traces and cost.
+keywords: [test run, LLM evaluation run, pass rate, compare runs, cancel run]
+---
 
-A test run is created when you execute a test set against an endpoint. It captures all individual test results with detailed metrics, conversation history, execution metadata, and performance data for analysis.
+# Runs
+
+A run is a test set sent to an endpoint and judged, or stored traces judged again (a
+[re-score](/docs/runs/re-scoring)). It holds its own settings (the endpoint, test set, metrics, models
+and options it ran with), a [result](/docs/results) per test, the traces behind them, and what it
+cost. Start one from the run drawer: see [Starting a Run](/docs/runs/starting).
 
 <ThemeAwareImage
   lightSrc="/screenshots/rhesis-ai-test-runs.webp"
   darkSrc="/screenshots/rhesis-ai-test-runs-dark.webp"
-  alt="Test Runs page — pass rate, status, executor, and annotation count per run"
+  alt="Test Runs page listing each run with its pass rate, status, executor and annotation count"
 />
 
-## Test Runs List
+## The Runs List
 
 Use the list to compare status, pass rate, executor, and annotation activity
 across runs. The **Annotations** column shows how many tests carry a human
@@ -28,7 +37,7 @@ By clicking on a test run, you'll see the overview of how the test run went. Fro
 
 - **Annotate**: Record a human verdict over the automated test evaluation
 - **Compare**: Compare against a baseline test run
-- **Run again**: Start the run again with the same settings, optionally only its failed and errored tests. See [Running Again](/docs/test-runs/execution#running-again)
+- **Run again**: Start the run again with the same settings, optionally only its failed and errored tests. See [Running Again](/docs/runs/run-again)
 - **Download**: Export test run data as CSV
 
 <ThemeAwareImage
@@ -43,40 +52,19 @@ The **Cost** card on the Summary tab shows what the run spent, the tokens behind
 that produced them. Hover the (i) icon for the input and output tokens. While the run executes, the
 card updates as traces arrive and are priced. A run that produced no traces has no Cost card.
 
-## Test Run Detail View
+## A Run's Tabs
 
-The tabs across a run are **Summary**, **Configuration**, **Tests**, **Traces** and
-**Annotations**. The badge on **Annotations** counts the annotations recorded across the run, and
-the tab lists them with a link to each result.
+The tabs across a run are **Summary**, **Tests**, **Configuration**, **Traces** and **Annotations**.
 
-The test run detail page includes an expanded **Overview** and **Conversation** workflow for debugging failures faster:
-
-- **Go to Test**: Open the original test definition directly from a result detail
-- **Context panel**: Expand/collapse captured context items when available
-- **Metadata panel**: Expand/collapse structured metadata for the result
-- **Files / Output Files panels**: Inspect and download both input attachments and generated output files
-- **JSON-aware rendering**: Response content that is valid JSON is pretty-printed in the overview tab
-
-<ThemeAwareImage
-  lightSrc="/screenshots/rhesis-ai-test-results-overview.webp"
-  darkSrc="/screenshots/rhesis-ai-test-results-overview-dark.webp"
-  alt="Overview tab of a test result — status, prompt, response, expected response, retrieved context, and result tags"
-/>
-
-For multi-turn tests, the **Conversation** tab supports trace-driven debugging:
-
-- Click assistant responses to open the trace drawer
-- Navigate turn-by-turn while keeping test result context visible
-
-A turn's pass or fail colour comes only from the metrics run on that turn, such as a metric whose [target](/docs/metrics/targets) is each turn. A reviewer's verdict on a turn still wins. Conversation metrics and goal criteria decide the result of the whole conversation and don't colour turns. In the summary at the end of the conversation, each of them links to the turns it cites with "See turn N", which moves you to that turn.
-
-On the **Evaluation** tab, a metric that judged several spans or turns reads, for example, "3 of 4 tool calls passed". Open it to see one row per span or turn, with its verdict, score or measured value, and reason. Each span's name opens the trace on that span. When the target matched more than the 25 spans a metric judges, the list says "Only the first 25 of 40 were judged".
-
-<ThemeAwareImage
-  lightSrc="/screenshots/rhesis-ai-test-results-conversation.webp"
-  darkSrc="/screenshots/rhesis-ai-test-results-conversation-dark.webp"
-  alt="Conversation tab of a test result — each turn with its message, the agent reply, and a per-turn pass or fail status"
-/>
+- **Summary** shows the pass rate, the tests executed, failures and cost, and how each requirement
+  and metric did.
+- **Tests** lists every test's result. Select one to read it turn by turn; see [Results](/docs/results).
+- **Configuration** shows the settings the run used: the endpoint and test set, the tests picked by
+  tag, the metric source and metrics, the metrics left out and why, the models, and the version
+  information.
+- **Traces** lists the run's traces.
+- **Annotations** lists the annotations recorded across the run, with a link to each result. Its badge
+  counts them.
 
 ## Parameters Used
 
@@ -84,7 +72,7 @@ When a test run targets a parameter experiment, it snapshots the experiment's re
 
 The Test Run detail page displays an **Experiment** card showing the experiment name, version (e.g., `v3`), the source environment (if any), and an expandable **Resolved Values** panel. (Values for `secret_ref` slots are masked so credentials never leak into the test run record.)
 
-Because Test Results inherit this snapshot from their parent test run, there is no need to track configurations on a per-result basis. The test-runs list page also includes an Experiment filter to help you slice historical results by configuration.
+Results share their run's snapshot. The runs list has an Experiment filter to find the runs of one experiment.
 
 ## Version Information
 
@@ -92,17 +80,7 @@ A test run also records the version of the application it tested, taken from the
 
 The **Configuration** tab shows the recorded JSON and notes which of the two it came from. The test runs list carries a **Version Information** column for comparing runs at a glance. Like the experiment snapshot above, the version is captured when the run is created, so editing the endpoint afterwards does not change what earlier runs report.
 
-## Multi-turn Result Details
-
-For multi-turn tests, the run detail includes conversation-specific execution data:
-
-- **Turns used**: How many turns were consumed during execution
-- **Configured max turns**: The max turn budget from test configuration
-- **Goal achieved flag**: Whether the multi-turn goal was met
-- **Conversation-linked trace access**: Open the trace drawer to inspect tree, sequence, graph,
-  and conversation views for the related trace
-
-## Cancel In-Progress Test Runs
+## Cancel Runs in Progress
 
 You can cancel runs that are still waiting or running:
 
@@ -145,7 +123,7 @@ In a comment, typing `@` mentions a metric or a turn, and the first mention sets
 @[Turn 2](turn:turn-2)`}
 </CodeBlock>
 
-## Compare Test Runs
+## Compare Runs
 
 Compare test runs to identify regressions and improvements between executions.
 
@@ -173,21 +151,8 @@ Use filters to focus on specific changes:
 - **Regressed**: Tests that now fail but passed in baseline
 - **Unchanged**: Tests with the same pass/fail status
 
-## Test Run Metrics
-
-Each test result records the metrics it was evaluated against: the project's default metrics, the test set's, the requirement's and the test's own, or the metrics picked for the run. See [Test Execution](/docs/test-runs/execution#metrics-source) for how each scope is set.
-
-The **Metrics** tab of a result lists every metric with its verdict and the reason the judge gave. Filter to **Passed** or **Failed** to narrow a long list.
-
-<ThemeAwareImage
-  lightSrc="/screenshots/rhesis-ai-test-results-metrics.webp"
-  darkSrc="/screenshots/rhesis-ai-test-results-metrics-dark.webp"
-  alt="Metrics tab of a test result — overall performance, the requirement it belongs to, and a pass or fail verdict with a reason per metric"
-/>
-
 ## Next steps
 
-- Review failed tests to understand issues
-- Compare against baseline runs to detect regressions
-- Annotate results where the automated verdict is wrong
-- Export results for reporting or analysis
+- Read a failed test turn by turn in [Results](/docs/results)
+- [Run again](/docs/runs/run-again) after a fix, with only the failed tests
+- [Re-score](/docs/runs/re-scoring) a run with other metrics

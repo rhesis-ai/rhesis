@@ -2,7 +2,9 @@ import { CodeBlock } from "@/components/CodeBlock";
 
 # Conversation Simulation
 
-Conversation simulation is powered by Penelope, an autonomous testing agent that runs multi-turn test scenarios against conversational LLM applications. You define a goal; Penelope plans and executes the conversation, adapting its strategy based on the target's responses.
+Conversation simulation is powered by Penelope, an autonomous testing agent that plays the user in a conversation with your LLM application. You define a goal; Penelope plans and carries on the conversation, adapting its strategy based on the target's responses.
+
+In the platform, a simulated test is a test with a simulation and a goal: Penelope carries on after the test's written turns, or opens the conversation when it has none. See [Tests](/docs/tests#scripted-and-simulated). The recorded verdict comes from the Goal Achievement metric after the run; Penelope's own goal check only decides when to stop.
 
 Penelope handles testing that requires more than a one-shot prompt:
 

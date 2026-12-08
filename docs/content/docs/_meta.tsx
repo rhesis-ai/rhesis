@@ -101,31 +101,32 @@ const meta: MetaRecord = {
   requirements: 'Requirements',
   metrics: 'Metrics',
 
-  '---generate': {
+  '---test': {
     type: 'separator',
     title: (
       <span className="sidebar-icon-label">
         <Generate />
-        Generate
+        Test
       </span>
     ),
   },
+  tests: 'Tests',
   playground: 'Playground',
   explorer: 'Explorer',
-  tests: 'Tests',
-  'test-sets': 'Test Sets',
 
-  '---improve': {
+  '---run': {
     type: 'separator',
     title: (
       <span className="sidebar-icon-label">
         <Improve />
-        Improve
+        Run
       </span>
     ),
   },
+  runs: 'Runs',
+  results: 'Results',
+  'production-scoring': 'Production Scoring',
   'results-overview': 'Insights',
-  'test-runs': 'Test Runs',
   experiments: 'Experiments',
   annotations: 'Annotations',
 
@@ -162,10 +163,6 @@ const meta: MetaRecord = {
     type: 'separator',
   },
   acknowledgments: 'Acknowledgments',
-
-  // Hidden — moved into sub-sections or not yet placed
-  'test-results': { display: 'hidden' },
-  'test-sets-runs': { display: 'hidden' },
 }
 
 export default meta

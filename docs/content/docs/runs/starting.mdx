@@ -1,14 +1,16 @@
 ---
-title: Test Execution
-description: Execute test sets against your AI endpoints to evaluate model performance, safety, and reliability. Configure execution options and analyse results.
+title: Starting a Run
+description: Run test sets against an endpoint from the run drawer, and choose what runs, which metrics judge it, which models it uses and when it happens.
 keywords: [test execution, AI test runner, LLM evaluation, model safety testing, automated AI testing]
 ---
 
 import { YouTubeEmbed } from "@/components/YouTubeEmbed";
 
-# Test Execution
+# Starting a Run
 
-Executing a test set runs it against an endpoint to evaluate your LLM application. Each execution creates a [Test Run](/docs/test-runs) containing all individual test results with detailed metrics and evaluation data. This guide covers the configuration options available when running tests.
+A run sends a test set's tests to an endpoint and judges what comes back. Each run keeps its own
+settings and results; see [Runs](/docs/runs). This page covers the run drawer, where those settings
+are chosen.
 
 <YouTubeEmbed videoId="vdbWfqhQpZs" title="Test execution walkthrough" />
 
@@ -16,12 +18,13 @@ Executing a test set runs it against an endpoint to evaluate your LLM applicatio
 
 When you execute a test set, Rhesis:
 
-1. Sends each test prompt to your configured endpoint
-2. Captures the model's response
-3. Evaluates responses against configured metrics
-4. Records results in a test run for analysis
+1. Sends each test's turns to the endpoint, hands it any given history, and lets the simulated user
+   carry on where a test simulates
+2. Records the conversation as a trace, each turn stamped with its place in the test
+3. Judges the trace with every metric that reaches the test
+4. Records a result per test in the run
 
-## Starting a Test Execution
+## Open the run drawer
 
 To execute a test set:
 
@@ -74,7 +77,7 @@ anything to run, and the drawer holds **Run** rather than letting you try.
 
 These runs call the endpoint, so **Reuse Outputs** doesn't apply. Pick **Repeat** or **Once,
 later** in **When** to schedule the tag instead: see
-[Scheduling Test Runs](/docs/test-runs/scheduling#schedule-every-set-with-a-tag).
+[Scheduling](/docs/runs/scheduling#schedule-every-set-with-a-tag).
 
 ### Tests to run
 
@@ -122,22 +125,6 @@ on the run's own page.
   alt="Configuration tab of a batch listing the test sets, tests, endpoint, metrics, models and execution mode"
 />
 
-### Running again
-
-**Run again** on a run's page starts a new run with the same test set, endpoint and settings.
-**Only failed and errored tests** keeps the tests that failed or could not run, as long as they
-are still in the set. For a run of an experiment, **Parameter versions** picks the versions this
-run used or the ones its experiment or environment points at now. **Change settings** opens the
-run drawer instead, to change metrics, tags or scoring first. **Run again** on a re-score judges
-the same traces again, with the same metrics and judge.
-
-**Run again** on a batch page starts a new batch with each run's settings. With **Only failed and
-errored tests**, a run with none is left out.
-
-The API takes `POST /test_runs/{id}/run-again` and `POST /test_runs/batches/{batch_id}/run-again`
-with `failures_only` and `parameter_versions` (`"run"` or `"current"`), and MCP has
-`run_test_run_again` and `run_test_run_batch_again`.
-
 ## Run against
 
 ### Endpoint
@@ -154,40 +141,20 @@ experiment version starts its own test run. Leave it empty to run without an exp
 
 ### Metrics Source
 
-Metrics define how test responses are evaluated. Unless you pick metrics for the run, each test is
-judged by every metric that reaches it:
+Unless you pick metrics for the run, each test is judged by every metric that reaches it: the
+project's defaults (Goal Achievement among them), its requirement's, its test set's and its own. See
+[Which Metrics Run](/docs/metrics/which-metrics-run).
 
-| Scope | Where it comes from |
-|-------|---------------------|
-| **Project defaults** | Metrics marked as a project default. They run on every test of their project, or of every project when they belong to none. Every organization starts with **Goal Achievement** as one, which judges each test that has a goal. |
-| **Test set** | Metrics added to the test set. |
-| **Requirement** | Metrics linked to the test's requirement. |
-| **Test** | Metrics set on the test itself. |
+| Option | What runs |
+| --- | --- |
+| **Test Set Metrics** or **Requirement Metrics** | Every scope's metrics, either way. **Test Set Metrics** is offered when the test set has metrics of its own |
+| **Custom Metrics** | The metrics you add with **Add metric**, plus each test's own metrics |
 
-A metric that reaches a test from more than one scope runs once. A metric that can't judge a test,
-such as a goal judge on a test with no goal, leaves that test out. To stop a default from
-running, edit the metric and turn off its project default, or delete it.
-
-The **Requirement Metrics** and **Test Set Metrics** options both run these scopes.
-
-#### Picking Metrics for One Run
-
-To judge one run with metrics of your choice:
-
-1. In the **Metrics Source** dropdown, select **Custom Metrics**
-2. Click **Add metric** to open the metric selection dialog
-3. Select the metrics you want to use
-4. Only metrics applicable to your test set type (Single-Turn or Multi-Turn) are shown
-
-Picked metrics replace the project defaults, test set and requirement metrics for that run. Each
-test's own metrics still run. Picked metrics are not saved to the test set.
-
-Before the run starts, the preflight checks estimate how many judge calls it makes and which scopes
-they come from.
+Custom metrics are not saved to the test set.
 
 ### Evaluation Model
 
-Select which model evaluates test responses using your configured [Metrics](/docs/metrics). This applies to both single-turn and multi-turn test sets.
+Select which model judges the run's [metrics](/docs/metrics), unless a metric names its own model.
 
 - **Default model**: Uses the default evaluation model configured in your [Model settings](/docs/models). The currently configured model name is shown in the description.
 - **Specific model**: Choose any model connected to your organization.
@@ -199,43 +166,15 @@ The scoring target controls whether the execution calls your endpoint or re-uses
 | Target | Description | Best For |
 |--------|-------------|----------|
 | **Fresh Outputs** | Calls the endpoint and scores the new responses. This is the default behavior. | Standard test runs, regression testing |
-| **Reuse Outputs** | Re-scores the latest completed test run: a new run judges its traces again without calling the endpoint. | Trying different metrics, metric tuning, cost-free re-evaluation |
+| **Reuse Outputs** | Re-scores the latest completed test run: a new run judges its traces again without calling the endpoint. | Trying other metrics or another judge on the same outputs |
 
-When you select **Reuse Outputs**, Rhesis looks up the most recent completed test run for the selected test set and endpoint combination. An info panel shows the referenced run's name, date, pass rate, and test count, with a link to view the original run.
-
-A re-score is a new run, and the run it judges keeps its results, so you can compare the two. Each
-result is judged as its test read when it ran, so editing a test since doesn't change what is
-asked of it. A reviewer's verdict on a metric carries over to the new result for that metric, and
-goes from it again if the reviewer takes it off the earlier result. The result marks it, in the
-warning colour when the new judge reached the other verdict. A conversation recorded before turns
-were stamped leaves its turn metrics not judged, with a reason saying so: run the test again to
-judge them.
-
-<Callout type="info">
-  **Reuse Outputs** needs a completed test run of this test set on the selected endpoint, so it is offered when you start from the test set's page or re-run a test run. Otherwise, and for schedules, the option is disabled.
-</Callout>
-
-This is particularly useful when you want to:
-
-- **Experiment with different metrics** without re-running expensive API calls
-- **Compare evaluation criteria** by re-scoring the same outputs with different metric configurations
-- **Validate metric changes** by checking how updated metrics affect existing results
-
-#### A different target per metric
-
-With **Reuse Outputs** and **Custom Metrics**, each metric you add gets a target select. Pick a
-target to judge that metric on it in this re-score only, for example **Each retrieval** for a
-metric saved to judge **Each turn**. The select lists only the targets the metric can take. The
-metric itself keeps its saved target.
-
-The new run's **Configuration** tab names each metric judged on another target. A target narrowed
-to a tool or agent name, or by span attributes, can be set through the API, MCP or the
-[SDK](/sdk/execution#re-scoring-existing-outputs).
+With **Reuse Outputs**, the drawer shows the run it will re-score: its name, date, pass rate and test
+count. See [Re-scoring](/docs/runs/re-scoring).
 
 ## When
 
 **Now** starts the run when you click the button. **Once, later** and **Repeat** turn the drawer
-into a schedule; see [Scheduling Test Runs](/docs/test-runs/scheduling).
+into a schedule; see [Scheduling](/docs/runs/scheduling).
 
 ## More options
 
@@ -248,9 +187,10 @@ Choose how tests are processed:
 | **Parallel** | Tests run simultaneously for faster execution | Large test sets, CI/CD pipelines |
 | **Sequential** | Tests run one after another | Rate-limited APIs, debugging |
 
-### Execution Model (Multi-Turn Only)
+### Execution Model
 
-For multi-turn test sets, select the model that drives the [Penelope](/docs/tests/conversation-simulation) conversation agent. This option is visible when executing a multi-turn test set, or several test sets selected in the list.
+Select the model that drives the [simulated user](/docs/tests/conversation-simulation) in simulated
+tests. The option is hidden when the one test set you run holds no simulated test.
 
 - **Default model**: Uses the default execution model configured in your [Model settings](/docs/models).
 - **Specific model**: Choose any model connected to your organization.
@@ -272,11 +212,13 @@ expandable to that set's checks.
 | --- | --- | --- |
 | Endpoint Connectivity | Fresh-output runs | The selected endpoint can be reached before live execution. For an SDK endpoint it confirms the connector is connected and the function is still registered, without calling it, so no trace is added |
 | Evaluation Model | All runs | An evaluation model is configured and usable |
-| Execution Model | Multi-turn runs | A Penelope execution model is configured and usable |
+| Execution Model | Runs with a simulated test | An execution model for the simulated user is configured and usable |
+| Given Turns | Runs with given history | The endpoint takes the message history (a `{{ messages }}` request mapping); otherwise tests with given turns end in an error |
 | Test Set Has Tests | All runs | Each selected test set contains tests |
 | Requirement-Metric Coverage | All runs | Tests have requirement and metric coverage for scoring |
 | Metric Functionality | All runs | Selected metrics can run before the full execution starts |
 | Metric-Endpoint Compatibility | All runs | Metrics that require `context`, `tool_calls`, or expected responses have the data they need from the endpoint mapping and tests |
+| Judge Calls | All runs | Estimates how many judge calls the run makes, and from which scopes |
 
 <Callout type="info">
   Endpoint connectivity is skipped for **Reuse Outputs** runs because the endpoint
@@ -296,26 +238,8 @@ Under **More options**, label a run to find it again later:
 These are labels on the run itself. They are not the tags under **What to run**,
 which choose the tests that run.
 
-## Re-running Tests
-
-You can re-run a test from the test run detail view:
-
-1. Navigate to **Test Runs** and select a test run
-2. Click the **Re-run** button
-3. The re-run drawer opens with the same sections:
-   - The test set and endpoint are fixed
-   - Metrics and experiments start from the original run; **Scoring** starts open
-   - Models start from your current defaults, not the original run's
-4. Click **Re-run Tests** to start a new execution
-
-When re-running with **Reuse Outputs** selected as the scoring target, the test run you are currently viewing is re-scored.
-
-<Callout type="default">
-  Re-running creates a new test run with the same test set and endpoint. This is useful for regression testing, validating fixes, or re-scoring existing outputs with updated metrics.
-</Callout>
-
 ## Next steps
 
-- View and analyze results in [Test Runs](/docs/test-runs)
+- Read the results in [Runs](/docs/runs) and [Results](/docs/results)
 - Define evaluation criteria in [Metrics](/docs/metrics)
 - Configure [Endpoints](/docs/endpoints) to run tests against

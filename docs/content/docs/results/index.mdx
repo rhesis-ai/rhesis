@@ -1,0 +1,92 @@
+---
+title: Results
+description: Read a test's result in a run turn by turn, with given history marked, expected values next to the replies, and each metric's verdict, including turns that were not judged.
+keywords: [test result, LLM evaluation result, turn verdict, not judged, metric reason, conversation view]
+---
+
+# Results
+
+A result is one test in one run: the conversation the run had, recorded as a trace, and every metric's
+verdict on it. Open a run's **Tests** tab and select a test to open its result.
+
+<ThemeAwareImage
+  lightSrc="/screenshots/rhesis-ai-test-results-conversation.webp"
+  darkSrc="/screenshots/rhesis-ai-test-results-conversation-dark.webp"
+  alt="Conversation tab of a test result showing each turn with the user's message, the reply, the expected response and the turn's verdict"
+/>
+
+The result's tabs are **Conversation**, **Evaluation**, **Traces**, **Annotations**, **History**
+and **Tasks & Comments**. **Open test** opens the test as it is now.
+
+## Conversation
+
+The conversation shows each turn in order, headed **Turn N**, or **Exchange** for a one-turn test:
+
+- What the user said and the reply, with the reply's context, metadata and tool calls. A reply that
+  is valid JSON is pretty-printed. Turns written as given history show the reply that was written.
+- A turn's verdict chip (**Passed**, **Failed**, **Error** or **Inconclusive**) comes only from the
+  metrics run on that turn, and **Findings** lists them. A reviewer's verdict on a turn wins.
+- For a simulated test, **Simulation setup** shows the scenario and instructions the simulated user
+  had.
+
+Click a reply to open its trace on that turn. Conversation metrics and the goal decide the result of
+the whole conversation and don't colour turns. In the summary at the end, each of them links the
+turns it cites with "See turn N".
+
+Each result is judged against a copy of the test taken when it ran, so editing the test later doesn't
+shift its turns or expectations.
+
+## Evaluation
+
+The **Evaluation** tab lists every metric with its verdict, score and reason, grouped under **This
+test** (the goal, with each criterion read from it, the turn it was judged on and why), each
+**Requirement**, or the metrics picked for the run. **Judged against** shows the expectations the
+metrics compared with. A metric that judged several spans or turns reads, for example, "3 of 4
+tool calls passed". Open it to see one row per span or turn, with its verdict, score or measured value,
+and reason; each span's name opens the trace on that span. When the target matched more than the 25
+spans a metric judges, the list says "Only the first 25 of 40 were judged".
+
+<ThemeAwareImage
+  lightSrc="/screenshots/rhesis-ai-test-results-metrics.webp"
+  darkSrc="/screenshots/rhesis-ai-test-results-metrics-dark.webp"
+  alt="Evaluation tab of a test result listing each metric with its verdict and the reason the judge gave"
+/>
+
+A metric with no verdict reads **Not applicable** when there was nothing for it to judge, such as a
+rule whose field wasn't recorded or an expected-response metric on a test without one.
+
+### Not judged
+
+A run stamps each turn of a conversation with its place in the test, and turn metrics use the stamp to
+find the turn and its expectations. An app connected through the SDK writes its own turns, and
+rhesis-sdk older than 0.24.0 didn't stamp them. The platform refuses those SDKs now, but traces they
+recorded remain. On such a trace, a metric that judges turns, picks spans by their turn, or holds a
+span to its turn's expectations is **not judged**: no verdict, and a reason that says why:
+
+- "this trace has no turn stamps", naming the endpoint's SDK version and that turn metrics need 0.24.0
+  or later;
+- or, on a [re-score](/docs/runs/re-scoring), "this trace was recorded before turns were stamped".
+
+A not-judged metric never counts as a failure; the test's verdict comes from its other metrics. The
+run's **Configuration** tab lists it under **Left out**. Metrics on the whole conversation still run.
+Update the SDK and [run the test again](/docs/runs/run-again) to judge its turns. A one-turn test is
+never left not judged, since its one turn can't be misplaced.
+
+## Errors
+
+A result reads **Error** when the test could not be judged, for example when the endpoint never
+answered (the drawer says which HTTP status came back) or when a simulated test has no goal: such a
+test ends with "a simulation needs a goal". Add a goal, or turn the simulation off.
+
+## Reviewers' verdicts
+
+Record a human verdict on a result, a metric or a turn in the **Annotations** tab; it overrides the
+automated one. See [Annotations](/docs/annotations). After a [re-score](/docs/runs/re-scoring), a
+verdict carried over from the earlier run is marked with an icon, and the icon says when the new judge
+disagrees.
+
+## Next steps
+
+- Compare two runs test by test: [Runs](/docs/runs#compare-runs)
+- Copy a run's tool calls into the test: [Checking Tool Calls](/docs/metrics/tool-calls)
+- Track pass rates across runs in [Insights](/docs/results-overview)

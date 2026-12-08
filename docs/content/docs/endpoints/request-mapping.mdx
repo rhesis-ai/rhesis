@@ -231,9 +231,10 @@ Use the `messages` template variable. Rhesis detects this and switches to statel
 }`}
 </CodeBlock>
 
-**Single-turn auto-population** — for single test runs (outside a multi-turn conversation), Rhesis automatically builds the messages array from the test input and system prompt. You do not need to provide the array manually.
-
-Rhesis builds the messages array incrementally during multi-turn execution:
+Rhesis builds the messages array turn by turn from the system prompt, the conversation so far and the
+current input, so a one-turn test sends a one-message array. You do not provide the array yourself.
+A test's [given history](/docs/tests#given-history) goes into the array as earlier turns, which is
+why given history needs this mapping:
 
 <CodeBlock filename="messages-format.json" language="json">
   {`[

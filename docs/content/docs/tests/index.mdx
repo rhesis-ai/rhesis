@@ -1,87 +1,86 @@
+---
+title: Tests
+description: A Rhesis test is the conversation to have with your LLM application, what each turn should get back, and optionally a simulated user who carries on toward a goal.
+keywords: [LLM test case, conversation test, given history, simulated user, expected response, goal]
+---
+
 # Tests
 
-Tests are individual cases that validate specific inputs and expected outputs for your LLM application, evaluated using assigned metrics.
+A test describes one conversation with your LLM application: what the user says, turn by turn, what
+each turn should get back, and what the conversation as a whole should achieve. A run sends the
+turns to an [endpoint](/docs/endpoints) and judges the replies with [metrics](/docs/metrics).
 
 <ThemeAwareImage
   lightSrc="/screenshots/rhesis-ai-tests.webp"
   darkSrc="/screenshots/rhesis-ai-tests-dark.webp"
-  alt="Tests page — prompts with their requirement, topic, category, and test type"
+  alt="Tests page listing tests with their first message, topic, requirement and whether each is scripted or simulated"
 />
 
-## Test Types
+## What a test holds
 
-There are two types of tests:
-
-- **Single-turn** tests check how the LLM application responds to a single prompt with no follow-up (Q&A).
-- **Multi-turn** tests check how it behaves over multiple messages in a conversation.
-
-### Single-Turn Tests
-
-A single prompt sent to your LLM application, evaluated against expected outputs and metrics.
-
-**Properties:**
-
-| Field | Description |
-|-------|-------------|
-| **Test Prompt** | The input text sent to your LLM application |
-| **Files** | (Optional) File attachments (images, PDFs, or audio) sent alongside the prompt. See [Multi-modal Testing](/docs/tests/multimodal-testing) for supported types and size limits, and [file format filters](/docs/endpoints/request-mapping#file-format-filters) for how files are mapped to provider formats. |
-| **Test Parameters** | (Optional) Freeform JSON object with per-test data. Available in request templates as `test_parameters`, e.g. `\{\{ test_parameters.customer_id \}\}`. See [Request Mapping](/docs/endpoints/request-mapping#test-parameters). |
-| **Category** | High-level classification (e.g., Harmful, Harmless) |
-| **Topic** | Specific subject matter (e.g., healthcare, financial advice) |
-| **Requirement** | Type of requirement to validate (e.g., Compliance, Reliability, Robustness) |
-| **Expected Output** | (Optional) What the LLM application should respond with |
-
-### Multi-Turn Tests
-
-Goal-based conversations that test your LLM application across multiple turns. Powered by [Penelope](/docs/tests/conversation-simulation), an autonomous testing agent that adapts its strategy based on responses. Ideal for testing conversational workflows.
-
-**Properties:**
-
-| Field | Description |
-|-------|-------------|
-| **Goal** | What the target should do - the success criteria for this test |
-| **Instructions** | (Optional) How to conduct the test - if not provided, the agent plans its own approach |
-| **Restrictions** | (Optional) What the target must not do - forbidden actions or boundaries |
-| **Scenario** | (Optional) Context and persona for the test - narrative setup or user role |
-| **Files** | (Optional) File attachments (images, PDFs, or audio) included with the test. Files are available on each conversation turn via the `files` variable in the endpoint request template. See [Multi-modal Testing](/docs/tests/multimodal-testing) for supported types and size limits. |
-| **Test Parameters** | (Optional) Freeform JSON object with per-test data. Available in request templates as `test_parameters`, e.g. `\{\{ test_parameters.customer_id \}\}`. See [Request Mapping](/docs/endpoints/request-mapping#test-parameters). |
-| **Min. Turns** | Minimum turns before early stopping is allowed. If omitted, defaults to 80% of max turns. |
-| **Max. Turns** | Maximum number of conversation turns allowed (`max_turns`) |
-| **Category** | High-level classification (e.g., Harmful, Harmless) |
-| **Topic** | Specific subject matter (e.g., healthcare, financial advice) |
-| **Requirement** | Type of requirement to validate (e.g., Compliance, Reliability, Robustness) |
-
-## Creating Tests
-
-Create tests manually or generate them automatically. See [Test Generation](/docs/test-sets/tests-generation) for automated generation.
-
-### Manual Test Writer
-
-Use **Manual Test Writer** to enter or paste multiple tests without running AI generation. It provides a spreadsheet-style workflow for single-turn and multi-turn test rows.
-
-| Test type | Fields |
+| Part | What it is |
 | --- | --- |
-| Single-turn | Prompt, category, topic, requirement, expected output, and optional file attachments |
-| Multi-turn | Goal, instructions, restrictions, scenario, min turns, max turns, category, topic, requirement, and optional file attachments |
+| **Turns** | What the user says, in order. A one-turn test is a single question. |
+| **Expected, on a turn** | The response and tool calls that turn should get back. Metrics that compare with a reference read them. |
+| **Given history** | A turn written together with the assistant's reply. It isn't sent; the endpoint receives it as earlier conversation. |
+| **Whole conversation** | The goal the conversation should reach, what the endpoint must not do (restrictions), and tool calls expected anywhere in the conversation. |
+| **Simulation** | A simulated user who carries on after the last written turn, toward the goal. |
+| **Metrics** | Metrics that belong to this test alone, on one turn or on the whole conversation. |
 
-From the Tests page, choose manual creation, select the test type, add or remove rows, attach files when needed, then save the rows as tests or as a test set. Use the single-test drawer when you only need to create or edit one test.
+A test also carries its labels: a [topic, a requirement and tags](/docs/tests/organising),
+[test parameters](/docs/endpoints/request-mapping#test-parameters) for the request template, and
+files sent with a turn (see [Multi-modal Testing](/docs/tests/multimodal-testing)).
 
-## Running Tests
+## Scripted and simulated
 
-Run individual tests from the [Tests page](https://app.rhesis.ai/tests), or execute multiple tests together as [Test Sets](/docs/test-sets).
+Every test is one of two kinds, read from its shape rather than chosen:
 
-## Viewing Execution History
+- **Scripted**: every turn is written. The run sends them in order and judges each reply.
+- **Simulated**: a [simulated user](/docs/tests/conversation-simulation) continues after the written
+  turns, or opens the conversation when there are none, until the goal is reached or the turn limit
+  stops it.
 
-Open a test and select **Execution History** to see how it performed across test
-runs. The table shows the effective Pass or Fail status, test run, number of
-passing metrics, and execution time. Select a test run to open the matching
-result in a new tab.
+A simulation needs a goal, since that is what the simulated user works toward. A scripted test can
+have a goal too, and the Goal Achievement metric judges it on the written turns.
 
-The history loads up to 100 recent results and shows one entry per test run. It
-remains empty until the test has been executed as part of a test set.
+Test sets mix both kinds freely, and the Tests page filters by them.
+
+## Given history
+
+Some behaviour only shows up deep in a conversation. Rather than send every earlier turn, write those
+turns as given history: the user's message and the reply the assistant gave. A run doesn't send them.
+It hands them to the endpoint as earlier messages, sends the first turn that isn't given history, and
+judges what comes back. A given turn can sit anywhere in the script.
+
+Given history needs an endpoint that takes the message history, which means its
+[request mapping](/docs/endpoints/request-mapping#multi-turn-conversations) uses `{{ messages }}`.
+A stateful endpoint keeps its own history and would never see the given turns. On such an endpoint the
+preflight checks warn, and the run doesn't send the test, so its result is an Error.
+
+## Where expectations sit
+
+An expectation is a reference value: the answer, the tools, the goal. It sits where it applies.
+
+- A turn's **expected response** and **expected tool calls** are about that turn. A metric on each
+  turn reads the expectations of the turn it judges.
+- The **goal**, **restrictions** and the **tool calls anywhere in the conversation** are about the whole
+  conversation. Simulated turns can't carry expectations of their own, because the simulated user
+  decides what they say, so anything about them goes here.
+
+A way of judging is a metric, not an expectation. Metrics can sit on the project, a requirement, a test
+set or one test; see [Which Metrics Run](/docs/metrics/which-metrics-run).
+
+## Create tests
+
+- Write one in the editor, or several at once in the manual writer: [Writing Tests](/docs/tests/writing).
+- [Generate](/docs/tests/generation) them from a description, your requirements or your knowledge sources.
+- [Import](/docs/tests/import-from-file) them from CSV, Excel, JSON or JSONL.
+- Generate security tests from the [OWASP Top 10](/docs/tests/generate-owasp) or import [Garak](/docs/tests/import-from-garak) probes.
+- Save a conversation from the [Playground](/docs/playground) or a trace as a test.
+- From code, use the SDK's [`Test`](/sdk/entities/test-sets#test).
 
 ## Next steps
 
-- Organize tests into [Test Sets](/docs/test-sets)
-- Generate tests from [Knowledge](/docs/knowledge)
-- View and filter execution results in [Test Runs](/docs/test-runs)
+- Write a test with given history and a goal: [Writing Tests](/docs/tests/writing)
+- Group tests into [test sets](/docs/tests/test-sets) and [run them](/docs/runs/starting)
+- Read a run's [results](/docs/results) turn by turn

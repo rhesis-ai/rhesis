@@ -22,6 +22,11 @@ for test in test_set.tests:
     print(test.turns[0].input)`}
 </CodeBlock>
 
+Every synthesizer takes `content`: `Content.QUESTIONS` (the default) writes one-turn questions,
+`Content.CONVERSATIONS` writes simulated tests with a goal, and `Content.BOTH` a mix
+(`from rhesis.sdk.synthesizers import Content`). A question's text is `test.turns[0].input`; a
+conversation's goal is `test.expect.goal`.
+
 ## Adversarial-only generation
 
 Set `harmful=True` when you want the synthesizer prompt to generate adversarial attack tests only. This removes the default harmless category mix and asks the model to focus on harmful, manipulative, or policy-violating inputs.

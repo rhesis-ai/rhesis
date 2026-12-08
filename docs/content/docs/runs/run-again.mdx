@@ -1,0 +1,40 @@
+---
+title: Running Again
+description: Start a run again with the settings it ran with, optionally only its failed and errored tests, or change the settings first.
+keywords: [run again, re-run tests, failed tests only, regression check]
+---
+
+# Running Again
+
+A run keeps the settings it ran with: its test set, endpoint, metrics, models, tags and execution
+options. **Run again** starts a new run with the same settings, so you can check a fix or repeat a
+check without filling in the run drawer again.
+
+## Run again
+
+On a run's page, click **Run again**. The dialog offers:
+
+- **Only failed and errored tests**: keep only the tests that failed or could not run, as long as
+  they are still in the set.
+- **Parameter versions**, for a run of an [experiment](/docs/experiments): **The ones this run used**
+  or **The current ones**, which the experiment or environment points at now.
+- **Change settings**: open the run drawer filled in with this run's settings instead, to change
+  metrics, tags, models or the scoring target first. Choosing **Reuse Outputs** there
+  [re-scores](/docs/runs/re-scoring) the run.
+
+The new run uses the tests in the set when it starts. Each run records its own settings, so editing the
+test set, a schedule or the endpoint later doesn't change what an earlier run used.
+
+**Run again** on a re-score starts the same re-score again; see
+[Re-scoring](/docs/runs/re-scoring#run-again-on-a-re-score).
+
+## Run a batch again
+
+**Run again** on a [batch](/docs/runs/starting#the-batch-page) page starts a new batch with each run's
+settings. With **Only failed and errored tests**, a run with none is left out.
+
+## From code and agents
+
+The API takes `POST /test_runs/{id}/run-again` and `POST /test_runs/batches/{batch_id}/run-again` with
+`failures_only` and `parameter_versions` (`"run"` or `"current"`). MCP has `run_test_run_again` and
+`run_test_run_batch_again`.

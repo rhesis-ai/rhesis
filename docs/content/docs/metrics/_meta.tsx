@@ -2,11 +2,11 @@ import type { MetaRecord } from "nextra";
 
 const meta: MetaRecord = {
   index: "Overview",
+  "which-metrics-run": "Which Metrics Run",
   targets: "Metric Targets",
   "describe-target": "Describing a Target",
   rules: "Rules",
   deepeval: "DeepEval",
-  "trace-metrics": "Trace Metrics",
   "code-metrics": "Code Metrics",
   "tool-calls": "Checking Tool Calls",
   "trace-judges": "Judges That Read the Trace",

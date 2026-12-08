@@ -25,7 +25,7 @@ After a successful response, the JSON tree is clickable. Click any key to map it
 | **Mapping** | Request body template and response mapping |
 | **Test** | Interactive test-and-map workbench |
 
-Execution history is available from the [Test Runs](/docs/test-runs) pages and
+Execution history is available from the [Test Runs](/docs/runs) pages and
 grids rather than an endpoint detail tab.
 
 ## Exploring an Endpoint Programmatically
@@ -97,7 +97,7 @@ The test button in the endpoint form and on the endpoint page waits at most 5 mi
 
 If your API takes longer than the proxies in front of it allow a request to stay open, run it as an [SDK endpoint](/docs/endpoints/sdk-endpoints#long-running-jobs) instead.
 
-A test run also limits each test as a whole, covering every call it makes, including retries and every turn of a multi-turn test. That limit is the endpoint's timeout plus 5 minutes, and at least 30 minutes. It can only be shorter than the endpoint's timeout when `per_test_timeout` or the server's `MAX_PER_TEST_TIMEOUT` is set lower; the run then shows a warning. A test stopped by it is recorded with an error that says so. To change it for one run, pass `per_test_timeout` (seconds) in the run's execution options.
+A test run also limits each test as a whole, covering every call it makes, including retries and every turn of a conversation. That limit is the endpoint's timeout plus 5 minutes, and at least 30 minutes. It can only be shorter than the endpoint's timeout when `per_test_timeout` or the server's `MAX_PER_TEST_TIMEOUT` is set lower; the run then shows a warning. A test stopped by it is recorded with an error that says so. To change it for one run, pass `per_test_timeout` (seconds) in the run's execution options.
 
 ## Disabling Tracing
 

@@ -45,7 +45,7 @@ In this example:
 - The **root span** (`function.chat`) is the entry point
 - **Child spans** show each nested operation with timing
 
-When metrics judged a trace, the span tree and the sequence view show a verdict badge on each span a metric judged on its own, such as each tool call a tool-call metric checked, or a turn's root span for the metrics run on that turn. See [Trace Metrics](/docs/metrics/trace-metrics#trace-drawer) for what the badges mean and where the results are listed.
+When metrics judged a trace, the span tree and the sequence view show a verdict badge on each span a metric judged on its own, such as each tool call a tool-call metric checked, or a turn's root span for the metrics run on that turn. See [Production Scoring](/docs/production-scoring#trace-drawer) for what the badges mean and where the results are listed.
 
 ## Traces Dashboard
 
@@ -69,7 +69,7 @@ received the traces.
 
 ## Conversation Traces
 
-For multi-turn tests and chat sessions, traces group into conversation threads with turn-by-turn navigation across the tree, sequence, and graph views. See [Conversation Tracing](/docs/tracing/conversation-tracing) for the full walkthrough.
+For tests with several turns and chat sessions, traces group into conversation threads with turn-by-turn navigation across the tree, sequence, and graph views. See [Conversation Tracing](/docs/tracing/conversation-tracing) for the full walkthrough.
 
 ## Reading traces back
 
@@ -160,7 +160,7 @@ Traces originate from **normal application operation**. They capture live behavi
 
 - [Getting Started](/docs/tracing/setup) - Configure tracing in your application
 - [Decorators](/docs/tracing/decorators) - `@observe` and `@endpoint`
-- [Trace Metrics](/docs/metrics/trace-metrics) - Automatic evaluation on live traces
+- [Production Scoring](/docs/production-scoring) - Automatic evaluation on live traces
 - [Traces & Spans](/sdk/entities/traces) - Read traces back from the SDK
 - [Token Costs](/docs/tracing/costs) - Check what a trace or test run cost
 - [OTLP](/docs/tracing/otlp) - Send traces from an OpenTelemetry Collector, Grafana Alloy or an OpenTelemetry SDK
