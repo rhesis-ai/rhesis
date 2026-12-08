@@ -11,6 +11,8 @@ export interface TraceRescoreRequest {
   environment?: string;
   test_run_id?: string;
   metric_ids?: string[];
+  /** The judge; the project's evaluation model when left out. */
+  evaluation_model_id?: string;
   limit?: number;
   dry_run?: boolean;
 }

@@ -15,6 +15,7 @@ import { JsonPreview } from '@/app/(protected)/endpoints/components/JsonPreview'
 import { testPreviewSx } from '@/app/(protected)/endpoints/components/endpoint-styles';
 import { asVersionInfo, versionInfoSourceLabel } from '@/utils/version-info';
 import { runTestsTagged } from '@/utils/test-run-utils';
+import { RESCORE_COPY, rescoreOf } from '@/utils/run-rescore';
 import { useMetricTargets } from '@/hooks/useLookups';
 import { formatMetricTarget } from '@/utils/metric-targets';
 import { rem, SECTION_SPACING } from '@/styles/theme-constants';
@@ -79,6 +80,7 @@ export default function TestRunConfigurationTab({
   const leftOut = testRun.attributes?.left_out_metrics ?? [];
   const executionMode = executionModeLabel(attrs?.execution_mode);
   const scoringTarget = attrs?.rescore ? 'Reuse Outputs' : 'Fresh Outputs';
+  const rescore = rescoreOf(testRun);
   const evaluationModel =
     attrs?.evaluation_model_name ||
     attrs?.evaluation_model_id ||
@@ -230,6 +232,17 @@ export default function TestRunConfigurationTab({
             <Grid size={{ xs: 12, sm: 6 }}>
               <ViewField label="Scoring Target" value={scoringTarget} />
             </Grid>
+            {rescore && (
+              <Grid size={{ xs: 12 }}>
+                <ViewField label={RESCORE_COPY.PREFIX}>
+                  {rescore.href ? (
+                    <Link href={rescore.href}>{rescore.what}</Link>
+                  ) : (
+                    <Typography>{rescore.what}</Typography>
+                  )}
+                </ViewField>
+              </Grid>
+            )}
           </Grid>
         </Box>
       </Box>

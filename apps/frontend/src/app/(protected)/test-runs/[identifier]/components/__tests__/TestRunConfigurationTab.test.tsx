@@ -212,3 +212,25 @@ describe('TestRunConfigurationTab version information', () => {
     ).toBeInTheDocument();
   });
 });
+
+describe('TestRunConfigurationTab re-score', () => {
+  it('links the run a re-score judged again', async () => {
+    const run = {
+      ...testRun({ run_config: { rescore: { source_run_id: 'run-0' } } }),
+      rescore_source: { id: 'run-0', name: 'confident-donkey' },
+    } as unknown as TestRunDetail;
+    const { container } = render(<TestRunConfigurationTab testRun={run} />);
+
+    expect(screen.getByText('Reuse Outputs')).toBeInTheDocument();
+    expect(
+      screen.getByRole('link', { name: 'confident-donkey' })
+    ).toHaveAttribute('href', '/test-runs/run-0');
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('shows no re-score row on a run that called its endpoint', () => {
+    render(<TestRunConfigurationTab testRun={testRun({ run_config: {} })} />);
+
+    expect(screen.queryByText('Re-score of')).not.toBeInTheDocument();
+  });
+});

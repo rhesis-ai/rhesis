@@ -37,6 +37,7 @@ import { useCurrency } from '@/contexts/CurrencyContext';
 import { usageColumns, USAGE_COLUMNS_HIDDEN_BY_DEFAULT } from './usage-columns';
 import { rem } from '@/styles/theme-constants';
 import RunNameCell, { batchOf, scheduleOf } from './RunNameCell';
+import { rescoreOf } from '@/utils/run-rescore';
 
 interface TestRunsGridProps {
   canCreate?: boolean;
@@ -174,6 +175,7 @@ export default function TestRunsGrid({
             name={params.row.name || ''}
             schedule={scheduleOf(params.row)}
             batch={batchOf(params.row)}
+            rescore={rescoreOf(params.row)}
           />
         ),
       },
