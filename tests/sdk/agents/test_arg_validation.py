@@ -10,36 +10,36 @@ BULK_SCHEMA = {
     "type": "object",
     "properties": {
         "name": {"type": "string"},
-        "test_set_type": {"type": "string"},
+        "content": {"type": "string"},
         "tests": {
             "type": "array",
             "items": {
                 "type": "object",
                 "properties": {
                     "requirement": {"type": "string"},
-                    "category": {"type": "string"},
+                    "origin": {"type": "string"},
                     "topic": {"type": "string"},
-                    "prompt": {
+                    "expect": {
                         "anyOf": [
                             {
                                 "type": "object",
-                                "properties": {"content": {"type": "string"}},
-                                "required": ["content"],
+                                "properties": {"goal": {"type": "string"}},
+                                "required": ["goal"],
                             },
                             {"type": "null"},
                         ]
                     },
                 },
-                "required": ["requirement", "category", "topic"],
+                "required": ["requirement", "origin", "topic"],
             },
         },
     },
-    "required": ["name", "test_set_type", "tests"],
+    "required": ["name", "content", "tests"],
 }
 
 
 def _test_item(**overrides):
-    item = {"requirement": "b", "category": "c", "topic": "t"}
+    item = {"requirement": "b", "origin": "c", "topic": "t"}
     item.update(overrides)
     return item
 
@@ -51,35 +51,35 @@ class TestFindMissingArguments:
         assert find_missing_arguments({}, {}) is None
 
     def test_valid_payload_passes(self):
-        args = {"name": "n", "test_set_type": "Multi-Turn", "tests": [_test_item()]}
+        args = {"name": "n", "content": "conversations", "tests": [_test_item()]}
         assert find_missing_arguments(args, BULK_SCHEMA) is None
 
     def test_missing_top_level_field(self):
         args = {"name": "n", "tests": [_test_item()]}
         error = find_missing_arguments(args, BULK_SCHEMA)
         assert error is not None
-        assert "test_set_type" in error
+        assert "content" in error
 
     def test_missing_item_field_is_located_by_index(self):
         args = {
             "name": "n",
-            "test_set_type": "Single-Turn",
+            "content": "questions",
             "tests": [_test_item(), {"requirement": "b"}],
         }
         error = find_missing_arguments(args, BULK_SCHEMA)
         assert error is not None
-        assert "tests[1].category" in error
+        assert "tests[1].origin" in error
         assert "tests[1].topic" in error
 
     def test_nested_object_required_field(self):
         args = {
             "name": "n",
-            "test_set_type": "Single-Turn",
-            "tests": [_test_item(prompt={"language_code": "en"})],
+            "content": "questions",
+            "tests": [_test_item(expect={"restrictions": "r"})],
         }
         error = find_missing_arguments(args, BULK_SCHEMA)
         assert error is not None
-        assert "tests[0].prompt.content" in error
+        assert "tests[0].expect.goal" in error
 
     def test_empty_arguments_get_a_distinct_message(self):
         """The silently-dropped-payload case must not read like a normal miss."""
@@ -92,24 +92,24 @@ class TestFindMissingArguments:
         """Bulk payloads are sampled, not scanned end to end."""
         args = {
             "name": "n",
-            "test_set_type": "Single-Turn",
+            "content": "questions",
             "tests": [_test_item() for _ in range(20)] + [{"requirement": "b"}],
         }
         assert find_missing_arguments(args, BULK_SCHEMA) is None
 
     def test_null_counts_as_missing(self):
-        args = {"name": None, "test_set_type": "Single-Turn", "tests": [_test_item()]}
+        args = {"name": None, "content": "questions", "tests": [_test_item()]}
         error = find_missing_arguments(args, BULK_SCHEMA)
         assert error is not None
         assert "name" in error
 
     def test_loose_enum_values_are_not_rejected(self):
         """The API normalises casing, so local checks must not second-guess it."""
-        args = {"name": "n", "test_set_type": "multi_turn", "tests": [_test_item()]}
+        args = {"name": "n", "content": "Conversations", "tests": [_test_item()]}
         assert find_missing_arguments(args, BULK_SCHEMA) is None
 
     def test_empty_list_is_left_to_the_server(self):
-        args = {"name": "n", "test_set_type": "Single-Turn", "tests": []}
+        args = {"name": "n", "content": "questions", "tests": []}
         assert find_missing_arguments(args, BULK_SCHEMA) is None
 
 

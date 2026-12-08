@@ -30,7 +30,6 @@ flowchart TB
   Metric -->|"evaluates via requirement link"| TestResult
   Test --> TestResult
   TestRun --> TestResult
-  TestConfiguration["TestConfiguration (internal)"] -.->|"auto-created"| TestRun
   TestRun --> Trace
   TestResult -->|"human verdict"| Annotation
   Test -->|"human verdict"| Annotation

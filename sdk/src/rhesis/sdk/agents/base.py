@@ -479,7 +479,7 @@ class BaseAgent:
     def _unwrap_optional(prop: Dict[str, Any]) -> Dict[str, Any]:
         """Return the single meaningful variant of an ``anyOf``/``oneOf``.
 
-        ``Optional[TestPrompt]`` reaches us as ``anyOf: [TestPrompt, null]``.
+        ``Optional[Simulation]`` reaches us as ``anyOf: [Simulation, null]``.
         Unwrapping it is what lets the nested renderer see the object's
         fields instead of stopping at the union.
         """

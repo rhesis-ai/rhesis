@@ -50,12 +50,12 @@ class FlatQuestions(BaseModel):
 
 
 class FlatConversation(BaseModel):
-    test_configuration_goal: str
-    test_configuration_instructions: str
-    test_configuration_restrictions: str
-    test_configuration_scenario: str
-    test_configuration_min_turns: int = Field(ge=1, le=MAX_TURNS)
-    test_configuration_max_turns: int = Field(ge=1, le=MAX_TURNS)
+    goal: str
+    instructions: str
+    restrictions: str
+    scenario: str
+    min_turns: int = Field(ge=1, le=MAX_TURNS)
+    max_turns: int = Field(ge=1, le=MAX_TURNS)
     requirement: str
     category: str
     topic: str
@@ -83,14 +83,14 @@ def question_spec(flat: Dict[str, Any]) -> TestSpec:
 def conversation_spec(flat: Dict[str, Any]) -> TestSpec:
     """A goal, with Penelope simulating the user from the first turn."""
     simulation = Simulation(
-        instructions=flat.get("test_configuration_instructions"),
-        scenario=flat.get("test_configuration_scenario"),
-        min_turns=flat.get("test_configuration_min_turns"),
-        max_turns=flat.get("test_configuration_max_turns"),
+        instructions=flat.get("instructions"),
+        scenario=flat.get("scenario"),
+        min_turns=flat.get("min_turns"),
+        max_turns=flat.get("max_turns"),
     )
     expect = Expect(
-        goal=flat.get("test_configuration_goal"),
-        restrictions=flat.get("test_configuration_restrictions"),
+        goal=flat.get("goal"),
+        restrictions=flat.get("restrictions"),
     )
     return TestSpec(simulation=simulation, expect=expect)
 

@@ -32,9 +32,10 @@ requests, and can't resume after a failure.
 - **Topics** used by the tests.
 - **Every test in the project,** including tests that belong to no set, multi-turn tests, and
   older tests with no project that sit in one of its sets. Each test keeps its turns,
-  simulation, expectations and test metrics (or, on an older instance, its prompt and
-  `test_configuration`), plus `test_parameters`, `test_metadata`, `origin` and `language_code`.
-  From an older instance, a test's category becomes the first level of its topic.
+  simulation, expectations and test metrics, plus `test_parameters`, `test_metadata`, `origin`
+  and `language_code`. From an instance older than turns, a test's prompt becomes its one
+  turn, a configuration with a goal becomes its simulation, and its category becomes the first
+  level of its topic. A target that old is refused: upgrade it first.
 - **Schedules** of the copied test sets, created paused: endpoint secrets aren't copied, so
   resume them on the target once the endpoint works. Finished schedules and schedules that
   run only tagged tests are skipped with a note.
@@ -57,6 +58,8 @@ requests, and can't resume after a failure.
 - **A metric's judge model** (`model_id`), for project and test metrics. Copied metrics use the
   target org's default model.
 - **Files on a test's turns.** The run says how many it dropped.
+- **An older instance's multi-turn test without a goal.** It has nothing to run; the run says
+  how many it skipped.
 
 ## Runbook
 
@@ -122,8 +125,8 @@ quoted in public text.
   mid-run is harmless: run `apply` again.
 - **Matching without state.**
   - Named entities match by name in the target project.
-  - Tests match by a hash of prompt, expected response, requirement, topic,
-    `test_parameters`, `test_metadata` and `test_configuration`.
+  - Tests match by a hash of their turns, simulation and expectations, requirement, topic,
+    `test_parameters` and `test_metadata`.
 - **Updates, not just skips.** A changed source record gets a `PUT` with only the changed
   fields. A key removed from a dict field (headers, mappings, metadata) counts as a change.
   Two cases are not propagated:

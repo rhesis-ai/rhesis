@@ -58,10 +58,9 @@ def _refuse_both(data: Dict[str, Any], field: str, names: Iterable[str]) -> None
 
 
 def _refuse_old_fields(data: Dict[str, Any]) -> None:
-    """Name what replaced a field of the old shape, rather than drop it. A stored test read
-    from the API still carries the old fields beside its ``turns``, so those pass."""
+    """Name what replaced a field of the old shape, rather than drop it."""
     old = sorted(name for name in _REPLACED if name in data)
-    if old and "turns" not in data:
+    if old:
         replaced = "; ".join(f"{name}: {_REPLACED[name]}" for name in old)
         raise ValueError(f"Test no longer takes {', '.join(old)}. {replaced}")
 

@@ -143,18 +143,13 @@ def seed_target(dst: FakeRhesis) -> str:
 
 
 SOURCE_TESTS = 10  # 9 with a prompt, plus one multi-turn test without
-PROMPTED_TESTS = 9
 
 
 def assert_in_sync(world: World, snap: dict) -> None:
     """The same check `verify` makes: nothing left to do, and nothing duplicated."""
     report = world.run(snap, dry=True)
     assert report.pending_work() == 0, report.render()
-    tests = world.rows("tests")
-    prompts = world.rows("prompts")
-    assert len(tests) == SOURCE_TESTS
-    assert len(prompts) == PROMPTED_TESTS, "orphan or duplicate prompts"
-    assert len({t["prompt_id"] for t in tests if t.get("prompt_id")}) == PROMPTED_TESTS
+    assert len(world.rows("tests")) == SOURCE_TESTS, "missing or duplicate tests"
     # 2 project metrics plus the org-level custom one, copied into the project.
     for table, n in (("endpoints", 2), ("requirements", 3), ("metrics", 3), ("test_sets", 2)):
         names = [r["name"] for r in world.rows(table)]
@@ -162,8 +157,10 @@ def assert_in_sync(world: World, snap: dict) -> None:
 
 
 def target_test(world: World, content: str) -> dict:
-    prompt = next(p for p in world.rows("prompts") if p["content"] == content)
-    return next(t for t in world.rows("tests") if t.get("prompt_id") == prompt["id"])
+    """The target's copy of the test whose first turn says `content`."""
+    return next(
+        t for t in world.rows("tests") if (t.get("turns") or [{}])[0].get("input") == content
+    )
 
 
 def by_name(world: World, table: str, name: str) -> dict:
@@ -173,7 +170,7 @@ def by_name(world: World, table: str, name: str) -> dict:
 class World:
     """A seeded source, an empty target project, and helpers to run the tool between them."""
 
-    def __init__(self, tmp_path: Path, src_shape: Shape = Shape.OLD, dst_shape: Shape = Shape.OLD):
+    def __init__(self, tmp_path: Path, src_shape: Shape = Shape.OLD, dst_shape: Shape = Shape.NEW):
         self.clock = FakeClock()
         self.src = FakeRhesis(self.clock, src_shape)
         self.seed = seed_source(self.src)
@@ -216,10 +213,7 @@ def world(tmp_path: Path) -> World:
     return World(tmp_path)
 
 
-SHAPE_PAIRS = [(src, dst) for src in Shape for dst in Shape]
-
-
-@pytest.fixture(params=SHAPE_PAIRS, ids=[f"{s.value}-to-{d.value}" for s, d in SHAPE_PAIRS])
+@pytest.fixture(params=list(Shape), ids=[f"{s.value}-to-new" for s in Shape])
 def any_world(request, tmp_path: Path) -> World:
-    """A world for each pairing of source and target versions."""
-    return World(tmp_path, *request.param)
+    """A world for each source version; the target runs the new one."""
+    return World(tmp_path, request.param)

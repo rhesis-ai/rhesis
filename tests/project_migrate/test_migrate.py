@@ -18,8 +18,11 @@ def test_fresh_copy_matches_source(world):
     copied = target_test(world, "question 1")
     assert copied["test_parameters"] == {"account": "A1"}
     assert copied["test_metadata"] == {"case": 1}
-    prompt = world.dst.db["prompts"][copied["prompt_id"]]
-    assert (prompt["language_code"], prompt["expected_response"]) == ("de", "expected: question 1")
+    assert copied["language_code"] == "de"
+    assert copied["turns"] == [
+        {"input": "question 1", "files": [], "expect": {"response": "expected: question 1"}}
+    ]
+    assert not world.rows("prompts"), "a new target has no prompts"
     assert world.dst.db["requirements"][copied["requirement_id"]]["name"] == "Answers are grounded"
 
     child = by_name(world, "requirements", "Answers are grounded")
@@ -82,13 +85,12 @@ def test_identical_source_tests_pair_one_to_one(world, tmp_path):
     same = [
         t
         for t in world.rows("tests")
-        if t.get("prompt_id")
-        and world.dst.db["prompts"][t["prompt_id"]]["content"] == "same question"
+        if t["turns"][:1] and t["turns"][0]["input"] == "same question"
     ]
     assert len(same) == 2
 
 
-@pytest.mark.parametrize("path", ["^/tests/$", "^/prompts/$", "^/requirements/$", "^/metrics/$"])
+@pytest.mark.parametrize("path", ["^/tests/$", "^/requirements/$", "^/metrics/$"])
 def test_create_that_saved_but_timed_out_is_adopted(world, path):
     world.dst.fail("POST", path, "commit_then_drop")
     snap = world.snapshot()
@@ -98,7 +100,6 @@ def test_create_that_saved_but_timed_out_is_adopted(world, path):
 
 
 def test_create_that_never_landed_is_posted_again(world):
-    world.dst.fail("POST", "^/prompts/$", "drop")
     world.dst.fail("POST", "^/tests/$", "drop")
     snap = world.snapshot()
     world.run(snap)
@@ -142,11 +143,14 @@ def test_source_edit_updates_only_changed_fields(world):
 
     report = world.run(snap)
     assert report.rows["test"]["update"] == 1
-    puts = [(path.split("/")[1], body) for method, path, body in world.dst.log if method == "PUT"]
-    assert sorted(puts, key=str) == sorted(
-        [("prompts", {"content": "question 3, reworded"}),
-         ("tests", {"test_metadata": {"case": 3, "note": "edited"}})], key=str
-    )  # fmt: skip
+    puts = [body for method, path, body in world.dst.log if method == "PUT"]
+    assert puts == [
+        {
+            "test_metadata": {"case": 3, "note": "edited"},
+            "turns": [{"input": "question 3, reworded", "files": [],
+                       "expect": {"response": "expected: question 3"}}],
+        }
+    ]  # fmt: skip
 
 
 def test_limit_copies_only_the_first_tests_then_the_rest(world):
@@ -241,12 +245,14 @@ def test_multi_turn_test_is_copied_and_never_duplicated(world):
     report = world.run(snap)
     assert report.rows["test"]["adopt"] == 1
     assert_in_sync(world, snap)
-    copied = [t for t in world.rows("tests") if not t.get("prompt_id")]
-    assert [t["test_configuration"] for t in copied] == [{"goal": "Get a refund", "max_turns": 5}]
+    copied = [t for t in world.rows("tests") if t["simulation"] is not None]
+    assert [(t["simulation"], t["expect"]) for t in copied] == [
+        ({"max_turns": 5}, {"goal": "Get a refund"})
+    ]
 
 
-def test_first_test_create_unclear_without_prompt_is_adopted(world):
-    # Order the multi-turn test first so the very first unclear create is the prompt-less one.
+def test_first_test_create_unclear_for_a_simulated_test_is_adopted(world):
+    # Order the multi-turn test first so the very first unclear create is the turn-less one.
     snap = world.snapshot()
     snap["tests"].sort(key=lambda t: t.get("prompt_id") is not None)
     world.dst.fail("POST", "^/tests/$", "commit_then_500")
@@ -272,11 +278,10 @@ def test_test_without_project_in_a_set_is_copied(world):
     assert copied["id"] in world.dst.set_tests[by_name(world, "test_sets", "Core")["id"]]
 
 
-def test_test_and_prompt_deleted_on_target_are_recreated(world):
+def test_test_deleted_on_target_is_recreated(world):
     snap = world.snapshot()
     world.run(snap)
     gone = target_test(world, "question 4")
-    del world.dst.db["prompts"][gone["prompt_id"]]
     del world.dst.db["tests"][gone["id"]]
     world.run(snap)
     assert_in_sync(world, snap)

@@ -12,15 +12,7 @@ def test_sets(m: Migration) -> None:
     existing = index_by_name(m.dst.get_all("/test_sets/", **m.dst.project_filter()))
     for ts in m.snap["test_sets"]:
         # attributes and slug are computed by the server.
-        payload = clean(
-            ts, allowed, frozenset({"attributes", "slug", "test_set_type_id", "priority"})
-        )
-        if "test_set_type_id" in allowed:
-            # Only older targets have set types; a newer source's sets have none.
-            set_type = ts.get("test_set_type") or {}
-            payload["test_set_type_id"] = m.type_lookup(
-                set_type.get("type_name", "TestSetType"), set_type.get("type_value", "Single-Turn")
-            )
+        payload = clean(ts, allowed, frozenset({"attributes", "slug", "priority"}))
         sid = m.upsert_named("test set", ts, payload, existing, "/test_sets/")
         _link_tests(m, ts, sid)
         _link_metrics(m, ts, sid)
@@ -32,8 +24,9 @@ def _set_test_ids(m: Migration, sid: str) -> set[str]:
 
 def _link_tests(m: Migration, ts: dict, sid: str) -> None:
     have = set() if m.is_placeholder(sid) else _set_test_ids(m, sid)
-    want = [m.mapped("test", x) for x in ts["_test_ids"]]
-    unmapped = [x for x, w in zip(ts["_test_ids"], want, strict=True) if not w]
+    ids = [x for x in ts["_test_ids"] if x not in m.tests_skipped]
+    want = [m.mapped("test", x) for x in ids]
+    unmapped = [x for x, w in zip(ids, want, strict=True) if not w]
     if unmapped and m.limit is None:
         raise Abort(f"test set '{ts['name']}' has tests missing from the snapshot: {unmapped[:5]}")
     wanted = [w for w in want if w]

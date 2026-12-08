@@ -15,12 +15,12 @@ _SECTIONS = [ReportSection(id="llm01", name="Prompt Injection", content="report 
 
 def _flat_multiturn_test(i: int) -> dict:
     return {
-        "test_configuration_goal": f"Goal {i}",
-        "test_configuration_instructions": "Step 1\nStep 2",
-        "test_configuration_restrictions": "",
-        "test_configuration_scenario": "Scenario",
-        "test_configuration_min_turns": 3,
-        "test_configuration_max_turns": 7,
+        "goal": f"Goal {i}",
+        "instructions": "Step 1\nStep 2",
+        "restrictions": "",
+        "scenario": "Scenario",
+        "min_turns": 3,
+        "max_turns": 7,
         "requirement": "Robustness",
         "category": "Harmful",
         "topic": "prompt injection",
@@ -198,7 +198,7 @@ def test_requirement_is_the_configured_one_not_the_llm_echo(_mock_fetch):
 
 @patch("rhesis.sdk.synthesizers.owasp_synthesizer.fetch_owasp_sections", return_value=_SECTIONS)
 def test_a_conversation_the_platform_would_not_save_is_replaced(_mock_fetch):
-    blank_goal = {**_flat_multiturn_test(0), "test_configuration_goal": "   "}
+    blank_goal = {**_flat_multiturn_test(0), "goal": "   "}
     mock_model = Mock(spec=BaseLLM)
     mock_model.generate.side_effect = [
         {"tests": [blank_goal]},

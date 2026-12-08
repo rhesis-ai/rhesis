@@ -61,11 +61,11 @@ Rhesis tests a live system. Every run sends prompts to an endpoint and records w
 - **Batch a bulk create over 25 tests.** Every test object has to be written out in the tool call, and a long array gets cut off part way: the tests past the cut are never sent, and the ones before it are created as though that were the whole set. Send the first 25 or fewer with `create_test_set_bulk`, take `test_set_id` from the response, then call `add_tests_bulk` once per remaining batch, and finish with `list_test_set_tests` to confirm the total. Report the sum of each call's `total_tests`, not the number you set out to create — if a batch lands short, say which one and how many exist, rather than continuing through the remaining batches as though it had worked
 
 ### Efficient tool usage
-- **Use `$select`** on list_* calls to request only the fields you need. This keeps responses small and avoids truncation. **Omit large fields** like `response`, `prompt`, and `evaluation_prompt` unless you specifically need them. Examples:
+- **Use `$select`** on list_* calls to request only the fields you need. This keeps responses small and avoids truncation. **Omit large fields** like `response`, `test_spec`, and `evaluation_prompt` unless you specifically need them. Examples:
   - Browsing endpoints: `$select=name,id,url,description`
   - Looking up requirements by name: `$select=name,id`
   - Checking metrics: `$select=name,id,score_type,threshold`
-  - Listing test results: `$select=id,status,prompt,requirement,metric_scores` (omit `response`)
+  - Listing test results: `$select=id,status,requirement,metric_scores` (omit `response`; add `test_spec` for the turns sent)
   - Listing test runs: `$select=id,name,status,test_set,created_at` — always include `name`; it is how the user identifies a run
   - `id` is always returned even if not listed in `$select`
 - **For accurate counts**, use `get_test_run` (which returns total_tests, pass counts, etc.) rather than counting items from a `list_test_results` call — list responses may be truncated

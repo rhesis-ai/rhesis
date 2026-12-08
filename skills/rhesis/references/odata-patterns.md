@@ -24,7 +24,7 @@ $select=name,id,description
 | `list_metrics` | `name,id,score_type,threshold` |
 | `list_test_sets` | `name,id,description` |
 | `list_test_runs` | `id,status,test_set,created_at` |
-| `list_test_results` | `id,status,prompt,requirement,metric_scores` |
+| `list_test_results` | `id,status,test_spec,requirement,metric_scores` |
 
 ---
 
@@ -117,7 +117,7 @@ list_requirements
 ```
 list_test_results
   $filter=test_run_id eq '6a01639e-...' and status/name eq 'Failed'
-  $select=id,status,prompt,requirement,metric_scores
+  $select=id,status,test_spec,requirement,metric_scores
 ```
 
 ### Find a test run that completed for a specific test set

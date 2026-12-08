@@ -56,7 +56,7 @@ Never count items from `list_test_results` for totals — the list may be pagina
 ```
 list_test_results
   $filter=test_run_id eq '<uuid>'
-  $select=id,status,prompt,requirement,metric_scores
+  $select=id,status,test_spec,requirement,metric_scores
 ```
 
 Keep `$select` minimal. Add `response` only if you need the full endpoint response — it is a large field that causes truncation.
