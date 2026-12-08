@@ -13,7 +13,7 @@ exercised on their own, with no settings or fsspec filesystem involved.
 
 import uuid
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -143,6 +143,40 @@ class TestDropStorageOwnedMetadata:
     def test_leaves_untouched_metadata_alone(self, metadata):
         source = schemas.SourceCreate(title="t", source_metadata=metadata)
         assert drop_storage_owned_metadata(source).source_metadata == metadata
+
+
+class TestDeleteSourceIsOrgScoped:
+    """Removing a stored file checks its owner, as reading one does."""
+
+    def _handler(self):
+        from rhesis.backend.app.services.handlers.document import DocumentHandler
+
+        handler = DocumentHandler()
+        handler.storage_service = _storage("gcs", "rhesis-bucket")
+        handler.storage_service.delete_file = AsyncMock(return_value=True)
+        return handler
+
+    @pytest.mark.asyncio
+    async def test_deletes_a_file_inside_the_organization(self):
+        handler = self._handler()
+        path = f"rhesis-bucket/{ORG}/report.pdf"
+        assert await handler.delete_source(path, ORG) is True
+        handler.storage_service.delete_file.assert_awaited_once_with(path)
+
+    @pytest.mark.parametrize(
+        "path",
+        [
+            "x//proc/self/environ",
+            f"rhesis-bucket/{OTHER_ORG}/secret.pdf",
+            "/etc/passwd",
+        ],
+    )
+    @pytest.mark.asyncio
+    async def test_refuses_a_file_outside_the_organization(self, path):
+        handler = self._handler()
+        with pytest.raises(ValueError):
+            await handler.delete_source(path, ORG)
+        handler.storage_service.delete_file.assert_not_awaited()
 
 
 class TestValidateSourceForExtraction:
