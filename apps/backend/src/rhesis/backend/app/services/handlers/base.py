@@ -52,15 +52,21 @@ class BaseSourceHandler(ABC):
         pass
 
     @abstractmethod
-    async def delete_source(self, file_path: str) -> bool:
+    async def delete_source(self, file_path: str, organization_id: str) -> bool:
         """
         Delete source from storage.
 
         Args:
             file_path: Path to the source in storage
+            organization_id: Organization the source belongs to. Required so a
+                stored path is checked against its owner before anything is
+                removed, as the read path does.
 
         Returns:
             bool: True if successful, False otherwise
+
+        Raises:
+            ValueError: If the path is not inside the organization's prefix
         """
         pass
 

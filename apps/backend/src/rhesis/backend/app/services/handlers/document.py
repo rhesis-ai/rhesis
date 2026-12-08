@@ -85,17 +85,22 @@ class DocumentHandler(BaseSourceHandler):
         """
         return await self.storage_service.get_file(file_path)
 
-    async def delete_source(self, file_path: str) -> bool:
+    async def delete_source(self, file_path: str, organization_id: str) -> bool:
         """
         Delete source from storage.
 
         Args:
             file_path: Path to the source in storage
+            organization_id: Organization the source belongs to
 
         Returns:
             bool: True if successful, False otherwise
+
+        Raises:
+            ValueError: If the path is not inside the organization's prefix
         """
-        return await self.storage_service.delete_file(file_path)
+        resolved = self.storage_service.resolve_org_scoped_path(file_path, organization_id)
+        return await self.storage_service.delete_file(resolved)
 
     async def extract_source_content(self, file_path: str) -> str:
         """
