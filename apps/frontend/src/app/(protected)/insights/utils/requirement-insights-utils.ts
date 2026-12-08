@@ -188,9 +188,12 @@ export function buildEndpointRunFilter(endpointId: string): string {
   return `test_configuration/endpoint_id eq '${endpointId}'`;
 }
 
-/** Runs carrying `tag`, matched case-insensitively like a report's run tag. */
-export function buildRunTagFilter(tag: string): string {
-  return `_tags_relationship/any(x: tolower(x/tag/name) eq tolower('${escapeODataValue(tag.trim())}'))`;
+/** Runs carrying any of `tags`, matched case-insensitively like a report's run tag. */
+export function buildRunTagFilter(tags: string[]): string {
+  const clauses = tags.map(
+    tag => `tolower(x/tag/name) eq tolower('${escapeODataValue(tag.trim())}')`
+  );
+  return `_tags_relationship/any(x: ${clauses.join(' or ')})`;
 }
 
 /** The run fields Insights reads: ids for queries, name and date for the run picker. */
@@ -201,15 +204,16 @@ export async function fetchTestRunsForEndpoint(
   timeRange?: InsightsTimeRange,
   factory: ApiClientFactory = new ApiClientFactory(),
   includeExperiments = false,
-  runTag = ''
+  runTags: string[] = []
 ): Promise<Pick<TestRun, 'id' | 'name' | 'created_at'>[]> {
   const client = factory.getTestRunsClient();
   const filterParts = [buildEndpointRunFilter(endpointId)];
   if (!includeExperiments) {
     filterParts.push('experiment_id eq null');
   }
-  if (runTag.trim()) {
-    filterParts.push(buildRunTagFilter(runTag));
+  const tags = runTags.filter(tag => tag.trim());
+  if (tags.length > 0) {
+    filterParts.push(buildRunTagFilter(tags));
   }
   if (timeRange) {
     const timeFilter = buildTestRunTimeFilter(timeRange);
@@ -274,7 +278,7 @@ export async function fetchTestRunIdsForEndpoint(
   endpointId: string,
   timeRange: InsightsTimeRange | undefined,
   includeExperiments: boolean,
-  runTag: string,
+  runTags: string[],
   factory?: ApiClientFactory
 ): Promise<string[]> {
   const runs = await fetchTestRunsForEndpoint(
@@ -282,7 +286,7 @@ export async function fetchTestRunIdsForEndpoint(
     timeRange,
     factory,
     includeExperiments,
-    runTag
+    runTags
   );
   return runs.map(run => run.id);
 }
@@ -316,7 +320,7 @@ export async function resolveInsightsQueryTestRunIds(
     | 'timeRange'
     | 'testRunIds'
     | 'includeExperiments'
-    | 'runTag'
+    | 'runTags'
   >,
   factory?: ApiClientFactory
 ): Promise<string[]> {
@@ -327,7 +331,7 @@ export async function resolveInsightsQueryTestRunIds(
       filters.endpointId,
       resolveInsightsTimeRange(filters.timeRange),
       filters.includeExperiments,
-      filters.runTag,
+      filters.runTags,
       factory
     );
   } else if (filters.testRunIds.length > 0) {
@@ -337,7 +341,7 @@ export async function resolveInsightsQueryTestRunIds(
       filters.endpointId,
       undefined,
       filters.includeExperiments,
-      filters.runTag,
+      filters.runTags,
       factory
     );
   }

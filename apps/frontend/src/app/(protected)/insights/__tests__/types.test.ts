@@ -1,4 +1,5 @@
 import {
+  cleanRunTags,
   normalizeInsightsFilters,
   resolveInsightsTimeRange,
   timeRangeToStatsParams,
@@ -27,7 +28,7 @@ describe('normalizeInsightsFilters', () => {
         timeRange: '1m',
         testRunIds: [],
         includeExperiments: false,
-        runTag: '',
+        runTags: [],
       }
     );
   });
@@ -49,8 +50,15 @@ describe('normalizeInsightsFilters', () => {
       timeRange: 'always',
       testRunIds: ['run-1'],
       includeExperiments: false,
-      runTag: '',
+      runTags: [],
     });
+  });
+});
+
+describe('cleanRunTags', () => {
+  it('trims and drops blanks and repeats', () => {
+    expect(cleanRunTags([' a ', '', 'b', 'a'])).toEqual(['a', 'b']);
+    expect(cleanRunTags(undefined)).toEqual([]);
   });
 });
 

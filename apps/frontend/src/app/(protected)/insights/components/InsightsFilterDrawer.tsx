@@ -59,7 +59,7 @@ export type InsightsDrawerFilters = Pick<
   | 'timeRange'
   | 'testRunIds'
   | 'includeExperiments'
-  | 'runTag'
+  | 'runTags'
 >;
 
 export const EMPTY_INSIGHTS_DRAWER_FILTERS: InsightsDrawerFilters = {
@@ -70,7 +70,7 @@ export const EMPTY_INSIGHTS_DRAWER_FILTERS: InsightsDrawerFilters = {
   timeRange: DEFAULT_INSIGHTS_TIME_RANGE,
   testRunIds: [],
   includeExperiments: false,
-  runTag: '',
+  runTags: [],
 };
 
 export function hasActiveInsightsDrawerFilters(
@@ -83,7 +83,7 @@ export function hasActiveInsightsDrawerFilters(
     isOptionalFilterActive(f.statusIds) ||
     isRunFilterActive(f) ||
     f.includeExperiments ||
-    f.runTag !== ''
+    f.runTags.length > 0
   );
 }
 
@@ -106,7 +106,7 @@ export function countActiveInsightsDrawerFilters(
   if (f.includeExperiments) {
     count += 1;
   }
-  if (f.runTag !== '') {
+  if (f.runTags.length > 0) {
     count += 1;
   }
   return count;
@@ -157,13 +157,13 @@ export default function InsightsFilterDrawer({
 
   const { data: statuses = [] } = useStatuses(EntityType.TEST_RESULT, open);
   const { data: impactOptions = [] } = useRequirementImpacts(open);
-  const { data: runTags, isLoading: runTagsLoading } = useTags(
+  const { data: runTagLookups, isLoading: runTagsLoading } = useTags(
     open,
     EntityType.TEST_RUN
   );
   const runTagOptions = React.useMemo(
-    () => (runTags ?? []).map(tag => tag.name).filter(Boolean),
-    [runTags]
+    () => (runTagLookups ?? []).map(tag => tag.name).filter(Boolean),
+    [runTagLookups]
   );
 
   const allRequirementIds = React.useMemo(
@@ -225,7 +225,7 @@ export default function InsightsFilterDrawer({
           resolveInsightsTimeRange(draft.timeRange),
           undefined,
           draft.includeExperiments,
-          draft.runTag
+          draft.runTags
         );
 
         if (cancelled) return;
@@ -268,7 +268,7 @@ export default function InsightsFilterDrawer({
     draft.endpointId,
     draft.timeRange,
     draft.includeExperiments,
-    draft.runTag,
+    draft.runTags,
     setDraft,
   ]);
 
@@ -426,17 +426,19 @@ export default function InsightsFilterDrawer({
 
       <FilterSection title="Run Tag">
         <Autocomplete
+          multiple
+          filterSelectedOptions
           options={runTagOptions}
-          value={draft.runTag || null}
+          value={draft.runTags}
           loading={runTagsLoading}
           disabled={!draft.endpointId}
           onChange={(_, value) =>
-            setDraft(prev => ({ ...prev, runTag: value ?? '' }))
+            setDraft(prev => ({ ...prev, runTags: value }))
           }
           renderInput={params => (
             <TextField
               {...params}
-              placeholder="Any tag"
+              placeholder={draft.runTags.length === 0 ? 'Any tag' : undefined}
               sx={filterDrawerTextFieldSx}
             />
           )}

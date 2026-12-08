@@ -169,7 +169,7 @@ describe('useRequirementInsightsData', () => {
       timeRange: 'always',
       testRunIds: [],
       includeExperiments: false,
-      runTag: '',
+      runTags: [],
     });
   });
 

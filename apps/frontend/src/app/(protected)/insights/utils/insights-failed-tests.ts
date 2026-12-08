@@ -3,6 +3,7 @@ import {
   InsightsFilters,
   InsightsRunFilterMode,
   InsightsTimeRange,
+  cleanRunTags,
   resolveInsightsTimeRange,
 } from '../types';
 import { resolveInsightsQueryTestRunIds } from './requirement-insights-utils';
@@ -13,6 +14,7 @@ export const INSIGHTS_RUN_FILTER_MODE_PARAM = 'runFilterMode';
 export const INSIGHTS_TIME_RANGE_PARAM = 'timeRange';
 export const INSIGHTS_TEST_RUN_IDS_PARAM = 'testRunIds';
 export const INSIGHTS_INCLUDE_EXPERIMENTS_PARAM = 'includeExperiments';
+/** Repeated once per tag, since a tag name can contain a comma. */
 export const INSIGHTS_RUN_TAG_PARAM = 'runTag';
 
 /** @deprecated Legacy URL param — parsed for backward compatibility. */
@@ -43,7 +45,7 @@ export interface InsightsFailedTestsFilter extends InsightsFailedTestsScope {
   timeRange: InsightsTimeRange;
   testRunIds: string[];
   includeExperiments: boolean;
-  runTag: string;
+  runTags: string[];
 }
 
 /** The name of the column a drill-down came from, whichever kind it was. */
@@ -65,7 +67,7 @@ export type InsightsRunContextFilters = Pick<
   | 'timeRange'
   | 'testRunIds'
   | 'includeExperiments'
-  | 'runTag'
+  | 'runTags'
 >;
 
 export function buildInsightsFailedTestsUrl(
@@ -90,8 +92,8 @@ export function buildInsightsFailedTestsUrl(
   if (filters.includeExperiments) {
     params.set(INSIGHTS_INCLUDE_EXPERIMENTS_PARAM, '1');
   }
-  if (filters.runTag) {
-    params.set(INSIGHTS_RUN_TAG_PARAM, filters.runTag);
+  for (const tag of filters.runTags) {
+    params.append(INSIGHTS_RUN_TAG_PARAM, tag);
   }
 
   if (scope?.requirementId) {
@@ -192,7 +194,7 @@ function parseLegacyFilters(
 const DEFAULT_INSIGHTS_TIME_RANGE = resolveInsightsTimeRange(undefined);
 
 export function parseInsightsFailedTestsSearchParams(
-  searchParams: Pick<URLSearchParams, 'get'>
+  searchParams: Pick<URLSearchParams, 'get' | 'getAll'>
 ): InsightsFailedTestsFilter | null {
   if (searchParams.get(INSIGHTS_FAILED_TESTS_QUERY) !== '1') {
     return null;
@@ -213,7 +215,7 @@ export function parseInsightsFailedTestsSearchParams(
     ...runFilters,
     includeExperiments:
       searchParams.get(INSIGHTS_INCLUDE_EXPERIMENTS_PARAM) === '1',
-    runTag: searchParams.get(INSIGHTS_RUN_TAG_PARAM)?.trim() ?? '',
+    runTags: cleanRunTags(searchParams.getAll(INSIGHTS_RUN_TAG_PARAM)),
     requirementId: searchParams.get('requirementId') || undefined,
     requirementName: searchParams.get('requirementName') || undefined,
     impactId: searchParams.get('impactId') || undefined,
@@ -309,9 +311,11 @@ export function formatInsightsRunFilterLabel(
     InsightsFailedTestsFilter,
     'runFilterMode' | 'timeRange' | 'testRunIds'
   > &
-    Partial<Pick<InsightsFailedTestsFilter, 'runTag'>>
+    Partial<Pick<InsightsFailedTestsFilter, 'runTags'>>
 ): string {
-  const tagged = filter.runTag ? `runs tagged "${filter.runTag}"` : null;
+  const tagged = filter.runTags?.length
+    ? `runs tagged ${filter.runTags.map(tag => `"${tag}"`).join(' or ')}`
+    : null;
   if (filter.runFilterMode === 'timeRange') {
     const timeRange = resolveInsightsTimeRange(filter.timeRange);
     if (timeRange === 'always') {
@@ -379,6 +383,6 @@ export function insightsFailedFilterToRunContext(
     timeRange: filter.timeRange,
     testRunIds: filter.testRunIds,
     includeExperiments: filter.includeExperiments,
-    runTag: filter.runTag,
+    runTags: filter.runTags,
   };
 }

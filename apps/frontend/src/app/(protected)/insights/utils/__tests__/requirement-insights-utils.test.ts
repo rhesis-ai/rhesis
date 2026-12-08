@@ -397,17 +397,14 @@ describe('requirement-insights-utils', () => {
       expect(getTestRuns.mock.calls[0][0].filter).not.toContain('_tags');
     });
 
-    it('narrows to runs carrying the tag, ignoring case', async () => {
+    it('narrows to runs carrying any of the tags, ignoring case', async () => {
       const { factory, getTestRuns } = fakeFactory();
-      await fetchTestRunsForEndpoint(
-        'ep-1',
-        undefined,
-        factory,
-        false,
-        " Release 2.3's "
-      );
+      await fetchTestRunsForEndpoint('ep-1', undefined, factory, false, [
+        " Release 2.3's ",
+        'nightly',
+      ]);
       expect(getTestRuns.mock.calls[0][0].filter).toContain(
-        "_tags_relationship/any(x: tolower(x/tag/name) eq tolower('Release 2.3''s'))"
+        "_tags_relationship/any(x: tolower(x/tag/name) eq tolower('Release 2.3''s') or tolower(x/tag/name) eq tolower('nightly'))"
       );
     });
   });
