@@ -36,7 +36,8 @@ class JudgeCallEstimate:
 
 def _turns(test: Any) -> int:
     if not test.simulate:
-        return max(len(test.turns or []), 1)
+        sent = [turn for turn in test.turns or [] if turn.get("reply") is None]
+        return max(len(sent), 1)
     from rhesis.penelope.config import PenelopeConfig
 
     return test.max_turns or PenelopeConfig.get_default_max_turns()

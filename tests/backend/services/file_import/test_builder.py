@@ -138,3 +138,47 @@ class TestRowsToTestDataTurnConfig:
         result = rows_to_test_data([self._base_row(max_turns="lots")])
         config = result[0]["simulation"]
         assert "max_turns" not in config
+
+
+# ── rows_to_test_data: written turns ─────────────────────────────
+
+
+class TestRowsToTestDataWrittenTurns:
+    TURNS = [
+        {"input": "Hi, I ordered a lamp.", "reply": "How can I help?"},
+        {"input": "It arrived broken.", "expect": {"response": "A full refund."}},
+    ]
+
+    def test_a_turns_column_builds_the_turns(self):
+        (test,) = rows_to_test_data([{"topic": "Refunds", "requirement": "R", "turns": self.TURNS}])
+        assert [turn["input"] for turn in test["turns"]] == [
+            "Hi, I ordered a lamp.",
+            "It arrived broken.",
+        ]
+        assert test["turns"][0]["reply"] == "How can I help?"
+        assert test["turns"][1]["expect"]["response"] == "A full refund."
+        assert "simulation" not in test
+
+    def test_a_goal_simulates_after_the_written_turns(self):
+        (test,) = rows_to_test_data(
+            [{"topic": "Refunds", "requirement": "R", "turns": self.TURNS, "goal": "Refunded"}]
+        )
+        assert len(test["turns"]) == 2
+        assert test["simulation"] == {}
+        assert test["expect"] == {"goal": "Refunded"}
+
+    def test_written_turns_keep_the_rows_language(self):
+        from rhesis.backend.app.services.file_import.transforms import normalize_row
+
+        row = normalize_row(
+            {"topic": "Refunds", "requirement": "R", "turns": self.TURNS, "language_code": "de"}
+        )
+        (test,) = rows_to_test_data([row])
+        assert test["language_code"] == "de"
+
+    def test_a_goal_row_keeps_its_language(self):
+        from rhesis.backend.app.services.file_import.transforms import normalize_row
+
+        row = normalize_row({"topic": "T", "requirement": "R", "goal": "G", "language_code": "fr"})
+        (test,) = rows_to_test_data([row])
+        assert test["language_code"] == "fr"

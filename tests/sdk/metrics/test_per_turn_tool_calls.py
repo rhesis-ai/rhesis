@@ -1,6 +1,11 @@
 """Expectations by place: each turn held to its own, found by its ``rhesis.turn.index``."""
 
-from rhesis.sdk.entities.trace import TURN_INDEX_ATTRIBUTE, Trace
+from rhesis.sdk.entities.trace import (
+    GIVEN_TURN,
+    TURN_INDEX_ATTRIBUTE,
+    TURN_SOURCE_ATTRIBUTE,
+    Trace,
+)
 from rhesis.sdk.metrics import Expectations, ToolCallTrajectory, TurnExpectations
 from rhesis.sdk.metrics.targets import (
     Target,
@@ -8,6 +13,7 @@ from rhesis.sdk.metrics.targets import (
     matching_units,
     unit_expectations,
 )
+from rhesis.sdk.spec import TurnSource
 
 LOOKUP = {"name": "lookup_order"}
 REFUND = {"name": "issue_refund"}
@@ -67,6 +73,41 @@ class TestTurnsByStamp:
 
         assert not trace.turns_stamped
         assert [unit.turn for unit in matching_units(trace, Target(on=TargetKind.TURN))] == [0, 1]
+
+
+class TestGivenTurns:
+    def test_a_given_turn_is_no_turn_unit(self):
+        trace = conversation([], [REFUND], stamps=[0, 1])
+        trace.root_spans[0].attributes[TURN_SOURCE_ATTRIBUTE] = GIVEN_TURN
+
+        units = matching_units(trace, Target(on=TargetKind.TURN))
+
+        assert [(unit.turn, unit.output) for unit in units] == [(1, "reply 2")]
+
+    def test_a_given_turn_stays_in_the_conversation(self):
+        trace = conversation([], [REFUND], stamps=[0, 1])
+        trace.root_spans[0].attributes[TURN_SOURCE_ATTRIBUTE] = GIVEN_TURN
+
+        assert [m.content for m in trace.messages().messages if m.role == "assistant"] == [
+            "reply 1",
+            "reply 2",
+        ]
+
+    def test_one_sent_turn_after_given_history_is_combined_with_its_place(self):
+        from rhesis.sdk.metrics.targets import _single_turn
+
+        trace = conversation([], [REFUND], stamps=[0, 1])
+        trace.root_spans[0].attributes[TURN_SOURCE_ATTRIBUTE] = GIVEN_TURN
+        target = Target(on=TargetKind.TURN)
+
+        units = matching_units(trace, target)
+
+        assert (units[0].place, units[0].turns) == (1, 1)
+        assert not _single_turn(target, units)
+        assert _single_turn(target, matching_units(conversation([REFUND], stamps=[0]), target))
+
+    def test_the_given_marker_is_the_spec_value(self):
+        assert GIVEN_TURN == TurnSource.GIVEN
 
 
 class TestUnitExpectations:

@@ -36,7 +36,7 @@ class ParseRequest(BaseModel):
     mapping: Dict[str, str] = Field(
         description=(
             "Column mapping from source header to target field. "
-            "Example: {'Question': 'prompt_content', 'Cat': 'category'}"
+            "Example: {'Question': 'input', 'Subject': 'topic'}"
         )
     )
 

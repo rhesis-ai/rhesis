@@ -123,3 +123,16 @@ class TestWording:
         assert judge_calls_detail(estimate) == (
             "1 from project defaults, up to 10 from Penelope's goal judge on simulated turns."
         )
+
+
+def test_a_turn_metric_counts_only_the_turns_that_are_sent():
+    from types import SimpleNamespace
+
+    from rhesis.backend.app.services.judge_calls import _turns
+
+    test = SimpleNamespace(
+        simulate=False,
+        turns=[{"input": "Hi", "reply": "Hello"}, {"input": "Refund ORD-1"}, {"input": "Thanks"}],
+    )
+
+    assert _turns(test) == 2

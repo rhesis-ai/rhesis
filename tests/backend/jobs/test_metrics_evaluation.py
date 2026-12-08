@@ -321,6 +321,8 @@ class TestNotJudgedWithoutTurnStamps:
 
         assert result[self.TURN.name]["reason"] == RESCORED_UNSTAMPED_REASON
         assert evaluator.a_evaluate.call_args.args[0] == [self.WHOLE]
+        assert MIN_TURN_STAMP_SDK_VERSION in RESCORED_UNSTAMPED_REASON
+        assert "run the test again" in RESCORED_UNSTAMPED_REASON
 
 
 def test_the_endpoints_sdk_version_comes_from_its_connection():

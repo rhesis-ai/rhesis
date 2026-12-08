@@ -37,6 +37,7 @@ from rhesis.sdk.entities.trace import (
     Span,
     Trace,
     _documents,
+    is_given_turn,
     turn_stamp,
 )
 from rhesis.sdk.metrics.arguments import judged_input_output, judging_unit
@@ -863,7 +864,7 @@ class Unit:
     turn: Optional[int] = None
     """For a turn: its place, 0 for the first."""
     turns: Optional[int] = None
-    """For a turn: how many turns the conversation has."""
+    """For a turn: how many turns the endpoint answered, given history left out."""
     agent: Optional[str] = None
     """The innermost agent the unit's span runs inside, if any."""
     place: Optional[int] = None
@@ -1024,7 +1025,8 @@ def _unit(
 
 def _turns(trace: Trace, target: Target) -> List[Unit]:
     units = []
-    places = trace._turn_places()
+    # Given turns are written history, not the endpoint's replies.
+    places = [(turn, root) for turn, root in trace._turn_places() if not is_given_turn(root)]
     numbers = {id(span): number for number, span, _, _ in _numbered(trace)}
     for turn, root in places:
         if not _meets(root, target.where):
@@ -1292,8 +1294,13 @@ def _labelled(result: MetricResult, target: Target) -> MetricResult:
 
 def _single_turn(target: Target, units: Sequence[Unit]) -> bool:
     # A single-turn test's one turn gives the metric's own result, as it always has. One turn
-    # left by a filter is still counted, as "1 of 1 turns".
-    return target.on is TargetKind.TURN and target.where is None and len(units) == 1
+    # left by a filter, or after given history, is still counted, as "1 of 1 turns".
+    return (
+        target.on is TargetKind.TURN
+        and target.where is None
+        and len(units) == 1
+        and units[0].place in (0, None)
+    )
 
 
 #: How one unit is judged: given its input, output and trace, its result.

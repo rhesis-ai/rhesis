@@ -139,6 +139,9 @@ TRACE_SOURCE_ATTRIBUTE = "rhesis.trace.source"
 FROM_RESPONSE = "response"
 FROM_CONVERSATION = "conversation"
 TURN_INDEX_ATTRIBUTE = TestExecutionContext.SpanAttributes.TURN_INDEX
+TURN_SOURCE_ATTRIBUTE = TestExecutionContext.SpanAttributes.TURN_SOURCE
+# TurnSource.GIVEN; rhesis.sdk.spec imports this module, so it can't be imported here.
+GIVEN_TURN = "given"
 
 
 def turn_stamp(span: Span) -> Optional[int]:
@@ -151,6 +154,11 @@ def turn_stamp(span: Span) -> Optional[int]:
         return int(value) if value is not None else None
     except (TypeError, ValueError):
         return None
+
+
+def is_given_turn(span: Span) -> bool:
+    """Whether the turn was written into the test as history and never sent to the endpoint."""
+    return span.attributes.get(TURN_SOURCE_ATTRIBUTE) == GIVEN_TURN
 
 
 def _carries_turn(span: Span) -> bool:
@@ -1197,6 +1205,7 @@ class Traces(BaseCollection):
         environment: Optional[str] = None,
         test_run_id: Optional[str] = None,
         metrics: Optional[Sequence[str]] = None,
+        evaluation_model_id: Optional[str] = None,
         limit: int = MAX_RESCORE_TRACES,
         dry_run: bool = False,
     ) -> TraceRescore:
@@ -1208,7 +1217,9 @@ class Traces(BaseCollection):
         Otherwise production traces are judged with the project's trace metrics, each on its
         saved target: pick them with ``trace_ids`` or the filters (newest first); at most
         500, and ``matched`` says how many matched. ``metrics`` takes a list of names or ids
-        of the project's trace metrics, every one when left out. ``dry_run`` only counts.
+        of the project's trace metrics, every one when left out. ``evaluation_model_id``
+        names the judge model; the project's evaluation model judges otherwise. ``dry_run``
+        only counts.
 
             Traces.rescore(project_id=p, since="2026-11-01", dry_run=True)
             Traces.rescore(project_id=p, trace_ids=[t.trace_id], metrics=["Answer Relevancy"])
@@ -1224,6 +1235,7 @@ class Traces(BaseCollection):
             "environment": environment,
             "test_run_id": test_run_id,
             "metric_ids": [resolve_metric_id(m, client) for m in metrics] if metrics else None,
+            "evaluation_model_id": evaluation_model_id,
         }
         body.update({k: v for k, v in filters.items() if v is not None})
         response = client.send_request(

@@ -51,7 +51,12 @@ from rhesis.backend.app.crud.span_sql import (
     span_is_root_expr,
     span_name_field_expr,
 )
-from rhesis.sdk.entities.trace import FROM_CONVERSATION, TRACE_SOURCE_ATTRIBUTE
+from rhesis.sdk.entities.trace import (
+    FROM_CONVERSATION,
+    GIVEN_TURN,
+    TRACE_SOURCE_ATTRIBUTE,
+    TURN_SOURCE_ATTRIBUTE,
+)
 from rhesis.sdk.metrics.conditions import (
     ATTRIBUTE_PREFIX,
     MET_WHEN_MISSING,
@@ -359,7 +364,9 @@ def _turn_units(target: Target) -> Any:
     _, any_turn = _turn_roots(trace)
     without_turns = and_(_first_root(trace), not_(exists().where(*any_turn)))
     is_turn = or_(and_(span_is_root_expr(trace), _carries_turn(trace)), without_turns)
-    return and_(is_turn, *_conditions(trace, target.where))
+    # Given turns are written history, as evaluation leaves them out.
+    given = func.coalesce(_json_text(trace, TURN_SOURCE_ATTRIBUTE) == GIVEN_TURN, false())
+    return and_(is_turn, not_(given), *_conditions(trace, target.where))
 
 
 def _from_conversation(trace) -> Any:

@@ -36,6 +36,7 @@ from rhesis.backend.app.schemas.test_run_batch import (
     TestRunBatchSummary,
 )
 from rhesis.backend.app.services import test_run as services_test_run
+from rhesis.backend.app.services.rescore import rescore_sources
 from rhesis.backend.app.services.run_metrics import run_metric_entries
 from rhesis.backend.app.services.telemetry.trace_summary import trace_summaries
 from rhesis.backend.app.services.test_run import (
@@ -258,10 +259,13 @@ def read_test_runs(
         if wants_usage
         else {}
     )
+    sources = rescore_sources(db, results)
     serialized = []
     for run in results:
         item = schemas.TestRunDetail.model_validate(run).model_dump(mode="json")
         run_id = str(item.get("id"))
+        source = sources.get(run_id)
+        item["rescore_source"] = source.model_dump(mode="json") if source else None
         if wants_stats:
             item["stats"] = run_stats.get(
                 run_id,
@@ -290,7 +294,9 @@ def read_test_run(
     )
     if db_test_run is None:
         raise HTTPException(status_code=404, detail="Test run not found")
-    return db_test_run
+    detail = schemas.TestRunDetail.model_validate(db_test_run)
+    detail.rescore_source = rescore_sources(db, [db_test_run]).get(str(db_test_run.id))
+    return detail
 
 
 @router.get("/{test_run_id}/requirements", response_model=List[schemas.Requirement])

@@ -280,9 +280,24 @@ class TestMetricDetailAccessRestriction(MetricTestMixin, BaseEntityTests):
         put_resp = metric_factory.client.put(self.endpoints.put(metric["id"]), json=body)
 
         assert put_resp.status_code == status.HTTP_403_FORBIDDEN
-        assert "except their target" in put_resp.json()["detail"]
+        assert "except their target and project default" in put_resp.json()["detail"]
         get_resp = metric_factory.client.get(self.endpoints.get(metric["id"]))
         assert get_resp.json()["config"] == metric["config"]
+
+    def test_framework_metric_project_default_can_change(self, metric_factory):
+        """Whether every test gets a metric is where it is applied, so a framework metric's
+        project default stays editable."""
+        data = self.get_sample_data()
+        data["backend_type"] = "deepeval"
+        metric = metric_factory.create(data)
+
+        put_resp = metric_factory.client.put(
+            self.endpoints.put(metric["id"]), json={"project_default": True}
+        )
+
+        assert put_resp.status_code == status.HTTP_200_OK, put_resp.text
+        get_resp = metric_factory.client.get(self.endpoints.get(metric["id"]))
+        assert get_resp.json()["project_default"] is True
 
     @pytest.mark.parametrize("backend", ["deepeval", "garak", "ragas"])
     def test_improve_framework_metric_returns_403(self, backend, metric_factory):

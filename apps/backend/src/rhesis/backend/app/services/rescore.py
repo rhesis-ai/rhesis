@@ -18,6 +18,7 @@ from rhesis.backend.app.crud.metric import get_metrics_by_ids
 from rhesis.backend.app.crud.project import find_project
 from rhesis.backend.app.crud.telemetry import newest_trace_ids, root_span_counts
 from rhesis.backend.app.schemas.telemetry import MAX_RESCORE_TRACES
+from rhesis.backend.app.schemas.test_run import RescoreSource
 from rhesis.backend.app.services.run_config import RunConfigKey, build_run_config, run_config_of
 from rhesis.backend.app.services.telemetry.trace_metrics_config import trace_metrics_config
 
@@ -103,6 +104,26 @@ def rescore_of(test_run: Any) -> Optional[Rescore]:
     """The run's re-score, or None for a run that called its endpoint."""
     stored = run_config_of(test_run).get(RunConfigKey.RESCORE.value)
     return Rescore.model_validate(stored) if stored else None
+
+
+def rescore_sources(db: Session, runs: List[Any]) -> Dict[str, RescoreSource]:
+    """The run each re-score of a test run among ``runs`` judged again, by run id."""
+    source_ids = {}
+    for run in runs:
+        rescore = rescore_of(run)
+        if rescore is not None and rescore.source_run_id is not None:
+            source_ids[str(run.id)] = rescore.source_run_id
+    if not source_ids:
+        return {}
+    names = dict(
+        db.query(models.TestRun.id, models.TestRun.name)
+        .filter(models.TestRun.id.in_(set(source_ids.values())))
+        .all()
+    )
+    return {
+        run_id: RescoreSource(id=source_id, name=names.get(source_id))
+        for run_id, source_id in source_ids.items()
+    }
 
 
 def source_result_count(db: Session, source_run_id: Any) -> int:
