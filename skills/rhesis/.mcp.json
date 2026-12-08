@@ -2,7 +2,7 @@
   "mcpServers": {
     "rhesis": {
       "command": "uvx",
-      "args": ["--from", "rhesis-sdk", "rhesis", "mcp"],
+      "args": ["--python", "3.12", "--from", "rhesis-sdk", "rhesis", "mcp"],
       "env": {
         "RHESIS_API_KEY": "${user_config.api_key:-${RHESIS_API_KEY:-}}"
       }

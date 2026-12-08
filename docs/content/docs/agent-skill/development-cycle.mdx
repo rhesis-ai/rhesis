@@ -29,7 +29,7 @@ The answer is kept in `.rhesis/settings.local.json` at the repo root, which is k
 
 1. Starts a session for your request. The project is found from the repo's git remote or name, or made for it.
 2. Reads the entry point, system prompt, tools and what the agent writes, and tells you in three lines what the agent does.
-3. Proposes a plan: the riskiest flow, the checks with their pass rules, about five conversations, probes for what the agent changes, and a budget. You approve it once.
+3. Proposes a plan: the riskiest flow, the checks with their pass rules, about eight conversations (a comparison needs at least six), probes for what the agent changes, and a budget. You approve it once.
 4. Creates the checks and the conversations Penelope plays, and adds a few lines to your code: `@endpoint` on the entry function and `@probe` functions that read what a test changed. You see them as a diff.
 5. Connects your agent with `rhesis connect`, which writes the agent's key to its `.env` without the key passing through the coding agent, and checks the connection.
 6. States the cost and time, then runs the conversations against the code on your disk.
@@ -67,7 +67,7 @@ Every link the coding agent gives opens the session page at `/sessions/<id>`. It
 
 ## Tools and commands
 
-Every MCP tool has a `rhesis` command with the same answer (`--json` prints it), so an agent with only a shell can run the whole cycle. The command comes with `rhesis-sdk`; without installing it, run `uvx --from rhesis-sdk rhesis <command>`.
+Every MCP tool has a `rhesis` command with the same answer (`--json` prints it), so an agent with only a shell can run the whole cycle. The command comes with `rhesis-sdk`; without installing it, run `uvx --python 3.12 --from rhesis-sdk rhesis <command>`.
 
 | Step | MCP tool | Command |
 | --- | --- | --- |

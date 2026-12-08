@@ -8,7 +8,8 @@ improvement from noise. The developer approves the plan and budget once and read
 Every step names the MCP tool and its `rhesis` command. Both give the same answer, so use the
 command when you have no MCP tools. Add `--json` to a command to get the tool's JSON. A tool
 with no command of its own, such as `create_metric`, runs as `rhesis tool create_metric --args
-'<json>'`. It passes the stored session for you. `rhesis tool` alone lists the tools.
+'<json>'`. It passes the stored session for you. `rhesis tool` alone lists the tools, and
+`rhesis tool <name> --describe` prints what a tool takes.
 
 ## Talk in the agent's terms
 
@@ -25,7 +26,9 @@ endpoints, metrics or targets. Never show ids in prose. Every link you give is t
    - Local: everything stays on this machine. Needs Docker and a model.
 
    Sign-in: an MCP client with OAuth opens the browser on the first call. Otherwise run
-   `rhesis login`. Details: `dev-first-run.md`.
+   `rhesis login` yourself, do not ask the developer to: it opens their browser and waits up to
+   5 minutes for them to click Allow. Tell them a sign-in page opened. Details:
+   `dev-first-run.md`.
 2. **Start the session.** `start_session(request, repo)` or `rhesis session start "<request>"`.
    `repo` is `{"name": top folder name, "remote_url": git remote get-url origin}`. Pass
    `session_id` on every later tool call. The CLI remembers it. If `instance.model_ready` is
@@ -35,7 +38,8 @@ endpoints, metrics or targets. Never show ids in prose. Every link you give is t
    [{"path", "why"}], "summary"})` or `rhesis session log --kind read --file "app/agent.py=entry
    point" --summary "..."`. How to turn code into checks: `dev-reading-code.md`.
 4. **Plan, then ask once.** Tell the developer in three lines what the agent does, then the
-   plan: the riskiest flow, the checks with their pass rules, about five conversations, the
+   plan: the riskiest flow, the checks with their pass rules, about eight conversations (a
+   comparison needs at least 6 tests that both runs played), the
    probes, and the budget you ask for (suggest 2 USD for a first session). Nothing exists yet
    to price exactly, so say the exact cost comes before the first run (step 8) and that you
    stop if it does not fit. Ask one question: go ahead? On yes, `update_session(plan, budget_usd, approved=true)` or
@@ -55,7 +59,10 @@ endpoints, metrics or targets. Never show ids in prose. Every link you give is t
      the numbers it limits, or add a `where` on `ai.effect.key` to the target.
    - Then send the plan again with the ids you created (`requirement_ids`, `metric_ids`,
      `test_set_ids`), without `approved`, so the session page lists them.
-6. **Connect.** Add `@endpoint` to the agent's entry function (`dev-instrument.md`). Call
+6. **Connect.** Look for an existing `@endpoint` first (`grep -rn "@endpoint"`); if there is
+   none, add it to the agent's entry function (`dev-instrument.md`). Never write your own test
+   script or harness to call the agent: `run_agent` plays, judges and records every
+   conversation, and only its runs can be compared. Call
    `connect_agent` and run the `command` it returns in the agent's folder, or run
    `rhesis connect`. It writes the agent's key to its `.env`, so the key never passes through
    you. Start the agent with `RHESIS_ENVIRONMENT=local`.
@@ -93,9 +100,13 @@ endpoints, metrics or targets. Never show ids in prose. Every link you give is t
   that did nothing stays inside 95% of the time. Say "from 70% to 97%, outside the noise of
   plus or minus 6 points".
 - `not_distinguishable`: the difference could be noise. Say so; do not call it a win.
-  `runs_needed` says what would settle it.
-- `too_few_tests`: fewer than 6 tests matched, so no change could show. Add tests.
-- Time and cost verdicts move with a busy machine. Mention them, do not lead with them.
+  `runs_needed` says what would settle it: more repeats, or, when fewer than 6 tests changed
+  at all, more tests (more repeats cannot settle that).
+- `too_few_tests`: fewer than 6 tests matched, so no change could show. It is not proof either
+  way: never report the fix as proven. Add tests, run the old code and the new code again, and
+  compare those two runs.
+- `seconds_per_conversation` has no verdict: time moves with a busy machine. Report it as
+  before and after. The agent's cost has a verdict; mention it, do not lead with it.
 
 ## Stop rules
 

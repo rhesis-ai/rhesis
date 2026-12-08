@@ -13,7 +13,7 @@ This skill teaches your agent how to explore an AI endpoint's capabilities, desi
 ## Prerequisites
 
 - A Rhesis account at [app.rhesis.ai](https://app.rhesis.ai), or Rhesis running on your machine
-- `uv` installed: the MCP server runs as `uvx --from rhesis-sdk rhesis mcp`
+- `uv` installed: the MCP server runs as `uvx --python 3.12 --from rhesis-sdk rhesis mcp`
 - Sign in through the browser on first use, or run `rhesis login`. An API token from
   [app.rhesis.ai/tokens](https://app.rhesis.ai/tokens) in `RHESIS_API_KEY` also works
 
@@ -78,7 +78,7 @@ operation it performs is a call to this server.
 If instead you are asked to authenticate a connector named "Rhesis AI", the plugin's server is not
 connected — see [Troubleshooting](#troubleshooting).
 
-For Rhesis on your machine, run `uvx --from rhesis-sdk rhesis init --local` in the repo. The
+For Rhesis on your machine, run `uvx --python 3.12 --from rhesis-sdk rhesis init --local` in the repo. The
 choice is kept per repo in `.rhesis/settings.local.json`.
 
 ---
@@ -136,7 +136,7 @@ After clicking, edit `.cursor/mcp.json` to replace `YOUR_RHESIS_API_KEY` with yo
 Add a stdio MCP server to your agent's MCP config that runs:
 
 ```bash
-uvx --from rhesis-sdk rhesis mcp
+uvx --python 3.12 --from rhesis-sdk rhesis mcp
 ```
 
 It reads the instance and project from the repo's `.rhesis/` settings (`rhesis init`) and your
@@ -146,7 +146,7 @@ in `~/.codex/config.toml`:
 ```toml
 [mcp_servers.rhesis]
 command = "uvx"
-args = ["--from", "rhesis-sdk", "rhesis", "mcp"]
+args = ["--python", "3.12", "--from", "rhesis-sdk", "rhesis", "mcp"]
 ```
 
 An agent whose MCP client supports OAuth can instead connect to `https://api.rhesis.ai/mcp/`
@@ -162,7 +162,7 @@ Paste this into the repo's `AGENTS.md` (or the file your agent reads) so it find
 To test, fix or measure a change to the agent in this repo, follow
 https://github.com/rhesis-ai/skills/blob/main/skills/rhesis/references/dev-cycle.md.
 Use the Rhesis MCP tools when they are available; otherwise run the same steps with the
-`rhesis` CLI (`uvx --from rhesis-sdk rhesis --help`). Ask the developer once to approve the
+`rhesis` CLI (`uvx --python 3.12 --from rhesis-sdk rhesis --help`). Ask the developer once to approve the
 plan and budget, state the cost before every run, and give them the session page link.
 ```
 

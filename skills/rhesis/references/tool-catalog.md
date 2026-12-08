@@ -236,7 +236,8 @@ metric over per-test pass rates, Holm's correction across metrics. CLI: `rhesis 
 **Returns:** `comparison_id`, `run`, `baseline` (with `kind`), `verdict` (`better`, `worse`,
 `not_distinguishable`, `too_few_tests`), `method`, `runs_needed`, `tests_matched`, `metrics`
 (`before`, `after`, `delta`, `noise`, `p`, `verdict`), `effects`, `flipped`,
-`cost_usd_per_conversation`, `seconds_per_conversation`, `settle`, `url`.
+`cost_usd_per_conversation` (with a `verdict`), `seconds_per_conversation` (before and after,
+no verdict), `settle`, `url`.
 
 ---
 

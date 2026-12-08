@@ -26,7 +26,7 @@ substitute.
 
 - Rhesis MCP connected: [install guide](https://github.com/rhesis-ai/rhesis/tree/main/skills/rhesis#install-in-claude-code). The plugin starts `rhesis mcp`, which reads the repo's `.rhesis/` settings
 - Sign-in: the browser on the first call, or `rhesis login`; an API key in `RHESIS_API_KEY` also works
-- No MCP tools, but a shell: the development cycle runs on the CLI (`uvx --from rhesis-sdk rhesis ...`), see `references/dev-cycle.md`
+- No MCP tools, but a shell: the development cycle runs on the CLI (`uvx --python 3.12 --from rhesis-sdk rhesis ...`), see `references/dev-cycle.md`
 
 **If neither the `rhesis` MCP tools nor the `rhesis` command are available, stop and say so.**
 Tell the user to install the plugin, then restart. Do not improvise from memory, do not answer platform

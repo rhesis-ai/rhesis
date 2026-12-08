@@ -35,9 +35,10 @@ Penelope and the judges run with no provider key, within the account's usage lim
 ## Sign-in
 
 - An MCP client that supports OAuth opens a browser consent page on the first tool call.
-- Any other agent: run `rhesis login` (it opens the browser, or prints the link with
-  `--no-browser`). The session is stored for the CLI and `rhesis mcp`. `rhesis whoami` shows who
-  is signed in.
+- Any other agent: run `rhesis login` yourself (it opens the browser and waits for the
+  developer to click Allow, or prints the link with `--no-browser`). Tell the developer the
+  page opened; do not hand them the command. The session is stored for the CLI and `rhesis mcp`.
+  `rhesis whoami` shows who is signed in.
 - `RHESIS_API_KEY` in the environment still works and wins over the stored sign-in.
 - Never ask the developer to paste a key into the chat, and never print one. The agent's own key
   reaches its `.env` through `rhesis connect`.

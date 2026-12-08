@@ -4,6 +4,13 @@ Show every change to the developer as a diff. Keep it to a few lines in the agen
 The agent needs `rhesis-sdk` installed and the environment `rhesis connect` wrote (see
 `dev-cycle.md` step 6).
 
+## An agent inside a service
+
+An agent that runs inside a web app or a worker (a chat route, a Celery task) is connected the
+same way: put `@endpoint` on a function that runs one turn in-process (often one already exists
+next to the task), and run a small script that imports it and calls `client.connect()`, with
+the service's settings loaded. Probes read the service's database the same way.
+
 ## Python: endpoint, probe, tag
 
 ```python
