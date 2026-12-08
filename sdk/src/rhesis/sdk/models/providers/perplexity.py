@@ -21,7 +21,7 @@ class PerplexityLLM(LiteLLM):
             model_name (str): The name of the Perplexity model to use (default: "sonar-pro").
             api_key (str, optional): API key for Perplexity AI. If not provided, will use
             PERPLEXITYAI_API_KEY from environment.
-            **kwargs: Additional parameters passed to the underlying LiteLLM completion call.
+            **kwargs: Additional LiteLLM constructor arguments (e.g., `timeout`, `on_usage`).
 
         Usage:
             >>> llm = PerplexityLLM(model_name="sonar-pro")
@@ -37,4 +37,4 @@ class PerplexityLLM(LiteLLM):
         api_key = api_key or os.getenv("PERPLEXITYAI_API_KEY")
         if api_key is None:
             raise ValueError("PERPLEXITYAI_API_KEY is not set")
-        super().__init__(self.PROVIDER + "/" + model_name, api_key=api_key)
+        super().__init__(self.PROVIDER + "/" + model_name, api_key=api_key, **kwargs)

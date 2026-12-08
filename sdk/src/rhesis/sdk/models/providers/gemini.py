@@ -27,7 +27,7 @@ class GeminiLLM(LiteLLM):
              (default: "gemini-3.1-flash-lite").
             api_key (str, optional): API key for Gemini. If not provided, will use GEMINI_API_KEY
              or GOOGLE_API_KEY from environment.
-            **kwargs: Additional parameters passed to the underlying LiteLLM completion call.
+            **kwargs: Additional LiteLLM constructor arguments (e.g., `timeout`, `on_usage`).
 
         Usage:
             >>> llm = GeminiLLM(model_name="gemini-pro")
@@ -43,7 +43,7 @@ class GeminiLLM(LiteLLM):
         api_key = api_key or os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
         if api_key is None:
             raise ValueError("GEMINI_API_KEY or GOOGLE_API_KEY is not set")
-        super().__init__(self.PROVIDER + "/" + model_name, api_key=api_key)
+        super().__init__(self.PROVIDER + "/" + model_name, api_key=api_key, **kwargs)
 
 
 class GeminiEmbedder(LiteLLMEmbedder):

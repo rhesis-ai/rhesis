@@ -21,7 +21,7 @@ class AnthropicLLM(LiteLLM):
             model_name (str): The name of the Anthropic model to use (default: "claude-4").
             api_key (str, optional): API key for Anthropic. If not provided,
             will use ANTHROPIC_API_KEY from environment.
-            **kwargs: Additional parameters passed to the underlying LiteLLM completion call.
+            **kwargs: Additional LiteLLM constructor arguments (e.g., `timeout`, `on_usage`).
 
         Usage:
             >>> llm = AnthropicLLM(model_name="claude-4")
@@ -37,4 +37,4 @@ class AnthropicLLM(LiteLLM):
         api_key = api_key or os.getenv("ANTHROPIC_API_KEY")
         if api_key is None:
             raise ValueError("ANTHROPIC_API_KEY is not set")
-        super().__init__(self.PROVIDER + "/" + model_name, api_key=api_key)
+        super().__init__(self.PROVIDER + "/" + model_name, api_key=api_key, **kwargs)

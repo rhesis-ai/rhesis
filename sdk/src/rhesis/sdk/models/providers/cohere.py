@@ -20,7 +20,7 @@ class CohereLLM(LiteLLM):
             model_name (str): The name of the Cohere model to use (default: "command-r-plus").
             api_key (str, optional): API key for Cohere. If not provided, will use COHERE_API_KEY
              from environment.
-            **kwargs: Additional parameters passed to the underlying LiteLLM completion call.
+            **kwargs: Additional LiteLLM constructor arguments (e.g., `timeout`, `on_usage`).
 
         Usage:
             >>> llm = CohereLLM(model_name="command-r-plus")
@@ -36,4 +36,4 @@ class CohereLLM(LiteLLM):
         api_key = api_key or os.getenv("COHERE_API_KEY")
         if api_key is None:
             raise ValueError("COHERE_API_KEY is not set")
-        super().__init__(self.PROVIDER + "/" + model_name, api_key=api_key)
+        super().__init__(self.PROVIDER + "/" + model_name, api_key=api_key, **kwargs)
