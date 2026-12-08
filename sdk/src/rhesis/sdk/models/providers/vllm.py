@@ -38,7 +38,7 @@ class VllmLLM(LiteLLM):
                 Defaults to HOSTED_VLLM_API_BASE env var or http://localhost:8000.
             api_key: Optional API key when the vLLM server requires authentication.
                 Defaults to HOSTED_VLLM_API_KEY env var.
-            **kwargs: Additional parameters passed to the underlying LiteLLM completion call.
+            **kwargs: Additional LiteLLM constructor arguments (e.g., `timeout`, `on_usage`).
 
         Usage:
             >>> llm = VllmLLM(
@@ -59,4 +59,5 @@ class VllmLLM(LiteLLM):
             self.PROVIDER + "/" + model_name,
             api_key=resolved_api_key,
             api_base=resolved_api_base,
+            **kwargs,
         )

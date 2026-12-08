@@ -78,3 +78,16 @@ class TestVllmLLM:
         assert model_name == "my-model"
         assert api_key is None
         assert kwargs == {"api_base": "http://localhost:8000"}
+
+    def test_init_forwards_timeout_and_on_usage(self):
+        callback = Mock()
+        llm = VllmLLM(model_name="qwen", timeout=900, on_usage=callback)
+        assert llm.timeout == 900
+        assert llm.on_usage is callback
+
+    def test_get_model_vllm_forwards_timeout(self):
+        from rhesis.sdk.models.factory import get_model
+
+        llm = get_model("vllm", "qwen", timeout=900)
+        assert isinstance(llm, VllmLLM)
+        assert llm.timeout == 900
