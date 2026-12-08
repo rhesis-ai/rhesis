@@ -63,6 +63,14 @@ Before showing the menu, detect intent:
 | OpenAPI or a hosted endpoint only | Quick exploration of implied endpoint |
 | Otherwise | Menu below |
 
+On the development cycle, three rules hold even if nothing else is read:
+- When `rhesis init --show` says `configured: false`, ask the developer cloud or local and end
+  your turn. Never pick for them.
+- Show the plan and budget, then end your turn and wait for the developer's yes before anything
+  runs. A budget in the request is not an approval.
+- Never print a `.env` file, the environment (`env`, `printenv`) or a key, never source a
+  `.env` into your shell, and never pull a key out of a database.
+
 ## Four-path menu (ambiguous start)
 
 <!-- canonical: references/intents.yaml — keep these labels in sync -->

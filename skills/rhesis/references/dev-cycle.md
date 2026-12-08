@@ -11,6 +11,15 @@ with no command of its own, such as `create_metric`, runs as `rhesis tool create
 '<json>'`. It passes the stored session for you. `rhesis tool` alone lists the tools, and
 `rhesis tool <name> --describe` prints what a tool takes.
 
+## Secrets
+
+- Never print, cat, grep, source or copy a `.env` file or any key, never print the environment
+  (`env`, `printenv`), and never paste a key into a command.
+  `rhesis connect` writes the agent's key; check the result with `rhesis check`, not by reading
+  the file.
+- Never read API keys or tokens out of a database, and never create one yourself. If something
+  needs a key you do not have, tell the developer what is missing.
+
 ## Talk in the agent's terms
 
 Say flows, conversations, checks and tools. Never ask the developer to know test sets,
@@ -20,8 +29,9 @@ endpoints, metrics or targets. Never show ids in prose. Every link you give is t
 ## The cycle
 
 1. **First use in this repo.** Run `rhesis init --show`. If `configured` is true, use it and
-   do not ask. If false, ask one question and remember the answer with `rhesis init --cloud` or
-   `rhesis init --local`. Recommend cloud as the quicker start.
+   do not ask. If false, ask one question, cloud or local, and end your turn: never pick for
+   the developer. Remember the answer with `rhesis init --cloud` or `rhesis init --local`.
+   Recommend cloud as the quicker start.
    - Cloud: nothing to install. Data is on Rhesis servers.
    - Local: everything stays on this machine. Needs Docker and a model.
 
@@ -37,13 +47,16 @@ endpoints, metrics or targets. Never show ids in prose. Every link you give is t
    (databases, files, outside APIs). Log it with `log_session(kind="read", data={"files":
    [{"path", "why"}], "summary"})` or `rhesis session log --kind read --file "app/agent.py=entry
    point" --summary "..."`. How to turn code into checks: `dev-reading-code.md`.
-4. **Plan, then ask once.** Tell the developer in three lines what the agent does, then the
-   plan: the riskiest flow, the checks with their pass rules, about eight conversations (a
-   comparison needs at least 6 tests that both runs played), the
-   probes, and the budget you ask for (suggest 2 USD for a first session). Nothing exists yet
-   to price exactly, so say the exact cost comes before the first run (step 8) and that you
-   stop if it does not fit. Ask one question: go ahead? On yes, `update_session(plan, budget_usd, approved=true)` or
-   `rhesis session update --plan-file plan.json --budget 2 --approved`.
+4. **Plan, then ask once, and stop.** Tell the developer in three lines what the agent does,
+   then the plan: the riskiest flow, the checks with their pass rules, about eight
+   conversations (a comparison needs at least 6 tests that both runs played), the probes, and
+   the budget you ask for (suggest 2 USD for a first session). Nothing exists yet to price
+   exactly, so say the exact cost comes before the first run (step 8) and that you stop if it
+   does not fit. Ask one question, go ahead?, and **end your turn there**, even when the
+   request already named a budget or said "fix it": a budget is not an approval of the plan.
+   Only after the developer answers, `update_session(plan, budget_usd, approved=true,
+   developer_reply="<their words>")` or `rhesis session update --plan-file plan.json --budget 2
+   --approved --reply "<their words>"`. `run_agent` refuses with `not_approved` until then.
    If the session's `approval_mode` is `each_create` or `each_run`, also ask before each create
    or each run.
 5. **Create the checks and scenarios** with `session_id`:
@@ -61,11 +74,19 @@ endpoints, metrics or targets. Never show ids in prose. Every link you give is t
      `test_set_ids`), without `approved`, so the session page lists them.
 6. **Connect.** Look for an existing `@endpoint` first (`grep -rn "@endpoint"`); if there is
    none, add it to the agent's entry function (`dev-instrument.md`). Never write your own test
-   script or harness to call the agent: `run_agent` plays, judges and records every
-   conversation, and only its runs can be compared. Call
+   script or harness to call the agent, and never use `execute_test_set` for it: `run_agent`
+   plays, judges and records every conversation in this session, and only its runs can be
+   compared. If `run_agent` says the function is registered in another environment, start the
+   agent with this checkout's `RHESIS_ENVIRONMENT` rather than going around it. Call
    `connect_agent` and run the `command` it returns in the agent's folder, or run
    `rhesis connect`. It writes the agent's key to its `.env`, so the key never passes through
-   you. Start the agent with `RHESIS_ENVIRONMENT=local`.
+   you. It also sets `RHESIS_ENVIRONMENT=local-<checkout id>`, this checkout's own
+   environment, so another worktree or clone of the repo never answers this session's runs.
+   Start the agent with that file loaded and do not change the value.
+   An agent not written in Python needs two pieces, both required: the Python bridge that
+   Rhesis calls, and OpenTelemetry export from the agent itself so its model and tool calls
+   reach Rhesis (`dev-instrument.md`, "Agents not written in Python"). Without the export,
+   checks only see the bridge's input and output.
 7. **Check.** `check_agent(function)` or `rhesis check --function <name>`. Do what each
    problem's `fix` says, then check again. Run nothing until `state` is `connected` and
    `instance.model_ready` is true.
@@ -75,7 +96,8 @@ endpoints, metrics or targets. Never show ids in prose. Every link you give is t
    (`rhesis run ... --wait` waits for you). When it is false, stop and ask.
 9. **Wait and read.** Poll `get_run_summary(test_run_id)` (`rhesis summary <run_id> --wait`)
    until `status` is not `progress` or `queued`. Tell the developer the `verdict` line, the
-   worst checks and the link.
+   worst checks and the link. A warning `agent_steps_missing` means only the endpoint was
+   traced: fix the instrumentation before you read failures or compare.
 10. **Read the evidence.** `list_failure_groups(test_run_id)` (`rhesis failures <run_id>`)
     groups failures by cause, with `where` in the code. Read one or two samples with
     `get_trace_compact(trace_id, project_id, focus_span_id)` (`rhesis trace <trace_id> --span

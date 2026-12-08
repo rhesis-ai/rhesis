@@ -29,9 +29,9 @@ The answer is kept in `.rhesis/settings.local.json` at the repo root, which is k
 
 1. Starts a session for your request. The project is found from the repo's git remote or name, or made for it.
 2. Reads the entry point, system prompt, tools and what the agent writes, and tells you in three lines what the agent does.
-3. Proposes a plan: the riskiest flow, the checks with their pass rules, about eight conversations (a comparison needs at least six), probes for what the agent changes, and a budget. You approve it once.
+3. Proposes a plan: the riskiest flow, the checks with their pass rules, about eight conversations (a comparison needs at least six), probes for what the agent changes, and a budget. You approve it once, in your own words; nothing runs before that, even when your request named a budget.
 4. Creates the checks and the conversations Penelope plays, and adds a few lines to your code: `@endpoint` on the entry function and `@probe` functions that read what a test changed. You see them as a diff.
-5. Connects your agent with `rhesis connect`, which writes the agent's key to its `.env` without the key passing through the coding agent, and checks the connection.
+5. Connects your agent with `rhesis connect`, which writes the agent's key to its `.env` without the key passing through the coding agent, and checks the connection. Each checkout of the repo gets its own environment (`local-<checkout id>`), so two worktrees or two coding agents never answer each other's runs. An agent in another language also sends its own spans over OpenTelemetry, so checks see its model and tool calls.
 6. States the cost and time, then runs the conversations against the code on your disk.
 7. Reads the failures grouped by cause, with the file and function they point at, and the failing conversations as compact traces.
 8. Changes the code, restarts the agent, runs again with repeats and compares the two runs.
