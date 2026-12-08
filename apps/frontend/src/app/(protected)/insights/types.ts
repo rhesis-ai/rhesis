@@ -39,6 +39,8 @@ export interface InsightsFilters {
   runFilterMode: InsightsRunFilterMode;
   /** Off by default: experiment runs try out other parameters, not the endpoint as configured. */
   includeExperiments: boolean;
+  /** Only runs carrying any of these tags, ignoring case; empty = any run. */
+  runTags: string[];
 }
 
 export const DEFAULT_INSIGHTS_TIME_RANGE: InsightsTimeRange = 'always';
@@ -55,6 +57,7 @@ export const DEFAULT_INSIGHTS_FILTERS: InsightsFilters = {
   timeRange: DEFAULT_INSIGHTS_TIME_RANGE,
   testRunIds: [],
   includeExperiments: false,
+  runTags: [],
 };
 
 export const INSIGHTS_GROUP_BY_OPTIONS: {
@@ -88,6 +91,11 @@ export function resolveInsightsTimeRange(
     return timeRange;
   }
   return DEFAULT_INSIGHTS_TIME_RANGE;
+}
+
+/** Trimmed, without blanks or repeats. */
+export function cleanRunTags(tags: string[] | undefined): string[] {
+  return [...new Set((tags ?? []).map(tag => tag.trim()).filter(Boolean))];
 }
 
 export function normalizeInsightsFilters(
@@ -130,6 +138,7 @@ export function normalizeInsightsFilters(
     testRunIds,
     runFilterMode: testRunIds.length > 0 ? 'testRuns' : 'timeRange',
     includeExperiments: filters.includeExperiments ?? false,
+    runTags: cleanRunTags(filters.runTags),
   };
 }
 

@@ -79,6 +79,7 @@ export default function TestResultsFilters({
       timeRange: filters.timeRange,
       testRunIds: filters.testRunIds,
       includeExperiments: filters.includeExperiments,
+      runTags: filters.runTags,
     }),
     [
       filters.endpointId,
@@ -88,6 +89,7 @@ export default function TestResultsFilters({
       filters.timeRange,
       filters.testRunIds,
       filters.includeExperiments,
+      filters.runTags,
     ]
   );
 
@@ -104,6 +106,7 @@ export default function TestResultsFilters({
       timeRange: next.timeRange,
       testRunIds: next.testRunIds,
       includeExperiments: next.includeExperiments,
+      runTags: next.runTags,
     });
   };
 

@@ -32,6 +32,7 @@ export function toInsightsFailedTestIdsScope(
     timeRange: resolveInsightsTimeRange(filters.timeRange),
     testRunIds: [...filters.testRunIds].sort(),
     includeExperiments: filters.includeExperiments,
+    runTags: [...filters.runTags].sort(),
     ...(filters.requirementId ? { requirementId: filters.requirementId } : {}),
     ...(filters.impactId ? { impactId: filters.impactId } : {}),
     ...(filters.requirementParentId
@@ -50,6 +51,7 @@ function toInsightsTestRunIdsScope(filters: InsightsRunContextFilters) {
     timeRange: resolveInsightsTimeRange(filters.timeRange),
     testRunIds: [...filters.testRunIds].sort(),
     includeExperiments: filters.includeExperiments,
+    runTags: [...filters.runTags].sort(),
   };
 }
 
@@ -63,6 +65,7 @@ export async function fetchInsightsQueryTestRunIds(
     timeRange: resolveInsightsTimeRange(filters.timeRange),
     testRunIds: filters.testRunIds,
     includeExperiments: filters.includeExperiments,
+    runTags: filters.runTags,
   };
 
   return queryClient.fetchQuery({
@@ -119,6 +122,7 @@ export function useInsightsFailedTestIds(
   // Extracted so the dependency array holds a plain value the lint rule can
   // check statically; the join keeps testRunIds compared by value, not identity.
   const testRunIdsKey = filters?.testRunIds?.join(',');
+  const runTagsKey = filters?.runTags?.join('\u0000');
 
   const scope = useMemo(
     () => (filters ? toInsightsFailedTestIdsScope(filters) : null),
@@ -128,6 +132,8 @@ export function useInsightsFailedTestIds(
       filters?.runFilterMode,
       filters?.timeRange,
       testRunIdsKey,
+      filters?.includeExperiments,
+      runTagsKey,
       filters?.requirementId,
       filters?.impactId,
       filters?.requirementParentId,
@@ -166,6 +172,7 @@ export function insightsOverallFailedScope(
     timeRange: resolveInsightsTimeRange(filters.timeRange),
     testRunIds: filters.testRunIds,
     includeExperiments: filters.includeExperiments,
+    runTags: filters.runTags,
     outcome,
   };
 }

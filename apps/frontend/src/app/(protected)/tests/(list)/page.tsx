@@ -27,6 +27,11 @@ export default async function TestsPage({ searchParams }: TestsPageProps) {
       const value = params[key];
       return (Array.isArray(value) ? value[0] : value) ?? null;
     },
+    getAll: key => {
+      const value = params[key];
+      if (value === undefined) return [];
+      return Array.isArray(value) ? value : [value];
+    },
   });
 
   if (insightsFilter) {

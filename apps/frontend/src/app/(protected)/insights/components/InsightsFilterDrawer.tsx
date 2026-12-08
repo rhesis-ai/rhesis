@@ -3,12 +3,14 @@
 import * as React from 'react';
 import { useSession } from 'next-auth/react';
 import {
+  Autocomplete,
   Box,
   Checkbox,
   FormControl,
   InputLabel,
   MenuItem,
   Select,
+  TextField,
   Typography,
 } from '@mui/material';
 import { rem } from '@/styles/theme-constants';
@@ -17,12 +19,14 @@ import {
   FilterDrawerShell,
   FilterSection,
   filterDrawerSelectSx,
+  filterDrawerTextFieldSx,
   useFilterDrawerDraft,
 } from '@/components/common/FilterDrawer';
 import { Endpoint } from '@/utils/api-client/interfaces/endpoint';
 import { EntityType } from '@/types/entity-type';
-import { useStatuses } from '@/hooks/useLookups';
+import { useStatuses, useTags } from '@/hooks/useLookups';
 import {
+  cleanRunTags,
   DEFAULT_INSIGHTS_TIME_RANGE,
   InsightsFilters,
   InsightsTimeRange,
@@ -56,6 +60,7 @@ export type InsightsDrawerFilters = Pick<
   | 'timeRange'
   | 'testRunIds'
   | 'includeExperiments'
+  | 'runTags'
 >;
 
 export const EMPTY_INSIGHTS_DRAWER_FILTERS: InsightsDrawerFilters = {
@@ -66,6 +71,7 @@ export const EMPTY_INSIGHTS_DRAWER_FILTERS: InsightsDrawerFilters = {
   timeRange: DEFAULT_INSIGHTS_TIME_RANGE,
   testRunIds: [],
   includeExperiments: false,
+  runTags: [],
 };
 
 export function hasActiveInsightsDrawerFilters(
@@ -77,7 +83,8 @@ export function hasActiveInsightsDrawerFilters(
     isOptionalFilterActive(f.impactIds) ||
     isOptionalFilterActive(f.statusIds) ||
     isRunFilterActive(f) ||
-    f.includeExperiments
+    f.includeExperiments ||
+    f.runTags.length > 0
   );
 }
 
@@ -98,6 +105,9 @@ export function countActiveInsightsDrawerFilters(
     count += 1;
   }
   if (f.includeExperiments) {
+    count += 1;
+  }
+  if (f.runTags.length > 0) {
     count += 1;
   }
   return count;
@@ -148,6 +158,14 @@ export default function InsightsFilterDrawer({
 
   const { data: statuses = [] } = useStatuses(EntityType.TEST_RESULT, open);
   const { data: impactOptions = [] } = useRequirementImpacts(open);
+  const { data: runTagLookups, isLoading: runTagsLoading } = useTags(
+    open,
+    EntityType.TEST_RUN
+  );
+  const runTagOptions = React.useMemo(
+    () => cleanRunTags((runTagLookups ?? []).map(tag => tag.name)),
+    [runTagLookups]
+  );
 
   const allRequirementIds = React.useMemo(
     () => requirementOptions.map(option => option.id),
@@ -207,7 +225,8 @@ export default function InsightsFilterDrawer({
           draft.endpointId,
           resolveInsightsTimeRange(draft.timeRange),
           undefined,
-          draft.includeExperiments
+          draft.includeExperiments,
+          draft.runTags
         );
 
         if (cancelled) return;
@@ -218,7 +237,7 @@ export default function InsightsFilterDrawer({
         }));
         setTestRunOptions(newOptions);
         // Drop any previously-checked runs that fell out of the new
-        // time-range window, so an unchanged Apply doesn't silently submit
+        // time-range window or tag, so an unchanged Apply doesn't silently submit
         // runs outside the currently displayed scope.
         setDraft(prev =>
           prev.testRunIds.length === 0
@@ -250,6 +269,7 @@ export default function InsightsFilterDrawer({
     draft.endpointId,
     draft.timeRange,
     draft.includeExperiments,
+    draft.runTags,
     setDraft,
   ]);
 
@@ -358,6 +378,14 @@ export default function InsightsFilterDrawer({
         disabled={!draft.endpointId}
       />
 
+      <InsightsTestRunFilterSection
+        options={testRunOptions}
+        checkedIds={checkedTestRunIds}
+        onCheckedIdsChange={handleCheckedTestRunIdsChange}
+        loading={testRunsLoading}
+        disabled={!draft.endpointId}
+      />
+
       <FilterSection title="Experiments">
         <Box sx={{ display: 'flex', alignItems: 'center', minHeight: 38 }}>
           <Checkbox
@@ -379,14 +407,6 @@ export default function InsightsFilterDrawer({
         </Box>
       </FilterSection>
 
-      <InsightsTestRunFilterSection
-        options={testRunOptions}
-        checkedIds={checkedTestRunIds}
-        onCheckedIdsChange={handleCheckedTestRunIdsChange}
-        loading={testRunsLoading}
-        disabled={!draft.endpointId}
-      />
-
       <InsightsImpactFilterSection
         options={impactOptions}
         checkedIds={checkedImpactIds}
@@ -404,6 +424,27 @@ export default function InsightsFilterDrawer({
         checkedIds={checkedStatusIds}
         onCheckedIdsChange={handleCheckedStatusIdsChange}
       />
+
+      <FilterSection title="Run Tag">
+        <Autocomplete
+          multiple
+          filterSelectedOptions
+          options={runTagOptions}
+          value={draft.runTags}
+          loading={runTagsLoading}
+          disabled={!draft.endpointId}
+          onChange={(_, value) =>
+            setDraft(prev => ({ ...prev, runTags: cleanRunTags(value) }))
+          }
+          renderInput={params => (
+            <TextField
+              {...params}
+              placeholder={draft.runTags.length === 0 ? 'Any tag' : undefined}
+              sx={filterDrawerTextFieldSx}
+            />
+          )}
+        />
+      </FilterSection>
     </FilterDrawerShell>
   );
 }
