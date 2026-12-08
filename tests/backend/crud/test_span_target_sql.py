@@ -30,7 +30,13 @@ from rhesis.backend.app.crud.span_target_sql import (
 from rhesis.backend.app.crud.telemetry import create_trace_spans, query_spans, span_facets
 from rhesis.backend.app.schemas.telemetry import OTELSpanCreate, SpanFilters
 from rhesis.backend.app.services.telemetry.evaluation_trace import stored_trace
-from rhesis.sdk.entities.trace import FROM_CONVERSATION, TRACE_SOURCE_ATTRIBUTE, Trace
+from rhesis.sdk.entities.trace import (
+    FROM_CONVERSATION,
+    GIVEN_TURN,
+    TRACE_SOURCE_ATTRIBUTE,
+    TURN_SOURCE_ATTRIBUTE,
+    Trace,
+)
 from rhesis.sdk.metrics.conditions import Condition, ConditionOp, number
 from rhesis.sdk.metrics.targets import Target, TargetKind
 
@@ -190,6 +196,16 @@ def _conversations(s: Seed) -> None:
         at=60.5,
         attrs=llm("gpt-4o", **{PROMPT: "line one\nrefund policy\n"}),
     )
+
+    # Given history before a sent turn: the given turn is no turn unit.
+    s.trace()
+    s.add(
+        "function.given_turn",
+        at=65,
+        dur=0,
+        attrs={TURN_INPUT: "earlier", TURN_OUTPUT: "written", TURN_SOURCE_ATTRIBUTE: GIVEN_TURN},
+    )
+    s.add("function.turn", at=66, dur=1, attrs={TURN_INPUT: "now"})
 
     # Two roots and no turn text: one turn, the first root; not a conversation.
     s.trace()

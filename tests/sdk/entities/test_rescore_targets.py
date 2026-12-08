@@ -135,3 +135,11 @@ class TestTracesRescore:
         Traces.rescore(project_id="p-1", test_run_id="run-1", dry_run=True)
 
         assert mock_request.call_args.kwargs["json"]["test_run_id"] == "run-1"
+
+    @patch("requests.request")
+    def test_a_judge_model(self, mock_request):
+        mock_request.return_value = _response(self.RESPONSE)
+
+        Traces.rescore(project_id="p-1", since="2026-11-01", evaluation_model_id="model-1")
+
+        assert mock_request.call_args.kwargs["json"]["evaluation_model_id"] == "model-1"
