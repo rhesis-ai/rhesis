@@ -198,8 +198,7 @@ def confirm_publish_action(tags_to_create: List[Tuple[str, str, str]]) -> bool:
     return input("Do you want to proceed with publishing? (y/N): ").strip().lower() == "y"
 
 
-def publish_releases(repo_root: Path, dry_run: bool = False) -> bool:
-    """Main publish function - create tags and GitHub releases"""
+def _on_release_branch() -> bool:
     # Check if we're in a git repository
     try:
         subprocess.run(["git", "rev-parse", "--git-dir"], capture_output=True, check=True)
@@ -218,6 +217,13 @@ def publish_releases(repo_root: Path, dry_run: bool = False) -> bool:
         return False
 
     info(f"Current branch: {current_branch}")
+    return True
+
+
+def publish_releases(repo_root: Path, dry_run: bool = False, only: Optional[str] = None) -> bool:
+    """Main publish function - create tags and GitHub releases"""
+    if not _on_release_branch():
+        return False
 
     # Read the versions currently on the release branch
     try:
@@ -225,6 +231,8 @@ def publish_releases(repo_root: Path, dry_run: bool = False) -> bool:
     except Exception as e:
         error(f"Failed to parse release components: {e}")
         return False
+    if only:
+        components_version = {c: v for c, v in components_version.items() if c == only}
 
     log("Current components version:")
     for component, version in components_version.items():

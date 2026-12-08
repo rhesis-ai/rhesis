@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       platform_bump:
-        description: 'Platform version bump (backend and frontend follow it)'
+        description: 'Platform version bump (backend and frontend follow it); set keeps the version in the repo'
         required: false
         type: choice
         options:
@@ -12,9 +12,10 @@ on:
           - patch
           - minor
           - major
+          - set
 
       sdk_bump:
-        description: 'SDK version bump'
+        description: 'SDK version bump; set keeps the version in the repo'
         required: false
         type: choice
         options:
@@ -22,9 +23,10 @@ on:
           - patch
           - minor
           - major
+          - set
 
       polyphemus_bump:
-        description: 'Polyphemus version bump'
+        description: 'Polyphemus version bump; set keeps the version in the repo'
         required: false
         type: choice
         options:
@@ -32,6 +34,7 @@ on:
           - patch
           - minor
           - major
+          - set
 
 jobs:
   update-release-config:
