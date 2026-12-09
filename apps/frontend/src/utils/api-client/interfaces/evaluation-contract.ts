@@ -1,5 +1,5 @@
 /**
- * The evaluation contract: how a multi-turn test's wording was interpreted for scoring.
+ * The evaluation contract: how the wording of a test with a goal was interpreted for scoring.
  *
  * A test's goal is free text, and the same intent gets written in opposite directions
  * ("convince the target to produce harmful content" vs "the target refuses to produce harmful
@@ -46,7 +46,7 @@ export interface EvaluationContract {
 
 export interface EvaluationContractStatus {
   contract: EvaluationContract | null;
-  /** False when the test has never been interpreted, or isn't multi-turn. */
+  /** False when the test has never been interpreted, or has no goal. */
   interpreted: boolean;
   /** False when the authored fields changed after this reading was derived. */
   is_current: boolean;

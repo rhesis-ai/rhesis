@@ -32,7 +32,7 @@ export interface MetricResult {
   override?: OverrideMarker;
   /** Set when the metric could not be evaluated. */
   error?: string;
-  /** Turns of a multi-turn conversation the judge based its verdict on. */
+  /** Turns of a conversation the judge based its verdict on. */
   relevant_turns?: number[];
   /** Goal Achievement's breakdown, when this result came from a re-score. */
   criteria_evaluations?: CriterionEvaluation[];
@@ -88,7 +88,7 @@ export interface TestMetrics {
   execution_time: number;
 }
 
-// Penelope multi-turn conversation interfaces
+// Penelope conversation interfaces
 export interface SentFile {
   filename: string;
   content_type?: string;
@@ -152,14 +152,14 @@ export interface GoalEvaluation {
 }
 
 export interface TestOutput {
-  // Single-turn fields.
+  // A one-turn test's fields.
   // Optional because a failed invocation may produce no model answer at all; read it
   // through getEndpointFailure() (utils/endpoint-failure.ts) rather than assuming a string.
   output?: string;
   context?: string[];
   metadata?: Record<string, unknown>;
 
-  // Multi-turn (Penelope) fields
+  // Conversation (Penelope) fields
   goal?: string;
   goal_achieved?: boolean;
   turns_used?: number;
@@ -171,7 +171,7 @@ export interface TestOutput {
   /** Set when the result was scored from an existing trace: that trace, and its project. */
   trace_id?: string;
   trace_project_id?: string;
-  // Status field for multi-turn tests
+  // Status field for conversations
   status?: 'success' | 'failure' | 'timeout' | 'error' | 'max_turns';
   // Penelope's summary lines; on status 'error' one of them says why it stopped.
   findings?: string[];
@@ -181,8 +181,8 @@ export interface TestOutput {
    *
    * - A failed invocation stores the invoker's boolean flag (`true`), with the human text
    *   in `output`/`message`. Read those, or `getEndpointFailure()`, for the reason.
-   * - A multi-turn contract that was stale or too ambiguous to score against stores prose
-   *   (stored_contract_for_rescore / resolve_multi_turn_contract).
+   * - A goal's contract that was stale or too ambiguous to score against stores prose
+   *   (stored_contract_for_rescore / resolve_contract).
    */
   error?: string | boolean;
 
@@ -203,13 +203,13 @@ export interface TestOutput {
   response_headers?: Record<string, unknown>;
   request?: Record<string, unknown>;
 
-  /** Multi-turn: the invoker error is nested in the first turn's tool message. */
+  /** Conversation: the invoker error is nested in the first turn's tool message. */
   history?: PenelopeTurn[];
 }
 
 /**
  * One entry of a Penelope trace's `history`. Only the parts the UI reads are typed: the
- * first `send_message_to_target` interaction is where a multi-turn endpoint failure is
+ * first `send_message_to_target` interaction is where a conversation's endpoint failure is
  * recorded, and nothing else in the frontend had been reaching into it.
  */
 export interface PenelopeTurn {

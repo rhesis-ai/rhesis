@@ -184,7 +184,7 @@ interface ConversationHistoryProps {
   disableGutters?: boolean;
   /** Highlights this turn, e.g. the one whose span is open beside the conversation. */
   selectedTurn?: number | null;
-  /** A single-turn test: its one exchange is shown without turn numbers. */
+  /** A one-turn test: its one exchange is shown without turn numbers. */
   singleExchange?: boolean;
   /** Required when turns carry penelope_files for authenticated downloads. */
 }
@@ -199,7 +199,7 @@ function findingsLabel(groups: ResultCheckGroup[]): string {
 
 /**
  * ConversationHistory Component
- * Displays multi-turn conversation between Penelope (agent) and Target (endpoint)
+ * Displays a conversation between Penelope (agent) and Target (endpoint)
  * in a chat-bubble style interface.
  */
 export default function ConversationHistory({

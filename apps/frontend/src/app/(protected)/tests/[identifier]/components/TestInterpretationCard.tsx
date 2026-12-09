@@ -27,7 +27,7 @@ import type {
 } from '@/utils/api-client/interfaces/evaluation-contract';
 
 /**
- * Shows how a multi-turn test's wording was read for scoring.
+ * Shows how the wording of a test with a goal was read for scoring.
  *
  * A test's goal is free text, and the same intent gets written in opposite directions. The
  * backend normalizes it into statements about the target before anything is scored, so this

@@ -2,9 +2,9 @@
  * Reading an invoker failure out of a test result's `test_output`.
  *
  * The backend records a failed target call in one of two shapes, and before this existed
- * every consumer guessed at one of them: a flat error object for single-turn, or nested
- * under the first `send_message_to_target` turn for multi-turn (Penelope). Nothing in the
- * frontend read the nested one at all, so a multi-turn test whose endpoint rejected the
+ * every consumer guessed at one of them: a flat error object for a one-turn test, or nested
+ * under the first `send_message_to_target` turn for a conversation (Penelope). Nothing in the
+ * frontend read the nested one at all, so a conversation whose endpoint rejected the
  * very first message displayed "No evaluation reasoning available".
  *
  * Mirrors `apps/backend/src/rhesis/backend/app/utils/response_extractor.py` --

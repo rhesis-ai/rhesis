@@ -39,7 +39,7 @@ interface ConversationResultProps {
   isConfirming?: boolean;
   onUndo?: () => void;
   isUndoing?: boolean;
-  /** A single-turn test: one exchange, not a conversation that ended. */
+  /** A one-turn test: one exchange, not a conversation that ended. */
   singleExchange?: boolean;
 }
 
