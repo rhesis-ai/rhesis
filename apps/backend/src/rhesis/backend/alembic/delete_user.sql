@@ -64,18 +64,8 @@
         DELETE FROM project
         WHERE organization_id = ANY(org_ids);
 
-        -- Step 15: Delete prompts and prompt_templates
-        DELETE FROM prompt
-        WHERE organization_id = ANY(org_ids);
-        DELETE FROM prompt_template
-        WHERE organization_id = ANY(org_ids);
-
         -- Step 19: Delete requirements
         DELETE FROM requirement
-        WHERE organization_id = ANY(org_ids);
-
-        -- Step 20: Delete categories
-        DELETE FROM category
         WHERE organization_id = ANY(org_ids);
 
         -- Step 21: Delete topics
