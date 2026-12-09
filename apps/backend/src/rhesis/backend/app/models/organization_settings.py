@@ -77,6 +77,11 @@ class OrganizationSettingsManager:
         return DisplaySettingsAccessor(self._data.get("display") or {})
 
     @property
+    def traces(self) -> "TraceSettingsAccessor":
+        """Trace retention and evaluation sampling, the defaults every project inherits."""
+        return TraceSettingsAccessor(self._data.get("traces") or {})
+
+    @property
     def audit_log(self) -> "AuditLogSettingsAccessor":
         """Audit log retention and privacy, written by the EE audit settings endpoint."""
         return AuditLogSettingsAccessor(self._data.get("audit_log") or {})
@@ -180,6 +185,21 @@ class DisplaySettingsAccessor:
         fall back to the currency costs are stored in.
         """
         return self._data.get("currency")
+
+
+class TraceSettingsAccessor:
+    """Org-wide trace defaults. ``None`` means the org chose nothing."""
+
+    def __init__(self, trace_settings: dict):
+        self._data = trace_settings
+
+    @property
+    def retention_days(self) -> Optional[int]:
+        return self._data.get("retention_days")
+
+    @property
+    def sampling_rate(self) -> Optional[float]:
+        return self._data.get("sampling_rate")
 
 
 # The shortest audit log retention an org can choose.

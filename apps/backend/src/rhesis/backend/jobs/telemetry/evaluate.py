@@ -8,7 +8,6 @@ whole as its turn arrives. ``judged_in_phase`` holds the rule.
 """
 
 import logging
-import random
 import time
 from typing import Any, Dict, List, Optional
 
@@ -43,6 +42,10 @@ from rhesis.backend.app.services.telemetry.trace_metrics_config import (
     project_conversation_quiet_seconds,
     project_trace_metrics_config,
 )
+from rhesis.backend.app.services.telemetry.trace_settings import (
+    DEFAULT_SAMPLING_RATE,
+    sampled_in,
+)
 from rhesis.backend.celery.core import app
 from rhesis.backend.metrics.applicability import without_text
 from rhesis.backend.metrics.inputs import ResponseTrace, TraceLoader
@@ -58,16 +61,11 @@ CONVERSATION_OUTPUT_KEY = "rhesis.conversation.output"
 CONVERSATION_ENDED_KEY = ConversationContext.SpanAttributes.CONVERSATION_ENDED
 
 
-def _should_evaluate(config: Optional[Dict[str, Any]]) -> bool:
-    """Check if the project assigned trace metrics, has evaluation on, and passes sampling."""
+def _should_evaluate(config: Optional[Dict[str, Any]], trace_id: str) -> bool:
+    """Check if the project assigned trace metrics, has evaluation on, and samples the trace in."""
     if not evaluation_enabled(config):
         return False
-
-    sampling_rate = config.get("sampling_rate", 1.0)
-    if sampling_rate < 1.0 and random.random() > sampling_rate:
-        return False
-
-    return True
+    return sampled_in(trace_id, config.get("sampling_rate", DEFAULT_SAMPLING_RATE))
 
 
 def _turn_root_span(db: Session, trace_id: str, root_span_id: Optional[str]):
@@ -105,7 +103,7 @@ def _load_evaluation_config(
     if config is None:
         logger.warning(f"Project {project_id} not found for trace {trace_id}")
         return None
-    if not force and not _should_evaluate(config):
+    if not force and not _should_evaluate(config, trace_id):
         return None
     return config
 

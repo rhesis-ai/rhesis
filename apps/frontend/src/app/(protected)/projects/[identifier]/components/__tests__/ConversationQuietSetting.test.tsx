@@ -17,20 +17,44 @@ const project = {
   attributes: { trace_metrics: ['m-1'] },
 } as unknown as Project;
 
+const LABEL = 'Conversation ends after';
+
+/** The setting with the label its page gives it, as the Traces tab does. */
+function Labelled(
+  props: Omit<
+    React.ComponentProps<typeof ConversationQuietSetting>,
+    'labelId' | 'defaultMinutes'
+  > & { defaultMinutes?: number | null }
+) {
+  return (
+    <>
+      <span id="quiet-label">{LABEL}</span>
+      <ConversationQuietSetting
+        {...props}
+        labelId="quiet-label"
+        defaultMinutes={props.defaultMinutes ?? 5}
+      />
+    </>
+  );
+}
+
 describe('ConversationQuietSetting', () => {
+  it('shows the platform default while the project sets none', () => {
+    render(<Labelled project={project} onProjectUpdate={jest.fn()} />);
+    expect(screen.getByLabelText(LABEL)).toHaveAttribute(
+      'placeholder',
+      '5 (default)'
+    );
+  });
+
   it('saves the quiet period in seconds next to the trace metrics', async () => {
     const onProjectUpdate = jest.fn().mockResolvedValue(true);
     const { container } = render(
-      <ConversationQuietSetting
-        project={project}
-        onProjectUpdate={onProjectUpdate}
-      />
+      <Labelled project={project} onProjectUpdate={onProjectUpdate} />
     );
     expect(await axe(container)).toHaveNoViolations();
 
-    const field = screen.getByLabelText(
-      'Judge a conversation after it is quiet for'
-    );
+    const field = screen.getByLabelText(LABEL);
     fireEvent.change(field, { target: { value: '2' } });
     fireEvent.blur(field);
 
@@ -44,14 +68,9 @@ describe('ConversationQuietSetting', () => {
   it('refuses a period out of range and says why', async () => {
     const onProjectUpdate = jest.fn();
     const { container } = render(
-      <ConversationQuietSetting
-        project={project}
-        onProjectUpdate={onProjectUpdate}
-      />
+      <Labelled project={project} onProjectUpdate={onProjectUpdate} />
     );
-    const field = screen.getByLabelText(
-      'Judge a conversation after it is quiet for'
-    );
+    const field = screen.getByLabelText(LABEL);
     fireEvent.change(field, { target: { value: '0' } });
     fireEvent.blur(field);
 
@@ -63,7 +82,7 @@ describe('ConversationQuietSetting', () => {
   it('shows the stored period and clears it back to the default', async () => {
     const onProjectUpdate = jest.fn().mockResolvedValue(true);
     render(
-      <ConversationQuietSetting
+      <Labelled
         project={
           {
             ...project,
@@ -73,9 +92,7 @@ describe('ConversationQuietSetting', () => {
         onProjectUpdate={onProjectUpdate}
       />
     );
-    const field = screen.getByLabelText(
-      'Judge a conversation after it is quiet for'
-    );
+    const field = screen.getByLabelText(LABEL);
     // Shown as the backend clamps it.
     expect(field).toHaveValue(60);
 

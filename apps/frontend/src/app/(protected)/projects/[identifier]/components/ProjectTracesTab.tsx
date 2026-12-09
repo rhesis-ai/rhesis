@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import { useRef } from 'react';
-import { Alert, Button } from '@mui/material';
+import { Button } from '@mui/material';
 import { AddIcon } from '@/components/icons';
 import { SectionCard } from '@/components/common/SectionCard';
 import { sectionEditButtonSx } from '@/components/common/SectionCardActions';
@@ -13,10 +13,8 @@ import { Capability } from '@/constants/capabilities';
 import ProjectTraceMetrics, {
   type ProjectTraceMetricsHandle,
 } from './ProjectTraceMetrics';
+import ProjectTraceSettings from './ProjectTraceSettings';
 import { rem } from '@/styles/theme-constants';
-
-const TRACES_ALERT =
-  'Trace metrics configure how this project evaluates traces.';
 
 interface ProjectTracesTabProps {
   project: Project;
@@ -24,6 +22,7 @@ interface ProjectTracesTabProps {
   initialTraceMetrics?: MetricDetail[];
 }
 
+/** The project's trace metrics, then how its traces are judged and kept. */
 export default function ProjectTracesTab({
   project,
   onProjectUpdate,
@@ -34,10 +33,6 @@ export default function ProjectTracesTab({
 
   return (
     <>
-      <Alert severity="info" sx={{ mb: 3 }}>
-        {TRACES_ALERT}
-      </Alert>
-
       <SectionCard
         title="Trace Metrics"
         actions={
@@ -61,6 +56,10 @@ export default function ProjectTracesTab({
           initialMetrics={initialTraceMetrics}
         />
       </SectionCard>
+      <ProjectTraceSettings
+        project={project}
+        onProjectUpdate={onProjectUpdate}
+      />
     </>
   );
 }

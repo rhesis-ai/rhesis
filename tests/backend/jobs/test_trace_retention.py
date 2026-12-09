@@ -11,6 +11,7 @@ delete another org's data), per-org error isolation, dry-run vs live, and
 the global ``TRACE_RETENTION_DAYS`` override.
 """
 
+import json
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
@@ -18,8 +19,11 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from rhesis.backend.app.crud.telemetry import count_traces_with_spans_before
 from rhesis.backend.app.crud.trace_usage import refresh_trace_usage
+from rhesis.backend.app.models.annotation import Annotation
 from rhesis.backend.app.models.project import Project
+from rhesis.backend.app.models.status import Status
 from rhesis.backend.app.models.trace import Trace
 from rhesis.backend.app.quota import QuotaPolicy, QuotaRegistry
 from rhesis.backend.jobs import trace_retention
@@ -87,9 +91,28 @@ def _org_id(org) -> str:
     return str(getattr(org, "id", org))
 
 
-def _project(db: Session, org) -> str:
+_LIVE = SimpleNamespace(enabled=False, dry_run=False, override_days=None)
+
+
+def _live_window(monkeypatch, days: int) -> None:
+    """Have every org choose *days*, which the sweep applies for real."""
+    monkeypatch.setattr(trace_retention, "org_retention_days", lambda _org: days)
+
+
+def _choose_org_retention(db: Session, org, days: int) -> None:
     scope_session_to_org(db, _org_id(org))
-    proj = Project(name="retention-test-project", organization_id=_org_id(org))
+    db.execute(
+        text("UPDATE organization SET organization_settings = :s WHERE id = :id"),
+        {"s": json.dumps({"version": 1, "traces": {"retention_days": days}}), "id": _org_id(org)},
+    )
+    db.commit()
+
+
+def _project(db: Session, org, attributes: dict | None = None) -> str:
+    scope_session_to_org(db, _org_id(org))
+    proj = Project(
+        name="retention-test-project", organization_id=_org_id(org), attributes=attributes or {}
+    )
     db.add(proj)
     db.commit()
     project_id = str(proj.id)
@@ -97,13 +120,13 @@ def _project(db: Session, org) -> str:
     return project_id
 
 
-def _trace(db: Session, org, project_id: str, *, created_at) -> str:
+def _trace(db: Session, org, project_id: str, *, created_at, trace_id: str = "deadbeef" * 4) -> str:
     # trace is project-scoped and project_isolation is RESTRICTIVE, so the
     # session must sit on this org and project before the INSERT.
     scope_session_to_org(db, _org_id(org))
     scope_session_to_project(db, project_id)
     t = Trace(
-        trace_id="deadbeef" * 4,
+        trace_id=trace_id,
         span_id="abcd1234" * 2,
         project_id=project_id,
         organization_id=_org_id(org),
@@ -122,14 +145,39 @@ def _trace(db: Session, org, project_id: str, *, created_at) -> str:
     )
     db.add(t)
     db.flush()
-    trace_id = str(t.id)
+    row_id = str(t.id)
     db.execute(
         text("UPDATE trace SET created_at = :ts WHERE id = :id"),
-        {"ts": created_at, "id": trace_id},
+        {"ts": created_at, "id": row_id},
     )
     db.commit()
     db.expunge(t)
-    return trace_id
+    return row_id
+
+
+def _annotate(
+    db: Session, org, project_id: str, span_row_id: str, user_id, *, on_project: bool = True
+) -> str:
+    """A person's annotation on one span row of a trace, with or without its project."""
+    scope_session_to_org(db, _org_id(org))
+    scope_session_to_project(db, project_id)
+    status = Status(name="Open", organization_id=_org_id(org), project_id=project_id)
+    db.add(status)
+    db.flush()
+    annotation = Annotation(
+        entity_type="Trace",
+        entity_id=span_row_id,
+        target_type="trace",
+        status_id=status.id,
+        user_id=user_id,
+        organization_id=_org_id(org),
+        project_id=project_id if on_project else None,
+    )
+    db.add(annotation)
+    db.commit()
+    annotation_id = str(annotation.id)
+    db.expunge(annotation)
+    return annotation_id
 
 
 def _trace_exists(db: Session, org, project_id: str, trace_id: str) -> bool:
@@ -159,7 +207,7 @@ class TestSweepDisabledByDefault:
 
         result = sweep_expired_traces()
 
-        assert result == {"enabled": False}
+        assert result["enabled"] is False
         assert _trace_exists(db, org, project_id, old_trace_id)
 
 
@@ -235,7 +283,8 @@ class TestSweepDeletesInBatches:
         old_ids = [_trace(db, org, project_id, created_at=_OLD) for _ in range(5)]
         recent_id = _trace(db, org, project_id, created_at=_RECENT)
 
-        deleted = trace_retention._sweep_organization(org, _NOW - timedelta(days=30), dry_run=False)
+        _live_window(monkeypatch, 30)
+        deleted = trace_retention._sweep_organization(org, _NOW, _LIVE)
 
         assert deleted == 5, "every expired row must go, not just the first batch"
         for trace_id in old_ids:
@@ -312,8 +361,8 @@ class TestSweepOrgIsolation:
         trace_a_id = _trace(db, org_a_id, proj_a, created_at=_OLD)
         trace_b_id = _trace(db, org_b_id, proj_b, created_at=_OLD)
 
-        cutoff = _NOW - timedelta(days=30)
-        trace_retention._sweep_organization(org_b, cutoff, dry_run=False)
+        _live_window(monkeypatch, 30)
+        trace_retention._sweep_organization(org_b, _NOW, _LIVE)
 
         assert _trace_exists(db, org_a_id, proj_a, trace_a_id), (
             "sweeping org_b must not delete org_a's traces"
@@ -342,10 +391,10 @@ class TestSweepOrgIsolation:
 
         real_sweep = trace_retention._sweep_organization
 
-        def flaky_sweep(org, cutoff, *, dry_run):
+        def flaky_sweep(org, now, settings):
             if str(org.id) == org_a_id:
                 raise RuntimeError("simulated failure")
-            return real_sweep(org, cutoff, dry_run=dry_run)
+            return real_sweep(org, now, settings)
 
         monkeypatch.setattr(trace_retention, "_sweep_organization", flaky_sweep)
 
@@ -377,7 +426,7 @@ class TestSweepOrgIsolation:
         monkeypatch.setattr(
             trace_retention,
             "_sweep_organization",
-            lambda org, cutoff, *, dry_run: None,
+            lambda org, now, settings: None,
         )
 
         result = sweep_expired_traces()
@@ -418,3 +467,115 @@ class TestSweepKeepsTraceUsageInStep:
             text("SELECT count(*) FROM trace_usage WHERE trace_id = :t"), {"t": "deadbeef" * 4}
         ).scalar()
         assert remaining == 0
+
+
+@pytest.mark.integration
+class TestChosenRetention:
+    """A window chosen in the UI deletes even with the sweep switched off."""
+
+    def test_an_org_window_deletes_with_the_sweep_off_and_dry_run_on(
+        self, monkeypatch, real_commit_test_db: Session
+    ):
+        _settings(monkeypatch, enabled=False, dry_run=True)
+        db = real_commit_test_db
+        org, _ = _org(db, "Trace Chosen Org", "trace-chosen-org@test.com")
+        org_id = _org_id(org)
+        project_id = _project(db, org_id)
+        old_id = _trace(db, org_id, project_id, created_at=_OLD)
+        recent_id = _trace(db, org_id, project_id, created_at=_RECENT)
+        _choose_org_retention(db, org_id, 30)
+
+        sweep_expired_traces()
+
+        assert not _trace_exists(db, org_id, project_id, old_id)
+        assert _trace_exists(db, org_id, project_id, recent_id)
+
+    def test_a_project_window_applies_to_that_project_only(
+        self, monkeypatch, real_commit_test_db: Session
+    ):
+        _settings(monkeypatch, enabled=False)
+        db = real_commit_test_db
+        org, _ = _org(db, "Trace Chosen Project Org", "trace-chosen-project@test.com")
+        org_id = _org_id(org)
+        chosen = _project(db, org_id, {"trace_retention_days": 30})
+        inherits = _project(db, org_id)
+        chosen_old = _trace(db, org_id, chosen, created_at=_OLD)
+        inherits_old = _trace(db, org_id, inherits, created_at=_OLD)
+
+        sweep_expired_traces()
+
+        assert not _trace_exists(db, org_id, chosen, chosen_old)
+        assert _trace_exists(db, org_id, inherits, inherits_old), "no window, nothing deleted"
+
+    def test_a_project_never_keeps_traces_longer_than_its_org(
+        self, monkeypatch, real_commit_test_db: Session
+    ):
+        _settings(monkeypatch, enabled=False)
+        db = real_commit_test_db
+        org, _ = _org(db, "Trace Longer Project Org", "trace-longer-project@test.com")
+        org_id = _org_id(org)
+        project_id = _project(db, org_id, {"trace_retention_days": 365})
+        old_id = _trace(db, org_id, project_id, created_at=_OLD)
+        _choose_org_retention(db, org_id, 30)
+
+        sweep_expired_traces()
+
+        assert not _trace_exists(db, org_id, project_id, old_id)
+
+    def test_a_chosen_window_is_held_to_the_plan(self, monkeypatch, real_commit_test_db: Session):
+        _settings(monkeypatch, enabled=False, override_days=30)
+        db = real_commit_test_db
+        org, _ = _org(db, "Trace Capped Org", "trace-capped@test.com")
+        org_id = _org_id(org)
+        project_id = _project(db, org_id, {"trace_retention_days": 365})
+        old_id = _trace(db, org_id, project_id, created_at=_OLD)
+
+        sweep_expired_traces()
+
+        assert not _trace_exists(db, org_id, project_id, old_id)
+
+
+@pytest.mark.integration
+class TestAnnotatedTracesAreKept:
+    """A trace someone annotated outlives the window, all of its spans with it."""
+
+    @pytest.mark.parametrize("on_project", [True, False])
+    def test_an_annotated_trace_is_kept_whole(
+        self, monkeypatch, real_commit_test_db: Session, on_project
+    ):
+        _settings(monkeypatch, enabled=False)
+        db = real_commit_test_db
+        org, user = _org(
+            db, f"Trace Annotated Org {on_project}", f"trace-annotated-{on_project}@test.com"
+        )
+        org_id, user_id = _org_id(org), user.id
+        project_id = _project(db, org_id, {"trace_retention_days": 30})
+        kept_root = _trace(db, org_id, project_id, created_at=_OLD, trace_id="a" * 32)
+        kept_child = _trace(db, org_id, project_id, created_at=_OLD, trace_id="a" * 32)
+        other = _trace(db, org_id, project_id, created_at=_OLD, trace_id="b" * 32)
+        _annotate(db, org_id, project_id, kept_root, user_id, on_project=on_project)
+
+        scope_session_to_project(db, project_id)
+        assert count_traces_with_spans_before(db, org_id, project_id, _NOW) == 1
+        sweep_expired_traces()
+
+        assert _trace_exists(db, org_id, project_id, kept_root)
+        assert _trace_exists(db, org_id, project_id, kept_child), "the whole trace stays"
+        assert not _trace_exists(db, org_id, project_id, other)
+
+    def test_a_deleted_annotation_keeps_nothing(self, monkeypatch, real_commit_test_db: Session):
+        _settings(monkeypatch, enabled=False)
+        db = real_commit_test_db
+        org, user = _org(db, "Trace Unannotated Org", "trace-unannotated@test.com")
+        org_id = _org_id(org)
+        project_id = _project(db, org_id, {"trace_retention_days": 30})
+        root = _trace(db, org_id, project_id, created_at=_OLD, trace_id="c" * 32)
+        annotation_id = _annotate(db, org_id, project_id, root, user.id)
+        db.execute(
+            text("UPDATE annotation SET deleted_at = now() WHERE id = :id"), {"id": annotation_id}
+        )
+        db.commit()
+
+        sweep_expired_traces()
+
+        assert not _trace_exists(db, org_id, project_id, root)

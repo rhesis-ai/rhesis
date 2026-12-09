@@ -291,6 +291,38 @@ class AccessibilitySettingsUpdate(BaseModel):
     mode: Optional[bool] = None
 
 
+#: The longest trace retention anyone can choose, plan or not: ten years.
+MAX_TRACE_RETENTION_DAYS = 3650
+
+
+class TraceSettings(BaseModel):
+    """Trace defaults for every project in the organization. Lenient on read.
+
+    A project can set its own values on its attributes. Unset here means the
+    plan's retention (or none) and judging every trace.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    retention_days: Optional[int] = Field(
+        None,
+        description="Days traces are kept before they are deleted. Unset keeps them as "
+        "long as the plan allows. Never longer than the plan allows",
+    )
+    sampling_rate: Optional[float] = Field(
+        None, description="Share of traces trace metrics judge, above 0 and up to 1"
+    )
+
+
+class TraceSettingsUpdate(BaseModel):
+    """Partial update to the traces section. ``null`` clears a value."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    retention_days: Optional[int] = Field(None, ge=1, le=MAX_TRACE_RETENTION_DAYS)
+    sampling_rate: Optional[float] = Field(None, gt=0, le=1)
+
+
 class OrganizationSettings(BaseModel):
     """Complete organization settings schema. Lenient on read, like
     :class:`BrandingSettings` — a future section is dropped from the response
@@ -302,6 +334,7 @@ class OrganizationSettings(BaseModel):
     branding: BrandingSettings = Field(default_factory=BrandingSettings)
     display: DisplaySettings = Field(default_factory=DisplaySettings)
     accessibility: AccessibilitySettings = Field(default_factory=AccessibilitySettings)
+    traces: TraceSettings = Field(default_factory=TraceSettings)
 
     @model_validator(mode="before")
     @classmethod
@@ -326,6 +359,7 @@ class OrganizationSettingsUpdate(BaseModel):
     branding: Optional[BrandingSettingsUpdate] = None
     display: Optional[DisplaySettingsUpdate] = None
     accessibility: Optional[AccessibilitySettingsUpdate] = None
+    traces: Optional[TraceSettingsUpdate] = None
 
 
 class OrganizationSettingsRead(OrganizationSettings):
@@ -336,3 +370,24 @@ class OrganizationSettingsRead(OrganizationSettings):
         description="Capabilities the caller may exercise on these settings "
         "(e.g. organization:update).",
     )
+    trace_retention_max_days: Optional[int] = Field(
+        None,
+        description="The longest trace retention the plan or deployment allows. "
+        "Null means no limit",
+    )
+    trace_retention_default_days: Optional[int] = Field(
+        None,
+        description="The retention that applies when neither the organization nor a "
+        "project chose one. Null means traces are kept until deleted",
+    )
+    conversation_quiet_default_seconds: Optional[int] = Field(
+        None,
+        description="How long a conversation is quiet before its metrics run, for a "
+        "project that sets no period of its own",
+    )
+
+
+class TraceRetentionPreview(BaseModel):
+    """``GET /organizations/settings/traces/retention-preview``."""
+
+    traces: int = Field(..., description="Traces the next nightly sweep would delete")

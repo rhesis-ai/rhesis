@@ -12,7 +12,7 @@ Trace metrics evaluate at two levels depending on the type of trace.
 
 **Conversation evaluation** runs after a multi-turn conversation goes quiet (default: 5 minutes of inactivity). This is where you assess the conversation as a whole: whether the assistant stayed coherent, achieved the user's goal, and retained context across turns. It uses the project's metrics whose target is `conversation` or `run`, so a whole-run metric judges the finished conversation once instead of each turn. Only multi-turn traces get conversation evaluation.
 
-A project sets its own quiet period under **Trace metrics** on the project page ("Judge a conversation after it is quiet for"). Without one, the backend's `DEFAULT_CONVERSATION_DEBOUNCE_SECONDS` applies. While a conversation waits, the traces list reads "Waiting for quiet" in its Evaluation column, with when the metrics run.
+A project sets its own quiet period on its **Traces** tab ("Conversation ends after"). The field shows the default that applies without one, the backend's `DEFAULT_CONVERSATION_DEBOUNCE_SECONDS`. While a conversation waits, the traces list reads "Waiting for quiet" in its Evaluation column, with when the metrics run.
 
 An app that knows a conversation is over can say so, and its conversation metrics run as soon as that turn is stored. Call `end_conversation()` from the endpoint function while it answers the last turn:
 
@@ -80,29 +80,32 @@ coherence.push()`}
 A trace is only evaluated with the metrics its project lists. A project with no trace metrics evaluates nothing.
 
 1. Open **Projects** and select your project
-2. In the **Trace Metrics** section, click **Add Metric**
+2. On the **Traces** tab, click **Add Metric**
 3. Select one or more metrics
 4. Use row selection + **Remove metrics** for bulk removal
 
-### 2b. Advanced project attributes (API / internal)
+### 2b. Sampling and retention
 
-The project stores its trace metrics in `attributes.trace_metrics`, either as a list of metric IDs or as a config object:
+Two settings decide which traces are judged and how long they are kept. The organization sets defaults under **Organization Settings → Traces**, and a project overrides them on its **Traces** tab, below its trace metrics.
+
+| Setting | What it does | Default |
+| --- | --- | --- |
+| Evaluation sampling | The share of traces trace metrics judge. Every trace is still stored, and any trace can be re-scored by hand. All turns of a conversation are judged or skipped together. | 100% |
+| Keep traces for | Traces older than this are deleted every night, except a trace with an annotation on any of its spans, which is kept whole until the annotation is deleted. A project can't keep traces longer than its organization, and neither can keep them longer than the plan allows. | The plan's limit |
+
+Choosing a shorter window asks first, with the number of traces the next nightly run will delete. On a self-hosted deployment, see [Data retention](/self-hosting/environment-variables#data-retention).
+
+Through the API, a project keeps its own values in its attributes, and the organization in `PATCH /organizations/settings` under `traces`:
 
 <CodeBlock filename="project_attributes.json" language="json">
 {`{
-  "trace_metrics": {
-    "enabled": true,
-    "metric_ids": ["uuid-1", "uuid-2"],
-    "sampling_rate": 1.0
-  }
+  "trace_metrics": ["uuid-1", "uuid-2"],
+  "trace_sampling_rate": 0.1,
+  "trace_retention_days": 7
 }`}
 </CodeBlock>
 
-| Field | Default | Description |
-| --- | --- | --- |
-| `enabled` | `true` | Set to `false` to pause trace evaluation for this project |
-| `metric_ids` | none | The metrics to evaluate traces with. Empty means no evaluation |
-| `sampling_rate` | `1.0` | Fraction of traces to evaluate (0.0 to 1.0) |
+`trace_metrics` can also be an object, `{"enabled": false, "metric_ids": [...]}`, where `enabled: false` pauses trace evaluation for the project. A sampling rate changes within a minute, as workers cache a project's settings briefly.
 
 ### 3. Deploy your endpoint
 

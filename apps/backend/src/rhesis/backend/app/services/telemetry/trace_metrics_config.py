@@ -17,7 +17,9 @@ from rhesis.backend.app.constants import (
     DEFAULT_CONVERSATION_DEBOUNCE_SECONDS,
     ProjectAttributeKey,
 )
+from rhesis.backend.app.crud.organization import find_organization
 from rhesis.backend.app.crud.project import find_project
+from rhesis.backend.app.services.telemetry.trace_settings import sampling_rate
 from rhesis.backend.app.utils.ttl_cache import TTLCache
 
 
@@ -34,8 +36,9 @@ def trace_metrics_config(project: models.Project) -> Dict[str, Any]:
 
     The frontend stores ``trace_metrics`` as a plain list of metric-ID
     strings while the evaluation pipeline expects a config dict with
-    optional keys ``enabled``, ``sampling_rate``, and ``metric_ids``.
-    This function normalises both representations into a config dict.
+    optional keys ``enabled`` and ``metric_ids``. This function normalises
+    both representations into a config dict. The sampling rate is resolved
+    separately (``trace_settings.sampling_rate``).
 
     Returns defaults when attributes are absent or incomplete.
     """
@@ -63,9 +66,18 @@ def project_trace_metrics_config(
 
     def load() -> Optional[Dict[str, Any]]:
         project = find_project(db, project_id)
-        return None if project is None else dict(trace_metrics_config(project))
+        if project is None:
+            return None
+        org = find_organization(db, organization_id)
+        return {**trace_metrics_config(project), "sampling_rate": sampling_rate(project, org)}
 
     return _configs.get_or_load((str(organization_id), str(project_id)), load)
+
+
+def default_conversation_quiet_seconds() -> int:
+    """The quiet period of a project that sets none, held to the range like any other."""
+    low, high = CONVERSATION_QUIET_SECONDS_RANGE
+    return min(max(DEFAULT_CONVERSATION_DEBOUNCE_SECONDS, low), high)
 
 
 def conversation_quiet_seconds(project: models.Project) -> int:
@@ -76,8 +88,8 @@ def conversation_quiet_seconds(project: models.Project) -> int:
     try:
         seconds = int(raw)
     except (TypeError, ValueError):
-        seconds = DEFAULT_CONVERSATION_DEBOUNCE_SECONDS
-    # The default is held to the range too: a longer countdown is redelivered while it waits.
+        # Held to the range too: a longer countdown is redelivered while it waits.
+        return default_conversation_quiet_seconds()
     low, high = CONVERSATION_QUIET_SECONDS_RANGE
     return min(max(seconds, low), high)
 

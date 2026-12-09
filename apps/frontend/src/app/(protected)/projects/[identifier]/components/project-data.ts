@@ -23,7 +23,25 @@ export type ProjectEnvironmentsData = Awaited<
 /** The metric ids a project evaluates traces with, as stored on its attributes. */
 export function projectTraceMetricIds(project: Project): string[] {
   const raw = project.attributes?.trace_metrics;
-  return Array.isArray(raw) ? raw.map(String) : [];
+  if (Array.isArray(raw)) return raw.map(String);
+  // Projects set up through the API store `{enabled, metric_ids, ...}`.
+  if (isRecord(raw) && Array.isArray(raw.metric_ids)) {
+    return raw.metric_ids.map(String);
+  }
+  return [];
+}
+
+/** The `trace_metrics` value holding `metricIds`, keeping the other keys an object form has. */
+export function withTraceMetricIds(
+  project: Project,
+  metricIds: string[]
+): unknown {
+  const raw = project.attributes?.trace_metrics;
+  return isRecord(raw) ? { ...raw, metric_ids: metricIds } : metricIds;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /** The trace metrics behind `projectTraceMetricIds`, resolved to full records. */

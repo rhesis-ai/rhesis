@@ -35,7 +35,6 @@ import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import Link from 'next/link';
 import { useSession } from 'next-auth/react';
 import BaseDataGrid from '@/components/common/BaseDataGrid';
-import ConversationQuietSetting from './ConversationQuietSetting';
 import GridBadge from '@/components/common/GridBadge';
 import GridToolbar, {
   linkedDataGridRowSx,
@@ -62,6 +61,7 @@ import { projectKeys } from '@/constants/query-keys';
 import {
   fetchProjectTraceMetrics,
   projectTraceMetricIds,
+  withTraceMetricIds,
 } from './project-data';
 import { isAuthenticated } from '@/hooks/useIsAuthenticated';
 import { rem } from '@/styles/theme-constants';
@@ -109,11 +109,6 @@ function TraceMetricsToolbar() {
       sx={linkedGridToolbarSx}
     />
   );
-}
-
-function getTraceMetricIds(project: Project): string[] {
-  const rawIds = project.attributes?.trace_metrics;
-  return Array.isArray(rawIds) ? rawIds.map(String) : [];
 }
 
 export default forwardRef<ProjectTraceMetricsHandle, ProjectTraceMetricsProps>(
@@ -167,7 +162,7 @@ export default forwardRef<ProjectTraceMetricsHandle, ProjectTraceMetricsProps>(
 
     const handleAddMetric = async (metric: { id: UUID }) => {
       try {
-        const currentMetricIds = getTraceMetricIds(project);
+        const currentMetricIds = projectTraceMetricIds(project);
         if (currentMetricIds.includes(metric.id)) {
           notifications.show('Metric is already added to this project', {
             severity: 'warning',
@@ -178,7 +173,7 @@ export default forwardRef<ProjectTraceMetricsHandle, ProjectTraceMetricsProps>(
         const newMetricIds = [...currentMetricIds, metric.id];
         const updatedAttributes = {
           ...(project.attributes || {}),
-          trace_metrics: newMetricIds,
+          trace_metrics: withTraceMetricIds(project, newMetricIds),
         };
 
         await onProjectUpdate({ attributes: updatedAttributes });
@@ -207,14 +202,14 @@ export default forwardRef<ProjectTraceMetricsHandle, ProjectTraceMetricsProps>(
 
       try {
         setDeleting(true);
-        const currentMetricIds = getTraceMetricIds(project);
+        const currentMetricIds = projectTraceMetricIds(project);
         const newMetricIds = currentMetricIds.filter(
           (id: string) => id !== deleteTargetId
         );
 
         const updatedAttributes = {
           ...(project.attributes || {}),
-          trace_metrics: newMetricIds,
+          trace_metrics: withTraceMetricIds(project, newMetricIds),
         };
 
         await onProjectUpdate({ attributes: updatedAttributes });
@@ -398,12 +393,6 @@ export default forwardRef<ProjectTraceMetricsHandle, ProjectTraceMetricsProps>(
               />
             </Box>
           )}
-
-          <ConversationQuietSetting
-            project={project}
-            onProjectUpdate={onProjectUpdate}
-            disabled={!canUpdateProject}
-          />
 
           <SelectMetricsDialog
             open={metricsDialogOpen}
