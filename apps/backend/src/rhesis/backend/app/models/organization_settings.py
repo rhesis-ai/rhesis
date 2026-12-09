@@ -233,3 +233,8 @@ class AuditLogSettingsAccessor:
     def retention_days_at_deletion(self) -> Optional[int]:
         """The effective window when the org was deleted; the purge keeps using it."""
         return self._data.get("retention_days_at_deletion")
+
+    @property
+    def has_retention_snapshot(self) -> bool:
+        """Whether deletion froze a window; a stored null froze keeping events forever."""
+        return "retention_days_at_deletion" in self._data

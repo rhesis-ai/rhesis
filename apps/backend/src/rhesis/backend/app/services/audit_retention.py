@@ -68,9 +68,9 @@ def purge_retention_days(org: Organization) -> Optional[int]:
     licence there is no plan to cap it, so its rows still go unless it chose
     to keep them forever.
     """
-    snapshot = org.settings.audit_log.retention_days_at_deletion
-    if org.deleted_at is not None and snapshot:
-        return snapshot
+    audit_log = org.settings.audit_log
+    if org.deleted_at is not None and audit_log.has_retention_snapshot:
+        return audit_log.retention_days_at_deletion
     if FeatureRegistry.is_available(FeatureName.AUDIT_LOG, org):
         return retention_days(org)
     return org.settings.audit_log.retention_days

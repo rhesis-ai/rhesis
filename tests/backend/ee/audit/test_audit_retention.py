@@ -197,8 +197,12 @@ class TestKeepForever:
         with _ee():
             delete_organization(test_db, org_id)
 
-        assert _org(test_db, org_id).settings.audit_log.retention_days_at_deletion is None
-        assert _purge(test_db, org_id, boundary + timedelta(days=3650)) == 0
+        audit_log = _org(test_db, org_id).settings.audit_log
+        assert audit_log.has_retention_snapshot
+        assert audit_log.retention_days_at_deletion is None
+        # A cap that applies after deletion does not change the frozen choice.
+        with _plan_retention(365):
+            assert _purge(test_db, org_id, boundary + timedelta(days=3650)) == 0
 
 
 class TestDeletedOrg:
