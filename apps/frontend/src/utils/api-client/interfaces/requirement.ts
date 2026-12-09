@@ -134,8 +134,6 @@ export interface RequirementExample {
 
 export interface RequirementTestCounts {
   total: number;
-  single_turn: number;
-  multi_turn: number;
 }
 
 export interface MetricWithRelationships {

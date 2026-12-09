@@ -234,7 +234,7 @@ describe('requirementCardSlots', () => {
     const slots = requirementCardSlots(
       makeRequirement({
         metrics: Array.from({ length: 7 }, (_, i) => ({ id: `m${i}` })),
-        test_counts: { total: 1, single_turn: 1, multi_turn: 0 },
+        test_counts: { total: 1 },
         examples_count: 1,
         sources: [],
       })
