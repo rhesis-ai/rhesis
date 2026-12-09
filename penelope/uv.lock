@@ -4392,10 +4392,7 @@ name = "rhesis-penelope"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
-    { name = "ipykernel" },
     { name = "jinja2" },
-    { name = "jupyter" },
-    { name = "notebook" },
     { name = "pydantic" },
     { name = "python-dotenv" },
     { name = "rhesis-sdk", extra = ["all"] },
@@ -4436,6 +4433,11 @@ microsoft-agent-framework = [
     { name = "agent-framework-core" },
     { name = "agent-framework-openai" },
 ]
+notebooks = [
+    { name = "ipykernel" },
+    { name = "jupyter" },
+    { name = "notebook" },
+]
 pydantic-ai = [
     { name = "pydantic-ai-slim" },
 ]
@@ -4468,9 +4470,9 @@ requires-dist = [
     { name = "google-adk", marker = "extra == 'google-adk'", specifier = ">=2.6,<3" },
     { name = "haystack-ai", marker = "extra == 'all'", specifier = ">=2.22.0" },
     { name = "haystack-ai", marker = "extra == 'haystack'", specifier = ">=2.22.0" },
-    { name = "ipykernel", specifier = ">=6.0.0" },
+    { name = "ipykernel", marker = "extra == 'notebooks'", specifier = ">=6.0.0" },
     { name = "jinja2", specifier = ">=3.1.0" },
-    { name = "jupyter", specifier = ">=1.0.0" },
+    { name = "jupyter", marker = "extra == 'notebooks'", specifier = ">=1.0.0" },
     { name = "langchain", marker = "extra == 'all'", specifier = ">=1.4.0" },
     { name = "langchain", marker = "extra == 'langchain'", specifier = ">=1.4.0" },
     { name = "langchain-core", marker = "extra == 'all'", specifier = ">=1.6.0" },
@@ -4481,7 +4483,7 @@ requires-dist = [
     { name = "langchain-google-genai", marker = "extra == 'langgraph'", specifier = ">=4.3.0" },
     { name = "langgraph", marker = "extra == 'all'", specifier = ">=1.2.0" },
     { name = "langgraph", marker = "extra == 'langgraph'", specifier = ">=1.2.0" },
-    { name = "notebook", specifier = ">=7.6.3" },
+    { name = "notebook", marker = "extra == 'notebooks'", specifier = ">=7.6.3" },
     { name = "pydantic", specifier = ">=2.0.0" },
     { name = "pydantic-ai-slim", marker = "extra == 'all'", specifier = ">=0.0.49" },
     { name = "pydantic-ai-slim", marker = "extra == 'pydantic-ai'", specifier = ">=0.0.49" },
@@ -4491,7 +4493,7 @@ requires-dist = [
     { name = "tenacity", specifier = ">=8.2.3" },
     { name = "tiktoken", specifier = ">=0.9.0" },
 ]
-provides-extras = ["langchain", "langgraph", "pydantic-ai", "microsoft-agent-framework", "google-adk", "haystack", "all"]
+provides-extras = ["notebooks", "langchain", "langgraph", "pydantic-ai", "microsoft-agent-framework", "google-adk", "haystack", "all"]
 
 [package.metadata.requires-dev]
 dev = [
