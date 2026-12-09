@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A `NumericJudge` or `CategoricalJudge` judging a conversation labels the goal "Conversation Goal" and the transcript "Full Conversation (N turns)", and leaves out the expected response, which a conversation doesn't have.
 - The DeepEval conversational metrics have `MetricType.FRAMEWORK`, and `ConversationalJudge` and `GoalAchievementJudge` default to `MetricType.CUSTOM_PROMPT`.
+- `rhesis run --wait` and `rhesis summary` no longer crash on a run warning that names no probe (such as `agent_steps_missing`).
 - Each checkout gets a `checkout_id` in `.rhesis/settings.local.json`. `rhesis connect` writes `RHESIS_ENVIRONMENT=local-<checkout id>`, and `rhesis session start`, `rhesis tool start_session` and `rhesis mcp` send the id, so the session runs against this checkout's agent only. The connector accepts `local-<id>` environments.
 - `rhesis session update --approved` proposes the plan and budget and prints the session link the developer approves on.
 - Credentials go to a Rhesis on this machine without confirmation: an API URL whose host is literally `localhost`, `127.0.0.0/8` or `::1`. The host is parsed, so `localhost.evil.com`, `http://localhost@evil.com` and names that merely resolve to loopback still need `rhesis init`. Every other address still needs the developer's confirmation.

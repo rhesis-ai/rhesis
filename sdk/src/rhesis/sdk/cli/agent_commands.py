@@ -108,10 +108,12 @@ def _summary_lines(summary: dict[str, Any]) -> list[str]:
             f"{effect['tests_changed']} conversations"
         )
     for warning in summary.get("warnings", []):
-        about = f" {warning['probe']} ({warning['count']} tests): {warning['error']}"
-        lines.append(
-            f"Warning {warning['code']}{about if warning.get('probe') else ''}: {warning['fix']}"
+        about = (
+            f" {warning['probe']} ({warning.get('count')} tests): {warning.get('error')}"
+            if warning.get("probe")
+            else ""
         )
+        lines.append(f"Warning {warning['code']}{about}: {warning.get('fix', '')}")
     lines.append(f"Open: {summary.get('url')}")
     return lines
 
