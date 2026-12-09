@@ -84,21 +84,20 @@ export function usePageAuthGate({
 
   const crumbs = breadcrumbs ?? [];
 
-  // A detail page's title is the record's name, which hasn't arrived either.
-  const waiting = pendingTitle ? (
+  // Skeleton mode so the layout marks itself `aria-busy` and announces the
+  // wait, rather than leaving an empty body silent to a screen reader. A
+  // detail page's title is the record's name, which hasn't arrived either.
+  const waiting = (
     <SkeletonMode>
       <PageLayout
-        title={<PageTitlePlaceholder />}
+        title={pendingTitle ? <PageTitlePlaceholder /> : title}
+        description={pendingTitle ? undefined : description}
         breadcrumbs={crumbs}
-        pendingCrumbs={1}
+        pendingCrumbs={pendingTitle ? 1 : 0}
       >
         {null}
       </PageLayout>
     </SkeletonMode>
-  ) : (
-    <PageLayout title={title} description={description} breadcrumbs={crumbs}>
-      {null}
-    </PageLayout>
   );
 
   if (isSessionLoading(status))
@@ -117,7 +116,9 @@ export function usePageAuthGate({
           breadcrumbs={crumbs}
         >
           <Box sx={{ p: 3 }}>
-            <Typography color="error">No session token available</Typography>
+            <Typography color="error">
+              Session expired. Please refresh the page or log in again.
+            </Typography>
           </Box>
         </PageLayout>
       ),
