@@ -31,8 +31,10 @@ import logging
 from typing import Optional
 
 from rhesis.backend.app.models.organization import Organization
+from rhesis.backend.app.models.organization_settings import MIN_AUDIT_LOG_RETENTION_DAYS
 from rhesis.backend.app.quota import QuotaPolicy, limits_from_wire
 from rhesis.backend.ee.licensing.entitlements import (
+    LIC_CUSTOM_AUDIT_LOG_RETENTION_DAYS,
     LIC_CUSTOM_LIMITS,
     LIC_CUSTOM_RETENTION_DAYS,
     LicenseEdition,
@@ -124,18 +126,39 @@ class ConfigQuotaProvider:
                 )
             policy = policy.with_limit_overrides(overrides)
 
-        custom_retention = info.get(LIC_CUSTOM_RETENTION_DAYS)
-        if isinstance(custom_retention, int) and not isinstance(custom_retention, bool):
-            if custom_retention > 0:
-                policy = policy.with_trace_retention_override(custom_retention)
-            else:
-                logger.warning(
-                    "Ignoring non-positive custom_retention_days %r for org %s",
-                    custom_retention,
-                    getattr(org, "id", None),
-                )
+        return _with_retention_overrides(policy, info, org)
 
-        return policy
+
+def _whole_days(raw: object) -> Optional[int]:
+    return raw if isinstance(raw, int) and not isinstance(raw, bool) else None
+
+
+def _with_retention_overrides(
+    policy: QuotaPolicy, info: dict, org: Optional[Organization]
+) -> QuotaPolicy:
+    """Overlay the licence's per-org trace and audit log retention, each on its own."""
+    org_id = getattr(org, "id", None)
+    trace_days = _whole_days(info.get(LIC_CUSTOM_RETENTION_DAYS))
+    if trace_days is not None:
+        if trace_days > 0:
+            policy = policy.with_trace_retention_override(trace_days)
+        else:
+            logger.warning(
+                "Ignoring non-positive custom_retention_days %r for org %s", trace_days, org_id
+            )
+
+    raw_audit = info.get(LIC_CUSTOM_AUDIT_LOG_RETENTION_DAYS)
+    audit_days = _whole_days(raw_audit)
+    if audit_days is not None and audit_days >= MIN_AUDIT_LOG_RETENTION_DAYS:
+        policy = policy.with_audit_log_retention_override(audit_days)
+    elif raw_audit is not None:
+        logger.warning(
+            "Ignoring custom_audit_log_retention_days %r for org %s: needs whole days, at least %d",
+            raw_audit,
+            org_id,
+            MIN_AUDIT_LOG_RETENTION_DAYS,
+        )
+    return policy
 
 
 __all__ = ["ConfigQuotaProvider"]

@@ -734,6 +734,42 @@ class TestRetentionEscalation:
             resolve_policy(LicenseEdition.ENTERPRISE).audit_log_retention_days
         )
 
+    def test_an_audit_log_override_raises_only_the_audit_log_cap(
+        self, mint_token, quota_provider, licensed_registry
+    ):
+        token = mint_token(
+            sub=_VICTIM_ORG, edition="enterprise", custom_audit_log_retention_days=1095
+        )
+        policy = quota_provider.get_policy(_make_org(license_token=token))
+
+        assert policy.audit_log_retention_days == 1095
+        assert policy.trace_retention_days == _ENTERPRISE_RETENTION
+
+    @pytest.mark.parametrize("junk", [89, 0, -1, True, 400.5, "1095", None])
+    def test_a_bad_audit_log_override_keeps_the_tier_cap(
+        self, mint_token, quota_provider, licensed_registry, junk
+    ):
+        """Below the 90-day minimum, or not whole days: the tier's cap stays, never None."""
+        token = mint_token(
+            sub=_VICTIM_ORG, edition="enterprise", custom_audit_log_retention_days=junk
+        )
+        policy = quota_provider.get_policy(_make_org(license_token=token))
+
+        assert policy.audit_log_retention_days == (
+            resolve_policy(LicenseEdition.ENTERPRISE).audit_log_retention_days
+        )
+        assert policy.audit_log_retention_days is not None
+
+    def test_another_orgs_audit_log_override_does_not_apply_to_you(
+        self, mint_token, quota_provider, licensed_registry
+    ):
+        token = mint_token(
+            sub=_OTHER_ORG, edition="enterprise", custom_audit_log_retention_days=3650
+        )
+        policy = quota_provider.get_policy(_make_org(_VICTIM_ORG, license_token=token))
+
+        assert policy.audit_log_retention_days == (resolve_policy(None).audit_log_retention_days)
+
     def test_another_orgs_retention_override_does_not_apply_to_you(
         self, mint_token, quota_provider, licensed_registry
     ):

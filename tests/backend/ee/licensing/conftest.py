@@ -29,6 +29,7 @@ from rhesis.backend.ee.licensing.entitlements import (
     CLAIM_LICENSE,
     CLAIM_SUBJECT,
     LIC_ALL_FEATURES,
+    LIC_CUSTOM_AUDIT_LOG_RETENTION_DAYS,
     LIC_CUSTOM_LIMITS,
     LIC_CUSTOM_RETENTION_DAYS,
     LIC_EDITION,
@@ -75,6 +76,7 @@ def mint_token(ed25519_keypair):
         limits: Optional[dict] = None,
         custom_limits: Optional[dict] = None,
         custom_retention_days: Any = _SENTINEL,
+        custom_audit_log_retention_days: Any = _SENTINEL,
         exp: Optional[int] = None,
         iss: str = LICENSE_ISSUER,
         aud: str = LICENSE_AUDIENCE,
@@ -96,6 +98,8 @@ def mint_token(ed25519_keypair):
             lic[LIC_CUSTOM_LIMITS] = custom_limits
         if custom_retention_days is not _SENTINEL:
             lic[LIC_CUSTOM_RETENTION_DAYS] = custom_retention_days
+        if custom_audit_log_retention_days is not _SENTINEL:
+            lic[LIC_CUSTOM_AUDIT_LOG_RETENTION_DAYS] = custom_audit_log_retention_days
         payload: dict[str, Any] = {
             CLAIM_ISSUER: iss,
             CLAIM_AUDIENCE: aud,

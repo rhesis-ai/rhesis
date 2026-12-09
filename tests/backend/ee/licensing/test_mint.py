@@ -381,6 +381,34 @@ class TestMintTokenOverrides:
         assert ent is not None
         assert ent.custom_retention_days is None
 
+    def test_custom_audit_log_retention_survives_a_mint_verify_round_trip(self, private_key_env):
+        from rhesis.backend.ee.licensing.mint import mint_token
+
+        ent = verify_token(
+            mint_token(
+                self.ORG_ID,
+                LicenseEdition.ENTERPRISE,
+                kid="test-v1",
+                custom_audit_log_retention_days=1095,
+            )
+        )
+        assert ent is not None
+        assert (ent.custom_audit_log_retention_days, ent.custom_retention_days) == (1095, None)
+
+    @pytest.mark.parametrize("bad", [89, 0, True, 400.5])
+    def test_an_audit_log_override_under_90_days_is_refused_at_mint_time(
+        self, private_key_env, bad
+    ):
+        from rhesis.backend.ee.licensing.mint import mint_token
+
+        with pytest.raises(ValueError, match="custom_audit_log_retention_days"):
+            mint_token(
+                self.ORG_ID,
+                LicenseEdition.ENTERPRISE,
+                kid="test-v1",
+                custom_audit_log_retention_days=bad,
+            )
+
     @pytest.mark.parametrize("bad", [0, -30, True, False])
     def test_a_non_positive_retention_override_is_refused_at_mint_time(self, private_key_env, bad):
         """Caught when the token is issued rather than silently ignored at

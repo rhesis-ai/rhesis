@@ -213,6 +213,10 @@ class QuotaPolicy:
         """Return a copy with :attr:`trace_retention_days` replaced."""
         return replace(self, limits=dict(self.limits), trace_retention_days=days)
 
+    def with_audit_log_retention_override(self, days: int) -> "QuotaPolicy":
+        """Return a copy with :attr:`audit_log_retention_days` replaced."""
+        return replace(self, limits=dict(self.limits), audit_log_retention_days=days)
+
 
 def limits_to_wire(limits: dict[QuotaResource, int | None]) -> dict[str, int | None]:
     """Convert a ``QuotaResource``-keyed limits dict to string keys for the wire.

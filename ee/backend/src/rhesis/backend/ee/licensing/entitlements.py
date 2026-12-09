@@ -119,8 +119,11 @@ LIC_LIMITS = "limits"
 #: ignore later pricing changes.
 LIC_CUSTOM_LIMITS = "custom_limits"
 #: Per-org retention-days override, present only when explicitly minted.
-#: Overlaid on the tier's ``retention_days`` by ``ConfigQuotaProvider``.
+#: Overlaid on the tier's ``trace_retention_days`` by ``ConfigQuotaProvider``.
 LIC_CUSTOM_RETENTION_DAYS = "custom_retention_days"
+#: Per-org audit log retention cap, present only when explicitly minted.
+#: Overlaid on the tier's ``audit_log_retention_days`` by ``ConfigQuotaProvider``.
+LIC_CUSTOM_AUDIT_LOG_RETENTION_DAYS = "custom_audit_log_retention_days"
 
 # --- Environment variable names --------------------------------------------
 ENV_TIER_CONFIG = "RHESIS_TIER_CONFIG"
@@ -190,6 +193,11 @@ class Entitlements:
     by :class:`~rhesis.backend.ee.licensing.quota_provider.ConfigQuotaProvider`
     at resolution time (must be a positive int, not a bool). ``None`` when
     the claim is absent."""
+
+    custom_audit_log_retention_days: Any = None
+    """Per-org audit log retention cap, raw value from the token. Validated by
+    :class:`~rhesis.backend.ee.licensing.quota_provider.ConfigQuotaProvider`.
+    ``None`` when the claim is absent."""
 
     jti: Optional[str] = None
     """JWT ID for audit logging and future revocation support."""
@@ -266,6 +274,7 @@ __all__ = [
     "LIC_FEATURES",
     "LIC_CUSTOM_LIMITS",
     "LIC_CUSTOM_RETENTION_DAYS",
+    "LIC_CUSTOM_AUDIT_LOG_RETENTION_DAYS",
     "LIC_LIMITS",
     "LIC_STATUS",
     "REQUIRED_CLAIMS",
