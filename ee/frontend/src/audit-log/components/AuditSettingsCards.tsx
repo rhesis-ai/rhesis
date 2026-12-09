@@ -124,6 +124,11 @@ function choiceFor(days: number | null): string {
   return isPresetRetention(days) ? String(days) : CUSTOM;
 }
 
+function daysFor(choice: string, customDays: number | null): number | null {
+  if (choice === FOREVER) return null;
+  return choice === CUSTOM ? customDays : Number(choice);
+}
+
 function RetentionForm({
   settings,
   canManage,
@@ -143,16 +148,12 @@ function RetentionForm({
   }, [saved]);
 
   const planMax = settings.max_retention_days;
+  const planLimited = planMax !== null && planMax < MAX_RETENTION_DAYS;
   const customMax = planMax ?? MAX_RETENTION_DAYS;
   const customParsed = parseRetentionDays(customDays);
   const customInvalid =
     choice === CUSTOM && (customParsed === null || customParsed > customMax);
-  const days =
-    choice === FOREVER
-      ? null
-      : choice === CUSTOM
-        ? customParsed
-        : Number(choice);
+  const days = daysFor(choice, customParsed);
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
@@ -190,8 +191,8 @@ function RetentionForm({
           value={CUSTOM}
           label="Custom"
           hint={
-            planMax !== null && planMax < MAX_RETENTION_DAYS
-              ? `Up to ${retentionLabel(planMax)} on your plan`
+            planLimited
+              ? `Up to ${retentionLabel(customMax)} on your plan`
               : `Up to ${retentionLabel(customMax)}`
           }
           selected={choice === CUSTOM}
@@ -199,7 +200,7 @@ function RetentionForm({
         />
       </RadioGroup>
 
-      {planMax !== null && planMax < MAX_RETENTION_DAYS && (
+      {planLimited && (
         <Typography variant="body2" color="text.secondary">
           Need longer?{' '}
           <Link href={`mailto:${publicEnv().supportEmail}`}>Contact us</Link>
