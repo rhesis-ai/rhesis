@@ -76,7 +76,7 @@ GIVEN_TURN_PATH = "$[*] ? (@.reply != null)"
 
 def runs_as_conversation(test: Any) -> bool:
     """Whether a test's run is judged as a conversation. One sent turn alone is judged as a
-    single response, as single-turn tests always were."""
+    single response, as one-turn tests always were."""
     turns = test.turns or []
     return bool(test.simulate) or len(turns) != 1 or turns[0].get("reply") is not None
 

@@ -101,8 +101,9 @@ def model_needs_from_plan(
     # No plan, or one saved before it recorded these: build both, as every run used to.
     if not metric_plan or "metric_backends" not in metric_plan:
         return RunModelNeeds(evaluation=True, execution=not replay)
-    conversational = bool(metric_plan.get("has_multi_turn"))
-    # Plans saved before scripted conversations existed: every multi-turn test simulated.
+    # Plans saved before the rename say "has_multi_turn".
+    conversational = bool(metric_plan.get("has_conversation", metric_plan.get("has_multi_turn")))
+    # Plans saved before scripted conversations existed: every conversation simulated.
     simulates = bool(metric_plan.get("has_simulated", conversational))
     return model_needs(metric_plan["metric_backends"], conversational, simulates, replay)
 

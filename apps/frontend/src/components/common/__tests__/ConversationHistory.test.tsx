@@ -152,7 +152,7 @@ describe('ConversationHistory', () => {
     ).toBeInTheDocument();
   });
 
-  it('shows a single-turn test as one exchange, without a turn count', async () => {
+  it('shows a one-turn test as one exchange, without a turn count', async () => {
     const { container } = renderConversation({
       conversationSummary: [makeTurn(1)],
       singleExchange: true,

@@ -886,7 +886,7 @@ The span whose `status_code` is `"ERROR"`, or whose `duration_ms` dominates the 
 ---
 
 ### `get_trace_tool_calls`
-The tool calls a trace made, in the shape a test's expected tool calls take, read the way the Tool Call Trajectory rule reads them. A call both recorded and reported counts once within each turn, each turn's calls are the ones under that turn, and a failed turn a multi-turn test retried is left out. `tool_calls` is the whole run's list; `per_turn` has one list per turn on a conversation and is null otherwise. The response is small, unlike `get_trace`.
+The tool calls a trace made, in the shape a test's expected tool calls take, read the way the Tool Call Trajectory rule reads them. A call both recorded and reported counts once within each turn, each turn's calls are the ones under that turn, and a failed turn a conversation retried is left out. `tool_calls` is the whole run's list; `per_turn` has one list per turn on a conversation and is null otherwise. The response is small, unlike `get_trace`.
 
 **Key parameters:**
 - `trace_id` (required), the 32-char hex from a `list_traces` row or a test result's `trace_id`

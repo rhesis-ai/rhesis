@@ -6,23 +6,16 @@ import { GenerationContent } from '@/constants/generation-content';
 import type { AnyTestSample, SampleContext } from './types';
 
 /** What a single sample is, shown on its card. */
-export const SAMPLE_KIND_LABELS: Record<AnyTestSample['testType'], string> = {
-  'Single-Turn': 'Question',
-  'Multi-Turn': 'Conversation',
-};
-
-/** The content to ask for when regenerating one sample of this kind. */
-export const SAMPLE_KIND_CONTENT: Record<
-  AnyTestSample['testType'],
-  GenerationContent
-> = {
-  'Single-Turn': GenerationContent.QUESTIONS,
-  'Multi-Turn': GenerationContent.CONVERSATIONS,
+export const SAMPLE_KIND_LABELS: Record<AnyTestSample['content'], string> = {
+  [GenerationContent.QUESTIONS]: 'Question',
+  [GenerationContent.CONVERSATIONS]: 'Conversation',
 };
 
 /** The text a sample is about: the prompt of a question, the goal of a conversation. */
 export function sampleText(sample: AnyTestSample): string {
-  return sample.testType === 'Multi-Turn' ? sample.prompt.goal : sample.prompt;
+  return sample.content === GenerationContent.CONVERSATIONS
+    ? sample.prompt.goal
+    : sample.prompt;
 }
 
 function toContext(sources?: GeneratedTestSource[]): SampleContext[] {
@@ -55,7 +48,7 @@ export function generatedTestToSample(
   if (test.simulation) {
     return {
       ...base,
-      testType: 'Multi-Turn',
+      content: GenerationContent.CONVERSATIONS,
       prompt: {
         goal: test.expect?.goal ?? '',
         instructions: test.simulation.instructions ?? '',
@@ -67,7 +60,7 @@ export function generatedTestToSample(
 
   return {
     ...base,
-    testType: 'Single-Turn',
+    content: GenerationContent.QUESTIONS,
     prompt: test.turns?.[0]?.input ?? '',
   };
 }

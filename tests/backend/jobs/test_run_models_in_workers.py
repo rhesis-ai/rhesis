@@ -32,11 +32,15 @@ _RESOLVE = "rhesis.backend.app.utils.user_model_utils.resolve_model"
 _GET_USER = "rhesis.backend.app.services.run_models.get_user_by_id"
 _RECORD = "rhesis.backend.app.services.run_models.record_resolved_evaluation_model"
 
-SDK_ONLY = {"metric_backends": ["sdk"], "has_multi_turn": False, "has_simulated": False}
-LLM_METRIC = {"metric_backends": ["rhesis", "sdk"], "has_multi_turn": False, "has_simulated": False}
-SIMULATED = {"metric_backends": ["sdk"], "has_multi_turn": True, "has_simulated": True}
-SCRIPTED = {"metric_backends": ["sdk"], "has_multi_turn": True, "has_simulated": False}
-# Saved before has_simulated existed: every conversation simulated.
+SDK_ONLY = {"metric_backends": ["sdk"], "has_conversation": False, "has_simulated": False}
+LLM_METRIC = {
+    "metric_backends": ["rhesis", "sdk"],
+    "has_conversation": False,
+    "has_simulated": False,
+}
+SIMULATED = {"metric_backends": ["sdk"], "has_conversation": True, "has_simulated": True}
+SCRIPTED = {"metric_backends": ["sdk"], "has_conversation": True, "has_simulated": False}
+# Saved before has_simulated and has_conversation existed: every conversation simulated.
 OLD_MULTI_TURN = {"metric_backends": ["sdk"], "has_multi_turn": True}
 
 # plan, purposes built

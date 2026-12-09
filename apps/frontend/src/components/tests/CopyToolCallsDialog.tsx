@@ -99,16 +99,16 @@ function withCalls(
 interface SideProps {
   heading: string;
   lists: Array<ExpectedToolCall[] | null>;
-  multiTurn: boolean;
+  perTurn: boolean;
   noExpectation?: string;
-  /** A multi-turn test's own list for the whole conversation. */
+  /** A scripted test's own list for the whole conversation. */
   wholeConversation?: ExpectedToolCall[] | null;
 }
 
 function Side({
   heading,
   lists,
-  multiTurn,
+  perTurn,
   noExpectation,
   wholeConversation = null,
 }: SideProps) {
@@ -146,14 +146,14 @@ function Side({
             // Turns are positional and never reordered here.
             // eslint-disable-next-line react/no-array-index-key
             <Box key={index}>
-              {multiTurn && (
+              {perTurn && (
                 <Typography variant="caption" color="text.secondary">
                   Turn {index + 1}
                 </Typography>
               )}
               <ExpectedToolCallsList
                 calls={calls}
-                label={multiTurn ? `${heading}, turn ${index + 1}` : heading}
+                label={perTurn ? `${heading}, turn ${index + 1}` : heading}
                 noExpectation={noExpectation}
               />
             </Box>
@@ -187,7 +187,7 @@ export default function CopyToolCallsDialog({
   // The whole configuration is saved back, so wait for the fresh read of the test.
   const refreshing = toolCalls.isFetching || test.isFetching;
   const spec = test.data ? specOfTest(test.data) : null;
-  const multiTurn = !!spec && byTurn(spec) && spec.turns.length > 1;
+  const perTurn = !!spec && byTurn(spec) && spec.turns.length > 1;
   const wholeConversation =
     spec && byTurn(spec) ? (spec.expect.tool_calls ?? null) : null;
   const next =
@@ -277,15 +277,11 @@ export default function CopyToolCallsDialog({
                 flexDirection: { xs: 'column', md: 'row' },
               }}
             >
-              <Side
-                heading="From this trace"
-                lists={next}
-                multiTurn={multiTurn}
-              />
+              <Side heading="From this trace" lists={next} perTurn={perTurn} />
               <Side
                 heading="The test's current calls"
                 lists={spec ? currentLists(spec) : []}
-                multiTurn={multiTurn}
+                perTurn={perTurn}
                 wholeConversation={wholeConversation}
               />
             </Box>

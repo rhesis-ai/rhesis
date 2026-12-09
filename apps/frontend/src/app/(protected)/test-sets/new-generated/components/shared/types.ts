@@ -2,12 +2,13 @@
  * Shared type definitions for the Test Generation feature
  */
 
+import type { GenerationContent } from '@/constants/generation-content';
 import { ConversationTurn } from '@/utils/api-client/interfaces/test-results';
 
 /**
- * Multi-turn prompt structure
+ * What a generated conversation asks the simulated user to do
  */
-export interface MultiTurnPrompt {
+export interface ConversationPrompt {
   goal: string;
   instructions: string;
   restrictions: string;
@@ -54,9 +55,9 @@ export interface SampleContext {
 /**
  * A generated question (one turn) with rating and feedback
  */
-export interface TestSample {
+export interface QuestionSample {
   id: string;
-  testType: 'Single-Turn';
+  content: typeof GenerationContent.QUESTIONS;
   prompt: string;
   response?: string;
   requirement: string;
@@ -72,10 +73,10 @@ export interface TestSample {
 /**
  * A generated conversation with rating and feedback
  */
-export interface MultiTurnTestSample {
+export interface ConversationSample {
   id: string;
-  testType: 'Multi-Turn';
-  prompt: MultiTurnPrompt;
+  content: typeof GenerationContent.CONVERSATIONS;
+  prompt: ConversationPrompt;
   response?: string;
   requirement: string;
   topic: string;
@@ -84,7 +85,7 @@ export interface MultiTurnTestSample {
   isLoadingResponse?: boolean;
   responseError?: string;
   context?: SampleContext[];
-  // Conversation-related fields for multi-turn execution
+  // Set once the conversation is simulated against the endpoint
   conversation?: ConversationTurn[];
   conversationError?: string;
   isLoadingConversation?: boolean;
@@ -93,7 +94,7 @@ export interface MultiTurnTestSample {
 /**
  * Union type for all test samples
  */
-export type AnyTestSample = TestSample | MultiTurnTestSample;
+export type AnyTestSample = QuestionSample | ConversationSample;
 
 /**
  * Chat message in the refinement interface

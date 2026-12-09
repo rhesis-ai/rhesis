@@ -108,7 +108,7 @@ def conversation_trace(
     user_id: Optional[str] = None,
     unsaved_spans: Sequence[Any] = (),
 ) -> Optional[Trace]:
-    """The trace of a multi-turn test's conversation, or None when it has no turns.
+    """The trace of a test's conversation, or None when it has no turns.
 
     The spans the endpoint left, read once, with each turn's full input and output from the
     conversation summary. Only when there are none (tracing off, a result stored before the

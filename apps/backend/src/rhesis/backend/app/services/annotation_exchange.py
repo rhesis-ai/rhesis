@@ -1,11 +1,11 @@
 """The exchange an annotation judged: what went in and what came back.
 
-Best effort, in a few batched reads. A single-turn test result reads its test's prompt
-and the stored output. A multi-turn one reads one turn of its conversation: the turn a
-turn annotation names, the first turn a metric's judge pointed at, or else turn 1. A
+Best effort, in a few batched reads. A test result that holds a conversation reads one
+turn of it: the turn a turn annotation names, the first turn a metric's judge pointed at,
+or else turn 1. Any other test result reads its first sent turn and the stored output. A
 trace reads the conversation attributes on the annotated span, or on the first root span
 of its trace that carries them, falling back to the endpoint's result for the reply. A
-test reads its prompt and the explorer output kept in its metadata.
+test reads its first sent turn and the explorer output kept in its metadata.
 """
 
 import json
@@ -56,7 +56,7 @@ def _ids_of(annotations: Sequence[models.Annotation], entity_type: EntityType) -
 
 
 def annotated_turn(annotation: models.Annotation, metrics: Any) -> Optional[int]:
-    """The turn a multi-turn annotation is about, or None for the whole conversation.
+    """The turn a conversation's annotation is about, or None for the whole conversation.
 
     A metric annotation takes the first turn that metric's judge based its verdict on;
     ``metrics`` is the result's stored metrics dict (``entries_by_test_result``).
@@ -75,7 +75,7 @@ def annotated_turn(annotation: models.Annotation, metrics: Any) -> Optional[int]
 
 
 def conversation_turn(test_output: Any, turn: Optional[int]) -> Optional[Exchange]:
-    """One turn of a multi-turn result as (user message, reply); turn 1 when unnamed."""
+    """One turn of a conversation's result as (user message, reply); turn 1 when unnamed."""
     summary = test_output.get("conversation_summary") if isinstance(test_output, dict) else None
     if not isinstance(summary, list) or not summary:
         return None

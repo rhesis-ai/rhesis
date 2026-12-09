@@ -14,11 +14,7 @@ import {
   ChatMessage,
   ChipConfig,
 } from './shared/types';
-import {
-  SAMPLE_KIND_CONTENT,
-  generatedTestToSample,
-  sampleText,
-} from './shared/samples';
+import { generatedTestToSample, sampleText } from './shared/samples';
 import { Project } from '@/utils/api-client/interfaces/project';
 import { readActiveProjectId } from '@/utils/active-project';
 import {
@@ -543,7 +539,7 @@ export default function TestGenerationFlow({
 
         // Regenerate one sample of the same kind, guided by the rating.
         const newSamples = await requestSamples(servicesClient, {
-          content: SAMPLE_KIND_CONTENT[sample.testType],
+          content: sample.content,
           activeRequirements,
           activeTopics,
           activeCategories,
