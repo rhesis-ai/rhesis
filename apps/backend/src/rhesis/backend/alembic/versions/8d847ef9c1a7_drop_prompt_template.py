@@ -10,7 +10,6 @@ Revises: c017dee8a566
 Create Date: 2026-12-08
 """
 
-import re
 from typing import Sequence, Union
 
 import sqlalchemy as sa
@@ -40,23 +39,7 @@ _CLEANUP = (
     f" WHERE k.entity_type = {_ENTITY} AND {_IN_SCOPE.format(t='k')}",
 )
 
-_PROCEDURE = "delete_user_and_organization_data(text)"
-_PROCEDURE_DELETE = re.compile(
-    r"\n[ \t]*DELETE FROM prompt_template WHERE organization_id = ANY\(org_ids\);"
-)
 _RETIRED_CAPABILITIES = "name LIKE 'prompt_template:%'"
-
-
-def _drop_procedure_delete() -> None:
-    """The org deletion procedure deletes from the table; a hand-edited body is left alone."""
-    conn = op.get_bind()
-    oid = conn.execute(sa.text(f"SELECT to_regprocedure('{_PROCEDURE}')::oid")).scalar()
-    if oid is None:
-        return
-    body = conn.execute(sa.text("SELECT pg_get_functiondef(:oid)"), {"oid": oid}).scalar()
-    trimmed = _PROCEDURE_DELETE.sub("", body)
-    if trimmed != body:
-        conn.execute(sa.text(trimmed))
 
 
 def upgrade() -> None:
@@ -65,7 +48,6 @@ def upgrade() -> None:
     for org_id, project_id in iter_tenant_scopes(conn):
         for statement in _CLEANUP:
             conn.execute(sa.text(statement), {"org_id": org_id, "project_id": project_id})
-    _drop_procedure_delete()
     op.drop_table("prompt_template")
 
 
