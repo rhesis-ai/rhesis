@@ -87,17 +87,18 @@ def test_show_without_session(api, api_key, capsys):
 def test_update(api, api_key, repo, capsys):
     plan = {"summary": "Answers support chats.", "flows": []}
     (repo / "plan.json").write_text(json.dumps(plan))
-    api.route("PATCH", "/dev_sessions/s-9", Reply(body={"session_id": "s-9"}))
+    waiting = {"state": "needed", "url": "http://x/sessions/s-9?approve=1", "next_step": "Send it."}
+    api.route("PATCH", "/dev_sessions/s-9", Reply(body={"session_id": "s-9", "approval": waiting}))
     argv = ["session", "update", "s-9", "--plan-file", "plan.json", "--budget", "5", "--approved"]
-    assert main(argv + ["--reply", "Yes, go ahead.", "--status", "kept"]) == 0
+    assert main(argv + ["--status", "kept"]) == 0
     body = api.calls("PATCH", "/dev_sessions/s-9")[0].json
     assert body == {
         "plan": plan,
         "budget_usd": 5.0,
         "status": "kept",
         "approved": True,
-        "developer_reply": "Yes, go ahead.",
     }
+    assert "Send it." in capsys.readouterr().out
     assert main(["session", "update", "s-9"]) == 1
 
 

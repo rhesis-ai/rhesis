@@ -18,7 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A `NumericJudge` or `CategoricalJudge` judging a conversation labels the goal "Conversation Goal" and the transcript "Full Conversation (N turns)", and leaves out the expected response, which a conversation doesn't have.
 - The DeepEval conversational metrics have `MetricType.FRAMEWORK`, and `ConversationalJudge` and `GoalAchievementJudge` default to `MetricType.CUSTOM_PROMPT`.
 - Each checkout gets a `checkout_id` in `.rhesis/settings.local.json`. `rhesis connect` writes `RHESIS_ENVIRONMENT=local-<checkout id>`, and `rhesis session start`, `rhesis tool start_session` and `rhesis mcp` send the id, so the session runs against this checkout's agent only. The connector accepts `local-<id>` environments.
-- `rhesis session update --approved` takes `--reply`, the developer's own answer to the plan.
+- `rhesis session update --approved` proposes the plan and budget and prints the session link the developer approves on.
+- When `rhesis mcp` is not signed in, it tells the coding agent to run `rhesis login` itself (one click in the developer's browser) and not to look for a key elsewhere, instead of asking the developer to run it in a terminal.
 - Describing a target reads an agent the same way whether the model named it as the agent its spans run inside or by a reported metadata key such as `rhesis.reported.metadata.agent`: when the traces hold agent spans for it, as inside the agent, with a note naming the metadata key whose steps that leaves out.
 - `Target.from_description(project, text, endpoint=None)` reads a target from words on the platform and returns a `TargetDescription`: the `target` (or None with the `problem`), how each phrase was read and in how many traces, the phrases it could not map, and the preview.
 - A REST or WebSocket endpoint's reported child spans carry its reported `metadata` keys, and a judge reading the trace shows them once, on the turn.

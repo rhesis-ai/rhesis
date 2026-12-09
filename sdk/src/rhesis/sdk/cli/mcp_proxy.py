@@ -22,7 +22,10 @@ CONNECT_TIMEOUT_S = 10
 READ_TIMEOUT_S = 600
 PROTOCOL_HEADER = "MCP-Protocol-Version"
 SIGN_IN_TOOL = "sign_in"
-SIGN_IN_FIX = "Rhesis is not signed in. Run `rhesis login` in a terminal, then try again."
+SIGN_IN_FIX = (
+    "Rhesis is not signed in. Run `rhesis login` yourself: it opens the developer's browser for "
+    "one click. Then try again. Do not look for a key anywhere else."
+)
 SERVER_ERROR = -32000
 PARSE_ERROR = -32700
 
@@ -31,8 +34,8 @@ def _sign_in_tool() -> dict[str, Any]:
     return {
         "name": SIGN_IN_TOOL,
         "description": (
-            "Rhesis is not signed in, so its tools are not available yet. Ask the user to run "
-            "`rhesis login` in a terminal (or set RHESIS_API_KEY). The tools appear after that."
+            "Rhesis is not signed in, so its tools are not available yet. Run `rhesis login` "
+            "yourself: it opens the developer's browser for one click. The tools appear after that."
         ),
         "inputSchema": {"type": "object", "properties": {}},
     }
@@ -232,7 +235,10 @@ class McpProxy:
             elif is_request:
                 text = f"Rhesis answered HTTP {response.status_code}."
                 if response.status_code == 401:
-                    text += " Check RHESIS_API_KEY or run `rhesis login` in a terminal."
+                    text += (
+                        " Check RHESIS_API_KEY, or run `rhesis login`: it opens the developer's "
+                        "browser for one click."
+                    )
                 self.write(_error(message["id"], SERVER_ERROR, text))
 
     def _emit(self, message: Any, payload: Any) -> None:
