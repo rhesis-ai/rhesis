@@ -19,11 +19,10 @@ import {
 } from '@/utils/api-client/interfaces/parameters';
 import { Capability } from '@/constants/capabilities';
 import { can } from '@/utils/affordances';
-import { Can, useCan, useCanWithStatus } from '@/components/common/Can';
-import AccessDenied from '@/components/common/AccessDenied';
-import PageLoadingState from '@/components/common/PageLoadingState';
+import { Can, useCan } from '@/components/common/Can';
 import { useActiveProject } from '@/contexts/ActiveProjectContext';
 import { experimentsList } from './list';
+import { usePageAuthGate } from '@/hooks/usePageAuthGate';
 import CreateExperimentDialog from './CreateExperimentDialog';
 import ExperimentFilterDrawer, {
   type ExperimentFilters,
@@ -65,9 +64,7 @@ export default function ExperimentsClientWrapper({
 }: ExperimentsClientWrapperProps) {
   const router = useRouter();
   const { activeProject } = useActiveProject();
-  const { allowed: canRead, loading: permsLoading } = useCanWithStatus(
-    Capability.Experiment.READ
-  );
+  const gate = usePageAuthGate(experimentsList);
   const canCreateExperiment = useCan(Capability.Experiment.CREATE);
   const [createOpen, setCreateOpen] = useState(false);
 
@@ -162,8 +159,7 @@ export default function ExperimentsClientWrapper({
     []
   );
 
-  if (permsLoading) return <PageLoadingState />;
-  if (!canRead) return <AccessDenied resource="experiments" />;
+  if (!gate.ready) return gate.node;
 
   return (
     <PageLayout

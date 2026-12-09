@@ -68,7 +68,7 @@ export async function prefetch<T>(
   }
 }
 
-/** A tuple is OR'd, matching `useListAuthGate` (e.g. Annotations reads with
+/** A tuple is OR'd, matching `usePageAuthGate` (e.g. Annotations reads with
  * either TestResult.READ or Telemetry.READ). */
 async function hasAnyServerCapability(
   capability: string | readonly string[]

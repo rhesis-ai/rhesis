@@ -11,9 +11,7 @@ import {
   ORG_SETTINGS_DESCRIPTION,
   ORG_SETTINGS_TITLE,
 } from './tabs';
-import AccessDenied from '@/components/common/AccessDenied';
-import PageLoadingState from '@/components/common/PageLoadingState';
-import { useCanWithStatus } from '@/components/common/Can';
+import { usePageAuthGate } from '@/hooks/usePageAuthGate';
 import { Capability } from '@/constants/capabilities';
 import type { User } from '@/utils/api-client/interfaces/user';
 
@@ -27,9 +25,6 @@ export default function OrganizationSettingsPageClient({
   initialTeamData,
   initialTeamTotalCount = 0,
 }: OrganizationSettingsPageClientProps) {
-  const { allowed: canRead, loading: permsLoading } = useCanWithStatus(
-    Capability.Organization.READ
-  );
   const { organization, refresh } = useOrganization();
 
   const organizationName = organization?.name || 'Organization';
@@ -45,8 +40,12 @@ export default function OrganizationSettingsPageClient({
     breadcrumbs,
   };
 
-  if (permsLoading) return <PageLoadingState />;
-  if (!canRead) return <AccessDenied resource="organization settings" />;
+  const gate = usePageAuthGate({
+    capability: Capability.Organization.READ,
+    resource: 'organization settings',
+    ...pageHeader,
+  });
+  if (!gate.ready) return gate.node;
 
   if (!organization) {
     return (

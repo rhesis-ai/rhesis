@@ -1,28 +1,24 @@
 'use client';
 
 import React, { useState, useCallback } from 'react';
-import { useSession } from 'next-auth/react';
-import { Box, Alert } from '@mui/material';
+import { Box } from '@mui/material';
 import UploadIcon from '@mui/icons-material/Upload';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import { PageLayout } from '@/components/layout/PageLayout';
 import { Fab, FabGroup } from '@/components/common/Fab';
-import AccessDenied from '@/components/common/AccessDenied';
-import PageLoadingState from '@/components/common/PageLoadingState';
-import { Can, useCan, useCanWithStatus } from '@/components/common/Can';
+import { Can, useCan } from '@/components/common/Can';
 import { Capability } from '@/constants/capabilities';
-import EntityEmptyState from '@/components/common/EntityEmptyState';
-import { MenuBookIcon } from '@/components/icons';
 import CloudDownloadIcon from '@mui/icons-material/CloudDownload';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useBulkActionsBridge } from '@/hooks/useBulkActionsBridge';
 import SourcesGrid from './SourcesGrid';
 import UploadSourceDrawer from './UploadSourceDrawer';
 import ToolImportDrawer from './ToolImportDrawer';
-import { isAuthenticated } from '@/hooks/useIsAuthenticated';
 import type { Source } from '@/utils/api-client/interfaces/source';
 import { rem } from '@/styles/theme-constants';
 import { PAGE_HEADERS } from '@/constants/page-headers';
+import { usePageAuthGate } from '@/hooks/usePageAuthGate';
+import { sourcesList } from './list';
 
 interface KnowledgeClientWrapperProps {
   /** Server-fetched first page — when present, skips the initial client fetch. */
@@ -34,11 +30,8 @@ export default function KnowledgeClientWrapper({
   initialData,
   initialTotalCount,
 }: KnowledgeClientWrapperProps) {
-  const { allowed: canRead, loading: permsLoading } = useCanWithStatus(
-    Capability.Source.READ
-  );
+  const gate = usePageAuthGate(sourcesList);
   const canCreateSource = useCan(Capability.Source.CREATE);
-  const { status } = useSession();
   const [uploadDrawerOpen, setUploadDrawerOpen] = useState(false);
   const [toolImportDrawerOpen, setToolImportDrawerOpen] = useState(false);
   const [refreshTrigger, setRefreshTrigger] = useState(0);
@@ -57,27 +50,7 @@ export default function KnowledgeClientWrapper({
     setRefreshTrigger(prev => prev + 1);
   }, []);
 
-  if (!isAuthenticated(status)) {
-    return (
-      <PageLayout
-        title={PAGE_HEADERS.knowledge.title}
-        description={PAGE_HEADERS.knowledge.description}
-        breadcrumbs={[]}
-      >
-        <Alert severity="error" sx={{ mb: 3 }}>
-          Session expired. Please refresh the page or log in again.
-        </Alert>
-        <EntityEmptyState
-          icon={MenuBookIcon}
-          title="Authentication Required"
-          description="Please log in to view and manage your knowledge sources."
-        />
-      </PageLayout>
-    );
-  }
-
-  if (permsLoading) return <PageLoadingState />;
-  if (!canRead) return <AccessDenied resource="knowledge sources" />;
+  if (!gate.ready) return gate.node;
 
   return (
     <>

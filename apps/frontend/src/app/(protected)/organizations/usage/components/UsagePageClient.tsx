@@ -5,9 +5,7 @@ import { useOrganization } from '@/contexts/OrganizationContext';
 import { UsageProvider } from '@/contexts/UsageContext';
 import UsageDetailTabs from './UsageDetailTabs';
 import { USAGE_CRUMB, USAGE_DESCRIPTION, USAGE_TITLE } from './tabs';
-import AccessDenied from '@/components/common/AccessDenied';
-import PageLoadingState from '@/components/common/PageLoadingState';
-import { useCanWithStatus } from '@/components/common/Can';
+import { usePageAuthGate } from '@/hooks/usePageAuthGate';
 import { Capability } from '@/constants/capabilities';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import type { UsageResponse } from '@/utils/api-client/usage-client';
@@ -24,9 +22,6 @@ export default function UsagePageClient({
   // context, so it would not gate anything. Usage is billing data, so it
   // has its own admin-only capability, matching what the backend now
   // requires on GET /usage.
-  const { allowed: canRead, loading: permsLoading } = useCanWithStatus(
-    Capability.Usage.READ
-  );
   const { organization } = useOrganization();
   useDocumentTitle('Usage · Organization');
 
@@ -43,8 +38,12 @@ export default function UsagePageClient({
     breadcrumbs,
   };
 
-  if (permsLoading) return <PageLoadingState />;
-  if (!canRead) return <AccessDenied resource="usage" />;
+  const gate = usePageAuthGate({
+    capability: Capability.Usage.READ,
+    resource: 'usage',
+    ...pageHeader,
+  });
+  if (!gate.ready) return gate.node;
 
   return (
     <PageLayout {...pageHeader}>

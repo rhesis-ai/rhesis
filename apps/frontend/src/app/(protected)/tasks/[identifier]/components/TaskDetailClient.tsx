@@ -18,10 +18,8 @@ import { useNotifications } from '@/components/common/NotificationContext';
 import CreateJiraIssueButton from '../../components/CreateJiraIssueButton';
 import TaskDetailTabs from './TaskDetailTabs';
 import type { Comment } from '@/types/comments';
-import AccessDenied from '@/components/common/AccessDenied';
-import PageLoadingState from '@/components/common/PageLoadingState';
 import DetailEntityMissingState from '@/components/common/DetailEntityMissingState';
-import { useCanWithStatus } from '@/components/common/Can';
+import { usePageAuthGate } from '@/hooks/usePageAuthGate';
 import { Capability } from '@/constants/capabilities';
 import { isAuthenticated } from '@/hooks/useIsAuthenticated';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
@@ -41,9 +39,12 @@ export default function TaskDetailClient({
 }: TaskDetailClientProps) {
   const router = useRouter();
   const { data: session, status } = useSession();
-  const { allowed: canRead, loading: permsLoading } = useCanWithStatus(
-    Capability.Task.READ
-  );
+  const gate = usePageAuthGate({
+    capability: Capability.Task.READ,
+    resource: 'tasks',
+    breadcrumbs: [directoryCrumb(PAGE_HEADERS.tasks)],
+    pendingTitle: true,
+  });
   const { updateTask } = useTasks();
   const { show } = useNotifications();
 
@@ -99,8 +100,7 @@ export default function TaskDetailClient({
     }
   }, [taskId, show]);
 
-  if (permsLoading) return <PageLoadingState />;
-  if (!canRead) return <AccessDenied resource="tasks" />;
+  if (!gate.ready) return gate.node;
 
   if (missingError) {
     return (

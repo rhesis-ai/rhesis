@@ -8,12 +8,10 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useActiveProject } from '@/contexts/ActiveProjectContext';
 import { useOnboarding } from '@/contexts/OnboardingContext';
 import { useEndpoints } from '@/hooks/useEndpoints';
-import { useCanWithStatus } from '@/components/common/Can';
+import { usePageAuthGate } from '@/hooks/usePageAuthGate';
 import { Capability } from '@/constants/capabilities';
 import { onboardingStatusKeys } from '@/constants/query-keys';
 import { useUserScope } from '@/hooks/useIsAuthenticated';
-import AccessDenied from '@/components/common/AccessDenied';
-import PageLoadingState from '@/components/common/PageLoadingState';
 import { PageLayout } from '@/components/layout/PageLayout';
 import TestResultsFilters from './TestResultsFilters';
 import RequirementInsightsView from './RequirementInsightsView';
@@ -81,9 +79,11 @@ export default function InsightsPage({
   const [spanSearch, setSpanSearch] = useState('');
   const onSpanTab = activeTab === SPAN_TAB_INDEX;
   const { activeProject } = useActiveProject();
-  const { allowed: canRead, loading: permsLoading } = useCanWithStatus(
-    Capability.TestResult.READ
-  );
+  const gate = usePageAuthGate({
+    capability: Capability.TestResult.READ,
+    resource: 'insights',
+    ...PAGE_HEADERS.insights,
+  });
   const { progress, markStepComplete } = useOnboarding();
   const queryClient = useQueryClient();
   const userScope = useUserScope();
@@ -112,7 +112,7 @@ export default function InsightsPage({
       sort_by: 'name',
       sort_order: 'asc',
     },
-    !skeleton && !permsLoading && canRead
+    !skeleton && !gate.loading && gate.allowed
   );
   const endpointsError = endpointsHasError
     ? 'Failed to load endpoints. Please try again.'
@@ -137,7 +137,7 @@ export default function InsightsPage({
     noRuns,
   } = useRequirementInsightsData(
     filters,
-    !skeleton && !permsLoading && canRead,
+    !skeleton && !gate.loading && gate.allowed,
     seed
   );
 
@@ -332,8 +332,7 @@ export default function InsightsPage({
     onFilterDrawerOpenChange: setFilterDrawerOpen,
   } as const;
 
-  if (!skeleton && permsLoading) return <PageLoadingState />;
-  if (!skeleton && !canRead) return <AccessDenied resource="insights" />;
+  if (!gate.ready) return gate.node;
 
   return (
     <PageLayout
@@ -464,7 +463,7 @@ export default function InsightsPage({
             {onSpanTab && (
               <SpanInsightsView
                 filters={filters}
-                enabled={!skeleton && canRead && !!filters.endpointId}
+                enabled={!skeleton && gate.allowed && !!filters.endpointId}
                 groupBy={spanGroupBy}
                 searchQuery={spanSearch}
               />

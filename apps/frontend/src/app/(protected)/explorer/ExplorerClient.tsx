@@ -3,17 +3,16 @@
 import * as React from 'react';
 import { useRouter } from 'next/navigation';
 import Box from '@mui/material/Box';
-import Typography from '@mui/material/Typography';
 import FileUploadIcon from '@mui/icons-material/FileUploadOutlined';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import IosShareOutlinedIcon from '@mui/icons-material/IosShareOutlined';
-import { useSession } from 'next-auth/react';
 import { PageLayout } from '@/components/layout/PageLayout';
 import { Fab, FabAddIcon, FabGroup } from '@/components/common/Fab';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
-import { Can, useCan, useCanWithStatus } from '@/components/common/Can';
+import { Can, useCan } from '@/components/common/Can';
+import { usePageAuthGate } from '@/hooks/usePageAuthGate';
+import { PAGE_HEADERS } from '@/constants/page-headers';
 import { Capability } from '@/constants/capabilities';
-import AccessDenied from '@/components/common/AccessDenied';
 import { useNotifications } from '@/components/common/NotificationContext';
 import type {
   ExplorerTestSetDetail,
@@ -23,8 +22,8 @@ import ExplorerGrid, {
   type ExplorerBulkActionsState,
 } from './components/ExplorerGrid';
 import ExplorerCreateDrawer from './components/ExplorerCreateDrawer';
+import { explorerList } from './components/list';
 import ImportExplorerTestSetDialog from './components/ImportExplorerTestSetDialog';
-import { isAuthenticated, isSessionLoading } from '@/hooks/useIsAuthenticated';
 import { rem } from '@/styles/theme-constants';
 
 interface ExplorerClientProps {
@@ -44,7 +43,6 @@ export default function ExplorerClient({
   initialData,
   initialTotalCount,
 }: ExplorerClientProps) {
-  const { status } = useSession();
   const router = useRouter();
   const notifications = useNotifications();
 
@@ -57,9 +55,7 @@ export default function ExplorerClient({
   useDocumentTitle('Explorer');
 
   const canCreateSession = useCan(Capability.Explorer.CREATE);
-  const { allowed: canRead, loading: permsLoading } = useCanWithStatus(
-    Capability.Explorer.READ
-  );
+  const gate = usePageAuthGate(explorerList);
 
   const bumpRefresh = React.useCallback(
     () => setRefreshTrigger(prev => prev + 1),
@@ -84,33 +80,13 @@ export default function ExplorerClient({
     [bumpRefresh, notifications, router]
   );
 
-  if (isSessionLoading(status) || permsLoading) {
-    return (
-      <PageLayout title="Explorer" breadcrumbs={[]}>
-        <Box sx={{ p: 3 }}>
-          <Typography>Loading...</Typography>
-        </Box>
-      </PageLayout>
-    );
-  }
-
-  if (!isAuthenticated(status)) {
-    return (
-      <PageLayout title="Explorer" breadcrumbs={[]}>
-        <Box sx={{ p: 3 }}>
-          <Typography color="error">No session token available</Typography>
-        </Box>
-      </PageLayout>
-    );
-  }
-
-  if (!canRead) return <AccessDenied resource="explorer sessions" />;
+  if (!gate.ready) return gate.node;
 
   return (
     <>
       <PageLayout
-        title="Explorer"
-        description="Interactive sessions to discover requirements, generate tests, and export them to test sets."
+        title={PAGE_HEADERS.explorer.title}
+        description={PAGE_HEADERS.explorer.description}
         breadcrumbs={[]}
         actions={
           <FabGroup>

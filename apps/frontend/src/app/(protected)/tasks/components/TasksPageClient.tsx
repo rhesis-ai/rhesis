@@ -9,7 +9,7 @@ import { Fab, FabAddIcon, FabGroup } from '@/components/common/Fab';
 import { Can, useCan } from '@/components/common/Can';
 import { Capability } from '@/constants/capabilities';
 import { useBulkActionsBridge } from '@/hooks/useBulkActionsBridge';
-import { useListAuthGate } from '@/hooks/useListAuthGate';
+import { usePageAuthGate } from '@/hooks/usePageAuthGate';
 import TasksGrid from './TasksGrid';
 import TaskDrawer, { type TaskDrawerInitialEntity } from './TaskDrawer';
 import { tasksList } from './list';
@@ -30,7 +30,7 @@ export default function TasksPageClient({
   initialData,
   initialTotalCount = 0,
 }: TasksPageClientProps) {
-  const gate = useListAuthGate(tasksList);
+  const gate = usePageAuthGate(tasksList);
   const canCreateTask = useCan(Capability.Task.CREATE);
   const searchParams = useSearchParams();
   const skeleton = useSkeletonMode();

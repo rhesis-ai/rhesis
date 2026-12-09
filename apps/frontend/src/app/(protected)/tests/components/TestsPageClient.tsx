@@ -19,7 +19,7 @@ import { parseInsightsFailedTestsSearchParams } from '@/app/(protected)/insights
 import { useEndpoint } from '@/hooks/useEndpoints';
 import { Can, useCan } from '@/components/common/Can';
 import { Capability } from '@/constants/capabilities';
-import { useListAuthGate } from '@/hooks/useListAuthGate';
+import { usePageAuthGate } from '@/hooks/usePageAuthGate';
 import { useNotifications } from '@/components/common/NotificationContext';
 import { testKeys, testSetKeys } from '@/constants/query-keys';
 import type { TestDetail } from '@/utils/api-client/interfaces/tests';
@@ -70,7 +70,7 @@ export default function TestsPageClient({
     []
   );
   const { activeTour, startTour } = useOnboarding();
-  const gate = useListAuthGate(testsList);
+  const gate = usePageAuthGate(testsList);
   const canCreate = useCan(Capability.Test.CREATE);
 
   const insightsFailedFilter = React.useMemo(

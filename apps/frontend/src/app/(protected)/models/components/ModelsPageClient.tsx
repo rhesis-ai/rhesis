@@ -38,10 +38,9 @@ import ModelFilterDrawer, {
 } from './ModelFilterDrawer';
 import { filterUniqueValidOptions } from '@/components/common/BaseDrawer';
 import PolyphemusAccessModal from '@/components/common/PolyphemusAccessModal';
-import { Can, useCan, useCanWithStatus } from '@/components/common/Can';
+import { Can, useCan } from '@/components/common/Can';
+import { usePageAuthGate } from '@/hooks/usePageAuthGate';
 import { Capability } from '@/constants/capabilities';
-import AccessDenied from '@/components/common/AccessDenied';
-import PageLoadingState from '@/components/common/PageLoadingState';
 import { type ValidationStatus } from '../types';
 import { isAuthenticated } from '@/hooks/useIsAuthenticated';
 import {
@@ -86,9 +85,12 @@ export default function ModelsPageClient({
   const refreshFeatures = useRefreshFeatures();
   const createModel = useCreateModel();
   const userScope = session?.user?.id ?? '';
-  const { allowed: canRead, loading: permsLoading } = useCanWithStatus(
-    Capability.Model.READ
-  );
+  const gate = usePageAuthGate({
+    capability: Capability.Model.READ,
+    resource: 'models',
+    title: PAGE_HEADERS.models.title,
+    description: modelsDescription(embeddingsEnabled),
+  });
   const canEditModel = useCan(Capability.Model.UPDATE);
   const canDeleteModel = useCan(Capability.Model.DELETE);
 
@@ -442,8 +444,7 @@ export default function ModelsPageClient({
     return typeMatch && searchMatch && providerMatch && statusMatch;
   });
 
-  if (permsLoading) return <PageLoadingState />;
-  if (!canRead) return <AccessDenied resource="models" />;
+  if (!gate.ready) return gate.node;
 
   return (
     <PageLayout

@@ -3,8 +3,6 @@
 import * as React from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Box from '@mui/material/Box';
-import Typography from '@mui/material/Typography';
-import { useSession } from 'next-auth/react';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import { PageLayout } from '@/components/layout/PageLayout';
 import { Fab, FabAddIcon, FabGroup } from '@/components/common/Fab';
@@ -13,16 +11,15 @@ import EndpointsGrid from './EndpointsGrid';
 import EndpointCreateDrawer from './EndpointCreateDrawer';
 import EndpointTypeMenu from './EndpointTypeMenu';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
-import { Can, useCan, useCanWithStatus } from '@/components/common/Can';
+import { Can, useCan } from '@/components/common/Can';
 import { Capability } from '@/constants/capabilities';
-import AccessDenied from '@/components/common/AccessDenied';
-import PageLoadingState from '@/components/common/PageLoadingState';
-import { isAuthenticated, isSessionLoading } from '@/hooks/useIsAuthenticated';
 import { useInvalidateUsage } from '@/hooks/useInvalidateUsage';
 import type { Endpoint } from '@/utils/api-client/interfaces/endpoint';
 import { rem } from '@/styles/theme-constants';
 import { PAGE_HEADERS } from '@/constants/page-headers';
 import { useSkeletonMode } from '@/components/loading/SkeletonMode';
+import { usePageAuthGate } from '@/hooks/usePageAuthGate';
+import { endpointsList } from './list';
 
 interface EndpointsPageClientProps {
   /** Server-fetched first page — when present, skips the initial client fetch. */
@@ -34,13 +31,10 @@ export default function EndpointsPageClient({
   initialData,
   initialTotalCount = 0,
 }: EndpointsPageClientProps) {
-  const { status } = useSession();
   const router = useRouter();
   const searchParams = useSearchParams();
   const skeleton = useSkeletonMode();
-  const { allowed: canRead, loading: permsLoading } = useCanWithStatus(
-    Capability.Endpoint.READ
-  );
+  const gate = usePageAuthGate(endpointsList);
   const canCreate = useCan(Capability.Endpoint.CREATE);
   const [createDrawerOpen, setCreateDrawerOpen] = React.useState(false);
   const [createProjectId, setCreateProjectId] = React.useState<
@@ -79,28 +73,7 @@ export default function EndpointsPageClient({
     invalidateUsage();
   }, [invalidateUsage]);
 
-  if (isSessionLoading(status)) {
-    return (
-      <PageLayout title={PAGE_HEADERS.endpoints.title} breadcrumbs={[]}>
-        <Box sx={{ p: 3 }}>
-          <Typography>Loading...</Typography>
-        </Box>
-      </PageLayout>
-    );
-  }
-
-  if (permsLoading) return <PageLoadingState />;
-  if (!canRead) return <AccessDenied resource="endpoints" />;
-
-  if (!isAuthenticated(status)) {
-    return (
-      <PageLayout title={PAGE_HEADERS.endpoints.title} breadcrumbs={[]}>
-        <Box sx={{ p: 3 }}>
-          <Typography color="error">No session token available</Typography>
-        </Box>
-      </PageLayout>
-    );
-  }
+  if (!gate.ready) return gate.node;
 
   return (
     <>
