@@ -98,11 +98,25 @@ describe('the retention and privacy cards', () => {
     expect(screen.getByText(/You can view these settings/)).toBeInTheDocument();
   });
 
-  it('holds back presets above the plan cap', async () => {
+  it('hides presets above the plan cap', async () => {
     render(<AuditLogSettingsSection />);
-    expect(await screen.findByLabelText('3 years')).toBeDisabled();
-    expect(screen.getByText('Above your plan')).toBeInTheDocument();
+    expect(await screen.findByLabelText('1 year')).toBeEnabled();
+    expect(screen.queryByLabelText('3 years')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Contact us' })).toHaveAttribute(
+      'href',
+      expect.stringMatching(/^mailto:/)
+    );
     expect(screen.queryByLabelText('Keep forever')).not.toBeInTheDocument();
+  });
+
+  it('saves six months, the EU AI Act minimum', async () => {
+    mockUpdateSettings.mockResolvedValue(settings({ retention_days: 183 }));
+    render(<AuditLogSettingsSection />);
+    fireEvent.click(await screen.findByLabelText('6 months'));
+    fireEvent.click(screen.getByRole('button', { name: 'Save retention' }));
+    await waitFor(() =>
+      expect(mockUpdateSettings).toHaveBeenCalledWith({ retention_days: 183 })
+    );
   });
 
   it('saves a preset', async () => {
@@ -140,6 +154,7 @@ describe('the retention and privacy cards', () => {
     expect(screen.getByText('Up to 10 years')).toBeInTheDocument();
     expect(screen.getByText('90 to 3650 days')).toBeInTheDocument();
     expect(screen.queryByText(/your plan/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Need longer/)).not.toBeInTheDocument();
   });
 
   it('saves keep forever as no retention', async () => {

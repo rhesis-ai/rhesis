@@ -10,6 +10,7 @@ describe('retentionLabel', () => {
     expect(retentionLabel(1095)).toBe('3 years');
     expect(retentionLabel(3650)).toBe('10 years');
     expect(retentionLabel(90)).toBe('90 days');
+    expect(retentionLabel(183)).toBe('6 months');
     expect(retentionLabel(400)).toBe('400 days');
   });
 

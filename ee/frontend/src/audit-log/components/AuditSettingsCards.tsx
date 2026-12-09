@@ -6,6 +6,7 @@ import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Checkbox from '@mui/material/Checkbox';
 import CircularProgress from '@mui/material/CircularProgress';
+import Link from '@mui/material/Link';
 import Radio from '@mui/material/Radio';
 import RadioGroup from '@mui/material/RadioGroup';
 import TextField from '@mui/material/TextField';
@@ -14,6 +15,7 @@ import { alpha, type Theme } from '@mui/material/styles';
 import { useCan } from '@/components/common/Can';
 import { SectionCard } from '@/components/common/SectionCard';
 import { Capability } from '@/constants/capabilities';
+import { publicEnv } from '@/config/runtime-config';
 import { BORDER_RADIUS } from '@/styles/theme-constants';
 import { getApiErrorMessage } from '@/utils/error-utils';
 import {
@@ -37,6 +39,7 @@ const FOREVER = 'forever';
 /** Why someone would pick each preset. */
 const PRESET_HINTS: Record<number, string> = {
   90: 'The shortest allowed',
+  183: 'The EU AI Act minimum for high-risk AI systems',
   365: 'Recommended',
   1095: 'For regulated industries',
 };
@@ -162,19 +165,18 @@ function RetentionForm({
         }}
         sx={{ gap: 1 }}
       >
-        {RETENTION_PRESETS.map(preset => {
-          const abovePlan = planMax !== null && preset.days > planMax;
-          return (
-            <RetentionOption
-              key={preset.days}
-              value={String(preset.days)}
-              label={preset.label}
-              hint={abovePlan ? 'Above your plan' : PRESET_HINTS[preset.days]}
-              selected={choice === String(preset.days)}
-              disabled={!canManage || abovePlan}
-            />
-          );
-        })}
+        {RETENTION_PRESETS.filter(
+          preset => planMax === null || preset.days <= planMax
+        ).map(preset => (
+          <RetentionOption
+            key={preset.days}
+            value={String(preset.days)}
+            label={preset.label}
+            hint={PRESET_HINTS[preset.days]}
+            selected={choice === String(preset.days)}
+            disabled={!canManage}
+          />
+        ))}
         {planMax === null && (
           <RetentionOption
             value={FOREVER}
@@ -196,6 +198,13 @@ function RetentionForm({
           disabled={!canManage}
         />
       </RadioGroup>
+
+      {planMax !== null && planMax < MAX_RETENTION_DAYS && (
+        <Typography variant="body2" color="text.secondary">
+          Need longer?{' '}
+          <Link href={`mailto:${publicEnv().supportEmail}`}>Contact us</Link>
+        </Typography>
+      )}
 
       {choice === CUSTOM && (
         <TextField
