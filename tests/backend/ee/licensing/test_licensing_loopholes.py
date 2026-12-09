@@ -717,13 +717,22 @@ class TestRetentionEscalation:
         assert retention == team_retention
         assert retention is not None
 
-    def test_a_valid_override_applies(
-        self, mint_token, quota_provider, licensed_registry
-    ):
+    def test_a_valid_override_applies(self, mint_token, quota_provider, licensed_registry):
         token = mint_token(sub=_VICTIM_ORG, edition="enterprise", custom_retention_days=180)
         org = _make_org(license_token=token)
 
         assert _retention_for(quota_provider, org) == 180
+
+    def test_a_trace_retention_override_leaves_the_audit_log_cap(
+        self, mint_token, quota_provider, licensed_registry
+    ):
+        token = mint_token(sub=_VICTIM_ORG, edition="enterprise", custom_retention_days=30)
+        policy = quota_provider.get_policy(_make_org(license_token=token))
+
+        assert policy.retention_days == 30
+        assert policy.audit_log_retention_days == (
+            resolve_policy(LicenseEdition.ENTERPRISE).audit_log_retention_days
+        )
 
     def test_another_orgs_retention_override_does_not_apply_to_you(
         self, mint_token, quota_provider, licensed_registry
@@ -765,9 +774,7 @@ class TestRetentionEscalation:
     ):
         import time
 
-        token = mint_token(
-            sub=_VICTIM_ORG, edition="enterprise", exp=int(time.time()) - 3600
-        )
+        token = mint_token(sub=_VICTIM_ORG, edition="enterprise", exp=int(time.time()) - 3600)
         org = _make_org(license_token=token)
 
         assert _retention_for(quota_provider, org) == _COMMUNITY_RETENTION

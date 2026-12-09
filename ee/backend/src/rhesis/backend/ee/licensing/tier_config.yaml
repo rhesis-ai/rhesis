@@ -17,6 +17,10 @@
 # negotiated cap is minted per-org into the license token's
 # `lic.custom_limits` claim and overlaid on this tier by
 # ConfigQuotaProvider. See quota_provider.py.
+#
+# `retention_days` is how long traces are kept. `audit_log_retention_days` is
+# the longest audit log retention an org may choose (null = no cap). A
+# license's `custom_retention_days` changes traces only.
 
 community:
   all_features: false
@@ -60,6 +64,7 @@ enterprise: &unlimited_tier
     projects: null
     endpoints: null
   retention_days: 365
+  audit_log_retention_days: 365
   overage: soft
   overage_tolerance_percent: 25
 

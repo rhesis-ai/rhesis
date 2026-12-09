@@ -217,9 +217,9 @@ class AuditLogSettingsAccessor:
         self._data = audit_log_settings
 
     @property
-    def retention_days(self) -> int:
-        """The window the org chose, before the plan's cap."""
-        return self._data.get("retention_days") or self.DEFAULT_RETENTION_DAYS
+    def retention_days(self) -> Optional[int]:
+        """The org's window before the plan's cap; None (a stored null) keeps events forever."""
+        return self._data.get("retention_days", self.DEFAULT_RETENTION_DAYS)
 
     @property
     def mask_ip(self) -> bool:

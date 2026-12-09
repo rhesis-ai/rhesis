@@ -23,7 +23,7 @@ one blocking rule instead of each re-deriving it.
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import Optional, Protocol, Union
 
@@ -154,6 +154,8 @@ class QuotaPolicy:
         grace, which makes ``SOFT`` behave identically to ``HARD``.
     :param retention_days: how many days of trace/span data the org keeps.
         ``None`` means no retention enforcement (data kept indefinitely).
+    :param audit_log_retention_days: the longest audit log retention an org
+        may choose. ``None`` means no cap, so the org may keep it forever.
 
     A percent rather than a float multiplier so the tier YAML reads as
     ``overage_tolerance_percent: 25`` instead of ``1.25``, and so
@@ -167,6 +169,7 @@ class QuotaPolicy:
     overage: OveragePolicy = OveragePolicy.HARD
     overage_tolerance_percent: int = 0
     retention_days: int | None = None
+    audit_log_retention_days: int | None = None
 
     def ceiling_for(self, limit: Optional[int]) -> Optional[int]:
         """Return the value of ``used`` at which *limit* actually blocks.
@@ -204,21 +207,11 @@ class QuotaPolicy:
         """
         if not overrides:
             return self
-        return QuotaPolicy(
-            limits={**self.limits, **overrides},
-            overage=self.overage,
-            overage_tolerance_percent=self.overage_tolerance_percent,
-            retention_days=self.retention_days,
-        )
+        return replace(self, limits={**self.limits, **overrides})
 
     def with_retention_override(self, days: int) -> "QuotaPolicy":
         """Return a copy with :attr:`retention_days` replaced."""
-        return QuotaPolicy(
-            limits=dict(self.limits),
-            overage=self.overage,
-            overage_tolerance_percent=self.overage_tolerance_percent,
-            retention_days=days,
-        )
+        return replace(self, limits=dict(self.limits), retention_days=days)
 
 
 def limits_to_wire(limits: dict[QuotaResource, int | None]) -> dict[str, int | None]:

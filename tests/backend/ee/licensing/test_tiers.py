@@ -431,6 +431,35 @@ class TestLoadTierConfig:
         )
         assert catalog[LicenseEdition.COMMUNITY].retention_days == 45
 
+    def test_audit_log_retention_is_its_own_setting(self, tmp_path, monkeypatch):
+        catalog = self._load_from(
+            tmp_path,
+            monkeypatch,
+            "community:\n  limits:\n    seats: 3\n  retention_days: 14\n"
+            "  audit_log_retention_days: 400\n",
+        )
+        policy = catalog[LicenseEdition.COMMUNITY].to_policy()
+        assert (policy.retention_days, policy.audit_log_retention_days) == (14, 400)
+
+    def test_invalid_audit_log_retention_is_rejected(self, tmp_path, monkeypatch):
+        with pytest.raises(ValueError, match="audit_log_retention_days"):
+            self._load_from(
+                tmp_path,
+                monkeypatch,
+                'community:\n  limits:\n    seats: 3\n  audit_log_retention_days: "90"\n',
+            )
+
+    def test_bundled_audit_log_caps(self, bundled_catalog):
+        """Enterprise keeps a one-year cap. The tiers without the audit log
+        have no cap to set."""
+        caps = {e: spec.audit_log_retention_days for e, spec in bundled_catalog.items()}
+        assert caps == {
+            LicenseEdition.COMMUNITY: None,
+            LicenseEdition.TEAM: None,
+            LicenseEdition.ENTERPRISE: 365,
+            LicenseEdition.MASTER: 365,
+        }
+
 
 class TestTierSpecToPolicy:
     def test_carries_limits_overage_and_tolerance(self):

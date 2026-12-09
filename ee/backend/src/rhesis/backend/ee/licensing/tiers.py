@@ -120,6 +120,8 @@ class TierSpec:
         on the pricing page. Consumed by the trace retention sweep
         (``jobs/trace_retention.py``), which hard-deletes trace rows older
         than this. ``None`` means unlimited (the sweep skips the org).
+    :param audit_log_retention_days: the longest audit log retention an org
+        on this tier may choose. ``None`` means no cap.
     :param overage: whether reaching a limit blocks immediately or allows
         the grace band in :attr:`overage_tolerance_percent`.
     :param overage_tolerance_percent: for :attr:`OveragePolicy.SOFT`, how
@@ -132,6 +134,7 @@ class TierSpec:
     features: frozenset[FeatureName] = frozenset()
     limits: dict[QuotaResource, int | None] = field(default_factory=dict)
     retention_days: Optional[int] = 14
+    audit_log_retention_days: Optional[int] = None
     overage: OveragePolicy = OveragePolicy.HARD
     overage_tolerance_percent: int = 0
 
@@ -142,6 +145,7 @@ class TierSpec:
             overage=self.overage,
             overage_tolerance_percent=self.overage_tolerance_percent,
             retention_days=self.retention_days,
+            audit_log_retention_days=self.audit_log_retention_days,
         )
 
     def feature_values(self) -> list[str]:
@@ -294,8 +298,9 @@ def _parse_overage_tolerance(raw: object) -> int:
     return raw
 
 
-def _parse_retention_days(raw: object) -> Optional[int]:
-    """Validate a raw YAML ``retention_days`` value.
+def _parse_retention_days(raw: object, key: str = "retention_days") -> Optional[int]:
+    """Validate a raw YAML retention value (``retention_days`` or
+    ``audit_log_retention_days``; *key* names it in errors).
 
     ``None`` means unlimited, matching this file's ``null = unlimited``
     convention for limits. Otherwise a positive ``int`` -- ``bool`` is
@@ -314,13 +319,11 @@ def _parse_retention_days(raw: object) -> Optional[int]:
         return None
     if isinstance(raw, bool) or not isinstance(raw, int):
         raise ValueError(
-            f"Invalid retention_days in tier config: {raw!r} "
+            f"Invalid {key} in tier config: {raw!r} "
             f"({type(raw).__name__}). Expected a positive integer or null."
         )
     if raw <= 0:
-        raise ValueError(
-            f"Invalid retention_days in tier config: {raw!r}. Must be positive (or null)."
-        )
+        raise ValueError(f"Invalid {key} in tier config: {raw!r}. Must be positive (or null).")
     return raw
 
 
@@ -437,8 +440,9 @@ def _load_tier_config() -> dict[LicenseEdition, TierSpec]:
         # here would duplicate TierSpec's default and silently drift from
         # it if that default ever changes.
         overrides: dict[str, object] = {}
-        if "retention_days" in spec_raw:
-            overrides["retention_days"] = _parse_retention_days(spec_raw["retention_days"])
+        for key in ("retention_days", "audit_log_retention_days"):
+            if key in spec_raw:
+                overrides[key] = _parse_retention_days(spec_raw[key], key)
         if "all_features" in spec_raw:
             overrides["all_features"] = _parse_all_features(spec_raw["all_features"])
         if "overage" in spec_raw:

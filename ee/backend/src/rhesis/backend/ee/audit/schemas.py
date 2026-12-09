@@ -67,9 +67,10 @@ class AuditActionRead(BaseModel):
 
 
 class AuditLogSettingsRead(BaseModel):
-    #: The window in force: the org's choice, capped by its plan.
-    retention_days: int
-    max_retention_days: int
+    #: The window in force: the org's choice, capped by its plan. Null: kept forever.
+    retention_days: Optional[int]
+    #: The longest window the plan allows. Null: no cap, so keeping forever is allowed.
+    max_retention_days: Optional[int]
     #: Shorter than the six months the EU AI Act asks of high-risk systems. A warning only.
     below_eu_ai_act_minimum: bool
     mask_ip: bool
@@ -79,7 +80,8 @@ class AuditLogSettingsRead(BaseModel):
 
 
 class AuditLogSettingsUpdate(BaseModel):
-    """Partial update; a field left out or null keeps its value."""
+    """Partial update; left out or null keeps a value, except null ``retention_days``,
+    which keeps events forever."""
 
     model_config = ConfigDict(extra="forbid")
 
