@@ -35,6 +35,7 @@ const BUILT_IN_TABS: BuiltInTab[] = [
   { id: 'information', label: 'Information', order: 0, dynamic: false },
   { id: 'branding', label: 'Branding', order: 1, dynamic: false },
   { id: 'preferences', label: 'Preferences', order: 2, dynamic: false },
+  { id: 'traces', label: 'Traces', order: 3, dynamic: false },
   { id: 'danger', label: 'Danger zone', order: 999, dynamic: false },
 ];
 

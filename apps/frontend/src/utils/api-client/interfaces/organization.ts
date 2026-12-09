@@ -56,20 +56,36 @@ export interface DisplaySettings {
   currency?: Currency | null;
 }
 
+/** Trace defaults every project inherits unless it sets its own. */
+export interface TraceSettings {
+  /** Days traces are kept. Unset keeps them as long as the plan allows. */
+  retention_days?: number | null;
+  /** Share of traces trace metrics judge, above 0 and up to 1. Unset judges every trace. */
+  sampling_rate?: number | null;
+}
+
 export interface OrganizationSettings {
   version: number;
   branding: BrandingSettings;
   display?: DisplaySettings;
   accessibility?: AccessibilitySettings;
+  traces?: TraceSettings;
 }
 
 export interface OrganizationSettingsRead extends OrganizationSettings {
   permitted_actions: string[];
+  /** The longest trace retention the plan or deployment allows. Null means no limit. */
+  trace_retention_max_days?: number | null;
+  /** The retention that applies when nothing is chosen. Null means traces are kept until deleted. */
+  trace_retention_default_days?: number | null;
+  /** How long a conversation is quiet before its metrics run, for a project that sets none. */
+  conversation_quiet_default_seconds?: number | null;
 }
 
 /** Writable subset. The favicon and uploaded fonts go through their own endpoints. */
 export interface OrganizationSettingsUpdate {
   display?: DisplaySettings;
+  traces?: TraceSettings;
   accessibility?: AccessibilitySettings;
   branding?: {
     primary_color?: string | null;

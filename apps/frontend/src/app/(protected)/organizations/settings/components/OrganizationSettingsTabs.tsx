@@ -17,6 +17,7 @@ import BrandingFaviconForm from './BrandingFaviconForm';
 import BrandingFontForm from './BrandingFontForm';
 import OrganizationCurrencyForm from './OrganizationCurrencyForm';
 import OrganizationAccessibilityForm from './OrganizationAccessibilityForm';
+import OrganizationTracesForm from './OrganizationTracesForm';
 import DangerZone from './DangerZone';
 import { activeTabIndex, mergeOrgSettingsTabs, type DynamicTab } from './tabs';
 
@@ -123,6 +124,14 @@ export default function OrganizationSettingsTabs({
           organization={organization}
           onUpdate={onUpdate}
         />
+      </DetailTabPanel>
+
+      <DetailTabPanel
+        value={activeTab}
+        index={indexOf('traces')}
+        prefix="org-settings"
+      >
+        <OrganizationTracesForm />
       </DetailTabPanel>
 
       {allTabs

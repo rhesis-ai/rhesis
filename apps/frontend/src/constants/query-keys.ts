@@ -269,3 +269,8 @@ export const spanAttributeKeys = {
   catalogue: (projectId: string) =>
     ['span-attributes', 'catalogue', projectId] as const,
 };
+
+/** The organization's settings as `GET /organizations/settings` returns them. */
+export const organizationSettingsKeys = {
+  all: () => ['organization-settings'] as const,
+};
