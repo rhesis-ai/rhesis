@@ -354,7 +354,6 @@ class TestBuildMetricPlan:
         test_order = plan["test_order"]
         assert set(test_order) == {str(setup["test_a"].id), str(setup["test_b"].id)}
 
-        # Both tests are single-turn and the metric is Single-Turn scoped, so it applies to both.
         metric_ref = str(setup["metric"].id)
         assert plan["applies"] == {
             str(setup["test_a"].id): [metric_ref],
@@ -364,7 +363,7 @@ class TestBuildMetricPlan:
 
         # What app/services/run_models.py reads to decide which models the run builds.
         assert plan["metric_backends"] == ["rhesis"]
-        assert plan["has_multi_turn"] is False
+        assert plan["has_conversation"] is False
 
     def test_restores_request_scope(self, test_db: Session, verdict_matrix_setup):
         """Resolving metric scopes calls bind_scope_to_session, and this runs inside

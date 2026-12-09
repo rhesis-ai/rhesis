@@ -10,7 +10,7 @@ from tests.backend.routes.test_test_run_detail_test_set_deleted import (
     _make_run_with_test_set,
 )
 
-PLAN = {"metric_backends": ["sdk"], "has_multi_turn": False, "test_order": ["t1"]}
+PLAN = {"metric_backends": ["sdk"], "has_conversation": False, "test_order": ["t1"]}
 
 
 def _run_with_plan(db: Session, label: str):

@@ -18,7 +18,7 @@ Plan shape::
       "test_order": [test_id, ...],          # every column, in grid order
       "applies": {test_id: [metric_ref, ...]},  # the metrics that judge each test
       "metric_backends": ["rhesis", "sdk"],  # distinct backends of metrics that need a model
-      "has_multi_turn": bool,                # any test runs as a conversation
+      "has_conversation": bool,              # any test runs as a conversation
       "has_simulated": bool,                 # any test simulates
       "left_out": [{"id", "name", "reason"}],  # metrics some test's verdict leaves out
     }
@@ -69,7 +69,7 @@ _EMPTY_PLAN: Dict[str, Any] = {
     "test_order": [],
     "applies": {},
     "metric_backends": [],
-    "has_multi_turn": False,
+    "has_conversation": False,
     "has_simulated": False,
     "left_out": [],
 }
@@ -245,7 +245,7 @@ def _build_metric_plan(
         "test_order": test_order,
         "applies": grid.applies,
         "metric_backends": metric_backends(db, grid.judging.values()),
-        "has_multi_turn": any(conversation for _, _, conversation in ordered),
+        "has_conversation": any(conversation for _, _, conversation in ordered),
         "has_simulated": any(test.simulate for test in tests.values()),
         # Filled as results are saved: metrics a test's trace couldn't be judged by.
         "left_out": [],

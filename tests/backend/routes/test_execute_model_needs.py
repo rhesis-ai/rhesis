@@ -107,7 +107,9 @@ def llm_metric_target(test_db, test_organization, db_user, db_status, db_endpoin
 
 
 @pytest.fixture
-def multi_turn_sdk_target(test_db, test_organization, db_user, db_status, db_endpoint, db_test_run):
+def conversation_sdk_target(
+    test_db, test_organization, db_user, db_status, db_endpoint, db_test_run
+):
     test_set = _test_set_with_metric(
         test_db, test_organization, db_user, db_status, "sdk", shape="simulated"
     )
@@ -150,7 +152,7 @@ class TestExecuteTestSet:
 
         run = test_db.get(models.TestRun, response.json()["test_run_id"])
         assert run.attributes["metric_plan"]["metric_backends"] == ["sdk"]
-        assert run.attributes["metric_plan"]["has_multi_turn"] is False
+        assert run.attributes["metric_plan"]["has_conversation"] is False
 
     def test_llm_metric_is_refused_when_the_orgs_evaluation_model_is_broken(
         self, authenticated_client: TestClient, test_db, llm_metric_target
@@ -190,7 +192,7 @@ class TestExecuteTestSet:
     def test_llm_metric_only_asks_for_the_evaluation_model(
         self, authenticated_client: TestClient, llm_metric_target
     ):
-        """No multi-turn test, so a broken execution model is not this run's problem."""
+        """No conversation, so a broken execution model is not this run's problem."""
         with (
             patch(_RESOLVE, return_value=MagicMock()) as resolve,
             patch(
@@ -203,8 +205,8 @@ class TestExecuteTestSet:
         assert response.status_code == status.HTTP_200_OK, response.text
         assert [c.args[2] for c in resolve.call_args_list] == ["evaluation"]
 
-    def test_multi_turn_run_still_asks_for_both_models(
-        self, authenticated_client: TestClient, multi_turn_sdk_target
+    def test_conversation_run_still_asks_for_both_models(
+        self, authenticated_client: TestClient, conversation_sdk_target
     ):
         """Even with SDK metrics only: Penelope runs the conversation and the goal is judged."""
         with (
@@ -214,22 +216,22 @@ class TestExecuteTestSet:
                 return_value=MagicMock(id="task-1"),
             ),
         ):
-            response = _execute(authenticated_client, multi_turn_sdk_target)
+            response = _execute(authenticated_client, conversation_sdk_target)
 
         assert response.status_code == status.HTTP_200_OK, response.text
         assert [c.args[2] for c in resolve.call_args_list] == ["evaluation", "execution"]
 
     def test_plan_records_that_a_test_simulates(
-        self, authenticated_client: TestClient, test_db, multi_turn_sdk_target
+        self, authenticated_client: TestClient, test_db, conversation_sdk_target
     ):
         with (
             patch(_RESOLVE, return_value=MagicMock()),
             patch("rhesis.backend.jobs.launch_job", return_value=MagicMock(id="task-1")),
         ):
-            response = _execute(authenticated_client, multi_turn_sdk_target)
+            response = _execute(authenticated_client, conversation_sdk_target)
 
         plan = test_db.get(models.TestRun, response.json()["test_run_id"]).attributes["metric_plan"]
-        assert (plan["has_multi_turn"], plan["has_simulated"]) == (True, True)
+        assert (plan["has_conversation"], plan["has_simulated"]) == (True, True)
 
     def test_scripted_conversation_asks_only_for_the_evaluation_model(
         self, authenticated_client: TestClient, test_db, scripted_sdk_target
@@ -244,10 +246,10 @@ class TestExecuteTestSet:
         assert response.status_code == status.HTTP_200_OK, response.text
         assert [c.args[2] for c in resolve.call_args_list] == ["evaluation"]
         plan = test_db.get(models.TestRun, response.json()["test_run_id"]).attributes["metric_plan"]
-        assert (plan["has_multi_turn"], plan["has_simulated"]) == (True, False)
+        assert (plan["has_conversation"], plan["has_simulated"]) == (True, False)
 
-    def test_multi_turn_run_is_refused_when_the_execution_model_is_broken(
-        self, authenticated_client: TestClient, multi_turn_sdk_target
+    def test_conversation_run_is_refused_when_the_execution_model_is_broken(
+        self, authenticated_client: TestClient, conversation_sdk_target
     ):
         def _resolve(_db, _user, purpose, override=None):
             if purpose == "execution":
@@ -258,7 +260,7 @@ class TestExecuteTestSet:
             patch(_RESOLVE, side_effect=_resolve),
             patch("rhesis.backend.jobs.launch_job") as launch,
         ):
-            response = _execute(authenticated_client, multi_turn_sdk_target)
+            response = _execute(authenticated_client, conversation_sdk_target)
 
         assert response.status_code == status.HTTP_500_INTERNAL_SERVER_ERROR, response.text
         assert "DEFAULT_EXECUTION_MODEL" in response.json()["detail"]["deployment_hint"]
@@ -315,8 +317,8 @@ class TestRescore:
             ("evaluation", model_id)
         ]
 
-    def test_multi_turn_rescore_asks_for_the_evaluation_model_only(
-        self, authenticated_client: TestClient, multi_turn_sdk_target, db_test_run
+    def test_conversation_rescore_asks_for_the_evaluation_model_only(
+        self, authenticated_client: TestClient, conversation_sdk_target, db_test_run
     ):
         """A re-score replays the stored conversation, so Penelope never starts."""
         with (
@@ -342,8 +344,8 @@ class TestRescore:
         resolve.assert_not_called()
 
 
-def _single_turn_test(test_db, organization, user, db_status, backend):
-    """A single-turn test whose requirement carries one metric of *backend*."""
+def _one_turn_test(test_db, organization, user, db_status, backend):
+    """A one-turn test whose requirement carries one metric of *backend*."""
     org_id, user_id = organization.id, user.id
     backend_type = get_or_create_type_lookup(
         test_db, "BackendType", backend, str(org_id), str(user_id)
@@ -410,7 +412,7 @@ class TestExecuteSingleTest:
         db_status,
         db_endpoint,
     ):
-        test = _single_turn_test(test_db, test_organization, db_user, db_status, "sdk")
+        test = _one_turn_test(test_db, test_organization, db_user, db_status, "sdk")
 
         with patch(_RESOLVE, side_effect=_OWN_MODEL_BROKEN) as resolve:
             response, run = self._execute(authenticated_client, test, db_endpoint)
@@ -428,7 +430,7 @@ class TestExecuteSingleTest:
         db_status,
         db_endpoint,
     ):
-        test = _single_turn_test(test_db, test_organization, db_user, db_status, "rhesis")
+        test = _one_turn_test(test_db, test_organization, db_user, db_status, "rhesis")
 
         with patch(_RESOLVE, side_effect=_OWN_MODEL_BROKEN):
             response, run = self._execute(authenticated_client, test, db_endpoint)
@@ -447,7 +449,7 @@ class TestExecuteSingleTest:
         db_endpoint,
     ):
         """``evaluate_metrics=false`` judges nothing, whatever metrics the test has."""
-        test = _single_turn_test(test_db, test_organization, db_user, db_status, "rhesis")
+        test = _one_turn_test(test_db, test_organization, db_user, db_status, "rhesis")
 
         with patch(_RESOLVE, side_effect=_OWN_MODEL_BROKEN) as resolve:
             response, run = self._execute(
@@ -459,11 +461,11 @@ class TestExecuteSingleTest:
         assert run.call_args.kwargs["evaluate_metrics"] is False
 
 
-class TestExecuteSingleMultiTurnTest:
-    """A multi-turn test run in place needs both models, whatever its metrics are."""
+class TestExecuteSingleSimulatedTest:
+    """A simulated test run in place needs both models, whatever its metrics are."""
 
     @pytest.fixture
-    def multi_turn_test(self, test_db, test_organization, db_user, db_status):
+    def simulated_test(self, test_db, test_organization, db_user, db_status):
         test = models.Test(
             user_id=db_user.id,
             organization_id=test_organization.id,
@@ -483,17 +485,17 @@ class TestExecuteSingleMultiTurnTest:
         return response, runner_class.return_value.run
 
     def test_builds_both_models(
-        self, authenticated_client: TestClient, multi_turn_test, db_endpoint
+        self, authenticated_client: TestClient, simulated_test, db_endpoint
     ):
         with patch(_RESOLVE, side_effect=lambda _db, _user, purpose, override=None: purpose):
-            response, run = self._execute(authenticated_client, multi_turn_test, db_endpoint)
+            response, run = self._execute(authenticated_client, simulated_test, db_endpoint)
 
         assert response.status_code == status.HTTP_200_OK, response.text
         assert run.call_args.kwargs["evaluation_model"] == "evaluation"
         assert run.call_args.kwargs["execution_model"] == "execution"
 
     def test_is_refused_when_the_execution_model_cannot_be_built(
-        self, authenticated_client: TestClient, multi_turn_test, db_endpoint
+        self, authenticated_client: TestClient, simulated_test, db_endpoint
     ):
         def _resolve(_db, _user, purpose, override=None):
             if purpose == "execution":
@@ -501,7 +503,7 @@ class TestExecuteSingleMultiTurnTest:
             return MagicMock()
 
         with patch(_RESOLVE, side_effect=_resolve):
-            response, run = self._execute(authenticated_client, multi_turn_test, db_endpoint)
+            response, run = self._execute(authenticated_client, simulated_test, db_endpoint)
 
         assert response.status_code == status.HTTP_500_INTERNAL_SERVER_ERROR, response.text
         detail = response.json()["detail"]

@@ -31,8 +31,8 @@ _GET_USER = "rhesis.backend.app.services.run_models.get_user_by_id"
 _RECORD = "rhesis.backend.app.services.run_models.record_resolved_evaluation_model"
 
 
-def _plan(backends, has_multi_turn=False, **extra):
-    return {"metric_backends": backends, "has_multi_turn": has_multi_turn, **extra}
+def _plan(backends, has_conversation=False, **extra):
+    return {"metric_backends": backends, "has_conversation": has_conversation, **extra}
 
 
 def _quota_error():
@@ -103,21 +103,21 @@ class TestModelNeeds:
     def test_reads_the_plan(self):
         assert model_needs_from_plan(_plan(["sdk"])) == RunModelNeeds(False, False)
         assert model_needs_from_plan(_plan(["rhesis", "sdk"])) == RunModelNeeds(True, False)
-        assert model_needs_from_plan(_plan(["sdk"], has_multi_turn=True)) == RunModelNeeds(
+        assert model_needs_from_plan(_plan(["sdk"], has_conversation=True)) == RunModelNeeds(
             True, True
         )
 
     def test_a_plan_with_has_simulated_reads_it(self):
-        scripted = _plan(["sdk"], has_multi_turn=True, has_simulated=False)
-        simulated = _plan(["sdk"], has_multi_turn=True, has_simulated=True)
+        scripted = _plan(["sdk"], has_conversation=True, has_simulated=False)
+        simulated = _plan(["sdk"], has_conversation=True, has_simulated=True)
 
         assert model_needs_from_plan(scripted) == RunModelNeeds(evaluation=True, execution=False)
         assert model_needs_from_plan(simulated) == RunModelNeeds(evaluation=True, execution=True)
 
-    def test_a_plan_without_has_simulated_falls_back_to_has_multi_turn(self):
-        """Plans saved before scripted conversations: every multi-turn test simulated."""
-        assert model_needs_from_plan(_plan(["sdk"], has_multi_turn=True)).execution is True
-        assert model_needs_from_plan(_plan(["sdk"], has_multi_turn=False)).execution is False
+    def test_a_plan_without_has_simulated_falls_back_to_has_conversation(self):
+        """Plans saved before scripted conversations: every conversation simulated."""
+        assert model_needs_from_plan(_plan(["sdk"], has_conversation=True)).execution is True
+        assert model_needs_from_plan(_plan(["sdk"], has_conversation=False)).execution is False
 
     @pytest.mark.parametrize("plan", [None, {}, {"requirements": [], "test_order": []}])
     def test_no_usable_plan_builds_both(self, plan):
@@ -279,17 +279,17 @@ class TestCheckRunModels:
         """The per-run overrides, not the user's defaults."""
         config = _config({"evaluation_model_id": "eval-id", "execution_model_id": "exec-id"})
         with patch(_RESOLVE) as resolve:
-            check_run_models(MagicMock(), MagicMock(), config, _plan([], has_multi_turn=True))
+            check_run_models(MagicMock(), MagicMock(), config, _plan([], has_conversation=True))
 
         assert [(c.args[2], c.kwargs["override"]) for c in resolve.call_args_list] == [
             ("evaluation", "eval-id"),
             ("execution", "exec-id"),
         ]
 
-    def test_a_rescore_of_multi_turn_tests_needs_no_execution_model(self):
+    def test_a_rescore_of_conversations_needs_no_execution_model(self):
         config = _config({"rescore": {"source_run_id": "run-0"}})
         with patch(_RESOLVE) as resolve:
-            check_run_models(MagicMock(), MagicMock(), config, _plan([], has_multi_turn=True))
+            check_run_models(MagicMock(), MagicMock(), config, _plan([], has_conversation=True))
 
         assert [c.args[2] for c in resolve.call_args_list] == ["evaluation"]
 
@@ -328,27 +328,27 @@ class TestResolveRunModels:
         assert models.evaluation is judge and models.execution is None
         assert record.call_args.kwargs["model_name"] == "judge-1"
 
-    def test_multi_turn_builds_both(self):
+    def test_a_conversation_builds_both(self):
         with (
             patch(_RESOLVE, side_effect=lambda _s, _u, purpose, override: purpose) as resolve,
             patch(_GET_USER, return_value=MagicMock()),
             patch(_RECORD),
         ):
             models = resolve_run_models(
-                MagicMock(), _run(_plan(["sdk"], has_multi_turn=True), _config())
+                MagicMock(), _run(_plan(["sdk"], has_conversation=True), _config())
             )
 
         assert sorted(c.args[2] for c in resolve.call_args_list) == ["evaluation", "execution"]
         assert (models.evaluation, models.execution) == ("evaluation", "execution")
 
-    def test_a_rescore_of_multi_turn_tests_builds_no_execution_model(self):
+    def test_a_rescore_of_conversations_builds_no_execution_model(self):
         with (
             patch(_RESOLVE, return_value="judge") as resolve,
             patch(_GET_USER, return_value=MagicMock()),
             patch(_RECORD),
         ):
             models = resolve_run_models(
-                MagicMock(), _run(_plan([], has_multi_turn=True), _config(RESCORE))
+                MagicMock(), _run(_plan([], has_conversation=True), _config(RESCORE))
             )
 
         assert [c.args[2] for c in resolve.call_args_list] == ["evaluation"]
@@ -368,7 +368,7 @@ class TestResolveRunModels:
         assert [c.args[2] for c in resolve.call_args_list] == ["evaluation"]
         assert models.evaluation == "judge" and models.execution is None
 
-    def test_a_test_that_became_multi_turn_after_dispatch_gets_both_models(self):
+    def test_a_test_that_became_a_conversation_after_dispatch_gets_both_models(self):
         with (
             patch(_RESOLVE, side_effect=lambda _s, _u, purpose, override: purpose) as resolve,
             patch(_GET_USER, return_value=MagicMock()),
@@ -397,7 +397,7 @@ class TestResolveRunModels:
         assert [c.args[2] for c in resolve.call_args_list] == ["evaluation"]
         assert models.execution is None
 
-    def test_a_rescore_of_a_test_that_became_multi_turn_still_needs_no_execution_model(self):
+    def test_a_rescore_of_a_test_that_became_a_conversation_still_needs_no_execution_model(self):
         with (
             patch(_RESOLVE, return_value="judge") as resolve,
             patch(_GET_USER, return_value=MagicMock()),
