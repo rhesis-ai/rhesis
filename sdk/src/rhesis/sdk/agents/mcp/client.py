@@ -140,6 +140,14 @@ class MCPClient:
         if not self.session:
             raise RuntimeError("Not connected to MCP server. Call connect() first.")
         result = await self.session.list_resources()
+        resources = list(result.resources)
+        seen_cursors = set()
+        while result.nextCursor and result.nextCursor not in seen_cursors:
+            seen_cursors.add(result.nextCursor)
+            result = await self.session.list_resources(
+                params=PaginatedRequestParams(cursor=result.nextCursor)
+            )
+            resources.extend(result.resources)
         return [
             {
                 "uri": resource.uri,
@@ -147,7 +155,7 @@ class MCPClient:
                 "description": resource.description,
                 "mimeType": (resource.mimeType if hasattr(resource, "mimeType") else None),
             }
-            for resource in result.resources
+            for resource in resources
         ]
 
     async def read_resource(self, uri: str) -> str:
