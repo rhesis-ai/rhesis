@@ -1,9 +1,8 @@
 """
 Tests for ``test_counts`` on the requirement read endpoints.
 
-The requirement cards show how many tests link to each requirement, split by
-single response / conversation (``Test.is_conversation``). The count must match what
-the requirement's Linked tests tab lists, so hidden tests (soft-deleted, Explorer,
+The requirement cards show how many tests link to each requirement. The count must match
+what the requirement's Linked tests tab lists, so hidden tests (soft-deleted, Explorer,
 metric-owned) stay out.
 """
 
@@ -20,7 +19,7 @@ from rhesis.backend.app import models
 
 @pytest.fixture
 def count_scenario(test_db: Session, test_organization, db_user, db_status) -> dict:
-    """A requirement with 2 conversations, 2 single-response and 3 hidden tests."""
+    """A requirement with 4 visible tests and 3 hidden ones."""
     token = uuid.uuid4().hex[:8]
     org_id, user_id = test_organization.id, db_user.id
 
@@ -47,7 +46,6 @@ def count_scenario(test_db: Session, test_organization, db_user, db_status) -> d
     _test(**simulated)
     _test(turns=[{"input": "Hi"}, {"input": "And then?"}])
     _test(turns=one_turn)
-    # A JSON null reply is no reply: still one sent turn.
     _test(turns=[{"input": "Hi", "reply": None}])
     _test(**simulated, deleted_at=datetime.now(timezone.utc))
     _test(**simulated, explorer_row=True)
@@ -57,15 +55,15 @@ def count_scenario(test_db: Session, test_organization, db_user, db_status) -> d
     return {"requirement_id": requirement.id, "empty_requirement_id": empty_requirement.id}
 
 
-EXPECTED = {"total": 4, "single_turn": 2, "multi_turn": 2}
-EMPTY = {"total": 0, "single_turn": 0, "multi_turn": 0}
+EXPECTED = {"total": 4}
+EMPTY = {"total": 0}
 
 
 class TestRequirementTestCounts:
-    def test_single_read_counts_visible_tests_by_type(
+    def test_single_read_counts_visible_tests(
         self, authenticated_client: TestClient, count_scenario
     ):
-        """One sent turn counts as single-turn; hidden tests don't count."""
+        """Every visible test counts; hidden tests don't."""
         response = authenticated_client.get(f"/requirements/{count_scenario['requirement_id']}")
 
         assert response.status_code == status.HTTP_200_OK

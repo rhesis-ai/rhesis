@@ -36,11 +36,9 @@ class Requirement(RequirementBase, ServerIdentity):
 
 
 class RequirementTestCounts(BaseModel):
-    """How many tests are linked to a requirement, by test type."""
+    """How many tests are linked to a requirement."""
 
     total: int = 0
-    single_turn: int = 0
-    multi_turn: int = 0
 
 
 class RequirementParentRef(BaseModel):

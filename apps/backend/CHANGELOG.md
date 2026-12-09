@@ -99,6 +99,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Posted Results Write Rows**: `POST /test_results` writes the result's `metric_result` rows from `test_metrics`, and `PUT /test_results/{id}` rewrites them when it sends `test_metrics`, so a result posted through the API counts in insights and the run's grid.
 - **Conversation Results On The First Root**: a production conversation's `conversation_metrics` and verdict are written to the trace's first root span only, instead of every span, and a migration drops the old copies. With `root_spans_only=false`, `GET /telemetry/traces` gives each span its trace's verdict and annotations, and `trace_metrics_status` matches every span of a trace with that verdict. `GET /telemetry/traces/{trace_id}` reads the verdict from the first root, not from the earliest span.
 - **Trace ingest worker**: the worker image's `combined` layout (docker compose, `./rh start`) and `./rh dev worker` run `trace-ingest` in its own Celery process at prefetch 8 (`CELERY_INGEST_CONCURRENCY`, `CELERY_FAST_PREFETCH_MULTIPLIER`; 4 threads in dev), as the `split` layout does. Ingest drained about 2.3 messages a second on the shared prefetch-1 process and about 18 on its own. The new process holds up to 8 database connections.
+- **Requirement test counts are a total**: `test_counts` on requirement reads carries only `total`; `single_turn` and `multi_turn` are removed.
 
 ### Fixed
 
