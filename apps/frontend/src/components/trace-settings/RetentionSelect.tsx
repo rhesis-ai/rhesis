@@ -11,6 +11,7 @@ import {
   retentionChoices,
   shortestRetention,
 } from './trace-settings';
+import { inheritOption, renderSettingValue } from './inheritOption';
 
 interface PendingChange {
   days: number | null;
@@ -26,6 +27,7 @@ export default function RetentionSelect({
   labelId,
   value,
   inheritLabel,
+  inheritDetail,
   inherited,
   ceiling,
   projectId,
@@ -36,8 +38,10 @@ export default function RetentionSelect({
   labelId: string;
   /** The window chosen at this level, `null` when it inherits. */
   value: number | null;
-  /** The option that clears the choice, e.g. "Organization default (14 days)". */
+  /** The option that clears the choice, e.g. "Organization default". */
   inheritLabel: string;
+  /** What that option keeps, e.g. "14 days" or "No limit". */
+  inheritDetail: string;
   /** The window that applies with nothing chosen here, `null` for none. */
   inherited: number | null;
   /** The longest choice offered, `null` for no limit. */
@@ -105,9 +109,18 @@ export default function RetentionSelect({
         value={value === null ? INHERIT : String(value)}
         onChange={event => void choose(event.target.value)}
         disabled={disabled || busy}
-        slotProps={{ select: { labelId, displayEmpty: true } }}
+        slotProps={{
+          select: {
+            labelId,
+            displayEmpty: true,
+            renderValue: renderSettingValue(
+              raw => formatDays(Number(raw)),
+              inheritDetail
+            ),
+          },
+        }}
       >
-        <MenuItem value={INHERIT}>{inheritLabel}</MenuItem>
+        {inheritOption(inheritLabel, inheritDetail)}
         {choices.map(days => (
           <MenuItem key={days} value={String(days)}>
             {formatDays(days)}

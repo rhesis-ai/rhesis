@@ -23,7 +23,7 @@ export function formatRate(rate: number): string {
 
 /** What a retention of `days` means, `null` being keep forever. */
 export function describeRetention(days: number | null): string {
-  return days === null ? 'Kept until deleted' : formatDays(days);
+  return days === null ? 'No limit' : formatDays(days);
 }
 
 /** The shortest of the windows that are set, `null` when none is: keep forever. */

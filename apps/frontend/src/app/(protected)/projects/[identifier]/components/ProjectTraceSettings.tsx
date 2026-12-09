@@ -20,7 +20,7 @@ import {
 import ConversationQuietSetting from './ConversationQuietSetting';
 
 /** The project's own sampling rate, if it chose one. */
-export function projectSamplingRate(project: Project): number | null {
+function projectSamplingRate(project: Project): number | null {
   return positiveNumber(project.attributes?.[TRACE_SAMPLING_RATE_KEY]);
 }
 
@@ -59,7 +59,7 @@ export default function ProjectTraceSettings({
 
   return (
     <>
-      <SectionCard title="Evaluation">
+      <SectionCard title="Trace Evaluation">
         <SettingRow
           labelId="project-trace-sampling-label"
           label="Evaluation sampling"
@@ -68,7 +68,8 @@ export default function ProjectTraceSettings({
           <SamplingSelect
             labelId="project-trace-sampling-label"
             value={projectSamplingRate(project)}
-            inheritLabel={`Organization default (${formatRate(orgRate)})`}
+            inheritLabel="Organization default"
+            inheritDetail={`${formatRate(orgRate)} of traces`}
             includeEvery
             disabled={!canUpdate}
             onSave={rate =>
@@ -101,11 +102,11 @@ export default function ProjectTraceSettings({
         </SettingRow>
       </SectionCard>
 
-      <SectionCard title="Data">
+      <SectionCard title="Trace Retention">
         <SettingRow
           labelId="project-trace-retention-label"
           label="Keep traces for"
-          description="Older traces in this project are deleted every night. It can't be longer than the organization's setting."
+          description={`Older traces in this project are deleted every night, and never kept longer than the organization keeps them. The default follows the organization.`}
           divider={false}
         >
           <RetentionSelect
@@ -113,7 +114,8 @@ export default function ProjectTraceSettings({
             value={positiveNumber(
               project.attributes?.[TRACE_RETENTION_DAYS_KEY]
             )}
-            inheritLabel={`Organization default (${describeRetention(orgRetention).toLowerCase()})`}
+            inheritLabel="Organization default"
+            inheritDetail={describeRetention(orgRetention)}
             inherited={orgRetention}
             ceiling={shortestRetention(orgRetention, org.maxRetentionDays)}
             projectId={String(project.id)}

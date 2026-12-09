@@ -26,6 +26,7 @@ import { useOrganizationTraceSettings } from '@/components/trace-settings/useOrg
 import {
   TRACE_RETENTION_DAYS_KEY,
   TRACE_SAMPLING_RATE_KEY,
+  describeRetention,
   formatDays,
   formatRate,
   positiveNumber,
@@ -99,42 +100,44 @@ export default function OrganizationTracesForm() {
   return (
     <>
       <SectionCard
-        title="Defaults for every project"
-        subtitle="Projects use these unless they set their own on their Traces tab."
+        title="Trace Evaluation"
+        subtitle="Defaults for every project. A project can set its own on its Traces tab."
       >
-        <SettingRow
-          labelId="org-trace-retention-label"
-          label="Keep traces for"
-          description={`Older traces are deleted every night.${cap !== null ? ` Your plan keeps traces for up to ${formatDays(cap)}.` : ''}`}
-        >
-          <RetentionSelect
-            labelId="org-trace-retention-label"
-            value={settings.retentionDays}
-            inheritLabel={
-              fallback !== null
-                ? `Plan limit (${formatDays(fallback)})`
-                : 'Until deleted'
-            }
-            inherited={fallback}
-            ceiling={cap}
-            scopeName="this organization"
-            disabled={settings.loading || !canUpdateOrg}
-            onSave={days => settings.save({ retention_days: days })}
-          />
-        </SettingRow>
         <SettingRow
           labelId="org-trace-sampling-label"
           label="Evaluation sampling"
-          description="The share of traces trace metrics judge. Every trace is still stored, and any trace can be re-scored by hand."
+          description="The share of each project's traces its trace metrics judge. Every trace is still stored, and any trace can be re-scored by hand."
           divider={false}
         >
           <SamplingSelect
             labelId="org-trace-sampling-label"
             value={settings.samplingRate}
-            inheritLabel="100% of traces"
+            inheritLabel="Default"
+            inheritDetail="100% of traces"
             includeEvery={false}
             disabled={settings.loading || !canUpdateOrg}
             onSave={rate => settings.save({ sampling_rate: rate })}
+          />
+        </SettingRow>
+      </SectionCard>
+
+      <SectionCard title="Trace Retention">
+        <SettingRow
+          labelId="org-trace-retention-label"
+          label="Keep traces for"
+          description={`Older traces in every project are deleted every night.${cap !== null ? ` Your plan keeps traces for up to ${formatDays(cap)}.` : ''}`}
+          divider={false}
+        >
+          <RetentionSelect
+            labelId="org-trace-retention-label"
+            value={settings.retentionDays}
+            inheritLabel="Default"
+            inheritDetail={describeRetention(fallback)}
+            inherited={fallback}
+            ceiling={cap}
+            scopeName="this organization"
+            disabled={settings.loading || !canUpdateOrg}
+            onSave={days => settings.save({ retention_days: days })}
           />
         </SettingRow>
       </SectionCard>
@@ -160,9 +163,7 @@ export default function OrganizationTracesForm() {
                 {overrides.map(row => (
                   <TableRow key={row.id}>
                     <TableCell>
-                      <Link
-                        href={`/projects/${row.id}?tab=traces&section=settings`}
-                      >
+                      <Link href={`/projects/${row.id}?tab=traces`}>
                         {row.name}
                       </Link>
                     </TableCell>

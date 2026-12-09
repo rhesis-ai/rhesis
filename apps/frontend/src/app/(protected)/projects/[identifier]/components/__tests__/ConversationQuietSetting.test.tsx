@@ -19,7 +19,7 @@ const project = {
 
 const LABEL = 'Conversation ends after';
 
-/** The setting with the label its page gives it, as the Settings sub-tab does. */
+/** The setting with the label its page gives it, as the Traces tab does. */
 function Labelled(
   props: Omit<
     React.ComponentProps<typeof ConversationQuietSetting>,

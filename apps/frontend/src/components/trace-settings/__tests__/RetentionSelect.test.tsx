@@ -23,7 +23,8 @@ function renderSelect(onSave: jest.Mock, value: number | null = null) {
       <RetentionSelect
         labelId="retention-label"
         value={value}
-        inheritLabel="Organization default (30 days)"
+        inheritLabel="Organization default"
+        inheritDetail="30 days"
         inherited={30}
         ceiling={30}
         projectId="project-1"
@@ -78,7 +79,7 @@ describe('RetentionSelect', () => {
     const onSave = jest.fn().mockResolvedValue(undefined);
     renderSelect(onSave, 7);
 
-    choose('Organization default (30 days)');
+    choose('Organization default');
 
     await waitFor(() => expect(onSave).toHaveBeenCalledWith(null));
     expect(previewTraceRetention).not.toHaveBeenCalled();

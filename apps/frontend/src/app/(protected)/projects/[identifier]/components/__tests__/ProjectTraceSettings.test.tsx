@@ -46,7 +46,10 @@ describe('ProjectTraceSettings', () => {
 
     expect(
       screen.getByRole('combobox', { name: 'Keep traces for' })
-    ).toHaveTextContent('Organization default (30 days)');
+    ).toHaveTextContent('30 days (default)');
+    expect(
+      screen.getByRole('combobox', { name: 'Evaluation sampling' })
+    ).toHaveTextContent('25% of traces');
     expect(
       screen.getByText(/Empty keeps the default of 5 minutes/)
     ).toBeInTheDocument();
