@@ -157,7 +157,6 @@ describe('the retention and privacy cards', () => {
     );
   });
 
-
   it('shows the error when the save fails', async () => {
     mockUpdateSettings.mockRejectedValue(
       new Error(
