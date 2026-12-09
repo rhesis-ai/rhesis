@@ -12,8 +12,7 @@ from rhesis.sdk.models.providers.openrouter import (
 
 def test_openrouter_defaults():
     assert OpenRouterLLM.PROVIDER == "openrouter"
-    assert DEFAULT_MODEL_NAME is not None
-    assert DEFAULT_MODEL_NAME != ""
+    assert DEFAULT_MODEL_NAME == "openai/gpt-6-luna"
 
 
 class TestOpenRouterLLM:

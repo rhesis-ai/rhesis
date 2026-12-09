@@ -17,7 +17,7 @@ class OpenRouterLLM(LiteLLM):
         This class provides an interface to various language models via OpenRouter using LiteLLM.
 
         Args:
-            model_name (str): The name of the model to use (default: "openai/gpt-4o-mini").
+            model_name (str): The name of the model to use (default: "openai/gpt-6-luna").
             api_key (str, optional): API key for OpenRouter. If not provided, will use
              OPENROUTER_API_KEY from environment.
 

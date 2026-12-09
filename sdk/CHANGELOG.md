@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The default `openai` language model is `gpt-6-luna` instead of `gpt-4o`, and the default `openrouter` model is `openai/gpt-6-luna` instead of `openai/gpt-4o-mini`. OpenAI shuts down `gpt-4o` and `gpt-4o-mini` on 14 January 2027 and lists `gpt-6-luna` as the replacement for both. `OpenAILLM` adds `reasoning_effort="none"` to a call that sets a temperature other than 1 and no `reasoning_effort` when litellm's model map says the model supports `"none"`, so the judges' `temperature=0.0` still works on the new default.
 - A `NumericJudge` or `CategoricalJudge` judging a conversation labels the goal "Conversation Goal" and the transcript "Full Conversation (N turns)", and leaves out the expected response, which a conversation doesn't have.
 - The DeepEval conversational metrics have `MetricType.FRAMEWORK`, and `ConversationalJudge` and `GoalAchievementJudge` default to `MetricType.CUSTOM_PROMPT`.
 - Describing a target reads an agent the same way whether the model named it as the agent its spans run inside or by a reported metadata key such as `rhesis.reported.metadata.agent`: when the traces hold agent spans for it, as inside the agent, with a note naming the metadata key whose steps that leaves out.
