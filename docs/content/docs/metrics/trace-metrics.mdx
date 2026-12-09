@@ -91,7 +91,7 @@ Two settings decide which traces are judged and how long they are kept. The orga
 | Setting | What it does | Default |
 | --- | --- | --- |
 | Evaluation sampling | The share of traces trace metrics judge. Every trace is still stored, and any trace can be re-scored by hand. All turns of a conversation are judged or skipped together. | 100% |
-| Keep traces for | Traces older than this are deleted every night. A project can't keep traces longer than its organization, and neither can keep them longer than the plan allows. | The plan's limit |
+| Keep traces for | Traces older than this are deleted every night, except a trace with an annotation on any of its spans, which is kept whole until the annotation is deleted. A project can't keep traces longer than its organization, and neither can keep them longer than the plan allows. | The plan's limit |
 
 Choosing a shorter window asks first, with the number of traces the next nightly run will delete. On a self-hosted deployment, see [Data retention](/self-hosting/environment-variables#data-retention).
 

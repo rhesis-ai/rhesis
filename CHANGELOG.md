@@ -35,6 +35,7 @@ This is the main changelog for the entire Rhesis repository. For detailed compon
 - A batch's Summary tab shows its progress as one strip per test set, the same strip a single run's page uses, on one clock. Tests fill in as they resolve, a run the worker picked up later starts further along the row, and each row counts how many of its tests are done. The batch page now follows each of its runs over the WebSocket, so the strips, the KPI cards, the runs table and the status chips all refresh on the same tick instead of on separate polls; polling stays as the fallback when the socket is down.
 
 - Trace retention and evaluation sampling, set per organization and per project. **Organization Settings → Traces** sets how long traces are kept and the share of traces trace metrics judge for every project, and lists the projects that set their own. A project's **Traces** tab now holds its evaluation sampling, conversation quiet period and retention below its trace metrics. Retention can't be longer than the organization's or the plan's, and choosing a shorter window first says how many traces the next nightly run will delete. See Metrics → Trace Metrics → Sampling and retention.
+- Trace retention keeps annotated traces. The nightly sweep skips a trace with an annotation on any of its spans, whatever its age, and the count shown before a shorter window is saved leaves them out.
 
 ### Changed
 

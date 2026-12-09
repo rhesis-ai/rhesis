@@ -12,6 +12,8 @@ so the blast radius is visible in logs before anything is deleted. With
 ``USAGE_QUOTAS_ENABLED`` false (the default off Rhesis cloud) the plan has no
 window, so only a chosen one or ``TRACE_RETENTION_DAYS`` deletes anything.
 
+A trace someone annotated is kept whatever its age (``crud.telemetry.expired_traces``).
+
 Each project is swept in its own scope, same pattern as ``jobs/retention.py``.
 See that module's docstring for the rationale on explicit ``organization_id``
 filters, ``bind_scope_to_session`` for RLS GUCs, and per-org error isolation.
@@ -21,6 +23,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 
 from rhesis.backend.app.config.settings import get_trace_retention_settings
+from rhesis.backend.app.crud.telemetry import expired_traces
 from rhesis.backend.app.crud.trace_usage import refresh_trace_usage_isolated
 from rhesis.backend.app.database import SessionLocal, bind_scope_to_session
 from rhesis.backend.app.models.organization import Organization
@@ -43,26 +46,6 @@ logger = logging.getLogger(__name__)
 DELETE_BATCH_SIZE = 5_000
 
 
-def _expired_traces(db, org: Organization, cutoff: datetime, project_id):
-    """Query for *org*'s trace rows older than *cutoff* within one project.
-
-    A ``project_id`` of ``None`` selects the traces that carry no project.
-
-    The explicit ``organization_id`` predicate is what keeps the sweep
-    inside this org -- do not remove it. It is load-bearing rather than
-    belt-and-braces because callers run this under
-    :func:`~rhesis.backend.app.scope.bypass_tenant_filter`, so the ORM
-    auto-filter adds nothing of its own.
-    """
-    query = db.query(Trace).filter(
-        Trace.organization_id == str(org.id),
-        Trace.created_at < cutoff,
-    )
-    if project_id is None:
-        return query.filter(Trace.project_id.is_(None))
-    return query.filter(Trace.project_id == project_id)
-
-
 def _delete_in_batches(db, org: Organization, cutoff: datetime, project_id) -> int:
     """Delete *org*'s expired traces in :data:`DELETE_BATCH_SIZE` chunks.
 
@@ -77,7 +60,7 @@ def _delete_in_batches(db, org: Organization, cutoff: datetime, project_id) -> i
     total = 0
     while True:
         batch = (
-            _expired_traces(db, org, cutoff, project_id)
+            expired_traces(db, str(org.id), project_id, cutoff)
             .with_entities(Trace.id, Trace.trace_id)
             .limit(DELETE_BATCH_SIZE)
             .all()
@@ -102,7 +85,7 @@ def _delete_in_batches(db, org: Organization, cutoff: datetime, project_id) -> i
 def _sweep_project(db, org: Organization, now: datetime, project_id, days: int, dry_run: bool):
     cutoff = now - timedelta(days=days)
     if dry_run:
-        count = _expired_traces(db, org, cutoff, project_id).count()
+        count = expired_traces(db, str(org.id), project_id, cutoff).count()
     else:
         count = _delete_in_batches(db, org, cutoff, project_id)
     if count:

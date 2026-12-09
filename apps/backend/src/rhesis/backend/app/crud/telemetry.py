@@ -56,6 +56,7 @@ from rhesis.backend.app.constants import (
     REPORTED_SPAN_SOURCE,
     AISpanAttributes,
     EnrichedDataKeys,
+    EntityType,
     TestExecutionContext,
     TraceMetricsSection,
 )
@@ -2375,17 +2376,41 @@ def get_root_spans_for_traces(db: Session, trace_ids: List[str]) -> List[models.
     )
 
 
+def expired_traces(db: Session, organization_id: str, project_id, cutoff: datetime):
+    """Span rows of one project (``None``: no project) stored before *cutoff*, which the
+    retention sweep deletes. A trace with a live annotation on any of its spans is kept whole.
+
+    The ``organization_id`` filters keep ``bypass_tenant_filter`` callers in the org.
+    """
+
+    in_scope = and_(
+        models.Trace.organization_id == str(organization_id),
+        models.Trace.project_id.is_(None)
+        if project_id is None
+        else models.Trace.project_id == project_id,
+    )
+    annotated = (
+        select(models.Trace.trace_id)
+        .join(
+            models.Annotation,
+            and_(
+                models.Annotation.entity_id == models.Trace.id,
+                models.Annotation.entity_type == EntityType.TRACE.value,
+                models.Annotation.deleted_at.is_(None),
+            ),
+        )
+        .where(in_scope, models.Annotation.organization_id == str(organization_id))
+    )
+    return db.query(models.Trace).filter(
+        in_scope,
+        models.Trace.created_at < cutoff,
+        models.Trace.trace_id.not_in(annotated),
+    )
+
+
 def count_traces_with_spans_before(
     db: Session, organization_id: str, project_id: Optional[str], cutoff: datetime
 ) -> int:
-    """Distinct traces of one project (``None``: no project) with spans stored before
-    *cutoff*. The ``organization_id`` filter keeps ``bypass_tenant_filter`` callers in it."""
-    query = db.query(models.Trace).filter(
-        models.Trace.organization_id == str(organization_id),
-        models.Trace.created_at < cutoff,
-    )
-    if project_id is None:
-        query = query.filter(models.Trace.project_id.is_(None))
-    else:
-        query = query.filter(models.Trace.project_id == project_id)
+    """Distinct traces the retention sweep would delete at *cutoff*."""
+    query = expired_traces(db, organization_id, project_id, cutoff)
     return query.with_entities(func.count(distinct(models.Trace.trace_id))).scalar() or 0

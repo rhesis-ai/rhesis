@@ -125,7 +125,7 @@ export default function OrganizationTracesForm() {
         <SettingRow
           labelId="org-trace-retention-label"
           label="Keep traces for"
-          description={`Older traces in every project are deleted every night.${cap !== null ? ` Your plan keeps traces for up to ${formatDays(cap)}.` : ''}`}
+          description={`Older traces in every project are deleted every night, except those with annotations.${cap !== null ? ` Your plan keeps traces for up to ${formatDays(cap)}.` : ''}`}
           divider={false}
         >
           <RetentionSelect

@@ -106,7 +106,7 @@ export default function ProjectTraceSettings({
         <SettingRow
           labelId="project-trace-retention-label"
           label="Keep traces for"
-          description={`Older traces in this project are deleted every night, and never kept longer than the organization keeps them. The default follows the organization.`}
+          description={`Older traces in this project are deleted every night, except those with annotations. They are never kept longer than the organization keeps them, and the default follows the organization.`}
           divider={false}
         >
           <RetentionSelect
