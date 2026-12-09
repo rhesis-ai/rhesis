@@ -5,7 +5,7 @@ else the organization's (``organization_settings.traces``), else the default:
 the plan's retention and judging every trace.
 
 Retention is also capped: no level can keep traces longer than the plan allows
-(``QuotaPolicy.retention_days``), or ``TRACE_RETENTION_DAYS`` where the deployment
+(``QuotaPolicy.trace_retention_days``), or ``TRACE_RETENTION_DAYS`` where the deployment
 sets it, and a project never keeps them longer than its organization.
 """
 
@@ -58,7 +58,7 @@ def retention_cap_days(org: models.Organization, override_days: Optional[int]) -
     (*override_days*), else the plan's. ``None`` means no limit."""
     if override_days is not None:
         return override_days
-    return QuotaRegistry.get_policy(org).retention_days
+    return QuotaRegistry.get_policy(org).trace_retention_days
 
 
 def retention_limits(org: models.Organization) -> dict:

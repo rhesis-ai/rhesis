@@ -39,7 +39,7 @@ community:
     seats: 1
     projects: 1
     endpoints: 1
-  retention_days: 14
+  trace_retention_days: 14
   overage: hard
   overage_tolerance_percent: 0
 
@@ -55,7 +55,7 @@ team:
     seats: 4
     projects: 4
     endpoints: 4
-  retention_days: 90
+  trace_retention_days: 90
   overage: soft
   overage_tolerance_percent: 25
 
@@ -70,7 +70,7 @@ enterprise: &unlimited_tier
     seats: null
     projects: null
     endpoints: null
-  retention_days: 365
+  trace_retention_days: 365
   audit_log_retention_days: 365
   overage: soft
   overage_tolerance_percent: 25

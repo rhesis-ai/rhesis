@@ -116,7 +116,7 @@ class TierSpec:
         granted when ``all_features`` is ``False``.
     :param limits: metered resource limits keyed by
         :class:`QuotaResource`.  ``None`` values mean unlimited.
-    :param retention_days: data retention in days for this tier, as published
+    :param trace_retention_days: trace retention in days for this tier, as published
         on the pricing page. Consumed by the trace retention sweep
         (``jobs/trace_retention.py``), which hard-deletes trace rows older
         than this. ``None`` means unlimited (the sweep skips the org).
@@ -133,7 +133,7 @@ class TierSpec:
     all_features: bool = False
     features: frozenset[FeatureName] = frozenset()
     limits: dict[QuotaResource, int | None] = field(default_factory=dict)
-    retention_days: Optional[int] = 14
+    trace_retention_days: Optional[int] = 14
     audit_log_retention_days: Optional[int] = None
     overage: OveragePolicy = OveragePolicy.HARD
     overage_tolerance_percent: int = 0
@@ -144,7 +144,7 @@ class TierSpec:
             limits=dict(self.limits),
             overage=self.overage,
             overage_tolerance_percent=self.overage_tolerance_percent,
-            retention_days=self.retention_days,
+            trace_retention_days=self.trace_retention_days,
             audit_log_retention_days=self.audit_log_retention_days,
         )
 
@@ -298,8 +298,8 @@ def _parse_overage_tolerance(raw: object) -> int:
     return raw
 
 
-def _parse_retention_days(raw: object, key: str = "retention_days") -> Optional[int]:
-    """Validate a raw YAML retention value (``retention_days`` or
+def _parse_retention_days(raw: object, key: str = "trace_retention_days") -> Optional[int]:
+    """Validate a raw YAML retention value (``trace_retention_days`` or
     ``audit_log_retention_days``; *key* names it in errors).
 
     ``None`` means unlimited, matching this file's ``null = unlimited``
@@ -436,13 +436,18 @@ def _load_tier_config() -> dict[LicenseEdition, TierSpec]:
         features = _parse_features(raw_features)
 
         # Only pass fields the YAML actually sets; TierSpec's own dataclass
-        # defaults apply for the rest. Hardcoding e.g. `retention_days=14`
+        # defaults apply for the rest. Hardcoding e.g. `trace_retention_days=14`
         # here would duplicate TierSpec's default and silently drift from
         # it if that default ever changes.
         overrides: dict[str, object] = {}
-        for key in ("retention_days", "audit_log_retention_days"):
+        # `retention_days` is the trace key's earlier name, still read from custom configs.
+        for key, field_name in (
+            ("retention_days", "trace_retention_days"),
+            ("trace_retention_days", "trace_retention_days"),
+            ("audit_log_retention_days", "audit_log_retention_days"),
+        ):
             if key in spec_raw:
-                overrides[key] = _parse_retention_days(spec_raw[key], key)
+                overrides[field_name] = _parse_retention_days(spec_raw[key], key)
         if "all_features" in spec_raw:
             overrides["all_features"] = _parse_all_features(spec_raw["all_features"])
         if "overage" in spec_raw:

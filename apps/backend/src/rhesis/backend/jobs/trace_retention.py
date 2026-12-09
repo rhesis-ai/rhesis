@@ -2,7 +2,7 @@
 
 The window comes from ``app/services/telemetry/trace_settings.py``: the project's
 own ``trace_retention_days``, else its organization's ``traces.retention_days``,
-held to the plan's ``QuotaPolicy.retention_days`` (or ``TRACE_RETENTION_DAYS``,
+held to the plan's ``QuotaPolicy.trace_retention_days`` (or ``TRACE_RETENTION_DAYS``,
 which replaces the plan's value for every org when set).
 
 A window someone chose in the UI is always applied, for real. Without one, the

@@ -181,7 +181,7 @@ def _limits_for(quota_provider, org) -> dict:
 
 
 def _retention_for(quota_provider, org) -> int | None:
-    return quota_provider.get_policy(org).retention_days
+    return quota_provider.get_policy(org).trace_retention_days
 
 
 # ---------------------------------------------------------------------------
@@ -667,15 +667,15 @@ class TestLicenseColumnIsNotClientWritable:
 # ---------------------------------------------------------------------------
 
 
-_COMMUNITY_RETENTION = resolve_policy(None).retention_days
-_ENTERPRISE_RETENTION = resolve_policy(LicenseEdition.ENTERPRISE).retention_days
+_COMMUNITY_RETENTION = resolve_policy(None).trace_retention_days
+_ENTERPRISE_RETENTION = resolve_policy(LicenseEdition.ENTERPRISE).trace_retention_days
 
 
 class TestRetentionEscalation:
     """Escalation attempt: use the custom_retention_days claim to avoid data
     deletion, or inherit unlimited retention without paying for it.
 
-    ``retention_days`` controls how long trace data is kept before the sweep
+    ``trace_retention_days`` controls how long trace data is kept before the sweep
     hard-deletes it. ``None`` means unlimited. An invalid override must fall
     back to the tier's own value, never to ``None``.
     """
@@ -713,7 +713,7 @@ class TestRetentionEscalation:
         org = _make_org(license_token=token)
         retention = _retention_for(quota_provider, org)
 
-        team_retention = resolve_policy(LicenseEdition.TEAM).retention_days
+        team_retention = resolve_policy(LicenseEdition.TEAM).trace_retention_days
         assert retention == team_retention
         assert retention is not None
 
@@ -729,7 +729,7 @@ class TestRetentionEscalation:
         token = mint_token(sub=_VICTIM_ORG, edition="enterprise", custom_retention_days=30)
         policy = quota_provider.get_policy(_make_org(license_token=token))
 
-        assert policy.retention_days == 30
+        assert policy.trace_retention_days == 30
         assert policy.audit_log_retention_days == (
             resolve_policy(LicenseEdition.ENTERPRISE).audit_log_retention_days
         )

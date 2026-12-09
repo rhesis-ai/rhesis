@@ -458,7 +458,7 @@ class TraceRetentionSettings(BaseSettings):
     """Retention sweep for trace (span) rows, per-tier.
 
     Disabled by default. When enabled, the sweep hard-deletes traces past
-    each org's tier-resolved retention window (``QuotaPolicy.retention_days``).
+    each org's tier-resolved retention window (``QuotaPolicy.trace_retention_days``).
     Starts in dry-run mode so the blast radius is visible before anything is
     actually deleted.
 

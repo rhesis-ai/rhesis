@@ -127,7 +127,7 @@ class ConfigQuotaProvider:
         custom_retention = info.get(LIC_CUSTOM_RETENTION_DAYS)
         if isinstance(custom_retention, int) and not isinstance(custom_retention, bool):
             if custom_retention > 0:
-                policy = policy.with_retention_override(custom_retention)
+                policy = policy.with_trace_retention_override(custom_retention)
             else:
                 logger.warning(
                     "Ignoring non-positive custom_retention_days %r for org %s",

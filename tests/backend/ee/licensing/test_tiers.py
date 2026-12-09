@@ -127,7 +127,7 @@ class TestCatalogShape:
             QuotaResource.PROJECTS: 3,
             QuotaResource.ENDPOINTS: 3,
         }
-        assert bundled_catalog[LicenseEdition.COMMUNITY].retention_days == 14
+        assert bundled_catalog[LicenseEdition.COMMUNITY].trace_retention_days == 14
 
         assert bundled_catalog[LicenseEdition.TEAM].limits == {
             QuotaResource.TEST_EXECUTIONS: 100_000,
@@ -138,7 +138,7 @@ class TestCatalogShape:
             QuotaResource.PROJECTS: None,
             QuotaResource.ENDPOINTS: None,
         }
-        assert bundled_catalog[LicenseEdition.TEAM].retention_days == 90
+        assert bundled_catalog[LicenseEdition.TEAM].trace_retention_days == 90
 
     def test_enterprise_publishes_custom_via_unlimited_defaults(self, bundled_catalog):
         """The page says "custom" for enterprise, which is the absence of a
@@ -406,11 +406,11 @@ class TestLoadTierConfig:
         inside the sweep's blanket except -- retention would silently never
         run for the tier. Zero or negative would set a cutoff at or after
         "now" and delete every trace the org has."""
-        with pytest.raises(ValueError, match="retention_days"):
+        with pytest.raises(ValueError, match="trace_retention_days"):
             self._load_from(
                 tmp_path,
                 monkeypatch,
-                f"community:\n  limits:\n    seats: 3\n  retention_days: {value}\n",
+                f"community:\n  limits:\n    seats: 3\n  trace_retention_days: {value}\n",
             )
 
     def test_null_retention_days_means_unlimited(self, tmp_path, monkeypatch):
@@ -419,27 +419,36 @@ class TestLoadTierConfig:
         catalog = self._load_from(
             tmp_path,
             monkeypatch,
-            "community:\n  limits:\n    seats: 3\n  retention_days: null\n",
+            "community:\n  limits:\n    seats: 3\n  trace_retention_days: null\n",
         )
-        assert catalog[LicenseEdition.COMMUNITY].retention_days is None
+        assert catalog[LicenseEdition.COMMUNITY].trace_retention_days is None
 
     def test_valid_retention_days_is_carried(self, tmp_path, monkeypatch):
         catalog = self._load_from(
             tmp_path,
             monkeypatch,
+            "community:\n  limits:\n    seats: 3\n  trace_retention_days: 45\n",
+        )
+        assert catalog[LicenseEdition.COMMUNITY].trace_retention_days == 45
+
+    def test_the_old_retention_days_key_still_sets_trace_retention(self, tmp_path, monkeypatch):
+        """Custom configs written before the rename keep working."""
+        catalog = self._load_from(
+            tmp_path,
+            monkeypatch,
             "community:\n  limits:\n    seats: 3\n  retention_days: 45\n",
         )
-        assert catalog[LicenseEdition.COMMUNITY].retention_days == 45
+        assert catalog[LicenseEdition.COMMUNITY].trace_retention_days == 45
 
     def test_audit_log_retention_is_its_own_setting(self, tmp_path, monkeypatch):
         catalog = self._load_from(
             tmp_path,
             monkeypatch,
-            "community:\n  limits:\n    seats: 3\n  retention_days: 14\n"
+            "community:\n  limits:\n    seats: 3\n  trace_retention_days: 14\n"
             "  audit_log_retention_days: 400\n",
         )
         policy = catalog[LicenseEdition.COMMUNITY].to_policy()
-        assert (policy.retention_days, policy.audit_log_retention_days) == (14, 400)
+        assert (policy.trace_retention_days, policy.audit_log_retention_days) == (14, 400)
 
     def test_invalid_audit_log_retention_is_rejected(self, tmp_path, monkeypatch):
         with pytest.raises(ValueError, match="audit_log_retention_days"):
