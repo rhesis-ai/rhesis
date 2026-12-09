@@ -24,8 +24,11 @@ Penelope and the judges run with no provider key, within the account's usage lim
 ## Local
 
 1. The developer starts Rhesis on their machine (`./rh start` in a clone of the Rhesis repo).
-2. `rhesis init --local` (add `--url http://localhost:8080` when it runs elsewhere). Only an
-   instance confirmed this way, or `RHESIS_BASE_URL` in the environment, receives credentials.
+2. `rhesis init --local`, with `--url <its API URL>` when it does not run at
+   `http://localhost:8080` (the developer tells you the address; run it yourself). An instance on
+   this machine (localhost, 127.x, ::1) needs nothing more. Any other address receives
+   credentials only after the developer confirms it with `rhesis init` themselves, or from
+   `RHESIS_BASE_URL` in the environment.
 3. It needs a working model. `start_session` and `check_agent` report `no_model` when there is
    none. Offer the two fixes from the answer:
    - Sign in to the developer's Rhesis cloud account: open the Models page link in the fix, or
@@ -49,7 +52,7 @@ Penelope and the judges run with no provider key, within the account's usage lim
 | Answer | Do |
 |---|---|
 | "Not signed in" or 401 | `rhesis login`, then retry |
-| "Not sending your Rhesis credentials to an unconfirmed address" | `rhesis init --local --url <url>` with the developer's OK |
+| "Not sending your Rhesis credentials to an unconfirmed address" | The address is not on this machine. Ask the developer to check it and run `rhesis init` themselves |
 | `ambiguous_project` | Ask which project, then `start_session(..., project_id=...)` |
 | `no_model` | The two fixes above |
 | `not_connected` | Start the agent with the env `rhesis connect` wrote, then `check_agent` |

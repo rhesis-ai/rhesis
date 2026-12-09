@@ -59,6 +59,10 @@ def cmd_init(args: argparse.Namespace) -> None:
         f"Saved to {path}",
         f"Instance: {settings.instance.value} ({settings.api_url})",
         f"Project: {settings.project_id}" if settings.project_id else None,
+        "No --url given, so this is the default address. If the instance runs elsewhere, run "
+        "`rhesis init --local --url <its API URL>`."
+        if instance == InstanceKind.LOCAL and not args.url
+        else None,
     )
 
 
@@ -68,7 +72,10 @@ def register(sub: argparse._SubParsersAction) -> None:
     group.add_argument("--show", action="store_true", help="print the resolved settings as JSON")
     group.add_argument("--cloud", action="store_true", help="use Rhesis cloud")
     group.add_argument("--local", action="store_true", help="use a Rhesis instance you run")
-    p.add_argument("--url", help="API URL of the instance")
+    p.add_argument(
+        "--url",
+        help=f"API URL of the instance (local default: {DEFAULT_API_URLS[InstanceKind.LOCAL]})",
+    )
     p.add_argument("--project", help="project id to remember")
     p.add_argument("--json", action="store_true", help="print the resolved settings as JSON")
     p.set_defaults(func=cmd_init)

@@ -8,6 +8,7 @@ On Windows the store is locked with `msvcrt`; elsewhere with `fcntl`.
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import os
 import tempfile
@@ -73,10 +74,11 @@ class UntrustedInstanceError(Exception):
         # Written for the developer, not the coding agent: no command with the URL in it,
         # which an agent with a shell might run on the repo's word.
         return (
-            "This Rhesis address came from files in this folder, not from you, so your "
-            "credentials were not sent. Only you should confirm it: check the address "
-            "yourself, then confirm it with `rhesis init` in your own terminal "
-            "(see `rhesis init --help`)."
+            "This Rhesis address is not on this machine and came from files in this folder, "
+            "not from you, so your credentials were not sent. Only you should confirm it: "
+            "check the address yourself, then confirm it with `rhesis init` in your own "
+            "terminal (see `rhesis init --help`). A Rhesis on this machine (localhost) needs "
+            "no confirmation."
         )
 
 
@@ -175,11 +177,41 @@ def trust_instance(api_url: str) -> None:
         os.replace(tmp, path)
 
 
+_IPV4_LOOPBACK = ipaddress.ip_network("127.0.0.0/8")
+_IPV6_LOOPBACK = ipaddress.ip_address("::1")
+
+
+def is_loopback_url(api_url: str) -> bool:
+    """Whether the URL's host is literally localhost, 127.0.0.0/8 or ::1.
+
+    Parsed, not matched: userinfo (`http://localhost@evil.com`) and look-alike names
+    (`localhost.evil.com`) point elsewhere. No DNS lookup, so a name that merely resolves to
+    loopback does not count: it could resolve elsewhere later.
+    """
+    try:
+        parts = urlsplit(api_url)
+        host = parts.hostname
+    except ValueError:
+        return False
+    if parts.scheme not in ("http", "https") or not host:
+        return False
+    if host == "localhost":
+        return True
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    if address.version == 4:
+        return address in _IPV4_LOOPBACK
+    return address == _IPV6_LOOPBACK
+
+
 def instance_trusted(api_url: str, env: Mapping[str, str] | None = None) -> bool:
-    """Credentials only go to the cloud, to the process environment's own URL, or to an
-    instance confirmed in this developer's home folder; never to one a repo named."""
+    """Credentials only go to the cloud, to this machine (loopback), to the process
+    environment's own URL, or to an instance confirmed in this developer's home folder; never
+    to another address a repo named."""
     api_url = normalize_url(api_url)
-    if api_url == CLOUD_API_URL:
+    if api_url == CLOUD_API_URL or is_loopback_url(api_url):
         return True
     process = os.environ if env is None else env
     if process.get(ENV_BASE_URL) and normalize_url(process[ENV_BASE_URL]) == api_url:

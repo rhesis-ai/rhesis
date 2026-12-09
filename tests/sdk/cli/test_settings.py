@@ -104,13 +104,63 @@ def test_a_repo_named_instance_gets_no_credentials(repo, tmp_path, monkeypatch, 
         credentials.resolve_auth(settings.api_url)
 
 
-def test_a_committed_local_instance_gets_no_key_over_http(repo, monkeypatch):
+def test_a_local_instance_on_this_machine_needs_no_confirmation(repo, monkeypatch):
+    # Credentials sent to loopback never leave the machine.
     (repo / ".rhesis").mkdir()
     (repo / ".rhesis" / "settings.json").write_text(json.dumps({"instance": "local"}))
     monkeypatch.setenv("RHESIS_API_KEY", "rh-secret")
     assert resolve().api_url == LOCAL_API_URL
+    assert credentials.resolve_auth(LOCAL_API_URL).token == "rh-secret"
+
+
+def test_a_repo_named_address_off_this_machine_is_still_refused(repo, monkeypatch):
+    (repo / ".rhesis").mkdir()
+    (repo / ".rhesis" / "settings.local.json").write_text(
+        json.dumps({"instance": "local", "api_url": "http://192.168.1.20:8080"})
+    )
+    monkeypatch.setenv("RHESIS_API_KEY", "rh-secret")
     with pytest.raises(credentials.UntrustedInstanceError):
-        credentials.resolve_auth(LOCAL_API_URL)
+        credentials.resolve_auth(resolve().api_url)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://localhost:8380",
+        "http://LOCALHOST:8380/",
+        "https://localhost",
+        "http://127.0.0.1:8080",
+        "http://127.10.20.30",
+        "http://[::1]:8380",
+    ],
+)
+def test_loopback_addresses_are_trusted(url):
+    assert credentials.is_loopback_url(url)
+    assert credentials.instance_trusted(url)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://localhost.evil.com",  # a look-alike name
+        "http://evil-localhost",
+        "http://localhost@evil.com",  # userinfo: the host is evil.com
+        "http://localhost:8380@evil.com/",
+        "http://evil.com#@localhost",
+        "http://evil.com/?h=localhost",
+        "http://localtest.me",  # a public name that resolves to 127.0.0.1
+        "http://127.1",  # shorthand forms are not parsed as addresses
+        "http://2130706433",
+        "http://128.0.0.1",
+        "http://[::2]",
+        "http://[::ffff:127.0.0.1]",
+        "ftp://localhost",
+        "not a url",
+    ],
+)
+def test_look_alikes_of_loopback_are_not(url):
+    assert not credentials.is_loopback_url(url)
+    assert not credentials.instance_trusted(url, env={})
 
 
 def test_dotenv_url_alone_is_not_trusted(repo, monkeypatch):
@@ -203,3 +253,11 @@ def test_broken_settings_file_is_an_error(repo, capsys):
     (repo / ".rhesis" / "settings.local.json").write_text("{nope")
     assert main(["init", "--show"]) == 1
     assert "settings.local.json" in capsys.readouterr().err
+
+
+def test_init_local_says_when_it_used_the_default_address(repo, capsys):
+    assert main(["init", "--local"]) == 0
+    assert "No --url given" in capsys.readouterr().out
+    assert main(["init", "--local", "--url", "http://localhost:8380"]) == 0
+    assert "No --url given" not in capsys.readouterr().out
+    assert resolve().api_url == "http://localhost:8380"
