@@ -174,6 +174,14 @@ export interface DevSessionPage extends DevSession {
   repo: { name: string; key: string | null; web_url: string | null };
   spent_usd: number;
   budget_stop: { needed_usd: number; left_usd: number; at: string } | null;
+  /** Only a person signed in to the app can approve: `can_approve` says this viewer may. */
+  approval?: {
+    state: string;
+    budget_usd: number | null;
+    approved_budget_usd: number | null;
+    approved_at: string | null;
+    can_approve: boolean;
+  } | null;
   read: {
     files: { path: string; why: string | null }[];
     summary: string | null;

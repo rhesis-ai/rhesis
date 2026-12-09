@@ -7,6 +7,9 @@ import { THEME_MODES, themeWrapper } from '@/test/theme-modes';
 import type { DevSessionPage } from '@/utils/api-client/interfaces/dev-session';
 import SessionDetailClient from '../SessionDetailClient';
 import {
+  APPROVED_SESSION,
+  AWAITING_APPROVAL_NO_BUTTON,
+  AWAITING_APPROVAL_SESSION,
   BUSY_SESSION,
   DISCARDED_SESSION,
   EMPTY_SESSION,
@@ -16,6 +19,7 @@ import {
 
 let mockParams = new URLSearchParams();
 const mockSetStatus = jest.fn();
+const mockApprove = jest.fn();
 
 jest.mock('next/navigation', () => ({
   useSearchParams: () => mockParams,
@@ -48,7 +52,10 @@ jest.mock('@/app/(protected)/traces/components/TraceDrawer', () => ({
 }));
 jest.mock('@/utils/api-client/client-factory', () => ({
   ApiClientFactory: jest.fn().mockImplementation(() => ({
-    getDevSessionsClient: () => ({ setStatus: mockSetStatus }),
+    getDevSessionsClient: () => ({
+      setStatus: mockSetStatus,
+      approve: mockApprove,
+    }),
   })),
 }));
 
@@ -66,6 +73,7 @@ const tab = (name: RegExp) => screen.getByRole('tab', { name });
 beforeEach(() => {
   mockParams = new URLSearchParams();
   mockSetStatus.mockReset();
+  mockApprove.mockReset();
 });
 
 describe('SessionDetailClient', () => {
@@ -174,6 +182,38 @@ describe('SessionDetailClient', () => {
     renderPage(DISCARDED_SESSION);
     expect(screen.getByText(/This session was discarded/)).toBeInTheDocument();
   });
+
+  it('approves the plan and budget with one click', async () => {
+    mockApprove.mockResolvedValue({});
+    renderPage(AWAITING_APPROVAL_SESSION);
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Approve plan and 2.00 USD' })
+    );
+    expect(mockApprove).toHaveBeenCalledWith(AWAITING_APPROVAL_SESSION.id);
+  });
+
+  it('focuses the Approve button when opened from the agent link', () => {
+    mockParams = new URLSearchParams('approve=1');
+    renderPage(AWAITING_APPROVAL_SESSION);
+    expect(
+      screen.getByRole('button', { name: 'Approve plan and 2.00 USD' })
+    ).toHaveFocus();
+  });
+
+  it('offers no button when the server says this viewer cannot approve', () => {
+    renderPage(AWAITING_APPROVAL_NO_BUTTON);
+    expect(
+      screen.queryByRole('button', { name: /Approve plan/ })
+    ).not.toBeInTheDocument();
+    expect(screen.getByText(/Only you can approve it/)).toBeInTheDocument();
+  });
+
+  it('says when the plan was approved', () => {
+    renderPage(APPROVED_SESSION);
+    expect(
+      screen.getByText(/You approved the plan and a budget of 2.00 USD/)
+    ).toBeInTheDocument();
+  });
 });
 
 describe.each(THEME_MODES)('accessibility in %s mode', (_mode, theme) => {
@@ -185,6 +225,9 @@ describe.each(THEME_MODES)('accessibility in %s mode', (_mode, theme) => {
     ['code changes', BUSY_SESSION, /^Code changes/],
     ['what it made', BUSY_SESSION, /^What it made/],
     ['over budget', OVER_BUDGET_SESSION, /^Plan$/],
+    ['awaiting approval', AWAITING_APPROVAL_SESSION, /^Plan$/],
+    ['awaiting approval, no button', AWAITING_APPROVAL_NO_BUTTON, /^Plan$/],
+    ['approved', APPROVED_SESSION, /^Plan$/],
     ['discarded', DISCARDED_SESSION, /^What it made/],
     ['conversations not judged', UNJUDGED_SESSION, /^What went wrong/],
   ];

@@ -188,6 +188,43 @@ export const BUSY_SESSION: DevSessionPage = {
   ],
 };
 
+/** The agent proposed a plan and budget; the developer, signed in, may approve. */
+export const AWAITING_APPROVAL_SESSION: DevSessionPage = {
+  ...EMPTY_SESSION,
+  id: '66666666-6666-4666-8666-666666666666',
+  approval: {
+    state: 'needed',
+    budget_usd: 2,
+    approved_budget_usd: null,
+    approved_at: null,
+    can_approve: true,
+  },
+};
+
+/** The same, seen with a token: the button is not offered. */
+export const AWAITING_APPROVAL_NO_BUTTON: DevSessionPage = {
+  ...AWAITING_APPROVAL_SESSION,
+  approval: {
+    state: 'needed',
+    budget_usd: 2,
+    approved_budget_usd: null,
+    approved_at: null,
+    can_approve: false,
+  },
+};
+
+export const APPROVED_SESSION: DevSessionPage = {
+  ...EMPTY_SESSION,
+  id: '55555555-5555-4555-8555-555555555555',
+  approval: {
+    state: 'approved',
+    budget_usd: 2,
+    approved_budget_usd: 2,
+    approved_at: '2026-12-07T10:02:00Z',
+    can_approve: false,
+  },
+};
+
 export const OVER_BUDGET_SESSION: DevSessionPage = {
   ...BUSY_SESSION,
   id: '88888888-8888-4888-8888-888888888888',

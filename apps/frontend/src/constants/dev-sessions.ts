@@ -5,7 +5,23 @@ export const SESSIONS_PATH = '/sessions';
 export const sessionHref = (id: string) => `${SESSIONS_PATH}/${id}`;
 
 /** Query parameters the links a coding agent gives carry. */
-export const SESSION_PARAM = { RUN: 'run', COMPARISON: 'comparison' } as const;
+export const SESSION_PARAM = {
+  RUN: 'run',
+  COMPARISON: 'comparison',
+  /** The link a coding agent sends: opens the Plan tab at the Approve button. */
+  APPROVE: 'approve',
+} as const;
+
+/** Mirrors the backend `ApprovalState`. */
+export const APPROVAL_STATE = {
+  APPROVED: 'approved',
+  NEEDED: 'needed',
+  NO_BUDGET: 'no_budget',
+  NOT_NEEDED: 'not_needed',
+} as const;
+
+/** Where the Approve button sits, for the link's scroll. */
+export const APPROVE_ANCHOR = 'approve';
 
 /** Mirrors the backend `DevSessionStatus`. */
 export const SESSION_STATUS = {

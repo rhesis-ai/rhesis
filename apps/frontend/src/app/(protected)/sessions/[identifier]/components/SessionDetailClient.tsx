@@ -104,6 +104,26 @@ export default function SessionDetailClient({
 
   useDocumentTitle(detailPageTitle(page.title, PAGE_HEADERS.sessions.title));
 
+  const approve = async () => {
+    setSaving(true);
+    try {
+      await new ApiClientFactory().getDevSessionsClient().approve(sessionId);
+      await queryClient.invalidateQueries({
+        queryKey: devSessionKeys.detail(sessionId),
+      });
+      notifications.show('Approved. The coding agent can run now.', {
+        severity: 'success',
+      });
+    } catch (error) {
+      notifications.show(
+        error instanceof Error ? error.message : 'Could not approve the plan',
+        { severity: 'error' }
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const setSessionStatus = async (next: string) => {
     setSaving(true);
     try {
@@ -224,7 +244,12 @@ export default function SessionDetailClient({
       />
 
       <DetailTabPanel value={activeTab} index={0} prefix={TAB_PREFIX}>
-        <SessionPlanTab page={page} />
+        <SessionPlanTab
+          page={page}
+          approving={saving}
+          focusApprove={params.get(SESSION_PARAM.APPROVE) !== null}
+          onApprove={() => void approve()}
+        />
       </DetailTabPanel>
       <DetailTabPanel value={activeTab} index={1} prefix={TAB_PREFIX}>
         <SessionRunsTab

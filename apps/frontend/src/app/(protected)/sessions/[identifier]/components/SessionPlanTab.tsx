@@ -13,6 +13,7 @@ import type {
 } from '@/utils/api-client/interfaces/dev-session';
 import { formatDate } from '@/utils/date';
 import { plural, usd } from '../../components/session-format';
+import SessionApprovalCard from './SessionApprovalCard';
 
 const RISK_COLOR: Record<string, 'error' | 'warning' | 'default'> = {
   high: 'error',
@@ -51,10 +52,26 @@ function Refs({
 }
 
 /** What the coding agent read, its plan, and its notes. */
-export default function SessionPlanTab({ page }: { page: DevSessionPage }) {
+export default function SessionPlanTab({
+  page,
+  approving = false,
+  focusApprove = false,
+  onApprove = () => {},
+}: {
+  page: DevSessionPage;
+  approving?: boolean;
+  focusApprove?: boolean;
+  onApprove?: () => void;
+}) {
   const { read, plan } = page;
   return (
     <>
+      <SessionApprovalCard
+        approval={page.approval}
+        approving={approving}
+        focus={focusApprove}
+        onApprove={onApprove}
+      />
       <SectionCard
         title="What the coding agent read"
         subtitle="The files it read to understand the agent, and why."
