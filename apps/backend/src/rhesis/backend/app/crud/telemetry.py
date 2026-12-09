@@ -2404,7 +2404,7 @@ def expired_traces(db: Session, organization_id: str, project_id, cutoff: dateti
     return db.query(models.Trace).filter(
         in_scope,
         models.Trace.created_at < cutoff,
-        models.Trace.trace_id.not_in(annotated),
+        models.Trace.trace_id.notin_(annotated),
     )
 
 
