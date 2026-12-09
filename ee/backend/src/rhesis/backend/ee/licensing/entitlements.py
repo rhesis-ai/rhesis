@@ -118,8 +118,9 @@ LIC_LIMITS = "limits"
 #: enforcing it would pin every org to its mint-time numbers and silently
 #: ignore later pricing changes.
 LIC_CUSTOM_LIMITS = "custom_limits"
-#: Per-org retention-days override, present only when explicitly minted.
+#: Per-org trace retention override, present only when explicitly minted.
 #: Overlaid on the tier's ``trace_retention_days`` by ``ConfigQuotaProvider``.
+#: The claim keeps its original name so tokens already issued still apply.
 LIC_CUSTOM_RETENTION_DAYS = "custom_retention_days"
 #: Per-org audit log retention cap, present only when explicitly minted.
 #: Overlaid on the tier's ``audit_log_retention_days`` by ``ConfigQuotaProvider``.
@@ -189,7 +190,7 @@ class Entitlements:
     Always a read-only mapping, see :meth:`__post_init__`."""
 
     custom_retention_days: Any = None
-    """Per-org retention-days override, raw value from the token. Validated
+    """Per-org trace retention override, raw value from the token. Validated
     by :class:`~rhesis.backend.ee.licensing.quota_provider.ConfigQuotaProvider`
     at resolution time (must be a positive int, not a bool). ``None`` when
     the claim is absent."""

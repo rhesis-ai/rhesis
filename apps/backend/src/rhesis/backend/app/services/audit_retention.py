@@ -73,7 +73,7 @@ def purge_retention_days(org: Organization) -> Optional[int]:
         return audit_log.retention_days_at_deletion
     if FeatureRegistry.is_available(FeatureName.AUDIT_LOG, org):
         return retention_days(org)
-    return org.settings.audit_log.retention_days
+    return audit_log.retention_days
 
 
 def purge_expired_audit_events(db: Session, org: Organization, now: datetime) -> int:

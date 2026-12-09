@@ -19,8 +19,9 @@
 # ConfigQuotaProvider. See quota_provider.py.
 #
 # `trace_retention_days` is how long traces are kept. `audit_log_retention_days` is
-# the longest audit log retention an org may choose (null = no cap). A
-# license's `custom_retention_days` changes traces only.
+# the longest audit log retention an org may choose (null = no cap, at least 90).
+# A license's `custom_retention_days` changes traces only, and its
+# `custom_audit_log_retention_days` changes the audit log only.
 
 community:
   all_features: false

@@ -450,12 +450,23 @@ class TestLoadTierConfig:
         policy = catalog[LicenseEdition.COMMUNITY].to_policy()
         assert (policy.trace_retention_days, policy.audit_log_retention_days) == (14, 400)
 
-    def test_invalid_audit_log_retention_is_rejected(self, tmp_path, monkeypatch):
+    @pytest.mark.parametrize("value", ['"90"', "89", "0"])
+    def test_invalid_audit_log_retention_is_rejected(self, tmp_path, monkeypatch, value):
+        """Below 90 days no window an org can choose would fit under the cap."""
         with pytest.raises(ValueError, match="audit_log_retention_days"):
             self._load_from(
                 tmp_path,
                 monkeypatch,
-                'community:\n  limits:\n    seats: 3\n  audit_log_retention_days: "90"\n',
+                f"community:\n  limits:\n    seats: 3\n  audit_log_retention_days: {value}\n",
+            )
+
+    def test_both_trace_retention_keys_are_rejected(self, tmp_path, monkeypatch):
+        with pytest.raises(ValueError, match="both retention_days and trace_retention_days"):
+            self._load_from(
+                tmp_path,
+                monkeypatch,
+                "community:\n  limits:\n    seats: 3\n  retention_days: 30\n"
+                "  trace_retention_days: 45\n",
             )
 
     def test_bundled_audit_log_caps(self, bundled_catalog):

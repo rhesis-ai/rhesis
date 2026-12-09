@@ -540,7 +540,9 @@ def _build_parser() -> argparse.ArgumentParser:
             ),
         )
         p.add_argument(
+            "--trace-retention-days",
             "--retention-days",
+            dest="retention_days",
             default=None,
             type=int,
             metavar="DAYS",

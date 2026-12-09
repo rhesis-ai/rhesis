@@ -229,3 +229,7 @@ class TestPinnedClaimsPassThrough:
             1095,
             None,
         )
+
+    def test_trace_retention_flag_has_a_named_alias(self, monkeypatch):
+        mint = self._run(monkeypatch, "mint", "--trace-retention-days", "30")
+        assert mint.call_args.kwargs["custom_retention_days"] == 30

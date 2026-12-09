@@ -129,35 +129,35 @@ class ConfigQuotaProvider:
         return _with_retention_overrides(policy, info, org)
 
 
-def _whole_days(raw: object) -> Optional[int]:
-    return raw if isinstance(raw, int) and not isinstance(raw, bool) else None
+def _claim_days(info: dict, claim: str, minimum: int, org: Optional[Organization]) -> Optional[int]:
+    """A retention claim in whole days of at least *minimum*; anything else is ignored."""
+    raw = info.get(claim)
+    if raw is None:
+        return None
+    if isinstance(raw, int) and not isinstance(raw, bool) and raw >= minimum:
+        return raw
+    logger.warning(
+        "Ignoring %s %r for org %s: needs whole days, at least %d",
+        claim,
+        raw,
+        getattr(org, "id", None),
+        minimum,
+    )
+    return None
 
 
 def _with_retention_overrides(
     policy: QuotaPolicy, info: dict, org: Optional[Organization]
 ) -> QuotaPolicy:
     """Overlay the licence's per-org trace and audit log retention, each on its own."""
-    org_id = getattr(org, "id", None)
-    trace_days = _whole_days(info.get(LIC_CUSTOM_RETENTION_DAYS))
+    trace_days = _claim_days(info, LIC_CUSTOM_RETENTION_DAYS, 1, org)
     if trace_days is not None:
-        if trace_days > 0:
-            policy = policy.with_trace_retention_override(trace_days)
-        else:
-            logger.warning(
-                "Ignoring non-positive custom_retention_days %r for org %s", trace_days, org_id
-            )
-
-    raw_audit = info.get(LIC_CUSTOM_AUDIT_LOG_RETENTION_DAYS)
-    audit_days = _whole_days(raw_audit)
-    if audit_days is not None and audit_days >= MIN_AUDIT_LOG_RETENTION_DAYS:
+        policy = policy.with_trace_retention_override(trace_days)
+    audit_days = _claim_days(
+        info, LIC_CUSTOM_AUDIT_LOG_RETENTION_DAYS, MIN_AUDIT_LOG_RETENTION_DAYS, org
+    )
+    if audit_days is not None:
         policy = policy.with_audit_log_retention_override(audit_days)
-    elif raw_audit is not None:
-        logger.warning(
-            "Ignoring custom_audit_log_retention_days %r for org %s: needs whole days, at least %d",
-            raw_audit,
-            org_id,
-            MIN_AUDIT_LOG_RETENTION_DAYS,
-        )
     return policy
 
 
