@@ -203,7 +203,7 @@ class TraceSettingsAccessor:
 
 
 # The shortest audit log retention an org can choose.
-MIN_RETENTION_DAYS = 90
+MIN_AUDIT_LOG_RETENTION_DAYS = 90
 
 
 class AuditLogSettingsAccessor:
@@ -211,7 +211,7 @@ class AuditLogSettingsAccessor:
 
     # The shortest window an org can choose, so the default never keeps more
     # than any Enterprise plan allows.
-    DEFAULT_RETENTION_DAYS = MIN_RETENTION_DAYS
+    DEFAULT_RETENTION_DAYS = MIN_AUDIT_LOG_RETENTION_DAYS
 
     def __init__(self, audit_log_settings: dict):
         self._data = audit_log_settings

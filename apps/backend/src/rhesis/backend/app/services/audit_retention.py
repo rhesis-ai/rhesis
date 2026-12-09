@@ -27,7 +27,7 @@ from rhesis.backend.app.models.organization import Organization
 from rhesis.backend.app.quota import QuotaRegistry
 from rhesis.backend.events.correlation import resolve_ids
 
-MAX_RETENTION_DAYS = 3650
+MAX_AUDIT_LOG_RETENTION_DAYS = 3650
 # EU AI Act Art. 19 and 26 ask deployers of high-risk systems for at least six
 # months of logs. Shown as a warning; not a floor.
 EU_AI_ACT_MIN_DAYS = 183
@@ -49,7 +49,7 @@ def export_cleanup() -> Optional[ExportCleanup]:
 def max_retention_days(org: Organization) -> Optional[int]:
     """The longest window the org's plan allows, or None for no cap."""
     cap = QuotaRegistry.get_policy(org).audit_log_retention_days
-    return None if cap is None else min(cap, MAX_RETENTION_DAYS)
+    return None if cap is None else min(cap, MAX_AUDIT_LOG_RETENTION_DAYS)
 
 
 def retention_days(org: Organization) -> Optional[int]:

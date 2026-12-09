@@ -8,8 +8,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from rhesis.backend.app.models.organization_settings import MIN_RETENTION_DAYS
-from rhesis.backend.app.services.audit_retention import MAX_RETENTION_DAYS
+from rhesis.backend.app.models.organization_settings import MIN_AUDIT_LOG_RETENTION_DAYS
+from rhesis.backend.app.services.audit_retention import MAX_AUDIT_LOG_RETENTION_DAYS
 
 
 class AuditEventRead(BaseModel):
@@ -85,7 +85,9 @@ class AuditLogSettingsUpdate(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    retention_days: Optional[int] = Field(None, ge=MIN_RETENTION_DAYS, le=MAX_RETENTION_DAYS)
+    retention_days: Optional[int] = Field(
+        None, ge=MIN_AUDIT_LOG_RETENTION_DAYS, le=MAX_AUDIT_LOG_RETENTION_DAYS
+    )
     mask_ip: Optional[bool] = None
     include_content: Optional[bool] = None
 
