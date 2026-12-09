@@ -12,7 +12,7 @@ Trace metrics evaluate at two levels depending on the type of trace.
 
 **Conversation evaluation** runs after a multi-turn conversation goes quiet (default: 5 minutes of inactivity). This is where you assess the conversation as a whole: whether the assistant stayed coherent, achieved the user's goal, and retained context across turns. It uses the project's metrics whose target is `conversation` or `run`, so a whole-run metric judges the finished conversation once instead of each turn. Only multi-turn traces get conversation evaluation.
 
-A project sets its own quiet period on its **Traces** tab, under **Settings** ("Conversation ends after"). The field shows the default that applies without one, the backend's `DEFAULT_CONVERSATION_DEBOUNCE_SECONDS`. While a conversation waits, the traces list reads "Waiting for quiet" in its Evaluation column, with when the metrics run.
+A project sets its own quiet period on its **Traces** tab ("Conversation ends after"). The field shows the default that applies without one, the backend's `DEFAULT_CONVERSATION_DEBOUNCE_SECONDS`. While a conversation waits, the traces list reads "Waiting for quiet" in its Evaluation column, with when the metrics run.
 
 An app that knows a conversation is over can say so, and its conversation metrics run as soon as that turn is stored. Call `end_conversation()` from the endpoint function while it answers the last turn:
 
@@ -80,13 +80,13 @@ coherence.push()`}
 A trace is only evaluated with the metrics its project lists. A project with no trace metrics evaluates nothing.
 
 1. Open **Projects** and select your project
-2. On the **Traces** tab, under **Metrics**, click **Add Metric**
+2. On the **Traces** tab, click **Add Metric**
 3. Select one or more metrics
 4. Use row selection + **Remove metrics** for bulk removal
 
 ### 2b. Sampling and retention
 
-Two settings decide which traces are judged and how long they are kept. The organization sets defaults under **Organization Settings → Traces**, and a project overrides them on its **Traces** tab, under **Settings**.
+Two settings decide which traces are judged and how long they are kept. The organization sets defaults under **Organization Settings → Traces**, and a project overrides them on its **Traces** tab, below its trace metrics.
 
 | Setting | What it does | Default |
 | --- | --- | --- |
