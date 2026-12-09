@@ -427,7 +427,7 @@ one beat per deployment, or every scheduled job runs more than once.
 
 <Callout type="warning">
 These deletes are permanent. Keep `TRACE_RETENTION_DRY_RUN` at `true` for the first run: the sweep
-then logs the row count it would delete per organization, without deleting anything.
+then logs the row count it would delete per project, without deleting anything.
 </Callout>
 
 | Variable | Description | Default |
@@ -438,10 +438,16 @@ then logs the row count it would delete per organization, without deleting anyth
 | `TRACE_RETENTION_DRY_RUN` | Count and log instead of deleting | `true` |
 | `TRACE_RETENTION_DAYS` | One retention window for every organization, replacing each plan's | *(unset)* |
 
-Without `TRACE_RETENTION_DAYS`, the trace sweep uses each organization's plan: an organization
-keeps traces for as long as its plan or license allows, and an organization on an unlimited plan is
-skipped. Self-hosted deployments have no usage limits (`USAGE_QUOTAS_ENABLED` is `false`), so every
-organization resolves to unlimited and the sweep deletes nothing until you set the override.
+The trace sweep keeps each project's traces for the window its organization or the project chose
+in the app ([Sampling and retention](/docs/metrics/trace-metrics#2b-sampling-and-retention)). A
+chosen window deletes even with `TRACE_RETENTION_ENABLED` off and `TRACE_RETENTION_DRY_RUN` on.
+
+Where nothing is chosen, the sweep uses each organization's plan, but only with
+`TRACE_RETENTION_ENABLED` on: an organization keeps traces for as long as its plan or license
+allows, and an organization on an unlimited plan is skipped. Self-hosted deployments have no usage
+limits (`USAGE_QUOTAS_ENABLED` is `false`), so every organization resolves to unlimited and the
+sweep deletes nothing there until you set the override. The plan's window, or the override, is also
+the longest window anyone can choose in the app.
 
 <Callout type="warning">
 `TRACE_RETENTION_DAYS` replaces every organization's window, including licensed organizations and
