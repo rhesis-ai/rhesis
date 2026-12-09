@@ -66,8 +66,8 @@ Before showing the menu, detect intent:
 On the development cycle, three rules hold even if nothing else is read:
 - When `rhesis init --show` says `configured: false`, ask the developer cloud or local and end
   your turn. Never pick for them.
-- Show the plan and budget, then end your turn and wait for the developer's yes before anything
-  runs. A budget in the request is not an approval.
+- Propose the plan and budget, send the developer the session link it returns, and wait: only
+  they can approve, with one click on that page. A budget in the request is not an approval.
 - Never print a `.env` file, the environment (`env`, `printenv`) or a key, never source a
   `.env` into your shell, and never pull a key out of a database.
 

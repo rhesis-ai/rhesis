@@ -47,18 +47,19 @@ endpoints, metrics or targets. Never show ids in prose. Every link you give is t
    (databases, files, outside APIs). Log it with `log_session(kind="read", data={"files":
    [{"path", "why"}], "summary"})` or `rhesis session log --kind read --file "app/agent.py=entry
    point" --summary "..."`. How to turn code into checks: `dev-reading-code.md`.
-4. **Plan, then ask once, and stop.** Tell the developer in three lines what the agent does,
-   then the plan: the riskiest flow, the checks with their pass rules, about eight
-   conversations (a comparison needs at least 6 tests that both runs played), the probes, and
-   the budget you ask for (suggest 2 USD for a first session). Nothing exists yet to price
-   exactly, so say the exact cost comes before the first run (step 8) and that you stop if it
-   does not fit. Ask one question, go ahead?, and **end your turn there**, even when the
-   request already named a budget or said "fix it": a budget is not an approval of the plan.
-   Only after the developer answers, `update_session(plan, budget_usd, approved=true,
-   developer_reply="<their words>")` or `rhesis session update --plan-file plan.json --budget 2
-   --approved --reply "<their words>"`. `run_agent` refuses with `not_approved` until then.
-   If the session's `approval_mode` is `each_create` or `each_run`, also ask before each create
-   or each run.
+4. **Plan, propose it, and wait for the developer's click.** Tell the developer in three
+   lines what the agent does, then the plan: the riskiest flow, the checks with their pass
+   rules, about eight conversations (a comparison needs at least 6 tests that both runs
+   played), the probes, and the budget you ask for (suggest 2 USD for a first session). Nothing
+   exists yet to price exactly, so say the exact cost comes before the first run (step 8) and
+   that you stop if it does not fit. Record it with `update_session(plan, budget_usd,
+   approved=true)` or `rhesis session update --plan-file plan.json --budget 2 --approved`. That
+   is a proposal, not an approval: the answer's `approval.url` opens the session page at an
+   Approve button that only the developer, signed in in their browser, can press. Send them
+   that link, say nothing runs until they approve, and **end your turn there**, even when the
+   request already named a budget or said "fix it". `run_agent` refuses with `not_approved`
+   until they click; raising the budget later needs a new click. If the session's
+   `approval_mode` is `each_create` or `each_run`, also ask before each create or each run.
 5. **Create the checks and scenarios** with `session_id`:
    - Requirements: `create_requirement`. Metrics: `create_metric` with a target, linked with
      `add_requirement_to_metric`. Prefer a rule (no model, same verdict every time) on a tool

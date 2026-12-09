@@ -135,8 +135,9 @@ comparisons, and counts of what it created or used. Use it to pick up a session 
 ---
 
 ### `update_session`
-Change the plan, budget, approval mode or title, or end the session. Send `approved=true` with
-`budget_usd` once the developer approved the plan and budget. `status` ends it: `kept` keeps
+Change the plan, budget, approval mode or title, or end the session. `approved=true` with
+`budget_usd` proposes the plan and budget; the answer's `approval.url` is the link to send the
+developer, who approves with one click on the session page (no tool can). `status` ends it: `kept` keeps
 everything; `discarded` moves what the session created to the recycle bin and leaves what it
 only used. Discard only when the developer asks.
 

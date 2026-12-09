@@ -53,3 +53,4 @@ Penelope and the judges run with no provider key, within the account's usage lim
 | `ambiguous_project` | Ask which project, then `start_session(..., project_id=...)` |
 | `no_model` | The two fixes above |
 | `not_connected` | Start the agent with the env `rhesis connect` wrote, then `check_agent` |
+| `not_approved` | Send the developer `approve_url` (the session page) and wait for their click |
