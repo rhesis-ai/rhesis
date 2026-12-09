@@ -23,7 +23,7 @@ one blocking rule instead of each re-deriving it.
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import Optional, Protocol, Union
 
@@ -133,7 +133,7 @@ FREE_TIER_LIMITS: dict[QuotaResource, int | None] = {
     QuotaResource.ENDPOINTS: 3,
 }
 
-FREE_TIER_RETENTION_DAYS: int = 14
+FREE_TIER_TRACE_RETENTION_DAYS: int = 14
 
 # Every resource explicitly set to None (unlimited). Explicit keys rather than
 # an empty dict so the /features wire shape stays stable: callers always see
@@ -152,8 +152,10 @@ class QuotaPolicy:
     :param overage_tolerance_percent: how far past a limit a ``SOFT`` tier
         may run before it hard-blocks, as a whole percent. ``0`` means no
         grace, which makes ``SOFT`` behave identically to ``HARD``.
-    :param retention_days: how many days of trace/span data the org keeps.
+    :param trace_retention_days: how many days of trace/span data the org keeps.
         ``None`` means no retention enforcement (data kept indefinitely).
+    :param audit_log_retention_days: the longest audit log retention an org
+        may choose. ``None`` means no cap, so the org may keep it forever.
 
     A percent rather than a float multiplier so the tier YAML reads as
     ``overage_tolerance_percent: 25`` instead of ``1.25``, and so
@@ -166,7 +168,8 @@ class QuotaPolicy:
     limits: dict[QuotaResource, int | None] = field(default_factory=dict)
     overage: OveragePolicy = OveragePolicy.HARD
     overage_tolerance_percent: int = 0
-    retention_days: int | None = None
+    trace_retention_days: int | None = None
+    audit_log_retention_days: int | None = None
 
     def ceiling_for(self, limit: Optional[int]) -> Optional[int]:
         """Return the value of ``used`` at which *limit* actually blocks.
@@ -204,21 +207,15 @@ class QuotaPolicy:
         """
         if not overrides:
             return self
-        return QuotaPolicy(
-            limits={**self.limits, **overrides},
-            overage=self.overage,
-            overage_tolerance_percent=self.overage_tolerance_percent,
-            retention_days=self.retention_days,
-        )
+        return replace(self, limits={**self.limits, **overrides})
 
-    def with_retention_override(self, days: int) -> "QuotaPolicy":
-        """Return a copy with :attr:`retention_days` replaced."""
-        return QuotaPolicy(
-            limits=dict(self.limits),
-            overage=self.overage,
-            overage_tolerance_percent=self.overage_tolerance_percent,
-            retention_days=days,
-        )
+    def with_trace_retention_override(self, days: int) -> "QuotaPolicy":
+        """Return a copy with :attr:`trace_retention_days` replaced."""
+        return replace(self, limits=dict(self.limits), trace_retention_days=days)
+
+    def with_audit_log_retention_override(self, days: int) -> "QuotaPolicy":
+        """Return a copy with :attr:`audit_log_retention_days` replaced."""
+        return replace(self, limits=dict(self.limits), audit_log_retention_days=days)
 
 
 def limits_to_wire(limits: dict[QuotaResource, int | None]) -> dict[str, int | None]:
@@ -321,7 +318,9 @@ class DefaultQuotaProvider:
     """
 
     def get_policy(self, org: Optional[Organization] = None) -> QuotaPolicy:
-        return QuotaPolicy(limits=dict(FREE_TIER_LIMITS), retention_days=FREE_TIER_RETENTION_DAYS)
+        return QuotaPolicy(
+            limits=dict(FREE_TIER_LIMITS), trace_retention_days=FREE_TIER_TRACE_RETENTION_DAYS
+        )
 
 
 class QuotaRegistry:
@@ -393,7 +392,7 @@ class QuotaRegistry:
 __all__ = [
     "DefaultQuotaProvider",
     "FREE_TIER_LIMITS",
-    "FREE_TIER_RETENTION_DAYS",
+    "FREE_TIER_TRACE_RETENTION_DAYS",
     "OveragePolicy",
     "QUOTA_RESOURCE_LABELS",
     "QuotaPolicy",

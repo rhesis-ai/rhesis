@@ -34,6 +34,7 @@ from rhesis.backend.ee.licensing.entitlements import (
     CLAIM_LICENSE,
     CLAIM_SUBJECT,
     LIC_ALL_FEATURES,
+    LIC_CUSTOM_AUDIT_LOG_RETENTION_DAYS,
     LIC_CUSTOM_LIMITS,
     LIC_CUSTOM_RETENTION_DAYS,
     LIC_EDITION,
@@ -217,6 +218,7 @@ def _payload_to_entitlements(payload: dict) -> Optional[Entitlements]:
             limits=_mapping_claim(lic, LIC_LIMITS),
             custom_limits=_mapping_claim(lic, LIC_CUSTOM_LIMITS),
             custom_retention_days=lic.get(LIC_CUSTOM_RETENTION_DAYS),
+            custom_audit_log_retention_days=lic.get(LIC_CUSTOM_AUDIT_LOG_RETENTION_DAYS),
             jti=payload.get(CLAIM_JWT_ID),
         )
     except (KeyError, TypeError, ValueError) as exc:

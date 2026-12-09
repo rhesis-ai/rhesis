@@ -43,6 +43,7 @@ import jwt  # PyJWT
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import load_pem_private_key
 
+from rhesis.backend.app.models.organization_settings import MIN_AUDIT_LOG_RETENTION_DAYS
 from rhesis.backend.ee.licensing.entitlements import (
     BLANKET_SUBJECT,
     CLAIM_AUDIENCE,
@@ -54,6 +55,7 @@ from rhesis.backend.ee.licensing.entitlements import (
     CLAIM_SUBJECT,
     ENV_LICENSE_PRIVATE_KEY,
     LIC_ALL_FEATURES,
+    LIC_CUSTOM_AUDIT_LOG_RETENTION_DAYS,
     LIC_CUSTOM_LIMITS,
     LIC_CUSTOM_RETENTION_DAYS,
     LIC_FEATURES,
@@ -135,6 +137,7 @@ def mint_token(
     custom_features: Optional[list[str]] = None,
     custom_limits: Optional[dict[str, Any]] = None,
     custom_retention_days: Optional[int] = None,
+    custom_audit_log_retention_days: Optional[int] = None,
     jti: Optional[str | uuid.UUID] = None,
     expires_at: Optional[datetime] = None,
 ) -> str:
@@ -166,9 +169,12 @@ def mint_token(
         mechanism behind the pricing page's "custom" enterprise limits.
     :param custom_retention_days: Bespoke trace-retention window for this org,
         in days, written to the ``custom_retention_days`` claim. Overrides the
-        tier's published ``retention_days`` at enforcement time (the sweep in
+        tier's published ``trace_retention_days`` at enforcement time (the sweep in
         ``jobs/trace_retention.py``). Must be a positive int; the resolver
         ignores anything else and keeps the tier value.
+    :param custom_audit_log_retention_days: The longest audit log retention this
+        org may choose, in days, written to the ``custom_audit_log_retention_days``
+        claim in place of the tier's ``audit_log_retention_days``. At least 90.
     :param jti: Token id to stamp instead of a random UUID. Lets an external
         license registry reserve the id before minting, so it can record the
         grant without ever seeing the token. A UUID (string or
@@ -180,7 +186,8 @@ def mint_token(
     :returns: Signed JWT string.
     :raises RuntimeError: if the private key is unavailable or invalid, or if
         *edition* is not a sellable tier.
-    :raises ValueError: if *custom_retention_days* is not a positive int, *jti*
+    :raises ValueError: if *custom_retention_days* is not a positive int,
+        *custom_audit_log_retention_days* is not an int of at least 90, *jti*
         is not a non-nil UUID, or *expires_at* is naive, has a fractional
         second, or is not in the future.
     """
@@ -189,6 +196,15 @@ def mint_token(
     ):
         raise ValueError(
             f"custom_retention_days must be a positive int, got {custom_retention_days!r}"
+        )
+    if custom_audit_log_retention_days is not None and (
+        isinstance(custom_audit_log_retention_days, bool)
+        or not isinstance(custom_audit_log_retention_days, int)
+        or custom_audit_log_retention_days < MIN_AUDIT_LOG_RETENTION_DAYS
+    ):
+        raise ValueError(
+            f"custom_audit_log_retention_days must be an int of at least "
+            f"{MIN_AUDIT_LOG_RETENTION_DAYS}, got {custom_audit_log_retention_days!r}"
         )
 
     if jti is not None:
@@ -234,6 +250,8 @@ def mint_token(
 
     if custom_retention_days is not None:
         lic_claim[LIC_CUSTOM_RETENTION_DAYS] = custom_retention_days
+    if custom_audit_log_retention_days is not None:
+        lic_claim[LIC_CUSTOM_AUDIT_LOG_RETENTION_DAYS] = custom_audit_log_retention_days
 
     payload: dict[str, Any] = {
         CLAIM_ISSUER: LICENSE_ISSUER,
@@ -279,6 +297,7 @@ def issue(
     custom_features: Optional[list[str]] = None,
     custom_limits: Optional[dict[str, Any]] = None,
     custom_retention_days: Optional[int] = None,
+    custom_audit_log_retention_days: Optional[int] = None,
     jti: Optional[str | uuid.UUID] = None,
     expires_at: Optional[datetime] = None,
 ) -> str:
@@ -322,6 +341,7 @@ def issue(
         custom_features=custom_features,
         custom_limits=custom_limits,
         custom_retention_days=custom_retention_days,
+        custom_audit_log_retention_days=custom_audit_log_retention_days,
         jti=jti,
         expires_at=expires_at,
     )

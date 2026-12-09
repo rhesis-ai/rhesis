@@ -98,10 +98,25 @@ describe('the retention and privacy cards', () => {
     expect(screen.getByText(/You can view these settings/)).toBeInTheDocument();
   });
 
-  it('holds back presets above the plan cap', async () => {
+  it('hides presets above the plan cap', async () => {
     render(<AuditLogSettingsSection />);
-    expect(await screen.findByLabelText('3 years')).toBeDisabled();
-    expect(screen.getByText('Above your plan')).toBeInTheDocument();
+    expect(await screen.findByLabelText('1 year')).toBeEnabled();
+    expect(screen.queryByLabelText('3 years')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Contact us' })).toHaveAttribute(
+      'href',
+      expect.stringMatching(/^mailto:/)
+    );
+    expect(screen.queryByLabelText('Keep forever')).not.toBeInTheDocument();
+  });
+
+  it('saves six months, the EU AI Act minimum', async () => {
+    mockUpdateSettings.mockResolvedValue(settings({ retention_days: 183 }));
+    render(<AuditLogSettingsSection />);
+    fireEvent.click(await screen.findByLabelText('6 months'));
+    fireEvent.click(screen.getByRole('button', { name: 'Save retention' }));
+    await waitFor(() =>
+      expect(mockUpdateSettings).toHaveBeenCalledWith({ retention_days: 183 })
+    );
   });
 
   it('saves a preset', async () => {
@@ -115,7 +130,49 @@ describe('the retention and privacy cards', () => {
     );
   });
 
-  it('shows the 422 above the plan cap', async () => {
+  it('holds back a custom value above the plan cap', async () => {
+    render(<AuditLogSettingsSection />);
+    fireEvent.click(await screen.findByLabelText('Custom'));
+    fireEvent.change(screen.getByLabelText('Days'), {
+      target: { value: '400' },
+    });
+    expect(screen.getByText('90 to 365 days')).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Save retention' })
+    ).toBeDisabled();
+  });
+
+  it('offers keep forever when nothing caps retention', async () => {
+    mockGetSettings.mockResolvedValue(
+      settings({ retention_days: 90, max_retention_days: null })
+    );
+    render(<AuditLogSettingsSection />);
+    expect(await screen.findByLabelText('90 days')).toBeChecked();
+    expect(screen.getByLabelText('Keep forever')).not.toBeChecked();
+    expect(screen.getByLabelText('3 years')).toBeEnabled();
+    fireEvent.click(screen.getByLabelText('Custom'));
+    expect(screen.getByText('Up to 10 years')).toBeInTheDocument();
+    expect(screen.getByText('90 to 3650 days')).toBeInTheDocument();
+    expect(screen.queryByText(/your plan/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Need longer/)).not.toBeInTheDocument();
+  });
+
+  it('saves keep forever as no retention', async () => {
+    mockGetSettings.mockResolvedValue(
+      settings({ retention_days: 400, max_retention_days: null })
+    );
+    mockUpdateSettings.mockResolvedValue(
+      settings({ retention_days: null, max_retention_days: null })
+    );
+    render(<AuditLogSettingsSection />);
+    fireEvent.click(await screen.findByLabelText('Keep forever'));
+    fireEvent.click(screen.getByRole('button', { name: 'Save retention' }));
+    await waitFor(() =>
+      expect(mockUpdateSettings).toHaveBeenCalledWith({ retention_days: null })
+    );
+  });
+
+  it('shows the error when the save fails', async () => {
     mockUpdateSettings.mockRejectedValue(
       new Error(
         'API error: 422 - retention_days can be at most 365 on this plan'
@@ -124,7 +181,7 @@ describe('the retention and privacy cards', () => {
     render(<AuditLogSettingsSection />);
     fireEvent.click(await screen.findByLabelText('Custom'));
     fireEvent.change(screen.getByLabelText('Days'), {
-      target: { value: '400' },
+      target: { value: '200' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Save retention' }));
 

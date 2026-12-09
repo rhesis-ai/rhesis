@@ -97,7 +97,7 @@ def org_with_old_and_new_row(test_db):
     return org.id, boundary
 
 
-def _set_retention(db, org_id, days: int) -> None:
+def _set_retention(db, org_id, days: int | None) -> None:
     merge_organization_settings(db, _org(db, org_id), {"audit_log": {"retention_days": days}})
     db.flush()
 
@@ -169,6 +169,40 @@ class TestPurge:
 
         _purge(test_db, org_id, boundary + timedelta(days=90))
         assert _actions(test_db, other.id) == ["endpoint.created"]
+
+
+class TestKeepForever:
+    """Without a plan cap, as on self-hosted, an org may keep its events forever."""
+
+    def test_keeping_forever_purges_nothing(self, test_db, org_with_old_and_new_row):
+        org_id, boundary = org_with_old_and_new_row
+        _set_retention(test_db, org_id, None)
+
+        assert _purge(test_db, org_id, boundary + timedelta(days=3650)) == 0
+        assert _purge(test_db, org_id, boundary + timedelta(days=3650), licensed=False) == 0
+        assert _actions(test_db, org_id) == ["endpoint.created", "endpoint.updated"]
+
+    def test_a_cap_overrides_keeping_forever(self, test_db, org_with_old_and_new_row):
+        org_id, boundary = org_with_old_and_new_row
+        _set_retention(test_db, org_id, None)
+
+        with _plan_retention(365):
+            assert _purge(test_db, org_id, boundary + timedelta(days=365)) == 1
+
+    def test_a_deleted_org_that_kept_everything_still_keeps_it(
+        self, test_db, org_with_old_and_new_row
+    ):
+        org_id, boundary = org_with_old_and_new_row
+        _set_retention(test_db, org_id, None)
+        with _ee():
+            delete_organization(test_db, org_id)
+
+        audit_log = _org(test_db, org_id).settings.audit_log
+        assert audit_log.has_retention_snapshot
+        assert audit_log.retention_days_at_deletion is None
+        # A cap that applies after deletion does not change the frozen choice.
+        with _plan_retention(365):
+            assert _purge(test_db, org_id, boundary + timedelta(days=3650)) == 0
 
 
 class TestDeletedOrg:

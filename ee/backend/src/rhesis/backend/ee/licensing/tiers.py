@@ -32,6 +32,7 @@ from typing import Optional
 import yaml
 
 from rhesis.backend.app.features import FeatureName
+from rhesis.backend.app.models.organization_settings import MIN_AUDIT_LOG_RETENTION_DAYS
 from rhesis.backend.app.quota import (
     FREE_TIER_LIMITS,
     OveragePolicy,
@@ -116,10 +117,12 @@ class TierSpec:
         granted when ``all_features`` is ``False``.
     :param limits: metered resource limits keyed by
         :class:`QuotaResource`.  ``None`` values mean unlimited.
-    :param retention_days: data retention in days for this tier, as published
+    :param trace_retention_days: trace retention in days for this tier, as published
         on the pricing page. Consumed by the trace retention sweep
         (``jobs/trace_retention.py``), which hard-deletes trace rows older
         than this. ``None`` means unlimited (the sweep skips the org).
+    :param audit_log_retention_days: the longest audit log retention an org
+        on this tier may choose. ``None`` means no cap.
     :param overage: whether reaching a limit blocks immediately or allows
         the grace band in :attr:`overage_tolerance_percent`.
     :param overage_tolerance_percent: for :attr:`OveragePolicy.SOFT`, how
@@ -131,7 +134,8 @@ class TierSpec:
     all_features: bool = False
     features: frozenset[FeatureName] = frozenset()
     limits: dict[QuotaResource, int | None] = field(default_factory=dict)
-    retention_days: Optional[int] = 14
+    trace_retention_days: Optional[int] = 14
+    audit_log_retention_days: Optional[int] = None
     overage: OveragePolicy = OveragePolicy.HARD
     overage_tolerance_percent: int = 0
 
@@ -141,7 +145,8 @@ class TierSpec:
             limits=dict(self.limits),
             overage=self.overage,
             overage_tolerance_percent=self.overage_tolerance_percent,
-            retention_days=self.retention_days,
+            trace_retention_days=self.trace_retention_days,
+            audit_log_retention_days=self.audit_log_retention_days,
         )
 
     def feature_values(self) -> list[str]:
@@ -294,8 +299,9 @@ def _parse_overage_tolerance(raw: object) -> int:
     return raw
 
 
-def _parse_retention_days(raw: object) -> Optional[int]:
-    """Validate a raw YAML ``retention_days`` value.
+def _parse_retention_days(raw: object, key: str, minimum: int = 1) -> Optional[int]:
+    """Validate a raw YAML retention value (``trace_retention_days`` or
+    ``audit_log_retention_days``; *key* names it in errors).
 
     ``None`` means unlimited, matching this file's ``null = unlimited``
     convention for limits. Otherwise a positive ``int`` -- ``bool`` is
@@ -308,20 +314,39 @@ def _parse_retention_days(raw: object) -> Optional[int]:
     ``timedelta(days="90")`` and raise per org inside the sweep's blanket
     ``except Exception``, so retention would silently never run for the tier.
 
-    :raises ValueError: if *raw* is neither ``None`` nor a positive ``int``.
+    :raises ValueError: if *raw* is neither ``None`` nor an ``int`` of at least *minimum*.
     """
     if raw is None:
         return None
     if isinstance(raw, bool) or not isinstance(raw, int):
         raise ValueError(
-            f"Invalid retention_days in tier config: {raw!r} "
+            f"Invalid {key} in tier config: {raw!r} "
             f"({type(raw).__name__}). Expected a positive integer or null."
         )
-    if raw <= 0:
-        raise ValueError(
-            f"Invalid retention_days in tier config: {raw!r}. Must be positive (or null)."
-        )
+    if raw < minimum:
+        raise ValueError(f"Invalid {key} in tier config: {raw!r}. Must be at least {minimum}.")
     return raw
+
+
+def _parse_retention_overrides(spec_raw: dict) -> dict[str, Optional[int]]:
+    """Read a tier's trace and audit log retention keys."""
+    if "retention_days" in spec_raw and "trace_retention_days" in spec_raw:
+        raise ValueError(
+            "Tier config sets both retention_days and trace_retention_days; keep only "
+            "trace_retention_days."
+        )
+    overrides: dict[str, Optional[int]] = {}
+    # `retention_days` is the trace key's earlier name, still read from custom configs.
+    for key in ("retention_days", "trace_retention_days"):
+        if key in spec_raw:
+            overrides["trace_retention_days"] = _parse_retention_days(spec_raw[key], key)
+    if "audit_log_retention_days" in spec_raw:
+        overrides["audit_log_retention_days"] = _parse_retention_days(
+            spec_raw["audit_log_retention_days"],
+            "audit_log_retention_days",
+            minimum=MIN_AUDIT_LOG_RETENTION_DAYS,
+        )
+    return overrides
 
 
 class _FallbackCatalog(dict):
@@ -433,12 +458,10 @@ def _load_tier_config() -> dict[LicenseEdition, TierSpec]:
         features = _parse_features(raw_features)
 
         # Only pass fields the YAML actually sets; TierSpec's own dataclass
-        # defaults apply for the rest. Hardcoding e.g. `retention_days=14`
+        # defaults apply for the rest. Hardcoding e.g. `trace_retention_days=14`
         # here would duplicate TierSpec's default and silently drift from
         # it if that default ever changes.
-        overrides: dict[str, object] = {}
-        if "retention_days" in spec_raw:
-            overrides["retention_days"] = _parse_retention_days(spec_raw["retention_days"])
+        overrides: dict[str, object] = dict(_parse_retention_overrides(spec_raw))
         if "all_features" in spec_raw:
             overrides["all_features"] = _parse_all_features(spec_raw["all_features"])
         if "overage" in spec_raw:

@@ -203,7 +203,7 @@ class TraceSettingsAccessor:
 
 
 # The shortest audit log retention an org can choose.
-MIN_RETENTION_DAYS = 90
+MIN_AUDIT_LOG_RETENTION_DAYS = 90
 
 
 class AuditLogSettingsAccessor:
@@ -211,15 +211,15 @@ class AuditLogSettingsAccessor:
 
     # The shortest window an org can choose, so the default never keeps more
     # than any Enterprise plan allows.
-    DEFAULT_RETENTION_DAYS = MIN_RETENTION_DAYS
+    DEFAULT_RETENTION_DAYS = MIN_AUDIT_LOG_RETENTION_DAYS
 
     def __init__(self, audit_log_settings: dict):
         self._data = audit_log_settings
 
     @property
-    def retention_days(self) -> int:
-        """The window the org chose, before the plan's cap."""
-        return self._data.get("retention_days") or self.DEFAULT_RETENTION_DAYS
+    def retention_days(self) -> Optional[int]:
+        """The org's window before the plan's cap; None (a stored null) keeps events forever."""
+        return self._data.get("retention_days", self.DEFAULT_RETENTION_DAYS)
 
     @property
     def mask_ip(self) -> bool:
@@ -233,3 +233,8 @@ class AuditLogSettingsAccessor:
     def retention_days_at_deletion(self) -> Optional[int]:
         """The effective window when the org was deleted; the purge keeps using it."""
         return self._data.get("retention_days_at_deletion")
+
+    @property
+    def has_retention_snapshot(self) -> bool:
+        """Whether deletion froze a window; a stored null froze keeping events forever."""
+        return "retention_days_at_deletion" in self._data

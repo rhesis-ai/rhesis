@@ -221,7 +221,7 @@ class TestSweepDeletesPastTheWindow:
             "rhesis.backend.app.quota.get_application_settings",
             lambda: SimpleNamespace(usage_quotas_enabled=True),
         )
-        _install(QuotaPolicy(limits={}, retention_days=30))
+        _install(QuotaPolicy(limits={}, trace_retention_days=30))
         db = real_commit_test_db
         org, user = _org(db, "Trace Ret Delete Org", "trace-ret-delete@test.com")
         project_id = _project(db, org)
@@ -248,7 +248,7 @@ class TestSweepDryRun:
             "rhesis.backend.app.quota.get_application_settings",
             lambda: SimpleNamespace(usage_quotas_enabled=True),
         )
-        _install(QuotaPolicy(limits={}, retention_days=30))
+        _install(QuotaPolicy(limits={}, trace_retention_days=30))
         db = real_commit_test_db
         org, user = _org(db, "Trace Ret DryRun Org", "trace-ret-dryrun@test.com")
         project_id = _project(db, org)
@@ -297,14 +297,14 @@ class TestSweepUnlimitedRetention:
     def test_unlimited_retention_skips_the_org(
         self, monkeypatch, real_commit_test_db: Session, clean_registry
     ):
-        """An org whose resolved retention_days is None (unlimited, e.g.
+        """An org whose resolved trace_retention_days is None (unlimited, e.g.
         enterprise default) is skipped entirely."""
         _settings(monkeypatch, enabled=True)
         monkeypatch.setattr(
             "rhesis.backend.app.quota.get_application_settings",
             lambda: SimpleNamespace(usage_quotas_enabled=True),
         )
-        _install(QuotaPolicy(limits={}, retention_days=None))
+        _install(QuotaPolicy(limits={}, trace_retention_days=None))
         db = real_commit_test_db
         org, user = _org(db, "Trace Ret Unlimited Org", "trace-ret-unlimited@test.com")
         project_id = _project(db, org)
@@ -328,7 +328,7 @@ class TestSweepGlobalOverride:
             "rhesis.backend.app.quota.get_application_settings",
             lambda: SimpleNamespace(usage_quotas_enabled=True),
         )
-        _install(QuotaPolicy(limits={}, retention_days=30))
+        _install(QuotaPolicy(limits={}, trace_retention_days=30))
         db = real_commit_test_db
         org, user = _org(db, "Trace Ret Override Org", "trace-ret-override@test.com")
         project_id = _project(db, org)
@@ -377,7 +377,7 @@ class TestSweepOrgIsolation:
             "rhesis.backend.app.quota.get_application_settings",
             lambda: SimpleNamespace(usage_quotas_enabled=True),
         )
-        _install(QuotaPolicy(limits={}, retention_days=30))
+        _install(QuotaPolicy(limits={}, trace_retention_days=30))
         db = real_commit_test_db
         org_a, _ = _org(db, "Trace Fail Org A", "trace-fail-a@test.com")
         org_a_id = _org_id(org_a)
@@ -417,7 +417,7 @@ class TestSweepOrgIsolation:
             "rhesis.backend.app.quota.get_application_settings",
             lambda: SimpleNamespace(usage_quotas_enabled=True),
         )
-        _install(QuotaPolicy(limits={}, retention_days=30))
+        _install(QuotaPolicy(limits={}, trace_retention_days=30))
         db = real_commit_test_db
         org, _ = _org(db, "Trace AllFail Org", "trace-allfail@test.com")
         project_id = _project(db, org)
@@ -448,7 +448,7 @@ class TestSweepKeepsTraceUsageInStep:
             "rhesis.backend.app.quota.get_application_settings",
             lambda: SimpleNamespace(usage_quotas_enabled=True),
         )
-        _install(QuotaPolicy(limits={}, retention_days=30))
+        _install(QuotaPolicy(limits={}, trace_retention_days=30))
         db = real_commit_test_db
         org, _ = _org(db, "Trace Ret Usage Org", "trace-ret-usage@test.com")
         org_id = _org_id(org)

@@ -106,9 +106,10 @@ export interface AuditAction {
 
 /** `GET /audit-events/settings` (`AuditLogSettingsRead`). */
 export interface AuditLogSettings {
-  /** The window in force: the org's choice, capped by its plan. */
-  retention_days: number;
-  max_retention_days: number;
+  /** The window in force: the org's choice, capped by its plan. Null: kept forever. */
+  retention_days: number | null;
+  /** The longest window the plan allows. Null: no cap, so keeping forever is allowed. */
+  max_retention_days: number | null;
   /** A warning only: the backend does not enforce it. */
   below_eu_ai_act_minimum: boolean;
   mask_ip: boolean;

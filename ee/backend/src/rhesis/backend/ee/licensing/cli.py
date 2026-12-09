@@ -276,6 +276,7 @@ def cmd_mint(args: argparse.Namespace) -> None:
         custom_features=custom_features,
         custom_limits=custom_limits,
         custom_retention_days=args.retention_days,
+        custom_audit_log_retention_days=args.audit_log_retention_days,
         jti=args.jti,
         expires_at=args.expires_at,
     )
@@ -335,6 +336,7 @@ def cmd_issue(args: argparse.Namespace) -> None:
             custom_features=custom_features,
             custom_limits=custom_limits,
             custom_retention_days=args.retention_days,
+            custom_audit_log_retention_days=args.audit_log_retention_days,
             jti=args.jti,
             expires_at=args.expires_at,
         )
@@ -366,6 +368,7 @@ def cmd_issue(args: argparse.Namespace) -> None:
             custom_features=custom_features,
             custom_limits=custom_limits,
             custom_retention_days=args.retention_days,
+            custom_audit_log_retention_days=args.audit_log_retention_days,
             jti=args.jti,
             expires_at=args.expires_at,
         )
@@ -537,14 +540,26 @@ def _build_parser() -> argparse.ArgumentParser:
             ),
         )
         p.add_argument(
+            "--trace-retention-days",
             "--retention-days",
+            dest="retention_days",
             default=None,
             type=int,
             metavar="DAYS",
             help=(
                 "Per-org trace retention window in days, overriding the tier's "
-                "published retention_days. Consumed by the trace retention sweep. "
+                "published trace_retention_days. Consumed by the trace retention sweep. "
                 "Must be a positive integer; omit to follow the tier."
+            ),
+        )
+        p.add_argument(
+            "--audit-log-retention-days",
+            default=None,
+            type=int,
+            metavar="DAYS",
+            help=(
+                "Per-org cap on audit log retention in days, overriding the tier's "
+                "audit_log_retention_days. At least 90; omit to follow the tier."
             ),
         )
 
