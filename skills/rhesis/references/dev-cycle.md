@@ -83,7 +83,11 @@ endpoints, metrics or targets. Never show ids in prose. Every link you give is t
    `rhesis connect`. It writes the agent's key to its `.env`, so the key never passes through
    you. It also sets `RHESIS_ENVIRONMENT=local-<checkout id>`, this checkout's own
    environment, so another worktree or clone of the repo never answers this session's runs.
-   Start the agent with that file loaded and do not change the value.
+   Start the agent with that file loaded and do not change the value. Start it once, in its
+   own background process with its output going to a file (`nohup uv run python app.py >
+   agent.log 2>&1 &`), never in the same shell command as `rhesis check` or `rhesis run`: a
+   shell tool waits for the agent's output, which never ends, and the command times out.
+   Read `agent.log` when you need the agent's own errors.
    An agent not written in Python needs two pieces, both required: the Python bridge that
    Rhesis calls, and OpenTelemetry export from the agent itself so its model and tool calls
    reach Rhesis (`dev-instrument.md`, "Agents not written in Python"). Without the export,
@@ -103,6 +107,10 @@ endpoints, metrics or targets. Never show ids in prose. Every link you give is t
     groups failures by cause, with `where` in the code. Read one or two samples with
     `get_trace_compact(trace_id, project_id, focus_span_id)` (`rhesis trace <trace_id> --span
     <span_id>`). Numbers like `[6]` in a judge's reason are the span numbers in that text.
+    If the evidence shows the test is wrong rather than the agent (conversations error, the
+    function returns nothing, a check judges the wrong turn or field), fix the test first.
+    Then run the unchanged agent again with `repeats=3`: that run is the baseline. From there
+    on, keep the test set and checks as they are, or the comparison means nothing.
 11. **Change the code.** Fix the cause, restart the agent, and log it:
     `log_session(kind="change", data={"files", "summary"})` or
     `rhesis session log --kind change --file app/tools.py --summary "..."`. Add the commit
