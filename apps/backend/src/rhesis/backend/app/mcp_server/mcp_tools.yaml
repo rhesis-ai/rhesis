@@ -3784,11 +3784,12 @@ tools:
     requires_confirmation: false
     description: >
       Change a session. Send only what changes: plan (records a plan entry on
-      the timeline), budget_usd, approval_mode, title, or status. Send
-      approved=true with budget_usd and developer_reply (the developer's own
-      answer, quoted) only after you showed them the plan and budget and they
-      said yes in their own turn; run_agent refuses to run until then
-      (not_approved). Never approve on their behalf. status "kept" ends the session and keeps everything it made;
+      the timeline), budget_usd, approval_mode, title, or status.
+      approved=true with budget_usd proposes the plan and budget; it does not
+      approve them. The answer's approval.url is the session page: send it to
+      the developer and wait. Only they can approve, with one click there, and
+      run_agent answers not_approved until they do (raising the budget needs a
+      new approval). status "kept" ends the session and keeps everything it made;
       "discarded" ends it and deletes what it created (tests, test sets,
       metrics, requirements, targets, runs, tags) to the recycle bin, and
       leaves alone what it only used. Only discard when the developer asks.
@@ -3803,8 +3804,6 @@ tools:
           "first_check": {"conversations", "estimate_usd"}}.
       status:
         description: '"kept" or "discarded". Both end the session.'
-      developer_reply:
-        description: "With approved=true: the developer's reply to the plan, in their words."
 
   - name: log_session
     label: Logging to session
@@ -3878,7 +3877,9 @@ tools:
       returns test_run_id at once; poll get_run_summary until status is not
       "progress" or "queued". Each test plays repeats times inside one run
       (default 3; use 1 for a first small check). Runs are tagged local: they
-      compare with each other but never become the project's baseline.
+      compare with each other but never become the project's baseline. A
+      real run needs the developer's approval on the session page
+      (not_approved until then; its approve_url is the link to send them).
       Every probe the agent registered (@probe) reads its state before and
       after each test; the changes become effect spans that rules can target
       with on "effect". A probe that is not partitioned makes the run go one

@@ -15,7 +15,13 @@ from rhesis.backend.app.services.dev_run import start as start_module
 from rhesis.backend.app.services.dev_run.code_version import fingerprint, upsert_code_version
 from rhesis.backend.app.services.dev_run.origin import DEV_RUN_KEY, stamp_dev_run
 from rhesis.backend.app.services.test_set import run_repeats
-from tests.backend.dev_session.conftest import SESSIONS, scoped, start, unique
+from tests.backend.dev_session.conftest import (
+    SESSIONS,
+    propose_and_approve,
+    scoped,
+    start,
+    unique,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -60,13 +66,11 @@ def readiness(monkeypatch):
 
 
 @pytest.fixture
-def session(authenticated_client, org_scope, readiness):
+def session(authenticated_client, org_scope, readiness, test_db, authenticated_user_id):
     response = start(authenticated_client, unique("support-agent"), budget_usd=2)
     assert response.status_code == status.HTTP_200_OK, response.text
     started = response.json()
-    approval = {"budget_usd": 2, "approved": True, "developer_reply": "Yes, go ahead."}
-    approved = authenticated_client.patch(f"{SESSIONS}{started['session_id']}", json=approval)
-    assert approved.status_code == status.HTTP_200_OK, approved.text
+    propose_and_approve(authenticated_client, test_db, authenticated_user_id, started["session_id"])
     return started
 
 
@@ -213,6 +217,19 @@ class TestRunAgent:
                 )
             ]
         assert "budget_stop" in kinds
+
+    def test_waits_for_the_developers_click_after_a_budget_raise(
+        self, authenticated_client, session, agent, test_set
+    ):
+        # The agent's own approved=true is only a proposal; the earlier click covered 2 USD.
+        sid = session["session_id"]
+        authenticated_client.patch(f"{SESSIONS}{sid}", json={"budget_usd": 4, "approved": True})
+        response = _run(authenticated_client, session, test_set_id=test_set["id"])
+
+        assert response.status_code == status.HTTP_409_CONFLICT, response.text
+        detail = response.json()["detail"]
+        assert detail["code"] == "not_approved"
+        assert detail["approve_url"].endswith(f"/sessions/{sid}?approve=1")
 
     def test_not_connected_is_refused(
         self, authenticated_client, session, agent, test_set, monkeypatch

@@ -15,7 +15,11 @@ from sqlalchemy.orm import Session
 from rhesis.backend.app.auth.capabilities import Permission, capability
 from rhesis.backend.app.auth.principal import resolve_principal_from_request
 from rhesis.backend.app.auth.rbac import authorize, denial, require_object
-from rhesis.backend.app.auth.user_utils import require_current_user_or_token
+from rhesis.backend.app.auth.user_utils import (
+    is_interactive_request,
+    require_current_user_or_token,
+    require_interactive_user,
+)
 from rhesis.backend.app.constants import (
     DEV_SESSION_RESOURCE_NAME,
     DEV_SESSION_ROUTE_PREFIX,
@@ -48,9 +52,10 @@ from rhesis.backend.app.schemas.dev_session import (
     DevSessionStart,
     DevSessionStarted,
     DevSessionUpdate,
+    DevSessionUpdated,
 )
 from rhesis.backend.app.services.dev_run import start
-from rhesis.backend.app.services.dev_session import service
+from rhesis.backend.app.services.dev_session import approval, service
 from rhesis.backend.app.services.dev_session.errors import DevSessionProblem
 from rhesis.backend.app.services.dev_session.page import session_page
 from rhesis.backend.app.services.dev_session.repo import (
@@ -231,10 +236,11 @@ def read_dev_session_page(
     with _in_session_project(
         request, db, current_user, session_id, Permission.DevSession.READ
     ) as session:
-        return DevSessionPage.model_validate(session_page(db, session))
+        page = session_page(db, session, can_approve=is_interactive_request(request))
+        return DevSessionPage.model_validate(page)
 
 
-@router.patch("/{session_id}", response_model=DevSessionRead)
+@router.patch("/{session_id}", response_model=DevSessionUpdated)
 def update_dev_session(
     session_id: uuid.UUID,
     payload: DevSessionUpdate,
@@ -253,7 +259,31 @@ def update_dev_session(
             )
         except DevSessionProblem as problem:
             raise problem.http() from problem
-        return DevSessionRead.model_validate(session)
+        updated = DevSessionUpdated.model_validate(session)
+        if payload.approved and not approval.is_approved(db, session):
+            updated.approval = approval.waiting_for_developer(session)
+        return updated
+
+
+@router.post("/{session_id}/approval", response_model=DevSessionUpdated)
+def approve_dev_session(
+    session_id: uuid.UUID,
+    request: Request,
+    db: Session = Depends(get_tenant_db_session),
+    current_user: User = Depends(require_interactive_user),
+):
+    """The developer approves the plan and current budget. Only a person signed in to the
+    app can: API keys, app (OAuth) tokens and delegated tokens are refused with 403, so a
+    coding agent can never approve its own plan."""
+    with _in_session_project(
+        request, db, current_user, session_id, Permission.DevSession.UPDATE
+    ) as session:
+        _require_own(request, db, current_user, session)
+        try:
+            approval.approve_in_browser(db, session)
+        except DevSessionProblem as problem:
+            raise problem.http() from problem
+        return DevSessionUpdated.model_validate(session)
 
 
 @router.post("/{session_id}/runs", **capability(Permission.TestRun.EXECUTE))

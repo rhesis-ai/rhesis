@@ -11,7 +11,9 @@ from rhesis.backend.app.models.project_membership import ProjectMembership
 from rhesis.backend.app.scope import bypass_tenant_filter
 from tests.backend.dev_session.conftest import (
     SESSIONS,
+    browser_headers,
     make_project,
+    propose_and_approve,
     scoped,
     start,
     under_session,
@@ -262,32 +264,89 @@ class TestUpdate:
         }
 
         update = {"plan": plan, "budget_usd": 5, "approved": True}
-        response = authenticated_client.patch(
-            f"{SESSIONS}{sid}", json={**update, "developer_reply": "Yes, go ahead."}
-        )
+        response = authenticated_client.patch(f"{SESSIONS}{sid}", json=update)
 
         assert response.status_code == status.HTTP_200_OK, response.text
-        assert response.json()["budget_usd"] == 5.0
-        body = authenticated_client.get(f"{SESSIONS}{sid}").json()
-        assert body["plan"]["flows"][0]["name"] == "Refunds"
-        assert body["events"][0].endswith(" plan: Answers support chats. Issues refunds")
-        assert body["events"][1].endswith(' approval: plan and budget, 5.0 USD ("Yes, go ahead.")')
+        body = response.json()
+        assert body["budget_usd"] == 5.0
+        # An agent's approved=true is a proposal: it is told to send the link and wait.
+        assert body["approval"]["state"] == "needed"
+        assert body["approval"]["url"].endswith(f"/sessions/{sid}?approve=1")
+        assert "wait" in body["approval"]["next_step"]
+        detail = authenticated_client.get(f"{SESSIONS}{sid}").json()
+        assert detail["plan"]["flows"][0]["name"] == "Refunds"
+        assert detail["events"][0].endswith(" plan: Answers support chats. Issues refunds")
+        assert detail["events"][1].endswith(
+            " approval: plan and budget, 5.0 USD, proposed by the agent"
+        )
 
-    def test_an_approval_needs_the_developers_own_reply(self, authenticated_client, started):
+
+class TestApproval:
+    def test_only_a_person_in_the_browser_can_approve(
+        self, authenticated_client, started, test_db, authenticated_user_id
+    ):
         sid = started["session_id"]
-        response = authenticated_client.patch(
-            f"{SESSIONS}{sid}", json={"budget_usd": 5, "approved": True}
+        authenticated_client.patch(f"{SESSIONS}{sid}", json={"budget_usd": 3, "approved": True})
+
+        # An API key (what the CLI or MCP server would hold) is refused.
+        refused = authenticated_client.post(f"{SESSIONS}{sid}/approval")
+        assert refused.status_code == status.HTTP_403_FORBIDDEN
+        page = authenticated_client.get(f"{SESSIONS}{sid}/page").json()
+        assert page["approval"]["state"] == "needed" and page["approval"]["can_approve"] is False
+
+        browser = browser_headers(test_db, authenticated_user_id)
+        before = authenticated_client.get(f"{SESSIONS}{sid}/page", headers=browser).json()
+        assert before["approval"]["can_approve"] is True
+        approved = authenticated_client.post(f"{SESSIONS}{sid}/approval", headers=browser)
+        assert approved.status_code == status.HTTP_200_OK, approved.text
+        after = authenticated_client.get(f"{SESSIONS}{sid}/page", headers=browser).json()
+        assert after["approval"]["state"] == "approved"
+        assert after["approval"]["approved_budget_usd"] == 3.0
+        assert after["approval"]["can_approve"] is False
+
+    def test_an_app_token_from_browser_sign_in_cannot_approve(
+        self, authenticated_client, started, test_db, authenticated_user_id
+    ):
+        from rhesis.backend.app.auth.token_utils import create_session_token
+
+        sid = started["session_id"]
+        authenticated_client.patch(f"{SESSIONS}{sid}", json={"budget_usd": 3, "approved": True})
+        user = test_db.get(models.User, authenticated_user_id)
+        # What `rhesis login` holds: a session token for an app (azp), not the person's own.
+        app_token = create_session_token(user, azp="https://cli.example/client.json", epoch=0)
+        response = authenticated_client.post(
+            f"{SESSIONS}{sid}/approval", headers={"Authorization": f"Bearer {app_token}"}
+        )
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+
+    def test_agents_cannot_log_an_approval_as_the_developer(self, authenticated_client, started):
+        sid = started["session_id"]
+        response = authenticated_client.post(
+            f"{SESSIONS}{sid}/events",
+            json={"kind": "approval", "data": {"budget_usd": 2, "by": "developer"}},
         )
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
-        assert response.json()["detail"]["code"] == "approval_needs_reply"
 
-    def test_words_from_the_request_are_not_an_answer(self, authenticated_client, started):
-        # A coding agent quoted the request's own "keep it under 2 USD" as the approval.
+    def test_raising_the_budget_needs_a_new_approval(
+        self, authenticated_client, started, test_db, authenticated_user_id
+    ):
         sid = started["session_id"]
-        approval = {"budget_usd": 5, "approved": True, "developer_reply": "the refund flow."}
-        response = authenticated_client.patch(f"{SESSIONS}{sid}", json=approval)
-        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
-        assert "from the developer's request" in response.json()["detail"]["message"]
+        propose_and_approve(authenticated_client, test_db, authenticated_user_id, sid)
+        authenticated_client.patch(f"{SESSIONS}{sid}", json={"budget_usd": 9})
+        page = authenticated_client.get(
+            f"{SESSIONS}{sid}/page", headers=browser_headers(test_db, authenticated_user_id)
+        ).json()
+        assert page["approval"]["state"] == "needed" and page["approval"]["can_approve"]
+
+    def test_nothing_to_approve_without_a_budget(
+        self, authenticated_client, org_scope, readiness, test_db, authenticated_user_id
+    ):
+        sid = start(authenticated_client, unique("no-budget")).json()["session_id"]
+        browser = browser_headers(test_db, authenticated_user_id)
+        page = authenticated_client.get(f"{SESSIONS}{sid}/page", headers=browser).json()
+        assert page["approval"]["state"] == "no_budget" and not page["approval"]["can_approve"]
+        response = authenticated_client.post(f"{SESSIONS}{sid}/approval", headers=browser)
+        assert response.status_code == status.HTTP_409_CONFLICT
 
     def test_keep_ends_the_session(self, authenticated_client, started):
         sid = started["session_id"]

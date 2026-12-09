@@ -78,3 +78,23 @@ def start(client, repo_name, remote_url=None, **extra):
         body["repo"]["remote_url"] = remote_url
     body.update(extra)
     return client.post(SESSIONS, json=body)
+
+
+def browser_headers(test_db, user_id) -> dict:
+    """What the app's server sends for a person signed in in the browser."""
+    from rhesis.backend.app.auth.token_utils import create_session_token
+
+    return {"Authorization": f"Bearer {create_session_token(test_db.get(models.User, user_id))}"}
+
+
+def propose_and_approve(client, test_db, user_id, session_id, budget_usd=2):
+    """The agent proposes the plan and budget; the developer approves it in the browser."""
+    proposed = client.patch(
+        f"{SESSIONS}{session_id}", json={"budget_usd": budget_usd, "approved": True}
+    )
+    assert proposed.status_code == 200, proposed.text
+    approved = client.post(
+        f"{SESSIONS}{session_id}/approval", headers=browser_headers(test_db, user_id)
+    )
+    assert approved.status_code == 200, approved.text
+    return approved

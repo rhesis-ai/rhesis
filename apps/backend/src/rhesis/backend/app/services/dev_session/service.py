@@ -3,7 +3,6 @@
 Callers run these with the session scoped to the session's project.
 """
 
-import re
 from collections import defaultdict
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -37,8 +36,6 @@ from rhesis.backend.app.utils.crud_utils import bulk_delete_by_ids
 
 RECENT_EVENTS = 20
 _TITLE_LENGTH = 200
-#: Fewer words than this may well appear in a request by chance ("yes", "go ahead").
-_MIN_QUOTED_WORDS = 3
 # get_session stays under 1,200 tokens: each part of it is capped here.
 _LINE_TEXT = 64
 _REQUEST_TEXT = 200
@@ -123,8 +120,11 @@ def _event_text(kind: str, data: dict) -> str:
     if kind == SessionEventKind.NOTE:
         return _clip(data.get("text"))
     if kind == SessionEventKind.APPROVAL:
+        who = "by the developer" if data.get("by") else "proposed by the agent"
         reply = f' ("{data["reply"]}")' if data.get("reply") else ""
-        return f"{data.get('approved', 'plan and budget')}, {data.get('budget_usd')} USD{reply}"
+        return (
+            f"{data.get('approved', 'plan and budget')}, {data.get('budget_usd')} USD, {who}{reply}"
+        )
     if kind == SessionEventKind.PLAN:
         return _clip(data.get("summary"))
     if kind == SessionEventKind.RUN:
@@ -249,35 +249,9 @@ def _apply_fields(db: Session, session: DevSession, payload: DevSessionUpdate) -
         _record_approval(db, session, payload)
 
 
-def _normalised(text: str) -> str:
-    return " ".join(re.sub(r"[^\w\s]", " ", text.lower()).split())
-
-
-def _quoted_from_request(reply: str, request: str) -> bool:
-    """A reply of a few words copied from the request (such as its budget line) answers
-    nothing. Short replies like "yes" are let through, since a request may hold them too."""
-    words = _normalised(reply)
-    return len(words.split()) >= _MIN_QUOTED_WORDS and words in _normalised(request)
-
-
 def _record_approval(db: Session, session: DevSession, payload: DevSessionUpdate) -> None:
-    """Approval is the developer's, so it carries their own words; runs wait for it."""
-    if not payload.developer_reply:
-        raise DevSessionProblem(
-            422,
-            DevSessionError.APPROVAL_NEEDS_REPLY,
-            "Approving needs the developer's own reply to the plan.",
-            "Show the plan and budget, end your turn with one question, and when they answer "
-            "pass their words as developer_reply with approved=true.",
-        )
-    if _quoted_from_request(payload.developer_reply, session.request):
-        raise DevSessionProblem(
-            422,
-            DevSessionError.APPROVAL_NEEDS_REPLY,
-            "That reply is from the developer's request, not an answer to the plan.",
-            "Show the plan and budget, end your turn with one question, and pass the reply "
-            "they give then.",
-        )
+    """An agent's approved=true is a proposal: the plan and budget it wants approved. Only
+    the developer's click on the session page approves (``approval.approve_in_browser``)."""
     if session.budget_usd is None:
         raise DevSessionProblem(
             422,
@@ -285,9 +259,7 @@ def _record_approval(db: Session, session: DevSession, payload: DevSessionUpdate
             "An approval needs the budget the developer agreed to.",
             "Pass budget_usd with approved=true.",
         )
-    approval = ApprovalEventData(
-        budget_usd=float(session.budget_usd), reply=payload.developer_reply
-    )
+    approval = ApprovalEventData(budget_usd=float(session.budget_usd))
     dev_session_crud.add_event(db, session, SessionEventKind.APPROVAL.value, approval.model_dump())
 
 

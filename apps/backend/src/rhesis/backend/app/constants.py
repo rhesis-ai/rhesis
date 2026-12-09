@@ -188,6 +188,12 @@ class SessionEventKind(str, Enum):
     BUDGET_STOP = "budget_stop"
 
 
+class ApprovedBy(str, Enum):
+    """Who gave an approval event. Only the backend writes it, for a click in the browser."""
+
+    DEVELOPER = "developer"
+
+
 #: The kinds a client may log; the others are written by the backend.
 CLIENT_SESSION_EVENT_KINDS = frozenset(
     {
@@ -322,7 +328,6 @@ class DevSessionError(str, Enum):
     NOT_SESSION_OWNER = "not_session_owner"
     INVALID_STATUS_CHANGE = "invalid_status_change"
     INVALID_EVENT_KIND = "invalid_event_kind"
-    APPROVAL_NEEDS_REPLY = "approval_needs_reply"
     APPROVAL_NEEDS_BUDGET = "approval_needs_budget"
 
 

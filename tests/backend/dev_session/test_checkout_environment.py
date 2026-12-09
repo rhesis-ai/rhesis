@@ -13,7 +13,7 @@ from rhesis.backend.app.services.connector.manager import (
     _register_scope,
 )
 from rhesis.backend.app.services.dev_run import start as start_module
-from tests.backend.dev_session.conftest import SESSIONS, scoped, unique
+from tests.backend.dev_session.conftest import SESSIONS, propose_and_approve, scoped, unique
 
 pytestmark = pytest.mark.integration
 
@@ -54,12 +54,11 @@ def _start(client, checkout_id=CHECKOUT):
 
 
 @pytest.fixture
-def session(authenticated_client, org_scope, readiness):
+def session(authenticated_client, org_scope, readiness, test_db, authenticated_user_id):
     response = _start(authenticated_client)
     assert response.status_code == status.HTTP_200_OK, response.text
     started = response.json()
-    approval = {"budget_usd": 2, "approved": True, "developer_reply": "Yes, go ahead."}
-    authenticated_client.patch(f"{SESSIONS}{started['session_id']}", json=approval)
+    propose_and_approve(authenticated_client, test_db, authenticated_user_id, started["session_id"])
     return started
 
 

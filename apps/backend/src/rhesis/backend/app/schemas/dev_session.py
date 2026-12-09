@@ -81,15 +81,10 @@ class DevSessionUpdate(_Strict):
     plan: Optional[SessionPlan] = None
     budget_usd: Budget = Field(default=None, ge=0, le=_MAX_BUDGET_USD)
     approved: Optional[bool] = Field(
-        default=None, description="With budget_usd: the developer approved the plan and budget"
-    )
-    developer_reply: Optional[str] = Field(
         default=None,
-        min_length=1,
-        max_length=500,
         description=(
-            "Required with approved: the developer's own reply to the plan, quoted. Shown on "
-            "the session page next to the approval."
+            "With budget_usd: propose the plan and budget. Only the developer approves, on the "
+            "session page."
         ),
     )
     approval_mode: Optional[ApprovalMode] = None
@@ -182,6 +177,28 @@ class DevSessionRead(WithPermittedActions):
     ended_at: Optional[datetime] = None
 
 
+class ApprovalNeeded(BaseModel):
+    state: str
+    url: str
+    next_step: str
+
+
+class DevSessionUpdated(DevSessionRead):
+    """The session after an update; ``approval`` says what happens to a proposed plan."""
+
+    approval: Optional[ApprovalNeeded] = None
+
+
+class PageApproval(BaseModel):
+    state: str = Field(description="approved, needed, no_budget or not_needed")
+    budget_usd: Optional[float] = None
+    approved_budget_usd: Optional[float] = None
+    approved_at: Optional[datetime] = None
+    can_approve: bool = Field(
+        False, description="Only a person signed in to the app may approve, never a token"
+    )
+
+
 class ProjectRef(BaseModel):
     id: UUID4
     name: str
@@ -222,6 +239,7 @@ class DevSessionPage(DevSessionRead):
     repo: PageRepo
     spent_usd: float
     budget_stop: Optional[dict] = None
+    approval: Optional[PageApproval] = None
     read: Optional[dict] = None
     plan: Optional[dict] = None
     runs: List[dict] = Field(default_factory=list)

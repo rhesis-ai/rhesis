@@ -35,6 +35,7 @@ from rhesis.backend.app.services.dev_run.code_version import read_agent, upsert_
 from rhesis.backend.app.services.dev_run.effects import PROBES_KEY
 from rhesis.backend.app.services.dev_run.estimate import RunShape, estimate_run
 from rhesis.backend.app.services.dev_run.origin import DEV_RUN_KEY, dev_run_attributes
+from rhesis.backend.app.services.dev_session.approval import approve_url, is_approved
 from rhesis.backend.app.services.dev_session.errors import DevSessionProblem, session_ended
 from rhesis.backend.app.services.dev_session.repo import session_environment
 from rhesis.backend.app.services.dev_session.service import session_url
@@ -200,14 +201,6 @@ def plan_estimate(
     return endpoint, test_set, estimate, sequential
 
 
-def has_approval(db: Session, session: DevSession) -> bool:
-    """An approval the developer gave in their own words; a budget alone is not one."""
-    events = dev_session_crud.events_of_kinds(
-        db, session.id, [SessionEventKind.APPROVAL.value], limit=20
-    )
-    return any((event.data or {}).get("reply") for event in events)
-
-
 def _refuse_over_budget(db: Session, session: DevSession, estimate: RunEstimate, cap) -> None:
     budget = estimate.budget
     needed = estimate.cost_usd.high
@@ -219,14 +212,16 @@ def _refuse_over_budget(db: Session, session: DevSession, estimate: RunEstimate,
             "Ask the developer for a budget, then call update_session with budget_usd and "
             "approved=true.",
         )
-    if not has_approval(db, session):
+    if not is_approved(db, session):
         raise _problem(
             409,
             DevRunError.NOT_APPROVED,
-            "The developer has not approved the plan and budget yet, so nothing can run.",
-            "Show them the plan and the budget, end your turn with one question, and when they "
-            "say yes call update_session(budget_usd, approved=true, developer_reply=<their "
-            "words>).",
+            "The developer has not approved this plan and budget on the session page yet, so "
+            "nothing can run.",
+            "Propose the plan and budget with update_session(plan, budget_usd, approved=true), "
+            f"send the developer {approve_url(session.id)} and wait: they approve there with "
+            "one click. Raising the budget needs a new approval.",
+            approve_url=approve_url(session.id),
         )
     if cap is not None and needed > cap:
         raise _problem(

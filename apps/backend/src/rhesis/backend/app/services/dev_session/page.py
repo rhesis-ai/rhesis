@@ -29,6 +29,7 @@ from rhesis.backend.app.services.dev_run.failures import (
     test_labels,
 )
 from rhesis.backend.app.services.dev_run.summary import run_summary
+from rhesis.backend.app.services.dev_session.approval import approval_view
 
 # Each part is capped so a long session still loads quickly.
 MAX_EVENTS = 200
@@ -194,7 +195,8 @@ def _items(db: Session, session: DevSession) -> List[Dict[str, Any]]:
     return groups
 
 
-def session_page(db: Session, session: DevSession) -> Dict[str, Any]:
+def session_page(db: Session, session: DevSession, can_approve: bool = False) -> Dict[str, Any]:
+    """``can_approve``: the viewer is a person signed in to the app, who alone may approve."""
     events = dev_session_crud.events_of_kinds(
         db, session.id, [kind.value for kind in _PAGE_EVENTS], MAX_EVENTS
     )
@@ -218,6 +220,7 @@ def session_page(db: Session, session: DevSession) -> Dict[str, Any]:
         "repo": {"name": session.repo.get("name"), "key": key, "web_url": _repo_web(key)},
         "spent_usd": session_spent(db, session),
         "budget_stop": _budget_stop(session, events),
+        "approval": approval_view(db, session, can_approve),
         "read": _read(by_kind[SessionEventKind.READ.value]),
         "plan": _plan(db, session.plan),
         "runs": [_run(db, run) for run in get_session_runs(db, session.id)],
