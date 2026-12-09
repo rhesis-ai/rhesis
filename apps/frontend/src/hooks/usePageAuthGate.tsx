@@ -41,8 +41,8 @@ type PageAuthGateResult =
   | ({ ready: false; node: React.ReactNode } & GateFlags);
 
 /**
- * The read guard every protected page applies: still resolving (session, then
- * permissions) -> AccessDenied -> no-session, in that order, identical across
+ * The read guard every protected page applies: session loading -> no session
+ * -> permissions loading -> AccessDenied, in that order, identical across
  * every page. This is the CLIENT-side check -- it always re-verifies,
  * independent of whatever `fetchListPage` decided server-side about whether to
  * embed data (see that function's docstring for why both layers matter).
@@ -84,34 +84,29 @@ export function usePageAuthGate({
 
   const crumbs = breadcrumbs ?? [];
 
-  if (isSessionLoading(status) || loading) {
-    // A detail page's title is the record's name, which hasn't arrived either.
-    const node = pendingTitle ? (
-      <SkeletonMode>
-        <PageLayout
-          title={<PageTitlePlaceholder />}
-          breadcrumbs={crumbs}
-          pendingCrumbs={1}
-        >
-          {null}
-        </PageLayout>
-      </SkeletonMode>
-    ) : (
-      <PageLayout title={title} description={description} breadcrumbs={crumbs}>
+  // A detail page's title is the record's name, which hasn't arrived either.
+  const waiting = pendingTitle ? (
+    <SkeletonMode>
+      <PageLayout
+        title={<PageTitlePlaceholder />}
+        breadcrumbs={crumbs}
+        pendingCrumbs={1}
+      >
         {null}
       </PageLayout>
-    );
-    return { ready: false, node, ...flags };
-  }
+    </SkeletonMode>
+  ) : (
+    <PageLayout title={title} description={description} breadcrumbs={crumbs}>
+      {null}
+    </PageLayout>
+  );
 
-  if (!allowed) {
-    return {
-      ready: false,
-      node: <AccessDenied resource={resource} />,
-      ...flags,
-    };
-  }
+  if (isSessionLoading(status))
+    return { ready: false, node: waiting, ...flags };
 
+  // Before the permission checks, because without a session the permission
+  // query never runs: `loading` would stay true for good and nothing below
+  // would ever be reached.
   if (!isAuthenticated(status)) {
     return {
       ready: false,
@@ -126,6 +121,16 @@ export function usePageAuthGate({
           </Box>
         </PageLayout>
       ),
+      ...flags,
+    };
+  }
+
+  if (loading) return { ready: false, node: waiting, ...flags };
+
+  if (!allowed) {
+    return {
+      ready: false,
+      node: <AccessDenied resource={resource} />,
       ...flags,
     };
   }
