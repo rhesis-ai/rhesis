@@ -1,3 +1,4 @@
+import { PAGE_HEADERS } from '@/constants/page-headers';
 import type { ApiClientFactory } from '@/utils/api-client/client-factory';
 import { Capability } from '@/constants/capabilities';
 import { escapeODataValue } from '@/utils/odata-filter';
@@ -81,7 +82,8 @@ const METRICS_FILTERS = {
 } as const;
 
 export const metricsList = defineList({
-  title: 'Metrics',
+  title: PAGE_HEADERS.metrics.title,
+  description: PAGE_HEADERS.metrics.description,
   resource: 'metrics',
   capability: Capability.Metric.READ,
   defaultPageSize: 25,

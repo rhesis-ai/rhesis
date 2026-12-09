@@ -41,6 +41,7 @@ const JOBS_FILTERS = {
 
 export const jobsList = defineList<Job, typeof JOBS_FILTERS>({
   title: PAGE_HEADERS.jobs.title,
+  description: PAGE_HEADERS.jobs.description,
   resource: 'jobs',
   capability: Capability.Job.READ,
   defaultPageSize: 25,

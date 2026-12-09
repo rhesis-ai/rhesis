@@ -17,6 +17,7 @@ const TASKS_FILTERS = {
  */
 export const tasksList = defineList({
   title: PAGE_HEADERS.tasks.title,
+  description: PAGE_HEADERS.tasks.description,
   resource: 'tasks',
   capability: Capability.Task.READ,
   defaultPageSize: 25,

@@ -29,6 +29,12 @@ export const PAGE_HEADERS = {
       'Experiments are named bundles of parameter values that can be pinned to test runs, ensuring reproducible and comparable executions across your project.',
     href: '/experiments',
   },
+  explorer: {
+    title: 'Explorer',
+    description:
+      'Interactive sessions to discover requirements, generate tests, and export them to test sets.',
+    href: '/explorer',
+  },
   insights: {
     title: 'Insights',
     description:

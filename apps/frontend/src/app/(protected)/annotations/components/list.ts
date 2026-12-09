@@ -40,6 +40,7 @@ export const annotationsList = defineList<
   typeof ANNOTATIONS_FILTERS
 >({
   title: PAGE_HEADERS.annotations.title,
+  description: PAGE_HEADERS.annotations.description,
   resource: 'annotations',
   capability: Capability.Annotation.READ,
   defaultPageSize: 25,

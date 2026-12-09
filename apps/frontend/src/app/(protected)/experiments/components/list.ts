@@ -1,3 +1,4 @@
+import { PAGE_HEADERS } from '@/constants/page-headers';
 import type { ApiClientFactory } from '@/utils/api-client/client-factory';
 import { Capability } from '@/constants/capabilities';
 import { defineList } from '@/utils/list';
@@ -18,7 +19,8 @@ const EXPERIMENTS_FILTERS = {
  * callers of `listExperiments` still expect its own shape.
  */
 export const experimentsList = defineList({
-  title: 'Experiments',
+  title: PAGE_HEADERS.experiments.title,
+  description: PAGE_HEADERS.experiments.description,
   resource: 'experiments',
   capability: Capability.Experiment.READ,
   defaultPageSize: 25,
