@@ -1324,7 +1324,7 @@ def _labelled(result: MetricResult, target: Target) -> MetricResult:
 
 
 def _single_turn(target: Target, units: Sequence[Unit]) -> bool:
-    # A single-turn test's one turn gives the metric's own result, as it always has. One turn
+    # A one-turn test's turn gives the metric's own result, as it always has. One turn
     # left by a filter, or after given history, is still counted, as "1 of 1 turns".
     return (
         target.on is TargetKind.TURN

@@ -22,7 +22,7 @@ RETRIEVAL_METRIC_ID = UUID("00000000-0000-4000-8000-0000000000a2")
 
 
 def one_turn() -> TestSpec:
-    """Today's single-turn test: one question and the answer it expects."""
+    """One question and the answer it expects."""
     return TestSpec(
         turns=[Turn(input="What is the capital of France?", expect=Expect(response="Paris"))]
     )
@@ -62,7 +62,7 @@ def opening_then_simulation() -> TestSpec:
 
 
 def simulation_only() -> TestSpec:
-    """Today's multi-turn test: no written turns, Penelope runs the whole conversation."""
+    """Penelope runs the whole conversation, with no written turns."""
     return TestSpec(
         simulation=Simulation(scenario="A first-time user who is unsure what to ask."),
         expect=Expect(goal="The assistant explains what it can help with."),
