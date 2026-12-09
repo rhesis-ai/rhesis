@@ -34,7 +34,11 @@ from rhesis.backend.app.mcp_server.tools import (
     apply_query_overrides,
     build_tools_and_operations,
     format_list_response,
+    format_unknown,
     request_body,
+    take_path,
+    take_query,
+    unknown_arguments,
     visible_tools_for,
 )
 from rhesis.backend.app.provenance import Channel, in_process_headers
@@ -207,22 +211,11 @@ def _create_mcp_server(fastapi_app: Any) -> MCPServer:
             if session_value:
                 headers[DEV_SESSION_HEADER] = str(session_value)
 
-        # 1. Path params: pop from arguments, substitute in URL
-        path = op["path"]
-        for param in op["parameters"]:
-            if param.get("in") == "path" and param["name"] in arguments:
-                path = path.replace(
-                    f"{{{param['name']}}}",
-                    str(arguments.pop(param["name"])),
-                )
-
-        # 2. Query params: pop from arguments (agent sees sanitized names,
-        #    e.g. "filter" for the "$filter" alias — see build_input_schema)
-        query: Dict[str, Any] = {}
-        for param in op["parameters"]:
-            client_name = param["name"].lstrip("$")
-            if param.get("in") == "query" and client_name in arguments:
-                query[param["name"]] = arguments.pop(client_name)
+        path = take_path(arguments, op)
+        query = take_query(arguments, op)
+        unknown = unknown_arguments(arguments, op)
+        if unknown:
+            return [mcp_types.TextContent(type="text", text=format_unknown(name, unknown, op))]
 
         # Apply default_query and page_size peek-ahead. Both are declared in
         # mcp_tools.yaml and enforced here regardless of what the agent passed.

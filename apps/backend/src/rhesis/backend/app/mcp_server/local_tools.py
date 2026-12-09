@@ -24,8 +24,12 @@ from rhesis.backend.app.mcp_server.tools import (
     apply_query_overrides,
     build_tools_and_operations,
     format_list_response,
+    format_unknown,
     load_tool_configs,
     request_body,
+    take_path,
+    take_query,
+    unknown_arguments,
     visible_tools_for,
 )
 from rhesis.backend.app.provenance import Channel, in_process_headers
@@ -139,22 +143,13 @@ class LocalToolProvider(MCPTool):
         if self._project_id:
             headers["X-Project-Id"] = self._project_id
 
-        # Path params
-        path = op["path"]
-        for param in op["parameters"]:
-            if param.get("in") == "path" and param["name"] in arguments:
-                path = path.replace(
-                    f"{{{param['name']}}}",
-                    str(arguments.pop(param["name"])),
-                )
-
-        # Query params (agent sees sanitized names, e.g. "filter" for the
-        # "$filter" alias — see build_input_schema)
-        query: Dict[str, Any] = {}
-        for param in op["parameters"]:
-            client_name = param["name"].lstrip("$")
-            if param.get("in") == "query" and client_name in arguments:
-                query[param["name"]] = arguments.pop(client_name)
+        path = take_path(arguments, op)
+        query = take_query(arguments, op)
+        unknown = unknown_arguments(arguments, op)
+        if unknown:
+            return ToolResult(
+                tool_name=tool_name, success=False, error=format_unknown(tool_name, unknown, op)
+            )
 
         # Apply default_query and page_size peek-ahead.
         query, current_skip, page_size = apply_query_overrides(query, op)

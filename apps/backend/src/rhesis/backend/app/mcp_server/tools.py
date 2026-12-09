@@ -5,6 +5,7 @@ configured tools matched against the FastAPI OpenAPI schema, and
 produces a list of ``mcp.types.Tool`` objects plus a dispatcher map.
 """
 
+import json
 import logging
 from pathlib import Path
 from typing import Any, Dict, FrozenSet, List, Optional, Tuple
@@ -226,6 +227,61 @@ def load_tool_labels() -> Dict[str, str]:
 # ── Shared query / response helpers ───────────────────────────────
 
 
+#: A list answer stops here, about 5,000 tokens; the rest is a next page. One read of a list
+#: whose rows nest whole objects (a test run carries its test set, endpoint and project) was
+#: tens of thousands of tokens.
+MAX_LIST_RESPONSE_CHARS = 20_000
+
+
+def take_path(arguments: Dict[str, Any], op: Dict[str, Any]) -> str:
+    """Pops the path params from ``arguments`` into the operation's path."""
+    path = op["path"]
+    for param in op["parameters"]:
+        if param.get("in") == "path" and param["name"] in arguments:
+            path = path.replace(f"{{{param['name']}}}", str(arguments.pop(param["name"])))
+    return path
+
+
+def take_query(arguments: Dict[str, Any], op: Dict[str, Any]) -> Dict[str, Any]:
+    """Pops the query params from ``arguments``. The schema shows ``$filter`` as ``filter``,
+    but the OData name a model knows is taken too, rather than dropped."""
+    query: Dict[str, Any] = {}
+    for param in op["parameters"]:
+        if param.get("in") != "query":
+            continue
+        for key in (param["name"].lstrip("$"), param["name"]):
+            if key in arguments:
+                query[param["name"]] = arguments.pop(key)
+                break
+    return query
+
+
+def unknown_arguments(arguments: Dict[str, Any], op: Dict[str, Any]) -> List[str]:
+    """What is left after path and query params on a tool that takes no body. It would be
+    dropped without a word, so a call narrowed by a made-up argument returns everything."""
+    if op.get("has_body") or not arguments:
+        return []
+    return sorted(arguments)
+
+
+def format_unknown(name: str, unknown: List[str], op: Dict[str, Any]) -> str:
+    """Refuses a call with arguments the tool does not take, rather than run it without them."""
+    accepted = sorted(
+        param["name"].lstrip("$")
+        for param in op["parameters"]
+        if param.get("in") in ("path", "query")
+    )
+    return json.dumps(
+        {
+            "error": True,
+            "detail": (
+                f"{name} does not take {', '.join(unknown)}, so nothing was run. "
+                f"It takes: {', '.join(accepted) or 'none'}."
+            ),
+        }
+    )
+
+
 def request_body(arguments: Dict[str, Any], op: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """What is left after path and query params, as the JSON body. A POST whose fields are
     all optional still gets ``{}``, or FastAPI answers 422 "Field required"."""
@@ -252,14 +308,26 @@ def apply_query_overrides(
         if key not in query:
             query[key] = value
 
-    # peek-ahead pagination: request one extra item to detect has_more
+    # peek-ahead pagination: request one extra item to detect has_more. A caller may ask for
+    # fewer rows than the page size, never more.
     page_size: Optional[int] = op.get("page_size")
     current_skip: int = 0
     if page_size is not None:
         current_skip = int(query.get("skip", 0))
+        asked = _positive_int(query.get("limit"))
+        if asked is not None:
+            page_size = min(page_size, asked)
         query["limit"] = page_size + 1
 
     return query, current_skip, page_size
+
+
+def _positive_int(value: Any) -> Optional[int]:
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        return None
+    return number if number > 0 else None
 
 
 def annotate_write_count(
@@ -324,14 +392,23 @@ def format_list_response(
 
     has_more = len(data) > page_size
     items = data[:page_size]
+    cut = False
+    while len(items) > 1 and len(json.dumps(items, default=str)) > MAX_LIST_RESPONSE_CHARS:
+        items = items[:-1]
+        cut = has_more = True
     meta: Dict[str, Any] = {"returned": len(items), "has_more": has_more}
     if has_more:
-        meta["next_skip"] = current_skip + page_size
+        meta["next_skip"] = current_skip + len(items)
         meta["hint"] = (
             f"Showing {len(items)} results — there are more. "
             "Use $filter to narrow (e.g. $filter=name eq 'x') "
             f"or call again with skip={meta['next_skip']} for the next page."
         )
+        if cut:
+            meta["hint"] += (
+                " This page was cut to keep the answer small: pass $select with only the "
+                "fields you need to get more rows per page."
+            )
     elif not items and not current_skip:
         # An empty page is the answer, and saying so beats handing back a bare
         # []. A model given nothing tends to fill the gap -- issue #2402 was
