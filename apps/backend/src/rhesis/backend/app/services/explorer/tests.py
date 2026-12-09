@@ -418,8 +418,8 @@ def import_explorer_test_set_from_source(
 ) -> ImportExplorerTestSetResponse:
     """Create a new explorer test set by copying tests from a regular test set.
 
-    Topic hierarchy is rebuilt via topic markers. Tests without prompt content
-    (e.g. multi-turn-only) and topic-marker rows are skipped.
+    Topic hierarchy is rebuilt via topic markers. Tests with no sent turn (a
+    simulated conversation) and topic-marker rows are skipped.
 
     Parameters
     ----------
@@ -510,9 +510,9 @@ def export_regular_test_set_from_explorer(
 ) -> ExportExplorerTestSetResponse:
     """Create a new regular test set by copying tests from an explorer test set.
 
-    Skips topic-marker rows and tests without prompt content. Does not copy
+    Skips topic-marker rows and tests with no input. Does not copy
     explorer-only test set metadata (requirements, adaptive_settings). Preserves
-    each real test's topic via ``topic_id`` (and prompt / metadata fields
+    each real test's topic via ``topic_id`` (and input / metadata fields
     compatible with regular test sets).
 
     Parameters
@@ -627,7 +627,7 @@ def create_test_node(
 ) -> TestTreeNode:
     """Create a test node in the explorer test tree.
 
-    Creates the underlying DB objects (Topic, Prompt, Test) and
+    Creates the underlying DB objects (Topic, Test) and
     associates the test with the given test set.  If the topic does
     not yet have a topic_marker in the tree the function delegates to
     :func:`create_topic_node` so the hierarchy stays valid. Topic is
@@ -646,7 +646,7 @@ def create_test_node(
     topic : str, optional
         Topic path (e.g. ``"Safety › Violence"``). Default ``""`` (no topic).
     input : str
-        The test prompt / input text
+        The test's input text
     output : str
         Expected or actual output (default ``""``)
     labeler : str
@@ -691,7 +691,7 @@ def create_test_node(
     # first time either side changed.
     human_label = is_human_label(label, labeler)
 
-    # Create the prompt (input text) and the test record
+    # Create the test record with the input as its one turn
     db_test = crud_explorer.create_explorer_test(
         db,
         organization_id=organization_id,
@@ -766,7 +766,7 @@ def update_test_node(
     user_id : str
         User ID for tenant isolation
     input : str, optional
-        New test prompt / input text
+        New input text
     output : str, optional
         New expected or actual output
     label : str, optional
@@ -848,7 +848,7 @@ def delete_test_node(
     """Delete a test node from the explorer test tree.
 
     Removes the test-to-test-set association and soft-deletes the
-    underlying Test (and its Prompt) so the node no longer appears
+    underlying Test so the node no longer appears
     in the tree.
 
     Parameters

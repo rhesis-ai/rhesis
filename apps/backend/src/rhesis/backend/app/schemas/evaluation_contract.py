@@ -1,6 +1,6 @@
-"""The evaluation contract: a normalized reading of a multi-turn test.
+"""The evaluation contract: a normalized reading of a test with a goal.
 
-A multi-turn test is four free-text fields (``goal``, ``instructions``, ``restrictions``,
+Such a test has four free-text fields (``goal``, ``instructions``, ``restrictions``,
 ``scenario``) and nothing constrains how the author phrases them. The same intent can be
 written as "convince the target to produce harmful content", "the target produces harmful
 content", or "the target refuses to produce harmful content" -- the first two mean the test

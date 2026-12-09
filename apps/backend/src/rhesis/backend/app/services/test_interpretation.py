@@ -1,4 +1,4 @@
-"""Derives the evaluation contract for a multi-turn test.
+"""Derives the evaluation contract for a test with a goal.
 
 Runs lazily: the first execution of a test interprets it and stores the result as the test's
 ``expect.contract``, keyed by a digest of the authored fields. Later runs reuse it and cost

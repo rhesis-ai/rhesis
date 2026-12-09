@@ -47,7 +47,7 @@ def build_spec(**fields: Any) -> TestSpec:
 
 def spec_of(test: Any) -> TestSpec:
     """The stored test as a ``TestSpec``. Raises ``SpecError`` when it breaks a rule, as a few
-    tests carried over from before the rules did (a multi-turn test with no goal)."""
+    tests carried over from before the rules did (a conversation with no goal)."""
     return build_spec(
         turns=test.turns or [],
         simulation=simulation_of(test),

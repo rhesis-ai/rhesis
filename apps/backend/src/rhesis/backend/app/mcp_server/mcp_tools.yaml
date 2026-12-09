@@ -2905,7 +2905,7 @@ tools:
       The tool calls a trace made, in the shape a test's expected tool calls
       take, read the way the Tool Call Trajectory rule reads them: a call both
       recorded and reported counts once within each turn, each turn's calls
-      are the ones under that turn, and a failed turn a multi-turn test
+      are the ones under that turn, and a failed turn a conversation
       retried is left out. tool_calls is the whole run's list; per_turn has
       one list per turn on a conversation and is null otherwise. Small,
       unlike get_trace. ENTITY: Trace. PREREQUISITES: trace_id and
