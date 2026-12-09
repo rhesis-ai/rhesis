@@ -12,6 +12,10 @@ describe('retentionLabel', () => {
     expect(retentionLabel(90)).toBe('90 days');
     expect(retentionLabel(400)).toBe('400 days');
   });
+
+  it('calls no retention forever', () => {
+    expect(retentionLabel(null)).toBe('Forever');
+  });
 });
 
 describe('parseRetentionDays', () => {

@@ -32,6 +32,7 @@ import type { AuditLogSettings, AuditLogSettingsUpdate } from '../types';
 import { listRowSx, listSx } from './AuditApiAccessCard';
 
 const CUSTOM = 'custom';
+const FOREVER = 'forever';
 
 /** Why someone would pick each preset. */
 const PRESET_HINTS: Record<number, string> = {
@@ -115,6 +116,11 @@ function RetentionOption({
   );
 }
 
+function choiceFor(days: number | null): string {
+  if (days === null) return FOREVER;
+  return isPresetRetention(days) ? String(days) : CUSTOM;
+}
+
 function RetentionForm({
   settings,
   canManage,
@@ -123,22 +129,27 @@ function RetentionForm({
   canManage: boolean;
 }) {
   const saved = settings.retention_days;
-  const [choice, setChoice] = React.useState(
-    isPresetRetention(saved) ? String(saved) : CUSTOM
-  );
-  const [customDays, setCustomDays] = React.useState(String(saved));
+  const [choice, setChoice] = React.useState(choiceFor(saved));
+  const [customDays, setCustomDays] = React.useState(String(saved ?? ''));
   const update = useUpdateAuditLogSettings();
 
   // A save, or a lower plan cap clamping the choice, moves the saved value.
   React.useEffect(() => {
-    setChoice(isPresetRetention(saved) ? String(saved) : CUSTOM);
-    setCustomDays(String(saved));
+    setChoice(choiceFor(saved));
+    setCustomDays(String(saved ?? ''));
   }, [saved]);
 
-  const days =
-    choice === CUSTOM ? parseRetentionDays(customDays) : Number(choice);
-  const customInvalid = choice === CUSTOM && days === null;
   const planMax = settings.max_retention_days;
+  const customMax = planMax ?? MAX_RETENTION_DAYS;
+  const customParsed = parseRetentionDays(customDays);
+  const customInvalid =
+    choice === CUSTOM && (customParsed === null || customParsed > customMax);
+  const days =
+    choice === FOREVER
+      ? null
+      : choice === CUSTOM
+        ? customParsed
+        : Number(choice);
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
@@ -152,7 +163,7 @@ function RetentionForm({
         sx={{ gap: 1 }}
       >
         {RETENTION_PRESETS.map(preset => {
-          const abovePlan = preset.days > planMax;
+          const abovePlan = planMax !== null && preset.days > planMax;
           return (
             <RetentionOption
               key={preset.days}
@@ -164,10 +175,23 @@ function RetentionForm({
             />
           );
         })}
+        {planMax === null && (
+          <RetentionOption
+            value={FOREVER}
+            label="Keep forever"
+            hint="Nothing is deleted"
+            selected={choice === FOREVER}
+            disabled={!canManage}
+          />
+        )}
         <RetentionOption
           value={CUSTOM}
           label="Custom"
-          hint={`Up to ${retentionLabel(planMax)} on your plan`}
+          hint={
+            planMax !== null && planMax < MAX_RETENTION_DAYS
+              ? `Up to ${retentionLabel(planMax)} on your plan`
+              : `Up to ${retentionLabel(customMax)}`
+          }
           selected={choice === CUSTOM}
           disabled={!canManage}
         />
@@ -185,9 +209,9 @@ function RetentionForm({
           }}
           disabled={!canManage}
           error={customInvalid}
-          helperText={`${MIN_RETENTION_DAYS} to ${MAX_RETENTION_DAYS} days`}
+          helperText={`${MIN_RETENTION_DAYS} to ${customMax} days`}
           slotProps={{
-            htmlInput: { min: MIN_RETENTION_DAYS, max: MAX_RETENTION_DAYS },
+            htmlInput: { min: MIN_RETENTION_DAYS, max: customMax },
           }}
           sx={{ maxWidth: theme => theme.spacing(25) }}
         />
@@ -209,10 +233,8 @@ function RetentionForm({
         <Box>
           <Button
             variant="contained"
-            disabled={days === null || days === saved || update.isPending}
-            onClick={() => {
-              if (days !== null) update.mutate({ retention_days: days });
-            }}
+            disabled={customInvalid || days === saved || update.isPending}
+            onClick={() => update.mutate({ retention_days: days })}
           >
             {update.isPending ? 'Saving…' : 'Save retention'}
           </Button>
