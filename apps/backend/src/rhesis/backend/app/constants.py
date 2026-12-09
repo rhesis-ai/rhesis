@@ -183,6 +183,8 @@ class ProjectAttributeKey(str, Enum):
 
     TRACE_METRICS = "trace_metrics"
     CONVERSATION_QUIET_SECONDS = "conversation_quiet_seconds"
+    TRACE_SAMPLING_RATE = "trace_sampling_rate"
+    TRACE_RETENTION_DAYS = "trace_retention_days"
 
 
 # Legacy status-name vocabularies, kept only for the write-path bridges that

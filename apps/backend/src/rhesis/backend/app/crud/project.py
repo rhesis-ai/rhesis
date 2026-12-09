@@ -38,6 +38,18 @@ def find_project(db: Session, project_id: str) -> Optional[models.Project]:
     return db.query(models.Project).filter(models.Project.id == project_id).first()
 
 
+def list_project_attributes(db: Session, organization_id: str):
+    """``(id, attributes)`` of every project in the organization, for org-wide sweeps.
+
+    Filters on ``organization_id`` itself, so it holds under ``bypass_tenant_filter``.
+    """
+    return (
+        db.query(models.Project.id, models.Project.attributes)
+        .filter(models.Project.organization_id == str(organization_id))
+        .all()
+    )
+
+
 def get_project(
     db: Session,
     project_id: uuid.UUID,

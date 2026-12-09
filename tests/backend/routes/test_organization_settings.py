@@ -16,6 +16,7 @@ Run with: python -m pytest tests/backend/routes/test_organization_settings.py -v
 """
 
 import io
+from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
 import pytest
@@ -210,6 +211,101 @@ class TestOrganizationSettingsUpdate:
             status.HTTP_401_UNAUTHORIZED,
             status.HTTP_403_FORBIDDEN,
         )
+
+
+class TestTraceSettings:
+    """The ``traces`` section: org defaults for retention and evaluation sampling."""
+
+    def test_starts_unset_and_reports_the_plan_cap(self, authenticated_client):
+        data = authenticated_client.get(SETTINGS_ENDPOINT).json()
+        assert data["traces"] == {"retention_days": None, "sampling_rate": None}
+        assert "trace_retention_max_days" in data
+        assert "trace_retention_default_days" in data
+        assert data["conversation_quiet_default_seconds"] > 0
+
+    def test_sets_and_clears_trace_defaults(self, authenticated_client):
+        body = {"traces": {"retention_days": 30, "sampling_rate": 0.25}}
+        response = authenticated_client.patch(SETTINGS_ENDPOINT, json=body)
+        assert response.status_code == status.HTTP_200_OK
+        assert response.json()["traces"] == body["traces"]
+
+        cleared = authenticated_client.patch(
+            SETTINGS_ENDPOINT, json={"traces": {"retention_days": None}}
+        ).json()
+        assert cleared["traces"] == {"retention_days": None, "sampling_rate": 0.25}
+
+    @pytest.mark.parametrize(
+        "traces",
+        [{"retention_days": 0}, {"sampling_rate": 0}, {"sampling_rate": 1.5}, {"days": 3}],
+    )
+    def test_rejects_malformed_trace_defaults(self, authenticated_client, traces):
+        response = authenticated_client.patch(SETTINGS_ENDPOINT, json={"traces": traces})
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+
+    def test_retention_preview_counts_nothing_in_a_new_org(self, authenticated_client):
+        response = authenticated_client.get(
+            f"{SETTINGS_ENDPOINT}/traces/retention-preview", params={"retention_days": 7}
+        )
+        assert response.status_code == status.HTTP_200_OK
+        assert response.json() == {"traces": 0}
+
+    def test_rejects_retention_past_the_plan(self, authenticated_client, monkeypatch):
+        from rhesis.backend.app.config.settings import TraceRetentionSettings
+
+        monkeypatch.setattr(
+            "rhesis.backend.app.services.telemetry.trace_settings.get_trace_retention_settings",
+            lambda: TraceRetentionSettings(TRACE_RETENTION_DAYS=14),
+        )
+        response = authenticated_client.patch(
+            SETTINGS_ENDPOINT, json={"traces": {"retention_days": 30}}
+        )
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+        assert "14 days" in response.json()["detail"]
+
+    def test_retention_preview_counts_traces_past_the_window(
+        self, authenticated_client, test_db, test_organization, db_project
+    ):
+        from rhesis.backend.app import models
+        from tests.backend.fixtures.rls import scope_to_project
+
+        old = datetime.now(timezone.utc) - timedelta(days=60)
+        scope_to_project(test_db, db_project.id)
+        for trace_id, created_at in (("a" * 32, old), ("b" * 32, None)):
+            test_db.add(
+                models.Trace(
+                    trace_id=trace_id,
+                    span_id=trace_id[:16],
+                    project_id=db_project.id,
+                    organization_id=test_organization.id,
+                    environment="development",
+                    span_name="chat",
+                    span_kind="INTERNAL",
+                    start_time=old,
+                    end_time=old,
+                    duration_ms=1,
+                    status_code="OK",
+                    attributes={},
+                    events=[],
+                    links=[],
+                    resource={},
+                    **({"created_at": created_at} if created_at else {}),
+                )
+            )
+        test_db.commit()
+
+        preview = f"{SETTINGS_ENDPOINT}/traces/retention-preview"
+        for params in ({}, {"project_id": str(db_project.id)}):
+            response = authenticated_client.get(preview, params={"retention_days": 30, **params})
+            assert response.json() == {"traces": 1}, params
+        longer = authenticated_client.get(preview, params={"retention_days": 90}).json()
+        assert longer == {"traces": 0}
+
+    def test_retention_preview_404s_on_an_unknown_project(self, authenticated_client):
+        response = authenticated_client.get(
+            f"{SETTINGS_ENDPOINT}/traces/retention-preview",
+            params={"retention_days": 7, "project_id": "00000000-0000-0000-0000-000000000000"},
+        )
+        assert response.status_code == status.HTTP_404_NOT_FOUND
 
 
 class TestBrandingFavicon:

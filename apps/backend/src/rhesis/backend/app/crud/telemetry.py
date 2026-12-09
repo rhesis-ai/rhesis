@@ -2373,3 +2373,19 @@ def get_root_spans_for_traces(db: Session, trace_ids: List[str]) -> List[models.
         .order_by(models.Trace.start_time)
         .all()
     )
+
+
+def count_traces_with_spans_before(
+    db: Session, organization_id: str, project_id: Optional[str], cutoff: datetime
+) -> int:
+    """Distinct traces of one project (``None``: no project) with spans stored before
+    *cutoff*. The ``organization_id`` filter keeps ``bypass_tenant_filter`` callers in it."""
+    query = db.query(models.Trace).filter(
+        models.Trace.organization_id == str(organization_id),
+        models.Trace.created_at < cutoff,
+    )
+    if project_id is None:
+        query = query.filter(models.Trace.project_id.is_(None))
+    else:
+        query = query.filter(models.Trace.project_id == project_id)
+    return query.with_entities(func.count(distinct(models.Trace.trace_id))).scalar() or 0
