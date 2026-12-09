@@ -24,6 +24,7 @@ import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import ExpandLessIcon from '@mui/icons-material/ExpandLess';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import CircularProgress from '@mui/material/CircularProgress';
+import { GenerationContent } from '@/constants/generation-content';
 import { AnyTestSample } from './types';
 import { SAMPLE_KIND_LABELS, sampleText } from './samples';
 import ContextPreview from './ContextPreview';
@@ -140,10 +141,12 @@ export default function TestSampleCard({
               sx={{ display: 'flex', gap: 0.5, mb: 1.5, alignItems: 'center' }}
             >
               <Chip
-                label={SAMPLE_KIND_LABELS[sample.testType]}
+                label={SAMPLE_KIND_LABELS[sample.content]}
                 size="small"
                 color={
-                  sample.testType === 'Multi-Turn' ? 'secondary' : 'default'
+                  sample.content === GenerationContent.CONVERSATIONS
+                    ? 'secondary'
+                    : 'default'
                 }
                 variant="outlined"
               />
@@ -189,7 +192,7 @@ export default function TestSampleCard({
                   py: 1,
                 }}
               >
-                {sample.testType === 'Multi-Turn' ? (
+                {sample.content === GenerationContent.CONVERSATIONS ? (
                   <Box>
                     {/* Goal - Always Visible */}
                     <Typography
@@ -333,9 +336,8 @@ export default function TestSampleCard({
               </Paper>
             </Box>
 
-            {/* Single-turn response preview */}
-            {sample.testType === 'Single-Turn' &&
-              /* Single-turn response (Right-aligned) - if present or loading */
+            {/* Question response, right-aligned, once present or loading */}
+            {sample.content === GenerationContent.QUESTIONS &&
               (sample.response ||
                 sample.isLoadingResponse ||
                 sample.responseError) && (
@@ -450,8 +452,8 @@ export default function TestSampleCard({
           </Fade>
         )}
 
-        {/* Action Button - for multi-turn, show either simulate or view response button */}
-        {sample.testType === 'Multi-Turn' &&
+        {/* Conversation: simulate, or view the result */}
+        {sample.content === GenerationContent.CONVERSATIONS &&
           (actionButton ||
             sample.conversation ||
             sample.isLoadingConversation ||
@@ -492,8 +494,7 @@ export default function TestSampleCard({
             </Box>
           )}
 
-        {/* Action Button - for single-turn, just show the action button if provided */}
-        {sample.testType === 'Single-Turn' && actionButton && (
+        {sample.content === GenerationContent.QUESTIONS && actionButton && (
           <Box
             sx={{
               mt: 2,
@@ -509,20 +510,20 @@ export default function TestSampleCard({
         )}
       </CardContent>
 
-      {/* Conversation History Modal for Multi-Turn Tests */}
-      {sample.testType === 'Multi-Turn' && sample.conversation && (
-        <ConversationHistoryModal
-          open={showConversationModal}
-          onClose={() => setShowConversationModal(false)}
-          conversationSummary={sample.conversation}
-          testConfiguration={sample.prompt}
-          requirement={sample.requirement}
-          topic={sample.topic}
-          endpointName={endpointName}
-          projectName={projectName}
-          projectIcon={projectIcon}
-        />
-      )}
+      {sample.content === GenerationContent.CONVERSATIONS &&
+        sample.conversation && (
+          <ConversationHistoryModal
+            open={showConversationModal}
+            onClose={() => setShowConversationModal(false)}
+            conversationSummary={sample.conversation}
+            testConfiguration={sample.prompt}
+            requirement={sample.requirement}
+            topic={sample.topic}
+            endpointName={endpointName}
+            projectName={projectName}
+            projectIcon={projectIcon}
+          />
+        )}
     </Card>
   );
 }

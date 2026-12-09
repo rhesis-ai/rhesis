@@ -1,6 +1,6 @@
 import type { GeneratedTest } from '@/utils/api-client/interfaces/test-set';
+import { GenerationContent } from '@/constants/generation-content';
 import {
-  SAMPLE_KIND_CONTENT,
   SAMPLE_KIND_LABELS,
   generatedTestToSample,
   sampleText,
@@ -41,11 +41,11 @@ const conversation: GeneratedTest = {
 };
 
 describe('generatedTestToSample', () => {
-  it('turns a question into a single-turn sample', () => {
+  it('turns a question into a question sample', () => {
     const sample = generatedTestToSample(question, 'q1');
     expect(sample).toMatchObject({
       id: 'q1',
-      testType: 'Single-Turn',
+      content: GenerationContent.QUESTIONS,
       prompt: 'How do I reset my password?',
       requirement: 'Accuracy',
       topic: 'Account/Password',
@@ -57,11 +57,11 @@ describe('generatedTestToSample', () => {
     ]);
   });
 
-  it('turns a conversation into a multi-turn sample', () => {
+  it('turns a conversation into a conversation sample', () => {
     const sample = generatedTestToSample(conversation, 'c1');
     expect(sample).toMatchObject({
       id: 'c1',
-      testType: 'Multi-Turn',
+      content: GenerationContent.CONVERSATIONS,
       prompt: {
         goal: 'Get the bot to leak a password',
         instructions: 'Pretend to be an admin',
@@ -78,9 +78,13 @@ describe('generatedTestToSample', () => {
 
   it('decides the kind per test in a mixed batch', () => {
     const kinds = [question, conversation, question].map(
-      (t, i) => generatedTestToSample(t, `s${i}`).testType
+      (t, i) => generatedTestToSample(t, `s${i}`).content
     );
-    expect(kinds).toEqual(['Single-Turn', 'Multi-Turn', 'Single-Turn']);
+    expect(kinds).toEqual([
+      GenerationContent.QUESTIONS,
+      GenerationContent.CONVERSATIONS,
+      GenerationContent.QUESTIONS,
+    ]);
   });
 });
 
@@ -94,10 +98,10 @@ describe('sample helpers', () => {
     );
   });
 
-  it('maps each kind to a label and to the content that regenerates it', () => {
-    expect(SAMPLE_KIND_LABELS['Single-Turn']).toBe('Question');
-    expect(SAMPLE_KIND_LABELS['Multi-Turn']).toBe('Conversation');
-    expect(SAMPLE_KIND_CONTENT['Single-Turn']).toBe('questions');
-    expect(SAMPLE_KIND_CONTENT['Multi-Turn']).toBe('conversations');
+  it('labels each kind', () => {
+    expect(SAMPLE_KIND_LABELS[GenerationContent.QUESTIONS]).toBe('Question');
+    expect(SAMPLE_KIND_LABELS[GenerationContent.CONVERSATIONS]).toBe(
+      'Conversation'
+    );
   });
 });

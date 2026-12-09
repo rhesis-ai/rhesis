@@ -32,7 +32,7 @@ import type { Theme } from '@mui/material/styles';
 import {
   ConfigChips,
   AnyTestSample,
-  MultiTurnTestSample,
+  ConversationSample,
   ChatMessage,
 } from './shared/types';
 import { SourceData } from '@/utils/api-client/interfaces/test-set';
@@ -51,7 +51,7 @@ import {
 } from '@/hooks/useEndpoints';
 import {
   GENERATION_CONTENT_LABELS,
-  type GenerationContent,
+  GenerationContent,
 } from '@/constants/generation-content';
 import { isAuthenticated } from '@/hooks/useIsAuthenticated';
 
@@ -179,7 +179,7 @@ export default function TestGenerationInterface({
           feedback: existingSample.feedback || newSample.feedback,
         };
 
-        // Preserve response data for single-turn
+        // Keep the endpoint's response
         if (existingSample.response) {
           merged.response = existingSample.response;
         }
@@ -190,21 +190,21 @@ export default function TestGenerationInterface({
           merged.responseError = existingSample.responseError;
         }
 
-        // Preserve conversation data for multi-turn
+        // Keep the simulated conversation
         if (
-          existingSample.testType === 'Multi-Turn' &&
-          newSample.testType === 'Multi-Turn'
+          existingSample.content === GenerationContent.CONVERSATIONS &&
+          newSample.content === GenerationContent.CONVERSATIONS
         ) {
-          const mergedMultiTurn = merged as MultiTurnTestSample;
+          const mergedConversation = merged as ConversationSample;
           if (existingSample.conversation) {
-            mergedMultiTurn.conversation = existingSample.conversation;
+            mergedConversation.conversation = existingSample.conversation;
           }
           if (existingSample.isLoadingConversation) {
-            mergedMultiTurn.isLoadingConversation =
+            mergedConversation.isLoadingConversation =
               existingSample.isLoadingConversation;
           }
           if (existingSample.conversationError) {
-            mergedMultiTurn.conversationError =
+            mergedConversation.conversationError =
               existingSample.conversationError;
           }
         }
@@ -287,7 +287,7 @@ export default function TestGenerationInterface({
       setLocalTestSamples(prev =>
         prev.map(sample => {
           if (!samplesToFetch.some(s => s.id === sample.id)) return sample;
-          if (sample.testType === 'Single-Turn') {
+          if (sample.content === GenerationContent.QUESTIONS) {
             const s = { ...sample, isLoadingResponse: true };
             delete s.response;
             delete s.responseError;
@@ -305,7 +305,7 @@ export default function TestGenerationInterface({
       // Fire all requests in parallel, updating each card as it resolves
       const promises = samplesToFetch.map(async sample => {
         try {
-          if (sample.testType === 'Single-Turn') {
+          if (sample.content === GenerationContent.QUESTIONS) {
             const response = await invokeEndpointMutation.mutateAsync({
               id: selectedEndpointId,
               inputData: { input: sample.prompt },
@@ -378,7 +378,7 @@ export default function TestGenerationInterface({
           setLocalTestSamples(prev =>
             prev.map(s => {
               if (s.id !== sample.id) return s;
-              if (s.testType === 'Single-Turn') {
+              if (s.content === GenerationContent.QUESTIONS) {
                 return {
                   ...s,
                   isLoadingResponse: false,
@@ -463,7 +463,7 @@ export default function TestGenerationInterface({
     [onSampleFeedbackChange]
   );
 
-  // Manual fetch for a single sample (for multi-turn "Simulate Response" button)
+  // Manual fetch for a single sample (a conversation's "Simulate Response" button)
   const handleFetchSampleResponse = useCallback(
     async (sampleId: string) => {
       if (!selectedEndpointId || !isAuthenticated(status)) return;
@@ -471,7 +471,10 @@ export default function TestGenerationInterface({
       const sample = localTestSamples.find(s => s.id === sampleId);
       if (!sample) return;
       if (processedSampleIds.has(sampleId) || sample.isLoadingResponse) return;
-      if (sample.testType === 'Multi-Turn' && sample.isLoadingConversation)
+      if (
+        sample.content === GenerationContent.CONVERSATIONS &&
+        sample.isLoadingConversation
+      )
         return;
 
       const apiFactory = new ApiClientFactory();
@@ -481,7 +484,7 @@ export default function TestGenerationInterface({
       setLocalTestSamples(prev =>
         prev.map(s => {
           if (s.id !== sampleId) return s;
-          return s.testType === 'Single-Turn'
+          return s.content === GenerationContent.QUESTIONS
             ? {
                 ...s,
                 isLoadingResponse: true,
@@ -500,7 +503,7 @@ export default function TestGenerationInterface({
       );
 
       try {
-        if (sample.testType === 'Single-Turn') {
+        if (sample.content === GenerationContent.QUESTIONS) {
           const response = await invokeEndpointMutation.mutateAsync({
             id: selectedEndpointId,
             inputData: { input: sample.prompt },
@@ -572,7 +575,7 @@ export default function TestGenerationInterface({
         setLocalTestSamples(prev =>
           prev.map(s => {
             if (s.id !== sampleId) return s;
-            return s.testType === 'Single-Turn'
+            return s.content === GenerationContent.QUESTIONS
               ? {
                   ...s,
                   isLoadingResponse: false,
@@ -1075,7 +1078,7 @@ export default function TestGenerationInterface({
                         projectName={endpointInfo?.projectName}
                         projectIcon={endpointInfo?.projectIcon}
                         actionButton={
-                          sample.testType === 'Multi-Turn' &&
+                          sample.content === GenerationContent.CONVERSATIONS &&
                           selectedEndpointId ? (
                             <Button
                               variant="contained"

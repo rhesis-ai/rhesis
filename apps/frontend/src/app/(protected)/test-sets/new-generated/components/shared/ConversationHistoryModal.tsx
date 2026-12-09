@@ -17,13 +17,13 @@ import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import ExpandLessIcon from '@mui/icons-material/ExpandLess';
 import ConversationHistory from '@/components/common/ConversationHistory';
 import { ConversationTurn } from '@/utils/api-client/interfaces/test-results';
-import { MultiTurnPrompt } from './types';
+import { ConversationPrompt } from './types';
 
 interface ConversationHistoryModalProps {
   open: boolean;
   onClose: () => void;
   conversationSummary: ConversationTurn[];
-  testConfiguration: MultiTurnPrompt;
+  testConfiguration: ConversationPrompt;
   requirement?: string;
   topic?: string;
   endpointName?: string;
@@ -33,7 +33,7 @@ interface ConversationHistoryModalProps {
 
 /**
  * ConversationHistoryModal Component
- * Modal wrapper for displaying multi-turn conversation history with test configuration
+ * Modal wrapper for displaying a simulated conversation with its configuration
  */
 export default function ConversationHistoryModal({
   open,
