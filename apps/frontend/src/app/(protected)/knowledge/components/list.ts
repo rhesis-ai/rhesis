@@ -1,3 +1,4 @@
+import { PAGE_HEADERS } from '@/constants/page-headers';
 import type { ApiClientFactory } from '@/utils/api-client/client-factory';
 import { Capability } from '@/constants/capabilities';
 import { defineList } from '@/utils/list';
@@ -28,7 +29,8 @@ const SOURCES_FILTERS = {
 } as const;
 
 export const sourcesList = defineList({
-  title: 'Knowledge',
+  title: PAGE_HEADERS.knowledge.title,
+  description: PAGE_HEADERS.knowledge.description,
   resource: 'knowledge sources',
   capability: Capability.Source.READ,
   defaultPageSize: 25,

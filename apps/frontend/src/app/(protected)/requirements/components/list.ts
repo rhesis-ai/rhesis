@@ -1,3 +1,4 @@
+import { PAGE_HEADERS } from '@/constants/page-headers';
 import type { ApiClientFactory } from '@/utils/api-client/client-factory';
 import { Capability } from '@/constants/capabilities';
 import { defineList } from '@/utils/list';
@@ -55,7 +56,8 @@ const REQUIREMENTS_FILTERS = {
 } as const;
 
 export const requirementsList = defineList({
-  title: 'Requirements',
+  title: PAGE_HEADERS.requirements.title,
+  description: PAGE_HEADERS.requirements.description,
   resource: 'requirements',
   capability: Capability.Requirement.READ,
   defaultPageSize: 25,

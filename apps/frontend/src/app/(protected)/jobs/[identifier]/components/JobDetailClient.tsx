@@ -15,10 +15,9 @@ import {
   Typography,
 } from '@mui/material';
 
-import { Can, useCanWithStatus } from '@/components/common/Can';
+import { Can } from '@/components/common/Can';
+import { usePageAuthGate } from '@/hooks/usePageAuthGate';
 import { Capability } from '@/constants/capabilities';
-import AccessDenied from '@/components/common/AccessDenied';
-import PageLoadingState from '@/components/common/PageLoadingState';
 import { PageLayout } from '@/components/layout/PageLayout';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { detailPageTitle } from '@/utils/document-title';
@@ -70,14 +69,17 @@ export default function JobDetailClient({
   const queryClient = useQueryClient();
   const notifications = useNotifications();
 
-  const { allowed: canRead, loading: permsLoading } = useCanWithStatus(
-    Capability.Job.READ
-  );
+  const gate = usePageAuthGate({
+    capability: Capability.Job.READ,
+    resource: 'jobs',
+    breadcrumbs: [directoryCrumb(PAGE_HEADERS.jobs)],
+    pendingTitle: true,
+  });
 
   const [follow, setFollow] = React.useState(true);
   const [cancelling, setCancelling] = React.useState(false);
 
-  const enabled = isAuthenticated(sessionStatus) && canRead;
+  const enabled = isAuthenticated(sessionStatus) && gate.allowed;
 
   const { isConnected, subscribe, subscribeToChannel, unsubscribeFromChannel } =
     useWebSocketContext();
@@ -199,8 +201,7 @@ export default function JobDetailClient({
     }
   }, [jobId, notifications, queryClient]);
 
-  if (permsLoading) return <PageLoadingState />;
-  if (!canRead) return <AccessDenied resource="jobs" />;
+  if (!gate.ready) return gate.node;
 
   if (jobError) {
     return (

@@ -1,3 +1,4 @@
+import { PAGE_HEADERS } from '@/constants/page-headers';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import type { TraceSummary } from '@/utils/api-client/interfaces/telemetry';
 import { Capability } from '@/constants/capabilities';
@@ -44,7 +45,8 @@ export function tracesList(
   factory?: ApiClientFactory
 ) {
   return defineList<TraceSummary, typeof TRACES_FILTERS>({
-    title: 'Traces',
+    title: PAGE_HEADERS.traces.title,
+    description: PAGE_HEADERS.traces.description,
     resource: 'traces',
     // Built per render; the project is already part of the cache key.
     cacheId: 'traces',

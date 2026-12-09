@@ -5,6 +5,13 @@ import { ThemeProvider } from '@mui/material/styles';
 import lightTheme from '@/styles/theme';
 import PlaygroundClient from '../PlaygroundClient';
 
+jest.mock('next-auth/react', () => ({
+  useSession: () => ({
+    data: { user: { id: 'u1' } },
+    status: 'authenticated',
+  }),
+}));
+
 jest.mock('@/components/common/Can', () => ({
   useCan: () => true,
   useCanWithStatus: () => ({ allowed: true, loading: false }),

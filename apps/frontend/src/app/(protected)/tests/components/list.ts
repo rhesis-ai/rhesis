@@ -51,6 +51,7 @@ export const TESTS_FILTERS = {
  */
 export const testsList = defineList<TestDetail, typeof TESTS_FILTERS>({
   title: PAGE_HEADERS.tests.title,
+  description: PAGE_HEADERS.tests.description,
   resource: 'tests',
   capability: Capability.Test.READ,
   defaultPageSize: 25,

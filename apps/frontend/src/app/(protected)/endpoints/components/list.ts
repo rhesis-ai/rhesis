@@ -1,3 +1,4 @@
+import { PAGE_HEADERS } from '@/constants/page-headers';
 import type { ApiClientFactory } from '@/utils/api-client/client-factory';
 import { Capability } from '@/constants/capabilities';
 import { defineList } from '@/utils/list';
@@ -13,7 +14,8 @@ const ENDPOINTS_FILTERS = {
 } as const;
 
 export const endpointsList = defineList({
-  title: 'Endpoints',
+  title: PAGE_HEADERS.endpoints.title,
+  description: PAGE_HEADERS.endpoints.description,
   resource: 'endpoints',
   capability: Capability.Endpoint.READ,
   defaultPageSize: 10,

@@ -9,10 +9,9 @@ import GridToolbar, {
 } from '@/components/common/GridToolbar';
 import { PageLayout } from '@/components/layout/PageLayout';
 import { Fab, FabAddIcon, FabGroup } from '@/components/common/Fab';
-import { Can, useCan, useCanWithStatus } from '@/components/common/Can';
+import { Can, useCan } from '@/components/common/Can';
+import { usePageAuthGate } from '@/hooks/usePageAuthGate';
 import { Capability } from '@/constants/capabilities';
-import AccessDenied from '@/components/common/AccessDenied';
-import PageLoadingState from '@/components/common/PageLoadingState';
 import { useSession } from 'next-auth/react';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import {
@@ -55,9 +54,11 @@ export default function ToolsPageClient({
   // As the route's loading view: no fetches, cards drawn as placeholders.
   const skeleton = useSkeletonMode();
   const notifications = useNotifications();
-  const { allowed: canRead, loading: permsLoading } = useCanWithStatus(
-    Capability.Tool.READ
-  );
+  const gate = usePageAuthGate({
+    capability: Capability.Tool.READ,
+    resource: 'tool connections',
+    ...PAGE_HEADERS.tools,
+  });
   const canCreateTool = useCan(Capability.Tool.CREATE);
   useDocumentTitle('Tools');
   const [tools, setTools] = useState<Tool[]>(initialData ?? []);
@@ -206,8 +207,7 @@ export default function ToolsPageClient({
     setConnectionDrawerOpen(true);
   };
 
-  if (permsLoading) return <PageLoadingState />;
-  if (!canRead) return <AccessDenied resource="tool connections" />;
+  if (!gate.ready) return gate.node;
 
   return (
     <PageLayout

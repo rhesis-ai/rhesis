@@ -7,6 +7,13 @@ import {
   type AmbientPermissions,
 } from '@/contexts/PermissionsContext';
 
+jest.mock('next-auth/react', () => ({
+  useSession: () => ({
+    data: { user: { id: 'u1' } },
+    status: 'authenticated',
+  }),
+}));
+
 // The real Can/useCan run against these ambient sets, so the page sees what
 // each built-in role resolves to on the backend (ee/rbac/models.py).
 jest.mock('@/contexts/PermissionsContext', () => ({

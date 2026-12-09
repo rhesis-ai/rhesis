@@ -20,10 +20,8 @@ import { useSearchParams } from 'next/navigation';
 import { useEndpointOptions } from '@/hooks/useEndpoints';
 import { Endpoint } from '@/utils/api-client/interfaces/endpoint';
 import { Project } from '@/utils/api-client/interfaces/project';
-import { useCanWithStatus } from '@/components/common/Can';
+import { usePageAuthGate } from '@/hooks/usePageAuthGate';
 import { Capability } from '@/constants/capabilities';
-import AccessDenied from '@/components/common/AccessDenied';
-import PageLoadingState from '@/components/common/PageLoadingState';
 import { playgroundPanelSx } from './playgroundPanelSx';
 import PlaygroundChat from './PlaygroundChat';
 import PlaygroundEndpointDrawer from './PlaygroundEndpointDrawer';
@@ -154,16 +152,18 @@ export default function PlaygroundClient({
   // As the route's loading view: no fetch, no session, just the empty panel.
   const skeleton = useSkeletonMode();
   const searchParams = useSearchParams();
-  const { allowed: canUsePlayground, loading: permsLoading } = useCanWithStatus(
-    Capability.Playground.USE
-  );
+  const gate = usePageAuthGate({
+    capability: Capability.Playground.USE,
+    resource: 'playground',
+    ...PAGE_HEADERS.playground,
+  });
 
   const {
     options: endpointOptions,
     isLoading,
     error: optionsError,
   } = useEndpointOptions(
-    !skeleton && !permsLoading && canUsePlayground,
+    !skeleton && !gate.loading && gate.allowed,
     initialEndpoints,
     initialProjects
   );
@@ -230,10 +230,7 @@ export default function PlaygroundClient({
 
   const hasActiveSession = !!(selectedEndpointId || isSplit);
 
-  if (!skeleton && permsLoading) return <PageLoadingState />;
-  if (!skeleton && !canUsePlayground) {
-    return <AccessDenied resource="playground" />;
-  }
+  if (!gate.ready) return gate.node;
 
   return (
     <PageLayout

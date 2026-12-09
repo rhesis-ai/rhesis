@@ -58,6 +58,7 @@ const TEST_SETS_FILTERS = {
 
 export const testSetsList = defineList({
   title: PAGE_HEADERS.testSets.title,
+  description: PAGE_HEADERS.testSets.description,
   resource: 'test sets',
   capability: Capability.TestSet.READ,
   defaultPageSize: 25,

@@ -4,7 +4,7 @@ import * as React from 'react';
 import Box from '@mui/material/Box';
 import Paper from '@mui/material/Paper';
 import { PageLayout } from '@/components/layout/PageLayout';
-import { useListAuthGate } from '@/hooks/useListAuthGate';
+import { usePageAuthGate } from '@/hooks/usePageAuthGate';
 import AnnotationsGrid from './AnnotationsGrid';
 import { annotationsList } from './list';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
@@ -22,7 +22,7 @@ export default function AnnotationsPageClient({
   initialData,
   initialTotalCount = 0,
 }: AnnotationsPageClientProps) {
-  const gate = useListAuthGate(annotationsList);
+  const gate = usePageAuthGate(annotationsList);
 
   useDocumentTitle('Annotations');
 

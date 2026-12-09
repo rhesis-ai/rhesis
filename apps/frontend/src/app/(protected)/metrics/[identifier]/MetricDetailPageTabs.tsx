@@ -42,11 +42,11 @@ import MetricTuningTab from './tuning/MetricTuningTab';
 import { MetricsClient } from '@/utils/api-client/metrics-client';
 import { RequirementClient } from '@/utils/api-client/requirement-client';
 import { API_ENDPOINTS } from '@/utils/api-client/config';
-import { useCan, useCanWithStatus } from '@/components/common/Can';
+import { useCan } from '@/components/common/Can';
+import { usePageAuthGate } from '@/hooks/usePageAuthGate';
+import { directoryCrumb, PAGE_HEADERS } from '@/constants/page-headers';
 import { Capability } from '@/constants/capabilities';
-import AccessDenied from '@/components/common/AccessDenied';
 import { BetaBadge } from '@/components/common/BetaBadge';
-import PageLoadingState from '@/components/common/PageLoadingState';
 import type { RequirementListItem } from '@/utils/api-client/interfaces/requirement';
 import type { MetricDetail } from '@/utils/api-client/interfaces/metric';
 import type { Status } from '@/utils/api-client/interfaces/status';
@@ -71,9 +71,12 @@ export default function MetricDetailPageTabs({
   initialTuning?: MetricTuningData;
 }) {
   const { status } = useSession();
-  const { allowed: canRead, loading: permsLoading } = useCanWithStatus(
-    Capability.Metric.READ
-  );
+  const gate = usePageAuthGate({
+    capability: Capability.Metric.READ,
+    resource: 'metrics',
+    breadcrumbs: [directoryCrumb(PAGE_HEADERS.metrics)],
+    pendingTitle: true,
+  });
 
   const { activeTab, handleTabChange } = useDetailTabNav(TAB_KEYS);
   // Bumped when a tab writes the metric, so the detail view re-reads it instead
@@ -99,8 +102,7 @@ export default function MetricDetailPageTabs({
     })
   );
 
-  if (permsLoading) return <PageLoadingState />;
-  if (!canRead) return <AccessDenied resource="metrics" />;
+  if (!gate.ready) return gate.node;
 
   const tabNav = (
     <DetailTabNav

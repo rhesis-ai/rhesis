@@ -36,10 +36,9 @@ import { useOnboarding } from '@/contexts/OnboardingContext';
 import { useActiveProject } from '@/contexts/ActiveProjectContext';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import { useOpenNewProject } from '@/hooks/useOpenNewProject';
-import { Can, useCan, useCanWithStatus } from '@/components/common/Can';
+import { Can, useCan } from '@/components/common/Can';
+import { usePageAuthGate } from '@/hooks/usePageAuthGate';
 import { Capability } from '@/constants/capabilities';
-import AccessDenied from '@/components/common/AccessDenied';
-import PageLoadingState from '@/components/common/PageLoadingState';
 import { isAuthenticated } from '@/hooks/useIsAuthenticated';
 import {
   ACTIVE_PROJECT_DELETE_BLOCKED,
@@ -65,9 +64,11 @@ export default function ProjectsClientWrapper({
   const [isLoading, setIsLoading] = useState(initialData === undefined);
   const [error, setError] = useState<string | null>(null);
   const [createDrawerOpen, setCreateDrawerOpen] = useState(false);
-  const { allowed: canRead, loading: permsLoading } = useCanWithStatus(
-    Capability.Project.READ
-  );
+  const gate = usePageAuthGate({
+    capability: Capability.Project.READ,
+    resource: 'projects',
+    ...PAGE_HEADERS.projects,
+  });
   const canCreate = useCan(Capability.Project.CREATE);
   const canUpdateProject = useCan(Capability.Project.UPDATE);
   const [filterDrawerOpen, setFilterDrawerOpen] = useState(false);
@@ -217,29 +218,13 @@ export default function ProjectsClientWrapper({
     page * rowsPerPage + rowsPerPage
   );
 
-  if (!isAuthenticated(status)) {
-    return (
-      <PageLayout title={PAGE_HEADERS.projects.title} breadcrumbs={[]}>
-        <Alert severity="error" sx={{ mb: 3 }}>
-          Session expired. Please refresh the page or log in again.
-        </Alert>
-        <EntityEmptyState
-          icon={AppsIcon}
-          title="Authentication required"
-          description="Please log in to view and manage your projects."
-        />
-      </PageLayout>
-    );
-  }
-
   const statusOptions: { value: StatusFilter; label: string }[] = [
     { value: 'all', label: 'All' },
     { value: 'active', label: 'Active' },
     { value: 'inactive', label: 'Inactive' },
   ];
 
-  if (permsLoading) return <PageLoadingState />;
-  if (!canRead) return <AccessDenied resource="projects" />;
+  if (!gate.ready) return gate.node;
 
   return (
     <PageLayout

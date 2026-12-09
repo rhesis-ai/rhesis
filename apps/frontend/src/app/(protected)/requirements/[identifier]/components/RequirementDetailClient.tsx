@@ -15,9 +15,7 @@ import { SOURCES_CARD_ID } from './RequirementSourcesCard';
 import type { RuleHintId } from './requirement-suggestions';
 import { FabGroup } from '@/components/common/Fab';
 import { useDetailTabNav } from '@/hooks/useDetailTabNav';
-import AccessDenied from '@/components/common/AccessDenied';
-import PageLoadingState from '@/components/common/PageLoadingState';
-import { useCanWithStatus } from '@/components/common/Can';
+import { usePageAuthGate } from '@/hooks/usePageAuthGate';
 import { Capability } from '@/constants/capabilities';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { detailPageTitle } from '@/utils/document-title';
@@ -34,9 +32,12 @@ export default function RequirementDetailClient({
   identifier,
   initialLinkedTests,
 }: RequirementDetailClientProps) {
-  const { allowed: canRead, loading: permsLoading } = useCanWithStatus(
-    Capability.Requirement.READ
-  );
+  const gate = usePageAuthGate({
+    capability: Capability.Requirement.READ,
+    resource: 'requirements',
+    breadcrumbs: [directoryCrumb(PAGE_HEADERS.requirements)],
+    pendingTitle: true,
+  });
   const [requirement, setRequirement] =
     React.useState<RequirementWithMetrics>(initialRequirement);
 
@@ -71,8 +72,7 @@ export default function RequirementDetailClient({
     [goToTab]
   );
 
-  if (permsLoading) return <PageLoadingState />;
-  if (!canRead) return <AccessDenied resource="requirements" />;
+  if (!gate.ready) return gate.node;
 
   const title = requirement.name || `Requirement ${identifier}`;
   const breadcrumbs = [

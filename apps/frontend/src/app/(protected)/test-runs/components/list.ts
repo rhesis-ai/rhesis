@@ -80,6 +80,7 @@ const TEST_RUNS_FILTERS = {
 export const testRunsList = defineList<TestRunDetail, typeof TEST_RUNS_FILTERS>(
   {
     title: PAGE_HEADERS.testRuns.title,
+    description: PAGE_HEADERS.testRuns.description,
     resource: 'test runs',
     capability: Capability.TestRun.READ,
     defaultPageSize: 50,

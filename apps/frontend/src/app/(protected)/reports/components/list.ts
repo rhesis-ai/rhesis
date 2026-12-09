@@ -11,6 +11,7 @@ const REPORTS_FILTERS = {
 
 export const reportsList = defineList<Report, typeof REPORTS_FILTERS>({
   title: PAGE_HEADERS.reports.title,
+  description: PAGE_HEADERS.reports.description,
   resource: 'reports',
   capability: Capability.Report.READ,
   defaultPageSize: 25,

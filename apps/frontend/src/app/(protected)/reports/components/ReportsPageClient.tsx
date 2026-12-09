@@ -13,7 +13,7 @@ import EntityGrid, {
 import EntityEmptyState from '@/components/common/EntityEmptyState';
 import { ReportsIcon } from '@/components/icons';
 import { Capability } from '@/constants/capabilities';
-import { useListAuthGate } from '@/hooks/useListAuthGate';
+import { usePageAuthGate } from '@/hooks/usePageAuthGate';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import type { Report } from '@/utils/api-client/interfaces/report';
 import ReportStatusChip from './ReportStatusChip';
@@ -98,7 +98,7 @@ export default function ReportsPageClient({
   initialData,
   initialTotalCount = 0,
 }: ReportsPageClientProps) {
-  const gate = useListAuthGate(reportsList);
+  const gate = usePageAuthGate(reportsList);
   const canCreate = useCan(Capability.Report.CREATE);
   const [createOpen, setCreateOpen] = React.useState(false);
   const goToCreate = React.useCallback(() => setCreateOpen(true), []);

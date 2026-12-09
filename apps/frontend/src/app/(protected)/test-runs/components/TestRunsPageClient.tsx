@@ -8,7 +8,7 @@ import { Fab, FabAddIcon, FabGroup } from '@/components/common/Fab';
 import { Can, useCan } from '@/components/common/Can';
 import { Capability } from '@/constants/capabilities';
 import { useBulkActionsBridge } from '@/hooks/useBulkActionsBridge';
-import { useListAuthGate } from '@/hooks/useListAuthGate';
+import { usePageAuthGate } from '@/hooks/usePageAuthGate';
 import TestRunsGrid from './TestRunsGrid';
 import RunDrawer from '@/components/common/RunDrawer';
 import { useLandOnBatch } from '@/hooks/useLandOnBatch';
@@ -39,7 +39,7 @@ export default function TestRunsPageClient({
   initialData,
   initialTotalCount = 0,
 }: TestRunsPageClientProps) {
-  const gate = useListAuthGate(testRunsList);
+  const gate = usePageAuthGate(testRunsList);
   const canCreateTestRun = useCan(Capability.TestRun.CREATE);
   const [createDrawerOpen, setCreateDrawerOpen] = React.useState(false);
   const [refreshTrigger, setRefreshTrigger] = React.useState(0);

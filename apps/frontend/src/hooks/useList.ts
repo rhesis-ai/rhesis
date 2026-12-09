@@ -24,7 +24,7 @@ import {
   type FiltersOf,
   type CachedFirstPage,
 } from '@/utils/list';
-import { useListAuthGate } from './useListAuthGate';
+import { usePageAuthGate } from './usePageAuthGate';
 import { usePaginatedList } from './usePaginatedList';
 
 /**
@@ -98,7 +98,7 @@ export function useList<T, S extends FilterSpecMap>(
     pageParam,
   }: UseListOptions<T, S>
 ) {
-  const gate = useListAuthGate(descriptor);
+  const gate = usePageAuthGate(descriptor);
 
   const [sortModel, setSortModel] = React.useState<GridSortModel>([
     { field: descriptor.defaultSort.by, sort: descriptor.defaultSort.order },

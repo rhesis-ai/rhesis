@@ -9,13 +9,13 @@ import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import type { Token, TokenResponse } from '@/utils/api-client/interfaces/token';
 import { PageLayout } from '@/components/layout/PageLayout';
 import { Fab, FabAddIcon, FabGroup } from '@/components/common/Fab';
-import { Can, useCan, useCanWithStatus } from '@/components/common/Can';
+import { Can, useCan } from '@/components/common/Can';
 import { Capability } from '@/constants/capabilities';
-import AccessDenied from '@/components/common/AccessDenied';
-import PageLoadingState from '@/components/common/PageLoadingState';
 import { useBulkActionsBridge } from '@/hooks/useBulkActionsBridge';
 import { rem } from '@/styles/theme-constants';
 import { PAGE_HEADERS } from '@/constants/page-headers';
+import { usePageAuthGate } from '@/hooks/usePageAuthGate';
+import { tokensList } from './list';
 
 interface TokensPageClientProps {
   /** Server-fetched first page -- when present, skips the initial client fetch. */
@@ -27,9 +27,7 @@ export default function TokensPageClient({
   initialData,
   initialTotalCount,
 }: TokensPageClientProps) {
-  const { allowed: canRead, loading: permsLoading } = useCanWithStatus(
-    Capability.Token.READ
-  );
+  const gate = usePageAuthGate(tokensList);
   // Also gates refresh: it hands back a new token value, so the backend checks
   // token:create on it, not token:update.
   const canCreate = useCan(Capability.Token.CREATE);
@@ -79,8 +77,7 @@ export default function TokensPageClient({
     []
   );
 
-  if (permsLoading) return <PageLoadingState />;
-  if (!canRead) return <AccessDenied resource="API tokens" />;
+  if (!gate.ready) return gate.node;
 
   return (
     <PageLayout
