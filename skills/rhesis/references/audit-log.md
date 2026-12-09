@@ -38,9 +38,9 @@ A job that created many rows writes one entry whose `changes` is `{count, ids}`.
 
 - **Retention.** Entries are deleted once they are older than the organization's retention window:
   90 days unless an admin changed it (up to the plan's limit; where the plan sets none, it can be
-  kept forever). The log also holds
-  only what happened while the organization had it. So an empty result for an older period does
-  not prove nothing changed then; say that the log does not reach back that far.
+  kept forever). The log also holds only what happened while the organization had it. So an empty
+  result for an older period does not prove nothing changed then; say that the log does not reach
+  back that far.
 - **Content.** Content values (prompts, responses, comments) are kept only when an admin turned on
   recording content, and only for changes made after that. Turning it off hides the values already
   kept. When `get_audit_event` returns no `content_changes`, say the value is not recorded; never
