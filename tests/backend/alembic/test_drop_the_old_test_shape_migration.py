@@ -190,7 +190,6 @@ def test_drops_the_tables_columns_and_view_columns(conn):
         assert not _exists(conn, table)
     assert not {"prompt_id", "test_type_id", "test_configuration"} & _columns(conn, "test")
     assert "prompt_id" not in _columns(conn, "test_result")
-    assert "category_id" not in _columns(conn, "prompt_template")
     for view in ("v_test_stats", "v_test_result_stats"):
         assert not {"prompt_id", "test_type_id"} & _columns(conn, view)
 

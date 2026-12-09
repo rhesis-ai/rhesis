@@ -20,7 +20,6 @@ This document tracks the testing status of all backend routes/routers in the app
 | model | `model.py` | ✅ | `test_model.py` | Model management endpoints |, a
 | organization | `organization.py` | ✅ | `test_organization.py` | Organization management endpoints |
 | project | `project.py` | ✅ | `test_project.py` | Project management endpoints |
-| prompt_template | `prompt_template.py` | ✅ | `test_prompt_template.py` | Prompt template endpoints |
 | services | `services.py` | 🚧 | test_services.py | Service management endpoints |
 | source | `source.py` | ✅ | `test_source.py` | Source management endpoints |
 | status | `status.py` | ✅ | `test_status.py` | Status management endpoints |
@@ -56,10 +55,9 @@ This document tracks the testing status of all backend routes/routers in the app
 6. **model** - Model management functionality with connection testing
 7. **organization** - Organization management with onboarding and domain verification
 8. **project** - Project management functionality with ownership and authorization
-9. **prompt_template** - Prompt template management with multilingual support and content validation
-10. **source** - Source management with URL validation, citations, and entity type support
-11. **status** - Status management with workflow support and entity type relationships
-12. **topic** - Topic management functionality
+9. **source** - Source management with URL validation, citations, and entity type support
+10. **status** - Status management with workflow support and entity type relationships
+11. **topic** - Topic management functionality
 
 ### Priority for Next Tests
 Consider implementing tests for these critical routes first:

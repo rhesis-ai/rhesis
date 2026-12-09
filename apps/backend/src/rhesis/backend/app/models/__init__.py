@@ -25,7 +25,6 @@ from .organization import Organization
 # Import models with dependencies
 from .project import Project
 from .project_membership import ProjectMembership
-from .prompt_template import PromptTemplate
 from .refresh_token import RefreshToken
 from .report import (
     Report,
@@ -88,7 +87,6 @@ __all__ = [
     "Metric",
     "Model",
     "Notification",
-    "PromptTemplate",
     "TestResult",
     "TestSet",
     "User",

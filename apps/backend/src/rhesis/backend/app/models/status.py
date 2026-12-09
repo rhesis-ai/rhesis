@@ -20,7 +20,6 @@ class Status(Base, ProjectMixin, OrganizationAndUserMixin):
     requirements = relationship("Requirement", back_populates="status")
     endpoints = relationship("Endpoint", back_populates="status")
     topics = relationship("Topic", back_populates="status")
-    prompt_templates = relationship("PromptTemplate", back_populates="status")
     test_sets = relationship("TestSet", back_populates="status")
     subscriptions = relationship("Subscription", back_populates="status")
     test_runs = relationship("TestRun", back_populates="status")

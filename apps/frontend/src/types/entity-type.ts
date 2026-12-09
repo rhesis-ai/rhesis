@@ -16,7 +16,6 @@ export const EntityType = {
   TEST_SET: 'TestSet',
   TEST_RUN: 'TestRun',
   TEST_RESULT: 'TestResult',
-  PROMPT_TEMPLATE: 'PromptTemplate',
   REQUIREMENT: 'Requirement',
   ENDPOINT: 'Endpoint',
   PROJECT: 'Project',

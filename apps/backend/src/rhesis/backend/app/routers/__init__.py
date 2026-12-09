@@ -37,7 +37,6 @@ from .parameters import (
 from .platform import router as platform_router
 from .preflight import router as preflight_router
 from .project import router as project_router
-from .prompt_template import router as prompt_template_router
 from .recycle import router as recycle_router
 from .report import router as report_router
 from .requirement import router as requirement_router
@@ -69,7 +68,6 @@ from .websocket import router as websocket_router
 __all__ = [
     "annotations",
     "endpoint",
-    "prompt_template",
     "report",
     "requirement",
     "comment",
@@ -116,7 +114,6 @@ routers = sorted(
     [
         annotations_router,
         endpoint_router,
-        prompt_template_router,
         report_router,
         requirement_router,
         comment_router,

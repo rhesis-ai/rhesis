@@ -249,11 +249,6 @@
         },
         {
             "type_name": "EntityType",
-            "type_value": "PromptTemplate",
-            "description": "Entity type for prompt templates"
-        },
-        {
-            "type_name": "EntityType",
             "type_value": "Task",
             "description": "Entity type for tasks"
         },

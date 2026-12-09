@@ -215,8 +215,8 @@ def read_comments_by_entity(
 ):
     """Get all comments for a specific entity.
 
-    Supported entities: Test, TestSet, TestRun, TestResult, PromptTemplate,
-    Metric, Model, Requirement, Source
+    Supported entities: Test, TestSet, TestRun, TestResult, Metric, Model,
+    Requirement, Source
     """
     organization_id, user_id = tenant_context
     # Validate entity type
