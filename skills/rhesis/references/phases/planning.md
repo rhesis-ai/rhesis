@@ -3,8 +3,10 @@
 Before proposing a plan:
 
 1. `list_requirements` with `$select=name,id,description` — once.
-2. `list_metrics` with `$select=name,id,score_type,description,config` — once.
-3. Reuse matches when intent aligns — mark **(reuse)**, **(improve)**, or **(new)**.
+2. `list_metrics` with `$select=name,id,score_type,description,config,saved_target` — once.
+3. `list_saved_targets`, once, before planning any per-span target with conditions.
+4. Reuse matches when intent aligns — mark **(reuse)**, **(improve)**, or **(new)**. A new metric
+   whose spans a saved target already picks follows it by name (see `metric-targets.md`).
 
 ## Plan structure
 
@@ -28,6 +30,11 @@ Before planning, creating or reusing any metric for an endpoint, call `get_endpo
 - When it is `not_possible`, don't plan the metric on that target. Tell the user what to map or turn on, from the target's `hint`. Plan no turn, conversation or run judge in its place, and reuse none, unless the user asks.
 
 Send `endpoint_id` with `create_metric` so the platform checks the target as well.
+
+When two or more planned metrics judge the same spans, such as a refund-policy judge and a refund
+latency rule on `issue_refund` tool calls, plan one saved target for them: reuse one from
+`list_saved_targets`, or plan `create_saved_target` before the metrics. Each metric keeps its own
+pass rule. Show the saved target by name in the plan.
 
 Before planning a judge that reads the trace, check `report.tier`. When it is `invocation`, the trace holds only the call itself, so the judge sees no more than the input and output.
 

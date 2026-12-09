@@ -53,7 +53,7 @@ The table below has the full detail (which frameworks, which code changes); the 
 
 | Mode | Best for | Code changes | Guide |
 |---|---|---|---|
-| **Auto-instrumentation** | LangChain, LangGraph, Microsoft Agent Framework, Pydantic AI apps | None | [Auto-Instrumentation](/guides/telemetry-configuration/auto-instrumentation) |
+| **Auto-instrumentation** | LangChain, LangGraph, Microsoft Agent Framework, Pydantic AI, Google ADK, Haystack apps | None | [Auto-Instrumentation](/guides/telemetry-configuration/auto-instrumentation) |
 | **Decorators** | Custom code, unsupported frameworks (CrewAI, OpenAI Agents SDK, …) | Add `@observe` / `@endpoint` | [Decorators](/guides/telemetry-configuration/decorators) |
 | **Raw OpenTelemetry** | Third-party code you can't decorate, or full control over span attributes | Manual span creation | [Raw OpenTelemetry](/guides/telemetry-configuration/raw-opentelemetry) |
 | **GenAI semantic conventions** | Framework/runtime authors who want backend-neutral telemetry | Emit `gen_ai.*` spans | [GenAI Semantic Conventions](/guides/telemetry-configuration/genai-conventions) |
@@ -89,7 +89,7 @@ The easiest path is returning a `session_id` from an `@endpoint`-decorated funct
   <NextStepCard
     emoji="⚡"
     title="Auto-Instrumentation"
-    description="Zero-code tracing for LangChain, LangGraph, Microsoft Agent Framework, and Pydantic AI."
+    description="Zero-code tracing for LangChain, LangGraph, Microsoft Agent Framework, Pydantic AI, Google ADK, and Haystack."
     link="/guides/telemetry-configuration/auto-instrumentation"
     linkText="Set up auto-instrumentation →"
   />

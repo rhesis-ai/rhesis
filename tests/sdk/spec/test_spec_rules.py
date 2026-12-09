@@ -174,7 +174,9 @@ class TestRuleFiveMetrics:
             TestMetric(name=" ", class_name="NumericJudge")
 
     def test_a_test_metric_has_every_setting_a_metric_config_has(self):
-        assert set(TestMetric.model_fields) == {f.name for f in dataclasses.fields(MetricConfig)}
+        # A test metric's target travels with the test, so it never follows a saved target.
+        config_fields = {f.name for f in dataclasses.fields(MetricConfig)} - {"saved_target"}
+        assert set(TestMetric.model_fields) == config_fields
 
     def test_a_metric_builds_the_config_project_metrics_use(self):
         metric = TestMetric(

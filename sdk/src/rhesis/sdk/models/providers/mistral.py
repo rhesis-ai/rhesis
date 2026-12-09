@@ -21,7 +21,7 @@ class MistralLLM(LiteLLM):
             (default: "mistral-medium-latest").
             api_key (str, optional): API key for Mistral. If not provided, will use MISTRAL_API_KEY
              from environment.
-            **kwargs: Additional parameters passed to the underlying LiteLLM completion call.
+            **kwargs: Additional LiteLLM constructor arguments (e.g., `timeout`, `on_usage`).
 
         Usage:
             >>> llm = MistralLLM(model_name="mistral-medium-latest")
@@ -37,4 +37,4 @@ class MistralLLM(LiteLLM):
         api_key = api_key or os.getenv("MISTRAL_API_KEY")
         if api_key is None:
             raise ValueError("MISTRAL_API_KEY is not set")
-        super().__init__(self.PROVIDER + "/" + model_name, api_key=api_key)
+        super().__init__(self.PROVIDER + "/" + model_name, api_key=api_key, **kwargs)

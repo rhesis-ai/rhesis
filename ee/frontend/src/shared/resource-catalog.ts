@@ -342,6 +342,7 @@ export const RESOURCE_DISPLAY_NAMES: Record<string, string> = {
   explorer: 'Explorer',
   model: 'Model',
   metric: 'Metric',
+  saved_target: 'Saved Target',
   source: 'Knowledge Source',
   requirement: 'Requirement',
   report: 'Report',
@@ -388,6 +389,8 @@ export const RESOURCE_ORDER_BY_AREA: Record<string, readonly string[]> = {
   infrastructure: [
     'model',
     'metric',
+    // Guarded by the metric capabilities; listed so the audit log files it here.
+    'saved_target',
     'source',
     'requirement',
     'tool',

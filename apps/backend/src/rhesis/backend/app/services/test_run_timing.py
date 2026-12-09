@@ -97,8 +97,12 @@ class TestRunTimingCache(RedisBackedCache):
     def _key(self, test_run_id: str) -> str:
         return f"{_PREFIX}{test_run_id}"
 
-    def ensure_origin(self, test_run_id: str) -> float:
+    def ensure_origin(self, test_run_id: str, at: Optional[float] = None) -> float:
         """Return this run's t=0 as an epoch float, recording it if unset.
+
+        ``at`` is when the first transition happened, for the same reason
+        record_phase takes one: anchoring the origin to the moment the write
+        ran would shift every offset in the run by the queueing delay.
 
         Idempotent across workers: the first writer wins and everyone else
         reads that value back, so offsets from different processes share one
@@ -111,7 +115,7 @@ class TestRunTimingCache(RedisBackedCache):
             return cached
 
         key = self._key(run_id)
-        now = time.time()
+        now = at if at is not None else time.time()
         origin = now
 
         if self._using_redis:
@@ -143,12 +147,26 @@ class TestRunTimingCache(RedisBackedCache):
             self._origins[run_id] = origin
         return origin
 
-    def record_phase(self, test_run_id: str, test_id: str, phase: TestPhase, origin: float) -> None:
-        """Stamp one test's transition into `phase`, relative to `origin`."""
+    def record_phase(
+        self,
+        test_run_id: str,
+        test_id: str,
+        phase: TestPhase,
+        origin: float,
+        at: Optional[float] = None,
+    ) -> None:
+        """Stamp one test's transition into `phase`, relative to `origin`.
+
+        ``at`` is when the transition happened. It matters because the write
+        is dispatched off-thread: reading the clock here would stamp the
+        moment the pool got round to the write, not the moment the worker
+        changed phase, so a queued write would place the test later in the
+        run than it really was.
+        """
         field_suffix = PHASE_FIELDS.get(phase)
         if field_suffix is None:
             return
-        offset_ds = max(0, int(round((time.time() - origin) * 10)))
+        offset_ds = max(0, int(round(((at if at is not None else time.time()) - origin) * 10)))
         self._hset(
             self._key(str(test_run_id)),
             f"{test_id}:{field_suffix}",
@@ -156,15 +174,17 @@ class TestRunTimingCache(RedisBackedCache):
             ttl=_CACHE_TTL,
         )
 
-    def record_phase_now(self, test_run_id: str, test_id: str, phase: TestPhase) -> None:
+    def record_phase_now(
+        self, test_run_id: str, test_id: str, phase: TestPhase, at: Optional[float] = None
+    ) -> None:
         """Resolve the run's origin and record one phase transition.
 
         Combines ensure_origin + record_phase behind a single call so the
         caller doesn't need to memoise the origin itself -- this class
         already does, in `_origins`.
         """
-        origin = self.ensure_origin(test_run_id)
-        self.record_phase(test_run_id, test_id, phase, origin)
+        origin = self.ensure_origin(test_run_id, at=at)
+        self.record_phase(test_run_id, test_id, phase, origin, at=at)
 
     def get_run_timing(self, test_run_id: str) -> Tuple[Optional[float], Dict[str, TestTiming]]:
         """Return (origin epoch, {test_id: TestTiming}) for a run.
@@ -229,12 +249,19 @@ def get_test_run_timing_cache() -> TestRunTimingCache:
     return _cache
 
 
-def _record_phase_now(test_run_id: str, test_id: str, phase: TestPhase) -> None:
-    get_test_run_timing_cache().record_phase_now(test_run_id, test_id, phase)
+def _record_phase_now(test_run_id: str, test_id: str, phase: TestPhase, at: float) -> None:
+    get_test_run_timing_cache().record_phase_now(test_run_id, test_id, phase, at=at)
 
 
 def record_phase_async(test_run_id: str, test_id: str, phase: TestPhase) -> None:
     """Fire-and-forget: record a phase transition without blocking the caller.
+
+    The clock is read here, on the worker's own thread, and carried into the
+    task: the pool has two threads and a run can hand it a burst of
+    transitions at once, so the moment the write executes is not the moment
+    the test changed phase. Stamping at execution would slide those tests
+    rightward in the grid, which is the one thing this timing exists to get
+    right.
 
     get_test_run_timing_cache() is resolved *inside* the submitted task, not
     before -- on first use it connects to Redis, and resolving it here would
@@ -243,7 +270,8 @@ def record_phase_async(test_run_id: str, test_id: str, phase: TestPhase) -> None
 
     Never raises -- a scheduling failure degrades the animation, not the run.
     """
+    at = time.time()
     try:
-        _executor.submit(_record_phase_now, test_run_id, test_id, phase)
+        _executor.submit(_record_phase_now, test_run_id, test_id, phase, at)
     except Exception:
         logger.debug("test run timing schedule failed", exc_info=True)

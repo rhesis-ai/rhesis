@@ -546,6 +546,17 @@ def _is_interactive_session_jwt(token: str, secret_key: str) -> bool:
     return payload.get("type") == "session" and "azp" not in payload
 
 
+def is_interactive_request(request: Request) -> bool:
+    """Whether a person signed in to the app made this request: the cookie session or a
+    UI sign-in JWT, never an API key, an app's OAuth token or a delegated token."""
+    if "user_id" in request.session:
+        return True
+    auth_header = request.headers.get("authorization", "")
+    if not auth_header.lower().startswith("bearer "):
+        return False
+    return _is_interactive_session_jwt(auth_header[7:], get_secret_key())
+
+
 async def require_interactive_user(
     request: Request,
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),

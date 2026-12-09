@@ -181,6 +181,36 @@ export default function RunClockProvider({
     emit(true);
   }, [reducedMotion, emit, serverElapsed, runDuration, isTerminal]);
 
+  // A run that finished while being watched plays its completion transition.
+  //
+  // The clock tracks the server's elapsed time, which keeps counting through
+  // the wrap-up after the last test resolved, while `runDuration` is where
+  // that last test landed. So by the time the run reads as finished the clock
+  // is usually already past it, `sinceComplete` starts well beyond the ring's
+  // 1.4s, and the one "look here" moment of the whole animation is skipped --
+  // depending on how long the wrap-up took and when the poll landed. Setting
+  // the clock back to the run's end makes it play every time. Nothing moves
+  // backwards on screen: no test changes state after the last one resolved,
+  // which is what `runDuration` is.
+  const sawLiveRun = useRef(!isTerminal);
+  const replayedCompletion = useRef(false);
+  useEffect(() => {
+    if (!isTerminal) {
+      sawLiveRun.current = true;
+      return;
+    }
+    if (
+      sawLiveRun.current &&
+      !replayedCompletion.current &&
+      runDuration !== null &&
+      state.current !== null &&
+      state.current.clock > runDuration
+    ) {
+      replayedCompletion.current = true;
+      state.current = { ...state.current, clock: runDuration };
+    }
+  }, [isTerminal, runDuration]);
+
   // Restart when the run's shape changes (a new poll, or the run finishing):
   // a settled loop must wake up to play the completion transition.
   useEffect(() => {

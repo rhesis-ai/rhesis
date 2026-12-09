@@ -5,6 +5,7 @@ const meta: MetaRecord = {
   "which-metrics-run": "Which Metrics Run",
   targets: "Metric Targets",
   "describe-target": "Describing a Target",
+  "saved-targets": "Saved Targets",
   rules: "Rules",
   deepeval: "DeepEval",
   "code-metrics": "Code Metrics",

@@ -270,6 +270,94 @@ class TestCreateCallTarget:
 
 
 @pytest.mark.unit
+class TestPlannedSavedTarget:
+    """A metric planned on a saved target follows it by name; the saved definition replaces
+    whatever conditions the call sends, so only the name and the pass rule are checked."""
+
+    _SAVED = "Refund tool calls in billing_agent"
+
+    def _plan(self, **metric) -> ArchitectPlan:
+        spec = {"target": _REFUND, "saved_target": self._SAVED, **metric}
+        return ArchitectPlan(metrics=[MetricSpec(name="Refunds", description="d", **spec)])
+
+    def test_a_metric_has_its_own_target_unless_a_saved_one_is_named(self):
+        assert MetricSpec(name="Refunds", description="d").saved_target is None
+
+    def test_save_plan_offers_the_saved_target(self):
+        metric = build_save_plan_tool()["parameters"]["properties"]["metrics"]["items"]
+
+        assert "list_saved_targets" in metric["properties"]["saved_target"]["description"]
+
+    def test_a_saved_plan_round_trips(self):
+        stored = self._plan().model_dump(mode="json")
+
+        assert ArchitectPlan.model_validate(stored).metrics[0].saved_target == self._SAVED
+
+    def test_the_plan_names_the_saved_target(self):
+        assert f"(saved target '{self._SAVED}')" in self._plan().to_markdown()
+
+    def test_following_the_planned_saved_target_passes(self):
+        call = {"name": "Refunds", "saved_target_name": self._SAVED}
+
+        assert check_metric_shape(self._plan(), call) is None
+
+    def test_a_name_in_another_case_is_refused(self):
+        # The platform matches saved target names exactly.
+        call = {"name": "Refunds", "saved_target_name": self._SAVED.lower()}
+
+        assert "is planned to follow" in check_metric_shape(self._plan(), call)
+
+    def test_the_conditions_sent_with_it_are_not_compared(self):
+        # The server replaces them with the saved definition.
+        call = {
+            "name": "Refunds",
+            "saved_target_name": self._SAVED,
+            "config": {"target": TargetKind.TURN.value},
+        }
+
+        assert check_metric_shape(self._plan(), call) is None
+
+    def test_an_id_in_place_of_the_name_passes(self):
+        call = {"name": "Refunds", "saved_target_id": "6f1d5c1e-0000-4000-8000-000000000000"}
+
+        assert check_metric_shape(self._plan(), call) is None
+
+    def test_writing_the_conditions_instead_is_refused(self):
+        call = {"name": "Refunds", "config": {"target": _REFUND}}
+
+        problem = check_metric_shape(self._plan(), call)
+
+        assert problem is not None
+        assert "sends no saved_target_name" in problem
+        assert f'saved_target_name "{self._SAVED}"' in problem
+
+    def test_another_saved_target_is_refused(self):
+        call = {"name": "Refunds", "saved_target_name": "Every tool call"}
+
+        problem = check_metric_shape(self._plan(), call)
+
+        assert problem is not None and "follows the saved target 'Every tool call'" in problem
+
+    def test_a_different_pass_rule_is_refused(self):
+        plan = self._plan(
+            target={**_REFUND, "aggregate": Aggregation.SHARE.value, "min_share": 0.9}
+        )
+        call = {"name": "Refunds", "saved_target_name": self._SAVED}
+
+        problem = check_metric_shape(plan, call)
+
+        assert problem is not None and "At least 90% of tool calls must pass." in problem
+
+    def test_following_a_saved_target_the_plan_did_not_name_is_refused(self):
+        plan = self._plan(saved_target=None)
+        call = {"name": "Refunds", "saved_target_name": self._SAVED}
+
+        problem = check_metric_shape(plan, call)
+
+        assert problem is not None and "with its own target" in problem
+
+
+@pytest.mark.unit
 class TestMetricCoverage:
     def _plan(self, *, content: str = "questions", target: str = "turn") -> ArchitectPlan:
         return ArchitectPlan(

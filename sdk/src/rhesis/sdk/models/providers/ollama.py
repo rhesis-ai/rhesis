@@ -37,7 +37,7 @@ class OllamaLLM(LiteLLM):
             model_name (str): The name of the Ollama model to use (default: "llama3.1").
             api_base (Optional[str]): The Ollama server URL.
                 Defaults to http://localhost:11434.
-            **kwargs: Additional parameters passed to the underlying LiteLLM completion call.
+            **kwargs: Additional LiteLLM constructor arguments (e.g., `timeout`, `on_usage`).
 
         Usage:
             >>> llm = OllamaLLM(model_name="llama3.1")
@@ -50,4 +50,5 @@ class OllamaLLM(LiteLLM):
         super().__init__(
             self.PROVIDER + "/" + model_name,
             api_base=api_base or "http://localhost:11434",
+            **kwargs,
         )

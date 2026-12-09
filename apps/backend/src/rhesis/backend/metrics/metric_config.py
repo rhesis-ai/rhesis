@@ -173,6 +173,11 @@ def metric_model_to_config(metric: MetricModel) -> MetricConfig:
         cfg.target = metric.config.get(TARGET_KEY)
         if settings:
             cfg.parameters = {**(cfg.parameters or {}), **settings}
+    if isinstance(metric, MetricModel) and metric.saved_target_id is not None:
+        # A metric that follows a saved target judges it as it is when the run loads it.
+        from rhesis.backend.app.services.saved_target import resolved_target
+
+        cfg.target = resolved_target(metric)
     if model_id := (str(metric.model_id) if metric.model_id else None):
         cfg.parameters = dict(cfg.parameters or {})
         cfg.parameters["model_id"] = model_id

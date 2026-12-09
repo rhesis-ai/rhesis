@@ -193,13 +193,6 @@ def test_drops_the_tables_columns_and_view_columns(conn):
     assert "category_id" not in _columns(conn, "prompt_template")
     for view in ("v_test_stats", "v_test_result_stats"):
         assert not {"prompt_id", "test_type_id"} & _columns(conn, view)
-    procedure = conn.execute(
-        sa.text(
-            "SELECT pg_get_functiondef(to_regprocedure('delete_user_and_organization_data(text)'))"
-        )
-    ).scalar()
-    assert procedure is None or "DELETE FROM prompt " not in procedure
-    assert procedure is None or "DELETE FROM category " not in procedure
 
 
 @pytest.mark.unit

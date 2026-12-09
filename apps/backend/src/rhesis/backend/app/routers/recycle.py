@@ -56,7 +56,7 @@ router = RhesisRouter(prefix="/recycle", tags=["recycle"], resource="recycle")
 # report_result rows are the frozen record behind a report's snapshot hash; never deleted.
 # metric_result rows are deleted and restored only with their test result or span.
 RECYCLE_EXCLUDED_TABLES = frozenset(
-    {"usage", "job", "activity_log", "report_result", "metric_result"}
+    {"usage", "job", "activity_log", "report_result", "metric_result", "saved_target"}
 )
 
 

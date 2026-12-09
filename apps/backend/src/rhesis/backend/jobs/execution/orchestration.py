@@ -57,7 +57,12 @@ def execute_test_cases(
     test_set = get_test_set(session, str(test_run.test_set_id), str(test_run.organization_id))
     tests_tagged = tagged_test_filter(test_run.run_config)
     match = tagged_test_match(test_run.run_config)
-    tests = filter_tests_by_tags(session, test_set.id, test_set.tests, tests_tagged, match=match)
+    # Run them in the grid's order: the metric plan's `test_order` is `ORDER BY Test.id`,
+    # so the live strip sweeps across instead of filling scattered positions.
+    tests = sorted(
+        filter_tests_by_tags(session, test_set.id, test_set.tests, tests_tagged, match=match),
+        key=lambda test: str(test.id),
+    )
     # The explorer's topic markers hold its tree, not something to send.
     tests = [t for t in tests if not _is_topic_marker(t)]
     only = only_test_ids(test_run)

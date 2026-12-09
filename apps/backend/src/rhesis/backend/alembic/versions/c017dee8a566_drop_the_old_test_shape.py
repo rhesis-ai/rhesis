@@ -101,11 +101,6 @@ _DOWN_AFTER = {
     "v_test_result_stats": (("owner_id", "prompt_id"), ("prompt_id", "test_type_id")),
 }
 
-_PROCEDURE = "delete_user_and_organization_data(text)"
-_PROCEDURE_DELETES = re.compile(
-    r"\n[ \t]*DELETE FROM (?:prompt|category) WHERE organization_id = ANY\(org_ids\);"
-)
-
 
 def _each_scope(*statements: str) -> None:
     conn = op.get_bind()
@@ -138,19 +133,6 @@ def _rewrite_view(view: str, changes: Sequence[tuple[str, str]]) -> None:
         op.execute(f"GRANT SELECT ON {view} TO {target}")
 
 
-def _drop_procedure_deletes() -> None:
-    """The org deletion procedure deletes from the dropped tables; a hand-edited body is left
-    alone."""
-    conn = op.get_bind()
-    oid = conn.execute(sa.text(f"SELECT to_regprocedure('{_PROCEDURE}')::oid")).scalar()
-    if oid is None:
-        return
-    body = conn.execute(sa.text("SELECT pg_get_functiondef(:oid)"), {"oid": oid}).scalar()
-    trimmed = _PROCEDURE_DELETES.sub("", body)
-    if trimmed != body:
-        conn.execute(sa.text(trimmed))
-
-
 _RETIRED_CAPABILITIES = "name LIKE 'prompt:%' OR name LIKE 'category:%'"
 
 
@@ -162,7 +144,6 @@ def upgrade() -> None:
     op.execute("DROP TABLE _old_prompt")
     for view, columns in _VIEWS.items():
         _rewrite_view(view, [(rf"^\s*t\.{column},\n", "") for column in columns])
-    _drop_procedure_deletes()
     op.drop_column("test", "prompt_id")
     op.drop_column("test", "test_type_id")
     op.drop_column("test", "test_configuration")

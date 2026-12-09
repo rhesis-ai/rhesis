@@ -2,6 +2,8 @@
 
 import React, { useState, useCallback, useMemo, useEffect } from 'react';
 import { Alert, Box, Button, CircularProgress } from '@mui/material';
+import DetailTabNav from '@/components/common/DetailTabNav';
+import { useDetailTabNav } from '@/hooks/useDetailTabNav';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useActiveProject } from '@/contexts/ActiveProjectContext';
 import { useOnboarding } from '@/contexts/OnboardingContext';
@@ -16,6 +18,11 @@ import { PageLayout } from '@/components/layout/PageLayout';
 import TestResultsFilters from './TestResultsFilters';
 import RequirementInsightsView from './RequirementInsightsView';
 import SpanInsightsView from './SpanInsightsView';
+import {
+  SPAN_GROUP,
+  SPAN_GROUP_OPTIONS,
+  type SpanGroup,
+} from '../utils/span-insights';
 import InsightsFailedTestsFab from './InsightsFailedTestsFab';
 import InsightsSummarizeFab from './InsightsSummarizeFab';
 import { FabGroup } from '@/components/common/Fab';
@@ -41,6 +48,18 @@ import { resolveInsightsPageView } from '../utils/insights-page-view';
 import { PAGE_HEADERS } from '@/constants/page-headers';
 import { useSkeletonMode } from '@/components/loading/SkeletonMode';
 
+/**
+ * The page's two views. They share the endpoint, time range and run filters but
+ * answer different questions, so they don't share a screen.
+ */
+const INSIGHTS_TAB_KEYS = ['requirements', 'spans'] as const;
+const INSIGHTS_TAB_LABELS: Record<(typeof INSIGHTS_TAB_KEYS)[number], string> =
+  {
+    requirements: 'By requirement',
+    spans: 'By span',
+  };
+const SPAN_TAB_INDEX = INSIGHTS_TAB_KEYS.indexOf('spans');
+
 interface InsightsPageProps {
   /** Server-resolved endpoint (same pick as `resolveEndpointId`), so the first render already has a selection. */
   initialEndpointId?: string;
@@ -54,6 +73,13 @@ export default function InsightsPage({
 }: InsightsPageProps) {
   // As the route's loading view: no fetches, the dashboard drawn loading.
   const skeleton = useSkeletonMode();
+  const { activeTab, handleTabChange } = useDetailTabNav(INSIGHTS_TAB_KEYS);
+  // The span tab's own toolbar state, kept apart from the requirement search.
+  const [spanGroupBy, setSpanGroupBy] = useState<SpanGroup>(
+    SPAN_GROUP.SPAN_NAME
+  );
+  const [spanSearch, setSpanSearch] = useState('');
+  const onSpanTab = activeTab === SPAN_TAB_INDEX;
   const { activeProject } = useActiveProject();
   const { allowed: canRead, loading: permsLoading } = useCanWithStatus(
     Capability.TestResult.READ
@@ -315,21 +341,25 @@ export default function InsightsPage({
       description={PAGE_HEADERS.insights.description}
       breadcrumbs={[]}
       actions={
-        <FabGroup>
-          <InsightsSummarizeFab
-            filters={filters}
-            endpointName={selectedEndpointName}
-            visibleRequirementNames={visibleRequirementNames}
-            loading={fabLoading}
-            disabled={projectEndpoints.length === 0}
-          />
-          <InsightsFailedTestsFab
-            filters={filters}
-            failedCount={summary?.failed ?? 0}
-            loading={fabLoading}
-            disabled={projectEndpoints.length === 0}
-          />
-        </FabGroup>
+        // Both summarise requirements and list failed *tests*, so neither
+        // answers anything the by-span view is showing.
+        onSpanTab ? undefined : (
+          <FabGroup>
+            <InsightsSummarizeFab
+              filters={filters}
+              endpointName={selectedEndpointName}
+              visibleRequirementNames={visibleRequirementNames}
+              loading={fabLoading}
+              disabled={projectEndpoints.length === 0}
+            />
+            <InsightsFailedTestsFab
+              filters={filters}
+              failedCount={summary?.failed ?? 0}
+              loading={fabLoading}
+              disabled={projectEndpoints.length === 0}
+            />
+          </FabGroup>
+        )
       }
     >
       <Box
@@ -376,9 +406,34 @@ export default function InsightsPage({
           </>
         ) : (
           <>
+            <DetailTabNav
+              tabs={INSIGHTS_TAB_KEYS.map(key => ({
+                key,
+                label: INSIGHTS_TAB_LABELS[key],
+              }))}
+              activeIndex={activeTab}
+              onChange={handleTabChange}
+              aria-label="Insights views"
+              sx={{ mb: 1 }}
+            />
+
             <TestResultsFilters
               {...filterBarProps}
+              {...(onSpanTab
+                ? {
+                    searchQuery: spanSearch,
+                    onSearchChange: setSpanSearch,
+                    searchPlaceholder: 'Search spans…',
+                    pillTabs: SPAN_GROUP_OPTIONS,
+                    pillValue: spanGroupBy,
+                    onPillChange: (value: string) =>
+                      setSpanGroupBy(value as SpanGroup),
+                    pillGroupLabel: 'Break down by',
+                    filterScope: 'spans' as const,
+                  }
+                : {})}
               showExpandToggle={
+                !onSpanTab &&
                 !fabLoading &&
                 expandableRowIndices.length > 0 &&
                 projectEndpoints.length > 0
@@ -387,27 +442,33 @@ export default function InsightsPage({
               onToggleAll={handleToggleAll}
             />
 
-            <RequirementInsightsView
-              filters={filters}
-              insights={{
-                summary,
-                columns: filteredColumns,
-                loading: skeleton || insightsLoading,
-                error,
-                noRuns,
-              }}
-              searchQuery={searchQuery}
-              endpointName={selectedEndpointName}
-              endpointsLoading={endpointsLoading}
-              columnRows={columnRows}
-              expandedRows={expandedRows}
-              onRowToggle={handleRowToggle}
-            />
+            {!onSpanTab && (
+              <RequirementInsightsView
+                filters={filters}
+                insights={{
+                  summary,
+                  columns: filteredColumns,
+                  loading: skeleton || insightsLoading,
+                  error,
+                  noRuns,
+                }}
+                searchQuery={searchQuery}
+                endpointName={selectedEndpointName}
+                endpointsLoading={endpointsLoading}
+                columnRows={columnRows}
+                expandedRows={expandedRows}
+                onRowToggle={handleRowToggle}
+              />
+            )}
 
-            <SpanInsightsView
-              filters={filters}
-              enabled={!skeleton && canRead && !!filters.endpointId}
-            />
+            {onSpanTab && (
+              <SpanInsightsView
+                filters={filters}
+                enabled={!skeleton && canRead && !!filters.endpointId}
+                groupBy={spanGroupBy}
+                searchQuery={spanSearch}
+              />
+            )}
           </>
         )}
       </Box>

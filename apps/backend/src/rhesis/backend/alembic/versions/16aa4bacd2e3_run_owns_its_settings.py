@@ -121,30 +121,6 @@ _COPY_RUNS = sa.text(f"""
       AND tc.project_id IS NOT DISTINCT FROM CAST(:project_id AS uuid)
 """)
 
-_PROCEDURE = "delete_user_and_organization_data(text)"
-_PROCEDURE_OLD_DELETES = """DELETE FROM test_result
-        WHERE test_configuration_id IN (
-            SELECT id FROM test_configuration
-            WHERE organization_id = ANY(org_ids)
-        );
-
-        DELETE FROM test_run
-        WHERE test_configuration_id IN (
-            SELECT id FROM test_configuration
-            WHERE organization_id = ANY(org_ids)
-        );
-
-        DELETE FROM test_configuration WHERE organization_id = ANY(org_ids);"""
-_PROCEDURE_NEW_DELETES = """DELETE FROM test_result
-        WHERE test_run_id IN (
-            SELECT id FROM test_run
-            WHERE organization_id = ANY(org_ids)
-        );
-
-        DELETE FROM test_run WHERE organization_id = ANY(org_ids);
-
-        DELETE FROM test_run_schedule WHERE organization_id = ANY(org_ids);"""
-
 _TC_JOIN = re.compile(r"\n\s*LEFT JOIN test_configuration tc ON [^\n]*")
 
 
@@ -153,16 +129,6 @@ def _views(conn) -> dict[str, str]:
         view: conn.execute(sa.text(f"SELECT pg_get_viewdef('{view}'::regclass, true)")).scalar()
         for view in _VIEWS
     }
-
-
-def _swap_procedure_deletes(conn, old: str, new: str) -> None:
-    """Rewrite the org-deletion procedure's run deletes; a hand-edited body is left alone."""
-    oid = conn.execute(sa.text(f"SELECT to_regprocedure('{_PROCEDURE}')::oid")).scalar()
-    if oid is None:
-        return
-    body = conn.execute(sa.text("SELECT pg_get_functiondef(:oid)"), {"oid": oid}).scalar()
-    if old in body:
-        conn.execute(sa.text(body.replace(old, new)))
 
 
 def _replace_view(conn, view: str, body: str) -> None:
@@ -196,7 +162,6 @@ def upgrade() -> None:
             raise RuntimeError(f"{view} still reads test_configuration")
         _replace_view(conn, view, body)
 
-    _swap_procedure_deletes(conn, _PROCEDURE_OLD_DELETES, _PROCEDURE_NEW_DELETES)
     op.drop_column("test_result", "test_configuration_id")
     op.drop_index("ix_test_run_test_configuration_id", table_name="test_run")
     op.drop_column("test_run", "test_configuration_id")
@@ -384,7 +349,6 @@ def downgrade() -> None:
         None, "test_result", "test_configuration", ["test_configuration_id"], ["id"]
     )
     op.create_index("ix_test_run_test_configuration_id", "test_run", ["test_configuration_id"])
-    _swap_procedure_deletes(conn, _PROCEDURE_NEW_DELETES, _PROCEDURE_OLD_DELETES)
 
     for view, body in _views(conn).items():
         body = body.replace("tr.test_set_id", "tc.test_set_id").replace(

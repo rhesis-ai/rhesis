@@ -4,7 +4,7 @@ import React, { useRef, useEffect, useCallback } from 'react';
 import { useTheme } from '@mui/material/styles';
 import type { CellState } from './verdict-model';
 import { useVerdictPalette, GEOMETRY, DURATIONS } from './summary-tokens';
-import { paintStrip, shouldBin } from './verdict-strip-render';
+import { paintStrip, shouldBin, RING_ROOM } from './verdict-strip-render';
 import { useRunClock } from './RunClockProvider';
 import type { RunClockFrame } from './run-clock';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
@@ -16,19 +16,19 @@ interface VerdictStripProps {
    * animation state to drift out of sync with the data.
    */
   cellsAt: (t: number) => CellState[];
+  /** Bumped when the data behind cellsAt changes, to force a repaint. */
   dataVersion: number;
+  /** Height of the bars. The canvas adds room above and below for the ring. */
   height?: number;
   /** Text equivalent for the canvas, e.g. from describeStrip(). */
   ariaLabel: string;
-  onBinnedChange?: (binned: boolean) => void;
 }
 
 function VerdictStripInner({
   cellsAt,
-  dataVersion: _dataVersion,
+  dataVersion,
   height = GEOMETRY.stripHeight,
   ariaLabel,
-  onBinnedChange,
 }: VerdictStripProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -36,9 +36,6 @@ function VerdictStripInner({
   const palette = useVerdictPalette();
   const clock = useRunClock();
   const reducedMotion = useReducedMotion();
-  const binnedRef = useRef(false);
-  const onBinnedChangeRef = useRef(onBinnedChange);
-  onBinnedChangeRef.current = onBinnedChange;
 
   const cellsAtRef = useRef(cellsAt);
   cellsAtRef.current = cellsAt;
@@ -63,12 +60,7 @@ function VerdictStripInner({
     if (canvas.height !== pxH) canvas.height = pxH;
 
     const cells = cellsAtRef.current(frame.t);
-
     const binned = shouldBin(cells.length, width);
-    if (binned !== binnedRef.current) {
-      binnedRef.current = binned;
-      onBinnedChangeRef.current?.(binned);
-    }
 
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
@@ -108,16 +100,19 @@ function VerdictStripInner({
   }, [clock]);
 
   // Repaint when the data behind cellsAt changes, or the bar shapes do.
+  // dataVersion is listed too: a caller that memoises cellsAt across a
+  // refetch would otherwise leave a settled run's canvas showing the old
+  // grid, since a settled clock sends no more frames.
   useEffect(() => {
     clock.poke();
-  }, [cellsAt, clock, shapeByState]);
+  }, [cellsAt, dataVersion, clock, shapeByState]);
 
   return (
     <div
       ref={containerRef}
       style={{
         width: '100%',
-        height,
+        height: height > 0 ? height + RING_ROOM * 2 : 0,
         transition: reducedMotion
           ? 'none'
           : `height ${DURATIONS.morph}ms ease-in-out`,

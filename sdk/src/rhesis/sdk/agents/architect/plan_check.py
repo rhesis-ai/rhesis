@@ -33,11 +33,22 @@ from rhesis.sdk.agents.architect.plan import (
 )
 from rhesis.sdk.agents.architect.tool_registry import PlanCategory
 from rhesis.sdk.metrics.conditions import Condition, ConditionOp, SpecialField, number, text
-from rhesis.sdk.metrics.targets import ON, Refinement, Target, TargetKind, UnsupportedTarget
+from rhesis.sdk.metrics.targets import (
+    ON,
+    Aggregation,
+    Refinement,
+    Target,
+    TargetKind,
+    UnsupportedTarget,
+)
 from rhesis.sdk.synthesizers.content import Content
 
 # The writers that build a test set out of tests written in the call.
 BULK_WRITERS = ("create_test_set_bulk", "add_tests_bulk")
+
+# The create_metric arguments that make a metric follow a saved target.
+SAVED_TARGET_NAME_ARG = "saved_target_name"
+SAVED_TARGET_ID_ARG = "saved_target_id"
 
 _CATEGORY_LABEL: Dict[PlanCategory, str] = {
     PlanCategory.REQUIREMENT: "requirement",
@@ -270,6 +281,60 @@ def _check_target(spec: MetricSpec, arguments: Dict[str, Any]) -> Optional[str]:
     )
 
 
+def _sent_saved_target(arguments: Dict[str, Any]) -> Optional[str]:
+    """The saved target a create call follows: its name, "" when only an id is sent, or None
+    when it follows none."""
+    name = arguments.get(SAVED_TARGET_NAME_ARG)
+    if isinstance(name, str) and name.strip():
+        return name.strip()
+    return "" if arguments.get(SAVED_TARGET_ID_ARG) is not None else None
+
+
+def _check_pass_rule(spec: MetricSpec, arguments: Dict[str, Any]) -> Optional[str]:
+    # The server takes only the pass rule from a target sent with a saved target.
+    sent = _sent_target(arguments)
+    planned = spec.target
+    planned_rule_parts = (planned.aggregate, planned.min_share)
+    if sent is None:
+        # A target that can't be read; the server refuses it, so only a planned rule is flagged.
+        if planned.aggregate is Aggregation.ALL:
+            return None
+    elif (sent.aggregate, sent.min_share) == planned_rule_parts:
+        return None
+    planned_rule = planned.describe_pass_rule() or "the default pass rule"
+    sent_rule = (sent.describe_pass_rule() if sent else None) or "the default pass rule"
+    return (
+        f"Metric '{spec.name}' is planned with the pass rule \"{planned_rule}\" but this call "
+        f'sends "{sent_rule}". Send the planned aggregate and min_share in config.target, or '
+        f"call save_plan."
+    )
+
+
+def _check_saved_target(spec: MetricSpec, arguments: Dict[str, Any]) -> Optional[str]:
+    """A metric planned on a saved target follows it, and one planned with its own target
+    doesn't: the saved definition replaces whatever conditions the call sends."""
+    sent = _sent_saved_target(arguments)
+    planned = spec.saved_target
+    if planned is None:
+        if sent is None:
+            return _check_target(spec, arguments)
+        following = f"the saved target '{sent}'" if sent else "a saved target"
+        return (
+            f"Metric '{spec.name}' is planned to judge {spec.target.describe()} with its own "
+            f"target, but this call follows {following}, whose conditions replace it. Leave "
+            f"out saved_target_name and saved_target_id, or call save_plan with saved_target "
+            f"set."
+        )
+    # Exact: the platform matches saved target names exactly.
+    if sent is None or (sent and sent != planned.strip()):
+        how = f"follows the saved target '{sent}'" if sent else "sends no saved_target_name"
+        return (
+            f"Metric '{spec.name}' is planned to follow the saved target '{planned}', but this "
+            f'call {how}. Send saved_target_name "{planned}", or call save_plan.'
+        )
+    return _check_pass_rule(spec, arguments)
+
+
 def _check_rule(spec: MetricSpec, arguments: Dict[str, Any]) -> Optional[str]:
     if spec.rule is None:
         return None
@@ -326,7 +391,7 @@ def check_metric_shape(plan: ArchitectPlan, arguments: Dict[str, Any]) -> Option
 
     for problem in (
         _check_rule(spec, arguments),
-        _check_target(spec, arguments),
+        _check_saved_target(spec, arguments),
         _check_threshold(spec, arguments),
         _check_threshold_operator(spec, arguments),
     ):

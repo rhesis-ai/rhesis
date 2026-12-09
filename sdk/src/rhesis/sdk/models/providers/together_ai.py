@@ -22,7 +22,7 @@ class TogetherAILLM(LiteLLM):
             (default: "togethercomputer/llama-2-70b-chat").  api_key (str, optional): API key for
             Together AI. If not provided, will use TOGETHERAI_API_KEY
             from environment.
-            **kwargs: Additional parameters passed to the underlying LiteLLM completion call.
+            **kwargs: Additional LiteLLM constructor arguments (e.g., `timeout`, `on_usage`).
 
         Usage:
             >>> llm = TogetherAILLM(model_name="togethercomputer/llama-2-70b-chat")
@@ -38,4 +38,4 @@ class TogetherAILLM(LiteLLM):
         api_key = api_key or os.getenv("TOGETHERAI_API_KEY")
         if api_key is None:
             raise ValueError("TOGETHERAI_API_KEY is not set")
-        super().__init__(self.PROVIDER + "/" + model_name, api_key=api_key)
+        super().__init__(self.PROVIDER + "/" + model_name, api_key=api_key, **kwargs)

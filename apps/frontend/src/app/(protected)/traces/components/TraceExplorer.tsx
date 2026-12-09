@@ -598,7 +598,12 @@ export default function TraceExplorer({
                     key={tab.key}
                     value={tab.key}
                     id={tab.id}
-                    aria-controls={tab['aria-controls']}
+                    // Only the active view's panel is rendered, so only it can be named.
+                    aria-controls={
+                      tab.key === activeViewKey
+                        ? tab['aria-controls']
+                        : undefined
+                    }
                     sx={{ py: 0.25, px: 1.25, textTransform: 'none' }}
                   >
                     {tab.label}

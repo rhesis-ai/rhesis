@@ -390,7 +390,7 @@ describe('MetricDetailView — evaluation step formats (issue #3011)', () => {
       .closest('.MuiPaper-root');
     await act(async () => {
       fireEvent.click(
-        within(card as HTMLElement).getByRole('button', { name: /save/i })
+        within(card as HTMLElement).getByRole('button', { name: /^save$/i })
       );
     });
 
@@ -418,7 +418,7 @@ describe('MetricDetailView — evaluation step formats (issue #3011)', () => {
       .closest('.MuiPaper-root');
     await act(async () => {
       fireEvent.click(
-        within(card as HTMLElement).getByRole('button', { name: /save/i })
+        within(card as HTMLElement).getByRole('button', { name: /^save$/i })
       );
     });
 
@@ -449,7 +449,7 @@ describe('MetricDetailView — result configuration', () => {
       target: { value: '7.5' },
     });
     await act(async () => {
-      fireEvent.click(within(card).getByRole('button', { name: /save/i }));
+      fireEvent.click(within(card).getByRole('button', { name: /^save$/i }));
     });
 
     await waitFor(() => expect(mockUpdateMetric).toHaveBeenCalled());
@@ -529,7 +529,7 @@ describe('MetricDetailView — framework metrics', () => {
       );
     });
     await act(async () => {
-      fireEvent.click(within(card).getByRole('button', { name: /save/i }));
+      fireEvent.click(within(card).getByRole('button', { name: /^save$/i }));
     });
 
     await waitFor(() => expect(mockUpdateMetric).toHaveBeenCalled());
@@ -654,7 +654,7 @@ describe('MetricDetailView — target', () => {
       target: { value: 'kb_agent_v2' },
     });
     await act(async () => {
-      fireEvent.click(within(card).getByRole('button', { name: /save/i }));
+      fireEvent.click(within(card).getByRole('button', { name: /^save$/i }));
     });
 
     await waitFor(() => expect(mockUpdateMetric).toHaveBeenCalled());
@@ -689,7 +689,7 @@ describe('MetricDetailView — target', () => {
     });
     // Saving with the empty row names what is missing instead of sending it.
     await act(async () => {
-      fireEvent.click(within(card).getByRole('button', { name: /save/i }));
+      fireEvent.click(within(card).getByRole('button', { name: /^save$/i }));
     });
     expect(mockUpdateMetric).not.toHaveBeenCalled();
     expect(within(card).getByRole('alert')).toHaveTextContent(
@@ -704,7 +704,7 @@ describe('MetricDetailView — target', () => {
       target: { value: 'gold' },
     });
     await act(async () => {
-      fireEvent.click(within(card).getByRole('button', { name: /save/i }));
+      fireEvent.click(within(card).getByRole('button', { name: /^save$/i }));
     });
 
     await waitFor(() => expect(mockUpdateMetric).toHaveBeenCalled());
@@ -770,7 +770,7 @@ describe('MetricDetailView — target', () => {
       }
     );
     await act(async () => {
-      fireEvent.click(within(card).getByRole('button', { name: /save/i }));
+      fireEvent.click(within(card).getByRole('button', { name: /^save$/i }));
     });
 
     await waitFor(() => expect(mockUpdateMetric).toHaveBeenCalled());
@@ -839,7 +839,7 @@ describe('MetricDetailView — rule', () => {
       target: { value: '3000' },
     });
     await act(async () => {
-      fireEvent.click(within(card).getByRole('button', { name: /save/i }));
+      fireEvent.click(within(card).getByRole('button', { name: /^save$/i }));
     });
 
     await waitFor(() => expect(mockUpdateMetric).toHaveBeenCalled());

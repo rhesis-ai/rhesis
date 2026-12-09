@@ -283,7 +283,7 @@ class TestSequentialDeadlineLeavesErrorRows:
         # A second pass over the same tests adds nothing.
         _record_time_limit_errors(test_db, db_test_run, tests)
 
-        total, passed, failed, errors = get_test_statistics(db_test_run, test_db)
+        total, passed, failed, errors, _ = get_test_statistics(db_test_run, test_db)
         assert (total, passed, failed, errors) == (2, 0, 0, 2)
 
     def test_deadline_stop_records_the_cut_off_and_unrun_tests(self):

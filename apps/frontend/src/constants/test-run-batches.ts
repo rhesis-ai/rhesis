@@ -6,6 +6,10 @@ export const BATCH_RUNNING_STATUSES: readonly string[] = ['Queued', 'Progress'];
 /** A running group's page refetches this often. */
 export const BATCH_REFETCH_MS = 5_000;
 
+/** Fallback poll for a run's grid while live ticks are arriving, in case one
+ * goes missing and leaves a finished run looking mid-flight. */
+export const BATCH_BACKSTOP_REFETCH_MS = 20_000;
+
 /** How many earlier groups the Compare with list offers. */
 export const BATCH_COMPARE_LIMIT = 20;
 

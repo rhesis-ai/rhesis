@@ -41,7 +41,7 @@ def _row(
     )
 
 
-def test_pass_rate_ignores_everything_but_pass_and_fail():
+def test_pass_rate_is_passed_over_judged():
     assert pass_rate(3, 1) == 75.0
     assert pass_rate(0, 0) is None
 
@@ -81,16 +81,18 @@ def test_tree_nests_children_and_sorts_lowest_pass_rate_first():
     names = [(r["name"], r["level"]) for r in tree]
     assert names == [
         ("Orphan", 0),
+        ("Solo", 0),
         ("Parent", 0),
         ("Weak", 1),
         ("Strong", 1),
-        ("Solo", 0),
         ("Untested", 0),
     ]
     by_name = {r["name"]: r for r in tree}
     assert by_name["Parent"]["tests"] == 3
     assert by_name["Parent"]["pass_rate"] == pytest.approx(66.67)
     assert by_name["Solo"]["coverage"] == "errored_only"
+    # An errored result counts as failed.
+    assert by_name["Solo"]["pass_rate"] == 0.0
     assert by_name["Untested"]["coverage"] == "no_tests"
 
 
@@ -199,3 +201,47 @@ def test_metric_kind_from_type_and_model():
     assert kind_of("custom-prompt", "jev") == "jev"
     assert kind_of("custom-prompt", "openai") == "llm"
     assert kind_of("framework", None) == "llm"
+
+
+def test_baseline_rates_are_recounted_from_frozen_results():
+    """A baseline published under the old formula (errors left out) is compared on
+    today's formula, so an unchanged run shows no change."""
+    from types import SimpleNamespace
+
+    from rhesis.backend.app.services.report.comparison import _baseline_rates
+
+    requirement = uuid.uuid4()
+
+    def frozen(verdict=None, execution="ok"):
+        return SimpleNamespace(
+            test_result_id=uuid.uuid4(),
+            test_id=uuid.uuid4(),
+            test_run_id=uuid.uuid4(),
+            requirement_id=requirement,
+            overridden=False,
+            execution=execution,
+            verdict=verdict,
+        )
+
+    stored = {
+        "totals": {"pass_rate": 100.0},
+        "requirements": [{"id": str(requirement), "name": "R", "parent_id": None}],
+    }
+    rows = [frozen("pass"), frozen(execution="error")]
+    overall, by_requirement = _baseline_rates(stored, rows)
+    assert overall == 50.0
+    assert by_requirement == {str(requirement): 50.0}
+
+
+def test_cancelled_and_unfinished_results_stay_out_of_the_pass_rate():
+    requirement = RequirementInfo(uuid.uuid4(), "R", None)
+    rows = [
+        _row(uuid.uuid4(), requirement.id, "pass"),
+        _row(uuid.uuid4(), requirement.id, execution="error"),
+        _row(uuid.uuid4(), requirement.id, execution="cancelled"),
+        _row(uuid.uuid4(), requirement.id, execution="running"),
+    ]
+    counted = pick_counted(rows)
+    tree = requirement_tree([requirement], counted, {requirement.id: 4})
+    assert tree[0]["pass_rate"] == 50.0
+    assert tree[0]["errored"] == 1

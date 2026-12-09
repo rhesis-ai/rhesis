@@ -1,19 +1,22 @@
 /** Pass rates for a group of test runs and how they compare with an earlier group. */
 
-import { passRate } from '@/constants/outcomes';
+import { runPassRate } from '@/constants/outcomes';
 import type {
   BatchTotals,
   TestRunBatchRun,
 } from '@/utils/api-client/interfaces/test-run-batch';
 
-/** Pass rate (0-100) of the results so far, or null when nothing was judged. */
+/**
+ * Pass rate (0-100) of the results so far, or null when nothing was judged.
+ * An errored result counts as failed, as in `runPassRate`.
+ */
 export function totalsRate(totals: BatchTotals): number | null {
-  return passRate(totals.passed, totals.failed);
+  return runPassRate(totals);
 }
 
-/** Results that got a pass or fail verdict. */
+/** Results that passed, failed or errored: the pass rate's denominator. */
 export function judged(totals: BatchTotals): number {
-  return totals.passed + totals.failed;
+  return totals.passed + totals.failed + totals.errors;
 }
 
 /** Change in percentage points, or null when either side has no rate. */

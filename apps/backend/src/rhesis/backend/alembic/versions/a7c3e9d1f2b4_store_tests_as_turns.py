@@ -9,7 +9,7 @@ The old columns (``prompt_id``, ``test_configuration``, ``test_type_id``) stay u
 reader has moved.
 
 Revision ID: a7c3e9d1f2b4
-Revises: c3d9e1f7a2b4
+Revises: b4e8d2f6a9c1
 Create Date: 2026-12-03
 """
 
@@ -22,7 +22,7 @@ from sqlalchemy.dialects import postgresql
 from rhesis.backend.alembic.utils.tenant_scope import iter_tenant_scopes
 
 revision: str = "a7c3e9d1f2b4"
-down_revision: Union[str, None] = "c3d9e1f7a2b4"
+down_revision: Union[str, None] = "b4e8d2f6a9c1"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

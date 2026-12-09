@@ -359,6 +359,8 @@ export default function TargetConditionRow({
           gridRow: { xs: 1, md: 'auto' },
           gridColumn: { xs: 3, md: 'auto' },
           justifySelf: 'center',
+          color: 'primary.main',
+          '&:hover': { color: 'primary.dark' },
         }}
       >
         <CloseIcon fontSize="small" />

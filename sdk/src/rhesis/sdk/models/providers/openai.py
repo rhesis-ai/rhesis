@@ -20,7 +20,7 @@ class OpenAILLM(LiteLLM):
         api_key = api_key or os.getenv("OPENAI_API_KEY")
         if api_key is None:
             raise ValueError("OPENAI_API_KEY is not set")
-        super().__init__(self.PROVIDER + "/" + model_name, api_key=api_key)
+        super().__init__(self.PROVIDER + "/" + model_name, api_key=api_key, **kwargs)
 
 
 class OpenAIEmbedder(LiteLLMEmbedder):

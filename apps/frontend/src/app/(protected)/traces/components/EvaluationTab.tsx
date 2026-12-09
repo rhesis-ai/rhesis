@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   Alert,
@@ -58,6 +58,12 @@ import SpanCitations from './SpanCitations';
 import TraceAnnotationsTab from './TraceAnnotationsTab';
 import { automatedVerdictFor } from './trace-verdict';
 import { useTraceTestResult } from './useTraceTestResult';
+import Button from '@mui/material/Button';
+import RuleIcon from '@mui/icons-material/Rule';
+import { useCan } from '@/components/common/Can';
+import { Capability } from '@/constants/capabilities';
+import { TARGET_BUTTON_SX } from '@/app/(protected)/metrics/components/target-button-sx';
+import EvaluateSpansPanel from '@/app/(protected)/traces/components/EvaluateSpansPanel';
 
 interface EvaluationTabProps {
   span: SpanNode;
@@ -146,7 +152,11 @@ function AnnotateButton({
         size="small"
         aria-label={label}
         onClick={onClick}
-        sx={{ p: 0.25, color: 'text.secondary' }}
+        sx={{
+          p: 0.25,
+          color: 'primary.main',
+          '&:hover': { color: 'primary.dark' },
+        }}
       >
         <RateReviewIcon sx={{ fontSize: theme => theme.spacing(2) }} />
       </IconButton>
@@ -210,6 +220,11 @@ export default function EvaluationTab({
 }: EvaluationTabProps) {
   const { testResult, loading, error, deleted } = useTraceTestResult(trace);
   const { targetHints } = useMetricTargetText();
+  const canReadMetrics = useCan(Capability.Metric.READ);
+  // "Evaluate spans like this", for the span it was opened on.
+  const [evaluating, setEvaluating] = useState<string | null>(null);
+  const evaluateButtonRef = useRef<HTMLButtonElement>(null);
+  const evaluatePanelId = useId();
   // A unit opens in place when its span is in this trace; units of other traces (another
   // turn's) and units stored without a trace get no link.
   const unitSpan = (unit: UnitCheck) =>
@@ -281,6 +296,40 @@ export default function EvaluationTab({
     },
   ];
   const hasChecks = allChecks.some(g => g.checks.length > 0);
+
+  const metricCount =
+    allChecks.reduce((n, g) => n + g.checks.length, 0) +
+    spanResultGroups(span).reduce((n, g) => n + g.results.length, 0);
+  const panelOpen = !!span.id && evaluating === span.id;
+  // A text button, as the target section's: a rarely used action stays small.
+  const evaluateButton = canReadMetrics && span.id && (
+    <Button
+      ref={evaluateButtonRef}
+      size="small"
+      startIcon={<RuleIcon />}
+      aria-expanded={panelOpen}
+      aria-controls={panelOpen ? evaluatePanelId : undefined}
+      onClick={() =>
+        setEvaluating(open => (open === span.id ? null : (span.id ?? null)))
+      }
+      data-testid="evaluate-spans-button"
+      sx={{ ...TARGET_BUTTON_SX, flexShrink: 0 }}
+    >
+      Evaluate spans like this
+    </Button>
+  );
+  const evaluatePanel = panelOpen && (
+    <EvaluateSpansPanel
+      key={span.id}
+      id={evaluatePanelId}
+      span={span}
+      onClose={() => {
+        setEvaluating(null);
+        evaluateButtonRef.current?.focus();
+      }}
+    />
+  );
+  const isEmpty = !loading && !hasChecks && !hasUnitResults;
 
   const turnPassed =
     turnChecks.length > 0 ? turnChecks.every(c => c.passed) : undefined;
@@ -361,6 +410,37 @@ export default function EvaluationTab({
       {deleted && <DeletedEntityAlert entityData={deleted} />}
       {loading && <CircularProgress size={20} />}
 
+      {!loading && !isEmpty && (
+        <Box
+          data-testid="evaluation-metrics-header"
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 1,
+          }}
+        >
+          <Typography variant="body2" sx={{ fontWeight: 'medium' }}>
+            Metrics on this span ({metricCount})
+          </Typography>
+          {evaluateButton}
+        </Box>
+      )}
+      {isEmpty && (
+        <Box
+          data-testid="evaluation-empty"
+          sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}
+        >
+          <Typography variant="body2" color="text.secondary">
+            No checks were recorded for this span.
+          </Typography>
+          {evaluateButton && <Box>{evaluateButton}</Box>}
+        </Box>
+      )}
+      {/* One place for both states, so a reload doesn't remount it and lose its ticks. */}
+      {evaluatePanel}
+
       {testResult &&
         testGroups.map(group => (
           <CheckSection
@@ -437,12 +517,6 @@ export default function EvaluationTab({
         onSelectSpan={onSpanSelect}
       />
       <SpanCitations citations={trace.span_citations?.[span.span_id]} />
-
-      {!loading && !hasChecks && !hasUnitResults && (
-        <Typography variant="body2" color="text.secondary">
-          No checks were recorded for this span.
-        </Typography>
-      )}
 
       <Box
         component="section"

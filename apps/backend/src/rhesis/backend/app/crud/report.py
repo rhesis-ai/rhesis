@@ -289,10 +289,14 @@ def get_published_report(db: Session, report_id: uuid.UUID) -> Optional[models.R
 
 
 def get_frozen_results(db: Session, report_id: uuid.UUID) -> list:
-    """A published report's counted results: (test_id, execution, verdict)."""
+    """A published report's counted results, as frozen at publish."""
     return (
         db.query(
+            models.ReportResult.test_result_id,
             models.ReportResult.test_id,
+            models.ReportResult.test_run_id,
+            models.ReportResult.requirement_id,
+            models.ReportResult.overridden,
             models.ReportResult.execution,
             models.ReportResult.verdict,
         )

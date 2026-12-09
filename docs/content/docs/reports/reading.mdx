@@ -8,7 +8,7 @@ keywords: [test report pass rate, release readiness, report comparison, mixed re
 
 ## Summary
 
-The **Summary** card shows the key numbers: the pass rate, the number of results (and how many errored), runs, and how many of the picked requirements were tested. The pass rate is passed ÷ (passed + failed); errored and inconclusive results are left out of it. On a release report, the recommendation and the management summary follow. **Draft with AI** writes a first summary from the report's numbers only; read and edit it before you save.
+The **Summary** card shows the key numbers: the pass rate, the number of results (and how many errored), runs, and how many of the picked requirements were tested. The pass rate is passed ÷ (passed + failed + errored), the same as on a test run's page: an errored result counts as failed, and inconclusive results are left out. On a release report, the recommendation and the management summary follow. **Draft with AI** writes a first summary from the report's numbers only; read and edit it before you save.
 
 ## Before you decide
 
@@ -18,7 +18,7 @@ The caveats a reader should know before trusting the numbers:
 - runs that didn't complete;
 - runs that used different experiments or experiment versions, so the numbers mix setups;
 - verdicts that reviewers changed;
-- results that errored and aren't in the pass rate;
+- results that errored and count as failed;
 - with a comparison: how many tests newly fail and how many were fixed.
 
 On a general report the same box is titled *Read the numbers with care*.

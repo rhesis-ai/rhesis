@@ -5,6 +5,7 @@ import { Box, Grid, LinearProgress } from '@mui/material';
 import KpiCard from './KpiCard';
 import CostCard from './CostCard';
 import VerdictStrip from './VerdictStrip';
+import LiveText from './LiveText';
 import { deriveRunStatus } from './run-status';
 import { formatDuration } from './run-meta';
 import { ERROR_CHAR, withMetriclessRows } from './verdict-model';
@@ -69,6 +70,14 @@ export default function KpiRow({
     [rollupRows, testIds, timings]
   );
 
+  // Counted at the moment the strip is drawing, not at the end of the run:
+  // pinned to the final tally it read "12 of 12 tests" over a sparkline that
+  // was visibly still filling.
+  const passedAt = useCallback(
+    (t: number) => aggregateGroupByTest(rollupRows, testIds, timings, t).passed,
+    [rollupRows, testIds, timings]
+  );
+
   const passRateStripAriaLabel = useMemo(
     () => describeStrip('Pass rate', runRollup.rollup),
     [runRollup.rollup]
@@ -120,9 +129,13 @@ export default function KpiRow({
             value={passRateDisplay}
             valueSuffix={kpis.pass_rate !== null ? '%' : undefined}
             subtitle={
-              runRollup.total > 0
-                ? `${runRollup.passed} of ${runRollup.total} tests`
-                : undefined
+              runRollup.total > 0 ? (
+                <LiveText
+                  render={frame =>
+                    `${passedAt(frame.t)} of ${runRollup.total} tests`
+                  }
+                />
+              ) : undefined
             }
             visual={
               runRollup.total > 0 ? (

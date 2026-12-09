@@ -8,7 +8,13 @@ import BaseDrawer from '../BaseDrawer';
 function renderDrawer(props: Partial<React.ComponentProps<typeof BaseDrawer>>) {
   render(
     <ThemeProvider theme={lightTheme}>
-      <BaseDrawer open onClose={jest.fn()} showHeader={false} {...props}>
+      <BaseDrawer
+        open
+        onClose={jest.fn()}
+        title="T"
+        showHeader={false}
+        {...props}
+      >
         <div>content</div>
       </BaseDrawer>
     </ThemeProvider>

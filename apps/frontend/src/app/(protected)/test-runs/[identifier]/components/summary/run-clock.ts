@@ -40,8 +40,17 @@ const DRIFT_TOLERANCE = 0.3;
  *  the frontier would leap. */
 export const MAX_FRAME_DT = 0.1;
 
-/** Fade (~0.4s) plus the failure ring (~1.4s), with a little margin. */
-export const SETTLE_TAIL = 2;
+/**
+ * The completion transition, defined here because the clock has to outlast
+ * it: `isSettled` keeps the rAF loop alive until both have played. The strip
+ * reads these too, so the animation and the clock sized to cover it can never
+ * drift apart.
+ */
+export const PASS_SETTLE_SECONDS = 0.4;
+export const FAIL_RING_SECONDS = 1.4;
+
+/** The fade plus the failure ring, with a little margin. */
+export const SETTLE_TAIL = PASS_SETTLE_SECONDS + FAIL_RING_SECONDS + 0.2;
 
 /** Very short runs would be over before they were seen. */
 export const MIN_ANIMATION_SECONDS = 1.5;

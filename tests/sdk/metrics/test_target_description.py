@@ -183,6 +183,64 @@ class TestFullMapping:
         assert result.target.where[0].value == "internal"
 
 
+AGENT_KEY = "rhesis.reported.metadata.agent"
+
+
+def mixed_traces():
+    """Agent traces with billing_agent spans, and endpoint traces that report the agent in
+    their tool calls' metadata only."""
+    agent_runs = [trace(i, ["issue_refund"]) for i in range(3)]
+    reported = [trace(10 + i, [], agent=None) for i in range(3)]
+    for built in reported:
+        built.root_spans[0].children = [
+            span("tool.invoke", "issue_refund", rhesis__reported__metadata__agent="billing_agent")
+        ]
+    return agent_runs + reported
+
+
+class TestAgentNamedTwoWays:
+    """In a project with agent traces and endpoint traces, "the billing agent" reads the same
+    whichever way the model named it."""
+
+    @pytest.mark.parametrize(
+        "agent_phrase",
+        [
+            phrase("the billing agent", within="billing_agent"),
+            phrase("the billing agent", [condition(AGENT_KEY, "==", "billing_agent")]),
+            phrase(
+                "the billing agent",
+                [condition(AGENT_KEY, "==", "billing_agent")],
+                within="billing_agent",
+            ),
+        ],
+    )
+    def test_it_reads_as_inside_the_agent(self, agent_phrase):
+        answer = {
+            "on": "tool_call",
+            "phrases": [phrase("refunds", [condition("name", "==", "issue_refund")]), agent_phrase],
+            "not_mapped": [],
+        }
+
+        result = describe(answer, mixed_traces())
+
+        assert result.target == Target(on="tool_call", name="issue_refund", within="billing_agent")
+        (note,) = result.readings[1].notes
+        assert AGENT_KEY in note and "inside" in note
+
+    def test_metadata_alone_stays_a_condition(self):
+        reported = mixed_traces()[3:]
+        answer = {
+            "on": "tool_call",
+            "phrases": [phrase("the billing agent", [condition(AGENT_KEY, "==", "billing_agent")])],
+            "not_mapped": [],
+        }
+
+        result = describe(answer, reported)
+
+        assert result.target.within is None
+        assert result.target.where[0].field == AGENT_KEY
+
+
 class TestWhatTheTracesLack:
     def test_a_key_no_span_carries_is_reported_not_kept(self):
         result = describe(FULL_ANSWER, bare_traces())

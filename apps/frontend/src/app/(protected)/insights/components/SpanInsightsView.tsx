@@ -21,7 +21,6 @@ import { BORDER_RADIUS, ELEVATION } from '@/styles/theme-constants';
 import BandChip from '@/app/(protected)/test-runs/[identifier]/components/summary/BandChip';
 import type { InsightsFilters } from '../types';
 import {
-  SPAN_GROUP,
   SPAN_GROUP_OPTIONS,
   SPAN_SOURCE,
   SPAN_SOURCE_OPTIONS,
@@ -37,6 +36,10 @@ interface SpanInsightsViewProps {
   filters: InsightsFilters;
   /** Off while the page is a skeleton or the user can't read results. */
   enabled?: boolean;
+  /** The dimension to break the metric down by; owned by the page's toolbar. */
+  groupBy: SpanGroup;
+  /** Narrows the listed groups by name, as the requirement view's search does. */
+  searchQuery?: string;
 }
 
 function BreakdownRow({ item }: { item: SpanBreakdownItem }) {
@@ -93,11 +96,11 @@ function BreakdownRow({ item }: { item: SpanBreakdownItem }) {
 export default function SpanInsightsView({
   filters,
   enabled = true,
+  groupBy,
+  searchQuery = '',
 }: SpanInsightsViewProps) {
-  const headingId = useId();
   const metricLabelId = useId();
   const [source, setSource] = useState<SpanSource>(SPAN_SOURCE.TESTS);
-  const [groupBy, setGroupBy] = useState<SpanGroup>(SPAN_GROUP.SPAN_NAME);
   const [chosenMetric, setChosenMetric] = useState<string | null>(null);
 
   const scope = {
@@ -146,7 +149,11 @@ export default function SpanInsightsView({
     },
     enabled: enabled && !!metric,
   });
-  const items = breakdownQuery.data ?? [];
+  const allItems = breakdownQuery.data ?? [];
+  const query = searchQuery.trim().toLowerCase();
+  const items = query
+    ? allItems.filter(item => item.name.toLowerCase().includes(query))
+    : allItems;
   const error = metricsQuery.error ?? breakdownQuery.error;
   const loading =
     metricsQuery.isLoading || (!!metric && breakdownQuery.isLoading);
@@ -154,7 +161,8 @@ export default function SpanInsightsView({
   return (
     <Paper
       component="section"
-      aria-labelledby={headingId}
+      // The tab is the section's visible name, so there is no heading to point at.
+      aria-label="By span"
       variant="outlined"
       sx={{
         mt: 3,
@@ -167,20 +175,10 @@ export default function SpanInsightsView({
         gap: 2,
       }}
     >
-      <Box>
-        <Typography
-          id={headingId}
-          variant="subtitle1"
-          component="h2"
-          fontWeight={600}
-        >
-          By span
-        </Typography>
-        <Typography variant="body2" color="text.secondary">
-          Where a metric judged on each tool call, retrieval or turn passes and
-          fails.
-        </Typography>
-      </Box>
+      <Typography variant="body2" color="text.secondary">
+        Where a metric judged on each tool call, retrieval or turn passes and
+        fails.
+      </Typography>
 
       <Box
         sx={{ display: 'flex', flexWrap: 'wrap', gap: 2, alignItems: 'center' }}
@@ -201,19 +199,6 @@ export default function SpanInsightsView({
             ))}
           </Select>
         </FormControl>
-        <ToggleButtonGroup
-          size="small"
-          exclusive
-          value={groupBy}
-          onChange={(_, value: SpanGroup | null) => value && setGroupBy(value)}
-          aria-label="Break down by"
-        >
-          {SPAN_GROUP_OPTIONS.map(option => (
-            <ToggleButton key={option.value} value={option.value}>
-              {option.label}
-            </ToggleButton>
-          ))}
-        </ToggleButtonGroup>
         <ToggleButtonGroup
           size="small"
           exclusive

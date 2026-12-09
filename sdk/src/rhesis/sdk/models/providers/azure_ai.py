@@ -57,4 +57,5 @@ class AzureAILLM(LiteLLM):
             self.PROVIDER + "/" + model_name,
             api_key=api_key,
             api_base=api_base,
+            **kwargs,
         )

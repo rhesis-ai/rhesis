@@ -60,8 +60,31 @@ jest.mock('@/utils/api-client/client-factory', () => ({
     getTestRunsClient: () => ({
       listBatches: mockListBatches,
       getBatch: jest.fn().mockResolvedValue(null),
+      // No tests staged, so the progress strips render nothing here; they
+      // have their own suite.
+      getVerdictMatrix: jest.fn().mockResolvedValue({
+        test_status: '',
+        is_terminal: true,
+        version: 1,
+        project_id: null,
+        requirements: [],
+        rows: [],
+        test_started_ds: null,
+        test_generated_ds: null,
+        test_resolved_ds: null,
+        elapsed_ds: null,
+      }),
     }),
   })),
+}));
+
+jest.mock('@/contexts/WebSocketContext', () => ({
+  useWebSocketContext: () => ({
+    isConnected: false,
+    subscribe: () => () => {},
+    subscribeToChannel: jest.fn(),
+    unsubscribeFromChannel: jest.fn(),
+  }),
 }));
 
 describe('BatchSummary comparison', () => {
@@ -102,8 +125,9 @@ describe('BatchSummary comparison', () => {
 describe('BatchKpis', () => {
   it('shows the numbers from the totals', () => {
     render(<BatchKpis batch={summary()} />);
-    expect(screen.getByText('75.0')).toBeInTheDocument();
-    expect(screen.getByText('/ 8')).toBeInTheDocument();
+    // 6 passed of 9: the error counts as failed.
+    expect(screen.getByText('66.7')).toBeInTheDocument();
+    expect(screen.getByText('/ 9')).toBeInTheDocument();
     expect(
       screen.getByText('9 of 12 results in · 1 error')
     ).toBeInTheDocument();
@@ -120,7 +144,7 @@ describe('BatchKpis', () => {
         }}
       />
     );
-    expect(screen.getByText('+25.0 pts')).toBeInTheDocument();
+    expect(screen.getByText('+16.7 pts')).toBeInTheDocument();
     expect(screen.getByText(/vs Monday/)).toBeInTheDocument();
   });
 });

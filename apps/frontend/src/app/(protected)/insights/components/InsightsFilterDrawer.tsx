@@ -2,18 +2,31 @@
 
 import * as React from 'react';
 import { useSession } from 'next-auth/react';
-import { FormControl, InputLabel, MenuItem, Select } from '@mui/material';
+import {
+  Autocomplete,
+  Box,
+  Checkbox,
+  FormControl,
+  InputLabel,
+  MenuItem,
+  Select,
+  TextField,
+  Typography,
+} from '@mui/material';
+import { rem } from '@/styles/theme-constants';
 import { isAuthenticated } from '@/hooks/useIsAuthenticated';
 import {
   FilterDrawerShell,
   FilterSection,
   filterDrawerSelectSx,
+  filterDrawerTextFieldSx,
   useFilterDrawerDraft,
 } from '@/components/common/FilterDrawer';
 import { Endpoint } from '@/utils/api-client/interfaces/endpoint';
 import { EntityType } from '@/types/entity-type';
-import { useStatuses } from '@/hooks/useLookups';
+import { useStatuses, useTags } from '@/hooks/useLookups';
 import {
+  cleanRunTags,
   DEFAULT_INSIGHTS_TIME_RANGE,
   InsightsFilters,
   InsightsTimeRange,
@@ -46,6 +59,8 @@ export type InsightsDrawerFilters = Pick<
   | 'statusIds'
   | 'timeRange'
   | 'testRunIds'
+  | 'includeExperiments'
+  | 'runTags'
 >;
 
 export const EMPTY_INSIGHTS_DRAWER_FILTERS: InsightsDrawerFilters = {
@@ -55,24 +70,21 @@ export const EMPTY_INSIGHTS_DRAWER_FILTERS: InsightsDrawerFilters = {
   statusIds: null,
   timeRange: DEFAULT_INSIGHTS_TIME_RANGE,
   testRunIds: [],
+  includeExperiments: false,
+  runTags: [],
 };
 
-export function hasActiveInsightsDrawerFilters(
-  f: InsightsDrawerFilters
-): boolean {
-  return (
-    f.endpointId !== '' ||
-    isOptionalFilterActive(f.requirementIds) ||
-    isOptionalFilterActive(f.impactIds) ||
-    isOptionalFilterActive(f.statusIds) ||
-    isRunFilterActive(f)
-  );
-}
+/**
+ * Which sections the drawer offers. The by-span view queries the `metric_unit`
+ * entity, which `buildSpanInsightsQueries` narrows by endpoint, time range and
+ * explicitly picked runs only, so the rest would be controls that change
+ * nothing. Keep this in step with `sourceFilters` there.
+ */
+export type InsightsFilterScope = 'requirements' | 'spans';
 
-export function countActiveInsightsDrawerFilters(
-  f: InsightsDrawerFilters
-): number {
-  let count = f.endpointId !== '' ? 1 : 0;
+/** The sections only the requirement view filters by. */
+function countRequirementOnlyFilters(f: InsightsDrawerFilters): number {
+  let count = 0;
   if (isOptionalFilterActive(f.requirementIds)) {
     count += 1;
   }
@@ -82,13 +94,45 @@ export function countActiveInsightsDrawerFilters(
   if (isOptionalFilterActive(f.statusIds)) {
     count += 1;
   }
-  if (isRunFilterActive(f)) {
+  if (f.includeExperiments) {
+    count += 1;
+  }
+  if (f.runTags.length > 0) {
     count += 1;
   }
   return count;
 }
 
+export function countActiveInsightsDrawerFilters(
+  f: InsightsDrawerFilters,
+  scope: InsightsFilterScope = 'requirements'
+): number {
+  let count = f.endpointId !== '' ? 1 : 0;
+  if (isRunFilterActive(f)) {
+    count += 1;
+  }
+  if (scope === 'requirements') {
+    count += countRequirementOnlyFilters(f);
+  }
+  return count;
+}
+
+export function hasActiveInsightsDrawerFilters(
+  f: InsightsDrawerFilters,
+  scope: InsightsFilterScope = 'requirements'
+): boolean {
+  return countActiveInsightsDrawerFilters(f, scope) > 0;
+}
+
 const selectSx = filterDrawerSelectSx;
+
+const experimentCheckboxSx = {
+  p: '9px',
+  mr: 0,
+  '& .MuiSvgIcon-root': {
+    fontSize: rem(20),
+  },
+} as const;
 
 interface InsightsFilterDrawerProps {
   open: boolean;
@@ -98,6 +142,8 @@ interface InsightsFilterDrawerProps {
   endpointsLoading: boolean;
   requirementOptions: InsightsRequirementOption[];
   onApply: (filters: InsightsDrawerFilters) => void;
+  /** Which sections apply to the view behind the drawer. */
+  scope?: InsightsFilterScope;
 }
 
 export default function InsightsFilterDrawer({
@@ -108,6 +154,7 @@ export default function InsightsFilterDrawer({
   endpointsLoading,
   requirementOptions,
   onApply,
+  scope = 'requirements',
 }: InsightsFilterDrawerProps) {
   const { status } = useSession();
   const { draft, setDraft, handleReset, handleApply } = useFilterDrawerDraft(
@@ -125,6 +172,14 @@ export default function InsightsFilterDrawer({
 
   const { data: statuses = [] } = useStatuses(EntityType.TEST_RESULT, open);
   const { data: impactOptions = [] } = useRequirementImpacts(open);
+  const { data: runTagLookups, isLoading: runTagsLoading } = useTags(
+    open,
+    EntityType.TEST_RUN
+  );
+  const runTagOptions = React.useMemo(
+    () => cleanRunTags((runTagLookups ?? []).map(tag => tag.name)),
+    [runTagLookups]
+  );
 
   const allRequirementIds = React.useMemo(
     () => requirementOptions.map(option => option.id),
@@ -182,7 +237,10 @@ export default function InsightsFilterDrawer({
       try {
         const allRuns = await fetchTestRunsForEndpoint(
           draft.endpointId,
-          resolveInsightsTimeRange(draft.timeRange)
+          resolveInsightsTimeRange(draft.timeRange),
+          undefined,
+          draft.includeExperiments,
+          draft.runTags
         );
 
         if (cancelled) return;
@@ -193,7 +251,7 @@ export default function InsightsFilterDrawer({
         }));
         setTestRunOptions(newOptions);
         // Drop any previously-checked runs that fell out of the new
-        // time-range window, so an unchanged Apply doesn't silently submit
+        // time-range window or tag, so an unchanged Apply doesn't silently submit
         // runs outside the currently displayed scope.
         setDraft(prev =>
           prev.testRunIds.length === 0
@@ -219,7 +277,15 @@ export default function InsightsFilterDrawer({
     return () => {
       cancelled = true;
     };
-  }, [open, status, draft.endpointId, draft.timeRange, setDraft]);
+  }, [
+    open,
+    status,
+    draft.endpointId,
+    draft.timeRange,
+    draft.includeExperiments,
+    draft.runTags,
+    setDraft,
+  ]);
 
   const handleCheckedRequirementIdsChange = React.useCallback(
     (checkedIds: string[]) => {
@@ -262,6 +328,13 @@ export default function InsightsFilterDrawer({
       }));
     },
     [allImpactIds, setDraft]
+  );
+
+  const handleIncludeExperimentsChange = React.useCallback(
+    (includeExperiments: boolean) => {
+      setDraft(prev => ({ ...prev, includeExperiments }));
+    },
+    [setDraft]
   );
 
   const handleTimeRangeChange = React.useCallback(
@@ -327,23 +400,73 @@ export default function InsightsFilterDrawer({
         disabled={!draft.endpointId}
       />
 
-      <InsightsImpactFilterSection
-        options={impactOptions}
-        checkedIds={checkedImpactIds}
-        onCheckedIdsChange={handleCheckedImpactIdsChange}
-      />
+      {scope === 'requirements' && (
+        <FilterSection title="Experiments">
+          <Box sx={{ display: 'flex', alignItems: 'center', minHeight: 38 }}>
+            <Checkbox
+              checked={draft.includeExperiments}
+              disabled={!draft.endpointId}
+              onChange={e => handleIncludeExperimentsChange(e.target.checked)}
+              sx={experimentCheckboxSx}
+              inputProps={{ 'aria-label': 'Include experiment runs' }}
+            />
+            <Typography
+              sx={{
+                fontSize: rem(14),
+                lineHeight: rem(22),
+                color: theme => theme.palette.greyscale.title,
+              }}
+            >
+              Include experiment runs
+            </Typography>
+          </Box>
+        </FilterSection>
+      )}
 
-      <InsightsRequirementFilterSection
-        options={requirementOptions}
-        checkedIds={checkedRequirementIds}
-        onCheckedIdsChange={handleCheckedRequirementIdsChange}
-      />
+      {scope === 'requirements' && (
+        <>
+          <InsightsImpactFilterSection
+            options={impactOptions}
+            checkedIds={checkedImpactIds}
+            onCheckedIdsChange={handleCheckedImpactIdsChange}
+          />
 
-      <InsightsStatusFilterSection
-        options={statuses}
-        checkedIds={checkedStatusIds}
-        onCheckedIdsChange={handleCheckedStatusIdsChange}
-      />
+          <InsightsRequirementFilterSection
+            options={requirementOptions}
+            checkedIds={checkedRequirementIds}
+            onCheckedIdsChange={handleCheckedRequirementIdsChange}
+          />
+
+          <InsightsStatusFilterSection
+            options={statuses}
+            checkedIds={checkedStatusIds}
+            onCheckedIdsChange={handleCheckedStatusIdsChange}
+          />
+        </>
+      )}
+
+      {scope === 'requirements' && (
+        <FilterSection title="Run Tag">
+          <Autocomplete
+            multiple
+            filterSelectedOptions
+            options={runTagOptions}
+            value={draft.runTags}
+            loading={runTagsLoading}
+            disabled={!draft.endpointId}
+            onChange={(_, value) =>
+              setDraft(prev => ({ ...prev, runTags: cleanRunTags(value) }))
+            }
+            renderInput={params => (
+              <TextField
+                {...params}
+                placeholder={draft.runTags.length === 0 ? 'Any tag' : undefined}
+                sx={filterDrawerTextFieldSx}
+              />
+            )}
+          />
+        </FilterSection>
+      )}
     </FilterDrawerShell>
   );
 }

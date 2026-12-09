@@ -24,8 +24,7 @@ def token_totals_from_enriched(enriched_data: Optional[dict]) -> Optional[TokenT
     Returns ``None`` when the trace has not been enriched yet, which the caller
     should treat as "unknown" and fall back on — not as zero.
 
-    Any span of the trace works as the source: ``mark_trace_processed`` writes the
-    same trace-level blob onto every span row.
+    Any span of the trace works as the source: each reads the trace's one stored blob.
     """
     costs = (enriched_data or {}).get(EnrichedDataKeys.COSTS) or {}
     if not costs:

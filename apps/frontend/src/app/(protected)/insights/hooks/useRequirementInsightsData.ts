@@ -38,6 +38,9 @@ function fetchKey(filters: InsightsFilters): string {
     filters.runFilterMode,
     resolveInsightsTimeRange(filters.timeRange),
     filters.testRunIds,
+    filters.includeExperiments,
+    // Order doesn't change the result, so it mustn't change the key.
+    [...filters.runTags].sort(),
     filters.requirementIds,
     filters.statusIds,
     filters.impactIds,
@@ -114,6 +117,8 @@ export function useRequirementInsightsData(
             runFilterMode: filters.runFilterMode,
             timeRange: resolveInsightsTimeRange(filters.timeRange),
             testRunIds: filters.testRunIds,
+            includeExperiments: filters.includeExperiments,
+            runTags: filters.runTags,
           });
 
           if (!isCurrentRequest(requestId)) return;
@@ -154,6 +159,8 @@ export function useRequirementInsightsData(
     filters.runFilterMode,
     filters.timeRange,
     filters.testRunIds,
+    filters.includeExperiments,
+    filters.runTags,
     filters.requirementIds,
     filters.statusIds,
     filters.impactIds,

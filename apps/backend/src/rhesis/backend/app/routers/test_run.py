@@ -269,7 +269,7 @@ def read_test_runs(
         if wants_stats:
             item["stats"] = run_stats.get(
                 run_id,
-                {"total": 0, "passed": 0, "failed": 0, "errors": 0},
+                {"total": 0, "passed": 0, "failed": 0, "errors": 0, "cancelled": 0},
             )
         if wants_usage:
             item["usage"] = usage_stats.get(run_id, test_run_crud.empty_usage())

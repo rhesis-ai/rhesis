@@ -1663,3 +1663,100 @@ class TestRunAgainTools:
         assert {"run", "current"} <= set(str(schema["properties"]["parameter_versions"]).split("'"))
         configs = {tc["name"]: tc for tc in load_tool_configs()}
         assert not configs[name].get("requires_confirmation")
+
+
+@pytest.mark.unit
+class TestSavedTargetTools:
+    """Agents reuse a saved target before writing conditions, as they reuse metrics."""
+
+    READS: ClassVar[list[str]] = [
+        "list_saved_targets",
+        "get_saved_target",
+        "list_saved_target_metrics",
+        "propose_target_from_span",
+    ]
+    WRITES: ClassVar[list[str]] = ["create_saved_target", "update_saved_target"]
+
+    def _cfg(self, name):
+        return {tc["name"]: tc for tc in load_tool_configs()}[name]
+
+    def _built(self):
+        from rhesis.backend.app.main import app
+        from rhesis.backend.app.mcp_server.tools import build_tools_and_operations
+
+        tools, operations = build_tools_and_operations(app)
+        return {t.name: t for t in tools}, operations
+
+    @pytest.mark.parametrize("name", READS + WRITES)
+    def test_the_tool_resolves_against_a_real_route(self, name):
+        by_name, _ = self._built()
+        assert name in by_name, f"{name} absent — path likely matches no route"
+
+    @pytest.mark.parametrize("name", WRITES)
+    def test_writes_are_confirmation_gated(self, name):
+        assert self._cfg(name).get("requires_confirmation") is True
+
+    @pytest.mark.parametrize("name", READS)
+    def test_reads_are_read_only(self, name):
+        by_name, _ = self._built()
+        assert "requires_confirmation" not in self._cfg(name)
+        assert by_name[name].annotations.readOnlyHint is True
+
+    def test_saved_targets_take_the_metric_capabilities(self):
+        _, operations = self._built()
+        assert operations["list_saved_targets"]["capability"] == "metric:read"
+        assert operations["create_saved_target"]["capability"] == "metric:create"
+        assert operations["update_saved_target"]["capability"] == "metric:update"
+
+    def test_create_takes_a_name_and_a_target(self):
+        by_name, _ = self._built()
+        schema = by_name["create_saved_target"].inputSchema
+        assert {"name", "target"} <= set(schema["required"])
+
+    def test_create_says_a_saved_target_has_no_pass_rule(self):
+        from rhesis.backend.app.schemas.saved_target import PASS_RULE_KEYS
+
+        description = self._cfg("create_saved_target")["description"]
+        for key in PASS_RULE_KEYS:
+            assert f'"{key}"' in description
+
+    def test_update_says_it_changes_every_metric_and_names_them(self):
+        description = " ".join(self._cfg("update_saved_target")["description"].split())
+        assert "EVERY metric" in description
+        assert "metrics_updated" in description
+        assert "list_saved_target_metrics" in description
+
+    def test_the_proposal_takes_the_span_row_id(self):
+        by_name, operations = self._built()
+        assert by_name["propose_target_from_span"].inputSchema["required"] == ["span_db_id"]
+        assert operations["propose_target_from_span"]["path"] == (
+            "/telemetry/spans/{span_db_id}/target_proposal"
+        )
+        assert "left_out" in self._cfg("propose_target_from_span")["description"]
+
+    @pytest.mark.parametrize("name", ["create_metric", "update_metric"])
+    def test_metric_writes_take_a_saved_target_and_reuse_one_first(self, name):
+        by_name, _ = self._built()
+        props = by_name[name].inputSchema["properties"]
+        assert {"saved_target_name", "saved_target_id"} <= set(props)
+        assert {"saved_target_name", "saved_target_id"} <= set(self._cfg(name)["parameters"])
+        assert "list_saved_targets" in self._cfg(name)["description"]
+
+    def test_update_metric_says_how_to_detach(self):
+        description = " ".join(self._cfg("update_metric")["description"].split())
+        assert "saved_target_id null" in description
+
+    def test_list_metrics_selects_the_saved_target(self):
+        selected = self._cfg("list_metrics")["default_query"]["$select"].split(",")
+        assert "saved_target" in selected
+
+    def test_the_metric_listing_really_carries_the_saved_target(self):
+        from rhesis.backend.app.schemas.metric import MetricDetail
+
+        assert "saved_target" in MetricDetail.model_fields
+
+    def test_the_preview_names_the_suggested_name(self):
+        from rhesis.backend.app.schemas.metric import TargetPreview
+
+        assert "suggested_name" in TargetPreview.model_fields
+        assert "suggested_name" in self._cfg("preview_target")["description"]

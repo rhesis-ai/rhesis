@@ -46,6 +46,10 @@ AUDIT_ONLY_ACTIONS: frozenset[str] = frozenset(
         "audit_destination.created",
         "audit_destination.deleted",
         "audit_destination.updated",
+        # Saved targets, which the metric capabilities guard.
+        "saved_target.created",
+        "saved_target.deleted",
+        "saved_target.updated",
         # Superuser only; no capability grants it.
         "organization.deleted",
         "password.changed",

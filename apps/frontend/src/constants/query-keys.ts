@@ -19,6 +19,9 @@ export const testRunKeys = createEntityKeys('test-runs');
 export const testRunBatchKeys = {
   all: () => ['test-run-batches'] as const,
   detail: (batchId: string) => ['test-run-batches', 'detail', batchId] as const,
+  /** One run's verdict grid, as the batch page's progress strips read it. */
+  runMatrix: (runId: string) =>
+    ['test-run-batches', 'run-matrix', runId] as const,
   /** Groups of the same tag or schedule started before ``before``. */
   earlier: (
     testSetTag: string | null,
@@ -240,6 +243,21 @@ export const metricTargetKeys = {
   /** Which of a project's endpoints give a draft target spans. */
   availability: (projectId: string, target: string) =>
     ['metric-targets', 'availability', projectId, target] as const,
+};
+
+// Per project: the saved targets metrics can follow, and what each is used by.
+export const savedTargetKeys = {
+  all: (projectId: string) => ['saved-targets', projectId] as const,
+  one: (projectId: string, id: string) =>
+    ['saved-targets', projectId, 'one', id] as const,
+  usages: (projectId: string, id: string) =>
+    ['saved-targets', projectId, 'usages', id] as const,
+  /** A target proposed from one span ("Evaluate spans like this"). */
+  proposal: (projectId: string, spanDbId: string) =>
+    ['saved-targets', projectId, 'proposal', spanDbId] as const,
+  /** The metrics "Add to a metric" offers. */
+  metricChoices: (projectId: string, on: string, search: string) =>
+    ['saved-targets', projectId, 'metric-choices', on, search] as const,
 };
 
 // Per project: the attribute keys recent spans carry, for target conditions.

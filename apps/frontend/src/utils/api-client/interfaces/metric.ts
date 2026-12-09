@@ -1,3 +1,4 @@
+import type { SavedTargetReference } from '@/utils/api-client/interfaces/saved-target';
 import { UUID } from 'crypto';
 import { TypeLookup } from './type-lookup';
 import { Tag } from './tag';
@@ -215,6 +216,8 @@ export interface MetricTargetPreview {
   target_summary_short?: string | null;
   /** The pass rule as a sentence: "At least 90% of tool calls must pass."; null when judged once. */
   pass_rule_summary?: string | null;
+  /** A name for the target if it is saved for other metrics to use. */
+  suggested_name?: string | null;
   /** With a metric in the request, what judging these traces would take. */
   estimate?: MetricTargetEstimate | null;
 }
@@ -314,6 +317,9 @@ export interface Metric {
   organization_id?: UUID;
   /** Runs on every test of its project, or of every project when it belongs to none. */
   project_default?: boolean;
+  /** The saved target the metric follows: its config.target is that target plus its own pass rule. */
+  saved_target_id?: UUID | null;
+  saved_target?: SavedTargetReference | null;
 
   // References (now always included from backend)
   metric_type: TypeLookup;
@@ -358,6 +364,8 @@ export interface MetricCreate {
   // String-based fields (for SDK compatibility)
   metric_type?: string;
   backend_type?: string;
+  /** The saved target to follow. */
+  saved_target_id?: UUID;
 }
 
 export interface MetricUpdate {
@@ -387,6 +395,8 @@ export interface MetricUpdate {
   /** null puts the metric back on the default model. */
   model_id?: UUID | null;
   project_default?: boolean;
+  /** The saved target to follow; null detaches the metric, keeping a copy of the conditions. */
+  saved_target_id?: UUID | null;
 }
 
 export interface RequirementReference {

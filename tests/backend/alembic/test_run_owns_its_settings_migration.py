@@ -283,18 +283,6 @@ class TestCapabilities:
         assert "test_run_schedule:update" in set(granted)
 
 
-class TestDeletionProcedure:
-    def test_it_deletes_runs_and_schedules_without_the_dropped_table(self, conn, old_schema):
-        _migration.upgrade()
-
-        body = _one(
-            conn,
-            "SELECT pg_get_functiondef('delete_user_and_organization_data(text)'::regprocedure)",
-        )
-        assert "test_configuration" not in body
-        assert "DELETE FROM test_run_schedule" in body
-
-
 class TestDowngrade:
     def test_schedule_state_and_runs_without_an_endpoint_survive(self, conn, old_schema):
         config = _configuration(

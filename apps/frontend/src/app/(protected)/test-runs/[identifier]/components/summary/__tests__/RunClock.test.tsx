@@ -154,3 +154,52 @@ describe('RunClockProvider', () => {
     expect(rafCallbacks).toHaveLength(0);
   });
 });
+
+describe('the completion transition', () => {
+  /** Frames seen after a run that was live flips to finished. */
+  function watchRunFinish(serverElapsed: number, runDuration: number) {
+    const frames: RunClockFrame[] = [];
+    const onFrame = (frame: RunClockFrame) => frames.push(frame);
+    const noop = () => {};
+
+    const { rerender } = render(
+      <RunClockProvider active={true} serverElapsed={serverElapsed}>
+        <TestConsumer onFrame={onFrame} onText={noop} />
+      </RunClockProvider>
+    );
+    flushFrames(5);
+    frames.length = 0;
+
+    rerender(
+      <RunClockProvider
+        active={false}
+        serverElapsed={serverElapsed}
+        runDuration={runDuration}
+      >
+        <TestConsumer onFrame={onFrame} onText={noop} />
+      </RunClockProvider>
+    );
+    flushFrames(1);
+    return frames;
+  }
+
+  it('plays the fade and ring even when the wrap-up ran long', () => {
+    // Last test resolved 10s in; the run was not marked finished until 20s,
+    // so the clock had already run well past the ring's 1.4s window.
+    const frames = watchRunFinish(20, 10);
+    expect(frames.length).toBeGreaterThan(0);
+    expect(frames[0].sinceComplete).toBeLessThan(1.4);
+  });
+
+  it('leaves a run that was already finished settled', () => {
+    const frames: RunClockFrame[] = [];
+    render(
+      <RunClockProvider active={false} serverElapsed={20} runDuration={10}>
+        <TestConsumer onFrame={frame => frames.push(frame)} onText={() => {}} />
+      </RunClockProvider>
+    );
+    flushFrames(1);
+    // Opened after the fact: it shows the outcome, it does not replay it.
+    expect(frames.every(f => f.sinceComplete >= 1.4)).toBe(true);
+  });
+});

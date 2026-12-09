@@ -51,6 +51,7 @@ if TYPE_CHECKING:
         TrajectoryMatch,
     )
     from rhesis.sdk.metrics.providers.native.trajectory_judge import TrajectoryJudge
+    from rhesis.sdk.metrics.saved_targets import SavedTargetReference
     from rhesis.sdk.metrics.synthesizer import MetricSynthesizer
     from rhesis.sdk.metrics.targets import (
         TARGETS,
@@ -108,6 +109,7 @@ _LAZY_EXPORTS: dict[str, tuple[str, str]] = {
     "UnsupportedTarget": ("rhesis.sdk.metrics.targets", "UnsupportedTarget"),
     "Aggregation": ("rhesis.sdk.metrics.targets", "Aggregation"),
     "TARGETS": ("rhesis.sdk.metrics.targets", "TARGETS"),
+    "SavedTargetReference": ("rhesis.sdk.metrics.saved_targets", "SavedTargetReference"),
     "RhesisMetricFactory": (
         "rhesis.sdk.metrics.providers.native.factory",
         "RhesisMetricFactory",
@@ -176,6 +178,7 @@ __all__ = [
     "UnsupportedTarget",
     "Aggregation",
     "TARGETS",
+    "SavedTargetReference",
     "MetricConfigLoader",
     "MetricFactory",
     "MetricSynthesizer",

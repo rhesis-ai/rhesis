@@ -157,3 +157,37 @@ class TestPrepareMetricsHonoursTheOverride:
             )
 
         assert captured["model"] is default_model
+
+
+class TestResolveRhesisSystemModel:
+    """The prepopulated Rhesis model authenticates with the org's saved platform key."""
+
+    def _record(self):
+        record = MagicMock()
+        record.provider_type.type_value = "rhesis"
+        record.model_name = "default"
+        record.key = ""
+        record.endpoint = None
+        return record
+
+    def test_uses_the_saved_platform_key_when_no_env_key_is_set(self):
+        from rhesis.backend.metrics.strategies.local import _resolve_metric_model
+
+        db = MagicMock()
+        platform_llm = MagicMock(name="platform-llm")
+        with (
+            patch("rhesis.backend.app.crud.model.get_model", return_value=self._record()),
+            patch("rhesis.backend.app.utils.user_model_utils._enforce_model_token_quota"),
+            patch(
+                "rhesis.backend.app.utils.user_model_utils._try_platform_key_model",
+                return_value=platform_llm,
+            ) as try_platform,
+            patch("rhesis.sdk.models.factory.get_model") as env_get_model,
+        ):
+            result = _resolve_metric_model(MODEL_ID, db, "org-1", "factual")
+
+        assert result is platform_llm
+        try_platform.assert_called_once_with(
+            db, "org-1", "rhesis", "default", "language", metered=True
+        )
+        env_get_model.assert_not_called()

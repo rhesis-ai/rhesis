@@ -12,6 +12,7 @@ import type {
   SpanAttributeCatalogue,
   SpanAttributeSummary,
 } from '@/utils/api-client/interfaces/telemetry';
+import type { SavedTargetReference } from '@/utils/api-client/interfaces/saved-target';
 import {
   CONDITION_OP,
   METRIC_TARGET,
@@ -95,6 +96,11 @@ export interface TargetDraft {
   storedMinShare?: number;
   /** The description the target was read from, kept as a note; never part of the target. */
   note?: string;
+  /**
+   * The saved target the metric follows. Its conditions are then the saved
+   * ones, read-only here; the pass rule stays the metric's own.
+   */
+  savedTarget?: SavedTargetReference | null;
 }
 
 let nextConditionId = 0;
@@ -178,7 +184,8 @@ const NAME_IN_OP = 'in';
 export function draftFromTarget(
   target: MetricTarget | null | undefined,
   defaultOn: string,
-  note?: string | null
+  note?: string | null,
+  savedTarget?: SavedTargetReference | null
 ): TargetDraft {
   const share = target?.min_share;
   const names = nameChoice(target);
@@ -198,7 +205,44 @@ export function draftFromTarget(
       share === undefined ? DEFAULT_MIN_SHARE_PERCENT : sharePercentText(share),
     storedMinShare: share,
     note: note ?? '',
+    savedTarget: savedTarget ?? null,
   };
+}
+
+/**
+ * The draft following `saved`: its definition, with the draft's pass rule kept
+ * when both kinds take one. The conditions are read-only while it follows.
+ */
+export function followSavedTarget(
+  draft: TargetDraft,
+  saved: SavedTargetReference & { target: MetricTarget },
+  choices: ChoiceShape[]
+): TargetDraft {
+  const next = draftFromTarget(saved.target, draft.on, '', {
+    id: saved.id,
+    name: saved.name,
+  });
+  if (
+    !isPerUnitTarget(next.on, choices) ||
+    !isPerUnitTarget(draft.on, choices)
+  ) {
+    return next;
+  }
+  return {
+    ...next,
+    aggregate: draft.aggregate,
+    minSharePercent: draft.minSharePercent,
+    storedMinShare: draft.storedMinShare,
+  };
+}
+
+/** The saved target to send with a metric write: its id, or null to detach. */
+export function savedTargetConfig(
+  draft: TargetDraft,
+  hadSavedTarget: boolean
+): { saved_target_id?: SavedTargetReference['id'] | null } {
+  if (draft.savedTarget) return { saved_target_id: draft.savedTarget.id };
+  return hadSavedTarget ? { saved_target_id: null } : {};
 }
 
 /** The note to store with the target, when there is one; null when it was
@@ -417,6 +461,18 @@ export function targetKey(target: MetricTarget | null | undefined): string {
     aggregate: target.aggregate ?? TARGET_AGGREGATE.ALL,
     min_share: target.min_share ?? null,
   });
+}
+
+/** A target without its pass rule: what a saved target holds. Each metric keeps its own rule. */
+export function targetDefinition(target: MetricTarget): MetricTarget {
+  const { aggregate: _aggregate, min_share: _minShare, ...definition } = target;
+  return definition;
+}
+
+/** `targetKey` without the pass rule: what a saved target defines. */
+export function definitionKey(target: MetricTarget | null | undefined): string {
+  if (!target) return '';
+  return targetKey(targetDefinition(target));
 }
 
 /** A kind row's values: one for `==`, several for `in`; none for any other operator. */
