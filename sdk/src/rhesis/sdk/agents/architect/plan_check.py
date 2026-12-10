@@ -203,7 +203,7 @@ def _sent_target(arguments: Dict[str, Any]) -> Optional[Target]:
     sent = config.get("target")
     if sent is None:
         # The server stores the class's own default: a run for Tool Call Trajectory, a
-        # conversation for a conversational judge, each turn for a custom judge.
+        # conversation for Goal Achievement, each turn for a custom judge.
         return Target(on=class_default_target(arguments.get("class_name")) or TargetKind.TURN)
     try:
         return Target.coerce(sent)
