@@ -1,4 +1,4 @@
-"""Unverified password accounts lose access after the grace period or a hard bounce."""
+"""Unverified password accounts are locked out of the API immediately (no grace period)."""
 
 import base64
 import json
@@ -87,17 +87,19 @@ def _login(client: TestClient, email: str, password: str = PASSWORD):
 @pytest.mark.unit
 @pytest.mark.security
 class TestPasswordLogin:
-    def test_inside_grace_period_signs_in(self, client: TestClient, test_db: Session):
+    def test_unverified_is_refused(self, client: TestClient, test_db: Session):
         user = _password_user(test_db, due_in=timedelta(days=2))
-        assert _login(client, user.email).status_code == status.HTTP_200_OK
+        response = _login(client, user.email)
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+        assert response.json()["detail"] == EMAIL_NOT_VERIFIED
 
-    def test_after_deadline_is_refused(self, client: TestClient, test_db: Session):
+    def test_unverified_past_deadline_is_refused(self, client: TestClient, test_db: Session):
         user = _password_user(test_db, due_in=-timedelta(minutes=1))
         response = _login(client, user.email)
         assert response.status_code == status.HTTP_403_FORBIDDEN
         assert response.json()["detail"] == EMAIL_NOT_VERIFIED
 
-    def test_bounce_locks_before_deadline(self, client: TestClient, test_db: Session):
+    def test_bounced_is_refused(self, client: TestClient, test_db: Session):
         user = _password_user(test_db, due_in=timedelta(days=2), bounced=True)
         response = _login(client, user.email)
         assert response.status_code == status.HTTP_403_FORBIDDEN
@@ -165,13 +167,13 @@ class TestExistingCredentials:
         response = client.post("/auth/refresh", json={"refresh_token": refresh})
         assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
-    def test_refresh_works_inside_grace_period(self, client: TestClient, test_db: Session):
+    def test_refresh_refused_for_unverified(self, client: TestClient, test_db: Session):
         user = _password_user(test_db, due_in=timedelta(days=1))
         refresh = create_refresh_token(test_db, str(user.id))
         test_db.flush()
 
         response = client.post("/auth/refresh", json={"refresh_token": refresh})
-        assert response.status_code == status.HTTP_200_OK
+        assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
     def test_api_token_refused_after_deadline(
         self, client: TestClient, test_db: Session, test_org_id: str
@@ -207,7 +209,7 @@ class TestExistingCredentials:
 class TestInvites:
     @pytest.fixture
     def unverified_owner(self, test_db: Session):
-        """An org owner inside the grace period, with community authz so the owner may invite."""
+        """An unverified org owner, with community authz so the owner may invite."""
         previous = get_authorization_provider()
         set_authorization_provider(DefaultAuthorizationProvider())
         suffix = uuid.uuid4().hex[:8]
@@ -230,10 +232,10 @@ class TestInvites:
             "/users/", json={"email": invitee, "send_invite": True}, headers=unverified_owner
         )
         assert response.status_code == status.HTTP_403_FORBIDDEN
-        assert "verify your email" in response.json()["detail"].lower()
+        assert response.json()["detail"] == EMAIL_NOT_VERIFIED
         assert user_crud.get_user_by_email(test_db, invitee) is None
 
-    def test_unverified_owner_can_add_member_without_mail(
+    def test_unverified_owner_cannot_add_member_silently(
         self, client: TestClient, unverified_owner, monkeypatch
     ):
         monkeypatch.setattr(
@@ -245,7 +247,8 @@ class TestInvites:
             json={"email": f"silent-{uuid.uuid4().hex[:8]}@rhesis-test.com", "send_invite": False},
             headers=unverified_owner,
         )
-        assert response.status_code in (status.HTTP_200_OK, status.HTTP_201_CREATED), response.text
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+        assert response.json()["detail"] == EMAIL_NOT_VERIFIED
 
 
 def _signing_keys() -> tuple[ec.EllipticCurvePrivateKey, str]:
