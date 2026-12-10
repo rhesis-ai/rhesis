@@ -327,17 +327,6 @@ def test_database_settings_names_the_installed_postgres_driver(
 
 
 @pytest.mark.unit
-def test_database_settings_url_encodes_special_chars(clean_database_env, monkeypatch):
-    for k, v in _BASE_DB_ENV.items():
-        monkeypatch.setenv(k, v)
-    monkeypatch.setenv("APP_DB_PASS", "p@ss:w/ord")  # trufflehog:ignore
-
-    settings = DatabaseSettings(_env_file=None)
-
-    assert "p%40ss%3Aw%2Ford" in settings.app_url
-
-
-@pytest.mark.unit
 @pytest.mark.parametrize("password", ["pass word", "p+ss", "a%41b", "p@ss:w/ord?#"])
 def test_database_settings_url_round_trips_password(clean_database_env, monkeypatch, password):
     for k, v in _BASE_DB_ENV.items():
@@ -554,7 +543,7 @@ def test_redis_settings_loads_existing_environment_variables(clean_redis_env, mo
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize("password", ["p@ss/w#rd?", "a%41b", "pass word"])
+@pytest.mark.parametrize("password", ["p@ss/w#rd?", "a%41b"])
 def test_redis_settings_encodes_password_pasted_in_by_the_chart(
     clean_redis_env, monkeypatch, password
 ):

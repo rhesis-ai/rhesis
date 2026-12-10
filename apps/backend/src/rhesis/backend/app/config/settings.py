@@ -364,11 +364,10 @@ class RedisSettings(BaseSettings):
     def _encode_password_in_urls(self) -> "RedisSettings":
         # The Helm chart builds these URLs by pasting the raw REDIS_PASSWORD in, and
         # Kubernetes can't encode it, so a password with @, / or # breaks the URL.
-        if self.password:
-            self.broker_url = _encode_pasted_password(self.broker_url, self.password)
-            self.result_backend = _encode_pasted_password(self.result_backend, self.password)
-            if self.broker_read_url:
-                self.broker_read_url = _encode_pasted_password(self.broker_read_url, self.password)
+        for field in ("broker_url", "broker_read_url", "result_backend"):
+            url = getattr(self, field)
+            if url and self.password:
+                setattr(self, field, _encode_pasted_password(url, self.password))
         return self
 
 
