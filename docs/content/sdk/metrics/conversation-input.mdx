@@ -1,0 +1,119 @@
+import { CodeBlock } from '@/components/CodeBlock'
+
+# Conversation Input
+
+A metric that judges a whole conversation receives it as a `ConversationHistory`. Pass one to `evaluate()` as `conversation=`, or a list of messages:
+
+<CodeBlock filename="conversation_history.py" language="python">
+{`from rhesis.sdk.metrics import ConversationHistory
+
+conversation = ConversationHistory.from_messages([
+    {"role": "user", "content": "What insurance do you offer?"},
+    {"role": "assistant", "content": "We offer auto, home, and life insurance."},
+    {"role": "user", "content": "Tell me more about auto coverage."},
+    {"role": "assistant", "content": "Auto insurance includes liability and collision coverage."},
+])`}
+</CodeBlock>
+
+The judges with the `conversation` target, `GoalAchievementJudge` and DeepEval's conversation metrics read it; see [Judges](./judges) and [Framework Metrics](./frameworks).
+
+## Assistant Turn Fields
+
+Assistant messages can include additional structured fields that a judge reading the conversation is shown:
+
+| Field | Type | Purpose |
+| --- | --- | --- |
+| `metadata` | `dict[str, Any]` | Structured per-turn metadata returned by your endpoint |
+| `context` | `list[Any]` | Retrieval context (for example, RAG sources) |
+| `tool_calls` | `list[dict[str, Any]]` | Tool invocation records associated with the assistant turn |
+
+<CodeBlock filename="conversation_with_turn_fields.py" language="python">
+{`from rhesis.sdk.metrics import ConversationHistory
+
+conversation = ConversationHistory.from_messages([
+    {"role": "user", "content": "Find policy details for claim #A-123."},
+    {
+        "role": "assistant",
+        "content": "I found the claim and policy summary.",
+        "context": [
+            {"source": "claims_db", "id": "A-123"},
+            {"source": "policy_doc", "section": "coverage_limits"},
+        ],
+        "metadata": {"latency_ms": 420, "model": "rhesis-default"},
+        "tool_calls": [
+            {"id": "call_1", "function": {"name": "lookup_claim"}}
+        ],
+    },
+])
+
+print(conversation.get_assistant_metadata())
+print(conversation.get_assistant_context())
+print(conversation.get_assistant_tool_calls())`}
+</CodeBlock>
+
+<Callout type="info">
+  These fields are optional. If they are omitted for a turn, helper methods return `None` for that position.
+</Callout>
+
+## Formatting a Conversation Transcript
+
+Use `ConversationHistory.format_conversation()` when you want a structured, numbered transcript that keeps
+assistant `context`, `metadata`, and `tool_calls` attached to the correct turn.
+
+This is useful in your own prompt templates.
+
+<CodeBlock filename="format_conversation.py" language="python">
+{`from rhesis.sdk.metrics import ConversationHistory
+
+conversation = ConversationHistory.from_messages([
+    {"role": "user", "content": "Find policy details for claim #A-123."},
+    {
+        "role": "assistant",
+        "content": None,
+        "tool_calls": [{"id": "call_1", "function": {"name": "lookup_claim"}}],
+        "metadata": {"latency_ms": 420, "model": "rhesis-default"},
+        "context": [{"source": "claims_db", "id": "A-123"}],
+    },
+    {"role": "assistant", "content": "I found the claim and policy summary."},
+])
+
+print(conversation.format_conversation())`}
+</CodeBlock>
+
+Expected output shape:
+
+<CodeBlock filename="formatted_output.txt" language="text">
+{`Turn 1:
+  User: Find policy details for claim #A-123.
+  Context: [
+    {
+      "source": "claims_db",
+      "id": "A-123"
+    }
+  ]
+  Metadata: {
+    "latency_ms": 420,
+    "model": "rhesis-default"
+  }
+  Tool Calls: [
+    {
+      "id": "call_1",
+      "function": {
+        "name": "lookup_claim"
+      }
+    }
+  ]
+
+Turn 2:
+  Assistant: I found the claim and policy summary.`}
+</CodeBlock>
+
+<Callout type="info">
+  `to_text()` returns a simpler role-prefixed transcript and excludes `metadata`, `context`, and `tool_calls`.
+  Use `format_conversation()` when those fields must be visible to the evaluating model.
+</Callout>
+
+## Next steps
+
+- [Judge a conversation with your own criteria](./judges#judging-the-whole-conversation)
+- [Check whether a conversation reached its goal](./judges#goal-achievement-judge)
