@@ -116,6 +116,12 @@ function getProviderLabel(provider: string): {
       placeholder: 'Paste Trello board or card URL...',
     };
   }
+  if (provider === 'monday') {
+    return {
+      checkbox: '',
+      placeholder: 'Paste monday.com board, item, or doc URL...',
+    };
+  }
   if (provider === 'clickup') {
     return {
       checkbox: '',
