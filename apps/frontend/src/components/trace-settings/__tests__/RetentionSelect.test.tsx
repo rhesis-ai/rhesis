@@ -24,9 +24,9 @@ function renderSelect(onSave: jest.Mock, value: number | null = null) {
         labelId="retention-label"
         value={value}
         inheritLabel="Organization default"
-        inheritDetail="30 days"
-        inherited={30}
-        ceiling={30}
+        inheritDetail="90 days"
+        inherited={90}
+        ceiling={90}
         projectId="project-1"
         scopeName="Claims Assistant"
         onSave={onSave}
@@ -50,10 +50,10 @@ describe('RetentionSelect', () => {
     const onSave = jest.fn().mockResolvedValue(undefined);
     const { baseElement } = renderSelect(onSave);
 
-    choose('7 days');
+    choose('30 days');
 
     const dialog = await screen.findByRole('alertdialog');
-    expect(previewTraceRetention).toHaveBeenCalledWith(7, 'project-1');
+    expect(previewTraceRetention).toHaveBeenCalledWith(30, 'project-1');
     expect(dialog).toHaveTextContent('About 41,200 traces in Claims Assistant');
     expect(onSave).not.toHaveBeenCalled();
     expect(await axe(baseElement)).toHaveNoViolations();
@@ -61,7 +61,7 @@ describe('RetentionSelect', () => {
     fireEvent.click(
       within(dialog).getByRole('button', { name: 'Delete older traces' })
     );
-    await waitFor(() => expect(onSave).toHaveBeenCalledWith(7));
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(30));
   });
 
   it('saves straight away when nothing would be deleted', async () => {
@@ -69,15 +69,15 @@ describe('RetentionSelect', () => {
     const onSave = jest.fn().mockResolvedValue(undefined);
     renderSelect(onSave);
 
-    choose('7 days');
+    choose('30 days');
 
-    await waitFor(() => expect(onSave).toHaveBeenCalledWith(7));
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(30));
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
   });
 
   it('saves a longer window without asking', async () => {
     const onSave = jest.fn().mockResolvedValue(undefined);
-    renderSelect(onSave, 7);
+    renderSelect(onSave, 30);
 
     choose('Organization default');
 

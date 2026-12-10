@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import {
   Box,
+  Link as MuiLink,
   Table,
   TableBody,
   TableCell,
@@ -15,6 +16,7 @@ import {
 import { SectionCard } from '@/components/common/SectionCard';
 import { useCan } from '@/components/common/Can';
 import { Capability } from '@/constants/capabilities';
+import { publicEnv } from '@/config/runtime-config';
 import { projectKeys } from '@/constants/query-keys';
 import { useIsAuthenticated } from '@/hooks/useIsAuthenticated';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
@@ -27,7 +29,7 @@ import {
   TRACE_RETENTION_DAYS_KEY,
   TRACE_SAMPLING_RATE_KEY,
   describeRetention,
-  formatDays,
+  formatRetention,
   formatRate,
   positiveNumber,
   shortestRetention,
@@ -125,7 +127,21 @@ export default function OrganizationTracesForm() {
         <SettingRow
           labelId="org-trace-retention-label"
           label="Keep traces for"
-          description={`Older traces in every project are deleted every night, except those with annotations.${cap !== null ? ` Your plan keeps traces for up to ${formatDays(cap)}.` : ''}`}
+          description={
+            <>
+              Older traces in every project are deleted every night, except
+              those with annotations.
+              {cap !== null && (
+                <>
+                  {` Your plan keeps traces for up to ${formatRetention(cap)}. `}
+                  <MuiLink href={`mailto:${publicEnv().supportEmail}`}>
+                    Contact us
+                  </MuiLink>{' '}
+                  to keep them longer.
+                </>
+              )}
+            </>
+          }
           divider={false}
         >
           <RetentionSelect
@@ -171,7 +187,7 @@ export default function OrganizationTracesForm() {
                       <ValueOrDefault
                         value={
                           row.retentionDays !== null
-                            ? formatDays(effectiveDays(row.retentionDays))
+                            ? formatRetention(effectiveDays(row.retentionDays))
                             : null
                         }
                       />

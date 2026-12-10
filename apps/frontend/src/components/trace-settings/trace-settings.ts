@@ -1,7 +1,11 @@
 /** Retention and evaluation sampling choices, shared by the organization and project settings. */
 
-/** Days a retention can be set to. Shorter than 3 and a conversation could go before it is judged. */
-export const RETENTION_DAY_OPTIONS = [3, 7, 14, 30, 90, 180, 365] as const;
+/** Days a retention can be set to. Longer than a year comes from a license's own cap. */
+// 183, not 180, to match the audit log's "6 months".
+export const RETENTION_DAY_OPTIONS = [7, 14, 30, 90, 183, 365] as const;
+
+const DAYS_PER_YEAR = 365;
+const HALF_YEAR_DAYS = 183;
 
 /** Shares of traces evaluation sampling can be set to. */
 export const SAMPLING_RATE_OPTIONS = [1, 0.5, 0.25, 0.1, 0.01] as const;
@@ -13,7 +17,13 @@ export const TRACE_SAMPLING_RATE_KEY = 'trace_sampling_rate';
 /** The select's value for "inherit", since a select cannot hold `null`. */
 export const INHERIT = '';
 
-export function formatDays(days: number): string {
+/** "7 days", "6 months", "1 year", "3 years". */
+export function formatRetention(days: number): string {
+  if (days === HALF_YEAR_DAYS) return '6 months';
+  if (days % DAYS_PER_YEAR === 0) {
+    const years = days / DAYS_PER_YEAR;
+    return years === 1 ? '1 year' : `${years} years`;
+  }
   return days === 1 ? '1 day' : `${days} days`;
 }
 
@@ -23,7 +33,7 @@ export function formatRate(rate: number): string {
 
 /** What a retention of `days` means, `null` being keep forever. */
 export function describeRetention(days: number | null): string {
-  return days === null ? 'No limit' : formatDays(days);
+  return days === null ? 'No limit' : formatRetention(days);
 }
 
 /** The shortest of the windows that are set, `null` when none is: keep forever. */
