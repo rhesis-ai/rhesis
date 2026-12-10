@@ -6,6 +6,7 @@ resources:
   - arc-charts-repository.yaml
   - arc-appproject.yaml
 patches:
+  - path: ./patches/resources.yaml
   - path: ./patches/argocd-cm.yaml
     target:
       kind: ConfigMap
