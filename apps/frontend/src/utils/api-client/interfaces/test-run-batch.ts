@@ -52,12 +52,16 @@ export interface SkippedTestSet {
 
 export interface TestRunBatchSummary {
   batch_id: string;
+  /** Given when the batch starts; batches from before names have none. */
+  name?: string | null;
   created_at: string;
   skipped?: SkippedTestSet[];
   test_set_tag: string | null;
   tests_tagged: string[];
   /** Queued or Progress until every run ends; Failed only when all failed. */
   status: string;
+  /** The sets the batch ran, each once, in run order. */
+  test_sets: BatchRef[];
   run_count: number;
   runs_done: number;
   endpoint: BatchRef | null;

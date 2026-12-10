@@ -10,7 +10,9 @@ import type { TestRunDetail } from '@/utils/api-client/interfaces/test-run';
 import type {
   TestRunBatchCreate,
   TestRunBatchMember,
+  TestRunBatchSummary,
 } from '@/utils/api-client/interfaces/test-run-batch';
+import { DEFAULT_BATCH_TITLE } from '@/constants/test-run-batches';
 import { TagsClient } from '@/utils/api-client/tags-client';
 import { EntityType, type TagCreate } from '@/utils/api-client/interfaces/tag';
 
@@ -160,6 +162,13 @@ export async function resolveSingleCreatedRun(
  */
 export function watchRunHref(testRunId: string): string {
   return `/test-runs/${testRunId}?density=detail`;
+}
+
+/** What a batch is called: its own name, else its set tag for batches from before names. */
+export function batchTitle(
+  batch: Pick<TestRunBatchSummary, 'name' | 'test_set_tag'>
+): string {
+  return batch.name || batch.test_set_tag || DEFAULT_BATCH_TITLE;
 }
 
 /** The page of a batch of runs started together. */

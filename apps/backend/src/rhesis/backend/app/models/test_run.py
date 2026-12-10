@@ -1,5 +1,6 @@
 from sqlalchemy import Column, ForeignKey, Index, String
 from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import relationship
 
 from rhesis.backend.app.models.audit_policy import AuditPolicy
@@ -76,6 +77,23 @@ class TestRun(
         viewonly=True,
         uselist=True,
     )
+
+    # Batch facts live in ``attributes``; these let a list filter search them like columns.
+    @hybrid_property
+    def batch_name(self):
+        return (self.attributes or {}).get("batch_name")
+
+    @batch_name.expression
+    def batch_name(cls):
+        return cls.attributes["batch_name"].astext
+
+    @hybrid_property
+    def batch_set_tag(self):
+        return (self.attributes or {}).get("batch_set_tag")
+
+    @batch_set_tag.expression
+    def batch_set_tag(cls):
+        return cls.attributes["batch_set_tag"].astext
 
     @property
     def experiment_summary(self):

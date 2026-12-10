@@ -20,7 +20,7 @@ import uuid
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from sqlalchemy import Integer, String, cast, column, func, literal_column, or_
+from sqlalchemy import Integer, String, cast, column, func, literal_column, or_, select
 from sqlalchemy import true as sa_true
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.engine import Row
@@ -34,6 +34,7 @@ from rhesis.backend.app.scope import bypass_tenant_filter
 from rhesis.backend.app.services.telemetry.providers import resolve_provider
 from rhesis.backend.app.utils.crud_utils import (
     bulk_delete_by_ids,
+    bulk_update,
     count_items,
     create_item,
     delete_item,
@@ -288,6 +289,92 @@ def _test_run_experiment_filter(
     return _filter
 
 
+def _narrows_list(*filters) -> bool:
+    return any(f not in (None, "") for f in filters)
+
+
+def _ranked_batch_runs(db: Session, organization_id: str | None, matched_ids=None):
+    """Every live batch run in the org with its place in its batch, first run first.
+
+    With ``matched_ids``, each also says whether any run of its batch matched. That check
+    sits in the select list, where Postgres runs it as one hashed lookup; as
+    ``batch_id IN (...)`` in a WHERE it became a join, which a low row estimate turns
+    into a nested loop.
+    """
+    run = models.TestRun
+    batch_runs = (
+        db.query(
+            run.id.label("id"),
+            _batch_key().label("batch_id"),
+            cast(_batch_key("batch_index"), Integer).label("batch_index"),
+            run.created_at.label("created_at"),
+            *([run.id.in_(matched_ids).label("matched")] if matched_ids is not None else []),
+        )
+        .filter(
+            run.organization_id == organization_id,
+            run.deleted_at.is_(None),
+            _batch_key().isnot(None),
+        )
+        .subquery()
+    )
+    batch = batch_runs.c.batch_id
+    columns = [
+        batch_runs.c.id,
+        func.row_number()
+        .over(
+            partition_by=batch,
+            order_by=(batch_runs.c.batch_index, batch_runs.c.created_at, batch_runs.c.id),
+        )
+        .label("position"),
+    ]
+    if matched_ids is not None:
+        columns.append(
+            func.bool_or(batch_runs.c.matched).over(partition_by=batch).label("any_matched")
+        )
+    return select(*columns).subquery()
+
+
+def batch_rows_filter(
+    db: Session, organization_id: str | None, enabled: bool, filtered: bool = True
+):
+    """One row per batch: its first live run stands in for the batch.
+
+    ``filtered`` says whether anything narrows the list. When it does, a batch is kept
+    when any of its runs matches, so a search for one run's name finds its batch. When
+    nothing does, every batch is kept, and the test is per row: a run outside a batch, or
+    a batch's first run. That lets Postgres walk the created_at index and stop at the
+    page, as it does for the plain list. Applied last, over the other filters.
+    """
+
+    def _filter(q):
+        if not enabled:
+            return q
+        run = models.TestRun
+        if not filtered:
+            ranked = _ranked_batch_runs(db, organization_id)
+            first_runs = select(ranked.c.id).where(ranked.c.position == 1)
+            return q.filter(or_(_batch_key().is_(None), run.id.in_(first_runs)))
+
+        matching = (
+            q.filter(run.deleted_at.is_(None))
+            .with_entities(run.id.label("id"), _batch_key().label("batch_id"))
+            .order_by(None)
+            # Read twice below; as a CTE the filters, search included, run once.
+            .cte("matching")
+        )
+        ranked = _ranked_batch_runs(db, organization_id, matched_ids=select(matching.c.id))
+        first_runs = select(ranked.c.id).where(ranked.c.position == 1, ranked.c.any_matched)
+        singles = select(matching.c.id).where(matching.c.batch_id.is_(None))
+        # A new query, not a narrowing of ``q``: a batch's first run may not match the
+        # filters itself. ``q``'s filters still decide, through ``matching``.
+        return db.query(run).filter(
+            run.organization_id == organization_id,
+            or_(run.id.in_(singles), run.id.in_(first_runs)),
+        )
+
+    return _filter
+
+
 def get_test_runs(
     db: Session,
     skip: int = 0,
@@ -303,9 +390,24 @@ def get_test_runs(
     user_id: str | None = None,
     trigger: str | None = None,
     endpoint_id: uuid.UUID | None = None,
+    group_batches: bool = False,
 ) -> List[models.TestRun]:
     selection = _test_run_experiment_filter(
         db, experiment_id, parameter_version, has_experiment, has_annotations, trigger
+    )
+    grouping = batch_rows_filter(
+        db,
+        organization_id,
+        group_batches,
+        filtered=_narrows_list(
+            filter,
+            experiment_id,
+            parameter_version,
+            has_experiment,
+            has_annotations,
+            trigger,
+            endpoint_id,
+        ),
     )
     return get_items_detail(
         db,
@@ -318,7 +420,7 @@ def get_test_runs(
         related_fields=_TEST_RUN_RELATED_FIELDS,
         organization_id=organization_id,
         user_id=user_id,
-        extra_filter=lambda q: endpoint_filter(endpoint_id)(selection(q)),
+        extra_filter=lambda q: grouping(endpoint_filter(endpoint_id)(selection(q))),
         hydrate_filter=_defer_endpoint_last_token,
     )
 
@@ -332,10 +434,19 @@ def count_test_runs(
     has_annotations: bool | None = None,
     trigger: str | None = None,
     endpoint_id: uuid.UUID | None = None,
+    group_batches: bool = False,
 ) -> int:
     """The list total with the filters ``with_count_header`` can't see."""
     selection = _test_run_experiment_filter(
         db, None, None, has_experiment, has_annotations, trigger
+    )
+    grouping = batch_rows_filter(
+        db,
+        organization_id,
+        group_batches,
+        filtered=_narrows_list(
+            filter, None, None, has_experiment, has_annotations, trigger, endpoint_id
+        ),
     )
     return count_items(
         db,
@@ -343,7 +454,7 @@ def count_test_runs(
         filter,
         organization_id,
         user_id,
-        extra_filter=lambda q: endpoint_filter(endpoint_id)(selection(q)),
+        extra_filter=lambda q: grouping(endpoint_filter(endpoint_id)(selection(q))),
     )
 
 
@@ -871,8 +982,20 @@ def _attach_models_per_run(
 # A group is the runs sharing ``attributes["batch_id"]``; nothing else stores it.
 
 
-def _batch_key():
-    return models.TestRun.attributes["batch_id"].astext
+_BATCH_KEYS = frozenset({"batch_id", "batch_index"})
+
+
+def _batch_key(key: str = "batch_id"):
+    """``attributes->>'batch_id'`` (or another batch key) with the key written inline.
+
+    A bound key is a parameter in a generic plan, which can't match the partial index on
+    ``attributes->>'batch_id'`` (migration b7e4c1a9d320), so every batch read fell back to
+    scanning the org's runs once psycopg had prepared it.
+    """
+    # Written into the SQL, so only known keys.
+    if key not in _BATCH_KEYS:
+        raise ValueError(f"Not a batch key: {key!r}")
+    return models.TestRun.attributes.op("->>", return_type=String)(literal_column(f"'{key}'"))
 
 
 def list_batch_ids(
@@ -905,7 +1028,7 @@ def list_batch_ids(
         query = query.filter(models.TestRun.attributes["batch_set_tag"].astext == test_set_tag)
     if schedule_id is not None:
         query = query.filter(models.TestRun.attributes["schedule_id"].astext == str(schedule_id))
-    # By the output name: each ``->>`` gets its own bound key, so Postgres won't match them.
+    # By the output name, so the GROUP BY can never drift from the selected expression.
     query = query.group_by(literal_column("batch_id"))
     if before is not None:
         query = query.having(started < before)
@@ -932,7 +1055,7 @@ def latest_batch_per_schedule(
         return {}
     schedule_key = models.TestRun.attributes["schedule_id"].astext
     started = func.min(models.TestRun.created_at)
-    # By the output names: each ``->>`` gets its own bound key, so Postgres won't match them.
+    # By the output names: the schedule key is still bound, and two bound keys never match.
     groups = (
         db.query(
             schedule_key.label("schedule_id"),
@@ -954,6 +1077,21 @@ def latest_batch_per_schedule(
         .all()
     )
     return {row.schedule_id: (row.batch_id, row.created_at) for row in rows}
+
+
+def set_batch_name(db: Session, batch_id: str, name: str) -> List[uuid.UUID]:
+    """Write ``name`` into every run of the batch; the ids of the runs it changed."""
+    return bulk_update(
+        db,
+        models.TestRun,
+        [_batch_key() == batch_id, models.TestRun.deleted_at.is_(None)],
+        {
+            models.TestRun.attributes: models.TestRun.attributes.op("||")(
+                func.jsonb_build_object("batch_name", name)
+            )
+        },
+        synchronize_session=False,
+    )
 
 
 def get_batch_runs(db: Session, batch_ids: Sequence[str]) -> List[models.TestRun]:

@@ -18,6 +18,12 @@ human verdict changed the automated result.
 Open the filter drawer and set **Annotations** to **With** or **Without** to
 include only runs that have annotations or only runs that do not.
 
+Runs that started together as a [batch](/docs/test-runs/execution#the-batch-page) take one row,
+marked with the batch icon and the number of runs. The row shows the batch's name, its status, and
+its tests, pass rate, tokens and cost summed over every run. Clicking it opens the batch page. A
+search or filter lists a batch when any of its runs matches, and also matches the batch's name and
+the set tag it ran.
+
 The **Tokens**, **Cost** and **Model** columns total what each run's traces used. **Input tokens**,
 **Output tokens**, **Input cost** and **Output cost** are hidden by default; turn them on from the
 column menu. Sort by any of these, or by **Annotations** to find the runs with the most or least

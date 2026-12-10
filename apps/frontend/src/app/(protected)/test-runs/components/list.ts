@@ -33,6 +33,9 @@ const TEST_RUNS_FILTERS = {
       'test_configuration/endpoint/name',
       'user/name',
       'status/name',
+      // A batch is found by its name or set tag, which every run of it carries.
+      'batch_name',
+      'batch_set_tag',
     ],
     navs: [{ nav: '_tags_relationship', columns: ['tag/name'] }],
   },
@@ -86,6 +89,8 @@ export const testRunsList = defineList<TestRunDetail, typeof TEST_RUNS_FILTERS>(
     defaultPageSize: 50,
     filters: TEST_RUNS_FILTERS,
     extraParams: filters => ({
+      // A batch is one row, found by any of its runs; it opens on the batch page.
+      group_batches: true,
       ...(filters.runKind === 'tests' ? { has_experiment: false } : {}),
       ...(filters.runKind === 'experiments' ? { has_experiment: true } : {}),
       ...(filters.annotations === 'with' ? { has_annotations: true } : {}),
@@ -110,6 +115,9 @@ export const testRunsList = defineList<TestRunDetail, typeof TEST_RUNS_FILTERS>(
       getSkippedCount: (response: TestRunBulkDeleteResponse) =>
         response.forbidden_ids.length,
       skippedReason: 'not yours to delete',
+      // A batch row offers no delete: it would only remove the batch's first run.
+      notSelectableReason:
+        "Can't be deleted here: only its owner can, and never a whole batch",
       confirmMessage: count =>
         count === 1
           ? 'Are you sure you want to delete this test run? Related data will not be deleted.'

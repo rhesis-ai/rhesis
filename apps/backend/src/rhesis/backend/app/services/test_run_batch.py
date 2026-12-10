@@ -21,6 +21,7 @@ from rhesis.backend.app.schemas.test_run_batch import (
     MAX_BATCH_RUNS,
     BatchExperiment,
     TestRunBatchCreate,
+    TestRunBatchSummary,
 )
 from rhesis.backend.app.schemas.test_set import TestSetExecutionRequest
 from rhesis.backend.app.services.job_capacity import enforce_job_capacity
@@ -38,6 +39,7 @@ from rhesis.backend.app.services.test_set import (
     enforce_test_execution_quota,
     resolve_execution_targets,
 )
+from rhesis.backend.app.utils.name_generator import generate_memorable_name
 
 logger = logging.getLogger(__name__)
 
@@ -100,6 +102,7 @@ def resolve_batch_test_sets(
 
 def _batch_attributes(
     batch_id: str,
+    name: str,
     size: int,
     index: int,
     request: TestRunBatchCreate,
@@ -107,6 +110,7 @@ def _batch_attributes(
 ) -> Dict[str, Any]:
     attributes: Dict[str, Any] = {
         "batch_id": batch_id,
+        "batch_name": name,
         "batch_size": size,
         "batch_index": index,
     }
@@ -156,6 +160,7 @@ def start_batch(
 
     is_batch = size > 1 or request.test_set_tag is not None
     batch_id = str(uuid.uuid4()) if is_batch else None
+    batch_name = generate_memorable_name(db, organization_id) if is_batch else None
     metrics = run_metric_entries(db, organization_id, settings.metrics)
 
     prepared = []
@@ -166,7 +171,7 @@ def start_batch(
         for index, (test_set, experiment) in enumerate(product(test_sets, experiments)):
             attributes = dict(settings.execution_options or {})
             if batch_id:
-                attributes |= _batch_attributes(batch_id, size, index, request, skipped)
+                attributes |= _batch_attributes(batch_id, batch_name, size, index, request, skipped)
             if schedule_id is not None:
                 attributes["schedule_id"] = str(schedule_id)
             _, _, config_id = create_test_set_configuration(
@@ -204,6 +209,7 @@ def start_batch(
     logger.info("Started batch of %d runs (batch %s)", size, batch_id)
     return {
         "batch_id": batch_id,
+        "name": batch_name,
         "test_set_tag": request.test_set_tag,
         "skipped": [{"test_set": name, "reason": why} for name, why in skipped],
         "members": [
@@ -329,6 +335,16 @@ def _named(obj) -> Dict[str, Any] | None:
     return {"id": obj.id, "name": getattr(obj, "name", None)} if obj is not None else None
 
 
+def _test_sets(runs: Iterable[models.TestRun]) -> List[Dict[str, Any]]:
+    """The sets a batch ran, each once, in run order."""
+    found: Dict[Any, Dict[str, Any]] = {}
+    for run in runs:
+        test_set = run.test_configuration.test_set if run.test_configuration else None
+        if test_set is not None:
+            found.setdefault(test_set.id, _named(test_set))
+    return list(found.values())
+
+
 def _schedule_refs(db: Session, runs: Iterable[models.TestRun]) -> Dict[str, Dict[str, Any]]:
     """The schedule behind each batch, looked up once for the whole page rather than per batch."""
     from rhesis.backend.app.crud.test_configuration import schedule_names
@@ -348,12 +364,17 @@ def _schedule_refs(db: Session, runs: Iterable[models.TestRun]) -> Dict[str, Dic
 
 
 def _summaries(
-    db: Session, batch_rows: list[tuple[str, datetime]], organization_id: str
+    db: Session,
+    batch_rows: list[tuple[str, datetime]],
+    organization_id: str,
+    also_run_ids: Sequence[uuid.UUID] = (),
 ) -> tuple[list[Dict[str, Any]], Dict[str, list], dict, dict]:
+    """``also_run_ids`` rides along in the stats and usage queries, so a caller that
+    needs them for other runs too doesn't run those rollups a second time."""
     from rhesis.backend.jobs.execution.result_processor import get_test_statistics_for_runs
 
     runs = test_run_crud.get_batch_runs(db, [batch_id for batch_id, _ in batch_rows])
-    run_ids = [run.id for run in runs]
+    run_ids = list(dict.fromkeys([run.id for run in runs] + list(also_run_ids)))
     stats = get_test_statistics_for_runs(db, run_ids, organization_id=organization_id)
     usage = test_run_crud.get_usage_statistics_for_runs(
         db, run_ids, organization_id=organization_id
@@ -375,6 +396,7 @@ def _summaries(
         summaries.append(
             {
                 "batch_id": batch_id,
+                "name": attributes.get("batch_name"),
                 "created_at": created_at,
                 "test_set_tag": attributes.get("batch_set_tag"),
                 "skipped": attributes.get("batch_skipped") or [],
@@ -382,6 +404,7 @@ def _summaries(
                 "tests_tagged_match": (attributes.get("run_config") or {}).get("tests_tagged_match")
                 or "any",
                 "status": batch_status(statuses),
+                "test_sets": _test_sets(members),
                 "run_count": len(members),
                 "runs_done": sum(1 for s in statuses if s and s not in RUNNING_STATUSES),
                 "endpoint": _named(endpoint),
@@ -436,6 +459,86 @@ def list_batches(
     return _summaries(db, rows, organization_id)[0]
 
 
+def _summed_stats(runs: Iterable[models.TestRun], stats: dict) -> Dict[str, int]:
+    summed = {"total": 0, "passed": 0, "failed": 0, "errors": 0, "cancelled": 0}
+    for run in runs:
+        for key, value in (stats.get(str(run.id)) or {}).items():
+            if key in summed:
+                summed[key] += value or 0
+    return summed
+
+
+def _summed_usage(runs: Iterable[models.TestRun], usage: dict) -> Dict[str, Any]:
+    summed = test_run_crud.empty_usage()
+    for run in runs:
+        run_usage = usage.get(str(run.id)) or {}
+        for key in test_run_crud.USAGE_FIELDS:
+            summed[key] += run_usage.get(key) or 0
+        for key in ("models", "providers"):
+            summed[key] = list(dict.fromkeys(summed[key] + (run_usage.get(key) or [])))
+    for key in test_run_crud.USAGE_FIELDS:
+        if isinstance(summed[key], float):
+            summed[key] = round(summed[key], 6)
+    return summed
+
+
+class BatchListPage(NamedTuple):
+    """A page of the runs list with one row per batch."""
+
+    #: What each batch's row shows, keyed by the id of the run standing in for it.
+    batch_rows: Dict[str, Dict[str, Any]]
+    #: Per-run stats and usage for every run on the page and every run in its batches.
+    stats: dict
+    usage: dict
+
+
+def batch_list_page(
+    db: Session, runs: Sequence[models.TestRun], organization_id: str
+) -> BatchListPage:
+    """Stats, usage and batch rows for a page of the runs list, in one pass.
+
+    The stats and usage rollups run once, over the page's own runs and every run in
+    its batches together, rather than once for the page and again for the batches.
+    """
+    leaders = {
+        (run.attributes or {}).get("batch_id"): run
+        for run in runs
+        if (run.attributes or {}).get("batch_id")
+    }
+    singles = [run.id for run in runs if not (run.attributes or {}).get("batch_id")]
+    summaries, by_batch, stats, usage = _summaries(
+        db,
+        [(batch_id, run.created_at) for batch_id, run in leaders.items()],
+        organization_id,
+        also_run_ids=singles,
+    )
+    batch_rows = {}
+    for summary in summaries:
+        members = by_batch[summary["batch_id"]]
+        batch_rows[str(leaders[summary["batch_id"]].id)] = {
+            "batch": TestRunBatchSummary.model_validate(summary).model_dump(mode="json"),
+            "stats": _summed_stats(members, stats),
+            "usage": _summed_usage(members, usage),
+        }
+    return BatchListPage(batch_rows, stats, usage)
+
+
+def fold_batch_rows(items: List[Dict[str, Any]], page: BatchListPage) -> None:
+    """Turn the serialized rows standing in for a batch into batch rows, in place.
+
+    The row keeps its run's id, so only reading is offered: editing, cancelling or
+    deleting it from the list would act on that one run, not the batch.
+    """
+    for item in items:
+        row = page.batch_rows.get(str(item.get("id")))
+        if row is None:
+            continue
+        item.update(row)
+        item["permitted_actions"] = [
+            action for action in item.get("permitted_actions") or [] if action.endswith(":read")
+        ]
+
+
 def _run_item(run: models.TestRun, stats: dict, usage: dict) -> Dict[str, Any]:
     attributes = run.attributes or {}
     config = run.test_configuration
@@ -461,7 +564,7 @@ def _default_model_names(db: Session, run: models.TestRun) -> Dict[str, str | No
     """
     from rhesis.backend.app.utils import user_model_utils
 
-    owner = run.user
+    owner = db.get(models.User, run.user_id) if run.user_id else None
     if owner is None:
         return {"execution": None, "evaluation": None}
     names = {}
@@ -499,6 +602,16 @@ def _batch_test_set_ids(runs: Sequence[models.TestRun]) -> List[uuid.UUID]:
         if config is not None and config.test_set_id is not None:
             found[config.test_set_id] = None
     return list(found)
+
+
+def rename_batch(
+    db: Session, batch_id: str, name: str, organization_id: str
+) -> Dict[str, Any] | None:
+    """Give every run of the batch the new name, or ``None`` when no run carries the id."""
+    if not test_run_crud.set_batch_name(db, batch_id, name):
+        return None
+    db.commit()
+    return get_batch(db, batch_id, organization_id)
 
 
 def get_batch(db: Session, batch_id: str, organization_id: str) -> Dict[str, Any] | None:

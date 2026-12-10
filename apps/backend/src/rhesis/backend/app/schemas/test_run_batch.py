@@ -68,10 +68,22 @@ class TestRunBatchOut(BaseModel):
     """``batch_id`` is empty when the batch is a single run."""
 
     batch_id: Optional[str] = None
+    name: Optional[str] = None
     test_set_tag: Optional[str] = None
     members: List[TestRunBatchMember]
     #: Sets carrying the tag that had nothing to run, so the batch left them out.
     skipped: List[SkippedTestSet] = Field(default_factory=list)
+
+
+class TestRunBatchRename(BaseModel):
+    name: str = Field(min_length=1, max_length=255)
+
+    @model_validator(mode="after")
+    def _not_blank(self) -> "TestRunBatchRename":
+        self.name = self.name.strip()
+        if not self.name:
+            raise ValueError("A batch name can't be blank.")
+        return self
 
 
 # --- reading a batch ---------------------------------------------------------------------------
@@ -97,12 +109,16 @@ class TestRunBatchSummary(BaseModel):
     """One batch as a row: what it ran and how it went so far."""
 
     batch_id: str
+    #: Given when the batch starts; batches from before names have none.
+    name: Optional[str] = None
     created_at: datetime
     test_set_tag: Optional[str] = None
     tests_tagged: List[str] = Field(default_factory=list)
     #: "any" (default) or "all" of those tags.
     tests_tagged_match: str = "any"
     status: str
+    #: The sets the batch ran, each once, in run order.
+    test_sets: List[NamedRef] = Field(default_factory=list)
     run_count: int
     runs_done: int
     endpoint: Optional[NamedRef] = None

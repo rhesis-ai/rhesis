@@ -17,5 +17,3 @@ export function batchTabIndex(key: string | null): number {
 
 /** The trail before the batch's own title. */
 export const BATCH_CRUMBS = [directoryCrumb(PAGE_HEADERS.testRuns)];
-
-export const DEFAULT_BATCH_TITLE = 'Test run batch';

@@ -124,6 +124,9 @@ def test_a_tag_runs_every_set_carrying_it(test_db, org_sets, user, submit, db_en
     assert {a["batch_id"] for a in attributes} == {result["batch_id"]}
     assert [a["batch_index"] for a in attributes] == [0, 1]
     assert all(a["batch_size"] == 2 and a["batch_set_tag"] == "nightly" for a in attributes)
+    # One name for the whole batch, given when it starts.
+    assert result["name"]
+    assert {a["batch_name"] for a in attributes} == {result["name"]}
 
 
 def test_each_set_runs_once_per_experiment(test_db, org_sets, user, submit, db_endpoint):
@@ -372,7 +375,16 @@ def test_route_starts_a_batch_with_custom_metrics(
 
 
 def _batch_of(
-    test_db, org_sets, db_user, db_status, db_endpoint, *names, batch_id=None, minutes_ago=0
+    test_db,
+    org_sets,
+    db_user,
+    db_status,
+    db_endpoint,
+    *names,
+    batch_id=None,
+    minutes_ago=0,
+    batch_name=None,
+    set_tag=None,
 ):
     """Real test run rows for one batch over the named sets.
 
@@ -382,6 +394,9 @@ def _batch_of(
     from rhesis.backend.app import models as m
 
     batch_id = batch_id or str(uuid.uuid4())
+    extra = {"batch_name": batch_name} if batch_name else {}
+    if set_tag:
+        extra["batch_set_tag"] = set_tag
     for index, name in enumerate(names):
         config = m.TestConfiguration(
             organization_id=db_user.organization_id,
@@ -397,7 +412,12 @@ def _batch_of(
             organization_id=db_user.organization_id,
             status_id=db_status.id,
             test_configuration_id=config.id,
-            attributes={"batch_id": batch_id, "batch_size": len(names), "batch_index": index},
+            attributes={
+                "batch_id": batch_id,
+                "batch_size": len(names),
+                "batch_index": index,
+                **extra,
+            },
         )
         # Batches are ordered by when their first run was created, and "the one
         # before" is strictly earlier, so they need distinct times.
@@ -442,3 +462,167 @@ def test_routes_read_batches(authenticated_client):
     listed = authenticated_client.get("/test_runs/batches", params={"test_set_tag": "nightly"})
     assert listed.status_code == 200, listed.text
     assert listed.json() == []
+
+
+# --- one row per batch in the runs list ---------------------------------------------------------
+
+
+def _single_run(test_db, org_sets, db_user, db_status, db_endpoint, name):
+    from rhesis.backend.app import models as m
+
+    config = m.TestConfiguration(
+        organization_id=db_user.organization_id,
+        user_id=db_user.id,
+        endpoint_id=db_endpoint.id,
+        test_set_id=org_sets["gamma"].id,
+    )
+    test_db.add(config)
+    test_db.flush()
+    test_db.add(
+        m.TestRun(
+            name=name,
+            user_id=db_user.id,
+            organization_id=db_user.organization_id,
+            status_id=db_status.id,
+            test_configuration_id=config.id,
+            attributes={"total_tests": 1},
+        )
+    )
+    test_db.flush()
+
+
+def _grouped(client, **params):
+    response = client.get("/test_runs/", params={"group_batches": "true", **params})
+    assert response.status_code == 200, response.text
+    return response.json(), int(response.headers["X-Total-Count"])
+
+
+def test_a_batch_is_one_row_in_the_runs_list(
+    authenticated_client, test_db, org_sets, db_user, db_status, db_endpoint
+):
+    batch_id = _batch_of(test_db, org_sets, db_user, db_status, db_endpoint, "alpha", "beta")
+    _single_run(test_db, org_sets, db_user, db_status, db_endpoint, "lone-run")
+    test_db.commit()
+
+    rows, total = _grouped(authenticated_client)
+
+    assert total == len(rows) == 2
+    batch_row = next(row for row in rows if row.get("batch"))
+    assert batch_row["batch"]["batch_id"] == batch_id
+    assert batch_row["batch"]["run_count"] == 2
+    assert [s["name"] for s in batch_row["batch"]["test_sets"]] == ["alpha", "beta"]
+    # The first run stands in for the batch.
+    assert batch_row["name"] == f"{batch_id[:6]}-alpha"
+    assert set(batch_row["stats"]) >= {"total", "passed", "failed", "errors"}
+    assert all(action.endswith(":read") for action in batch_row["permitted_actions"])
+    single = next(row for row in rows if not row.get("batch"))
+    assert single["name"] == "lone-run"
+
+    ungrouped = authenticated_client.get("/test_runs/")
+    assert int(ungrouped.headers["X-Total-Count"]) == 3
+
+
+def test_searching_any_run_of_a_batch_finds_the_batch(
+    authenticated_client, test_db, org_sets, db_user, db_status, db_endpoint
+):
+    batch_id = _batch_of(test_db, org_sets, db_user, db_status, db_endpoint, "alpha", "beta")
+    _single_run(test_db, org_sets, db_user, db_status, db_endpoint, "lone-run")
+    test_db.commit()
+
+    # The second run's name, not the one standing in for the batch.
+    rows, total = _grouped(
+        authenticated_client, **{"$filter": f"contains(name,'{batch_id[:6]}-beta')"}
+    )
+
+    assert total == 1
+    assert rows[0]["batch"]["batch_id"] == batch_id
+    assert rows[0]["name"] == f"{batch_id[:6]}-alpha"
+
+
+def test_a_page_of_batches_counts_batches_not_runs(
+    authenticated_client, test_db, org_sets, db_user, db_status, db_endpoint
+):
+    for minutes in (30, 20, 10):
+        _batch_of(
+            test_db, org_sets, db_user, db_status, db_endpoint, "alpha", "beta", minutes_ago=minutes
+        )
+    test_db.commit()
+
+    rows, total = _grouped(authenticated_client, limit=2)
+
+    assert total == 3
+    assert len(rows) == 2
+    assert all(row["batch"]["run_count"] == 2 for row in rows)
+
+
+def test_a_batch_is_found_by_its_name_or_set_tag(
+    authenticated_client, test_db, org_sets, db_user, db_status, db_endpoint
+):
+    named = _batch_of(
+        test_db,
+        org_sets,
+        db_user,
+        db_status,
+        db_endpoint,
+        "alpha",
+        "beta",
+        batch_name="amber-heron",
+    )
+    tagged = _batch_of(
+        test_db, org_sets, db_user, db_status, db_endpoint, "alpha", "beta", set_tag="release-gate"
+    )
+    test_db.commit()
+
+    by_name, _ = _grouped(
+        authenticated_client, **{"$filter": "contains(tolower(batch_name),tolower('Amber'))"}
+    )
+    by_tag, _ = _grouped(authenticated_client, **{"$filter": "contains(batch_set_tag,'release')"})
+
+    assert [row["batch"]["batch_id"] for row in by_name] == [named]
+    assert by_name[0]["batch"]["name"] == "amber-heron"
+    assert [row["batch"]["batch_id"] for row in by_tag] == [tagged]
+
+
+def test_renaming_a_batch_renames_it_everywhere(
+    authenticated_client, test_db, org_sets, db_user, db_status, db_endpoint
+):
+    batch_id = _batch_of(
+        test_db, org_sets, db_user, db_status, db_endpoint, "alpha", "beta", batch_name="old-name"
+    )
+    test_db.commit()
+
+    renamed = authenticated_client.patch(
+        f"/test_runs/batches/{batch_id}", json={"name": "  Release 4.2  "}
+    )
+
+    assert renamed.status_code == 200, renamed.text
+    assert renamed.json()["name"] == "Release 4.2"
+    rows, _ = _grouped(authenticated_client, **{"$filter": "contains(batch_name,'Release 4.2')"})
+    assert [row["batch"]["batch_id"] for row in rows] == [batch_id]
+
+    blank = authenticated_client.patch(f"/test_runs/batches/{batch_id}", json={"name": "   "})
+    assert blank.status_code == 422
+    missing = authenticated_client.patch(
+        f"/test_runs/batches/{uuid.uuid4()}", json={"name": "anything"}
+    )
+    assert missing.status_code == 404
+
+
+def test_a_batch_whose_first_run_is_deleted_is_led_by_the_next(
+    authenticated_client, test_db, org_sets, db_user, db_status, db_endpoint
+):
+    from rhesis.backend.app import models as m
+
+    batch_id = _batch_of(test_db, org_sets, db_user, db_status, db_endpoint, "alpha", "beta")
+    first = test_db.query(m.TestRun).filter(m.TestRun.name == f"{batch_id[:6]}-alpha").one()
+    first.deleted_at = datetime.now(timezone.utc)
+    test_db.commit()
+
+    unfiltered, total = _grouped(authenticated_client)
+    searched, _ = _grouped(authenticated_client, **{"$filter": "contains(name,'beta')"})
+
+    assert total == 1
+    # Both paths: nothing narrowing the list, and a search.
+    for rows in (unfiltered, searched):
+        assert [row["name"] for row in rows] == [f"{batch_id[:6]}-beta"]
+        assert rows[0]["batch"]["run_count"] == 1
