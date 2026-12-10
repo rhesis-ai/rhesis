@@ -7,7 +7,7 @@ import { useNotifications } from '@/components/common/NotificationContext';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import {
   INHERIT,
-  formatDays,
+  formatRetention,
   retentionChoices,
   shortestRetention,
 } from './trace-settings';
@@ -114,7 +114,7 @@ export default function RetentionSelect({
             labelId,
             displayEmpty: true,
             renderValue: renderSettingValue(
-              raw => formatDays(Number(raw)),
+              raw => formatRetention(Number(raw)),
               inheritDetail
             ),
           },
@@ -123,7 +123,7 @@ export default function RetentionSelect({
         {inheritOption(inheritLabel, inheritDetail)}
         {choices.map(days => (
           <MenuItem key={days} value={String(days)}>
-            {formatDays(days)}
+            {formatRetention(days)}
           </MenuItem>
         ))}
       </TextField>
@@ -133,11 +133,13 @@ export default function RetentionSelect({
         onConfirm={() => pending && void save(pending.days)}
         isLoading={busy}
         title={
-          pending ? `Keep traces for ${formatDays(pending.window)}?` : undefined
+          pending
+            ? `Keep traces for ${formatRetention(pending.window)}?`
+            : undefined
         }
         message={
           pending
-            ? `About ${pending.traces.toLocaleString()} ${pending.traces === 1 ? 'trace' : 'traces'} in ${scopeName} are older than ${formatDays(pending.window)}. They will be deleted tonight and cannot be restored.`
+            ? `About ${pending.traces.toLocaleString()} ${pending.traces === 1 ? 'trace' : 'traces'} in ${scopeName} are older than ${formatRetention(pending.window)}. They will be deleted tonight and cannot be restored.`
             : undefined
         }
         confirmButtonText={busy ? 'Saving...' : 'Delete older traces'}

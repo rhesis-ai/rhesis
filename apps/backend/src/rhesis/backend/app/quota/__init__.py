@@ -133,7 +133,7 @@ FREE_TIER_LIMITS: dict[QuotaResource, int | None] = {
     QuotaResource.ENDPOINTS: 3,
 }
 
-FREE_TIER_TRACE_RETENTION_DAYS: int = 14
+FREE_TIER_TRACE_RETENTION_DAYS: int = 30
 
 # Every resource explicitly set to None (unlimited). Explicit keys rather than
 # an empty dict so the /features wire shape stays stable: callers always see

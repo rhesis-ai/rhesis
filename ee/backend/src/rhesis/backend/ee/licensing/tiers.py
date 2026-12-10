@@ -35,6 +35,7 @@ from rhesis.backend.app.features import FeatureName
 from rhesis.backend.app.models.organization_settings import MIN_AUDIT_LOG_RETENTION_DAYS
 from rhesis.backend.app.quota import (
     FREE_TIER_LIMITS,
+    FREE_TIER_TRACE_RETENTION_DAYS,
     OveragePolicy,
     QuotaPolicy,
     QuotaResource,
@@ -134,7 +135,7 @@ class TierSpec:
     all_features: bool = False
     features: frozenset[FeatureName] = frozenset()
     limits: dict[QuotaResource, int | None] = field(default_factory=dict)
-    trace_retention_days: Optional[int] = 14
+    trace_retention_days: Optional[int] = FREE_TIER_TRACE_RETENTION_DAYS
     audit_log_retention_days: Optional[int] = None
     overage: OveragePolicy = OveragePolicy.HARD
     overage_tolerance_percent: int = 0
@@ -458,7 +459,7 @@ def _load_tier_config() -> dict[LicenseEdition, TierSpec]:
         features = _parse_features(raw_features)
 
         # Only pass fields the YAML actually sets; TierSpec's own dataclass
-        # defaults apply for the rest. Hardcoding e.g. `trace_retention_days=14`
+        # defaults apply for the rest. Hardcoding e.g. `trace_retention_days`
         # here would duplicate TierSpec's default and silently drift from
         # it if that default ever changes.
         overrides: dict[str, object] = dict(_parse_retention_overrides(spec_raw))
