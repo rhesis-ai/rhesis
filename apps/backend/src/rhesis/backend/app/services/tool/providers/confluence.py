@@ -41,7 +41,10 @@ MANIFEST = ProviderManifest(
             required=False,
         ),
     ),
-    actions={ToolAction.TEST_CONNECTION: Transport.REST},
+    actions={
+        ToolAction.EXTRACT: Transport.MCP,
+        ToolAction.TEST_CONNECTION: Transport.REST,
+    },
     rest_client=lambda c: ConfluenceRestClient(
         base_url=c.get("CONFLUENCE_URL", ""),
         username=c.get("CONFLUENCE_USERNAME", ""),
