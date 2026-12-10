@@ -140,7 +140,7 @@ export function useTestRunUsageQueryState(
           isConnected
         );
       },
-  });
+    });
 
   // The run just finished: read the figures now rather than at the next tick.
   const wasRunning = useRef(isRunning);

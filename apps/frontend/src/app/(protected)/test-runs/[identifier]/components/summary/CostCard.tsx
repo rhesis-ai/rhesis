@@ -59,7 +59,12 @@ export default function CostCard({
           title="Cost"
           value={formatTokenCount(usage.total_tokens)}
           valueSuffix="tokens"
-          subtitle={<>{PRICING_IN_PROGRESS}{reuseNote}</>}
+          subtitle={
+            <>
+              {PRICING_IN_PROGRESS}
+              {reuseNote}
+            </>
+          }
           infoTooltip={tooltip(costTooltip('run'))}
         />
       );

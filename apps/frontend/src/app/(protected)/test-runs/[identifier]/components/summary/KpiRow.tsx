@@ -211,7 +211,10 @@ export default function KpiRow({
         {(usage && hasTracedUsage(usage)) || isRescore ? (
           <Grid size={{ xs: 12, sm: 6, md: 3 }}>
             {usage && hasTracedUsage(usage) ? (
-              <CostCard usage={usage} referenceTestRunId={isRescore ? referenceTestRunId : undefined} />
+              <CostCard
+                usage={usage}
+                referenceTestRunId={isRescore ? referenceTestRunId : undefined}
+              />
             ) : (
               <KpiCard
                 title="Cost"
@@ -230,7 +233,11 @@ export default function KpiRow({
                     <>
                       Outputs reused from{' '}
                       {referenceTestRunId ? (
-                        <MuiLink component={Link} href={`/test-runs/${referenceTestRunId}`} underline="hover">
+                        <MuiLink
+                          component={Link}
+                          href={`/test-runs/${referenceTestRunId}`}
+                          underline="hover"
+                        >
                           reference run
                         </MuiLink>
                       ) : (

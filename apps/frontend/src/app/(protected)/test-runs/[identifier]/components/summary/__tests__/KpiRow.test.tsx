@@ -494,7 +494,10 @@ describe('KpiRow', () => {
             endpoint_id: '00000000-0000-4000-8000-000000000002',
             test_set_id: '00000000-0000-4000-8000-000000000003',
             user_id: '00000000-0000-4000-8000-000000000004',
-            attributes: { is_rescore: true, reference_test_run_id: 'ref-run-1' },
+            attributes: {
+              is_rescore: true,
+              reference_test_run_id: 'ref-run-1',
+            },
           },
         })}
         isRunning={false}
@@ -505,7 +508,9 @@ describe('KpiRow', () => {
 
     expect(screen.getByText('Loading cost data')).toBeInTheDocument();
     expect(screen.queryByText('No endpoint cost')).not.toBeInTheDocument();
-    expect(screen.queryByText(/No endpoint calls were made/)).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/No endpoint calls were made/)
+    ).not.toBeInTheDocument();
   });
 
   it('does not claim there is no endpoint cost when usage loading fails', () => {
@@ -519,7 +524,10 @@ describe('KpiRow', () => {
             endpoint_id: '00000000-0000-4000-8000-000000000002',
             test_set_id: '00000000-0000-4000-8000-000000000003',
             user_id: '00000000-0000-4000-8000-000000000004',
-            attributes: { is_rescore: true, reference_test_run_id: 'ref-run-1' },
+            attributes: {
+              is_rescore: true,
+              reference_test_run_id: 'ref-run-1',
+            },
           },
         })}
         isRunning={false}
@@ -530,7 +538,9 @@ describe('KpiRow', () => {
 
     expect(screen.getByText('Cost data unavailable')).toBeInTheDocument();
     expect(screen.queryByText('No endpoint cost')).not.toBeInTheDocument();
-    expect(screen.queryByText(/No endpoint calls were made/)).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/No endpoint calls were made/)
+    ).not.toBeInTheDocument();
   });
   it('shows a Cost card with a reference link for a rescore with no traced usage', () => {
     mockUsage(null, { isSuccess: true });
@@ -557,8 +567,10 @@ describe('KpiRow', () => {
 
     expect(screen.getByText('Cost')).toBeInTheDocument();
     expect(screen.getByText('No endpoint cost')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'reference run' }))
-      .toHaveAttribute('href', '/test-runs/ref-run-1');
+    expect(screen.getByRole('link', { name: 'reference run' })).toHaveAttribute(
+      'href',
+      '/test-runs/ref-run-1'
+    );
     expect(screen.getByText(/No endpoint calls were made/)).toBeInTheDocument();
   });
 
@@ -599,8 +611,10 @@ describe('KpiRow', () => {
 
     expect(screen.getByText('$0.01')).toBeInTheDocument();
     expect(screen.getByText('45,735 tokens')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'reference run' }))
-      .toHaveAttribute('href', '/test-runs/ref-run-1');
+    expect(screen.getByRole('link', { name: 'reference run' })).toHaveAttribute(
+      'href',
+      '/test-runs/ref-run-1'
+    );
   });
   it('leads the Cost card with cost, explained by tokens and the model', () => {
     mockUsage({
