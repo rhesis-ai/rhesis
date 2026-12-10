@@ -52,7 +52,9 @@ def _already_traced(kwargs: dict, caller: str) -> bool:
     # LangChain has its own integration, and recording its calls here as well would count
     # their tokens twice. It streams by calling ``create`` directly, and otherwise asks
     # for a raw response. A raw response is unparsed, so there would be nothing to read
-    # tokens from anyway.
+    # tokens from anyway. The calling module is the only signal for the streamed case:
+    # LangChain puts no marker on the request, and its callbacks can run in another
+    # context, so a ContextVar set there would not reliably be visible here.
     if caller.startswith("langchain_openai"):
         return True
     if _RAW_RESPONSE_HEADER in (kwargs.get("extra_headers") or {}):
@@ -85,6 +87,7 @@ class _Call:
         model = str(kwargs.get("model") or "unknown")
         self._capture = content_capture_enabled()
         self._text: List[str] = []
+        self._text_length = 0
         self._tools: List[str] = []
         self._usage: Any = None
         self._finish_reason: Optional[str] = None
@@ -123,8 +126,11 @@ class _Call:
                 self._usage = usage
             for choice in getattr(response, "choices", None) or []:
                 message = getattr(choice, "message", None) or getattr(choice, "delta", None)
-                if content := getattr(message, "content", None):
+                content = getattr(message, "content", None)
+                # The event is cut to MAX_CONTENT_LENGTH, so a long stream need not be kept.
+                if content and self._text_length < MAX_CONTENT_LENGTH:
                     self._text.append(str(content))
+                    self._text_length += len(self._text[-1])
                 for tool_call in getattr(message, "tool_calls", None) or []:
                     # A streamed tool call names its function in the first chunk only.
                     if name := getattr(getattr(tool_call, "function", None), "name", None):
@@ -217,6 +223,7 @@ class _TracedStream:
         self._stream.close()
 
     def __del__(self) -> None:
+        # Best effort only: a stream dropped unread may never be finalized.
         self._call.end()
 
 
@@ -261,6 +268,7 @@ class _TracedAsyncStream:
         await self._stream.close()
 
     def __del__(self) -> None:
+        # Best effort only: a stream dropped unread may never be finalized.
         self._call.end()
 
 
