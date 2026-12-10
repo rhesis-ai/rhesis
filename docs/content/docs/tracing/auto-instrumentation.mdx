@@ -2,7 +2,7 @@ import { CodeBlock } from "@/components/CodeBlock";
 
 # Auto-Instrumentation
 
-Zero-config tracing for LangChain, LangGraph, Microsoft Agent Framework, Pydantic AI, Google ADK, and Haystack applications. It traces LLM calls, tool invocations, retrieval, and chain executions without modifying your code.
+Zero-config tracing for LangChain, LangGraph, Microsoft Agent Framework, Pydantic AI, Google ADK, Haystack, and OpenAI SDK applications. It traces LLM calls, tool invocations, retrieval, and chain executions without modifying your code.
 
 <Mermaid chart={`flowchart LR
     AI["auto_instrument()"] --> LC["LangChain"]
@@ -11,13 +11,15 @@ Zero-config tracing for LangChain, LangGraph, Microsoft Agent Framework, Pydanti
     AI --> PAI["Pydantic AI"]
     AI --> ADK["Google ADK"]
     AI --> HS["Haystack"]
+    AI --> OAI["OpenAI SDK"]
 
     LC --> T["Automatic Traces"]
     LG --> T
     MAF --> T
     PAI --> T
     ADK --> T
-    HS --> T`} />
+    HS --> T
+    OAI --> T`} />
 
 ## API at a glance
 
@@ -33,6 +35,7 @@ auto_instrument("agent_framework")             # Microsoft Agent Framework (alia
 auto_instrument("pydantic_ai")                 # Pydantic AI
 auto_instrument("google_adk")                  # Google ADK (alias: "adk")
 auto_instrument("haystack")                    # Haystack
+auto_instrument("openai")                      # OpenAI SDK
 disable_auto_instrument()                      # turn everything off`}
 </CodeBlock>
 
@@ -176,6 +179,39 @@ LangGraph runs on top of LangChain's callback system. To avoid emitting duplicat
 - Calling `auto_instrument("langchain", "langgraph")` is safe and idempotent: the second integration finds the callback already registered and only adds the graph-method patches on top.
 - The integration also patches `CompiledStateGraph.invoke` / `ainvoke` / `stream` / `astream`, so every graph entry point injects the callback automatically — no need to thread it through `config={"callbacks": [...]}` yourself.
 
+## OpenAI SDK
+
+For applications that call the OpenAI API directly through the `openai` package, with no framework in between. The package comes with `rhesis-sdk`, so there is nothing extra to install.
+
+<CodeBlock filename="app.py" language="python">
+{`from openai import OpenAI
+from rhesis.sdk import RhesisClient
+from rhesis.sdk.telemetry import auto_instrument
+
+client = RhesisClient(api_key="your-api-key")
+auto_instrument("openai")
+
+openai_client = OpenAI()
+
+# Traced as an ai.llm.invoke span
+response = openai_client.chat.completions.create(
+    model="gpt-4o-mini",
+    messages=[{"role": "user", "content": "Explain quantum computing"}],
+)`}
+</CodeBlock>
+
+### What Gets Traced
+
+- `chat.completions.create()` and `.parse()` on `OpenAI`, `AsyncOpenAI` and the Azure clients, including clients pointed at an OpenAI-compatible endpoint through `base_url`
+- The model, the provider, the finish reason, and one `ai.prompt` event per message sent
+- Token counts, with cached prompt tokens reported apart
+- Streaming responses: the span closes when the stream has been read or closed. OpenAI only reports token counts for a stream when the call passes `stream_options={"include_usage": True}`.
+- Errors and exceptions
+
+Calls made by a framework that has its own integration are left to that integration, so they are not recorded twice: enable `langchain` to trace the calls LangChain makes, and a model call inside a Pydantic AI or Microsoft Agent Framework run is recorded by theirs. Calls through `with_raw_response` or `with_streaming_response`, and the Responses API (`client.responses.create()`), are not traced; wrap those with [`@observe.llm`](/docs/tracing/decorators).
+
+Set `RHESIS_DISABLE_CONTENT_CAPTURE=true` to keep prompts and completions out of the spans.
+
 ## Trace Output
 
 Each node in the graph produces spans following [semantic conventions](/docs/tracing/semantic-conventions). The graph itself gets an `ai.agent.invoke` span and every node gets one beneath it, whatever the node is called, with its LLM, tool and retrieval spans nested inside. One graph run is one trace.
@@ -256,6 +292,7 @@ disable_auto_instrument()`}
 | Pydantic AI | Auto-instrument (OTel span translation) | `pydantic_ai` | `pydantic-ai` | Supported |
 | Google ADK | Auto-instrument (OTel span translation) | `google_adk` (alias `adk`) | `google-adk` | Supported |
 | Haystack | Auto-instrument (registers a Haystack tracer) | `haystack` | `haystack` | Supported |
+| OpenAI SDK | Auto-instrument (patches `chat.completions.create` and `.parse`) | `openai` | n/a | Supported |
 | Other Python frameworks (CrewAI, OpenAI Agents SDK, LlamaIndex, …) | `@observe.*` decorators | n/a | n/a | Use [Decorators](/docs/tracing/decorators) |
 
 Microsoft Agent Framework, Google ADK and Haystack each have their own dedicated guide — see [Microsoft Agent Framework](/docs/tracing/agent-framework), [Google ADK](/docs/tracing/google-adk) and [Haystack](/docs/tracing/haystack) for installation, handoff tracing, and content-capture options. For Pydantic AI, call `auto_instrument("pydantic_ai")` after creating `RhesisClient`.
