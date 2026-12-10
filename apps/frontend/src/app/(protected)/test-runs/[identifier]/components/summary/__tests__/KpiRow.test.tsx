@@ -470,6 +470,68 @@ describe('KpiRow', () => {
     expect(screen.queryByText('Cost')).not.toBeInTheDocument();
   });
 
+  it('shows a Cost card with a reference link for a rescore with no traced usage', () => {
+    mockUsage(null);
+    renderWithClock(
+      <KpiRow
+        matrix={makeMatrix({})}
+        testRun={makeTestRun({
+          test_configuration: {
+            attributes: {
+              is_rescore: true,
+              reference_test_run_id: 'ref-run-1',
+            },
+          },
+        })}
+        isRunning={false}
+        testIds={[]}
+        timings={EMPTY_TIMINGS}
+      />
+    );
+
+    expect(screen.getByText('Cost')).toBeInTheDocument();
+    expect(screen.getByText('No endpoint cost')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'reference run' }))
+      .toHaveAttribute('href', '/test-runs/ref-run-1');
+    expect(screen.getByText(/No endpoint calls were made/)).toBeInTheDocument();
+  });
+
+  it('preserves actual cost and shows the reference link for a rescore with traced usage', () => {
+    mockUsage({
+      total_traces: 12,
+      enriched_traces: 12,
+      priced_traces: 12,
+      total_spans: 190,
+      total_tokens: 45735,
+      total_input_tokens: 40000,
+      total_output_tokens: 5735,
+      total_cost_usd: 0.012695,
+      models_used: ['gpt-4o'],
+      providers_used: ['openai'],
+    });
+
+    renderWithClock(
+      <KpiRow
+        matrix={makeMatrix({})}
+        testRun={makeTestRun({
+          test_configuration: {
+            attributes: {
+              is_rescore: true,
+              reference_test_run_id: 'ref-run-1',
+            },
+          },
+        })}
+        isRunning={false}
+        testIds={[]}
+        timings={EMPTY_TIMINGS}
+      />
+    );
+
+    expect(screen.getByText('$0.01')).toBeInTheDocument();
+    expect(screen.getByText('45,735 tokens')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'reference run' }))
+      .toHaveAttribute('href', '/test-runs/ref-run-1');
+  });
   it('leads the Cost card with cost, explained by tokens and the model', () => {
     mockUsage({
       total_traces: 12,

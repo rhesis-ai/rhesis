@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useCallback, useMemo } from 'react';
-import { Box, Grid, LinearProgress } from '@mui/material';
+import Link from 'next/link';
+import { Box, Grid, LinearProgress, Link as MuiLink } from '@mui/material';
 import KpiCard from './KpiCard';
 import CostCard from './CostCard';
 import VerdictStrip from './VerdictStrip';
@@ -42,6 +43,14 @@ export default function KpiRow({
 }: KpiRowProps) {
   const { kpis } = matrix;
   const usage = useTestRunUsage(testRun.id, isRunning);
+  const configAttributes = testRun.test_configuration?.attributes as
+    | Record<string, unknown>
+    | undefined;
+  const isRescore = configAttributes?.is_rescore === true;
+  const referenceTestRunId =
+    typeof configAttributes?.reference_test_run_id === 'string'
+      ? configAttributes.reference_test_run_id
+      : undefined;
 
   const durationDisplay = useMemo(() => {
     if (isRunning) return undefined;
@@ -194,11 +203,33 @@ export default function KpiRow({
         {/* Held back until the numbers arrive rather than shown as zeros, the
             same way the rollup tiles on the Traces page behave, and held back
             entirely for a run that traced nothing. */}
-        {usage && hasTracedUsage(usage) && (
+        {(usage && hasTracedUsage(usage)) || isRescore ? (
           <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-            <CostCard usage={usage} />
+            {usage && hasTracedUsage(usage) ? (
+              <CostCard usage={usage} referenceTestRunId={isRescore ? referenceTestRunId : undefined} />
+            ) : (
+              <KpiCard
+                title="Cost"
+                value="No endpoint cost"
+                valueVariant="body1"
+                subtitle={
+                  <>
+                    Outputs reused from{' '}
+                    {referenceTestRunId ? (
+                      <MuiLink component={Link} href={`/test-runs/${referenceTestRunId}`} underline="hover">
+                        reference run
+                      </MuiLink>
+                    ) : (
+                      'a previous run'
+                    )}
+                    . No endpoint calls were made.
+                  </>
+                }
+                infoTooltip="This rescore reused outputs from a previous test run, so no endpoint execution cost was incurred."
+              />
+            )}
           </Grid>
-        )}
+        ) : null}
       </Grid>
     </Box>
   );

@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { Box, Link } from '@mui/material';
+import NextLink from 'next/link';
 import KpiCard from './KpiCard';
 import CostTooltip from './CostTooltip';
 import ModelLabel from '@/components/common/ModelLabel';
@@ -18,19 +19,31 @@ import {
 import { useCurrency } from '@/contexts/CurrencyContext';
 import type { TraceMetricsResponse } from '@/utils/api-client/interfaces/telemetry';
 
-/**
- * What a test run spent, and on what.
- *
- * Cost leads, because it is the figure people come to this card for; tokens and
- * the model that produced them explain it underneath. Until enrichment has
- * priced the run there is no cost to lead with, so tokens take the headline
- * instead, and once enrichment has finished without pricing anything the card
- * says so in words rather than showing a confident zero.
- */
-export default function CostCard({ usage }: { usage: TraceMetricsResponse }) {
+export default function CostCard({
+  usage,
+  referenceTestRunId,
+}: {
+  usage: TraceMetricsResponse;
+  referenceTestRunId?: string;
+}) {
   const { format: money } = useCurrency();
   const tokens = `${formatTokenCount(usage.total_tokens)} tokens`;
   const models = usage.models_used ?? [];
+
+  const reuseNote = referenceTestRunId ? (
+    <Box component="span" sx={{ display: 'block', mt: 0.5 }}>
+      Outputs reused from{' '}
+      <Link
+        component={NextLink}
+        href={`/test-runs/${referenceTestRunId}`}
+        underline="hover"
+      >
+        reference run
+      </Link>
+      .
+    </Box>
+  ) : null;
+
   const tooltip = (text: string) => (
     <CostTooltip
       text={text}
@@ -40,16 +53,13 @@ export default function CostCard({ usage }: { usage: TraceMetricsResponse }) {
   );
 
   if (!isCostKnown(usage)) {
-    // Two different silences, and the run can tell them apart: enrichment still
-    // has traces to get through, or it finished and found nothing it could
-    // price. The first is worth waiting for, the second worth explaining.
     if (isPricingInProgress(usage)) {
       return (
         <KpiCard
           title="Cost"
           value={formatTokenCount(usage.total_tokens)}
           valueSuffix="tokens"
-          subtitle={PRICING_IN_PROGRESS}
+          subtitle={<>{PRICING_IN_PROGRESS}{reuseNote}</>}
           infoTooltip={tooltip(costTooltip('run'))}
         />
       );
@@ -72,6 +82,7 @@ export default function CostCard({ usage }: { usage: TraceMetricsResponse }) {
             >
               Why?
             </Link>
+            {reuseNote}
           </>
         }
         infoTooltip={tooltip(NO_COST_DATA_TOOLTIP)}
@@ -84,30 +95,31 @@ export default function CostCard({ usage }: { usage: TraceMetricsResponse }) {
       title="Cost"
       value={money(usage.total_cost_usd)}
       subtitle={
-        // Wraps rather than clipping: the card is narrow and a model name is
-        // long, and `gemini/ge...` answers nothing.
-        <Box
-          component="span"
-          sx={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            alignItems: 'baseline',
-            columnGap: 0.5,
-          }}
-        >
-          <Box component="span">{tokens}</Box>
-          {models.length > 0 && (
-            <>
-              <Box component="span">·</Box>
-              <ModelLabel
-                component="span"
-                truncate={false}
-                models={models}
-                providers={usage.providers_used}
-              />
-            </>
-          )}
-        </Box>
+        <>
+          <Box
+            component="span"
+            sx={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'baseline',
+              columnGap: 0.5,
+            }}
+          >
+            <Box component="span">{tokens}</Box>
+            {models.length > 0 && (
+              <>
+                <Box component="span">·</Box>
+                <ModelLabel
+                  component="span"
+                  truncate={false}
+                  models={models}
+                  providers={usage.providers_used}
+                />
+              </>
+            )}
+          </Box>
+          {reuseNote}
+        </>
       }
       infoTooltip={tooltip(costTooltip('run'))}
     />
