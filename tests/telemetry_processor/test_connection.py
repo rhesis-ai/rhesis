@@ -44,7 +44,7 @@ def test_database_url_encodes_special_chars_in_user(monkeypatch):
 def test_database_url_preserves_explicit_analytics_database_url(monkeypatch):
     monkeypatch.setenv(
         "ANALYTICS_DATABASE_URL",
-        "postgresql://explicit_user:p%40ss@explicit-host:5439/explicit_db",
+        "postgresql://explicit_user:p%40ss@explicit-host:5439/explicit_db",  # trufflehog:ignore
     )
 
     parsed = make_url(database_url())
