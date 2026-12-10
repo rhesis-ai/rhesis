@@ -18,3 +18,7 @@ IMPORTANT RESTRICTION: Scope all Asana operations to workspace GID
 IMPORTANT RESTRICTION: Scope all Azure DevOps operations to project
 "{{ azure_context.project }}". Do not access any other Azure DevOps projects.
 {% endif %}
+{% if provider == "confluence" and space_context and space_context.space_key %}
+IMPORTANT RESTRICTION: Scope all Confluence operations to space key
+"{{ space_context.space_key }}". Do not access any other Confluence spaces.
+{% endif %}

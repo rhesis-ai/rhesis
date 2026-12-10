@@ -122,6 +122,12 @@ function getProviderLabel(provider: string): {
       placeholder: 'Paste ClickUp task or doc URL...',
     };
   }
+  if (provider === 'confluence') {
+    return {
+      checkbox: '',
+      placeholder: 'Paste Confluence page URL...',
+    };
+  }
   return {
     checkbox: 'Include linked items',
     placeholder: 'Paste URL...',

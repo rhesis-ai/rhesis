@@ -508,6 +508,9 @@ def test_every_manifest_has_a_migration_that_seeds_it():
         ("asana", {"workspace_gid": "  "}, None),
         ("azure_devops", {"project": "Contoso"}, {"project": "Contoso"}),
         ("azure_devops", {"project": " Contoso "}, {"project": "Contoso"}),
+        ("confluence", {}, None),
+        ("confluence", {"space_key": ""}, None),
+        ("confluence", {"space_key": " ENG "}, {"space_key": "ENG"}),
     ],
 )
 def test_scope_context_narrows_the_agent(provider, metadata, expected):

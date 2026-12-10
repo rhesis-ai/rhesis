@@ -49,6 +49,10 @@ class TestRouteTable:
         assert route("linear", ToolAction.EXTRACT) is Transport.MCP
         assert route("linear", ToolAction.TEST_CONNECTION) is Transport.MCP
 
+    def test_confluence_extracts_over_mcp_and_tests_over_rest(self):
+        assert route("confluence", ToolAction.EXTRACT) is Transport.MCP
+        assert route("confluence", ToolAction.TEST_CONNECTION) is Transport.REST
+
     def test_unregistered_provider_raises(self):
         with pytest.raises(ToolConfigurationError, match="does not support"):
             route("unknown", ToolAction.EXTRACT)
@@ -90,6 +94,38 @@ class TestParsing:
 
 
 _OPS = "rhesis.backend.app.services.tool.mcp.operations"
+
+
+class TestConfluenceScopePrompts:
+    """The optional ``space_key`` has to reach the prompt, or extract runs unscoped."""
+
+    @staticmethod
+    def _render(template: str, provider: str, scope: dict | None) -> str:
+        from rhesis.backend.app.services.tool.mcp.operations import (
+            _mcp_template_scope_kwargs,
+            jinja_env,
+        )
+
+        return jinja_env.get_template(template).render(
+            provider=provider, repair=False, **_mcp_template_scope_kwargs(provider, scope)
+        )
+
+    @pytest.mark.parametrize(
+        "template", ["mcp_extract_prompt.jinja2", "mcp_default_query_prompt.jinja2"]
+    )
+    def test_space_key_scopes_the_prompt(self, template):
+        prompt = self._render(template, "confluence", {"space_key": "ENG"})
+        assert "Confluence" in prompt
+        assert '"ENG"' in prompt
+
+    def test_extract_without_space_key_is_unrestricted(self):
+        prompt = self._render("mcp_extract_prompt.jinja2", "confluence", None)
+        assert "Use Confluence tools" in prompt
+        assert "restricted" not in prompt
+
+    def test_space_key_does_not_leak_into_other_providers(self):
+        prompt = self._render("mcp_extract_prompt.jinja2", "jira", {"space_key": "ENG"})
+        assert "ENG" not in prompt
 
 
 class TestResolveToolClient:
