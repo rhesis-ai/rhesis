@@ -13,6 +13,7 @@ import yaml
 from rhesis.backend.app.features import FeatureName
 from rhesis.backend.app.quota import (
     FREE_TIER_LIMITS,
+    FREE_TIER_TRACE_RETENTION_DAYS,
     OveragePolicy,
     QuotaPolicy,
     QuotaResource,
@@ -103,7 +104,9 @@ class TestCatalogShape:
         """The YAML's community entry must stay in sync with core's
         FREE_TIER_LIMITS -- the two are duplicated by necessity (core can't
         import EE), so drift between them would only show up here."""
-        assert bundled_catalog[LicenseEdition.COMMUNITY].limits == FREE_TIER_LIMITS
+        community = bundled_catalog[LicenseEdition.COMMUNITY]
+        assert community.limits == FREE_TIER_LIMITS
+        assert community.trace_retention_days == FREE_TIER_TRACE_RETENTION_DAYS
 
     def test_published_limits_match_the_pricing_page(self, bundled_catalog):
         """These numbers are advertised publicly, so they are a promise, not a default.
@@ -127,7 +130,6 @@ class TestCatalogShape:
             QuotaResource.PROJECTS: 3,
             QuotaResource.ENDPOINTS: 3,
         }
-        assert bundled_catalog[LicenseEdition.COMMUNITY].trace_retention_days == 14
 
         assert bundled_catalog[LicenseEdition.TEAM].limits == {
             QuotaResource.TEST_EXECUTIONS: 100_000,
