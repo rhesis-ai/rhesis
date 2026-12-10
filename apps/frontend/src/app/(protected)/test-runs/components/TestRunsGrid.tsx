@@ -36,7 +36,8 @@ import { formatDate } from '@/utils/date';
 import { useCurrency } from '@/contexts/CurrencyContext';
 import { usageColumns, USAGE_COLUMNS_HIDDEN_BY_DEFAULT } from './usage-columns';
 import { rem } from '@/styles/theme-constants';
-import RunNameCell, { batchOf, scheduleOf } from './RunNameCell';
+import { batchHref, batchTitle } from '@/utils/test-run-batch';
+import RunNameCell, { BatchNameCell, scheduleOf } from './RunNameCell';
 
 interface TestRunsGridProps {
   canCreate?: boolean;
@@ -98,7 +99,13 @@ const drawerAdapter: EntityGridDrawerAdapter<TestRunFilters> = {
   ),
 };
 
+function isMultiSetBatch(row: TestRunDetail): boolean {
+  return (row.batch?.test_sets.length ?? 0) > 1;
+}
+
 function isCancellableRun(row: Record<string, unknown>): boolean {
+  // A batch row is its first run; cancelling here would stop only that one.
+  if (row.batch) return false;
   const statusName = (
     (row.status as { name?: string } | undefined)?.name ?? ''
   ).toLowerCase();
@@ -168,14 +175,17 @@ export default function TestRunsGrid({
         // Room for the name plus the small mark saying where the run came from.
         minWidth: 200,
         filterable: true,
-        valueGetter: (_, row) => row.name || '',
-        renderCell: params => (
-          <RunNameCell
-            name={params.row.name || ''}
-            schedule={scheduleOf(params.row)}
-            batch={batchOf(params.row)}
-          />
-        ),
+        valueGetter: (_, row: TestRunDetail) =>
+          row.batch ? batchTitle(row.batch) : row.name || '',
+        renderCell: params =>
+          params.row.batch ? (
+            <BatchNameCell batch={params.row.batch} />
+          ) : (
+            <RunNameCell
+              name={params.row.name || ''}
+              schedule={scheduleOf(params.row)}
+            />
+          ),
       },
       {
         field: 'test_configuration.test_set.name',
@@ -183,9 +193,10 @@ export default function TestRunsGrid({
         flex: 1.6,
         minWidth: 100,
         filterable: true,
-        valueGetter: (_, row) => {
-          const testSet = row.test_configuration?.test_set;
-          return testSet?.name || '';
+        valueGetter: (_, row: TestRunDetail) => {
+          const sets = row.batch?.test_sets;
+          if (sets && sets.length > 1) return `${sets.length} sets`;
+          return row.test_configuration?.test_set?.name || '';
         },
       },
       {
@@ -206,10 +217,8 @@ export default function TestRunsGrid({
         minWidth: 80,
         align: 'right',
         headerAlign: 'right',
-        valueGetter: (_, row) => {
-          const attributes = row?.attributes;
-          return attributes?.total_tests || 0;
-        },
+        valueGetter: (_, row: TestRunDetail) =>
+          row.batch?.totals.total_tests ?? (row.attributes?.total_tests || 0),
       },
       {
         field: 'pass_rate',
@@ -240,7 +249,7 @@ export default function TestRunsGrid({
         flex: 0,
         minWidth: 90,
         renderCell: params => {
-          const status = params.row.status?.name;
+          const status = params.row.batch?.status ?? params.row.status?.name;
           if (!status) return null;
 
           return <GridBadge label={status} />;
@@ -259,6 +268,8 @@ export default function TestRunsGrid({
           );
         },
         renderCell: params => {
+          // Only the first run's set is loaded, so a batch over several says nothing.
+          if (isMultiSetBatch(params.row)) return null;
           const testSetType =
             params.row.test_configuration?.test_set?.test_set_type?.type_value;
 
@@ -281,7 +292,7 @@ export default function TestRunsGrid({
           return `${name} ${ver}`.trim();
         },
         renderCell: params => {
-          if (!params.row.experiment_id) return null;
+          if (!params.row.experiment_id || params.row.batch) return null;
           const name =
             (params.row.attributes?.parameter_experiment_name as string) ||
             undefined;
@@ -336,6 +347,7 @@ export default function TestRunsGrid({
             .join(' ');
         },
         renderCell: params => {
+          if (params.row.batch) return null;
           const info = asVersionInfo(params.row.attributes?.version_info);
           if (!info) return null;
           const entries = summarizeVersionInfo(info);
@@ -441,6 +453,8 @@ export default function TestRunsGrid({
         filterable: false,
         valueGetter: (_, row) => row.counts?.annotated_tests ?? 0,
         renderCell: params => {
+          // Annotations, comments, tasks and tags belong to one run, not the batch.
+          if (params.row.batch) return null;
           const annotated = params.row.counts?.annotated_tests || 0;
           if (annotated === 0) return null;
 
@@ -477,7 +491,7 @@ export default function TestRunsGrid({
         valueGetter: (_, row) => row.counts?.comments ?? 0,
         renderCell: params => {
           const count = params.row.counts?.comments || 0;
-          if (count === 0) return null;
+          if (count === 0 || params.row.batch) return null;
           return (
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
               <ChatIcon sx={{ fontSize: rem(16), color: 'text.secondary' }} />
@@ -496,7 +510,7 @@ export default function TestRunsGrid({
         valueGetter: (_, row) => row.counts?.tasks ?? 0,
         renderCell: params => {
           const count = params.row.counts?.tasks || 0;
-          if (count === 0) return null;
+          if (count === 0 || params.row.batch) return null;
           return (
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
               <DescriptionIcon
@@ -518,7 +532,7 @@ export default function TestRunsGrid({
           row.tags?.filter((tag: Tag) => tag && tag.id && tag.name).length ?? 0,
         renderCell: params => {
           const testRun = params.row as TestRunDetail;
-          if (!testRun.tags || testRun.tags.length === 0) {
+          if (testRun.batch || !testRun.tags || testRun.tags.length === 0) {
             return null;
           }
 
@@ -575,7 +589,9 @@ export default function TestRunsGrid({
       pills={{ tabs: STATUS_TABS }}
       drawer={drawerAdapter}
       selectionLabel="Select test runs"
-      getRowUrl={row => `/test-runs/${row.id}`}
+      getRowUrl={row =>
+        row.batch ? batchHref(row.batch.batch_id) : `/test-runs/${row.id}`
+      }
       highlightSection={NotificationSection.TEST_RUNS}
       editAction={{
         can: (row: TestRunDetail) =>

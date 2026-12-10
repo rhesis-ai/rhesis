@@ -8,13 +8,15 @@ describe('testRunsList filters', () => {
     expect(buildListFilter(testRunsList, empty)).toBeUndefined();
   });
 
-  it('ORs the quick search across name/test set/endpoint/executor/status plus a tags match', () => {
+  it('ORs the quick search across name/test set/endpoint/executor/status/batch plus a tags match', () => {
     expect(buildListFilter(testRunsList, { ...empty, search: 'nightly' })).toBe(
       "(contains(tolower(name),tolower('nightly')) or " +
         "contains(tolower(test_configuration/test_set/name),tolower('nightly')) or " +
         "contains(tolower(test_configuration/endpoint/name),tolower('nightly')) or " +
         "contains(tolower(user/name),tolower('nightly')) or " +
         "contains(tolower(status/name),tolower('nightly')) or " +
+        "contains(tolower(batch_name),tolower('nightly')) or " +
+        "contains(tolower(batch_set_tag),tolower('nightly')) or " +
         "_tags_relationship/any(x: contains(tolower(x/tag/name),tolower('nightly'))))"
     );
   });

@@ -3,6 +3,7 @@ import { UserReference, Status } from './tests';
 import { TestConfigurationDetail } from './test-configuration';
 import { Tag } from './tag';
 import type { WithPermittedActions } from '@/types/affordances';
+import type { TestRunBatchSummary } from './test-run-batch';
 import type { VersionInfoSource } from '@/constants/version-info';
 
 /**
@@ -65,6 +66,11 @@ export interface TestRunDetail extends TestRun {
     cancelled?: number;
   };
   usage?: TestRunUsage;
+  /**
+   * Set on a list row standing in for a whole batch (`group_batches`). The row is the
+   * batch's first run; `stats` and `usage` are then summed over the batch.
+   */
+  batch?: TestRunBatchSummary;
 }
 
 /**
