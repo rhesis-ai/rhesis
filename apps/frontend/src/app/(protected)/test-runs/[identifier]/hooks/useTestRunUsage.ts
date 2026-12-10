@@ -90,13 +90,13 @@ export function nextPollDelay(
  * finishes, so stopping on terminal status would stop exactly when the cost is
  * about to arrive. See `nextPollDelay` for when it does stop.
  *
- * Returns null until the numbers arrive, so callers render nothing rather than
- * zeros they do not yet have.
+ * Returns usage data alongside query state so callers can distinguish
+ * loading, failure, and a confirmed response with no traced usage.
  */
-export function useTestRunUsage(
+export function useTestRunUsageQueryState(
   testRunId: string,
   isRunning = false
-): TraceMetricsResponse | null {
+) {
   const accessibilityMode = useAccessibilityMode();
   const { isConnected } = useWebSocketContext();
   const { activeProject } = useActiveProject();
@@ -108,38 +108,39 @@ export function useTestRunUsage(
   // during render, so it tracks responses rather than re-renders.
   const lastChange = useRef({ signature: '', at: 0 });
 
-  const { data, refetch } = useQuery<TraceMetricsResponse>({
-    // A sentinel rather than an empty string, so a render with no project yet
-    // cannot share a cache entry with a real one or be swept up by a prefix
-    // invalidation aimed at it.
-    queryKey: testRunUsageKeys.detail(projectId ?? NO_PROJECT, testRunId),
-    queryFn: () => {
-      // Unreachable while `enabled` holds; narrowing it here is what lets the
-      // request and the cache key name the same project instead of each
-      // falling back on its own.
-      if (!projectId) throw new Error('No active project');
-      return new ApiClientFactory(undefined, projectId)
-        .getTelemetryClient()
-        .getMetrics({ project_id: projectId, test_run_id: testRunId });
-    },
-    enabled: Boolean(projectId && testRunId),
-    // Accessibility mode: refreshed only by the header's Refresh button (2.2.2).
-    refetchInterval: query => {
-      if (accessibilityMode) return false;
-      const usage = query.state.data;
-      const signature = usage ? signatureOf(usage) : '';
-      const now = Date.now();
-      if (signature !== lastChange.current.signature) {
-        lastChange.current = { signature, at: now };
-      }
-      return nextPollDelay(
-        usage,
-        isRunning,
-        now - lastChange.current.at,
-        isConnected
-      );
-    },
-  });
+  const { data, refetch, isLoading, isError, isSuccess } =
+    useQuery<TraceMetricsResponse>({
+      // A sentinel rather than an empty string, so a render with no project yet
+      // cannot share a cache entry with a real one or be swept up by a prefix
+      // invalidation aimed at it.
+      queryKey: testRunUsageKeys.detail(projectId ?? NO_PROJECT, testRunId),
+      queryFn: () => {
+        // Unreachable while `enabled` holds; narrowing it here is what lets the
+        // request and the cache key name the same project instead of each
+        // falling back on its own.
+        if (!projectId) throw new Error('No active project');
+        return new ApiClientFactory(undefined, projectId)
+          .getTelemetryClient()
+          .getMetrics({ project_id: projectId, test_run_id: testRunId });
+      },
+      enabled: Boolean(projectId && testRunId),
+      // Accessibility mode: refreshed only by the header's Refresh button (2.2.2).
+      refetchInterval: query => {
+        if (accessibilityMode) return false;
+        const usage = query.state.data;
+        const signature = usage ? signatureOf(usage) : '';
+        const now = Date.now();
+        if (signature !== lastChange.current.signature) {
+          lastChange.current = { signature, at: now };
+        }
+        return nextPollDelay(
+          usage,
+          isRunning,
+          now - lastChange.current.at,
+          isConnected
+        );
+      },
+    });
 
   // The run just finished: read the figures now rather than at the next tick.
   const wasRunning = useRef(isRunning);
@@ -153,5 +154,18 @@ export function useTestRunUsage(
 
   // The card is supplementary, so a failed request renders nothing rather than
   // taking the summary down. useQuery already swallows the throw.
-  return data ?? null;
+  return {
+    usage: data ?? null,
+    isLoading,
+    isError,
+    isSuccess,
+  };
+}
+
+export function useTestRunUsage(
+  testRunId: string,
+  isRunning = false
+): TraceMetricsResponse | null {
+  const { usage } = useTestRunUsageQueryState(testRunId, isRunning);
+  return usage;
 }

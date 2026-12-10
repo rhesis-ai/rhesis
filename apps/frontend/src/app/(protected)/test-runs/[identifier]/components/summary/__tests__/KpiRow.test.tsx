@@ -16,14 +16,27 @@ import type {
 // exercise the actual "is this zero a figure or a shrug" rule.
 jest.mock('../../../hooks/useTestRunUsage', () => ({
   ...jest.requireActual('../../../hooks/useTestRunUsage'),
-  useTestRunUsage: jest.fn(() => null),
+  useTestRunUsageQueryState: jest.fn(() => ({
+    usage: null,
+    isLoading: false,
+    isError: false,
+    isSuccess: false,
+  })),
 }));
 
-import { useTestRunUsage } from '../../../hooks/useTestRunUsage';
+import { useTestRunUsageQueryState } from '../../../hooks/useTestRunUsage';
 import type { TraceMetricsResponse } from '@/utils/api-client/interfaces/telemetry';
 
-function mockUsage(usage: Partial<TraceMetricsResponse> | null) {
-  (useTestRunUsage as jest.Mock).mockReturnValue(usage);
+function mockUsage(
+  usage: Partial<TraceMetricsResponse> | null,
+  state: { isLoading?: boolean; isError?: boolean; isSuccess?: boolean } = {}
+) {
+  (useTestRunUsageQueryState as jest.Mock).mockReturnValue({
+    usage,
+    isLoading: state.isLoading ?? false,
+    isError: state.isError ?? false,
+    isSuccess: state.isSuccess ?? usage !== null,
+  });
 }
 
 /** Hovers the (i) next to the Cost title (the Verdicts card has one too). */
@@ -121,6 +134,21 @@ function makeTestRun(overrides: Partial<TestRunDetail> = {}): TestRunDetail {
     },
     ...overrides,
   } as TestRunDetail;
+}
+
+function makeRescoreRun(): TestRunDetail {
+  return makeTestRun({
+    test_configuration: {
+      id: '00000000-0000-4000-8000-000000000001',
+      endpoint_id: '00000000-0000-4000-8000-000000000002',
+      test_set_id: '00000000-0000-4000-8000-000000000003',
+      user_id: '00000000-0000-4000-8000-000000000004',
+      attributes: {
+        is_rescore: true,
+        reference_test_run_id: 'ref-run-1',
+      },
+    },
+  });
 }
 
 describe('KpiRow', () => {
@@ -470,6 +498,96 @@ describe('KpiRow', () => {
     expect(screen.queryByText('Cost')).not.toBeInTheDocument();
   });
 
+  it('does not claim there is no endpoint cost while usage is loading', () => {
+    mockUsage(null, { isLoading: true });
+    renderWithClock(
+      <KpiRow
+        matrix={makeMatrix({})}
+        testRun={makeRescoreRun()}
+        isRunning={false}
+        testIds={[]}
+        timings={EMPTY_TIMINGS}
+      />
+    );
+
+    expect(screen.queryByText('Cost')).not.toBeInTheDocument();
+    expect(screen.queryByText('No endpoint cost')).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/No endpoint calls were made/)
+    ).not.toBeInTheDocument();
+  });
+
+  it('does not claim there is no endpoint cost when usage loading fails', () => {
+    mockUsage(null, { isError: true });
+    renderWithClock(
+      <KpiRow
+        matrix={makeMatrix({})}
+        testRun={makeRescoreRun()}
+        isRunning={false}
+        testIds={[]}
+        timings={EMPTY_TIMINGS}
+      />
+    );
+
+    expect(screen.queryByText('Cost')).not.toBeInTheDocument();
+    expect(screen.queryByText('No endpoint cost')).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/No endpoint calls were made/)
+    ).not.toBeInTheDocument();
+  });
+
+  it('shows a Cost card with a reference link for a rescore with no traced usage', () => {
+    mockUsage(null, { isSuccess: true });
+    renderWithClock(
+      <KpiRow
+        matrix={makeMatrix({})}
+        testRun={makeRescoreRun()}
+        isRunning={false}
+        testIds={[]}
+        timings={EMPTY_TIMINGS}
+      />
+    );
+
+    expect(screen.getByText('Cost')).toBeInTheDocument();
+    expect(screen.getByText('No cost data')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'reference run' })).toHaveAttribute(
+      'href',
+      '/test-runs/ref-run-1'
+    );
+    expect(screen.getByText(/No endpoint calls were made/)).toBeInTheDocument();
+  });
+
+  it('preserves actual cost and shows the reference link for a rescore with traced usage', () => {
+    mockUsage({
+      total_traces: 12,
+      enriched_traces: 12,
+      priced_traces: 12,
+      total_spans: 190,
+      total_tokens: 45735,
+      total_input_tokens: 40000,
+      total_output_tokens: 5735,
+      total_cost_usd: 0.012695,
+      models_used: ['gpt-4o'],
+      providers_used: ['openai'],
+    });
+
+    renderWithClock(
+      <KpiRow
+        matrix={makeMatrix({})}
+        testRun={makeRescoreRun()}
+        isRunning={false}
+        testIds={[]}
+        timings={EMPTY_TIMINGS}
+      />
+    );
+
+    expect(screen.getByText('$0.01')).toBeInTheDocument();
+    expect(screen.getByText('45,735 tokens')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'reference run' })).toHaveAttribute(
+      'href',
+      '/test-runs/ref-run-1'
+    );
+  });
   it('leads the Cost card with cost, explained by tokens and the model', () => {
     mockUsage({
       total_traces: 12,
@@ -805,6 +923,6 @@ describe('KpiRow', () => {
         timings={EMPTY_TIMINGS}
       />
     );
-    expect(useTestRunUsage).toHaveBeenCalledWith(testRun.id, true);
+    expect(useTestRunUsageQueryState).toHaveBeenCalledWith(testRun.id, true);
   });
 });
