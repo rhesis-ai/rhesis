@@ -17,7 +17,7 @@ import {
 } from './verdict-timeline';
 import { describeStrip } from './verdict-strip-render';
 import { STRIP_HEIGHTS } from './summary-tokens';
-import { useTestRunUsage } from '../../hooks/useTestRunUsage';
+import { useTestRunUsageQueryState } from '../../hooks/useTestRunUsage';
 import { hasTracedUsage } from '@/utils/trace-utils';
 import type {
   VerdictMatrix,
@@ -42,7 +42,12 @@ export default function KpiRow({
   onViewFailures,
 }: KpiRowProps) {
   const { kpis } = matrix;
-  const usage = useTestRunUsage(testRun.id, isRunning);
+  const {
+    usage,
+    isLoading: usageLoading,
+    isError: usageError,
+    isSuccess: usageLoaded,
+  } = useTestRunUsageQueryState(testRun.id, isRunning);
   const configAttributes = testRun.test_configuration?.attributes as
     | Record<string, unknown>
     | undefined;
@@ -210,22 +215,36 @@ export default function KpiRow({
             ) : (
               <KpiCard
                 title="Cost"
-                value="No endpoint cost"
+                value={
+                  usageLoading
+                    ? 'Loading cost data'
+                    : usageError
+                      ? 'Cost data unavailable'
+                      : usageLoaded
+                        ? 'No endpoint cost'
+                        : 'Cost data unavailable'
+                }
                 valueVariant="body1"
                 subtitle={
-                  <>
-                    Outputs reused from{' '}
-                    {referenceTestRunId ? (
-                      <MuiLink component={Link} href={`/test-runs/${referenceTestRunId}`} underline="hover">
-                        reference run
-                      </MuiLink>
-                    ) : (
-                      'a previous run'
-                    )}
-                    . No endpoint calls were made.
-                  </>
+                  usageLoaded && !usageLoading && !usageError ? (
+                    <>
+                      Outputs reused from{' '}
+                      {referenceTestRunId ? (
+                        <MuiLink component={Link} href={`/test-runs/${referenceTestRunId}`} underline="hover">
+                          reference run
+                        </MuiLink>
+                      ) : (
+                        'a previous run'
+                      )}
+                      . No endpoint calls were made.
+                    </>
+                  ) : usageLoading ? (
+                    'Checking usage information.'
+                  ) : (
+                    'Usage information could not be confirmed.'
+                  )
                 }
-                infoTooltip="This rescore reused outputs from a previous test run, so no endpoint execution cost was incurred."
+                infoTooltip="This rescore reuses outputs from a previous test run. Cost information is shown when usage data is available."
               />
             )}
           </Grid>
