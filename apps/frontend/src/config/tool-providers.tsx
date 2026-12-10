@@ -3,6 +3,7 @@ import {
   SiNotion,
   SiGithub,
   SiJira,
+  SiConfluence,
   SiGitlab,
   SiShortcut,
   SiLinear,
@@ -31,6 +32,7 @@ export const EXTRACT_PROVIDERS = [
   'linear',
   'trello',
   'clickup',
+  'confluence',
 ];
 
 const TOOL_PROVIDER_DISPLAY_NAMES: Record<string, string> = {
@@ -53,6 +55,8 @@ export const TOOL_PROVIDER_DESCRIPTIONS: Record<string, string> = {
   notion: 'Pull pages and databases into your knowledge base as test context',
   github: 'Pull files and docs from your repositories into your knowledge base',
   jira: 'Create Jira issues directly from Rhesis tasks',
+  confluence:
+    'Import spaces and pages from Confluence into your knowledge base',
   gitlab: 'Import issues, merge requests, and wiki pages from GitLab projects',
   shortcut: 'Import stories and epics from Shortcut into your knowledge base',
   asana: 'Import tasks and projects from Asana into your knowledge base',
@@ -106,6 +110,7 @@ export const TOOL_PROVIDER_ICONS: Record<string, React.ReactNode> = {
   notion: <SiNotion size={PROVIDER_ICON_SIZE} />,
   github: <SiGithub size={PROVIDER_ICON_SIZE} />,
   jira: <SiJira size={PROVIDER_ICON_SIZE} />,
+  confluence: <SiConfluence size={PROVIDER_ICON_SIZE} />,
   gitlab: <SiGitlab size={PROVIDER_ICON_SIZE} />,
   shortcut: <SiShortcut size={PROVIDER_ICON_SIZE} />,
   asana: <SiAsana size={PROVIDER_ICON_SIZE} />,
