@@ -27,6 +27,7 @@ from rhesis.backend.app.schemas.test_run_batch import (
     TestRunBatchCreate,
     TestRunBatchDetail,
     TestRunBatchOut,
+    TestRunBatchRename,
     TestRunBatchSummary,
 )
 from rhesis.backend.app.services import test_run as services_test_run
@@ -157,6 +158,28 @@ def read_test_run_batch(
     return batch
 
 
+@router.patch(
+    "/batches/{batch_id}",
+    response_model=TestRunBatchDetail,
+    **capability(Permission.TestRun.UPDATE),
+)
+def rename_test_run_batch(
+    batch_id: UUID,
+    body: TestRunBatchRename,
+    db: Session = Depends(get_tenant_db_session),
+    tenant_context=Depends(get_tenant_context),
+    current_user: User = Depends(require_current_user_or_token),
+):
+    """Rename a batch of test runs."""
+    from rhesis.backend.app.services.test_run_batch import rename_batch
+
+    organization_id, _ = tenant_context
+    batch = rename_batch(db, str(batch_id), body.name, organization_id)
+    if batch is None:
+        raise HTTPException(status_code=404, detail="Test run batch not found")
+    return batch
+
+
 @router.get("/", response_model=list[schemas.TestRunDetail])
 @with_count_header(model=models.TestRun)
 def read_test_runs(
@@ -195,6 +218,12 @@ def read_test_runs(
         None, description="Only runs a schedule started, or only runs a person started"
     ),
     endpoint_id: UUID | None = Query(None, description="Only runs against this endpoint"),
+    group_batches: bool = Query(
+        False,
+        description="One row per batch of runs, standing in for all of them and carrying a "
+        "`batch` summary, with `stats` and `usage` summed over the batch. A batch is listed "
+        "when any of its runs matches the filters; sorting uses its first run.",
+    ),
     db: Session = Depends(get_tenant_db_session),
     tenant_context=Depends(get_tenant_context),
     current_user: User = Depends(require_current_user_or_token),
@@ -213,8 +242,11 @@ def read_test_runs(
         user_id=str(current_user.id),
         trigger=trigger,
         endpoint_id=endpoint_id,
+        group_batches=group_batches,
     )
-    if any(f is not None for f in (has_experiment, has_annotations, trigger, endpoint_id)):
+    if group_batches or any(
+        f is not None for f in (has_experiment, has_annotations, trigger, endpoint_id)
+    ):
         # with_count_header can't see these filters, so the total is counted again with them.
         organization_id, user_id = tenant_context
         response.headers["X-Total-Count"] = str(
@@ -227,6 +259,7 @@ def read_test_runs(
                 has_annotations=has_annotations,
                 trigger=trigger,
                 endpoint_id=endpoint_id,
+                group_batches=group_batches,
             )
         )
 
@@ -247,16 +280,26 @@ def read_test_runs(
     wants_stats = fields is None or "stats" in fields
     wants_usage = fields is None or "usage" in fields
     wants_counts = fields is None or "counts" in fields
-    run_stats = (
-        get_test_statistics_for_runs(db, run_ids, organization_id=organization_id)
-        if wants_stats
-        else {}
-    )
-    usage_stats = (
-        test_run_crud.get_usage_statistics_for_runs(db, run_ids, organization_id=organization_id)
-        if wants_usage
-        else {}
-    )
+    batch_page = None
+    if group_batches:
+        from rhesis.backend.app.services.test_run_batch import batch_list_page
+
+        # Batch rows need their members' stats and usage, so both are always read here.
+        batch_page = batch_list_page(db, results, organization_id)
+        run_stats, usage_stats = batch_page.stats, batch_page.usage
+    else:
+        run_stats = (
+            get_test_statistics_for_runs(db, run_ids, organization_id=organization_id)
+            if wants_stats
+            else {}
+        )
+        usage_stats = (
+            test_run_crud.get_usage_statistics_for_runs(
+                db, run_ids, organization_id=organization_id
+            )
+            if wants_usage
+            else {}
+        )
     serialized = []
     for run in results:
         item = schemas.TestRunDetail.model_validate(run).model_dump(mode="json")
@@ -272,6 +315,10 @@ def read_test_runs(
     if wants_counts:
         annotation_stats = get_annotation_statistics_for_runs(db, run_ids)
         inject_annotation_counts_into_serialized_runs(serialized, annotation_stats)
+    if batch_page is not None:
+        from rhesis.backend.app.services.test_run_batch import fold_batch_rows
+
+        fold_batch_rows(serialized, batch_page)
     return JSONResponse(content=serialized)
 
 
