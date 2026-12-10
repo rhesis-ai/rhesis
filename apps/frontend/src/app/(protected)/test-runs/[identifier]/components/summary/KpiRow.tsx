@@ -1,8 +1,7 @@
 'use client';
 
 import React, { useCallback, useMemo } from 'react';
-import Link from 'next/link';
-import { Box, Grid, LinearProgress, Link as MuiLink } from '@mui/material';
+import { Box, Grid, LinearProgress } from '@mui/material';
 import KpiCard from './KpiCard';
 import CostCard from './CostCard';
 import VerdictStrip from './VerdictStrip';
@@ -24,6 +23,13 @@ import type {
   TestRunDetail,
 } from '@/utils/api-client/interfaces/test-run';
 
+/** Narrow to a plain object so invalid values fall through to the next source. */
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
 interface KpiRowProps {
   matrix: VerdictMatrix;
   testRun: TestRunDetail;
@@ -42,15 +48,13 @@ export default function KpiRow({
   onViewFailures,
 }: KpiRowProps) {
   const { kpis } = matrix;
-  const {
-    usage,
-    isLoading: usageLoading,
-    isError: usageError,
-    isSuccess: usageLoaded,
-  } = useTestRunUsageQueryState(testRun.id, isRunning);
-  const configAttributes = testRun.test_configuration?.attributes as
-    | Record<string, unknown>
-    | undefined;
+  const { usage, isSuccess: usageLoaded } = useTestRunUsageQueryState(
+    testRun.id,
+    isRunning
+  );
+  const configAttributes =
+    asRecord(testRun.attributes?.run_config) ??
+    asRecord(testRun.test_configuration?.attributes);
   const isRescore = configAttributes?.is_rescore === true;
   const referenceTestRunId =
     typeof configAttributes?.reference_test_run_id === 'string'
@@ -205,55 +209,14 @@ export default function KpiRow({
           />
         </Grid>
 
-        {/* Held back until the numbers arrive rather than shown as zeros, the
-            same way the rollup tiles on the Traces page behave, and held back
-            entirely for a run that traced nothing. */}
-        {(usage && hasTracedUsage(usage)) || isRescore ? (
+        {/* Cost is shown once usage is available, or after a successful
+            usage response confirms that a rescore made no endpoint calls. */}
+        {(usage && hasTracedUsage(usage)) || (isRescore && usageLoaded) ? (
           <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-            {usage && hasTracedUsage(usage) ? (
-              <CostCard
-                usage={usage}
-                referenceTestRunId={isRescore ? referenceTestRunId : undefined}
-              />
-            ) : (
-              <KpiCard
-                title="Cost"
-                value={
-                  usageLoading
-                    ? 'Loading cost data'
-                    : usageError
-                      ? 'Cost data unavailable'
-                      : usageLoaded
-                        ? 'No endpoint cost'
-                        : 'Cost data unavailable'
-                }
-                valueVariant="body1"
-                subtitle={
-                  usageLoaded && !usageLoading && !usageError ? (
-                    <>
-                      Outputs reused from{' '}
-                      {referenceTestRunId ? (
-                        <MuiLink
-                          component={Link}
-                          href={`/test-runs/${referenceTestRunId}`}
-                          underline="hover"
-                        >
-                          reference run
-                        </MuiLink>
-                      ) : (
-                        'a previous run'
-                      )}
-                      . No endpoint calls were made.
-                    </>
-                  ) : usageLoading ? (
-                    'Checking usage information.'
-                  ) : (
-                    'Usage information could not be confirmed.'
-                  )
-                }
-                infoTooltip="This rescore reuses outputs from a previous test run. Cost information is shown when usage data is available."
-              />
-            )}
+            <CostCard
+              usage={usage}
+              referenceTestRunId={isRescore ? referenceTestRunId : undefined}
+            />
           </Grid>
         ) : null}
       </Grid>

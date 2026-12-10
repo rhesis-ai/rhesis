@@ -19,16 +19,25 @@ import {
 import { useCurrency } from '@/contexts/CurrencyContext';
 import type { TraceMetricsResponse } from '@/utils/api-client/interfaces/telemetry';
 
+const RESCORE_NO_USAGE_TOOLTIP = 'This rescore reused outputs from a previous test run. No endpoint calls were made.';
+
+/**
+ * What a test run spent, and on what.
+ *
+ * Cost leads, because it is the figure people come to this card for; tokens and
+ * the model that produced it explain it underneath. Until enrichment has
+ * priced the run there is no cost to lead with, so tokens take the headline
+ * instead, and once enrichment has finished without pricing anything the card
+ * says so in words rather than showing a confident zero.
+ */
 export default function CostCard({
   usage,
   referenceTestRunId,
 }: {
-  usage: TraceMetricsResponse;
+  usage: TraceMetricsResponse | null;
   referenceTestRunId?: string;
 }) {
   const { format: money } = useCurrency();
-  const tokens = `${formatTokenCount(usage.total_tokens)} tokens`;
-  const models = usage.models_used ?? [];
 
   const reuseNote = referenceTestRunId ? (
     <Box component="span" sx={{ display: 'block', mt: 0.5 }}>
@@ -40,9 +49,29 @@ export default function CostCard({
       >
         reference run
       </Link>
-      .
+      . No endpoint calls were made.
     </Box>
-  ) : null;
+  ) : (
+    <Box component="span" sx={{ display: 'block', mt: 0.5 }}>
+      Outputs reused from a previous run. No endpoint calls were made.
+    </Box>
+  );
+
+  if (!usage) {
+    return (
+      <KpiCard
+        title="Cost"
+        value={NO_COST_DATA}
+        valueVariant="h6"
+        valueColor="text.secondary"
+        subtitle={reuseNote}
+        infoTooltip={RESCORE_NO_USAGE_TOOLTIP}
+      />
+    );
+  }
+
+  const tokens = `${formatTokenCount(usage.total_tokens)} tokens`;
+  const models = usage.models_used ?? [];
 
   const tooltip = (text: string) => (
     <CostTooltip
@@ -53,6 +82,9 @@ export default function CostCard({
   );
 
   if (!isCostKnown(usage)) {
+    // Two different silences, and the run can tell them apart: enrichment still
+    // has traces to get through, or it finished and found nothing it could
+    // price. The first is worth waiting for, the second worth explaining.
     if (isPricingInProgress(usage)) {
       return (
         <KpiCard
@@ -62,7 +94,7 @@ export default function CostCard({
           subtitle={
             <>
               {PRICING_IN_PROGRESS}
-              {reuseNote}
+              {referenceTestRunId && reuseNote}
             </>
           }
           infoTooltip={tooltip(costTooltip('run'))}
@@ -87,7 +119,7 @@ export default function CostCard({
             >
               Why?
             </Link>
-            {reuseNote}
+            {referenceTestRunId && reuseNote}
           </>
         }
         infoTooltip={tooltip(NO_COST_DATA_TOOLTIP)}
@@ -105,6 +137,7 @@ export default function CostCard({
             component="span"
             sx={{
               display: 'flex',
+              // Wraps rather than clipping when the subtitle gets narrow.
               flexWrap: 'wrap',
               alignItems: 'baseline',
               columnGap: 0.5,
@@ -123,7 +156,7 @@ export default function CostCard({
               </>
             )}
           </Box>
-          {reuseNote}
+          {referenceTestRunId && reuseNote}
         </>
       }
       infoTooltip={tooltip(costTooltip('run'))}

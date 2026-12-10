@@ -136,6 +136,21 @@ function makeTestRun(overrides: Partial<TestRunDetail> = {}): TestRunDetail {
   } as TestRunDetail;
 }
 
+function makeRescoreRun(): TestRunDetail {
+  return makeTestRun({
+    test_configuration: {
+      id: '00000000-0000-4000-8000-000000000001',
+      endpoint_id: '00000000-0000-4000-8000-000000000002',
+      test_set_id: '00000000-0000-4000-8000-000000000003',
+      user_id: '00000000-0000-4000-8000-000000000004',
+      attributes: {
+        is_rescore: true,
+        reference_test_run_id: 'ref-run-1',
+      },
+    },
+  });
+}
+
 describe('KpiRow', () => {
   it('displays dash for null pass rate', () => {
     renderWithClock(
@@ -488,25 +503,14 @@ describe('KpiRow', () => {
     renderWithClock(
       <KpiRow
         matrix={makeMatrix({})}
-        testRun={makeTestRun({
-          test_configuration: {
-            id: '00000000-0000-4000-8000-000000000001',
-            endpoint_id: '00000000-0000-4000-8000-000000000002',
-            test_set_id: '00000000-0000-4000-8000-000000000003',
-            user_id: '00000000-0000-4000-8000-000000000004',
-            attributes: {
-              is_rescore: true,
-              reference_test_run_id: 'ref-run-1',
-            },
-          },
-        })}
+        testRun={makeRescoreRun()}
         isRunning={false}
         testIds={[]}
         timings={EMPTY_TIMINGS}
       />
     );
 
-    expect(screen.getByText('Loading cost data')).toBeInTheDocument();
+    expect(screen.queryByText('Cost')).not.toBeInTheDocument();
     expect(screen.queryByText('No endpoint cost')).not.toBeInTheDocument();
     expect(
       screen.queryByText(/No endpoint calls were made/)
@@ -518,47 +522,26 @@ describe('KpiRow', () => {
     renderWithClock(
       <KpiRow
         matrix={makeMatrix({})}
-        testRun={makeTestRun({
-          test_configuration: {
-            id: '00000000-0000-4000-8000-000000000001',
-            endpoint_id: '00000000-0000-4000-8000-000000000002',
-            test_set_id: '00000000-0000-4000-8000-000000000003',
-            user_id: '00000000-0000-4000-8000-000000000004',
-            attributes: {
-              is_rescore: true,
-              reference_test_run_id: 'ref-run-1',
-            },
-          },
-        })}
+        testRun={makeRescoreRun()}
         isRunning={false}
         testIds={[]}
         timings={EMPTY_TIMINGS}
       />
     );
 
-    expect(screen.getByText('Cost data unavailable')).toBeInTheDocument();
+    expect(screen.queryByText('Cost')).not.toBeInTheDocument();
     expect(screen.queryByText('No endpoint cost')).not.toBeInTheDocument();
     expect(
       screen.queryByText(/No endpoint calls were made/)
     ).not.toBeInTheDocument();
   });
+
   it('shows a Cost card with a reference link for a rescore with no traced usage', () => {
     mockUsage(null, { isSuccess: true });
     renderWithClock(
       <KpiRow
         matrix={makeMatrix({})}
-        testRun={makeTestRun({
-          test_configuration: {
-            id: '00000000-0000-4000-8000-000000000001',
-            endpoint_id: '00000000-0000-4000-8000-000000000002',
-            test_set_id: '00000000-0000-4000-8000-000000000003',
-            user_id: '00000000-0000-4000-8000-000000000004',
-            attributes: {
-              is_rescore: true,
-              reference_test_run_id: 'ref-run-1',
-            },
-          },
-        })}
+        testRun={makeRescoreRun()}
         isRunning={false}
         testIds={[]}
         timings={EMPTY_TIMINGS}
@@ -566,7 +549,7 @@ describe('KpiRow', () => {
     );
 
     expect(screen.getByText('Cost')).toBeInTheDocument();
-    expect(screen.getByText('No endpoint cost')).toBeInTheDocument();
+    expect(screen.getByText('No cost data')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'reference run' })).toHaveAttribute(
       'href',
       '/test-runs/ref-run-1'
@@ -591,18 +574,7 @@ describe('KpiRow', () => {
     renderWithClock(
       <KpiRow
         matrix={makeMatrix({})}
-        testRun={makeTestRun({
-          test_configuration: {
-            id: '00000000-0000-4000-8000-000000000001',
-            endpoint_id: '00000000-0000-4000-8000-000000000002',
-            test_set_id: '00000000-0000-4000-8000-000000000003',
-            user_id: '00000000-0000-4000-8000-000000000004',
-            attributes: {
-              is_rescore: true,
-              reference_test_run_id: 'ref-run-1',
-            },
-          },
-        })}
+        testRun={makeRescoreRun()}
         isRunning={false}
         testIds={[]}
         timings={EMPTY_TIMINGS}
