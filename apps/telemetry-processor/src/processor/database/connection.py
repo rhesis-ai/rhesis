@@ -10,7 +10,7 @@ import os
 from typing import Optional
 
 from sqlalchemy import create_engine
-from sqlalchemy.engine import Engine, make_url
+from sqlalchemy.engine import URL, Engine, make_url
 from sqlalchemy.orm import Session, sessionmaker
 
 logger = logging.getLogger(__name__)
@@ -25,14 +25,18 @@ def database_url() -> str:
     psycopg2 to SQLAlchemy 2.0 and psycopg 3 to 2.1, and only psycopg 3 is installed.
     """
     url = os.getenv("ANALYTICS_DATABASE_URL")
-    if not url:
-        user = os.getenv("ANALYTICS_DB_USER", "analytics-user")
-        password = os.getenv("ANALYTICS_DB_PASS", "analytics-password")
-        host = os.getenv("ANALYTICS_DB_HOST", "postgres-analytics")
-        port = os.getenv("ANALYTICS_DB_PORT", "5432")
-        db_name = os.getenv("ANALYTICS_DB_NAME", "rhesis-analytics")
-        url = f"postgresql://{user}:{password}@{host}:{port}/{db_name}"
-    return make_url(url).set(drivername=DRIVER).render_as_string(hide_password=False)
+    if url:
+        return make_url(url).set(drivername=DRIVER).render_as_string(hide_password=False)
+
+    port_raw = os.getenv("ANALYTICS_DB_PORT", "5432")
+    return URL.create(
+        drivername=DRIVER,
+        username=os.getenv("ANALYTICS_DB_USER", "analytics-user"),
+        password=os.getenv("ANALYTICS_DB_PASS", "analytics-password"),
+        host=os.getenv("ANALYTICS_DB_HOST", "postgres-analytics"),
+        port=int(port_raw) if port_raw else None,
+        database=os.getenv("ANALYTICS_DB_NAME", "rhesis-analytics"),
+    ).render_as_string(hide_password=False)
 
 
 class DatabaseManager:
