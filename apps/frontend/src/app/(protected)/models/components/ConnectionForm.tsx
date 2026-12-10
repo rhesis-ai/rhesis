@@ -159,10 +159,7 @@ export const ConnectionForm = forwardRef<
     const canSave = isEditMode
       ? !!(name || model?.name) &&
         !!(modelName || model?.model_name) &&
-        (!isLocalProvider &&
-        !hasOptionalApiKey &&
-        apiKey !== '************' &&
-        apiKey !== ''
+        (!isLocalProvider && apiKey !== '************' && apiKey !== ''
           ? connectionTested
           : true)
       : !!(
