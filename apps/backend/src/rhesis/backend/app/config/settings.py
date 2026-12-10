@@ -3,7 +3,7 @@ import tempfile
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
-from urllib.parse import quote_plus, urlparse
+from urllib.parse import quote, urlparse
 
 from pydantic import AnyHttpUrl, Field, TypeAdapter, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -52,8 +52,9 @@ class DatabaseSettings(BaseSettings):
         return self
 
     def _build_url(self, user: str, password: str) -> str:
-        user_q = quote_plus(user)
-        pw_q = quote_plus(password)
+        # Not quote_plus: it writes a space as "+", which SQLAlchemy reads back as "+".
+        user_q = quote(user, safe="")
+        pw_q = quote(password, safe="")
         if self.host.startswith("/"):
             return f"{self.driver}://{user_q}:{pw_q}@/{self.name}?host={self.host}"
         return f"{self.driver}://{user_q}:{pw_q}@{self.host}:{self.port}/{self.name}"
@@ -337,6 +338,15 @@ class SecuritySettings(BaseSettings):
         return value
 
 
+def _encode_pasted_password(url: str, password: str) -> str:
+    """Percent-encode ``password`` if it sits unencoded in ``url``'s userinfo."""
+    scheme, sep, rest = url.partition("://")
+    user, colon, tail = rest.partition(":")
+    if not sep or not colon or not tail.startswith(f"{password}@"):
+        return url
+    return f"{scheme}://{user}:{quote(password, safe='')}{tail[len(password) :]}"
+
+
 class RedisSettings(BaseSettings):
     """Redis broker configuration."""
 
@@ -348,6 +358,17 @@ class RedisSettings(BaseSettings):
         default="redis://localhost:6379/1",
         alias="CELERY_RESULT_BACKEND",
     )
+    password: str | None = Field(default=None, alias="REDIS_PASSWORD")
+
+    @model_validator(mode="after")
+    def _encode_password_in_urls(self) -> "RedisSettings":
+        # The Helm chart builds these URLs by pasting the raw REDIS_PASSWORD in, and
+        # Kubernetes can't encode it, so a password with @, / or # breaks the URL.
+        for field in ("broker_url", "broker_read_url", "result_backend"):
+            url = getattr(self, field)
+            if url and self.password:
+                setattr(self, field, _encode_pasted_password(url, self.password))
+        return self
 
 
 class StorageSettings(BaseSettings):
