@@ -52,14 +52,19 @@ export default function KpiRow({
     testRun.id,
     isRunning
   );
-  const configAttributes =
-    asRecord(testRun.attributes?.run_config) ??
-    asRecord(testRun.test_configuration?.attributes);
-  const isRescore = configAttributes?.is_rescore === true;
+  const runConfigAttributes = asRecord(testRun.attributes?.run_config);
+  const testConfigurationAttributes = asRecord(
+    testRun.test_configuration?.attributes
+  );
+  const isRescore =
+    (runConfigAttributes?.is_rescore ??
+      testConfigurationAttributes?.is_rescore) === true;
   const referenceTestRunId =
-    typeof configAttributes?.reference_test_run_id === 'string'
-      ? configAttributes.reference_test_run_id
-      : undefined;
+    typeof runConfigAttributes?.reference_test_run_id === 'string'
+      ? runConfigAttributes.reference_test_run_id
+      : typeof testConfigurationAttributes?.reference_test_run_id === 'string'
+        ? testConfigurationAttributes.reference_test_run_id
+        : undefined;
 
   const durationDisplay = useMemo(() => {
     if (isRunning) return undefined;
