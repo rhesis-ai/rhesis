@@ -41,8 +41,13 @@ Examples:
 {{ evaluation_examples }}
 {% endif %}
 
+{% if conversation_turns %}
+Conversation Goal:
+{{ input if input|trim else "No specific goal provided" }}
+{% else %}
 Input Query:
 {{ input if input|trim else "No input provided" }}
+{% endif %}
 
 {% if trace_text %}
 Trace (spans are numbered [n]):
@@ -75,11 +80,16 @@ whether the correct tools were used with appropriate arguments.
 {% endif %}
 {% endif %}
 
+{% if conversation_turns %}
+Full Conversation ({{ conversation_turns }} turns):
+{{ output if output|trim else "No content provided" }}
+{% else %}
 Expected Response:
 {{ expected_output if expected_output|trim else "No expected response provided" }}
 
 Content to Evaluate:
 {{ output if output|trim else "No content provided" }}
+{% endif %}
 
 
 Evaluation Form:

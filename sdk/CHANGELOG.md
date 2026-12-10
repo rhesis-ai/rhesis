@@ -15,6 +15,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A `NumericJudge` or `CategoricalJudge` judging a conversation labels the goal "Conversation Goal" and the transcript "Full Conversation (N turns)", and leaves out the expected response, which a conversation doesn't have.
+- The DeepEval conversational metrics have `MetricType.FRAMEWORK`, and `ConversationalJudge` and `GoalAchievementJudge` default to `MetricType.CUSTOM_PROMPT`.
+
+### Deprecated
+
+- `ConversationalJudge`: use `NumericJudge(target="conversation")`, which judges a conversation the same way and can take any other target. Creating one warns. It stays as the base of `GoalAchievementJudge`.
+
+### Removed
+
+- `MetricType.CONVERSATIONAL`. Whether a metric judges a conversation is its target, not its type.
 - Describing a target reads an agent the same way whether the model named it as the agent its spans run inside or by a reported metadata key such as `rhesis.reported.metadata.agent`: when the traces hold agent spans for it, as inside the agent, with a note naming the metadata key whose steps that leaves out.
 - `Target.from_description(project, text, endpoint=None)` reads a target from words on the platform and returns a `TargetDescription`: the `target` (or None with the `problem`), how each phrase was read and in how many traces, the phrases it could not map, and the preview.
 - A REST or WebSocket endpoint's reported child spans carry its reported `metadata` keys, and a judge reading the trace shows them once, on the turn.

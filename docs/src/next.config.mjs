@@ -60,6 +60,14 @@ export default withNextra({
         permanent,
       },
       { source: '/glossary/metric-scope.md', destination: '/glossary/metric-target.md', permanent },
+      { source: '/sdk/metrics/single-turn', destination: '/sdk/metrics/judges', permanent },
+      { source: '/sdk/metrics/single-turn.md', destination: '/sdk/metrics/judges.md', permanent },
+      { source: '/sdk/metrics/conversational', destination: '/sdk/metrics/judges', permanent },
+      {
+        source: '/sdk/metrics/conversational.md',
+        destination: '/sdk/metrics/judges.md',
+        permanent,
+      },
       { source: '/docs/test-execution', destination: '/docs/test-runs/execution', permanent },
       // Avoid clash with public/static assets under /integrations/* — only the bare path is a doc URL
       { source: '/integrations', destination: '/docs/integrations', permanent },

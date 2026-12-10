@@ -302,7 +302,7 @@ def default_goal_metric_config() -> MetricConfig:
         backend="rhesis",
         name=PENELOPE_GOAL_METRIC_KEY,
         score_type="numeric",
-        metric_type="conversational",
+        metric_type="custom-prompt",
         threshold=DEFAULT_GOAL_ACHIEVEMENT_THRESHOLD,
     )
 

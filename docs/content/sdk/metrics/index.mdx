@@ -6,8 +6,10 @@ The Rhesis SDK evaluates LLM applications with built-in metrics from several fra
 
 ## Metric types
 
-- **[Single-turn metrics](/sdk/metrics/single-turn)** evaluate an individual exchange between a user input and a system output — RAG quality, response quality, safety, and custom checks.
-- **[Conversational metrics](/sdk/metrics/conversational)** evaluate interactions across multiple turns — coherence, goal achievement, role adherence, knowledge retention, and tool usage.
+- **[Judges](/sdk/metrics/judges)** score what their target picks against criteria you write: a turn, the whole conversation, the whole run or a step such as a tool call. Goal Achievement checks whether a conversation reached its goal.
+- **[Framework metrics](/sdk/metrics/frameworks)** wrap DeepEval, DeepTeam and Garak: RAG quality, safety, vulnerabilities, and DeepEval's conversation metrics.
+
+A conversation is passed to a metric as a [`ConversationHistory`](/sdk/metrics/conversation-input).
 
 ## What a metric receives
 
@@ -42,7 +44,7 @@ In a test run, the platform passes the trace of what the endpoint did and the ex
 
 A metric's `target` says what it judges in a trace: each turn, the whole conversation, the whole run, or each span of one kind, such as every tool call. It also decides which tests the metric runs on. A `conversation` target never runs on single-turn tests, and every other target runs on both kinds.
 
-Judges take `target` in their constructor. Without one, the metric gets its default: `turn` for `NumericJudge` and `CategoricalJudge`, `conversation` for `ConversationalJudge` and `GoalAchievementJudge`, and `run` for `ToolCallTrajectory`.
+Judges take `target` in their constructor. Without one, the metric gets its default: `turn` for `NumericJudge` and `CategoricalJudge`, `conversation` for `GoalAchievementJudge`, and `run` for `ToolCallTrajectory`.
 
 <CodeBlock filename="target.py" language="python">
 {`from rhesis.sdk.metrics import NumericJudge
@@ -160,8 +162,8 @@ These tools are used through their public APIs. The original licenses and copyri
 
 Beyond framework-provided metrics, Rhesis provides custom judges you define with a prompt and scoring rules:
 
-- **`NumericJudge`**, **`CategoricalJudge`** — single-turn scoring and classification (see [Single-Turn Metrics](/sdk/metrics/single-turn))
-- **`ConversationalJudge`**, **`GoalAchievementJudge`** — multi-turn evaluation (see [Conversational Metrics](/sdk/metrics/conversational))
+- **`NumericJudge`** and **`CategoricalJudge`** score or classify a turn, the whole conversation or a step (see [Judges](/sdk/metrics/judges))
+- **`GoalAchievementJudge`** checks whether a conversation reached its goal (see [Goal Achievement Judge](/sdk/metrics/judges#goal-achievement-judge))
 
 ## Generate and improve metrics with `MetricSynthesizer`
 

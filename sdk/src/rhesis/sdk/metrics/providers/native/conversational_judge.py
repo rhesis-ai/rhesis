@@ -1,5 +1,6 @@
 """Base class for native Rhesis conversational metrics using LLM-as-judge."""
 
+import warnings
 from dataclasses import fields
 from pathlib import Path
 from typing import Any, ClassVar, Dict, Optional, TypeVar, Union
@@ -55,6 +56,11 @@ class ConversationalJudge(
 ):
     """
     Base class for native Rhesis conversational metrics using LLM-as-judge.
+
+    .. deprecated:: 0.24.0
+        To judge a conversation with your own criteria, use
+        ``NumericJudge(target="conversation")``. This class stays as the base of
+        ``GoalAchievementJudge``.
 
     Provides:
     - Jinja template rendering for conversation evaluation prompts
@@ -165,7 +171,7 @@ class ConversationalJudge(
             threshold_operator: Operator for threshold comparison. Used if config is None.
             name: Unique name for this metric. Used if config is None.
             description: Description of what this metric measures. Used if config is None.
-            metric_type: Type of metric (defaults to CONVERSATIONAL). Used if config is None.
+            metric_type: Type of metric (defaults to CUSTOM_PROMPT). Used if config is None.
             model: Language model for evaluation.
             **kwargs: Additional keyword arguments.
 
@@ -174,6 +180,13 @@ class ConversationalJudge(
             individual parameters are ignored. This allows for both legacy usage (with config)
             and modern usage (with direct parameters like GoalAchievementJudge).
         """
+        if type(self) is ConversationalJudge:
+            warnings.warn(
+                "ConversationalJudge is deprecated, use NumericJudge(target='conversation') "
+                "instead: it judges a conversation the same way and can take any other target.",
+                DeprecationWarning,
+                stacklevel=2,
+            )
         self._refuse_trace(kwargs)
         # If config is provided, use it directly (legacy mode)
         if config is not None:
@@ -191,7 +204,7 @@ class ConversationalJudge(
                 threshold_operator=threshold_operator,
                 name=name or "conversational_judge",
                 description=description or "Evaluates conversational interactions",
-                metric_type=metric_type or MetricType.CONVERSATIONAL,
+                metric_type=metric_type or MetricType.CUSTOM_PROMPT,
                 target=target,
                 score_type=ScoreType.NUMERIC,
                 class_name=self.__class__.__name__,

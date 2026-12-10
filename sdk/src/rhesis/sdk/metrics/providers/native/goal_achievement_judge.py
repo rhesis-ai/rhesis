@@ -256,7 +256,7 @@ class GoalAchievementJudge(ConversationalJudge, NumericEvaluationMixin):
             threshold_operator: Operator for threshold comparison.
             name: Unique name for this metric.
             description: Description of what this metric measures.
-            metric_type: Type of metric (defaults to CONVERSATIONAL).
+            metric_type: Type of metric (defaults to CUSTOM_PROMPT).
             target: What the metric judges in a trace, kept with it when pushed.
             model: Language model to use for evaluation.
             id: ID from backend when pulled.
@@ -287,7 +287,7 @@ class GoalAchievementJudge(ConversationalJudge, NumericEvaluationMixin):
             threshold_operator=threshold_operator,
             name=name or "goal_achievement",
             description=description or "Evaluates how well a conversation achieves its stated goal",
-            metric_type=metric_type or MetricType.CONVERSATIONAL,
+            metric_type=metric_type or MetricType.CUSTOM_PROMPT,
             target=target,
             score_type=SCORE_TYPE,
             class_name=self.__class__.__name__,
