@@ -19,7 +19,8 @@ import {
 import { useCurrency } from '@/contexts/CurrencyContext';
 import type { TraceMetricsResponse } from '@/utils/api-client/interfaces/telemetry';
 
-const RESCORE_NO_USAGE_TOOLTIP = 'This rescore reused outputs from a previous test run. No endpoint calls were made.';
+const RESCORE_NO_USAGE_TOOLTIP =
+  'This rescore reused outputs from a previous test run. No endpoint calls were made.';
 
 /**
  * What a test run spent, and on what.
