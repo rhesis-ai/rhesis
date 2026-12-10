@@ -37,10 +37,9 @@ config:
   hostedModelOrgTokensPerMinute: "100000"
   # Dev first; stg and prd follow once dev's nightly sweep counts look right.
   jobRetentionEnabled: true
-  # Live. The override replaces every org's plan window, licensed orgs included.
+  # Live, with each org's plan window.
   traceRetentionEnabled: true
   traceRetentionDryRun: false
-  traceRetentionDays: "14"
 
   # App DB name (ConfigMap DB_NAME) and Bitnami PostgreSQL bootstrap database.
   dbName: &rhesis_db_name "rhesis-dev-db"
