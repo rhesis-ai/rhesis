@@ -49,6 +49,10 @@ class TestRouteTable:
         assert route("linear", ToolAction.EXTRACT) is Transport.MCP
         assert route("linear", ToolAction.TEST_CONNECTION) is Transport.MCP
 
+    def test_monday_routes_to_mcp(self):
+        assert route("monday", ToolAction.EXTRACT) is Transport.MCP
+        assert route("monday", ToolAction.TEST_CONNECTION) is Transport.MCP
+
     def test_unregistered_provider_raises(self):
         with pytest.raises(ToolConfigurationError, match="does not support"):
             route("unknown", ToolAction.EXTRACT)
@@ -261,3 +265,39 @@ class TestMcpAuthResponse:
         )
         assert result["is_authenticated"] == "No"
         assert "valid JSON" in result["message"]
+
+
+class TestMondayScopePrompts:
+    """The optional ``board_id`` has to reach every prompt, or the agent runs unscoped."""
+
+    @staticmethod
+    def _render(template: str, provider: str, scope: dict | None) -> str:
+        from rhesis.backend.app.services.tool.mcp.operations import (
+            _mcp_template_scope_kwargs,
+            jinja_env,
+        )
+
+        return jinja_env.get_template(template).render(
+            provider=provider, repair=False, **_mcp_template_scope_kwargs(provider, scope)
+        )
+
+    @pytest.mark.parametrize(
+        "template",
+        [
+            "mcp_extract_prompt.jinja2",
+            "mcp_default_query_prompt.jinja2",
+            "mcp_test_auth_prompt.jinja2",
+        ],
+    )
+    def test_board_id_scopes_the_prompt(self, template):
+        prompt = self._render(template, "monday", {"board_id": "1234567890"})
+        assert 'board ID "1234567890"' in prompt
+
+    def test_extract_without_board_id_is_unrestricted(self):
+        prompt = self._render("mcp_extract_prompt.jinja2", "monday", None)
+        assert "Use monday.com tools" in prompt
+        assert "restricted" not in prompt
+
+    def test_board_id_does_not_leak_into_other_providers(self):
+        prompt = self._render("mcp_extract_prompt.jinja2", "asana", {"board_id": "1234567890"})
+        assert "1234567890" not in prompt
