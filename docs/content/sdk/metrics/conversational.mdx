@@ -2,7 +2,7 @@ import { CodeBlock } from '@/components/CodeBlock'
 
 # Conversational Metrics
 
-Conversational metrics (multi-turn metrics) evaluate interactions across multiple turns — coherence, goal achievement, role adherence, and tool usage in extended dialogues.
+These metrics judge a whole conversation: coherence, goal achievement, role adherence and tool use across its turns. Any Rhesis judge can judge a conversation too: give it the `conversation` [target](/docs/metrics/targets).
 
 The examples below require a Rhesis API key (`RHESIS_API_KEY`); see [Installation & Setup](../installation). DeepEval metrics also need the full SDK, `pip install "rhesis-sdk[all]"`.
 
@@ -23,7 +23,7 @@ The examples below require a Rhesis API key (`RHESIS_API_KEY`); see [Installatio
 
 | Metric | Description | Configuration |
 | --- | --- | --- |
-| `ConversationalJudge` | Custom LLM-based evaluation for conversation quality | Evaluation prompt and steps, score range, threshold |
+| `NumericJudge(target="conversation")` | Your own criteria, scored on a range, for the whole conversation | Evaluation prompt and steps, score range, threshold |
 | `GoalAchievementJudge` | Evaluates whether a stated goal was achieved in the conversation | Evaluation prompt, score range; goal passed to `evaluate()` in `expectations` |
 
 If any metrics are missing from the list, or you would like to use a different provider, please let us know by creating an issue on [GitHub](https://github.com/rhesis-ai/rhesis/issues).
@@ -309,18 +309,16 @@ print(f"Score: {result.score}")
 print(f"Passed: {result.details['is_successful']}")`}
 </CodeBlock>
 
-## Creating Custom Conversational Metrics
+## Judging a Conversation With Your Own Criteria
 
-### Conversational Judge
+A `NumericJudge` or `CategoricalJudge` with the `conversation` target reads the transcript, with the goal when one is given. The same judge can take any other target, such as each turn or each tool call.
 
-Create custom conversational evaluations using `ConversationalJudge`:
+<CodeBlock filename="conversation_judge.py" language="python">
+{`from rhesis.sdk.metrics import ConversationHistory, NumericJudge
 
-<CodeBlock filename="conversational_judge.py" language="python">
-{`from rhesis.sdk.metrics import ConversationalJudge
-
-# Define custom conversational metric
-metric = ConversationalJudge(
+metric = NumericJudge(
     name="conversation_coherence",
+    target="conversation",
     evaluation_prompt="Evaluate the coherence and flow of the conversation.",
     evaluation_steps="""
                     1. Check if responses follow logically from previous turns
@@ -429,8 +427,8 @@ print(result.details)
 # }`}
 </CodeBlock>
 
-Rhesis judges scoring a conversation (`ConversationalJudge`, and `NumericJudge` or
-`CategoricalJudge` when given a conversation) also return `relevant_turns`: the 1-indexed
+Rhesis judges scoring a conversation (`NumericJudge`, `CategoricalJudge` and
+`GoalAchievementJudge`) also return `relevant_turns`: the 1-indexed
 turns their verdict rests on. The platform uses them to mark those turns with the metric's verdict.
 
 ## Configuring Models
