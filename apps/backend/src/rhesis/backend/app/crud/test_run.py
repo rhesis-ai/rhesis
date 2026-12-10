@@ -365,6 +365,8 @@ def batch_rows_filter(
         ranked = _ranked_batch_runs(db, organization_id, matched_ids=select(matching.c.id))
         first_runs = select(ranked.c.id).where(ranked.c.position == 1, ranked.c.any_matched)
         singles = select(matching.c.id).where(matching.c.batch_id.is_(None))
+        # A new query, not a narrowing of ``q``: a batch's first run may not match the
+        # filters itself. ``q``'s filters still decide, through ``matching``.
         return db.query(run).filter(
             run.organization_id == organization_id,
             or_(run.id.in_(singles), run.id.in_(first_runs)),
@@ -980,6 +982,9 @@ def _attach_models_per_run(
 # A group is the runs sharing ``attributes["batch_id"]``; nothing else stores it.
 
 
+_BATCH_KEYS = frozenset({"batch_id", "batch_index"})
+
+
 def _batch_key(key: str = "batch_id"):
     """``attributes->>'batch_id'`` (or another batch key) with the key written inline.
 
@@ -987,6 +992,9 @@ def _batch_key(key: str = "batch_id"):
     ``attributes->>'batch_id'`` (migration b7e4c1a9d320), so every batch read fell back to
     scanning the org's runs once psycopg had prepared it.
     """
+    # Written into the SQL, so only known keys.
+    if key not in _BATCH_KEYS:
+        raise ValueError(f"Not a batch key: {key!r}")
     return models.TestRun.attributes.op("->>", return_type=String)(literal_column(f"'{key}'"))
 
 

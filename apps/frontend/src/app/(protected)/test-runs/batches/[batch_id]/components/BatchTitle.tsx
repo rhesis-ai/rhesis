@@ -46,7 +46,8 @@ export default function BatchTitle({
   });
 
   const trimmed = value.trim();
-  const unchanged = !trimmed || trimmed === batch.name;
+  // The field opens on the title shown, which is the set tag for a batch from before names.
+  const unchanged = !trimmed || trimmed === (batch.name ?? title);
   const save = () => {
     if (unchanged) {
       setOpen(false);
