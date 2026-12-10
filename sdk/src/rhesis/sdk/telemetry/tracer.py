@@ -61,6 +61,15 @@ def _via_connector() -> bool:
     return via_connector()
 
 
+def _capture_content() -> bool:
+    """Whether spans may carry the call's content: its arguments, result and turn input.
+    ``RHESIS_DISABLE_CONTENT_CAPTURE`` turns it off; counts, timing and status stay."""
+    # Imported here: the integrations package imports every integration.
+    from rhesis.sdk.telemetry.integrations.genai import content_capture_enabled
+
+    return content_capture_enabled()
+
+
 #: The root span of the call in progress, which a turn's conversation attributes go on.
 _TURN_ROOT: ContextVar[Optional[trace.Span]] = ContextVar("rhesis_turn_root", default=None)
 
@@ -350,6 +359,8 @@ class Tracer:
             span: OpenTelemetry span
             result: Function result to serialize and capture
         """
+        if not _capture_content():
+            return
         serialized_result = self._serialize_arg_for_trace(result)
         result_str = (
             json.dumps(serialized_result)
@@ -391,23 +402,22 @@ class Tracer:
         span.set_attribute(AIAttributes.FUNCTION_ARGS_COUNT, len(args))
         span.set_attribute(AIAttributes.FUNCTION_KWARGS_COUNT, len(kwargs))
 
+        capture = _capture_content()
+
         # Capture function inputs
-        self._capture_function_inputs(span, args, kwargs)
+        if capture:
+            self._capture_function_inputs(span, args, kwargs)
 
         # Set extra attributes
         if extra_attributes:
             for key, value in extra_attributes.items():
                 span.set_attribute(key, value)
-            if func is not None and (
-                extra_attributes.get(AIAttributes.OPERATION_TYPE)
-                == AIAttributes.OPERATION_TOOL_INVOKE
-            ):
-                self._capture_tool_arguments(span, func, args, kwargs)
-            if func is not None and (
-                extra_attributes.get(AIAttributes.OPERATION_TYPE)
-                == AIAttributes.OPERATION_RETRIEVAL
-            ):
-                record_query(span, retrieval_query(func, args, kwargs))
+            operation = extra_attributes.get(AIAttributes.OPERATION_TYPE)
+            if capture and func is not None:
+                if operation == AIAttributes.OPERATION_TOOL_INVOKE:
+                    self._capture_tool_arguments(span, func, args, kwargs)
+                if operation == AIAttributes.OPERATION_RETRIEVAL:
+                    record_query(span, retrieval_query(func, args, kwargs))
 
         # Inject test context if present
         test_context = get_test_execution_context()
@@ -509,7 +519,7 @@ class Tracer:
 
             # Set mapped input on the turn-root span (independent of conv_id
             # so first-turn captures input even before conversation_id exists)
-            if is_root:
+            if is_root and _capture_content():
                 mapped_input = get_conversation_mapped_input()
                 if mapped_input:
                     span.set_attribute(
@@ -634,7 +644,7 @@ class Tracer:
 
             # Set mapped input on the turn-root span (independent of conv_id
             # so first-turn captures input even before conversation_id exists)
-            if is_root:
+            if is_root and _capture_content():
                 mapped_input = get_conversation_mapped_input()
                 if mapped_input:
                     span.set_attribute(
