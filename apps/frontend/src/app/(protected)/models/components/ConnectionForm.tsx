@@ -677,10 +677,10 @@ export const ConnectionForm = forwardRef<
                       ? apiKey !== '************' && apiKey !== ''
                         ? 'New API key will replace the current one'
                         : 'Click to update the API key'
-                      : hasOptionalApiKey
-                        ? 'Optional authentication key for the proxy server'
-                        : isCustomProvider
-                          ? 'Authentication key for your deployment (if required)'
+                      : isCustomProvider
+                        ? 'Authentication key for your deployment (if required)'
+                        : hasOptionalApiKey
+                          ? 'Optional authentication key for the proxy server'
                           : "Your API key from the model provider's dashboard")
                   }
                   sx={drawerOutlinedFieldSx}
