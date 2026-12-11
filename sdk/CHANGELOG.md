@@ -106,7 +106,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- A sync generator traced with `@observe` records its span when the stream is read: status OK and `function.output_chunks` when it finishes, status ERROR and an exception event when it raises. The next direct call then starts a trace of its own.
+- A sync generator traced with `@observe` records its span when the stream is read: status OK and `function.output_chunks` when it finishes, status ERROR and an exception event when it raises. The next direct call then starts a trace of its own. A normal call that raises records that exception once.
 - `MCPClient.list_tools` and `MCPClient.list_resources` follow `nextCursor`, so they return every tool and resource of a server that paginates its lists, not only the first page.
 - **Generated metrics name the steps they read**: `MetricSynthesizer.generate()` asks the model which steps the description is about. With a report that marks one of them `not_possible`, the proposed target is that step, not the turn or the conversation, so the platform answers with what to map. The Architect's `save_plan` takes a metric's `requirement` as its mapping, which it used to drop and then refuse the plan on every retry.
 - `PlatformRefusedCall`, `PlatformThrottledCall` and the MCP errors now survive pickling, so they reach a Celery job result as themselves. Other exceptions that take more than a message can use `rhesis.errors.RebuiltFromInitArgs` for the same.

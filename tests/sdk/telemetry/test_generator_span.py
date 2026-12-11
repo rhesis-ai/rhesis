@@ -81,3 +81,61 @@ def test_failing_sync_generator_span_records_the_error(traced, caplog):
     assert [event.name for event in span.events] == ["exception"]
     assert get_root_trace_id() is None
     assert _ended_span_warnings(caplog) == []
+
+
+def test_sync_call_error_records_a_single_exception_event(traced, caplog):
+    tracer, exporter = traced
+
+    def boom():
+        raise ValueError("boom")
+
+    with caplog.at_level(logging.WARNING):
+        with pytest.raises(ValueError, match="boom"):
+            tracer.trace_execution("boom", boom, (), {})
+
+    span = _spans(exporter)["function.boom"]
+    assert span.status.status_code == StatusCode.ERROR
+    assert span.status.description == "ValueError: boom"
+    assert [event.name for event in span.events] == ["exception"]
+    assert get_root_trace_id() is None
+    assert _ended_span_warnings(caplog) == []
+
+
+def test_breaking_out_of_the_stream_lets_the_next_call_start_a_trace(traced):
+    tracer, exporter = traced
+
+    def stream():
+        yield "a"
+        yield "b"
+
+    def later():
+        return "ok"
+
+    for _chunk in tracer.trace_execution("stream", stream, (), {}):
+        assert get_root_trace_id() is not None
+        break
+
+    assert get_root_trace_id() is None
+    tracer.trace_execution("later", later, (), {})
+    spans = _spans(exporter)
+    assert spans["function.stream"].context.trace_id != spans["function.later"].context.trace_id
+
+
+def test_closing_a_partial_stream_lets_the_next_call_start_a_trace(traced):
+    tracer, exporter = traced
+
+    def stream():
+        yield "a"
+        yield "b"
+
+    def later():
+        return "ok"
+
+    gen = tracer.trace_execution("stream", stream, (), {})
+    assert next(gen) == "a"
+    assert get_root_trace_id() is not None
+    gen.close()
+    assert get_root_trace_id() is None
+    tracer.trace_execution("later", later, (), {})
+    spans = _spans(exporter)
+    assert spans["function.stream"].context.trace_id != spans["function.later"].context.trace_id
