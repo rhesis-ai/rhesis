@@ -11,6 +11,7 @@ from rhesis.sdk.telemetry.retrieval import (
     document_text,
     documents_json,
     record_documents,
+    record_query,
     retrieval_query,
 )
 
@@ -169,3 +170,31 @@ def test_a_recorded_query_is_the_retrieval_spans_input():
     )
 
     assert span.input == "refund policy"
+
+
+@pytest.mark.parametrize("value", ["1", "true", "YES", "on"])
+def test_no_query_or_documents_are_recorded_with_content_capture_off(monkeypatch, value):
+    monkeypatch.setenv("RHESIS_DISABLE_CONTENT_CAPTURE", value)
+    span = MagicMock()
+
+    record_query(span, "what is the refund window?")
+    record_documents(span, ["thirty days"])
+
+    span.add_event.assert_not_called()
+
+
+@pytest.mark.parametrize("value", [None, "", "0", "false"])
+def test_query_and_documents_are_recorded_unless_the_variable_is_truthy(monkeypatch, value):
+    if value is None:
+        monkeypatch.delenv("RHESIS_DISABLE_CONTENT_CAPTURE", raising=False)
+    else:
+        monkeypatch.setenv("RHESIS_DISABLE_CONTENT_CAPTURE", value)
+    span = MagicMock()
+
+    record_query(span, "what is the refund window?")
+    record_documents(span, ["thirty days"])
+
+    assert [call.args[0] for call in span.add_event.call_args_list] == [
+        AIEvents.RETRIEVAL_QUERY,
+        AIEvents.RETRIEVAL_RESULTS,
+    ]
