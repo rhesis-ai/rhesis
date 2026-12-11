@@ -472,12 +472,19 @@ class Tracer:
         if conv_trace_id and get_root_trace_id() is None:
             parent_context = self._build_conversation_parent_context(conv_trace_id)
 
-        # Start OTEL span (with optional conversation parent context)
-        with self.tracer.start_as_current_span(
+        # A generator is read after this returns, so the span must not end with
+        # the block. _wrap_generator ends that span; every other path ends it
+        # after the context manager has recorded an exception, if there was one.
+        span_cm = self.tracer.start_as_current_span(
             name=final_span_name,
             kind=trace.SpanKind.INTERNAL,
             context=parent_context,
-        ) as span:
+            end_on_exit=False,
+        )
+        span = span_cm.__enter__()
+        streaming = False
+        exit_exc = (None, None, None)
+        try:
             # Set root trace_id if this is the root span
             is_root = get_root_trace_id() is None
             turn_root = _TURN_ROOT.set(span) if is_root else None
@@ -522,7 +529,6 @@ class Tracer:
                 span, function_name, args, kwargs, extra_attributes, func=func
             )
 
-            streaming = False
             try:
                 # Execute function
                 result = func(*args, **kwargs)
@@ -531,7 +537,12 @@ class Tracer:
                 if inspect.isgenerator(result):
                     logger.debug(f"Function {function_name} returned generator")
                     streaming = True
-                    return self._wrap_generator(span, function_name, result)
+                    return self._wrap_generator(
+                        span,
+                        function_name,
+                        result,
+                        close_root=bool(is_root and trace_id),
+                    )
 
                 # Handle regular functions
                 span.set_status(trace.Status(trace.StatusCode.OK))
@@ -560,6 +571,13 @@ class Tracer:
                 # A stream's spans are still being made while it is read.
                 if is_root and trace_id and not streaming:
                     _end_direct_root()
+        except BaseException as exc:
+            exit_exc = (type(exc), exc, exc.__traceback__)
+            raise
+        finally:
+            span_cm.__exit__(*exit_exc)
+            if not streaming:
+                span.end()
 
     async def trace_execution_async(
         self,
@@ -682,6 +700,7 @@ class Tracer:
         span: trace.Span,
         function_name: str,
         generator: Generator,
+        close_root: bool = False,
     ) -> Generator:
         """
         Wrap a generator to capture output for tracing.
@@ -722,5 +741,9 @@ class Tracer:
             raise
 
         finally:
-            # Detach context after generator is fully consumed
+            # Detach once the stream has been read, then end the span that was
+            # left open so its status and events were recorded while it ran.
             context.detach(token)
+            span.end()
+            if close_root:
+                _end_direct_root()
