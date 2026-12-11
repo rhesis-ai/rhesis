@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Optional
 from opentelemetry import trace
 from opentelemetry.trace import SpanKind, Status, StatusCode
 
+from rhesis.sdk.telemetry.integrations.genai import content_capture_enabled
 from rhesis.sdk.telemetry.integrations.langchain.extractors import (
     MAX_CONTENT_LENGTH,
     extract_agent_input,
@@ -122,7 +123,10 @@ class RhesisSpanRecorder:
         return True
 
     def _add_content_event(self, run_id: Any, event: str, attribute: str, content: str) -> None:
-        """Attach a truncated content event to a run's span, if it has one."""
+        """Attach a truncated content event to a run's span, if it has one and content
+        capture is on."""
+        if not content_capture_enabled():
+            return
         if span := self._registry.span_for(run_id):
             span.add_event(event, {attribute: content[:MAX_CONTENT_LENGTH]})
 
@@ -163,7 +167,7 @@ class RhesisSpanRecorder:
         span = self._open(AIOperationType.LLM_INVOKE, run_id, parent_run_id)
         set_llm_attributes(span, serialized, kwargs, request_type=serialized.get("_type", "llm"))
 
-        if prompts:
+        if prompts and content_capture_enabled():
             span.add_event(
                 AIEvents.PROMPT,
                 {
@@ -222,10 +226,11 @@ class RhesisSpanRecorder:
         span = self._open(AIOperationType.TOOL_INVOKE, run_id, parent_run_id)
         span.set_attribute(AIAttributes.TOOL_NAME, tool_name)
         span.set_attribute(AIAttributes.TOOL_TYPE, "function")
-        span.add_event(
-            AIEvents.TOOL_INPUT,
-            {AIAttributes.TOOL_INPUT_CONTENT: input_str[:MAX_CONTENT_LENGTH]},
-        )
+        if content_capture_enabled():
+            span.add_event(
+                AIEvents.TOOL_INPUT,
+                {AIAttributes.TOOL_INPUT_CONTENT: input_str[:MAX_CONTENT_LENGTH]},
+            )
 
     def _open_handoff(self, tool_name: str, run_id: Any, parent_run_id: Any) -> None:
         """Record one agent delegating to another."""
@@ -281,10 +286,11 @@ class RhesisSpanRecorder:
             AIAttributes.RETRIEVAL_BACKEND,
             extract_retriever_backend(serialized, metadata, kwargs),
         )
-        span.add_event(
-            AIEvents.RETRIEVAL_QUERY,
-            {AIAttributes.PROMPT_CONTENT: str(query)[:MAX_CONTENT_LENGTH]},
-        )
+        if content_capture_enabled():
+            span.add_event(
+                AIEvents.RETRIEVAL_QUERY,
+                {AIAttributes.PROMPT_CONTENT: str(query)[:MAX_CONTENT_LENGTH]},
+            )
 
     def on_retriever_end(
         self, documents: Any, *, run_id: Any, parent_run_id: Any = None, **kwargs: Any
@@ -350,7 +356,7 @@ class RhesisSpanRecorder:
         if turn:
             claim_turn_root(span, turn)
 
-        if input_str := extract_agent_input(inputs):
+        if content_capture_enabled() and (input_str := extract_agent_input(inputs)):
             span.add_event(
                 AIEvents.AGENT_INPUT,
                 {AIAttributes.AGENT_INPUT_CONTENT: input_str[:MAX_CONTENT_LENGTH]},
