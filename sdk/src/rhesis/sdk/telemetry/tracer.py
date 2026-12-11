@@ -560,11 +560,6 @@ class Tracer:
 
                 return result
 
-            except Exception as e:
-                # Record error
-                span.set_status(trace.Status(trace.StatusCode.ERROR, description=str(e)))
-                span.record_exception(e)
-                raise
             finally:
                 if turn_root is not None:
                     _TURN_ROOT.reset(turn_root)
