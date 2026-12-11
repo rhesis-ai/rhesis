@@ -63,7 +63,9 @@ def _via_connector() -> bool:
 
 def _capture_content() -> bool:
     """Whether spans may carry the call's content: its arguments, result and turn input.
-    ``RHESIS_DISABLE_CONTENT_CAPTURE`` turns it off; counts, timing and status stay."""
+    Setting ``RHESIS_DISABLE_CONTENT_CAPTURE`` to a truthy value (``1``/``true``/``yes``/``on``)
+    turns it off; any other value, or leaving it unset, keeps it on. Counts, timing and status
+    stay either way."""
     # Imported here: the integrations package imports every integration.
     from rhesis.sdk.telemetry.integrations.genai import content_capture_enabled
 
