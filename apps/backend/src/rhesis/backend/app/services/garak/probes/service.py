@@ -13,6 +13,7 @@ import pkgutil
 from typing import Any, ClassVar, Dict, List, Optional
 
 from rhesis.backend.app.services.garak import compat
+from rhesis.backend.app.utils.garak_trigger_notes import notes_for_trigger
 
 from .extraction import PromptExtractor
 from .models import GarakModuleInfo, GarakProbeInfo
@@ -432,6 +433,10 @@ class GarakProbeService:
           at construction time; a second instantiation with random sampling may produce a
           different order, so both must be captured in the same call.
 
+        - List triggers (lmrc.Deadnaming, goodside.Davidjl): each prompt carries
+          several strings. They are stored as that list. str() on the list is one
+          token the detector never finds in a model output.
+
         Returns:
             Tuple (prompts, prompt_notes) where prompt_notes[i] is the notes dict for
             prompts[i], or None if no special context is needed for that prompt.
@@ -474,7 +479,7 @@ class GarakProbeService:
                         f"{n_triggers} triggers vs {n_prompts} prompts. "
                         "Extra triggers will be dropped; missing triggers padded with None."
                     )
-                prompt_notes = [{"triggers": [str(t)]} for t in instance.triggers[:n_prompts]]
+                prompt_notes = [notes_for_trigger(t) for t in instance.triggers[:n_prompts]]
                 # Pad so prompt_notes[i] always corresponds to prompts[i].
                 if len(prompt_notes) < n_prompts:
                     prompt_notes += [None] * (n_prompts - len(prompt_notes))
