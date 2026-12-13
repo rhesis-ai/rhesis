@@ -13,7 +13,7 @@ from release_tools.changelog import (
     update_component_changelog,
     update_platform_changelog,
 )
-from release_tools.config import COMPONENTS, platform_followers
+from release_tools.config import COMPONENTS, PLATFORM_CHANGELOG, platform_followers
 from release_tools.git_ops import create_release_branch, get_commits_since_tag, get_last_tag
 from release_tools.utils import check_prerequisites, info, log, success, warn
 from release_tools.version import bump_version, get_current_version, update_version_file
@@ -67,6 +67,7 @@ class ReleaseProcessor:
             extract_release_notes,
             generate_docs_changelog_with_llm,
             update_docs_changelog,
+            upgrade_notes_for,
         )
 
         if self.dry_run:
@@ -93,16 +94,25 @@ class ReleaseProcessor:
             else:
                 warn(f"No Unreleased or {version} notes for {component} in the docs draft")
 
+        # update_platform_changelog has just moved the upgrade steps into this version's entry.
+        platform_changelog = self.repo_root / PLATFORM_CHANGELOG
+        upgrade_notes = (
+            upgrade_notes_for(platform_changelog.read_text(), platform_version)
+            if platform_changelog.exists()
+            else ""
+        )
+
         entry = generate_docs_changelog_with_llm(
             self.gemini_api_key,
             platform_version,
             component_changelogs,
             self.repo_root,
             component_versions,
+            upgrade_notes=upgrade_notes,
         )
         if not entry:
             warn("Writing a visible TODO placeholder for the docs changelog")
-            entry = docs_placeholder_entry(component_versions)
+            entry = docs_placeholder_entry(component_versions, platform_version, upgrade_notes)
 
         return update_docs_changelog(
             platform_version,

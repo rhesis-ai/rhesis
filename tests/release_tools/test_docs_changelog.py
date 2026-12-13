@@ -5,12 +5,15 @@ from pathlib import Path
 import pytest
 from release_tools.changelog import (
     DOCS_DRAFT_MARKER,
+    NO_UPGRADE_NOTES,
     UNRELEASED_MARKER,
+    UPGRADE_NOTES_HEADING,
     _docs_style_reference,
     docs_placeholder_entry,
     extract_release_notes,
     generate_docs_changelog_with_llm,
     update_docs_changelog,
+    upgrade_notes_for,
 )
 from release_tools.config import COMPONENTS
 
@@ -105,7 +108,7 @@ def test_docs_prompt_only_contains_released_components(monkeypatch, tmp_path):
 
 
 def test_docs_placeholder_is_visible_and_has_the_manifest():
-    entry = docs_placeholder_entry({"backend": "0.23.0", "frontend": "0.23.0"})
+    entry = docs_placeholder_entry({"backend": "0.23.0", "frontend": "0.23.0"}, "0.23.0")
 
     assert "### Platform Release" in entry
     assert "- **Backend 0.23.0**" in entry
@@ -147,7 +150,9 @@ def test_processor_only_reads_components_in_this_release(tmp_path, monkeypatch):
 
     captured = {}
 
-    def fake_generate(api_key, version, changelogs, repo_root, component_versions=None):
+    def fake_generate(
+        api_key, version, changelogs, repo_root, component_versions=None, upgrade_notes=""
+    ):
         captured["changelogs"] = changelogs
         captured["versions"] = component_versions
         return "### Summary\n\nA focused release.\n"
@@ -181,3 +186,116 @@ def test_processor_dry_run_does_not_call_the_model(tmp_path, monkeypatch):
     processor.component_versions = {"platform": "0.23.0", "backend": "0.23.0"}
 
     assert processor._update_docs_changelog("0.23.0")
+
+
+UPGRADE_LINK = "Read the upgrade steps in the [0.23.0 release notes]"
+
+
+def _platform_changelog(steps: str) -> str:
+    return (
+        f"# Changelog\n\n{UNRELEASED_MARKER}\n\n"
+        f"## [0.23.0] - 2026-11-27\n\n### Platform Release\n\n- **Backend 0.23.0**\n\n"
+        f"{UPGRADE_NOTES_HEADING}\n\n{steps}\n\n### Summary of Changes\n\nSummary.\n\n"
+        f"## [0.22.0] - 2026-11-19\n\n{UPGRADE_NOTES_HEADING}\n\n1. Old step.\n"
+    )
+
+
+def test_upgrade_notes_for_reads_this_versions_steps_only():
+    text = _platform_changelog("1. Set `EMBEDDINGS_ENABLED=true`.")
+
+    assert upgrade_notes_for(text, "0.23.0") == "1. Set `EMBEDDINGS_ENABLED=true`."
+    assert upgrade_notes_for(text, "v0.23.0") == "1. Set `EMBEDDINGS_ENABLED=true`."
+    assert upgrade_notes_for(text, "0.24.0") == ""
+
+
+def test_upgrade_notes_for_treats_none_as_no_steps():
+    assert upgrade_notes_for(_platform_changelog(NO_UPGRADE_NOTES), "0.23.0") == ""
+
+
+@pytest.mark.parametrize(
+    "model_body",
+    [
+        "### Summary\n\nA release.\n\n### Self-Hosting\n- Set `EMBEDDINGS_ENABLED=true`\n",
+        "### Summary\n\nA release.\n",
+    ],
+    ids=["model-wrote-the-section", "model-left-it-out"],
+)
+def test_docs_draft_ends_with_the_upgrade_link(monkeypatch, tmp_path, model_body):
+    from release_tools import changelog as changelog_mod
+
+    captured = {}
+
+    def fake_call(api_key, prompt, max_tokens=None):
+        captured["prompt"] = prompt
+        return model_body
+
+    monkeypatch.setattr(changelog_mod, "call_gemini_api", fake_call)
+    _docs_repo(tmp_path)
+
+    body = generate_docs_changelog_with_llm(
+        "key",
+        "0.23.0",
+        {"backend": "Backend notes"},
+        tmp_path,
+        {"backend": "0.23.0"},
+        upgrade_notes="1. Set `EMBEDDINGS_ENABLED=true`.",
+    )
+
+    assert "1. Set `EMBEDDINGS_ENABLED=true`." in captured["prompt"]
+    assert "### Self-Hosting" in captured["prompt"]
+    assert body.count("### Self-Hosting") == 1
+    assert body.rstrip().endswith("See [Upgrading](/self-hosting/upgrading).")
+    assert UPGRADE_LINK in body
+
+
+def test_docs_draft_has_no_self_hosting_without_steps(monkeypatch, tmp_path):
+    from release_tools import changelog as changelog_mod
+
+    captured = {}
+
+    def fake_call(api_key, prompt, max_tokens=None):
+        captured["prompt"] = prompt
+        return "### Summary\n\nA release.\n"
+
+    monkeypatch.setattr(changelog_mod, "call_gemini_api", fake_call)
+    _docs_repo(tmp_path)
+
+    body = generate_docs_changelog_with_llm(
+        "key", "0.23.0", {"backend": "Backend notes"}, tmp_path, {"backend": "0.23.0"}
+    )
+
+    assert "Self-Hosting" not in captured["prompt"]
+    assert "Self-Hosting" not in body
+
+
+def test_docs_placeholder_links_the_upgrade_steps():
+    entry = docs_placeholder_entry({"backend": "0.23.0"}, "0.23.0", "1. A step.")
+
+    assert "### Self-Hosting" in entry
+    assert UPGRADE_LINK in entry
+
+
+def test_processor_passes_the_platform_upgrade_steps(tmp_path, monkeypatch):
+    from release_tools import changelog as changelog_mod
+    from release_tools import processor as processor_mod
+
+    _docs_repo(tmp_path, "# Rhesis Changelog\n\n## [0.22.0] - 2026-11-19\n\n- Old release\n")
+    (tmp_path / "CHANGELOG.md").write_text(_platform_changelog("1. Add the `trace-ingest` queue."))
+    backend = tmp_path / COMPONENTS["backend"].changelog_path
+    backend.parent.mkdir(parents=True, exist_ok=True)
+    backend.write_text(f"# Changelog\n\n{UNRELEASED_MARKER}\n\n## [0.23.0] - 2026-11-27\n\n- A\n")
+
+    captured = {}
+
+    def fake_generate(*args, upgrade_notes="", **kwargs):
+        captured["upgrade_notes"] = upgrade_notes
+        return None
+
+    monkeypatch.setattr(changelog_mod, "generate_docs_changelog_with_llm", fake_generate)
+    processor = processor_mod.ReleaseProcessor(tmp_path)
+    processor.component_versions = {"platform": "0.23.0", "backend": "0.23.0"}
+
+    assert processor._update_docs_changelog("0.23.0")
+    assert captured["upgrade_notes"] == "1. Add the `trace-ingest` queue."
+    # The model did not run, so the placeholder still links the steps.
+    assert UPGRADE_LINK in (tmp_path / "docs" / "content" / "changelog.mdx").read_text()
