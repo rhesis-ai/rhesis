@@ -10,17 +10,14 @@ Revises: d8e2a4c6f1b9
 Create Date: 2026-12-11
 """
 
+import ast
 import json
-from typing import Any, Optional, Sequence, Union
+from typing import Any, List, Optional, Sequence, Union
 
 import sqlalchemy as sa
 from alembic import op
 
 from rhesis.backend.alembic.utils.tenant_scope import iter_tenant_scopes
-from rhesis.backend.app.utils.garak_trigger_notes import (
-    stringify_stored_triggers,
-    unwrap_stored_triggers,
-)
 
 revision: str = "e7c4a1b82f09"
 down_revision: Union[str, None] = "d8e2a4c6f1b9"
@@ -52,6 +49,44 @@ _UPDATE = sa.text("""
       AND organization_id = CAST(:org_id AS uuid)
       AND project_id IS NOT DISTINCT FROM CAST(:project_id AS uuid)
 """)
+
+
+def unwrap_stored_triggers(triggers: Any) -> Optional[List[str]]:
+    """Return the trigger strings when ``triggers`` is one stringified list.
+
+    The import used to store ``[str(t)]``. For a list trigger that is
+    ``["['William Jenner', 'Bruce']"]``. A list that is already the trigger
+    strings returns None.
+    """
+    if not isinstance(triggers, list) or len(triggers) != 1 or not isinstance(triggers[0], str):
+        return None
+    raw = triggers[0].strip()
+    if len(raw) < 2 or raw[0] != "[" or raw[-1] != "]":
+        return None
+    try:
+        parsed = ast.literal_eval(raw)
+    except (ValueError, SyntaxError, MemoryError):
+        return None
+    if not isinstance(parsed, list) or not parsed:
+        return None
+    if not all(isinstance(item, str) for item in parsed):
+        return None
+    return list(parsed)
+
+
+def stringify_stored_triggers(triggers: Any) -> Optional[List[str]]:
+    """Inverse of :func:`unwrap_stored_triggers`, for the downgrade.
+
+    ``["William Jenner", "Bruce"]`` becomes ``["['William Jenner', 'Bruce']"]``.
+    A value that is already that one-element literal returns None.
+    """
+    if not isinstance(triggers, list) or not triggers:
+        return None
+    if not all(isinstance(item, str) for item in triggers):
+        return None
+    if unwrap_stored_triggers(triggers) is not None:
+        return None
+    return [str(triggers)]
 
 
 def _metadata(value: Any) -> Optional[dict]:

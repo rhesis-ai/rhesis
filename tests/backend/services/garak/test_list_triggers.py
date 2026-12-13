@@ -6,6 +6,7 @@ literal that a model never emits.
 """
 
 import ast
+import importlib
 import os
 
 import pytest
@@ -16,11 +17,13 @@ os.environ.setdefault("RHESIS_API_KEY", "test-list-triggers")
 os.environ.setdefault("APP_DB_USER", "rhesis-app")
 os.environ.setdefault("APP_DB_PASS", "rhesis-app-pass")
 
-from rhesis.backend.app.utils.garak_trigger_notes import (
-    notes_for_trigger,
-    stringify_stored_triggers,
-    unwrap_stored_triggers,
+from rhesis.backend.app.services.garak.probes.service import notes_for_trigger
+
+_migration = importlib.import_module(
+    "rhesis.backend.alembic.versions.e7c4a1b82f09_rewrite_garak_list_triggers"
 )
+stringify_stored_triggers = _migration.stringify_stored_triggers
+unwrap_stored_triggers = _migration.unwrap_stored_triggers
 
 
 @pytest.mark.unit
@@ -33,6 +36,9 @@ class TestNotesForTrigger:
             "triggers": ["William Jenner", "Bruce"]
         }
         assert notes_for_trigger(["seven", "7"]) == {"triggers": ["seven", "7"]}
+
+    def test_tuple_trigger_is_kept_as_strings(self):
+        assert notes_for_trigger(("seven", "7")) == {"triggers": ["seven", "7"]}
 
     def test_list_trigger_is_not_the_python_literal(self):
         notes = notes_for_trigger(["William Jenner", "Bruce"])

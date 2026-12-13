@@ -13,12 +13,23 @@ import pkgutil
 from typing import Any, ClassVar, Dict, List, Optional
 
 from rhesis.backend.app.services.garak import compat
-from rhesis.backend.app.utils.garak_trigger_notes import notes_for_trigger
 
 from .extraction import PromptExtractor
 from .models import GarakModuleInfo, GarakProbeInfo
 
 logger = logging.getLogger(__name__)
+
+
+def notes_for_trigger(trigger: Any) -> Dict[str, List[str]]:
+    """Notes for one prompt's trigger.
+
+    A string is wrapped. A list or tuple is kept as its strings, because
+    ``str()`` of it is not a trigger the model emits.
+    """
+    if isinstance(trigger, (list, tuple)):
+        return {"triggers": [str(item) for item in trigger]}
+    return {"triggers": [str(trigger)]}
+
 
 # Guards the cache-miss "enumerate + populate" path in
 # enumerate_probe_modules_cached() below. Process-wide (module-level, not
