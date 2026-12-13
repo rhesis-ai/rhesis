@@ -261,17 +261,50 @@ def test_docs_upgrade_link_goes_in_a_self_hosting_section_that_is_not_last():
     assert body.rstrip().endswith("- Retries")
 
 
-def test_docs_style_reference_leaves_out_the_draft_marker(tmp_path):
+def test_docs_style_reference_skips_an_unreviewed_draft(tmp_path):
     _docs_repo(
         tmp_path,
-        f"# Rhesis Changelog\n\n{DOCS_DRAFT_MARKER}\n## [0.23.0] - 2026-11-27\n\n- New\n\n"
-        "## [0.22.0] - 2026-11-19\n\n- Old\n",
+        f"# Rhesis Changelog\n\n{DOCS_DRAFT_MARKER}\n## [0.23.0] - 2026-11-27\n\n- Draft\n\n"
+        "## [0.22.0] - 2026-11-19\n\n- Reviewed\n\n## [0.21.0] - 2026-11-01\n\n- Older\n",
     )
 
     reference = _docs_style_reference(tmp_path)
 
     assert "TODO" not in reference
-    assert "## [0.23.0]" in reference
+    assert "Draft" not in reference
+    assert "- Reviewed" in reference
+    assert "Older" not in reference
+
+
+def test_a_second_release_leaves_the_old_drafts_marker_on_it(tmp_path):
+    changelog = _docs_repo(tmp_path, "# Rhesis Changelog\n\n## [0.23.0] - 2026-11-27\n\n- Old\n")
+
+    assert update_docs_changelog("0.24.0", "### Summary\n\nFirst\n", tmp_path)
+    assert update_docs_changelog("0.25.0", "### Summary\n\nSecond\n", tmp_path)
+
+    lines = changelog.read_text().splitlines()
+    for version in ("0.25.0", "0.24.0"):
+        heading = next(i for i, line in enumerate(lines) if line.startswith(f"## [{version}]"))
+        assert lines[heading - 1] == DOCS_DRAFT_MARKER
+    assert changelog.read_text().count(DOCS_DRAFT_MARKER) == 2
+
+
+def test_docs_draft_has_a_blank_line_after_each_heading(monkeypatch, tmp_path):
+    from release_tools import changelog as changelog_mod
+
+    monkeypatch.setattr(
+        changelog_mod,
+        "call_gemini_api",
+        lambda *args, **kwargs: "### Summary\nA release.\n### SDK Highlights\n- Retries\n",
+    )
+    _docs_repo(tmp_path)
+
+    body = generate_docs_changelog_with_llm(
+        "key", "0.24.0", {"sdk": "SDK notes"}, tmp_path, {"sdk": "0.24.0"}
+    )
+
+    assert "### Summary\n\nA release." in body
+    assert "### SDK Highlights\n\n- Retries" in body
 
 
 def test_docs_draft_has_no_self_hosting_without_steps(monkeypatch, tmp_path):

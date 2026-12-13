@@ -414,7 +414,7 @@ def extract_release_notes(text: str, version: str) -> str:
 
 
 def _docs_style_reference(repo_root: Path) -> str:
-    """Intro plus one complete released entry from the docs changelog.
+    """Intro plus the newest reviewed entry from the docs changelog.
 
     Cutting at the second `## [` heading shows the model a whole entry, including its Highlights
     sections, instead of stopping partway through one.
@@ -422,8 +422,12 @@ def _docs_style_reference(repo_root: Path) -> str:
     path = repo_root / DOCS_CHANGELOG
     if not path.exists():
         return ""
-    # A draft nobody has edited yet still carries the marker; the model must not copy it.
-    text = path.read_text().replace(f"{DOCS_DRAFT_MARKER}\n", "")
+    raw = path.read_text()
+    # A draft still carrying the marker hasn't been reviewed, so it is no example to follow.
+    unreviewed = rf"(?ms)^{re.escape(DOCS_DRAFT_MARKER)}\n## \[.*?(?=^## \[|\Z)"
+    text = re.sub(unreviewed, "", raw)
+    if not re.search(r"(?m)^## \[", text):
+        text = raw.replace(f"{DOCS_DRAFT_MARKER}\n", "")
     headings = [match.start() for match in re.finditer(r"(?m)^## \[", text)]
     if len(headings) >= 2:
         return text[: headings[1]].rstrip()
@@ -548,6 +552,8 @@ def generate_docs_changelog_with_llm(
         content = rest.lstrip() if separator else ""
     if not content:
         return None
+    # The model leaves out the blank line after a heading in some runs; past entries always have it.
+    content = re.sub(r"(?m)^(### .+)\n(?=\S)", r"\1\n\n", content)
     if upgrade_notes:
         content = _with_self_hosting(content, version)
 
@@ -604,6 +610,9 @@ def update_docs_changelog(
         ),
         None,
     )
+    # An unreviewed draft keeps its marker above its own heading, not above the new entry.
+    if first_released and lines[first_released - 1].strip() == DOCS_DRAFT_MARKER:
+        first_released -= 1
 
     if first_released is None:
         new_lines = [*lines, "", *draft_lines]
