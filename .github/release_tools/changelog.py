@@ -356,6 +356,24 @@ def upgrade_notes_for(text: str, version: str) -> str:
     return "" if notes == NO_UPGRADE_NOTES else notes
 
 
+def _mdx_safe(text: str) -> str:
+    """Escape `{`, `}` and `<` outside code, which MDX would read as JSX and fail to render."""
+    out = []
+    in_fence = False
+    for line in text.splitlines():
+        if line.lstrip().startswith("```"):
+            in_fence = not in_fence
+        if in_fence or line.lstrip().startswith("```"):
+            out.append(line)
+            continue
+        # Odd-numbered parts of a split on backticks are inline code, already literal in MDX.
+        parts = line.split("`")
+        for i in range(0, len(parts), 2):
+            parts[i] = re.sub(r"(?<!\\)([{}<])", r"\\\1", parts[i])
+        out.append("`".join(parts))
+    return "\n".join(out)
+
+
 def _with_self_hosting(body: str, version: str) -> str:
     """Put the link to the full upgrade steps at the end of the Self-Hosting section.
 
@@ -476,7 +494,8 @@ def _docs_changelog_prompt(
         f"""
 {DOCS_SELF_HOSTING_HEADING}
 Last. Short bullets on what someone running their own deployment has to change or know, taken
-from the upgrade steps below. The caller adds the link to the full steps."""
+from the upgrade steps below. Keep each step's facts as written: add no version numbers, values or
+details the steps don't state. The caller adds the link to the full steps."""
         if upgrade_notes
         else ""
     )
@@ -553,7 +572,7 @@ def generate_docs_changelog_with_llm(
     if not content:
         return None
     # The model leaves out the blank line after a heading in some runs; past entries always have it.
-    content = re.sub(r"(?m)^(### .+)\n(?=\S)", r"\1\n\n", content)
+    content = re.sub(r"(?m)^(### .+)\n(?=\S)", r"\1\n\n", _mdx_safe(content))
     if upgrade_notes:
         content = _with_self_hosting(content, version)
 

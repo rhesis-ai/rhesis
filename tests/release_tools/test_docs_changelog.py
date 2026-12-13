@@ -289,6 +289,62 @@ def test_a_second_release_leaves_the_old_drafts_marker_on_it(tmp_path):
     assert changelog.read_text().count(DOCS_DRAFT_MARKER) == 2
 
 
+def test_mdx_safe_escapes_jsx_characters_outside_code_only():
+    from release_tools.changelog import _mdx_safe
+
+    text = (
+        "- PUT /test_results/{id} answers in <2s, see `GET /items/{id}`\n"
+        "- Already \\{escaped\\}\n"
+        "```json\n"
+        '{"key": "<value>"}\n'
+        "```"
+    )
+
+    assert _mdx_safe(text).splitlines() == [
+        "- PUT /test_results/\\{id\\} answers in \\<2s, see `GET /items/{id}`",
+        "- Already \\{escaped\\}",
+        "```json",
+        '{"key": "<value>"}',
+        "```",
+    ]
+
+
+def test_docs_draft_escapes_the_models_braces(monkeypatch, tmp_path):
+    from release_tools import changelog as changelog_mod
+
+    monkeypatch.setattr(
+        changelog_mod,
+        "call_gemini_api",
+        lambda *args, **kwargs: "### Backend Highlights\n\n- `GET /x/{id}` and /y/{id}\n",
+    )
+    _docs_repo(tmp_path)
+
+    body = generate_docs_changelog_with_llm(
+        "key", "0.24.0", {"backend": "Backend notes"}, tmp_path, {"backend": "0.24.0"}
+    )
+
+    assert "- `GET /x/{id}` and /y/\\{id\\}" in body
+
+
+def test_docs_prompt_keeps_upgrade_steps_as_written(monkeypatch, tmp_path):
+    from release_tools import changelog as changelog_mod
+
+    captured = {}
+
+    def fake_call(api_key, prompt, max_tokens=None):
+        captured["prompt"] = prompt
+        return "### Summary\n\nA release.\n"
+
+    monkeypatch.setattr(changelog_mod, "call_gemini_api", fake_call)
+    _docs_repo(tmp_path)
+
+    generate_docs_changelog_with_llm(
+        "key", "0.24.0", {"sdk": "SDK notes"}, tmp_path, {"sdk": "0.24.0"}, upgrade_notes="1. Step."
+    )
+
+    assert "add no version numbers" in captured["prompt"]
+
+
 def test_docs_draft_has_a_blank_line_after_each_heading(monkeypatch, tmp_path):
     from release_tools import changelog as changelog_mod
 
