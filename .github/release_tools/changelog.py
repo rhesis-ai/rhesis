@@ -357,11 +357,23 @@ def upgrade_notes_for(text: str, version: str) -> str:
 
 
 def _with_self_hosting(body: str, version: str) -> str:
-    """End the entry with the link to the full upgrade steps, under the Self-Hosting heading."""
-    headings = re.findall(r"(?m)^### .*$", body)
-    if not headings or headings[-1].strip() != DOCS_SELF_HOSTING_HEADING:
-        body = f"{body.rstrip()}\n\n{DOCS_SELF_HOSTING_HEADING}"
-    return f"{body.rstrip()}\n\n{DOCS_UPGRADE_LINK.format(version=version)}"
+    """Put the link to the full upgrade steps at the end of the Self-Hosting section.
+
+    The section is added at the end when the model left it out; when it wrote one, the link goes
+    there, wherever the section is.
+    """
+    link = DOCS_UPGRADE_LINK.format(version=version)
+    lines = body.rstrip().splitlines()
+    start = next(
+        (i for i, line in enumerate(lines) if line.strip() == DOCS_SELF_HOSTING_HEADING), None
+    )
+    if start is None:
+        return f"{body.rstrip()}\n\n{DOCS_SELF_HOSTING_HEADING}\n\n{link}"
+    end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("### ")), len(lines))
+    while end > start + 1 and not lines[end - 1].strip():
+        end -= 1
+    lines[end:end] = ["", link]
+    return "\n".join(lines)
 
 
 def extract_release_notes(text: str, version: str) -> str:
@@ -410,7 +422,8 @@ def _docs_style_reference(repo_root: Path) -> str:
     path = repo_root / DOCS_CHANGELOG
     if not path.exists():
         return ""
-    text = path.read_text()
+    # A draft nobody has edited yet still carries the marker; the model must not copy it.
+    text = path.read_text().replace(f"{DOCS_DRAFT_MARKER}\n", "")
     headings = [match.start() for match in re.finditer(r"(?m)^## \[", text)]
     if len(headings) >= 2:
         return text[: headings[1]].rstrip()

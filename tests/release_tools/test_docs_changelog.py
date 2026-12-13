@@ -248,6 +248,32 @@ def test_docs_draft_ends_with_the_upgrade_link(monkeypatch, tmp_path, model_body
     assert UPGRADE_LINK in body
 
 
+def test_docs_upgrade_link_goes_in_a_self_hosting_section_that_is_not_last():
+    from release_tools.changelog import _with_self_hosting
+
+    body = _with_self_hosting(
+        "### Summary\n\nA release.\n\n### Self-Hosting\n- Step\n\n### SDK Highlights\n- Retries\n",
+        "0.23.0",
+    )
+
+    assert body.count("### Self-Hosting") == 1
+    assert body.index(UPGRADE_LINK) < body.index("### SDK Highlights")
+    assert body.rstrip().endswith("- Retries")
+
+
+def test_docs_style_reference_leaves_out_the_draft_marker(tmp_path):
+    _docs_repo(
+        tmp_path,
+        f"# Rhesis Changelog\n\n{DOCS_DRAFT_MARKER}\n## [0.23.0] - 2026-11-27\n\n- New\n\n"
+        "## [0.22.0] - 2026-11-19\n\n- Old\n",
+    )
+
+    reference = _docs_style_reference(tmp_path)
+
+    assert "TODO" not in reference
+    assert "## [0.23.0]" in reference
+
+
 def test_docs_draft_has_no_self_hosting_without_steps(monkeypatch, tmp_path):
     from release_tools import changelog as changelog_mod
 
