@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom';
 import { CommentsSection } from '../CommentsSection';
@@ -187,5 +187,22 @@ describe('CommentsSection', () => {
     const items = screen.getAllByTestId(/comment-item/);
     expect(items[0]).toHaveAttribute('data-testid', 'comment-item-c1');
     expect(items[1]).toHaveAttribute('data-testid', 'comment-item-c2');
+  });
+});
+
+describe('CommentsSection — Enter during IME composition', () => {
+  it('posts on Enter only once the composition is over', async () => {
+    const onCreateComment = jest.fn().mockResolvedValue(undefined);
+    render(
+      <CommentsSection {...DEFAULT_PROPS} onCreateComment={onCreateComment} />
+    );
+    const input = screen.getByPlaceholderText(/add comment/i);
+    fireEvent.change(input, { target: { value: 'にほんご' } });
+
+    fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
+    expect(onCreateComment).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(onCreateComment).toHaveBeenCalledTimes(1));
   });
 });

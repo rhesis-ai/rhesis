@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import ArchitectWelcome from '../ArchitectWelcome';
 import { useProjectNeedsEndpoint } from '@/hooks/useProjectNeedsEndpoint';
@@ -104,5 +104,24 @@ describe('ArchitectWelcome', () => {
     expect(
       screen.getByPlaceholderText('Describe what you want to test...')
     ).toBeInTheDocument();
+  });
+});
+
+describe('ArchitectWelcome — Enter during IME composition', () => {
+  it('submits on Enter only once the composition is over', () => {
+    mockUseProjectNeedsEndpoint.mockReturnValue({
+      pending: false,
+      needsEndpoint: false,
+    });
+    const onSubmit = jest.fn();
+    render(<ArchitectWelcome onSubmit={onSubmit} />);
+    const input = screen.getByRole('textbox');
+    fireEvent.change(input, { target: { value: 'にほんご' } });
+
+    fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(onSubmit).toHaveBeenCalledTimes(1);
   });
 });

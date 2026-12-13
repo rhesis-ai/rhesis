@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom';
 import { ThemeProvider } from '@mui/material/styles';
@@ -431,5 +431,22 @@ describe('PlaygroundChat — messages display', () => {
     expect(screen.getByText('Hello bot')).toBeInTheDocument();
     expect(screen.getByTestId('message-m2')).toBeInTheDocument();
     expect(screen.getByText('Hello human')).toBeInTheDocument();
+  });
+});
+
+describe('PlaygroundChat — Enter during IME composition', () => {
+  it('sends on Enter only once the composition is over', () => {
+    const sendMessage = jest.fn();
+    mockSession();
+    mockPlaygroundChat({ sendMessage });
+    renderChat();
+    const input = screen.getByPlaceholderText(/type your message/i);
+    fireEvent.change(input, { target: { value: 'にほんご' } });
+
+    fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
+    expect(sendMessage).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(sendMessage).toHaveBeenCalledTimes(1);
   });
 });
