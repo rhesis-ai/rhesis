@@ -139,3 +139,22 @@ def test_closing_a_partial_stream_lets_the_next_call_start_a_trace(traced):
     tracer.trace_execution("later", later, (), {})
     spans = _spans(exporter)
     assert spans["function.stream"].context.trace_id != spans["function.later"].context.trace_id
+
+
+@pytest.mark.asyncio
+async def test_async_call_error_records_a_single_exception_event(traced, caplog):
+    tracer, exporter = traced
+
+    async def boom():
+        raise ValueError("boom")
+
+    with caplog.at_level(logging.WARNING):
+        with pytest.raises(ValueError, match="boom"):
+            await tracer.trace_execution_async("boom", boom, (), {})
+
+    span = _spans(exporter)["function.boom"]
+    assert span.status.status_code == StatusCode.ERROR
+    assert span.status.description == "ValueError: boom"
+    assert [event.name for event in span.events] == ["exception"]
+    assert get_root_trace_id() is None
+    assert _ended_span_warnings(caplog) == []

@@ -487,103 +487,100 @@ class Tracer:
         # A generator is read after this returns, so the span must not end with
         # the block. _wrap_generator ends that span; every other path ends it
         # after the context manager has recorded an exception, if there was one.
-        span_cm = self.tracer.start_as_current_span(
-            name=final_span_name,
-            kind=trace.SpanKind.INTERNAL,
-            context=parent_context,
-            end_on_exit=False,
-        )
-        span = span_cm.__enter__()
+        span = None
         streaming = False
-        exit_exc = (None, None, None)
         try:
-            # Set root trace_id if this is the root span
-            is_root = get_root_trace_id() is None
-            turn_root = _TURN_ROOT.set(span) if is_root else None
-            trace_id = None
-            if is_root:
-                try:
-                    raw_trace_id = span.get_span_context().trace_id
-                    if isinstance(raw_trace_id, int):
-                        if conv_trace_id:
-                            # Use conversation trace_id
-                            trace_id = conv_trace_id
-                        else:
-                            trace_id = format(raw_trace_id, "032x")
-                        set_root_trace_id(trace_id)
-                        logger.debug(f"[Tracer] Set root trace_id: {trace_id} for {function_name}")
-                except (TypeError, AttributeError):
-                    pass
+            with self.tracer.start_as_current_span(
+                name=final_span_name,
+                kind=trace.SpanKind.INTERNAL,
+                context=parent_context,
+                end_on_exit=False,
+            ) as span:
+                # Set root trace_id if this is the root span
+                is_root = get_root_trace_id() is None
+                turn_root = _TURN_ROOT.set(span) if is_root else None
+                trace_id = None
+                if is_root:
+                    try:
+                        raw_trace_id = span.get_span_context().trace_id
+                        if isinstance(raw_trace_id, int):
+                            if conv_trace_id:
+                                # Use conversation trace_id
+                                trace_id = conv_trace_id
+                            else:
+                                trace_id = format(raw_trace_id, "032x")
+                            set_root_trace_id(trace_id)
+                            logger.debug(
+                                f"[Tracer] Set root trace_id: {trace_id} for {function_name}"
+                            )
+                    except (TypeError, AttributeError):
+                        pass
 
-            # Mark as conversation turn root if in conversation
-            if conv_id and is_root:
-                span.set_attribute(
-                    ConvContextConstants.SpanAttributes.IS_TURN_ROOT,
-                    True,
-                )
-                span.set_attribute(
-                    ConvContextConstants.SpanAttributes.CONVERSATION_ID,
-                    conv_id,
-                )
-
-            # Set mapped input on the turn-root span (independent of conv_id
-            # so first-turn captures input even before conversation_id exists)
-            if is_root and _capture_content():
-                mapped_input = get_conversation_mapped_input()
-                if mapped_input:
+                # Mark as conversation turn root if in conversation
+                if conv_id and is_root:
                     span.set_attribute(
-                        ConvContextConstants.SpanAttributes.CONVERSATION_INPUT,
-                        mapped_input[: ConvContextConstants.MAX_IO_LENGTH],
+                        ConvContextConstants.SpanAttributes.IS_TURN_ROOT,
+                        True,
+                    )
+                    span.set_attribute(
+                        ConvContextConstants.SpanAttributes.CONVERSATION_ID,
+                        conv_id,
                     )
 
-            # Set up span attributes
-            self._setup_span_attributes(
-                span, function_name, args, kwargs, extra_attributes, func=func
-            )
+                # Set mapped input on the turn-root span (independent of conv_id
+                # so first-turn captures input even before conversation_id exists)
+                if is_root and _capture_content():
+                    mapped_input = get_conversation_mapped_input()
+                    if mapped_input:
+                        span.set_attribute(
+                            ConvContextConstants.SpanAttributes.CONVERSATION_INPUT,
+                            mapped_input[: ConvContextConstants.MAX_IO_LENGTH],
+                        )
 
-            try:
-                # Execute function
-                result = func(*args, **kwargs)
+                # Set up span attributes
+                self._setup_span_attributes(
+                    span, function_name, args, kwargs, extra_attributes, func=func
+                )
 
-                # Handle generator functions
-                if inspect.isgenerator(result):
-                    logger.debug(f"Function {function_name} returned generator")
-                    streaming = True
-                    return self._wrap_generator(
-                        span,
-                        function_name,
-                        result,
-                        close_root=bool(is_root and trace_id),
-                    )
+                try:
+                    # Execute function
+                    result = func(*args, **kwargs)
 
-                # Handle regular functions
-                span.set_status(trace.Status(trace.StatusCode.OK))
-                self._capture_function_result(span, result)
+                    # Handle generator functions
+                    if inspect.isgenerator(result):
+                        logger.debug(f"Function {function_name} returned generator")
+                        streaming = True
+                        return self._wrap_generator(
+                            span,
+                            function_name,
+                            result,
+                            close_root=bool(is_root and trace_id),
+                        )
 
-                # CONVERSATION_OUTPUT is backfilled by the backend with the
-                # mapped output (after response_mapping), so we don't set it
-                # here where we only have the raw function return value.
+                    # Handle regular functions
+                    span.set_status(trace.Status(trace.StatusCode.OK))
+                    self._capture_function_result(span, result)
 
-                # For sync functions running in thread pools, context variables
-                # don't propagate back. Store trace_id in thread-safe dict.
-                # Only the connector pops it; a direct call would leave it behind.
-                if is_root and result is not None and trace_id and _via_connector():
-                    store_result_trace_id(result, trace_id)
+                    # CONVERSATION_OUTPUT is backfilled by the backend with the
+                    # mapped output (after response_mapping), so we don't set it
+                    # here where we only have the raw function return value.
 
-                return result
+                    # For sync functions running in thread pools, context variables
+                    # don't propagate back. Store trace_id in thread-safe dict.
+                    # Only the connector pops it; a direct call would leave it behind.
+                    if is_root and result is not None and trace_id and _via_connector():
+                        store_result_trace_id(result, trace_id)
 
-            finally:
-                if turn_root is not None:
-                    _TURN_ROOT.reset(turn_root)
-                # A stream's spans are still being made while it is read.
-                if is_root and trace_id and not streaming:
-                    _end_direct_root()
-        except BaseException as exc:
-            exit_exc = (type(exc), exc, exc.__traceback__)
-            raise
+                    return result
+
+                finally:
+                    if turn_root is not None:
+                        _TURN_ROOT.reset(turn_root)
+                    # A stream's spans are still being made while it is read.
+                    if is_root and trace_id and not streaming:
+                        _end_direct_root()
         finally:
-            span_cm.__exit__(*exit_exc)
-            if not streaming:
+            if span is not None and not streaming:
                 span.end()
 
     async def trace_execution_async(
@@ -691,11 +688,6 @@ class Tracer:
 
                 return result
 
-            except Exception as e:
-                # Record error
-                span.set_status(trace.Status(trace.StatusCode.ERROR, description=str(e)))
-                span.record_exception(e)
-                raise
             finally:
                 if turn_root is not None:
                     _TURN_ROOT.reset(turn_root)
