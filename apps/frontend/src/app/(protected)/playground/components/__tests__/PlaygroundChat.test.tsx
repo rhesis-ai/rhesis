@@ -446,6 +446,10 @@ describe('PlaygroundChat — Enter during IME composition', () => {
     fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
     expect(sendMessage).not.toHaveBeenCalled();
 
+    // Safari: the confirming Enter arrives after composition has ended.
+    fireEvent.keyDown(input, { key: 'Enter', keyCode: 229 });
+    expect(sendMessage).not.toHaveBeenCalled();
+
     fireEvent.keyDown(input, { key: 'Enter' });
     expect(sendMessage).toHaveBeenCalledTimes(1);
   });

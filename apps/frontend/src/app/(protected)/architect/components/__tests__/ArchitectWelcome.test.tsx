@@ -121,6 +121,10 @@ describe('ArchitectWelcome — Enter during IME composition', () => {
     fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
     expect(onSubmit).not.toHaveBeenCalled();
 
+    // Safari: the confirming Enter arrives after composition has ended.
+    fireEvent.keyDown(input, { key: 'Enter', keyCode: 229 });
+    expect(onSubmit).not.toHaveBeenCalled();
+
     fireEvent.keyDown(input, { key: 'Enter' });
     expect(onSubmit).toHaveBeenCalledTimes(1);
   });

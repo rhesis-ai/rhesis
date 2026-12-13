@@ -13,6 +13,10 @@ describe('ArchitectChatInput — Enter during IME composition', () => {
     fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
     expect(onSend).not.toHaveBeenCalled();
 
+    // Safari: the confirming Enter arrives after composition has ended.
+    fireEvent.keyDown(input, { key: 'Enter', keyCode: 229 });
+    expect(onSend).not.toHaveBeenCalled();
+
     fireEvent.keyDown(input, { key: 'Enter' });
     expect(onSend).toHaveBeenCalledWith('にほんご', undefined);
   });

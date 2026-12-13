@@ -16,6 +16,7 @@ import FactCheckOutlinedIcon from '@mui/icons-material/FactCheckOutlined';
 import { useCan } from '@/components/common/Can';
 import { Capability } from '@/constants/capabilities';
 import { useProjectNeedsEndpoint } from '@/hooks/useProjectNeedsEndpoint';
+import { isImeComposing } from '@/utils/keyboard';
 import ArchitectHelpSection from './ArchitectHelpSection';
 
 const SUGGESTED_PROMPTS = [
@@ -71,7 +72,7 @@ export default function ArchitectWelcome({ onSubmit }: ArchitectWelcomeProps) {
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+    if (e.key === 'Enter' && !e.shiftKey && !isImeComposing(e)) {
       e.preventDefault();
       handleSubmit();
     }
