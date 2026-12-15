@@ -146,6 +146,18 @@ class TestConnector:
         assert sent["status"] == "error" and "missing" in sent["error"]
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("phase, repeat", [("during", 0), ("after", "two")])
+    async def test_a_bad_request_answers_with_an_error(self, manager, phase, repeat):
+        # Raising here would leave the backend waiting for its RPC timeout.
+        manager._probe_registry.register("refunds", lambda ctx: {}, {"takes_context": True})
+        request = _request(phase=phase)
+        request["context"]["repeat_index"] = repeat
+        await manager._handle_probe_request(request)
+        sent = manager._connection.send.call_args[0][0]
+        assert sent["probe_run_id"] == "pr-1" and sent["status"] == "error"
+        assert "Invalid probe request" in sent["error"]
+
+    @pytest.mark.asyncio
     async def test_probe_results_wait_for_their_ack(self, manager):
         manager._outbox.acks = True
         manager._probe_registry.register("refunds", lambda ctx: {}, {"takes_context": True})

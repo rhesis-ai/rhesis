@@ -640,20 +640,20 @@ class ConnectorManager:
             logger.error(f"Invalid probe request: {e}")
             return
         func = self._probe_registry.get(probe_msg.probe_name)
-        if func is None:
-            result = {
-                "status": TestStatus.ERROR,
-                "state": None,
-                "error": f"Probe '{probe_msg.probe_name}' is not registered in this process",
-                "duration_ms": 0,
-            }
-        else:
+        try:
             context = ProbeContext(
                 test_run_id=str(probe_msg.context.get("test_run_id", "")),
                 test_id=str(probe_msg.context.get("test_id", "")),
                 repeat_index=int(probe_msg.context.get("repeat_index") or 0),
                 phase=ProbePhase(probe_msg.phase),
             )
+        except (TypeError, ValueError) as e:
+            context, error = None, f"Invalid probe request: {e}"
+        else:
+            error = f"Probe '{probe_msg.probe_name}' is not registered in this process"
+        if func is None or context is None:
+            result = {"status": TestStatus.ERROR, "state": None, "error": error, "duration_ms": 0}
+        else:
             metadata = self._probe_registry.get_metadata(probe_msg.probe_name)
             result = await self._executor.execute_probe(
                 func, probe_msg.probe_name, context, metadata.get("takes_context", True)
