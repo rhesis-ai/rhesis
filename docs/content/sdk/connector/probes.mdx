@@ -1,0 +1,55 @@
+---
+description: Read the state your agent changes before and after each test with @probe, and tag the agent's writes per test with current_test().
+keywords: [probe, ProbeContext, ProbePhase, current_test, CurrentTest, effects, connector]
+---
+
+import { CodeBlock } from '@/components/CodeBlock'
+
+# Probes
+
+A probe is a function in your agent's code that reads the state a test may change, such as rows in a database. During a test run Rhesis calls it before and after each test, through the [connector](/sdk/connector), and records each changed key as an effect in the test's trace. A metric with the [`effect` target](/docs/metrics/targets) then checks what the agent did, not only what it said.
+
+## Write a probe
+
+<CodeBlock filename="app.py" language="python">
+{`from rhesis.sdk import ProbeContext, RhesisClient, current_test, endpoint, probe
+
+client = RhesisClient()
+
+@endpoint()
+def chat(input: str) -> str:
+    test = current_test()
+    tag = test.tag if test else None
+    return answer(input, tag=tag)  # store tag with every row the agent writes
+
+@probe(partitioned=True, description="Refunds per order for this test")
+def refunds(ctx: ProbeContext) -> dict:
+    rows = db.execute(
+        "select order_id, count(*) from refunds where tag = ? group by order_id", (ctx.tag,)
+    )
+    return {f"orders/{order_id}": {"refunds": n} for order_id, n in rows}`}
+</CodeBlock>
+
+`@probe(name=None, partitioned=False, description=None)` registers the function under `name`, or its own name when `name` is unset. Create the `RhesisClient` before the decorator runs.
+
+The function takes one parameter, a `ProbeContext`, or none. It returns a JSON object. Nested objects are compared key by key, so the example's changes show up as keys such as `orders/A17.refunds`. Lists are compared as a whole. A read may hold up to 1000 keys and 256 KB of JSON, and must answer within 10 seconds (`RHESIS_PROBE_TIMEOUT_S` on a self-hosted instance). A read that fails or is too large is reported on the test, and the test still runs.
+
+Set `partitioned=True` only when the probe reads by `ctx.tag`, so it sees this test's state and nothing else. Tests then run side by side. Without it, a run plays its tests one at a time, so one test's writes never show up in another test's difference.
+
+## ProbeContext
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `test_run_id` | `str` | The test run |
+| `test_id` | `str` | The test |
+| `repeat_index` | `int` | Which repeat of the test, from 0 |
+| `phase` | `ProbePhase` | `ProbePhase.BEFORE` or `ProbePhase.AFTER` |
+| `tag` | `str` | `"<test_run_id>:<test_id>:<repeat_index>"`, unique per test and repeat in a run |
+
+## current_test
+
+`current_test()` returns the `CurrentTest` that the current call runs for, or `None` outside a test run. Its `test_run_id`, `test_id` and `repeat_index` match the `ProbeContext` of the same test, and its `tag` is the same string as `ProbeContext.tag`. Write the tag next to whatever the agent changes, so a partitioned probe finds this test's writes.
+
+## Run with probes
+
+A test run reads every probe the agent registered, unless the run names the ones to read. The development cycle's `run_agent` tool and `rhesis run --probe <name>` do. The changes appear in the trace as `ai.effect` and `ai.effect.change` spans, described in [Semantic Conventions](/docs/tracing/semantic-conventions#effect-spans).

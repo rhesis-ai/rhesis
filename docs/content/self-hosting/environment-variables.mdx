@@ -30,6 +30,7 @@ These four secrets have no default; the stack refuses to start if any is unset.
 | `FRONTEND_URL` | Public origin of the frontend, the only address browsers use. Sign-in and OAuth run under `<FRONTEND_URL>/api/backend`; an `https://` value enables secure cookies | `http://localhost:3000` |
 | `BACKEND_URL` | The backend's **internal** address, which the frontend server uses for every call it passes on. Leave it unset unless the backend runs somewhere other than the `backend` service, and never point it at the public API host (see below). Helm: `config.backendUrl` | `http://backend:8080` |
 | `WS_URL` | WebSocket address for the browser, as a path (`/ws`) or a `ws(s)://` URL. Unset, the browser opens `/ws` on `FRONTEND_URL`, which your ingress or reverse proxy must route to the backend | `ws://localhost:<BACKEND_PORT>/ws` in docker-compose (set `ws://<server>:<BACKEND_PORT>/ws` when users open the app from other machines); unset in Helm |
+| `RHESIS_PUBLIC_API_URL` | Public address of the API, where coding agents and the `rhesis` CLI reach it. It is the issuer for browser sign-in (`rhesis login` and MCP clients). Unset on a host that is not localhost, browser sign-in stays off and API keys keep working. Helm: `config.publicApiUrl` | `http://localhost:<BACKEND_PORT>` in docker-compose; unset in Helm |
 | `FRONTEND_PORT` | Host port Docker publishes for the frontend | `3000` |
 | `BACKEND_PORT` | Host port Docker publishes for the backend | `8080` |
 
@@ -213,6 +214,7 @@ where you can paste a Rhesis API key or add your own model with no restart. See
 | `DEFAULT_EVALUATION_MODEL` | Model for evaluation / judging | `rhesis/rhesis-default` |
 | `DEFAULT_EXECUTION_MODEL` | Model for multi-turn execution | `rhesis/rhesis-default` |
 | `DEFAULT_EMBEDDING_MODEL` | Model for embeddings | `rhesis/rhesis-embedding` |
+| `RHESIS_CLOUD_MODEL` | The model Rhesis cloud serves `rhesis/...` models with. Run costs price your `rhesis/...` calls as this model | `vertex_ai/gemini-3.1-flash-lite` |
 | `EMBEDDINGS_ENABLED` | Generates embeddings for tests, test results, traces and source chunks, serves `POST /services/generate/embedding`, and shows embedding models on the Models page. Set it on the backend and the worker. | `false` |
 
 Provider keys, read at runtime when a `DEFAULT_*_MODEL` targets that provider:
@@ -384,6 +386,7 @@ rejected.
 | `GARAK_SYNC_TIME_LIMIT` | Seconds after which a Garak test set sync stops, without changing the test set | `1800` |
 | `MAX_ACTIVE_JOBS_PER_ORG` | Test runs, generations, Garak imports, explorations and tuning runs an organization may have queued or running at once (`0` turns the cap off) | `10` |
 | `IMPORT_MAX_SESSIONS_PER_ORG` | File imports an organization may have open at once | `5` |
+| `RHESIS_PROBE_TIMEOUT_S` | How long a run waits for one probe read from an agent connected through the SDK, in seconds. A probe that doesn't answer in time is recorded as failed for that test. Set it on the worker | `10` |
 
 ## Scheduled test runs
 
