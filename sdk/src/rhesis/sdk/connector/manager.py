@@ -247,55 +247,22 @@ class ConnectorManager:
             self._start_connection()
 
     def register_function(self, name: str, func: Callable, metadata: dict[str, Any]) -> None:
-        """
-        Register a function for remote triggering.
-
-        Args:
-            name: Function name
-            func: Function callable
-            metadata: Additional metadata
-        """
-        if not self._initialized:
-            self.initialize()
-
-        self._registry.register(name, func, metadata)
-
-        # If connection is active, send updated registration
-        if self._connection and self._connection.websocket:
-            try:
-                self._spawn(self._send_registration())
-            except RuntimeError:
-                # No event loop running, registration will be sent when connection is established
-                logger.debug("No event loop running, registration will be sent on connection")
+        """Register a function for remote triggering."""
+        self._register(self._registry, name, func, metadata)
 
     def register_metric(self, name: str, func: Callable, metadata: dict[str, Any]) -> None:
-        """
-        Register an SDK-side metric for remote evaluation.
-
-        Args:
-            name: Metric name
-            func: Metric callable
-            metadata: Additional metadata (score_type, accepted_params, etc.)
-        """
-        if not self._initialized:
-            self.initialize()
-
-        self._metric_registry.register(name, func, metadata)
-
-        # If connection is active, send updated registration
-        if self._connection and self._connection.websocket:
-            try:
-                self._spawn(self._send_registration())
-            except RuntimeError:
-                logger.debug("No event loop running, registration will be sent on connection")
+        """Register an SDK-side metric for remote evaluation (score_type, accepted_params...)."""
+        self._register(self._metric_registry, name, func, metadata)
 
     def register_probe(self, name: str, func: Callable, metadata: dict[str, Any]) -> None:
         """Register a probe the backend calls before and after each test."""
+        self._register(self._probe_registry, name, func, metadata)
+
+    def _register(self, registry: Any, name: str, func: Callable, metadata: dict[str, Any]) -> None:
         if not self._initialized:
             self.initialize()
-
-        self._probe_registry.register(name, func, metadata)
-
+        registry.register(name, func, metadata)
+        # On a live connection, send the new registration now; otherwise it goes on connect.
         if self._connection and self._connection.websocket:
             try:
                 self._spawn(self._send_registration())
