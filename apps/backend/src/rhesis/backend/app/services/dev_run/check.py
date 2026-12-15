@@ -141,7 +141,8 @@ def _code_problems(connected: bool, agent: Optional[Dict[str, Any]]) -> List[Dic
                 CheckProblem.SDK_TOO_OLD,
                 "The agent's SDK does not report its code version, so runs cannot say what "
                 "code they ran.",
-                "Upgrade rhesis-sdk in the agent (uv add -U rhesis-sdk) and restart it.",
+                "Run /rhesis:update in your coding agent, or upgrade rhesis-sdk in the agent "
+                "with the project's own tool (uv add -U rhesis-sdk), then restart it.",
             )
         ]
     if code.get("error"):
