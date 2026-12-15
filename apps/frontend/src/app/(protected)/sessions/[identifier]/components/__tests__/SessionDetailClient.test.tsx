@@ -20,6 +20,8 @@ import {
 let mockParams = new URLSearchParams();
 const mockSetStatus = jest.fn();
 const mockApprove = jest.fn();
+const mockSetApprovalMode = jest.fn();
+const mockShow = jest.fn();
 
 jest.mock('next/navigation', () => ({
   useSearchParams: () => mockParams,
@@ -39,7 +41,7 @@ jest.mock('@/components/common/Can', () => {
   };
 });
 jest.mock('@/components/common/NotificationContext', () => ({
-  useNotifications: () => ({ show: jest.fn() }),
+  useNotifications: () => ({ show: mockShow }),
 }));
 jest.mock('@/app/(protected)/traces/components/TraceDrawer', () => ({
   __esModule: true,
@@ -55,6 +57,7 @@ jest.mock('@/utils/api-client/client-factory', () => ({
     getDevSessionsClient: () => ({
       setStatus: mockSetStatus,
       approve: mockApprove,
+      setApprovalMode: mockSetApprovalMode,
     }),
   })),
 }));
@@ -74,6 +77,8 @@ beforeEach(() => {
   mockParams = new URLSearchParams();
   mockSetStatus.mockReset();
   mockApprove.mockReset();
+  mockSetApprovalMode.mockReset();
+  mockShow.mockReset();
 });
 
 describe('SessionDetailClient', () => {
@@ -172,32 +177,67 @@ describe('SessionDetailClient', () => {
   it('says why nothing was spent after a run', () => {
     renderPage(UNJUDGED_SESSION);
     expect(
-      screen.getByText('0.00 of 2.00 USD, no priced model calls')
+      screen.getByText('$0.00 of $2.00, no priced model calls')
     ).toBeInTheDocument();
   });
 
   it('says why it stopped over budget, and that a discard can be undone', () => {
     renderPage(OVER_BUDGET_SESSION);
-    expect(screen.getByText(/needed 0.60 USD/)).toBeInTheDocument();
+    expect(screen.getByText(/needed \$0.60/)).toBeInTheDocument();
     renderPage(DISCARDED_SESSION);
     expect(screen.getByText(/This session was discarded/)).toBeInTheDocument();
   });
 
-  it('approves the plan and budget with one click', async () => {
+  it('approves the budget and plan it showed, with one click', async () => {
     mockApprove.mockResolvedValue({});
     renderPage(AWAITING_APPROVAL_SESSION);
     await userEvent.click(
-      screen.getByRole('button', { name: 'Approve plan and 2.00 USD' })
+      screen.getByRole('button', { name: 'Approve plan and $2.00' })
     );
-    expect(mockApprove).toHaveBeenCalledWith(AWAITING_APPROVAL_SESSION.id);
+    expect(mockApprove).toHaveBeenCalledWith(AWAITING_APPROVAL_SESSION.id, {
+      budget_usd: 2,
+      plan_fingerprint: 'f1',
+    });
   });
 
-  it('focuses the Approve button when opened from the agent link', () => {
+  it('says why when the plan changed before the click', async () => {
+    mockApprove.mockRejectedValue(
+      new Error(
+        'API error: 409 - The plan or budget changed since this page loaded.'
+      )
+    );
+    renderPage(AWAITING_APPROVAL_SESSION);
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Approve plan and $2.00' })
+    );
+    expect(mockShow).toHaveBeenCalledWith(
+      'The plan or budget changed since this page loaded.',
+      { severity: 'error' }
+    );
+  });
+
+  it('brings the approval into view from the agent link, without focusing the button', () => {
     mockParams = new URLSearchParams('approve=1');
     renderPage(AWAITING_APPROVAL_SESSION);
     expect(
-      screen.getByRole('button', { name: 'Approve plan and 2.00 USD' })
-    ).toHaveFocus();
+      screen.getByRole('button', { name: 'Approve plan and $2.00' })
+    ).not.toHaveFocus();
+    expect(screen.getByRole('alert')).toHaveFocus();
+  });
+
+  it('lets the developer choose to approve each run', async () => {
+    mockSetApprovalMode.mockResolvedValue({});
+    renderPage(AWAITING_APPROVAL_SESSION);
+    await userEvent.click(
+      screen.getByRole('combobox', { name: 'The coding agent asks you' })
+    );
+    await userEvent.click(
+      screen.getByRole('option', { name: 'Before each run' })
+    );
+    expect(mockSetApprovalMode).toHaveBeenCalledWith(
+      AWAITING_APPROVAL_SESSION.id,
+      'each_run'
+    );
   });
 
   it('offers no button when the server says this viewer cannot approve', () => {
@@ -205,13 +245,18 @@ describe('SessionDetailClient', () => {
     expect(
       screen.queryByRole('button', { name: /Approve plan/ })
     ).not.toBeInTheDocument();
-    expect(screen.getByText(/Only you can approve it/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Only the person who started the session/)
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('combobox', { name: 'The coding agent asks you' })
+    ).not.toBeInTheDocument();
   });
 
   it('says when the plan was approved', () => {
     renderPage(APPROVED_SESSION);
     expect(
-      screen.getByText(/You approved the plan and a budget of 2.00 USD/)
+      screen.getByText(/You approved the plan and a budget of \$2.00/)
     ).toBeInTheDocument();
   });
 });
@@ -235,5 +280,13 @@ describe.each(THEME_MODES)('accessibility in %s mode', (_mode, theme) => {
     const { container } = renderPage(page, theme);
     await userEvent.click(tab(tabName));
     expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('the approval mode menu has no violations', async () => {
+    renderPage(AWAITING_APPROVAL_SESSION, theme);
+    await userEvent.click(
+      screen.getByRole('combobox', { name: 'The coding agent asks you' })
+    );
+    expect(await axe(screen.getByRole('listbox'))).toHaveNoViolations();
   });
 });

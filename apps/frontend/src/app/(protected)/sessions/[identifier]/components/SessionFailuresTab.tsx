@@ -4,7 +4,6 @@ import * as React from 'react';
 import Link from 'next/link';
 import {
   Box,
-  Button,
   Chip,
   FormControl,
   InputLabel,
@@ -19,13 +18,12 @@ import { SectionCard } from '@/components/common/SectionCard';
 import SectionEmptyState from '@/components/common/SectionEmptyState';
 import PlayCircleOutlineIcon from '@mui/icons-material/PlayCircleOutline';
 import { CheckCircleIcon } from '@/components/icons';
-import TraceDrawer from '@/app/(protected)/traces/components/TraceDrawer';
 import type {
   FailureGroup,
-  FailureSample,
   SessionRun,
 } from '@/utils/api-client/interfaces/dev-session';
 import { plural } from '../../components/session-format';
+import SampleRow, { sampleText, type TraceRef } from './SampleRow';
 
 function groupTitle(group: FailureGroup): string {
   if (group.kind)
@@ -38,7 +36,7 @@ function FailureGroupCard({
   onOpenTrace,
 }: {
   group: FailureGroup;
-  onOpenTrace: (sample: FailureSample) => void;
+  onOpenTrace: (trace: TraceRef) => void;
 }) {
   return (
     <SectionCard
@@ -70,22 +68,13 @@ function FailureGroupCard({
           </Typography>
           <Stack spacing={0.5}>
             {(group.samples ?? []).map(sample => (
-              <Stack
+              <SampleRow
                 key={`${sample.trace_id}-${sample.span_id}-${sample.repeat}`}
-                direction="row"
-                spacing={1}
-                alignItems="center"
-              >
-                <Typography variant="body2" sx={{ flex: 1, minWidth: 0 }}>
-                  {sample.test ?? 'A conversation'}
-                  {sample.repeat > 0 ? ` (play ${sample.repeat + 1})` : ''}
-                </Typography>
-                {sample.trace_id && (
-                  <Button size="small" onClick={() => onOpenTrace(sample)}>
-                    Show the failing step
-                  </Button>
-                )}
-              </Stack>
+                text={sampleText(sample)}
+                action="Show the failing step"
+                trace={sample}
+                onOpenTrace={onOpenTrace}
+              />
             ))}
           </Stack>
         </Box>
@@ -101,23 +90,19 @@ function FailureGroupCard({
 /** One run's failures, grouped by cause, each opening the failing step. */
 export default function SessionFailuresTab({
   runs,
-  projectId,
-  initialRunId,
+  runId,
+  onRunChange,
+  onOpenTrace,
 }: {
   runs: SessionRun[];
-  projectId: string;
-  initialRunId: string | null;
+  /** The run to show; the latest finished one when this is not one of them. */
+  runId: string | null;
+  onRunChange: (runId: string) => void;
+  onOpenTrace: (trace: TraceRef) => void;
 }) {
   const finished = runs
     .map((run, index) => ({ run, number: index + 1 }))
     .filter(({ run }) => run.failures !== undefined);
-  const fallback = finished[finished.length - 1]?.run.run.id ?? '';
-  const [runId, setRunId] = React.useState(
-    finished.some(({ run }) => run.run.id === initialRunId)
-      ? (initialRunId as string)
-      : fallback
-  );
-  const [trace, setTrace] = React.useState<FailureSample | null>(null);
 
   if (finished.length === 0) {
     return (
@@ -146,7 +131,7 @@ export default function SessionFailuresTab({
           labelId="session-failures-run"
           label="Run"
           value={selected.run.run.id}
-          onChange={event => setRunId(event.target.value)}
+          onChange={event => onRunChange(event.target.value)}
         >
           {finished.map(({ run, number }) => (
             <MenuItem key={run.run.id} value={run.run.id}>
@@ -170,7 +155,7 @@ export default function SessionFailuresTab({
         <FailureGroupCard
           key={group.key}
           group={group}
-          onOpenTrace={setTrace}
+          onOpenTrace={onOpenTrace}
         />
       ))}
       {unjudged.count > 0 && (
@@ -180,29 +165,14 @@ export default function SessionFailuresTab({
         >
           <Stack spacing={0.5}>
             {unjudged.samples.map(sample => (
-              <Stack
+              <SampleRow
                 key={`${sample.trace_id}-${sample.test}-${sample.repeat}`}
-                direction="row"
-                spacing={1}
-                alignItems="center"
-              >
-                <Box sx={{ flex: 1, minWidth: 0 }}>
-                  <Typography variant="body2">
-                    {sample.test ?? 'A conversation'}
-                    {sample.repeat > 0 ? ` (play ${sample.repeat + 1})` : ''}
-                  </Typography>
-                  {sample.reason && (
-                    <Typography variant="caption" color="text.secondary">
-                      {sample.reason}
-                    </Typography>
-                  )}
-                </Box>
-                {sample.trace_id && (
-                  <Button size="small" onClick={() => setTrace(sample)}>
-                    Show the conversation
-                  </Button>
-                )}
-              </Stack>
+                text={sampleText(sample)}
+                detail={sample.reason}
+                action="Show the conversation"
+                trace={sample}
+                onOpenTrace={onOpenTrace}
+              />
             ))}
           </Stack>
           <Typography variant="body2" sx={{ mt: 1.5 }}>
@@ -223,14 +193,6 @@ export default function SessionFailuresTab({
           page.
         </Typography>
       )}
-
-      <TraceDrawer
-        open={trace !== null}
-        onClose={() => setTrace(null)}
-        traceId={trace?.trace_id ?? null}
-        projectId={projectId}
-        initialSpanId={trace?.span_id}
-      />
     </>
   );
 }

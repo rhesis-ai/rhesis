@@ -3,7 +3,6 @@
 import * as React from 'react';
 import {
   Box,
-  Button,
   Chip,
   Stack,
   Table,
@@ -16,14 +15,12 @@ import {
 import { SectionCard } from '@/components/common/SectionCard';
 import SectionEmptyState from '@/components/common/SectionEmptyState';
 import CompareArrowsIcon from '@mui/icons-material/CompareArrows';
-import TraceDrawer from '@/app/(protected)/traces/components/TraceDrawer';
 import {
   BASELINE_KIND_LABEL,
   COMPARISON_VERDICT_COLOR,
   COMPARISON_VERDICT_LABEL,
 } from '@/constants/dev-sessions';
 import type {
-  FlippedTest,
   SessionComparison,
   SessionRun,
 } from '@/utils/api-client/interfaces/dev-session';
@@ -33,6 +30,7 @@ import {
   plural,
 } from '../../components/session-format';
 import NoiseBand from './NoiseBand';
+import SampleRow, { type TraceRef } from './SampleRow';
 
 function runNumber(runs: SessionRun[], id: string): string {
   const index = runs.findIndex(run => run.run.id === id);
@@ -48,7 +46,7 @@ function ComparisonCard({
   comparison: SessionComparison;
   runs: SessionRun[];
   selected: boolean;
-  onOpenTrace: (test: FlippedTest) => void;
+  onOpenTrace: (trace: TraceRef) => void;
 }) {
   const ref = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
@@ -131,22 +129,13 @@ function ComparisonCard({
               </Typography>
               <Stack spacing={0.5}>
                 {toFail.map(test => (
-                  <Stack
+                  <SampleRow
                     key={`${test.test}-${test.trace_id}`}
-                    direction="row"
-                    spacing={1}
-                    alignItems="center"
-                  >
-                    <Typography variant="body2" sx={{ flex: 1, minWidth: 0 }}>
-                      {test.test} (passed {test.before} before, {test.after}{' '}
-                      after)
-                    </Typography>
-                    {test.trace_id && (
-                      <Button size="small" onClick={() => onOpenTrace(test)}>
-                        Show the failing step
-                      </Button>
-                    )}
-                  </Stack>
+                    text={`${test.test} (passed ${test.before} before, ${test.after} after)`}
+                    action="Show the failing step"
+                    trace={test}
+                    onOpenTrace={onOpenTrace}
+                  />
                 ))}
               </Stack>
             </Box>
@@ -188,15 +177,14 @@ function ComparisonCard({
 export default function SessionComparisonsTab({
   comparisons,
   runs,
-  projectId,
   selectedId,
+  onOpenTrace,
 }: {
   comparisons: SessionComparison[];
   runs: SessionRun[];
-  projectId: string;
   selectedId: string | null;
+  onOpenTrace: (trace: TraceRef) => void;
 }) {
-  const [trace, setTrace] = React.useState<FlippedTest | null>(null);
   if (comparisons.length === 0) {
     return (
       <SectionCard>
@@ -217,16 +205,9 @@ export default function SessionComparisonsTab({
           comparison={comparison}
           runs={runs}
           selected={comparison.id === selectedId}
-          onOpenTrace={setTrace}
+          onOpenTrace={onOpenTrace}
         />
       ))}
-      <TraceDrawer
-        open={trace !== null}
-        onClose={() => setTrace(null)}
-        traceId={trace?.trace_id ?? null}
-        projectId={projectId}
-        initialSpanId={trace?.span_id}
-      />
     </>
   );
 }

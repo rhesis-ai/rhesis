@@ -4,11 +4,11 @@ export const SESSIONS_PATH = '/sessions';
 
 export const sessionHref = (id: string) => `${SESSIONS_PATH}/${id}`;
 
-/** Query parameters the links a coding agent gives carry. */
+/** Query parameters in the links a coding agent sends. */
 export const SESSION_PARAM = {
   RUN: 'run',
   COMPARISON: 'comparison',
-  /** The link a coding agent sends: opens the Plan tab at the Approve button. */
+  /** Opens the Plan tab with the approval card in view. */
   APPROVE: 'approve',
 } as const;
 
@@ -17,11 +17,10 @@ export const APPROVAL_STATE = {
   APPROVED: 'approved',
   NEEDED: 'needed',
   NO_BUDGET: 'no_budget',
-  NOT_NEEDED: 'not_needed',
 } as const;
 
-/** Where the Approve button sits, for the link's scroll. */
-export const APPROVE_ANCHOR = 'approve';
+/** The backend error code for an approval of a plan or budget that changed meanwhile. */
+export const APPROVAL_STALE = 'approval_stale';
 
 /** Mirrors the backend `DevSessionStatus`. */
 export const SESSION_STATUS = {
@@ -45,11 +44,18 @@ export const SESSION_STATUS_COLOR: Record<
   [SESSION_STATUS.DISCARDED]: 'default',
 };
 
-/** Mirrors the backend `ApprovalMode`, in the developer's words. */
+/** Mirrors the backend `ApprovalMode`. */
+export const APPROVAL_MODE = {
+  PLAN: 'plan',
+  EACH_CREATE: 'each_create',
+  EACH_RUN: 'each_run',
+} as const;
+export type ApprovalMode = (typeof APPROVAL_MODE)[keyof typeof APPROVAL_MODE];
+
 export const APPROVAL_MODE_LABEL: Record<string, string> = {
-  plan: 'Once, for the plan and budget',
-  each_create: 'Before each thing it creates',
-  each_run: 'Before each run',
+  [APPROVAL_MODE.PLAN]: 'Once, for the plan and budget',
+  [APPROVAL_MODE.EACH_CREATE]: 'Before each thing it creates',
+  [APPROVAL_MODE.EACH_RUN]: 'Before each run',
 };
 
 /** Mirrors the backend `ComparisonVerdict`. */
@@ -91,7 +97,6 @@ export const RUN_ORIGIN_LABEL: Record<string, string> = {
   platform: 'On the platform',
 };
 
-/** Run statuses that mean the run is still going. */
 export const RUN_LIVE_STATUSES = new Set(['queued', 'progress', 'running']);
 
 /** While a run is going, the page reads the session again this often. */

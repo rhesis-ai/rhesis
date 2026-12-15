@@ -6,14 +6,16 @@ import { Box, Chip, Link as MuiLink, Stack, Typography } from '@mui/material';
 import { SectionCard } from '@/components/common/SectionCard';
 import SectionEmptyState from '@/components/common/SectionEmptyState';
 import { CodeIcon, NotesIcon } from '@/components/icons';
-import { SESSION_ITEM_PATH } from '@/constants/dev-sessions';
+import { SESSION_ITEM_PATH, type ApprovalMode } from '@/constants/dev-sessions';
 import type {
   DevSessionPage,
   NamedRef,
 } from '@/utils/api-client/interfaces/dev-session';
 import { formatDate } from '@/utils/date';
-import { plural, usd } from '../../components/session-format';
+import { formatMoney } from '@/utils/money';
+import { plural } from '../../components/session-format';
 import SessionApprovalCard from './SessionApprovalCard';
+import ApprovalModeField from './ApprovalModeField';
 
 const RISK_COLOR: Record<string, 'error' | 'warning' | 'default'> = {
   high: 'error',
@@ -54,24 +56,33 @@ function Refs({
 /** What the coding agent read, its plan, and its notes. */
 export default function SessionPlanTab({
   page,
-  approving = false,
-  focusApprove = false,
-  onApprove = () => {},
+  saving,
+  highlightApproval,
+  onApprove,
+  onModeChange,
 }: {
   page: DevSessionPage;
-  approving?: boolean;
-  focusApprove?: boolean;
-  onApprove?: () => void;
+  saving: boolean;
+  highlightApproval: boolean;
+  onApprove: () => void;
+  onModeChange: (mode: ApprovalMode) => void;
 }) {
   const { read, plan } = page;
   return (
     <>
       <SessionApprovalCard
         approval={page.approval}
-        approving={approving}
-        focus={focusApprove}
+        approving={saving}
+        highlight={highlightApproval}
         onApprove={onApprove}
       />
+      {page.approval?.can_change_mode && (
+        <ApprovalModeField
+          mode={page.approval_mode}
+          disabled={saving}
+          onChange={onModeChange}
+        />
+      )}
       <SectionCard
         title="What the coding agent read"
         subtitle="The files it read to understand the agent, and why."
@@ -175,7 +186,7 @@ export default function SessionPlanTab({
                   'conversations'
                 )}
                 {plan.first_check.estimate_usd != null
-                  ? `, about ${usd(plan.first_check.estimate_usd)}`
+                  ? `, about ${formatMoney(plan.first_check.estimate_usd)}`
                   : ''}
                 .
               </Typography>

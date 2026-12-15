@@ -2,41 +2,39 @@
 
 import * as React from 'react';
 import { Alert, Button, Stack, Typography } from '@mui/material';
-import { APPROVAL_STATE, APPROVE_ANCHOR } from '@/constants/dev-sessions';
-import type { DevSessionPage } from '@/utils/api-client/interfaces/dev-session';
+import { APPROVAL_STATE } from '@/constants/dev-sessions';
+import type { SessionApproval } from '@/utils/api-client/interfaces/dev-session';
 import { formatDate } from '@/utils/date';
-import { usd } from '../../components/session-format';
+import { formatMoney } from '@/utils/money';
 
-/**
- * The developer's approval of the plan and budget. Nothing runs before it. The button shows
- * only when the server says this viewer may approve, which only a person signed in to the
- * app can: a coding agent's token never can.
- */
+/** The developer's approval of the plan and budget. Nothing runs before it. */
 export default function SessionApprovalCard({
   approval,
   approving,
-  focus,
+  highlight,
   onApprove,
 }: {
-  approval: DevSessionPage['approval'];
+  approval: SessionApproval | null | undefined;
   approving: boolean;
-  focus: boolean;
+  highlight: boolean;
   onApprove: () => void;
 }) {
-  const buttonRef = React.useRef<HTMLButtonElement>(null);
+  const cardRef = React.useRef<HTMLDivElement>(null);
+  // The agent's link brings the card into view, but never focuses the button: a stray
+  // Enter must not approve.
   React.useEffect(() => {
-    if (focus && buttonRef.current) {
-      buttonRef.current.scrollIntoView?.({ block: 'center' });
-      buttonRef.current.focus();
+    if (highlight && cardRef.current) {
+      cardRef.current.scrollIntoView?.({ block: 'center' });
+      cardRef.current.focus({ preventScroll: true });
     }
-  }, [focus]);
+  }, [highlight]);
 
   if (!approval) return null;
   if (approval.state === APPROVAL_STATE.APPROVED) {
     return (
       <Alert severity="success" sx={{ mb: 3 }}>
         You approved the plan and a budget of{' '}
-        {usd(approval.approved_budget_usd ?? 0)}
+        {formatMoney(approval.approved_budget_usd ?? 0)}
         {approval.approved_at ? ` on ${formatDate(approval.approved_at)}` : ''}.
       </Alert>
     );
@@ -50,33 +48,35 @@ export default function SessionApprovalCard({
     );
   }
   if (approval.state !== APPROVAL_STATE.NEEDED) return null;
+  const budget = formatMoney(approval.budget_usd ?? 0);
   return (
     <Alert
-      id={APPROVE_ANCHOR}
+      ref={cardRef}
+      tabIndex={-1}
       severity="warning"
-      sx={{ mb: 3 }}
+      sx={{ mb: 3, boxShadow: highlight ? 6 : 0 }}
       action={
         approval.can_approve ? (
           <Button
-            ref={buttonRef}
             variant="contained"
             color="primary"
             disabled={approving}
             onClick={onApprove}
           >
-            Approve plan and {usd(approval.budget_usd ?? 0)}
+            Approve plan and {budget}
           </Button>
         ) : undefined
       }
     >
       <Stack spacing={0.5}>
         <Typography variant="body2" component="p">
-          The coding agent proposes the plan below with a budget of{' '}
-          {usd(approval.budget_usd ?? 0)}. Nothing runs until you approve it.
+          The coding agent proposes the plan below with a budget of {budget}.
+          Nothing runs until you approve it.
         </Typography>
         {!approval.can_approve && (
           <Typography variant="body2" component="p">
-            Only you can approve it, signed in to Rhesis in your browser.
+            Only the person who started the session can approve it, signed in to
+            Rhesis in their browser.
           </Typography>
         )}
       </Stack>

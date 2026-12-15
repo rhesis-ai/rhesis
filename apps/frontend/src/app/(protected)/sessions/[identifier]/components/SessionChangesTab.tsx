@@ -7,6 +7,7 @@ import SectionEmptyState from '@/components/common/SectionEmptyState';
 import { CodeIcon } from '@/components/icons';
 import type { SessionChange } from '@/utils/api-client/interfaces/dev-session';
 import { formatDate } from '@/utils/date';
+import { shortSha } from '../../components/session-format';
 
 /** The code the coding agent changed, in order, linked to the commit when pushed. */
 export default function SessionChangesTab({
@@ -67,11 +68,11 @@ export default function SessionChangesTab({
                   rel="noopener noreferrer"
                   variant="body2"
                 >
-                  Commit {change.sha.slice(0, 7)}
+                  Commit {shortSha(change.sha)}
                 </MuiLink>
               ) : (
                 <Typography variant="body2" color="text.secondary">
-                  Commit {change.sha.slice(0, 7)}
+                  Commit {shortSha(change.sha)}
                 </Typography>
               ))}
           </Box>

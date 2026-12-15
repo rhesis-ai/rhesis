@@ -3,14 +3,11 @@ import type { WithPermittedActions } from '@/types/affordances';
 /** A coding agent's session, as `GET /dev_sessions` lists it. */
 export interface DevSession extends WithPermittedActions {
   id: string;
-  user_id: string;
-  project_id: string;
   title: string;
   status: string;
   approval_mode: string;
   budget_usd: number | null;
   created_at: string;
-  ended_at: string | null;
 }
 
 export interface NamedRef {
@@ -33,7 +30,6 @@ export interface RunCode {
   dirty?: string[];
   /** Present when there are more dirty files than `dirty` lists. */
   dirty_count?: number;
-  surface?: string;
 }
 
 export interface FailureSample {
@@ -59,7 +55,6 @@ export interface FailureGroup {
 
 export interface RunWarning {
   code: string;
-  count: number;
   fix: string;
   probe?: string;
   error?: string;
@@ -84,9 +79,7 @@ export interface SessionRun {
   /** Present once the run has finished. */
   verdict?: string;
   metrics?: { name: string; passed: number; of: number }[];
-  effects?: { probe: string; tests_changed: number; keys_changed: number }[];
-  errors?: number;
-  not_judged?: number;
+  effects?: { probe: string; tests_changed: number }[];
   warnings?: RunWarning[];
   failures?: FailureGroup[];
   failure_groups?: number;
@@ -95,7 +88,6 @@ export interface SessionRun {
     count: number;
     samples: (FailureSample & { reason?: string | null })[];
   };
-  url: string;
 }
 
 export interface ComparedMetric {
@@ -104,9 +96,7 @@ export interface ComparedMetric {
   after: number;
   delta: number;
   noise: number;
-  p: number;
   verdict: string;
-  tests?: number;
 }
 
 export interface FlippedTest {
@@ -119,20 +109,15 @@ export interface FlippedTest {
 
 /** What `compare_runs` returned, stored with the comparison. */
 export interface ComparisonResult {
-  verdict: string;
   method?: string;
   runs_needed?: string;
   tests_matched?: number;
-  tests_only_in_one?: number;
   metrics: ComparedMetric[];
   effects?: { metric: string; failing_before: number; failing_after: number }[];
   flipped?: {
     to_fail?: FlippedTest[];
-    more_to_fail?: number;
     to_pass?: number;
-    to_pass_tests?: string[];
   };
-  surface?: Record<string, string>;
   cost_usd_per_conversation?: {
     before: number;
     after: number;
@@ -167,21 +152,26 @@ export interface SessionItemGroup {
   entries: NamedRef[];
 }
 
+/** The server decides whether this viewer may approve or change the mode. */
+export interface SessionApproval {
+  state: string;
+  budget_usd: number | null;
+  approved_budget_usd: number | null;
+  approved_at: string | null;
+  /** Sent back with the approval, so a plan changed meanwhile is not approved. */
+  plan_fingerprint: string;
+  can_approve: boolean;
+  can_change_mode: boolean;
+}
+
 /** `GET /dev_sessions/{id}/page`: everything one session did. */
 export interface DevSessionPage extends DevSession {
   request: string;
   project: NamedRef;
-  repo: { name: string; key: string | null; web_url: string | null };
+  repo: { name: string; web_url: string | null };
   spent_usd: number;
-  budget_stop: { needed_usd: number; left_usd: number; at: string } | null;
-  /** Only a person signed in to the app can approve: `can_approve` says this viewer may. */
-  approval?: {
-    state: string;
-    budget_usd: number | null;
-    approved_budget_usd: number | null;
-    approved_at: string | null;
-    can_approve: boolean;
-  } | null;
+  budget_stop: { needed_usd: number; left_usd: number } | null;
+  approval?: SessionApproval | null;
   read: {
     files: { path: string; why: string | null }[];
     summary: string | null;

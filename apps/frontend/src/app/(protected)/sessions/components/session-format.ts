@@ -3,18 +3,14 @@ import type {
   ComparedMetric,
   RunCode,
 } from '@/utils/api-client/interfaces/dev-session';
+import { formatMoney } from '@/utils/money';
 
 const SHORT_SHA = 7;
 
-/** "0.83 USD"; small amounts keep enough digits to not read as zero. */
-export function usd(value: number | null | undefined): string {
-  const amount = value ?? 0;
-  const digits = amount > 0 && amount < 0.01 ? 4 : 2;
-  return `${amount.toFixed(digits)} USD`;
-}
+export const shortSha = (sha: string) => sha.slice(0, SHORT_SHA);
 
-/** "0.83 of 5.00 USD", or what was spent when no budget is set. Nothing spent after a
- *  run means no call had a price: the agent and the checks made no priced model calls. */
+/** "$0.83 of $5.00", or what was spent when no budget is set. Nothing spent after a run
+ *  means the agent and the checks made no priced model calls. */
 export function budgetText(
   spent: number,
   budget: number | null,
@@ -22,8 +18,8 @@ export function budgetText(
 ): string {
   const text =
     budget === null
-      ? `${usd(spent)}, no budget set`
-      : `${usd(spent).replace(' USD', '')} of ${Number(budget).toFixed(2)} USD`;
+      ? `${formatMoney(spent)}, no budget set`
+      : `${formatMoney(spent)} of ${formatMoney(budget)}`;
   return spent === 0 && hasRuns ? `${text}, no priced model calls` : text;
 }
 
@@ -54,7 +50,7 @@ export function metricSentence(metric: ComparedMetric): string {
 /** "4f2c1a9, 2 changed files", for the code a run ran on. */
 export function codeText(code: RunCode | undefined): string {
   if (!code?.sha) return 'Code version not recorded';
-  const sha = code.sha.slice(0, SHORT_SHA);
+  const sha = shortSha(code.sha);
   const dirty = code.dirty_count ?? code.dirty?.length ?? 0;
   if (dirty === 0) return `${sha}, no uncommitted changes`;
   return `${sha}, ${dirty} changed ${dirty === 1 ? 'file' : 'files'}`;

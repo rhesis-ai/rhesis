@@ -9,20 +9,16 @@ const RUN_2 = '22222222-2222-4222-8222-222222222222';
 
 export const EMPTY_SESSION: DevSessionPage = {
   id: '99999999-9999-4999-8999-999999999999',
-  user_id: 'u1',
-  project_id: 'p1',
   title: 'Fix double refunds',
   status: 'active',
   approval_mode: 'plan',
   budget_usd: 2,
   created_at: '2026-12-07T10:00:00Z',
-  ended_at: null,
   permitted_actions: ['dev_session:read', 'dev_session:update'],
   request: 'The refund flow sometimes refunds twice. Fix it, and prove it.',
   project: { id: 'p1', name: 'support-agent' },
   repo: {
     name: 'support-agent',
-    key: 'github.com/acme/support-agent',
     web_url: 'https://github.com/acme/support-agent',
   },
   spent_usd: 0,
@@ -51,8 +47,7 @@ const FAILED_RUN: SessionRun = {
   },
   verdict: '2 of 16 conversations passed every check',
   metrics: [{ name: 'At most one refund per order', passed: 2, of: 14 }],
-  effects: [{ probe: 'refunds', tests_changed: 14, keys_changed: 28 }],
-  errors: 0,
+  effects: [{ probe: 'refunds', tests_changed: 14 }],
   failures: [
     {
       key: 'e0c2b4c9',
@@ -73,14 +68,12 @@ const FAILED_RUN: SessionRun = {
     },
   ],
   failure_groups: 1,
-  url: `http://localhost:3300/sessions/x?run=${RUN_1}`,
 };
 
 const LIVE_RUN: SessionRun = {
   created_at: '2026-12-07T10:10:00Z',
   test_set: { id: 'ts1', name: 'Refunds once per order' },
   run: { id: RUN_2, status: 'progress', done: 5, of: 16 },
-  url: `http://localhost:3300/sessions/x?run=${RUN_2}`,
 };
 
 const comparison = (verdict: string, delta: number): SessionComparison => ({
@@ -91,7 +84,6 @@ const comparison = (verdict: string, delta: number): SessionComparison => ({
   baseline_kind: 'previous',
   verdict,
   result: {
-    verdict,
     method: 'Exact paired sign-flip test over 7 conversations, 2 plays each.',
     runs_needed:
       verdict === 'not_distinguishable'
@@ -105,7 +97,6 @@ const comparison = (verdict: string, delta: number): SessionComparison => ({
         after: 0.143 + delta,
         delta,
         noise: 0.571,
-        p: verdict === 'better' ? 0.0312 : 0.5,
         verdict,
       },
     ],
@@ -197,11 +188,13 @@ export const AWAITING_APPROVAL_SESSION: DevSessionPage = {
     budget_usd: 2,
     approved_budget_usd: null,
     approved_at: null,
+    plan_fingerprint: 'f1',
     can_approve: true,
+    can_change_mode: true,
   },
 };
 
-/** The same, seen with a token: the button is not offered. */
+/** The same, seen by a teammate or with a token: no button and no mode control. */
 export const AWAITING_APPROVAL_NO_BUTTON: DevSessionPage = {
   ...AWAITING_APPROVAL_SESSION,
   approval: {
@@ -209,7 +202,9 @@ export const AWAITING_APPROVAL_NO_BUTTON: DevSessionPage = {
     budget_usd: 2,
     approved_budget_usd: null,
     approved_at: null,
+    plan_fingerprint: 'f1',
     can_approve: false,
+    can_change_mode: false,
   },
 };
 
@@ -221,21 +216,22 @@ export const APPROVED_SESSION: DevSessionPage = {
     budget_usd: 2,
     approved_budget_usd: 2,
     approved_at: '2026-12-07T10:02:00Z',
+    plan_fingerprint: 'f1',
     can_approve: false,
+    can_change_mode: true,
   },
 };
 
 export const OVER_BUDGET_SESSION: DevSessionPage = {
   ...BUSY_SESSION,
   id: '88888888-8888-4888-8888-888888888888',
-  budget_stop: { needed_usd: 0.6, left_usd: 0.1, at: '2026-12-07T10:30:00Z' },
+  budget_stop: { needed_usd: 0.6, left_usd: 0.1 },
 };
 
 export const DISCARDED_SESSION: DevSessionPage = {
   ...BUSY_SESSION,
   id: '77777777-7777-4777-8777-777777777777',
   status: 'discarded',
-  ended_at: '2026-12-07T11:00:00Z',
 };
 
 /** A finished run where no check failed but three conversations were not judged, and no

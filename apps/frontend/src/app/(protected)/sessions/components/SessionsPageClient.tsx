@@ -33,7 +33,7 @@ import {
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import { isAuthenticated } from '@/hooks/useIsAuthenticated';
 import { formatDate } from '@/utils/date';
-import { usd } from './session-format';
+import { formatMoney } from '@/utils/money';
 
 /** The project's sessions, newest first. */
 export default function SessionsPageClient() {
@@ -100,7 +100,7 @@ export default function SessionsPageClient() {
                     <TableCell>
                       {session.budget_usd === null
                         ? 'Not set'
-                        : usd(session.budget_usd)}
+                        : formatMoney(session.budget_usd)}
                     </TableCell>
                   </TableRow>
                 ))}

@@ -19,6 +19,7 @@ import { devSessionKeys } from '@/constants/query-keys';
 import { PAGE_HEADERS, directoryCrumb } from '@/constants/page-headers';
 import {
   APPROVAL_MODE_LABEL,
+  type ApprovalMode,
   RUN_LIVE_STATUSES,
   SESSION_PARAM,
   SESSION_REFETCH_MS,
@@ -30,17 +31,21 @@ import {
 } from '@/constants/dev-sessions';
 import { ApiClientFactory } from '@/utils/api-client/client-factory';
 import type { DevSessionPage } from '@/utils/api-client/interfaces/dev-session';
+import TraceDrawer from '@/app/(protected)/traces/components/TraceDrawer';
+import { getApiErrorMessage } from '@/utils/error-utils';
+import { formatMoney } from '@/utils/money';
 import { isAuthenticated } from '@/hooks/useIsAuthenticated';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { detailPageTitle } from '@/utils/document-title';
 import { formatDate } from '@/utils/date';
-import { budgetText, counted, usd } from '../../components/session-format';
+import { budgetText, counted } from '../../components/session-format';
 import SessionPlanTab from './SessionPlanTab';
 import SessionRunsTab from './SessionRunsTab';
 import SessionFailuresTab from './SessionFailuresTab';
 import SessionComparisonsTab from './SessionComparisonsTab';
 import SessionChangesTab from './SessionChangesTab';
 import SessionItemsTab from './SessionItemsTab';
+import type { TraceRef } from './SampleRow';
 
 const TAB_PREFIX = 'session';
 
@@ -89,10 +94,13 @@ export default function SessionDetailClient({
   const [failuresRun, setFailuresRun] = React.useState(() =>
     params.get(SESSION_PARAM.RUN)
   );
+  const [trace, setTrace] = React.useState<TraceRef | null>(null);
 
   const { data: page } = useQuery<DevSessionPage>({
     queryKey: devSessionKeys.detail(sessionId),
     initialData: initialPage,
+    // A cached copy from an earlier visit may show an old budget: always read again.
+    staleTime: 0,
     enabled: isAuthenticated(status) && canRead,
     queryFn: () =>
       new ApiClientFactory().getDevSessionsClient().getPage(sessionId),
@@ -104,50 +112,57 @@ export default function SessionDetailClient({
 
   useDocumentTitle(detailPageTitle(page.title, PAGE_HEADERS.sessions.title));
 
-  const approve = async () => {
+  // Every change refetches the page, success or not: a refused approval means the
+  // plan or budget moved, and the developer must see the new one.
+  const act = async (
+    call: () => Promise<unknown>,
+    done: string,
+    failed: string
+  ) => {
     setSaving(true);
     try {
-      await new ApiClientFactory().getDevSessionsClient().approve(sessionId);
+      await call();
+      notifications.show(done, { severity: 'success' });
+    } catch (error) {
+      notifications.show(getApiErrorMessage(error, failed), {
+        severity: 'error',
+      });
+    } finally {
       await queryClient.invalidateQueries({
         queryKey: devSessionKeys.detail(sessionId),
       });
-      notifications.show('Approved. The coding agent can run now.', {
-        severity: 'success',
-      });
-    } catch (error) {
-      notifications.show(
-        error instanceof Error ? error.message : 'Could not approve the plan',
-        { severity: 'error' }
-      );
-    } finally {
       setSaving(false);
     }
   };
+  const client = () => new ApiClientFactory().getDevSessionsClient();
+
+  const approve = () =>
+    act(
+      () =>
+        client().approve(sessionId, {
+          budget_usd: page.approval?.budget_usd ?? 0,
+          plan_fingerprint: page.approval?.plan_fingerprint ?? '',
+        }),
+      'Approved. The coding agent can run now.',
+      'Could not approve the plan'
+    );
+
+  const setMode = (mode: ApprovalMode) =>
+    act(
+      () => client().setApprovalMode(sessionId, mode),
+      'The coding agent will ask you as you chose.',
+      'Could not change when the coding agent asks you'
+    );
 
   const setSessionStatus = async (next: string) => {
-    setSaving(true);
-    try {
-      await new ApiClientFactory()
-        .getDevSessionsClient()
-        .setStatus(sessionId, next);
-      await queryClient.invalidateQueries({
-        queryKey: devSessionKeys.detail(sessionId),
-      });
-      notifications.show(
-        next === SESSION_STATUS.KEPT
-          ? 'Session kept'
-          : 'Session discarded. What it made is in the recycle bin.',
-        { severity: 'success' }
-      );
-    } catch (error) {
-      notifications.show(
-        error instanceof Error ? error.message : 'Could not change the session',
-        { severity: 'error' }
-      );
-    } finally {
-      setSaving(false);
-      setConfirmDiscard(false);
-    }
+    await act(
+      () => client().setStatus(sessionId, next),
+      next === SESSION_STATUS.KEPT
+        ? 'Session kept'
+        : 'Session discarded. What it made is in the recycle bin.',
+      'Could not change the session'
+    );
+    setConfirmDiscard(false);
   };
 
   if (permsLoading) return <PageLoadingState />;
@@ -217,9 +232,9 @@ export default function SessionDetailClient({
         {page.budget_stop && (
           <Alert severity="warning">
             The coding agent stopped before a run that needed{' '}
-            {usd(page.budget_stop.needed_usd)}, with{' '}
-            {usd(page.budget_stop.left_usd)} of the budget left. Raise the
-            budget to let it go on.
+            {formatMoney(page.budget_stop.needed_usd)}, with{' '}
+            {formatMoney(page.budget_stop.left_usd)} of the budget left. Raise
+            the budget to let it go on.
           </Alert>
         )}
         {page.status === SESSION_STATUS.DISCARDED && (
@@ -246,9 +261,10 @@ export default function SessionDetailClient({
       <DetailTabPanel value={activeTab} index={0} prefix={TAB_PREFIX}>
         <SessionPlanTab
           page={page}
-          approving={saving}
-          focusApprove={params.get(SESSION_PARAM.APPROVE) !== null}
+          saving={saving}
+          highlightApproval={params.get(SESSION_PARAM.APPROVE) !== null}
           onApprove={() => void approve()}
+          onModeChange={mode => void setMode(mode)}
         />
       </DetailTabPanel>
       <DetailTabPanel value={activeTab} index={1} prefix={TAB_PREFIX}>
@@ -265,18 +281,18 @@ export default function SessionDetailClient({
       </DetailTabPanel>
       <DetailTabPanel value={activeTab} index={2} prefix={TAB_PREFIX}>
         <SessionFailuresTab
-          key={failuresRun ?? ''}
           runs={page.runs}
-          projectId={page.project.id}
-          initialRunId={failuresRun}
+          runId={failuresRun}
+          onRunChange={setFailuresRun}
+          onOpenTrace={setTrace}
         />
       </DetailTabPanel>
       <DetailTabPanel value={activeTab} index={3} prefix={TAB_PREFIX}>
         <SessionComparisonsTab
           comparisons={page.comparisons}
           runs={page.runs}
-          projectId={page.project.id}
           selectedId={selectedComparison}
+          onOpenTrace={setTrace}
         />
       </DetailTabPanel>
       <DetailTabPanel value={activeTab} index={4} prefix={TAB_PREFIX}>
@@ -285,6 +301,14 @@ export default function SessionDetailClient({
       <DetailTabPanel value={activeTab} index={5} prefix={TAB_PREFIX}>
         <SessionItemsTab items={page.items} status={page.status} />
       </DetailTabPanel>
+
+      <TraceDrawer
+        open={trace !== null}
+        onClose={() => setTrace(null)}
+        traceId={trace?.trace_id ?? null}
+        projectId={page.project.id}
+        initialSpanId={trace?.span_id}
+      />
 
       <DeleteModal
         open={confirmDiscard}

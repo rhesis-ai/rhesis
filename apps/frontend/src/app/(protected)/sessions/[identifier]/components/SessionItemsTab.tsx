@@ -71,38 +71,37 @@ export default function SessionItemsTab({
       </SectionCard>
     );
   }
-  const created = items.filter(g => g.role === SESSION_ITEM_ROLE.CREATED);
-  const used = items.filter(g => g.role === SESSION_ITEM_ROLE.USED);
+  const sections = [
+    {
+      role: SESSION_ITEM_ROLE.CREATED,
+      title: 'Made in this session',
+      subtitle:
+        status === SESSION_STATUS.DISCARDED
+          ? 'These were discarded and are in the recycle bin, where you can restore them.'
+          : 'Keep leaves these in your project as a suite to run again. Discard moves them to the recycle bin.',
+    },
+    {
+      role: SESSION_ITEM_ROLE.USED,
+      title: 'Used, not made',
+      subtitle:
+        'These existed before the session. Keep and discard leave them as they are.',
+    },
+  ];
   return (
     <>
-      {created.length > 0 && (
-        <SectionCard
-          title="Made in this session"
-          subtitle={
-            status === SESSION_STATUS.DISCARDED
-              ? 'These were discarded and are in the recycle bin, where you can restore them.'
-              : 'Keep leaves these in your project as a suite to run again. Discard moves them to the recycle bin.'
-          }
-        >
-          <Stack spacing={2}>
-            {created.map(group => (
-              <ItemGroup key={group.entity_type} group={group} />
-            ))}
-          </Stack>
-        </SectionCard>
-      )}
-      {used.length > 0 && (
-        <SectionCard
-          title="Used, not made"
-          subtitle="These existed before the session. Keep and discard leave them as they are."
-        >
-          <Stack spacing={2}>
-            {used.map(group => (
-              <ItemGroup key={group.entity_type} group={group} />
-            ))}
-          </Stack>
-        </SectionCard>
-      )}
+      {sections.map(({ role, title, subtitle }) => {
+        const groups = items.filter(group => group.role === role);
+        if (groups.length === 0) return null;
+        return (
+          <SectionCard key={role} title={title} subtitle={subtitle}>
+            <Stack spacing={2}>
+              {groups.map(group => (
+                <ItemGroup key={group.entity_type} group={group} />
+              ))}
+            </Stack>
+          </SectionCard>
+        );
+      })}
     </>
   );
 }

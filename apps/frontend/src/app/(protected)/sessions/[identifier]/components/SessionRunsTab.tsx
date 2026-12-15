@@ -28,7 +28,8 @@ import {
 } from '@/constants/dev-sessions';
 import type { SessionRun } from '@/utils/api-client/interfaces/dev-session';
 import { formatDate } from '@/utils/date';
-import { codeText, minutesText, usd } from '../../components/session-format';
+import { formatMoney } from '@/utils/money';
+import { codeText, minutesText } from '../../components/session-format';
 
 function RunResult({ run }: { run: SessionRun }) {
   if (RUN_LIVE_STATUSES.has(run.run.status)) {
@@ -165,7 +166,9 @@ export default function SessionRunsTab({
                 </TableCell>
                 <TableCell>
                   <Typography variant="body2">
-                    {run.run.cost_usd != null ? usd(run.run.cost_usd) : '—'}
+                    {run.run.cost_usd != null
+                      ? formatMoney(run.run.cost_usd)
+                      : '—'}
                   </Typography>
                   {run.run.minutes != null && (
                     <Typography variant="caption" color="text.secondary">
