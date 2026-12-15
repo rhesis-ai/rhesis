@@ -12,7 +12,7 @@ from pydantic import BaseModel, EmailStr, Field, ValidationError
 from sqlalchemy.orm import Session
 from starlette.responses import RedirectResponse
 
-from rhesis.backend.app.auth.constants import AuthProviderType
+from rhesis.backend.app.auth.constants import OAUTH_REFRESH_CLIENT_PREFIX, AuthProviderType
 from rhesis.backend.app.auth.disposable_email import DisposableEmailError
 from rhesis.backend.app.auth.email_verification import (
     refuse_if_verification_lapsed,
@@ -1761,6 +1761,10 @@ def refresh_tokens(
     # (because AuthClient is an EE concept) and is invoked here via
     # a hook the EE bootstrap registers. UI / SSO refresh tokens
     # have NULL client_id and skip the hook entirely.
+    # An app's sign-in refreshes only at /oauth/token, which re-checks its grant.
+    if (token_row.client_id or "").startswith(OAUTH_REFRESH_CLIENT_PREFIX):
+        raise _refresh_refused(user)
+
     if token_row.client_id is not None:
         minter = get_refresh_client_minter()
         if minter is None:
