@@ -50,11 +50,12 @@ export default function CostCard({
       >
         reference run
       </Link>
-      . No endpoint calls were made.
+      .{!usage && ' No endpoint calls were made.'}
     </Box>
   ) : (
     <Box component="span" sx={{ display: 'block', mt: 0.5 }}>
-      Outputs reused from a previous run. No endpoint calls were made.
+      Outputs reused from a previous run
+      {!usage && '. No endpoint calls were made.'}
     </Box>
   );
 

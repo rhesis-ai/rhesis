@@ -557,6 +557,41 @@ describe('KpiRow', () => {
     expect(screen.getByText(/No endpoint calls were made/)).toBeInTheDocument();
   });
 
+  it('uses run_config for rescore detection and configuration for the reference link', () => {
+    mockUsage(null, { isSuccess: true });
+
+    const baseRun = makeRescoreRun();
+    const testRun = {
+      ...baseRun,
+      attributes: {
+        run_config: { is_rescore: true },
+      },
+      test_configuration: {
+        ...baseRun.test_configuration!,
+        attributes: {
+          reference_test_run_id: 'ref-run-1',
+        },
+      },
+    } as TestRunDetail;
+
+    renderWithClock(
+      <KpiRow
+        matrix={makeMatrix({})}
+        testRun={testRun}
+        isRunning={false}
+        testIds={[]}
+        timings={EMPTY_TIMINGS}
+      />
+    );
+
+    expect(screen.getByText('Cost')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'reference run' })).toHaveAttribute(
+      'href',
+      '/test-runs/ref-run-1'
+    );
+    expect(screen.getByText(/No endpoint calls were made/)).toBeInTheDocument();
+  });
+
   it('preserves actual cost and shows the reference link for a rescore with traced usage', () => {
     mockUsage({
       total_traces: 12,
