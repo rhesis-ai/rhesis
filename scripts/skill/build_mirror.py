@@ -3,8 +3,8 @@
 Build the contents of the rhesis-ai/skills mirror from skills/ in this monorepo.
 
 Every folder under skills/ with a SKILL.md is one skill of the `rhesis` plugin, so
-skills/update/ becomes `/rhesis:update` in Claude Code. The main skill, skills/rhesis/, also
-holds the plugin's README, LICENSE and .mcp.json.
+skills/rhesis-update/ becomes `/rhesis-update` in Claude Code. The main skill, skills/rhesis/,
+also holds the plugin's README, LICENSE and .mcp.json.
 
 The mirror is a read-only distribution artifact: each skill body is copied verbatim and
 every manifest at its root is generated here. No manifest carries a `version` field —

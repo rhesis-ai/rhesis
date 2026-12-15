@@ -1,8 +1,8 @@
 # Published Skill Rules
 
 This directory is the **source** of the public Rhesis plugin. Each folder with a `SKILL.md` is one
-skill: `rhesis/` is the main skill, and `update/` keeps a user's setup current. They are mirrored
-to [`rhesis-ai/skills`](https://github.com/rhesis-ai/skills) by
+skill: `rhesis/` is the main skill, and `rhesis-update/` keeps a user's setup current. They are
+mirrored to [`rhesis-ai/skills`](https://github.com/rhesis-ai/skills) by
 `.github/workflows/sync-skill.yml` when a platform release is published (or when someone runs the
 workflow by hand). See root `AGENTS.md` for repo-wide rules.
 
@@ -10,8 +10,9 @@ workflow by hand). See root `AGENTS.md` for repo-wide rules.
 
 - **Everything in a skill folder ships publicly.** Treat it as customer-facing documentation, not
   internal notes. This file and `CLAUDE.md` sit outside the skill folders and are not published.
-- **A skill is invoked by the plugin name and its folder.** `skills/update/` is `/rhesis:update`
-  in Claude Code and `update` in Cursor. The frontmatter `name` must match the folder.
+- **A skill is invoked by its folder name.** `skills/rhesis-update/` is `/rhesis-update` in
+  Claude Code (also `/rhesis:rhesis-update`) and in Cursor. The frontmatter `name` must match the
+  folder. Start every name with `rhesis` so the short form doesn't clash with other plugins.
 - **Nothing outside a skill's own folder comes with it.** A relative link to
   `../../apps/backend/...`, or from one skill into another, works locally and 404s for users.
   `scripts/skill/validate.py` fails the PR on this.

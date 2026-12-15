@@ -15,6 +15,9 @@
   ask the one question. Otherwise use what is there.
 - `rhesis session start` stores the session and the project, so later commands need no ids.
 - The CLI and `rhesis mcp` read these files on every call, so switching needs no restart.
+- The Claude Code plugin's MCP server always talks to the instance set in the plugin (Rhesis
+  cloud unless the developer changed it). When the repo's instance differs, tell the developer
+  and use the `rhesis` CLI for this repo.
 
 ## Cloud
 
@@ -37,7 +40,8 @@ Penelope and the judges run with no provider key, within the account's usage lim
 
 ## Sign-in
 
-- An MCP client that supports OAuth opens a browser consent page on the first tool call.
+- In Claude Code the developer runs `/mcp`, selects `plugin:rhesis:rhesis` and authenticates.
+  Other MCP clients that support OAuth open the browser consent page on their own.
 - Any other agent: run `rhesis login` yourself (it opens the browser and waits up to 5 minutes
   for the developer to click Allow). Do not add `--no-browser` unless the developer's browser is
   on another machine: the link only works while that command is still waiting. Tell the developer the
@@ -58,4 +62,4 @@ Penelope and the judges run with no provider key, within the account's usage lim
 | `no_model` | The two fixes above |
 | `not_connected` | Start the agent with the env `rhesis connect` wrote, then `check_agent` |
 | `not_approved` | Send the developer `approval.url` (the session page) and wait for their click |
-| The MCP server does not start, Rhesis says the SDK or connector is too old, or `rhesis mcp` reports `RHESIS_MCP_URL` | Run the `update` skill (`/rhesis:update` in Claude Code), then retry |
+| The MCP server is not connected, Rhesis says the SDK or connector is too old, or `rhesis mcp` reports `RHESIS_MCP_URL` | Run the `rhesis-update` skill (`/rhesis-update`), then retry |

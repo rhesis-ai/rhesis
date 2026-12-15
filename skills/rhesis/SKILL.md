@@ -24,15 +24,16 @@ Every platform operation in this skill is an `rhesis` MCP tool call or the `rhes
 mirrors it. Without one of them the skill can do nothing. There is no offline mode and no
 substitute.
 
-- The plugin starts the MCP server with `rhesis mcp`, which reads the repo's `.rhesis/` settings.
-  See the [install guide](https://github.com/rhesis-ai/rhesis/tree/main/skills/rhesis#install-in-claude-code).
-- The developer signs in with `rhesis login`, which opens their browser. An API key in
-  `RHESIS_API_KEY` also works.
+- The plugin connects to the Rhesis MCP server over HTTP: Rhesis cloud, or the address the
+  developer set for a self-hosted instance. See the
+  [install guide](https://github.com/rhesis-ai/rhesis/tree/main/skills/rhesis#install-in-claude-code).
+- The developer signs in through `/mcp` in Claude Code, which opens their browser for one click.
+  Other agents sign in through their own MCP client, or with `rhesis login` for `rhesis mcp`.
 - With a shell but no MCP tools, the development cycle runs on the CLI
   (`uvx --python 3.12 --from rhesis-sdk@latest rhesis ...`). See `references/dev-cycle.md`.
-- When the MCP server fails to start, a `rhesis` command these references name doesn't exist,
+- When the MCP server is not connected, a `rhesis` command these references name doesn't exist,
   Rhesis refuses an old SDK or connector, or `rhesis mcp` reports a leftover `RHESIS_MCP_URL`,
-  run the `update` skill (`/rhesis:update` in Claude Code) before anything else.
+  run the `rhesis-update` skill (`/rhesis-update`) before anything else.
 
 **If neither the `rhesis` MCP tools nor the `rhesis` command are available, stop and say so.**
 Tell the user to install the plugin, then restart. Do not improvise from memory, do not answer platform
